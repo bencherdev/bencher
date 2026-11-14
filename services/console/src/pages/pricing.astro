@@ -83,7 +83,7 @@ const description =
             A benchmark series is a unique combination of benchmark, measure, and testbed. It is the unit the Pro plan is billed on. A series is active in a month if it reports at least one result that month, no matter how many results or runs. So 5 benchmarks × 2 measures × 1 testbed is 10 series whether you run them once or a thousand times. Active series are counted across both public and private projects.
           </FaqItem>
           <FaqItem id="faq-benchmark-measure-testbed" q="What is a benchmark, measure, and testbed?">
-            A <strong>benchmark</strong> is a named performance test. A <strong>measure</strong> is the unit a benchmark reports, such as latency or throughput. A benchmark can report one or more measures. A <strong>testbed</strong> is the environment the benchmark runs on, like a specific machine or class of CI runner.
+            A <strong>benchmark</strong> is a named performance test. A benchmark may have multiple parameterized variants. For example, a benchmark can have an input size parameter with a 10 MB variant and 1 GB variant. A <strong>measure</strong> is the unit a benchmark reports, such as latency or throughput. A benchmark can report one or more measures. A <strong>testbed</strong> is the environment the benchmark runs on, like a specific machine or class of CI runner.
           </FaqItem>
           <FaqItem id="faq-public-private" q="What is a Public vs. Private Project?">
             A Public Project is visible to anyone who can reach your Bencher instance. A Private Project is only visible to members of your organization and requires a paid plan (Pro or Enterprise).

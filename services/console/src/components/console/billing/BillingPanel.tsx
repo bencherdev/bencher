@@ -729,7 +729,10 @@ const SelfHostedFreePanel = (props: {
 							</a>
 						</code>
 					</li>
-					<li>We will provision your license and send you your license key</li>
+					<li>
+						Copy your license key from your organization's Billing page on
+						Bencher Cloud
+					</li>
 					<li>
 						Back on <i>this</i> server, enter your license key below ⬇️
 					</li>
