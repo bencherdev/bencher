@@ -140,6 +140,8 @@ enum JobRead {
     Status(&'static str),
     /// A job with the given post of its GitHub check and comment, as JSON.
     GitHub(&'static str),
+    /// A failed job whose output records the given error.
+    Failed(&'static str),
     NotFound,
 }
 
@@ -780,6 +782,17 @@ fn respond_job(job_read: JobRead) -> Option<(&'static str, String)> {
                 serde_json::from_str(github).expect("The job's `github` must be JSON");
             if let Some(json_job) = json_job.as_object_mut() {
                 json_job.insert("github".to_owned(), github);
+            }
+            (OK, json_job.to_string())
+        },
+        JobRead::Failed(error) => {
+            let mut json_job = json_job(None);
+            if let Some(json_job) = json_job.as_object_mut() {
+                json_job.insert("status".to_owned(), serde_json::json!("failed"));
+                json_job.insert(
+                    "output".to_owned(),
+                    serde_json::json!({ "results": [], "error": error }),
+                );
             }
             (OK, json_job.to_string())
         },
@@ -2177,6 +2190,29 @@ fn only_the_attach_reads_the_payload() {
         [("POST", CHECK_RUNS), ("PATCH", check.as_str())]
     );
     assert_eq!(run.body("POST", CHECK_RUNS)["head_sha"], GITHUB_SHA);
+}
+
+/// Kills: a run that reports a failed job as an unknown error when the job records why it failed.
+#[test]
+fn a_failed_job_prints_its_recorded_error() {
+    const REFUSAL: &str =
+        "Results parsed as BMF version 1, but the remote job was accepted at BMF version 0.";
+    let run = bencher_run(
+        JobRead::Failed(REFUSAL),
+        &[
+            &ATTEMPTS[..],
+            &PROJECT,
+            &["--image", "alpine:3.18", "--job-poll-interval", "1"],
+        ]
+        .concat(),
+    );
+    assert_eq!(run.output.status.code(), Some(1), "{}", run.stderr());
+    assert!(
+        run.stderr()
+            .contains(&format!("Remote job failed: {REFUSAL}")),
+        "{}",
+        run.stderr()
+    );
 }
 
 #[test]
