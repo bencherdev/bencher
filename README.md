@@ -422,6 +422,8 @@ Supported Operating Systems:
 
 Add `BENCHER_API_KEY` to your **Repository** secrets (ex: `Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`), set to a [user API key you create in the Bencher Console](https://bencher.dev/console/users/keys/add).
 
+👉 For more details see the [explanation of API keys](https://bencher.dev/docs/explanation/bencher-run/#--key-key).
+
 ### Error on Alert
 
 You can set the `bencher run` CLI subcommand to error
