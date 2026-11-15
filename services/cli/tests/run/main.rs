@@ -9,6 +9,7 @@
 )]
 //! `bencher run` against a stand-in that answers as the API server and as the GitHub API, and records every request.
 
+mod bmf_version;
 mod pr_comment;
 
 use std::{
@@ -198,6 +199,19 @@ struct Scene {
     run_license: Option<serde_json::Value>,
     /// The warnings of the report a run creates.
     warnings: Option<serde_json::Value>,
+    /// How every read of a project answers, after `project_failures` server errors.
+    project: ProjectRead,
+    project_failures: usize,
+}
+
+/// How the stand-in answers a read of a project.
+#[derive(Clone, Copy)]
+enum ProjectRead {
+    Version(u8),
+    /// A server older than the project's `bmf_version`.
+    NoVersion,
+    NotFound,
+    Forbidden,
 }
 
 /// An answer to a list of the check runs on the head SHA.
@@ -234,6 +248,8 @@ impl Default for Scene {
             completed_name: None,
             run_license: None,
             warnings: None,
+            project: ProjectRead::Version(0),
+            project_failures: 0,
         }
     }
 }
@@ -412,12 +428,24 @@ fn bencher_run_in(
 }
 
 /// Run `bencher run` with `args` against the stand-in set to `scene`, with `env` and in the GitHub Actions environment if given.
-#[expect(clippy::expect_used, reason = "test helper")]
 fn bencher_run_in_scene(
+    stand_in: StandIn,
+    scene: Scene,
+    github: Option<&GitHub>,
+    env: &[(&str, &str)],
+    args: &[&str],
+) -> Run {
+    bencher_in_scene(stand_in, scene, github, env, &["run"], args)
+}
+
+/// Run the `bencher` subcommand with `args` against the stand-in set to `scene`, with `env` and in the GitHub Actions environment if given.
+#[expect(clippy::expect_used, reason = "test helper")]
+fn bencher_in_scene(
     stand_in: StandIn,
     mut scene: Scene,
     github: Option<&GitHub>,
     env: &[(&str, &str)],
+    subcommand: &[&str],
     args: &[&str],
 ) -> Run {
     let listener = TcpListener::bind("127.0.0.1:0").expect("Failed to bind a free port");
@@ -432,7 +460,8 @@ fn bencher_run_in_scene(
     command
         .env_clear()
         .envs(env.iter().copied())
-        .args(["run", "--host", &format!("http://{addr}")])
+        .args(subcommand)
+        .args(["--host", &format!("http://{addr}")])
         .args(args);
     if let Some(github) = github {
         std::fs::write(&event_path, github.event.to_string()).expect("Failed to write the event");
@@ -686,6 +715,13 @@ fn respond(request: &Request, stand_in: StandIn, scene: &mut Scene) -> (&'static
     {
         return (OK, report.to_string());
     }
+    if method == "GET"
+        && path
+            .strip_prefix("/v0/projects/")
+            .is_some_and(|project| !project.contains('/'))
+    {
+        return respond_project(scene);
+    }
     match (method, path) {
         ("GET", VERSION_PATH) => match version {
             VersionRead::Current => (
@@ -697,19 +733,12 @@ fn respond(request: &Request, stand_in: StandIn, scene: &mut Scene) -> (&'static
             },
             VersionRead::ServerError => error(SERVER_ERROR, "Internal Server Error"),
         },
-        ("GET", "/v0/projects/project") => (
-            OK,
-            json_report()
-                .get("project")
-                .map(ToString::to_string)
-                .unwrap_or_default(),
-        ),
         ("GET", REPORT_PATH) => (OK, json_report().to_string()),
         ("GET", CONSOLE_PATH) => (
             OK,
             serde_json::json!({ "url": "http://localhost:3000" }).to_string(),
         ),
-        ("POST", "/v0/run") => {
+        ("POST", "/v0/run" | "/v0/projects/project/reports") => {
             let mut report = json_report();
             if let Some(report) = report.as_object_mut() {
                 if let Some(license) = &scene.run_license {
@@ -756,6 +785,36 @@ fn respond_job(job_read: JobRead) -> Option<(&'static str, String)> {
         },
         JobRead::NotFound => return None,
     })
+}
+
+/// A project, read once `project_failures` server errors are spent.
+fn respond_project(scene: &mut Scene) -> (&'static str, String) {
+    let error = |status, message| {
+        (
+            status,
+            serde_json::json!({ "request_id": "request", "message": message }).to_string(),
+        )
+    };
+    if scene.project_failures > 0 {
+        scene.project_failures -= 1;
+        return error("500 Internal Server Error", "Internal Server Error");
+    }
+    let mut project = json_report().get("project").cloned().unwrap_or_default();
+    let fields = project.as_object_mut();
+    match (scene.project, fields) {
+        (ProjectRead::Version(version), Some(fields)) => {
+            fields.insert("bmf_version".to_owned(), version.into());
+            (OK, project.to_string())
+        },
+        (ProjectRead::NoVersion, Some(fields)) => {
+            fields.remove("bmf_version");
+            (OK, project.to_string())
+        },
+        (ProjectRead::NotFound | ProjectRead::Version(_) | ProjectRead::NoVersion, _) => {
+            error("404 Not Found", "Not Found")
+        },
+        (ProjectRead::Forbidden, _) => error(FORBIDDEN, "Forbidden"),
+    }
 }
 
 /// The GitHub API: check runs, the pull request, and its comments.
@@ -1619,13 +1678,12 @@ fn detach_asks_the_server_to_post_in_place_of_a_dispatch() {
 
 // Kills a run that starts the check, resolves the project to name it, names the report in it,
 // completes it, or writes a job summary. The stand-in is the run's GitHub API too, so every
-// GitHub request is one of its calls.
+// GitHub request is one of its calls. The one read of the project is its BMF version's.
 #[test]
 fn detach_posts_nothing_to_github() {
     for github in [pull_request(GitHubApi::StandIn), push(GitHubApi::StandIn)] {
         let run = post(JobRead::GitHub(POST_PENDING), &github, &[]);
         run.assert_success();
-        // The client reads the version again before each request to a server of another version.
         let calls: Vec<_> = run
             .calls()
             .into_iter()
@@ -1634,6 +1692,7 @@ fn detach_posts_nothing_to_github() {
         assert_eq!(
             calls,
             [
+                ("GET", "/v0/projects/project"),
                 ("POST", "/v0/run"),
                 ("GET", JOB_PATH),
                 ("GET", CONSOLE_PATH)
@@ -1824,7 +1883,8 @@ fn a_pending_post_says_when_it_posts() {
     assert_eq!(run.stderr(), "");
 }
 
-// Kills a dry run that drops `github` from its echo, or that calls more than the version check.
+// Kills a dry run that drops `github` from its echo, or that calls more than the version check
+// and the read of the project's BMF version.
 #[test]
 fn a_dry_run_echoes_the_post() {
     let run = post(
@@ -1833,7 +1893,10 @@ fn a_dry_run_echoes_the_post() {
         &["--dry-run"],
     );
     run.assert_success();
-    assert_eq!(run.calls(), [("GET", VERSION_PATH)]);
+    assert_eq!(
+        run.calls(),
+        [("GET", VERSION_PATH), ("GET", "/v0/projects/project")]
+    );
     let stdout = run.stdout();
     let (_, echo) = stdout.split_once(ECHO).unwrap();
     let echo: serde_json::Value = serde_json::Deserializer::from_str(echo)

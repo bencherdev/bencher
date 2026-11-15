@@ -92,7 +92,7 @@ const STAND_IN_CODE: &str = "bencher_code_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh";
 const STAND_IN_ACCESS: &str = "bencher_oauth_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh";
 const STAND_IN_REFRESH: &str = "bencher_refresh_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh";
 /// Bencher Metric Format results for a keyless run.
-const RESULTS: &str = r#"{"bench": {"latency": {"value": 1.0}}}"#;
+const RESULTS: &str = r#"{"bench": [{"measures": {"latency": {"value": 1.0}}}]}"#;
 /// A self-signed certificate for `127.0.0.1`, for a stand-in that listens with TLS.
 const STAND_IN_CERT: &str = "-----BEGIN CERTIFICATE-----
 MIIBjjCCATSgAwIBAgIUbNu/T43clnUujZa6rDHNcDnUuQQwCgYIKoZIzj0EAwIw
