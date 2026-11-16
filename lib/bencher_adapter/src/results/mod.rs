@@ -248,6 +248,7 @@ mod test_results_array {
             (Adapter::HttpGatling, "http/gatling/maven_spread.txt"),
             (Adapter::HttpHey, "http/hey/fast.txt"),
             (Adapter::GrpcGhz, "grpc/ghz/ok_summary.txt"),
+            (Adapter::StorageFio, "storage/fio/randread.json"),
         ] {
             let results = std::fs::read_to_string(format!("./tool_output/{suffix}"))
                 .expect("Failed to read test file");

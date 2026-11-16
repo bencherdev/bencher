@@ -109,7 +109,7 @@ pub(crate) fn v0_parser(adapter: Adapter) -> Option<V0Parser> {
         Adapter::RustBench | Adapter::RustBenchText => AdapterRustBench::parse,
         Adapter::RustCriterion | Adapter::RustCriterionText => AdapterRustCriterion::parse,
         // The version 0 tree reads no structured Rust, Catch2, or Go output, no Vitest 5 report,
-        // no asv results file, no benchmark-ips export, no Divan, tinybench, Deno, or mitata
+        // no asv results file, no benchmark-ips export, no Divan, tinybench, Deno, mitata, or fio
         // output, and no HTTP load tool.
         Adapter::RustBenchJson
         | Adapter::RustCriterionJson
@@ -144,7 +144,10 @@ pub(crate) fn v0_parser(adapter: Adapter) -> Option<V0Parser> {
         | Adapter::HttpHey
         | Adapter::GrpcGhz
         | Adapter::GrpcGhzJson
-        | Adapter::GrpcGhzText => return None,
+        | Adapter::GrpcGhzText
+        | Adapter::StorageFio
+        | Adapter::StorageFioJson
+        | Adapter::StorageFioText => return None,
         Adapter::RustIai => AdapterRustIai::parse,
         Adapter::RustGungraun => AdapterRustGungraun::parse,
         Adapter::RustGungraunStdout => AdapterRustGungraunStdout::parse,

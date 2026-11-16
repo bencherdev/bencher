@@ -53,6 +53,10 @@ use crate::{
             shell::hyperfine::{
                 AdapterShellHyperfine1, AdapterShellHyperfine2, AdapterShellHyperfineV1,
             },
+            storage::{
+                fio::AdapterStorageFio, fio_json::AdapterStorageFioJson,
+                fio_text::AdapterStorageFioText,
+            },
         },
         json::v1::AdapterJsonV1,
     },
@@ -77,6 +81,7 @@ pub mod ruby;
 mod runs;
 pub mod rust;
 pub mod shell;
+pub mod storage;
 
 use magic::AdapterMagicV1;
 
@@ -158,6 +163,9 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::GrpcGhz => AdapterGrpcGhz::parse(input, settings),
         Adapter::GrpcGhzJson => AdapterGrpcGhzJson::parse(input, settings),
         Adapter::GrpcGhzText => AdapterGrpcGhzText::parse(input, settings),
+        Adapter::StorageFio => AdapterStorageFio::parse(input, settings),
+        Adapter::StorageFioJson => AdapterStorageFioJson::parse(input, settings),
+        Adapter::StorageFioText => AdapterStorageFioText::parse(input, settings),
         Adapter::JsonV0 => convert_v0(adapter, input, settings),
     }
 }
@@ -178,7 +186,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 75] = [
+    const ADAPTERS: [Adapter; 78] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -254,6 +262,9 @@ mod test_bmf_v1 {
         Adapter::GrpcGhz,
         Adapter::GrpcGhzJson,
         Adapter::GrpcGhzText,
+        Adapter::StorageFio,
+        Adapter::StorageFioJson,
+        Adapter::StorageFioText,
     ];
 
     const LANGUAGES: [Adapter; 10] = [
