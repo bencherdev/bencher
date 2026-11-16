@@ -561,7 +561,9 @@ const SingleSignOn = (props: { organization: JsonOrganization }) => {
 						class="ui-button"
 						data-variant="secondary"
 						data-size="sm"
-						href="mailto:enterprise@bencher.dev"
+						href="https://calendly.com/bencher/demo"
+						target="_blank"
+						rel="noreferrer"
 					>
 						Contact us
 					</a>

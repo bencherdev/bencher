@@ -622,7 +622,7 @@ describe("single sign-on", () => {
 		await expect.element(box()).toHaveTextContent("Available on Enterprise");
 		await expect
 			.element(box().getByRole("link", { name: "Contact us" }))
-			.toHaveAttribute("href", "mailto:enterprise@bencher.dev");
+			.toHaveAttribute("href", "https://calendly.com/bencher/demo");
 	});
 
 	// Kills a page that draws from the reader's bootstrap, which carries no
