@@ -110,7 +110,7 @@ async fn usage_self_hosted_license_counts_benchmark_series() {
     let license = sign_license(org.uuid, 5, now, term_end);
     server.license_org_with(&user, &org, &license).await;
     let project = server
-        .create_project(&user, &org, "Usage License Project")
+        .create_v0_project(&user, &org, "Usage License Project")
         .await;
     let (status, body) = post_series(&server, &user, &project, 3).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");

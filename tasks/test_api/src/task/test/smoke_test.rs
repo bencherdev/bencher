@@ -14,7 +14,7 @@ use bencher_json::{
     BENCHER_API_PORT, BmfVersion, DEV_BENCHER_API_URL, DEV_BENCHER_REGISTRY_URL, JsonApiVersion,
     JsonProject, JsonReport, JsonReportIterationCounts, LOCALHOST_BENCHER_API_URL,
     LOCALHOST_BENCHER_REGISTRY_URL, PROD_BENCHER_API_URL, PROD_BENCHER_REGISTRY_URL,
-    TEST_BENCHER_API_URL, TEST_BENCHER_REGISTRY_URL, Url, project::report::ParseOutcome,
+    TEST_BENCHER_API_URL, TEST_BENCHER_REGISTRY_URL, Url, UserKey, project::report::ParseOutcome,
 };
 
 use crate::{
@@ -25,8 +25,8 @@ use crate::{
         test::{
             examples::Examples,
             seed_test::{
-                BENCHER_CMD, BRANCH_ARG, BRANCH_SLUG, CLI_DIR, HOST_ARG, KEY_ARG, PROJECT_ARG,
-                PROJECT_SLUG, SeedTest, TESTBED_ARG, TESTBED_SLUG,
+                BENCHER_CMD, BRANCH_ARG, BRANCH_SLUG, CLI_DIR, HOST_ARG, KEY_ARG, ORG_SLUG,
+                PROJECT_ARG, SeedTest, TESTBED_ARG, TESTBED_SLUG,
             },
         },
     },
@@ -36,6 +36,9 @@ use crate::{
     parser::TaskOci,
     task::plus::{oci::Oci, runner},
 };
+
+const SMOKE_PROJECT_NAME: &str = "The Smoke Test";
+const SMOKE_PROJECT_SLUG: &str = "the-smoke-test";
 
 #[derive(Debug)]
 pub struct SmokeTest {
@@ -311,13 +314,51 @@ fn test(
         examples.exec()?;
     }
 
-    move_project_to_bmf_v1(&seed_test, &readers)?;
-    send_bmf_v1_report(&seed_test, &readers)?;
-    send_mock_v1_report(&seed_test, &readers)
+    bmf_versions(&seed_test, &readers)
 }
 
-// The dev deploy leaves a BMF v1 project to look at in the new console.
-fn move_project_to_bmf_v1(seed_test: &SeedTest, readers: &Readers) -> anyhow::Result<()> {
+// A project made at BMF version 1, which a server admin moves down to version 0 for the
+// version 0 run, and its editor moves back up for the version 1 runs.
+fn bmf_versions(seed_test: &SeedTest, readers: &Readers) -> anyhow::Result<()> {
+    create_smoke_project(seed_test, readers)?;
+    update_bmf_version(seed_test, &readers.admin.key, BmfVersion::V0)?;
+    send_mock_v0_report(seed_test, readers)?;
+    update_bmf_version(seed_test, &readers.user.key, BmfVersion::V1)?;
+    send_bmf_v1_report(seed_test, readers)?;
+    send_mock_v1_report(seed_test, readers)
+}
+
+fn create_smoke_project(seed_test: &SeedTest, readers: &Readers) -> anyhow::Result<()> {
+    let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+    cmd.args([
+        "project",
+        "create",
+        HOST_ARG,
+        seed_test.url.as_ref(),
+        KEY_ARG,
+        readers.user.key.as_ref(),
+        "--name",
+        SMOKE_PROJECT_NAME,
+        "--slug",
+        SMOKE_PROJECT_SLUG,
+        ORG_SLUG,
+    ])
+    .current_dir(CLI_DIR);
+    let assert = cmd.assert().success();
+    let project: JsonProject = serde_json::from_slice(&assert.get_output().stdout)?;
+    anyhow::ensure!(
+        project.bmf_version == BmfVersion::V1,
+        "Project {SMOKE_PROJECT_SLUG} was created at BMF version {}, not 1",
+        project.bmf_version
+    );
+    Ok(())
+}
+
+fn update_bmf_version(
+    seed_test: &SeedTest,
+    key: &UserKey,
+    bmf_version: BmfVersion,
+) -> anyhow::Result<()> {
     let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
     cmd.args([
         "project",
@@ -325,18 +366,44 @@ fn move_project_to_bmf_v1(seed_test: &SeedTest, readers: &Readers) -> anyhow::Re
         HOST_ARG,
         seed_test.url.as_ref(),
         KEY_ARG,
-        readers.admin.key.as_ref(),
+        key.as_ref(),
         "--bmf-version",
-        "1",
-        PROJECT_SLUG,
+        &bmf_version.to_string(),
+        SMOKE_PROJECT_SLUG,
     ])
     .current_dir(CLI_DIR);
     let assert = cmd.assert().success();
     let project: JsonProject = serde_json::from_slice(&assert.get_output().stdout)?;
     anyhow::ensure!(
-        project.bmf_version == BmfVersion::V1,
-        "Project {PROJECT_SLUG} is on BMF version {} after moving it to 1",
+        project.bmf_version == bmf_version,
+        "Project {SMOKE_PROJECT_SLUG} is on BMF version {} after moving it to {bmf_version}",
         project.bmf_version
+    );
+    Ok(())
+}
+
+// `bencher mock --bmf-version 0` writes the metric triple for each benchmark's `latency`.
+fn send_mock_v0_report(seed_test: &SeedTest, readers: &Readers) -> anyhow::Result<()> {
+    let report = send_mock_report(seed_test, readers, &["--bmf-version", "0"])?;
+    anyhow::ensure!(
+        report.bmf_version == Some(BmfVersion::V0)
+            && report.parse_outcome == Some(ParseOutcome::Parsed)
+            && report.warnings.is_none(),
+        "Mock report on {SMOKE_PROJECT_SLUG} was read at BMF version {:?} with parse outcome {:?} and warnings {:?}",
+        report.bmf_version,
+        report.parse_outcome,
+        report.warnings
+    );
+    let metrics = metric_names(&report);
+    let mock_metrics = (0..5)
+        .flat_map(|c| {
+            ["value", "lower_value", "upper_value"]
+                .map(|metric| format!("bencher::mock_{c} {{}} latency {metric}"))
+        })
+        .collect::<BTreeSet<_>>();
+    anyhow::ensure!(
+        metrics == mock_metrics,
+        "Mock report on {SMOKE_PROJECT_SLUG} holds {metrics:#?}, not {mock_metrics:#?}"
     );
     Ok(())
 }
@@ -350,7 +417,7 @@ fn send_bmf_v1_report(seed_test: &SeedTest, readers: &Readers) -> anyhow::Result
         KEY_ARG,
         readers.user.key.as_ref(),
         PROJECT_ARG,
-        PROJECT_SLUG,
+        SMOKE_PROJECT_SLUG,
         BRANCH_ARG,
         BRANCH_SLUG,
         TESTBED_ARG,
@@ -367,17 +434,17 @@ fn send_bmf_v1_report(seed_test: &SeedTest, readers: &Readers) -> anyhow::Result
     let report: JsonReport = serde_json::from_slice(&assert.get_output().stdout)?;
     anyhow::ensure!(
         report.bmf_version == Some(BmfVersion::V1),
-        "Report on {PROJECT_SLUG} was read at BMF version {:?}, not 1",
+        "Report on {SMOKE_PROJECT_SLUG} was read at BMF version {:?}, not 1",
         report.bmf_version
     );
     anyhow::ensure!(
         report.parse_outcome == Some(ParseOutcome::Parsed),
-        "Report on {PROJECT_SLUG} has parse outcome {:?}, not parsed",
+        "Report on {SMOKE_PROJECT_SLUG} has parse outcome {:?}, not parsed",
         report.parse_outcome
     );
     anyhow::ensure!(
         report.warnings.is_none(),
-        "Report on {PROJECT_SLUG} has warnings {:?}",
+        "Report on {SMOKE_PROJECT_SLUG} has warnings {:?}",
         report.warnings
     );
     let metrics = report
@@ -403,7 +470,7 @@ fn send_bmf_v1_report(seed_test: &SeedTest, readers: &Readers) -> anyhow::Result
     let payload_metrics = BTreeSet::from(BMF_V1_METRICS.map(String::from));
     anyhow::ensure!(
         metrics == payload_metrics,
-        "Report on {PROJECT_SLUG} holds {metrics:#?}, not the payload's {payload_metrics:#?}"
+        "Report on {SMOKE_PROJECT_SLUG} holds {metrics:#?}, not the payload's {payload_metrics:#?}"
     );
     let payload_counts = vec![JsonReportIterationCounts {
         benchmarks: 4,
@@ -412,7 +479,7 @@ fn send_bmf_v1_report(seed_test: &SeedTest, readers: &Readers) -> anyhow::Result
     }];
     anyhow::ensure!(
         report.counts.results == payload_counts,
-        "Report on {PROJECT_SLUG} counts {:?}, not the payload's {payload_counts:?}",
+        "Report on {SMOKE_PROJECT_SLUG} counts {:?}, not the payload's {payload_counts:?}",
         report.counts.results
     );
     Ok(())
@@ -420,6 +487,32 @@ fn send_bmf_v1_report(seed_test: &SeedTest, readers: &Readers) -> anyhow::Result
 
 // `bencher mock` writes BMF version 1 by default: one `value` for each benchmark's `latency`.
 fn send_mock_v1_report(seed_test: &SeedTest, readers: &Readers) -> anyhow::Result<()> {
+    let report = send_mock_report(seed_test, readers, &[])?;
+    anyhow::ensure!(
+        report.bmf_version == Some(BmfVersion::V1)
+            && report.parse_outcome == Some(ParseOutcome::Parsed)
+            && report.warnings.is_none(),
+        "Mock report on {SMOKE_PROJECT_SLUG} was read at BMF version {:?} with parse outcome {:?} and warnings {:?}",
+        report.bmf_version,
+        report.parse_outcome,
+        report.warnings
+    );
+    let metrics = metric_names(&report);
+    let mock_metrics = (0..5)
+        .map(|c| format!("bencher::mock_{c} {{}} latency value"))
+        .collect::<BTreeSet<_>>();
+    anyhow::ensure!(
+        metrics == mock_metrics,
+        "Mock report on {SMOKE_PROJECT_SLUG} holds {metrics:#?}, not {mock_metrics:#?}"
+    );
+    Ok(())
+}
+
+fn send_mock_report(
+    seed_test: &SeedTest,
+    readers: &Readers,
+    mock_args: &[&str],
+) -> anyhow::Result<JsonReport> {
     let bencher_cmd = assert_cmd::Command::cargo_bin(BENCHER_CMD)?
         .get_program()
         .to_string_lossy()
@@ -432,7 +525,7 @@ fn send_mock_v1_report(seed_test: &SeedTest, readers: &Readers) -> anyhow::Resul
         KEY_ARG,
         readers.user.key.as_ref(),
         PROJECT_ARG,
-        PROJECT_SLUG,
+        SMOKE_PROJECT_SLUG,
         BRANCH_ARG,
         BRANCH_SLUG,
         TESTBED_ARG,
@@ -443,19 +536,14 @@ fn send_mock_v1_report(seed_test: &SeedTest, readers: &Readers) -> anyhow::Resul
         &bencher_cmd,
         "mock",
     ])
+    .args(mock_args)
     .current_dir(CLI_DIR);
     let assert = cmd.assert().success();
-    let report: JsonReport = serde_json::from_slice(&assert.get_output().stdout)?;
-    anyhow::ensure!(
-        report.bmf_version == Some(BmfVersion::V1)
-            && report.parse_outcome == Some(ParseOutcome::Parsed)
-            && report.warnings.is_none(),
-        "Mock report on {PROJECT_SLUG} was read at BMF version {:?} with parse outcome {:?} and warnings {:?}",
-        report.bmf_version,
-        report.parse_outcome,
-        report.warnings
-    );
-    let metrics = report
+    Ok(serde_json::from_slice(&assert.get_output().stdout)?)
+}
+
+fn metric_names(report: &JsonReport) -> BTreeSet<String> {
+    report
         .results
         .iter()
         .flatten()
@@ -473,15 +561,7 @@ fn send_mock_v1_report(seed_test: &SeedTest, readers: &Readers) -> anyhow::Resul
                 })
             })
         })
-        .collect::<BTreeSet<_>>();
-    let mock_metrics = (0..5)
-        .map(|c| format!("bencher::mock_{c} {{}} latency value"))
-        .collect::<BTreeSet<_>>();
-    anyhow::ensure!(
-        metrics == mock_metrics,
-        "Mock report on {PROJECT_SLUG} holds {metrics:#?}, not {mock_metrics:#?}"
-    );
-    Ok(())
+        .collect()
 }
 
 const BMF_V1_REPORT: &str = r#"{

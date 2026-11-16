@@ -1,8 +1,8 @@
 use bencher_json::{
-    DateTime, Email, EmailChangeSecret, InviteSecret, JsonNewOrganization, JsonNewProject,
-    JsonNewUserKey, JsonOrganization, JsonProject, JsonUserKeyCreated, Jwt, OrganizationSlug,
-    OrganizationUuid, ProjectSlug, ProjectUuid, ResourceName, SessionMethod, SessionToken, UserKey,
-    UserName, UserSlug, UserUuid, organization::member::OrganizationRole,
+    BmfVersion, DateTime, Email, EmailChangeSecret, InviteSecret, JsonNewOrganization,
+    JsonNewProject, JsonNewUserKey, JsonOrganization, JsonProject, JsonUserKeyCreated, Jwt,
+    OrganizationSlug, OrganizationUuid, ProjectSlug, ProjectUuid, ResourceName, SessionMethod,
+    SessionToken, UserKey, UserName, UserSlug, UserUuid, organization::member::OrganizationRole,
 };
 #[cfg(feature = "plus")]
 use bencher_json::{JsonProjectKeyCreated, ProjectKey};
@@ -25,7 +25,7 @@ use bencher_schema::{
     schema,
 };
 use bencher_token::Claims;
-use diesel::RunQueryDsl as _;
+use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use jsonwebtoken::Header;
 use reqwest::{
     StatusCode,
@@ -358,6 +358,23 @@ impl TestServer {
             name: project.name,
             slug: project.slug,
         }
+    }
+
+    /// Create a new project in the given organization and set it to BMF version 0,
+    /// as a project made before version 1 became the default.
+    #[expect(clippy::expect_used, reason = "test helper for project creation")]
+    pub async fn create_v0_project(
+        &self,
+        user: &TestUser,
+        org: &TestOrg,
+        name: &str,
+    ) -> TestProject {
+        let project = self.create_project(user, org, name).await;
+        diesel::update(schema::project::table.filter(schema::project::uuid.eq(project.uuid)))
+            .set(schema::project::bmf_version.eq(BmfVersion::V0))
+            .execute(&mut self.db_conn())
+            .expect("Failed to set the project to BMF version 0");
+        project
     }
 
     #[cfg(feature = "plus")]
