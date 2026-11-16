@@ -12374,7 +12374,10 @@
           "shell_hyperfine_v1",
           "shell_hyperfine_v2",
           "dart",
-          "dart_benchmark_harness"
+          "dart_benchmark_harness",
+          "http_k6",
+          "http_k6_json",
+          "http_k6_json_summary"
         ]
       },
       "AlertStatus": {

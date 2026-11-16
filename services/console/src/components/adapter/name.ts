@@ -37,6 +37,10 @@ export const adapterName = (adapter: Adapter): string => {
 		case Adapter.GoBenchJson:
 		case Adapter.GoBenchText:
 			return "go test -bench";
+		case Adapter.HttpK6:
+		case Adapter.HttpK6Json:
+		case Adapter.HttpK6JsonSummary:
+			return "k6";
 		case Adapter.JavaJmh:
 			return "Java Microbenchmark Harness (JMH)";
 		case Adapter.CSharpDotNet:
@@ -101,6 +105,10 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 		case Adapter.GoBenchJson:
 		case Adapter.GoBenchText:
 			return `bencher run${host} "go test -bench ."`;
+		case Adapter.HttpK6:
+		case Adapter.HttpK6Json:
+		case Adapter.HttpK6JsonSummary:
+			return `bencher run${host} --file summary.json "k6 run --quiet --new-machine-readable-summary --summary-export summary.json script.js"`;
 		case Adapter.JavaJmh:
 			return `bencher run${host} --file results.json "java -jar benchmarks.jar -rf json -rff results.json"`;
 		case Adapter.CSharpDotNet:
@@ -216,6 +224,10 @@ const adapterFragment = (adapter: Adapter) => {
 			return "_%EF%B8%8F-shell-hyperfine";
 		case Adapter.DartBenchmarkHarness:
 			return "-dart-benchmark_harness";
+		case Adapter.HttpK6:
+		case Adapter.HttpK6Json:
+		case Adapter.HttpK6JsonSummary:
+			return "-http-k6";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:
