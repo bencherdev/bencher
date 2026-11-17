@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = []
 client = ["dep:regex-lite"]
-server = ["dep:hex", "dep:rand", "dep:regex", "dep:sha2", "dep:subtle"]
+server = ["dep:hex", "dep:jiff", "dep:rand", "dep:regex", "dep:sha2", "dep:subtle"]
 schema = ["dep:schemars", "ordered-float/schemars"]
 db = ["dep:diesel"]
 plus = ["chrono/clock"]
@@ -37,6 +37,7 @@ gix-hash.workspace = true
 git-validate.workspace = true
 hex = { workspace = true, optional = true }
 icu_properties.workspace = true
+jiff = { workspace = true, optional = true }
 ordered-float = { workspace = true, features = ["serde"] }
 rand = { workspace = true, optional = true }
 regex = { workspace = true, optional = true }

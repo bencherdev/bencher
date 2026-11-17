@@ -3,13 +3,23 @@ import Button from "@bencherdev/ui/Button";
 import Dialog from "@bencherdev/ui/Dialog";
 import Heading from "@bencherdev/ui/Heading";
 import Icon from "@bencherdev/ui/Icon";
+import Segmented from "@bencherdev/ui/Segmented";
+import Selector from "@bencherdev/ui/Selector";
 import Skeleton from "@bencherdev/ui/Skeleton";
 import TextInput from "@bencherdev/ui/TextInput";
 import { useNavigate, useParams } from "@solidjs/router";
 import { useQueryClient } from "@tanstack/solid-query";
-import { Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import {
+	For,
+	Show,
+	createEffect,
+	createMemo,
+	createSignal,
+	on,
+} from "solid-js";
 import type { JsonUser } from "../../types/bencher";
 import { useAccount } from "../account/context";
+import { clockOf, timeZonesWith } from "../account/digest";
 import Frame from "../account/Frame";
 import {
 	type Draft,
@@ -26,10 +36,16 @@ import { userQuery } from "../queries";
 import { useQueryResult } from "../query";
 
 const FIELDS: readonly Field[] = ["name", "slug", "email"];
+const DIGESTS = [
+	{ value: "daily", label: "Daily" },
+	{ value: "never", label: "Never" },
+] as const;
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 /**
- * The reader's name, slug, and email, and a link to any legacy tokens; to a
- * server admin, any user's, with their Admin and Locked switches.
+ * The reader's name, slug, email, time zone, and alert digest, and a link to
+ * any legacy tokens; to a server admin, any user's, with their Admin and Locked
+ * switches.
  */
 const Profile = () => {
 	const { api, reader, keepUser } = useAccount();
@@ -141,6 +157,7 @@ const ProfileForm = (props: {
 	);
 
 	const problems = createMemo(() => problemsOf(draft()));
+	const timeZones = createMemo(() => timeZonesWith(saved().time_zone));
 	const patch = createMemo(() => patchOf(saved(), draft()));
 	const edit = (change: Partial<Draft>) => {
 		setDraft((current) => ({ ...current, ...change }));
@@ -275,6 +292,66 @@ const ProfileForm = (props: {
 					{field("name", "Name", { autocomplete: "name" })}
 					{field("slug", "Slug", { class: "mono", autocomplete: "off" })}
 					{field("email", "Email", { type: "email", autocomplete: "email" })}
+					<div class="formrow">
+						<div class="fl">
+							<label for="f-time_zone">Time zone</label>
+						</div>
+						<div class="field">
+							<Selector
+								id="f-time_zone"
+								onChange={(event) =>
+									edit({ time_zone: event.currentTarget.value })
+								}
+							>
+								<For each={timeZones()}>
+									{(zone) => (
+										// Selector sets its value before its options exist.
+										<option value={zone} selected={zone === draft().time_zone}>
+											{zone}
+										</option>
+									)}
+								</For>
+							</Selector>
+						</div>
+					</div>
+					<div class="formrow">
+						<div class="fl">
+							<span id="l-digest">Alert digest</span>
+						</div>
+						<div class="field">
+							<Segmented
+								name="digest"
+								aria-labelledby="l-digest"
+								options={DIGESTS}
+								value={draft().digest}
+								onChange={(digest) => edit({ digest })}
+							/>
+						</div>
+					</div>
+					<div class="formrow">
+						<div class="fl">
+							<label for="f-digest_hour">Digest hour</label>
+						</div>
+						<div class="field">
+							<Selector
+								id="f-digest_hour"
+								onChange={(event) =>
+									edit({ digest_hour: Number(event.currentTarget.value) })
+								}
+							>
+								<For each={HOURS}>
+									{(hour) => (
+										<option
+											value={hour}
+											selected={hour === draft().digest_hour}
+										>
+											{clockOf(hour)}
+										</option>
+									)}
+								</For>
+							</Selector>
+						</div>
+					</div>
 				</div>
 				<div
 					class="setcard-foot"

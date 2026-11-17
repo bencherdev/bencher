@@ -50,6 +50,8 @@ use slog::Drain as _;
 
 const MINUTE: i64 = 60;
 const DAY: i64 = 24 * 60 * MINUTE;
+/// 2026-01-15T23:30:00Z
+const HALF_PAST_23: i64 = 1_768_519_800;
 const SAME_ORIGIN: (&str, &str) = ("Sec-Fetch-Site", "same-origin");
 const CROSS_SITE: (&str, &str) = ("Sec-Fetch-Site", "cross-site");
 const RELAY_SECRET: &str = "a-relay-secret-for-tests";
@@ -967,6 +969,73 @@ async fn new_account_is_made_only_at_proof() {
     assert!(!user.new);
     assert_eq!(admin_notices(&log), 1);
     assert_eq!(users(&server), 2);
+}
+
+// A sign-up from the console takes the browser's time zone, sent with the code or the link that
+// makes the account, and the digest goes out daily at the hour the user signed up there. A zone
+// the server does not know, or none, is UTC and never refuses the sign-up. An account that
+// exists keeps its zone.
+// Kills a zone dropped on the way to the account, an hour from another zone, a mark other than the
+// account's birth, and a refused sign-up.
+#[tokio::test]
+async fn sign_up_takes_the_browsers_time_zone() {
+    let clock = TestClock::new();
+    clock.set(DateTime::try_from(HALF_PAST_23).expect("Invalid time"), 0);
+    let (server, log) = test_server(TestServerOptions {
+        clock: Some(clock.clock()),
+        ..TestServerOptions::default()
+    })
+    .await;
+
+    for (email, by_link, time_zone, stored, hour) in [
+        (
+            "kolkata@example.com",
+            false,
+            Some("Asia/Kolkata"),
+            "Asia/Kolkata",
+            5,
+        ),
+        (
+            "st.johns@example.com",
+            true,
+            Some("America/St_Johns"),
+            "America/St_Johns",
+            20,
+        ),
+        (
+            "paris@example.com",
+            false,
+            Some("europe/paris"),
+            "Europe/Paris",
+            0,
+        ),
+        (
+            "mars@example.com",
+            true,
+            Some("Mars/Olympus_Mons"),
+            "UTC",
+            23,
+        ),
+        ("empty@example.com", false, Some(""), "UTC", 23),
+        ("none@example.com", true, None, "UTC", 23),
+    ] {
+        let user = prove_in(&server, &log, email, by_link, time_zone).await;
+        assert_eq!(user["time_zone"], stored, "{email}");
+        assert_eq!(user["digest"], "daily", "{email}");
+        assert_eq!(user["digest_hour"], hour, "{email}");
+        assert_eq!(digest_through(&server, email), HALF_PAST_23, "{email}");
+    }
+
+    let user = prove_in(
+        &server,
+        &log,
+        "kolkata@example.com",
+        false,
+        Some("America/New_York"),
+    )
+    .await;
+    assert_eq!(user["time_zone"], "Asia/Kolkata");
+    assert_eq!(user["digest_hour"], 5);
 }
 
 // An invite, a claim, a plan, and an app's request to connect ride from the start to the proof,
@@ -2283,6 +2352,51 @@ async fn prove_with(
     let pending = pending_cookie(resp.headers()).expect("No pending cookie");
     let (code, _link) = log.sign_in();
     signed_in(server, redeem_code(server, Some(&pending), &code).await).await
+}
+
+/// A whole sign-in for `email` from the console, proven by its code or its link with the browser's
+/// `time_zone`, returning the user it signs in to.
+async fn prove_in(
+    server: &TestServer,
+    log: &LogCapture,
+    email: &str,
+    by_link: bool,
+    time_zone: Option<&str>,
+) -> serde_json::Value {
+    let pending = start(server, email, None).await;
+    let (code, link) = log.sign_in();
+    let (path, user, mut body) = if by_link {
+        (
+            "/v0/auth/link",
+            "/signed_in/user",
+            json!({"secret": link.as_ref(), "confirm": true}),
+        )
+    } else {
+        ("/v0/auth/code", "/user", json!({"code": code.as_ref()}))
+    };
+    if let Some(time_zone) = time_zone
+        && let Some(body) = body.as_object_mut()
+    {
+        body.insert("time_zone".to_owned(), time_zone.into());
+    }
+    let resp = send_json(server, path, Some(&pending), &[SAME_ORIGIN], &body).await;
+    assert_eq!(resp.status(), StatusCode::OK, "{body}");
+    let json: serde_json::Value = resp.json().await.expect("Invalid answer");
+    json.pointer(user).cloned().expect("No user")
+}
+
+/// The end of the last window the user's digest sent.
+fn digest_through(server: &TestServer, email: &str) -> i64 {
+    #[derive(diesel::QueryableByName)]
+    struct Mark {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        digest_through: i64,
+    }
+    diesel::sql_query("SELECT digest_through FROM user WHERE email = ?")
+        .bind::<diesel::sql_types::Text, _>(email)
+        .get_result::<Mark>(&mut server.db_conn())
+        .expect("Failed to read the digest mark")
+        .digest_through
 }
 
 async fn resend(server: &TestServer, pending: &str) -> reqwest::Response {

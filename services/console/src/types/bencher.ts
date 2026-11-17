@@ -68,6 +68,9 @@ export type GracePeriod = number;
 
 export type HeartbeatTimeout = number;
 
+/** An hour of the day, from 0 to 23. */
+export type Hour = number;
+
 /**
  * An OCI image digest in the format `algorithm:hex`.
  * 
@@ -681,6 +684,14 @@ export type TestbedNameId = Uuid | Slug | string;
 
 /** An testbed UUID or slug. */
 export type TestbedResourceId = Uuid | Slug;
+
+/**
+ * An IANA time zone, such as `America/New_York`.
+ * 
+ * The server knows a name only if its time zone database does, and keeps it as that database
+ * spells it. A client passes any name that is not empty and leaves the check to the server.
+ */
+export type TimeZone = string;
 
 export type UserKey = string;
 
@@ -2984,6 +2995,8 @@ export interface JsonProved {
 export interface JsonProviderFinish {
 	code: Secret;
 	state: ProviderState;
+	/** The browser's IANA time zone, for an account the sign-in makes. */
+	time_zone?: TimeZone;
 }
 
 /**
@@ -3000,11 +3013,33 @@ export interface JsonProviderInbox {
 	wait?: number;
 }
 
+/** How often a user gets the alert digest: the email that lists their new alerts. */
+export enum AlertDigest {
+	/** Each day at the user's digest hour. */
+	Daily = "daily",
+	Never = "never",
+}
+
 export interface JsonUser {
 	uuid: Uuid;
 	name: UserName;
 	slug: Slug;
 	email: Email;
+	/**
+	 * The user's IANA time zone, which their alert digest hour is in.
+	 * Optional for backwards compatibility with older servers.
+	 */
+	time_zone?: TimeZone;
+	/**
+	 * How often the user gets the alert digest.
+	 * Optional for backwards compatibility with older servers.
+	 */
+	digest?: AlertDigest;
+	/**
+	 * The hour of the day, in the user's time zone, that their alert digest goes out.
+	 * Optional for backwards compatibility with older servers.
+	 */
+	digest_hour?: Hour;
 	admin: boolean;
 	locked: boolean;
 	/**
@@ -3169,6 +3204,8 @@ export interface JsonSignInAs {
 /** Sign in with the code from the email, in the browser that asked for it. */
 export interface JsonSignInCode {
 	code: SignInCode;
+	/** The browser's IANA time zone, for an account the sign-in makes. */
+	time_zone?: TimeZone;
 }
 
 /**
@@ -3188,6 +3225,8 @@ export interface JsonSignInLink {
 	secret: LinkSecret;
 	/** Sign in this browser, though it did not ask for the link. */
 	confirm?: boolean;
+	/** The browser's IANA time zone, for an account the sign-in makes. */
+	time_zone?: TimeZone;
 }
 
 export interface JsonToken {
@@ -3301,6 +3340,12 @@ export interface JsonUpdateUser {
 	 * A server admin's change to another user's email takes effect at once.
 	 */
 	email?: Email;
+	/** The new IANA time zone for the user, such as `America/New_York`. */
+	time_zone?: TimeZone;
+	/** How often the user gets the alert digest. */
+	digest?: AlertDigest;
+	/** The new hour of the day, from 0 to 23 in the user's time zone, for their alert digest. */
+	digest_hour?: Hour;
 	/**
 	 * Update whether the user is an admin.
 	 * Must be an admin to update this field.

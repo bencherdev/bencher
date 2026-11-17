@@ -45,9 +45,9 @@ pub async fn auth_code_post(
     let log = &rqctx.log;
     let context = rqctx.context();
     admit(log, context, &rqctx.request)?;
-    let JsonSignInCode { code } = body.into_inner();
+    let JsonSignInCode { code, time_zone } = body.into_inner();
     let binding = binding(context, &rqctx.request).ok_or_else(ended)?;
-    let presented = Presented::new(context, &rqctx.request);
+    let presented = Presented::new(context, &rqctx.request, time_zone);
     let now = context.clock.now();
 
     let proof = write_transaction!(context, |conn| {
