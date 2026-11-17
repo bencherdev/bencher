@@ -437,6 +437,50 @@ async fn members_invite_invalid_email() {
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
 
+// PATCH and DELETE /v0/organizations/{organization}/members/{user} - a role change or a removal
+// that fails on a conflict names the member by UUID, and its body holds neither their email nor
+// their digest settings.
+// Kills an error that shows a Leader the member's whole user row.
+#[tokio::test]
+async fn a_member_conflict_names_the_member_by_uuid() {
+    let server = TestServer::new().await;
+    let leader = server.signup("Leader", "conflictleader@example.com").await;
+    let org = server.create_org(&leader, "Conflict Org").await;
+    let member = server.signup("Member", "conflictmember@example.com").await;
+    join(&server, &leader, &org, &member).await;
+    // A role write that fails as a broken constraint would.
+    diesel::connection::SimpleConnection::batch_execute(
+        &mut server.db_conn(),
+        "CREATE TRIGGER refuse_role_update BEFORE UPDATE ON organization_role \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;
+         CREATE TRIGGER refuse_role_delete BEFORE DELETE ON organization_role \
+             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    )
+    .expect("Failed to refuse role writes");
+
+    let org_slug: &str = org.slug.as_ref();
+    let path = format!("/v0/organizations/{}/members/{}", org_slug, member.uuid);
+    let resp = server
+        .client
+        .patch(server.api_url(&path))
+        .headers(server.fresh_session(&leader))
+        .json(&serde_json::json!({"role": "leader"}))
+        .send()
+        .await
+        .expect("Request failed");
+    let changed = (resp.status(), resp.text().await.expect("No body"));
+    let removed = removal_with_body(&server, &leader, &org, &member).await;
+
+    for (status, body) in [changed, removed] {
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert!(body.contains(&member.uuid.to_string()), "{body}");
+        let email: &str = member.email.as_ref();
+        for leak in [email, "digest", "time_zone"] {
+            assert!(!body.contains(leak), "{leak} in {body}");
+        }
+    }
+}
+
 #[expect(clippy::expect_used, reason = "test helper listing members")]
 async fn member_uuids(server: &TestServer, user: &TestUser, org: &TestOrg) -> Vec<UserUuid> {
     let org_slug: &str = org.slug.as_ref();

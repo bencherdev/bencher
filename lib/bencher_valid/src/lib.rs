@@ -16,6 +16,7 @@ mod date_time;
 mod email;
 mod error;
 mod git_hash;
+mod hour;
 #[cfg(feature = "plus")]
 mod image_digest;
 mod index;
@@ -32,6 +33,7 @@ mod resource_name;
 mod search;
 mod secret;
 mod slug;
+mod time_zone;
 mod units;
 mod url;
 mod user_name;
@@ -50,6 +52,7 @@ pub use commit_title::CommitTitle;
 pub use date_time::{DateTime, DateTimeMillis};
 pub use email::{Email, EmailHash};
 pub use error::ValidError;
+pub use hour::Hour;
 pub use index::Index;
 pub use jwt::Jwt;
 pub use keys::{
@@ -88,6 +91,7 @@ pub use resource_id::{IntoResourceId, ResourceId};
 pub use resource_name::ResourceName;
 pub use search::Search;
 pub use secret::Secret;
+pub use time_zone::TimeZone;
 pub use units::{BYTES, DECIBELS, NANOSECONDS, PERCENTAGE, SECONDS, Units};
 pub use user_name::UserName;
 

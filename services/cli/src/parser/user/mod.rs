@@ -1,4 +1,4 @@
-use bencher_json::{Email, UserName, UserResourceId, UserSlug};
+use bencher_json::{Email, Hour, TimeZone, UserName, UserResourceId, UserSlug};
 use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::parser::{CliBackend, CliPagination};
@@ -68,6 +68,15 @@ pub struct CliUserUpdate {
     /// User email
     #[clap(long)]
     pub email: Option<Email>,
+    /// User IANA time zone, such as `America/New_York`
+    #[clap(long)]
+    pub time_zone: Option<TimeZone>,
+    /// How often the user gets the alert digest
+    #[clap(value_enum, long)]
+    pub digest: Option<CliAlertDigest>,
+    /// Hour of the day, from 0 to 23 in the user's time zone, for the alert digest
+    #[clap(long)]
+    pub digest_hour: Option<Hour>,
     /// User is admin
     #[clap(long)]
     pub admin: Option<bool>,
@@ -77,4 +86,13 @@ pub struct CliUserUpdate {
 
     #[clap(flatten)]
     pub backend: CliBackend,
+}
+
+#[derive(ValueEnum, Debug, Clone, Copy)]
+#[clap(rename_all = "snake_case")]
+pub enum CliAlertDigest {
+    /// Each day at the digest hour
+    Daily,
+    /// Never
+    Never,
 }

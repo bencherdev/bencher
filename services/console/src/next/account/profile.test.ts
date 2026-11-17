@@ -1,10 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { patchOf, problemsOf } from "./profile";
+import { type Draft, patchOf, problemsOf } from "./profile";
 
-const SAVED = {
+const SAVED: Draft = {
 	name: "Muriel Bagge",
 	slug: "muriel-bagge",
 	email: "muriel@nowhere.example",
+	time_zone: "UTC",
+	digest: "daily",
+	digest_hour: 0,
 };
 
 describe("patchOf", () => {
@@ -22,6 +25,18 @@ describe("patchOf", () => {
 		expect(
 			patchOf(SAVED, { ...SAVED, name: " Muriel Bagge " }),
 		).toBeUndefined();
+	});
+
+	// Kills a digest setting the reader changed that never reaches the patch.
+	test("holds the time zone and the digest the reader changed", () => {
+		expect(
+			patchOf(SAVED, {
+				...SAVED,
+				time_zone: "Asia/Kolkata",
+				digest: "never",
+				digest_hour: 7,
+			}),
+		).toEqual({ time_zone: "Asia/Kolkata", digest: "never", digest_hour: 7 });
 	});
 });
 

@@ -31,7 +31,7 @@ import {
 	readPending,
 } from "./pending";
 import { signalProved } from "./proved";
-import { type Answer, ask } from "./request";
+import { type Answer, ask, browserTimeZone } from "./request";
 import SignInAs from "./SignInAs";
 import { loadTurnstile, turnstileToken } from "./turnstile";
 
@@ -151,7 +151,11 @@ const InboxApp = (props: {
 		});
 	};
 	const effects: InboxEffects = {
-		prove: (code) => ask<JsonSignedIn>("POST", "/v0/auth/code", { code }),
+		prove: (code) =>
+			ask<JsonSignedIn>("POST", "/v0/auth/code", {
+				code,
+				time_zone: browserTimeZone(),
+			}),
 		resend: async () => {
 			const check = await verified();
 			if ("refused" in check) {
@@ -221,6 +225,7 @@ const LinkApp = (props: { secret: string; pending: Pending | undefined }) => {
 		ask<JsonSignInAs>("POST", "/v0/auth/link", {
 			secret: props.secret,
 			confirm,
+			time_zone: browserTimeZone(),
 		}).then((answer) => {
 			if (answer.ok) {
 				if (answer.data.signed_in) {
