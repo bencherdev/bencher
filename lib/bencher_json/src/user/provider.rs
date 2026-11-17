@@ -1,8 +1,11 @@
-use bencher_valid::{DateTime, Email, InviteSecret, NonEmpty, PlanLevel, ProviderState, Secret};
+use bencher_valid::{
+    DateTime, Email, InviteSecret, NonEmpty, PlanLevel, ProviderState, Secret, TimeZone,
+};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::sign_in::browser_time_zone;
 use crate::{JsonSignedIn, OAuthAuthorizationUuid, OrganizationUuid, SessionMethod};
 
 /// A provider a reader signs in with.
@@ -62,6 +65,13 @@ pub struct JsonProviderStart {
 pub struct JsonProviderFinish {
     pub code: Secret,
     pub state: ProviderState,
+    /// The browser's IANA time zone, for an account the sign-in makes.
+    #[serde(
+        default,
+        deserialize_with = "browser_time_zone",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub time_zone: Option<TimeZone>,
 }
 
 /// What a provider's sign-in did: signed in, or, for a provider account pinned to no one whose

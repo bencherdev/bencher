@@ -1586,6 +1586,7 @@ dependencies = [
  "gix-hash",
  "hex",
  "icu_properties",
+ "jiff",
  "ordered-float",
  "pretty_assertions",
  "rand 0.10.4",
@@ -4911,6 +4912,7 @@ checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb",
  "jiff-tzdb-platform",
  "log",
  "portable-atomic",

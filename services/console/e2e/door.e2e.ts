@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
+import type { JsonSignedIn } from "../src/types/bencher";
 import { keepPending } from "../src/next/auth/pending";
 import { invite } from "./api";
 import { axeInBothThemes } from "./axe";
@@ -246,6 +247,46 @@ test.describe("signed out", () => {
 			slug: expect.any(String),
 			name: expect.any(String),
 		});
+	});
+
+	// Kills a sign up that drops the browser's time zone, or sets the digest
+	// hour in some other zone.
+	test("a sign up takes the browser's time zone and the hour it signed up there", async ({
+		newContext,
+	}) => {
+		const page = await (
+			await newContext({ storageState: signedOut, timezoneId: "Asia/Kolkata" })
+		).newPage();
+		const email = newEmail();
+		await page.goto("/auth/signup");
+		const { code } = await continueWithEmail(page, email);
+		// Read before the sign-in navigates away, which drops the body.
+		const answers: JsonSignedIn[] = [];
+		await page.route(`${RELAY}/v0/auth/code`, async (route) => {
+			const response = await route.fetch();
+			answers.push(await response.json());
+			await route.fulfill({ response });
+		});
+		await pasteCode(page, code);
+
+		await expect(page).toHaveURL(/\/console\/onboard\//);
+		const [{ user }] = answers as [JsonSignedIn];
+		// Chromium names this zone by its older link, Asia/Calcutta.
+		const zone = await page.evaluate(
+			() => Intl.DateTimeFormat().resolvedOptions().timeZone,
+		);
+		const hour = Number(
+			new Intl.DateTimeFormat("en-US", {
+				timeZone: zone,
+				hour: "numeric",
+				hourCycle: "h23",
+			}).format(new Date(user.created ?? "")),
+		);
+		expect([user.time_zone, user.digest, user.digest_hour]).toEqual([
+			zone,
+			"daily",
+			hour,
+		]);
 	});
 
 	// Kills a wrong code taken, or not said.

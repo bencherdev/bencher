@@ -20,7 +20,7 @@ import {
 	takeStarted,
 } from "./pending";
 import { signalProved, takeFreshWindow } from "./proved";
-import { ask } from "./request";
+import { ask, browserTimeZone } from "./request";
 
 const NAMES: Record<Provider, string> = { github: "GitHub", google: "Google" };
 
@@ -80,6 +80,7 @@ const Callback = (props: {
 		ask<JsonProviderSignIn>("POST", `/v0/auth/providers/${provider}/finish`, {
 			code,
 			state,
+			time_zone: browserTimeZone(),
 		}).then((answer) => {
 			if (!answer.ok) {
 				setRefused(providerFailure(answer.refused));

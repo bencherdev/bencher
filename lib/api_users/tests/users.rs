@@ -8,8 +8,10 @@
 //! Integration tests for user CRUD endpoints.
 
 use bencher_api_tests::{TestServer, TestUser, helpers::seed_token, session_cookie};
-use bencher_json::{JsonUser, JsonUserKeyCreated, SessionToken, UserKey};
+use bencher_json::{DateTime, JsonUser, JsonUserKeyCreated, SessionToken, UserKey};
+use diesel::RunQueryDsl as _;
 use http::StatusCode;
+use serde_json::json;
 
 // GET /v0/users - admin can list all users
 #[tokio::test]
@@ -388,6 +390,217 @@ async fn users_lock_ends_their_sessions() {
         view_with_session(&server, &admin_session, &admin).await,
         StatusCode::OK
     );
+}
+
+// A user reads and changes their own time zone and digest, with a user API key and no fresh
+// sign-in; another user cannot change them, and a server admin can.
+// Kills settings that never reach the user or the database, and a change by anyone else.
+#[tokio::test]
+async fn digest_settings_are_the_users_own() {
+    let (server, admin, user) = setup_admin_and_user().await;
+    let other = server.signup("Other User", "digestother@example.com").await;
+
+    let json = user_json(&server, &user.token, &user).await;
+    let created: DateTime =
+        serde_json::from_value(json["created"].clone()).expect("Invalid created");
+    assert_settings(&json, "UTC", "daily", utc_hour(created));
+
+    let body = json!({"time_zone": "America/New_York", "digest": "never", "digest_hour": 7});
+    let (status, json) = patch_user_json(&server, &user.token, &user, &body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_settings(&json, "America/New_York", "never", 7);
+    let json = user_json(&server, &user.token, &user).await;
+    assert_settings(&json, "America/New_York", "never", 7);
+
+    let body = json!({"time_zone": "UTC", "digest": "daily", "digest_hour": 0});
+    let (status, _json) = patch_user_json(&server, &other.token, &user, &body).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let json = user_json(&server, &user.token, &user).await;
+    assert_settings(&json, "America/New_York", "never", 7);
+
+    let body = json!({"time_zone": "Asia/Kolkata", "digest": "daily", "digest_hour": 23});
+    let (status, json) = patch_user_json(&server, &admin.token, &user, &body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_settings(&json, "Asia/Kolkata", "daily", 23);
+    let json = user_json(&server, &user.token, &user).await;
+    assert_settings(&json, "Asia/Kolkata", "daily", 23);
+}
+
+// A time zone the server does not know, an hour outside the day, and a digest that is not a
+// choice are each refused, and change nothing.
+// Kills a setting stored without its check.
+#[tokio::test]
+async fn digest_settings_refuse_an_unknown_zone_or_hour() {
+    let (server, _admin, user) = setup_admin_and_user().await;
+    let json = user_json(&server, &user.token, &user).await;
+    let created: DateTime =
+        serde_json::from_value(json["created"].clone()).expect("Invalid created");
+
+    for body in [
+        json!({"time_zone": "Mars/Olympus_Mons"}),
+        json!({"time_zone": "Etc/Unknown"}),
+        json!({"time_zone": ""}),
+        json!({"digest_hour": 24}),
+        json!({"digest_hour": -1}),
+        json!({"digest": "weekly"}),
+        json!({"time_zone": "Asia/Kolkata", "digest_hour": 24}),
+    ] {
+        let (status, _json) = patch_user_json(&server, &user.token, &user, &body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    let json = user_json(&server, &user.token, &user).await;
+    assert_settings(&json, "UTC", "daily", utc_hour(created));
+}
+
+// A name the server knows in another case is stored as the time zone database spells it.
+#[tokio::test]
+async fn time_zone_is_stored_as_the_database_spells_it() {
+    let (server, _admin, user) = setup_admin_and_user().await;
+
+    let body = json!({"time_zone": "america/new_york"});
+    let (status, json) = patch_user_json(&server, &user.token, &user, &body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["time_zone"], "America/New_York");
+}
+
+// A digest that stays on or turns off keeps the end of the last window it sent: a change to the
+// time zone or the hour, `daily` to `never`, a digest or a lock sent again as it is, and a lock, by
+// the user or by a server admin.
+// Kills a settings change that skips alerts or lists them again, and a return to the digest read
+// from the request alone.
+#[tokio::test]
+async fn digest_settings_leave_the_digest_mark() {
+    let (server, admin, user) = setup_admin_and_user().await;
+    mark_digest(&server, &user);
+
+    for (bearer, body) in [
+        (
+            &user.token,
+            json!({"time_zone": "America/New_York", "digest_hour": 7}),
+        ),
+        (&user.token, json!({"digest": "daily"})),
+        (
+            &admin.token,
+            json!({"time_zone": "Asia/Kolkata", "digest_hour": 23}),
+        ),
+        (&user.token, json!({"digest": "never"})),
+        (&admin.token, json!({"digest": "never", "digest_hour": 5})),
+    ] {
+        let (status, _json) = patch_user_json(&server, bearer, &user, &body).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    for locked in [false, true, true] {
+        let body = json!({ "locked": locked });
+        let status = patch_user_in_session(&server, &admin, &user, &body).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    assert_eq!(digest_through(&server, &user), 1);
+}
+
+// Turning the digest back on, by the user or by a server admin, and unlocking a user start the
+// next window at the time of the change, so the first digest after a return lists only what is
+// new since.
+// Kills a return that lists every alert since the user left.
+#[tokio::test]
+async fn a_return_to_the_digest_moves_the_mark() {
+    const NOW: i64 = 1_789_344_000;
+    let server = TestServer::new_at(DateTime::try_from(NOW).expect("Invalid timestamp")).await;
+    let admin = server.signup("Admin User", "returnadmin@example.com").await;
+    let user = server.signup("Test User", "return@example.com").await;
+
+    for bearer in [&user.token, &admin.token] {
+        let body = json!({"digest": "never"});
+        let (status, _json) = patch_user_json(&server, &user.token, &user, &body).await;
+        assert_eq!(status, StatusCode::OK);
+        mark_digest(&server, &user);
+        let body = json!({"digest": "daily", "digest_hour": 9});
+        let (status, _json) = patch_user_json(&server, bearer, &user, &body).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(digest_through(&server, &user), NOW);
+    }
+
+    let body = json!({ "locked": true });
+    let status = patch_user_in_session(&server, &admin, &user, &body).await;
+    assert_eq!(status, StatusCode::OK);
+    mark_digest(&server, &user);
+    let body = json!({ "locked": false });
+    let status = patch_user_in_session(&server, &admin, &user, &body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(digest_through(&server, &user), NOW);
+}
+
+/// The hour of the day it is in UTC at `date_time`.
+fn utc_hour(date_time: DateTime) -> i64 {
+    date_time
+        .into_inner()
+        .format("%H")
+        .to_string()
+        .parse()
+        .expect("Invalid hour")
+}
+
+fn assert_settings(json: &serde_json::Value, time_zone: &str, digest: &str, digest_hour: i64) {
+    assert_eq!(json["time_zone"], time_zone, "{json}");
+    assert_eq!(json["digest"], digest, "{json}");
+    assert_eq!(json["digest_hour"], digest_hour, "{json}");
+}
+
+async fn user_json(server: &TestServer, bearer: &str, user: &TestUser) -> serde_json::Value {
+    let resp = server
+        .client
+        .get(server.api_url(&format!("/v0/users/{}", user.uuid)))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(bearer),
+        )
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::OK);
+    resp.json().await.expect("Failed to parse response")
+}
+
+async fn patch_user_json(
+    server: &TestServer,
+    bearer: &str,
+    user: &TestUser,
+    body: &serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let resp = server
+        .client
+        .patch(server.api_url(&format!("/v0/users/{}", user.uuid)))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(bearer),
+        )
+        .json(body)
+        .send()
+        .await
+        .expect("Request failed");
+    let status = resp.status();
+    (status, resp.json().await.unwrap_or_default())
+}
+
+fn digest_through(server: &TestServer, user: &TestUser) -> i64 {
+    #[derive(diesel::QueryableByName)]
+    struct Mark {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        digest_through: i64,
+    }
+    diesel::sql_query("SELECT digest_through FROM user WHERE uuid = ?")
+        .bind::<diesel::sql_types::Text, _>(user.uuid.to_string())
+        .get_result::<Mark>(&mut server.db_conn())
+        .expect("Failed to read the digest mark")
+        .digest_through
+}
+
+/// Set the end of `user`'s last digest window earlier than any time the server would write, so
+/// any write shows.
+fn mark_digest(server: &TestServer, user: &TestUser) {
+    diesel::sql_query("UPDATE user SET digest_through = 1 WHERE uuid = ?")
+        .bind::<diesel::sql_types::Text, _>(user.uuid.to_string())
+        .execute(&mut server.db_conn())
+        .expect("Failed to mark the digest");
 }
 
 /// The first user to sign up is the server admin; the second is not.

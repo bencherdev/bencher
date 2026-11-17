@@ -308,9 +308,10 @@ mod tests {
     fn record_use_writes_at_most_once_an_hour() {
         let mut conn = setup_test_db();
         conn.batch_execute(
-            "INSERT INTO user (id, uuid, name, slug, email, admin, locked, created, modified)
+            "INSERT INTO user (id, uuid, name, slug, email, time_zone, digest, digest_hour,
+                    digest_through, admin, locked, created, modified)
                 VALUES (1, '00000000-0000-4000-8000-000000000001', 'User', 'user',
-                    'user@example.com', 0, 0, 1700000000, 1700000000);
+                    'user@example.com', 'UTC', 0, 22, 1700000000, 0, 0, 1700000000, 1700000000);
             INSERT INTO token (id, uuid, user_id, name, jwt_hash, creation, expiration)
                 VALUES (1, '00000000-0000-4000-a000-000000000001', 1, 'Token',
                     '0000000000000000000000000000000000000000000000000000000000000000',

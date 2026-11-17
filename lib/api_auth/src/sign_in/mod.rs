@@ -3,7 +3,7 @@
 use bencher_endpoint::{Post, ResponseAccepted};
 use bencher_json::{
     BindingSecret, DateTime, Email, JsonSignInEmail, JsonSignedIn, OrganizationUuid, SessionMethod,
-    SessionToken, SignInRefusal, UserName,
+    SessionToken, SignInRefusal, TimeZone, UserName,
 };
 #[cfg(feature = "plus")]
 use bencher_json::{NonEmpty, SignInProvider};
@@ -468,15 +468,23 @@ fn support_url(context: &ApiContext) -> Option<url::Url> {
     None
 }
 
-/// What the browser presents at a sign-in: its device, and any session it is signed in to.
+/// What the browser presents at a sign-in: its device, its time zone, and any session it is signed
+/// in to.
 pub(crate) struct Presented<'a> {
     pub user_agent: Option<&'a str>,
+    /// For an account the sign-in makes.
+    pub time_zone: Option<TimeZone>,
     pub session: Option<SessionToken>,
 }
 
 impl<'a> Presented<'a> {
-    pub(crate) fn new(context: &ApiContext, request: &'a RequestInfo) -> Self {
+    pub(crate) fn new(
+        context: &ApiContext,
+        request: &'a RequestInfo,
+        time_zone: Option<TimeZone>,
+    ) -> Self {
         Self {
+            time_zone,
             user_agent: request
                 .headers()
                 .get(http::header::USER_AGENT)
@@ -561,8 +569,14 @@ fn prove(
         }
         (user, None)
     } else {
-        let (insert_user, user) =
-            InsertUser::sign_up(conn, UserName::from_email(email), None, email.clone())?;
+        let (insert_user, user) = InsertUser::sign_up(
+            conn,
+            UserName::from_email(email),
+            None,
+            email.clone(),
+            presented.time_zone.clone(),
+            now,
+        )?;
         (user, Some(insert_user))
     };
     let (invited, claimed) = join(conn, pending.invite_id, pending.claim, &user, now)?;

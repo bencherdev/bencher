@@ -33,7 +33,7 @@ fn get_admins(conn: &mut DbConnection) -> Result<JsonUsers, HttpError> {
         .load::<QueryUser>(conn)
         .map_err(resource_not_found_err!(User))?
         .into_iter()
-        .map(QueryUser::into_json)
+        .map(QueryUser::into_stats_json)
         .collect())
 }
 

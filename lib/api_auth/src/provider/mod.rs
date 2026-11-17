@@ -217,7 +217,11 @@ pub async fn auth_provider_finish_post(
     let ProviderParams { provider } = path_params.into_inner();
     admit(log, context, &rqctx.request)?;
     let client = Client::new(log, context, provider).await?;
-    let JsonProviderFinish { code, state } = body.into_inner();
+    let JsonProviderFinish {
+        code,
+        state,
+        time_zone,
+    } = body.into_inner();
     let cookie = ProviderCookie::new(&context.console_url);
     let binding = cookie.binding(rqctx.request.headers(), &context.relay);
     let now = context.clock.now();
@@ -252,7 +256,15 @@ pub async fn auth_provider_finish_post(
             if started.session_id.is_some() {
                 prove_again(context, fresh.as_ref(), &account).await
             } else {
-                link::link(log, context, &rqctx.request, account, started.context()).await
+                link::link(
+                    log,
+                    context,
+                    &rqctx.request,
+                    account,
+                    started.context(),
+                    time_zone,
+                )
+                .await
             }
         },
         Err(error) => {
