@@ -12,14 +12,15 @@ pub use bencher_valid::{
 };
 #[cfg(feature = "plus")]
 pub use bencher_valid::{
-    CardBrand, CardCvc, CardNumber, Cpu, Disk, Entitlements, ExpirationMonth, ExpirationYear,
-    GitHubAppSlug, GitHubInstallationId, GitHubInstallationPermission, GitHubRepositoryId,
-    GitHubRepositoryName, GracePeriod, ImageDigest, ImageReference, LastFour, LicensedPlanId,
-    Memory, MeteredPlanId, OAuthAccessToken, OAuthClientId, OAuthCode, OAuthCodeChallenge,
-    OAuthCodeHash, OAuthCodeVerifier, OAuthDevice, OAuthIssuer, OAuthMaxAge, OAuthNonce,
-    OAuthRedirectUri, OAuthRefreshToken, OAuthRequestState, OAuthResource, OAuthScope, OAuthScopes,
-    OAuthTokenHash, PkceVerifier, PlanLevel, PlanStatus, PollTimeout, ProviderAccountId,
-    ProviderNonce, ProviderState, ProviderStateHash, RunnerKey, RunnerKeyHash, Timeout,
+    CardBrand, CardCvc, CardNumber, CiId, Cpu, Disk, Entitlements, ExpirationMonth, ExpirationYear,
+    GitHubAppSlug, GitHubCheckRunId, GitHubInstallationId, GitHubInstallationPermission,
+    GitHubIssueNumber, GitHubRepositoryId, GitHubRepositoryName, GracePeriod, ImageDigest,
+    ImageReference, LastFour, LicensedPlanId, Memory, MeteredPlanId, OAuthAccessToken,
+    OAuthClientId, OAuthCode, OAuthCodeChallenge, OAuthCodeHash, OAuthCodeVerifier, OAuthDevice,
+    OAuthIssuer, OAuthMaxAge, OAuthNonce, OAuthRedirectUri, OAuthRefreshToken, OAuthRequestState,
+    OAuthResource, OAuthScope, OAuthScopes, OAuthTokenHash, PkceVerifier, PlanLevel, PlanStatus,
+    PollTimeout, ProviderAccountId, ProviderNonce, ProviderState, ProviderStateHash, RunnerKey,
+    RunnerKeyHash, Timeout,
 };
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;

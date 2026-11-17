@@ -46,7 +46,7 @@ mod stats;
 #[cfg(feature = "plus")]
 pub use bencher_turnstile::Turnstile;
 #[cfg(feature = "plus")]
-pub use callbacks::Callbacks;
+pub use callbacks::{Callbacks, GitHubPosts};
 #[cfg(feature = "plus")]
 pub use commit_titles::CommitTitles;
 pub use database::{Database, DbConnection};
