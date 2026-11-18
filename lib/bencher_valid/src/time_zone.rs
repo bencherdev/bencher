@@ -87,6 +87,29 @@ impl TimeZone {
             .map_or_default(|timestamp| timestamp.to_zoned_datetime(zone).hour());
         Hour::of_clock(hour)
     }
+
+    /// The latest instant at or before `date_time` when the clocks here strike `hour`.
+    ///
+    /// An hour that the clocks skip strikes when they resume, and an hour that they repeat
+    /// strikes at its first pass.
+    pub fn struck(&self, hour: Hour, date_time: DateTime) -> Option<DateTime> {
+        let zone = known(&self.0).unwrap_or(jiff::tz::TimeZone::UTC);
+        let date_time = jiff::Timestamp::from_second(date_time.timestamp()).ok()?;
+        let hour = i8::try_from(u8::from(hour)).ok()?;
+        let struck_on = |date: jiff::civil::Date| {
+            zone.to_ambiguous_zoned_datetime(date.at(hour, 0, 0, 0))
+                .compatible()
+                .ok()
+                .map(|zoned| zoned.timestamp())
+        };
+        let today = date_time.to_zoned_datetime(zone.clone()).date();
+        // The hour of a date the zone skipped whole resolves past that date, so look one more back.
+        let struck = std::iter::successors(Some(today), |date| date.yesterday().ok())
+            .take(3)
+            .filter_map(struck_on)
+            .find(|struck| *struck <= date_time)?;
+        DateTime::try_from(struck.as_second()).ok()
+    }
 }
 
 /// The zone the bundled database has for `name`, in any case.
@@ -100,7 +123,7 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::TimeZone;
-    use crate::DateTime;
+    use crate::{DateTime, Hour};
 
     /// 2026-01-15T23:30:00Z, in winter north of the equator.
     const JANUARY: i64 = 1_768_519_800;
@@ -155,5 +178,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    // Samoa skipped 2011-12-30 whole, so at 10:00 on 2011-12-31 the latest noon is 2011-12-29's.
+    #[test]
+    fn struck_steps_back_over_a_skipped_date() {
+        let apia: TimeZone = "Pacific/Apia".parse().unwrap();
+        let wake = DateTime::try_from(1_325_275_200).unwrap();
+        assert_eq!(
+            apia.struck(Hour::try_from(12).unwrap(), wake),
+            Some(DateTime::try_from(1_325_196_000).unwrap()),
+        );
     }
 }
