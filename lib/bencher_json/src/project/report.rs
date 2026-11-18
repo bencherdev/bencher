@@ -368,6 +368,7 @@ const DART_BENCHMARK_HARNESS_INT: i32 = 111;
 const HTTP_K6_INT: i32 = 121;
 const HTTP_K6_JSON_INT: i32 = 1211;
 const HTTP_K6_JSON_SUMMARY_INT: i32 = 1212;
+const HTTP_WRK_INT: i32 = 122;
 
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -436,6 +437,7 @@ pub enum Adapter {
     HttpK6 = HTTP_K6_INT,
     HttpK6Json = HTTP_K6_JSON_INT,
     HttpK6JsonSummary = HTTP_K6_JSON_SUMMARY_INT,
+    HttpWrk = HTTP_WRK_INT,
 }
 
 impl Adapter {
@@ -499,7 +501,8 @@ impl Adapter {
             | Self::DartBenchmarkHarness
             | Self::HttpK6
             | Self::HttpK6Json
-            | Self::HttpK6JsonSummary => self,
+            | Self::HttpK6JsonSummary
+            | Self::HttpWrk => self,
         }
     }
 
@@ -585,6 +588,7 @@ impl fmt::Display for Adapter {
             Self::HttpK6 => write!(f, "http_k6"),
             Self::HttpK6Json => write!(f, "http_k6_json"),
             Self::HttpK6JsonSummary => write!(f, "http_k6_json_summary"),
+            Self::HttpWrk => write!(f, "http_wrk"),
         }
     }
 }
@@ -595,10 +599,10 @@ mod adapter {
         Adapter, C_SHARP_DOT_NET_INT, C_SHARP_INT, CPP_CATCH2_INT, CPP_CATCH2_TEXT_INT,
         CPP_CATCH2_XML_INT, CPP_GOOGLE_INT, CPP_INT, DART_BENCHMARK_HARNESS_INT, DART_INT,
         GO_BENCH_INT, GO_BENCH_JSON_INT, GO_BENCH_TEXT_INT, GO_INT, HTTP_K6_INT, HTTP_K6_JSON_INT,
-        HTTP_K6_JSON_SUMMARY_INT, JAVA_INT, JAVA_JMH_INT, JS_BENCHMARK_INT, JS_DENO_INT, JS_INT,
-        JS_MITATA_INT, JS_TIME_INT, JS_TINYBENCH_INT, JS_VITEST_INT, JS_VITEST_V1_INT,
-        JS_VITEST_V5_INT, JSON_INT, JSON_V0_INT, JSON_V1_INT, MAGIC_INT, PYTHON_ASV_INT,
-        PYTHON_ASV_JSON_INT, PYTHON_ASV_TEXT_INT, PYTHON_INT, PYTHON_PYTEST_INT,
+        HTTP_K6_JSON_SUMMARY_INT, HTTP_WRK_INT, JAVA_INT, JAVA_JMH_INT, JS_BENCHMARK_INT,
+        JS_DENO_INT, JS_INT, JS_MITATA_INT, JS_TIME_INT, JS_TINYBENCH_INT, JS_VITEST_INT,
+        JS_VITEST_V1_INT, JS_VITEST_V5_INT, JSON_INT, JSON_V0_INT, JSON_V1_INT, MAGIC_INT,
+        PYTHON_ASV_INT, PYTHON_ASV_JSON_INT, PYTHON_ASV_TEXT_INT, PYTHON_INT, PYTHON_PYTEST_INT,
         RUBY_BENCHMARK_INT, RUBY_BENCHMARK_IPS_INT, RUBY_INT, RUST_BENCH_INT, RUST_BENCH_JSON_INT,
         RUST_BENCH_TEXT_INT, RUST_CRITERION_INT, RUST_CRITERION_JSON_INT, RUST_CRITERION_TEXT_INT,
         RUST_DIVAN_INT, RUST_GUNGRAUN_INT, RUST_GUNGRAUN_JSON_INT, RUST_GUNGRAUN_STDOUT_INT,
@@ -677,6 +681,7 @@ mod adapter {
                 Self::HttpK6 => HTTP_K6_INT.to_sql(out),
                 Self::HttpK6Json => HTTP_K6_JSON_INT.to_sql(out),
                 Self::HttpK6JsonSummary => HTTP_K6_JSON_SUMMARY_INT.to_sql(out),
+                Self::HttpWrk => HTTP_WRK_INT.to_sql(out),
             }
         }
     }
@@ -743,6 +748,7 @@ mod adapter {
                 HTTP_K6_INT => Ok(Self::HttpK6),
                 HTTP_K6_JSON_INT => Ok(Self::HttpK6Json),
                 HTTP_K6_JSON_SUMMARY_INT => Ok(Self::HttpK6JsonSummary),
+                HTTP_WRK_INT => Ok(Self::HttpWrk),
                 value => Err(Box::new(AdapterError::Invalid(value))),
             }
         }
@@ -1367,7 +1373,7 @@ mod tests {
         assert_eq!(Iteration(7).to_string(), "7");
     }
 
-    const ADAPTERS: [Adapter; 55] = [
+    const ADAPTERS: [Adapter; 56] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -1423,6 +1429,7 @@ mod tests {
         Adapter::HttpK6,
         Adapter::HttpK6Json,
         Adapter::HttpK6JsonSummary,
+        Adapter::HttpWrk,
     ];
 
     // A new variant fails to compile here until it joins `ADAPTERS` above.
@@ -1482,7 +1489,8 @@ mod tests {
             | Adapter::DartBenchmarkHarness
             | Adapter::HttpK6
             | Adapter::HttpK6Json
-            | Adapter::HttpK6JsonSummary => true,
+            | Adapter::HttpK6JsonSummary
+            | Adapter::HttpWrk => true,
         }
     }
 
