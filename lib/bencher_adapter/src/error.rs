@@ -20,6 +20,8 @@ pub enum AdapterError {
     V1Only(Adapter),
     #[error("`{java_jmh}` reads JMH 1.19 or later, and these results are {0}", java_jmh = Adapter::JavaJmh)]
     JmhLookalike(JmhLookalike),
+    #[error("`{adapter}` read a run that failed: {reason}")]
+    FailedRun { adapter: Adapter, reason: String },
 }
 
 /// A JMH-shaped report that `java_jmh` refuses because no benchmark in it names its JMH version.

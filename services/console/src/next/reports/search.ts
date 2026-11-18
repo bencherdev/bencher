@@ -120,6 +120,7 @@ export const ADAPTERS: readonly AdapterName[] = [
 	"swift_benchmark",
 	"swift_benchmark_influx",
 	"swift_benchmark_text",
+	"web_lighthouse",
 ];
 
 const LISTED = new Set<string>(ADAPTERS);

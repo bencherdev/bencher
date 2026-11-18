@@ -129,6 +129,8 @@ export const adapterName = (adapter: Adapter): string => {
 		case Adapter.SwiftBenchmarkInflux:
 		case Adapter.SwiftBenchmarkText:
 			return "package-benchmark";
+		case Adapter.WebLighthouse:
+			return "Lighthouse";
 	}
 };
 
@@ -253,6 +255,8 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 		case Adapter.SwiftBenchmarkInflux:
 		case Adapter.SwiftBenchmarkText:
 			return `bencher run${host} "swift package benchmark --format influx --path stdout"`;
+		case Adapter.WebLighthouse:
+			return `bencher run${host} --file report.json "lighthouse http://localhost:8080/ --output json --output-path report.json"`;
 		// biome-ignore lint/complexity/noUselessSwitchCase: code as docs
 		case Adapter.Json:
 		// biome-ignore lint/complexity/noUselessSwitchCase: code as docs
@@ -396,6 +400,8 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-php-phpbench";
 		case Adapter.HaskellCriterion:
 			return "-haskell-criterion";
+		case Adapter.WebLighthouse:
+			return "-web-lighthouse";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:

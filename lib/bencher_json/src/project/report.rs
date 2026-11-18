@@ -403,6 +403,7 @@ const SWIFT_BENCHMARK_TEXT_INT: i32 = 1912;
 const KOTLIN_KOTLINX_INT: i32 = 171;
 const PHP_PHPBENCH_INT: i32 = 181;
 const HASKELL_CRITERION_INT: i32 = 201;
+const WEB_LIGHTHOUSE_INT: i32 = 161;
 
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -506,6 +507,7 @@ pub enum Adapter {
     KotlinKotlinx = KOTLIN_KOTLINX_INT,
     PhpPhpbench = PHP_PHPBENCH_INT,
     HaskellCriterion = HASKELL_CRITERION_INT,
+    WebLighthouse = WEB_LIGHTHOUSE_INT,
 }
 
 impl Adapter {
@@ -604,7 +606,8 @@ impl Adapter {
             | Self::SwiftBenchmarkText
             | Self::KotlinKotlinx
             | Self::PhpPhpbench
-            | Self::HaskellCriterion => self,
+            | Self::HaskellCriterion
+            | Self::WebLighthouse => self,
         }
     }
 
@@ -725,6 +728,7 @@ impl fmt::Display for Adapter {
             Self::KotlinKotlinx => write!(f, "kotlin_kotlinx"),
             Self::PhpPhpbench => write!(f, "php_phpbench"),
             Self::HaskellCriterion => write!(f, "haskell_criterion"),
+            Self::WebLighthouse => write!(f, "web_lighthouse"),
         }
     }
 }
@@ -751,7 +755,7 @@ mod adapter {
         RUST_GUNGRAUN_JSON_INT, RUST_GUNGRAUN_STDOUT_INT, RUST_IAI_INT, RUST_INT,
         SHELL_HYPERFINE_INT, SHELL_HYPERFINE_V1_INT, SHELL_HYPERFINE_V2_INT, SHELL_INT,
         STORAGE_FIO_INT, STORAGE_FIO_JSON_INT, STORAGE_FIO_TEXT_INT, SWIFT_BENCHMARK_INFLUX_INT,
-        SWIFT_BENCHMARK_INT, SWIFT_BENCHMARK_TEXT_INT,
+        SWIFT_BENCHMARK_INT, SWIFT_BENCHMARK_TEXT_INT, WEB_LIGHTHOUSE_INT,
     };
 
     #[derive(Debug, thiserror::Error)]
@@ -860,6 +864,7 @@ mod adapter {
                 Self::KotlinKotlinx => KOTLIN_KOTLINX_INT.to_sql(out),
                 Self::PhpPhpbench => PHP_PHPBENCH_INT.to_sql(out),
                 Self::HaskellCriterion => HASKELL_CRITERION_INT.to_sql(out),
+                Self::WebLighthouse => WEB_LIGHTHOUSE_INT.to_sql(out),
             }
         }
     }
@@ -961,6 +966,7 @@ mod adapter {
                 KOTLIN_KOTLINX_INT => Ok(Self::KotlinKotlinx),
                 PHP_PHPBENCH_INT => Ok(Self::PhpPhpbench),
                 HASKELL_CRITERION_INT => Ok(Self::HaskellCriterion),
+                WEB_LIGHTHOUSE_INT => Ok(Self::WebLighthouse),
                 value => Err(Box::new(AdapterError::Invalid(value))),
             }
         }
@@ -1585,7 +1591,7 @@ mod tests {
         assert_eq!(Iteration(7).to_string(), "7");
     }
 
-    const ADAPTERS: [Adapter; 90] = [
+    const ADAPTERS: [Adapter; 91] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -1676,6 +1682,7 @@ mod tests {
         Adapter::KotlinKotlinx,
         Adapter::PhpPhpbench,
         Adapter::HaskellCriterion,
+        Adapter::WebLighthouse,
     ];
 
     // A new variant fails to compile here until it joins `ADAPTERS` above.
@@ -1770,7 +1777,8 @@ mod tests {
             | Adapter::SwiftBenchmarkText
             | Adapter::KotlinKotlinx
             | Adapter::PhpPhpbench
-            | Adapter::HaskellCriterion => true,
+            | Adapter::HaskellCriterion
+            | Adapter::WebLighthouse => true,
         }
     }
 
