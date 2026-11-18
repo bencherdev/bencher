@@ -106,6 +106,7 @@ pub async fn send_asked(
         to_name: Some(query_user.name.clone().into()),
         to_email: new_email.to_string(),
         subject: Some(CONFIRM_SUBJECT.into()),
+        list_unsubscribe: None,
         body: Some(body),
     };
     send(log, context, link).await
@@ -169,6 +170,7 @@ fn notice(
         to_name: Some(query_user.name.clone().into()),
         to_email: to_email.to_string(),
         subject: Some(subject.into()),
+        list_unsubscribe: None,
         body: Some(body),
     }
 }

@@ -368,6 +368,7 @@ pub(crate) async fn email_invite(
         to_name: None,
         to_email: query_invite.email.to_string(),
         subject: Some(format!("Invitation to join {org_name}")),
+        list_unsubscribe: None,
         body: Some(body),
     };
     context

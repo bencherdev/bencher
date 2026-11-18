@@ -16,6 +16,8 @@ import { takeInvite } from "./inviteReturn";
 import Landing from "./Landing.astro";
 import NextHead from "./NextHead.astro";
 import Shortcut from "./Shortcut.astro";
+import UnsubscribeReturn from "./UnsubscribeReturn.astro";
+import { takeUnsubscribe } from "./unsubscribeReturn";
 
 const container = await AstroContainer.create();
 
@@ -330,6 +332,44 @@ describe("EmailReturn", () => {
 			expect(replaced, url).toEqual(["/auth/email"]);
 			expect(takeEmailChange(memory), url).toBe(secret);
 			expect(takeEmailChange(memory), url).toBeUndefined();
+		}
+	});
+});
+
+describe("UnsubscribeReturn", () => {
+	/** The unsubscribe page's first script, run on a page at `url`. */
+	const land = async (url: string) => {
+		const page = new Window().document;
+		page.body.innerHTML = await container.renderToString(UnsubscribeReturn);
+		const source = page.querySelector("script")?.textContent ?? "";
+		const { pathname, search, hash } = new URL(url);
+		const replaced: string[] = [];
+		const memory = {};
+		new Function("window", "location", "history", source)(
+			memory,
+			{ pathname, search, hash },
+			{
+				state: null,
+				replaceState: (_state: unknown, _title: string, to: string) =>
+					replaced.push(to),
+			},
+		);
+		return { replaced, memory };
+	};
+
+	// Kills an unsubscribe token left in the address for history, a report, or
+	// a later script to read; a page that drops the token, or keeps it once
+	// taken.
+	test("an unsubscribe token leaves the address at once, for the page alone", async () => {
+		for (const [url, token] of [
+			["https://bencher.dev/auth/unsubscribe#token=a.b.c", "a.b.c"],
+			["https://bencher.dev/auth/unsubscribe?token=a.b.c", undefined],
+			["https://bencher.dev/auth/unsubscribe", undefined],
+		] as const) {
+			const { replaced, memory } = await land(url);
+			expect(replaced, url).toEqual(["/auth/unsubscribe"]);
+			expect(takeUnsubscribe(memory), url).toBe(token);
+			expect(takeUnsubscribe(memory), url).toBeUndefined();
 		}
 	});
 });

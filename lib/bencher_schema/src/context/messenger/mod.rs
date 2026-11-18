@@ -3,9 +3,9 @@ mod email;
 mod message;
 
 use bencher_json::system::config::JsonSmtp;
-pub use body::{Body, Button, ButtonBody, Clipboard, NewUserBody, SignInBody};
 #[cfg(feature = "plus")]
-pub use body::{RunnerStatusBody, ServerStatsBody};
+pub use body::{AlertDigestBody, RunnerStatusBody, ServerStatsBody, list_unsubscribe_url};
+pub use body::{Body, Button, ButtonBody, Clipboard, NewUserBody, SignInBody};
 pub use email::Email;
 pub use message::Message;
 use slog::{Logger, info};

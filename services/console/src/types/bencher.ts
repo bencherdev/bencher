@@ -3582,6 +3582,11 @@ export enum SignInRefusal {
 	 * that asked for the change, which alone confirms it.
 	 */
 	EmailChangeElsewhere = "email_change_elsewhere",
+	/**
+	 * The alert digest's unsubscribe link is not valid: its token is not one, has expired, or
+	 * names a user who no longer exists.
+	 */
+	InvalidUnsubscribe = "invalid_unsubscribe",
 }
 
 export enum UpdateChannel {

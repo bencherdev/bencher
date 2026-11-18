@@ -370,6 +370,7 @@ impl Start {
             to_name: None,
             to_email: email.clone().into(),
             subject: Some(body.subject()),
+            list_unsubscribe: None,
             body: Some(Body::SignIn(body)),
         };
         context
