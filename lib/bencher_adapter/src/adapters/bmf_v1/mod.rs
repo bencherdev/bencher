@@ -13,7 +13,8 @@ use crate::{
             go::bench::{AdapterGoBenchJson, AdapterGoBenchText, AdapterGoBenchV1},
             http::{
                 k6::AdapterHttpK6, k6_json::AdapterHttpK6Json,
-                k6_json_summary::AdapterHttpK6JsonSummary, wrk::AdapterHttpWrk,
+                k6_json_summary::AdapterHttpK6JsonSummary, oha::AdapterHttpOha,
+                oha_json::AdapterHttpOhaJson, oha_text::AdapterHttpOhaText, wrk::AdapterHttpWrk,
             },
             java::jmh::AdapterJavaJmhV1,
             js::{
@@ -128,6 +129,9 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::HttpK6Json => AdapterHttpK6Json::parse(input, settings),
         Adapter::HttpK6JsonSummary => AdapterHttpK6JsonSummary::parse(input, settings),
         Adapter::HttpWrk => AdapterHttpWrk::parse(input, settings),
+        Adapter::HttpOha => AdapterHttpOha::parse(input, settings),
+        Adapter::HttpOhaJson => AdapterHttpOhaJson::parse(input, settings),
+        Adapter::HttpOhaText => AdapterHttpOhaText::parse(input, settings),
         Adapter::JsonV0 => convert_v0(adapter, input, settings),
     }
 }
@@ -148,7 +152,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 56] = [
+    const ADAPTERS: [Adapter; 59] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -205,6 +209,9 @@ mod test_bmf_v1 {
         Adapter::HttpK6Json,
         Adapter::HttpK6JsonSummary,
         Adapter::HttpWrk,
+        Adapter::HttpOha,
+        Adapter::HttpOhaJson,
+        Adapter::HttpOhaText,
     ];
 
     const LANGUAGES: [Adapter; 10] = [

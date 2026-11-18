@@ -12378,7 +12378,10 @@
           "http_k6",
           "http_k6_json",
           "http_k6_json_summary",
-          "http_wrk"
+          "http_wrk",
+          "http_oha",
+          "http_oha_json",
+          "http_oha_text"
         ]
       },
       "AlertStatus": {
