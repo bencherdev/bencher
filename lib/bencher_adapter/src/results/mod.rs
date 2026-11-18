@@ -250,6 +250,7 @@ mod test_results_array {
             (Adapter::GrpcGhz, "grpc/ghz/ok_summary.txt"),
             (Adapter::StorageFio, "storage/fio/randread.json"),
             (Adapter::NetworkIperf3, "network/iperf3/tcp.json"),
+            (Adapter::CppNanobench, "cpp/nanobench/bitcoin.json"),
         ] {
             let results = std::fs::read_to_string(format!("./tool_output/{suffix}"))
                 .expect("Failed to read test file");

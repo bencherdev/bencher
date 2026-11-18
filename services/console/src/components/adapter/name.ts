@@ -31,6 +31,10 @@ export const adapterName = (adapter: Adapter): string => {
 		case Adapter.CppCatch2Xml:
 		case Adapter.CppCatch2Text:
 			return "Catch2";
+		case Adapter.CppNanobench:
+		case Adapter.CppNanobenchJson:
+		case Adapter.CppNanobenchText:
+			return "nanobench";
 		case Adapter.DartBenchmarkHarness:
 			return "benchmark_harness";
 		case Adapter.GoBench:
@@ -137,6 +141,10 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 		case Adapter.CppCatch2Xml:
 		case Adapter.CppCatch2Text:
 			return `bencher run${host} "./benchmarks -r xml"`;
+		case Adapter.CppNanobench:
+		case Adapter.CppNanobenchJson:
+		case Adapter.CppNanobenchText:
+			return `bencher run${host} "./benchmarks"`;
 		case Adapter.DartBenchmarkHarness:
 			return `bencher run${host} --adapter dart_benchmark_harness "dart run benchmark/benchmark.dart"`;
 		case Adapter.GoBench:
@@ -262,6 +270,10 @@ const adapterFragment = (adapter: Adapter) => {
 		case Adapter.CppCatch2Xml:
 		case Adapter.CppCatch2Text:
 			return "-c-catch2";
+		case Adapter.CppNanobench:
+		case Adapter.CppNanobenchJson:
+		case Adapter.CppNanobenchText:
+			return "-c-nanobench";
 		case Adapter.GoBench:
 		case Adapter.GoBenchJson:
 		case Adapter.GoBenchText:
