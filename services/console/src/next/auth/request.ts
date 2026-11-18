@@ -22,6 +22,7 @@ const CODES: ReadonlySet<string> = new Set<RefusalCode>([
 	"email_change_expired",
 	"email_change_used",
 	"email_change_elsewhere",
+	"invalid_unsubscribe",
 ]);
 
 const TRIES_LEFT = "Bencher-Tries-Left";

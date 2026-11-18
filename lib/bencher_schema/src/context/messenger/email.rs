@@ -2,12 +2,18 @@ use std::{fmt, sync::Arc, time::Duration};
 
 use bencher_json::Secret;
 use bencher_json::system::config::JsonSmtp;
-use mail_send::{SmtpClientBuilder, mail_builder::MessageBuilder};
+use mail_send::{
+    SmtpClientBuilder,
+    mail_builder::{
+        MessageBuilder,
+        headers::{text::Text, url::URL},
+    },
+};
 use slog::Logger;
 use tokio::sync::Mutex;
 
-use super::Message;
 use super::body::FmtBody as _;
+use super::{Message, message::LIST_UNSUBSCRIBE_POST};
 
 pub const DEFAULT_SMTP_PORT: u16 = 587;
 /// How long a send waits on the SMTP server, its connection included, before it gives up.
@@ -131,6 +137,12 @@ impl Email {
 
         if let Some(subject) = message.subject {
             message_builder = message_builder.subject(subject);
+        }
+
+        if let Some(url) = message.list_unsubscribe {
+            message_builder = message_builder
+                .header("List-Unsubscribe", URL::new(String::from(url)))
+                .header("List-Unsubscribe-Post", Text::new(LIST_UNSUBSCRIBE_POST));
         }
 
         if let Some(body) = message.body {
@@ -356,6 +368,7 @@ mod tests {
             to_name: None,
             to_email: DELIVERED.to_owned(),
             subject: Some(format!("Subject {SECRET}")),
+            list_unsubscribe: None,
             body: Some(Body::Button(Box::new(ButtonBody {
                 title: SECRET.to_owned(),
                 preheader: String::new(),
@@ -459,6 +472,7 @@ mod tests {
             to_name: None,
             to_email: "ada@example.com".to_owned(),
             subject: Some("Subject".to_owned()),
+            list_unsubscribe: None,
             body: None,
         };
 
@@ -706,11 +720,49 @@ mod tests {
         }
     }
 
+    // A bulk email's unsubscribe link reaches the mail as both headers RFC 8058 asks for, and an
+    // email without one carries neither.
+    #[test]
+    fn list_unsubscribe_reaches_the_mail_as_both_headers() {
+        const URL: &str = "https://bencher.example/api/v0/auth/unsubscribe?token=a.b.c";
+        let email = Email::from(JsonSmtp {
+            hostname: "127.0.0.1".parse().unwrap(),
+            port: None,
+            insecure_host: None,
+            starttls: None,
+            username: "bencher".parse().unwrap(),
+            secret: "an-smtp-secret".parse().unwrap(),
+            from_name: "Bencher".parse().unwrap(),
+            from_email: "bencher@example.com".parse().unwrap(),
+        });
+        let written = |list_unsubscribe: Option<&str>| {
+            let mut message = message(DELIVERED);
+            message.list_unsubscribe = list_unsubscribe.map(|url| url.parse().unwrap());
+            email
+                .message_builder(&discard(), message)
+                .write_to_string()
+                .unwrap()
+        };
+
+        let bulk = written(Some(URL));
+        assert!(
+            bulk.contains(&format!("\r\nList-Unsubscribe: <{URL}>\r\n")),
+            "{bulk}"
+        );
+        assert!(
+            bulk.contains("\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n"),
+            "{bulk}"
+        );
+        let plain = written(None);
+        assert!(!plain.contains("List-Unsubscribe"), "{plain}");
+    }
+
     fn message(to_email: &str) -> Message {
         Message {
             to_name: None,
             to_email: to_email.to_owned(),
             subject: Some("Subject".to_owned()),
+            list_unsubscribe: None,
             body: None,
         }
     }

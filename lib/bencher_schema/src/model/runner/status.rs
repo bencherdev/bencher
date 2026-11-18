@@ -254,6 +254,7 @@ impl StatusChange {
                     to_name: Some(admin.name.clone().into()),
                     to_email: admin.email.clone().into(),
                     subject: Some(body.subject()),
+                    list_unsubscribe: None,
                     body: Some(Body::RunnerStatus(body)),
                 };
                 messenger.send(log, message);
