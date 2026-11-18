@@ -81,6 +81,7 @@ const CLI_ADAPTERS = new Set([
 	"rust_gungraun",
 	"shell_hyperfine",
 	"storage_fio",
+	"network_iperf3",
 ]);
 
 const COMMON = [
@@ -291,6 +292,7 @@ describe("thresholdSnippets", () => {
 			"success-ratio",
 			"responses-2xx",
 			"grpc-status-ok",
+			"bits-throughput",
 		])("guards %s from below", (measure) => {
 			const fast = line({ threads: 1 }, { measure });
 			const { simple } = thresholdSnippets(PLACE, fast, [fast]);
