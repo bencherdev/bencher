@@ -311,8 +311,9 @@ describe("the list", () => {
 });
 
 describe("New organization", () => {
-	// Kills a slug that does not follow the name, a Create allowed with no
-	// name or one over the API's limit, and a dialog that opens elsewhere.
+	// Kills a slug that does not follow the name the API makes it from, a slug
+	// for no name, a Create allowed with no name or one over the API's limit,
+	// and a dialog that opens elsewhere.
 	test("derives the slug from the name, and holds Create back until the name is good", async () => {
 		const { api } = consoleApi();
 		mount(api);
@@ -323,8 +324,15 @@ describe("New organization", () => {
 		await page.getByRole("textbox", { name: "Name" }).fill("Café Bagge!");
 		await expect.element(dialog()).toHaveTextContent("cafe-bagge");
 		await expect.element(create()).toBeEnabled();
+		await page.getByRole("textbox", { name: "Name" }).fill(" !!! ");
+		await expect.element(dialog()).toHaveTextContent("v9pa6j4m");
 		await page.getByRole("textbox", { name: "Name" }).fill("   ");
 		await expect.element(create()).toBeDisabled();
+		await expect
+			.poll(() =>
+				dialog().element().querySelector(".derived")?.textContent?.trim(),
+			)
+			.toBe("");
 		await page.getByRole("textbox", { name: "Name" }).fill("é".repeat(33));
 		await expect.element(dialog()).toHaveTextContent("66 of 64 bytes");
 		await expect.element(create()).toBeDisabled();

@@ -1,11 +1,11 @@
 use bencher_json::{
-    DateTime, JsonMeasure, JsonNewMeasure, MeasureNameId, MeasureSlug, NameId, ResourceName, Slug,
+    DateTime, JsonMeasure, JsonNewMeasure, MeasureNameId, MeasureSlug, NameId, ResourceName,
     project::measure::{
         JsonUpdateMeasure, MeasureUuid,
         built_in::{self, BuiltInMeasure},
     },
 };
-use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::HttpError;
 
 use crate::{
@@ -176,54 +176,12 @@ impl QueryMeasure {
             archived,
         }
     }
-
-    /// What `measure` names in the project, resolved as [`Self::get_or_create`] resolves it
-    /// but without creating anything, or `None` for a UUID the project does not hold.
-    pub fn identity(
-        conn: &mut DbConnection,
-        project_id: ProjectId,
-        measure: &MeasureNameId,
-    ) -> diesel::QueryResult<Option<MeasureIdentity>> {
-        let measure_id = Self::find_name_id(measure, |eq_name_id| {
-            schema::measure::table
-                .filter(schema::measure::project_id.eq(project_id))
-                .filter(eq_name_id)
-                .select(schema::measure::id)
-                .first::<MeasureId>(conn)
-        })
-        .optional()?;
-        if let Some(measure_id) = measure_id {
-            return Ok(Some(MeasureIdentity::Existing(measure_id)));
-        }
-        let Some(JsonNewMeasure { name, slug, .. }) = new_measure(measure) else {
-            return Ok(None);
-        };
-        Ok(Some(
-            match slug.or_else(|| Slug::new(&name).map(Into::into)) {
-                Some(slug) => MeasureIdentity::New(slug),
-                None => MeasureIdentity::Unslugged(name),
-            },
-        ))
-    }
 }
 
-/// What a measure name resolves to in a project: a measure it holds, or the measure it
-/// would create, by its slug, or by its name when the name makes no slug.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum MeasureIdentity {
-    Existing(MeasureId),
-    New(MeasureSlug),
-    Unslugged(ResourceName),
-}
-
-/// The measure a name that the project does not hold creates, or `None` for a UUID.
+/// The measure a name that the project does not hold creates, in `units` when it is not built
+/// in, else in the generic unit, or `None` for a UUID.
 ///
 /// A built-in measure is created whole, which also recreates a deleted default measure.
-fn new_measure(measure: &MeasureNameId) -> Option<JsonNewMeasure> {
-    new_measure_with_units(measure, None)
-}
-
-/// [`new_measure`], in `units` when the measure is not built in, else in the generic unit.
 fn new_measure_with_units(
     measure: &MeasureNameId,
     units: Option<&ResourceName>,

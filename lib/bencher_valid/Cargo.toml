@@ -20,6 +20,7 @@ test-clock = []
 wasm = [
     "client",
     "dep:console_error_panic_hook",
+    "dep:sha2",
     "dep:wasm-bindgen",
     "dep:serde_json",
     "chrono/wasmbind",

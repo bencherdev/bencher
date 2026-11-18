@@ -866,6 +866,119 @@ async fn reports_ingest_empty_variants() {
     }
 }
 
+// POST /v0/projects/{project}/reports - benchmarks whose long names share their first
+// 64 slug characters each get their own slug, which ends in a hash of the name
+#[tokio::test]
+async fn reports_long_benchmark_names_get_unique_slugs() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Test User", "reportlongnames@example.com")
+        .await;
+    let org = server.create_org(&user, "Report Long Names Org").await;
+    let project = server
+        .create_project(&user, &org, "Report Long Names Project")
+        .await;
+    let other_project = server
+        .create_project(&user, &org, "Report Long Names Other")
+        .await;
+
+    let names: Vec<String> = (1..=100)
+        .map(|i| {
+            format!(
+                "my_crate::module_000::submodule::another_level::nested_group::bench_fn_name_{i:04}"
+            )
+        })
+        .collect();
+    let truncated = names
+        .first()
+        .and_then(Slug::new)
+        .expect("Invalid benchmark name");
+    let prefix: String = truncated.as_ref().chars().take(55).chain(['-']).collect();
+    for name in &names {
+        assert!(name.len() > Slug::MAX_LEN, "{name}");
+        assert_eq!(Slug::new(name).as_ref(), Some(&truncated), "{name}");
+    }
+
+    let slugs = post_named_benchmarks(&server, &user.token, project.slug.as_ref(), &names).await;
+    assert_eq!(slugs.len(), names.len());
+    let unique: std::collections::HashSet<&String> = slugs.values().collect();
+    assert_eq!(
+        unique.len(),
+        names.len(),
+        "every benchmark has its own slug"
+    );
+    for (name, slug) in &slugs {
+        assert!(slug.parse::<Slug>().is_ok(), "{name}: {slug}");
+        assert_eq!(slug.len(), Slug::MAX_LEN, "{name}: {slug}");
+        assert!(slug.starts_with(&prefix), "{name}: {slug}");
+    }
+
+    let other_slugs = post_named_benchmarks(
+        &server,
+        &user.token,
+        other_project.slug.as_ref(),
+        names.get(..3).expect("Too few names"),
+    )
+    .await;
+    assert_eq!(other_slugs.len(), 3);
+    for (name, slug) in &other_slugs {
+        assert_eq!(slugs.get(name), Some(slug), "{name}");
+    }
+}
+
+/// Post one version 0 iteration of `names`, each with one latency, and return the slug of each
+/// new benchmark by name.
+async fn post_named_benchmarks(
+    server: &TestServer,
+    token: &str,
+    project_slug: &str,
+    names: &[String],
+) -> std::collections::HashMap<String, String> {
+    let results: serde_json::Map<String, serde_json::Value> = names
+        .iter()
+        .map(|name| {
+            (
+                name.clone(),
+                serde_json::json!({ "latency": { "value": 1.0 } }),
+            )
+        })
+        .collect();
+    let resp = server
+        .client
+        .post(server.api_url(&format!("/v0/projects/{}/reports", project_slug)))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(token),
+        )
+        .json(&serde_json::json!({
+            "branch": "main",
+            "testbed": "localhost",
+            "start_time": "2024-01-01T00:00:00Z",
+            "end_time": "2024-01-01T00:01:00Z",
+            "results": [serde_json::Value::Object(results).to_string()],
+            "bmf_version": 0
+        }))
+        .send()
+        .await
+        .expect("Request failed");
+    let status = resp.status();
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "{}",
+        resp.text().await.unwrap_or_default()
+    );
+
+    let project_id = get_project_id(server, project_slug);
+    schema::benchmark::table
+        .filter(schema::benchmark::project_id.eq(project_id))
+        .select((schema::benchmark::name, schema::benchmark::slug))
+        .load::<(String, String)>(&mut server.db_conn())
+        .expect("Failed to load benchmarks")
+        .into_iter()
+        .collect()
+}
+
 // POST /v0/projects/{project}/reports - a paid organization past its daily metrics
 // limit is refused, and is not told to buy the plan it already has
 #[cfg(feature = "plus")]
@@ -1789,6 +1902,47 @@ async fn reports_post_skips_a_measure_past_the_creation_ceiling() {
     );
 }
 
+// POST /v0/projects/{project}/reports - a listed measure the daily creation ceiling refuses is
+// skipped and warned of like any measure it refuses, whether the results hold the measure the
+// ceiling admitted or not
+//
+// Kills: a filter that drops a listed measure the ceiling refused without warning of it.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn reports_post_warns_of_a_listed_measure_past_the_creation_ceiling() {
+    let both = serde_json::json!({
+        "bench": { "first-new": { "value": 1.0 }, "second-new": { "value": 2.0 } }
+    });
+    let first = serde_json::json!({ "bench": { "first-new": { "value": 1.0 } } });
+    for (label, results, listed, kept) in [
+        (
+            "listedceiling",
+            both,
+            ["first-new", "second-new"],
+            vec![row("bench", "{}", "first-new", "value")],
+        ),
+        (
+            "unreported",
+            first,
+            ["never-reported", "first-new"],
+            Vec::new(),
+        ),
+    ] {
+        // One creation of each resource: the report's branch, testbed, benchmark, and first
+        // listed measure.
+        let server = TestServer::new_with_creation_limits(1, 1).await;
+        let (token, project_slug) = ingest_project(&server, label).await;
+        let report = keeping(&results, 0, &listed);
+        let warnings = post_ingest(&server, &token, &project_slug, &report).await;
+        assert_eq!(
+            warnings,
+            Some(vec![skipped(ReportWarningResource::Measure, 1)]),
+            "{label}"
+        );
+        assert_eq!(ingested(&server, &project_slug), kept, "{label}");
+    }
+}
+
 // POST /v0/projects/{project}/reports - a BMF v1 variant whose every measure the daily creation
 // ceiling refuses measured nothing, so it writes no row
 #[cfg(feature = "plus")]
@@ -2195,12 +2349,12 @@ async fn get_report(
 // POST /v0/projects/{project}/reports - only the listed measures are stored, each matched by name
 // or slug, at both versions: a dropped measure leaves no measure, metric, or series, a benchmark
 // left with nothing leaves no benchmark or report benchmark, and a listed measure the results
-// lack is ignored
+// lack is created empty
 //
 // Kills: a filter that keeps an unlisted measure, matches only the spelling the results use or
 // misses a built-in measure listed by its name, creates a dropped measure or the benchmark it
-// emptied, writes their report benchmark or series, refuses or creates a listed measure the
-// results lack, or records a parse the filter emptied.
+// emptied, writes their report benchmark or series, refuses a listed measure the results lack,
+// or records a parse the filter emptied.
 #[tokio::test]
 async fn reports_post_keeps_only_the_listed_measures() {
     let server = TestServer::new().await;
@@ -2233,8 +2387,16 @@ async fn reports_post_keeps_only_the_listed_measures() {
             "{bmf_version}"
         );
         let mut measures = measures_before;
-        measures
-            .extend(["global-bus-events", "latency", "my-kept", "throughput"].map(str::to_owned));
+        measures.extend(
+            [
+                "global-bus-events",
+                "latency",
+                "my-kept",
+                "never-reported",
+                "throughput",
+            ]
+            .map(str::to_owned),
+        );
         measures.sort();
         measures.dedup();
         let series = if cfg!(feature = "plus") { 4 } else { 0 };
@@ -2373,26 +2535,204 @@ async fn reports_post_ignores_the_average_at_version_1() {
 }
 
 // POST /v0/projects/{project}/reports - a measure whose name makes no slug is kept when it is
-// listed by that name
+// listed by that name, and another such measure is not
 //
-// Kills: a filter that cannot match a measure whose name makes no slug.
+// Kills: a filter that cannot match a measure whose name makes no slug, or that matches every
+// such measure as one.
 #[tokio::test]
 async fn reports_post_keeps_a_listed_measure_whose_name_makes_no_slug() {
     let server = TestServer::new().await;
     let (token, project_slug) = ingest_project(&server, "unslugged").await;
     let results = serde_json::json!({
-        "bench": [{ "measures": { "~~~": { "value": 1.0 }, "latency": { "value": 2.0 } } }],
+        "bench": [{ "measures": {
+            "~~~": { "value": 1.0 },
+            "!!!": { "value": 2.0 },
+            "latency": { "value": 3.0 },
+        } }],
     });
     let report = keeping(&results, 1, &["~~~"]);
     post_report_body(&server, &token, &project_slug, &report).await;
-    let ingested = ingested(&server, &project_slug);
-    assert_eq!(ingested.len(), 1);
-    assert!(
-        ingested
-            .iter()
-            .all(|(_, _, measure, _)| measure != "latency"),
-        "{ingested:?}"
+    assert_eq!(
+        ingested(&server, &project_slug),
+        vec![row("bench", "{}", Slug::for_name("~~~").as_ref(), "value")]
     );
+}
+
+// POST /v0/projects/{project}/reports - a measure whose name is too long for a plain slug is kept
+// when it is listed by its name, on the report that creates it and on the next
+//
+// Kills: a listed name that resolves to anything but the measure its results create.
+#[tokio::test]
+async fn reports_post_keeps_a_listed_measure_whose_name_is_too_long_for_a_plain_slug() {
+    let server = TestServer::new().await;
+    let (token, project_slug) = ingest_project(&server, "hashed").await;
+    let name = "吞吐量".repeat(7);
+    let mut measures = serde_json::Map::new();
+    measures.insert(name.clone(), serde_json::json!({ "value": 1.0 }));
+    measures.insert("latency".to_owned(), serde_json::json!({ "value": 2.0 }));
+    let results = serde_json::json!({ "bench": [{ "measures": measures }] });
+    let report = keeping(&results, 1, &[&name]);
+    let kept = row("bench", "{}", Slug::for_name(&name).as_ref(), "value");
+
+    post_report_body(&server, &token, &project_slug, &report).await;
+    assert_eq!(ingested(&server, &project_slug), vec![kept.clone()]);
+
+    post_report_body(&server, &token, &project_slug, &report).await;
+    assert_eq!(ingested(&server, &project_slug), vec![kept.clone(), kept]);
+}
+
+// POST /v0/projects/{project}/reports - of 2 new measures whose names make one plain slug, only
+// the listed one is kept, and the other is never created
+//
+// Kills: a filter that matches measures by the slug their names make rather than by the measure
+// a listed name resolves to, and a dropped measure that is created anyway.
+#[tokio::test]
+async fn reports_post_keeps_only_the_listed_of_two_names_with_one_plain_slug() {
+    let server = TestServer::new().await;
+    let results = serde_json::json!({
+        "bench": [{ "measures": {
+            "Bench-One": { "value": 1.0 },
+            "Bench_One": { "value": 2.0 },
+        } }],
+    });
+    for (label, listed, dropped) in [
+        ("underscore", "Bench_One", "Bench-One"),
+        ("dash", "Bench-One", "Bench_One"),
+    ] {
+        let (token, project_slug) = ingest_project(&server, label).await;
+        let report = keeping(&results, 1, &[listed]);
+        post_report_body(&server, &token, &project_slug, &report).await;
+        assert_eq!(
+            metric_measure_names(&server, &project_slug),
+            vec![listed.to_owned()],
+            "{listed}"
+        );
+        assert!(
+            !measure_names(&server, &project_slug).contains(&dropped.to_owned()),
+            "{listed}"
+        );
+    }
+}
+
+// POST /v0/projects/{project}/reports - a listed UUID the project does not hold is skipped, and
+// the report keeps what else it lists
+//
+// Kills: a listed UUID the project does not hold that fails the report or keeps nothing.
+#[tokio::test]
+async fn reports_post_skips_a_listed_measure_uuid_the_project_does_not_hold() {
+    let server = TestServer::new().await;
+    let (token, project_slug) = ingest_project(&server, "uuid").await;
+    let results = serde_json::json!({
+        "bench": [{ "measures": { "latency": { "value": 1.0 }, "throughput": { "value": 2.0 } } }],
+    });
+    let missing = MeasureUuid::new().to_string();
+    let report = keeping(&results, 1, &[&missing, "latency"]);
+    post_report_body(&server, &token, &project_slug, &report).await;
+    assert_eq!(
+        ingested(&server, &project_slug),
+        vec![row("bench", "{}", "latency", "value")]
+    );
+}
+
+// POST /v0/projects/{project}/reports - a measure the project already holds is dropped when the
+// filter does not list it
+//
+// Kills: a filter that keeps every result measure the project holds.
+#[tokio::test]
+async fn reports_post_drops_a_held_measure_it_does_not_list() {
+    let server = TestServer::new().await;
+    let (token, project_slug) = ingest_project(&server, "heldunlisted").await;
+    let results = serde_json::json!({
+        "bench": { "latency": { "value": 1.0 }, "throughput": { "value": 2.0 } }
+    });
+    let unfiltered = settled_report(
+        &results.to_string(),
+        0,
+        &serde_json::json!({ "adapter": "json" }),
+    );
+    post_report_body(&server, &token, &project_slug, &unfiltered).await;
+    post_report_body(
+        &server,
+        &token,
+        &project_slug,
+        &keeping(&results, 0, &["latency"]),
+    )
+    .await;
+    assert_eq!(
+        ingested(&server, &project_slug),
+        vec![
+            row("bench", "{}", "latency", "value"),
+            row("bench", "{}", "latency", "value"),
+            row("bench", "{}", "throughput", "value"),
+        ]
+    );
+}
+
+// POST /v0/projects/{project}/reports - a listed measure the project does not hold yet is created
+// in the unit its own result gives, or as the built-in it names
+//
+// Kills: a listed measure created in the generic unit or in another result's unit, and a listed
+// built-in slug created as anything but the built-in.
+#[tokio::test]
+async fn reports_post_creates_a_listed_measure_in_its_unit() {
+    let server = TestServer::new().await;
+    let (token, project_slug) = ingest_project(&server, "listedunits").await;
+    let widgets = "alpha                   time:   [1.0 widgets 2.0 widgets 3.0 widgets]\n";
+    let gadgets = "beta                    time:   [1.0 gadgets 2.0 gadgets 3.0 gadgets]\n";
+    let mut report = parse_report("rust_criterion", &[widgets, gadgets], Some(1));
+    report["settings"]["measures"] = serde_json::json!(["gadgets"]);
+    post_report_body(&server, &token, &project_slug, &report).await;
+    let report = settled_report(
+        GO_BENCHMEM,
+        1,
+        &serde_json::json!({ "adapter": "go_bench", "measures": ["allocations"] }),
+    );
+    post_report_body(&server, &token, &project_slug, &report).await;
+
+    let measures: std::collections::BTreeSet<String> = ingested(&server, &project_slug)
+        .into_iter()
+        .map(|(_, _, measure, _)| measure)
+        .collect();
+    assert_eq!(
+        measures,
+        ["allocations", "gadgets"].map(str::to_owned).into()
+    );
+    let project_id = get_project_id(&server, &project_slug);
+    let units = schema::measure::table
+        .filter(schema::measure::project_id.eq(project_id))
+        .filter(schema::measure::slug.eq_any(["allocations", "gadgets", "widgets"]))
+        .order(schema::measure::slug)
+        .select((schema::measure::slug, schema::measure::units))
+        .load::<(String, String)>(&mut server.db_conn())
+        .expect("Failed to load the measures");
+    assert_eq!(
+        units,
+        [("allocations", "allocations"), ("gadgets", "gadgets")]
+            .map(|(slug, units)| (slug.to_owned(), units.to_owned()))
+    );
+}
+
+/// The names of the measures a project's metrics are on, sorted.
+fn metric_measure_names(server: &TestServer, project_slug: &str) -> Vec<String> {
+    let project_id = get_project_id(server, project_slug);
+    let mut names = schema::metric::table
+        .inner_join(schema::measure::table)
+        .filter(schema::measure::project_id.eq(project_id))
+        .select(schema::measure::name)
+        .load::<String>(&mut server.db_conn())
+        .expect("Failed to load the measures");
+    names.sort();
+    names
+}
+
+/// The names of a project's measures.
+fn measure_names(server: &TestServer, project_slug: &str) -> Vec<String> {
+    let project_id = get_project_id(server, project_slug);
+    schema::measure::table
+        .filter(schema::measure::project_id.eq(project_id))
+        .select(schema::measure::name)
+        .load::<String>(&mut server.db_conn())
+        .expect("Failed to load the measures")
 }
 
 // POST /v0/projects/{project}/reports - a measure the project holds is kept when it is listed by
@@ -4059,6 +4399,22 @@ async fn reports_post_keeps_a_measure_named_by_its_slug_shaped_name() {
         "measures",
         serde_json::json!({ "units": "ns" }),
         keeping(&results, 0, &[&other_slug()]),
+        "/results/0/0/measures/0/measure/uuid",
+        &[],
+    )
+    .await;
+}
+
+// POST /v0/projects/{project}/reports - a measure kept by a name that is also a slug, but not its
+// slug, is that measure: neither a new one nor a conflict, so the metric on it is kept
+#[tokio::test]
+async fn reports_post_keeps_a_measure_listed_by_its_slug_shaped_name() {
+    let results = serde_json::json!({ "bench": { other_slug(): { "value": 1.0 } } });
+    assert_report_finds_by_slug_shaped_name(
+        "slugnamelist",
+        "measures",
+        serde_json::json!({ "units": "ns" }),
+        keeping(&results, 0, &[&slug_shaped_name()]),
         "/results/0/0/measures/0/measure/uuid",
         &[],
     )
