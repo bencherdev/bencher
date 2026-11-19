@@ -128,7 +128,10 @@ pub(crate) fn v0_parser(adapter: Adapter) -> Option<V0Parser> {
         | Adapter::HttpWrk
         | Adapter::HttpOha
         | Adapter::HttpOhaJson
-        | Adapter::HttpOhaText => return None,
+        | Adapter::HttpOhaText
+        | Adapter::HttpVegeta
+        | Adapter::HttpVegetaJson
+        | Adapter::HttpVegetaText => return None,
         Adapter::RustIai => AdapterRustIai::parse,
         Adapter::RustGungraun => AdapterRustGungraun::parse,
         Adapter::RustGungraunStdout => AdapterRustGungraunStdout::parse,

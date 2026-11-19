@@ -53,6 +53,7 @@ const CLI_ADAPTERS = new Set([
 	"http_k6",
 	"http_wrk",
 	"http_oha",
+	"http_vegeta",
 	"java_jmh",
 	"js_benchmark",
 	"js_deno",
@@ -337,5 +338,7 @@ describe("cliAdapter", () => {
 		expect(cliAdapter(Adapter.HttpK6JsonSummary)).toBe("http_k6");
 		expect(cliAdapter(Adapter.HttpOhaJson)).toBe("http_oha");
 		expect(cliAdapter(Adapter.HttpOhaText)).toBe("http_oha");
+		expect(cliAdapter(Adapter.HttpVegetaJson)).toBe("http_vegeta");
+		expect(cliAdapter(Adapter.HttpVegetaText)).toBe("http_vegeta");
 	});
 });

@@ -372,6 +372,9 @@ const HTTP_WRK_INT: i32 = 122;
 const HTTP_OHA_INT: i32 = 123;
 const HTTP_OHA_JSON_INT: i32 = 1231;
 const HTTP_OHA_TEXT_INT: i32 = 1232;
+const HTTP_VEGETA_INT: i32 = 124;
+const HTTP_VEGETA_JSON_INT: i32 = 1241;
+const HTTP_VEGETA_TEXT_INT: i32 = 1242;
 
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -444,6 +447,9 @@ pub enum Adapter {
     HttpOha = HTTP_OHA_INT,
     HttpOhaJson = HTTP_OHA_JSON_INT,
     HttpOhaText = HTTP_OHA_TEXT_INT,
+    HttpVegeta = HTTP_VEGETA_INT,
+    HttpVegetaJson = HTTP_VEGETA_JSON_INT,
+    HttpVegetaText = HTTP_VEGETA_TEXT_INT,
 }
 
 impl Adapter {
@@ -511,7 +517,10 @@ impl Adapter {
             | Self::HttpWrk
             | Self::HttpOha
             | Self::HttpOhaJson
-            | Self::HttpOhaText => self,
+            | Self::HttpOhaText
+            | Self::HttpVegeta
+            | Self::HttpVegetaJson
+            | Self::HttpVegetaText => self,
         }
     }
 
@@ -601,6 +610,9 @@ impl fmt::Display for Adapter {
             Self::HttpOha => write!(f, "http_oha"),
             Self::HttpOhaJson => write!(f, "http_oha_json"),
             Self::HttpOhaText => write!(f, "http_oha_text"),
+            Self::HttpVegeta => write!(f, "http_vegeta"),
+            Self::HttpVegetaJson => write!(f, "http_vegeta_json"),
+            Self::HttpVegetaText => write!(f, "http_vegeta_text"),
         }
     }
 }
@@ -611,8 +623,9 @@ mod adapter {
         Adapter, C_SHARP_DOT_NET_INT, C_SHARP_INT, CPP_CATCH2_INT, CPP_CATCH2_TEXT_INT,
         CPP_CATCH2_XML_INT, CPP_GOOGLE_INT, CPP_INT, DART_BENCHMARK_HARNESS_INT, DART_INT,
         GO_BENCH_INT, GO_BENCH_JSON_INT, GO_BENCH_TEXT_INT, GO_INT, HTTP_K6_INT, HTTP_K6_JSON_INT,
-        HTTP_K6_JSON_SUMMARY_INT, HTTP_OHA_INT, HTTP_OHA_JSON_INT, HTTP_OHA_TEXT_INT, HTTP_WRK_INT,
-        JAVA_INT, JAVA_JMH_INT, JS_BENCHMARK_INT, JS_DENO_INT, JS_INT, JS_MITATA_INT, JS_TIME_INT,
+        HTTP_K6_JSON_SUMMARY_INT, HTTP_OHA_INT, HTTP_OHA_JSON_INT, HTTP_OHA_TEXT_INT,
+        HTTP_VEGETA_INT, HTTP_VEGETA_JSON_INT, HTTP_VEGETA_TEXT_INT, HTTP_WRK_INT, JAVA_INT,
+        JAVA_JMH_INT, JS_BENCHMARK_INT, JS_DENO_INT, JS_INT, JS_MITATA_INT, JS_TIME_INT,
         JS_TINYBENCH_INT, JS_VITEST_INT, JS_VITEST_V1_INT, JS_VITEST_V5_INT, JSON_INT, JSON_V0_INT,
         JSON_V1_INT, MAGIC_INT, PYTHON_ASV_INT, PYTHON_ASV_JSON_INT, PYTHON_ASV_TEXT_INT,
         PYTHON_INT, PYTHON_PYTEST_INT, RUBY_BENCHMARK_INT, RUBY_BENCHMARK_IPS_INT, RUBY_INT,
@@ -697,6 +710,9 @@ mod adapter {
                 Self::HttpOha => HTTP_OHA_INT.to_sql(out),
                 Self::HttpOhaJson => HTTP_OHA_JSON_INT.to_sql(out),
                 Self::HttpOhaText => HTTP_OHA_TEXT_INT.to_sql(out),
+                Self::HttpVegeta => HTTP_VEGETA_INT.to_sql(out),
+                Self::HttpVegetaJson => HTTP_VEGETA_JSON_INT.to_sql(out),
+                Self::HttpVegetaText => HTTP_VEGETA_TEXT_INT.to_sql(out),
             }
         }
     }
@@ -767,6 +783,9 @@ mod adapter {
                 HTTP_OHA_INT => Ok(Self::HttpOha),
                 HTTP_OHA_JSON_INT => Ok(Self::HttpOhaJson),
                 HTTP_OHA_TEXT_INT => Ok(Self::HttpOhaText),
+                HTTP_VEGETA_INT => Ok(Self::HttpVegeta),
+                HTTP_VEGETA_JSON_INT => Ok(Self::HttpVegetaJson),
+                HTTP_VEGETA_TEXT_INT => Ok(Self::HttpVegetaText),
                 value => Err(Box::new(AdapterError::Invalid(value))),
             }
         }
@@ -1391,7 +1410,7 @@ mod tests {
         assert_eq!(Iteration(7).to_string(), "7");
     }
 
-    const ADAPTERS: [Adapter; 59] = [
+    const ADAPTERS: [Adapter; 62] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -1451,6 +1470,9 @@ mod tests {
         Adapter::HttpOha,
         Adapter::HttpOhaJson,
         Adapter::HttpOhaText,
+        Adapter::HttpVegeta,
+        Adapter::HttpVegetaJson,
+        Adapter::HttpVegetaText,
     ];
 
     // A new variant fails to compile here until it joins `ADAPTERS` above.
@@ -1514,7 +1536,10 @@ mod tests {
             | Adapter::HttpWrk
             | Adapter::HttpOha
             | Adapter::HttpOhaJson
-            | Adapter::HttpOhaText => true,
+            | Adapter::HttpOhaText
+            | Adapter::HttpVegeta
+            | Adapter::HttpVegetaJson
+            | Adapter::HttpVegetaText => true,
         }
     }
 

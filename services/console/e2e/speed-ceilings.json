@@ -24,7 +24,7 @@
 	},
 	"tabSwitch": {
 		"apiRequests": 0,
-		"jsBytes": 17704,
+		"jsBytes": 17710,
 		"scriptRounds": 1
 	},
 	"runsColdLoad": {
@@ -188,7 +188,7 @@
 	"plotsTabSwitch": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 64484,
+		"jsBytes": 64493,
 		"scriptRounds": 1
 	},
 	"thresholdsColdLoad": {
@@ -220,7 +220,7 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 118764,
+		"jsBytes": 118818,
 		"deferredJsBytes": 112880,
 		"htmlBytes": 2943,
 		"inlineScriptBytes": 2560,
@@ -243,7 +243,7 @@
 		"apiRequests": 4,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 78915,
+		"jsBytes": 78968,
 		"deferredJsBytes": 112880,
 		"lateModules": 0
 	},
@@ -267,7 +267,7 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 96649,
+		"jsBytes": 96700,
 		"deferredJsBytes": 115690,
 		"stylesheets": 1,
 		"htmlBytes": 2851,
@@ -307,7 +307,7 @@
 	},
 	"publicColdLoad": {
 		"cls": 0,
-		"jsBytes": 78627,
+		"jsBytes": 78692,
 		"deferredJsBytes": 112880,
 		"cssBytes": 13223,
 		"htmlBytes": 3031,
@@ -533,7 +533,7 @@
 	"metricLanding": {
 		"apiRounds": 2,
 		"apiRequests": 3,
-		"jsBytes": 119534,
+		"jsBytes": 119589,
 		"lateModules": 2
 	}
 }

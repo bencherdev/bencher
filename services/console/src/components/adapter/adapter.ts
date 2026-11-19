@@ -57,6 +57,10 @@ export const adapterIcon = (adapter: Adapter) => {
 		case Adapter.HttpOhaJson:
 		case Adapter.HttpOhaText:
 			return SHELL_ICON;
+		case Adapter.HttpVegeta:
+		case Adapter.HttpVegetaJson:
+		case Adapter.HttpVegetaText:
+			return SHELL_ICON;
 		case Adapter.JavaJmh:
 			return JAVA_ICON;
 		case Adapter.CSharpDotNet:

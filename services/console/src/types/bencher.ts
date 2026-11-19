@@ -824,6 +824,9 @@ export enum Adapter {
 	HttpOha = "http_oha",
 	HttpOhaJson = "http_oha_json",
 	HttpOhaText = "http_oha_text",
+	HttpVegeta = "http_vegeta",
+	HttpVegetaJson = "http_vegeta_json",
+	HttpVegetaText = "http_vegeta_text",
 }
 
 /** A report, with what a link to it shows: the report that raised an alert. */
