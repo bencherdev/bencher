@@ -12409,7 +12409,8 @@
           "network_iperf3",
           "swift_benchmark",
           "swift_benchmark_influx",
-          "swift_benchmark_text"
+          "swift_benchmark_text",
+          "kotlin_kotlinx"
         ]
       },
       "AlertStatus": {

@@ -1,7 +1,7 @@
 use bencher_json::project::report::Adapter;
 
 use crate::{
-    Adaptable as _, Settings,
+    Adaptable as _, AdapterError, Settings,
     adapters::{
         bmf_v1::{
             c_sharp::dot_net::AdapterCSharpDotNetV1,
@@ -37,6 +37,7 @@ use crate::{
                 tinybench::AdapterJsTinybench,
                 vitest::{AdapterJsVitestOutputJson, AdapterJsVitestReporter, AdapterJsVitestV1},
             },
+            kotlin::kotlinx::AdapterKotlinKotlinx,
             network::iperf3::AdapterNetworkIperf3,
             python::{
                 asv::{AdapterPythonAsvJson, AdapterPythonAsvText, AdapterPythonAsvV1},
@@ -82,6 +83,7 @@ pub mod grpc;
 pub mod http;
 pub mod java;
 pub mod js;
+pub mod kotlin;
 mod leaf;
 mod magic;
 pub mod network;
@@ -146,6 +148,7 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::JsTinybench => AdapterJsTinybench::parse(input, settings),
         Adapter::JsReassure => AdapterJsReassure::parse(input, settings),
         Adapter::DartBenchmarkHarness => AdapterDartBenchmarkHarnessV1::parse(input, settings),
+        Adapter::KotlinKotlinx => AdapterKotlinKotlinx::parse(input, settings),
         Adapter::PythonAsv => AdapterPythonAsvV1::parse(input, settings),
         Adapter::PythonAsvJson => AdapterPythonAsvJson::parse(input, settings),
         Adapter::PythonAsvText => AdapterPythonAsvText::parse(input, settings),
@@ -190,6 +193,16 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
     }
 }
 
+/// The error for a JMH-shaped report that `adapter` refused because another harness or a JMH
+/// before 1.19 wrote it, which names that writer and how to read its results, under `java_jmh`
+/// and the nodes that try it.
+pub(crate) fn refusal(adapter: Adapter, input: &str) -> Option<AdapterError> {
+    matches!(adapter, Adapter::Magic | Adapter::Java | Adapter::JavaJmh)
+        .then(|| AdapterJavaJmhV1::lookalike(input))
+        .flatten()
+        .map(AdapterError::JmhLookalike)
+}
+
 #[cfg(test)]
 mod test_bmf_v1 {
     use bencher_json::{BmfVersion, project::report::Adapter};
@@ -206,7 +219,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 87] = [
+    const ADAPTERS: [Adapter; 88] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -294,6 +307,7 @@ mod test_bmf_v1 {
         Adapter::SwiftBenchmark,
         Adapter::SwiftBenchmarkInflux,
         Adapter::SwiftBenchmarkText,
+        Adapter::KotlinKotlinx,
     ];
 
     const LANGUAGES: [Adapter; 10] = [

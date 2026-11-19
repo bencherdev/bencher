@@ -13,6 +13,7 @@ const GO_ICON = "devicon-go-original-wordmark";
 const K6_ICON = "devicon-k6-plain";
 const JAVA_ICON = "devicon-java-plain";
 const JS_ICON = "devicon-javascript-plain";
+const KOTLIN_ICON = "devicon-kotlin-plain";
 const PYTHON_ICON = "devicon-python-plain";
 const RUBY_ICON = "devicon-ruby-plain";
 const RUST_ICON = "devicon-rust-plain";
@@ -103,6 +104,8 @@ export const adapterIcon = (adapter: Adapter) => {
 		case Adapter.JsTinybench:
 		case Adapter.JsReassure:
 			return JS_ICON;
+		case Adapter.KotlinKotlinx:
+			return KOTLIN_ICON;
 		case Adapter.PythonAsv:
 		case Adapter.PythonAsvJson:
 		case Adapter.PythonAsvText:

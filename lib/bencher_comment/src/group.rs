@@ -495,6 +495,7 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
         Adapter::SwiftBenchmark | Adapter::SwiftBenchmarkInflux | Adapter::SwiftBenchmarkText => {
             ("Swift package-benchmark", "-swift-package-benchmark")
         },
+        Adapter::KotlinKotlinx => ("Kotlin kotlinx-benchmark", "-kotlin-kotlinx-benchmark"),
     }
 }
 
