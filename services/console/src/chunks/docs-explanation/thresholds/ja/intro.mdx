@@ -8,6 +8,7 @@ Thresholdsは、Bencherを使用してパフォーマンスの退行を検出す
   - Upper Boundaryは、より大きい値がパフォーマンスの退行を示す場合、例えばLatencyメジャーの場合に使用されます。
 
 各BoundaryはBoundary Limitを計算するために使用されます。その後、Thresholdがチェックする新しい各メトリックは、同じ[バリアント][variant]におけるそのメトリックの履歴を使用して、各Boundary Limitと比較されます。新しいメトリックがLower Boundary Limitを下回ったりUpper Boundary Limitを上回ったりすると、Alertが生成されます。
+また、Bencherは毎日、組織の各メンバーに新しいアラートの[アラートダイジェスト](/ja/docs/explanation/alert-digest/)をメールで送ります。
 
 [Continuous Benchmarking]、すなわちCIでベンチマークを行う際にはThresholdsを作成したいでしょう。<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> CLIサブコマンドを使用すると、[`--branch` option][branch option]でBranchを、[`--testbed` option][testbed option]でTestbedを既に指定しますので、指定する必要があるその他の次元は、`--threshold-measure`オプションで指定するメジャーと、`--threshold-metric`オプションで指定するそのメジャーのチェック対象のMetricです。一部のVariantのみをチェックするには、`--threshold-parameters`オプションでパラメータフィルタを追加します。そのMetricに使用するTestを`--threshold-test`オプションで指定できます。`--threshold-min-sample-size`、`--threshold-max-sample-size`、および`--threshold-window`オプションを使用して、Testで使用されるデータを制御できます。最後に、`--threshold-lower-boundary`と`--threshold-upper-boundary`オプションを使用して、Lower BoundaryとUpper Boundaryを設定できます。指定されていないすべてのModelを削除したい場合は、`--thresholds-reset`フラグでそれを行うことができます。
 

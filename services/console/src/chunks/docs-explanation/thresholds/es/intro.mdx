@@ -9,6 +9,7 @@ Los Umbrales son cómo detectas regresiones de rendimiento con Bencher. Un Umbra
 
 Cada Límite se utiliza para calcular un Límite de Umbral. Luego, cada nueva Métrica que comprueba el Umbral se compara con cada Límite de Umbral,
 usando el historial de esa Métrica para la misma [Variante][variant]. Se genera una alerta cuando una nueva Métrica está por debajo del Límite Inferior o por encima del Límite Superior.
+Cada día, Bencher también envía a cada miembro de la Organización un [resumen de alertas](/es/docs/explanation/alert-digest/) con las Alertas nuevas.
 
 Al realizar [Benchmarking Continuo], es decir, benchmarking en CI, querrás crear Umbrales. Usando el subcomando <code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code> de la CLI, ya especificas una Rama con [la opción `--branch`][branch option] y un Banco de Pruebas con [la opción `--testbed`][testbed option]. Así que las otras dimensiones que necesitas especificar son una Medida, con la opción `--threshold-measure`,
 y la Métrica de esa Medida que se comprobará, con la opción `--threshold-metric`.

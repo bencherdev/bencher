@@ -14,6 +14,7 @@ use url::Url;
 use super::{QueryUser, UserId};
 use crate::{
     context::{AlertDigestBody, Body, DbConnection, Message, list_unsubscribe_url},
+    macros::sql::max,
     model::project::{
         ProjectId,
         threshold::alert::{AlertId, archived_filter},
@@ -76,6 +77,17 @@ impl Digest {
             list_unsubscribe: Some(list_unsubscribe_url(console_url, &token)),
             body: Some(Body::AlertDigest(body)),
         })
+    }
+
+    /// Move the user's mark to the end of the window, unless a return to the digest or an unlock
+    /// has already moved it later.
+    pub fn mark(&self, conn: &mut DbConnection) -> diesel::QueryResult<()> {
+        diesel::update(schema::user::table.filter(schema::user::id.eq(self.user.id)))
+            .set(
+                schema::user::digest_through.eq(max(schema::user::digest_through, self.window.end)),
+            )
+            .execute(conn)
+            .map(drop)
     }
 }
 

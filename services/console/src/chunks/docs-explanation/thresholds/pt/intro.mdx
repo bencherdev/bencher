@@ -18,6 +18,7 @@ Cada Limite é usado para calcular um Limite de Fronteira.
 Então, cada nova Métrica que o Limiar verifica é comparada com cada Limite de Fronteira,
 usando o histórico dessa Métrica para a mesma [Variante][variant].
 Um alerta é gerado quando uma nova Métrica está abaixo de um Limite Inferior de Fronteira ou acima de um Limite Superior de Fronteira.
+Todos os dias, o Bencher também envia a cada membro da Organização um [resumo de alertas](/pt/docs/explanation/alert-digest/) com os Alertas novos.
 
 Quando [Benchmarking Contínuo], ou seja, benchmarking em CI, você vai querer criar Limiares.
 Usando o subcomando de CLI <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>,
