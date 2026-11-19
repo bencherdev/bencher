@@ -51,6 +51,8 @@ export const adapterName = (adapter: Adapter): string => {
 		case Adapter.HttpVegetaJson:
 		case Adapter.HttpVegetaText:
 			return "Vegeta";
+		case Adapter.HttpAutocannon:
+			return "autocannon";
 		case Adapter.JavaJmh:
 			return "Java Microbenchmark Harness (JMH)";
 		case Adapter.CSharpDotNet:
@@ -129,6 +131,8 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 		case Adapter.HttpVegetaJson:
 		case Adapter.HttpVegetaText:
 			return `bencher run${host} "echo 'GET http://localhost:8080/' | vegeta attack -duration=30s | vegeta report -type=json"`;
+		case Adapter.HttpAutocannon:
+			return `bencher run${host} "autocannon --json http://localhost:8080/"`;
 		case Adapter.JavaJmh:
 			return `bencher run${host} --file results.json "java -jar benchmarks.jar -rf json -rff results.json"`;
 		case Adapter.CSharpDotNet:
@@ -258,6 +262,8 @@ const adapterFragment = (adapter: Adapter) => {
 		case Adapter.HttpVegetaJson:
 		case Adapter.HttpVegetaText:
 			return "-http-vegeta";
+		case Adapter.HttpAutocannon:
+			return "-http-autocannon";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:

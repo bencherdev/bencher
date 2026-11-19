@@ -7,8 +7,8 @@ use crate::{
             dart::benchmark_harness::AdapterDartBenchmarkHarnessV1,
             go::bench::AdapterGoBenchV1,
             http::{
-                k6::AdapterHttpK6, oha::AdapterHttpOha, vegeta::AdapterHttpVegeta,
-                wrk::AdapterHttpWrk,
+                autocannon::AdapterHttpAutocannon, k6::AdapterHttpK6, oha::AdapterHttpOha,
+                vegeta::AdapterHttpVegeta, wrk::AdapterHttpWrk,
             },
             java::jmh::AdapterJavaJmhV1,
             js::{
@@ -63,6 +63,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterHttpK6::parse(input, settings))
             .or_else(|| AdapterHttpOha::parse(input, settings))
             .or_else(|| AdapterHttpVegeta::parse(input, settings))
+            .or_else(|| AdapterHttpAutocannon::parse(input, settings))
     }
 }
 
@@ -80,7 +81,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 38] = [
+    const LEAVES: [Adapter; 39] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -119,11 +120,12 @@ mod test_magic_v1 {
         Adapter::HttpOhaText,
         Adapter::HttpVegetaJson,
         Adapter::HttpVegetaText,
+        Adapter::HttpAutocannon,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 42] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 44] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -184,6 +186,10 @@ mod test_magic_v1 {
         // Vegeta before 12.8.0, with no `min` or `90` latency and its rows padded otherwise.
         ("http/vegeta/v12_7_0.json", None),
         ("http/vegeta/v12_7_0.txt", None),
+        // autocannon's text tables, on stderr, which `bencher run` does not read.
+        ("http/autocannon/autocannon_mixed.txt", None),
+        // 2 autocannon runs, one after the other.
+        ("http/autocannon/concat.json", None),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -302,6 +308,7 @@ mod test_magic_v1 {
             "c_sharp/dot_net" => return Some(Adapter::CSharpDotNet),
             "cpp/google" => return Some(Adapter::CppGoogle),
             "dart/benchmark_harness" => return Some(Adapter::DartBenchmarkHarness),
+            "http/autocannon" => return Some(Adapter::HttpAutocannon),
             "java/jmh" => return Some(Adapter::JavaJmh),
             "js/benchmark" => return Some(Adapter::JsBenchmark),
             "js/deno" => return Some(Adapter::JsDeno),

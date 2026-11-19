@@ -12384,7 +12384,8 @@
           "http_oha_text",
           "http_vegeta",
           "http_vegeta_json",
-          "http_vegeta_text"
+          "http_vegeta_text",
+          "http_autocannon"
         ]
       },
       "AlertStatus": {

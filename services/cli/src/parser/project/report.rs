@@ -216,6 +216,8 @@ pub enum CliReportAdapter {
     DartBenchmarkHarness,
     /// 🕳 Go Bench
     GoBench,
+    /// 🌐 HTTP autocannon
+    HttpAutocannon,
     /// 🌐 HTTP k6
     HttpK6,
     /// 🌐 HTTP wrk

@@ -234,6 +234,10 @@ mod test_results_array {
             (Adapter::HttpWrk, "http/wrk/fast.txt"),
             (Adapter::HttpOhaText, "http/oha/fast.txt"),
             (Adapter::HttpVegetaText, "http/vegeta/fast.txt"),
+            (
+                Adapter::HttpAutocannon,
+                "http/autocannon/mixed_timeout.json",
+            ),
         ] {
             let results = std::fs::read_to_string(format!("./tool_output/{suffix}"))
                 .expect("Failed to read test file");

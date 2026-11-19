@@ -12,7 +12,7 @@ use crate::{
             dart::benchmark_harness::AdapterDartBenchmarkHarnessV1,
             go::bench::{AdapterGoBenchJson, AdapterGoBenchText, AdapterGoBenchV1},
             http::{
-                k6::AdapterHttpK6, k6_json::AdapterHttpK6Json,
+                autocannon::AdapterHttpAutocannon, k6::AdapterHttpK6, k6_json::AdapterHttpK6Json,
                 k6_json_summary::AdapterHttpK6JsonSummary, oha::AdapterHttpOha,
                 oha_json::AdapterHttpOhaJson, oha_text::AdapterHttpOhaText,
                 vegeta::AdapterHttpVegeta, vegeta_json::AdapterHttpVegetaJson,
@@ -137,6 +137,7 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::HttpVegeta => AdapterHttpVegeta::parse(input, settings),
         Adapter::HttpVegetaJson => AdapterHttpVegetaJson::parse(input, settings),
         Adapter::HttpVegetaText => AdapterHttpVegetaText::parse(input, settings),
+        Adapter::HttpAutocannon => AdapterHttpAutocannon::parse(input, settings),
         Adapter::JsonV0 => convert_v0(adapter, input, settings),
     }
 }
@@ -157,7 +158,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 62] = [
+    const ADAPTERS: [Adapter; 63] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -220,6 +221,7 @@ mod test_bmf_v1 {
         Adapter::HttpVegeta,
         Adapter::HttpVegetaJson,
         Adapter::HttpVegetaText,
+        Adapter::HttpAutocannon,
     ];
 
     const LANGUAGES: [Adapter; 10] = [
