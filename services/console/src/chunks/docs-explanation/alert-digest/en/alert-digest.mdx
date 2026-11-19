@@ -1,0 +1,55 @@
+The alert digest is a daily email that lists your new [Alerts][alert]
+across every Project in every Organization you are a member of.
+It tells you about the Alerts that no one was watching for,
+such as an Alert on your base Branch after a merge.
+
+## What It Lists
+
+The alert digest groups its Alerts by Project.
+Each Alert is one line with its Benchmark, Measure, Branch, and Testbed,
+the value of its Metric against the Boundary Limit it crossed,
+and a link to the Alert.
+Each Project lists at most 8 new Alerts,
+worst first by how far past its Boundary Limit each one landed.
+If a Project has more, the alert digest counts the rest and links to that Project's Alerts.
+It also counts the Alerts from previous days that are still active.
+
+An Alert is new when it was created since your last alert digest and it is still active.
+An Alert on an archived Branch, Testbed, or Measure is left out, as it is in the Console.
+
+## Who Gets It
+
+Every member of an Organization gets the alert digest for that Organization's Projects.
+You get one email a day for all of your Organizations and Projects,
+and on a day with no new Alerts, you get no email.
+
+## When It Sends
+
+The alert digest sends once a day at the hour you choose, in your time zone.
+It lists the new Alerts up to one hour before it sends,
+so an Alert from that last hour is in the next day's alert digest.
+
+When you sign up in the Console,
+your time zone is your browser's and your digest hour is the hour you signed up.
+Otherwise, your time zone is `UTC` and your digest hour is the hour your account was created.
+
+## Change or Turn It Off
+
+Your Profile page in the Console has three settings for it:
+
+- **Time zone**: The time zone of your digest hour.
+- **Alert digest**: `Daily` or `Never`.
+- **Digest hour**: The hour of the day that your alert digest sends.
+
+The `bencher user update` CLI subcommand sets them too,
+with its `--time-zone`, `--digest`, and `--digest-hour` options.
+
+Every alert digest has an Unsubscribe link.
+It opens a page with one button that turns your alert digest off, without signing in.
+It is also the unsubscribe that your mail client may show beside the email.
+When you turn your alert digest back on, it starts from that moment.
+
+> 🐰 Bencher Self-Hosted sends the alert digest only when the server has [SMTP][smtp] configured.
+
+[alert]: /docs/explanation/thresholds/
+[smtp]: /docs/reference/server-config/#smtp

@@ -1,0 +1,55 @@
+O resumo de alertas é um e-mail diário que lista seus novos [Alertas][alert]
+de cada Projeto em cada Organização da qual você é membro.
+Ele avisa sobre os Alertas que ninguém estava observando,
+como um Alerta no seu Branch base depois de um merge.
+
+## O que ele lista
+
+O resumo de alertas agrupa seus Alertas por Projeto.
+Cada Alerta é uma linha com seu Benchmark, Measure, Branch e Testbed,
+o valor da sua Métrica frente ao Limite que cruzou
+e um link para o Alerta.
+Cada Projeto lista no máximo 8 Alertas novos,
+o pior primeiro, pelo quanto cada um passou do seu Limite.
+Se um Projeto tiver mais, o resumo de alertas conta o restante e aponta para os Alertas desse Projeto.
+Ele também conta os Alertas de dias anteriores que ainda estão ativos.
+
+Um Alerta é novo quando foi criado desde o seu último resumo de alertas e ainda está ativo.
+Um Alerta em um Branch, Testbed ou Measure arquivado fica de fora, como no Console.
+
+## Quem o recebe
+
+Cada membro de uma Organização recebe o resumo de alertas dos Projetos dessa Organização.
+Você recebe um e-mail por dia para todas as suas Organizações e Projetos,
+e em um dia sem Alertas novos, você não recebe e-mail.
+
+## Quando ele é enviado
+
+O resumo de alertas é enviado uma vez por dia na hora que você escolher, no seu fuso horário.
+Ele lista os Alertas novos até uma hora antes do envio,
+então um Alerta dessa última hora entra no resumo de alertas do dia seguinte.
+
+Quando você se cadastra no Console,
+seu fuso horário é o do seu navegador e sua hora do resumo é a hora do seu cadastro.
+Caso contrário, seu fuso horário é `UTC` e sua hora do resumo é a hora em que sua conta foi criada.
+
+## Alterar ou desativar
+
+Sua página de Perfil no Console tem três configurações para isso:
+
+- **Time zone**: O fuso horário da sua hora do resumo.
+- **Alert digest**: `Daily` ou `Never`.
+- **Digest hour**: A hora do dia em que seu resumo de alertas é enviado.
+
+O subcomando de CLI `bencher user update` também as define,
+com suas opções `--time-zone`, `--digest` e `--digest-hour`.
+
+Cada resumo de alertas tem um link Unsubscribe.
+Ele abre uma página com um botão que desativa seu resumo de alertas, sem entrar na conta.
+É também o cancelamento que seu cliente de e-mail pode mostrar ao lado do e-mail.
+Quando você reativa seu resumo de alertas, ele começa a partir desse momento.
+
+> 🐰 O Bencher Self-Hosted envia o resumo de alertas apenas quando o servidor tem [SMTP][smtp] configurado.
+
+[alert]: /pt/docs/explanation/thresholds/
+[smtp]: /pt/docs/reference/server-config/#smtp

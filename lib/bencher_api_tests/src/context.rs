@@ -379,6 +379,8 @@ impl TestServer {
             callbacks,
             commit_titles,
             changepoints,
+            // The digest task has its own tests, so a test server sends no digest.
+            alert_digests: bencher_schema::context::AlertDigests::none(),
             runner_update: bencher_schema::context::RunnerUpdate::new(runner_update_base_url),
             openai_apps_challenge,
             oauth,
