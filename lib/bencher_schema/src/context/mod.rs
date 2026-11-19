@@ -22,6 +22,8 @@ use crate::model::user::sign_in::CodeKey;
 use crate::model::{organization::license::any_valid_license, project::QueryProject};
 
 #[cfg(feature = "plus")]
+mod alert_digests;
+#[cfg(feature = "plus")]
 mod callbacks;
 #[cfg(feature = "plus")]
 mod changepoints;
@@ -44,6 +46,8 @@ mod runner_update;
 #[cfg(feature = "plus")]
 mod stats;
 
+#[cfg(feature = "plus")]
+pub use alert_digests::AlertDigests;
 #[cfg(feature = "plus")]
 pub use bencher_turnstile::Turnstile;
 #[cfg(feature = "plus")]
@@ -134,6 +138,9 @@ pub struct ApiContext {
     /// Scans each line a changepoint model watches after a report touches it.
     #[cfg(feature = "plus")]
     pub changepoints: Changepoints,
+    /// Sends each user their daily alert digest, for a server with SMTP.
+    #[cfg(feature = "plus")]
+    pub alert_digests: AlertDigests,
     /// Runner self-update URL construction and cloud channel checksum cache.
     #[cfg(feature = "plus")]
     pub runner_update: RunnerUpdate,

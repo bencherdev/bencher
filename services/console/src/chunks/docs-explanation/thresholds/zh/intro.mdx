@@ -16,6 +16,7 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 然后阈值检查的每个新指标都会与每个边界限制进行比较，
 并使用该指标在同一 [变体（Variant）][variant] 上的历史数据。
 当新的指标低于下界限制或高于上界限制时，会生成警报。
+此外，Bencher 每天会向组织的每位成员发送一封包含新警报的[警报摘要](/zh/docs/explanation/alert-digest/)。
 
 当 [持续基准测试]时，即在持续集成（CI）中进行基准测试时，你会想创建阈值。
 使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令，

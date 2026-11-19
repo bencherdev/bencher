@@ -8,6 +8,7 @@ import ThresholdCode from "../threshold-code.mdx";
   - Latency 측정과 같이 큰 값이 성능 퇴보를 나타낼 경우에는 상한 경계를 사용합니다.
 
 각 경계는 경계 제한을 계산하는 데 사용됩니다. 그런 다음 임계값이 검사하는 각각의 새로운 메트릭은 동일한 [변형(Variant)][variant]에 대한 해당 메트릭의 이력을 사용하여 각 경계 제한과 비교됩니다. 새로운 메트릭이 하한 경계 제한 아래나 상한 경계 제한 위에 있을 때 경고가 생성됩니다.
+또한 Bencher는 매일 조직의 모든 멤버에게 새 경고의 [알림 다이제스트](/ko/docs/explanation/alert-digest/)를 이메일로 보냅니다.
 
 [Continuous Benchmarking]에서는 즉 CI를 사용하여 벤치마킹할 때, 임계값을 만들어야 합니다. <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> CLI 서브 커맨드를 사용할 때 [그 `--branch` 옵션][branch option]을 통해 분기를, [그 `--testbed` 옵션][testbed option]을 통해 테스트베드를 이미 지정하므로, 지정해야 할 다른 차원은 `--threshold-measure` 옵션으로 지정하는 측정과, `--threshold-metric` 옵션으로 지정하는 해당 측정에서 검사할 메트릭입니다. 일부 변형만 검사하려면 `--threshold-parameters` 옵션으로 매개변수 필터를 추가합니다. 그런 다음 해당 메트릭에 사용할 테스트를 지정하려면 `--threshold-test` 옵션을 사용합니다. `--threshold-min-sample-size`, `--threshold-max-sample-size` 및 `--threshold-window` 옵션을 사용하면 테스트에서 사용될 데이터를 제어할 수 있습니다. 마지막으로 `--threshold-lower-boundary` 및 `--threshold-upper-boundary` 옵션을 사용하여 하한 경계와 상한 경계를 설정할 수 있습니다. 지정되지 않은 모든 모델을 제거하려면 `--thresholds-reset` 플래그를 사용할 수 있습니다.
 

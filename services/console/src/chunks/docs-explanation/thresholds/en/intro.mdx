@@ -18,6 +18,7 @@ Each Boundary is used to calculate a Boundary Limit.
 Then each new Metric that the Threshold checks is compared against each Boundary Limit,
 using the history of that Metric for the same [Variant][variant].
 An Alert is generated when a new Metric is below a Lower Boundary Limit or above an Upper Boundary Limit.
+Each day, Bencher also emails every member of the Organization an [alert digest](/docs/explanation/alert-digest/) of the new Alerts.
 
 When [Continuous Benchmarking], that is benchmarking in CI you will want to create Thresholds.
 Using the <code><a href="/docs/explanation/bencher-run/">bencher run</a></code> CLI subcommand,

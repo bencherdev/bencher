@@ -191,7 +191,15 @@ async fn shutdown(log: &Logger, server: HttpServer<ApiContext>) {
     // Everything shutdown needs out of the context, taken before `server.close()` consumes the
     // server.
     #[cfg(feature = "plus")]
-    let (rate_limiting, database_path, prune_task, callbacks, upload_sweep, changepoints) = {
+    let (
+        rate_limiting,
+        database_path,
+        prune_task,
+        callbacks,
+        upload_sweep,
+        changepoints,
+        alert_digests,
+    ) = {
         let ctx = server.app_private();
         // Signal long-lived handlers (the runner WebSocket channel), the periodic rate limiting
         // prune, and callback deliveries to wind down, so the in-flight connection drain in
@@ -205,6 +213,7 @@ async fn shutdown(log: &Logger, server: HttpServer<ApiContext>) {
             ctx.callbacks.clone(),
             ctx.oci_storage.close_upload_sweep(),
             ctx.changepoints.clone(),
+            ctx.alert_digests.clone(),
         )
     };
     // The commit title task stops at the shutdown signal above, at its next wait.
@@ -229,6 +238,9 @@ async fn shutdown(log: &Logger, server: HttpServer<ApiContext>) {
         // of a line; a scan cut short before its write writes nothing, and its report's row
         // keeps the line for the next start.
         changepoints.drain(log).await;
+        // The alert digest task stops at the shutdown signal above, but a send in progress has a
+        // few seconds from that signal to finish and move its mark, so it drains after the save.
+        alert_digests.drain(log).await;
         // Last, so a delivery slow to stop never delays the save. No handler is left to fire a
         // callback, and a detached heartbeat timeout that fires one after the drain begins finds
         // the owner closed and leaves it pending for the next start.
