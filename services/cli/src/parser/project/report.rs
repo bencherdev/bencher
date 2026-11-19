@@ -218,6 +218,8 @@ pub enum CliReportAdapter {
     GoBench,
     /// 🌐 HTTP autocannon
     HttpAutocannon,
+    /// 🌐 HTTP Fortio
+    HttpFortio,
     /// 🌐 HTTP k6
     HttpK6,
     /// 🌐 HTTP wrk

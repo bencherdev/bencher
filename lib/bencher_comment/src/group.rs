@@ -473,6 +473,7 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
             ("HTTP Vegeta", "-http-vegeta")
         },
         Adapter::HttpAutocannon => ("HTTP autocannon", "-http-autocannon"),
+        Adapter::HttpFortio => ("HTTP Fortio", "-http-fortio"),
     }
 }
 

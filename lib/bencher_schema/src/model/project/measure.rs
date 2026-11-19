@@ -335,6 +335,7 @@ fn built_in_http_measure(measure_str: &str) -> Option<JsonNewMeasure> {
         .or_else(|| built_in::http::Responses3xx::from_str(measure_str))
         .or_else(|| built_in::http::Responses4xx::from_str(measure_str))
         .or_else(|| built_in::http::Responses5xx::from_str(measure_str))
+        .or_else(|| built_in::http::ConnectionsOpened::from_str(measure_str))
         .or_else(|| built_in::http::Responses::from_measure(measure_str))
 }
 

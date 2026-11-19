@@ -828,6 +828,7 @@ export enum Adapter {
 	HttpVegetaJson = "http_vegeta_json",
 	HttpVegetaText = "http_vegeta_text",
 	HttpAutocannon = "http_autocannon",
+	HttpFortio = "http_fortio",
 }
 
 /** A report, with what a link to it shows: the report that raised an alert. */

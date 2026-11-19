@@ -12385,7 +12385,8 @@
           "http_vegeta",
           "http_vegeta_json",
           "http_vegeta_text",
-          "http_autocannon"
+          "http_autocannon",
+          "http_fortio"
         ]
       },
       "AlertStatus": {
