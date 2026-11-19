@@ -95,6 +95,8 @@ export const adapterName = (adapter: Adapter): string => {
 			return "mitata";
 		case Adapter.JsTinybench:
 			return "tinybench";
+		case Adapter.JsReassure:
+			return "Reassure";
 		case Adapter.PythonAsv:
 		case Adapter.PythonAsvJson:
 		case Adapter.PythonAsvText:
@@ -207,6 +209,8 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} "node benchmarks.mjs"`;
 		case Adapter.JsTinybench:
 			return `bencher run${host} "node benchmarks.js"`;
+		case Adapter.JsReassure:
+			return `bencher run${host} --file .reassure/current.perf "npx reassure"`;
 		case Adapter.PythonAsv:
 		case Adapter.PythonAsvJson:
 		case Adapter.PythonAsvText:
@@ -300,6 +304,8 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-javascript-mitata";
 		case Adapter.JsTinybench:
 			return "-javascript-tinybench";
+		case Adapter.JsReassure:
+			return "-javascript-reassure";
 		case Adapter.PythonAsv:
 		case Adapter.PythonAsvJson:
 		case Adapter.PythonAsvText:
