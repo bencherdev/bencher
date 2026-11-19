@@ -3,7 +3,7 @@
 //! a proof in the browser that ran the provider's sign-in pins the provider account.
 
 use bencher_endpoint::{Post, ResponseOk};
-use bencher_json::{DateTime, Email, JsonProviderInbox, JsonProviderSignIn};
+use bencher_json::{DateTime, Email, JsonProviderInbox, JsonProviderSignIn, SignInProvider};
 use bencher_schema::{
     context::{ApiContext, DbConnection},
     error::issue_error,
@@ -16,6 +16,7 @@ use bencher_schema::{
 use dropshot::{HttpError, RequestInfo};
 use http::header::SET_COOKIE;
 use slog::Logger;
+use url::Url;
 
 use super::ProviderAccount;
 use crate::sign_in::{
@@ -41,7 +42,10 @@ pub(super) async fn link(
         write_transaction!(context, |conn| rule.apply(conn)).map_err(TxError::into_http)?;
     match linked {
         Linked::SignedIn(signed_in) => {
-            let (json, session_cookie) = signed_in.finish(log, context).await?;
+            let github = account.github_profile(context);
+            let (json, session_cookie) = signed_in
+                .finish_with_github(log, context, github.as_ref())
+                .await?;
             let mut response = Post::pub_response_ok(JsonProviderSignIn {
                 signed_in: Some(json),
                 inbox: None,
@@ -52,6 +56,19 @@ pub(super) async fn link(
         },
         Linked::Locked => Err(locked_refusal(context)),
         Linked::Unproven => prove_first(log, context, request, account, carried).await,
+    }
+}
+
+impl ProviderAccount {
+    /// The account's profile on the server's GitHub, for a GitHub account.
+    fn github_profile(&self, context: &ApiContext) -> Option<Url> {
+        match self.pin.provider {
+            SignInProvider::Github => context
+                .github_client
+                .as_ref()
+                .map(|github| github.host().user(&self.pin.handle)),
+            SignInProvider::Google => None,
+        }
     }
 }
 

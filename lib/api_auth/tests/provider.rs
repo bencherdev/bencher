@@ -125,16 +125,72 @@ async fn github_sign_in_proves_its_s256_challenge() {
     );
 }
 
+// On GitHub Enterprise Server, the authorize page, the code exchange, and the reads of the user
+// and its emails stay on the server's root, and the admins' notice of the new user links its GitHub
+// login there.
+// Kills an authorize page, an exchange, or a read that goes to github.com's layout or misses the
+// root's path, and a notice that links the profile anywhere else, by the user's name in place of
+// the login, or not at all.
+#[tokio::test]
+async fn github_enterprise_server_sign_in_stays_on_its_root() {
+    let github =
+        GitHubServer::start(github_named(1, "octo-cat", "Octo Cat", "octo@example.com")).await;
+    let root = github.base();
+    let log = LogCapture::default();
+    let server =
+        TestServer::new_with_github_enterprise(root.clone(), Clock::System, log.logger()).await;
+    let admin = server.signup("Admin User", "admin@license.example").await;
+    let org = server.create_org(&admin, "Licensed").await;
+    server.license_org(&admin, &org).await;
+
+    let started = start(&server, "github").await;
+    let resp = finish(
+        &server,
+        "github",
+        Some(&started.binding),
+        &started.state(),
+        None,
+    )
+    .await;
+    signed_in(&server, resp, SessionMethod::Github).await;
+
+    assert_eq!(
+        started.url.as_str().split('?').next(),
+        Some(format!("{root}/login/oauth/authorize").as_str())
+    );
+    let received = github.received().await;
+    let requests: Vec<&str> = received.iter().map(Received::request_line).collect();
+    assert_eq!(
+        requests,
+        [
+            "POST /github/login/oauth/access_token HTTP/1.1",
+            "GET /github/api/v3/user HTTP/1.1",
+            "GET /github/api/v3/user/emails HTTP/1.1",
+        ]
+    );
+    let profile = format!("GitHub: {root}/octo-cat\n");
+    let lines = log.lines();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("Subject: 🐰 New Bencher User") && line.contains(&profile)),
+        "{profile} not in {lines:?}"
+    );
+}
+
 // Google's authorize URL asks for an ID token with OpenID Connect's scopes, the sign-in's nonce,
 // the S256 challenge of its verifier, and the registered redirect; the exchange proves the
 // verifier, and the ID token it returns names the account, in place of a userinfo read.
-// Kills a start without the nonce, the scopes, or the challenge, and an exchange that proves no
-// verifier or reads anything but the token endpoint.
+// Kills a start without the nonce, the scopes, or the challenge, an exchange that proves no
+// verifier or reads anything but the token endpoint, and an admins' notice of the new user that
+// links a GitHub profile.
 #[tokio::test]
 async fn google_sign_in_reads_its_id_token_and_proves_its_challenge() {
     let github = Unscripted::bind().await;
     let google = Unscripted::bind().await;
-    let Harness { server, clock, .. } = harness(&github.base(), &google.base()).await;
+    let Harness {
+        server, log, clock, ..
+    } = harness(&github.base(), &google.base()).await;
 
     let started = start(&server, "google").await;
     let url = &started.url;
@@ -178,6 +234,14 @@ async fn google_sign_in_reads_its_id_token_and_proves_its_challenge() {
             "ada@example.com".to_owned()
         )]
     );
+    let lines = log.lines();
+    let notice = lines
+        .iter()
+        .find(|line| {
+            line.contains("Subject: 🐰 New Bencher User") && line.contains("ada@example.com")
+        })
+        .expect("No notice of the new user");
+    assert!(!notice.contains("GitHub:"), "{notice}");
 
     let [token]: [Received; 1] = google
         .received()
