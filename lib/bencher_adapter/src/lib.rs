@@ -134,7 +134,10 @@ pub(crate) fn v0_parser(adapter: Adapter) -> Option<V0Parser> {
         | Adapter::HttpVegetaText
         | Adapter::HttpAutocannon
         | Adapter::HttpFortio
-        | Adapter::HttpBombardier => return None,
+        | Adapter::HttpBombardier
+        | Adapter::HttpLocust
+        | Adapter::HttpLocustCsv
+        | Adapter::HttpLocustJson => return None,
         Adapter::RustIai => AdapterRustIai::parse,
         Adapter::RustGungraun => AdapterRustGungraun::parse,
         Adapter::RustGungraunStdout => AdapterRustGungraunStdout::parse,

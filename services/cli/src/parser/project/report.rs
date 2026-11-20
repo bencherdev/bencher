@@ -230,6 +230,8 @@ pub enum CliReportAdapter {
     HttpOha,
     /// 🌐 HTTP Vegeta
     HttpVegeta,
+    /// 🌐 HTTP Locust
+    HttpLocust,
     /// ☕️ Java JMH
     JavaJmh,
     /// 🕸 JavaScript Benchmark

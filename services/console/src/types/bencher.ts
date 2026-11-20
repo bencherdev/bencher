@@ -830,6 +830,9 @@ export enum Adapter {
 	HttpAutocannon = "http_autocannon",
 	HttpFortio = "http_fortio",
 	HttpBombardier = "http_bombardier",
+	HttpLocust = "http_locust",
+	HttpLocustCsv = "http_locust_csv",
+	HttpLocustJson = "http_locust_json",
 }
 
 /** A report, with what a link to it shows: the report that raised an alert. */

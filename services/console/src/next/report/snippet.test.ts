@@ -57,6 +57,7 @@ const CLI_ADAPTERS = new Set([
 	"http_wrk",
 	"http_oha",
 	"http_vegeta",
+	"http_locust",
 	"java_jmh",
 	"js_benchmark",
 	"js_deno",
@@ -343,5 +344,7 @@ describe("cliAdapter", () => {
 		expect(cliAdapter(Adapter.HttpOhaText)).toBe("http_oha");
 		expect(cliAdapter(Adapter.HttpVegetaJson)).toBe("http_vegeta");
 		expect(cliAdapter(Adapter.HttpVegetaText)).toBe("http_vegeta");
+		expect(cliAdapter(Adapter.HttpLocustCsv)).toBe("http_locust");
+		expect(cliAdapter(Adapter.HttpLocustJson)).toBe("http_locust");
 	});
 });

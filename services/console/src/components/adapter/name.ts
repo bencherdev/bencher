@@ -57,6 +57,10 @@ export const adapterName = (adapter: Adapter): string => {
 			return "autocannon";
 		case Adapter.HttpBombardier:
 			return "bombardier";
+		case Adapter.HttpLocust:
+		case Adapter.HttpLocustCsv:
+		case Adapter.HttpLocustJson:
+			return "Locust";
 		case Adapter.JavaJmh:
 			return "Java Microbenchmark Harness (JMH)";
 		case Adapter.CSharpDotNet:
@@ -141,6 +145,10 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} "autocannon --json http://localhost:8080/"`;
 		case Adapter.HttpBombardier:
 			return `bencher run${host} "bombardier -c 10 -d 30s -l -p r -o json http://localhost:8080/"`;
+		case Adapter.HttpLocust:
+		case Adapter.HttpLocustCsv:
+		case Adapter.HttpLocustJson:
+			return `bencher run${host} --file results_stats.csv "locust --headless -u 10 -r 10 -t 1m -H http://localhost:8080 --only-summary --csv results"`;
 		case Adapter.JavaJmh:
 			return `bencher run${host} --file results.json "java -jar benchmarks.jar -rf json -rff results.json"`;
 		case Adapter.CSharpDotNet:
@@ -276,6 +284,10 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-http-fortio";
 		case Adapter.HttpBombardier:
 			return "-http-bombardier";
+		case Adapter.HttpLocust:
+		case Adapter.HttpLocustCsv:
+		case Adapter.HttpLocustJson:
+			return "-http-locust";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:
