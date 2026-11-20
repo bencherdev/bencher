@@ -119,6 +119,10 @@ export const adapterName = (adapter: Adapter): string => {
 			return "fio";
 		case Adapter.NetworkIperf3:
 			return "iperf3";
+		case Adapter.SwiftBenchmark:
+		case Adapter.SwiftBenchmarkInflux:
+		case Adapter.SwiftBenchmarkText:
+			return "package-benchmark";
 	}
 };
 
@@ -233,6 +237,10 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} "fio --name=randread --rw=randread --bs=4k --size=64M --output-format=json"`;
 		case Adapter.NetworkIperf3:
 			return `bencher run${host} "iperf3 --client localhost --json"`;
+		case Adapter.SwiftBenchmark:
+		case Adapter.SwiftBenchmarkInflux:
+		case Adapter.SwiftBenchmarkText:
+			return `bencher run${host} "swift package benchmark --format influx --path stdout"`;
 		// biome-ignore lint/complexity/noUselessSwitchCase: code as docs
 		case Adapter.Json:
 		// biome-ignore lint/complexity/noUselessSwitchCase: code as docs
@@ -366,6 +374,10 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-storage-fio";
 		case Adapter.NetworkIperf3:
 			return "-network-iperf3";
+		case Adapter.SwiftBenchmark:
+		case Adapter.SwiftBenchmarkInflux:
+		case Adapter.SwiftBenchmarkText:
+			return "-swift-package-benchmark";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:

@@ -49,6 +49,7 @@ impl From<CliReportAdapter> for Adapter {
             CliReportAdapter::ShellHyperfine => Self::ShellHyperfine,
             CliReportAdapter::StorageFio => Self::StorageFio,
             CliReportAdapter::NetworkIperf3 => Self::NetworkIperf3,
+            CliReportAdapter::SwiftBenchmark => Self::SwiftBenchmark,
         }
     }
 }

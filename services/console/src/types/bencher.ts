@@ -849,6 +849,9 @@ export enum Adapter {
 	StorageFioJson = "storage_fio_json",
 	StorageFioText = "storage_fio_text",
 	NetworkIperf3 = "network_iperf3",
+	SwiftBenchmark = "swift_benchmark",
+	SwiftBenchmarkInflux = "swift_benchmark_influx",
+	SwiftBenchmarkText = "swift_benchmark_text",
 }
 
 /** A report, with what a link to it shows: the report that raised an alert. */

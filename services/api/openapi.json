@@ -12406,7 +12406,10 @@
           "storage_fio",
           "storage_fio_json",
           "storage_fio_text",
-          "network_iperf3"
+          "network_iperf3",
+          "swift_benchmark",
+          "swift_benchmark_influx",
+          "swift_benchmark_text"
         ]
       },
       "AlertStatus": {

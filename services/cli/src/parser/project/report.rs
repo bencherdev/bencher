@@ -289,6 +289,8 @@ pub enum CliReportAdapter {
     StorageFio,
     /// 🌐 Network iperf3
     NetworkIperf3,
+    /// 🐦 Swift package-benchmark
+    SwiftBenchmark,
 }
 
 /// Suggested Central Tendency (Average)

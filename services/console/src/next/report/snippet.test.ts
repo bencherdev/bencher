@@ -85,6 +85,7 @@ const CLI_ADAPTERS = new Set([
 	"shell_hyperfine",
 	"storage_fio",
 	"network_iperf3",
+	"swift_benchmark",
 ]);
 
 const COMMON = [
