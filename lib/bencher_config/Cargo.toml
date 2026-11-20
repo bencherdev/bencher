@@ -24,7 +24,7 @@ plus = [
 # Bencher Plus with a Stripe stand-in, for the test that starts Bencher Cloud
 test-stub = ["plus", "bencher_billing/test-stub"]
 sentry = ["bencher_schema/sentry"]
-otel = ["bencher_endpoint/otel"]
+otel = ["bencher_endpoint/otel", "bencher_oci_storage?/otel"]
 
 [dependencies]
 bencher_billing = { workspace = true, optional = true }
