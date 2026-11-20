@@ -222,6 +222,8 @@ pub enum CliReportAdapter {
     HttpFortio,
     /// 🌐 HTTP bombardier
     HttpBombardier,
+    /// 🌐 HTTP `JMeter`
+    HttpJmeter,
     /// 🌐 HTTP k6
     HttpK6,
     /// 🌐 HTTP wrk

@@ -243,6 +243,7 @@ mod test_results_array {
                 Adapter::HttpBombardier,
                 "http/bombardier/bombardier_mixed.json",
             ),
+            (Adapter::HttpJmeter, "http/jmeter/fast.statistics.json"),
         ] {
             let results = std::fs::read_to_string(format!("./tool_output/{suffix}"))
                 .expect("Failed to read test file");

@@ -12390,7 +12390,8 @@
           "http_bombardier",
           "http_locust",
           "http_locust_csv",
-          "http_locust_json"
+          "http_locust_json",
+          "http_jmeter"
         ]
       },
       "AlertStatus": {
