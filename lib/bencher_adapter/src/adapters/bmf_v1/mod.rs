@@ -39,6 +39,7 @@ use crate::{
             },
             kotlin::kotlinx::AdapterKotlinKotlinx,
             network::iperf3::AdapterNetworkIperf3,
+            php::phpbench::AdapterPhpPhpbench,
             python::{
                 asv::{AdapterPythonAsvJson, AdapterPythonAsvText, AdapterPythonAsvV1},
                 pyperf::AdapterPythonPyperf,
@@ -88,6 +89,7 @@ mod leaf;
 mod magic;
 pub mod network;
 mod percentile;
+pub mod php;
 pub mod python;
 pub mod ruby;
 mod runs;
@@ -149,6 +151,7 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::JsReassure => AdapterJsReassure::parse(input, settings),
         Adapter::DartBenchmarkHarness => AdapterDartBenchmarkHarnessV1::parse(input, settings),
         Adapter::KotlinKotlinx => AdapterKotlinKotlinx::parse(input, settings),
+        Adapter::PhpPhpbench => AdapterPhpPhpbench::parse(input, settings),
         Adapter::PythonAsv => AdapterPythonAsvV1::parse(input, settings),
         Adapter::PythonAsvJson => AdapterPythonAsvJson::parse(input, settings),
         Adapter::PythonAsvText => AdapterPythonAsvText::parse(input, settings),
@@ -219,7 +222,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 88] = [
+    const ADAPTERS: [Adapter; 89] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -308,6 +311,7 @@ mod test_bmf_v1 {
         Adapter::SwiftBenchmarkInflux,
         Adapter::SwiftBenchmarkText,
         Adapter::KotlinKotlinx,
+        Adapter::PhpPhpbench,
     ];
 
     const LANGUAGES: [Adapter; 10] = [

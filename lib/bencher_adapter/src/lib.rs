@@ -110,8 +110,8 @@ pub(crate) fn v0_parser(adapter: Adapter) -> Option<V0Parser> {
         Adapter::RustCriterion | Adapter::RustCriterionText => AdapterRustCriterion::parse,
         // The version 0 tree reads no structured Rust, Catch2, or Go output, no Vitest 5 report,
         // no asv results file, no benchmark-ips export, no Divan, tinybench, Deno, mitata, fio,
-        // iperf3, nanobench, pyperf, Reassure, Swift package-benchmark, or kotlinx-benchmark
-        // output, and no HTTP load tool.
+        // iperf3, nanobench, pyperf, Reassure, Swift package-benchmark, kotlinx-benchmark, or
+        // PHPBench output, and no HTTP load tool.
         Adapter::RustBenchJson
         | Adapter::RustCriterionJson
         | Adapter::RustDivan
@@ -158,7 +158,8 @@ pub(crate) fn v0_parser(adapter: Adapter) -> Option<V0Parser> {
         | Adapter::SwiftBenchmark
         | Adapter::SwiftBenchmarkInflux
         | Adapter::SwiftBenchmarkText
-        | Adapter::KotlinKotlinx => return None,
+        | Adapter::KotlinKotlinx
+        | Adapter::PhpPhpbench => return None,
         Adapter::RustIai => AdapterRustIai::parse,
         Adapter::RustGungraun => AdapterRustGungraun::parse,
         Adapter::RustGungraunStdout => AdapterRustGungraunStdout::parse,

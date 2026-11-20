@@ -262,6 +262,8 @@ pub enum CliReportAdapter {
     JsVitest,
     /// 🟣 Kotlin kotlinx-benchmark
     KotlinKotlinx,
+    /// 🐘 PHP `PHPBench`
+    PhpPhpbench,
     /// 🐍 Python ASV
     PythonAsv,
     /// 🐍 Python Pytest

@@ -73,6 +73,7 @@ const CLI_ADAPTERS = new Set([
 	"js_tinybench",
 	"js_vitest",
 	"kotlin_kotlinx",
+	"php_phpbench",
 	"python_asv",
 	"python_pyperf",
 	"python_pytest",

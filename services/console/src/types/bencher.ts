@@ -853,6 +853,7 @@ export enum Adapter {
 	SwiftBenchmarkInflux = "swift_benchmark_influx",
 	SwiftBenchmarkText = "swift_benchmark_text",
 	KotlinKotlinx = "kotlin_kotlinx",
+	PhpPhpbench = "php_phpbench",
 }
 
 /** A report, with what a link to it shows: the report that raised an alert. */

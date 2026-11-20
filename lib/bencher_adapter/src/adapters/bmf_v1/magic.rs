@@ -25,6 +25,7 @@ use crate::{
             },
             kotlin::kotlinx::AdapterKotlinKotlinx,
             network::iperf3::AdapterNetworkIperf3,
+            php::phpbench::AdapterPhpPhpbench,
             python::{
                 asv::AdapterPythonAsvV1, pyperf::AdapterPythonPyperf, pytest::AdapterPythonPytestV1,
             },
@@ -94,6 +95,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterJsReassure::parse(input, settings))
             .or_else(|| AdapterSwiftBenchmark::parse(input, settings))
             .or_else(|| AdapterKotlinKotlinx::parse(input, settings))
+            .or_else(|| AdapterPhpPhpbench::parse(input, settings))
     }
 }
 
@@ -111,7 +113,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 59] = [
+    const LEAVES: [Adapter; 60] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -171,11 +173,12 @@ mod test_magic_v1 {
         Adapter::SwiftBenchmarkInflux,
         Adapter::SwiftBenchmarkText,
         Adapter::KotlinKotlinx,
+        Adapter::PhpPhpbench,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 106] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 108] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -286,8 +289,6 @@ mod test_magic_v1 {
         ("cpp/nanobench/bitcoin_sanity_stdout.txt", None),
         // Other harnesses' tables, which no leaf reads.
         ("js/reassure/output.md", None),
-        ("php/phpbench/baseline_stdout.txt", None),
-        ("php/phpbench/progress_json.txt", None),
         ("python/pyperf/compare_table.txt", None),
         ("swift/benchmark/markdown.md", None),
         ("swift/benchmark/markdown_alpha.md", None),
@@ -325,7 +326,6 @@ mod test_magic_v1 {
         ("js/reassure/long_stdout.txt", None),
         ("js/reassure/names_stdout.txt", None),
         ("js/reassure/v0_9_0_stdout.txt", None),
-        ("php/phpbench/fail_stdout.txt", None),
         ("php/phpbench/kde_tie.txt", None),
         ("python/pyperf/compare.txt", None),
         ("python/pyperf/pyperf_fail_stdout.txt", None),
@@ -339,6 +339,13 @@ mod test_magic_v1 {
         ("kotlin/kotlinx/text_linuxX64.txt", None),
         // Swift package-benchmark's JMH export, which `java_jmh` refuses.
         ("swift/benchmark/jmh_insert.json", None),
+        // PHPBench's JSON renderer, its JSON progress lines, and what its command prints.
+        ("php/phpbench/aggregate.json", None),
+        ("php/phpbench/baseline_stdout.txt", None),
+        ("php/phpbench/fail_stdout.txt", None),
+        ("php/phpbench/progress_json.txt", None),
+        // PHPBench 0.x, which the leaf refuses.
+        ("php/phpbench/v0_17_1.xml", None),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -472,6 +479,7 @@ mod test_magic_v1 {
             "js/time" => return Some(Adapter::JsTime),
             "js/tinybench" => return Some(Adapter::JsTinybench),
             "kotlin/kotlinx" => return Some(Adapter::KotlinKotlinx),
+            "php/phpbench" => return Some(Adapter::PhpPhpbench),
             "python/pytest" => return Some(Adapter::PythonPytest),
             "python/pyperf" => return Some(Adapter::PythonPyperf),
             "ruby/benchmark" => return Some(Adapter::RubyBenchmark),
