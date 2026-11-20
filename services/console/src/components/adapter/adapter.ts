@@ -65,6 +65,8 @@ export const adapterIcon = (adapter: Adapter) => {
 			return SHELL_ICON;
 		case Adapter.HttpAutocannon:
 			return JS_ICON;
+		case Adapter.HttpBombardier:
+			return SHELL_ICON;
 		case Adapter.JavaJmh:
 			return JAVA_ICON;
 		case Adapter.CSharpDotNet:

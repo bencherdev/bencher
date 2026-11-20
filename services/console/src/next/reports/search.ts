@@ -51,6 +51,7 @@ export const ADAPTERS: readonly AdapterName[] = [
 	"go_bench_text",
 	"http_autocannon",
 	"http_fortio",
+	"http_bombardier",
 	"http_k6",
 	"http_k6_json",
 	"http_k6_json_summary",
