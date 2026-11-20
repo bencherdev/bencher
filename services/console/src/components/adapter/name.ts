@@ -67,6 +67,8 @@ export const adapterName = (adapter: Adapter): string => {
 			return "Artillery";
 		case Adapter.HttpGatling:
 			return "Gatling";
+		case Adapter.HttpHey:
+			return "hey";
 		case Adapter.JavaJmh:
 			return "Java Microbenchmark Harness (JMH)";
 		case Adapter.CSharpDotNet:
@@ -161,6 +163,8 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} --file report.json "artillery run --output report.json script.yml"`;
 		case Adapter.HttpGatling:
 			return `bencher run${host} "mvn gatling:test -Dgatling.simulationClass=example.BasicSimulation"`;
+		case Adapter.HttpHey:
+			return `bencher run${host} "hey -n 200 -c 50 http://localhost:8080/"`;
 		case Adapter.JavaJmh:
 			return `bencher run${host} --file results.json "java -jar benchmarks.jar -rf json -rff results.json"`;
 		case Adapter.CSharpDotNet:
@@ -306,6 +310,8 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-http-artillery";
 		case Adapter.HttpGatling:
 			return "-http-gatling";
+		case Adapter.HttpHey:
+			return "-http-hey";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:

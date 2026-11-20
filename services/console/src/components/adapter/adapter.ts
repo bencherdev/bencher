@@ -77,6 +77,8 @@ export const adapterIcon = (adapter: Adapter) => {
 			return JS_ICON;
 		case Adapter.HttpGatling:
 			return JAVA_ICON;
+		case Adapter.HttpHey:
+			return SHELL_ICON;
 		case Adapter.JavaJmh:
 			return JAVA_ICON;
 		case Adapter.CSharpDotNet:

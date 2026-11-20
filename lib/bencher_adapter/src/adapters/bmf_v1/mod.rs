@@ -14,11 +14,11 @@ use crate::{
             http::{
                 artillery::AdapterHttpArtillery, autocannon::AdapterHttpAutocannon,
                 bombardier::AdapterHttpBombardier, fortio::AdapterHttpFortio,
-                gatling::AdapterHttpGatling, jmeter::AdapterHttpJmeter, k6::AdapterHttpK6,
-                k6_json::AdapterHttpK6Json, k6_json_summary::AdapterHttpK6JsonSummary,
-                locust::AdapterHttpLocust, locust_csv::AdapterHttpLocustCsv,
-                locust_json::AdapterHttpLocustJson, oha::AdapterHttpOha,
-                oha_json::AdapterHttpOhaJson, oha_text::AdapterHttpOhaText,
+                gatling::AdapterHttpGatling, hey::AdapterHttpHey, jmeter::AdapterHttpJmeter,
+                k6::AdapterHttpK6, k6_json::AdapterHttpK6Json,
+                k6_json_summary::AdapterHttpK6JsonSummary, locust::AdapterHttpLocust,
+                locust_csv::AdapterHttpLocustCsv, locust_json::AdapterHttpLocustJson,
+                oha::AdapterHttpOha, oha_json::AdapterHttpOhaJson, oha_text::AdapterHttpOhaText,
                 vegeta::AdapterHttpVegeta, vegeta_json::AdapterHttpVegetaJson,
                 vegeta_text::AdapterHttpVegetaText, wrk::AdapterHttpWrk,
             },
@@ -150,6 +150,7 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::HttpJmeter => AdapterHttpJmeter::parse(input, settings),
         Adapter::HttpArtillery => AdapterHttpArtillery::parse(input, settings),
         Adapter::HttpGatling => AdapterHttpGatling::parse(input, settings),
+        Adapter::HttpHey => AdapterHttpHey::parse(input, settings),
         Adapter::JsonV0 => convert_v0(adapter, input, settings),
     }
 }
@@ -170,7 +171,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 71] = [
+    const ADAPTERS: [Adapter; 72] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -242,6 +243,7 @@ mod test_bmf_v1 {
         Adapter::HttpJmeter,
         Adapter::HttpArtillery,
         Adapter::HttpGatling,
+        Adapter::HttpHey,
     ];
 
     const LANGUAGES: [Adapter; 10] = [

@@ -12393,7 +12393,8 @@
           "http_locust_json",
           "http_jmeter",
           "http_artillery",
-          "http_gatling"
+          "http_gatling",
+          "http_hey"
         ]
       },
       "AlertStatus": {
