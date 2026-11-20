@@ -49,6 +49,10 @@ export const adapterIcon = (adapter: Adapter) => {
 			return GO_ICON;
 		case Adapter.HttpFortio:
 			return SHELL_ICON;
+		case Adapter.GrpcGhz:
+		case Adapter.GrpcGhzJson:
+		case Adapter.GrpcGhzText:
+			return SHELL_ICON;
 		case Adapter.HttpK6:
 		case Adapter.HttpK6Json:
 		case Adapter.HttpK6JsonSummary:

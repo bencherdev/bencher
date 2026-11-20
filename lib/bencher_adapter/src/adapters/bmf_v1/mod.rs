@@ -11,6 +11,9 @@ use crate::{
             },
             dart::benchmark_harness::AdapterDartBenchmarkHarnessV1,
             go::bench::{AdapterGoBenchJson, AdapterGoBenchText, AdapterGoBenchV1},
+            grpc::{
+                ghz::AdapterGrpcGhz, ghz_json::AdapterGrpcGhzJson, ghz_text::AdapterGrpcGhzText,
+            },
             http::{
                 artillery::AdapterHttpArtillery, autocannon::AdapterHttpAutocannon,
                 bombardier::AdapterHttpBombardier, fortio::AdapterHttpFortio,
@@ -62,6 +65,7 @@ pub mod cpp;
 pub mod dart;
 mod finite;
 pub mod go;
+pub mod grpc;
 pub mod http;
 pub mod java;
 pub mod js;
@@ -151,6 +155,9 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::HttpArtillery => AdapterHttpArtillery::parse(input, settings),
         Adapter::HttpGatling => AdapterHttpGatling::parse(input, settings),
         Adapter::HttpHey => AdapterHttpHey::parse(input, settings),
+        Adapter::GrpcGhz => AdapterGrpcGhz::parse(input, settings),
+        Adapter::GrpcGhzJson => AdapterGrpcGhzJson::parse(input, settings),
+        Adapter::GrpcGhzText => AdapterGrpcGhzText::parse(input, settings),
         Adapter::JsonV0 => convert_v0(adapter, input, settings),
     }
 }
@@ -171,7 +178,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 72] = [
+    const ADAPTERS: [Adapter; 75] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -244,6 +251,9 @@ mod test_bmf_v1 {
         Adapter::HttpArtillery,
         Adapter::HttpGatling,
         Adapter::HttpHey,
+        Adapter::GrpcGhz,
+        Adapter::GrpcGhzJson,
+        Adapter::GrpcGhzText,
     ];
 
     const LANGUAGES: [Adapter; 10] = [

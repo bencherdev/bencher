@@ -385,6 +385,9 @@ const HTTP_JMETER_INT: i32 = 132;
 const HTTP_ARTILLERY_INT: i32 = 133;
 const HTTP_GATLING_INT: i32 = 134;
 const HTTP_HEY_INT: i32 = 128;
+const GRPC_GHZ_INT: i32 = 131;
+const GRPC_GHZ_JSON_INT: i32 = 1311;
+const GRPC_GHZ_TEXT_INT: i32 = 1312;
 
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -470,6 +473,9 @@ pub enum Adapter {
     HttpArtillery = HTTP_ARTILLERY_INT,
     HttpGatling = HTTP_GATLING_INT,
     HttpHey = HTTP_HEY_INT,
+    GrpcGhz = GRPC_GHZ_INT,
+    GrpcGhzJson = GRPC_GHZ_JSON_INT,
+    GrpcGhzText = GRPC_GHZ_TEXT_INT,
 }
 
 impl Adapter {
@@ -550,7 +556,10 @@ impl Adapter {
             | Self::HttpJmeter
             | Self::HttpArtillery
             | Self::HttpGatling
-            | Self::HttpHey => self,
+            | Self::HttpHey
+            | Self::GrpcGhz
+            | Self::GrpcGhzJson
+            | Self::GrpcGhzText => self,
         }
     }
 
@@ -653,6 +662,9 @@ impl fmt::Display for Adapter {
             Self::HttpArtillery => write!(f, "http_artillery"),
             Self::HttpGatling => write!(f, "http_gatling"),
             Self::HttpHey => write!(f, "http_hey"),
+            Self::GrpcGhz => write!(f, "grpc_ghz"),
+            Self::GrpcGhzJson => write!(f, "grpc_ghz_json"),
+            Self::GrpcGhzText => write!(f, "grpc_ghz_text"),
         }
     }
 }
@@ -662,20 +674,20 @@ mod adapter {
     use super::{
         Adapter, C_SHARP_DOT_NET_INT, C_SHARP_INT, CPP_CATCH2_INT, CPP_CATCH2_TEXT_INT,
         CPP_CATCH2_XML_INT, CPP_GOOGLE_INT, CPP_INT, DART_BENCHMARK_HARNESS_INT, DART_INT,
-        GO_BENCH_INT, GO_BENCH_JSON_INT, GO_BENCH_TEXT_INT, GO_INT, HTTP_ARTILLERY_INT,
-        HTTP_AUTOCANNON_INT, HTTP_BOMBARDIER_INT, HTTP_FORTIO_INT, HTTP_GATLING_INT, HTTP_HEY_INT,
-        HTTP_JMETER_INT, HTTP_K6_INT, HTTP_K6_JSON_INT, HTTP_K6_JSON_SUMMARY_INT,
-        HTTP_LOCUST_CSV_INT, HTTP_LOCUST_INT, HTTP_LOCUST_JSON_INT, HTTP_OHA_INT,
-        HTTP_OHA_JSON_INT, HTTP_OHA_TEXT_INT, HTTP_VEGETA_INT, HTTP_VEGETA_JSON_INT,
-        HTTP_VEGETA_TEXT_INT, HTTP_WRK_INT, JAVA_INT, JAVA_JMH_INT, JS_BENCHMARK_INT, JS_DENO_INT,
-        JS_INT, JS_MITATA_INT, JS_TIME_INT, JS_TINYBENCH_INT, JS_VITEST_INT, JS_VITEST_V1_INT,
-        JS_VITEST_V5_INT, JSON_INT, JSON_V0_INT, JSON_V1_INT, MAGIC_INT, PYTHON_ASV_INT,
-        PYTHON_ASV_JSON_INT, PYTHON_ASV_TEXT_INT, PYTHON_INT, PYTHON_PYTEST_INT,
-        RUBY_BENCHMARK_INT, RUBY_BENCHMARK_IPS_INT, RUBY_INT, RUST_BENCH_INT, RUST_BENCH_JSON_INT,
-        RUST_BENCH_TEXT_INT, RUST_CRITERION_INT, RUST_CRITERION_JSON_INT, RUST_CRITERION_TEXT_INT,
-        RUST_DIVAN_INT, RUST_GUNGRAUN_INT, RUST_GUNGRAUN_JSON_INT, RUST_GUNGRAUN_STDOUT_INT,
-        RUST_IAI_INT, RUST_INT, SHELL_HYPERFINE_INT, SHELL_HYPERFINE_V1_INT,
-        SHELL_HYPERFINE_V2_INT, SHELL_INT,
+        GO_BENCH_INT, GO_BENCH_JSON_INT, GO_BENCH_TEXT_INT, GO_INT, GRPC_GHZ_INT,
+        GRPC_GHZ_JSON_INT, GRPC_GHZ_TEXT_INT, HTTP_ARTILLERY_INT, HTTP_AUTOCANNON_INT,
+        HTTP_BOMBARDIER_INT, HTTP_FORTIO_INT, HTTP_GATLING_INT, HTTP_HEY_INT, HTTP_JMETER_INT,
+        HTTP_K6_INT, HTTP_K6_JSON_INT, HTTP_K6_JSON_SUMMARY_INT, HTTP_LOCUST_CSV_INT,
+        HTTP_LOCUST_INT, HTTP_LOCUST_JSON_INT, HTTP_OHA_INT, HTTP_OHA_JSON_INT, HTTP_OHA_TEXT_INT,
+        HTTP_VEGETA_INT, HTTP_VEGETA_JSON_INT, HTTP_VEGETA_TEXT_INT, HTTP_WRK_INT, JAVA_INT,
+        JAVA_JMH_INT, JS_BENCHMARK_INT, JS_DENO_INT, JS_INT, JS_MITATA_INT, JS_TIME_INT,
+        JS_TINYBENCH_INT, JS_VITEST_INT, JS_VITEST_V1_INT, JS_VITEST_V5_INT, JSON_INT, JSON_V0_INT,
+        JSON_V1_INT, MAGIC_INT, PYTHON_ASV_INT, PYTHON_ASV_JSON_INT, PYTHON_ASV_TEXT_INT,
+        PYTHON_INT, PYTHON_PYTEST_INT, RUBY_BENCHMARK_INT, RUBY_BENCHMARK_IPS_INT, RUBY_INT,
+        RUST_BENCH_INT, RUST_BENCH_JSON_INT, RUST_BENCH_TEXT_INT, RUST_CRITERION_INT,
+        RUST_CRITERION_JSON_INT, RUST_CRITERION_TEXT_INT, RUST_DIVAN_INT, RUST_GUNGRAUN_INT,
+        RUST_GUNGRAUN_JSON_INT, RUST_GUNGRAUN_STDOUT_INT, RUST_IAI_INT, RUST_INT,
+        SHELL_HYPERFINE_INT, SHELL_HYPERFINE_V1_INT, SHELL_HYPERFINE_V2_INT, SHELL_INT,
     };
 
     #[derive(Debug, thiserror::Error)]
@@ -766,6 +778,9 @@ mod adapter {
                 Self::HttpArtillery => HTTP_ARTILLERY_INT.to_sql(out),
                 Self::HttpGatling => HTTP_GATLING_INT.to_sql(out),
                 Self::HttpHey => HTTP_HEY_INT.to_sql(out),
+                Self::GrpcGhz => GRPC_GHZ_INT.to_sql(out),
+                Self::GrpcGhzJson => GRPC_GHZ_JSON_INT.to_sql(out),
+                Self::GrpcGhzText => GRPC_GHZ_TEXT_INT.to_sql(out),
             }
         }
     }
@@ -849,6 +864,9 @@ mod adapter {
                 HTTP_ARTILLERY_INT => Ok(Self::HttpArtillery),
                 HTTP_GATLING_INT => Ok(Self::HttpGatling),
                 HTTP_HEY_INT => Ok(Self::HttpHey),
+                GRPC_GHZ_INT => Ok(Self::GrpcGhz),
+                GRPC_GHZ_JSON_INT => Ok(Self::GrpcGhzJson),
+                GRPC_GHZ_TEXT_INT => Ok(Self::GrpcGhzText),
                 value => Err(Box::new(AdapterError::Invalid(value))),
             }
         }
@@ -1473,7 +1491,7 @@ mod tests {
         assert_eq!(Iteration(7).to_string(), "7");
     }
 
-    const ADAPTERS: [Adapter; 72] = [
+    const ADAPTERS: [Adapter; 75] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -1546,6 +1564,9 @@ mod tests {
         Adapter::HttpArtillery,
         Adapter::HttpGatling,
         Adapter::HttpHey,
+        Adapter::GrpcGhz,
+        Adapter::GrpcGhzJson,
+        Adapter::GrpcGhzText,
     ];
 
     // A new variant fails to compile here until it joins `ADAPTERS` above.
@@ -1622,7 +1643,10 @@ mod tests {
             | Adapter::HttpJmeter
             | Adapter::HttpArtillery
             | Adapter::HttpGatling
-            | Adapter::HttpHey => true,
+            | Adapter::HttpHey
+            | Adapter::GrpcGhz
+            | Adapter::GrpcGhzJson
+            | Adapter::GrpcGhzText => true,
         }
     }
 

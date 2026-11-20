@@ -39,6 +39,10 @@ export const adapterName = (adapter: Adapter): string => {
 			return "go test -bench";
 		case Adapter.HttpFortio:
 			return "Fortio";
+		case Adapter.GrpcGhz:
+		case Adapter.GrpcGhzJson:
+		case Adapter.GrpcGhzText:
+			return "ghz";
 		case Adapter.HttpK6:
 		case Adapter.HttpK6Json:
 		case Adapter.HttpK6JsonSummary:
@@ -135,6 +139,10 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} "go test -bench ."`;
 		case Adapter.HttpFortio:
 			return `bencher run${host} "fortio load -json - -allow-initial-errors -t 30s http://localhost:8080/"`;
+		case Adapter.GrpcGhz:
+		case Adapter.GrpcGhzJson:
+		case Adapter.GrpcGhzText:
+			return `bencher run${host} "ghz --insecure --call helloworld.Greeter.SayHello -n 2000 -O json localhost:50051"`;
 		case Adapter.HttpK6:
 		case Adapter.HttpK6Json:
 		case Adapter.HttpK6JsonSummary:
@@ -312,6 +320,10 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-http-gatling";
 		case Adapter.HttpHey:
 			return "-http-hey";
+		case Adapter.GrpcGhz:
+		case Adapter.GrpcGhzJson:
+		case Adapter.GrpcGhzText:
+			return "-grpc-ghz";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:

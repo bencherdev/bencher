@@ -12394,7 +12394,10 @@
           "http_jmeter",
           "http_artillery",
           "http_gatling",
-          "http_hey"
+          "http_hey",
+          "grpc_ghz",
+          "grpc_ghz_json",
+          "grpc_ghz_text"
         ]
       },
       "AlertStatus": {

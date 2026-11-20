@@ -837,6 +837,9 @@ export enum Adapter {
 	HttpArtillery = "http_artillery",
 	HttpGatling = "http_gatling",
 	HttpHey = "http_hey",
+	GrpcGhz = "grpc_ghz",
+	GrpcGhzJson = "grpc_ghz_json",
+	GrpcGhzText = "grpc_ghz_text",
 }
 
 /** A report, with what a link to it shows: the report that raised an alert. */

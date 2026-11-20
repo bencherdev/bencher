@@ -141,7 +141,10 @@ pub(crate) fn v0_parser(adapter: Adapter) -> Option<V0Parser> {
         | Adapter::HttpJmeter
         | Adapter::HttpArtillery
         | Adapter::HttpGatling
-        | Adapter::HttpHey => return None,
+        | Adapter::HttpHey
+        | Adapter::GrpcGhz
+        | Adapter::GrpcGhzJson
+        | Adapter::GrpcGhzText => return None,
         Adapter::RustIai => AdapterRustIai::parse,
         Adapter::RustGungraun => AdapterRustGungraun::parse,
         Adapter::RustGungraunStdout => AdapterRustGungraunStdout::parse,
