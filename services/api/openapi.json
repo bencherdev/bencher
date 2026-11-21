@@ -12391,7 +12391,8 @@
           "http_locust",
           "http_locust_csv",
           "http_locust_json",
-          "http_jmeter"
+          "http_jmeter",
+          "http_artillery"
         ]
       },
       "AlertStatus": {

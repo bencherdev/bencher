@@ -834,6 +834,7 @@ export enum Adapter {
 	HttpLocustCsv = "http_locust_csv",
 	HttpLocustJson = "http_locust_json",
 	HttpJmeter = "http_jmeter",
+	HttpArtillery = "http_artillery",
 }
 
 /** A report, with what a link to it shows: the report that raised an alert. */

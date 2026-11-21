@@ -479,6 +479,7 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
             ("HTTP Locust", "-http-locust")
         },
         Adapter::HttpJmeter => ("HTTP JMeter", "-http-jmeter"),
+        Adapter::HttpArtillery => ("HTTP Artillery", "-http-artillery"),
     }
 }
 

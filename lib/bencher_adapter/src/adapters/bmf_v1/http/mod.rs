@@ -1,3 +1,4 @@
+pub mod artillery;
 pub mod autocannon;
 pub mod bombardier;
 pub mod fortio;
