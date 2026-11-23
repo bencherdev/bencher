@@ -28,6 +28,7 @@ impl From<CliReportAdapter> for Adapter {
             CliReportAdapter::HttpOha => Self::HttpOha,
             CliReportAdapter::HttpVegeta => Self::HttpVegeta,
             CliReportAdapter::HttpLocust => Self::HttpLocust,
+            CliReportAdapter::HaskellCriterion => Self::HaskellCriterion,
             CliReportAdapter::JavaJmh => Self::JavaJmh,
             CliReportAdapter::JsBenchmark => Self::JsBenchmark,
             CliReportAdapter::JsDeno => Self::JsDeno,

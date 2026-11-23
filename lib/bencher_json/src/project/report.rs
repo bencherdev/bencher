@@ -402,6 +402,7 @@ const SWIFT_BENCHMARK_INFLUX_INT: i32 = 1911;
 const SWIFT_BENCHMARK_TEXT_INT: i32 = 1912;
 const KOTLIN_KOTLINX_INT: i32 = 171;
 const PHP_PHPBENCH_INT: i32 = 181;
+const HASKELL_CRITERION_INT: i32 = 201;
 
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -504,6 +505,7 @@ pub enum Adapter {
     SwiftBenchmarkText = SWIFT_BENCHMARK_TEXT_INT,
     KotlinKotlinx = KOTLIN_KOTLINX_INT,
     PhpPhpbench = PHP_PHPBENCH_INT,
+    HaskellCriterion = HASKELL_CRITERION_INT,
 }
 
 impl Adapter {
@@ -601,7 +603,8 @@ impl Adapter {
             | Self::SwiftBenchmarkInflux
             | Self::SwiftBenchmarkText
             | Self::KotlinKotlinx
-            | Self::PhpPhpbench => self,
+            | Self::PhpPhpbench
+            | Self::HaskellCriterion => self,
         }
     }
 
@@ -721,6 +724,7 @@ impl fmt::Display for Adapter {
             Self::SwiftBenchmarkText => write!(f, "swift_benchmark_text"),
             Self::KotlinKotlinx => write!(f, "kotlin_kotlinx"),
             Self::PhpPhpbench => write!(f, "php_phpbench"),
+            Self::HaskellCriterion => write!(f, "haskell_criterion"),
         }
     }
 }
@@ -732,21 +736,21 @@ mod adapter {
         CPP_CATCH2_XML_INT, CPP_GOOGLE_INT, CPP_INT, CPP_NANOBENCH_INT, CPP_NANOBENCH_JSON_INT,
         CPP_NANOBENCH_TEXT_INT, DART_BENCHMARK_HARNESS_INT, DART_INT, GO_BENCH_INT,
         GO_BENCH_JSON_INT, GO_BENCH_TEXT_INT, GO_INT, GRPC_GHZ_INT, GRPC_GHZ_JSON_INT,
-        GRPC_GHZ_TEXT_INT, HTTP_ARTILLERY_INT, HTTP_AUTOCANNON_INT, HTTP_BOMBARDIER_INT,
-        HTTP_FORTIO_INT, HTTP_GATLING_INT, HTTP_HEY_INT, HTTP_JMETER_INT, HTTP_K6_INT,
-        HTTP_K6_JSON_INT, HTTP_K6_JSON_SUMMARY_INT, HTTP_LOCUST_CSV_INT, HTTP_LOCUST_INT,
-        HTTP_LOCUST_JSON_INT, HTTP_OHA_INT, HTTP_OHA_JSON_INT, HTTP_OHA_TEXT_INT, HTTP_VEGETA_INT,
-        HTTP_VEGETA_JSON_INT, HTTP_VEGETA_TEXT_INT, HTTP_WRK_INT, JAVA_INT, JAVA_JMH_INT,
-        JS_BENCHMARK_INT, JS_DENO_INT, JS_INT, JS_MITATA_INT, JS_REASSURE_INT, JS_TIME_INT,
-        JS_TINYBENCH_INT, JS_VITEST_INT, JS_VITEST_V1_INT, JS_VITEST_V5_INT, JSON_INT, JSON_V0_INT,
-        JSON_V1_INT, KOTLIN_KOTLINX_INT, MAGIC_INT, NETWORK_IPERF3_INT, PHP_PHPBENCH_INT,
-        PYTHON_ASV_INT, PYTHON_ASV_JSON_INT, PYTHON_ASV_TEXT_INT, PYTHON_INT, PYTHON_PYPERF_INT,
-        PYTHON_PYTEST_INT, RUBY_BENCHMARK_INT, RUBY_BENCHMARK_IPS_INT, RUBY_INT, RUST_BENCH_INT,
-        RUST_BENCH_JSON_INT, RUST_BENCH_TEXT_INT, RUST_CRITERION_INT, RUST_CRITERION_JSON_INT,
-        RUST_CRITERION_TEXT_INT, RUST_DIVAN_INT, RUST_GUNGRAUN_INT, RUST_GUNGRAUN_JSON_INT,
-        RUST_GUNGRAUN_STDOUT_INT, RUST_IAI_INT, RUST_INT, SHELL_HYPERFINE_INT,
-        SHELL_HYPERFINE_V1_INT, SHELL_HYPERFINE_V2_INT, SHELL_INT, STORAGE_FIO_INT,
-        STORAGE_FIO_JSON_INT, STORAGE_FIO_TEXT_INT, SWIFT_BENCHMARK_INFLUX_INT,
+        GRPC_GHZ_TEXT_INT, HASKELL_CRITERION_INT, HTTP_ARTILLERY_INT, HTTP_AUTOCANNON_INT,
+        HTTP_BOMBARDIER_INT, HTTP_FORTIO_INT, HTTP_GATLING_INT, HTTP_HEY_INT, HTTP_JMETER_INT,
+        HTTP_K6_INT, HTTP_K6_JSON_INT, HTTP_K6_JSON_SUMMARY_INT, HTTP_LOCUST_CSV_INT,
+        HTTP_LOCUST_INT, HTTP_LOCUST_JSON_INT, HTTP_OHA_INT, HTTP_OHA_JSON_INT, HTTP_OHA_TEXT_INT,
+        HTTP_VEGETA_INT, HTTP_VEGETA_JSON_INT, HTTP_VEGETA_TEXT_INT, HTTP_WRK_INT, JAVA_INT,
+        JAVA_JMH_INT, JS_BENCHMARK_INT, JS_DENO_INT, JS_INT, JS_MITATA_INT, JS_REASSURE_INT,
+        JS_TIME_INT, JS_TINYBENCH_INT, JS_VITEST_INT, JS_VITEST_V1_INT, JS_VITEST_V5_INT, JSON_INT,
+        JSON_V0_INT, JSON_V1_INT, KOTLIN_KOTLINX_INT, MAGIC_INT, NETWORK_IPERF3_INT,
+        PHP_PHPBENCH_INT, PYTHON_ASV_INT, PYTHON_ASV_JSON_INT, PYTHON_ASV_TEXT_INT, PYTHON_INT,
+        PYTHON_PYPERF_INT, PYTHON_PYTEST_INT, RUBY_BENCHMARK_INT, RUBY_BENCHMARK_IPS_INT, RUBY_INT,
+        RUST_BENCH_INT, RUST_BENCH_JSON_INT, RUST_BENCH_TEXT_INT, RUST_CRITERION_INT,
+        RUST_CRITERION_JSON_INT, RUST_CRITERION_TEXT_INT, RUST_DIVAN_INT, RUST_GUNGRAUN_INT,
+        RUST_GUNGRAUN_JSON_INT, RUST_GUNGRAUN_STDOUT_INT, RUST_IAI_INT, RUST_INT,
+        SHELL_HYPERFINE_INT, SHELL_HYPERFINE_V1_INT, SHELL_HYPERFINE_V2_INT, SHELL_INT,
+        STORAGE_FIO_INT, STORAGE_FIO_JSON_INT, STORAGE_FIO_TEXT_INT, SWIFT_BENCHMARK_INFLUX_INT,
         SWIFT_BENCHMARK_INT, SWIFT_BENCHMARK_TEXT_INT,
     };
 
@@ -855,6 +859,7 @@ mod adapter {
                 Self::SwiftBenchmarkText => SWIFT_BENCHMARK_TEXT_INT.to_sql(out),
                 Self::KotlinKotlinx => KOTLIN_KOTLINX_INT.to_sql(out),
                 Self::PhpPhpbench => PHP_PHPBENCH_INT.to_sql(out),
+                Self::HaskellCriterion => HASKELL_CRITERION_INT.to_sql(out),
             }
         }
     }
@@ -955,6 +960,7 @@ mod adapter {
                 SWIFT_BENCHMARK_TEXT_INT => Ok(Self::SwiftBenchmarkText),
                 KOTLIN_KOTLINX_INT => Ok(Self::KotlinKotlinx),
                 PHP_PHPBENCH_INT => Ok(Self::PhpPhpbench),
+                HASKELL_CRITERION_INT => Ok(Self::HaskellCriterion),
                 value => Err(Box::new(AdapterError::Invalid(value))),
             }
         }
@@ -1579,7 +1585,7 @@ mod tests {
         assert_eq!(Iteration(7).to_string(), "7");
     }
 
-    const ADAPTERS: [Adapter; 89] = [
+    const ADAPTERS: [Adapter; 90] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -1669,6 +1675,7 @@ mod tests {
         Adapter::SwiftBenchmarkText,
         Adapter::KotlinKotlinx,
         Adapter::PhpPhpbench,
+        Adapter::HaskellCriterion,
     ];
 
     // A new variant fails to compile here until it joins `ADAPTERS` above.
@@ -1762,7 +1769,8 @@ mod tests {
             | Adapter::SwiftBenchmarkInflux
             | Adapter::SwiftBenchmarkText
             | Adapter::KotlinKotlinx
-            | Adapter::PhpPhpbench => true,
+            | Adapter::PhpPhpbench
+            | Adapter::HaskellCriterion => true,
         }
     }
 

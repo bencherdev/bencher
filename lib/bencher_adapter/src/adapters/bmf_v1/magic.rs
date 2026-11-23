@@ -10,6 +10,7 @@ use crate::{
             dart::benchmark_harness::AdapterDartBenchmarkHarnessV1,
             go::bench::AdapterGoBenchV1,
             grpc::ghz::AdapterGrpcGhz,
+            haskell::criterion::AdapterHaskellCriterion,
             http::{
                 artillery::AdapterHttpArtillery, autocannon::AdapterHttpAutocannon,
                 bombardier::AdapterHttpBombardier, fortio::AdapterHttpFortio,
@@ -96,6 +97,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterSwiftBenchmark::parse(input, settings))
             .or_else(|| AdapterKotlinKotlinx::parse(input, settings))
             .or_else(|| AdapterPhpPhpbench::parse(input, settings))
+            .or_else(|| AdapterHaskellCriterion::parse(input, settings))
     }
 }
 
@@ -113,7 +115,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 60] = [
+    const LEAVES: [Adapter; 61] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -174,11 +176,12 @@ mod test_magic_v1 {
         Adapter::SwiftBenchmarkText,
         Adapter::KotlinKotlinx,
         Adapter::PhpPhpbench,
+        Adapter::HaskellCriterion,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 108] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 109] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -315,11 +318,6 @@ mod test_magic_v1 {
         ("swift/benchmark/json_bigger_is_better.json", None),
         ("swift/benchmark/json_smaller_is_better.json", None),
         // Other microbenchmark harnesses' text, tables, and CSV.
-        ("haskell/criterion/criterion.csv", None),
-        ("haskell/criterion/criterion_default_stdout.txt", None),
-        ("haskell/criterion/criterion_regress_stdout.txt", None),
-        ("haskell/criterion/criterion_rts_stdout.txt", None),
-        ("haskell/criterion/criterion_stdout.txt", None),
         ("js/reassure/counts_stdout.txt", None),
         ("js/reassure/headerless_stdout.txt", None),
         ("js/reassure/long_only_stdout.txt", None),
@@ -346,6 +344,13 @@ mod test_magic_v1 {
         ("php/phpbench/progress_json.txt", None),
         // PHPBench 0.x, which the leaf refuses.
         ("php/phpbench/v0_17_1.xml", None),
+        // Haskell criterion's text, CSV, and JUnit XML, which no leaf reads.
+        ("haskell/criterion/criterion.csv", None),
+        ("haskell/criterion/criterion_default_stdout.txt", None),
+        ("haskell/criterion/criterion_junit.xml", None),
+        ("haskell/criterion/criterion_regress_stdout.txt", None),
+        ("haskell/criterion/criterion_rts_stdout.txt", None),
+        ("haskell/criterion/criterion_stdout.txt", None),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -471,6 +476,7 @@ mod test_magic_v1 {
             "http/artillery" => return Some(Adapter::HttpArtillery),
             "http/gatling" => return Some(Adapter::HttpGatling),
             "http/hey" => return Some(Adapter::HttpHey),
+            "haskell/criterion" => return Some(Adapter::HaskellCriterion),
             "java/jmh" => return Some(Adapter::JavaJmh),
             "js/benchmark" => return Some(Adapter::JsBenchmark),
             "js/deno" => return Some(Adapter::JsDeno),

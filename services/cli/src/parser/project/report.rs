@@ -244,6 +244,8 @@ pub enum CliReportAdapter {
     HttpVegeta,
     /// 🌐 HTTP Locust
     HttpLocust,
+    /// 🟪 Haskell criterion
+    HaskellCriterion,
     /// ☕️ Java JMH
     JavaJmh,
     /// 🕸 JavaScript Benchmark

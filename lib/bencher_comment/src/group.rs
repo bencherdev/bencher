@@ -497,6 +497,7 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
         },
         Adapter::KotlinKotlinx => ("Kotlin kotlinx-benchmark", "-kotlin-kotlinx-benchmark"),
         Adapter::PhpPhpbench => ("PHP PHPBench", "-php-phpbench"),
+        Adapter::HaskellCriterion => ("Haskell criterion", "-haskell-criterion"),
     }
 }
 

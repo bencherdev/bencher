@@ -11,6 +11,7 @@ const CPP_ICON = "devicon-cplusplus-plain";
 const DART_ICON = "devicon-dart-plain";
 const GO_ICON = "devicon-go-original-wordmark";
 const K6_ICON = "devicon-k6-plain";
+const HASKELL_ICON = "devicon-haskell-plain";
 const JAVA_ICON = "devicon-java-plain";
 const JS_ICON = "devicon-javascript-plain";
 const KOTLIN_ICON = "devicon-kotlin-plain";
@@ -91,6 +92,8 @@ export const adapterIcon = (adapter: Adapter) => {
 			return JAVA_ICON;
 		case Adapter.HttpHey:
 			return SHELL_ICON;
+		case Adapter.HaskellCriterion:
+			return HASKELL_ICON;
 		case Adapter.JavaJmh:
 			return JAVA_ICON;
 		case Adapter.CSharpDotNet:

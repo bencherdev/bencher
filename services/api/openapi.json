@@ -12411,7 +12411,8 @@
           "swift_benchmark_influx",
           "swift_benchmark_text",
           "kotlin_kotlinx",
-          "php_phpbench"
+          "php_phpbench",
+          "haskell_criterion"
         ]
       },
       "AlertStatus": {

@@ -64,6 +64,7 @@ const CLI_ADAPTERS = new Set([
 	"http_oha",
 	"http_vegeta",
 	"http_locust",
+	"haskell_criterion",
 	"java_jmh",
 	"js_benchmark",
 	"js_deno",
