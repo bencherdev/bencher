@@ -9,8 +9,9 @@ use crate::{
             http::{
                 artillery::AdapterHttpArtillery, autocannon::AdapterHttpAutocannon,
                 bombardier::AdapterHttpBombardier, fortio::AdapterHttpFortio,
-                jmeter::AdapterHttpJmeter, k6::AdapterHttpK6, locust::AdapterHttpLocust,
-                oha::AdapterHttpOha, vegeta::AdapterHttpVegeta, wrk::AdapterHttpWrk,
+                gatling::AdapterHttpGatling, jmeter::AdapterHttpJmeter, k6::AdapterHttpK6,
+                locust::AdapterHttpLocust, oha::AdapterHttpOha, vegeta::AdapterHttpVegeta,
+                wrk::AdapterHttpWrk,
             },
             java::jmh::AdapterJavaJmhV1,
             js::{
@@ -71,6 +72,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterHttpLocust::parse(input, settings))
             .or_else(|| AdapterHttpJmeter::parse(input, settings))
             .or_else(|| AdapterHttpArtillery::parse(input, settings))
+            .or_else(|| AdapterHttpGatling::parse(input, settings))
     }
 }
 
@@ -88,7 +90,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 45] = [
+    const LEAVES: [Adapter; 46] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -134,11 +136,12 @@ mod test_magic_v1 {
         Adapter::HttpLocustJson,
         Adapter::HttpJmeter,
         Adapter::HttpArtillery,
+        Adapter::HttpGatling,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 60] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 70] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -230,6 +233,20 @@ mod test_magic_v1 {
         ("http/artillery/mixed.txt", None),
         // Artillery 1.x's report, of a shape the leaf does not read.
         ("http/artillery/basic_1_7_9.json", None),
+        // Gatling's console before 3.13.4, which prints no Total, OK, and KO table.
+        ("http/gatling/maven_names_3.13.3.txt", None),
+        // Gatling 3.13.4's JSON statistics, which current Gatling no longer writes.
+        ("http/gatling/global_stats_3.13.4.json", None),
+        ("http/gatling/stats_3.13.4.json", None),
+        // Two Gatling simulations in one input, whose blocks name the same benchmarks.
+        ("http/gatling/gradle_multi.txt", None),
+        ("http/gatling/maven_multi.txt", None),
+        ("http/gatling/maven_multi_no_reports_count.txt", None),
+        ("http/gatling/maven_multi_no_reports_time.txt", None),
+        ("http/gatling/sbt2_multi.txt", None),
+        ("http/gatling/sbt_multi.txt", None),
+        // Other load frameworks' console text.
+        ("http/jmeter/mixed_timeout.stdout.txt", None),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -353,6 +370,7 @@ mod test_magic_v1 {
             "http/bombardier" => return Some(Adapter::HttpBombardier),
             "http/jmeter" => return Some(Adapter::HttpJmeter),
             "http/artillery" => return Some(Adapter::HttpArtillery),
+            "http/gatling" => return Some(Adapter::HttpGatling),
             "java/jmh" => return Some(Adapter::JavaJmh),
             "js/benchmark" => return Some(Adapter::JsBenchmark),
             "js/deno" => return Some(Adapter::JsDeno),
