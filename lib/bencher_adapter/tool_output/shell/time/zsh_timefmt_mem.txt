@@ -1,0 +1,1 @@
+python3 mem.py  36ms elapsed 110 max-kb 0 major 26751 minor 1 vcs 2 ivcs

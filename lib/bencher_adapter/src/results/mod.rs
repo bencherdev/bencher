@@ -279,6 +279,7 @@ mod test_results_array {
                 "haskell/criterion/criterion.json",
             ),
             (Adapter::WebLighthouse, "web/lighthouse/perf_only.json"),
+            (Adapter::ShellTime, "shell/time/gnu_v.txt"),
         ] {
             let results = std::fs::read_to_string(format!("./tool_output/{suffix}"))
                 .expect("Failed to read test file");

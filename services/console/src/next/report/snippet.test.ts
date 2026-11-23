@@ -86,6 +86,7 @@ const CLI_ADAPTERS = new Set([
 	"rust_iai",
 	"rust_gungraun",
 	"shell_hyperfine",
+	"shell_time",
 	"storage_fio",
 	"network_iperf3",
 	"swift_benchmark",
@@ -366,5 +367,7 @@ describe("cliAdapter", () => {
 		expect(cliAdapter(Adapter.HttpLocustJson)).toBe("http_locust");
 		expect(cliAdapter(Adapter.GrpcGhzJson)).toBe("grpc_ghz");
 		expect(cliAdapter(Adapter.GrpcGhzText)).toBe("grpc_ghz");
+		expect(cliAdapter(Adapter.ShellTimeGnu)).toBe("shell_time");
+		expect(cliAdapter(Adapter.ShellTimePosix)).toBe("shell_time");
 	});
 });

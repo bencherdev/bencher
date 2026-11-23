@@ -125,6 +125,9 @@ export const adapterIcon = (adapter: Adapter) => {
 		case Adapter.ShellHyperfine:
 		case Adapter.ShellHyperfineV1:
 		case Adapter.ShellHyperfineV2:
+		case Adapter.ShellTime:
+		case Adapter.ShellTimeGnu:
+		case Adapter.ShellTimePosix:
 			return SHELL_ICON;
 		case Adapter.StorageFio:
 		case Adapter.StorageFioJson:

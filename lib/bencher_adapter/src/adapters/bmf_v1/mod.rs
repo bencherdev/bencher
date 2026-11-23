@@ -61,6 +61,10 @@ use crate::{
             shell::hyperfine::{
                 AdapterShellHyperfine1, AdapterShellHyperfine2, AdapterShellHyperfineV1,
             },
+            shell::{
+                time::AdapterShellTime, time_gnu::AdapterShellTimeGnu,
+                time_posix::AdapterShellTimePosix,
+            },
             storage::{
                 fio::AdapterStorageFio, fio_json::AdapterStorageFioJson,
                 fio_text::AdapterStorageFioText,
@@ -198,6 +202,9 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::SwiftBenchmarkText => AdapterSwiftBenchmarkText::parse(input, settings),
         Adapter::HaskellCriterion => AdapterHaskellCriterion::parse(input, settings),
         Adapter::WebLighthouse => AdapterWebLighthouse::parse(input, settings),
+        Adapter::ShellTime => AdapterShellTime::parse(input, settings),
+        Adapter::ShellTimeGnu => AdapterShellTimeGnu::parse(input, settings),
+        Adapter::ShellTimePosix => AdapterShellTimePosix::parse(input, settings),
         Adapter::JsonV0 => convert_v0(adapter, input, settings),
     }
 }
@@ -240,7 +247,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 91] = [
+    const ADAPTERS: [Adapter; 94] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -332,6 +339,9 @@ mod test_bmf_v1 {
         Adapter::PhpPhpbench,
         Adapter::HaskellCriterion,
         Adapter::WebLighthouse,
+        Adapter::ShellTime,
+        Adapter::ShellTimeGnu,
+        Adapter::ShellTimePosix,
     ];
 
     const LANGUAGES: [Adapter; 10] = [

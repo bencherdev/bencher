@@ -291,6 +291,8 @@ pub enum CliReportAdapter {
     RustGungraun,
     /// ❯_ Shell Hyperfine
     ShellHyperfine,
+    /// ❯_ Shell time
+    ShellTime,
     /// 💾 Storage fio
     StorageFio,
     /// 🌐 Network iperf3

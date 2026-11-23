@@ -1,0 +1,4 @@
+Command terminated by signal 9
+real	0m 0.00s
+user	0m 0.00s
+sys	0m 0.00s

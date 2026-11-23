@@ -119,6 +119,10 @@ export const adapterName = (adapter: Adapter): string => {
 		case Adapter.ShellHyperfineV1:
 		case Adapter.ShellHyperfineV2:
 			return "Hyperfine";
+		case Adapter.ShellTime:
+		case Adapter.ShellTimeGnu:
+		case Adapter.ShellTimePosix:
+			return "time";
 		case Adapter.StorageFio:
 		case Adapter.StorageFioJson:
 		case Adapter.StorageFioText:
@@ -245,6 +249,10 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 		case Adapter.ShellHyperfineV1:
 		case Adapter.ShellHyperfineV2:
 			return `bencher run${host} --file results.json "hyperfine --export-json results.json 'sleep 0.1'"`;
+		case Adapter.ShellTime:
+		case Adapter.ShellTimeGnu:
+		case Adapter.ShellTimePosix:
+			return `bencher run${host} --file time.txt "/usr/bin/time -v -o time.txt ./bench"`;
 		case Adapter.StorageFio:
 		case Adapter.StorageFioJson:
 		case Adapter.StorageFioText:
@@ -402,6 +410,10 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-haskell-criterion";
 		case Adapter.WebLighthouse:
 			return "-web-lighthouse";
+		case Adapter.ShellTime:
+		case Adapter.ShellTimeGnu:
+		case Adapter.ShellTimePosix:
+			return "_%EF%B8%8F-shell-time";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:
