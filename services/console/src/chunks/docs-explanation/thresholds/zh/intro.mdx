@@ -19,6 +19,12 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 此外，Bencher 每天会向组织的每位成员发送一封包含新警报的[警报摘要](/zh/docs/explanation/alert-digest/)。
 阈值也可以持有一个变点模型，它通过[变点检测](/zh/docs/explanation/changepoints/)在事后检查整条线。
 
+对于 BMF 版本 1 的项目，t检验、z-score 或对数正态边界覆盖一整个检查族：
+其模型在报告的一侧、在每条线上、在每次迭代中进行的每一次检查。
+因此，有很多条线的报告不会比只有一条线的报告产生更多错误警报。
+百分比、IQR、Delta IQR 或静态边界是一个大小而不是概率，它分别覆盖每条线。
+变点模型的显著性水平分别覆盖每条线，任何检查族都不会改变它。
+
 当 [持续基准测试]时，即在持续集成（CI）中进行基准测试时，你会想创建阈值。
 使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令，
 你已经用 [`--branch` option][branch option] 指定了一个 Branch，

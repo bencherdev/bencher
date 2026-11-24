@@ -21,6 +21,12 @@ Um alerta é gerado quando uma nova Métrica está abaixo de um Limite Inferior 
 Todos os dias, o Bencher também envia a cada membro da Organização um [resumo de alertas](/pt/docs/explanation/alert-digest/) com os Alertas novos.
 Um Limiar também pode ter um modelo de changepoint, que verifica uma Linha inteira depois do fato com a [detecção de changepoints](/pt/docs/explanation/changepoints/).
 
+Para um Projeto na versão 1 do BMF, um Limite t-test, z-score ou Log Normal cobre toda uma família de verificações:
+cada verificação que o seu Modelo faz em um lado de um Relatório, em cada Linha, em cada iteração.
+Assim, um Relatório com muitas Linhas não gera mais Alertas falsos do que um Relatório com uma.
+Um Limite de Porcentagem, IQR, Delta IQR ou Estático é um tamanho, não uma probabilidade, e cobre cada Linha separadamente.
+A significância de um modelo de changepoint cobre cada Linha separadamente, e nenhuma família a altera.
+
 Quando [Benchmarking Contínuo], ou seja, benchmarking em CI, você vai querer criar Limiares.
 Usando o subcomando de CLI <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>,
 você já especifica um Ramo com [a opção `--branch`][branch option]
