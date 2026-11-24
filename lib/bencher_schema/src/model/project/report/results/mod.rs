@@ -15,7 +15,7 @@ use bencher_json::{
         ReportWarningResource,
     },
 };
-use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::{ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::HttpError;
 use slog::Logger;
 
@@ -45,7 +45,7 @@ use crate::{
 
 pub mod detector;
 
-use detector::{Detector, PreparedDetection, Threshold};
+use detector::{Detector, Family, PreparedDetection, Threshold};
 
 use super::{QueryReport, ReportId, warning::ReportWarnings};
 
@@ -68,6 +68,8 @@ pub struct ReportResults {
     pub variant_cache: HashMap<(BenchmarkId, ParameterSet), Option<VariantId>>,
     pub measure_cache: HashMap<MeasureNameId, Option<MeasureId>>,
     pub threshold_cache: HashMap<MeasureId, Vec<Threshold>>,
+    /// The family of a BMF version 1 report, counted once [`Self::process`] has parsed it.
+    pub family: Option<Family>,
     /// How the results parsed, once [`Self::process`] has parsed them.
     pub parse: Option<ParseRecord>,
 }
@@ -92,6 +94,7 @@ impl ReportResults {
             variant_cache: HashMap::new(),
             measure_cache: HashMap::new(),
             threshold_cache: HashMap::new(),
+            family: None,
             parse: None,
         }
     }
@@ -205,6 +208,11 @@ impl ReportResults {
         } else {
             results_array.inner
         };
+
+        // The whole report is parsed, so its family is counted before the first verdict.
+        if bmf_version == BmfVersion::V1 {
+            self.family = Some(self.count_family(context, &results_array).await?);
+        }
 
         for (iteration, results) in results_array.into_iter().enumerate() {
             self.results(
@@ -429,6 +437,7 @@ impl ReportResults {
                     spec_id: self.spec_id,
                     measure_id,
                     threshold: threshold.clone(),
+                    family: self.family,
                 };
                 let detection = detector.prepare_detection(
                     log,
@@ -452,6 +461,65 @@ impl ReportResults {
             insert_report_benchmark,
             measures: prepared_measures,
         }))
+    }
+
+    /// Count each check a threshold will make in the report into its family, whether or not
+    /// the line has the history to test. A measure the project does not hold yet has no
+    /// threshold, so it is looked up and never created.
+    async fn count_family(
+        &self,
+        context: &ApiContext,
+        results_array: &[AdapterResults],
+    ) -> Result<Family, HttpError> {
+        let mut family = Family::default();
+        if self.threshold_cache.is_empty() {
+            return Ok(family);
+        }
+        let conn = auth_conn!(context);
+        let mut measure_ids: HashMap<&MeasureNameId, Option<MeasureId>> = HashMap::new();
+        for results in results_array {
+            for (parameters, metrics) in results.inner.values().flatten() {
+                for (measure, metric) in &metrics.inner {
+                    let measure_id = if let Some(measure_id) = measure_ids.get(measure) {
+                        *measure_id
+                    } else {
+                        // A read error must fail the report, not count the measure as not held.
+                        let measure_id = QueryMeasure::find_name_id(measure, |eq_name_id| {
+                            schema::measure::table
+                                .filter(schema::measure::project_id.eq(self.project_id))
+                                .filter(eq_name_id)
+                                .select(schema::measure::id)
+                                .first::<MeasureId>(conn)
+                        })
+                        .optional()
+                        .map_err(|e| {
+                            issue_error(
+                                "Failed to count the report family",
+                                &format!(
+                                    "Failed to resolve a measure to count the family of report ({}):",
+                                    self.report_id
+                                ),
+                                e,
+                            )
+                        })?;
+                        measure_ids.insert(measure, measure_id);
+                        measure_id
+                    };
+                    let thresholds = measure_id
+                        .and_then(|measure_id| self.threshold_cache.get(&measure_id))
+                        .into_iter()
+                        .flatten();
+                    for threshold in thresholds {
+                        if threshold.checks(parameters)
+                            && metric.inner.contains_key(&threshold.metric)
+                        {
+                            family.count(&threshold.model);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(family)
     }
 
     /// Resolve each listed measure as a report resolves any measure, creating it if needed, then
