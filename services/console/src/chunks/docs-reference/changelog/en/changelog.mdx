@@ -1,6 +1,7 @@
 ## Pending `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back
 - Add `max_upload_memory` to the registry server config, the memory for upload part buffers that all requests share (default 512 MiB), and the S3 `chunk_size` is now the upload part size (default 16 MiB)
+- Fix a registry push failing with 403 when the image shares a layer with an image in another Project
 
 ## `v0.6.19`
 - **BREAKING CHANGE** Every new Project starts at [BMF version 1](/docs/reference/bencher-metric-format/), whether it is created in the Console, with `POST /v0/organizations/{organization}/projects` or `bencher project create`, by a `bencher run` for a Project that does not exist yet, or by an image push to the registry; an existing Project keeps its version, and version 0 JSON reaches a new Project with `--adapter json_v0`
