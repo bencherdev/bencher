@@ -3,6 +3,7 @@
 - Add `max_upload_memory` to the registry server config, the memory for upload part buffers that all requests share (default 512 MiB), and the S3 `chunk_size` is now the upload part size (default 16 MiB)
 - Fix a registry push failing with 403 when the image shares a layer with an image in another Project
 - Registry errors now use the OCI error format, so container clients read their error codes and retry where they can
+- Fix the first push to a new Bencher registry Project, and concurrent runs that create a Project, failing with `409 Conflict`; the first request creates the Project and the rest use it
 
 ## `v0.6.19`
 - **BREAKING CHANGE** Every new Project starts at [BMF version 1](/docs/reference/bencher-metric-format/), whether it is created in the Console, with `POST /v0/organizations/{organization}/projects` or `bencher project create`, by a `bencher run` for a Project that does not exist yet, or by an image push to the registry; an existing Project keeps its version, and version 0 JSON reaches a new Project with `--adapter json_v0`
