@@ -176,7 +176,7 @@ async fn post_inner(
     // If the organization is not claimed and the user is authenticated, claim it
     } else if let PublicUser::Auth(auth_user) = public_user {
         query_organization
-            .claim(log, context, &auth_user.user)
+            .claim_or_lead(log, context, &auth_user.user)
             .await?;
         is_claimed = true;
     }
