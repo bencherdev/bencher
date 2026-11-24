@@ -57,6 +57,9 @@ const RESOURCES: Record<`${ReportWarningResource}`, string> = {
 	adapter: "Adapter",
 	average: "Average",
 	fold: "Fold",
+	changepoint_model: "Changepoint model",
+	significance: "Significance",
+	confirmations: "Confirmations",
 };
 
 const ACTIONS: Record<`${ReportWarningAction}`, string> = {

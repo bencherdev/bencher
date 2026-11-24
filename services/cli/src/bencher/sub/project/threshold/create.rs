@@ -1,7 +1,10 @@
 use bencher_client::types::{JsonNewThreshold, ParameterFilterInput};
 use bencher_json::{BranchNameId, MeasureNameId, MetricName, ProjectResourceId, TestbedNameId};
 
-use super::{ThresholdError, model::Model};
+use super::{
+    ThresholdError,
+    model::{Model, admit_flat_test, changepoint_model},
+};
 use crate::{
     CliError,
     bencher::{
@@ -20,6 +23,7 @@ pub struct Create {
     pub metric: Option<MetricName>,
     pub parameters: Option<ParameterFilterInput>,
     pub model: Model,
+    pub changepoint_model: Option<Model>,
     pub backend: AuthBackend,
 }
 
@@ -35,12 +39,14 @@ impl TryFrom<CliThresholdCreate> for Create {
             metric,
             parameters,
             model,
+            changepoint_model: cli_changepoint_model,
             backend,
         } = create;
         let parameters = parameters
             .map(|set| parameter_filter(vec![set]))
             .transpose()
             .map_err(ThresholdError::BadParameters)?;
+        admit_flat_test(model.test)?;
         Ok(Self {
             project,
             branch,
@@ -49,6 +55,7 @@ impl TryFrom<CliThresholdCreate> for Create {
             metric,
             parameters,
             model: model.try_into()?,
+            changepoint_model: changepoint_model(&cli_changepoint_model)?,
             backend: backend.try_into()?,
         })
     }
@@ -59,6 +66,7 @@ impl From<Create> for JsonNewThreshold {
         let Create {
             branch,
             testbed,
+            changepoint_model,
             measure,
             metric,
             parameters,
@@ -72,6 +80,8 @@ impl From<Create> for JsonNewThreshold {
             window,
             lower_boundary,
             upper_boundary,
+            significance,
+            confirmations,
         } = model;
         Self {
             branch: branch.into(),
@@ -85,8 +95,9 @@ impl From<Create> for JsonNewThreshold {
             window,
             lower_boundary,
             upper_boundary,
-            // The CLI sets no changepoint model until a test checks a line.
-            changepoint_model: None,
+            significance,
+            confirmations,
+            changepoint_model: changepoint_model.map(Into::into),
         }
     }
 }
@@ -112,13 +123,14 @@ impl SubCmd for Create {
 mod tests {
     use bencher_client::types::JsonNewThreshold;
     use clap::Parser as _;
+    use serde_json::json;
 
     use super::Create;
     use crate::parser::project::threshold::CliThresholdCreate;
 
-    const THRESHOLD: [&str; 13] = [
-        "create",
-        "my-project",
+    const JWT: &str = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhdXRoIiwiZXhwIjoxNjY5Mjk5NjExLCJpYXQiOjE2NjkyOTc4MTEsImlzcyI6ImJlbmNoZXIuZGV2Iiwic3ViIjoiYUBhLmNvIiwib3JnIjpudWxsfQ.jJmb_nCVJYLD5InaIxsQfS7x87fUsnCYpQK9SrWrKTc";
+    const THRESHOLD: [&str; 8] = [
+        "project",
         "--branch",
         "main",
         "--testbed",
@@ -126,10 +138,16 @@ mod tests {
         "--measure",
         "latency",
         "--test",
-        "t_test",
-        "--upper-boundary",
-        "0.99",
-        "--key=bencher_run_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh",
+    ];
+    const CHANGEPOINT: [&str; 8] = [
+        "--changepoint-test",
+        "changepoint",
+        "--changepoint-max-sample-size",
+        "50",
+        "--changepoint-upper-boundary",
+        "0.05",
+        "--changepoint-significance",
+        "0.001",
     ];
 
     /// Kills: a `--metric` or `--parameters` the conversion drops, which sends the bare `value`
@@ -137,20 +155,122 @@ mod tests {
     #[test]
     fn threshold_create_sends_its_metric_and_parameters() {
         let body = body(&[
+            "t_test",
+            "--upper-boundary",
+            "0.99",
             "--metric",
             "p99",
             "--parameters",
             r#"{"size": 64, "mode": "fast"}"#,
-        ]);
-        assert_eq!(body["metric"], serde_json::json!("p99"));
+        ])
+        .unwrap();
+        assert_eq!(body["metric"], json!("p99"));
         assert_eq!(
             body["parameters"],
-            serde_json::json!([{ "mode": "fast", "size": 64.0 }])
+            json!([{ "mode": "fast", "size": 64.0 }])
         );
     }
 
-    fn body(flags: &[&str]) -> serde_json::Value {
-        let cli = CliThresholdCreate::try_parse_from(THRESHOLD.iter().chain(flags)).unwrap();
-        serde_json::to_value(JsonNewThreshold::from(Create::try_from(cli).unwrap())).unwrap()
+    // The changepoint flags fill the nested changepoint model beside the flat model.
+    #[test]
+    fn the_changepoint_flags_fill_the_changepoint_model() {
+        let sent = body(
+            &[
+                &["t_test", "--upper-boundary", "0.99"],
+                CHANGEPOINT.as_slice(),
+            ]
+            .concat(),
+        )
+        .unwrap();
+        assert_eq!(
+            sent,
+            json!({
+                "branch": "main",
+                "testbed": "localhost",
+                "measure": "latency",
+                "test": "t_test",
+                "upper_boundary": 0.99,
+                "changepoint_model": {
+                    "test": "changepoint",
+                    "max_sample_size": 50,
+                    "upper_boundary": 0.05,
+                    "significance": 0.001,
+                },
+            })
+        );
+        let sent = body(&["t_test", "--upper-boundary", "0.99"]).unwrap();
+        assert_eq!(sent.get("changepoint_model"), None);
+    }
+
+    // `--changepoint-confirmations` sets the count of confirming scans, and one out of its range is
+    // refused as the flag is read.
+    #[test]
+    fn the_changepoint_confirmations_flag_sets_the_count() {
+        let flags = |confirmations: &'static str| {
+            [
+                &["t_test", "--upper-boundary", "0.99"],
+                CHANGEPOINT.as_slice(),
+                &["--changepoint-confirmations", confirmations],
+            ]
+            .concat()
+        };
+        let sent = body(&flags("3")).unwrap();
+        assert_eq!(sent["changepoint_model"]["confirmations"], 3, "{sent}");
+        for out_of_range in ["0", "21"] {
+            let err = body(&flags(out_of_range)).unwrap_err();
+            assert!(err.contains("`confirmations`"), "{out_of_range}: {err}");
+        }
+    }
+
+    // A changepoint flag needs the changepoint test, and the changepoint model is validated before
+    // it is sent.
+    #[test]
+    fn the_changepoint_model_needs_its_test_and_its_fields() {
+        body(&[
+            "t_test",
+            "--upper-boundary",
+            "0.99",
+            "--changepoint-significance",
+            "0.001",
+        ])
+        .unwrap_err();
+        let without_window = [&CHANGEPOINT[..2], &CHANGEPOINT[4..]].concat();
+        let err = body(
+            &[
+                &["t_test", "--upper-boundary", "0.99"],
+                without_window.as_slice(),
+            ]
+            .concat(),
+        )
+        .unwrap_err();
+        assert!(err.contains("`max_sample_size`"), "{err}");
+    }
+
+    // The flat model refuses a test that checks a line, naming the flag that sets one.
+    #[test]
+    fn the_model_refuses_a_line_test() {
+        let err = body(&[
+            "changepoint",
+            "--max-sample-size",
+            "50",
+            "--upper-boundary",
+            "0.05",
+        ])
+        .unwrap_err();
+        assert!(
+            err.contains("set it with `--changepoint-test`, not `--test`"),
+            "{err}"
+        );
+    }
+
+    /// The request body the flags send after the flat `--test`.
+    fn body(flags: &[&str]) -> Result<serde_json::Value, String> {
+        let args = std::iter::once("bencher")
+            .chain(THRESHOLD)
+            .chain(flags.iter().copied())
+            .chain(["--token", JWT]);
+        let cli = CliThresholdCreate::try_parse_from(args).map_err(|err| err.to_string())?;
+        let create = Create::try_from(cli).map_err(|err| err.to_string())?;
+        serde_json::to_value(JsonNewThreshold::from(create)).map_err(|err| err.to_string())
     }
 }
