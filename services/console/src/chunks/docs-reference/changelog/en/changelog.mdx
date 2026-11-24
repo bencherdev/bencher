@@ -1,3 +1,6 @@
+## Pending `v0.6.21`
+- A Bare Metal Job that writes more than one output file now stores one iteration per run of the benchmark, not one per file
+
 ## `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back
 - Add `max_upload_memory` to the registry server config, the memory for upload part buffers that all requests share (default 512 MiB), and the S3 `chunk_size` is now the upload part size (default 16 MiB)
