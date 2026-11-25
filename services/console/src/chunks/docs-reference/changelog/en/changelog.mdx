@@ -6,6 +6,7 @@
 - Fix the first push to a new Bencher registry Project, and concurrent runs that create a Project, failing with `409 Conflict`; the first request creates the Project and the rest use it
 - Fix concurrent requests by one user that claim an unclaimed Organization, such as the layer pushes of a signed-in push to an unclaimed Bencher registry Project, failing with `409 Conflict`
 - The CLI, the runner, and the API server's outbound requests now prefer the hybrid post-quantum TLS key exchange `X25519MLKEM768`, and fall back to classical key exchange for peers without it
+- Add changepoints to Bencher Plus: a Threshold's `changepoint_model` with the `changepoint` test runs Apache Otava's method over each Line it watches after every Report, and a step that the model's `confirmations` scans with new data find, 5 unless it sets them, is listed with `GET /v0/projects/{project}/changepoints` and `bencher changepoint list`
 
 ## `v0.6.19`
 - **BREAKING CHANGE** Every new Project starts at [BMF version 1](/docs/reference/bencher-metric-format/), whether it is created in the Console, with `POST /v0/organizations/{organization}/projects` or `bencher project create`, by a `bencher run` for a Project that does not exist yet, or by an image push to the registry; an existing Project keeps its version, and version 0 JSON reaches a new Project with `--adapter json_v0`

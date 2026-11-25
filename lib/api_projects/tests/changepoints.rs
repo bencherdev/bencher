@@ -8,7 +8,7 @@
 //! The changepoints of a project: the list, the view, and the status change.
 
 use bencher_api_tests::{
-    TestServer, TestUser,
+    TestServer, TestServerOptions, TestUser,
     helpers::{base_timestamp, get_empty_variant, get_project_id, grant_project_role},
 };
 use bencher_json::{
@@ -28,9 +28,12 @@ use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 const CHANGEPOINT_MIGRATION: &str = "20261201140000";
+const PENDING_MIGRATION: &str = "20261201145000";
 
 /// A project with two branches, two testbeds, two measures, and two benchmarks, a threshold with a
 /// changepoint model on each line the tests use, and a report on each of those lines.
+/// The reports come before the thresholds, so none hands a line to the changepoint task, whose
+/// scan would change the changepoints a test writes on that line.
 struct Fixture {
     user: TestUser,
     slug: String,
@@ -69,6 +72,22 @@ impl Fixture {
             let (status, body) = f.send(server, Method::POST, resource, Some(&body)).await;
             assert_eq!(status, StatusCode::CREATED, "{resource}: {body}");
         }
+        for (day, branch, testbed) in [
+            (1, "main-branch", "main-testbed"),
+            (2, "other-branch", "main-testbed"),
+            (3, "main-branch", "other-testbed"),
+        ] {
+            let measures = json!({ "latency": { "value": 1.0 }, "throughput": { "value": 2.0 } });
+            let report = json!({
+                "branch": branch,
+                "testbed": testbed,
+                "start_time": format!("2024-01-{day:02}T00:00:00Z"),
+                "end_time": format!("2024-01-{day:02}T00:01:00Z"),
+                "results": [json!({ "bench-one": measures, "bench-two": measures }).to_string()],
+            });
+            let (status, body) = f.send(server, Method::POST, "reports", Some(&report)).await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+        }
         for (branch, testbed, measure) in [
             ("main-branch", "main-testbed", "latency"),
             ("other-branch", "main-testbed", "latency"),
@@ -92,22 +111,6 @@ impl Fixture {
             let (status, body) = f
                 .send(server, Method::POST, "thresholds", Some(&threshold))
                 .await;
-            assert_eq!(status, StatusCode::CREATED, "{body}");
-        }
-        for (day, branch, testbed) in [
-            (1, "main-branch", "main-testbed"),
-            (2, "other-branch", "main-testbed"),
-            (3, "main-branch", "other-testbed"),
-        ] {
-            let measures = json!({ "latency": { "value": 1.0 }, "throughput": { "value": 2.0 } });
-            let report = json!({
-                "branch": branch,
-                "testbed": testbed,
-                "start_time": format!("2024-01-{day:02}T00:00:00Z"),
-                "end_time": format!("2024-01-{day:02}T00:01:00Z"),
-                "results": [json!({ "bench-one": measures, "bench-two": measures }).to_string()],
-            });
-            let (status, body) = f.send(server, Method::POST, "reports", Some(&report)).await;
             assert_eq!(status, StatusCode::CREATED, "{body}");
         }
         f
@@ -1789,6 +1792,7 @@ async fn changepoint_migration_down_and_up_keeps_every_table() {
     insert_scan(&server, active, 110.0, 1);
 
     let mut conn = server.db_conn();
+    revert_later_migrations(&mut conn);
     let before = kept(&mut conn);
     assert!(!before.0.is_empty(), "every other table");
 
@@ -1907,6 +1911,7 @@ async fn changepoint_migration_down_and_up_keeps_every_table() {
         ["0"],
         "up starts the tables empty"
     );
+    apply_later_migrations(&mut conn);
     drop(conn);
 
     let (status, body) = f.send(&server, Method::GET, "changepoints", None).await;
@@ -1961,8 +1966,392 @@ fn revert_migration(conn: &mut DbConnection) {
 fn apply_migration(conn: &mut DbConnection) {
     conn.batch_execute("PRAGMA foreign_keys = OFF")
         .expect("Failed to disable foreign keys");
+    conn.run_next_migration(MIGRATIONS)
+        .expect("Failed to apply the migration");
+    conn.batch_execute("PRAGMA foreign_keys = ON")
+        .expect("Failed to enable foreign keys");
+}
+
+/// Revert every migration after the changepoint migration, so the test compares only its own.
+fn revert_later_migrations(conn: &mut DbConnection) {
+    conn.batch_execute("PRAGMA foreign_keys = OFF")
+        .expect("Failed to disable foreign keys");
+    while conn
+        .applied_migrations()
+        .expect("Failed to read the applied migrations")
+        .iter()
+        .any(|version| version.to_string().as_str() > CHANGEPOINT_MIGRATION)
+    {
+        conn.revert_last_migration(MIGRATIONS)
+            .expect("Failed to revert a migration");
+    }
+    conn.batch_execute("PRAGMA foreign_keys = ON")
+        .expect("Failed to enable foreign keys");
+}
+
+fn apply_later_migrations(conn: &mut DbConnection) {
+    conn.batch_execute("PRAGMA foreign_keys = OFF")
+        .expect("Failed to disable foreign keys");
     conn.run_pending_migrations(MIGRATIONS)
         .expect("Failed to apply the migrations");
     conn.batch_execute("PRAGMA foreign_keys = ON")
         .expect("Failed to enable foreign keys");
+}
+
+/// The version number and status of each changepoint on the project's `latency` line, oldest
+/// first, once one is on the version numbered `number`, waiting up to ten seconds.
+async fn scanned(server: &TestServer, number: i32) -> Vec<(i32, ChangepointState)> {
+    let rows = || {
+        schema::changepoint::table
+            .inner_join(schema::version::table)
+            .order(schema::changepoint::id)
+            .select((schema::version::number, schema::changepoint::status))
+            .load::<(i32, ChangepointState)>(&mut server.db_conn())
+            .expect("Failed to read the changepoints")
+    };
+    for _ in 0..200 {
+        let found = rows();
+        if found.iter().any(|(found, _)| *found == number) {
+            return found;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    rows()
+}
+
+/// A project whose `latency` on `main` and `localhost` a changepoint model watches, beside a
+/// `throughput` measure that no model watches, and its owner.
+async fn watched_project(server: &TestServer, email: &str) -> (TestUser, String) {
+    let user = server.signup("Test User", email).await;
+    let org = server.create_org(&user, "Scan Org").await;
+    let project = server.create_v0_project(&user, &org, "Scan Project").await;
+    let path = |resource: &str| format!("/v0/projects/{}/{resource}", project.slug);
+    for (resource, body) in [
+        ("branches", json!({ "name": "main" })),
+        ("testbeds", json!({ "name": "localhost" })),
+        (
+            "measures",
+            json!({ "name": "latency", "units": "nanoseconds" }),
+        ),
+        (
+            "measures",
+            json!({ "name": "throughput", "units": "operations" }),
+        ),
+        (
+            "thresholds",
+            json!({
+                "branch": "main",
+                "testbed": "localhost",
+                "measure": "latency",
+                "test": "t_test",
+                "upper_boundary": 0.99,
+                "changepoint_model": {
+                    "test": "changepoint",
+                    "max_sample_size": 50,
+                    "upper_boundary": 0.05,
+                    "significance": 0.001,
+                },
+            }),
+        ),
+    ] {
+        let (status, body) = send(
+            server,
+            &user.token,
+            Method::POST,
+            &path(resource),
+            Some(&body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{resource}: {body}");
+    }
+    (user, project.slug.to_string())
+}
+
+/// Post a report on `main` and `localhost` at the minute `number`, one iteration for each of the
+/// results, and return its UUID.
+async fn post_report(
+    server: &TestServer,
+    user: &TestUser,
+    slug: &str,
+    number: i64,
+    results: &[Value],
+) -> String {
+    let report = json!({
+        "branch": "main",
+        "testbed": "localhost",
+        "start_time": seconds(number * 60),
+        "end_time": seconds(number * 60 + 30),
+        "results": results.iter().map(Value::to_string).collect::<Vec<_>>(),
+    });
+    let (status, body) = send(
+        server,
+        &user.token,
+        Method::POST,
+        &format!("/v0/projects/{slug}/reports"),
+        Some(&report),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body.get("uuid")
+        .and_then(Value::as_str)
+        .expect("a report UUID")
+        .to_owned()
+}
+
+/// One iteration with a `latency` value for the benchmark `bench`.
+fn latency(value: f64) -> Value {
+    json!({ "bench": { "latency": { "value": value } } })
+}
+
+/// A step from 100 to 110 at the report numbered 15 of 25, each report on a version of its own.
+async fn post_step(server: &TestServer, user: &TestUser, slug: &str) {
+    const NOISE: [f64; 4] = [0.4, -0.3, 0.1, -0.5];
+    for (number, noise) in (0..25).zip(NOISE.iter().cycle()) {
+        let level = if number < 15 { 100.0 } else { 110.0 };
+        post_report(server, user, slug, number, &[latency(level + noise)]).await;
+    }
+}
+
+/// The UUID of each report in the changepoint queue, in the order of its rows.
+fn recorded(server: &TestServer) -> Vec<String> {
+    schema::changepoint_pending::table
+        .inner_join(schema::report::table)
+        .order(schema::changepoint_pending::id)
+        .select(schema::report::uuid)
+        .load::<String>(&mut server.db_conn())
+        .expect("Failed to read the records")
+}
+
+/// A test server whose changepoint task is held, so each report keeps its row in the queue.
+async fn held_server() -> TestServer {
+    TestServer::new_with_options(TestServerOptions {
+        changepoints_held: true,
+        ..TestServerOptions::default()
+    })
+    .await
+}
+
+// Kills a report that hands the task none of its lines, or a line that is not the one it wrote.
+#[tokio::test]
+async fn a_report_hands_the_lines_a_changepoint_model_watches_to_the_scan() {
+    let server = TestServer::new().await;
+    let (user, slug) = watched_project(&server, "scans@example.com").await;
+    post_step(&server, &user, &slug).await;
+
+    let found = scanned(&server, 15).await;
+    assert!(
+        found.iter().any(|(number, state)| *number == 15
+            && matches!(
+                state,
+                ChangepointState::Candidate | ChangepointState::Active
+            )),
+        "{found:?}"
+    );
+    server.close().await;
+}
+
+// Kills a report that writes a row in each iteration, whose second iteration then fails, one that
+// writes none, one whose second iteration does not stamp its row again, and one that writes a row
+// with no line a model watches.
+#[tokio::test]
+async fn a_report_with_a_watched_line_writes_one_row_in_the_changepoint_queue() {
+    let server = held_server().await;
+    let (user, slug) = watched_project(&server, "records@example.com").await;
+
+    let watched = post_report(&server, &user, &slug, 0, &[latency(100.0), latency(101.0)]).await;
+    post_report(
+        &server,
+        &user,
+        &slug,
+        1,
+        &[json!({ "bench": { "throughput": { "value": 1.0 } } })],
+    )
+    .await;
+    assert_eq!(recorded(&server), [watched]);
+    assert_eq!(
+        schema::changepoint_pending::table
+            .select(schema::changepoint_pending::stamp)
+            .load::<i64>(&mut server.db_conn())
+            .expect("Failed to read the stamps"),
+        [1],
+        "the second iteration stamps the row again"
+    );
+    server.close().await;
+}
+
+// Kills a report whose last iteration writes no watched line and so neither keeps its row nor
+// wakes the task, which leaves the lines of its first iteration unscanned.
+#[tokio::test]
+async fn a_report_whose_last_iteration_writes_no_watched_line_still_hands_its_lines_over() {
+    const NOISE: [f64; 4] = [0.4, -0.3, 0.1, -0.5];
+    let server = TestServer::new().await;
+    let (user, slug) = watched_project(&server, "iterations@example.com").await;
+    let unwatched = json!({ "bench": { "throughput": { "value": 1.0 } } });
+    for (number, noise) in (0..25).zip(NOISE.iter().cycle()) {
+        let level = if number < 15 { 100.0 } else { 110.0 };
+        post_report(
+            &server,
+            &user,
+            &slug,
+            number,
+            &[latency(level + noise), unwatched.clone()],
+        )
+        .await;
+    }
+
+    let found = scanned(&server, 15).await;
+    assert!(
+        found.iter().any(|(number, state)| *number == 15
+            && matches!(
+                state,
+                ChangepointState::Candidate | ChangepointState::Active
+            )),
+        "{found:?}"
+    );
+    server.close().await;
+}
+
+// Kills a row that holds up the delete of its report or its project, or that outlives it.
+#[tokio::test]
+async fn a_reports_row_goes_with_its_report_and_with_its_project() {
+    let server = held_server().await;
+    let (user, slug) = watched_project(&server, "deletes@example.com").await;
+    let first = post_report(&server, &user, &slug, 0, &[latency(100.0)]).await;
+    let second = post_report(&server, &user, &slug, 1, &[latency(100.0)]).await;
+    assert_eq!(recorded(&server), [first.clone(), second.clone()]);
+
+    let (status, body) = send(
+        &server,
+        &user.token,
+        Method::DELETE,
+        &format!("/v0/projects/{slug}/reports/{first}"),
+        None,
+    )
+    .await;
+    assert!(status.is_success(), "{status}: {body}");
+    assert_eq!(recorded(&server), [second]);
+
+    let (status, body) = send(
+        &server,
+        &user.token,
+        Method::DELETE,
+        &format!("/v0/projects/{slug}?hard=true"),
+        None,
+    )
+    .await;
+    assert!(status.is_success(), "{status}: {body}");
+    assert_eq!(recorded(&server), Vec::<String>::new());
+    server.close().await;
+}
+
+// Kills a start that leaves the reports that a stopped server queued and never scanned, or that
+// keeps their rows once it has scanned them.
+#[tokio::test]
+async fn a_restart_scans_the_reports_the_stopped_server_left() {
+    let server = held_server().await;
+    let (user, slug) = watched_project(&server, "restart@example.com").await;
+    post_step(&server, &user, &slug).await;
+    assert_eq!(recorded(&server).len(), 25);
+
+    let server = server.restart(TestServerOptions::default()).await;
+    let found = scanned(&server, 15).await;
+    assert!(
+        found.iter().any(|(number, state)| *number == 15
+            && matches!(
+                state,
+                ChangepointState::Candidate | ChangepointState::Active
+            )),
+        "{found:?}"
+    );
+    for _ in 0..200 {
+        if recorded(&server).is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(recorded(&server), Vec::<String>::new());
+    server.close().await;
+}
+
+/// Every scan with what it measured.
+const SCAN_ROWS: &str = "SELECT json_array(id, changepoint_id, mean_before, mean_after, stddev_before, stddev_after, pvalue, tstatistic, degrees_of_freedom, points_hash, created) AS row FROM changepoint_scan ORDER BY id";
+/// The columns of `changepoint_pending`, in order.
+const PENDING_COLUMNS: &str = "SELECT json_array(name, type, \"notnull\") AS row FROM pragma_table_info('changepoint_pending') ORDER BY cid";
+/// Every foreign key of `changepoint_pending`.
+const PENDING_KEYS: &str = "SELECT json_array(\"from\", \"table\", \"to\", on_delete) AS row FROM pragma_foreign_key_list('changepoint_pending') ORDER BY \"from\"";
+/// Every index on `changepoint_pending`, by whether it is unique and its columns.
+const PENDING_INDEXES: &str = "SELECT json_array(i.\"unique\", (SELECT group_concat(c.name, ',') FROM pragma_index_info(i.name) AS c)) AS row FROM pragma_index_list('changepoint_pending') AS i ORDER BY i.name";
+
+// The queue migration down and up leaves every scan as it was, and up makes the queue table with
+// its key to the report, its stamp, and its index in queue order.
+#[tokio::test(flavor = "multi_thread")]
+async fn changepoint_pending_migration_down_and_up_makes_the_queue() {
+    let server = held_server().await;
+    let f = Fixture::new(&server, "pending").await;
+    let main = f.line(&server, MAIN);
+    let active = insert(&server, &main, ChangepointState::Active, STEP, 1, 2);
+    insert_scan(&server, active, 110.0, 1);
+    insert_scan(&server, active, 111.0, 2);
+
+    let mut conn = server.db_conn();
+    let before = raw_rows(&mut conn, SCAN_ROWS);
+    assert_eq!(before.len(), 2);
+
+    conn.batch_execute("PRAGMA foreign_keys = OFF")
+        .expect("Failed to disable foreign keys");
+    loop {
+        let version = conn
+            .revert_last_migration(MIGRATIONS)
+            .expect("Failed to revert a migration");
+        if version.to_string() == PENDING_MIGRATION {
+            break;
+        }
+    }
+    conn.batch_execute("PRAGMA foreign_keys = ON")
+        .expect("Failed to enable foreign keys");
+    assert_eq!(
+        raw_rows(&mut conn, SCAN_ROWS),
+        before,
+        "down keeps the scans"
+    );
+    assert_eq!(
+        raw_rows(
+            &mut conn,
+            "SELECT name AS row FROM sqlite_master WHERE tbl_name = 'changepoint_pending'"
+        ),
+        Vec::<String>::new(),
+        "down drops the queue"
+    );
+
+    apply_later_migrations(&mut conn);
+    assert_eq!(raw_rows(&mut conn, SCAN_ROWS), before, "up keeps the scans");
+    assert_eq!(
+        raw_rows(&mut conn, PENDING_COLUMNS),
+        [
+            r#"["id","INTEGER",1]"#,
+            r#"["report_id","INTEGER",1]"#,
+            r#"["stamp","BIGINT",1]"#,
+            r#"["created","BIGINT",1]"#
+        ]
+    );
+    assert_eq!(
+        raw_rows(&mut conn, PENDING_KEYS),
+        [r#"["report_id","report","id","CASCADE"]"#]
+    );
+    assert_eq!(
+        raw_rows(&mut conn, PENDING_INDEXES),
+        [r#"[0,"created,report_id"]"#, r#"[1,"report_id"]"#]
+    );
+    assert_eq!(
+        raw_rows(
+            &mut conn,
+            "SELECT CAST(count(*) AS TEXT) AS row FROM changepoint_pending"
+        ),
+        ["0"]
+    );
+    drop(conn);
+
+    let (status, body) = f.send(&server, Method::GET, "changepoints", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    server.close().await;
 }
