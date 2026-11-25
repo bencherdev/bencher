@@ -6,8 +6,8 @@ use bencher_json::{
     },
 };
 use diesel::{
-    Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
-    SelectableHelper as _, SqliteExpressionMethods as _,
+    Connection as _, ExpressionMethods as _, OptionalExtension as _, QueryDsl as _,
+    RunQueryDsl as _, SelectableHelper as _, SqliteExpressionMethods as _,
 };
 use dropshot::HttpError;
 
@@ -230,6 +230,32 @@ impl QueryChangepoint {
         )
     }
 
+    /// Name the withdrawn changepoint that a changepoint supersedes, or that a candidate would once
+    /// confirmed, or name none.
+    /// Returns the number of changepoints linked.
+    pub fn supersede(
+        conn: &mut DbConnection,
+        id: ChangepointId,
+        superseded: Option<ChangepointId>,
+    ) -> diesel::QueryResult<usize> {
+        diesel::update(schema::changepoint::table.filter(schema::changepoint::id.eq(id)))
+            .set(schema::changepoint::supersedes_id.eq(superseded))
+            .execute(conn)
+    }
+
+    /// Whether a changepoint that is not a candidate already supersedes the withdrawn changepoint.
+    pub fn is_superseded(
+        conn: &mut DbConnection,
+        superseded: ChangepointId,
+    ) -> diesel::QueryResult<bool> {
+        diesel::select(diesel::dsl::exists(
+            schema::changepoint::table
+                .filter(schema::changepoint::supersedes_id.eq(superseded))
+                .filter(schema::changepoint::status.ne(ChangepointState::Candidate)),
+        ))
+        .get_result(conn)
+    }
+
     /// Delete a candidate that a scan did not find again.
     /// Returns the number of changepoints deleted, which is 0 for one that is not a candidate.
     pub fn delete_candidate(
@@ -242,6 +268,24 @@ impl QueryChangepoint {
                 .filter(schema::changepoint::status.eq(ChangepointState::Candidate)),
         )
         .execute(conn)
+    }
+
+    /// Delete a candidate that a scan did not find again.
+    /// Returns the withdrawn changepoint the candidate claims, read with the delete, so a claim
+    /// that a delete took since the scan's read is none.
+    pub fn delete_candidate_with_claim(
+        conn: &mut DbConnection,
+        id: ChangepointId,
+    ) -> diesel::QueryResult<Option<ChangepointId>> {
+        let claim = schema::changepoint::table
+            .filter(schema::changepoint::id.eq(id))
+            .filter(schema::changepoint::status.eq(ChangepointState::Candidate))
+            .select(schema::changepoint::supersedes_id)
+            .first::<Option<ChangepointId>>(conn)
+            .optional()?
+            .flatten();
+        Self::delete_candidate(conn, id)?;
+        Ok(claim)
     }
 
     /// Change a user's view of a changepoint, between active and dismissed.
@@ -391,7 +435,7 @@ fn percent_change(mean_before: f64, mean_after: f64) -> f64 {
 }
 
 /// The line a changepoint is on: one series of one threshold on one head, read under one spec.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ChangepointLine {
     pub project_id: ProjectId,
     pub head_id: HeadId,
@@ -1015,6 +1059,28 @@ mod tests {
             ),
             (100.0, 110.0, 0.0)
         );
+    }
+
+    // Kills a line read that leaves out any status, or that gives its rows newest first.
+    #[test]
+    fn a_line_holds_its_changepoints_in_every_status_oldest_first() {
+        let mut conn = setup_test_db();
+        let fixture = fixture(&mut conn);
+        let ids = [
+            ChangepointState::Withdrawn,
+            ChangepointState::Candidate,
+            ChangepointState::Active,
+            ChangepointState::Silenced,
+            ChangepointState::Dismissed,
+        ]
+        .map(|state| create_changepoint(&mut conn, &fixture, state, earlier()));
+
+        let found = QueryChangepoint::on_line(&mut conn, &fixture.line)
+            .expect("Failed to read the line")
+            .into_iter()
+            .map(|changepoint| changepoint.id)
+            .collect::<Vec<_>>();
+        assert_eq!(found, ids);
     }
 
     #[test]

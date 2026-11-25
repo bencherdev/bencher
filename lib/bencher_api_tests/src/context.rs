@@ -329,7 +329,7 @@ impl TestServer {
         let shutdown = bencher_schema::context::CancellationToken::new();
         // Callbacks go to the recording sender, never through the real client.
         let callback_sender = Arc::new(crate::RecordingSender::default());
-        let (callbacks, commit_titles) = background_tasks(
+        let (callbacks, commit_titles, changepoints) = background_tasks(
             &log,
             &database,
             &callback_key,
@@ -378,6 +378,7 @@ impl TestServer {
             callback_key,
             callbacks,
             commit_titles,
+            changepoints,
             runner_update: bencher_schema::context::RunnerUpdate::new(runner_update_base_url),
             openai_apps_challenge,
             oauth,
@@ -799,6 +800,8 @@ impl TestServer {
         let log = slog::Logger::root(slog::Discard, slog::o!());
         #[cfg(feature = "plus")]
         server.app_private().commit_titles.drain(&log).await;
+        #[cfg(feature = "plus")]
+        server.app_private().changepoints.drain(&log).await;
         drop(server.close().await);
         #[cfg(feature = "plus")]
         callbacks.drain(&log).await;
@@ -807,7 +810,7 @@ impl TestServer {
 
 /// The tasks a test server runs, each with the server's GitHub App if it has one, and the licensor
 /// that reads whether a GitHub Enterprise Server may be used: callbacks to the recording sender,
-/// and the commit title task.
+/// the commit title task, and the changepoint task.
 #[cfg(feature = "plus")]
 fn background_tasks(
     log: &slog::Logger,
@@ -820,6 +823,7 @@ fn background_tasks(
 ) -> (
     bencher_schema::context::Callbacks,
     bencher_schema::context::CommitTitles,
+    bencher_schema::context::Changepoints,
 ) {
     // Test builds trust the test license key, which always loads.
     let github = github_app.zip(bencher_license::Licensor::self_hosted().ok());
@@ -852,7 +856,13 @@ fn background_tasks(
             )
         },
     );
-    (callbacks, commit_titles)
+    let changepoints = bencher_schema::context::Changepoints::spawn(
+        log.clone(),
+        database,
+        shutdown.clone(),
+        clock.clone(),
+    );
+    (callbacks, commit_titles, changepoints)
 }
 
 /// The settings of a test server, each left at the plain test server's default when unset.
