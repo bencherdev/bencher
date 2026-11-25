@@ -85,6 +85,15 @@ diesel::table! {
 }
 
 diesel::table! {
+    changepoint_pending (id) {
+        id -> Integer,
+        report_id -> Integer,
+        stamp -> BigInt,
+        created -> BigInt,
+    }
+}
+
+diesel::table! {
     changepoint_scan (id) {
         id -> Integer,
         changepoint_id -> Integer,
@@ -794,6 +803,7 @@ diesel::joinable!(changepoint -> testbed (testbed_id));
 diesel::joinable!(changepoint -> threshold (threshold_id));
 diesel::joinable!(changepoint -> variant (variant_id));
 diesel::joinable!(changepoint -> version (version_id));
+diesel::joinable!(changepoint_pending -> report (report_id));
 diesel::joinable!(changepoint_scan -> changepoint (changepoint_id));
 diesel::joinable!(commit -> project (project_id));
 diesel::joinable!(email_change -> session (session_id));
@@ -882,6 +892,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     boundary,
     branch,
     changepoint,
+    changepoint_pending,
     changepoint_scan,
     commit,
     email_change,
