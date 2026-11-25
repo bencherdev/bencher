@@ -1492,6 +1492,7 @@ dependencies = [
  "bencher_bing_index",
  "bencher_boundary",
  "bencher_callback",
+ "bencher_changepoint",
  "bencher_cimd",
  "bencher_comment",
  "bencher_egress",
