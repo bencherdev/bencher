@@ -20,6 +20,8 @@ use noise::Noise;
 pub use noise::NoiseError;
 use organization::{member::Member, organization::Organization};
 #[cfg(feature = "plus")]
+use project::changepoint::Changepoint;
+#[cfg(feature = "plus")]
 use project::job::Job;
 use project::{
     alert::Alert,
@@ -80,6 +82,8 @@ pub enum Sub {
     Threshold(Threshold),
     Alert(Alert),
     #[cfg(feature = "plus")]
+    Changepoint(Changepoint),
+    #[cfg(feature = "plus")]
     Auth(auth::Auth),
     User(User),
     #[cfg(feature = "plus")]
@@ -126,6 +130,8 @@ impl TryFrom<CliSub> for Sub {
             CliSub::Threshold(threshold) => Self::Threshold(threshold.try_into()?),
             CliSub::Alert(alert) => Self::Alert(alert.try_into()?),
             #[cfg(feature = "plus")]
+            CliSub::Changepoint(changepoint) => Self::Changepoint(changepoint.try_into()?),
+            #[cfg(feature = "plus")]
             CliSub::Auth(auth) => Self::Auth(auth.try_into()?),
             CliSub::User(user) => Self::User(user.try_into()?),
             #[cfg(feature = "plus")]
@@ -167,6 +173,8 @@ impl SubCmd for Sub {
             Self::Metric(metric) => metric.exec().await,
             Self::Threshold(threshold) => threshold.exec().await,
             Self::Alert(alert) => alert.exec().await,
+            #[cfg(feature = "plus")]
+            Self::Changepoint(changepoint) => changepoint.exec().await,
             #[cfg(feature = "plus")]
             Self::Auth(auth) => auth.exec().await,
             Self::User(user) => user.exec().await,
