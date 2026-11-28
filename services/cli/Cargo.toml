@@ -13,7 +13,6 @@ plus = [
     "bencher_client/plus",
     "bencher_comment/plus",
     "bencher_json/plus",
-    "dep:apple-native-keyring-store",
     "dep:base64",
     "dep:gethostname",
     "dep:keyring-core",
@@ -56,11 +55,8 @@ tokio-rustls.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v4", "v5"] }
 
-# The OS keychain: macOS Keychain, Windows Credential Manager, or the Linux Secret Service over
-# D-Bus in pure Rust, so no system library is linked.
-[target.'cfg(target_os = "macos")'.dependencies]
-apple-native-keyring-store = { workspace = true, optional = true }
-
+# The OS keychain: Windows Credential Manager, or the Linux Secret Service over D-Bus in pure Rust,
+# so no system library is linked. macOS keeps the sign-in in a file.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = { workspace = true, optional = true }
 

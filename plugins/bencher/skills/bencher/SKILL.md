@@ -59,8 +59,9 @@ bencher run "bencher mock"
 
 **Local use: `bencher auth login`.** The user runs it in their own terminal. It opens
 the browser, where they sign in and approve the Bencher CLI, and keeps the sign-in in
-the OS keychain, or in a file only they can read where there is none. Every command
-then uses it for that `--host`, one sign-in per host, and renews it as needed.
+the OS keychain on Windows and Linux, or in a file only they can read on macOS and
+where there is none. Every command then uses it for that `--host`, one sign-in per
+host, and renews it as needed.
 
 ```bash
 bencher auth login               # sign in through the browser

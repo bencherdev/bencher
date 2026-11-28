@@ -22,11 +22,13 @@ Une connexion dure au plus un an,
 et elle figure sous le nom de votre appareil dans Connected Apps de la Bencher Console,
 où vous pouvez la révoquer.
 
-La CLI garde une connexion par hôte d'API dans le trousseau de votre système d'exploitation :
-le trousseau macOS, le Gestionnaire d'identification Windows ou le Secret Service de Linux.
-Sans trousseau, elle les garde dans `bencher/auth.json` dans votre répertoire de configuration
-(`$XDG_CONFIG_HOME` ou `~/.config`, ou `%LOCALAPPDATA%` sous Windows),
-un fichier que seul votre utilisateur peut lire.
+La CLI garde une connexion par hôte d'API :
+dans le Gestionnaire d'identification Windows sous Windows,
+dans le Secret Service sous Linux,
+et dans `bencher/auth.json` dans votre répertoire de configuration sous macOS,
+ainsi que partout où le Gestionnaire d'identification ou le Secret Service ne répond pas.
+Votre répertoire de configuration est `$XDG_CONFIG_HOME` ou `~/.config`, ou `%LOCALAPPDATA%` sous Windows,
+et seul votre utilisateur peut lire `bencher/auth.json`.
 
 #### `--no-browser`
 

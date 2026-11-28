@@ -22,11 +22,13 @@ bencher auth login [OPTIONS]
 и указан под именем вашего устройства в Connected Apps в Bencher Console,
 где его можно отозвать.
 
-CLI хранит по одному входу для каждого API-хоста в связке ключей вашей операционной системы:
-в связке ключей macOS, в диспетчере учётных данных Windows или в Secret Service в Linux.
-Если связки ключей нет, CLI хранит входы в `bencher/auth.json` в вашем каталоге конфигурации
-(`$XDG_CONFIG_HOME` или `~/.config`, или `%LOCALAPPDATA%` в Windows),
-в файле, который может прочитать только ваш пользователь.
+CLI хранит по одному входу для каждого API-хоста:
+в Windows в диспетчере учётных данных Windows,
+в Linux в Secret Service,
+а в macOS в `bencher/auth.json` в вашем каталоге конфигурации,
+как и везде, где диспетчер учётных данных или Secret Service не отвечает.
+Ваш каталог конфигурации: `$XDG_CONFIG_HOME` или `~/.config`, или `%LOCALAPPDATA%` в Windows,
+и прочитать `bencher/auth.json` может только ваш пользователь.
 
 #### `--no-browser`
 

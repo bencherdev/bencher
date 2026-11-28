@@ -58,6 +58,7 @@ const NOT_CONSOLE: &str = "not its Bencher Console";
 const ISSUER_REFUSED: &str = "names an OAuth issuer that is not";
 const ISS_REFUSED: &str = "did not come from";
 const UNPARSED: &str = "Failed to parse the sign-in";
+const NO_ANSWER: &str = "The OS keychain did not answer within 5 seconds";
 const ENDED: &str = "has ended";
 const LOGIN_AGAIN: &str = "bencher auth login";
 const CONSOLE_HINT: &str = "in the Bencher Console";
@@ -591,6 +592,23 @@ async fn a_keychain_that_never_answers_never_hangs_a_keyless_command() {
         "{:?}",
         started.elapsed()
     );
+    assert!(bus.connections() > 0, "the CLI never asked the keychain");
+}
+
+// A keychain that never answers holds `status` for 1 wait of 5 seconds in all.
+#[tokio::test]
+async fn a_keychain_that_never_answers_holds_status_for_one_wait() {
+    let api = Api::new().await;
+    let cli = Cli::new();
+    let bus = SilentBus::listen(&cli.home.path().join("bus"));
+    let mut command = cli.command(&api, &["auth", "status"]);
+    command.env("DBUS_SESSION_BUS_ADDRESS", bus.address());
+    let started = std::time::Instant::now();
+    let output = finish(spawn(command)).await;
+    let elapsed = started.elapsed();
+    assert!(!output.status.success(), "{}", all(&output));
+    assert!(all(&output).contains(NO_ANSWER), "{}", all(&output));
+    assert!(elapsed < Duration::from_secs(8), "{elapsed:?}");
     assert!(bus.connections() > 0, "the CLI never asked the keychain");
 }
 

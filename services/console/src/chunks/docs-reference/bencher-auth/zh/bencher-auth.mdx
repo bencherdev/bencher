@@ -22,11 +22,12 @@ bencher auth login [OPTIONS]
 并以您设备的名称列在 Bencher Console 的 Connected Apps 中，
 您可以在那里撤销它。
 
-CLI 为每个 API 主机在您操作系统的钥匙串中保存一个登录信息：
-macOS 钥匙串、Windows 凭据管理器或 Linux Secret Service。
-如果没有钥匙串，它会将登录信息保存在您配置目录
-（`$XDG_CONFIG_HOME` 或 `~/.config`，Windows 上为 `%LOCALAPPDATA%`）中的 `bencher/auth.json`，
-这是一个只有您的用户可以读取的文件。
+CLI 为每个 API 主机保存一个登录信息：
+在 Windows 上保存在 Windows 凭据管理器中，在 Linux 上保存在 Secret Service 中，
+在 macOS 上保存在您配置目录中的 `bencher/auth.json`。
+凭据管理器或 Secret Service 没有响应时，也会保存在 `bencher/auth.json` 中。
+配置目录为 `$XDG_CONFIG_HOME` 或 `~/.config`，Windows 上为 `%LOCALAPPDATA%`。
+只有您的用户可以读取 `bencher/auth.json`。
 
 #### `--no-browser`
 

@@ -22,11 +22,13 @@ A sign-in lasts at most one year,
 and it is listed by the name of your device under Connected Apps in the Bencher Console,
 where you can revoke it.
 
-The CLI keeps one sign-in for each API host in your operating system's keychain:
-the macOS Keychain, the Windows Credential Manager, or the Linux Secret Service.
-Where there is no keychain, it keeps them in `bencher/auth.json` in your config directory
-(`$XDG_CONFIG_HOME` or `~/.config`, or `%LOCALAPPDATA%` on Windows),
-a file that only your user can read.
+The CLI keeps one sign-in for each API host:
+in the Windows Credential Manager on Windows,
+in the Secret Service on Linux,
+and in `bencher/auth.json` in your config directory on macOS,
+or wherever the Credential Manager or the Secret Service does not answer.
+Your config directory is `$XDG_CONFIG_HOME` or `~/.config`, or `%LOCALAPPDATA%` on Windows,
+and only your user can read `bencher/auth.json`.
 
 #### `--no-browser`
 

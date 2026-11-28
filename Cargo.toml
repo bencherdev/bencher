@@ -78,9 +78,6 @@ bencher_init = { path = "plus/bencher_init" }
 bencher_output_protocol = { path = "plus/bencher_output_protocol" }
 # crates.io
 anyhow = "1.0"
-# The CLI keeps its sign-in in the OS keychain: macOS Keychain, Windows Credential Manager, or the
-# Linux Secret Service over D-Bus in pure Rust, so no system library is linked.
-apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
 backhand = { version = "0.25", default-features = false, features = ["gzip", "parallel", "error-strings"] }
 assert_cmd = "2.2"
 async-stripe = { version = "1.0.0-rc.9", default-features = false }
@@ -205,6 +202,8 @@ uuid = "1.22"
 wasm-bindgen = "0.2"
 wasm-bindgen-test = "0.3"
 windows = "0.62"
+# The CLI keeps its sign-in in the OS keychain: Windows Credential Manager, or the Linux Secret
+# Service over D-Bus in pure Rust, so no system library is linked.
 windows-native-keyring-store = { version = "1.1", default-features = false }
 zbus-secret-service-keyring-store = { version = "1.0", features = ["crypto-rust"] }
 zstd = "0.14"

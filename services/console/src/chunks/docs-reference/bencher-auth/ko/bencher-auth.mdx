@@ -22,11 +22,12 @@ API를 호출하는 모든 명령은 API 키나 API 토큰이 설정되지 않�
 Bencher Console의 Connected Apps에 기기 이름으로 표시되고
 그곳에서 취소할 수 있습니다.
 
-CLI는 API 호스트마다 하나의 로그인을 운영 체제의 키체인에 저장합니다:
-macOS 키체인, Windows 자격 증명 관리자 또는 Linux Secret Service입니다.
-키체인이 없으면 설정 디렉터리
-(`$XDG_CONFIG_HOME` 또는 `~/.config`, Windows에서는 `%LOCALAPPDATA%`)의 `bencher/auth.json`에 저장합니다.
-이 파일은 내 사용자만 읽을 수 있습니다.
+CLI는 API 호스트마다 하나의 로그인을 저장합니다:
+Windows에서는 Windows 자격 증명 관리자, Linux에서는 Secret Service,
+macOS에서는 설정 디렉터리의 `bencher/auth.json`입니다.
+자격 증명 관리자나 Secret Service가 응답하지 않을 때도 `bencher/auth.json`에 저장합니다.
+설정 디렉터리는 `$XDG_CONFIG_HOME` 또는 `~/.config`, Windows에서는 `%LOCALAPPDATA%`입니다.
+`bencher/auth.json`은 내 사용자만 읽을 수 있습니다.
 
 #### `--no-browser`
 

@@ -22,11 +22,13 @@ Eine Anmeldung gilt höchstens ein Jahr
 und wird unter dem Namen Ihres Geräts unter Connected Apps in der Bencher Console aufgeführt,
 wo Sie sie widerrufen können.
 
-Die CLI speichert eine Anmeldung pro API-Host im Schlüsselbund Ihres Betriebssystems:
-im macOS-Schlüsselbund, in der Windows-Anmeldeinformationsverwaltung oder im Linux Secret Service.
-Wo es keinen Schlüsselbund gibt, speichert sie die Anmeldungen in `bencher/auth.json` in Ihrem Konfigurationsverzeichnis
-(`$XDG_CONFIG_HOME` oder `~/.config`, oder `%LOCALAPPDATA%` unter Windows),
-einer Datei, die nur Ihr Benutzer lesen kann.
+Die CLI speichert eine Anmeldung pro API-Host:
+unter Windows in der Windows-Anmeldeinformationsverwaltung,
+unter Linux im Secret Service
+und unter macOS in `bencher/auth.json` in Ihrem Konfigurationsverzeichnis,
+ebenso überall dort, wo die Anmeldeinformationsverwaltung oder der Secret Service nicht antwortet.
+Ihr Konfigurationsverzeichnis ist `$XDG_CONFIG_HOME` oder `~/.config`, oder `%LOCALAPPDATA%` unter Windows,
+und nur Ihr Benutzer kann `bencher/auth.json` lesen.
 
 #### `--no-browser`
 
