@@ -1,0 +1,16 @@
+## Sign In the CLI
+
+To track benchmarks from your own machine under your account,
+sign the Bencher CLI in through your browser:
+
+```
+bencher auth login
+```
+
+It opens the Bencher Console, where you sign in and approve the Bencher CLI.
+Then <code><a href="/docs/explanation/bencher-run/">bencher run</a></code> uses the sign-in whenever no API key is set,
+so the next run claims the Project.
+On a machine without a browser, run `bencher auth login --no-browser`
+and paste the code that the page shows.
+See [`bencher auth`](/docs/reference/bencher-auth/) for every option.
+For CI, create an API key instead.

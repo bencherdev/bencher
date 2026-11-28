@@ -6,9 +6,10 @@ Bencher 允许您在无需创建账户的情况下跟踪基准测试结果。 �
 
 如果您已经有 Bencher 账户，请先登录，然后打开同一个 `Claim this project` 链接：它会为您的账户声明该项目。 同样地，如果您已经有一个用户 API 密钥，则可以在下次调用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> 时将该用户 API 密钥与 [ `--key` 选项][key option] 一起使用来声明项目。
 
-> 🐰 重要： 一旦一个项目被 `claimed`，它将不能被匿名提交。 您 **必须** 使用用户 API 密钥与 [ `--key` 选项][key option]。
+> 🐰 重要： 一旦一个项目被 `claimed`，它将不能被匿名提交。 您 **必须** 使用 [`bencher auth login`][bencher auth] 登录 CLI，或使用用户 API 密钥与 [ `--key` 选项][key option]。
 
 [key option]: /zh/docs/explanation/bencher-run/#--key-key
+[bencher auth]: /zh/docs/reference/bencher-auth/
 [on the fly projects]: #on-the-fly-projects
 [quickstart]: /zh/docs/tutorial/quickstart/
 [self-hosted quickstart]: /zh/docs/tutorial/self-hosted/

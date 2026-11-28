@@ -14,5 +14,6 @@ Es gibt zwei Arten von API-Schlüsseln:
   daher muss [die `--project` Option](#--project-project) auf ein bestehendes Project gesetzt sein.
 
 Wenn weder die Option `--key` noch [die veraltete `--token` Option](#--token-token) angegeben ist,
-muss das Project `unclaimed` sein.
+verwendet `bencher run` die Anmeldung der CLI für den Host aus [`bencher auth login`](/de/docs/reference/bencher-auth/), falls es eine gibt.
+Andernfalls muss das Project `unclaimed` sein.
 Steht in Konflikt mit [der veralteten `--token` Option](#--token-token).

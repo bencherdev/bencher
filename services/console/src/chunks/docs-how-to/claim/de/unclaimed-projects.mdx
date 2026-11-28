@@ -6,9 +6,10 @@ Jeder kann Benchmark-Ergebnisse in ein `unclaimed` Projekt einsehen und posten. 
 
 Wenn Sie bereits ein Bencher-Konto haben, melden Sie sich an und öffnen Sie denselben `Claim this project` Link: Er beansprucht das Projekt für Ihr Konto. Ebenso, wenn Sie bereits einen Benutzer-API-Schlüssel haben, können Sie den Benutzer-API-Schlüssel mit der [Option `--key`][key option] das nächste Mal verwenden, wenn Sie <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> aufrufen, um das Projekt zu beanspruchen.
 
-> 🐰 WICHTIG: Sobald ein Projekt `claimed` ist, kann es nicht mehr anonym gepostet werden. Sie **müssen** einen Benutzer-API-Schlüssel mit der [Option `--key`][key option] verwenden.
+> 🐰 WICHTIG: Sobald ein Projekt `claimed` ist, kann es nicht mehr anonym gepostet werden. Sie **müssen** die CLI mit [`bencher auth login`][bencher auth] anmelden oder einen Benutzer-API-Schlüssel mit der [Option `--key`][key option] verwenden.
 
 [key option]: /de/docs/explanation/bencher-run/#--key-key
+[bencher auth]: /de/docs/reference/bencher-auth/
 [on the fly projects]: #on-the-fly-projects
 [quickstart]: /de/docs/tutorial/quickstart/
 [self-hosted quickstart]: /de/docs/tutorial/self-hosted/

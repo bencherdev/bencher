@@ -15,5 +15,6 @@ Il existe deux types de clés API :
   elle nécessite donc que [l'option `--project`](#--project-project) soit définie sur un Projet existant.
 
 Si ni l'option `--key` ni [l'option obsolète `--token`](#--token-token) ne sont spécifiées,
-le Projet doit être `non réclamé`.
+`bencher run` utilise la connexion de la CLI pour l'hôte issue de [`bencher auth login`](/fr/docs/reference/bencher-auth/), s'il y en a une.
+Sinon, le Projet doit être `non réclamé`.
 En conflit avec [l'option obsolète `--token`](#--token-token).

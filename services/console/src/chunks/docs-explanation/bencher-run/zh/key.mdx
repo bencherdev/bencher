@@ -14,5 +14,6 @@ API 密钥有两种：
   因此需要将 [`--project` 选项](#--project-project)设置为现有项目。
 
 如果 `--key` 选项和[已弃用的 `--token` 选项](#--token-token)都未指定，
-则项目必须是 `unclaimed`（未认领）的。
+`bencher run` 会使用 CLI 通过 [`bencher auth login`](/zh/docs/reference/bencher-auth/) 为该主机保存的登录信息（如果有）。
+否则，项目必须是 `unclaimed`（未认领）的。
 与[已弃用的 `--token` 选项](#--token-token)冲突。

@@ -1,0 +1,78 @@
+## `bencher auth`
+
+O subcomando CLI `bencher auth` conecta a CLI do Bencher a um servidor Bencher Plus pelo seu navegador,
+para que os comandos que você executa na sua própria máquina ajam como você sem uma chave de API.
+Na CI, use uma chave de API com [a opção `--key`][key option].
+
+### `bencher auth login`
+
+```
+bencher auth login [OPTIONS]
+```
+
+`bencher auth login` abre o Bencher Console no seu navegador,
+onde você entra e aprova a CLI do Bencher.
+O navegador então volta para a CLI, que guarda o login
+e mostra quem entrou e em qual servidor.
+Para escolher o navegador, defina a variável de ambiente `BROWSER` com o comando dele.
+
+Todo comando que chama a API usa o login do seu `--host`
+quando nenhuma chave de API ou token de API está definido, e o renova quando necessário.
+Um login dura no máximo um ano,
+e aparece com o nome do seu dispositivo em Connected Apps no Bencher Console,
+onde você pode revogá-lo.
+
+A CLI guarda um login para cada host de API no chaveiro do seu sistema operacional:
+o Keychain do macOS, o Gerenciador de Credenciais do Windows ou o Secret Service do Linux.
+Onde não há chaveiro, ela os guarda em `bencher/auth.json` no seu diretório de configuração
+(`$XDG_CONFIG_HOME` ou `~/.config`, ou `%LOCALAPPDATA%` no Windows),
+um arquivo que só o seu usuário pode ler.
+
+#### `--no-browser`
+
+Mostra o link para abrir em um navegador em vez de abrir um,
+e depois pede o código que a página mostra.
+Use em uma máquina sem navegador, como via SSH.
+A CLI faz o mesmo quando não consegue abrir um navegador.
+O código funciona apenas para a CLI que o pediu.
+
+#### `--admin`
+
+Pede um login de administrador, que só um administrador do servidor pode aprovar.
+Ele tem direitos de administrador do servidor apenas enquanto você for administrador do servidor.
+
+#### `--host <URL>`
+
+A URL do servidor da API do Bencher no qual entrar.
+A opção `--host` ou a variável de ambiente `BENCHER_HOST` pode ser definida.
+
+Padrão: `https://api.bencher.dev`
+
+### `bencher auth status`
+
+```
+bencher auth status [OPTIONS]
+```
+
+Mostra quem entrou no servidor `--host` e se é um login de administrador.
+Nunca mostra um token.
+
+### `bencher auth logout`
+
+```
+bencher auth logout [OPTIONS]
+```
+
+Revoga o login no servidor `--host` e o esquece.
+Se o servidor não puder ser alcançado, a CLI esquece o login mesmo assim
+e pede que você o revogue em Connected Apps no Bencher Console.
+
+### Chaves de API e o login
+
+Uma chave de API da [opção `--key`][key option] ou da variável de ambiente `BENCHER_API_KEY`
+sempre tem precedência sobre o login, então a CI não muda.
+Um login não pode criar chaves de API, convidar membros
+nem mudar um e-mail, um plano ou o papel de um membro.
+Faça isso no Bencher Console.
+
+[key option]: /pt/docs/explanation/bencher-run/#--key-key

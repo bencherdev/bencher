@@ -1,0 +1,16 @@
+## Iniciar sesión en la CLI
+
+Para seguir benchmarks desde su propia máquina con su cuenta,
+inicie la sesión de la CLI de Bencher a través de su navegador:
+
+```
+bencher auth login
+```
+
+Abre la Bencher Console, donde inicia sesión y aprueba la CLI de Bencher.
+Después, <code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code> usa el inicio de sesión siempre que no haya una clave de API,
+así que la siguiente ejecución reclama el Proyecto.
+En una máquina sin navegador, ejecute `bencher auth login --no-browser`
+y pegue el código que muestra la página.
+Consulte [`bencher auth`](/es/docs/reference/bencher-auth/) para ver todas las opciones.
+Para CI, cree una clave de API en su lugar.

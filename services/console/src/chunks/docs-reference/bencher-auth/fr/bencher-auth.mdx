@@ -1,0 +1,78 @@
+## `bencher auth`
+
+La sous-commande CLI `bencher auth` connecte la CLI Bencher à un serveur Bencher Plus via votre navigateur,
+afin que les commandes que vous lancez sur votre propre machine agissent en votre nom sans clé d'API.
+En CI, utilisez plutôt une clé d'API avec [l'option `--key`][key option].
+
+### `bencher auth login`
+
+```
+bencher auth login [OPTIONS]
+```
+
+`bencher auth login` ouvre la Bencher Console dans votre navigateur,
+où vous vous connectez et approuvez la CLI Bencher.
+Le navigateur revient ensuite à la CLI, qui garde la connexion
+et affiche qui est connecté à quel serveur.
+Pour choisir le navigateur, définissez la variable d'environnement `BROWSER` sur sa commande.
+
+Chaque commande qui appelle l'API utilise la connexion de son `--host`
+quand aucune clé d'API ni aucun jeton d'API n'est défini, et la renouvelle au besoin.
+Une connexion dure au plus un an,
+et elle figure sous le nom de votre appareil dans Connected Apps de la Bencher Console,
+où vous pouvez la révoquer.
+
+La CLI garde une connexion par hôte d'API dans le trousseau de votre système d'exploitation :
+le trousseau macOS, le Gestionnaire d'identification Windows ou le Secret Service de Linux.
+Sans trousseau, elle les garde dans `bencher/auth.json` dans votre répertoire de configuration
+(`$XDG_CONFIG_HOME` ou `~/.config`, ou `%LOCALAPPDATA%` sous Windows),
+un fichier que seul votre utilisateur peut lire.
+
+#### `--no-browser`
+
+Affiche le lien à ouvrir dans un navigateur au lieu d'en ouvrir un,
+puis demande le code que la page affiche.
+Utilisez-la sur une machine sans navigateur, par exemple via SSH.
+La CLI fait de même quand elle ne peut pas ouvrir de navigateur.
+Le code ne fonctionne que pour la CLI qui l'a demandé.
+
+#### `--admin`
+
+Demande une connexion administrateur, que seul un administrateur du serveur peut approuver.
+Elle n'a les droits d'administrateur du serveur que tant que vous êtes administrateur du serveur.
+
+#### `--host <URL>`
+
+L'URL du serveur d'API Bencher auquel se connecter.
+L'option `--host` ou la variable d'environnement `BENCHER_HOST` peut être définie.
+
+Par défaut : `https://api.bencher.dev`
+
+### `bencher auth status`
+
+```
+bencher auth status [OPTIONS]
+```
+
+Affiche qui est connecté au serveur `--host`, et s'il s'agit d'une connexion administrateur.
+Elle n'affiche jamais de jeton.
+
+### `bencher auth logout`
+
+```
+bencher auth logout [OPTIONS]
+```
+
+Révoque la connexion au serveur `--host` et l'oublie.
+Si le serveur est injoignable, la CLI oublie quand même la connexion
+et vous indique de la révoquer dans Connected Apps de la Bencher Console.
+
+### Clés d'API et connexion
+
+Une clé d'API venant de [l'option `--key`][key option] ou de la variable d'environnement `BENCHER_API_KEY`
+a toujours la priorité sur la connexion, donc la CI ne change pas.
+Une connexion ne peut pas créer de clés d'API, inviter des membres,
+ni changer une adresse e-mail, un plan ou le rôle d'un membre.
+Faites-le dans la Bencher Console.
+
+[key option]: /fr/docs/explanation/bencher-run/#--key-key

@@ -1,7 +1,7 @@
 use bencher_endpoint::{CorsResponse, Endpoint, Post};
 use bencher_json::{
     DateTime, OAuthClientId, OAuthCode, OAuthCodeHash, OAuthCodeVerifier, OAuthResource,
-    OAuthScopes, OAuthTokenHash,
+    OAuthScopes, OAuthTokenHash, UserUuid,
 };
 use bencher_schema::{
     context::{ApiContext, DbConnection, OAuthCredential, OAuthServer},
@@ -127,6 +127,7 @@ async fn token(
             Ok(Issued {
                 tokens,
                 id_token: None,
+                user: None,
             })
         },
         Some(_) => Err(TokenError::GrantType),
@@ -190,10 +191,18 @@ async fn exchange(
             return Err(TokenError::Throttled);
         }
     }
-    let (tokens, sign_in) = write_transaction!(context, |conn| exchange.grant(conn, oauth, now))
+    let Granted {
+        tokens,
+        sign_in,
+        user,
+    } = write_transaction!(context, |conn| exchange.grant(conn, oauth, now))
         .map_err(TokenError::server)??;
     let id_token = sign_in.map(|sign_in| sign_in.id_token(now)).transpose()?;
-    Ok(Issued { tokens, id_token })
+    Ok(Issued {
+        tokens,
+        id_token,
+        user,
+    })
 }
 
 async fn refresh(
@@ -332,17 +341,25 @@ struct CodeExchange<'p> {
     resource: Option<OAuthResource>,
 }
 
+/// What a code exchange grants: its tokens, who signed in when the grant includes `openid`, and
+/// the user for the Bencher CLI.
+struct Granted<'o> {
+    tokens: OAuthTokens,
+    sign_in: Option<SignIn<'o>>,
+    user: Option<UserUuid>,
+}
+
 impl CodeExchange<'_> {
     /// In one write transaction, judged again as it now stands: an exchanged code is reuse, which
     /// revokes the grant made from it; any other code issues a new grant's tokens if it is live and
-    /// bound to this request, with who signed in when the grant includes `openid`. The read path
-    /// already charged the request.
+    /// bound to this request, with who signed in when the grant includes `openid`, and the user
+    /// for the Bencher CLI. The read path already charged the request.
     fn grant<'o>(
         &self,
         conn: &mut DbConnection,
         oauth: Option<&'o OAuthServer>,
         now: DateTime,
-    ) -> diesel::QueryResult<Result<(OAuthTokens, Option<SignIn<'o>>), TokenError>> {
+    ) -> diesel::QueryResult<Result<Granted<'o>, TokenError>> {
         let Some((authorization, query_user, query_key)) =
             QueryOAuthAuthorization::approved(conn, &self.code_hash)?
         else {
@@ -363,10 +380,14 @@ impl CodeExchange<'_> {
             RefreshTokens::Withhold
         };
         let tokens = query_grant.issue(conn, refresh, now)?;
-        Ok(Ok((
+        Ok(Ok(Granted {
             tokens,
-            oauth.and_then(|oauth| SignIn::new(oauth, &authorization, &query_user)),
-        )))
+            sign_in: oauth.and_then(|oauth| SignIn::new(oauth, &authorization, &query_user)),
+            user: authorization
+                .client_id
+                .is_bencher_cli()
+                .then_some(query_user.uuid),
+        }))
     }
 
     /// Why the code cannot be exchanged, if it cannot. An exchanged code is reuse, whatever else
@@ -503,6 +524,8 @@ impl Refresh<'_> {
 struct Issued {
     tokens: OAuthTokens,
     id_token: Option<String>,
+    /// Who the Bencher CLI signed in as, which its code exchange says.
+    user: Option<UserUuid>,
 }
 
 /// A successful token response (RFC 6749, section 5.1, and OIDC Core, section 3.1.3.3).
@@ -516,11 +539,17 @@ struct TokenResponse<'t> {
     scope: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     id_token: Option<&'t str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user: Option<UserUuid>,
 }
 
 impl<'t> TokenResponse<'t> {
     fn new(issued: &'t Issued, now: DateTime) -> Self {
-        let Issued { tokens, id_token } = issued;
+        let Issued {
+            tokens,
+            id_token,
+            user,
+        } = issued;
         let OAuthTokens {
             access_token,
             access_expiration,
@@ -536,6 +565,7 @@ impl<'t> TokenResponse<'t> {
             refresh_token: refresh_token.as_ref().map(AsRef::as_ref),
             scope: scope.to_string(),
             id_token: id_token.as_deref(),
+            user: *user,
         }
     }
 }

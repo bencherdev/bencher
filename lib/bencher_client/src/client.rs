@@ -1,5 +1,7 @@
 use std::env;
 
+#[cfg(feature = "plus")]
+use bencher_json::OAuthAccessToken;
 use bencher_json::{BENCHER_API_URL, BencherKey, Jwt};
 use reqwest::ClientBuilder;
 use serde::{Serialize, de::DeserializeOwned};
@@ -24,6 +26,9 @@ pub struct BencherClient {
     pub host: url::Url,
     pub token: Option<Jwt>,
     pub key: Option<BencherKey>,
+    /// The Bencher CLI's OAuth access token, from its stored sign-in.
+    #[cfg(feature = "plus")]
+    pub access_token: Option<OAuthAccessToken>,
     pub insecure_host: bool,
     pub native_tls: bool,
     pub timeout: Duration,
@@ -86,6 +91,8 @@ impl BencherClient {
             host: Some(self.host),
             token: self.token,
             key: self.key,
+            #[cfg(feature = "plus")]
+            access_token: self.access_token,
             insecure_host: Some(self.insecure_host),
             native_tls: Some(self.native_tls),
             timeout: Some(self.timeout),
@@ -252,6 +259,12 @@ impl BencherClient {
         Err(ClientError::SendTimeout(attempts))
     }
 
+    /// A builder for an HTTP client to the host with this client's TLS settings and timeout, and
+    /// no credential.
+    pub fn http_client_builder(&self) -> ClientBuilder {
+        self.client_builder_tls(ClientBuilder::new().connect_timeout(self.timeout))
+    }
+
     fn client_builder(&self) -> Result<ClientBuilder, ClientError> {
         let mut client_builder = ClientBuilder::new().connect_timeout(self.timeout);
 
@@ -260,6 +273,8 @@ impl BencherClient {
             .as_ref()
             .map(AsRef::as_ref)
             .or(self.token.as_ref().map(AsRef::as_ref));
+        #[cfg(feature = "plus")]
+        let bearer_value = bearer_value.or(self.access_token.as_ref().map(AsRef::as_ref));
         if let Some(value) = bearer_value {
             let mut headers = reqwest::header::HeaderMap::new();
             let bearer_token =
@@ -343,6 +358,8 @@ pub struct BencherClientBuilder {
     host: Option<url::Url>,
     token: Option<Jwt>,
     key: Option<BencherKey>,
+    #[cfg(feature = "plus")]
+    access_token: Option<OAuthAccessToken>,
     insecure_host: Option<bool>,
     native_tls: Option<bool>,
     timeout: Option<Duration>,
@@ -379,6 +396,14 @@ impl BencherClientBuilder {
     /// (`bencher_run_*`) or a user-scoped key (`bencher_user_*`).
     pub fn key(mut self, key: BencherKey) -> Self {
         self.key = Some(key);
+        self
+    }
+
+    #[cfg(feature = "plus")]
+    #[must_use]
+    /// Set the Bencher CLI's OAuth access token credential.
+    pub fn access_token(mut self, access_token: OAuthAccessToken) -> Self {
+        self.access_token = Some(access_token);
         self
     }
 
@@ -450,6 +475,8 @@ impl BencherClientBuilder {
             host,
             token,
             key,
+            #[cfg(feature = "plus")]
+            access_token,
             insecure_host,
             native_tls,
             timeout,
@@ -463,6 +490,8 @@ impl BencherClientBuilder {
             host: host.unwrap_or_else(|| BENCHER_API_URL.clone()),
             token,
             key,
+            #[cfg(feature = "plus")]
+            access_token,
             insecure_host: insecure_host.unwrap_or_default(),
             native_tls: native_tls.unwrap_or_default(),
             timeout: timeout.unwrap_or(DEFAULT_TIMEOUT),
