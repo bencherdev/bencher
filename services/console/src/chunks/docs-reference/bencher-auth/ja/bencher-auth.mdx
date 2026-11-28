@@ -1,0 +1,78 @@
+## `bencher auth`
+
+`bencher auth` CLIサブコマンドは、ブラウザを通じて Bencher CLI を Bencher Plus サーバーにサインインさせます。
+これにより、自分のマシンで実行するコマンドが API キーなしであなたとして動作します。
+CI では、代わりに [`--key` オプション][key option]で API キーを使用してください。
+
+### `bencher auth login`
+
+```
+bencher auth login [OPTIONS]
+```
+
+`bencher auth login` はブラウザで Bencher Console を開き、
+そこであなたはサインインして Bencher CLI を承認します。
+その後ブラウザは CLI に戻り、CLI はサインインを保存して、
+誰がどのサーバーにサインインしたかを表示します。
+ブラウザを選ぶには、環境変数 `BROWSER` にそのコマンドを設定してください。
+
+API を呼び出すすべてのコマンドは、API キーも API トークンも設定されていない場合、
+その `--host` のサインインを使用し、必要に応じて更新します。
+サインインは最長で 1 年間有効で、
+Bencher Console の Connected Apps にデバイス名で表示され、
+そこで取り消すことができます。
+
+CLI は API ホストごとに 1 つのサインインを OS のキーチェーンに保存します:
+macOS キーチェーン、Windows 資格情報マネージャー、または Linux の Secret Service です。
+キーチェーンがない場合は、設定ディレクトリ
+(`$XDG_CONFIG_HOME` または `~/.config`、Windows では `%LOCALAPPDATA%`)の `bencher/auth.json` に保存します。
+このファイルはあなたのユーザーだけが読めます。
+
+#### `--no-browser`
+
+ブラウザを開く代わりに、ブラウザで開くリンクを表示し、
+その後ページに表示されるコードを入力するよう求めます。
+SSH 経由など、ブラウザのないマシンで使用してください。
+CLI はブラウザを開けない場合にも同じように動作します。
+コードは、それを要求した CLI でのみ使えます。
+
+#### `--admin`
+
+サーバー管理者だけが承認できる管理者サインインを要求します。
+サーバー管理者の権限を持つのは、あなたがサーバー管理者である間だけです。
+
+#### `--host <URL>`
+
+サインインする Bencher API サーバーの URL です。
+`--host` オプションまたは環境変数 `BENCHER_HOST` のどちらかを設定できます。
+
+デフォルト: `https://api.bencher.dev`
+
+### `bencher auth status`
+
+```
+bencher auth status [OPTIONS]
+```
+
+`--host` サーバーに誰がサインインしているか、また管理者サインインかどうかを表示します。
+トークンは決して表示しません。
+
+### `bencher auth logout`
+
+```
+bencher auth logout [OPTIONS]
+```
+
+`--host` サーバーでサインインを取り消し、それを削除します。
+サーバーに接続できない場合でも、CLI はサインインを削除し、
+Bencher Console の Connected Apps で取り消すよう案内します。
+
+### API キーとサインイン
+
+[`--key` オプション][key option]または環境変数 `BENCHER_API_KEY` の API キーは
+常にサインインより優先されるため、CI は変わりません。
+サインインでは、API キーの作成、メンバーの招待、
+メールアドレス、プラン、メンバーのロールの変更はできません。
+それらは Bencher Console で行ってください。
+
+[key option]: /ja/docs/explanation/bencher-run/#--key-key

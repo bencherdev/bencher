@@ -1,5 +1,7 @@
 use crate::{CliError, parser::CliSub};
 
+#[cfg(feature = "plus")]
+mod auth;
 mod compose;
 mod mock;
 mod noise;
@@ -72,6 +74,8 @@ pub enum Sub {
     Metric(Metric),
     Threshold(Threshold),
     Alert(Alert),
+    #[cfg(feature = "plus")]
+    Auth(auth::Auth),
     User(User),
     #[cfg(feature = "plus")]
     Runner(Runner),
@@ -116,6 +120,8 @@ impl TryFrom<CliSub> for Sub {
             CliSub::Metric(metric) => Self::Metric(metric.try_into()?),
             CliSub::Threshold(threshold) => Self::Threshold(threshold.try_into()?),
             CliSub::Alert(alert) => Self::Alert(alert.try_into()?),
+            #[cfg(feature = "plus")]
+            CliSub::Auth(auth) => Self::Auth(auth.try_into()?),
             CliSub::User(user) => Self::User(user.try_into()?),
             #[cfg(feature = "plus")]
             CliSub::Runner(runner) => Self::Runner(runner.try_into()?),
@@ -156,6 +162,8 @@ impl SubCmd for Sub {
             Self::Metric(metric) => metric.exec().await,
             Self::Threshold(threshold) => threshold.exec().await,
             Self::Alert(alert) => alert.exec().await,
+            #[cfg(feature = "plus")]
+            Self::Auth(auth) => auth.exec().await,
             Self::User(user) => user.exec().await,
             #[cfg(feature = "plus")]
             Self::Runner(runner) => runner.exec().await,

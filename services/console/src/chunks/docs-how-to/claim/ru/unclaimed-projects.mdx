@@ -6,9 +6,10 @@ Bencher позволяет отслеживать результаты тест�
 
 Если у вас уже есть учетная запись Bencher, войдите в нее и откройте ту же ссылку `Claim this project`: она авторизует проект для вашей учетной записи. Аналогично, если у вас уже есть ключ API пользователя, вы можете использовать его с [опцией `--key`][key option] при следующем вызове <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>, чтобы авторизовать проект.
 
-> 🐰 ВАЖНО: Как только проект будет `claimed`, в него нельзя будет добавлять информацию анонимно. Вы **должны** использовать ключ API пользователя с [опцией `--key`][key option].
+> 🐰 ВАЖНО: Как только проект будет `claimed`, в него нельзя будет добавлять информацию анонимно. Вы **должны** войти в CLI с помощью [`bencher auth login`][bencher auth] или использовать ключ API пользователя с [опцией `--key`][key option].
 
 [key option]: /ru/docs/explanation/bencher-run/#--key-key
+[bencher auth]: /ru/docs/reference/bencher-auth/
 [on the fly projects]: #on-the-fly-projects
 [quickstart]: /ru/docs/tutorial/quickstart/
 [self-hosted quickstart]: /ru/docs/tutorial/self-hosted/

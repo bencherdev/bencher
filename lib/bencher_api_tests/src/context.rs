@@ -649,6 +649,15 @@ impl TestServer {
             .expect("Failed to count the roles")
     }
 
+    /// How many OAuth tokens the server has issued, of every kind.
+    #[expect(clippy::expect_used, reason = "test helper counting tokens")]
+    pub fn oauth_token_count(&self) -> i64 {
+        schema::oauth_token::table
+            .count()
+            .get_result(&mut self.db_conn())
+            .expect("Failed to count the OAuth tokens")
+    }
+
     /// Get the token key for generating test tokens
     pub fn token_key(&self) -> &TokenKey {
         &self.token_key

@@ -1,0 +1,166 @@
+//! The CLI's sign-in: the OAuth tokens it keeps for each API host, where it keeps them, and how
+//! it renews them.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use bencher_json::{OAuthAccessToken, OAuthRefreshToken, UserUuid};
+use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
+
+pub mod browser;
+pub mod loopback;
+pub mod oauth;
+pub mod store;
+
+pub use oauth::{OAuth, OAuthError, Pkce};
+pub use store::{KEYCHAIN_WAIT, Store, StoreError};
+
+/// The Bencher CLI's OAuth client ID, built into every Bencher Plus server.
+pub const CLIENT_ID: &str = "bencher_cli";
+/// The scope of an admin sign-in.
+pub const ADMIN_SCOPE: &str = "admin";
+/// An access token this close to its end is refreshed before it is sent.
+const EXPIRY_MARGIN: i64 = 60;
+
+/// One host's sign-in, as stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignIn {
+    pub access_token: OAuthAccessToken,
+    pub refresh_token: OAuthRefreshToken,
+    /// When the access token ends, in seconds since the Unix epoch by this machine's clock.
+    pub expires_at: i64,
+    pub scope: String,
+    pub user: UserUuid,
+}
+
+impl SignIn {
+    pub fn is_admin(&self) -> bool {
+        self.scope.split(' ').any(|scope| scope == ADMIN_SCOPE)
+    }
+
+    fn is_past(&self, now: i64) -> bool {
+        now.saturating_add(EXPIRY_MARGIN) >= self.expires_at
+    }
+}
+
+#[derive(thiserror::Error, Debug)]
+pub enum AuthError {
+    #[error(
+        "The sign-in to {host} has ended. Run `bencher auth login` to sign in again, or use an API key with `--key` or `BENCHER_API_KEY`."
+    )]
+    Ended { host: String },
+    #[error("{0}")]
+    Store(#[from] StoreError),
+    #[error("{0}")]
+    OAuth(#[from] OAuthError),
+    #[error("{0}")]
+    Loopback(#[from] loopback::LoopbackError),
+    #[error("Failed to read the code: {0}")]
+    Stdin(std::io::Error),
+    #[error("That is not a code the sign-in page shows. Run `bencher auth login` again.")]
+    BadCode,
+    #[error("Failed to find the Bencher Console of {host}: {err}")]
+    Console {
+        host: String,
+        err: bencher_client::ClientError,
+    },
+    #[error("The Bencher Console of {host} has an invalid URL: {err}")]
+    ConsoleUrl {
+        host: String,
+        err: bencher_json::ValidError,
+    },
+    #[error("Failed to find who signed in to {host}: {err}")]
+    User {
+        host: String,
+        err: bencher_client::ClientError,
+    },
+}
+
+/// The stored sign-in for one host, in use by a command.
+#[derive(Debug)]
+pub struct HostSignIn {
+    host: String,
+    store: Store,
+    oauth: OAuth,
+    current: Mutex<SignIn>,
+}
+
+impl HostSignIn {
+    /// The sign-in stored for the host `oauth` reaches, if there is one, for a command that calls
+    /// the API, which waits at most [`KEYCHAIN_WAIT`] for the OS keychain.
+    pub fn load(oauth: OAuth) -> Result<Option<Self>, AuthError> {
+        let host = oauth.host_key().to_owned();
+        let (store, sign_in) = Store::open_within(&host, KEYCHAIN_WAIT)?;
+        Ok(sign_in.map(|sign_in| Self {
+            host,
+            store,
+            oauth,
+            current: Mutex::new(sign_in),
+        }))
+    }
+
+    pub async fn current(&self) -> SignIn {
+        self.current.lock().await.clone()
+    }
+
+    /// The access token to send, refreshed first if it is past its time.
+    pub async fn access_token(&self) -> Result<OAuthAccessToken, AuthError> {
+        let access_token = {
+            let current = self.current.lock().await;
+            if !current.is_past(now()) {
+                return Ok(current.access_token.clone());
+            }
+            current.access_token.clone()
+        };
+        self.refresh(&access_token).await
+    }
+
+    /// Replace `used`, the access token the server refused or that is past its time.
+    ///
+    /// The refresh holds a lock across processes and reads the stored sign-in again inside it, so
+    /// a sign-in another run already refreshed is taken as it is, and no refresh token is ever
+    /// presented twice, which would revoke the grant.
+    pub async fn refresh(&self, used: &OAuthAccessToken) -> Result<OAuthAccessToken, AuthError> {
+        let mut current = self.current.lock().await;
+        if current.access_token != *used {
+            return Ok(current.access_token.clone());
+        }
+        let _lock = self.store.lock().await?;
+        let Some(stored) = self.store.get_within(&self.host, KEYCHAIN_WAIT)? else {
+            return Err(self.ended());
+        };
+        if stored.access_token != *used {
+            let access_token = stored.access_token.clone();
+            *current = stored;
+            return Ok(access_token);
+        }
+        let tokens = match self.oauth.refresh(&stored.refresh_token).await {
+            Ok(tokens) => tokens,
+            Err(OAuthError::Refused { .. }) => {
+                self.store.delete(&self.host)?;
+                return Err(self.ended());
+            },
+            Err(err) => return Err(err.into()),
+        };
+        let refreshed = tokens.into_sign_in(stored.user, now())?;
+        self.store.set(&self.host, &refreshed)?;
+        let access_token = refreshed.access_token.clone();
+        *current = refreshed;
+        Ok(access_token)
+    }
+
+    fn ended(&self) -> AuthError {
+        AuthError::Ended {
+            host: self.host.clone(),
+        }
+    }
+}
+
+/// Seconds since the Unix epoch by this machine's clock.
+pub fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        })
+}

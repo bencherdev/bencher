@@ -1,3 +1,5 @@
+#[cfg(feature = "plus")]
+mod auth;
 mod bencher;
 mod error;
 mod parser;
@@ -7,6 +9,8 @@ pub use bencher::{
     sub::{MockError, NoiseError, RunError, ThresholdError},
 };
 use bencher::{Bencher, sub::SubCmd as _};
+#[cfg(test)]
+use bencher_api_tests as _;
 pub use error::CliError;
 pub use parser::CliBencher;
 use tokio_rustls as _;

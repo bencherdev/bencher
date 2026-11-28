@@ -18,4 +18,7 @@ pub enum CliError {
     Noise(#[from] crate::bencher::sub::NoiseError),
     #[error("{0}")]
     Docker(#[from] crate::bencher::sub::DockerError),
+    #[cfg(feature = "plus")]
+    #[error("{0}")]
+    Auth(#[from] crate::auth::AuthError),
 }

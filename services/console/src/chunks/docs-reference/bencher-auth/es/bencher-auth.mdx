@@ -1,0 +1,78 @@
+## `bencher auth`
+
+El subcomando CLI `bencher auth` inicia la sesión de la CLI de Bencher en un servidor Bencher Plus a través de su navegador,
+para que los comandos que ejecuta en su propia máquina actúen como usted sin una clave de API.
+En CI, use en su lugar una clave de API con [la opción `--key`][key option].
+
+### `bencher auth login`
+
+```
+bencher auth login [OPTIONS]
+```
+
+`bencher auth login` abre la Bencher Console en su navegador,
+donde inicia sesión y aprueba la CLI de Bencher.
+Después, el navegador vuelve a la CLI, que guarda el inicio de sesión
+e imprime quién inició sesión y en qué servidor.
+Para elegir el navegador, establezca la variable de entorno `BROWSER` en su comando.
+
+Todo comando que llama a la API usa el inicio de sesión de su `--host`
+cuando no hay una clave de API ni un token de API, y lo renueva cuando hace falta.
+Un inicio de sesión dura como máximo un año,
+y aparece con el nombre de su dispositivo en Connected Apps en la Bencher Console,
+donde puede revocarlo.
+
+La CLI guarda un inicio de sesión por cada host de API en el llavero de su sistema operativo:
+el Llavero de macOS, el Administrador de credenciales de Windows o el Secret Service de Linux.
+Donde no hay llavero, los guarda en `bencher/auth.json` en su directorio de configuración
+(`$XDG_CONFIG_HOME` o `~/.config`, o `%LOCALAPPDATA%` en Windows),
+un archivo que solo su usuario puede leer.
+
+#### `--no-browser`
+
+Imprime el enlace para abrir en un navegador en lugar de abrir uno,
+y luego pide el código que muestra la página.
+Úsela en una máquina sin navegador, por ejemplo por SSH.
+La CLI hace lo mismo cuando no puede abrir un navegador.
+El código solo sirve para la CLI que lo pidió.
+
+#### `--admin`
+
+Pide un inicio de sesión de administrador, que solo un administrador del servidor puede aprobar.
+Tiene derechos de administrador del servidor solo mientras usted sea administrador del servidor.
+
+#### `--host <URL>`
+
+La URL del servidor de la API de Bencher en el que iniciar sesión.
+Se puede establecer la opción `--host` o la variable de entorno `BENCHER_HOST`.
+
+Predeterminado: `https://api.bencher.dev`
+
+### `bencher auth status`
+
+```
+bencher auth status [OPTIONS]
+```
+
+Muestra quién inició sesión en el servidor `--host` y si es un inicio de sesión de administrador.
+Nunca imprime un token.
+
+### `bencher auth logout`
+
+```
+bencher auth logout [OPTIONS]
+```
+
+Revoca el inicio de sesión en el servidor `--host` y lo olvida.
+Si no se puede contactar con el servidor, la CLI olvida el inicio de sesión de todos modos
+y le indica que lo revoque en Connected Apps en la Bencher Console.
+
+### Claves de API y el inicio de sesión
+
+Una clave de API de [la opción `--key`][key option] o de la variable de entorno `BENCHER_API_KEY`
+siempre tiene prioridad sobre el inicio de sesión, por lo que CI no cambia.
+Un inicio de sesión no puede crear claves de API, invitar a miembros
+ni cambiar un correo electrónico, un plan o el rol de un miembro.
+Haga eso en la Bencher Console.
+
+[key option]: /es/docs/explanation/bencher-run/#--key-key

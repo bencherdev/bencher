@@ -47,7 +47,8 @@ const CLI_AT_MCP: &str = "accepted only by the REST API";
 const STALE: i64 = 11 * 60;
 
 // The whole flow on a server with no `plus.oauth`: the metadata names the server itself, the CLI
-// is approved, exchanges its code, calls the REST API, refreshes, and is revoked.
+// is approved, exchanges its code for tokens that name its user, calls the REST API, refreshes, and
+// is revoked.
 #[tokio::test]
 async fn cli_signs_in_without_oauth_config() {
     let harness = Harness::new(false).await;
@@ -104,6 +105,7 @@ async fn cli_signs_in_without_oauth_config() {
     assert_eq!(tokens["token_type"], "Bearer");
     assert_eq!(tokens["expires_in"], 3600);
     assert_eq!(tokens["scope"], "user");
+    assert_eq!(tokens["user"], user.uuid.to_string());
     let access = string(&tokens, "access_token");
     let refresh = string(&tokens, "refresh_token");
     assert_eq!(harness.rest_user(&user, &access).await, StatusCode::OK);
@@ -111,6 +113,7 @@ async fn cli_signs_in_without_oauth_config() {
     let resp = harness.token(&refresh_params(&refresh)).await;
     assert_eq!(resp.status(), StatusCode::OK);
     let refreshed: Value = resp.json().await.expect("Invalid tokens");
+    assert!(refreshed.get("user").is_none(), "{refreshed}");
     let access = string(&refreshed, "access_token");
     let refresh = string(&refreshed, "refresh_token");
     assert_eq!(harness.rest_user(&user, &access).await, StatusCode::OK);
@@ -247,6 +250,8 @@ async fn outside_app_never_gets_cli_scopes() {
         .await;
     let tokens: Value = resp.json().await.expect("Invalid tokens");
     assert_eq!(tokens["scope"], "projects:read");
+    // Only the Bencher CLI learns who signed in from the token response.
+    assert!(tokens.get("user").is_none(), "{tokens}");
     let resp = harness
         .token(&params(&[
             ("grant_type", "refresh_token"),

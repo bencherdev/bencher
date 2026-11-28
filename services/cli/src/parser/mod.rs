@@ -3,6 +3,8 @@ use std::str::FromStr;
 use bencher_json::{BENCHER_API_URL_STR, BencherKey, Jwt, Url};
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 
+#[cfg(feature = "plus")]
+pub mod auth;
 pub mod compose;
 pub mod mock;
 pub mod noise;
@@ -12,6 +14,8 @@ pub mod run;
 pub mod system;
 pub mod user;
 
+#[cfg(feature = "plus")]
+use auth::CliAuth;
 use compose::{CliDown, CliLogs, CliUp};
 use mock::CliMock;
 use noise::CliNoise;
@@ -116,6 +120,10 @@ pub enum CliSub {
     #[clap(subcommand)]
     Alert(CliAlert),
 
+    #[cfg(feature = "plus")]
+    /// Sign the CLI in to a Bencher server through the browser
+    #[clap(subcommand)]
+    Auth(CliAuth),
     /// Manage user
     #[clap(subcommand)]
     User(CliUser),
@@ -150,6 +158,23 @@ pub struct CliBackend {
     #[clap(long, env = "BENCHER_API_KEY", value_parser = parse_key)]
     pub key: Option<BencherKey>,
 
+    #[clap(flatten)]
+    pub options: CliBackendOptions,
+}
+
+/// The host alone, for the commands that act on the CLI's own sign-in.
+#[derive(Args, Debug)]
+pub struct CliHost {
+    /// Backend host URL
+    #[clap(long, value_name = "URL", env = "BENCHER_HOST", default_value = BENCHER_API_URL_STR)]
+    pub host: Url,
+
+    #[clap(flatten)]
+    pub options: CliBackendOptions,
+}
+
+#[derive(Args, Debug)]
+pub struct CliBackendOptions {
     /// Allow insecure connections to an HTTPS host
     #[clap(long)]
     pub insecure_host: bool,

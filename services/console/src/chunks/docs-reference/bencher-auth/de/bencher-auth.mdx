@@ -1,0 +1,78 @@
+## `bencher auth`
+
+Der CLI-Unterbefehl `bencher auth` meldet die Bencher CLI über Ihren Browser bei einem Bencher Plus Server an,
+sodass die Befehle auf Ihrem eigenen Rechner ohne API-Schlüssel in Ihrem Namen handeln.
+Verwenden Sie in CI stattdessen einen API-Schlüssel mit [der Option `--key`][key option].
+
+### `bencher auth login`
+
+```
+bencher auth login [OPTIONS]
+```
+
+`bencher auth login` öffnet die Bencher Console in Ihrem Browser,
+wo Sie sich anmelden und die Bencher CLI genehmigen.
+Der Browser kehrt danach zur CLI zurück, die die Anmeldung speichert
+und ausgibt, wer bei welchem Server angemeldet ist.
+Um den Browser zu wählen, setzen Sie die Umgebungsvariable `BROWSER` auf seinen Befehl.
+
+Jeder Befehl, der die API aufruft, verwendet die Anmeldung für seinen `--host`,
+wenn kein API-Schlüssel und kein API-Token gesetzt ist, und erneuert sie bei Bedarf.
+Eine Anmeldung gilt höchstens ein Jahr
+und wird unter dem Namen Ihres Geräts unter Connected Apps in der Bencher Console aufgeführt,
+wo Sie sie widerrufen können.
+
+Die CLI speichert eine Anmeldung pro API-Host im Schlüsselbund Ihres Betriebssystems:
+im macOS-Schlüsselbund, in der Windows-Anmeldeinformationsverwaltung oder im Linux Secret Service.
+Wo es keinen Schlüsselbund gibt, speichert sie die Anmeldungen in `bencher/auth.json` in Ihrem Konfigurationsverzeichnis
+(`$XDG_CONFIG_HOME` oder `~/.config`, oder `%LOCALAPPDATA%` unter Windows),
+einer Datei, die nur Ihr Benutzer lesen kann.
+
+#### `--no-browser`
+
+Gibt den Link aus, der in einem Browser geöffnet werden soll, statt selbst einen Browser zu öffnen,
+und fragt dann nach dem Code, den die Seite anzeigt.
+Verwenden Sie diese Option auf einem Rechner ohne Browser, zum Beispiel über SSH.
+Die CLI verhält sich genauso, wenn sie keinen Browser öffnen kann.
+Der Code funktioniert nur für die CLI, die ihn angefordert hat.
+
+#### `--admin`
+
+Fordert eine Admin-Anmeldung an, die nur ein Server-Admin genehmigen kann.
+Sie hat Server-Admin-Rechte nur, solange Sie Server-Admin sind.
+
+#### `--host <URL>`
+
+Die URL des Bencher API-Servers, bei dem Sie sich anmelden.
+Entweder die Option `--host` oder die Umgebungsvariable `BENCHER_HOST` kann gesetzt werden.
+
+Standard: `https://api.bencher.dev`
+
+### `bencher auth status`
+
+```
+bencher auth status [OPTIONS]
+```
+
+Zeigt, wer beim `--host`-Server angemeldet ist und ob es eine Admin-Anmeldung ist.
+Es wird nie ein Token ausgegeben.
+
+### `bencher auth logout`
+
+```
+bencher auth logout [OPTIONS]
+```
+
+Widerruft die Anmeldung beim `--host`-Server und vergisst sie.
+Wenn der Server nicht erreichbar ist, vergisst die CLI die Anmeldung trotzdem
+und weist Sie an, sie unter Connected Apps in der Bencher Console zu widerrufen.
+
+### API-Schlüssel und die Anmeldung
+
+Ein API-Schlüssel aus [der Option `--key`][key option] oder der Umgebungsvariable `BENCHER_API_KEY`
+hat immer Vorrang vor der Anmeldung, sodass sich CI nicht ändert.
+Eine Anmeldung kann keine API-Schlüssel erstellen, keine Mitglieder einladen
+und weder eine E-Mail-Adresse noch einen Plan oder die Rolle eines Mitglieds ändern.
+Erledigen Sie diese Aufgaben in der Bencher Console.
+
+[key option]: /de/docs/explanation/bencher-run/#--key-key

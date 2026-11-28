@@ -14,5 +14,6 @@ APIキーには 2 種類あります:
   [`--project` オプション](#--project-project)を既存の Project に設定する必要があります。
 
 `--key` オプションと[非推奨の `--token` オプション](#--token-token)のどちらも指定されていない場合、
-プロジェクトは `unclaimed` でなければなりません。
+`bencher run` は [`bencher auth login`](/ja/docs/reference/bencher-auth/) によるそのホストの CLI のサインインがあれば、それを使用します。
+サインインがない場合、プロジェクトは `unclaimed` でなければなりません。
 [非推奨の `--token` オプション](#--token-token)と競合します。

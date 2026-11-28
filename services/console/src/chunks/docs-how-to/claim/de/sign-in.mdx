@@ -1,0 +1,16 @@
+## Die CLI anmelden
+
+Um Benchmarks von Ihrem eigenen Rechner unter Ihrem Konto zu verfolgen,
+melden Sie die Bencher CLI über Ihren Browser an:
+
+```
+bencher auth login
+```
+
+Der Befehl öffnet die Bencher Console, wo Sie sich anmelden und die Bencher CLI genehmigen.
+Danach verwendet <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> die Anmeldung, wenn kein API-Schlüssel gesetzt ist,
+sodass der nächste Lauf das Projekt beansprucht.
+Auf einem Rechner ohne Browser führen Sie `bencher auth login --no-browser` aus
+und fügen den Code ein, den die Seite anzeigt.
+Alle Optionen finden Sie unter [`bencher auth`](/de/docs/reference/bencher-auth/).
+Erstellen Sie für CI stattdessen einen API-Schlüssel.

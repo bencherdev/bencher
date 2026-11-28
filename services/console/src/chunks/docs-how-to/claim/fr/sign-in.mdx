@@ -1,0 +1,16 @@
+## Connecter la CLI
+
+Pour suivre des benchmarks depuis votre propre machine avec votre compte,
+connectez la CLI Bencher via votre navigateur :
+
+```
+bencher auth login
+```
+
+La commande ouvre la Bencher Console, où vous vous connectez et approuvez la CLI Bencher.
+Ensuite, <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code> utilise la connexion dès qu'aucune clé d'API n'est définie,
+donc la prochaine exécution réclame le Projet.
+Sur une machine sans navigateur, lancez `bencher auth login --no-browser`
+et collez le code que la page affiche.
+Consultez [`bencher auth`](/fr/docs/reference/bencher-auth/) pour toutes les options.
+Pour la CI, créez plutôt une clé d'API.

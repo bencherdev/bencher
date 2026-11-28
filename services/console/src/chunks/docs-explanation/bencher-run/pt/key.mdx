@@ -12,5 +12,6 @@ Opcional: A opção `--key` ou a variável de ambiente `BENCHER_API_KEY` pode se
   portanto requer que [a opção `--project`](#--project-project) esteja definida como um Projeto existente.
 
 Se nem a opção `--key` nem [a opção obsoleta `--token`](#--token-token) forem especificadas,
-o Projeto deve estar `não reivindicado`.
+`bencher run` usa o login da CLI para o host feito com [`bencher auth login`](/pt/docs/reference/bencher-auth/), se houver um.
+Caso contrário, o Projeto deve estar `não reivindicado`.
 Conflita com [a opção obsoleta `--token`](#--token-token).

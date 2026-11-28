@@ -1,0 +1,78 @@
+## `bencher auth`
+
+`bencher auth` CLI 하위 명령은 브라우저를 통해 Bencher CLI를 Bencher Plus 서버에 로그인시킵니다.
+그러면 내 컴퓨터에서 실행하는 명령이 API 키 없이 나로서 동작합니다.
+CI에서는 대신 [`--key` 옵션][key option]으로 API 키를 사용하세요.
+
+### `bencher auth login`
+
+```
+bencher auth login [OPTIONS]
+```
+
+`bencher auth login`은 브라우저에서 Bencher Console을 열고,
+그곳에서 로그인하고 Bencher CLI를 승인합니다.
+그런 다음 브라우저가 CLI로 돌아오고, CLI는 로그인을 저장하고
+누가 어느 서버에 로그인했는지 출력합니다.
+브라우저를 선택하려면 `BROWSER` 환경 변수를 해당 명령으로 설정하세요.
+
+API를 호출하는 모든 명령은 API 키나 API 토큰이 설정되지 않은 경우
+해당 `--host`의 로그인을 사용하고, 필요하면 갱신합니다.
+로그인은 최대 1년 동안 유지되며,
+Bencher Console의 Connected Apps에 기기 이름으로 표시되고
+그곳에서 취소할 수 있습니다.
+
+CLI는 API 호스트마다 하나의 로그인을 운영 체제의 키체인에 저장합니다:
+macOS 키체인, Windows 자격 증명 관리자 또는 Linux Secret Service입니다.
+키체인이 없으면 설정 디렉터리
+(`$XDG_CONFIG_HOME` 또는 `~/.config`, Windows에서는 `%LOCALAPPDATA%`)의 `bencher/auth.json`에 저장합니다.
+이 파일은 내 사용자만 읽을 수 있습니다.
+
+#### `--no-browser`
+
+브라우저를 여는 대신 브라우저에서 열 링크를 출력하고,
+그런 다음 페이지에 표시된 코드를 입력하라고 요청합니다.
+SSH처럼 브라우저가 없는 컴퓨터에서 사용하세요.
+CLI는 브라우저를 열 수 없을 때도 같은 방식으로 동작합니다.
+코드는 그것을 요청한 CLI에서만 작동합니다.
+
+#### `--admin`
+
+서버 관리자만 승인할 수 있는 관리자 로그인을 요청합니다.
+서버 관리자 권한은 내가 서버 관리자인 동안에만 유효합니다.
+
+#### `--host <URL>`
+
+로그인할 Bencher API 서버의 URL입니다.
+`--host` 옵션 또는 `BENCHER_HOST` 환경 변수 중 하나를 설정할 수 있습니다.
+
+기본값: `https://api.bencher.dev`
+
+### `bencher auth status`
+
+```
+bencher auth status [OPTIONS]
+```
+
+`--host` 서버에 누가 로그인했는지, 그리고 관리자 로그인인지 표시합니다.
+토큰은 절대 출력하지 않습니다.
+
+### `bencher auth logout`
+
+```
+bencher auth logout [OPTIONS]
+```
+
+`--host` 서버에서 로그인을 취소하고 삭제합니다.
+서버에 연결할 수 없는 경우에도 CLI는 로그인을 삭제하고,
+Bencher Console의 Connected Apps에서 취소하라고 안내합니다.
+
+### API 키와 로그인
+
+[`--key` 옵션][key option] 또는 `BENCHER_API_KEY` 환경 변수의 API 키는
+항상 로그인보다 우선하므로 CI는 바뀌지 않습니다.
+로그인으로는 API 키를 만들거나, 멤버를 초대하거나,
+이메일, 플랜 또는 멤버의 역할을 변경할 수 없습니다.
+그런 작업은 Bencher Console에서 하세요.
+
+[key option]: /ko/docs/explanation/bencher-run/#--key-key
