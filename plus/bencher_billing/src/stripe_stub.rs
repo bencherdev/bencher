@@ -1,8 +1,14 @@
-//! A Stripe API on localhost for offline tests of the biller's calls.
+//! A Stripe API on localhost for offline tests of the biller's calls, in this crate's tests and,
+//! behind `test-stub`, in the API's.
 //!
 //! The stub holds Stripe objects fully expanded and answers a read with the fields the
 //! request did not expand collapsed to their ids, as Stripe does. It records every
 //! request, and a subscription update merges its `metadata` into the stored object.
+#![expect(
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "test support, where any error fails the test"
+)]
 
 use std::{
     collections::HashMap,
@@ -10,11 +16,14 @@ use std::{
 };
 
 use serde_json::{Value, json};
+use stripe_shared::ProductId;
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
     net::{TcpListener, TcpStream},
     task::JoinSet,
 };
+
+use crate::products::{Product, Products};
 
 /// One request the stub answered.
 #[derive(Debug, Clone)]
@@ -107,6 +116,34 @@ impl StripeStub {
     /// The subscription as the stub now holds it.
     pub fn subscription(&self, id: &str) -> Value {
         self.state.lock().unwrap().objects.subscriptions[id].clone()
+    }
+
+    /// Hold `subscription` in place of the one with its id, as Stripe does after a renewal or
+    /// an edit.
+    pub fn set_subscription(&self, subscription: Value) {
+        let id = subscription["id"].as_str().unwrap().to_owned();
+        self.state
+            .lock()
+            .unwrap()
+            .objects
+            .subscriptions
+            .insert(id, subscription);
+    }
+}
+
+/// The products as a biller for the stub holds them, with no configured prices, so nothing
+/// read from them can come from the configuration.
+pub(crate) fn products() -> Products {
+    Products {
+        pro: Product {
+            id: ProductId::from(PRO_PRODUCT),
+            metered: HashMap::new(),
+        },
+        enterprise: ProductId::from(ENTERPRISE_PRODUCT),
+        bare_metal: Product {
+            id: ProductId::from(BARE_METAL_PRODUCT),
+            metered: HashMap::new(),
+        },
     }
 }
 
@@ -283,10 +320,12 @@ pub const PRO_PRODUCT: &str = "prod_pro";
 pub const ENTERPRISE_PRODUCT: &str = "prod_enterprise";
 pub const BARE_METAL_PRODUCT: &str = "prod_bare_metal";
 /// A Stripe timestamp inside the current period of every fixture.
-const NOW: i64 = 1_790_000_000;
+pub const NOW: i64 = 1_790_000_000;
+/// Seconds in a day.
+pub const DAY: i64 = 86_400;
 
-/// A per unit price of `unit_amount_decimal` cents on `product`, with the whole cent
-/// `unit_amount` that Stripe sets beside it when there is one.
+/// A per unit price of `unit_amount_decimal` cents on `product`, billed every month, with the
+/// whole cent `unit_amount` that Stripe sets beside it when there is one.
 pub fn price(id: &str, product: &str, unit_amount_decimal: &str) -> Value {
     json!({
         "id": id,
@@ -298,13 +337,34 @@ pub fn price(id: &str, product: &str, unit_amount_decimal: &str) -> Value {
         "livemode": false,
         "metadata": {},
         "product": product,
+        "recurring": recurring("month", 1),
         "type": "recurring",
         "unit_amount": unit_amount_decimal.parse::<i64>().ok(),
         "unit_amount_decimal": unit_amount_decimal,
     })
 }
 
-/// A tiered price on `product`, in `tiers_mode`.
+/// `price`, billed every `interval_count` of `interval` in place of every month.
+pub fn billed_every(mut price: Value, interval: &str, interval_count: u64) -> Value {
+    price["recurring"] = recurring(interval, interval_count);
+    price
+}
+
+/// `price`, billed once a year, as a Self-Hosted deal is.
+pub fn yearly(price: Value) -> Value {
+    billed_every(price, "year", 1)
+}
+
+/// The `recurring` field of a price that Stripe bills every `interval_count` of `interval`.
+fn recurring(interval: &str, interval_count: u64) -> Value {
+    json!({
+        "interval": interval,
+        "interval_count": interval_count,
+        "usage_type": "metered",
+    })
+}
+
+/// A tiered price on `product`, in `tiers_mode`, billed every month.
 pub fn tiered_price(id: &str, product: &str, tiers_mode: &str, tiers: &Value) -> Value {
     json!({
         "id": id,
@@ -316,20 +376,27 @@ pub fn tiered_price(id: &str, product: &str, tiers_mode: &str, tiers: &Value) ->
         "livemode": false,
         "metadata": {},
         "product": product,
+        "recurring": recurring("month", 1),
         "type": "recurring",
         "tiers_mode": tiers_mode,
         "tiers": tiers,
     })
 }
 
+/// An item for `price`, in a current period from a day before [`NOW`] to a day after it.
 pub fn item(price: &Value) -> Value {
+    item_in(price, NOW - DAY, NOW + DAY)
+}
+
+/// An item for `price`, in a current period from `start` to `end`.
+pub fn item_in(price: &Value, start: i64, end: i64) -> Value {
     let id = format!("si_{}", price["id"].as_str().unwrap_or_default());
     json!({
         "id": id,
         "object": "subscription_item",
         "created": NOW,
-        "current_period_start": NOW - 86_400,
-        "current_period_end": NOW + 86_400,
+        "current_period_start": start,
+        "current_period_end": end,
         "discounts": [],
         "metadata": {},
         "plan": {
@@ -339,8 +406,8 @@ pub fn item(price: &Value) -> Value {
             "billing_scheme": price["billing_scheme"],
             "created": NOW,
             "currency": "usd",
-            "interval": "month",
-            "interval_count": 1,
+            "interval": price["recurring"]["interval"],
+            "interval_count": price["recurring"]["interval_count"],
             "livemode": false,
             "usage_type": "metered",
         },
@@ -407,12 +474,12 @@ pub fn subscription(
         "id": id,
         "object": "subscription",
         "automatic_tax": { "enabled": false },
-        "billing_cycle_anchor": NOW - 86_400,
+        "billing_cycle_anchor": NOW - DAY,
         "billing_mode": { "type": "classic" },
         "billing_schedules": [],
         "cancel_at_period_end": false,
         "collection_method": collection_method,
-        "created": NOW - 86_400,
+        "created": NOW - DAY,
         "currency": "usd",
         "discounts": [],
         "invoice_settings": { "issuer": { "type": "self" } },
@@ -422,7 +489,7 @@ pub fn subscription(
             "url": format!("/v1/subscription_items?subscription={id}"),
         },
         "livemode": false,
-        "start_date": NOW - 86_400,
+        "start_date": NOW - DAY,
         "status": status,
     });
     subscription["customer"] = customer;
@@ -440,7 +507,7 @@ pub fn session(id: &str, subscription: &str) -> Value {
         "created": NOW,
         "custom_fields": [],
         "custom_text": {},
-        "expires_at": NOW + 86_400,
+        "expires_at": NOW + DAY,
         "livemode": false,
         "mode": "subscription",
         "payment_method_types": ["card"],
