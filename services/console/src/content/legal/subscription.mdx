@@ -3,7 +3,7 @@ title: "Subscription Agreement"
 description: "The subscription agreement for Bencher software and services"
 heading: "Bencher Subscription Agreement"
 published: "2023-07-31T09:47:00Z"
-modified: "2023-12-10T09:03:00Z"
+modified: "2026-11-28T17:32:34Z"
 sortOrder: 4
 ---
 
@@ -11,7 +11,9 @@ sortOrder: 4
     By signing this agreement, you and any entity that you represent
     ("Customer") are unconditionally consenting to be bound by and are
     becoming a party to these Bencher Subscription Agreement ("Agreement")
-    as of the date of Customer's first download of the Licensed Materials
+    as of the earliest of the date that Customer signs a Quote (as defined
+    below), the start of Customer's first Subscription (as defined below),
+    and the date of Customer's first download of the Licensed Materials
     (the "Effective Date").
 </p>
 <p>
@@ -25,6 +27,25 @@ sortOrder: 4
     to these terms. If you are executing this agreement on behalf of an
     organization, you represent that you have the authority to do so.
 </p>
+<p>
+    This Agreement governs Customer's subscription to any paid plan of
+    Bencher Plus: the Pro plan on Bencher Cloud ("Pro"), and Bencher Plus
+    Enterprise ("Enterprise") on Bencher Self-Hosted and on Bencher Cloud.
+    It also governs Customer's trial of Pro and any trial license of
+    Section 13.1 that Bencher signs for Customer.
+    "Bencher Self-Hosted" means the Bencher software as installed and run
+    by or for Customer, and "Bencher Cloud" means the Bencher software as
+    hosted and run by Bencher at https://bencher.dev/. Bencher bills each
+    subscription to Pro or to Enterprise through Stripe, Inc. ("Stripe")
+    (each, a "Subscription"), and each period for which Stripe bills a
+    Subscription is a "Billing Period". The "Subscription Term" is the term
+    of a Subscription set forth on its Quote or, if no Quote sets one, its
+    Billing Period, and each renewal of a Subscription starts a new
+    Subscription Term. Sections 1 through 12 apply to every Subscription
+    and every trial license of Section 13.1, Section 13 applies only to
+    Enterprise on Bencher Self-Hosted, and Section 14 applies only to
+    Enterprise on Bencher Cloud.
+</p>
 <ol>
     <li>
         LICENSE AND SUPPORT
@@ -33,17 +54,24 @@ sortOrder: 4
             hereby grants to Customer and its Affiliates (as defined below) a
             limited, non-exclusive, non-transferable, non-sublicensable license
             for Customer's and its Affiliates' employees and contractors to (1)
-            internally (a) use, reproduce, modify, prepare derivative works
-            based upon, and display the code of Bencher Plus ("Bencher Plus") at
-            the tier level selected by Customer or set forth on a Quote (as
-            defined below), if applicable with the specifications generally
-            promulgated by Bencher from time to time (the “Software”) solely (i)
-            for its internal use in connection with the development of
-            Customer's and/or its Affiliates' own software, and (ii) by the
-            number of Metrics (defined below) for which Customer has paid
-            Bencher; and (b) use the documentation, training materials or other
-            materials supplied by Bencher (the “Other Bencher Materials”); and
-            (2) modify the Software and publish patches to the Software.
+            internally (a) on Bencher Self-Hosted, use, reproduce, modify,
+            prepare derivative works based upon, and display the code of Bencher
+            Plus ("Bencher Plus") at the tier level selected by Customer or set
+            forth on a Quote (as defined below), if applicable with the
+            specifications generally promulgated by Bencher from time to time
+            (the “Software”) solely (i) for its internal use in connection with
+            the development of Customer's and/or its Affiliates' own software,
+            and (ii) by the number of Benchmark Series (defined below) for which
+            Customer pays Bencher under this Agreement, including any that
+            Bencher bills after their use, or, during a trial of Pro or under a
+            trial license of Section 13.1, for the period and the Benchmark
+            Series that Bencher sets for that trial, with no Fees (as defined
+            below); (b) use the
+            documentation, training materials or other materials supplied by
+            Bencher (the “Other Bencher Materials”); and (c) on Bencher Cloud,
+            access and use the Software as hosted by Bencher, solely as set
+            forth in clauses (i) and (ii); and (2) modify the Software and
+            publish patches to the Software.
         </p>
         <p>
             Notwithstanding anything to the contrary, Customer agrees that
@@ -51,8 +79,9 @@ sortOrder: 4
             and interest in and to all Software incorporated in such
             modifications and/or patches, and all such Software may only be
             used, copied, modified, displayed, distributed, or otherwise
-            exploited in full compliance with this Agreement, and with a valid
-            Bencher Plus subscription for the correct number of Metrics.
+            exploited in full compliance with this Agreement, and with either a
+            valid Bencher Plus subscription for the correct number of Benchmark
+            Series or a valid trial license of Section 13.1.
         </p>
         <p>
             The Software and Other Bencher Materials are collectively referred
@@ -70,10 +99,17 @@ sortOrder: 4
             Licensed Materials hereunder.
         </p>
         <p>
-            "Metric" means each individual performance data point of Customer
-            and/or its Affiliates (including, without limitation, employees,
-            agents, or consultants thereof) with access to Licensed Materials
-            hereunder.
+            "Benchmark Series" means each combination of one testbed, one
+            benchmark, one variant, and one measure in one organization of
+            Customer and/or its Affiliates in the Licensed Materials. A
+            Benchmark Series does not depend on the branch, so the same
+            combination on every branch is one Benchmark Series. Benchmark
+            Series in public and private projects both count, and the Benchmark
+            Series of a deleted project do not. A Benchmark Series is "Active"
+            in a window when a report writes a metric (a performance data point)
+            to it in that window. The window is the Billing Period on Bencher
+            Cloud and the thirty (30) days before each count on Bencher
+            Self-Hosted.
         </p>
         <p>
             1.2 Subject to the terms hereof, Bencher will provide reasonable
@@ -122,7 +158,8 @@ sortOrder: 4
             without limitation, accessing any computer, computer system,
             network, software, or data without authorization, breaching the
             security of another user or system, and/or attempting to circumvent
-            any Metric or User authentication or security process), (2)
+            any count of Benchmark Series or any User authentication or
+            security process), (2)
             impersonates any person or entity, including without limitation any
             employee or representative of Bencher, or (3) contains a virus,
             trojan horse, worm, time bomb, unsolicited bulk, commercial, or
@@ -143,14 +180,16 @@ sortOrder: 4
             and through the end of the third year after the date on which the
             final payment is made under this Agreement, books, records,
             contracts and accounts relating to the payments due Bencher under
-            this Agreement (collectively, the “Customer Records”). Bencher may,
+            this Agreement, including, on Bencher Self-Hosted, the Peak (as
+            defined below) of each License Term (as defined below) that the
+            Software records (collectively, the “Customer Records”). Bencher may,
             at its sole expense, upon 30 days' prior written notice to Customer
             and during Customer's normal business hours and subject to
             industry-standard confidentiality obligations, hire an independent
             third party auditor to audit the Customer Records only to verify the
             amounts payable under this Agreement. If an audit reveals
             underpayment, then Customer shall promptly pay the deficiency to
-            Bencher plus late fees pursuant to Section 5.2. Bencher shall bear
+            Bencher plus late fees pursuant to Section 5.3. Bencher shall bear
             the cost of an audit unless the audit reveals underpayment by more
             than 5% for the audited period, in which case Customer shall
             promptly pay Bencher for the reasonable costs of the audit.
@@ -317,28 +356,17 @@ sortOrder: 4
             Customer will pay Bencher the applicable fees as set forth at
             https://bencher.dev/ (the “Pricing”) for the Licensed Materials
             selected and/or used by Customer (the “Fees”) without any right of
-            set-off or deduction. On each anniversary of the Effective Date,
-            Bencher will invoice Customer (or its reseller, if applicable) with
-            respect to any and all additional Customer Metrics of the Licensed
-            Materials beyond those for whom Customer has pre-paid, as of such
-            date (and for whom the Fees due pursuant to such invoice will be the
-            then-current per-year Metric fee with respect to the year just
-            ended, and the then current per-year Metric fee with respect to all
-            subsequent years, unless otherwise agreed in writing by both parties
-            (collectively, a “True-Up”)). For Customers that have pre-paid all
-            Fees for multi-year subscriptions for Licensed Materials pursuant to
-            a Quote, on each anniversary of the Effective Date during the term
-            of this Agreement, (i) a new license key will be provided, and (ii)
-            a True-Up will be conducted. All additional Metrics purchased shall
-            be co-terminated through the end of the original Subscription
-            period.
+            set-off or deduction. Section 13.4 sets forth the True-Up on Bencher
+            Self-Hosted, and Section 14.1 sets forth the billing of usage for
+            Enterprise on Bencher Cloud.
         </p>
         <p>
             5.2 All payments will be made in accordance with the payment
             schedule and the method of payment set forth in the Pricing. If not
             otherwise specified, (a) Bencher will invoice Customer with respect
             to Fees up-front, for each term of the Customer's subscription (as
-            applicable), and (b) payments will be due within thirty (30) days of
+            applicable), and (b) payments will be due on the payment terms that
+            the invoice states or, if it states none, within thirty (30) days of
             Customer's receipt of correct invoice. Except as expressly set forth
             in this Agreement, all Fees paid and/or due hereunder (including any
             prepaid amounts) are non-refundable, including without limitation if
@@ -360,6 +388,32 @@ sortOrder: 4
             will pay any required withholding itself and will not reduce the
             amount paid to Bencher on account thereof.
         </p>
+        <p>
+            5.4 Subject to Section 6.4, each Subscription Term remains in
+            effect, and the Fees for it remain payable, whatever happens to the
+            Subscription, to Customer's organization, or to Customer's account,
+            including any change made in a self-service tool that Stripe
+            provides, any cancellation that follows Stripe's retries of a failed
+            payment, and any deletion of the organization or the account in the
+            Licensed Materials. Only a termination of this Agreement under
+            Section 6 ends this Agreement or a Subscription Term before its end.
+            Customer may cancel a Subscription to Pro on the Billing page of its
+            organization on Bencher Cloud, and the cancellation takes effect at
+            the end of the then-current Billing Period.
+        </p>
+        <p>
+            5.5 If Customer does not pay an invoice when due, and does not cure
+            that failure within fifteen (15) days of Bencher's written notice of
+            it (the cure period of Section 6.2), Customer's right to use the
+            Licensed Materials under the Subscription that the invoice is for,
+            including any license that Bencher has signed for it, ends at the
+            end of that cure period, whether or not either party terminates
+            this Agreement. That right returns once Customer pays the invoice
+            in full, with the finance charge of Section 5.3, unless either party
+            has terminated this Agreement. A Billing Period that starts before
+            its invoice is paid, and any license that Bencher signs for it, is
+            governed by this Agreement from its start.
+        </p>
     </li>
     <li>
         TERMINATION
@@ -367,8 +421,8 @@ sortOrder: 4
             6.1 This Agreement shall continue until terminated in accordance
             with this Section 6. Either party may terminate this Agreement upon
             15 days' written notice to the other party hereto in the event that
-            Customer has no then-current subscription and license key with
-            respect to the Licensed Materials.
+            Customer has no then-current Subscription with respect to the
+            Licensed Materials.
         </p>
         <p>
             6.2 Customer may terminate this Agreement at any time upon written
@@ -377,7 +431,11 @@ sortOrder: 4
             event of any material breach of this Agreement (including without
             limitation, any breach of Section 2.2 and/or failure to pay any
             amounts when due hereunder) by such party where such material breach
-            is not cured during such notice period.
+            is not cured during such notice period. Except as set forth in the
+            last sentence of Section 5.2, a termination under the first sentence
+            of this Section 6.2 takes effect at the end of the then-current
+            Subscription Term, and the Fees for that Subscription Term remain
+            payable.
         </p>
         <p>
             6.3 Either party may terminate this Agreement, without notice, (i)
@@ -396,8 +454,8 @@ sortOrder: 4
             refund to Customer a pro-rated portion of pre-paid Fees for Services
             not actually received by Customer as of the date of such
             termination. The following Sections will survive any termination of
-            this Agreement: 2 through 6 (except for Section 4.3), and 8 through
-            11.
+            this Agreement: 2 through 6 (except for Section 4.3), 8 through 11,
+            13.3, and 13.4.
         </p>
     </li>
     <li>
@@ -482,7 +540,8 @@ sortOrder: 4
             (collectively, “Designated Nationals”). The lists of Embargoed
             Countries and Designated Nationals are subject to change without
             notice. Use of the Licensed Materials is representation and warranty
-            that neither the User nor Metric generation is located in, under the
+            that neither the User nor the generation of metrics for any
+            Benchmark Series is located in, under the
             control of, or a national or resident of an Embargoed Country or
             Designated National. The Controlled Subject Matter may use or
             include encryption technology that is subject to licensing
@@ -571,6 +630,81 @@ sortOrder: 4
             the Counsel of 27 April 2016 on the protection of natural persons
             with regard to the processing of personal data and on the free
             movement of such data.
+        </p>
+    </li>
+    <li>
+        BENCHER SELF-HOSTED
+        <p>
+            13.1 On Bencher Self-Hosted, each Billing Period of a Subscription
+            is one year, and Bencher signs a license for one organization of
+            Customer for each Billing Period of a Subscription (each such
+            Billing Period, a “License Term”). Each license covers the number of
+            Benchmark Series that Customer has purchased for its License Term.
+            Bencher shows each license on the Billing page of the organization
+            on Bencher Cloud that holds the Subscription, and when the
+            Subscription renews, Bencher signs a license for the new License
+            Term. Customer adds each license to its organization on Bencher
+            Self-Hosted. Bencher may also sign a trial license for the period
+            and the number of Benchmark Series that it sets, with the same Grace
+            Period and with no Fees.
+        </p>
+        <p>
+            13.2 Each license is valid through the end of its License Term and
+            for the thirty (30) days that follow it (the “Grace Period”), and
+            then it expires. Use of the Software that relies on an expired
+            license is unlicensed use, whatever the Software still does; that a
+            server keeps a feature of Bencher Plus on until it restarts grants
+            no right to that use.
+        </p>
+        <p>
+            13.3 The Software records the peak of each License Term: the highest
+            number of Active Benchmark Series that it counts in the organization
+            while the organization holds a license for that License Term, its
+            Grace Period included (the “Peak”). Customer will report the Peak
+            of each License Term to Bencher, as the Billing page of its
+            organization on Bencher Self-Hosted shows it, within thirty (30)
+            days after its Grace Period ends.
+        </p>
+        <p>
+            13.4 After each License Term ends, if its Peak is above the highest
+            number of Benchmark Series licensed at any time in that License
+            Term, Bencher will invoice Customer (or its reseller, if applicable)
+            for the excess for the ended License Term at the per-Benchmark
+            Series rate set forth on the Quote, and each later License Term,
+            including each License Term of a renewal, will cover at least that
+            Peak, at the same rate for each Benchmark Series above the number
+            that Customer has purchased for it, unless otherwise agreed in
+            writing by both parties (collectively, a “True-Up”). Bencher
+            invoices the excess once the Grace Period of the ended License Term
+            ends or Customer adds the license for the next License Term,
+            whichever comes first, including for the last License Term of a
+            Subscription that does not renew. The Quote for each Subscription
+            on Bencher Self-Hosted sets forth that per-Benchmark Series rate.
+            All additional Benchmark Series purchased shall be co-terminated
+            through the end of the then-current Subscription Term.
+        </p>
+    </li>
+    <li>
+        BENCHER CLOUD ENTERPRISE
+        <p>
+            14.1 On Bencher Cloud, Bencher bills a Subscription to Enterprise
+            through Stripe for the Active Benchmark Series in each Billing
+            Period at the price set forth on the Quote, including, for each
+            Billing Period, any Active Benchmark Series above the number that
+            the price covers. Bencher Bare Metal runner time is billed on the
+            same Subscription at the rate set forth on the Quote or, if the
+            Quote sets none, at the rate set forth in the Pricing.
+        </p>
+        <p>
+            14.2 When Bencher replaces the Pro price on a Subscription to Pro
+            with an Enterprise price, that Subscription becomes a Subscription
+            to Enterprise on Bencher Cloud. This Section 14 applies to it from
+            that replacement, and Stripe prorates the Billing Period in which
+            the replacement happens.
+        </p>
+        <p>
+            14.3 A Subscription to Enterprise on Bencher Cloud has no
+            self-service cancellation, and it ends only under Section 6.
         </p>
     </li>
 </ol>

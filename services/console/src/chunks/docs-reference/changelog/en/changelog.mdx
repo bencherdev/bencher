@@ -40,6 +40,7 @@
 - Creating SSO on Bencher Cloud needs an active Enterprise plan
 - `PATCH /v0/organizations/{organization}/plan` refuses to cancel or resume an Enterprise plan, `DELETE /v0/organizations/{organization}` refuses an organization with a live Enterprise plan, and the Console shows the Enterprise contact in place of those controls
 - The API server shuts down gracefully on `SIGTERM` and on a terminal's `SIGHUP`, as it does on ctrl-c
+- The [Bencher Plus License](/legal/plus/) and the [Subscription Agreement](/legal/subscription/) count Benchmark Series instead of metrics, and the Subscription Agreement covers the Pro plan on Bencher Cloud and Bencher Plus Enterprise on Bencher Cloud and on Bencher Self-Hosted, where a license term is one year and the true-up invoices the peak of a license term above the highest count licensed in that term
 
 ## `v0.6.17`
 - **BREAKING CHANGE** The MCP `query_perf` tool now returns the plot the console draws, at most 64 lines with a `total` of every line the query names, takes an optional `metrics` list of the metric names to draw, and links to the plot in Bencher; MCP Apps hosts, such as Claude and ChatGPT, show it as an interactive plot
