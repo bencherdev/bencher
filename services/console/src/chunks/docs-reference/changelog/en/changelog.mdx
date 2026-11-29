@@ -46,7 +46,7 @@
 - Approving the Bencher CLI needs a browser session signed in within the last 10 minutes, and Connected Apps lists each of its sign ins by device, on every Bencher Plus server
 - Without `plus.oauth`, `GET /.well-known/oauth-authorization-server` describes the Bencher CLI's client alone, at the URL the API is reached at
 - `bencher auth login` signs the CLI in through the browser as the built-in Bencher CLI OAuth client, so upgrade the CLI and run it: a loopback redirect, or `--no-browser` and the Console's code page when no browser opens, `--admin` for an admin sign-in, and `bencher auth status` and `bencher auth logout`, which revokes the sign-in
-- The CLI keeps one sign-in for each API host in the OS keychain, or in a file only its user can read where there is none, uses it for every command when no `--key`, `BENCHER_API_KEY`, `--token`, or `BENCHER_API_TOKEN` is set, and renews it under a lock every run on the machine shares, so a key always wins and CI does not change
+- The CLI keeps one sign-in for each API host in the Windows Credential Manager or the Linux Secret Service, or in a file only its user can read on macOS and wherever neither answers, uses it for every command when no `--key`, `BENCHER_API_KEY`, `--token`, or `BENCHER_API_TOKEN` is set, and renews it under a lock every run on the machine shares, so a key always wins and CI does not change
 - `POST /oauth/token` names the user of the Bencher CLI's code exchange in a `user` field, and the CLI points a `403 Forbidden` for an action that needs a browser session to the Bencher Console
 
 ## `v0.6.17`

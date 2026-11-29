@@ -22,11 +22,13 @@ Un inicio de sesión dura como máximo un año,
 y aparece con el nombre de su dispositivo en Connected Apps en la Bencher Console,
 donde puede revocarlo.
 
-La CLI guarda un inicio de sesión por cada host de API en el llavero de su sistema operativo:
-el Llavero de macOS, el Administrador de credenciales de Windows o el Secret Service de Linux.
-Donde no hay llavero, los guarda en `bencher/auth.json` en su directorio de configuración
-(`$XDG_CONFIG_HOME` o `~/.config`, o `%LOCALAPPDATA%` en Windows),
-un archivo que solo su usuario puede leer.
+La CLI guarda un inicio de sesión por cada host de API:
+en el Administrador de credenciales de Windows en Windows,
+en el Secret Service en Linux,
+y en `bencher/auth.json` en su directorio de configuración en macOS,
+o dondequiera que el Administrador de credenciales o el Secret Service no respondan.
+Su directorio de configuración es `$XDG_CONFIG_HOME` o `~/.config`, o `%LOCALAPPDATA%` en Windows,
+y solo su usuario puede leer `bencher/auth.json`.
 
 #### `--no-browser`
 

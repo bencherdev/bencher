@@ -422,17 +422,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "apple-native-keyring-store"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02e465454e78fda6f7cd9dab7eb47518ca28c59b1bc392ca865af61452741dd3"
-dependencies = [
- "keyring-core",
- "log",
- "security-framework",
-]
-
-[[package]]
 name = "approx"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1035,7 +1024,6 @@ dependencies = [
 name = "bencher_cli"
 version = "0.6.17"
 dependencies = [
- "apple-native-keyring-store",
  "base64 0.23.1",
  "bencher_adapter",
  "bencher_api_tests",

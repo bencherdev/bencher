@@ -22,11 +22,12 @@ API を呼び出すすべてのコマンドは、API キーも API トークン�
 Bencher Console の Connected Apps にデバイス名で表示され、
 そこで取り消すことができます。
 
-CLI は API ホストごとに 1 つのサインインを OS のキーチェーンに保存します:
-macOS キーチェーン、Windows 資格情報マネージャー、または Linux の Secret Service です。
-キーチェーンがない場合は、設定ディレクトリ
-(`$XDG_CONFIG_HOME` または `~/.config`、Windows では `%LOCALAPPDATA%`)の `bencher/auth.json` に保存します。
-このファイルはあなたのユーザーだけが読めます。
+CLI は API ホストごとに 1 つのサインインを保存します:
+Windows では Windows 資格情報マネージャー、Linux では Secret Service、
+macOS では設定ディレクトリの `bencher/auth.json` です。
+資格情報マネージャーや Secret Service が応答しない場合も `bencher/auth.json` に保存します。
+設定ディレクトリは `$XDG_CONFIG_HOME` または `~/.config`、Windows では `%LOCALAPPDATA%` です。
+`bencher/auth.json` はあなたのユーザーだけが読めます。
 
 #### `--no-browser`
 

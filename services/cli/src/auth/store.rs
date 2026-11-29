@@ -1,8 +1,9 @@
-//! Where the CLI keeps its sign-ins: the OS keychain (macOS Keychain, Windows Credential Manager,
-//! or the Linux Secret Service), or, where none answers, a file only its user can read.
+//! Where the CLI keeps its sign-ins: the OS keychain (Windows Credential Manager or the Linux
+//! Secret Service), or, on macOS and where no keychain answers, a file only its user can read.
 
 use std::{
     collections::BTreeMap,
+    env::consts::OS,
     fs::{self, File, OpenOptions},
     io::{self, ErrorKind, Write as _},
     path::{Path, PathBuf},
@@ -356,16 +357,35 @@ fn config_dir() -> Option<PathBuf> {
     }
 }
 
-/// The OS keychain, if one answers.
+/// The OS keychain, if one answers: none on macOS, whose keychain asks the user again for each
+/// new build of the CLI, so its sign-ins are kept in the file.
 fn keychain() -> Option<Arc<CredentialStore>> {
-    #[cfg(target_os = "macos")]
-    let keychain = apple_native_keyring_store::keychain::Store::new();
-    #[cfg(target_os = "windows")]
-    let keychain = windows_native_keyring_store::Store::new();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let keychain = zbus_secret_service_keyring_store::Store::new();
-    let keychain: Arc<CredentialStore> = keychain.ok()?;
+    keychain_on(OS, native_keychain)
+}
+
+/// The keychain `open` finds, on `os` as [`std::env::consts::OS`] names it.
+fn keychain_on(
+    os: &str,
+    open: impl FnOnce() -> Option<Arc<CredentialStore>>,
+) -> Option<Arc<CredentialStore>> {
+    if os == "macos" { None } else { open() }
+}
+
+#[cfg(target_os = "windows")]
+fn native_keychain() -> Option<Arc<CredentialStore>> {
+    let keychain: Arc<CredentialStore> = windows_native_keyring_store::Store::new().ok()?;
     Some(keychain)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn native_keychain() -> Option<Arc<CredentialStore>> {
+    let keychain: Arc<CredentialStore> = zbus_secret_service_keyring_store::Store::new().ok()?;
+    Some(keychain)
+}
+
+#[cfg(not(any(target_os = "windows", all(unix, not(target_os = "macos")))))]
+fn native_keychain() -> Option<Arc<CredentialStore>> {
+    None
 }
 
 #[cfg(test)]
@@ -676,6 +696,65 @@ mod tests {
             store.get_within(HOST, wait).expect("Failed to get"),
             Some(sign_in(ADA))
         );
+    }
+
+    // Kills the macOS keychain: on macOS the store never opens the keychain, and keeps the
+    // sign-in in the file only its user can read.
+    #[cfg(unix)]
+    #[test]
+    fn macos_keeps_the_sign_in_in_the_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().expect("Failed to make a directory");
+        let keychain = mock_keychain();
+        let opened = AtomicBool::new(false);
+        let store = Store::with(
+            keychain_on("macos", || {
+                opened.store(true, Ordering::SeqCst);
+                Some(Arc::clone(&keychain))
+            }),
+            Some(dir.path().to_owned()),
+        );
+        store.set(HOST, &sign_in(ADA)).expect("Failed to set");
+        assert!(!opened.load(Ordering::SeqCst), "the keychain was opened");
+        assert!(
+            matches!(
+                Entry::new_in_store(&keychain, SERVICE, HOST)
+                    .expect("Failed to make an entry")
+                    .get_password(),
+                Err(Error::NoEntry)
+            ),
+            "the keychain was written"
+        );
+        assert_eq!(store.get(HOST).expect("Failed to get"), Some(sign_in(ADA)));
+        let mode = |path: &Path| fs::metadata(path).expect("Missing").permissions().mode() & 0o777;
+        assert_eq!(mode(&dir.path().join(DIR)), 0o700);
+        assert_eq!(mode(&dir.path().join(DIR).join(FILE)), 0o600);
+    }
+
+    // Windows and Linux keep the sign-in in the keychain, and write no file.
+    #[test]
+    fn windows_and_linux_keep_the_keychain() {
+        for os in ["windows", "linux"] {
+            let dir = tempfile::tempdir().expect("Failed to make a directory");
+            let keychain = mock_keychain();
+            let store = Store::with(
+                keychain_on(os, || Some(Arc::clone(&keychain))),
+                Some(dir.path().to_owned()),
+            );
+            store.set(HOST, &sign_in(ADA)).expect("Failed to set");
+            assert!(
+                !dir.path().join(DIR).join(FILE).exists(),
+                "{os}: a file was written"
+            );
+            assert!(
+                Entry::new_in_store(&keychain, SERVICE, HOST)
+                    .expect("Failed to make an entry")
+                    .get_password()
+                    .is_ok(),
+                "{os}: the keychain was not written"
+            );
+        }
     }
 
     // Kills a parse error that quotes the stored JSON: a token where the sign-in goes is never in
