@@ -224,7 +224,7 @@ impl Backend {
                 bencher_client::Error<bencher_client::types::Error>,
             >,
         >,
-        T: Serialize,
+        T: Serialize + DeserializeOwned,
         E: std::error::Error + Send + Sync + 'static,
         bencher_client::JsonValue: TryFrom<T, Error = E>,
     {
@@ -242,13 +242,35 @@ impl Backend {
                 bencher_client::Error<bencher_client::types::Error>,
             >,
         >,
-        T: Serialize,
+        T: Serialize + DeserializeOwned,
+        Json: DeserializeOwned + Serialize + TryFrom<T, Error = E>,
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        self.send_with_unread(sender)
+            .await
+            .map(|(json, _unread_warnings)| json)
+    }
+
+    /// As [`Self::send_with`], with the count of the report warnings this build cannot read.
+    pub async fn send_with_unread<F, R, T, Json, E>(
+        &self,
+        sender: F,
+    ) -> Result<(Json, u32), BackendError>
+    where
+        F: Fn(bencher_client::Client) -> R,
+        R: Future<
+            Output = Result<
+                progenitor_client::ResponseValue<T>,
+                bencher_client::Error<bencher_client::types::Error>,
+            >,
+        >,
+        T: Serialize + DeserializeOwned,
         Json: DeserializeOwned + Serialize + TryFrom<T, Error = E>,
         E: std::error::Error + Send + Sync + 'static,
     {
         let mismatch = self.check_version().await?;
         let client = self.client().await?;
-        let sent = client.send_with(&sender).await;
+        let sent = client.send_with_unread(&sender).await;
         #[cfg(feature = "plus")]
         let sent = if let Some(sign_in) = &self.sign_in
             && let Err(err) = &sent
@@ -258,7 +280,7 @@ impl Backend {
             // The server no longer takes the access token: refresh once and send again.
             let access_token = sign_in.refresh(used).await?;
             self.with_access_token(access_token)
-                .send_with(&sender)
+                .send_with_unread(&sender)
                 .await
         } else {
             sent
@@ -279,7 +301,7 @@ impl Backend {
                 bencher_client::Error<bencher_client::types::Error>,
             >,
         >,
-        T: Serialize,
+        T: Serialize + DeserializeOwned,
         Json: DeserializeOwned + Serialize + TryFrom<T, Error = E>,
         E: std::error::Error + Send + Sync + 'static,
     {
