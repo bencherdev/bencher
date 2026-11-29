@@ -35,7 +35,7 @@ pub mod status;
 pub use job::{
     InsertJob, JobId, JobTimeout, PendingInsertJob, QueryJob, UpdateJob, check_job_github,
     check_tokenless_dispatch, in_flight_jobs, mark_orphaned_claimed_jobs_unknown,
-    reprocess_completed_jobs,
+    record_results_error, reprocess_completed_jobs,
 };
 pub use job_callback::{
     CallbackOutcome, HttpStatus, InsertJobCallback, QueryJobCallback, QueryJobCallbackView,
