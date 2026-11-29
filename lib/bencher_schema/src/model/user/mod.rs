@@ -279,6 +279,18 @@ impl InsertUser {
         invited: bool,
         method: &str,
     ) -> Result<Vec<Message>, HttpError> {
+        self.admin_notices_with_github(conn, console_url, invited, method, None)
+    }
+
+    /// With the user's profile on the server's GitHub, for a user who signed up with GitHub.
+    pub fn admin_notices_with_github(
+        &self,
+        conn: &mut DbConnection,
+        console_url: &Url,
+        invited: bool,
+        method: &str,
+        github: Option<&Url>,
+    ) -> Result<Vec<Message>, HttpError> {
         if self.admin {
             return Ok(Vec::new());
         }
@@ -295,6 +307,7 @@ impl InsertUser {
                     email: self.email.clone().into(),
                     invited,
                     method: method.to_owned(),
+                    github: github.cloned(),
                 })),
             })
             .collect())

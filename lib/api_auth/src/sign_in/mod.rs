@@ -677,6 +677,16 @@ impl SignedIn {
         log: &Logger,
         context: &ApiContext,
     ) -> Result<(JsonSignedIn, HeaderValue), HttpError> {
+        self.finish_with_github(log, context, None).await
+    }
+
+    /// With the new account's profile on the server's GitHub, for a GitHub sign-in.
+    pub(crate) async fn finish_with_github(
+        self,
+        log: &Logger,
+        context: &ApiContext,
+        github: Option<&url::Url>,
+    ) -> Result<(JsonSignedIn, HeaderValue), HttpError> {
         let Self {
             user,
             new,
@@ -703,17 +713,7 @@ impl SignedIn {
         let method = "email";
 
         if let Some(insert_user) = &new {
-            let notices = insert_user.admin_notices(
-                public_conn!(context),
-                &context.console_url,
-                invited,
-                method,
-            )?;
-            for notice in notices {
-                if let Err(e) = context.messenger.send_and_wait(log, notice).await {
-                    slog::error!(log, "Failed to notify an admin of a new user: {e}");
-                }
-            }
+            notify_admins(log, context, insert_user, invited, method, github).await?;
         }
 
         #[cfg(feature = "otel")]
@@ -781,6 +781,31 @@ impl SignedIn {
         };
         Ok((json, session_cookie))
     }
+}
+
+/// Notify every admin of the new account, with its profile on the server's GitHub for a GitHub
+/// sign-in.
+async fn notify_admins(
+    log: &Logger,
+    context: &ApiContext,
+    insert_user: &InsertUser,
+    invited: bool,
+    method: &str,
+    github: Option<&url::Url>,
+) -> Result<(), HttpError> {
+    let notices = insert_user.admin_notices_with_github(
+        public_conn!(context),
+        &context.console_url,
+        invited,
+        method,
+        github,
+    )?;
+    for notice in notices {
+        if let Err(e) = context.messenger.send_and_wait(log, notice).await {
+            slog::error!(log, "Failed to notify an admin of a new user: {e}");
+        }
+    }
+    Ok(())
 }
 
 /// Join the user to the SSO organization at `domain`, returning whether they joined it. The

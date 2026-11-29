@@ -193,12 +193,10 @@ impl QueryReport {
         if let Some(existing) =
             Self::check_idempotency(actor_conn!(context, api_actor), project_id, idempotency_key)?
         {
-            return existing.into_json(
-                log,
-                actor_conn!(context, api_actor),
-                ReportMode::Full,
-                context.github_linking(),
-            );
+            return actor_conn!(context, api_actor, |conn| {
+                let github = context.github_linking(conn)?;
+                existing.into_json(log, conn, ReportMode::Full, github)
+            });
         }
 
         // Checked before the report creates anything, so a refused payload leaves nothing behind.
@@ -536,12 +534,10 @@ impl QueryReport {
             );
         }
 
-        let json_report = self.into_json(
-            log,
-            actor_conn!(context, api_actor),
-            ReportMode::Full,
-            context.github_linking(),
-        )?;
+        let json_report = actor_conn!(context, api_actor, |conn| {
+            let github = context.github_linking(conn)?;
+            self.into_json(log, conn, ReportMode::Full, github)
+        })?;
         #[cfg(feature = "plus")]
         let json_report = JsonReport {
             license,

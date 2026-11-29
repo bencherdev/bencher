@@ -1,9 +1,6 @@
 use slog::Logger;
 use url::Url;
 
-#[cfg(feature = "plus")]
-use crate::context::messenger::GITHUB_OAUTH2;
-
 use super::{FmtBody, escape};
 
 #[derive(Debug)]
@@ -14,6 +11,8 @@ pub struct NewUserBody {
     pub email: String,
     pub invited: bool,
     pub method: String,
+    /// The user's profile on the server's GitHub, for a user who signed up with GitHub.
+    pub github: Option<Url>,
 }
 
 impl FmtBody for NewUserBody {
@@ -25,13 +24,18 @@ impl FmtBody for NewUserBody {
             email,
             invited,
             method,
+            github,
         } = self;
+        let github = github
+            .as_ref()
+            .map(|github| format!("\n        GitHub: {github}"))
+            .unwrap_or_default();
         format!(
             "Ahoy {admin},
         A new user {invited_or_joined} your Bencher instance ({console_url}) via {method}!
 
         Name: {name}
-        Email: {email}
+        Email: {email}{github}
 
         🐰 Bencher
         ",
@@ -47,9 +51,8 @@ impl FmtBody for NewUserBody {
             email,
             invited,
             method,
+            github,
         } = self;
-        #[cfg(feature = "plus")]
-        let is_github = method == GITHUB_OAUTH2;
         let (admin, console_url, name, email, method) = (
             escape(admin),
             escape(console_url.as_str()),
@@ -57,14 +60,13 @@ impl FmtBody for NewUserBody {
             escape(email),
             escape(method),
         );
-        #[cfg(feature = "plus")]
-        let github_link = is_github
-            .then_some(format!(
-                r#"<a href="https://github.com/{name}">View {name} on GitHub</a><br/>"#
-            ))
+        let github_link = github
+            .as_ref()
+            .map(|github| {
+                let github = escape(github.as_str());
+                format!(r#"<a href="{github}">View {name} on GitHub</a><br/>"#)
+            })
             .unwrap_or_default();
-        #[cfg(not(feature = "plus"))]
-        let github_link = String::new();
         format!(
             "<!doctype html>
 <html>
@@ -105,6 +107,18 @@ fn invited_or_joined(invited: bool) -> &'static str {
 mod tests {
     use super::{FmtBody as _, NewUserBody};
 
+    fn body(github: Option<&str>) -> NewUserBody {
+        NewUserBody {
+            admin: "Admin User".to_owned(),
+            console_url: "https://bencher.example.com".parse().unwrap(),
+            name: "octo-cat".to_owned(),
+            email: "octo-cat@example.com".to_owned(),
+            invited: false,
+            method: "GitHub".to_owned(),
+            github: github.map(|github| github.parse().unwrap()),
+        }
+    }
+
     // An address may hold HTML in a quoted local part, so every value the notice interpolates is
     // escaped.
     #[test]
@@ -116,6 +130,7 @@ mod tests {
             email: "\"<a href='https://evil.example'>x</a>\"@example.com".to_owned(),
             invited: false,
             method: "email".to_owned(),
+            github: Some("https://github.example/O'Brien".parse().unwrap()),
         };
         let html = body.html(&slog::Logger::root(slog::Discard, slog::o!()));
         assert!(!html.contains("<a href='https://evil.example'>"), "{html}");
@@ -127,5 +142,35 @@ mod tests {
         );
         assert!(html.contains("O&#39;Brien"), "{html}");
         assert!(html.contains("https://bencher.example/it&#39;s"), "{html}");
+        assert!(
+            html.contains(r#"<a href="https://github.example/O&#39;Brien">"#),
+            "{html}"
+        );
+    }
+
+    // Kills a link to github.com for a user of a GitHub Enterprise Server, and a link for a user
+    // with no GitHub profile, in the HTML or the text.
+    #[test]
+    fn the_github_link_goes_to_the_user_profile() {
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+        let enterprise = body(Some("https://github.example.com/octo-cat"));
+        let without = body(None);
+        let (html, text) = (enterprise.html(&log), enterprise.text());
+
+        assert!(
+            html.contains(
+                r#"<a href="https://github.example.com/octo-cat">View octo-cat on GitHub</a>"#
+            ),
+            "{html}"
+        );
+        assert!(
+            text.contains("GitHub: https://github.example.com/octo-cat\n"),
+            "{text}"
+        );
+        for body in [html, text] {
+            assert!(!body.contains("https://github.com/"), "{body}");
+        }
+        assert!(!without.html(&log).contains("on GitHub"));
+        assert!(!without.text().contains("GitHub:"));
     }
 }
