@@ -22,8 +22,8 @@ mod webhook;
 
 #[cfg(any(test, feature = "test-base-url"))]
 use api::join_path;
-use api::{CONNECT_TIMEOUT, GITHUB_API_URL, GitHubApi, TIMEOUT};
-pub use api::{GitHubApiError, GitHubRepository};
+use api::{CONNECT_TIMEOUT, GITHUB_API_URL, TIMEOUT};
+pub use api::{GitHubApi, GitHubApiError, GitHubRepository};
 pub use app::{GitHubApp, GitHubAppError, GitHubInstallationToken, GitHubReadToken};
 pub use bencher_valid::GitHubInstallationPermission;
 pub use graphql::GitHubCommitsError;
