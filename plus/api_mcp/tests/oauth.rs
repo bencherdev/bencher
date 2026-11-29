@@ -716,7 +716,7 @@ async fn oauth_signed_in_submit_run() {
         .await;
     let org = server.create_org(&user, "OAuth Runner Org").await;
     let project = server
-        .create_project(&user, &org, "OAuth Runner Project")
+        .create_v0_project(&user, &org, "OAuth Runner Project")
         .await;
     let key = server
         .create_project_key(&user, &project, "oauth-runner-key")

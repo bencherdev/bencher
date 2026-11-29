@@ -1895,7 +1895,9 @@ mod enterprise {
         assert_eq!(swapped.level, PlanLevel::Enterprise);
         assert!(swapped.runner_minute.is_some(), "the bare metal item stays");
 
-        let project = server.create_project(&user, &org, "Upgrade Project").await;
+        let project = server
+            .create_v0_project(&user, &org, "Upgrade Project")
+            .await;
         set_visibility(&server, &project, Visibility::Private);
         let (status, body) = post_series(&server, &user, &project, 3).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");

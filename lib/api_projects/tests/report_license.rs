@@ -53,11 +53,11 @@ async fn licensed(server: &TestServer, label: &str) -> Licensed {
         .create_org(&user, &format!("License {label} Org"))
         .await;
     let private = server
-        .create_project(&user, &org, &format!("License {label} Private"))
+        .create_v0_project(&user, &org, &format!("License {label} Private"))
         .await;
     set_visibility(server, &private, Visibility::Private);
     let public = server
-        .create_project(&user, &org, &format!("License {label} Public"))
+        .create_v0_project(&user, &org, &format!("License {label} Public"))
         .await;
     Licensed {
         user,

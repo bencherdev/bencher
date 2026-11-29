@@ -23,7 +23,9 @@ test("a signed-in reader who opens a claim link presses Claim and lands on the c
 			testbed: "ubuntu-latest",
 			start_time: start.toISOString(),
 			end_time: new Date(start.getTime() + 60 * 1000).toISOString(),
-			results: [JSON.stringify({ hash: { latency: { value: 1 } } })],
+			results: [
+				JSON.stringify({ hash: [{ measures: { latency: { value: 1 } } }] }),
+			],
 			settings: { adapter: "json" },
 		},
 	});
@@ -84,7 +86,9 @@ test("a claimed organization says so, and the press passes axe in both themes", 
 			testbed: "ubuntu-latest",
 			start_time: start.toISOString(),
 			end_time: new Date(start.getTime() + 60 * 1000).toISOString(),
-			results: [JSON.stringify({ hash: { latency: { value: 1 } } })],
+			results: [
+				JSON.stringify({ hash: [{ measures: { latency: { value: 1 } } }] }),
+			],
 			settings: { adapter: "json" },
 		},
 	});
