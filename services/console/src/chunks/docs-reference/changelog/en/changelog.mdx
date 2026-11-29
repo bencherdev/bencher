@@ -1,4 +1,4 @@
-## Pending `v0.6.18`
+## `v0.6.18`
 - The Console shows the title of each commit from a linked GitHub repository on its own row, linked to the commit, on the Run and Report pages and in a plot point, where a Project not linked yet asks to link GitHub, and Copy right after a hash is now an icon
 - **BREAKING CHANGE** Every reader signs out once: a browser session is now an HttpOnly cookie on the Console's own origin, the Console reaches the API through `/api` on that origin, and the browser keeps no token
 - **BREAKING CHANGE** Remove `POST /v0/auth/signup`, `POST /v0/auth/login`, `POST /v0/auth/confirm`, `POST /v0/auth/accept`, `GET` and `POST /v0/auth/github` and `/v0/auth/google`, and `PUT /v0/users/{user}/email`, and the CLI's `bencher auth signup`, `bencher auth login`, `bencher auth confirm`, and `bencher auth accept`; a session token from the old sign in now answers `401 Unauthorized`
