@@ -472,6 +472,7 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
         Adapter::HttpVegeta | Adapter::HttpVegetaJson | Adapter::HttpVegetaText => {
             ("HTTP Vegeta", "-http-vegeta")
         },
+        Adapter::HttpAutocannon => ("HTTP autocannon", "-http-autocannon"),
     }
 }
 

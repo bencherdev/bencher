@@ -50,6 +50,7 @@ const CLI_ADAPTERS = new Set([
 	"cpp_google",
 	"dart_benchmark_harness",
 	"go_bench",
+	"http_autocannon",
 	"http_k6",
 	"http_wrk",
 	"http_oha",

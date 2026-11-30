@@ -3141,6 +3141,7 @@ async fn reports_post_creates_the_vegeta_measures_in_their_units() {
 
 const VEGETA_MIXED: &str = include_str!("../../bencher_adapter/tool_output/http/vegeta/mixed.json");
 const VEGETA_CODES: &str = include_str!("../../bencher_adapter/tool_output/http/vegeta/codes.json");
+
 const K6_EXPORT_SIMPLE: &str =
     include_str!("../../bencher_adapter/tool_output/http/k6/export_simple.json");
 const K6_EXPORT_SUMMARY: &str =
