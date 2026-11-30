@@ -308,6 +308,12 @@ pub mod http {
     create_measure!(Responses3xx, "Responses 3xx", "responses-3xx", "responses");
     create_measure!(Responses4xx, "Responses 4xx", "responses-4xx", "responses");
     create_measure!(Responses5xx, "Responses 5xx", "responses-5xx", "responses");
+    create_measure!(
+        ConnectionsOpened,
+        "Connections Opened",
+        "connections-opened",
+        "connections"
+    );
 
     /// The responses with one HTTP status code, `responses-<code>`, a built-in measure for each
     /// code the IANA HTTP Status Code Registry assigns permanently.

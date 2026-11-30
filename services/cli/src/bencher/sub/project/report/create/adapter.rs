@@ -15,6 +15,7 @@ impl From<CliReportAdapter> for Adapter {
             CliReportAdapter::DartBenchmarkHarness => Self::DartBenchmarkHarness,
             CliReportAdapter::GoBench => Self::GoBench,
             CliReportAdapter::HttpAutocannon => Self::HttpAutocannon,
+            CliReportAdapter::HttpFortio => Self::HttpFortio,
             CliReportAdapter::HttpK6 => Self::HttpK6,
             CliReportAdapter::HttpWrk => Self::HttpWrk,
             CliReportAdapter::HttpOha => Self::HttpOha,

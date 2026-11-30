@@ -47,6 +47,8 @@ export const adapterIcon = (adapter: Adapter) => {
 		case Adapter.GoBenchJson:
 		case Adapter.GoBenchText:
 			return GO_ICON;
+		case Adapter.HttpFortio:
+			return SHELL_ICON;
 		case Adapter.HttpK6:
 		case Adapter.HttpK6Json:
 		case Adapter.HttpK6JsonSummary:

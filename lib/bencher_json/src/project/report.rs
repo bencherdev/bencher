@@ -376,6 +376,7 @@ const HTTP_VEGETA_INT: i32 = 124;
 const HTTP_VEGETA_JSON_INT: i32 = 1241;
 const HTTP_VEGETA_TEXT_INT: i32 = 1242;
 const HTTP_AUTOCANNON_INT: i32 = 125;
+const HTTP_FORTIO_INT: i32 = 126;
 
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -452,6 +453,7 @@ pub enum Adapter {
     HttpVegetaJson = HTTP_VEGETA_JSON_INT,
     HttpVegetaText = HTTP_VEGETA_TEXT_INT,
     HttpAutocannon = HTTP_AUTOCANNON_INT,
+    HttpFortio = HTTP_FORTIO_INT,
 }
 
 impl Adapter {
@@ -523,7 +525,8 @@ impl Adapter {
             | Self::HttpVegeta
             | Self::HttpVegetaJson
             | Self::HttpVegetaText
-            | Self::HttpAutocannon => self,
+            | Self::HttpAutocannon
+            | Self::HttpFortio => self,
         }
     }
 
@@ -617,6 +620,7 @@ impl fmt::Display for Adapter {
             Self::HttpVegetaJson => write!(f, "http_vegeta_json"),
             Self::HttpVegetaText => write!(f, "http_vegeta_text"),
             Self::HttpAutocannon => write!(f, "http_autocannon"),
+            Self::HttpFortio => write!(f, "http_fortio"),
         }
     }
 }
@@ -627,16 +631,17 @@ mod adapter {
         Adapter, C_SHARP_DOT_NET_INT, C_SHARP_INT, CPP_CATCH2_INT, CPP_CATCH2_TEXT_INT,
         CPP_CATCH2_XML_INT, CPP_GOOGLE_INT, CPP_INT, DART_BENCHMARK_HARNESS_INT, DART_INT,
         GO_BENCH_INT, GO_BENCH_JSON_INT, GO_BENCH_TEXT_INT, GO_INT, HTTP_AUTOCANNON_INT,
-        HTTP_K6_INT, HTTP_K6_JSON_INT, HTTP_K6_JSON_SUMMARY_INT, HTTP_OHA_INT, HTTP_OHA_JSON_INT,
-        HTTP_OHA_TEXT_INT, HTTP_VEGETA_INT, HTTP_VEGETA_JSON_INT, HTTP_VEGETA_TEXT_INT,
-        HTTP_WRK_INT, JAVA_INT, JAVA_JMH_INT, JS_BENCHMARK_INT, JS_DENO_INT, JS_INT, JS_MITATA_INT,
-        JS_TIME_INT, JS_TINYBENCH_INT, JS_VITEST_INT, JS_VITEST_V1_INT, JS_VITEST_V5_INT, JSON_INT,
-        JSON_V0_INT, JSON_V1_INT, MAGIC_INT, PYTHON_ASV_INT, PYTHON_ASV_JSON_INT,
-        PYTHON_ASV_TEXT_INT, PYTHON_INT, PYTHON_PYTEST_INT, RUBY_BENCHMARK_INT,
-        RUBY_BENCHMARK_IPS_INT, RUBY_INT, RUST_BENCH_INT, RUST_BENCH_JSON_INT, RUST_BENCH_TEXT_INT,
-        RUST_CRITERION_INT, RUST_CRITERION_JSON_INT, RUST_CRITERION_TEXT_INT, RUST_DIVAN_INT,
-        RUST_GUNGRAUN_INT, RUST_GUNGRAUN_JSON_INT, RUST_GUNGRAUN_STDOUT_INT, RUST_IAI_INT,
-        RUST_INT, SHELL_HYPERFINE_INT, SHELL_HYPERFINE_V1_INT, SHELL_HYPERFINE_V2_INT, SHELL_INT,
+        HTTP_FORTIO_INT, HTTP_K6_INT, HTTP_K6_JSON_INT, HTTP_K6_JSON_SUMMARY_INT, HTTP_OHA_INT,
+        HTTP_OHA_JSON_INT, HTTP_OHA_TEXT_INT, HTTP_VEGETA_INT, HTTP_VEGETA_JSON_INT,
+        HTTP_VEGETA_TEXT_INT, HTTP_WRK_INT, JAVA_INT, JAVA_JMH_INT, JS_BENCHMARK_INT, JS_DENO_INT,
+        JS_INT, JS_MITATA_INT, JS_TIME_INT, JS_TINYBENCH_INT, JS_VITEST_INT, JS_VITEST_V1_INT,
+        JS_VITEST_V5_INT, JSON_INT, JSON_V0_INT, JSON_V1_INT, MAGIC_INT, PYTHON_ASV_INT,
+        PYTHON_ASV_JSON_INT, PYTHON_ASV_TEXT_INT, PYTHON_INT, PYTHON_PYTEST_INT,
+        RUBY_BENCHMARK_INT, RUBY_BENCHMARK_IPS_INT, RUBY_INT, RUST_BENCH_INT, RUST_BENCH_JSON_INT,
+        RUST_BENCH_TEXT_INT, RUST_CRITERION_INT, RUST_CRITERION_JSON_INT, RUST_CRITERION_TEXT_INT,
+        RUST_DIVAN_INT, RUST_GUNGRAUN_INT, RUST_GUNGRAUN_JSON_INT, RUST_GUNGRAUN_STDOUT_INT,
+        RUST_IAI_INT, RUST_INT, SHELL_HYPERFINE_INT, SHELL_HYPERFINE_V1_INT,
+        SHELL_HYPERFINE_V2_INT, SHELL_INT,
     };
 
     #[derive(Debug, thiserror::Error)]
@@ -718,6 +723,7 @@ mod adapter {
                 Self::HttpVegetaJson => HTTP_VEGETA_JSON_INT.to_sql(out),
                 Self::HttpVegetaText => HTTP_VEGETA_TEXT_INT.to_sql(out),
                 Self::HttpAutocannon => HTTP_AUTOCANNON_INT.to_sql(out),
+                Self::HttpFortio => HTTP_FORTIO_INT.to_sql(out),
             }
         }
     }
@@ -792,6 +798,7 @@ mod adapter {
                 HTTP_VEGETA_JSON_INT => Ok(Self::HttpVegetaJson),
                 HTTP_VEGETA_TEXT_INT => Ok(Self::HttpVegetaText),
                 HTTP_AUTOCANNON_INT => Ok(Self::HttpAutocannon),
+                HTTP_FORTIO_INT => Ok(Self::HttpFortio),
                 value => Err(Box::new(AdapterError::Invalid(value))),
             }
         }
@@ -1416,7 +1423,7 @@ mod tests {
         assert_eq!(Iteration(7).to_string(), "7");
     }
 
-    const ADAPTERS: [Adapter; 63] = [
+    const ADAPTERS: [Adapter; 64] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -1480,6 +1487,7 @@ mod tests {
         Adapter::HttpVegetaJson,
         Adapter::HttpVegetaText,
         Adapter::HttpAutocannon,
+        Adapter::HttpFortio,
     ];
 
     // A new variant fails to compile here until it joins `ADAPTERS` above.
@@ -1547,7 +1555,8 @@ mod tests {
             | Adapter::HttpVegeta
             | Adapter::HttpVegetaJson
             | Adapter::HttpVegetaText
-            | Adapter::HttpAutocannon => true,
+            | Adapter::HttpAutocannon
+            | Adapter::HttpFortio => true,
         }
     }
 
