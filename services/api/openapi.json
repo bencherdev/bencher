@@ -12410,7 +12410,8 @@
           "swift_benchmark",
           "swift_benchmark_influx",
           "swift_benchmark_text",
-          "kotlin_kotlinx"
+          "kotlin_kotlinx",
+          "php_phpbench"
         ]
       },
       "AlertStatus": {

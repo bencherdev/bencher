@@ -90,6 +90,7 @@ export const ADAPTERS: readonly AdapterName[] = [
 	"json_v1",
 	"kotlin_kotlinx",
 	"magic",
+	"php_phpbench",
 	"python_asv",
 	"python_asv_json",
 	"python_asv_text",

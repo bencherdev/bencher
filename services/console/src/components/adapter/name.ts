@@ -99,6 +99,8 @@ export const adapterName = (adapter: Adapter): string => {
 			return "Reassure";
 		case Adapter.KotlinKotlinx:
 			return "kotlinx-benchmark";
+		case Adapter.PhpPhpbench:
+			return "PHPBench";
 		case Adapter.PythonAsv:
 		case Adapter.PythonAsvJson:
 		case Adapter.PythonAsvText:
@@ -219,6 +221,8 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} --file .reassure/current.perf "npx reassure"`;
 		case Adapter.KotlinKotlinx:
 			return `bencher run${host} --file results.json "rm -rf build/reports/benchmarks && ./gradlew jsBenchmark && cp build/reports/benchmarks/main/*/js.json results.json"`;
+		case Adapter.PhpPhpbench:
+			return `bencher run${host} --file results.xml "vendor/bin/phpbench run --dump-file=results.xml"`;
 		case Adapter.PythonAsv:
 		case Adapter.PythonAsvJson:
 		case Adapter.PythonAsvText:
@@ -384,6 +388,8 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-swift-package-benchmark";
 		case Adapter.KotlinKotlinx:
 			return "-kotlin-kotlinx-benchmark";
+		case Adapter.PhpPhpbench:
+			return "-php-phpbench";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:
