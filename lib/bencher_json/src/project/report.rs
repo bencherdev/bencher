@@ -397,6 +397,9 @@ const STORAGE_FIO_INT: i32 = 151;
 const STORAGE_FIO_JSON_INT: i32 = 1511;
 const STORAGE_FIO_TEXT_INT: i32 = 1512;
 const NETWORK_IPERF3_INT: i32 = 141;
+const SWIFT_BENCHMARK_INT: i32 = 191;
+const SWIFT_BENCHMARK_INFLUX_INT: i32 = 1911;
+const SWIFT_BENCHMARK_TEXT_INT: i32 = 1912;
 
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -494,6 +497,9 @@ pub enum Adapter {
     StorageFioJson = STORAGE_FIO_JSON_INT,
     StorageFioText = STORAGE_FIO_TEXT_INT,
     NetworkIperf3 = NETWORK_IPERF3_INT,
+    SwiftBenchmark = SWIFT_BENCHMARK_INT,
+    SwiftBenchmarkInflux = SWIFT_BENCHMARK_INFLUX_INT,
+    SwiftBenchmarkText = SWIFT_BENCHMARK_TEXT_INT,
 }
 
 impl Adapter {
@@ -586,7 +592,10 @@ impl Adapter {
             | Self::StorageFio
             | Self::StorageFioJson
             | Self::StorageFioText
-            | Self::NetworkIperf3 => self,
+            | Self::NetworkIperf3
+            | Self::SwiftBenchmark
+            | Self::SwiftBenchmarkInflux
+            | Self::SwiftBenchmarkText => self,
         }
     }
 
@@ -701,6 +710,9 @@ impl fmt::Display for Adapter {
             Self::StorageFioJson => write!(f, "storage_fio_json"),
             Self::StorageFioText => write!(f, "storage_fio_text"),
             Self::NetworkIperf3 => write!(f, "network_iperf3"),
+            Self::SwiftBenchmark => write!(f, "swift_benchmark"),
+            Self::SwiftBenchmarkInflux => write!(f, "swift_benchmark_influx"),
+            Self::SwiftBenchmarkText => write!(f, "swift_benchmark_text"),
         }
     }
 }
@@ -725,7 +737,8 @@ mod adapter {
         RUST_CRITERION_INT, RUST_CRITERION_JSON_INT, RUST_CRITERION_TEXT_INT, RUST_DIVAN_INT,
         RUST_GUNGRAUN_INT, RUST_GUNGRAUN_JSON_INT, RUST_GUNGRAUN_STDOUT_INT, RUST_IAI_INT,
         RUST_INT, SHELL_HYPERFINE_INT, SHELL_HYPERFINE_V1_INT, SHELL_HYPERFINE_V2_INT, SHELL_INT,
-        STORAGE_FIO_INT, STORAGE_FIO_JSON_INT, STORAGE_FIO_TEXT_INT,
+        STORAGE_FIO_INT, STORAGE_FIO_JSON_INT, STORAGE_FIO_TEXT_INT, SWIFT_BENCHMARK_INFLUX_INT,
+        SWIFT_BENCHMARK_INT, SWIFT_BENCHMARK_TEXT_INT,
     };
 
     #[derive(Debug, thiserror::Error)]
@@ -828,6 +841,9 @@ mod adapter {
                 Self::StorageFioJson => STORAGE_FIO_JSON_INT.to_sql(out),
                 Self::StorageFioText => STORAGE_FIO_TEXT_INT.to_sql(out),
                 Self::NetworkIperf3 => NETWORK_IPERF3_INT.to_sql(out),
+                Self::SwiftBenchmark => SWIFT_BENCHMARK_INT.to_sql(out),
+                Self::SwiftBenchmarkInflux => SWIFT_BENCHMARK_INFLUX_INT.to_sql(out),
+                Self::SwiftBenchmarkText => SWIFT_BENCHMARK_TEXT_INT.to_sql(out),
             }
         }
     }
@@ -923,6 +939,9 @@ mod adapter {
                 STORAGE_FIO_JSON_INT => Ok(Self::StorageFioJson),
                 STORAGE_FIO_TEXT_INT => Ok(Self::StorageFioText),
                 NETWORK_IPERF3_INT => Ok(Self::NetworkIperf3),
+                SWIFT_BENCHMARK_INT => Ok(Self::SwiftBenchmark),
+                SWIFT_BENCHMARK_INFLUX_INT => Ok(Self::SwiftBenchmarkInflux),
+                SWIFT_BENCHMARK_TEXT_INT => Ok(Self::SwiftBenchmarkText),
                 value => Err(Box::new(AdapterError::Invalid(value))),
             }
         }
@@ -1547,7 +1566,7 @@ mod tests {
         assert_eq!(Iteration(7).to_string(), "7");
     }
 
-    const ADAPTERS: [Adapter; 84] = [
+    const ADAPTERS: [Adapter; 87] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -1632,6 +1651,9 @@ mod tests {
         Adapter::StorageFioJson,
         Adapter::StorageFioText,
         Adapter::NetworkIperf3,
+        Adapter::SwiftBenchmark,
+        Adapter::SwiftBenchmarkInflux,
+        Adapter::SwiftBenchmarkText,
     ];
 
     // A new variant fails to compile here until it joins `ADAPTERS` above.
@@ -1720,7 +1742,10 @@ mod tests {
             | Adapter::StorageFio
             | Adapter::StorageFioJson
             | Adapter::StorageFioText
-            | Adapter::NetworkIperf3 => true,
+            | Adapter::NetworkIperf3
+            | Adapter::SwiftBenchmark
+            | Adapter::SwiftBenchmarkInflux
+            | Adapter::SwiftBenchmarkText => true,
         }
     }
 

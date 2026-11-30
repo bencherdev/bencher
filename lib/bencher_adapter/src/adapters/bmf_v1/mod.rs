@@ -62,6 +62,10 @@ use crate::{
                 fio::AdapterStorageFio, fio_json::AdapterStorageFioJson,
                 fio_text::AdapterStorageFioText,
             },
+            swift::{
+                benchmark::AdapterSwiftBenchmark, benchmark_influx::AdapterSwiftBenchmarkInflux,
+                benchmark_text::AdapterSwiftBenchmarkText,
+            },
         },
         json::v1::AdapterJsonV1,
     },
@@ -88,6 +92,7 @@ mod runs;
 pub mod rust;
 pub mod shell;
 pub mod storage;
+pub mod swift;
 
 use magic::AdapterMagicV1;
 
@@ -178,6 +183,9 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::StorageFioJson => AdapterStorageFioJson::parse(input, settings),
         Adapter::StorageFioText => AdapterStorageFioText::parse(input, settings),
         Adapter::NetworkIperf3 => AdapterNetworkIperf3::parse(input, settings),
+        Adapter::SwiftBenchmark => AdapterSwiftBenchmark::parse(input, settings),
+        Adapter::SwiftBenchmarkInflux => AdapterSwiftBenchmarkInflux::parse(input, settings),
+        Adapter::SwiftBenchmarkText => AdapterSwiftBenchmarkText::parse(input, settings),
         Adapter::JsonV0 => convert_v0(adapter, input, settings),
     }
 }
@@ -198,7 +206,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 84] = [
+    const ADAPTERS: [Adapter; 87] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -283,6 +291,9 @@ mod test_bmf_v1 {
         Adapter::StorageFioJson,
         Adapter::StorageFioText,
         Adapter::NetworkIperf3,
+        Adapter::SwiftBenchmark,
+        Adapter::SwiftBenchmarkInflux,
+        Adapter::SwiftBenchmarkText,
     ];
 
     const LANGUAGES: [Adapter; 10] = [

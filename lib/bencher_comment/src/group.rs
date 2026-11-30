@@ -492,6 +492,9 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
             ("Storage fio", "-storage-fio")
         },
         Adapter::NetworkIperf3 => ("Network iperf3", "-network-iperf3"),
+        Adapter::SwiftBenchmark | Adapter::SwiftBenchmarkInflux | Adapter::SwiftBenchmarkText => {
+            ("Swift package-benchmark", "-swift-package-benchmark")
+        },
     }
 }
 

@@ -114,6 +114,9 @@ export const ADAPTERS: readonly AdapterName[] = [
 	"storage_fio_json",
 	"storage_fio_text",
 	"network_iperf3",
+	"swift_benchmark",
+	"swift_benchmark_influx",
+	"swift_benchmark_text",
 ];
 
 const LISTED = new Set<string>(ADAPTERS);
