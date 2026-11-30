@@ -12387,7 +12387,10 @@
           "http_vegeta_text",
           "http_autocannon",
           "http_fortio",
-          "http_bombardier"
+          "http_bombardier",
+          "http_locust",
+          "http_locust_csv",
+          "http_locust_json"
         ]
       },
       "AlertStatus": {

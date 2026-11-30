@@ -8,8 +8,8 @@ use crate::{
             go::bench::AdapterGoBenchV1,
             http::{
                 autocannon::AdapterHttpAutocannon, bombardier::AdapterHttpBombardier,
-                fortio::AdapterHttpFortio, k6::AdapterHttpK6, oha::AdapterHttpOha,
-                vegeta::AdapterHttpVegeta, wrk::AdapterHttpWrk,
+                fortio::AdapterHttpFortio, k6::AdapterHttpK6, locust::AdapterHttpLocust,
+                oha::AdapterHttpOha, vegeta::AdapterHttpVegeta, wrk::AdapterHttpWrk,
             },
             java::jmh::AdapterJavaJmhV1,
             js::{
@@ -67,6 +67,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterHttpAutocannon::parse(input, settings))
             .or_else(|| AdapterHttpFortio::parse(input, settings))
             .or_else(|| AdapterHttpBombardier::parse(input, settings))
+            .or_else(|| AdapterHttpLocust::parse(input, settings))
     }
 }
 
@@ -84,7 +85,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 41] = [
+    const LEAVES: [Adapter; 43] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -126,11 +127,13 @@ mod test_magic_v1 {
         Adapter::HttpAutocannon,
         Adapter::HttpFortio,
         Adapter::HttpBombardier,
+        Adapter::HttpLocustCsv,
+        Adapter::HttpLocustJson,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 51] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 58] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -207,6 +210,17 @@ mod test_magic_v1 {
         // bombardier's intro, and its progress bar, before its JSON.
         ("http/bombardier/count_intro.json", None),
         ("http/bombardier/default_print_json.stdout", None),
+        // hey's CSV, one row per request, which no leaf reads.
+        ("http/hey/hey_csv_head.txt", None),
+        // Locust's other CSV files and its log, which no leaf reads.
+        ("http/locust/basic_stats_history.csv", None),
+        ("http/locust/multi_exceptions.csv", None),
+        ("http/locust/multi_failures.csv", None),
+        ("http/locust/multi_text.txt", None),
+        // Locust 1.0's own CSV writer, whose integer times are not Locust's statistics.
+        ("http/locust/v1_0_3_multi_stats.csv", None),
+        // A Locust run in which no request finished prints an empty document.
+        ("http/locust/hang.json", None),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -360,6 +374,10 @@ mod test_magic_v1 {
             "http/vegeta" => (
                 extension == Some("json"),
                 (Adapter::HttpVegetaJson, Adapter::HttpVegetaText),
+            ),
+            "http/locust" => (
+                extension == Some("json"),
+                (Adapter::HttpLocustJson, Adapter::HttpLocustCsv),
             ),
             "js/vitest" => (
                 name.starts_with("v5"),
