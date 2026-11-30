@@ -474,6 +474,7 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
         },
         Adapter::HttpAutocannon => ("HTTP autocannon", "-http-autocannon"),
         Adapter::HttpFortio => ("HTTP Fortio", "-http-fortio"),
+        Adapter::HttpBombardier => ("HTTP bombardier", "-http-bombardier"),
     }
 }
 

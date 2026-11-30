@@ -239,6 +239,10 @@ mod test_results_array {
                 "http/autocannon/mixed_timeout.json",
             ),
             (Adapter::HttpFortio, "http/fortio/fast.json"),
+            (
+                Adapter::HttpBombardier,
+                "http/bombardier/bombardier_mixed.json",
+            ),
         ] {
             let results = std::fs::read_to_string(format!("./tool_output/{suffix}"))
                 .expect("Failed to read test file");

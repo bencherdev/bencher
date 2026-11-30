@@ -220,7 +220,7 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 118818,
+		"jsBytes": 118819,
 		"deferredJsBytes": 112880,
 		"htmlBytes": 2943,
 		"inlineScriptBytes": 2560,
@@ -243,7 +243,7 @@
 		"apiRequests": 4,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 78968,
+		"jsBytes": 78969,
 		"deferredJsBytes": 112880,
 		"lateModules": 0
 	},
@@ -533,7 +533,7 @@
 	"metricLanding": {
 		"apiRounds": 2,
 		"apiRequests": 3,
-		"jsBytes": 119589,
+		"jsBytes": 119590,
 		"lateModules": 2
 	}
 }

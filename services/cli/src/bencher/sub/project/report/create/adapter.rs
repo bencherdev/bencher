@@ -16,6 +16,7 @@ impl From<CliReportAdapter> for Adapter {
             CliReportAdapter::GoBench => Self::GoBench,
             CliReportAdapter::HttpAutocannon => Self::HttpAutocannon,
             CliReportAdapter::HttpFortio => Self::HttpFortio,
+            CliReportAdapter::HttpBombardier => Self::HttpBombardier,
             CliReportAdapter::HttpK6 => Self::HttpK6,
             CliReportAdapter::HttpWrk => Self::HttpWrk,
             CliReportAdapter::HttpOha => Self::HttpOha,

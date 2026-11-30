@@ -12,9 +12,10 @@ use crate::{
             dart::benchmark_harness::AdapterDartBenchmarkHarnessV1,
             go::bench::{AdapterGoBenchJson, AdapterGoBenchText, AdapterGoBenchV1},
             http::{
-                autocannon::AdapterHttpAutocannon, fortio::AdapterHttpFortio, k6::AdapterHttpK6,
-                k6_json::AdapterHttpK6Json, k6_json_summary::AdapterHttpK6JsonSummary,
-                oha::AdapterHttpOha, oha_json::AdapterHttpOhaJson, oha_text::AdapterHttpOhaText,
+                autocannon::AdapterHttpAutocannon, bombardier::AdapterHttpBombardier,
+                fortio::AdapterHttpFortio, k6::AdapterHttpK6, k6_json::AdapterHttpK6Json,
+                k6_json_summary::AdapterHttpK6JsonSummary, oha::AdapterHttpOha,
+                oha_json::AdapterHttpOhaJson, oha_text::AdapterHttpOhaText,
                 vegeta::AdapterHttpVegeta, vegeta_json::AdapterHttpVegetaJson,
                 vegeta_text::AdapterHttpVegetaText, wrk::AdapterHttpWrk,
             },
@@ -139,6 +140,7 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::HttpVegetaText => AdapterHttpVegetaText::parse(input, settings),
         Adapter::HttpAutocannon => AdapterHttpAutocannon::parse(input, settings),
         Adapter::HttpFortio => AdapterHttpFortio::parse(input, settings),
+        Adapter::HttpBombardier => AdapterHttpBombardier::parse(input, settings),
         Adapter::JsonV0 => convert_v0(adapter, input, settings),
     }
 }
@@ -159,7 +161,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 64] = [
+    const ADAPTERS: [Adapter; 65] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -224,6 +226,7 @@ mod test_bmf_v1 {
         Adapter::HttpVegetaText,
         Adapter::HttpAutocannon,
         Adapter::HttpFortio,
+        Adapter::HttpBombardier,
     ];
 
     const LANGUAGES: [Adapter; 10] = [

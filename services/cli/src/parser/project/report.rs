@@ -220,6 +220,8 @@ pub enum CliReportAdapter {
     HttpAutocannon,
     /// 🌐 HTTP Fortio
     HttpFortio,
+    /// 🌐 HTTP bombardier
+    HttpBombardier,
     /// 🌐 HTTP k6
     HttpK6,
     /// 🌐 HTTP wrk

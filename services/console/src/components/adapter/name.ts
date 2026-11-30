@@ -55,6 +55,8 @@ export const adapterName = (adapter: Adapter): string => {
 			return "Vegeta";
 		case Adapter.HttpAutocannon:
 			return "autocannon";
+		case Adapter.HttpBombardier:
+			return "bombardier";
 		case Adapter.JavaJmh:
 			return "Java Microbenchmark Harness (JMH)";
 		case Adapter.CSharpDotNet:
@@ -137,6 +139,8 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} "echo 'GET http://localhost:8080/' | vegeta attack -duration=30s | vegeta report -type=json"`;
 		case Adapter.HttpAutocannon:
 			return `bencher run${host} "autocannon --json http://localhost:8080/"`;
+		case Adapter.HttpBombardier:
+			return `bencher run${host} "bombardier -c 10 -d 30s -l -p r -o json http://localhost:8080/"`;
 		case Adapter.JavaJmh:
 			return `bencher run${host} --file results.json "java -jar benchmarks.jar -rf json -rff results.json"`;
 		case Adapter.CSharpDotNet:
@@ -270,6 +274,8 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-http-autocannon";
 		case Adapter.HttpFortio:
 			return "-http-fortio";
+		case Adapter.HttpBombardier:
+			return "-http-bombardier";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:

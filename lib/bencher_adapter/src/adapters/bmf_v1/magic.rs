@@ -7,8 +7,9 @@ use crate::{
             dart::benchmark_harness::AdapterDartBenchmarkHarnessV1,
             go::bench::AdapterGoBenchV1,
             http::{
-                autocannon::AdapterHttpAutocannon, fortio::AdapterHttpFortio, k6::AdapterHttpK6,
-                oha::AdapterHttpOha, vegeta::AdapterHttpVegeta, wrk::AdapterHttpWrk,
+                autocannon::AdapterHttpAutocannon, bombardier::AdapterHttpBombardier,
+                fortio::AdapterHttpFortio, k6::AdapterHttpK6, oha::AdapterHttpOha,
+                vegeta::AdapterHttpVegeta, wrk::AdapterHttpWrk,
             },
             java::jmh::AdapterJavaJmhV1,
             js::{
@@ -65,6 +66,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterHttpVegeta::parse(input, settings))
             .or_else(|| AdapterHttpAutocannon::parse(input, settings))
             .or_else(|| AdapterHttpFortio::parse(input, settings))
+            .or_else(|| AdapterHttpBombardier::parse(input, settings))
     }
 }
 
@@ -82,7 +84,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 40] = [
+    const LEAVES: [Adapter; 41] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -123,11 +125,12 @@ mod test_magic_v1 {
         Adapter::HttpVegetaText,
         Adapter::HttpAutocannon,
         Adapter::HttpFortio,
+        Adapter::HttpBombardier,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 46] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 51] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -196,6 +199,14 @@ mod test_magic_v1 {
         ("http/fortio/concat.json", None),
         // Fortio's text and logs, on stderr beside its JSON.
         ("http/fortio/fast.stderr.txt", None),
+        // bombardier's text, which names no URL.
+        ("http/bombardier/bombardier_mixed.txt", None),
+        ("http/bombardier/fast_default.txt", None),
+        // 2 bombardier runs, one after the other.
+        ("http/bombardier/concat.json", None),
+        // bombardier's intro, and its progress bar, before its JSON.
+        ("http/bombardier/count_intro.json", None),
+        ("http/bombardier/default_print_json.stdout", None),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -316,6 +327,7 @@ mod test_magic_v1 {
             "dart/benchmark_harness" => return Some(Adapter::DartBenchmarkHarness),
             "http/autocannon" => return Some(Adapter::HttpAutocannon),
             "http/fortio" => return Some(Adapter::HttpFortio),
+            "http/bombardier" => return Some(Adapter::HttpBombardier),
             "java/jmh" => return Some(Adapter::JavaJmh),
             "js/benchmark" => return Some(Adapter::JsBenchmark),
             "js/deno" => return Some(Adapter::JsDeno),
