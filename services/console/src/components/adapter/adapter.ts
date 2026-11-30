@@ -71,6 +71,8 @@ export const adapterIcon = (adapter: Adapter) => {
 		case Adapter.HttpLocustCsv:
 		case Adapter.HttpLocustJson:
 			return PYTHON_ICON;
+		case Adapter.HttpJmeter:
+			return JAVA_ICON;
 		case Adapter.JavaJmh:
 			return JAVA_ICON;
 		case Adapter.CSharpDotNet:

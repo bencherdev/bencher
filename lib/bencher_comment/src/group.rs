@@ -478,6 +478,7 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
         Adapter::HttpLocust | Adapter::HttpLocustCsv | Adapter::HttpLocustJson => {
             ("HTTP Locust", "-http-locust")
         },
+        Adapter::HttpJmeter => ("HTTP JMeter", "-http-jmeter"),
     }
 }
 

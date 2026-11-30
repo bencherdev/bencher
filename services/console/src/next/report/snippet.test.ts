@@ -53,6 +53,7 @@ const CLI_ADAPTERS = new Set([
 	"http_autocannon",
 	"http_fortio",
 	"http_bombardier",
+	"http_jmeter",
 	"http_k6",
 	"http_wrk",
 	"http_oha",

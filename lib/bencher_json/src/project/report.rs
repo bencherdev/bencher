@@ -381,6 +381,7 @@ const HTTP_BOMBARDIER_INT: i32 = 127;
 const HTTP_LOCUST_INT: i32 = 129;
 const HTTP_LOCUST_CSV_INT: i32 = 1291;
 const HTTP_LOCUST_JSON_INT: i32 = 1292;
+const HTTP_JMETER_INT: i32 = 132;
 
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -462,6 +463,7 @@ pub enum Adapter {
     HttpLocust = HTTP_LOCUST_INT,
     HttpLocustCsv = HTTP_LOCUST_CSV_INT,
     HttpLocustJson = HTTP_LOCUST_JSON_INT,
+    HttpJmeter = HTTP_JMETER_INT,
 }
 
 impl Adapter {
@@ -538,7 +540,8 @@ impl Adapter {
             | Self::HttpBombardier
             | Self::HttpLocust
             | Self::HttpLocustCsv
-            | Self::HttpLocustJson => self,
+            | Self::HttpLocustJson
+            | Self::HttpJmeter => self,
         }
     }
 
@@ -637,6 +640,7 @@ impl fmt::Display for Adapter {
             Self::HttpLocust => write!(f, "http_locust"),
             Self::HttpLocustCsv => write!(f, "http_locust_csv"),
             Self::HttpLocustJson => write!(f, "http_locust_json"),
+            Self::HttpJmeter => write!(f, "http_jmeter"),
         }
     }
 }
@@ -647,7 +651,7 @@ mod adapter {
         Adapter, C_SHARP_DOT_NET_INT, C_SHARP_INT, CPP_CATCH2_INT, CPP_CATCH2_TEXT_INT,
         CPP_CATCH2_XML_INT, CPP_GOOGLE_INT, CPP_INT, DART_BENCHMARK_HARNESS_INT, DART_INT,
         GO_BENCH_INT, GO_BENCH_JSON_INT, GO_BENCH_TEXT_INT, GO_INT, HTTP_AUTOCANNON_INT,
-        HTTP_BOMBARDIER_INT, HTTP_FORTIO_INT, HTTP_K6_INT, HTTP_K6_JSON_INT,
+        HTTP_BOMBARDIER_INT, HTTP_FORTIO_INT, HTTP_JMETER_INT, HTTP_K6_INT, HTTP_K6_JSON_INT,
         HTTP_K6_JSON_SUMMARY_INT, HTTP_LOCUST_CSV_INT, HTTP_LOCUST_INT, HTTP_LOCUST_JSON_INT,
         HTTP_OHA_INT, HTTP_OHA_JSON_INT, HTTP_OHA_TEXT_INT, HTTP_VEGETA_INT, HTTP_VEGETA_JSON_INT,
         HTTP_VEGETA_TEXT_INT, HTTP_WRK_INT, JAVA_INT, JAVA_JMH_INT, JS_BENCHMARK_INT, JS_DENO_INT,
@@ -745,6 +749,7 @@ mod adapter {
                 Self::HttpLocust => HTTP_LOCUST_INT.to_sql(out),
                 Self::HttpLocustCsv => HTTP_LOCUST_CSV_INT.to_sql(out),
                 Self::HttpLocustJson => HTTP_LOCUST_JSON_INT.to_sql(out),
+                Self::HttpJmeter => HTTP_JMETER_INT.to_sql(out),
             }
         }
     }
@@ -824,6 +829,7 @@ mod adapter {
                 HTTP_LOCUST_INT => Ok(Self::HttpLocust),
                 HTTP_LOCUST_CSV_INT => Ok(Self::HttpLocustCsv),
                 HTTP_LOCUST_JSON_INT => Ok(Self::HttpLocustJson),
+                HTTP_JMETER_INT => Ok(Self::HttpJmeter),
                 value => Err(Box::new(AdapterError::Invalid(value))),
             }
         }
@@ -1448,7 +1454,7 @@ mod tests {
         assert_eq!(Iteration(7).to_string(), "7");
     }
 
-    const ADAPTERS: [Adapter; 68] = [
+    const ADAPTERS: [Adapter; 69] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -1517,6 +1523,7 @@ mod tests {
         Adapter::HttpLocust,
         Adapter::HttpLocustCsv,
         Adapter::HttpLocustJson,
+        Adapter::HttpJmeter,
     ];
 
     // A new variant fails to compile here until it joins `ADAPTERS` above.
@@ -1589,7 +1596,8 @@ mod tests {
             | Adapter::HttpBombardier
             | Adapter::HttpLocust
             | Adapter::HttpLocustCsv
-            | Adapter::HttpLocustJson => true,
+            | Adapter::HttpLocustJson
+            | Adapter::HttpJmeter => true,
         }
     }
 

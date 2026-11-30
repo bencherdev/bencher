@@ -8,8 +8,9 @@ use crate::{
             go::bench::AdapterGoBenchV1,
             http::{
                 autocannon::AdapterHttpAutocannon, bombardier::AdapterHttpBombardier,
-                fortio::AdapterHttpFortio, k6::AdapterHttpK6, locust::AdapterHttpLocust,
-                oha::AdapterHttpOha, vegeta::AdapterHttpVegeta, wrk::AdapterHttpWrk,
+                fortio::AdapterHttpFortio, jmeter::AdapterHttpJmeter, k6::AdapterHttpK6,
+                locust::AdapterHttpLocust, oha::AdapterHttpOha, vegeta::AdapterHttpVegeta,
+                wrk::AdapterHttpWrk,
             },
             java::jmh::AdapterJavaJmhV1,
             js::{
@@ -68,6 +69,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterHttpFortio::parse(input, settings))
             .or_else(|| AdapterHttpBombardier::parse(input, settings))
             .or_else(|| AdapterHttpLocust::parse(input, settings))
+            .or_else(|| AdapterHttpJmeter::parse(input, settings))
     }
 }
 
@@ -85,7 +87,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 43] = [
+    const LEAVES: [Adapter; 44] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -129,6 +131,7 @@ mod test_magic_v1 {
         Adapter::HttpBombardier,
         Adapter::HttpLocustCsv,
         Adapter::HttpLocustJson,
+        Adapter::HttpJmeter,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
@@ -342,6 +345,7 @@ mod test_magic_v1 {
             "http/autocannon" => return Some(Adapter::HttpAutocannon),
             "http/fortio" => return Some(Adapter::HttpFortio),
             "http/bombardier" => return Some(Adapter::HttpBombardier),
+            "http/jmeter" => return Some(Adapter::HttpJmeter),
             "java/jmh" => return Some(Adapter::JavaJmh),
             "js/benchmark" => return Some(Adapter::JsBenchmark),
             "js/deno" => return Some(Adapter::JsDeno),
