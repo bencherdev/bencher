@@ -42,6 +42,9 @@ export const adapterIcon = (adapter: Adapter) => {
 		case Adapter.CppCatch2:
 		case Adapter.CppCatch2Xml:
 		case Adapter.CppCatch2Text:
+		case Adapter.CppNanobench:
+		case Adapter.CppNanobenchJson:
+		case Adapter.CppNanobenchText:
 			return CPP_ICON;
 		case Adapter.DartBenchmarkHarness:
 			return DART_ICON;
