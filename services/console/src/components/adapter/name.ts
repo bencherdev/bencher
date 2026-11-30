@@ -43,6 +43,10 @@ export const adapterName = (adapter: Adapter): string => {
 			return "k6";
 		case Adapter.HttpWrk:
 			return "wrk";
+		case Adapter.HttpOha:
+		case Adapter.HttpOhaJson:
+		case Adapter.HttpOhaText:
+			return "oha";
 		case Adapter.JavaJmh:
 			return "Java Microbenchmark Harness (JMH)";
 		case Adapter.CSharpDotNet:
@@ -113,6 +117,10 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} --file summary.json "k6 run --quiet --new-machine-readable-summary --summary-export summary.json script.js"`;
 		case Adapter.HttpWrk:
 			return `bencher run${host} "wrk -t2 -c10 -d30s --latency http://localhost:8080/"`;
+		case Adapter.HttpOha:
+		case Adapter.HttpOhaJson:
+		case Adapter.HttpOhaText:
+			return `bencher run${host} "oha -z 30s --output-format json http://localhost:8080/"`;
 		case Adapter.JavaJmh:
 			return `bencher run${host} --file results.json "java -jar benchmarks.jar -rf json -rff results.json"`;
 		case Adapter.CSharpDotNet:
@@ -234,6 +242,10 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-http-k6";
 		case Adapter.HttpWrk:
 			return "-http-wrk";
+		case Adapter.HttpOha:
+		case Adapter.HttpOhaJson:
+		case Adapter.HttpOhaText:
+			return "-http-oha";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:

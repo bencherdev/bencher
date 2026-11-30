@@ -232,6 +232,7 @@ mod test_results_array {
             (Adapter::JsVitestV5, "js/vitest/v5_basic.json"),
             (Adapter::PythonAsvJson, "python/asv/kinds.json"),
             (Adapter::HttpWrk, "http/wrk/fast.txt"),
+            (Adapter::HttpOhaText, "http/oha/fast.txt"),
         ] {
             let results = std::fs::read_to_string(format!("./tool_output/{suffix}"))
                 .expect("Failed to read test file");

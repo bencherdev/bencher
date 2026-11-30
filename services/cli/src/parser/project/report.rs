@@ -220,6 +220,8 @@ pub enum CliReportAdapter {
     HttpK6,
     /// 🌐 HTTP wrk
     HttpWrk,
+    /// 🌐 HTTP oha
+    HttpOha,
     /// ☕️ Java JMH
     JavaJmh,
     /// 🕸 JavaScript Benchmark

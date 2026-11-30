@@ -52,6 +52,7 @@ const CLI_ADAPTERS = new Set([
 	"go_bench",
 	"http_k6",
 	"http_wrk",
+	"http_oha",
 	"java_jmh",
 	"js_benchmark",
 	"js_deno",
@@ -276,6 +277,8 @@ describe("thresholdSnippets", () => {
 			"iteration-throughput",
 			"check-ratio",
 			"check-passes",
+			"success-ratio",
+			"responses-2xx",
 		])("guards %s from below", (measure) => {
 			const fast = line({ threads: 1 }, { measure });
 			const { simple } = thresholdSnippets(PLACE, fast, [fast]);
@@ -332,5 +335,7 @@ describe("cliAdapter", () => {
 		expect(cliAdapter(Adapter.Python)).toBe("magic");
 		expect(cliAdapter(Adapter.HttpK6Json)).toBe("http_k6");
 		expect(cliAdapter(Adapter.HttpK6JsonSummary)).toBe("http_k6");
+		expect(cliAdapter(Adapter.HttpOhaJson)).toBe("http_oha");
+		expect(cliAdapter(Adapter.HttpOhaText)).toBe("http_oha");
 	});
 });
