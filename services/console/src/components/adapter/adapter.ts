@@ -17,6 +17,7 @@ const PYTHON_ICON = "devicon-python-plain";
 const RUBY_ICON = "devicon-ruby-plain";
 const RUST_ICON = "devicon-rust-plain";
 const SHELL_ICON = "devicon-bash-plain";
+const STORAGE_ICON = "devicon-linux-plain";
 
 export const adapterIcon = (adapter: Adapter) => {
 	switch (adapter) {
@@ -108,6 +109,10 @@ export const adapterIcon = (adapter: Adapter) => {
 		case Adapter.ShellHyperfineV1:
 		case Adapter.ShellHyperfineV2:
 			return SHELL_ICON;
+		case Adapter.StorageFio:
+		case Adapter.StorageFioJson:
+		case Adapter.StorageFioText:
+			return STORAGE_ICON;
 		default:
 			console.log(`Unsupported adapter: ${adapter}`);
 			return;

@@ -388,6 +388,9 @@ const HTTP_HEY_INT: i32 = 128;
 const GRPC_GHZ_INT: i32 = 131;
 const GRPC_GHZ_JSON_INT: i32 = 1311;
 const GRPC_GHZ_TEXT_INT: i32 = 1312;
+const STORAGE_FIO_INT: i32 = 151;
+const STORAGE_FIO_JSON_INT: i32 = 1511;
+const STORAGE_FIO_TEXT_INT: i32 = 1512;
 
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -476,6 +479,9 @@ pub enum Adapter {
     GrpcGhz = GRPC_GHZ_INT,
     GrpcGhzJson = GRPC_GHZ_JSON_INT,
     GrpcGhzText = GRPC_GHZ_TEXT_INT,
+    StorageFio = STORAGE_FIO_INT,
+    StorageFioJson = STORAGE_FIO_JSON_INT,
+    StorageFioText = STORAGE_FIO_TEXT_INT,
 }
 
 impl Adapter {
@@ -559,7 +565,10 @@ impl Adapter {
             | Self::HttpHey
             | Self::GrpcGhz
             | Self::GrpcGhzJson
-            | Self::GrpcGhzText => self,
+            | Self::GrpcGhzText
+            | Self::StorageFio
+            | Self::StorageFioJson
+            | Self::StorageFioText => self,
         }
     }
 
@@ -665,6 +674,9 @@ impl fmt::Display for Adapter {
             Self::GrpcGhz => write!(f, "grpc_ghz"),
             Self::GrpcGhzJson => write!(f, "grpc_ghz_json"),
             Self::GrpcGhzText => write!(f, "grpc_ghz_text"),
+            Self::StorageFio => write!(f, "storage_fio"),
+            Self::StorageFioJson => write!(f, "storage_fio_json"),
+            Self::StorageFioText => write!(f, "storage_fio_text"),
         }
     }
 }
@@ -688,6 +700,7 @@ mod adapter {
         RUST_CRITERION_JSON_INT, RUST_CRITERION_TEXT_INT, RUST_DIVAN_INT, RUST_GUNGRAUN_INT,
         RUST_GUNGRAUN_JSON_INT, RUST_GUNGRAUN_STDOUT_INT, RUST_IAI_INT, RUST_INT,
         SHELL_HYPERFINE_INT, SHELL_HYPERFINE_V1_INT, SHELL_HYPERFINE_V2_INT, SHELL_INT,
+        STORAGE_FIO_INT, STORAGE_FIO_JSON_INT, STORAGE_FIO_TEXT_INT,
     };
 
     #[derive(Debug, thiserror::Error)]
@@ -781,6 +794,9 @@ mod adapter {
                 Self::GrpcGhz => GRPC_GHZ_INT.to_sql(out),
                 Self::GrpcGhzJson => GRPC_GHZ_JSON_INT.to_sql(out),
                 Self::GrpcGhzText => GRPC_GHZ_TEXT_INT.to_sql(out),
+                Self::StorageFio => STORAGE_FIO_INT.to_sql(out),
+                Self::StorageFioJson => STORAGE_FIO_JSON_INT.to_sql(out),
+                Self::StorageFioText => STORAGE_FIO_TEXT_INT.to_sql(out),
             }
         }
     }
@@ -867,6 +883,9 @@ mod adapter {
                 GRPC_GHZ_INT => Ok(Self::GrpcGhz),
                 GRPC_GHZ_JSON_INT => Ok(Self::GrpcGhzJson),
                 GRPC_GHZ_TEXT_INT => Ok(Self::GrpcGhzText),
+                STORAGE_FIO_INT => Ok(Self::StorageFio),
+                STORAGE_FIO_JSON_INT => Ok(Self::StorageFioJson),
+                STORAGE_FIO_TEXT_INT => Ok(Self::StorageFioText),
                 value => Err(Box::new(AdapterError::Invalid(value))),
             }
         }
@@ -1491,7 +1510,7 @@ mod tests {
         assert_eq!(Iteration(7).to_string(), "7");
     }
 
-    const ADAPTERS: [Adapter; 75] = [
+    const ADAPTERS: [Adapter; 78] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -1567,6 +1586,9 @@ mod tests {
         Adapter::GrpcGhz,
         Adapter::GrpcGhzJson,
         Adapter::GrpcGhzText,
+        Adapter::StorageFio,
+        Adapter::StorageFioJson,
+        Adapter::StorageFioText,
     ];
 
     // A new variant fails to compile here until it joins `ADAPTERS` above.
@@ -1646,7 +1668,10 @@ mod tests {
             | Adapter::HttpHey
             | Adapter::GrpcGhz
             | Adapter::GrpcGhzJson
-            | Adapter::GrpcGhzText => true,
+            | Adapter::GrpcGhzText
+            | Adapter::StorageFio
+            | Adapter::StorageFioJson
+            | Adapter::StorageFioText => true,
         }
     }
 

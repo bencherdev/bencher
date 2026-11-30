@@ -12397,7 +12397,10 @@
           "http_hey",
           "grpc_ghz",
           "grpc_ghz_json",
-          "grpc_ghz_text"
+          "grpc_ghz_text",
+          "storage_fio",
+          "storage_fio_json",
+          "storage_fio_text"
         ]
       },
       "AlertStatus": {

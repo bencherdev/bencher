@@ -840,6 +840,9 @@ export enum Adapter {
 	GrpcGhz = "grpc_ghz",
 	GrpcGhzJson = "grpc_ghz_json",
 	GrpcGhzText = "grpc_ghz_text",
+	StorageFio = "storage_fio",
+	StorageFioJson = "storage_fio_json",
+	StorageFioText = "storage_fio_text",
 }
 
 /** A report, with what a link to it shows: the report that raised an alert. */
