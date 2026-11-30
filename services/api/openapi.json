@@ -12381,7 +12381,10 @@
           "http_wrk",
           "http_oha",
           "http_oha_json",
-          "http_oha_text"
+          "http_oha_text",
+          "http_vegeta",
+          "http_vegeta_json",
+          "http_vegeta_text"
         ]
       },
       "AlertStatus": {

@@ -4,4 +4,7 @@ pub mod k6_json_summary;
 pub mod oha;
 pub mod oha_json;
 pub mod oha_text;
+pub mod vegeta;
+pub mod vegeta_json;
+pub mod vegeta_text;
 pub mod wrk;

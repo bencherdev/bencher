@@ -469,6 +469,9 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
         },
         Adapter::HttpWrk => ("HTTP wrk", "-http-wrk"),
         Adapter::HttpOha | Adapter::HttpOhaJson | Adapter::HttpOhaText => ("HTTP oha", "-http-oha"),
+        Adapter::HttpVegeta | Adapter::HttpVegetaJson | Adapter::HttpVegetaText => {
+            ("HTTP Vegeta", "-http-vegeta")
+        },
     }
 }
 
