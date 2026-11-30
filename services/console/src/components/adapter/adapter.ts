@@ -51,6 +51,8 @@ export const adapterIcon = (adapter: Adapter) => {
 		case Adapter.HttpK6Json:
 		case Adapter.HttpK6JsonSummary:
 			return K6_ICON;
+		case Adapter.HttpWrk:
+			return SHELL_ICON;
 		case Adapter.JavaJmh:
 			return JAVA_ICON;
 		case Adapter.CSharpDotNet:
