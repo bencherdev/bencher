@@ -248,6 +248,58 @@ async fn projects_create_duplicate_slug() {
     assert_eq!(resp.status(), StatusCode::CONFLICT);
 }
 
+// POST /v0/organizations/{organization}/projects - projects of the same name in different
+// organizations each get their own slug: the plain slug, then the hash of the name, then random
+#[tokio::test]
+async fn projects_create_same_name_in_each_org() {
+    let server = TestServer::new().await;
+    let user = server.signup("Test User", "projsamename@example.com").await;
+
+    let mut slugs = Vec::new();
+    for org_name in [
+        "Same Name Org One",
+        "Same Name Org Two",
+        "Same Name Org Three",
+    ] {
+        let org = server.create_org(&user, org_name).await;
+        let org_slug: &str = org.slug.as_ref();
+        let resp = server
+            .client
+            .post(server.api_url(&format!("/v0/organizations/{}/projects", org_slug)))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .json(&serde_json::json!({ "name": "Same Name Project" }))
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::CREATED, "{org_name}");
+        let project: JsonProject = resp.json().await.expect("Failed to parse response");
+        let slug: &str = project.slug.as_ref();
+        slugs.push(slug.to_owned());
+    }
+
+    assert_eq!(
+        slugs.iter().take(2).map(String::as_str).collect::<Vec<_>>(),
+        ["same-name-project", "same-name-project-kux27wqe"]
+    );
+    for slug in slugs.iter().skip(1) {
+        let suffix = slug
+            .strip_prefix("same-name-project-")
+            .unwrap_or_else(|| panic!("{slug}"));
+        assert_eq!(suffix.len(), 8, "{slug}");
+        assert!(
+            suffix
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase()),
+            "{slug}"
+        );
+    }
+    let unique: std::collections::HashSet<&String> = slugs.iter().collect();
+    assert_eq!(unique.len(), slugs.len(), "{slugs:?}");
+}
+
 // POST /v0/organizations/{organization}/projects - a paid organization past its daily
 // metrics limit can still create a private project
 #[cfg(feature = "plus")]

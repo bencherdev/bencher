@@ -8,8 +8,8 @@ use bencher_adapter::{
     },
 };
 use bencher_json::{
-    BenchmarkName, BenchmarkNameId, BmfVersion, DateTime, MeasureNameId, MetricName, ParameterSet,
-    ResourceName, Slug,
+    BenchmarkName, BenchmarkNameId, BmfVersion, DateTime, MeasureNameId, MetricName, NameId,
+    ParameterSet, ResourceName, Slug,
     project::report::{
         Adapter, Iteration, JsonAverage, JsonReportSettings, MeasureFilter, ParseOutcome,
         ReportWarningResource,
@@ -29,7 +29,7 @@ use crate::model::{
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{bad_request_error, issue_error, past_the_ceiling},
+    error::{bad_request_error, is_not_found, issue_error, past_the_ceiling},
     model::project::{
         ProjectId,
         benchmark::{BenchmarkId, QueryBenchmark},
@@ -158,7 +158,7 @@ impl ReportResults {
         }
 
         if let Some(measures) = &settings.measures {
-            self.keep_measures(context, measures, &mut results_array)
+            self.keep_measures(log, context, measures, &mut results_array)
                 .await?;
         }
 
@@ -454,9 +454,11 @@ impl ReportResults {
         }))
     }
 
-    /// Drop every measure the report does not keep, before anything is stored.
+    /// Resolve each listed measure as a report resolves any measure, creating it if needed, then
+    /// drop every result measure that is not one of them, before any metric is stored.
     async fn keep_measures(
-        &self,
+        &mut self,
+        log: &Logger,
         context: &ApiContext,
         measures: &MeasureFilter,
         results_array: &mut AdapterResultsArray,
@@ -464,24 +466,47 @@ impl ReportResults {
         if measures.measures().is_empty() {
             return Ok(());
         }
-        let kept = kept_measures(
-            auth_conn!(context),
-            self.project_id,
-            measures,
-            results_array,
-        )
-        .map_err(|e| {
-            issue_error(
-                "Failed to resolve the kept measures",
-                &format!(
-                    "Failed to resolve the measures that report ({}) keeps:",
-                    self.report_id
-                ),
-                e,
-            )
-        })?;
+        let mut listed = HashSet::with_capacity(measures.measures().len());
+        // A listed measure the creation ceiling refused stays, so its results warn of the skip.
+        let mut kept = HashSet::new();
+        for measure in measures.measures() {
+            let measure_id = if let NameId::Uuid(_) = measure {
+                self.held_measure(context, measure).await?
+            } else {
+                let units = results_array
+                    .inner
+                    .iter()
+                    .find_map(|results| results.units.get(measure));
+                let measure_id = self
+                    .measure_id(log, context, measure.clone(), units)
+                    .await?;
+                if measure_id.is_none() {
+                    kept.insert(measure.clone());
+                }
+                measure_id
+            };
+            listed.extend(measure_id);
+        }
+        for measure in results_array.measures() {
+            if let Some(measure_id) = self.held_measure(context, measure).await?
+                && listed.contains(&measure_id)
+            {
+                kept.insert(measure.clone());
+            }
+        }
         results_array.retain_measures(|measure| kept.contains(measure));
         Ok(())
+    }
+
+    /// The measure the project holds by `measure`, found without creating it.
+    async fn held_measure(
+        &self,
+        context: &ApiContext,
+        measure: &MeasureNameId,
+    ) -> Result<Option<MeasureId>, HttpError> {
+        QueryMeasure::from_name_id(auth_conn!(context), self.project_id, measure)
+            .map(|measure| Some(measure.id))
+            .or_else(|e| if is_not_found(&e) { Ok(None) } else { Err(e) })
     }
 
     async fn benchmark_id(
@@ -557,31 +582,6 @@ fn adapter_settings_at(
         return AdapterSettings::new(None, bmf_version);
     }
     AdapterSettings::new(average, bmf_version)
-}
-
-/// The measures of the results that a listed measure names, matched by what each resolves to
-/// in the project, so a name and a slug of one measure match.
-fn kept_measures(
-    conn: &mut DbConnection,
-    project_id: ProjectId,
-    measures: &MeasureFilter,
-    results_array: &AdapterResultsArray,
-) -> diesel::QueryResult<HashSet<MeasureNameId>> {
-    let mut listed = HashSet::with_capacity(measures.measures().len());
-    for measure in measures.measures() {
-        if let Some(identity) = QueryMeasure::identity(conn, project_id, measure)? {
-            listed.insert(identity);
-        }
-    }
-    let mut kept = HashSet::new();
-    for measure in results_array.measures() {
-        if let Some(identity) = QueryMeasure::identity(conn, project_id, measure)?
-            && listed.contains(&identity)
-        {
-            kept.insert(measure.clone());
-        }
-    }
-    Ok(kept)
 }
 
 /// How a report's results parsed, as the report records it.

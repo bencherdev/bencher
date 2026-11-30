@@ -95,7 +95,8 @@ const organization = () => page.getByRole("combobox", { name: "Organization" });
 describe("the form", () => {
 	// Kills a slug preview by any rule but the API's own: a name it
 	// transliterates, folds, or names by its symbols shows an empty or a
-	// different slug, and one it gives a random slug shows a made-up one.
+	// different slug, and one too long for a plain slug, or with none, shows
+	// a slug cut short instead of one that ends in the hash of the name.
 	test("previews the slug the API makes from any name", async () => {
 		open();
 		const slug = () =>
@@ -107,7 +108,12 @@ describe("the form", () => {
 			["§ fund", "ss-fund"],
 			["€ fund", "eur-fund"],
 			["👩‍💻 Dev", "woman-computer-dev"],
-			["!!!", ""],
+			[
+				"性能测试性能测试性能测试性能测试性能测试",
+				"xing-neng-ce-shi-xing-neng-ce-shi-xing-neng-ce-shi-xing-ur0s57rc",
+			],
+			["!!!", "v9pa6j4m"],
+			[" !!! ", "v9pa6j4m"],
 		] as const) {
 			await textbox("Name").fill(name);
 			await expect.poll(slug).toBe(made);

@@ -244,7 +244,8 @@ pub struct JsonReportSettings {
     pub fold: Option<JsonFold>,
     /// The measures to keep from the results, by UUID, slug, or name.
     /// Every other measure is dropped before anything is stored.
-    /// A listed measure that the results do not contain is ignored.
+    /// A listed name or slug that the project does not hold is created, and a listed UUID it
+    /// does not hold is ignored.
     /// Only the first 64 listed are kept, and the report warns of the rest.
     /// If not set, or set to an empty list, every measure is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
