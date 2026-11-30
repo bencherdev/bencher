@@ -140,7 +140,8 @@ pub(crate) fn v0_parser(adapter: Adapter) -> Option<V0Parser> {
         | Adapter::HttpLocustJson
         | Adapter::HttpJmeter
         | Adapter::HttpArtillery
-        | Adapter::HttpGatling => return None,
+        | Adapter::HttpGatling
+        | Adapter::HttpHey => return None,
         Adapter::RustIai => AdapterRustIai::parse,
         Adapter::RustGungraun => AdapterRustGungraun::parse,
         Adapter::RustGungraunStdout => AdapterRustGungraunStdout::parse,

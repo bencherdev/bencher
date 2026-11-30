@@ -9,9 +9,9 @@ use crate::{
             http::{
                 artillery::AdapterHttpArtillery, autocannon::AdapterHttpAutocannon,
                 bombardier::AdapterHttpBombardier, fortio::AdapterHttpFortio,
-                gatling::AdapterHttpGatling, jmeter::AdapterHttpJmeter, k6::AdapterHttpK6,
-                locust::AdapterHttpLocust, oha::AdapterHttpOha, vegeta::AdapterHttpVegeta,
-                wrk::AdapterHttpWrk,
+                gatling::AdapterHttpGatling, hey::AdapterHttpHey, jmeter::AdapterHttpJmeter,
+                k6::AdapterHttpK6, locust::AdapterHttpLocust, oha::AdapterHttpOha,
+                vegeta::AdapterHttpVegeta, wrk::AdapterHttpWrk,
             },
             java::jmh::AdapterJavaJmhV1,
             js::{
@@ -73,6 +73,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterHttpJmeter::parse(input, settings))
             .or_else(|| AdapterHttpArtillery::parse(input, settings))
             .or_else(|| AdapterHttpGatling::parse(input, settings))
+            .or_else(|| AdapterHttpHey::parse(input, settings))
     }
 }
 
@@ -90,7 +91,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 46] = [
+    const LEAVES: [Adapter; 47] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -137,11 +138,12 @@ mod test_magic_v1 {
         Adapter::HttpJmeter,
         Adapter::HttpArtillery,
         Adapter::HttpGatling,
+        Adapter::HttpHey,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 70] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 58] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -170,19 +172,7 @@ mod test_magic_v1 {
         // autocannon's text, whose first line is wrk's.
         ("http/autocannon/mixed_text_9_0_0.txt", None),
         ("http/autocannon/slow_latency_codes.txt", None),
-        // hey's and ghz's text, whose first line is oha's.
-        ("http/hey/concat.txt", None),
-        ("http/hey/drop.txt", None),
-        ("http/hey/duration_rate.txt", None),
-        ("http/hey/error.txt", None),
-        ("http/hey/fast.txt", None),
-        ("http/hey/h2_tls_unverified.txt", None),
-        ("http/hey/hey_mixed.txt", None),
-        ("http/hey/long_mixed.txt", None),
-        ("http/hey/mixed_timeout.txt", None),
-        ("http/hey/post.txt", None),
-        ("http/hey/refused.txt", None),
-        ("http/hey/slow.txt", None),
+        // ghz's text, whose first line is oha's.
         ("http/ghz/concat_summary.txt", None),
         ("http/ghz/ghz.txt", None),
         ("http/ghz/mixed_timeout_summary.txt", None),
@@ -371,6 +361,7 @@ mod test_magic_v1 {
             "http/jmeter" => return Some(Adapter::HttpJmeter),
             "http/artillery" => return Some(Adapter::HttpArtillery),
             "http/gatling" => return Some(Adapter::HttpGatling),
+            "http/hey" => return Some(Adapter::HttpHey),
             "java/jmh" => return Some(Adapter::JavaJmh),
             "js/benchmark" => return Some(Adapter::JsBenchmark),
             "js/deno" => return Some(Adapter::JsDeno),

@@ -384,6 +384,7 @@ const HTTP_LOCUST_JSON_INT: i32 = 1292;
 const HTTP_JMETER_INT: i32 = 132;
 const HTTP_ARTILLERY_INT: i32 = 133;
 const HTTP_GATLING_INT: i32 = 134;
+const HTTP_HEY_INT: i32 = 128;
 
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -468,6 +469,7 @@ pub enum Adapter {
     HttpJmeter = HTTP_JMETER_INT,
     HttpArtillery = HTTP_ARTILLERY_INT,
     HttpGatling = HTTP_GATLING_INT,
+    HttpHey = HTTP_HEY_INT,
 }
 
 impl Adapter {
@@ -547,7 +549,8 @@ impl Adapter {
             | Self::HttpLocustJson
             | Self::HttpJmeter
             | Self::HttpArtillery
-            | Self::HttpGatling => self,
+            | Self::HttpGatling
+            | Self::HttpHey => self,
         }
     }
 
@@ -649,6 +652,7 @@ impl fmt::Display for Adapter {
             Self::HttpJmeter => write!(f, "http_jmeter"),
             Self::HttpArtillery => write!(f, "http_artillery"),
             Self::HttpGatling => write!(f, "http_gatling"),
+            Self::HttpHey => write!(f, "http_hey"),
         }
     }
 }
@@ -659,7 +663,7 @@ mod adapter {
         Adapter, C_SHARP_DOT_NET_INT, C_SHARP_INT, CPP_CATCH2_INT, CPP_CATCH2_TEXT_INT,
         CPP_CATCH2_XML_INT, CPP_GOOGLE_INT, CPP_INT, DART_BENCHMARK_HARNESS_INT, DART_INT,
         GO_BENCH_INT, GO_BENCH_JSON_INT, GO_BENCH_TEXT_INT, GO_INT, HTTP_ARTILLERY_INT,
-        HTTP_AUTOCANNON_INT, HTTP_BOMBARDIER_INT, HTTP_FORTIO_INT, HTTP_GATLING_INT,
+        HTTP_AUTOCANNON_INT, HTTP_BOMBARDIER_INT, HTTP_FORTIO_INT, HTTP_GATLING_INT, HTTP_HEY_INT,
         HTTP_JMETER_INT, HTTP_K6_INT, HTTP_K6_JSON_INT, HTTP_K6_JSON_SUMMARY_INT,
         HTTP_LOCUST_CSV_INT, HTTP_LOCUST_INT, HTTP_LOCUST_JSON_INT, HTTP_OHA_INT,
         HTTP_OHA_JSON_INT, HTTP_OHA_TEXT_INT, HTTP_VEGETA_INT, HTTP_VEGETA_JSON_INT,
@@ -761,6 +765,7 @@ mod adapter {
                 Self::HttpJmeter => HTTP_JMETER_INT.to_sql(out),
                 Self::HttpArtillery => HTTP_ARTILLERY_INT.to_sql(out),
                 Self::HttpGatling => HTTP_GATLING_INT.to_sql(out),
+                Self::HttpHey => HTTP_HEY_INT.to_sql(out),
             }
         }
     }
@@ -843,6 +848,7 @@ mod adapter {
                 HTTP_JMETER_INT => Ok(Self::HttpJmeter),
                 HTTP_ARTILLERY_INT => Ok(Self::HttpArtillery),
                 HTTP_GATLING_INT => Ok(Self::HttpGatling),
+                HTTP_HEY_INT => Ok(Self::HttpHey),
                 value => Err(Box::new(AdapterError::Invalid(value))),
             }
         }
@@ -1467,7 +1473,7 @@ mod tests {
         assert_eq!(Iteration(7).to_string(), "7");
     }
 
-    const ADAPTERS: [Adapter; 71] = [
+    const ADAPTERS: [Adapter; 72] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -1539,6 +1545,7 @@ mod tests {
         Adapter::HttpJmeter,
         Adapter::HttpArtillery,
         Adapter::HttpGatling,
+        Adapter::HttpHey,
     ];
 
     // A new variant fails to compile here until it joins `ADAPTERS` above.
@@ -1614,7 +1621,8 @@ mod tests {
             | Adapter::HttpLocustJson
             | Adapter::HttpJmeter
             | Adapter::HttpArtillery
-            | Adapter::HttpGatling => true,
+            | Adapter::HttpGatling
+            | Adapter::HttpHey => true,
         }
     }
 
