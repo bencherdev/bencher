@@ -260,6 +260,8 @@ pub enum CliReportAdapter {
     JsReassure,
     /// 🕸 JavaScript Vitest
     JsVitest,
+    /// 🟣 Kotlin kotlinx-benchmark
+    KotlinKotlinx,
     /// 🐍 Python ASV
     PythonAsv,
     /// 🐍 Python Pytest

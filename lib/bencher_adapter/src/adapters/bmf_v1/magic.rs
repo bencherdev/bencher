@@ -23,6 +23,7 @@ use crate::{
                 reassure::AdapterJsReassure, time::AdapterJsTimeV1, tinybench::AdapterJsTinybench,
                 vitest::AdapterJsVitestV1,
             },
+            kotlin::kotlinx::AdapterKotlinKotlinx,
             network::iperf3::AdapterNetworkIperf3,
             python::{
                 asv::AdapterPythonAsvV1, pyperf::AdapterPythonPyperf, pytest::AdapterPythonPytestV1,
@@ -92,6 +93,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterPythonPyperf::parse(input, settings))
             .or_else(|| AdapterJsReassure::parse(input, settings))
             .or_else(|| AdapterSwiftBenchmark::parse(input, settings))
+            .or_else(|| AdapterKotlinKotlinx::parse(input, settings))
     }
 }
 
@@ -109,7 +111,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 58] = [
+    const LEAVES: [Adapter; 59] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -168,11 +170,12 @@ mod test_magic_v1 {
         Adapter::JsReassure,
         Adapter::SwiftBenchmarkInflux,
         Adapter::SwiftBenchmarkText,
+        Adapter::KotlinKotlinx,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 105] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 106] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -322,9 +325,6 @@ mod test_magic_v1 {
         ("js/reassure/long_stdout.txt", None),
         ("js/reassure/names_stdout.txt", None),
         ("js/reassure/v0_9_0_stdout.txt", None),
-        ("kotlin/kotlinx/csv_linuxX64.csv", None),
-        ("kotlin/kotlinx/text_js.txt", None),
-        ("kotlin/kotlinx/text_linuxX64.txt", None),
         ("php/phpbench/fail_stdout.txt", None),
         ("php/phpbench/kde_tie.txt", None),
         ("python/pyperf/compare.txt", None),
@@ -333,6 +333,12 @@ mod test_magic_v1 {
         ("python/pyperf/stats_suite.txt", None),
         ("python/pyperf/stdout_command.txt", None),
         ("python/pyperf/stdout_fast.txt", None),
+        // kotlinx-benchmark's CSV and text formats have no leaf.
+        ("kotlin/kotlinx/csv_linuxX64.csv", None),
+        ("kotlin/kotlinx/text_js.txt", None),
+        ("kotlin/kotlinx/text_linuxX64.txt", None),
+        // Swift package-benchmark's JMH export, which `java_jmh` refuses.
+        ("swift/benchmark/jmh_insert.json", None),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -465,6 +471,7 @@ mod test_magic_v1 {
             "js/reassure" => return Some(Adapter::JsReassure),
             "js/time" => return Some(Adapter::JsTime),
             "js/tinybench" => return Some(Adapter::JsTinybench),
+            "kotlin/kotlinx" => return Some(Adapter::KotlinKotlinx),
             "python/pytest" => return Some(Adapter::PythonPytest),
             "python/pyperf" => return Some(Adapter::PythonPyperf),
             "ruby/benchmark" => return Some(Adapter::RubyBenchmark),

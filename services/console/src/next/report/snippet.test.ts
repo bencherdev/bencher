@@ -72,6 +72,7 @@ const CLI_ADAPTERS = new Set([
 	"js_time",
 	"js_tinybench",
 	"js_vitest",
+	"kotlin_kotlinx",
 	"python_asv",
 	"python_pyperf",
 	"python_pytest",

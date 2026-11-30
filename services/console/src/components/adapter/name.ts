@@ -97,6 +97,8 @@ export const adapterName = (adapter: Adapter): string => {
 			return "tinybench";
 		case Adapter.JsReassure:
 			return "Reassure";
+		case Adapter.KotlinKotlinx:
+			return "kotlinx-benchmark";
 		case Adapter.PythonAsv:
 		case Adapter.PythonAsvJson:
 		case Adapter.PythonAsvText:
@@ -215,6 +217,8 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} "node benchmarks.js"`;
 		case Adapter.JsReassure:
 			return `bencher run${host} --file .reassure/current.perf "npx reassure"`;
+		case Adapter.KotlinKotlinx:
+			return `bencher run${host} --file results.json "rm -rf build/reports/benchmarks && ./gradlew jsBenchmark && cp build/reports/benchmarks/main/*/js.json results.json"`;
 		case Adapter.PythonAsv:
 		case Adapter.PythonAsvJson:
 		case Adapter.PythonAsvText:
@@ -378,6 +382,8 @@ const adapterFragment = (adapter: Adapter) => {
 		case Adapter.SwiftBenchmarkInflux:
 		case Adapter.SwiftBenchmarkText:
 			return "-swift-package-benchmark";
+		case Adapter.KotlinKotlinx:
+			return "-kotlin-kotlinx-benchmark";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:

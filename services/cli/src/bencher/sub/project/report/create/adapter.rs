@@ -36,6 +36,7 @@ impl From<CliReportAdapter> for Adapter {
             CliReportAdapter::JsTinybench => Self::JsTinybench,
             CliReportAdapter::JsReassure => Self::JsReassure,
             CliReportAdapter::JsVitest => Self::JsVitest,
+            CliReportAdapter::KotlinKotlinx => Self::KotlinKotlinx,
             CliReportAdapter::PythonAsv => Self::PythonAsv,
             CliReportAdapter::PythonPytest => Self::PythonPytest,
             CliReportAdapter::PythonPyperf => Self::PythonPyperf,
