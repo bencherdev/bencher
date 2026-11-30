@@ -101,6 +101,8 @@ export const adapterName = (adapter: Adapter): string => {
 			return "airspeed velocity";
 		case Adapter.PythonPytest:
 			return "pytest-benchmark";
+		case Adapter.PythonPyperf:
+			return "pyperf";
 		case Adapter.RubyBenchmark:
 			return "Benchmark";
 		case Adapter.RubyBenchmarkIps:
@@ -211,6 +213,8 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} "asv run"`;
 		case Adapter.PythonPytest:
 			return `bencher run${host} --file results.json "pytest --benchmark-max-time 0.02 --benchmark-json results.json benchmarks.py"`;
+		case Adapter.PythonPyperf:
+			return `bencher run${host} --file results.json "python benchmarks.py -o results.json"`;
 		case Adapter.RubyBenchmark:
 			return `bencher run${host} "ruby benchmarks.rb"`;
 		case Adapter.RubyBenchmarkIps:
@@ -302,6 +306,8 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-python-asv";
 		case Adapter.PythonPytest:
 			return "-python-pytest";
+		case Adapter.PythonPyperf:
+			return "-python-pyperf";
 		case Adapter.RubyBenchmark:
 			return "%EF%B8%8F-ruby-benchmark";
 		case Adapter.RubyBenchmarkIps:

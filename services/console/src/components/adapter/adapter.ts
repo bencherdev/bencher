@@ -105,6 +105,7 @@ export const adapterIcon = (adapter: Adapter) => {
 		case Adapter.PythonAsvJson:
 		case Adapter.PythonAsvText:
 		case Adapter.PythonPytest:
+		case Adapter.PythonPyperf:
 			return PYTHON_ICON;
 		case Adapter.RubyBenchmark:
 		case Adapter.RubyBenchmarkIps:

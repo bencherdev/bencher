@@ -23,7 +23,9 @@ use crate::{
                 time::AdapterJsTimeV1, tinybench::AdapterJsTinybench, vitest::AdapterJsVitestV1,
             },
             network::iperf3::AdapterNetworkIperf3,
-            python::{asv::AdapterPythonAsvV1, pytest::AdapterPythonPytestV1},
+            python::{
+                asv::AdapterPythonAsvV1, pyperf::AdapterPythonPyperf, pytest::AdapterPythonPytestV1,
+            },
             ruby::{benchmark::AdapterRubyBenchmarkV1, benchmark_ips::AdapterRubyBenchmarkIps},
             rust::{
                 bench::AdapterRustBenchV1, criterion::AdapterRustCriterionV1,
@@ -85,6 +87,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterStorageFio::parse(input, settings))
             .or_else(|| AdapterNetworkIperf3::parse(input, settings))
             .or_else(|| AdapterCppNanobench::parse(input, settings))
+            .or_else(|| AdapterPythonPyperf::parse(input, settings))
     }
 }
 
@@ -102,7 +105,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 54] = [
+    const LEAVES: [Adapter; 55] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -157,6 +160,7 @@ mod test_magic_v1 {
         Adapter::NetworkIperf3,
         Adapter::CppNanobenchJson,
         Adapter::CppNanobenchText,
+        Adapter::PythonPyperf,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
@@ -265,9 +269,8 @@ mod test_magic_v1 {
         ("storage/fio/randrw_terse.txt", None),
         // Several nanobench renders, one after another, which make no one JSON document.
         ("cpp/nanobench/json_4_6_0_concatenated.txt", None),
-        // nanobench's CSV and pyperf templates, and Bitcoin Core's own CSV, which no leaf reads.
+        // nanobench's CSV template, and Bitcoin Core's own CSV, which no leaf reads.
         ("cpp/nanobench/csv.csv", None),
-        ("cpp/nanobench/pyperf_template.json", None),
         ("cpp/nanobench/bitcoin.csv", None),
         // Bitcoin Core's sanity check, which prints no table.
         ("cpp/nanobench/bitcoin_sanity_stdout.txt", None),
@@ -278,6 +281,11 @@ mod test_magic_v1 {
         ("python/pyperf/compare_table.txt", None),
         ("swift/benchmark/markdown.md", None),
         ("swift/benchmark/markdown_alpha.md", None),
+        // nanobench's pyperf template writes pyperf's own format.
+        (
+            "cpp/nanobench/pyperf_template.json",
+            Some(Adapter::PythonPyperf),
+        ),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -410,6 +418,7 @@ mod test_magic_v1 {
             "js/time" => return Some(Adapter::JsTime),
             "js/tinybench" => return Some(Adapter::JsTinybench),
             "python/pytest" => return Some(Adapter::PythonPytest),
+            "python/pyperf" => return Some(Adapter::PythonPyperf),
             "ruby/benchmark" => return Some(Adapter::RubyBenchmark),
             "ruby/benchmark_ips" => return Some(Adapter::RubyBenchmarkIps),
             "rust/iai" => return Some(Adapter::RustIai),
