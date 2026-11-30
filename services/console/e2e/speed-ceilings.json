@@ -8,7 +8,7 @@
 		"stylesheets": 1,
 		"cssBytes": 20019,
 		"deferredJsBytes": 112880,
-		"htmlBytes": 2679,
+		"htmlBytes": 2477,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -18,7 +18,7 @@
 		"cls": 0,
 		"jsBytes": 43768,
 		"stylesheets": 1,
-		"htmlBytes": 2678,
+		"htmlBytes": 2477,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -35,7 +35,7 @@
 		"jsBytes": 60277,
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
-		"htmlBytes": 2777,
+		"htmlBytes": 2577,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -72,7 +72,7 @@
 		"jsBytes": 59984,
 		"deferredJsBytes": 132786,
 		"stylesheets": 1,
-		"htmlBytes": 2815,
+		"htmlBytes": 2612,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -135,7 +135,7 @@
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1970,
+		"htmlBytes": 1771,
 		"inlineScriptBytes": 942,
 		"lateModules": 0
 	},
@@ -153,7 +153,7 @@
 		"jsBytes": 63549,
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
-		"htmlBytes": 2792,
+		"htmlBytes": 2591,
 		"lateModules": 0
 	},
 	"branchColdLoad": {
@@ -164,7 +164,7 @@
 		"jsBytes": 63549,
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
-		"htmlBytes": 2792,
+		"htmlBytes": 2591,
 		"lateModules": 0
 	},
 	"reportColdLoad": {
@@ -175,7 +175,7 @@
 		"jsBytes": 76865,
 		"deferredJsBytes": 117952,
 		"stylesheets": 1,
-		"htmlBytes": 2861,
+		"htmlBytes": 2661,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -199,7 +199,7 @@
 		"jsBytes": 59941,
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
-		"htmlBytes": 2779,
+		"htmlBytes": 2578,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -211,7 +211,7 @@
 		"jsBytes": 82159,
 		"deferredJsBytes": 117931,
 		"stylesheets": 1,
-		"htmlBytes": 2879,
+		"htmlBytes": 2681,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -222,7 +222,7 @@
 		"cls": 0.00025,
 		"jsBytes": 119187,
 		"deferredJsBytes": 112880,
-		"htmlBytes": 2943,
+		"htmlBytes": 2744,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -258,7 +258,7 @@
 		"jsBytes": 80731,
 		"deferredJsBytes": 117968,
 		"stylesheets": 1,
-		"htmlBytes": 2892,
+		"htmlBytes": 2683,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -270,7 +270,7 @@
 		"jsBytes": 97060,
 		"deferredJsBytes": 115690,
 		"stylesheets": 1,
-		"htmlBytes": 2851,
+		"htmlBytes": 2643,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -301,7 +301,7 @@
 		"cls": 0.00025,
 		"jsBytes": 108221,
 		"deferredJsBytes": 112880,
-		"htmlBytes": 2903,
+		"htmlBytes": 2696,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -310,7 +310,7 @@
 		"jsBytes": 79042,
 		"deferredJsBytes": 112880,
 		"cssBytes": 13223,
-		"htmlBytes": 3033,
+		"htmlBytes": 2798,
 		"inlineScriptBytes": 700
 	},
 	"embedColdLoad": {
@@ -318,7 +318,7 @@
 		"jsBytes": 70453,
 		"deferredJsBytes": 112880,
 		"cssBytes": 11431,
-		"htmlBytes": 1560,
+		"htmlBytes": 1202,
 		"inlineScriptBytes": 390
 	},
 	"doorColdLoad": {
@@ -327,7 +327,7 @@
 		"jsBytes": 24410,
 		"stylesheets": 1,
 		"cssBytes": 9574,
-		"htmlBytes": 1957,
+		"htmlBytes": 1785,
 		"inlineScriptBytes": 681,
 		"lateModules": 14
 	},
@@ -337,7 +337,7 @@
 		"jsBytes": 24319,
 		"stylesheets": 1,
 		"cssBytes": 9574,
-		"htmlBytes": 1110,
+		"htmlBytes": 931,
 		"inlineScriptBytes": 392,
 		"lateModules": 14
 	},
@@ -361,7 +361,7 @@
 		"jsBytes": 60277,
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
-		"htmlBytes": 2778,
+		"htmlBytes": 2577,
 		"inlineScriptBytes": 2560,
 		"lateModules": 0
 	},
@@ -386,7 +386,7 @@
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1760,
+		"htmlBytes": 1552,
 		"inlineScriptBytes": 672,
 		"lateModules": 0
 	},
@@ -400,7 +400,7 @@
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1890,
+		"htmlBytes": 1659,
 		"inlineScriptBytes": 672,
 		"lateModules": 0
 	},
@@ -414,7 +414,7 @@
 		"deferredJsBytes": 95511,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1816,
+		"htmlBytes": 1630,
 		"inlineScriptBytes": 672,
 		"lateModules": 0
 	},
@@ -428,7 +428,7 @@
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1820,
+		"htmlBytes": 1622,
 		"inlineScriptBytes": 672,
 		"lateModules": 0
 	},
@@ -442,7 +442,7 @@
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1870,
+		"htmlBytes": 1667,
 		"inlineScriptBytes": 672,
 		"lateModules": 0
 	},
@@ -456,7 +456,7 @@
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1900,
+		"htmlBytes": 1691,
 		"inlineScriptBytes": 672,
 		"lateModules": 0
 	},
@@ -470,7 +470,7 @@
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1830,
+		"htmlBytes": 1625,
 		"inlineScriptBytes": 672,
 		"lateModules": 0
 	},
@@ -484,7 +484,7 @@
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1910,
+		"htmlBytes": 1697,
 		"inlineScriptBytes": 672,
 		"lateModules": 0
 	},
@@ -498,7 +498,7 @@
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1950,
+		"htmlBytes": 1740,
 		"inlineScriptBytes": 672,
 		"lateModules": 0
 	},
@@ -512,7 +512,7 @@
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1925,
+		"htmlBytes": 1729,
 		"inlineScriptBytes": 672,
 		"lateModules": 0
 	},
@@ -526,7 +526,7 @@
 		"deferredJsBytes": 112880,
 		"stylesheets": 1,
 		"cssBytes": 20019,
-		"htmlBytes": 1900,
+		"htmlBytes": 1695,
 		"inlineScriptBytes": 672,
 		"lateModules": 0
 	},
