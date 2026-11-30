@@ -89,6 +89,7 @@ const CLI_ADAPTERS = new Set([
 	"storage_fio",
 	"network_iperf3",
 	"swift_benchmark",
+	"web_lighthouse",
 ]);
 
 const COMMON = [
@@ -300,6 +301,7 @@ describe("thresholdSnippets", () => {
 			"responses-2xx",
 			"grpc-status-ok",
 			"bits-throughput",
+			"category-score",
 		])("guards %s from below", (measure) => {
 			const fast = line({ threads: 1 }, { measure });
 			const { simple } = thresholdSnippets(PLACE, fast, [fast]);

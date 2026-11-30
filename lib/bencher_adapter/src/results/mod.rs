@@ -61,6 +61,11 @@ impl AdapterResultsArray {
         {
             return refusal;
         }
+        if expected == BmfVersion::V1
+            && let Some(failure) = bmf_v1::failure(adapter, results)
+        {
+            return failure;
+        }
         let probe = if !matches!(adapter, Adapter::Json | Adapter::Magic) {
             None
         } else if expected == BmfVersion::V0 {
@@ -221,7 +226,8 @@ mod test_results_array {
             | AdapterError::BenchmarkUnits(_)
             | AdapterError::Convert(_)
             | AdapterError::V1Only(_)
-            | AdapterError::JmhLookalike(_) => {
+            | AdapterError::JmhLookalike(_)
+            | AdapterError::FailedRun { .. } => {
                 panic!("expected the BMF version error: {error}")
             },
         }
@@ -272,6 +278,7 @@ mod test_results_array {
                 Adapter::HaskellCriterion,
                 "haskell/criterion/criterion.json",
             ),
+            (Adapter::WebLighthouse, "web/lighthouse/perf_only.json"),
         ] {
             let results = std::fs::read_to_string(format!("./tool_output/{suffix}"))
                 .expect("Failed to read test file");

@@ -53,6 +53,7 @@ impl From<CliReportAdapter> for Adapter {
             CliReportAdapter::StorageFio => Self::StorageFio,
             CliReportAdapter::NetworkIperf3 => Self::NetworkIperf3,
             CliReportAdapter::SwiftBenchmark => Self::SwiftBenchmark,
+            CliReportAdapter::WebLighthouse => Self::WebLighthouse,
         }
     }
 }

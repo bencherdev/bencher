@@ -855,6 +855,7 @@ export enum Adapter {
 	KotlinKotlinx = "kotlin_kotlinx",
 	PhpPhpbench = "php_phpbench",
 	HaskellCriterion = "haskell_criterion",
+	WebLighthouse = "web_lighthouse",
 }
 
 /** A report, with what a link to it shows: the report that raised an alert. */

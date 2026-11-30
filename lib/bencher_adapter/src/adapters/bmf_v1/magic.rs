@@ -38,6 +38,7 @@ use crate::{
             shell::hyperfine::AdapterShellHyperfineV1,
             storage::fio::AdapterStorageFio,
             swift::benchmark::AdapterSwiftBenchmark,
+            web::lighthouse::AdapterWebLighthouse,
         },
         json::v1::AdapterJsonV1,
     },
@@ -98,6 +99,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterKotlinKotlinx::parse(input, settings))
             .or_else(|| AdapterPhpPhpbench::parse(input, settings))
             .or_else(|| AdapterHaskellCriterion::parse(input, settings))
+            .or_else(|| AdapterWebLighthouse::parse(input, settings))
     }
 }
 
@@ -115,7 +117,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 61] = [
+    const LEAVES: [Adapter; 62] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -177,11 +179,12 @@ mod test_magic_v1 {
         Adapter::KotlinKotlinx,
         Adapter::PhpPhpbench,
         Adapter::HaskellCriterion,
+        Adapter::WebLighthouse,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 109] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 115] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -351,6 +354,15 @@ mod test_magic_v1 {
         ("haskell/criterion/criterion_regress_stdout.txt", None),
         ("haskell/criterion/criterion_rts_stdout.txt", None),
         ("haskell/criterion/criterion_stdout.txt", None),
+        // Lighthouse could not load the page, which gives the adapter's 400 with its error code.
+        ("web/lighthouse/not_found.json", None),
+        // A user flow, and the timespan and snapshot results of its steps.
+        ("web/lighthouse/flow.json", None),
+        ("web/lighthouse/timespan.json", None),
+        ("web/lighthouse/snapshot.json", None),
+        // Lighthouse CI's manifest, and Lighthouse's CSV, which holds no numeric values.
+        ("web/lighthouse/lhci_manifest.json", None),
+        ("web/lighthouse/report.csv", None),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -463,36 +475,15 @@ mod test_magic_v1 {
 
     /// The leaf that owns a fixture in `directory` named `name`, if a rule decides it.
     fn rule(directory: &str, name: &str) -> Option<Adapter> {
+        if let Some((_, owner)) = DIRECTORY_OWNERS
+            .iter()
+            .find(|(owned, _)| *owned == directory)
+        {
+            return Some(*owner);
+        }
         let json = name.starts_with("json");
         let extension = Path::new(name).extension().and_then(OsStr::to_str);
         let (structured, (structured_leaf, text_leaf)) = match directory {
-            "c_sharp/dot_net" => return Some(Adapter::CSharpDotNet),
-            "cpp/google" => return Some(Adapter::CppGoogle),
-            "dart/benchmark_harness" => return Some(Adapter::DartBenchmarkHarness),
-            "http/autocannon" => return Some(Adapter::HttpAutocannon),
-            "http/fortio" => return Some(Adapter::HttpFortio),
-            "http/bombardier" => return Some(Adapter::HttpBombardier),
-            "http/jmeter" => return Some(Adapter::HttpJmeter),
-            "http/artillery" => return Some(Adapter::HttpArtillery),
-            "http/gatling" => return Some(Adapter::HttpGatling),
-            "http/hey" => return Some(Adapter::HttpHey),
-            "haskell/criterion" => return Some(Adapter::HaskellCriterion),
-            "java/jmh" => return Some(Adapter::JavaJmh),
-            "js/benchmark" => return Some(Adapter::JsBenchmark),
-            "js/deno" => return Some(Adapter::JsDeno),
-            "js/mitata" => return Some(Adapter::JsMitata),
-            "js/reassure" => return Some(Adapter::JsReassure),
-            "js/time" => return Some(Adapter::JsTime),
-            "js/tinybench" => return Some(Adapter::JsTinybench),
-            "kotlin/kotlinx" => return Some(Adapter::KotlinKotlinx),
-            "php/phpbench" => return Some(Adapter::PhpPhpbench),
-            "python/pytest" => return Some(Adapter::PythonPytest),
-            "python/pyperf" => return Some(Adapter::PythonPyperf),
-            "ruby/benchmark" => return Some(Adapter::RubyBenchmark),
-            "ruby/benchmark_ips" => return Some(Adapter::RubyBenchmarkIps),
-            "rust/iai" => return Some(Adapter::RustIai),
-            "rust/divan" => return Some(Adapter::RustDivan),
-            "network/iperf3" => return Some(Adapter::NetworkIperf3),
             "json" => return name.starts_with("report_v1_").then_some(Adapter::JsonV1),
             "cpp/nanobench" => (
                 extension == Some("json"),
@@ -514,7 +505,6 @@ mod test_magic_v1 {
                     Adapter::HttpK6JsonSummary
                 });
             },
-            "http/wrk" => return Some(Adapter::HttpWrk),
             "http/oha" => (
                 extension == Some("json"),
                 (Adapter::HttpOhaJson, Adapter::HttpOhaText),
@@ -564,6 +554,39 @@ mod test_magic_v1 {
             text_leaf
         })
     }
+
+    /// The directories whose fixtures one leaf owns by directory alone, whatever the name.
+    const DIRECTORY_OWNERS: [(&str, Adapter); 29] = [
+        ("c_sharp/dot_net", Adapter::CSharpDotNet),
+        ("cpp/google", Adapter::CppGoogle),
+        ("dart/benchmark_harness", Adapter::DartBenchmarkHarness),
+        ("http/wrk", Adapter::HttpWrk),
+        ("http/autocannon", Adapter::HttpAutocannon),
+        ("http/fortio", Adapter::HttpFortio),
+        ("http/bombardier", Adapter::HttpBombardier),
+        ("http/jmeter", Adapter::HttpJmeter),
+        ("http/artillery", Adapter::HttpArtillery),
+        ("http/gatling", Adapter::HttpGatling),
+        ("http/hey", Adapter::HttpHey),
+        ("haskell/criterion", Adapter::HaskellCriterion),
+        ("java/jmh", Adapter::JavaJmh),
+        ("js/benchmark", Adapter::JsBenchmark),
+        ("js/deno", Adapter::JsDeno),
+        ("js/mitata", Adapter::JsMitata),
+        ("js/reassure", Adapter::JsReassure),
+        ("js/time", Adapter::JsTime),
+        ("js/tinybench", Adapter::JsTinybench),
+        ("kotlin/kotlinx", Adapter::KotlinKotlinx),
+        ("php/phpbench", Adapter::PhpPhpbench),
+        ("python/pytest", Adapter::PythonPytest),
+        ("python/pyperf", Adapter::PythonPyperf),
+        ("ruby/benchmark", Adapter::RubyBenchmark),
+        ("ruby/benchmark_ips", Adapter::RubyBenchmarkIps),
+        ("rust/iai", Adapter::RustIai),
+        ("rust/divan", Adapter::RustDivan),
+        ("network/iperf3", Adapter::NetworkIperf3),
+        ("web/lighthouse", Adapter::WebLighthouse),
+    ];
 
     /// Every fixture under `directory`, named by its path below the fixtures' root.
     fn fixtures(directory: &Path) -> Vec<(String, PathBuf)> {

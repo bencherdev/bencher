@@ -297,6 +297,8 @@ pub enum CliReportAdapter {
     NetworkIperf3,
     /// 🐦 Swift package-benchmark
     SwiftBenchmark,
+    /// 🌐 Web Lighthouse
+    WebLighthouse,
 }
 
 /// Suggested Central Tendency (Average)

@@ -69,6 +69,7 @@ use crate::{
                 benchmark::AdapterSwiftBenchmark, benchmark_influx::AdapterSwiftBenchmarkInflux,
                 benchmark_text::AdapterSwiftBenchmarkText,
             },
+            web::lighthouse::AdapterWebLighthouse,
         },
         json::v1::AdapterJsonV1,
     },
@@ -99,6 +100,7 @@ pub mod rust;
 pub mod shell;
 pub mod storage;
 pub mod swift;
+pub mod web;
 
 use magic::AdapterMagicV1;
 
@@ -195,6 +197,7 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::SwiftBenchmarkInflux => AdapterSwiftBenchmarkInflux::parse(input, settings),
         Adapter::SwiftBenchmarkText => AdapterSwiftBenchmarkText::parse(input, settings),
         Adapter::HaskellCriterion => AdapterHaskellCriterion::parse(input, settings),
+        Adapter::WebLighthouse => AdapterWebLighthouse::parse(input, settings),
         Adapter::JsonV0 => convert_v0(adapter, input, settings),
     }
 }
@@ -207,6 +210,18 @@ pub(crate) fn refusal(adapter: Adapter, input: &str) -> Option<AdapterError> {
         .then(|| AdapterJavaJmhV1::lookalike(input))
         .flatten()
         .map(AdapterError::JmhLookalike)
+}
+
+/// The error for output that `adapter` refused because its harness reports the run as failed,
+/// which names the harness's own reason.
+pub(crate) fn failure(adapter: Adapter, input: &str) -> Option<AdapterError> {
+    matches!(adapter, Adapter::Magic | Adapter::WebLighthouse)
+        .then(|| AdapterWebLighthouse::failure(input))
+        .flatten()
+        .map(|reason| AdapterError::FailedRun {
+            adapter: Adapter::WebLighthouse,
+            reason,
+        })
 }
 
 #[cfg(test)]
@@ -225,7 +240,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 90] = [
+    const ADAPTERS: [Adapter; 91] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -316,6 +331,7 @@ mod test_bmf_v1 {
         Adapter::KotlinKotlinx,
         Adapter::PhpPhpbench,
         Adapter::HaskellCriterion,
+        Adapter::WebLighthouse,
     ];
 
     const LANGUAGES: [Adapter; 10] = [

@@ -23,6 +23,7 @@ const SHELL_ICON = "devicon-bash-plain";
 const STORAGE_ICON = "devicon-linux-plain";
 const NETWORK_ICON = "devicon-linux-plain";
 const SWIFT_ICON = "devicon-swift-plain";
+const LIGHTHOUSE_ICON = "devicon-chrome-plain";
 
 export const adapterIcon = (adapter: Adapter) => {
 	switch (adapter) {
@@ -135,6 +136,8 @@ export const adapterIcon = (adapter: Adapter) => {
 		case Adapter.SwiftBenchmarkInflux:
 		case Adapter.SwiftBenchmarkText:
 			return SWIFT_ICON;
+		case Adapter.WebLighthouse:
+			return LIGHTHOUSE_ICON;
 		default:
 			console.log(`Unsupported adapter: ${adapter}`);
 			return;

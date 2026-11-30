@@ -12412,7 +12412,8 @@
           "swift_benchmark_text",
           "kotlin_kotlinx",
           "php_phpbench",
-          "haskell_criterion"
+          "haskell_criterion",
+          "web_lighthouse"
         ]
       },
       "AlertStatus": {
