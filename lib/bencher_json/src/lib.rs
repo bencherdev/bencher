@@ -2,13 +2,14 @@ use std::sync::LazyLock;
 
 pub use bencher_context::RunContext;
 pub use bencher_valid::{
-    BencherKey, BenchmarkName, BindingSecret, BindingSecretHash, BmfVersion, Boundary, BranchName,
-    CdfBoundary, CommitTitle, DateTime, DateTimeMillis, Email, EmailChangeSecret,
-    EmailChangeSecretHash, EmailHash, GitHash, Index, IntoResourceId, InviteSecret,
-    InviteSecretHash, IqrBoundary, Jwt, JwtHash, LinkSecret, LinkSecretHash, MetricName, Model,
-    ModelTest, NameId, NonEmpty, PercentageBoundary, ProjectKey, ProjectKeyHash, ResourceId,
-    ResourceName, SampleSize, Sanitize, Search, Secret, SessionToken, SessionTokenHash, SignInCode,
-    SignInCodeHash, Slug, Units, Url, UserKey, UserKeyHash, UserName, ValidError, Window,
+    BencherKey, BenchmarkName, BenchmarkPrefix, BindingSecret, BindingSecretHash, BmfVersion,
+    Boundary, BranchName, CdfBoundary, CommitTitle, DateTime, DateTimeMillis, Email,
+    EmailChangeSecret, EmailChangeSecretHash, EmailHash, GitHash, Index, IntoResourceId,
+    InviteSecret, InviteSecretHash, IqrBoundary, Jwt, JwtHash, LinkSecret, LinkSecretHash,
+    MetricName, Model, ModelTest, NameId, NonEmpty, PercentageBoundary, ProjectKey, ProjectKeyHash,
+    ResourceId, ResourceName, SampleSize, Sanitize, Search, Secret, SessionToken, SessionTokenHash,
+    SignInCode, SignInCodeHash, Slug, Units, Url, UserKey, UserKeyHash, UserName, ValidError,
+    Window,
 };
 #[cfg(feature = "plus")]
 pub use bencher_valid::{
@@ -106,7 +107,10 @@ pub use project::{
         MAX_METRIC_NAMES, MetricUuid,
     },
     model::{JsonModel, ModelUuid},
-    parameter::{MAX_FILTER_SETS, MAX_PARAMETER_KEYS, ParameterFilter, ParameterSet},
+    parameter::{
+        MAX_FILTER_SETS, MAX_PARAMETER_KEYS, ParameterFilter, ParameterFilterInput, ParameterSet,
+        ParameterSetInput,
+    },
     perf::{JsonPerf, JsonPerfQuery, ReportBenchmarkUuid},
     plot::{JsonNewPlot, JsonPlot, JsonPlots, PlotUuid},
     report::{

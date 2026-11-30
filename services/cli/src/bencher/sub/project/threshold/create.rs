@@ -1,4 +1,4 @@
-use bencher_client::types::{JsonNewThreshold, ParameterFilter};
+use bencher_client::types::{JsonNewThreshold, ParameterFilterInput};
 use bencher_json::{BranchNameId, MeasureNameId, MetricName, ProjectResourceId, TestbedNameId};
 
 use super::{ThresholdError, model::Model};
@@ -18,7 +18,7 @@ pub struct Create {
     pub testbed: TestbedNameId,
     pub measure: MeasureNameId,
     pub metric: Option<MetricName>,
-    pub parameters: Option<ParameterFilter>,
+    pub parameters: Option<ParameterFilterInput>,
     pub model: Model,
     pub backend: AuthBackend,
 }

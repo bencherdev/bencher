@@ -1,4 +1,6 @@
-use bencher_client::types::{JsonPlotPatch, JsonPlotPatchNull, JsonUpdatePlot, ParameterFilter};
+use bencher_client::types::{
+    JsonPlotPatch, JsonPlotPatchNull, JsonUpdatePlot, ParameterFilterInput,
+};
 use bencher_json::{
     BenchmarkUuid, BranchUuid, Index, MeasureUuid, MetricName, PlotUuid, ProjectResourceId,
     ResourceName, TestbedUuid, Window,
@@ -38,7 +40,7 @@ pub struct Update {
     pub branches: Option<Vec<BranchUuid>>,
     pub testbeds: Option<Vec<TestbedUuid>>,
     pub benchmarks: Option<Vec<BenchmarkUuid>>,
-    pub parameters: Option<ParameterFilter>,
+    pub parameters: Option<ParameterFilterInput>,
     pub measures: Option<Vec<MeasureUuid>>,
     pub metrics: Option<Vec<MetricName>>,
     pub backend: AuthBackend,

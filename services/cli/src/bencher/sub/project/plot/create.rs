@@ -1,4 +1,4 @@
-use bencher_client::types::{JsonNewPlot, ParameterFilter};
+use bencher_client::types::{JsonNewPlot, ParameterFilterInput};
 use bencher_json::{
     BenchmarkUuid, BranchUuid, Index, MeasureUuid, MetricName, ProjectResourceId, ResourceName,
     TestbedUuid, Window,
@@ -34,7 +34,7 @@ pub struct Create {
     pub branches: Vec<BranchUuid>,
     pub testbeds: Vec<TestbedUuid>,
     pub benchmarks: Vec<BenchmarkUuid>,
-    pub parameters: Option<ParameterFilter>,
+    pub parameters: Option<ParameterFilterInput>,
     pub measures: Vec<MeasureUuid>,
     pub metrics: Vec<MetricName>,
     pub backend: AuthBackend,
