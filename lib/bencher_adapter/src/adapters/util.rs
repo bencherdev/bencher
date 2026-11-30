@@ -1,4 +1,4 @@
-use std::{fmt, str::FromStr};
+use std::{borrow::Cow, fmt, str::FromStr};
 
 use bencher_json::BenchmarkName;
 use nom::{
@@ -245,5 +245,55 @@ pub fn parse_benchmark_name(name: &str) -> Result<BenchmarkName, NomError> {
         Ok(benchmark_name)
     } else {
         Err(nom_error(name))
+    }
+}
+
+/// The input without its ANSI escape codes, borrowed when it holds no control character but a
+/// line feed, which stripping would keep as is.
+pub fn without_ansi_escapes(input: &str) -> Cow<'_, str> {
+    if input.contains(|c: char| c != '\n' && c.is_control()) {
+        Cow::Owned(strip_ansi_escapes::strip_str(input))
+    } else {
+        Cow::Borrowed(input)
+    }
+}
+
+#[cfg(test)]
+mod test_without_ansi_escapes {
+    use std::borrow::Cow;
+
+    use pretty_assertions::assert_eq;
+
+    use super::without_ansi_escapes;
+
+    /// Kills a fast path that keeps a character the stripper drops, or that strips plain text.
+    #[test]
+    fn without_ansi_escapes_strips_as_the_stripper() {
+        for input in [
+            "",
+            "bench::group::id\n  Instructions: 1\n",
+            "fib x 3 ops/sec ±0.5%\n",
+        ] {
+            assert!(
+                matches!(without_ansi_escapes(input), Cow::Borrowed(_)),
+                "{input:?}"
+            );
+        }
+        for input in [
+            "",
+            "bench::group::id\n  Instructions: 1\n",
+            "fib x 3 ops/sec ±0.5% 1 µs\n",
+            "tab\there\n",
+            "carriage return\r\n",
+            "delete\u{7f}\n",
+            "next line\u{85}\n",
+            "\u{1b}[1mbold\u{1b}[0m\n",
+        ] {
+            assert_eq!(
+                without_ansi_escapes(input),
+                strip_ansi_escapes::strip_str(input),
+                "{input:?}"
+            );
+        }
     }
 }

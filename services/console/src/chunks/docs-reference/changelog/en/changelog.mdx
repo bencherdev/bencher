@@ -24,6 +24,7 @@
 - **BREAKING CHANGE** A `bencher run` without `--project`, an `--image` run included, declares BMF version 1, so a version 0 Project run that way has its results read at version 1 and its Threshold flags without `--threshold-metric` skipped; add `--project` to read the Project's version
 - Fix a `409 Conflict` when a Report names an existing Branch, Testbed, Benchmark, or Measure by a name that is also a valid slug; any request body or query parameter that takes a name, slug, or UUID now finds it by that name
 - Fix a `409 Conflict` when a Report creates many Benchmarks whose names share a long prefix; a new slug that is taken, or a name too long for a slug, now ends in a hash of the name
+- The `magic` adapter and the language adapters read large benchmark output faster
 
 ## `v0.6.18`
 - The Console shows the title of each commit from a linked GitHub repository on its own row, linked to the commit, on the Run and Report pages and in a plot point, where a Project not linked yet asks to link GitHub, and Copy right after a hash is now an icon

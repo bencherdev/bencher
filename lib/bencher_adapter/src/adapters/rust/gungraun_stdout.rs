@@ -20,7 +20,7 @@ use nom::{
 
 use crate::{
     Adaptable, Settings,
-    adapters::util::parse_f64,
+    adapters::util::{parse_f64, without_ansi_escapes},
     results::adapter_results::{AdapterResults, GungraunMeasure, GungraunTool, PerfStatistic},
 };
 
@@ -55,7 +55,11 @@ pub(crate) type Section = (GungraunTool, Vec<GungraunMeasure>);
 /// Every benchmark in gungraun's terminal output, with its sections.
 pub(crate) fn parse_stdout(input: &str) -> Option<Vec<(BenchmarkName, Vec<Section>)>> {
     // Clean up the input by removing ANSI escape codes:
-    let input = strip_ansi_escapes::strip_str(input);
+    let input = without_ansi_escapes(input);
+    // Every benchmark name holds `::`.
+    if !input.contains("::") {
+        return Some(Vec::new());
+    }
 
     match multiple_benchmarks().parse(&*input) {
         Err(error) => {
