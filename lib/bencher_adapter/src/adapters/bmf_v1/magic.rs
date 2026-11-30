@@ -20,7 +20,8 @@ use crate::{
             java::jmh::AdapterJavaJmhV1,
             js::{
                 benchmark::AdapterJsBenchmarkV1, deno::AdapterJsDeno, mitata::AdapterJsMitata,
-                time::AdapterJsTimeV1, tinybench::AdapterJsTinybench, vitest::AdapterJsVitestV1,
+                reassure::AdapterJsReassure, time::AdapterJsTimeV1, tinybench::AdapterJsTinybench,
+                vitest::AdapterJsVitestV1,
             },
             network::iperf3::AdapterNetworkIperf3,
             python::{
@@ -88,6 +89,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterNetworkIperf3::parse(input, settings))
             .or_else(|| AdapterCppNanobench::parse(input, settings))
             .or_else(|| AdapterPythonPyperf::parse(input, settings))
+            .or_else(|| AdapterJsReassure::parse(input, settings))
     }
 }
 
@@ -105,7 +107,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 55] = [
+    const LEAVES: [Adapter; 56] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -161,11 +163,12 @@ mod test_magic_v1 {
         Adapter::CppNanobenchJson,
         Adapter::CppNanobenchText,
         Adapter::PythonPyperf,
+        Adapter::JsReassure,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 72] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 76] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -286,6 +289,11 @@ mod test_magic_v1 {
             "cpp/nanobench/pyperf_template.json",
             Some(Adapter::PythonPyperf),
         ),
+        // Reassure's comparison of two runs, and what its command prints.
+        ("js/reassure/comparison.json", None),
+        ("js/reassure/comparison.md", None),
+        ("js/reassure/reassure_fail_stdout.txt", None),
+        ("js/reassure/stdout_current.txt", None),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -415,6 +423,7 @@ mod test_magic_v1 {
             "js/benchmark" => return Some(Adapter::JsBenchmark),
             "js/deno" => return Some(Adapter::JsDeno),
             "js/mitata" => return Some(Adapter::JsMitata),
+            "js/reassure" => return Some(Adapter::JsReassure),
             "js/time" => return Some(Adapter::JsTime),
             "js/tinybench" => return Some(Adapter::JsTinybench),
             "python/pytest" => return Some(Adapter::PythonPytest),

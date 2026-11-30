@@ -252,6 +252,7 @@ mod test_results_array {
             (Adapter::NetworkIperf3, "network/iperf3/tcp.json"),
             (Adapter::CppNanobench, "cpp/nanobench/bitcoin.json"),
             (Adapter::PythonPyperf, "python/pyperf/suite_fast.json"),
+            (Adapter::JsReassure, "js/reassure/current.perf"),
         ] {
             let results = std::fs::read_to_string(format!("./tool_output/{suffix}"))
                 .expect("Failed to read test file");

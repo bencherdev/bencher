@@ -100,6 +100,7 @@ export const adapterIcon = (adapter: Adapter) => {
 		case Adapter.JsDeno:
 		case Adapter.JsMitata:
 		case Adapter.JsTinybench:
+		case Adapter.JsReassure:
 			return JS_ICON;
 		case Adapter.PythonAsv:
 		case Adapter.PythonAsvJson:

@@ -299,6 +299,7 @@ fn built_in_measure(measure_str: &str) -> Option<JsonNewMeasure> {
         .or_else(|| built_in::systems::OutOfOrderPackets::from_str(measure_str))
         .or_else(|| built_in::systems::CongestionWindow::from_str(measure_str))
         .or_else(|| built_in::systems::SendWindow::from_str(measure_str))
+        .or_else(|| built_in::reassure::Renders::from_str(measure_str))
         .or_else(|| built_in::json::BuildTime::from_str(measure_str))
         .or_else(|| built_in::json::FileSize::from_str(measure_str))
         .or_else(|| built_in::iai::Instructions::from_str(measure_str))

@@ -543,6 +543,10 @@ pub mod systems {
     create_measure!(SendWindow, "Send Window", "send-window", BYTES);
 }
 
+pub mod reassure {
+    create_measure!(Renders, "Renders", "renders", "renders");
+}
+
 pub mod iai {
     create_measure!(Instructions, "Instructions", "instructions", "instructions");
     create_measure!(L1Accesses, "L1 Accesses", "l1-accesses", "accesses");
