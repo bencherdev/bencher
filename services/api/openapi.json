@@ -12413,7 +12413,10 @@
           "kotlin_kotlinx",
           "php_phpbench",
           "haskell_criterion",
-          "web_lighthouse"
+          "web_lighthouse",
+          "shell_time",
+          "shell_time_gnu",
+          "shell_time_posix"
         ]
       },
       "AlertStatus": {

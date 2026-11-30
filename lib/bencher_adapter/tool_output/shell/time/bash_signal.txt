@@ -1,0 +1,5 @@
+bash: line 1: 2440650 Killed                  sh -c "kill -9 \$\$"
+
+real	0m0.004s
+user	0m0.001s
+sys	0m0.000s

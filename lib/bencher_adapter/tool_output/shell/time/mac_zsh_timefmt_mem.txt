@@ -1,0 +1,1 @@
+/usr/bin/perl -e "\$x = q(a) x (100*1024*1024)"  66ms elapsed 207824 max-kb

@@ -856,6 +856,9 @@ export enum Adapter {
 	PhpPhpbench = "php_phpbench",
 	HaskellCriterion = "haskell_criterion",
 	WebLighthouse = "web_lighthouse",
+	ShellTime = "shell_time",
+	ShellTimeGnu = "shell_time_gnu",
+	ShellTimePosix = "shell_time_posix",
 }
 
 /** A report, with what a link to it shows: the report that raised an alert. */

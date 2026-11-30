@@ -499,6 +499,9 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
         Adapter::PhpPhpbench => ("PHP PHPBench", "-php-phpbench"),
         Adapter::HaskellCriterion => ("Haskell criterion", "-haskell-criterion"),
         Adapter::WebLighthouse => ("Web Lighthouse", "-web-lighthouse"),
+        Adapter::ShellTime | Adapter::ShellTimeGnu | Adapter::ShellTimePosix => {
+            ("Shell time", "_%EF%B8%8F-shell-time")
+        },
     }
 }
 

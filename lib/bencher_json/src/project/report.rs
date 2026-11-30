@@ -404,6 +404,9 @@ const KOTLIN_KOTLINX_INT: i32 = 171;
 const PHP_PHPBENCH_INT: i32 = 181;
 const HASKELL_CRITERION_INT: i32 = 201;
 const WEB_LIGHTHOUSE_INT: i32 = 161;
+const SHELL_TIME_INT: i32 = 104;
+const SHELL_TIME_GNU_INT: i32 = 1041;
+const SHELL_TIME_POSIX_INT: i32 = 1042;
 
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -508,6 +511,9 @@ pub enum Adapter {
     PhpPhpbench = PHP_PHPBENCH_INT,
     HaskellCriterion = HASKELL_CRITERION_INT,
     WebLighthouse = WEB_LIGHTHOUSE_INT,
+    ShellTime = SHELL_TIME_INT,
+    ShellTimeGnu = SHELL_TIME_GNU_INT,
+    ShellTimePosix = SHELL_TIME_POSIX_INT,
 }
 
 impl Adapter {
@@ -607,7 +613,10 @@ impl Adapter {
             | Self::KotlinKotlinx
             | Self::PhpPhpbench
             | Self::HaskellCriterion
-            | Self::WebLighthouse => self,
+            | Self::WebLighthouse
+            | Self::ShellTime
+            | Self::ShellTimeGnu
+            | Self::ShellTimePosix => self,
         }
     }
 
@@ -729,6 +738,9 @@ impl fmt::Display for Adapter {
             Self::PhpPhpbench => write!(f, "php_phpbench"),
             Self::HaskellCriterion => write!(f, "haskell_criterion"),
             Self::WebLighthouse => write!(f, "web_lighthouse"),
+            Self::ShellTime => write!(f, "shell_time"),
+            Self::ShellTimeGnu => write!(f, "shell_time_gnu"),
+            Self::ShellTimePosix => write!(f, "shell_time_posix"),
         }
     }
 }
@@ -754,7 +766,8 @@ mod adapter {
         RUST_CRITERION_JSON_INT, RUST_CRITERION_TEXT_INT, RUST_DIVAN_INT, RUST_GUNGRAUN_INT,
         RUST_GUNGRAUN_JSON_INT, RUST_GUNGRAUN_STDOUT_INT, RUST_IAI_INT, RUST_INT,
         SHELL_HYPERFINE_INT, SHELL_HYPERFINE_V1_INT, SHELL_HYPERFINE_V2_INT, SHELL_INT,
-        STORAGE_FIO_INT, STORAGE_FIO_JSON_INT, STORAGE_FIO_TEXT_INT, SWIFT_BENCHMARK_INFLUX_INT,
+        SHELL_TIME_GNU_INT, SHELL_TIME_INT, SHELL_TIME_POSIX_INT, STORAGE_FIO_INT,
+        STORAGE_FIO_JSON_INT, STORAGE_FIO_TEXT_INT, SWIFT_BENCHMARK_INFLUX_INT,
         SWIFT_BENCHMARK_INT, SWIFT_BENCHMARK_TEXT_INT, WEB_LIGHTHOUSE_INT,
     };
 
@@ -865,6 +878,9 @@ mod adapter {
                 Self::PhpPhpbench => PHP_PHPBENCH_INT.to_sql(out),
                 Self::HaskellCriterion => HASKELL_CRITERION_INT.to_sql(out),
                 Self::WebLighthouse => WEB_LIGHTHOUSE_INT.to_sql(out),
+                Self::ShellTime => SHELL_TIME_INT.to_sql(out),
+                Self::ShellTimeGnu => SHELL_TIME_GNU_INT.to_sql(out),
+                Self::ShellTimePosix => SHELL_TIME_POSIX_INT.to_sql(out),
             }
         }
     }
@@ -967,6 +983,9 @@ mod adapter {
                 PHP_PHPBENCH_INT => Ok(Self::PhpPhpbench),
                 HASKELL_CRITERION_INT => Ok(Self::HaskellCriterion),
                 WEB_LIGHTHOUSE_INT => Ok(Self::WebLighthouse),
+                SHELL_TIME_INT => Ok(Self::ShellTime),
+                SHELL_TIME_GNU_INT => Ok(Self::ShellTimeGnu),
+                SHELL_TIME_POSIX_INT => Ok(Self::ShellTimePosix),
                 value => Err(Box::new(AdapterError::Invalid(value))),
             }
         }
@@ -1591,7 +1610,7 @@ mod tests {
         assert_eq!(Iteration(7).to_string(), "7");
     }
 
-    const ADAPTERS: [Adapter; 91] = [
+    const ADAPTERS: [Adapter; 94] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -1683,6 +1702,9 @@ mod tests {
         Adapter::PhpPhpbench,
         Adapter::HaskellCriterion,
         Adapter::WebLighthouse,
+        Adapter::ShellTime,
+        Adapter::ShellTimeGnu,
+        Adapter::ShellTimePosix,
     ];
 
     // A new variant fails to compile here until it joins `ADAPTERS` above.
@@ -1778,7 +1800,10 @@ mod tests {
             | Adapter::KotlinKotlinx
             | Adapter::PhpPhpbench
             | Adapter::HaskellCriterion
-            | Adapter::WebLighthouse => true,
+            | Adapter::WebLighthouse
+            | Adapter::ShellTime
+            | Adapter::ShellTimeGnu
+            | Adapter::ShellTimePosix => true,
         }
     }
 

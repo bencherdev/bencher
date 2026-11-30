@@ -1,0 +1,2 @@
+zsh:1: command not found: -p
+-p sleep 0.1  0.00s user 0.00s system 80% cpu 0.000 total

@@ -50,6 +50,7 @@ impl From<CliReportAdapter> for Adapter {
             CliReportAdapter::RustIai => Self::RustIai,
             CliReportAdapter::RustGungraun => Self::RustGungraun,
             CliReportAdapter::ShellHyperfine => Self::ShellHyperfine,
+            CliReportAdapter::ShellTime => Self::ShellTime,
             CliReportAdapter::StorageFio => Self::StorageFio,
             CliReportAdapter::NetworkIperf3 => Self::NetworkIperf3,
             CliReportAdapter::SwiftBenchmark => Self::SwiftBenchmark,

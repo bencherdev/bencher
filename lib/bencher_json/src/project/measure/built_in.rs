@@ -541,6 +541,19 @@ pub mod systems {
         BYTES
     );
     create_measure!(SendWindow, "Send Window", "send-window", BYTES);
+    create_measure!(
+        VoluntaryContextSwitches,
+        "Voluntary Context Switches",
+        "voluntary-context-switches",
+        "switches"
+    );
+    create_measure!(
+        InvoluntaryContextSwitches,
+        "Involuntary Context Switches",
+        "involuntary-context-switches",
+        "switches"
+    );
+    create_measure!(BlockIo, "Block I/O", "block-io", "blocks");
 }
 
 pub mod reassure {

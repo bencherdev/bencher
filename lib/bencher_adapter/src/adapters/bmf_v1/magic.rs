@@ -35,7 +35,7 @@ use crate::{
                 bench::AdapterRustBenchV1, criterion::AdapterRustCriterionV1,
                 divan::AdapterRustDivan, gungraun::AdapterRustGungraunV1, iai::AdapterRustIaiV1,
             },
-            shell::hyperfine::AdapterShellHyperfineV1,
+            shell::{hyperfine::AdapterShellHyperfineV1, time::AdapterShellTime},
             storage::fio::AdapterStorageFio,
             swift::benchmark::AdapterSwiftBenchmark,
             web::lighthouse::AdapterWebLighthouse,
@@ -100,6 +100,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterPhpPhpbench::parse(input, settings))
             .or_else(|| AdapterHaskellCriterion::parse(input, settings))
             .or_else(|| AdapterWebLighthouse::parse(input, settings))
+            .or_else(|| AdapterShellTime::parse(input, settings))
     }
 }
 
@@ -117,7 +118,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 62] = [
+    const LEAVES: [Adapter; 64] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -180,11 +181,13 @@ mod test_magic_v1 {
         Adapter::PhpPhpbench,
         Adapter::HaskellCriterion,
         Adapter::WebLighthouse,
+        Adapter::ShellTimeGnu,
+        Adapter::ShellTimePosix,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 115] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 155] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -363,6 +366,56 @@ mod test_magic_v1 {
         // Lighthouse CI's manifest, and Lighthouse's CSV, which holds no numeric values.
         ("web/lighthouse/lhci_manifest.json", None),
         ("web/lighthouse/report.csv", None),
+        // GNU's default 2 lines, which no leaf reads.
+        ("shell/time/gnu_default.txt", None),
+        ("shell/time/gnu_default_mem.txt", None),
+        ("shell/time/gnu_fail.txt", None),
+        ("shell/time/gnu_long.txt", None),
+        ("shell/time/gnu_q_fail.txt", None),
+        ("shell/time/gnu_signal.txt", None),
+        ("shell/time/sh_c_redirect_inner.txt", None),
+        ("shell/time/sh_c_time.txt", None),
+        // zsh's default line, which no leaf reads.
+        ("shell/time/mac_zsh_default.txt", None),
+        ("shell/time/zsh_cpu.txt", None),
+        ("shell/time/zsh_default.txt", None),
+        ("shell/time/zsh_fail.txt", None),
+        ("shell/time/zsh_long.txt", None),
+        ("shell/time/zsh_nullcmd.txt", None),
+        ("shell/time/zsh_p.txt", None),
+        ("shell/time/zsh_pipeline.txt", None),
+        ("shell/time/zsh_redirect_group.txt", None),
+        ("shell/time/zsh_signal.txt", None),
+        ("shell/time/zsh_subshell.txt", None),
+        ("shell/time/zsh_three.txt", None),
+        // BSD's and macOS's default, `-h`, and `-l`, which no leaf reads.
+        ("shell/time/mac_default.txt", None),
+        ("shell/time/mac_fail.txt", None),
+        ("shell/time/mac_h.txt", None),
+        ("shell/time/mac_l.txt", None),
+        ("shell/time/mac_locale_de.txt", None),
+        ("shell/time/mac_signal.txt", None),
+        // A format of the user's own, which no `time` leaf reads.
+        ("shell/time/bash_timeformat_3R.txt", None),
+        ("shell/time/bash_timeformat_all.txt", None),
+        ("shell/time/gnu_env_TIME.txt", None),
+        ("shell/time/gnu_f_e_M.txt", None),
+        ("shell/time/mac_zsh_timefmt_mem.txt", None),
+        ("shell/time/zsh_timefmt_mem.txt", None),
+        ("shell/time/zsh_timefmt_multiline.txt", None),
+        // `time`'s version, and dash's error with no `time` to run.
+        ("shell/time/gnu17_version.txt", None),
+        ("shell/time/gnu18_version.txt", None),
+        ("shell/time/gnu_version.txt", None),
+        ("shell/time/sh_c_no_gnu_time.txt", None),
+        // A format of the user's own in `js_time`'s grammar, which reads it as a timer.
+        (
+            "shell/time/bash_timeformat_label.txt",
+            Some(Adapter::JsTime),
+        ),
+        ("shell/time/gnu_f_label.txt", Some(Adapter::JsTime)),
+        // BMF version 1 that GNU `time -f` writes itself.
+        ("shell/time/gnu_f_bmf_v1.json", Some(Adapter::JsonV1)),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -538,6 +591,13 @@ mod test_magic_v1 {
                 name.starts_with("v2"),
                 (Adapter::ShellHyperfineV2, Adapter::ShellHyperfineV1),
             ),
+            "shell/time" => {
+                return Some(if name.contains("_v.") || name.contains("_v_") {
+                    Adapter::ShellTimeGnu
+                } else {
+                    Adapter::ShellTimePosix
+                });
+            },
             "storage/fio" => (
                 extension == Some("json"),
                 (Adapter::StorageFioJson, Adapter::StorageFioText),
