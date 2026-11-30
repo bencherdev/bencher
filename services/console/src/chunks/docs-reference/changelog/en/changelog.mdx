@@ -1,4 +1,4 @@
-## Pending `v0.6.19`
+## `v0.6.19`
 - **BREAKING CHANGE** Every new Project starts at [BMF version 1](/docs/reference/bencher-metric-format/), whether it is created in the Console, with `POST /v0/organizations/{organization}/projects` or `bencher project create`, by a `bencher run` for a Project that does not exist yet, or by an image push to the registry; an existing Project keeps its version, and version 0 JSON reaches a new Project with `--adapter json_v0`
 - **BREAKING CHANGE** Remove `bencher perf --table`; `bencher perf` prints JSON
 - **BREAKING CHANGE** `GET /v0/projects/{project}/metrics/{metric}` no longer returns a Threshold, Boundary, or Alert; it still resolves a Metric to its line, and a Report shows every check of its Metrics
