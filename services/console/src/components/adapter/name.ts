@@ -77,6 +77,8 @@ export const adapterName = (adapter: Adapter): string => {
 			return "Gatling";
 		case Adapter.HttpHey:
 			return "hey";
+		case Adapter.HaskellCriterion:
+			return "criterion";
 		case Adapter.JavaJmh:
 			return "Java Microbenchmark Harness (JMH)";
 		case Adapter.CSharpDotNet:
@@ -199,6 +201,8 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} "mvn gatling:test -Dgatling.simulationClass=example.BasicSimulation"`;
 		case Adapter.HttpHey:
 			return `bencher run${host} "hey -n 200 -c 50 http://localhost:8080/"`;
+		case Adapter.HaskellCriterion:
+			return `bencher run${host} --file results.json "cabal bench --benchmark-options='--json results.json'"`;
 		case Adapter.JavaJmh:
 			return `bencher run${host} --file results.json "java -jar benchmarks.jar -rf json -rff results.json"`;
 		case Adapter.CSharpDotNet:
@@ -390,6 +394,8 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-kotlin-kotlinx-benchmark";
 		case Adapter.PhpPhpbench:
 			return "-php-phpbench";
+		case Adapter.HaskellCriterion:
+			return "-haskell-criterion";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:

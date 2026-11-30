@@ -16,6 +16,7 @@ use crate::{
             grpc::{
                 ghz::AdapterGrpcGhz, ghz_json::AdapterGrpcGhzJson, ghz_text::AdapterGrpcGhzText,
             },
+            haskell::criterion::AdapterHaskellCriterion,
             http::{
                 artillery::AdapterHttpArtillery, autocannon::AdapterHttpAutocannon,
                 bombardier::AdapterHttpBombardier, fortio::AdapterHttpFortio,
@@ -81,6 +82,7 @@ pub mod dart;
 mod finite;
 pub mod go;
 pub mod grpc;
+pub mod haskell;
 pub mod http;
 pub mod java;
 pub mod js;
@@ -192,6 +194,7 @@ pub(crate) fn convert(adapter: Adapter, input: &str, settings: Settings) -> Opti
         Adapter::SwiftBenchmark => AdapterSwiftBenchmark::parse(input, settings),
         Adapter::SwiftBenchmarkInflux => AdapterSwiftBenchmarkInflux::parse(input, settings),
         Adapter::SwiftBenchmarkText => AdapterSwiftBenchmarkText::parse(input, settings),
+        Adapter::HaskellCriterion => AdapterHaskellCriterion::parse(input, settings),
         Adapter::JsonV0 => convert_v0(adapter, input, settings),
     }
 }
@@ -222,7 +225,7 @@ mod test_bmf_v1 {
         convert_v0,
     };
 
-    const ADAPTERS: [Adapter; 89] = [
+    const ADAPTERS: [Adapter; 90] = [
         Adapter::Magic,
         Adapter::Json,
         Adapter::JsonV0,
@@ -312,6 +315,7 @@ mod test_bmf_v1 {
         Adapter::SwiftBenchmarkText,
         Adapter::KotlinKotlinx,
         Adapter::PhpPhpbench,
+        Adapter::HaskellCriterion,
     ];
 
     const LANGUAGES: [Adapter; 10] = [

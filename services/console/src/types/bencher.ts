@@ -854,6 +854,7 @@ export enum Adapter {
 	SwiftBenchmarkText = "swift_benchmark_text",
 	KotlinKotlinx = "kotlin_kotlinx",
 	PhpPhpbench = "php_phpbench",
+	HaskellCriterion = "haskell_criterion",
 }
 
 /** A report, with what a link to it shows: the report that raised an alert. */
