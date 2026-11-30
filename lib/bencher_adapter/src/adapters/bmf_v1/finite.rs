@@ -8,6 +8,9 @@ use crate::adapters::bmf_v1::leaf::Variant;
 /// The input with each bare `NaN`, `Infinity`, and `-Infinity` outside a string, which a harness
 /// writes for a value that is not finite but JSON has no token for, as `null`.
 pub(crate) fn finite_json(input: &str) -> Cow<'_, str> {
+    if !input.contains("NaN") && !input.contains("Infinity") {
+        return Cow::Borrowed(input);
+    }
     let bytes = input.as_bytes();
     let mut output = String::new();
     let (mut copied, mut index) = (0, 0);

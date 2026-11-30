@@ -1,6 +1,9 @@
 use bencher_json::{BenchmarkName, JsonNewMetric, project::report::JsonAverage};
 
-use crate::{Adaptable, AdapterResults, Settings, results::adapter_results::GungraunMeasure};
+use crate::{
+    Adaptable, AdapterResults, Settings, adapters::util::without_ansi_escapes,
+    results::adapter_results::GungraunMeasure,
+};
 use gungraun_summary::{
     either_or_both::EitherOrBoth,
     util::SummaryByVersion,
@@ -22,7 +25,7 @@ impl Adaptable for AdapterRustGungraunJson {
         }
 
         // Clean up the input by removing ANSI escape codes:
-        let input = strip_ansi_escapes::strip_str(input);
+        let input = without_ansi_escapes(input);
 
         parse_blocks(&input, parse_benchmark).and_then(AdapterResults::new_gungraun)
     }

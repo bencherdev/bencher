@@ -30,7 +30,7 @@ use crate::{
             cachegrind_measure, callgrind_measure, dhat_measure, drd_measure, helgrind_measure,
             memcheck_measure, parse_blocks, profile_measures,
         },
-        util::{Units, latency_as_nanos},
+        util::{Units, latency_as_nanos, without_ansi_escapes},
     },
     results::adapter_results::{AdapterResults, GungraunMeasure, GungraunTool},
 };
@@ -44,7 +44,7 @@ pub struct AdapterRustGungraunJsonV1;
 
 impl Adaptable for AdapterRustGungraunJsonV1 {
     fn parse(input: &str, _settings: Settings) -> Option<AdapterResults> {
-        let input = strip_ansi_escapes::strip_str(input);
+        let input = without_ansi_escapes(input);
         let summaries = parse_blocks(&input, |block| {
             match gungraun_summary::util::parse_slice(block.as_bytes()) {
                 Ok(SummaryByVersion::V6(summary)) => Some(Summary::V6(Box::new(summary))),

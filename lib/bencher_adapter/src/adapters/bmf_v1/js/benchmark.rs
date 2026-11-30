@@ -47,6 +47,9 @@ impl Adaptable for AdapterJsBenchmarkV1 {
 
 /// A line's name, the shortest that the rest of the line follows as its rate, and its rate.
 fn parse_line(line: &str) -> Option<(String, Rate)> {
+    if !line.contains("ops/sec") {
+        return None;
+    }
     let (_, (name, rate)) = many_till(anychar, parse_rate).parse(line).ok()?;
     Some((name.into_iter().collect(), rate))
 }

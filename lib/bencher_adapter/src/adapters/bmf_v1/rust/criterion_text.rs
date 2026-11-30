@@ -35,8 +35,9 @@ impl Adaptable for AdapterRustCriterionText {
         let mut benchmark: Option<BenchmarkName> = None;
         let mut prior_line = None;
         for line in input.lines() {
-            if let Ok((_, (benchmark_name, interval))) =
-                parse_criterion_time(prior_line, line, parse_value)
+            if line.contains("time:")
+                && let Ok((_, (benchmark_name, interval))) =
+                    parse_criterion_time(prior_line, line, parse_value)
             {
                 let mut variant = results.variant(benchmark_name.clone(), ParameterSet::default());
                 insert_interval(&mut variant, "typical", interval);

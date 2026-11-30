@@ -344,19 +344,6 @@ mod test_bmf_v1 {
         Adapter::ShellTimePosix,
     ];
 
-    const LANGUAGES: [Adapter; 10] = [
-        Adapter::Rust,
-        Adapter::Cpp,
-        Adapter::Go,
-        Adapter::Java,
-        Adapter::CSharp,
-        Adapter::Js,
-        Adapter::Python,
-        Adapter::Ruby,
-        Adapter::Shell,
-        Adapter::Dart,
-    ];
-
     /// Every adapter that parses a v1 payload at version 1 resolves it through
     /// the `json_v1` leaf, and records that leaf.
     #[test]
@@ -430,23 +417,72 @@ mod test_bmf_v1 {
         }
     }
 
-    /// A language's node at version 1 reads every fixture exactly as `magic` does.
+    #[test]
+    fn bmf_v1_rust_node_reads_with_magic() {
+        assert_reads_with_magic(Adapter::Rust);
+    }
+
+    #[test]
+    fn bmf_v1_cpp_node_reads_with_magic() {
+        assert_reads_with_magic(Adapter::Cpp);
+    }
+
+    #[test]
+    fn bmf_v1_go_node_reads_with_magic() {
+        assert_reads_with_magic(Adapter::Go);
+    }
+
+    #[test]
+    fn bmf_v1_java_node_reads_with_magic() {
+        assert_reads_with_magic(Adapter::Java);
+    }
+
+    #[test]
+    fn bmf_v1_c_sharp_node_reads_with_magic() {
+        assert_reads_with_magic(Adapter::CSharp);
+    }
+
+    #[test]
+    fn bmf_v1_js_node_reads_with_magic() {
+        assert_reads_with_magic(Adapter::Js);
+    }
+
+    #[test]
+    fn bmf_v1_python_node_reads_with_magic() {
+        assert_reads_with_magic(Adapter::Python);
+    }
+
+    #[test]
+    fn bmf_v1_ruby_node_reads_with_magic() {
+        assert_reads_with_magic(Adapter::Ruby);
+    }
+
+    #[test]
+    fn bmf_v1_shell_node_reads_with_magic() {
+        assert_reads_with_magic(Adapter::Shell);
+    }
+
+    #[test]
+    fn bmf_v1_dart_node_reads_with_magic() {
+        assert_reads_with_magic(Adapter::Dart);
+    }
+
+    /// A language's node at version 1 reads every fixture exactly as `magic` does, one test per
+    /// node so that each stays short.
     ///
     /// Kills: a language node left on the version 0 tree, or read with one harness.
-    #[test]
-    fn bmf_v1_language_nodes_read_with_magic() {
+    fn assert_reads_with_magic(adapter: Adapter) {
         let settings = version_settings(BmfVersion::V1);
-        for path in &fixtures(Path::new("./tool_output")) {
+        let fixtures = fixtures(Path::new("./tool_output"));
+        assert!(fixtures.len() > 64, "found {} fixtures", fixtures.len());
+        for path in &fixtures {
             let input = read(path);
-            let magic = Adapter::Magic.convert(&input, settings);
-            for adapter in LANGUAGES {
-                assert_eq!(
-                    adapter.convert(&input, settings),
-                    magic,
-                    "{adapter}: {}",
-                    path.display()
-                );
-            }
+            assert_eq!(
+                adapter.convert(&input, settings),
+                Adapter::Magic.convert(&input, settings),
+                "{adapter}: {}",
+                path.display()
+            );
         }
     }
 
