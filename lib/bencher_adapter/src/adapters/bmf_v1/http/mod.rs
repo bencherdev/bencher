@@ -2,6 +2,7 @@ pub mod artillery;
 pub mod autocannon;
 pub mod bombardier;
 pub mod fortio;
+pub mod gatling;
 pub mod jmeter;
 pub mod k6;
 pub mod k6_json;

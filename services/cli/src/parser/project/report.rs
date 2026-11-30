@@ -226,6 +226,8 @@ pub enum CliReportAdapter {
     HttpJmeter,
     /// 🌐 HTTP Artillery
     HttpArtillery,
+    /// 🌐 HTTP Gatling
+    HttpGatling,
     /// 🌐 HTTP k6
     HttpK6,
     /// 🌐 HTTP wrk

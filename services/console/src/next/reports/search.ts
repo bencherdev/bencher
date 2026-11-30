@@ -54,6 +54,7 @@ export const ADAPTERS: readonly AdapterName[] = [
 	"http_bombardier",
 	"http_jmeter",
 	"http_artillery",
+	"http_gatling",
 	"http_k6",
 	"http_k6_json",
 	"http_k6_json_summary",

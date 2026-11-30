@@ -55,6 +55,7 @@ const CLI_ADAPTERS = new Set([
 	"http_bombardier",
 	"http_jmeter",
 	"http_artillery",
+	"http_gatling",
 	"http_k6",
 	"http_wrk",
 	"http_oha",

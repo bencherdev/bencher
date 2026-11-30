@@ -245,6 +245,7 @@ mod test_results_array {
             ),
             (Adapter::HttpJmeter, "http/jmeter/fast.statistics.json"),
             (Adapter::HttpArtillery, "http/artillery/mixed.json"),
+            (Adapter::HttpGatling, "http/gatling/maven_spread.txt"),
         ] {
             let results = std::fs::read_to_string(format!("./tool_output/{suffix}"))
                 .expect("Failed to read test file");
