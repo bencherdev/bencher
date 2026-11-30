@@ -482,6 +482,7 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
         Adapter::HttpArtillery => ("HTTP Artillery", "-http-artillery"),
         Adapter::HttpGatling => ("HTTP Gatling", "-http-gatling"),
         Adapter::HttpHey => ("HTTP hey", "-http-hey"),
+        Adapter::GrpcGhz | Adapter::GrpcGhzJson | Adapter::GrpcGhzText => ("gRPC ghz", "-grpc-ghz"),
     }
 }
 

@@ -73,6 +73,7 @@ const RISE_IS_BETTER: ReadonlySet<string> = new Set([
 	"check-passes",
 	"success-ratio",
 	"responses-2xx",
+	"grpc-status-ok",
 ]);
 
 const isSubset = (subset: ParameterSet, superset: ParameterSet) =>

@@ -57,6 +57,7 @@ const CLI_ADAPTERS = new Set([
 	"http_artillery",
 	"http_gatling",
 	"http_hey",
+	"grpc_ghz",
 	"http_k6",
 	"http_wrk",
 	"http_oha",
@@ -288,6 +289,7 @@ describe("thresholdSnippets", () => {
 			"check-passes",
 			"success-ratio",
 			"responses-2xx",
+			"grpc-status-ok",
 		])("guards %s from below", (measure) => {
 			const fast = line({ threads: 1 }, { measure });
 			const { simple } = thresholdSnippets(PLACE, fast, [fast]);
@@ -350,5 +352,7 @@ describe("cliAdapter", () => {
 		expect(cliAdapter(Adapter.HttpVegetaText)).toBe("http_vegeta");
 		expect(cliAdapter(Adapter.HttpLocustCsv)).toBe("http_locust");
 		expect(cliAdapter(Adapter.HttpLocustJson)).toBe("http_locust");
+		expect(cliAdapter(Adapter.GrpcGhzJson)).toBe("grpc_ghz");
+		expect(cliAdapter(Adapter.GrpcGhzText)).toBe("grpc_ghz");
 	});
 });

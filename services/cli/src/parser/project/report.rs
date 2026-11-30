@@ -230,6 +230,8 @@ pub enum CliReportAdapter {
     HttpGatling,
     /// 🌐 HTTP hey
     HttpHey,
+    /// 🌐 gRPC ghz
+    GrpcGhz,
     /// 🌐 HTTP k6
     HttpK6,
     /// 🌐 HTTP wrk

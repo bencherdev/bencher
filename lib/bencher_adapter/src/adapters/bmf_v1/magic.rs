@@ -6,6 +6,7 @@ use crate::{
             cpp::{catch2::AdapterCppCatch2V1, google::AdapterCppGoogleV1},
             dart::benchmark_harness::AdapterDartBenchmarkHarnessV1,
             go::bench::AdapterGoBenchV1,
+            grpc::ghz::AdapterGrpcGhz,
             http::{
                 artillery::AdapterHttpArtillery, autocannon::AdapterHttpAutocannon,
                 bombardier::AdapterHttpBombardier, fortio::AdapterHttpFortio,
@@ -33,8 +34,9 @@ use crate::{
 
 /// The version 1 `magic`: BMF, then each harness in the version 0 `magic`'s order, each through
 /// its structured format before its text, and Divan before criterion, since criterion's text leaf
-/// also claims a run that prints both and drops Divan's tree, then each HTTP load tool. wrk comes
-/// before `console.time`, whose leaf also reads wrk2's thread calibration lines as timers.
+/// also claims a run that prints both and drops Divan's tree, then each HTTP load tool, then ghz.
+/// wrk comes before `console.time`, whose leaf also reads wrk2's thread calibration lines as
+/// timers.
 pub struct AdapterMagicV1;
 
 impl Adaptable for AdapterMagicV1 {
@@ -74,6 +76,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterHttpArtillery::parse(input, settings))
             .or_else(|| AdapterHttpGatling::parse(input, settings))
             .or_else(|| AdapterHttpHey::parse(input, settings))
+            .or_else(|| AdapterGrpcGhz::parse(input, settings))
     }
 }
 
@@ -91,7 +94,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 47] = [
+    const LEAVES: [Adapter; 49] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -139,11 +142,13 @@ mod test_magic_v1 {
         Adapter::HttpArtillery,
         Adapter::HttpGatling,
         Adapter::HttpHey,
+        Adapter::GrpcGhzJson,
+        Adapter::GrpcGhzText,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 58] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 52] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -172,16 +177,6 @@ mod test_magic_v1 {
         // autocannon's text, whose first line is wrk's.
         ("http/autocannon/mixed_text_9_0_0.txt", None),
         ("http/autocannon/slow_latency_codes.txt", None),
-        // ghz's text, whose first line is oha's.
-        ("http/ghz/concat_summary.txt", None),
-        ("http/ghz/ghz.txt", None),
-        ("http/ghz/mixed_timeout_summary.txt", None),
-        ("http/ghz/name_summary.txt", None),
-        ("http/ghz/ok_influx_summary.txt", None),
-        ("http/ghz/ok_summary.txt", None),
-        ("http/ghz/refused_summary.txt", None),
-        ("http/ghz/server_restart_summary.txt", None),
-        ("http/ghz/unavailable_summary.txt", None),
         // Vegeta's histogram report, which holds only bucket counts.
         ("http/vegeta/mixed_hist.txt", None),
         // Vegeta's `-every` reports, to a file and to a terminal.
@@ -237,6 +232,10 @@ mod test_magic_v1 {
         ("http/gatling/sbt_multi.txt", None),
         // Other load frameworks' console text.
         ("http/jmeter/mixed_timeout.stdout.txt", None),
+        // ghz's other outputs: InfluxDB line protocol, Prometheus text, and CSV.
+        ("grpc/ghz/ok_csv_head.txt", None),
+        ("grpc/ghz/ok_influx_summary.txt", None),
+        ("grpc/ghz/ok_prometheus.txt", None),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -379,6 +378,10 @@ mod test_magic_v1 {
                 (Adapter::CppCatch2Xml, Adapter::CppCatch2Text),
             ),
             "go/bench" => (json, (Adapter::GoBenchJson, Adapter::GoBenchText)),
+            "grpc/ghz" => (
+                extension == Some("json"),
+                (Adapter::GrpcGhzJson, Adapter::GrpcGhzText),
+            ),
             "http/k6" => {
                 return Some(if name.starts_with("machine_readable") {
                     Adapter::HttpK6Json

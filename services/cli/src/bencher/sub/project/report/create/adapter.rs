@@ -21,6 +21,7 @@ impl From<CliReportAdapter> for Adapter {
             CliReportAdapter::HttpArtillery => Self::HttpArtillery,
             CliReportAdapter::HttpGatling => Self::HttpGatling,
             CliReportAdapter::HttpHey => Self::HttpHey,
+            CliReportAdapter::GrpcGhz => Self::GrpcGhz,
             CliReportAdapter::HttpK6 => Self::HttpK6,
             CliReportAdapter::HttpWrk => Self::HttpWrk,
             CliReportAdapter::HttpOha => Self::HttpOha,
