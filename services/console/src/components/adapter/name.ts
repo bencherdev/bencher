@@ -63,6 +63,8 @@ export const adapterName = (adapter: Adapter): string => {
 			return "Locust";
 		case Adapter.HttpJmeter:
 			return "Apache JMeter";
+		case Adapter.HttpArtillery:
+			return "Artillery";
 		case Adapter.JavaJmh:
 			return "Java Microbenchmark Harness (JMH)";
 		case Adapter.CSharpDotNet:
@@ -153,6 +155,8 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 			return `bencher run${host} --file results_stats.csv "locust --headless -u 10 -r 10 -t 1m -H http://localhost:8080 --only-summary --csv results"`;
 		case Adapter.HttpJmeter:
 			return `bencher run${host} --file report/statistics.json "jmeter -n -f -t plan.jmx -l results.jtl -e -o report"`;
+		case Adapter.HttpArtillery:
+			return `bencher run${host} --file report.json "artillery run --output report.json script.yml"`;
 		case Adapter.JavaJmh:
 			return `bencher run${host} --file results.json "java -jar benchmarks.jar -rf json -rff results.json"`;
 		case Adapter.CSharpDotNet:
@@ -294,6 +298,8 @@ const adapterFragment = (adapter: Adapter) => {
 			return "-http-locust";
 		case Adapter.HttpJmeter:
 			return "-http-jmeter";
+		case Adapter.HttpArtillery:
+			return "-http-artillery";
 		case Adapter.Magic:
 		case Adapter.Rust:
 		case Adapter.Cpp:

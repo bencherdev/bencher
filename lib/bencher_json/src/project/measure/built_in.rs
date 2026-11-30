@@ -314,6 +314,13 @@ pub mod http {
         "connections-opened",
         "connections"
     );
+    create_measure!(
+        FailedIterations,
+        "Failed Iterations",
+        "failed-iterations",
+        "iterations"
+    );
+    create_measure!(RequestTime, "Request Time", "request-time", NANOSECONDS);
 
     /// The responses with one HTTP status code, `responses-<code>`, a built-in measure for each
     /// code the IANA HTTP Status Code Registry assigns permanently.

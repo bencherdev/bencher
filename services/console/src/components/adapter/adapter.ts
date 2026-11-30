@@ -73,6 +73,8 @@ export const adapterIcon = (adapter: Adapter) => {
 			return PYTHON_ICON;
 		case Adapter.HttpJmeter:
 			return JAVA_ICON;
+		case Adapter.HttpArtillery:
+			return JS_ICON;
 		case Adapter.JavaJmh:
 			return JAVA_ICON;
 		case Adapter.CSharpDotNet:

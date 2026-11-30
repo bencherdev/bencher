@@ -18,6 +18,7 @@ impl From<CliReportAdapter> for Adapter {
             CliReportAdapter::HttpFortio => Self::HttpFortio,
             CliReportAdapter::HttpBombardier => Self::HttpBombardier,
             CliReportAdapter::HttpJmeter => Self::HttpJmeter,
+            CliReportAdapter::HttpArtillery => Self::HttpArtillery,
             CliReportAdapter::HttpK6 => Self::HttpK6,
             CliReportAdapter::HttpWrk => Self::HttpWrk,
             CliReportAdapter::HttpOha => Self::HttpOha,

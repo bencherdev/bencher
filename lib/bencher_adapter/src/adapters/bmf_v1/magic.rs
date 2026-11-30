@@ -7,10 +7,10 @@ use crate::{
             dart::benchmark_harness::AdapterDartBenchmarkHarnessV1,
             go::bench::AdapterGoBenchV1,
             http::{
-                autocannon::AdapterHttpAutocannon, bombardier::AdapterHttpBombardier,
-                fortio::AdapterHttpFortio, jmeter::AdapterHttpJmeter, k6::AdapterHttpK6,
-                locust::AdapterHttpLocust, oha::AdapterHttpOha, vegeta::AdapterHttpVegeta,
-                wrk::AdapterHttpWrk,
+                artillery::AdapterHttpArtillery, autocannon::AdapterHttpAutocannon,
+                bombardier::AdapterHttpBombardier, fortio::AdapterHttpFortio,
+                jmeter::AdapterHttpJmeter, k6::AdapterHttpK6, locust::AdapterHttpLocust,
+                oha::AdapterHttpOha, vegeta::AdapterHttpVegeta, wrk::AdapterHttpWrk,
             },
             java::jmh::AdapterJavaJmhV1,
             js::{
@@ -70,6 +70,7 @@ impl Adaptable for AdapterMagicV1 {
             .or_else(|| AdapterHttpBombardier::parse(input, settings))
             .or_else(|| AdapterHttpLocust::parse(input, settings))
             .or_else(|| AdapterHttpJmeter::parse(input, settings))
+            .or_else(|| AdapterHttpArtillery::parse(input, settings))
     }
 }
 
@@ -87,7 +88,7 @@ mod test_magic_v1 {
 
     const FIXTURES: &str = "./tool_output";
 
-    const LEAVES: [Adapter; 44] = [
+    const LEAVES: [Adapter; 45] = [
         Adapter::JsonV1,
         Adapter::CSharpDotNet,
         Adapter::CppCatch2Xml,
@@ -132,11 +133,12 @@ mod test_magic_v1 {
         Adapter::HttpLocustCsv,
         Adapter::HttpLocustJson,
         Adapter::HttpJmeter,
+        Adapter::HttpArtillery,
     ];
 
     /// The fixtures the directory and name rules do not decide, each with the leaf that owns it,
     /// or `None` when no leaf may claim it.
-    const EXCEPTIONS: [(&str, Option<Adapter>); 58] = [
+    const EXCEPTIONS: [(&str, Option<Adapter>); 60] = [
         // criterion's `--output-format bencher` prints libtest's bench lines.
         (
             "rust/criterion/bencher_format.txt",
@@ -224,6 +226,10 @@ mod test_magic_v1 {
         ("http/locust/v1_0_3_multi_stats.csv", None),
         // A Locust run in which no request finished prints an empty document.
         ("http/locust/hang.json", None),
+        // Artillery's console text, which no leaf reads.
+        ("http/artillery/mixed.txt", None),
+        // Artillery 1.x's report, of a shape the leaf does not read.
+        ("http/artillery/basic_1_7_9.json", None),
     ];
 
     /// The fixtures that a second leaf also claims, one `magic` tries after the owner, with that
@@ -346,6 +352,7 @@ mod test_magic_v1 {
             "http/fortio" => return Some(Adapter::HttpFortio),
             "http/bombardier" => return Some(Adapter::HttpBombardier),
             "http/jmeter" => return Some(Adapter::HttpJmeter),
+            "http/artillery" => return Some(Adapter::HttpArtillery),
             "java/jmh" => return Some(Adapter::JavaJmh),
             "js/benchmark" => return Some(Adapter::JsBenchmark),
             "js/deno" => return Some(Adapter::JsDeno),
