@@ -31,6 +31,8 @@ use tokio::sync::Mutex;
 const ISSUER: &str = "http://localhost:3000";
 /// How long a connection waits out another's lock, as the server's own connections do.
 const BUSY_TIMEOUT_MS: u32 = 5_000;
+/// Long enough for a request to pass its reads and queue on the API's writer.
+const QUEUE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// A test server for running API integration tests.
 #[expect(
@@ -499,6 +501,40 @@ impl TestServer {
         self.server.app_private()
     }
 
+    /// Send each request while holding the API's writer, each batch once the batch before it has
+    /// queued on the writer, then let the writer go, and return each status and body in order.
+    /// The writer is a FIFO lock, so the requests write in the order of their batches.
+    #[expect(clippy::expect_used, reason = "test helper sending requests")]
+    pub async fn send_behind_the_writer(
+        &self,
+        batches: Vec<Vec<reqwest::RequestBuilder>>,
+    ) -> Vec<(reqwest::StatusCode, String)> {
+        let writer = Arc::clone(&self.context().database.connection)
+            .lock_owned()
+            .await;
+        let mut sends = tokio::task::JoinSet::new();
+        let mut i = 0;
+        for batch in batches {
+            for request in batch {
+                sends.spawn(async move {
+                    let resp = request.send().await.expect("Request failed");
+                    let status = resp.status();
+                    let body = resp.text().await.expect("Failed to read response");
+                    (i, status, body)
+                });
+                i += 1;
+            }
+            tokio::time::sleep(QUEUE).await;
+        }
+        drop(writer);
+        let mut responses = sends.join_all().await;
+        responses.sort_by_key(|(i, _, _)| *i);
+        responses
+            .into_iter()
+            .map(|(_, status, body)| (status, body))
+            .collect()
+    }
+
     /// Get a database connection for test setup.
     /// Use this to insert test data directly into the database, or to run its migrations.
     #[expect(clippy::expect_used, reason = "test helper establishing DB connection")]
@@ -570,6 +606,32 @@ impl TestServer {
                         (NEW.user_id, NEW.organization_id, NEW.role, NEW.created, NEW.modified);
                 END;",
             )
+            .expect("Failed to claim every organization for the writer");
+    }
+
+    /// The writer sees someone else lead every organization, as with
+    /// [`Self::claim_after_the_check`], and sees `member` hold a `member` role in each, as if the
+    /// claimer had made them a Member before their own claim. The view has no insert trigger, so a
+    /// role write on the writer fails.
+    #[expect(clippy::expect_used, reason = "test helper changing the writer's view")]
+    pub async fn claim_after_the_check_with_member(&self, member: &crate::TestUser) {
+        let user_id =
+            QueryUser::get_id(&mut self.db_conn(), member.uuid).expect("Failed to get user ID");
+        self.context()
+            .database
+            .connection
+            .lock()
+            .await
+            .batch_execute(&format!(
+                "CREATE TEMP VIEW organization_role AS
+                SELECT 0 AS id, 0 AS user_id, id AS organization_id, 'leader' AS role,
+                    0 AS created, 0 AS modified
+                FROM main.organization
+                UNION ALL
+                SELECT 0 AS id, {user_id} AS user_id, id AS organization_id, 'member' AS role,
+                    0 AS created, 0 AS modified
+                FROM main.organization;"
+            ))
             .expect("Failed to claim every organization for the writer");
     }
 

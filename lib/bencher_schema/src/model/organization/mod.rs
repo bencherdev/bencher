@@ -98,15 +98,18 @@ impl QueryOrganization {
     ) -> Result<Self, HttpError> {
         // The user's organization should be created with the user's UUID.
         let user_uuid = auth_user.user.uuid;
-        if let Ok(query_organization) =
-            Self::find_user_organization(context, auth_user, user_uuid).await
+        let organization_uuid = OrganizationUuid::from(user_uuid);
+        let found = Self::find(auth_conn!(context), organization_uuid);
+        if let Ok(Some(query_organization)) = found
+            && query_organization
+                .try_allowed(&context.rbac, auth_user, Permission::View)
+                .is_ok()
         {
             return Ok(query_organization);
         }
 
         // The lookup, the creation limit, and the insert share one write transaction,
         // so only the request that creates the organization counts toward the limit.
-        let organization_uuid = OrganizationUuid::from(user_uuid);
         let user_id = auth_user.id;
         let inserted = write_transaction!(context, |conn| {
             let existing = schema::organization::table
@@ -151,24 +154,6 @@ impl QueryOrganization {
             .try_allowed(&context.rbac, &auth_user, Permission::View)
             .map_err(|e| {
                 resource_conflict_error(BencherResource::Organization, organization_uuid, e)
-            })?;
-        Ok(query_organization)
-    }
-
-    async fn find_user_organization(
-        context: &ApiContext,
-        auth_user: &AuthUser,
-        user_uuid: bencher_json::UserUuid,
-    ) -> Result<Self, HttpError> {
-        let query_organization = Self::from_uuid(auth_conn!(context), user_uuid.into())?;
-        query_organization
-            .try_allowed(&context.rbac, auth_user, Permission::View)
-            .map_err(|err| {
-                issue_error(
-                    "User cannot view own organization",
-                    &format!("User ({user_uuid}) cannot view own organization."),
-                    err,
-                )
             })?;
         Ok(query_organization)
     }
@@ -358,40 +343,80 @@ impl QueryOrganization {
         Ok(Some(upgraded))
     }
 
+    /// Claim the organization for the user. A claim of a claimed organization is a conflict.
     pub async fn claim(
         &self,
         log: &slog::Logger,
         context: &ApiContext,
         query_user: &QueryUser,
     ) -> Result<(), HttpError> {
+        match self.claim_once(log, context, query_user).await? {
+            Claim::Claimed(_) => Ok(()),
+            Claim::Led | Claim::Taken => Err(self.claimed_error()),
+        }
+    }
+
+    /// Claim the organization for the user, or go on as its Leader if the user already leads it,
+    /// such as when a concurrent request of theirs claimed it first.
+    pub async fn claim_or_lead(
+        &self,
+        log: &slog::Logger,
+        context: &ApiContext,
+        query_user: &QueryUser,
+    ) -> Result<(), HttpError> {
+        match self.claim_once(log, context, query_user).await? {
+            Claim::Claimed(_) | Claim::Led => Ok(()),
+            Claim::Taken => Err(self.claimed_error()),
+        }
+    }
+
+    async fn claim_once(
+        &self,
+        log: &slog::Logger,
+        context: &ApiContext,
+        query_user: &QueryUser,
+    ) -> Result<Claim, HttpError> {
         let now = context.clock.now();
-        let upgraded =
-            write_transaction!(context, |conn| self.claim_with(conn, query_user.id, now))
-                .map_err(|e| {
-                    issue_error(
-                        "Failed to claim an organization",
-                        &format!("Failed to claim organization ({}).", self.uuid),
-                        e,
-                    )
-                })?
-                .ok_or_else(|| {
-                    conflict_error(format!(
-                        "This organization ({}) has already been claimed.",
-                        self.uuid
-                    ))
-                })?;
+        let user_id = query_user.id;
+        let claim = write_transaction!(context, |conn| {
+            Ok::<_, diesel::result::Error>(
+                if let Some(upgraded) = self.claim_with(conn, user_id, now)? {
+                    Claim::Claimed(upgraded)
+                } else if QueryOrganizationRole::is_leader(conn, user_id, self.id)? {
+                    Claim::Led
+                } else {
+                    Claim::Taken
+                },
+            )
+        })
+        .map_err(|e| {
+            issue_error(
+                "Failed to claim an organization",
+                &format!("Failed to claim organization ({}).", self.uuid),
+                e,
+            )
+        })?;
 
-        slog::info!(
-            log,
-            "Upgraded {upgraded} pending job(s) from Unclaimed to Free priority";
-            "organization" => %self.uuid,
-            "count" => upgraded,
-        );
+        if let Claim::Claimed(upgraded) = claim {
+            slog::info!(
+                log,
+                "Upgraded {upgraded} pending job(s) from Unclaimed to Free priority";
+                "organization" => %self.uuid,
+                "count" => upgraded,
+            );
 
-        #[cfg(feature = "otel")]
-        bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserClaim);
+            #[cfg(feature = "otel")]
+            bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserClaim);
+        }
 
-        Ok(())
+        Ok(claim)
+    }
+
+    fn claimed_error(&self) -> HttpError {
+        conflict_error(format!(
+            "This organization ({}) has already been claimed.",
+            self.uuid
+        ))
     }
 
     /// When an organization is claimed, upgrade all of its pending jobs
@@ -611,6 +636,16 @@ impl QueryOrganization {
             claimed,
         }
     }
+}
+
+/// How a claim of an organization ended.
+enum Claim {
+    /// This request claimed it, and moved this many pending jobs up to free priority.
+    Claimed(usize),
+    /// The user already leads it.
+    Led,
+    /// Someone else claimed it.
+    Taken,
 }
 
 pub(crate) enum GetOrInsertOrganization {

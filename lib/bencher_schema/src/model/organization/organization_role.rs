@@ -58,6 +58,20 @@ impl QueryOrganizationRole {
         .get_result(conn)
     }
 
+    pub(crate) fn is_leader(
+        conn: &mut DbConnection,
+        user_id: UserId,
+        organization_id: OrganizationId,
+    ) -> diesel::QueryResult<bool> {
+        diesel::select(diesel::dsl::exists(
+            schema::organization_role::table
+                .filter(schema::organization_role::user_id.eq(user_id))
+                .filter(schema::organization_role::organization_id.eq(organization_id))
+                .filter(schema::organization_role::role.eq(OrganizationRole::Leader)),
+        ))
+        .get_result(conn)
+    }
+
     /// Whether the user is the organization's only Leader, so removing them would leave it with
     /// none, on a connection that holds the writer for whatever the answer decides.
     pub fn is_last_leader(
