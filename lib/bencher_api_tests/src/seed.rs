@@ -76,14 +76,25 @@ impl TestServer {
     /// The account is made as a sign-in that proves the email makes one, on the API's own writer,
     /// and then joins the SSO organization at the email's domain if it is Enterprise, as a sign-in
     /// does once its write transaction is in.
-    #[expect(clippy::expect_used, reason = "test helper for user signup flow")]
     pub async fn signup(&self, name: &str, email: &str) -> TestUser {
+        self.signup_with_claim(name, email, None).await
+    }
+
+    /// [`Self::signup`], with the sign-in's claim of an organization, if any. A user who claims an
+    /// organization gets no personal organization.
+    #[expect(clippy::expect_used, reason = "test helper for user signup flow")]
+    pub async fn signup_with_claim(
+        &self,
+        name: &str,
+        email: &str,
+        claim: Option<OrganizationUuid>,
+    ) -> TestUser {
         let email: Email = email.parse().expect("Invalid email");
         let name: UserName = name.parse().expect("Invalid name");
         let now = self.context().clock.now();
         let (user, key) = {
             let mut conn = self.context().database.connection.lock().await;
-            let user = sign_up(&mut conn, name, &email, now);
+            let user = sign_up(&mut conn, name, &email, claim, now);
             let (insert_key, key) = InsertUserKey::from_json(
                 user.id,
                 JsonNewUserKey {
@@ -440,13 +451,29 @@ impl TestServer {
 }
 
 /// Make the account a sign-in that proves `email` makes: the user, the server admin if the first,
-/// who leads a personal organization, with the email verified.
+/// who leads the organization `claim` names, or else a personal organization, with the email
+/// verified.
 #[expect(clippy::expect_used, reason = "test helper making an account")]
-fn sign_up(conn: &mut DbConnection, name: UserName, email: &Email, now: DateTime) -> QueryUser {
+fn sign_up(
+    conn: &mut DbConnection,
+    name: UserName,
+    email: &Email,
+    claim: Option<OrganizationUuid>,
+    now: DateTime,
+) -> QueryUser {
     let (_insert_user, user) =
         InsertUser::sign_up(conn, name, None, email.clone()).expect("Failed to sign up");
-    InsertUser::personal_organization(conn, &user)
-        .expect("Failed to make the personal organization");
+    if let Some(claim) = claim {
+        QueryOrganization::find(conn, claim)
+            .expect("Failed to find the organization to claim")
+            .expect("No organization to claim")
+            .claim_with(conn, user.id, now)
+            .expect("Failed to claim the organization")
+            .expect("The organization was already claimed");
+    } else {
+        InsertUser::personal_organization(conn, &user)
+            .expect("Failed to make the personal organization");
+    }
     QueryUser::verify_email(conn, user.id, email, now).expect("Failed to verify the email");
     user
 }
