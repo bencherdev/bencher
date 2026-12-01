@@ -12,7 +12,7 @@ import {
 } from "@tanstack/solid-query";
 import { Suspense } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type {
 	JsonConsoleAlerts,
@@ -145,6 +145,7 @@ afterEach(() => {
 	dispose?.();
 	document.body.replaceChildren();
 	window.scrollTo({ top: 0, behavior: "instant" });
+	vi.useRealTimers();
 });
 
 // Kills alerts asked for only once the threshold answered, which chains a
@@ -1361,9 +1362,14 @@ test("every card on the page is soft", async () => {
 	);
 });
 
+/** The dates are read at a fixed time, in the year of the fixtures. */
+const READ_AT = Date.parse("2026-11-01T00:00:00Z");
+
 // Kills a model history that drops the replaced model or orders it first, and
 // a history row that does not say when each model held.
 test("the model history lists every model, newest first, with when each held", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(READ_AT);
 	const { api: answered } = api();
 	mount(answered, client());
 
