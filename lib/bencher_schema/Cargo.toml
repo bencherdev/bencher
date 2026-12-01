@@ -40,7 +40,7 @@ plus = [
     "bencher_turnstile/plus",
 ]
 sentry = ["dep:sentry"]
-otel = ["dep:bencher_otel"]
+otel = ["dep:bencher_otel", "bencher_oci_storage?/otel"]
 
 [dependencies]
 async-trait.workspace = true

@@ -25,7 +25,7 @@ use diesel::{
     r2d2::{ConnectionManager, CustomizeConnection, Pool},
 };
 use dropshot::{ApiDescription, ConfigDropshot, ConfigLogging, ConfigLoggingLevel, HttpServer};
-use tempfile::NamedTempFile;
+use tempfile::TempDir;
 use tokio::sync::Mutex;
 
 const ISSUER: &str = "http://localhost:3000";
@@ -48,8 +48,8 @@ pub struct TestServer {
     token_key: TokenKey,
     /// Database path for test setup (private - use `db_conn()` accessor)
     db_path: String,
-    /// Keep the temp file alive for the duration of the test
-    db_file: NamedTempFile,
+    /// Holds the database and, beside it, the registry: dropping it removes both
+    _db_dir: TempDir,
     /// Receives every callback the server sends
     #[cfg(feature = "plus")]
     callback_sender: Arc<crate::RecordingSender>,
@@ -260,8 +260,8 @@ impl TestServer {
     /// The server is built at the call, so a caller's future never holds the options.
     #[cfg(feature = "plus")]
     pub fn new_with_options(options: TestServerOptions) -> std::future::Ready<Self> {
-        let (database, db_path, db_file) = temp_database();
-        std::future::ready(Self::with_database(options, database, db_path, db_file))
+        let (database, db_path, db_dir) = temp_database();
+        std::future::ready(Self::with_database(options, database, db_path, db_dir))
     }
 
     /// Stop this server and start another on the same database file, with these settings and
@@ -271,11 +271,11 @@ impl TestServer {
         let Self {
             server,
             db_path,
-            db_file,
+            _db_dir: db_dir,
             ..
         } = self;
         Self::shut_down(server).await;
-        Self::with_database(options, database_at(&db_path), db_path, db_file)
+        Self::with_database(options, database_at(&db_path), db_path, db_dir)
     }
 
     #[cfg(feature = "plus")]
@@ -284,7 +284,7 @@ impl TestServer {
         options: TestServerOptions,
         database: Database,
         db_path: String,
-        db_file: NamedTempFile,
+        db_dir: TempDir,
     ) -> Self {
         let TestServerOptions {
             upload_timeout,
@@ -381,7 +381,7 @@ impl TestServer {
             &log,
             token_key,
             db_path,
-            db_file,
+            db_dir,
             callback_sender,
             Routes {
                 cloud: cloud_routes,
@@ -408,7 +408,7 @@ impl TestServer {
     ) -> Self {
         let log = log.unwrap_or_else(stderr_logger);
 
-        let (database, db_path, db_file) = temp_database();
+        let (database, db_path, db_dir) = temp_database();
 
         // Build minimal ApiContext
         let token_key = TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
@@ -427,7 +427,7 @@ impl TestServer {
             clock: bencher_json::Clock::System,
         };
 
-        Self::start_server(context, &log, token_key, db_path, db_file)
+        Self::start_server(context, &log, token_key, db_path, db_dir)
     }
 
     #[expect(clippy::expect_used, reason = "test server startup with fallible init")]
@@ -436,7 +436,7 @@ impl TestServer {
         log: &slog::Logger,
         token_key: TokenKey,
         db_path: String,
-        db_file: NamedTempFile,
+        db_dir: TempDir,
         #[cfg(feature = "plus")] callback_sender: Arc<crate::RecordingSender>,
         #[cfg(feature = "plus")] routes: Routes,
     ) -> Self {
@@ -480,7 +480,7 @@ impl TestServer {
             url,
             token_key,
             db_path,
-            db_file,
+            _db_dir: db_dir,
             #[cfg(feature = "plus")]
             callback_sender,
             #[cfg(feature = "plus")]
@@ -690,7 +690,7 @@ impl TestServer {
 
     /// Get the path to the temporary database file
     pub fn db_path(&self) -> &std::path::Path {
-        self.db_file.path()
+        std::path::Path::new(&self.db_path)
     }
 
     /// Get the base URL for API requests
@@ -835,12 +835,20 @@ struct Routes {
     http_options: bool,
 }
 
-/// A migrated database in a temporary file, with its path and the file that keeps it.
+/// A migrated database in a temporary directory of a test server's own, with its path and the
+/// directory that keeps it.
+///
+/// The file registry sits beside the database, so no two test servers share one.
 #[expect(clippy::expect_used, reason = "test server setup with fallible init")]
-fn temp_database() -> (Database, String, NamedTempFile) {
-    let db_file = NamedTempFile::new().expect("Failed to create temp db file");
-    let db_path = db_file.path().to_str().expect("Invalid db path").to_owned();
-    (database_at(&db_path), db_path, db_file)
+fn temp_database() -> (Database, String, TempDir) {
+    let db_dir = tempfile::tempdir().expect("Failed to create temp db dir");
+    let db_path = db_dir
+        .path()
+        .join("bencher.db")
+        .to_str()
+        .expect("Invalid db path")
+        .to_owned();
+    (database_at(&db_path), db_path, db_dir)
 }
 
 /// The database in the file at `db_path`, migrated, on new connections.
