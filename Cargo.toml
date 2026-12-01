@@ -209,7 +209,7 @@ windows-native-keyring-store = { version = "1.1", default-features = false }
 zbus-secret-service-keyring-store = { version = "1.0", features = ["crypto-rust"] }
 zstd = "0.14"
 # oxide
-dropshot = { version = "0.17.1", default-features = false }
+dropshot = { version = "0.18.0", default-features = false }
 progenitor = { version = "0.15", default-features = false }
 progenitor-client = { version = "0.15", default-features = false }
 
