@@ -14,7 +14,7 @@ use bencher_license::Licensor;
 use camino::Utf8Path;
 use serde::Serialize;
 
-use super::{RELAY_SECRET, jobs};
+use super::{ISSUER, RELAY_SECRET, SECRET_KEY, jobs};
 
 /// The cookies a console on `http://127.0.0.1` gets: the session, and the sign-in that proves it.
 const SESSION_COOKIE: &str = "__Host-bencher_session";
@@ -163,6 +163,9 @@ pub struct Seed {
     api_log: String,
     /// The API's database, where the suite sets when a session last proved its reader.
     db: String,
+    /// The API's token issuer and key, which sign the unsubscribe links the suite makes.
+    token_issuer: &'static str,
+    token_key: &'static str,
     now: DateTime,
     admin: SeedReader,
     member: SeedReader,
@@ -292,6 +295,8 @@ impl Seed {
             wrong_secret_console_url: wrong_secret_console_url.to_owned(),
             api_log: api_log.to_owned(),
             db: db.to_string(),
+            token_issuer: ISSUER,
+            token_key: SECRET_KEY,
             now: DateTime::try_from(NOW)?,
             admin,
             member,

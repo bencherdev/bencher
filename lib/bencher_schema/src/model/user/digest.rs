@@ -4,14 +4,16 @@ use std::{cmp::Ordering, collections::HashMap};
 
 use bencher_json::{
     AlertDigest, AlertUuid, BenchmarkName, BranchName, DateTime, ProjectSlug, ProjectUuid,
-    ResourceName,
+    ResourceName, UserUuid,
     project::{alert::AlertStatus, boundary::BoundaryLimit},
 };
+use bencher_token::{TokenError, TokenKey};
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, dsl::count_star};
+use url::Url;
 
 use super::{QueryUser, UserId};
 use crate::{
-    context::DbConnection,
+    context::{AlertDigestBody, Body, DbConnection, Message, list_unsubscribe_url},
     model::project::{
         ProjectId,
         threshold::alert::{AlertId, archived_filter},
@@ -24,6 +26,8 @@ const MAX_ALERTS: usize = 8;
 /// How long before the send a window ends: a report takes its time when its upload starts, so an
 /// upload still running at the send dates its alerts inside the window that just ended.
 const GRACE: chrono::Duration = chrono::Duration::hours(1);
+/// How long a digest's unsubscribe link works, in seconds: a year.
+const UNSUBSCRIBE_TTL: u32 = 365 * 24 * 60 * 60;
 
 /// A user whose digest is due, the window it covers, and the projects it lists.
 #[derive(Debug, Clone)]
@@ -54,6 +58,33 @@ impl Digest {
             })
             .collect()
     }
+
+    /// The email of the digest, with a link that turns it off.
+    pub fn message(
+        &self,
+        console_url: &Url,
+        token_key: &TokenKey,
+        now: DateTime,
+    ) -> Result<Message, TokenError> {
+        let Self { user, projects, .. } = self;
+        let token = token_key.new_unsubscribe(now, UNSUBSCRIBE_TTL, user.uuid)?;
+        let body = AlertDigestBody::new(console_url, &user.slug, projects.clone(), &token);
+        Ok(Message {
+            to_name: None,
+            to_email: user.email.to_string(),
+            subject: Some(body.subject()),
+            list_unsubscribe: Some(list_unsubscribe_url(console_url, &token)),
+            body: Some(Body::AlertDigest(body)),
+        })
+    }
+}
+
+/// Turn the user's digest off, and change nothing else of theirs. Whether the user exists.
+pub fn unsubscribe(conn: &mut DbConnection, user: UserUuid) -> diesel::QueryResult<bool> {
+    diesel::update(schema::user::table.filter(schema::user::uuid.eq(user)))
+        .set(schema::user::digest.eq(AlertDigest::Never))
+        .execute(conn)
+        .map(|updated| updated > 0)
 }
 
 /// The alerts created in `[start, end)` are new.
@@ -369,14 +400,16 @@ where
 #[cfg(test)]
 mod tests {
     use bencher_json::{
-        AlertDigest, AlertUuid, DateTime, ProjectUuid, UserUuid,
+        AlertDigest, AlertUuid, DateTime, Jwt, ProjectUuid, UserUuid,
         project::{alert::AlertStatus, boundary::BoundaryLimit},
     };
+    use bencher_token::{DEFAULT_SECRET_KEY, TokenKey};
     use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
     use pretty_assertions::assert_eq;
 
     use super::{Digest, DigestWindow};
     use crate::{
+        context::list_unsubscribe_url,
         macros::sql::last_insert_rowid,
         model::{
             organization::OrganizationId,
@@ -852,6 +885,53 @@ mod tests {
         assert!(
             ends(now()).contains(&(kolkata_9, utc(2027, 1, 15, 2, 30))),
             "09:00 IST"
+        );
+    }
+
+    // The digest's email goes to its user, with the one-click unsubscribe through the console's
+    // relay, and the same token, which names the user and lasts a year, behind the body's link.
+    // Kills a message that loses its headers, mints a token for anyone else or for another
+    // lifetime, or links the body to another token.
+    #[test]
+    fn message_carries_an_unsubscribe_for_its_user() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start());
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (project, _) = project(&mut conn, organization, "Project");
+        let dims = dims(&mut conn, project, "main");
+        alert(&mut conn, &dims, start(), 30.0, upper(10.0));
+        let digest = Digest::select(&mut conn, now())
+            .unwrap()
+            .into_iter()
+            .next()
+            .unwrap();
+        let console_url: url::Url = "https://bencher.example".parse().unwrap();
+        let token_key = TokenKey::new("https://bencher.example/".to_owned(), &DEFAULT_SECRET_KEY);
+
+        let message = digest.message(&console_url, &token_key, now()).unwrap();
+        assert_eq!(message.to_email, digest.user.email.to_string());
+        assert_eq!(message.subject.as_deref(), Some("1 new alert in Bencher"));
+        let list_unsubscribe = message.list_unsubscribe.clone().unwrap();
+        let (key, token) = list_unsubscribe.query_pairs().next().unwrap();
+        assert_eq!(key, "token");
+        let token: Jwt = token.parse().unwrap();
+        assert_eq!(list_unsubscribe, list_unsubscribe_url(&console_url, &token));
+        let claims = token_key.validate_unsubscribe(&token, now()).unwrap();
+        assert_eq!(claims.sub, digest.user.uuid);
+        let year = DateTime::try_from(now().timestamp() + 365 * 24 * 60 * 60).unwrap();
+        token_key.validate_unsubscribe(&token, year).unwrap();
+        let past_year = DateTime::try_from(year.timestamp() + 1).unwrap();
+        token_key
+            .validate_unsubscribe(&token, past_year)
+            .unwrap_err();
+        let text = message.to_string();
+        assert!(
+            text.contains(&format!(
+                "\nUnsubscribe: https://bencher.example/auth/unsubscribe#token={}\n",
+                token.as_ref()
+            )),
+            "{text}"
         );
     }
 

@@ -24,6 +24,8 @@ pub mod oci;
 mod provider;
 mod session;
 mod sign_in;
+#[cfg(feature = "plus")]
+mod unsubscribe;
 
 pub struct Api;
 
@@ -98,6 +100,12 @@ impl bencher_endpoint::Registrar for Api {
             api_description.register(provider::auth_provider_start_post)?;
             api_description.register(provider::auth_provider_finish_post)?;
             api_description.register(provider::auth_fresh_provider_start_post)?;
+
+            // Unsubscribe from the alert digest
+            if http_options {
+                api_description.register(unsubscribe::auth_unsubscribe_options)?;
+            }
+            api_description.register(unsubscribe::auth_unsubscribe_post)?;
 
             // OCI token endpoint
             if http_options {

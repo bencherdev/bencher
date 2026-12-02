@@ -87,6 +87,17 @@ pub struct GitHubGrantClaims {
     pub full_name: GitHubRepositoryName,
 }
 
+/// Claims that turn one user's alert digest off, from a link in the digest itself.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnsubscribeClaims {
+    pub aud: String,
+    pub exp: i64,
+    pub iat: i64,
+    pub iss: String,
+    pub sub: UserUuid,
+}
+
 /// Raw JWT claims for public (anonymous) OCI tokens (used for encoding/decoding).
 ///
 /// Has no `sub` field — anonymous tokens have no identity.

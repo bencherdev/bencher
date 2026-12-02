@@ -1,0 +1,17 @@
+---
+export const prerender = false;
+
+import AuthPage from "../../next/astro/AuthPage.astro";
+import UnsubscribeReturn from "../../next/astro/UnsubscribeReturn.astro";
+import Frame from "../../next/auth/Frame";
+---
+
+<AuthPage title="Unsubscribe">
+	<UnsubscribeReturn slot="head" />
+	<div id="auth" class="console">
+		<Frame />
+	</div>
+	<script>
+		import "../../next/auth/unsubscribePage";
+	</script>
+</AuthPage>
