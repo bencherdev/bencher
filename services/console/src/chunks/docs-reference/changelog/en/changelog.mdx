@@ -6,6 +6,9 @@
 - Fix the first push to a new Bencher registry Project, and concurrent runs that create a Project, failing with `409 Conflict`; the first request creates the Project and the rest use it
 - Fix concurrent requests by one user that claim an unclaimed Organization, such as the layer pushes of a signed-in push to an unclaimed Bencher registry Project, failing with `409 Conflict`
 - A Bare Metal Job that writes more than one output file now stores one iteration per run of the benchmark, not one per file
+- A Bare Metal Job's iterations can now run on any Runner of its Spec, interleaved with the iterations of other Jobs, so a short Job no longer waits for a long one to finish
+- A Bare Metal Job's timeout and its billed minutes now count only the time its own runs take, not the time between them
+- With `--allow-failure`, a Bare Metal run that fails is now skipped, as in a local run, instead of having its results ingested
 
 ## `v0.6.19`
 - **BREAKING CHANGE** Every new Project starts at [BMF version 1](/docs/reference/bencher-metric-format/), whether it is created in the Console, with `POST /v0/organizations/{organization}/projects` or `bencher project create`, by a `bencher run` for a Project that does not exist yet, or by an image push to the registry; an existing Project keeps its version, and version 0 JSON reaches a new Project with `--adapter json_v0`
