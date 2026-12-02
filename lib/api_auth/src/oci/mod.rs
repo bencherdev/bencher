@@ -14,6 +14,9 @@
 //! - "pull" action alone requires server admin privileges
 //! - "push,pull" keeps both actions since the token is repository-scoped (Docker's push protocol requires pull for HEAD blob checks)
 //! - "push" action requires Create permission on the project (for claimed orgs)
+//!
+//! A repository is `<project>` or `<project>/<name>`, and a token is valid for every
+//! repository of its repository's project.
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bencher_endpoint::{CorsResponse, Endpoint, Get, Post};
@@ -105,6 +108,7 @@ struct OAuthTokenResponse {
     method = OPTIONS,
     path = "/v0/auth/oci/token",
     tags = ["auth", "oci"],
+    unpublished = true,
 }]
 pub async fn auth_oci_token_options(
     _rqctx: RequestContext<ApiContext>,
@@ -127,6 +131,7 @@ pub async fn auth_oci_token_options(
     method = GET,
     path = "/v0/auth/oci/token",
     tags = ["auth", "oci"],
+    unpublished = true,
 }]
 pub async fn auth_oci_token_get(
     rqctx: RequestContext<ApiContext>,
@@ -181,6 +186,7 @@ async fn auth_oci_token_get_inner(
     method = POST,
     path = "/v0/auth/oci/token",
     tags = ["auth", "oci"],
+    unpublished = true,
 }]
 pub async fn auth_oci_token_post(
     rqctx: RequestContext<ApiContext>,
@@ -438,7 +444,7 @@ async fn user_oci_token(
     // Validate RBAC permissions for push if a repository is requested AND the organization is claimed
     if actions.contains(&OciAction::Push)
         && let Some(repo_name) = &repository
-        && let Ok(project_id) = repo_name.parse::<ProjectResourceId>()
+        && let Ok(project_id) = repository_project(repo_name).parse::<ProjectResourceId>()
     {
         let conn = public_conn!(context);
         if let Ok(query_project) = QueryProject::from_resource_id(conn, &project_id) {
@@ -571,10 +577,11 @@ async fn project_key_oci_token(
         return Err(unauthorized_with_www_authenticate(rqctx, scope));
     }
 
-    // If scope specifies a repository, verify it matches the key's project
+    // If scope specifies a repository, verify it is in the key's project
     if let Some(repo_name) = &repository
-        && let Ok(repo_rid) = repo_name.parse::<ProjectResourceId>()
-        && !query_project.matches_resource_id(&repo_rid)
+        && !repository_project(repo_name)
+            .parse::<ProjectResourceId>()
+            .is_ok_and(|repo_rid| query_project.matches_resource_id(&repo_rid))
     {
         return Err(HttpError::for_client_error(
             Some(OCI_ERROR_DENIED.to_owned()),
@@ -653,8 +660,9 @@ fn extract_basic_credentials(
 ///   A push that may mount a layer from another repository also asks to pull
 ///   that source, and containerd sorts its scopes, so the source can come first.
 /// - Without a `push` scope, the target is the first scope that names a repository.
-/// - Actions are unioned **only** from scopes whose repository matches the
-///   target. Scopes for *other* repositories (or any repository-less scope)
+/// - Actions are unioned **only** from scopes whose repository is in the
+///   target's project, since the token is valid for every repository of that project.
+///   Scopes for *other* projects (or any repository-less scope)
 ///   are dropped, so they can never widen the token's actions.
 fn parse_scopes(scopes: &[String]) -> Result<(Option<String>, Vec<OciAction>), HttpError> {
     // Parse every scope first so a malformed scope still errors, as before.
@@ -669,9 +677,10 @@ fn parse_scopes(scopes: &[String]) -> Result<(Option<String>, Vec<OciAction>), H
         .or_else(|| parsed.iter().find(|(repo, _)| repo.is_some()))
         .and_then(|(repo, _)| repo.clone());
 
+    let target_project = target.as_deref().map(repository_project);
     let mut actions = Vec::new();
     for (repo, scope_actions) in parsed {
-        if repo.as_deref() == target.as_deref() {
+        if repo.as_deref().map(repository_project) == target_project {
             for action in scope_actions {
                 if !actions.contains(&action) {
                     actions.push(action);
@@ -681,6 +690,13 @@ fn parse_scopes(scopes: &[String]) -> Result<(Option<String>, Vec<OciAction>), H
     }
 
     Ok((target, actions))
+}
+
+/// The project of a registry repository, `<project>` or `<project>/<name>`
+pub fn repository_project(repository: &str) -> &str {
+    repository
+        .split_once('/')
+        .map_or(repository, |(project, _name)| project)
 }
 
 /// Parse a single OCI scope string into repository and actions.
@@ -853,6 +869,20 @@ mod tests {
         ];
         let (repo, actions) = parse_scopes(&scopes).unwrap();
         assert_eq!(repo, Some("repo-b".to_owned()));
+        assert_eq!(actions, vec![OciAction::Pull, OciAction::Push]);
+    }
+
+    // A token is valid for every repository of its project, so the scopes of the target's project join it.
+    #[test]
+    fn parse_scopes_merges_by_project() {
+        let scopes = vec![
+            "repository:proj/base:pull".to_owned(),
+            "repository:proj/api:push".to_owned(),
+            "repository:other/api:pull,push".to_owned(),
+            "repository:proj-other:pull".to_owned(),
+        ];
+        let (repo, actions) = parse_scopes(&scopes).unwrap();
+        assert_eq!(repo, Some("proj/api".to_owned()));
         assert_eq!(actions, vec![OciAction::Pull, OciAction::Push]);
     }
 

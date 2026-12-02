@@ -659,6 +659,7 @@ pub async fn check_job_github(
 const NO_APP_TO_POST: &str = "This server has no GitHub App, so Bencher cannot post this detached run's check and pull request comment. Run without `--detach` to post them from the workflow.";
 const TOKENLESS_DISPATCH: &str = "This detached run's callback is the GitHub Actions dispatch with no token that `bencher run` v0.6.16 and v0.6.17 send, and Bencher no longer sends it. Upgrade the Bencher CLI: a newer release asks Bencher to post the GitHub Check and pull request comment instead.";
 
+/// Resolve the image's digest: a digest as it is, or a tag in the image's repository of the project
 async fn resolve_digest(
     image: &bencher_json::ImageReference,
     project_uuid: &bencher_json::ProjectUuid,
@@ -674,8 +675,16 @@ async fn resolve_digest(
             .reference()
             .parse()
             .map_err(|e| bad_request_error(format!("Invalid image tag for `{image}`: {e}")))?;
+        let name: Option<bencher_oci_storage::RepositoryName> = image
+            .repository_name()
+            .map(str::parse)
+            .transpose()
+            .map_err(|e| {
+                bad_request_error(format!("Invalid image repository for `{image}`: {e}"))
+            })?;
+        let repository = bencher_oci_storage::Repository::new(project_uuid, name.as_ref());
         let oci_digest = oci_storage
-            .resolve_tag(project_uuid, &tag)
+            .resolve_tag(repository, &tag)
             .await
             .map_err(|e| {
                 let msg = format!("Failed to resolve image tag for `{image}`: {e}");

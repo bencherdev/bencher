@@ -1279,25 +1279,43 @@ async fn push_test_image(
     user: &bencher_api_tests::TestUser,
     tag: &str,
 ) -> String {
-    let project_slug: &str = project.slug.as_ref();
+    push_test_image_to(
+        server,
+        project,
+        user,
+        project.slug.as_ref(),
+        tag,
+        b"layer data for job test",
+    )
+    .await
+}
+
+/// Push a test OCI image with the layer `layer_data` to a repository of the project,
+/// and return the manifest digest.
+#[cfg(feature = "plus")]
+async fn push_test_image_to(
+    server: &TestServer,
+    project: &bencher_api_tests::TestProject,
+    user: &bencher_api_tests::TestUser,
+    repository: &str,
+    tag: &str,
+    layer_data: &[u8],
+) -> String {
     let oci_token = server.oci_push_token(user, project);
 
     let config_data = b"config data for job test";
     let config_digest = server
-        .upload_blob(project_slug, &oci_token, config_data)
+        .upload_blob(repository, &oci_token, config_data)
         .await;
 
-    let layer_data = b"layer data for job test";
-    let layer_digest = server
-        .upload_blob(project_slug, &oci_token, layer_data)
-        .await;
+    let layer_digest = server.upload_blob(repository, &oci_token, layer_data).await;
 
     let manifest = create_test_manifest(&config_digest, &layer_digest);
     let manifest_digest = compute_digest(manifest.as_bytes());
 
     let resp = server
         .client
-        .put(server.api_url(&format!("/v2/{project_slug}/manifests/{tag}")))
+        .put(server.api_url(&format!("/v2/{repository}/manifests/{tag}")))
         .header(
             bencher_json::AUTHORIZATION,
             bencher_json::bearer_header(&oci_token),
@@ -1530,6 +1548,106 @@ async fn run_post_with_job_project_from_image() {
         project_slug,
         "Project should be derived from image repository"
     );
+}
+
+// POST /v0/run with a job image in a repository of its project resolves the tag in that repository,
+// and the runner pulls the stored digest from the project
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn run_post_with_job_image_in_a_repository() {
+    use bencher_json::{RunnerUuid, runner::JsonJobConfig};
+    use bencher_schema::schema;
+    use diesel::{ExpressionMethods as _, QueryDsl as _};
+
+    let server = TestServer::new().await;
+    let user = server.signup("Job User", "runjobrepo@example.com").await;
+    let org = server.create_org(&user, "Job Repository Org").await;
+    let project = server
+        .create_project(&user, &org, "Job Repository Project")
+        .await;
+    create_fallback_spec(&server, &user).await;
+
+    let project_slug: &str = project.slug.as_ref();
+    let client = format!("{project_slug}/client");
+    // The project's own repository and another repository hold the same tag with other images
+    push_test_image_to(
+        &server,
+        &project,
+        &user,
+        project_slug,
+        "pr-42",
+        b"own layer",
+    )
+    .await;
+    push_test_image_to(
+        &server,
+        &project,
+        &user,
+        &format!("{project_slug}/api"),
+        "pr-42",
+        b"api layer",
+    )
+    .await;
+    let digest =
+        push_test_image_to(&server, &project, &user, &client, "pr-42", b"client layer").await;
+
+    let body = serde_json::json!({
+        "branch": "main",
+        "testbed": "localhost",
+        "start_time": "2024-01-01T00:00:00Z",
+        "end_time": "2024-01-01T00:01:00Z",
+        "results": [bmf_results().to_string()],
+        "job": {
+            "image": format!("{client}:pr-42")
+        }
+    });
+    let resp = server
+        .client
+        .post(server.api_url("/v0/run"))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(&user.token),
+        )
+        .json(&body)
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let report: JsonReport = resp.json().await.expect("Failed to parse response");
+    assert_eq!(AsRef::<str>::as_ref(&report.project.slug), project_slug);
+
+    let jobs = list_project_jobs(&server, &user, project_slug).await;
+    assert_eq!(jobs.len(), 1, "Expected exactly one job");
+    let config: String = schema::job::table
+        .filter(schema::job::uuid.eq(jobs[0].uuid))
+        .select(schema::job::config)
+        .first(&mut server.db_conn())
+        .expect("Failed to get the job config");
+    let config: JsonJobConfig = serde_json::from_str(&config).expect("Invalid job config");
+    assert_eq!(config.project, project.uuid);
+    assert_eq!(config.digest.to_string(), digest);
+
+    // The runner pulls `<project-uuid>@<digest>` with the pull token minted for the job's project
+    let runner_uuid: RunnerUuid = "00000000-0000-4000-8000-000000000003"
+        .parse()
+        .expect("valid UUID");
+    let runner_token = server.oci_runner_pull_token(runner_uuid, &config.project.to_string());
+    let resp = server
+        .client
+        .get(server.api_url(&format!(
+            "/v2/{}/manifests/{}",
+            config.project, config.digest
+        )))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(&runner_token),
+        )
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::OK);
+    let manifest = resp.bytes().await.expect("Failed to read the manifest");
+    assert_eq!(compute_digest(&manifest), digest);
 }
 
 // POST /v0/run with an unqualified job image derives the project from the image repository

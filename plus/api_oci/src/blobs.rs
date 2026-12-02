@@ -1,12 +1,10 @@
 //! OCI Blob Endpoints
 //!
-//! Handles both blob operations and upload start using a unified path structure.
-//! The path `/v2/{name}/blobs/{ref}` handles:
+//! Handles both blob operations and upload start at `/v2/<name>/blobs/{ref}`:
 //! - GET/HEAD/DELETE when `ref` is a digest (e.g., "sha256:abc...") - blob operations
 //! - POST/PUT when `ref` is "uploads" - upload start operations
 //!
-//! This unified structure avoids Dropshot router conflicts between literal
-//! and variable path segments while maintaining OCI spec compliance.
+//! Blobs belong to the project, so every repository of a project shares them.
 //!
 //! # Streaming Uploads
 //!
@@ -27,17 +25,12 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Instant;
 
-use bencher_endpoint::{CorsResponse, Delete, Endpoint, Get, Post, Put};
-use bencher_json::ProjectResourceId;
 use bencher_oci_storage::{BlobBody, Digest, OciError, PullTimer, UploadPhase, UploadPhaseTimer};
 use bencher_schema::context::ApiContext;
 use bytes::Bytes;
-use dropshot::{
-    Body, ClientErrorStatusCode, HttpError, Path, Query, RequestContext, StreamingBody, endpoint,
-};
+use dropshot::{Body, ClientErrorStatusCode, HttpError, RequestContext, StreamingBody};
 use http::Response;
 use hyper::body::{Frame, SizeHint};
-use schemars::JsonSchema;
 use serde::Deserialize;
 
 /// Path segment distinguishing upload endpoints from blob digest endpoints.
@@ -47,24 +40,15 @@ use crate::auth::{
     check_oci_bandwidth, record_oci_bandwidth, require_push_access, resolve_project,
     validate_pull_access, validate_push_access,
 };
-use crate::error::{RegistryError, protocol_response, storage_error};
+use crate::error::storage_error;
 use crate::response::{
     APPLICATION_OCTET_STREAM, DOCKER_CONTENT_DIGEST, DOCKER_UPLOAD_UUID, oci_cors_headers,
 };
+use crate::route::RepositoryPath;
 use crate::uploads::{UploadError, finish_phase};
 
-/// Path parameters for blob/upload-start endpoints
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct BlobPath {
-    /// Project resource ID (UUID or slug)
-    pub name: ProjectResourceId,
-    /// Reference - either a digest (e.g., "sha256:abc123...") or "uploads"
-    #[serde(rename = "ref")]
-    pub reference: String,
-}
-
 /// Query parameters for upload start (optional mount)
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct UploadStartQuery {
     /// Digest of blob to mount from another repository
     pub digest: Option<String>,
@@ -73,54 +57,22 @@ pub struct UploadStartQuery {
 }
 
 /// Query parameters for monolithic upload
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct MonolithicUploadQuery {
     /// Expected digest of the complete blob
     pub digest: String,
 }
 
-/// CORS preflight for blob/upload endpoints
-#[endpoint {
-    method = OPTIONS,
-    path = "/v2/{name}/blobs/{ref}",
-    tags = ["oci"],
-    unpublished = true,
-}]
-pub async fn oci_blob_options(
-    _rqctx: RequestContext<ApiContext>,
-    _path: Path<BlobPath>,
-) -> Result<CorsResponse, RegistryError> {
-    Ok(Endpoint::cors(&[
-        Get.into(),
-        Delete.into(),
-        Post.into(),
-        Put.into(),
-    ]))
-}
-
-/// Check if a blob exists (HEAD) or start upload check
-#[endpoint {
-    method = HEAD,
-    path = "/v2/{name}/blobs/{ref}",
-    tags = ["oci"],
-}]
-pub async fn oci_blob_exists(
+/// Check if a blob exists
+pub(crate) async fn blob_exists(
     rqctx: RequestContext<ApiContext>,
-    path: Path<BlobPath>,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_blob_exists_inner(rqctx, path).await)
-}
-
-async fn oci_blob_exists_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<BlobPath>,
+    repository: RepositoryPath,
+    reference: String,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let path = path.into_inner();
 
     // "uploads" is not a valid digest - return appropriate error
-    if path.reference == UPLOADS_REF {
+    if reference == UPLOADS_REF {
         return Err(HttpError::for_client_error(
             None,
             ClientErrorStatusCode::METHOD_NOT_ALLOWED,
@@ -129,11 +81,11 @@ async fn oci_blob_exists_inner(
     }
 
     // Authenticate (optional for unclaimed projects) and resolve project
-    let project = validate_pull_access(&rqctx, &path.name).await?;
+    let project = validate_pull_access(&rqctx, &repository).await?;
     let project_uuid = project.uuid;
 
     // Parse digest
-    let digest: Digest = crate::error::parse_digest(&path.reference)?;
+    let digest: Digest = crate::error::parse_digest(&reference)?;
 
     // Get storage
     let storage = context.oci_storage();
@@ -163,29 +115,16 @@ async fn oci_blob_exists_inner(
 ///
 /// Streams the blob content rather than loading it entirely into memory,
 /// making this suitable for large container image layers.
-#[endpoint {
-    method = GET,
-    path = "/v2/{name}/blobs/{ref}",
-    tags = ["oci"],
-}]
-pub async fn oci_blob_get(
+pub(crate) async fn blob_get(
     rqctx: RequestContext<ApiContext>,
-    path: Path<BlobPath>,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_blob_get_inner(rqctx, path).await)
-}
-
-async fn oci_blob_get_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<BlobPath>,
+    repository: RepositoryPath,
+    reference: String,
 ) -> Result<Response<Body>, HttpError> {
     let start = Instant::now();
     let context = rqctx.context();
-    let path = path.into_inner();
 
     // "uploads" is not a valid digest - return appropriate error
-    if path.reference == UPLOADS_REF {
+    if reference == UPLOADS_REF {
         return Err(HttpError::for_client_error(
             None,
             ClientErrorStatusCode::METHOD_NOT_ALLOWED,
@@ -194,14 +133,14 @@ async fn oci_blob_get_inner(
     }
 
     // Authenticate (public tokens restricted to unclaimed projects) and resolve project
-    let project = validate_pull_access(&rqctx, &path.name).await?;
+    let project = validate_pull_access(&rqctx, &repository).await?;
     let project_uuid = project.uuid;
 
     // Check bandwidth limit before transfer
     let org_uuid = check_oci_bandwidth(context, &project).await?;
 
     // Parse digest
-    let digest: Digest = crate::error::parse_digest(&path.reference)?;
+    let digest: Digest = crate::error::parse_digest(&reference)?;
 
     // Get storage
     let storage = context.oci_storage();
@@ -239,28 +178,15 @@ async fn oci_blob_get_inner(
 }
 
 /// Delete a blob (DELETE)
-#[endpoint {
-    method = DELETE,
-    path = "/v2/{name}/blobs/{ref}",
-    tags = ["oci"],
-}]
-pub async fn oci_blob_delete(
+pub(crate) async fn blob_delete(
     rqctx: RequestContext<ApiContext>,
-    path: Path<BlobPath>,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_blob_delete_inner(rqctx, path).await)
-}
-
-async fn oci_blob_delete_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<BlobPath>,
+    repository: RepositoryPath,
+    reference: String,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let path = path.into_inner();
 
     // "uploads" is not a valid digest - return appropriate error
-    if path.reference == UPLOADS_REF {
+    if reference == UPLOADS_REF {
         return Err(HttpError::for_client_error(
             None,
             ClientErrorStatusCode::METHOD_NOT_ALLOWED,
@@ -269,15 +195,14 @@ async fn oci_blob_delete_inner(
     }
 
     // Authenticate and apply rate limiting (delete requires push permission)
-    let name_str = path.name.to_string();
-    require_push_access(&rqctx, &name_str).await?;
+    require_push_access(&rqctx, &repository).await?;
 
     // Resolve project for stable storage paths
-    let project = resolve_project(context, &path.name).await?;
+    let project = resolve_project(context, &repository.project).await?;
     let project_uuid = project.uuid;
 
     // Parse digest
-    let digest: Digest = crate::error::parse_digest(&path.reference)?;
+    let digest: Digest = crate::error::parse_digest(&reference)?;
 
     // Get storage
     let storage = context.oci_storage();
@@ -310,36 +235,21 @@ async fn oci_blob_delete_inner(
     Ok(response)
 }
 
-/// Start a new blob upload (POST to /v2/{name}/blobs/uploads)
+/// Start a new blob upload (POST to /v2/<name>/blobs/uploads)
 ///
 /// Authentication is optional for unclaimed projects.
 /// If the project's organization is claimed, valid authentication with Create permission is required.
 /// If the project doesn't exist and a slug is used, the project will be created automatically.
-#[endpoint {
-    method = POST,
-    path = "/v2/{name}/blobs/{ref}",
-    tags = ["oci"],
-}]
-pub async fn oci_upload_start(
+pub(crate) async fn upload_start(
     rqctx: RequestContext<ApiContext>,
-    path: Path<BlobPath>,
-    query: Query<UploadStartQuery>,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_upload_start_inner(rqctx, path, query).await)
-}
-
-async fn oci_upload_start_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<BlobPath>,
-    query: Query<UploadStartQuery>,
+    repository: RepositoryPath,
+    reference: &str,
+    query: UploadStartQuery,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let path = path.into_inner();
-    let query = query.into_inner();
 
     // POST is only valid when ref is "uploads"
-    if path.reference != UPLOADS_REF {
+    if reference != UPLOADS_REF {
         return Err(HttpError::for_client_error(
             None,
             ClientErrorStatusCode::METHOD_NOT_ALLOWED,
@@ -348,8 +258,8 @@ async fn oci_upload_start_inner(
     }
 
     // Validate push access and get or create the project
-    let push_access = validate_push_access(&rqctx.log, &rqctx, &path.name).await?;
-    let project_slug = &push_access.project.slug;
+    let push_access = validate_push_access(&rqctx.log, &rqctx, &repository).await?;
+    let repository_name = repository.with_project(&push_access.project.slug);
     let project_uuid = push_access.project.uuid;
 
     // Get storage
@@ -361,7 +271,7 @@ async fn oci_upload_start_inner(
     // Handle cross-repository mount if requested
     if let (Some(digest_str), Some(from_name)) = (&query.digest, &query.from) {
         let digest: Digest = crate::error::parse_digest(digest_str)?;
-        let from_repo: ProjectResourceId = from_name.parse().map_err(|_err| {
+        let from_repo: RepositoryPath = from_name.parse().map_err(|_err| {
             crate::error::into_http_error(OciError::NameInvalid {
                 name: from_name.clone(),
             })
@@ -382,7 +292,7 @@ async fn oci_upload_start_inner(
                 }
 
                 // Mount successful - return 201 Created
-                let location = format!("/v2/{project_slug}/blobs/{digest}");
+                let location = format!("/v2/{repository_name}/blobs/{digest}");
                 let response = oci_cors_headers(
                     Response::builder()
                         .status(http::StatusCode::CREATED)
@@ -398,12 +308,11 @@ async fn oci_upload_start_inner(
             }
         } else {
             slog::info!(rqctx.log, "Cross-repository mount access denied, falling through to upload";
-                "from_repo" => %from_repo, "to_repo" => %path.name, "digest" => %digest);
+                "from_repo" => %from_repo, "to_repo" => %repository, "digest" => %digest);
             #[cfg(feature = "sentry")]
             sentry::capture_message(
                 &format!(
-                    "OCI cross-repo mount denied: from={from_repo} to={} digest={digest}",
-                    path.name
+                    "OCI cross-repo mount denied: from={from_repo} to={repository} digest={digest}"
                 ),
                 sentry::Level::Warning,
             );
@@ -417,7 +326,7 @@ async fn oci_upload_start_inner(
         .map_err(storage_error)?;
 
     // Build 202 Accepted response
-    let location = format!("/v2/{project_slug}/blobs/uploads/{upload_id}");
+    let location = format!("/v2/{repository_name}/blobs/uploads/{upload_id}");
     let response = oci_cors_headers(
         Response::builder()
             .status(http::StatusCode::ACCEPTED)
@@ -432,7 +341,7 @@ async fn oci_upload_start_inner(
     Ok(response)
 }
 
-/// Monolithic upload (PUT to /v2/{name}/blobs/uploads?digest=...)
+/// Monolithic upload (PUT to /v2/<name>/blobs/uploads?digest=...)
 ///
 /// Uploads a complete blob in a single request. The request body is streamed
 /// to storage incrementally, so memory usage is bounded by the server's part buffers
@@ -443,48 +352,31 @@ async fn oci_upload_start_inner(
 /// Authentication is optional for unclaimed projects.
 /// If the project's organization is claimed, valid authentication with Create permission is required.
 /// If the project doesn't exist and a slug is used, the project will be created automatically.
-#[endpoint {
-    method = PUT,
-    path = "/v2/{name}/blobs/{ref}",
-    tags = ["oci"],
-    request_body_max_bytes = crate::OCI_REQUEST_BODY_MAX_BYTES,
-}]
-pub async fn oci_upload_monolithic(
+pub(crate) async fn upload_monolithic(
     rqctx: RequestContext<ApiContext>,
-    path: Path<BlobPath>,
-    query: Query<MonolithicUploadQuery>,
-    body: StreamingBody,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(
-        &log,
-        oci_upload_monolithic_inner(rqctx, path, query, body).await,
-    )
-}
-
-async fn oci_upload_monolithic_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<BlobPath>,
-    query: Query<MonolithicUploadQuery>,
+    repository: RepositoryPath,
+    reference: &str,
+    query: MonolithicUploadQuery,
     body: StreamingBody,
 ) -> Result<Response<Body>, HttpError> {
     let phase = UploadPhaseTimer::new(UploadPhase::Finalize);
     finish_phase(
         phase,
-        upload_monolithic(&rqctx, path.into_inner(), query.into_inner(), body).await,
+        put_blob(&rqctx, &repository, reference, query, body).await,
     )
 }
 
-async fn upload_monolithic(
+async fn put_blob(
     rqctx: &RequestContext<ApiContext>,
-    path: BlobPath,
+    repository: &RepositoryPath,
+    reference: &str,
     query: MonolithicUploadQuery,
     body: StreamingBody,
 ) -> Result<Response<Body>, UploadError> {
     let context = rqctx.context();
 
     // PUT with digest query param is only valid when ref is "uploads"
-    if path.reference != UPLOADS_REF {
+    if reference != UPLOADS_REF {
         return Err(HttpError::for_client_error(
             None,
             ClientErrorStatusCode::METHOD_NOT_ALLOWED,
@@ -494,8 +386,8 @@ async fn upload_monolithic(
     }
 
     // Validate push access and get or create the project
-    let push_access = validate_push_access(&rqctx.log, rqctx, &path.name).await?;
-    let project_slug = &push_access.project.slug;
+    let push_access = validate_push_access(&rqctx.log, rqctx, repository).await?;
+    let repository_name = repository.with_project(&push_access.project.slug);
     let project_uuid = push_access.project.uuid;
 
     // Check bandwidth limit before transfer
@@ -541,7 +433,7 @@ async fn upload_monolithic(
     bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OciBlobPush);
 
     // Build 201 Created response
-    let location = format!("/v2/{project_slug}/blobs/{actual_digest}");
+    let location = format!("/v2/{repository_name}/blobs/{actual_digest}");
     let response = oci_cors_headers(
         Response::builder()
             .status(http::StatusCode::CREATED)

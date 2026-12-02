@@ -144,7 +144,7 @@ impl TryFrom<CliRun> for Run {
         let runner = Some(cmd.try_into()?);
 
         // The server derives the target project from the job image repository
-        // (`[{registry}/]{project}:{tag}`) when `--project` is not specified.
+        // (`[{registry}/]{project}[/{name}]:{tag}`) when `--project` is not specified.
         // Mirror that derivation here to relax the `--project` requirements.
         #[cfg(feature = "plus")]
         let has_image_project = matches!(&job, Some(Job::Submit(job)) if job
@@ -1052,14 +1052,28 @@ mod tests {
 
         #[cfg(feature = "plus")]
         #[test]
+        fn with_named_image_project() {
+            Run::try_from(parse_run(&[
+                "--key",
+                PROJECT_KEY,
+                "--image",
+                "my-project/client:pr-42",
+            ]))
+            .expect(
+                "project key with a project derived from a named repository should be accepted",
+            );
+        }
+
+        #[cfg(feature = "plus")]
+        #[test]
         fn with_image_without_project_repository_errors() {
-            // Multi-segment repositories (`{user}/{image}`) are not supported
-            // by the Bencher registry, so no project can be derived
+            // A repository deeper than `{project}/{name}` is not in the Bencher registry,
+            // so no project can be derived
             let result = Run::try_from(parse_run(&[
                 "--key",
                 PROJECT_KEY,
                 "--image",
-                "ghcr.io/owner/repo:v1",
+                "ghcr.io/owner/group/repo:v1",
             ]));
             assert!(
                 matches!(

@@ -126,17 +126,29 @@ impl ImageReference {
         &self.repository
     }
 
-    /// The repository as a candidate project resource ID.
+    /// The project of the repository, as a candidate project resource ID.
     ///
-    /// Bencher registry images are named `[{registry}/]{project}:{tag}`,
-    /// so a repository with a single path segment is a project candidate.
+    /// Bencher registry images are named `[{registry}/]{project}[/{name}]:{tag}`,
+    /// so the first path segment of a repository with one or two segments is a project candidate.
     /// The implied `library/` namespace for default-registry images is
     /// ignored, matching Docker semantics where `{name}` and
     /// `library/{name}` are equivalent.
-    /// Multi-segment repositories (e.g. `{user}/{image}`) are not supported
-    /// by the Bencher registry, so `None` is returned for them.
+    /// Deeper repositories are not in the Bencher registry, so `None` is returned for them.
     #[must_use]
     pub fn project_repository(&self) -> Option<&str> {
+        self.project_path().map(|(project, _name)| project)
+    }
+
+    /// The name of the repository inside its project, for `[{registry}/]{project}/{name}:{tag}`.
+    ///
+    /// `None` for the project's own repository, `[{registry}/]{project}:{tag}`,
+    /// and for a repository that is not in the Bencher registry.
+    #[must_use]
+    pub fn repository_name(&self) -> Option<&str> {
+        self.project_path().and_then(|(_project, name)| name)
+    }
+
+    fn project_path(&self) -> Option<(&str, Option<&str>)> {
         let repository = if self.registry == DEFAULT_OCI_REGISTRY {
             self.repository
                 .strip_prefix("library/")
@@ -144,7 +156,10 @@ impl ImageReference {
         } else {
             &self.repository
         };
-        (!repository.contains('/')).then_some(repository)
+        match repository.split_once('/') {
+            None => Some((repository, None)),
+            Some((project, name)) => (!name.contains('/')).then_some((project, Some(name))),
+        }
     }
 
     /// Tag or digest reference.
@@ -326,15 +341,36 @@ mod tests {
     }
 
     #[test]
-    fn project_repository_user_image() {
-        let ref_ = ImageReference::parse("myuser/myimage:v1").unwrap();
-        assert_eq!(ref_.project_repository(), None);
+    fn project_repository_named() {
+        for image in [
+            "my-project/client:pr-42",
+            "localhost/my-project/client:pr-42",
+            "localhost:5000/my-project/client:pr-42",
+            "library/my-project/client:pr-42",
+            "my-project/client@sha256:abc123",
+        ] {
+            let ref_ = ImageReference::parse(image).unwrap();
+            assert_eq!(ref_.project_repository(), Some("my-project"), "{image}");
+            assert_eq!(ref_.repository_name(), Some("client"), "{image}");
+        }
     }
 
     #[test]
-    fn project_repository_custom_registry_multi_segment() {
-        let ref_ = ImageReference::parse("ghcr.io/owner/repo:latest").unwrap();
-        assert_eq!(ref_.project_repository(), None);
+    fn project_repository_own() {
+        for image in ["my-project:v1", "localhost/my-project:v1"] {
+            let ref_ = ImageReference::parse(image).unwrap();
+            assert_eq!(ref_.project_repository(), Some("my-project"), "{image}");
+            assert_eq!(ref_.repository_name(), None, "{image}");
+        }
+    }
+
+    #[test]
+    fn project_repository_too_deep() {
+        for image in ["owner/group/repo:v1", "ghcr.io/owner/group/repo:latest"] {
+            let ref_ = ImageReference::parse(image).unwrap();
+            assert_eq!(ref_.project_repository(), None, "{image}");
+            assert_eq!(ref_.repository_name(), None, "{image}");
+        }
     }
 
     #[test]
