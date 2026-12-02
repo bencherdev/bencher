@@ -5,6 +5,7 @@ pub enum ApiGauge {
     RunnerState(RunnerStateKind),
     CallbackPending,
     OciUploadBuffers,
+    ChangepointPending,
 }
 
 impl ApiGauge {
@@ -13,6 +14,7 @@ impl ApiGauge {
             Self::RunnerState(_) => "runner.state",
             Self::CallbackPending => "callback.pending",
             Self::OciUploadBuffers => "oci.upload.buffers",
+            Self::ChangepointPending => "changepoint.pending",
         }
     }
 
@@ -21,6 +23,7 @@ impl ApiGauge {
             Self::RunnerState(_) => "Current number of runners in each state",
             Self::CallbackPending => "Current number of callbacks waiting to be delivered",
             Self::OciUploadBuffers => "Current number of upload part buffers in use",
+            Self::ChangepointPending => "Current number of lines waiting for a changepoint scan",
         }
     }
 
@@ -29,13 +32,14 @@ impl ApiGauge {
             Self::RunnerState(_) => "{runner}",
             Self::CallbackPending => "{callback}",
             Self::OciUploadBuffers => "{buffer}",
+            Self::ChangepointPending => "{line}",
         }
     }
 
     pub(crate) fn attributes(self) -> Vec<opentelemetry::KeyValue> {
         match self {
             Self::RunnerState(state) => vec![state.into()],
-            Self::CallbackPending | Self::OciUploadBuffers => Vec::new(),
+            Self::CallbackPending | Self::OciUploadBuffers | Self::ChangepointPending => Vec::new(),
         }
     }
 }

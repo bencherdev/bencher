@@ -24,6 +24,8 @@ use crate::model::{organization::license::any_valid_license, project::QueryProje
 #[cfg(feature = "plus")]
 mod callbacks;
 #[cfg(feature = "plus")]
+mod changepoints;
+#[cfg(feature = "plus")]
 mod commit_titles;
 mod database;
 #[cfg(feature = "plus")]
@@ -46,6 +48,8 @@ mod stats;
 pub use bencher_turnstile::Turnstile;
 #[cfg(feature = "plus")]
 pub use callbacks::{Callbacks, GitHubPosts};
+#[cfg(feature = "plus")]
+pub use changepoints::Changepoints;
 #[cfg(feature = "plus")]
 pub use commit_titles::CommitTitles;
 pub use database::{Database, DbConnection};
@@ -127,6 +131,9 @@ pub struct ApiContext {
     /// Fetches each commit's title from GitHub, for a server with the GitHub App.
     #[cfg(feature = "plus")]
     pub commit_titles: CommitTitles,
+    /// Scans each line a changepoint model watches after a report touches it.
+    #[cfg(feature = "plus")]
+    pub changepoints: Changepoints,
     /// Runner self-update URL construction and cloud channel checksum cache.
     #[cfg(feature = "plus")]
     pub runner_update: RunnerUpdate,
