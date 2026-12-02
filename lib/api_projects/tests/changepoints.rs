@@ -1791,6 +1791,7 @@ async fn changepoint_migration_down_and_up_keeps_every_table() {
     insert_scan(&server, active, 110.0, 1);
 
     let mut conn = server.db_conn();
+    revert_later_migrations(&mut conn);
     let before = kept(&mut conn);
     assert!(!before.0.is_empty(), "every other table");
 
@@ -1908,6 +1909,7 @@ async fn changepoint_migration_down_and_up_keeps_every_table() {
         ["0"],
         "up starts the tables empty"
     );
+    apply_later_migrations(&mut conn);
     drop(conn);
 
     let (status, body) = f.send(&server, Method::GET, "changepoints", None).await;
@@ -1960,6 +1962,32 @@ fn revert_migration(conn: &mut DbConnection) {
 }
 
 fn apply_migration(conn: &mut DbConnection) {
+    conn.batch_execute("PRAGMA foreign_keys = OFF")
+        .expect("Failed to disable foreign keys");
+    conn.run_next_migration(MIGRATIONS)
+        .expect("Failed to apply the migration");
+    conn.batch_execute("PRAGMA foreign_keys = ON")
+        .expect("Failed to enable foreign keys");
+}
+
+/// Revert every migration after the changepoint migration, so the test compares only its own.
+fn revert_later_migrations(conn: &mut DbConnection) {
+    conn.batch_execute("PRAGMA foreign_keys = OFF")
+        .expect("Failed to disable foreign keys");
+    while conn
+        .applied_migrations()
+        .expect("Failed to read the applied migrations")
+        .iter()
+        .any(|version| version.to_string().as_str() > CHANGEPOINT_MIGRATION)
+    {
+        conn.revert_last_migration(MIGRATIONS)
+            .expect("Failed to revert a migration");
+    }
+    conn.batch_execute("PRAGMA foreign_keys = ON")
+        .expect("Failed to enable foreign keys");
+}
+
+fn apply_later_migrations(conn: &mut DbConnection) {
     conn.batch_execute("PRAGMA foreign_keys = OFF")
         .expect("Failed to disable foreign keys");
     conn.run_pending_migrations(MIGRATIONS)

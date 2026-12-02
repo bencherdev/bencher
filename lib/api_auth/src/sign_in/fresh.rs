@@ -180,7 +180,8 @@ pub async fn auth_fresh_code_post(
     admit(log, context, &rqctx.request)?;
     let auth_user = AuthUser::new(&rqctx).await?;
     let session_id = session_of(&auth_user)?.id;
-    let JsonSignInCode { code } = body.into_inner();
+    // A fresh sign-in makes no account, so it has no use for a time zone.
+    let JsonSignInCode { code, time_zone: _ } = body.into_inner();
     let binding = binding(context, &rqctx.request).ok_or_else(ended)?;
     let now = context.clock.now();
 

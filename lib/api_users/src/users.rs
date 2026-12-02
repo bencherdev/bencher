@@ -291,6 +291,7 @@ async fn patch_inner(
         update_user.email = None;
     }
     let now = context.clock.now();
+    update_user.mark_return(&query_user, now);
     // A user's own new email waits for its confirm link; a server admin's for another user is set
     // here.
     let asked = if email_changed && auth_user.uuid() == query_user.uuid {
@@ -328,7 +329,7 @@ async fn patch_inner(
         )
         .map(Some)
     })
-    .map_err(resource_conflict_err!(User, (&query_user, &json_user)))?
+    .map_err(resource_conflict_err!(User, (query_user.uuid, &json_user)))?
     .ok_or_else(|| dead_session(&context.console_url))?;
     if !written && let Some(new_email) = &update_user.email {
         return Err(taken(&query_user, new_email));

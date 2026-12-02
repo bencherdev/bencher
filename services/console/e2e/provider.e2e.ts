@@ -79,7 +79,7 @@ test("a provider's return keeps its code and state out of every later address", 
 	release();
 
 	await expect(page).toHaveURL(/\/console\//);
-	expect(sent).toEqual([{ code, state }]);
+	expect(sent).toEqual([{ code, state, time_zone: expect.any(String) }]);
 	expect(
 		urls.filter(
 			(url) =>

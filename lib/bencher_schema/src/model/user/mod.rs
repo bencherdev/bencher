@@ -1,6 +1,6 @@
 use bencher_json::{
-    DateTime, Email, JsonPubUser, JsonUpdateUser, JsonUser, Sanitize, UserName, UserSlug, UserUuid,
-    organization::member::OrganizationRole,
+    AlertDigest, DateTime, Email, Hour, JsonPubUser, JsonUpdateUser, JsonUser, Sanitize, TimeZone,
+    UserName, UserSlug, UserUuid, organization::member::OrganizationRole,
 };
 use diesel::{
     AggregateExpressionMethods as _, ExpressionMethods as _, OptionalExtension as _, QueryDsl as _,
@@ -64,6 +64,12 @@ pub struct QueryUser {
     pub email: Email,
     /// When the user last proved they hold `email`, cleared when it changes.
     pub email_verified: Option<DateTime>,
+    pub time_zone: TimeZone,
+    pub digest: AlertDigest,
+    /// The hour of the day, in `time_zone`, that the user's digest goes out.
+    pub digest_hour: Hour,
+    /// The end of the last window the user's digest sent.
+    pub digest_through: DateTime,
     pub admin: bool,
     pub locked: bool,
     pub created: DateTime,
@@ -162,6 +168,9 @@ impl QueryUser {
             name,
             slug,
             email,
+            time_zone,
+            digest,
+            digest_hour,
             admin,
             locked,
             created,
@@ -172,6 +181,37 @@ impl QueryUser {
             name,
             slug,
             email,
+            time_zone: Some(time_zone),
+            digest: Some(digest),
+            digest_hour: Some(digest_hour),
+            admin,
+            locked,
+            created: Some(created),
+        }
+    }
+
+    /// The user as a server's stats carry them, which a self-hosted server sends to Bencher
+    /// Cloud: their alert digest settings stay home.
+    #[cfg(feature = "plus")]
+    pub fn into_stats_json(self) -> JsonUser {
+        let Self {
+            uuid,
+            name,
+            slug,
+            email,
+            admin,
+            locked,
+            created,
+            ..
+        } = self;
+        JsonUser {
+            uuid,
+            name,
+            slug,
+            email,
+            time_zone: None,
+            digest: None,
+            digest_hour: None,
             admin,
             locked,
             created: Some(created),
@@ -199,6 +239,10 @@ pub struct InsertUser {
     pub name: UserName,
     pub slug: UserSlug,
     pub email: Email,
+    pub time_zone: TimeZone,
+    pub digest: AlertDigest,
+    pub digest_hour: Hour,
+    pub digest_through: DateTime,
     pub admin: bool,
     pub locked: bool,
     pub created: DateTime,
@@ -206,29 +250,44 @@ pub struct InsertUser {
 }
 
 impl InsertUser {
-    fn new(conn: &mut DbConnection, name: UserName, slug: Option<UserSlug>, email: Email) -> Self {
+    /// A new user at `now`, in `time_zone` or else UTC, whose digest goes out daily at the hour
+    /// they signed up there, with nothing before `now` to send.
+    fn new(
+        conn: &mut DbConnection,
+        name: UserName,
+        slug: Option<UserSlug>,
+        email: Email,
+        time_zone: Option<TimeZone>,
+        now: DateTime,
+    ) -> Self {
         let slug = ok_slug!(conn, &name, slug, user, QueryUser);
-        let timestamp = DateTime::now();
+        let time_zone = time_zone.unwrap_or_default();
         Self {
             uuid: UserUuid::new(),
             name,
             slug,
             email,
+            digest: AlertDigest::Daily,
+            digest_hour: time_zone.hour(now),
+            time_zone,
+            digest_through: now,
             admin: false,
             locked: false,
-            created: timestamp,
-            modified: timestamp,
+            created: now,
+            modified: now,
         }
     }
 
-    /// Insert a user, the server's admin if it is the first, in no organization yet.
+    /// Insert a user at `now`, the server's admin if it is the first, in no organization yet.
     pub fn sign_up(
         conn: &mut DbConnection,
         name: UserName,
         slug: Option<UserSlug>,
         email: Email,
+        time_zone: Option<TimeZone>,
+        now: DateTime,
     ) -> Result<(Self, QueryUser), HttpError> {
-        let mut insert_user = Self::new(conn, name, slug, email);
+        let mut insert_user = Self::new(conn, name, slug, email, time_zone, now);
 
         let count = schema::user::table
             .select(diesel::dsl::count(schema::user::id).aggregate_distinct())
@@ -320,6 +379,10 @@ pub struct UpdateUser {
     pub name: Option<UserName>,
     pub slug: Option<UserSlug>,
     pub email: Option<Email>,
+    pub time_zone: Option<TimeZone>,
+    pub digest: Option<AlertDigest>,
+    pub digest_hour: Option<Hour>,
+    pub digest_through: Option<DateTime>,
     pub admin: Option<bool>,
     pub locked: Option<bool>,
 }
@@ -330,6 +393,9 @@ impl From<JsonUpdateUser> for UpdateUser {
             name,
             slug,
             email,
+            time_zone,
+            digest,
+            digest_hour,
             admin,
             locked,
         } = update;
@@ -337,8 +403,27 @@ impl From<JsonUpdateUser> for UpdateUser {
             name,
             slug,
             email,
+            time_zone,
+            digest,
+            digest_hour,
+            digest_through: None,
             admin,
             locked,
+        }
+    }
+}
+
+impl UpdateUser {
+    /// Start the user's next digest window at `now` when the update turns their digest back on or
+    /// unlocks them, so the first digest after a return lists only what is new since.
+    pub fn mark_return(&mut self, query_user: &QueryUser, now: DateTime) {
+        let digest_returned = self
+            .digest
+            .is_some_and(|digest| digest != AlertDigest::Never)
+            && query_user.digest == AlertDigest::Never;
+        let unlocked = self.locked == Some(false) && query_user.locked;
+        if digest_returned || unlocked {
+            self.digest_through = Some(now);
         }
     }
 }
@@ -346,6 +431,7 @@ impl From<JsonUpdateUser> for UpdateUser {
 #[cfg(test)]
 mod tests {
     use bencher_json::{DateTime, Email};
+    use chrono::Timelike as _;
     use diesel::{RunQueryDsl as _, connection::SimpleConnection as _};
     use diesel_migrations::MigrationHarness as _;
     use pretty_assertions::assert_eq;
@@ -354,8 +440,17 @@ mod tests {
     use crate::{run_migrations, test_util::setup_test_db};
 
     const EMAIL_VERIFIED_MIGRATION: &str = "20261014120000";
-    /// Every user column, in order, before the migration.
+    const DIGEST_MIGRATION: &str = "20261201150000";
+    /// Every user column, in order, before the email verified migration.
     const USER_COLUMNS: &str = "id, uuid, name, slug, email, admin, locked, created, modified";
+    /// Every user column, in order, before the digest migration.
+    const VERIFIED_USER_COLUMNS: &str =
+        "id, uuid, name, slug, email, email_verified, admin, locked, created, modified";
+    /// Every user column, in order, after both.
+    const USER_COLUMNS_NOW: &str = "id, uuid, name, slug, email, email_verified, time_zone, \
+        digest, digest_hour, digest_through, admin, locked, created, modified";
+    /// 2023-11-14T23:30:00Z
+    const HALF_PAST_23: i64 = 1_700_004_600;
     /// The tables whose rows hang off a user, which rebuilding the user table must leave alone.
     const CHILD_TABLES: [&str; 5] = [
         "organization_role",
@@ -372,6 +467,20 @@ mod tests {
     }
 
     #[derive(diesel::QueryableByName)]
+    struct Row {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        created: i64,
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        time_zone: String,
+        #[diesel(sql_type = diesel::sql_types::Integer)]
+        digest: i32,
+        #[diesel(sql_type = diesel::sql_types::Integer)]
+        digest_hour: i32,
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        digest_through: i64,
+    }
+
+    #[derive(diesel::QueryableByName)]
     struct Count {
         #[diesel(sql_type = diesel::sql_types::BigInt)]
         count: i64,
@@ -382,28 +491,15 @@ mod tests {
     #[test]
     fn email_verified_migration_keeps_every_user() {
         let mut conn = setup_test_db();
-        conn.batch_execute("PRAGMA foreign_keys = OFF").unwrap();
-        loop {
-            let version = conn.revert_last_migration(crate::MIGRATIONS).unwrap();
-            if version.to_string() == EMAIL_VERIFIED_MIGRATION {
-                break;
-            }
-        }
-        conn.batch_execute("PRAGMA foreign_keys = ON").unwrap();
-        seed_users(&mut conn, 1024);
-        let users = user_rows(&mut conn);
+        revert_through(&mut conn, EMAIL_VERIFIED_MIGRATION);
+        seed_users(&mut conn, 1024, "jwt");
+        let users = user_rows(&mut conn, USER_COLUMNS);
         let children = child_counts(&mut conn);
 
         // The path the server takes at startup.
         run_migrations(&mut conn).unwrap();
-        assert_eq!(
-            text(
-                &mut conn,
-                "SELECT group_concat(name, ', ') AS text FROM pragma_table_info('user')"
-            ),
-            "id, uuid, name, slug, email, email_verified, admin, locked, created, modified"
-        );
-        assert_eq!(user_rows(&mut conn), users);
+        assert_eq!(user_columns(&mut conn), USER_COLUMNS_NOW);
+        assert_eq!(user_rows(&mut conn, USER_COLUMNS), users);
         assert_eq!(child_counts(&mut conn), children);
         assert_eq!(
             count(
@@ -421,18 +517,78 @@ mod tests {
             0
         );
 
+        conn.batch_execute("UPDATE user SET email_verified = 1 WHERE id % 2 = 0")
+            .unwrap();
+        revert_through(&mut conn, EMAIL_VERIFIED_MIGRATION);
+        assert_eq!(user_rows(&mut conn, USER_COLUMNS), users);
+        assert_eq!(child_counts(&mut conn), children);
+    }
+
+    // Rebuilding the user table must keep every user and everything that hangs off one, with the
+    // time zone and the digest right after the email: UTC, daily, at the UTC hour the user was
+    // created, marked from the time the migration runs. Down, the user is as before.
+    #[test]
+    fn digest_migration_keeps_every_user() {
+        let mut conn = setup_test_db();
+        revert_through(&mut conn, DIGEST_MIGRATION);
+        seed_users(&mut conn, 1024, "jwt_hash");
+        conn.batch_execute(&format!(
+            "UPDATE user SET email_verified = created + 1 WHERE id % 3 = 0;
+            UPDATE user SET created = 1700000000 + id * 3593 WHERE id > 1;
+            UPDATE user SET created = {HALF_PAST_23} WHERE id = 1;"
+        ))
+        .unwrap();
+        let users = user_rows(&mut conn, VERIFIED_USER_COLUMNS);
+        let children = child_counts(&mut conn);
+
+        let before = chrono::Utc::now().timestamp();
+        // The path the server takes at startup.
+        run_migrations(&mut conn).unwrap();
+        let after = chrono::Utc::now().timestamp();
+        assert_eq!(user_columns(&mut conn), USER_COLUMNS_NOW);
+        assert_eq!(user_rows(&mut conn, VERIFIED_USER_COLUMNS), users);
+        assert_eq!(child_counts(&mut conn), children);
+        assert_eq!(
+            count(
+                &mut conn,
+                "SELECT COUNT(*) AS count FROM pragma_foreign_key_check"
+            ),
+            0
+        );
+
+        let digests = diesel::sql_query(
+            "SELECT created, time_zone, digest, digest_hour, digest_through FROM user ORDER BY id",
+        )
+        .load::<Row>(&mut conn)
+        .unwrap();
+        assert_eq!(digests.len(), 1024);
+        assert_eq!(digests.first().map(|digest| digest.digest_hour), Some(23));
+        for Row {
+            created,
+            time_zone,
+            digest,
+            digest_hour,
+            digest_through,
+        } in digests
+        {
+            assert_eq!(time_zone, "UTC");
+            assert_eq!(digest, 0, "daily");
+            let created = chrono::DateTime::from_timestamp(created, 0).unwrap();
+            assert_eq!(
+                u32::try_from(digest_hour).unwrap(),
+                created.hour(),
+                "{created}"
+            );
+            assert!((before..=after).contains(&digest_through));
+        }
+
         conn.batch_execute(
-            "UPDATE user SET email_verified = 1 WHERE id % 2 = 0; PRAGMA foreign_keys = OFF",
+            "UPDATE user SET time_zone = 'Asia/Kolkata', digest = 1, digest_hour = 5, digest_through = 1",
         )
         .unwrap();
-        loop {
-            let version = conn.revert_last_migration(crate::MIGRATIONS).unwrap();
-            if version.to_string() == EMAIL_VERIFIED_MIGRATION {
-                break;
-            }
-        }
-        conn.batch_execute("PRAGMA foreign_keys = ON").unwrap();
-        assert_eq!(user_rows(&mut conn), users);
+        revert_through(&mut conn, DIGEST_MIGRATION);
+        assert_eq!(user_columns(&mut conn), VERIFIED_USER_COLUMNS);
+        assert_eq!(user_rows(&mut conn, VERIFIED_USER_COLUMNS), users);
         assert_eq!(child_counts(&mut conn), children);
     }
 
@@ -441,9 +597,10 @@ mod tests {
     fn verify_email_needs_the_current_address() {
         let mut conn = setup_test_db();
         conn.batch_execute(
-            "INSERT INTO user (id, uuid, name, slug, email, admin, locked, created, modified)
+            "INSERT INTO user (id, uuid, name, slug, email, time_zone, digest, digest_hour,
+                    digest_through, admin, locked, created, modified)
                 VALUES (1, '00000000-0000-4000-8000-000000000001', 'User 1', 'user-1',
-                    'user1@example.com', 0, 0, 1700000000, 1700000000)",
+                    'user1@example.com', 'UTC', 0, 22, 1700000000, 0, 0, 1700000000, 1700000000)",
         )
         .unwrap();
         let email: Email = "user1@example.com".parse().unwrap();
@@ -467,8 +624,9 @@ mod tests {
     }
 
     /// `n` users, each with an organization role, a user key, an API token, and an OAuth grant
-    /// with a token, written with only the columns the user table had before the migration.
-    fn seed_users(conn: &mut diesel::SqliteConnection, n: u32) {
+    /// with a token, written with only the columns the user table had before the email verified
+    /// migration, and with the token's JWT, or its hash, in `token_column`.
+    fn seed_users(conn: &mut diesel::SqliteConnection, n: u32, token_column: &str) {
         conn.batch_execute(&format!(
             "INSERT INTO organization (id, uuid, name, slug, created, modified)
                 VALUES (1, '00000000-0000-0000-0000-000000000001', 'Organization', 'organization', 0, 0);
@@ -482,8 +640,8 @@ mod tests {
             INSERT INTO user_key (uuid, user_id, name, key_hash, creation, expiration)
                 SELECT printf('00000000-0000-4000-9000-%012d', id), id, 'Key', 'hash-' || id, created, created + 1
                 FROM user;
-            INSERT INTO token (uuid, user_id, name, jwt, creation, expiration)
-                SELECT printf('00000000-0000-4000-a000-%012d', id), id, 'Token', 'jwt-' || id, created, created + 1
+            INSERT INTO token (uuid, user_id, name, {token_column}, creation, expiration)
+                SELECT printf('00000000-0000-4000-a000-%012d', id), id, 'Token', printf('%064d', id), created, created + 1
                 FROM user;
             INSERT INTO oauth_grant (uuid, user_id, user_key_id, client_id, client_name, scope, resource, created, modified, expiration)
                 SELECT printf('00000000-0000-4000-b000-%012d', user_id), user_id, id,
@@ -496,13 +654,33 @@ mod tests {
         .unwrap();
     }
 
-    /// Every user, every old column, in order.
-    fn user_rows(conn: &mut diesel::SqliteConnection) -> String {
+    /// Revert every migration down to and including `migration`, as an operator rolling back
+    /// would.
+    fn revert_through(conn: &mut diesel::SqliteConnection, migration: &str) {
+        conn.batch_execute("PRAGMA foreign_keys = OFF").unwrap();
+        loop {
+            let version = conn.revert_last_migration(crate::MIGRATIONS).unwrap();
+            if version.to_string() == migration {
+                break;
+            }
+        }
+        conn.batch_execute("PRAGMA foreign_keys = ON").unwrap();
+    }
+
+    fn user_columns(conn: &mut diesel::SqliteConnection) -> String {
+        text(
+            conn,
+            "SELECT group_concat(name, ', ') AS text FROM pragma_table_info('user')",
+        )
+    }
+
+    /// Every user, every one of `columns`, in order.
+    fn user_rows(conn: &mut diesel::SqliteConnection, columns: &str) -> String {
         text(
             conn,
             &format!(
                 "SELECT group_concat(row, ';') AS text FROM (
-                    SELECT concat_ws('|', {USER_COLUMNS}) AS row FROM user ORDER BY id
+                    SELECT concat_ws('|', {columns}) AS row FROM user ORDER BY id
                 )"
             ),
         )

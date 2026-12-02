@@ -38,6 +38,10 @@ export interface Refused {
 
 export type Answer<T> = { ok: true; data: T } | { ok: false; refused: Refused };
 
+/** The browser's IANA time zone, for an account the sign-in makes. */
+export const browserTimeZone = () =>
+	Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 /** Ask the API, through the console's relay, as the browser's own cookies. */
 export const ask = async <T>(
 	method: "GET" | "POST" | "PUT" | "DELETE",

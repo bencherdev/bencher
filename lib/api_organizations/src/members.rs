@@ -443,7 +443,7 @@ async fn patch_inner(
         .execute(write_conn!(context))
         .map_err(resource_conflict_err!(
             OrganizationRole,
-            (&query_user, &query_organization, role)
+            (query_user.uuid, &query_organization, role)
         ))?;
     }
 
@@ -520,7 +520,7 @@ async fn delete_inner(
     })
     .map_err(resource_conflict_err!(
         OrganizationRole,
-        (&query_user, &query_organization)
+        (query_user.uuid, &query_organization)
     ))?;
 
     if removed {

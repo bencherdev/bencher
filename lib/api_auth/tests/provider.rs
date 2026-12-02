@@ -52,6 +52,9 @@ const GITHUB_REDIRECT: &str = "http://localhost:3000/auth/github";
 const GOOGLE_REDIRECT: &str = "http://localhost:3000/auth/google";
 const GOOGLE_CLIENT_ID: &str = "test-client";
 const MINUTE: i64 = 60;
+const DAY: i64 = 24 * 60 * MINUTE;
+/// 23:30 UTC, in seconds into its day.
+const HALF_PAST_23: i64 = DAY - 30 * MINUTE;
 const RELAY_SECRET: &str = "a-relay-secret-for-tests";
 
 // GitHub's authorize URL carries the S256 challenge of the sign-in's verifier, the state, and the
@@ -617,6 +620,56 @@ async fn unknown_email_signs_up_pinned() {
     );
 
     github.received().await;
+}
+
+// A sign-up with a provider takes the browser's time zone, sent with the finish that makes the
+// account, as a sign-up by email does; one the server does not know is UTC.
+// Kills a zone dropped on the provider's way to the account.
+#[tokio::test]
+async fn provider_sign_up_takes_the_browsers_time_zone() {
+    for (login, email, time_zone, stored, hour) in [
+        (
+            "ada-l",
+            "ada@example.com",
+            "Asia/Kolkata",
+            "Asia/Kolkata",
+            5,
+        ),
+        (
+            "grace-h",
+            "grace@example.com",
+            "Mars/Olympus_Mons",
+            "UTC",
+            23,
+        ),
+    ] {
+        let github = GitHubServer::start(github_named(7, login, "Ada Lovelace", email)).await;
+        let google = Unscripted::bind().await;
+        let Harness { server, clock, .. } = harness(&github.base(), &google.base()).await;
+        // To the next 23:30 UTC.
+        let now = clock.now().timestamp();
+        clock.advance((HALF_PAST_23 - now).rem_euclid(DAY));
+
+        let started = start(&server, "github").await;
+        let cookie = provider_cookie_header(&started.binding);
+        let resp = request(
+            &server,
+            "/v0/auth/providers/github/finish",
+            &[SAME_ORIGIN, (header::COOKIE.as_str(), &cookie)],
+            &json!({"code": CODE, "state": started.state(), "time_zone": time_zone}),
+        )
+        .send()
+        .await
+        .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let json: Value = resp.json().await.expect("Invalid answer");
+        let user = &json["signed_in"]["user"];
+        assert_eq!(user["time_zone"], stored, "{json}");
+        assert_eq!(user["digest"], "daily", "{json}");
+        assert_eq!(user["digest_hour"], hour, "{json}");
+
+        github.received().await;
+    }
 }
 
 // A provider account that shows no name names its new user by its login, which a provider may spell
