@@ -41,8 +41,10 @@ pub enum OciPullIdentity {
 
 // Re-export from api_auth
 pub use api_auth::oci::{
-    log_unauthorized_with_www_authenticate, unauthorized_with_www_authenticate,
+    log_unauthorized_with_www_authenticate, repository_project, unauthorized_with_www_authenticate,
 };
+
+use crate::route::RepositoryPath;
 
 /// Extract OCI bearer token from Authorization header
 ///
@@ -86,14 +88,15 @@ pub fn extract_oci_bearer_token(rqctx: &RequestContext<ApiContext>) -> Result<Jw
 /// Validate that OCI scope claims grant access to the specified repository and action.
 ///
 /// Shared scope-checking logic for all OCI token types (auth, runner, public).
+/// A token is valid for every repository of its repository's project.
 fn validate_oci_scope(
     oci: &OciScopeClaims,
     repository: &str,
     required_action: &OciAction,
 ) -> Result<(), HttpError> {
-    // Check repository matches (if token has a specific repository)
+    // Check the repository's project matches (if token has a specific repository)
     if let Some(token_repo) = &oci.repository
-        && token_repo != repository
+        && repository_project(token_repo) != repository_project(repository)
     {
         return Err(HttpError::for_client_error(
             Some(OCI_ERROR_DENIED.to_owned()),
@@ -159,13 +162,14 @@ fn validate_pull_identity(
 /// Validate pull access for an OCI operation.
 ///
 /// Requires a Bearer token (runner, auth, or public). Public tokens are restricted
-/// to unclaimed projects; runner and auth tokens have normal pull access.
+/// to unclaimed projects, and an auth token's user needs permission on the project.
 ///
 /// Use this for read operations during push flows (e.g. HEAD blob checks).
 pub async fn validate_pull_access(
     rqctx: &RequestContext<ApiContext>,
-    repository: &ProjectResourceId,
+    repository: &RepositoryPath,
 ) -> Result<QueryProject, HttpError> {
+    let project_id = &repository.project;
     let context = rqctx.context();
     let repository_str = repository.to_string();
     let scope = format!("repository:{repository_str}:pull");
@@ -176,7 +180,7 @@ pub async fn validate_pull_access(
 
     // Project tokens can pull from their own project regardless of claimed status
     if let OciPullIdentity::Project(pk_claims) = &identity {
-        let project = resolve_project(context, repository).await?;
+        let project = resolve_project(context, project_id).await?;
         verify_project_token(&project, pk_claims)?;
         context.rate_limiting.project_request(project.uuid)?;
         return Ok(project);
@@ -185,7 +189,7 @@ pub async fn validate_pull_access(
     // Public tokens can only pull from unclaimed projects
     if matches!(identity, OciPullIdentity::Public) {
         let conn = public_conn!(context);
-        if let Ok(project) = QueryProject::from_resource_id(conn, repository) {
+        if let Ok(project) = QueryProject::from_resource_id(conn, project_id) {
             let is_claimed = project
                 .organization(conn)
                 .map_err(|e| {
@@ -203,46 +207,34 @@ pub async fn validate_pull_access(
 
     apply_pull_rate_limit(rqctx, &identity).await?;
 
-    let project = resolve_project(context, repository).await?;
+    let project = resolve_project(context, project_id).await?;
+    if let OciPullIdentity::Auth(claims) = &identity {
+        check_user_permission(&rqctx.log, context, claims, &project).await?;
+    }
     context.rate_limiting.project_request(project.uuid)?;
     Ok(project)
 }
 
 /// Require push access for an OCI operation (simple ops like delete, not project creation).
 ///
-/// Validates the bearer token as an authenticated user OCI token and checks push scope.
+/// Validates the bearer token as an authenticated user OCI token, and checks its push scope
+/// and its user's permission on the project.
 /// Use this for simple write operations that don't need the full project creation flow.
 /// For operations that may create projects, use `validate_push_access` instead.
 pub async fn require_push_access(
     rqctx: &RequestContext<ApiContext>,
-    repository: &str,
+    repository: &RepositoryPath,
 ) -> Result<(), HttpError> {
     let context = rqctx.context();
-    let scope = format!("repository:{repository}:push");
+    let repository_str = repository.to_string();
+    let scope = format!("repository:{repository_str}:push");
     let token = extract_oci_bearer_token(rqctx)
         .map_err(|e| log_unauthorized_with_www_authenticate(rqctx, Some(&scope), &e))?;
 
     // Try project token first
     if let Ok(pk_claims) = context.token_key.validate_oci_project(&token) {
-        validate_oci_scope(&pk_claims.oci, repository, &OciAction::Push)?;
-        let repo_rid: ProjectResourceId = repository
-            .parse()
-            .inspect_err(|e| {
-                slog::error!(
-                    &rqctx.log,
-                    "Failed to parse repository as ProjectResourceId";
-                    "repository" => repository,
-                    "error" => %e
-                );
-            })
-            .map_err(|_err| {
-                HttpError::for_client_error(
-                    Some(OCI_ERROR_DENIED.to_owned()),
-                    ClientErrorStatusCode::FORBIDDEN,
-                    "Invalid repository for project token".to_owned(),
-                )
-            })?;
-        let project = resolve_project(context, &repo_rid).await?;
+        validate_oci_scope(&pk_claims.oci, &repository_str, &OciAction::Push)?;
+        let project = resolve_project(context, &repository.project).await?;
         verify_project_token(&project, &pk_claims)?;
         context.rate_limiting.project_request(project.uuid)?;
         return Ok(());
@@ -252,16 +244,60 @@ pub async fn require_push_access(
         .token_key
         .validate_oci_auth(&token)
         .map_err(|e| log_unauthorized_with_www_authenticate(rqctx, Some(&scope), &e))?;
-    validate_oci_scope(&claims.oci, repository, &OciAction::Push)?;
+    validate_oci_scope(&claims.oci, &repository_str, &OciAction::Push)?;
 
     apply_user_rate_limit(&rqctx.log, context, &claims).await?;
 
-    if let Ok(repo_rid) = repository.parse::<ProjectResourceId>() {
-        let project = resolve_project(context, &repo_rid).await?;
-        context.rate_limiting.project_request(project.uuid)?;
-    }
+    let project = resolve_project(context, &repository.project).await?;
+    check_user_permission(&rqctx.log, context, &claims, &project).await?;
+    context.rate_limiting.project_request(project.uuid)?;
 
     Ok(())
+}
+
+/// Check a user token's user against the project, on the push start's terms:
+/// a claimed project needs Create permission, and an unclaimed project allows any user.
+///
+/// A token lives until it expires, and in that time its user can lose their role or a claim
+/// can take the project, so every request of a user token checks again.
+async fn check_user_permission(
+    log: &Logger,
+    context: &ApiContext,
+    claims: &AuthOciClaims,
+    project: &QueryProject,
+) -> Result<(), HttpError> {
+    let conn = public_conn!(context);
+    let is_claimed = project
+        .organization(conn)
+        .map_err(|e| HttpError::for_internal_error(format!("Failed to get organization: {e}")))?
+        .is_claimed(conn)
+        .map_err(|e| {
+            HttpError::for_internal_error(format!("Failed to check claimed status: {e}"))
+        })?;
+    if !is_claimed {
+        return Ok(());
+    }
+
+    let query_user = QueryUser::get_with_email(conn, claims.email()).map_err(|_err| {
+        HttpError::for_client_error(
+            Some(OCI_ERROR_UNAUTHORIZED.to_owned()),
+            ClientErrorStatusCode::UNAUTHORIZED,
+            "Invalid or expired token".to_owned(),
+        )
+    })?;
+    let auth_user = AuthUser::load(conn, query_user)?;
+    project
+        .try_allowed(&context.rbac, &auth_user, Permission::Create)
+        .inspect_err(|e| {
+            slog::info!(log, "OCI RBAC check failed"; "error" => %e);
+        })
+        .map_err(|_err| {
+            HttpError::for_client_error(
+                Some(OCI_ERROR_DENIED.to_owned()),
+                ClientErrorStatusCode::FORBIDDEN,
+                "Insufficient permissions".to_owned(),
+            )
+        })
 }
 
 /// Result of push access validation (for operations that may create projects)
@@ -287,10 +323,11 @@ pub struct PushAccess {
 pub async fn validate_push_access(
     log: &Logger,
     rqctx: &RequestContext<ApiContext>,
-    repository: &ProjectResourceId,
+    repository: &RepositoryPath,
 ) -> Result<PushAccess, HttpError> {
     let context = rqctx.context();
     let repository_str = repository.to_string();
+    let project_id = &repository.project;
     let scope = format!("repository:{repository_str}:push");
 
     // Bearer token is required (Docker obtains one from the token endpoint)
@@ -300,7 +337,7 @@ pub async fn validate_push_access(
     // Project tokens bypass the standard auth flow — the key is the authorization
     if let Ok(pk_claims) = context.token_key.validate_oci_project(&token) {
         validate_oci_scope(&pk_claims.oci, &repository_str, &OciAction::Push)?;
-        let project = resolve_project(context, repository).await?;
+        let project = resolve_project(context, project_id).await?;
         verify_project_token(&project, &pk_claims)?;
         slog::info!(
             log,
@@ -325,13 +362,13 @@ pub async fn validate_push_access(
     // Temporaries in a match scrutinee live until the end of the match expression,
     // which includes the `.await` — holding the connection across that would deadlock
     // under containerd's ~19 concurrent layer pushes.
-    let existing_project = QueryProject::from_resource_id(public_conn!(context), repository).ok();
+    let existing_project = QueryProject::from_resource_id(public_conn!(context), project_id).ok();
     let push_access = match existing_project {
         Some(project) => {
             handle_existing_project(log, rqctx, context, project, &public_user, claims).await
         },
         None => {
-            handle_nonexistent_project(log, rqctx, context, repository, &public_user, claims).await
+            handle_nonexistent_project(log, rqctx, context, project_id, &public_user, claims).await
         },
     }?;
     context

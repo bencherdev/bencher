@@ -4,24 +4,29 @@
 //! - GET /v2/<name>/manifests/<reference> - Download manifest
 //! - PUT /v2/<name>/manifests/<reference> - Upload manifest
 //! - DELETE /v2/<name>/manifests/<reference> - Delete manifest
+//!
+//! Manifests belong to the project, so a digest resolves through every repository of it.
+//! Tags belong to the repository, and so does the link that a push writes as its hold.
 
-use bencher_endpoint::{CorsResponse, Delete, Endpoint, Get, Put};
-use bencher_json::ProjectResourceId;
+use std::pin::pin;
+
 use bencher_json::oci::Manifest;
-use bencher_oci_storage::{Digest, MAX_CONCURRENCY, OciError, OciStorage, ProjectUuid, Reference};
+use bencher_oci_storage::{
+    Digest, MAX_CONCURRENCY, OciError, OciStorage, ProjectUuid, Reference, Repository,
+};
 use bencher_schema::context::ApiContext;
-use dropshot::{Body, HttpError, Path, RequestContext, UntypedBody, endpoint};
+use bytes::{Bytes, BytesMut};
+use dropshot::{Body, HttpError, RequestContext, StreamingBody};
 use futures::stream::{self, TryStreamExt as _};
 use http::Response;
-use schemars::JsonSchema;
-use serde::Deserialize;
 
 use crate::auth::{
     check_oci_bandwidth, record_oci_bandwidth, require_push_access, resolve_project,
     validate_pull_access, validate_push_access,
 };
-use crate::error::{RegistryError, protocol_response, storage_error};
+use crate::error::storage_error;
 use crate::response::{DOCKER_CONTENT_DIGEST, OCI_SUBJECT, oci_cors_headers};
+use crate::route::RepositoryPath;
 
 /// Parse a reference string, returning the correct OCI error code on failure.
 ///
@@ -55,74 +60,42 @@ fn parse_reference_for_pull(reference: &str) -> Result<Reference, HttpError> {
     })
 }
 
-/// Resolve a reference (tag or digest) to a digest
+/// Resolve a reference (tag or digest) to a digest: a tag in its repository, a digest in its project
 async fn resolve_reference(
     storage: &OciStorage,
-    name: &ProjectUuid,
+    repository: Repository<'_>,
     reference: &Reference,
 ) -> Result<Digest, HttpError> {
     match reference {
         Reference::Digest(d) => Ok(d.clone()),
-        Reference::Tag(t) => storage.resolve_tag(name, t).await.map_err(storage_error),
+        Reference::Tag(t) => storage
+            .resolve_tag(repository, t)
+            .await
+            .map_err(storage_error),
     }
 }
 
-/// Path parameters for manifest endpoints
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct ManifestPath {
-    /// Project resource ID (UUID or slug)
-    pub name: ProjectResourceId,
-    /// Reference (tag or digest)
-    pub reference: String,
-}
-
-/// CORS preflight for manifest endpoints
-#[endpoint {
-    method = OPTIONS,
-    path = "/v2/{name}/manifests/{reference}",
-    tags = ["oci"],
-    unpublished = true,
-}]
-pub async fn oci_manifest_options(
-    _rqctx: RequestContext<ApiContext>,
-    _path: Path<ManifestPath>,
-) -> Result<CorsResponse, RegistryError> {
-    Ok(Endpoint::cors(&[Get.into(), Put.into(), Delete.into()]))
-}
-
 /// Check if a manifest exists
-#[endpoint {
-    method = HEAD,
-    path = "/v2/{name}/manifests/{reference}",
-    tags = ["oci"],
-}]
-pub async fn oci_manifest_exists(
+pub(crate) async fn manifest_exists(
     rqctx: RequestContext<ApiContext>,
-    path: Path<ManifestPath>,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_manifest_exists_inner(rqctx, path).await)
-}
-
-async fn oci_manifest_exists_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<ManifestPath>,
+    repository: RepositoryPath,
+    reference: String,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let path = path.into_inner();
 
     // Authenticate (optional for unclaimed projects) and resolve project
-    let project = validate_pull_access(&rqctx, &path.name).await?;
+    let project = validate_pull_access(&rqctx, &repository).await?;
     let project_uuid = project.uuid;
 
     // Parse reference (pull operation: unparseable → 404 MANIFEST_UNKNOWN)
-    let reference = parse_reference_for_pull(&path.reference)?;
+    let reference = parse_reference_for_pull(&reference)?;
 
     // Get storage
     let storage = context.oci_storage();
 
     // Resolve the reference to a digest
-    let digest = resolve_reference(storage, &project_uuid, &reference).await?;
+    let digest =
+        resolve_reference(storage, repository.in_project(&project_uuid), &reference).await?;
 
     // Get manifest to check existence and get size
     let manifest = storage
@@ -152,41 +125,29 @@ async fn oci_manifest_exists_inner(
 }
 
 /// Download a manifest
-#[endpoint {
-    method = GET,
-    path = "/v2/{name}/manifests/{reference}",
-    tags = ["oci"],
-}]
-pub async fn oci_manifest_get(
+pub(crate) async fn manifest_get(
     rqctx: RequestContext<ApiContext>,
-    path: Path<ManifestPath>,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_manifest_get_inner(rqctx, path).await)
-}
-
-async fn oci_manifest_get_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<ManifestPath>,
+    repository: RepositoryPath,
+    reference: String,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let path = path.into_inner();
 
     // Authenticate (public tokens restricted to unclaimed projects) and resolve project
-    let project = validate_pull_access(&rqctx, &path.name).await?;
+    let project = validate_pull_access(&rqctx, &repository).await?;
     let project_uuid = project.uuid;
 
     // Check bandwidth limit before transfer
     let org_uuid = check_oci_bandwidth(context, &project).await?;
 
     // Parse reference (pull operation: unparseable → 404 MANIFEST_UNKNOWN)
-    let reference = parse_reference_for_pull(&path.reference)?;
+    let reference = parse_reference_for_pull(&reference)?;
 
     // Get storage
     let storage = context.oci_storage();
 
     // Resolve the reference to a digest
-    let digest = resolve_reference(storage, &project_uuid, &reference).await?;
+    let digest =
+        resolve_reference(storage, repository.in_project(&project_uuid), &reference).await?;
 
     // Get manifest content
     let manifest = storage
@@ -227,39 +188,26 @@ async fn oci_manifest_get_inner(
 /// Authentication is optional for unclaimed projects.
 /// If the project's organization is claimed, valid authentication with Create permission is required.
 /// If the project doesn't exist and a slug is used, the project will be created automatically.
-#[endpoint {
-    method = PUT,
-    path = "/v2/{name}/manifests/{reference}",
-    tags = ["oci"],
-}]
-pub async fn oci_manifest_put(
+pub(crate) async fn manifest_put(
     rqctx: RequestContext<ApiContext>,
-    path: Path<ManifestPath>,
-    body: UntypedBody,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_manifest_put_inner(rqctx, path, body).await)
-}
-
-async fn oci_manifest_put_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<ManifestPath>,
-    body: UntypedBody,
+    repository: RepositoryPath,
+    reference: String,
+    body: StreamingBody,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let path = path.into_inner();
-    let body_bytes = body.as_bytes();
+    let body = read_body(&rqctx, body).await?;
+    let body_bytes = body.as_ref();
 
     // Validate push access and get or create the project
-    let push_access = validate_push_access(&rqctx.log, &rqctx, &path.name).await?;
-    let project_slug = &push_access.project.slug;
+    let push_access = validate_push_access(&rqctx.log, &rqctx, &repository).await?;
+    let repository_name = repository.with_project(&push_access.project.slug);
     let project_uuid = push_access.project.uuid;
 
     // Check bandwidth limit before transfer
     let org_uuid = check_oci_bandwidth(context, &push_access.project).await?;
 
     // Parse reference
-    let reference = parse_reference(&path.reference)?;
+    let reference = parse_reference(&reference)?;
 
     // Get storage and enforce max body size
     let storage = context.oci_storage();
@@ -320,11 +268,10 @@ async fn oci_manifest_put_inner(
     }
 
     // Store the manifest, passing the already-parsed manifest to avoid re-parsing
-    // Copy is unavoidable: Dropshot's UntypedBody only provides as_bytes() -> &[u8]
     let digest = storage
         .put_manifest(
-            &project_uuid,
-            bytes::Bytes::copy_from_slice(body_bytes),
+            repository.in_project(&project_uuid),
+            body.clone(),
             tag,
             &parsed_manifest,
         )
@@ -339,7 +286,7 @@ async fn oci_manifest_put_inner(
     bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OciManifestPush);
 
     // Build 201 Created response with Location and Docker-Content-Digest headers
-    let location = format!("/v2/{project_slug}/manifests/{digest}");
+    let location = format!("/v2/{repository_name}/manifests/{digest}");
 
     let mut builder = oci_cors_headers(
         Response::builder()
@@ -359,6 +306,26 @@ async fn oci_manifest_put_inner(
         .map_err(|e| HttpError::for_internal_error(format!("Failed to build response: {e}")))?;
 
     Ok(response)
+}
+
+/// Reads a manifest's body, up to the server's request body limit
+async fn read_body(
+    rqctx: &RequestContext<ApiContext>,
+    body: StreamingBody,
+) -> Result<Bytes, HttpError> {
+    let max = rqctx.server.config.default_request_body_max_bytes;
+    let mut stream = pin!(body.into_stream());
+    let mut bytes = BytesMut::new();
+    while let Some(chunk) = stream.try_next().await? {
+        if bytes.len().saturating_add(chunk.len()) > max {
+            return Err(HttpError::for_bad_request(
+                None,
+                format!("request body exceeded maximum size of {max} bytes"),
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes.freeze())
 }
 
 /// Verify that all blobs referenced by a manifest exist in storage
@@ -450,61 +417,44 @@ async fn verify_referenced_blobs(
 }
 
 /// Delete a manifest
-#[endpoint {
-    method = DELETE,
-    path = "/v2/{name}/manifests/{reference}",
-    tags = ["oci"],
-}]
-pub async fn oci_manifest_delete(
+///
+/// A delete by tag removes the repository's tag. A delete by digest removes the repository's
+/// hold on the manifest, and the manifest itself only when no repository of the project holds it.
+pub(crate) async fn manifest_delete(
     rqctx: RequestContext<ApiContext>,
-    path: Path<ManifestPath>,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_manifest_delete_inner(rqctx, path).await)
-}
-
-async fn oci_manifest_delete_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<ManifestPath>,
+    repository: RepositoryPath,
+    reference: String,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let path = path.into_inner();
 
     // Authenticate and apply rate limiting (delete requires push permission)
-    let name_str = path.name.to_string();
-    require_push_access(&rqctx, &name_str).await?;
+    require_push_access(&rqctx, &repository).await?;
 
     // Resolve project for stable storage paths
-    let project = resolve_project(context, &path.name).await?;
+    let project = resolve_project(context, &repository.project).await?;
     let project_uuid = project.uuid;
+    let repository = repository.in_project(&project_uuid);
 
     // Get storage
     let storage = context.oci_storage();
 
     // Parse reference - can be either a digest or a tag
-    let reference = parse_reference(&path.reference)?;
+    let reference = parse_reference(&reference)?;
 
     // Resolve the digest for the response header before deleting
-    let digest = match &reference {
-        Reference::Digest(digest) => digest.clone(),
-        Reference::Tag(tag) => storage
-            .resolve_tag(&project_uuid, tag)
-            .await
-            .map_err(storage_error)?,
-    };
+    let digest = resolve_reference(storage, repository, &reference).await?;
 
     match &reference {
         Reference::Digest(digest) => {
-            // Delete by digest - delete the manifest itself
             storage
-                .delete_manifest(&project_uuid, digest)
+                .delete_manifest(repository, digest)
                 .await
                 .map_err(storage_error)?;
         },
         Reference::Tag(tag) => {
             // Delete by tag - delete the tag link only (manifest may still exist)
             storage
-                .delete_tag(&project_uuid, tag)
+                .delete_tag(repository, tag)
                 .await
                 .map_err(storage_error)?;
         },

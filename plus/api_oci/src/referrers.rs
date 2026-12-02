@@ -5,84 +5,45 @@
 //! Returns an image index containing descriptors of manifests that reference
 //! the specified digest via their `subject` field.
 
-use bencher_endpoint::{CorsResponse, Endpoint, Get};
-use bencher_json::ProjectResourceId;
 use bencher_json::oci::{OCI_IMAGE_INDEX_MEDIA_TYPE, OciImageIndex, OciManifestDescriptor};
 use bencher_oci_storage::Digest;
 use bencher_schema::context::ApiContext;
-use dropshot::{Body, HttpError, Path, Query, RequestContext, endpoint};
+use dropshot::{Body, HttpError, RequestContext};
 use http::Response;
-use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::auth::validate_pull_access;
-use crate::error::{RegistryError, protocol_response, storage_error};
+use crate::error::storage_error;
 use crate::response::{OCI_FILTERS_APPLIED, oci_cors_headers};
-
-/// Path parameters for referrers endpoint
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct ReferrersPath {
-    /// Project resource ID (UUID or slug)
-    pub name: ProjectResourceId,
-    /// Digest of the manifest to find referrers for
-    pub digest: String,
-}
+use crate::route::RepositoryPath;
 
 /// Query parameters for referrers endpoint
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct ReferrersQuery {
     /// Filter by artifact type
     #[serde(rename = "artifactType")]
     pub artifact_type: Option<String>,
 }
 
-/// CORS preflight for referrers endpoint
-#[endpoint {
-    method = OPTIONS,
-    path = "/v2/{name}/referrers/{digest}",
-    tags = ["oci"],
-    unpublished = true,
-}]
-pub async fn oci_referrers_options(
-    _rqctx: RequestContext<ApiContext>,
-    _path: Path<ReferrersPath>,
-) -> Result<CorsResponse, RegistryError> {
-    Ok(Endpoint::cors(&[Get.into()]))
-}
-
 /// List referrers to a manifest
 ///
 /// Returns an image index containing descriptors of all manifests that
-/// reference the specified digest via their `subject` field.
-#[endpoint {
-    method = GET,
-    path = "/v2/{name}/referrers/{digest}",
-    tags = ["oci"],
-}]
-pub async fn oci_referrers_list(
+/// reference the specified digest via their `subject` field. Referrers
+/// belong to the project, so every repository of it lists the same ones.
+pub(crate) async fn referrers_list(
     rqctx: RequestContext<ApiContext>,
-    path: Path<ReferrersPath>,
-    query: Query<ReferrersQuery>,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_referrers_list_inner(rqctx, path, query).await)
-}
-
-async fn oci_referrers_list_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<ReferrersPath>,
-    query: Query<ReferrersQuery>,
+    repository: RepositoryPath,
+    digest: &str,
+    query: ReferrersQuery,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let path = path.into_inner();
-    let query = query.into_inner();
 
     // Authenticate (public tokens restricted to unclaimed projects) and resolve project
-    let project = validate_pull_access(&rqctx, &path.name).await?;
+    let project = validate_pull_access(&rqctx, &repository).await?;
     let project_uuid = project.uuid;
 
     // Parse digest
-    let digest: Digest = crate::error::parse_digest(&path.digest)?;
+    let digest: Digest = crate::error::parse_digest(digest)?;
 
     // Get storage
     let storage = context.oci_storage();

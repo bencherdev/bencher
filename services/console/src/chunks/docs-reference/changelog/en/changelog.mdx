@@ -9,6 +9,7 @@
 - At BMF version 1, a t-test, z-score, or log-normal boundary covers the whole report, so a report with many lines no longer raises more false alerts
 - `bencher run --artifact` stores a local run's output files with its report, with download from the report
 - The pull request comment draws each result's change as a bar against the Threshold's limit, with the result, the bar, and the change in aligned columns
+- A Project's registry can hold many repositories, named `<project>/<name>`, such as `registry.bencher.dev/my-project/client:v1`, each with its own tags; `<project>` stays the Project's own repository, and `bencher run --image` takes either form; the OpenAPI spec no longer lists the registry's routes, whose contract is the OCI distribution spec
 
 ## `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back

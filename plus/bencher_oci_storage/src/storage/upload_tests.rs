@@ -1,4 +1,4 @@
-//! Upload sessions through crashes, races, and the sweep.
+//! Upload sessions through crashes, races, and the sweep, and a manifest delete through a failure.
 //!
 //! [`Faulty`] wraps the in-memory store or the file store and, once a chosen call
 //! of a chosen kind arrives, fails it and every call after it, as a crash there
@@ -33,6 +33,7 @@ use super::{
     UploadWriteError, file_store,
 };
 use crate::buffers::FILL_DEADLINE;
+use crate::types::Tag;
 
 /// The part size of every test session
 const PART: usize = 16;
@@ -793,6 +794,55 @@ async fn a_failed_part_gives_its_buffer_back() {
     .expect("the failed part's buffer is back in the pool");
 
     assert!(appended.committed);
+}
+
+// ==================== Manifest deletes ====================
+
+/// A delete by digest whose tag delete fails fails too, and leaves the tag and the manifest.
+#[tokio::test]
+async fn a_delete_by_digest_whose_tag_delete_fails_fails() {
+    let fixture = fixture(Backend::Memory);
+    let project = project();
+    let content = serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "config": {
+            "mediaType": "application/vnd.oci.image.config.v1+json",
+            "digest": Digest::from_sha256_bytes(b"config").to_string(),
+            "size": 6
+        },
+        "layers": []
+    })
+    .to_string();
+    let manifest = bencher_json::oci::Manifest::from_bytes(content.as_bytes()).unwrap();
+    let tag: Tag = "v1".parse().unwrap();
+    let digest = fixture
+        .storage
+        .put_manifest(&project, Bytes::from(content), Some(&tag), &manifest)
+        .await
+        .unwrap();
+    let tag_delete = Call::Delete(fixture.storage.tag_key(&project, tag.as_str()).to_string());
+    fixture
+        .faults
+        .crash(Crash::Once, 1, move |call| *call == tag_delete);
+
+    fixture
+        .storage
+        .delete_manifest(&project, &digest)
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        fixture.storage.resolve_tag(&project, &tag).await.unwrap(),
+        digest
+    );
+    assert!(
+        fixture
+            .storage
+            .manifest_exists(&project, &digest)
+            .await
+            .unwrap()
+    );
 }
 
 // ==================== The fill deadline ====================
