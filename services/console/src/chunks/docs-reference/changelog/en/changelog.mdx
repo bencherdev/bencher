@@ -12,6 +12,7 @@
 - The Runner now writes a Bare Metal Job's files to disk before its benchmark starts, so their writeback no longer runs during a measurement, except for a few MiB the jailer writes at boot, the same for every run
 - A Bare Metal Job whose output cannot be read now fails after that run, not after its last, even with `--allow-failure`
 - A Bare Metal Job whose results were being processed when the API server restarted now finishes, and a Bare Metal Job that fails while its results are processed keeps no partial results
+- `bencher run --control-image` runs a control image beside the candidate in the same job and adds its report to the base branch
 
 ## `v0.6.19`
 - **BREAKING CHANGE** Every new Project starts at [BMF version 1](/docs/reference/bencher-metric-format/), whether it is created in the Console, with `POST /v0/organizations/{organization}/projects` or `bencher project create`, by a `bencher run` for a Project that does not exist yet, or by an image push to the registry; an existing Project keeps its version, and version 0 JSON reaches a new Project with `--adapter json_v0`

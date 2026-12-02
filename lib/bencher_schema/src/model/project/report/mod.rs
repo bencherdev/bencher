@@ -29,7 +29,7 @@ use diesel::{
 
 use dropshot::HttpError;
 use report_benchmark::ReportBenchmarkId;
-use results::{ParseRecord, ReportBmfVersion, ReportResults};
+use results::{Detection, ParseRecord, ReportBmfVersion, ReportResults};
 use slog::Logger;
 use warning::{ReportWarnings, get_report_warnings};
 
@@ -133,6 +133,8 @@ pub struct QueryReport {
     pub version_id: VersionId,
     pub testbed_id: TestbedId,
     pub spec_id: Option<SpecId>,
+    /// The report of the control its experiment ran beside it.
+    pub control_id: Option<ReportId>,
     pub bmf_version: Option<BmfVersion>,
     pub adapter: Adapter,
     pub resolved_adapter: Option<Adapter>,
@@ -576,6 +578,7 @@ impl QueryReport {
             version_id,
             testbed_id,
             spec_id,
+            control_id,
             bmf_version,
             adapter,
             resolved_adapter: _,
@@ -624,6 +627,9 @@ impl QueryReport {
         };
         #[cfg(feature = "plus")]
         let job = get_report_job(conn, id)?;
+        let control = control_id
+            .map(|control_id| Self::get_uuid(conn, control_id))
+            .transpose()?;
 
         let query_organization = query_project.organization(conn)?;
         let project =
@@ -647,6 +653,7 @@ impl QueryReport {
             warnings,
             #[cfg(feature = "plus")]
             job,
+            control,
             #[cfg(feature = "plus")]
             license: None,
             created,
@@ -682,6 +689,7 @@ impl QueryReport {
             settings,
             report_version,
             warnings,
+            Detection::Check,
             #[cfg(feature = "plus")]
             plan_kind,
             #[cfg(all(feature = "plus", feature = "otel"))]
@@ -707,6 +715,7 @@ impl QueryReport {
         settings: JsonReportSettings,
         report_version: ReportBmfVersion,
         warnings: ReportWarnings,
+        detection: Detection,
         #[cfg(feature = "plus")] plan_kind: &PlanKind,
         #[cfg(all(feature = "plus", feature = "otel"))] priority: bencher_json::Priority,
         #[cfg(feature = "plus")] query_project: &QueryProject,
@@ -720,6 +729,7 @@ impl QueryReport {
             settings,
             report_version,
             warnings,
+            detection,
             #[cfg(feature = "plus")]
             plan_kind,
             #[cfg(all(feature = "plus", feature = "otel"))]
@@ -745,6 +755,7 @@ impl QueryReport {
         settings: JsonReportSettings,
         report_version: ReportBmfVersion,
         mut warnings: ReportWarnings,
+        detection: Detection,
         #[cfg(feature = "plus")] plan_kind: &PlanKind,
         #[cfg(all(feature = "plus", feature = "otel"))] priority: bencher_json::Priority,
         #[cfg(feature = "plus")] query_project: &QueryProject,
@@ -774,6 +785,7 @@ impl QueryReport {
                 settings,
                 report_version,
                 &mut warnings,
+                detection,
                 #[cfg(feature = "plus")]
                 &mut usage,
             )
@@ -1339,13 +1351,15 @@ fn report_counts(results: &JsonReportResults, alerts: &JsonReportAlerts) -> Json
     }
 }
 
+/// The job that fills the report: its own, or for an experiment's control report, its
+/// candidate's.
 #[cfg(feature = "plus")]
 fn get_report_job(
     conn: &mut DbConnection,
     report_id: ReportId,
 ) -> Result<Option<JobUuid>, HttpError> {
     schema::job::table
-        .filter(schema::job::report_id.eq(report_id))
+        .filter(job_of_report(report_id))
         .select(schema::job::uuid)
         .first(conn)
         .optional()
@@ -1357,6 +1371,36 @@ fn get_report_job(
             )
         })
 }
+
+/// Whether a job fills the report: the job of the report, or the job of the candidate report
+/// that names it as its control.
+#[cfg(feature = "plus")]
+pub fn job_of_report(report_id: ReportId) -> JobOfReport {
+    schema::job::report_id
+        .eq(report_id)
+        .or(schema::job::report_id.eq_any(
+            schema::report::table
+                .filter(schema::report::control_id.eq(report_id))
+                .select(schema::report::id),
+        ))
+}
+
+/// The filter [`job_of_report`] builds.
+#[cfg(feature = "plus")]
+pub type JobOfReport = diesel::dsl::Or<
+    diesel::dsl::Eq<schema::job::report_id, ReportId>,
+    diesel::dsl::EqAny<schema::job::report_id, CandidateOf>,
+>;
+
+/// The candidate report that names a report as its control.
+#[cfg(feature = "plus")]
+type CandidateOf = diesel::dsl::Select<
+    diesel::dsl::Filter<
+        schema::report::table,
+        diesel::dsl::Eq<schema::report::control_id, ReportId>,
+    >,
+    schema::report::id,
+>;
 
 /// What every alert of one report needs from the report itself.
 struct ReportAlertContext {
@@ -1519,6 +1563,34 @@ impl InsertReport {
             adapter,
             start_time: report.start_time,
             end_time: report.end_time,
+            created: now,
+        }
+    }
+
+    /// The control report of an experiment whose candidate is `candidate`: its project, testbed,
+    /// spec, adapter, author, and times, on `head_id` at `version_id`, read at `bmf_version`.
+    #[cfg(feature = "plus")]
+    pub fn control(
+        candidate: &QueryReport,
+        head_id: HeadId,
+        version_id: VersionId,
+        bmf_version: BmfVersion,
+        now: DateTime,
+    ) -> Self {
+        Self {
+            uuid: ReportUuid::new(),
+            idempotency_key: None,
+            user_id: candidate.user_id,
+            project_key_id: candidate.project_key_id,
+            project_id: candidate.project_id,
+            head_id,
+            version_id,
+            testbed_id: candidate.testbed_id,
+            spec_id: candidate.spec_id,
+            bmf_version,
+            adapter: candidate.adapter,
+            start_time: candidate.start_time,
+            end_time: candidate.end_time,
             created: now,
         }
     }

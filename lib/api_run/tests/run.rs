@@ -509,7 +509,7 @@ async fn report_project_key_migration_round_trips_every_report() {
         .cloned()
         .map(|mut row| {
             row.remove("project_key_id");
-            for column in PARSE_COLUMNS {
+            for column in PARSE_COLUMNS.into_iter().chain(CONTROL_COLUMNS) {
                 row.remove(column);
             }
             row
@@ -526,7 +526,9 @@ async fn report_project_key_migration_round_trips_every_report() {
     let kept = |schema: Vec<(String, String, Option<String>)>| {
         schema
             .into_iter()
-            .filter(|(_, name, _)| name != "report" && name != "index_report_project_key")
+            .filter(|(_, name, _)| {
+                name != "report" && name != "index_report_project_key" && name != CONTROL_INDEX
+            })
             .collect::<Vec<_>>()
     };
     assert_eq!(kept(report_schema(&mut conn)), kept(reference), "up");
@@ -534,6 +536,10 @@ async fn report_project_key_migration_round_trips_every_report() {
 
 /// The report columns that record how a report's results parsed.
 const PARSE_COLUMNS: [&str; 3] = ["bmf_version", "resolved_adapter", "parse_outcome"];
+
+/// The report column that names a report's control, and its index, which a later migration adds.
+const CONTROL_COLUMNS: [&str; 1] = ["control_id"];
+const CONTROL_INDEX: &str = "index_report_control";
 
 // The migration that records how a report parsed carries every report row through it, down and
 // back up. Down leaves the report table, its indexes, and its foreign keys exactly as the
@@ -603,7 +609,7 @@ async fn report_parse_migration_round_trips_every_report() {
         .iter()
         .cloned()
         .map(|mut row| {
-            for column in PARSE_COLUMNS {
+            for column in PARSE_COLUMNS.into_iter().chain(CONTROL_COLUMNS) {
                 row.remove(column);
             }
             row
@@ -616,20 +622,20 @@ async fn report_parse_migration_round_trips_every_report() {
     conn.batch_execute("PRAGMA foreign_keys = ON")
         .expect("Failed to enable foreign keys");
     assert_eq!(report_schema(&mut conn), head, "up");
+    let mut foreign_keys = report_foreign_keys(&mut conn);
+    foreign_keys.retain(|foreign_key| !CONTROL_COLUMNS.contains(&foreign_key.source.as_str()));
+    assert_eq!(foreign_keys, report_foreign_keys(&mut reference), "up");
+    let mut columns = report_columns(&mut conn);
+    columns.retain(|column| !CONTROL_COLUMNS.contains(&column.name.as_str()));
     assert_eq!(
-        report_foreign_keys(&mut conn),
-        report_foreign_keys(&mut reference),
-        "up"
-    );
-    assert_eq!(
-        report_columns(&mut conn),
+        columns,
         with_parse_columns(report_columns(&mut reference)),
         "up"
     );
     let indexes = |schema: Vec<(String, String, Option<String>)>| {
         schema
             .into_iter()
-            .filter(|(_, name, _)| name != "report")
+            .filter(|(_, name, _)| name != "report" && name != CONTROL_INDEX)
             .collect::<Vec<_>>()
     };
     assert_eq!(

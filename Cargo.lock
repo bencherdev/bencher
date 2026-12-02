@@ -352,6 +352,7 @@ dependencies = [
  "futures",
  "futures-concurrency",
  "http",
+ "rand 0.10.3",
  "reqwest",
  "schemars 0.8.22",
  "sentry",

@@ -1550,6 +1550,7 @@ mod tests {
             warnings: None,
             #[cfg(feature = "plus")]
             job: None,
+            control: None,
             #[cfg(feature = "plus")]
             license: None,
             created: DateTime::TEST,

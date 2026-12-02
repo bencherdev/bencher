@@ -597,15 +597,47 @@ fn report_alerts(
     Ok(alerts)
 }
 
+// The candidate report of an experiment, beside the control report it names.
+#[cfg(feature = "plus")]
+diesel::alias!(schema::report as candidate_report: CandidateReport);
+
 /// Each report's runner job that is not finished, found from the project's
-/// jobs so a version of many reports is never walked.
+/// jobs so a version of many reports is never walked. An experiment's control
+/// report has its candidate's job.
 #[cfg(feature = "plus")]
 fn report_jobs(
     conn: &mut DbConnection,
     project_id: ProjectId,
     version_ids: &[VersionId],
 ) -> diesel::QueryResult<HashMap<ReportId, JsonConsoleJob>> {
-    Ok(schema::job::table
+    let controls = schema::job::table
+        .inner_join(
+            candidate_report.on(candidate_report
+                .field(schema::report::id)
+                .eq(schema::job::report_id)),
+        )
+        .inner_join(
+            schema::report::table.on(schema::report::id
+                .nullable()
+                .eq(candidate_report.field(schema::report::control_id))),
+        )
+        .inner_join(schema::head::table.on(schema::head::id.eq(schema::report::head_id)))
+        .inner_join(schema::branch::table.on(schema::branch::id.eq(schema::head::branch_id)))
+        .inner_join(schema::testbed::table.on(schema::testbed::id.eq(schema::report::testbed_id)))
+        .filter(schema::job::project_id.eq(project_id))
+        .filter(schema::job::status.ne(JobStatus::Processed))
+        .filter(schema::report::version_id.eq_any(version_ids))
+        .filter(schema::branch::archived.is_null())
+        .filter(schema::testbed::archived.is_null())
+        .select((
+            schema::report::id,
+            schema::job::status,
+            schema::job::created,
+            schema::job::started,
+            schema::job::completed,
+        ))
+        .load::<JobRow>(conn)?;
+    let candidates = schema::job::table
         .inner_join(schema::report::table.on(schema::report::id.eq(schema::job::report_id)))
         .inner_join(schema::head::table.on(schema::head::id.eq(schema::report::head_id)))
         .inner_join(schema::branch::table.on(schema::branch::id.eq(schema::head::branch_id)))
@@ -622,8 +654,10 @@ fn report_jobs(
             schema::job::started,
             schema::job::completed,
         ))
-        .load::<JobRow>(conn)?
+        .load::<JobRow>(conn)?;
+    Ok(candidates
         .into_iter()
+        .chain(controls)
         .filter_map(|(report_id, status, created, started, completed)| {
             Some((report_id, console_job(status, created, started, completed)?))
         })

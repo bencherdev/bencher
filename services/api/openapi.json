@@ -13908,6 +13908,15 @@
               "type": "string"
             }
           },
+          "control": {
+            "nullable": true,
+            "description": "The control of an experiment, which the server stores and never sends to a runner",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonJobControl"
+              }
+            ]
+          },
           "digest": {
             "description": "Image digest - must be immutable (e.g., \"sha256:abc123...\")",
             "allOf": [
@@ -14011,6 +14020,69 @@
           "project",
           "registry",
           "timeout"
+        ]
+      },
+      "JsonJobControl": {
+        "description": "The control of an experiment as the server stores it, with its image's digest.",
+        "type": "object",
+        "properties": {
+          "cmd": {
+            "nullable": true,
+            "description": "The control's command override (like Docker CMD)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "digest": {
+            "description": "The control image's digest",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImageDigest"
+              }
+            ]
+          },
+          "entrypoint": {
+            "nullable": true,
+            "description": "The control's entrypoint override (like Docker ENTRYPOINT)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "nullable": true,
+            "description": "Environment variables passed to the control's container",
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "file_paths": {
+            "nullable": true,
+            "description": "File paths to read from the control's VM after each run",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "file_size": {
+            "nullable": true,
+            "description": "Track the file size of the control's output files instead of parsing their contents",
+            "type": "boolean"
+          },
+          "image": {
+            "nullable": true,
+            "description": "The control's OCI image reference",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImageReference"
+              }
+            ]
+          }
+        },
+        "required": [
+          "digest"
         ]
       },
       "JsonJobGitHub": {
@@ -15351,6 +15423,15 @@
               "type": "string"
             }
           },
+          "control": {
+            "nullable": true,
+            "description": "A control image to run beside the candidate in the same job, making the job an experiment",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonNewRunJobControl"
+              }
+            ]
+          },
           "entrypoint": {
             "nullable": true,
             "description": "Container entrypoint override (like Docker ENTRYPOINT)",
@@ -15421,6 +15502,60 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/Timeout"
+              }
+            ]
+          }
+        },
+        "required": [
+          "image"
+        ]
+      },
+      "JsonNewRunJobControl": {
+        "description": "The control of an experiment: an image that runs beside the candidate, with options of its own.\n\nAn option it does not give takes the control image's own default, never the candidate's. The spec, the adapter, the build time, the iterations, the failure rule, the timeout, and the callback are the job's, shared by both sides.",
+        "type": "object",
+        "properties": {
+          "cmd": {
+            "nullable": true,
+            "description": "The control's command override (like Docker CMD)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "entrypoint": {
+            "nullable": true,
+            "description": "The control's entrypoint override (like Docker ENTRYPOINT)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "nullable": true,
+            "description": "Environment variables passed to the control's container",
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "file_paths": {
+            "nullable": true,
+            "description": "File paths to collect from the control's VM after each run",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "file_size": {
+            "nullable": true,
+            "description": "Track the file size of the control's output files instead of parsing their contents",
+            "type": "boolean"
+          },
+          "image": {
+            "description": "OCI image reference of the control, in the same project registry as the candidate",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImageReference"
               }
             ]
           }
@@ -17935,6 +18070,15 @@
           },
           "branch": {
             "$ref": "#/components/schemas/JsonBranch"
+          },
+          "control": {
+            "nullable": true,
+            "description": "The report of the control that the report's experiment runs beside it, made when the experiment is submitted. Absent when the report is not an experiment's candidate.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReportUuid"
+              }
+            ]
           },
           "counts": {
             "description": "The report counts.",

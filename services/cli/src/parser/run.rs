@@ -352,6 +352,15 @@ pub struct CliRunJob {
             "callback_url",
             "callback_header",
             "callback_body",
+            "control_image",
+            "control_entrypoint",
+            "control_env",
+            "control_cmd",
+            "control_shell",
+            "control_flag",
+            "control_exec",
+            "control_file",
+            "control_file_size",
         ]
     )]
     pub job: Option<bencher_json::JobUuid>,
@@ -404,6 +413,47 @@ pub struct CliRunJob {
     /// Callback JSON body template, defaults to the report (`"{{ report }}"`) (requires: --callback-url)
     #[clap(long, value_name = "JSON", requires = "callback_url", value_parser = parse_callback_body)]
     pub callback_body: Option<serde_json::Value>,
+
+    /// OCI image reference of a control to run beside the candidate `--image` in the same job, each iteration once per image, with its report added to the candidate's start point branch (requires: --image; conflicts with: --fold)
+    #[clap(long, requires = "image", conflicts_with = "fold")]
+    pub control_image: Option<bencher_json::ImageReference>,
+
+    /// The control's container entrypoint override (requires: --control-image)
+    #[clap(long, requires = "control_image")]
+    pub control_entrypoint: Option<String>,
+
+    /// The control's environment variable in KEY=VALUE format (requires: --control-image)
+    #[clap(long, requires = "control_image", value_parser = check_env)]
+    pub control_env: Option<Vec<String>>,
+
+    /// The control's benchmark command, one argument per use: 1 runs in the shell, more run as a program (requires: --control-image)
+    #[clap(long, requires = "control_image", allow_hyphen_values = true)]
+    pub control_cmd: Option<Vec<String>>,
+
+    /// The control's shell command path (requires: --control-image)
+    #[clap(long, requires = "control_image")]
+    pub control_shell: Option<String>,
+
+    /// The control's shell command flag (requires: --control-image)
+    #[clap(long, requires = "control_image")]
+    pub control_flag: Option<String>,
+
+    /// Run the control's command as an executable not a shell command (default if more than 1 `--control-cmd`) (requires: --control-cmd)
+    #[clap(
+        long,
+        requires = "control_image",
+        requires = "control_cmd",
+        conflicts_with_all = ["control_shell", "control_flag"]
+    )]
+    pub control_exec: bool,
+
+    /// The control's benchmark command output file path (requires: --control-image; conflicts with: --file-size)
+    #[clap(long, requires = "control_image", conflicts_with_all = ["file_size", "control_file_size"])]
+    pub control_file: Option<Vec<Utf8PathBuf>>,
+
+    /// Track the size of the control's file at the given file path (requires: --control-image; conflicts with: --file)
+    #[clap(long, requires = "control_image", conflicts_with_all = ["file", "control_file"])]
+    pub control_file_size: Option<Vec<Utf8PathBuf>>,
 }
 
 #[cfg(feature = "plus")]
@@ -513,6 +563,15 @@ mod tests {
         ("callback_url", &["--callback-url", CALLBACK_URL]),
         ("callback_header", &["--callback-header", "X-Token: token"]),
         ("callback_body", &["--callback-body", "{}"]),
+        ("control_image", &["--control-image", "control:1"]),
+        ("control_entrypoint", &["--control-entrypoint", "sh"]),
+        ("control_env", &["--control-env", "KEY=VALUE"]),
+        ("control_cmd", &["--control-cmd", "make"]),
+        ("control_shell", &["--control-shell", "bash"]),
+        ("control_flag", &["--control-flag", "-lc"]),
+        ("control_exec", &["--control-exec"]),
+        ("control_file", &["--control-file", "results.json"]),
+        ("control_file_size", &["--control-file-size", "binary"]),
     ];
 
     // Every `bencher run` argument that works beside `--job`.
@@ -820,6 +879,101 @@ mod tests {
         ])
         .unwrap_err();
         assert_eq!(err.kind(), ErrorKind::ArgumentConflict, "{err}");
+    }
+
+    // Every control option, with a value that parses on its own.
+    const CONTROL_OPTIONS: &[&[&str]] = &[
+        &["--control-entrypoint", "sh"],
+        &["--control-env", "KEY=VALUE"],
+        &["--control-cmd", "make bench"],
+        &["--control-cmd", "make", "--control-shell", "bash"],
+        &["--control-cmd", "make", "--control-flag", "-lc"],
+        &["--control-cmd", "make", "--control-exec"],
+        &["--control-file", "results.json"],
+        &["--control-file-size", "binary"],
+    ];
+
+    fn parse_experiment(args: &[&str]) -> Result<CliRun, clap::Error> {
+        let args = ["--image", "candidate:1", "--control-image", "control:1"]
+            .into_iter()
+            .chain(args.iter().copied())
+            .chain(["bencher", "mock"])
+            .collect::<Vec<_>>();
+        parse_callback(&args)
+    }
+
+    // Kills a control option that runs without a control image, which would be silently dropped.
+    #[test]
+    fn control_options_require_control_image() {
+        for args in CONTROL_OPTIONS {
+            parse_experiment(args).unwrap_or_else(|err| panic!("{args:?}: {err}"));
+            let args = ["--image", "candidate:1"]
+                .into_iter()
+                .chain(args.iter().copied())
+                .chain(["bencher", "mock"])
+                .collect::<Vec<_>>();
+            assert_missing(&parse_callback(&args).unwrap_err(), &["--control-image"]);
+        }
+    }
+
+    #[test]
+    fn control_image_requires_image() {
+        assert_missing(
+            &parse_callback(&["--control-image", "control:1", "bencher", "mock"]).unwrap_err(),
+            &["--image"],
+        );
+    }
+
+    // A folded report has no iterations to pair.
+    #[test]
+    fn control_image_conflicts_with_fold() {
+        let err = parse_experiment(&["--iter", "3", "--fold", "min"]).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::ArgumentConflict, "{err}");
+    }
+
+    // Both sides read their output the same way.
+    #[test]
+    fn control_output_matches_the_candidates() {
+        for args in [
+            ["--control-file", "results.json", "--file-size", "binary"],
+            ["--control-file-size", "binary", "--file", "results.json"],
+        ] {
+            let err = parse_experiment(&args).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::ArgumentConflict, "{args:?}: {err}");
+        }
+        for args in [
+            ["--control-file", "control.json", "--file", "results.json"],
+            ["--control-file-size", "control", "--file-size", "binary"],
+        ] {
+            parse_experiment(&args).unwrap_or_else(|err| panic!("{args:?}: {err}"));
+        }
+    }
+
+    // A value of `--control-cmd` may itself start with a hyphen, as a trailing argument may, and
+    // it never becomes the candidate's command.
+    #[test]
+    fn control_cmd_takes_a_hyphen_value() {
+        let run =
+            parse_experiment(&["--control-cmd", "cargo", "--control-cmd", "--version"]).unwrap();
+        assert_eq!(
+            run.cmd.command,
+            Some(vec!["bencher".to_owned(), "mock".to_owned()])
+        );
+    }
+
+    #[test]
+    fn control_exec_conflicts_with_control_shell() {
+        for args in [
+            ["--control-exec", "--control-shell", "bash"],
+            ["--control-exec", "--control-flag", "-lc"],
+        ] {
+            let args = ["--control-cmd", "make"]
+                .into_iter()
+                .chain(args)
+                .collect::<Vec<_>>();
+            let err = parse_experiment(&args).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::ArgumentConflict, "{args:?}: {err}");
+        }
     }
 
     const EMPTY_TOKEN: &str =

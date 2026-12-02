@@ -25,7 +25,8 @@ pub use health::{
 };
 pub use job::{
     DEFAULT_POLL_TIMEOUT, JobUuid, JsonClaimJob, JsonClaimedJob, JsonIterationOutput, JsonJob,
-    JsonJobConfig, JsonJobOutput, JsonJobs, JsonNewRunJob, MAX_POLL_TIMEOUT, MIN_POLL_TIMEOUT,
+    JsonJobConfig, JsonJobControl, JsonJobOutput, JsonJobs, JsonNewRunJob, JsonNewRunJobControl,
+    MAX_POLL_TIMEOUT, MIN_POLL_TIMEOUT,
 };
 pub use job_status::JobStatus;
 pub use status::{JsonRunnerStatus, RunnerAvailability};

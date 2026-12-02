@@ -42,16 +42,7 @@ impl TryFrom<CliRunCommand> for Runner {
             c.next().map(|program| (program, c.collect::<Vec<_>>()))
         });
         if let Some((program, arguments)) = program_arguments {
-            let command = if !cmd.exec && arguments.is_empty() {
-                Command::new_shell(cmd.sh_c, program)?
-            } else {
-                if let Some(shell) = cmd.sh_c.shell {
-                    return Err(RunError::ShellWithExec(shell));
-                } else if let Some(flag) = cmd.sh_c.flag {
-                    return Err(RunError::FlagWithExec(flag));
-                }
-                Command::new_exec(program, arguments)
-            };
+            let command = Command::new(cmd.sh_c, cmd.exec, program, arguments)?;
             let build_time = cmd.build_time.then_some(BuildTime);
             Ok(if let Some(file_paths) = cmd.file {
                 check_file_paths_len(file_paths.len())?;

@@ -28,7 +28,7 @@ use bencher_schema::{
             branch::BranchId,
             report::{
                 QueryReport,
-                results::{ReportBmfVersion, ReportResults},
+                results::{Detection, ReportBmfVersion, ReportResults},
                 warning::ReportWarnings,
             },
         },
@@ -2953,6 +2953,7 @@ impl Lab {
                 settings,
                 version,
                 &mut ReportWarnings::default(),
+                Detection::Check,
                 &mut 0,
             )
             .await

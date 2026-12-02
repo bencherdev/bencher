@@ -1,8 +1,9 @@
 //! An execution is 1 run of a job's image that the server sent to a runner.
 //!
-//! An iteration of a job is 1 execution. The server sends a job's executions one at a time, and
-//! the next only once none is in flight, so its iterations may run on different runners, one after
-//! another, and between other jobs' executions.
+//! An iteration of a job is 1 execution, or for an experiment 1 execution of each side, in an
+//! order a coin picks. The server sends a job's executions one at a time, and the next only once
+//! none is in flight, so its iterations may run on different runners, one after another, and
+//! between other jobs' executions.
 
 use bencher_json::{DateTime, JobStatus, JobUuid, Timeout};
 use diesel::{
@@ -90,6 +91,105 @@ where
     }
 }
 
+/// Which image of its job an execution runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, diesel::FromSqlRow, diesel::AsExpression)]
+#[diesel(sql_type = diesel::sql_types::Integer)]
+pub enum ExecutionSide {
+    /// The job's image, whose results are the job's report.
+    Candidate = 0,
+    /// An experiment's control image, whose results are the control report.
+    Control = 1,
+}
+
+impl ExecutionSide {
+    #[must_use]
+    pub fn other(self) -> Self {
+        match self {
+            Self::Candidate => Self::Control,
+            Self::Control => Self::Candidate,
+        }
+    }
+}
+
+impl std::fmt::Display for ExecutionSide {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Candidate => "candidate",
+            Self::Control => "control",
+        })
+    }
+}
+
+impl<DB> diesel::serialize::ToSql<diesel::sql_types::Integer, DB> for ExecutionSide
+where
+    DB: diesel::backend::Backend,
+    i32: diesel::serialize::ToSql<diesel::sql_types::Integer, DB>,
+{
+    fn to_sql<'b>(
+        &'b self,
+        out: &mut diesel::serialize::Output<'b, '_, DB>,
+    ) -> diesel::serialize::Result {
+        match self {
+            Self::Candidate => 0.to_sql(out),
+            Self::Control => 1.to_sql(out),
+        }
+    }
+}
+
+impl<DB> diesel::deserialize::FromSql<diesel::sql_types::Integer, DB> for ExecutionSide
+where
+    DB: diesel::backend::Backend,
+    i32: diesel::deserialize::FromSql<diesel::sql_types::Integer, DB>,
+{
+    fn from_sql(bytes: DB::RawValue<'_>) -> diesel::deserialize::Result<Self> {
+        match i32::from_sql(bytes)? {
+            0 => Ok(Self::Candidate),
+            1 => Ok(Self::Control),
+            value => Err(format!("Invalid execution side: {value}").into()),
+        }
+    }
+}
+
+/// When an execution ran in its iteration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, diesel::FromSqlRow, diesel::AsExpression)]
+#[diesel(sql_type = diesel::sql_types::Integer)]
+pub enum ExecutionPosition {
+    /// The iteration's first execution, and a plain run's only one.
+    First = 0,
+    /// An experiment's other side, sent once the first completed.
+    Second = 1,
+}
+
+impl<DB> diesel::serialize::ToSql<diesel::sql_types::Integer, DB> for ExecutionPosition
+where
+    DB: diesel::backend::Backend,
+    i32: diesel::serialize::ToSql<diesel::sql_types::Integer, DB>,
+{
+    fn to_sql<'b>(
+        &'b self,
+        out: &mut diesel::serialize::Output<'b, '_, DB>,
+    ) -> diesel::serialize::Result {
+        match self {
+            Self::First => 0.to_sql(out),
+            Self::Second => 1.to_sql(out),
+        }
+    }
+}
+
+impl<DB> diesel::deserialize::FromSql<diesel::sql_types::Integer, DB> for ExecutionPosition
+where
+    DB: diesel::backend::Backend,
+    i32: diesel::deserialize::FromSql<diesel::sql_types::Integer, DB>,
+{
+    fn from_sql(bytes: DB::RawValue<'_>) -> diesel::deserialize::Result<Self> {
+        match i32::from_sql(bytes)? {
+            0 => Ok(Self::First),
+            1 => Ok(Self::Second),
+            value => Err(format!("Invalid execution position: {value}").into()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, diesel::Queryable, diesel::Identifiable, diesel::Selectable)]
 #[diesel(table_name = job_execution_table)]
 pub struct QueryJobExecution {
@@ -98,7 +198,9 @@ pub struct QueryJobExecution {
     pub uuid: JobUuid,
     pub job_id: JobId,
     pub report_id: ReportId,
+    pub side: ExecutionSide,
     pub iteration: i32,
+    pub position: ExecutionPosition,
     pub runner_id: RunnerId,
     /// The budget it was sent with: what was left of its job's timeout.
     pub timeout: Timeout,
@@ -124,11 +226,14 @@ impl QueryJobExecution {
             .optional()
     }
 
-    /// Every execution of a job, in iteration order.
+    /// Every execution of a job, in iteration order, and in each iteration in the order sent.
     pub fn of_job(conn: &mut DbConnection, job_id: JobId) -> QueryResult<Vec<Self>> {
         schema::job_execution::table
             .filter(schema::job_execution::job_id.eq(job_id))
-            .order(schema::job_execution::iteration.asc())
+            .order((
+                schema::job_execution::iteration.asc(),
+                schema::job_execution::position.asc(),
+            ))
             .load(conn)
     }
 
@@ -179,7 +284,9 @@ pub struct InsertJobExecution {
     pub uuid: JobUuid,
     pub job_id: JobId,
     pub report_id: ReportId,
+    pub side: ExecutionSide,
     pub iteration: i32,
+    pub position: ExecutionPosition,
     pub runner_id: RunnerId,
     pub timeout: Timeout,
     pub status: ExecutionStatus,
@@ -254,6 +361,14 @@ pub struct JobExecutions {
     pub executions: Vec<QueryJobExecution>,
 }
 
+/// The execution a job sends next: its iteration, its side, and its position in the iteration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NextExecution {
+    pub iteration: i32,
+    pub side: ExecutionSide,
+    pub position: ExecutionPosition,
+}
+
 /// What a job with nothing in flight does next.
 #[derive(Debug, PartialEq, Eq)]
 pub enum JobStep {
@@ -284,6 +399,58 @@ impl JobExecutions {
             .iter
             .map_or(1, bencher_json::Iteration::as_usize)
             .max(1)
+    }
+
+    /// Whether the job is an experiment, which runs a control beside its candidate.
+    pub fn is_experiment(&self) -> bool {
+        self.job.config.control.is_some()
+    }
+
+    /// The next execution to send, if the job has one left: the other side of an experiment's
+    /// iteration whose first execution completed, or else the first execution of the next
+    /// iteration, which is the candidate in a plain run and the side `coin` picks in an experiment.
+    ///
+    /// An experiment's iteration whose first execution failed has no second.
+    pub fn next_execution<F>(&self, coin: F) -> Option<NextExecution>
+    where
+        F: FnOnce() -> ExecutionSide,
+    {
+        if let Some(first) = self.open_iteration() {
+            return Some(NextExecution {
+                iteration: first.iteration,
+                side: first.side.other(),
+                position: ExecutionPosition::Second,
+            });
+        }
+        let started = self.started();
+        (started < self.iterations()).then(|| NextExecution {
+            iteration: i32::try_from(started).unwrap_or(i32::MAX),
+            side: if self.is_experiment() {
+                coin()
+            } else {
+                ExecutionSide::Candidate
+            },
+            position: ExecutionPosition::First,
+        })
+    }
+
+    /// The first execution of an experiment's iteration that still sends its second.
+    ///
+    /// A job starts an iteration only once the one before has every execution it will have, so
+    /// only its last iteration can be open.
+    fn open_iteration(&self) -> Option<&QueryJobExecution> {
+        let last = self.executions.last().filter(|_| self.is_experiment())?;
+        (last.position == ExecutionPosition::First && last.status == ExecutionStatus::Completed)
+            .then_some(last)
+    }
+
+    /// How many iterations have an execution.
+    fn started(&self) -> usize {
+        self.executions.last().map_or(0, |last| {
+            usize::try_from(last.iteration)
+                .unwrap_or_default()
+                .saturating_add(1)
+        })
     }
 
     /// Seconds of the job's timeout its executions have used, finished and in flight.
@@ -324,22 +491,27 @@ impl JobExecutions {
                 .iter()
                 .find(|execution| execution.status == ExecutionStatus::Failed)
         {
-            return JobStep::Fail(format!("Iteration {} failed", failed.iteration + 1));
+            let iteration = failed.iteration + 1;
+            return JobStep::Fail(if self.is_experiment() {
+                format!("Iteration {iteration} of the {} failed", failed.side)
+            } else {
+                format!("Iteration {iteration} failed")
+            });
         }
-        let iterations = self.iterations();
-        let ran = self.executions.len();
-        if ran >= iterations
-            || self
-                .executions
-                .iter()
-                .any(|execution| execution.is_whole_job(&self.job))
+        if self
+            .executions
+            .iter()
+            .any(|execution| execution.is_whole_job(&self.job))
+            || self.next_execution(|| ExecutionSide::Candidate).is_none()
         {
             return JobStep::Complete;
         }
         if self.budget_secs(now) <= 0 {
+            let ran = self.started() - usize::from(self.open_iteration().is_some());
             return JobStep::OutOfTime(format!(
-                "Job timed out after {}s, with {ran} of {iterations} iterations run",
-                u32::from(self.job.timeout)
+                "Job timed out after {}s, with {ran} of {} iterations run",
+                u32::from(self.job.timeout),
+                self.iterations()
             ));
         }
         JobStep::Wait
@@ -368,18 +540,19 @@ impl JobExecutions {
         }
     }
 
-    /// The start and end of the job's report, and the seconds of its executions: the first
-    /// execution's start, the last execution's end, and their sum. A job with no execution, which
-    /// an older server ran whole, keeps its own start and ends at `now`.
-    pub fn clock(&self, now: DateTime) -> (DateTime, DateTime, i64) {
-        let start = self
-            .executions
-            .iter()
+    /// The start and end of a side's report, and the seconds of the job's executions: the side's
+    /// first execution's start, its last execution's end, and the sum over both sides. A job with
+    /// no execution, which an older server ran whole, keeps its own start and ends at `now`.
+    pub fn clock(&self, side: ExecutionSide, now: DateTime) -> (DateTime, DateTime, i64) {
+        let executions = || {
+            self.executions
+                .iter()
+                .filter(move |execution| execution.side == side)
+        };
+        let start = executions()
             .filter_map(|execution| execution.started)
             .min_by_key(DateTime::timestamp);
-        let end = self
-            .executions
-            .iter()
+        let end = executions()
             .filter_map(|execution| execution.ended)
             .max_by_key(DateTime::timestamp);
         if let (Some(start), Some(end)) = (start, end) {
@@ -646,7 +819,9 @@ mod tests {
             uuid: JobUuid::new(),
             job_id: JobId::try_from_raw(1).unwrap(),
             report_id: ReportId::try_from_raw(1).unwrap(),
+            side: ExecutionSide::Candidate,
             iteration,
+            position: ExecutionPosition::First,
             runner_id: RunnerId::try_from_raw(1).unwrap(),
             timeout: Timeout::try_from(100).unwrap(),
             status,
@@ -768,10 +943,164 @@ mod tests {
                 execution(1, ExecutionStatus::Completed, Some(10), Some(40)),
             ],
         );
-        let (start, end, secs) = job_executions.clock(at(1000));
+        let (start, end, secs) = job_executions.clock(ExecutionSide::Candidate, at(1000));
         assert_eq!(
             (start.timestamp(), end.timestamp(), secs),
             (at(10).timestamp(), at(50).timestamp(), 50)
+        );
+    }
+
+    /// An experiment of `iter` iterations.
+    fn experiment(iter: u32, allow_failure: bool) -> QueryJob {
+        let mut job = job(100, iter, allow_failure);
+        job.config.control = Some(
+            serde_json::from_value(serde_json::json!({
+                "digest": format!("sha256:{}", "1".repeat(64)),
+            }))
+            .unwrap(),
+        );
+        job
+    }
+
+    /// An experiment's execution of `side`, at `position` in `iteration`.
+    fn side(
+        iteration: i32,
+        side: ExecutionSide,
+        position: ExecutionPosition,
+        status: ExecutionStatus,
+    ) -> QueryJobExecution {
+        QueryJobExecution {
+            side,
+            position,
+            ..execution(iteration, status, Some(0), Some(10))
+        }
+    }
+
+    /// An experiment sends the other side once an iteration's first completes, then a new
+    /// iteration with the side the coin picks, and completes once every iteration has both, or
+    /// under `allow_failure` a failed one.
+    ///
+    /// Kills: a second execution of the same side, a coin drawn for the second execution, a job
+    /// that completes after 1 execution per iteration, and a partner sent after a failure.
+    #[test]
+    fn an_experiment_sends_each_side_of_each_iteration() {
+        use ExecutionPosition::{First, Second};
+        use ExecutionSide::{Candidate, Control};
+        use ExecutionStatus::{Completed, Failed};
+
+        let next = |iteration, side, position| {
+            Some(NextExecution {
+                iteration,
+                side,
+                position,
+            })
+        };
+        for (job, executions, expected) in [
+            (experiment(2, false), vec![], next(0, Control, First)),
+            (
+                experiment(2, false),
+                vec![side(0, Control, First, Completed)],
+                next(0, Candidate, Second),
+            ),
+            (
+                experiment(2, false),
+                vec![
+                    side(0, Candidate, First, Completed),
+                    side(0, Control, Second, Completed),
+                ],
+                next(1, Control, First),
+            ),
+            (
+                experiment(2, false),
+                vec![
+                    side(0, Candidate, First, Completed),
+                    side(0, Control, Second, Completed),
+                    side(1, Candidate, First, Completed),
+                    side(1, Control, Second, Completed),
+                ],
+                None,
+            ),
+            (
+                experiment(2, true),
+                vec![
+                    side(0, Candidate, First, Completed),
+                    side(0, Control, Second, Completed),
+                    side(1, Control, First, Failed),
+                ],
+                None,
+            ),
+        ] {
+            let job_executions = job_executions(job, executions);
+            assert_eq!(
+                job_executions.next_execution(|| Control),
+                expected,
+                "{job_executions:?}"
+            );
+            let complete = job_executions.step(at(20)) == JobStep::Complete;
+            assert_eq!(complete, expected.is_none(), "{job_executions:?}");
+        }
+    }
+
+    /// A failed execution of an experiment fails it, naming its side, and out of time it counts
+    /// only its whole iterations.
+    #[test]
+    fn an_experiment_fails_naming_the_side() {
+        use ExecutionPosition::{First, Second};
+        use ExecutionSide::{Candidate, Control};
+        use ExecutionStatus::{Completed, Failed};
+
+        let failed = job_executions(
+            experiment(2, false),
+            vec![
+                side(0, Candidate, First, Completed),
+                side(0, Control, Second, Failed),
+            ],
+        );
+        assert_eq!(
+            failed.step(at(20)),
+            JobStep::Fail("Iteration 1 of the control failed".to_owned())
+        );
+        let mut out_of_time = job_executions(
+            experiment(3, false),
+            vec![
+                side(0, Candidate, First, Completed),
+                side(0, Control, Second, Completed),
+                side(1, Control, First, Completed),
+            ],
+        );
+        out_of_time.job.timeout = Timeout::try_from(30).unwrap();
+        assert_eq!(
+            out_of_time.step(at(40)),
+            JobStep::OutOfTime("Job timed out after 30s, with 1 of 3 iterations run".to_owned())
+        );
+    }
+
+    /// Each side's report spans its own executions, and the job's seconds count both sides.
+    #[test]
+    fn each_side_spans_its_own_executions() {
+        let candidate = |started, ended| QueryJobExecution {
+            side: ExecutionSide::Candidate,
+            ..execution(0, ExecutionStatus::Completed, Some(started), Some(ended))
+        };
+        let control = |started, ended| QueryJobExecution {
+            side: ExecutionSide::Control,
+            ..execution(0, ExecutionStatus::Completed, Some(started), Some(ended))
+        };
+        let job_executions = job_executions(
+            experiment(1, false),
+            vec![candidate(10, 20), control(30, 45)],
+        );
+        let span = |side| {
+            let (start, end, secs) = job_executions.clock(side, at(1000));
+            (start.timestamp(), end.timestamp(), secs)
+        };
+        assert_eq!(
+            span(ExecutionSide::Candidate),
+            (at(10).timestamp(), at(20).timestamp(), 25)
+        );
+        assert_eq!(
+            span(ExecutionSide::Control),
+            (at(30).timestamp(), at(45).timestamp(), 25)
         );
     }
 
@@ -869,5 +1198,82 @@ mod tests {
             );
             assert!(execution.is_whole_job(&job), "{status}");
         }
+    }
+
+    /// The migration to experiments makes every execution its job's candidate, first in its
+    /// iteration, so a job in flight keeps running, and down and up keep every execution.
+    #[test]
+    fn migration_to_experiments_keeps_each_execution() {
+        use diesel_migrations::MigrationHarness as _;
+
+        #[derive(diesel::QueryableByName)]
+        struct Row {
+            #[diesel(sql_type = diesel::sql_types::Text)]
+            row: String,
+        }
+        fn rows(conn: &mut DbConnection, columns: &str) -> Vec<String> {
+            diesel::sql_query(format!(
+                "SELECT json_array({columns}) AS row FROM job_execution ORDER BY id"
+            ))
+            .load::<Row>(conn)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.row)
+            .collect()
+        }
+        const COLUMNS: &str = "id, uuid, job_id, report_id, iteration, runner_id, timeout, status, \
+            sent, started, ended, last_heartbeat";
+
+        let mut conn = setup_test_db();
+        let fixture = create_job_fixture(&mut conn);
+        diesel::sql_query(
+            "INSERT INTO runner (uuid, name, slug, key_hash, created, modified)
+                VALUES ('00000000-0000-0000-0000-000000000070', 'Runner', 'runner', 'hash', 0, 0)",
+        )
+        .execute(&mut conn)
+        .unwrap();
+
+        conn.batch_execute("PRAGMA foreign_keys = OFF").unwrap();
+        let version = conn.revert_last_migration(crate::MIGRATIONS).unwrap();
+        assert_eq!(version.to_string(), "20261202120000");
+        // A job of 2 iterations as the migration finds it: the first ran, the second runs.
+        let job_id = create_job(&mut conn, fixture, JobStatus::Running);
+        diesel::sql_query(
+            "UPDATE job SET config = json_set(config, '$.iter', 2), claimed = 1000, started = 1005,
+                runner_id = (SELECT id FROM runner)",
+        )
+        .execute(&mut conn)
+        .unwrap();
+        diesel::sql_query(
+            "INSERT INTO job_execution (uuid, job_id, report_id, iteration, runner_id, timeout,
+                    status, sent, started, ended, last_heartbeat)
+                SELECT '00000000-0000-0000-0000-000000000081', id, report_id, 0,
+                    runner_id, 3600, 2, 1000, 1005, 1010, 1010 FROM job
+                UNION ALL
+                SELECT '00000000-0000-0000-0000-000000000082', id, report_id, 1,
+                    runner_id, 3595, 1, 1020, 1025, NULL, 1030 FROM job",
+        )
+        .execute(&mut conn)
+        .unwrap();
+        let before = rows(&mut conn, COLUMNS);
+        conn.run_pending_migrations(crate::MIGRATIONS).unwrap();
+
+        assert_eq!(
+            rows(&mut conn, "iteration, side, position"),
+            vec!["[0,0,0]", "[1,0,0]"],
+            "each execution is the candidate, first in its iteration"
+        );
+        let job_executions = JobExecutions::get(&mut conn, job_id).unwrap();
+        assert_eq!(job_executions.executions.len(), 2);
+        assert_eq!(job_executions.step(at(1040)), JobStep::Wait, "it runs on");
+
+        conn.revert_last_migration(crate::MIGRATIONS).unwrap();
+        assert_eq!(
+            rows(&mut conn, COLUMNS),
+            before,
+            "down keeps every execution"
+        );
+        conn.run_pending_migrations(crate::MIGRATIONS).unwrap();
+        conn.batch_execute("PRAGMA foreign_keys = ON").unwrap();
     }
 }

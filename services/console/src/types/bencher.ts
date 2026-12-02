@@ -123,6 +123,24 @@ export type Url = string;
 
 export type Timeout = number;
 
+/** The control of an experiment as the server stores it, with its image's digest. */
+export interface JsonJobControl {
+	/** The control image's digest */
+	digest: ImageDigest;
+	/** The control's OCI image reference */
+	image?: string;
+	/** The control's entrypoint override (like Docker ENTRYPOINT) */
+	entrypoint?: string[];
+	/** The control's command override (like Docker CMD) */
+	cmd?: string[];
+	/** Environment variables passed to the control's container */
+	env?: Record<string, string>;
+	/** File paths to read from the control's VM after each run */
+	file_paths?: string[];
+	/** Track the file size of the control's output files instead of parsing their contents */
+	file_size?: boolean;
+}
+
 /**
  * Job configuration sent to runners.
  * 
@@ -170,6 +188,8 @@ export interface JsonJobConfig {
 	allow_failure?: boolean;
 	/** Backdate the report start time */
 	backdate?: string;
+	/** The control of an experiment, which the server stores and never sends to a runner */
+	control?: JsonJobControl;
 }
 
 /** Job status */
@@ -2369,6 +2389,28 @@ export interface JsonNewProjectKey {
 }
 
 /**
+ * The control of an experiment: an image that runs beside the candidate, with options of its own.
+ * 
+ * An option it does not give takes the control image's own default, never the candidate's.
+ * The spec, the adapter, the build time, the iterations, the failure rule, the timeout, and the
+ * callback are the job's, shared by both sides.
+ */
+export interface JsonNewRunJobControl {
+	/** OCI image reference of the control, in the same project registry as the candidate */
+	image: string;
+	/** The control's entrypoint override (like Docker ENTRYPOINT) */
+	entrypoint?: string[];
+	/** The control's command override (like Docker CMD) */
+	cmd?: string[];
+	/** Environment variables passed to the control's container */
+	env?: Record<string, string>;
+	/** File paths to collect from the control's VM after each run */
+	file_paths?: string[];
+	/** Track the file size of the control's output files instead of parsing their contents */
+	file_size?: boolean;
+}
+
+/**
  * Job configuration for a remote runner execution.
  * 
  * Sent as part of `JsonNewRun` when the CLI `--image` flag is used.
@@ -2410,6 +2452,8 @@ export interface JsonNewRunJob {
 	 * run's check and pull request comment instead of a callback
 	 */
 	github?: JsonNewJobGitHub;
+	/** A control image to run beside the candidate in the same job, making the job an experiment */
+	control?: JsonNewRunJobControl;
 }
 
 /** Create a new runner */
@@ -3003,6 +3047,11 @@ export interface JsonReport {
 	 */
 	warnings?: JsonReportWarning[];
 	job?: Uuid;
+	/**
+	 * The report of the control that the report's experiment runs beside it, made when the
+	 * experiment is submitted. Absent when the report is not an experiment's candidate.
+	 */
+	control?: Uuid;
 	/**
 	 * What the organization needs to know about its Self-Hosted license,
 	 * only on the response that created the report, and omitted when there is nothing to know.
