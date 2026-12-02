@@ -6,7 +6,7 @@ import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { type QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { Suspense } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { JsonConsoleThresholdRow, ModelTest } from "../../types/bencher";
 import { type Api, ApiError } from "../api";
@@ -108,11 +108,17 @@ afterEach(() => {
 	dispose?.();
 	document.body.replaceChildren();
 	window.scrollTo({ top: 0, behavior: "instant" });
+	vi.useRealTimers();
 });
+
+/** The dates are read at a fixed time, in the year of the fixtures. */
+const READ_AT = Date.parse("2026-11-01T00:00:00Z");
 
 // Kills a row read against the wrong table entry, a branch's start point or
 // archive left out, and a model or filter drawn as anything but its text.
 test("a row reads its threshold from the batch's tables", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(READ_AT);
 	const { api } = fakeApi(() => ({
 		data: thresholdsFixture([
 			{},

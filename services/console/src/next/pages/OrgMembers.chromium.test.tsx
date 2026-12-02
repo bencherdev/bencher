@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/solid-query";
 import { render } from "solid-js/web";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import {
 	type JsonInvite,
@@ -36,6 +36,7 @@ let dispose: (() => void) | undefined;
 afterEach(() => {
 	dispose?.();
 	dispose = undefined;
+	vi.useRealTimers();
 });
 
 const member = (uuid: string, name: string, email: string): JsonMember => ({
@@ -918,10 +919,15 @@ test("at 600 px the members name and email share the room Remove leaves", async 
 	document.body.style.width = "";
 });
 
+/** The key's dates are read at a fixed time, before it expires. */
+const KEY_READ = Date.parse("2026-11-01T00:00:00Z");
+
 // Kills a members or key list that folds a pixel late or early, and a Revoke
 // kept beside a folded key's name where it leaves the name under 16
 // characters.
 test("the members and key lists fold at their own widths, and Revoke takes a line of its own", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(KEY_READ);
 	await page.viewport(1440, 720);
 	open({
 		members: {

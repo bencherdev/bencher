@@ -2,7 +2,7 @@ import "../reports/reports.css";
 import "./dimensions.css";
 import { focusManager } from "@tanstack/solid-query";
 import { render } from "solid-js/web";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { JsonConsoleBranchRow } from "../../types/bencher";
 import { type Api, ApiError } from "../api";
@@ -27,6 +27,7 @@ afterEach(() => {
 	dispose?.();
 	dispose = undefined;
 	window.scrollTo({ top: 0, behavior: "instant" });
+	vi.useRealTimers();
 });
 
 const DAY = 24 * 60 * 60 * 1_000;
@@ -644,10 +645,15 @@ test("a row archived in place is drawn only under the filter it was archived und
 	expect(drawn("devel")).toBe(0);
 });
 
+/** The dates are read at a fixed time, in the year of the fixtures. */
+const READ_AT = Date.parse("2026-11-01T00:00:00Z");
+
 // Kills a refused Undo on a row the list was read again without that leaves
 // the totals where the Undo moved them: the cache no longer holds the row, so
 // they move back from the state the row was shown in.
 test("under Archived, a refused Undo on a row the list was read again without puts the totals back", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(READ_AT);
 	const names = ["old-1", "old-2", "old-3"];
 	const archived = new Set(names.map((name) => `uuid-${name}`));
 	let refuse = false;
