@@ -21,7 +21,7 @@ use bencher_json::{
 };
 use bencher_rbac::init_rbac;
 use bencher_schema::{
-    context::{ApiContext, Database, DbConnection},
+    context::{ApiContext, Database, DbConnection, Messenger},
     model::user::sign_in::{CodeKey, CodeKeyError},
 };
 #[cfg(feature = "plus")]
@@ -502,13 +502,25 @@ async fn into_context(
         clock.clone(),
     );
 
+    let messenger = Messenger::from(smtp);
+    #[cfg(feature = "plus")]
+    let alert_digests = bencher_schema::context::AlertDigests::spawn(
+        log.clone(),
+        &database,
+        shutdown.clone(),
+        clock.clone(),
+        &messenger,
+        console_url.clone(),
+        token_key.clone(),
+    );
+
     debug!(log, "Creating API context");
     Ok(ApiContext {
         console_url,
         request_body_max_bytes,
         token_key,
         rbac,
-        messenger: smtp.into(),
+        messenger,
         database,
         relay,
         code_key,
@@ -553,6 +565,8 @@ async fn into_context(
         commit_titles,
         #[cfg(feature = "plus")]
         changepoints,
+        #[cfg(feature = "plus")]
+        alert_digests,
         #[cfg(feature = "plus")]
         runner_update: bencher_schema::context::RunnerUpdate::new(runner_update_base_url),
         #[cfg(feature = "plus")]

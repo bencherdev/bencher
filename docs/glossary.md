@@ -114,6 +114,12 @@ Glossary of terms for Bencher concepts.
   or withdrawn when a later scan moves the step or no longer finds it.
   A Changepoint whose confirming scans withdrew another on the same side supersedes it: the step moved.
   It is built to find steps; a ramp is often flagged as one step inside it.
+- **Alert Digest**:
+  The daily email that lists each user's new Alerts across every Project they belong to:
+  at most 8 per Project, then a count of the rest and of the Alerts outstanding from previous days.
+  It goes out at the hour each user picks in their own time zone,
+  sends nothing on a day with no new Alert, and each user can turn it off.
+  "Digest" alone stays the OCI content hash.
 
 ## Bare Metal
 

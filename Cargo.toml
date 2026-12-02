@@ -184,6 +184,7 @@ slog = "2.8"
 slog-async = "2.8"
 slog-json = "2.6"
 slug = "0.1"
+smtp-proto = { version = "0.2", default-features = false }
 statrs = "0.19"
 strip-ansi-escapes = "0.2"
 strum = { version = "0.28", features = ["derive"] }
