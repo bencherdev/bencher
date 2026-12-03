@@ -44,13 +44,13 @@ octocrab.workspace = true
 progenitor-client.workspace = true
 rand.workspace = true
 reqwest = { workspace = true, optional = true, features = ["form", "json", "query"] }
+rustls.workspace = true
 semver = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-std", "io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
-tokio-rustls.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v4", "v5"] }
 
@@ -67,6 +67,7 @@ bencher_api_tests.workspace = true
 reqwest = { workspace = true, features = ["form", "json", "rustls-no-provider"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+tokio-rustls.workspace = true
 
 [lints]
 workspace = true

@@ -13,6 +13,8 @@ use bencher::{Bencher, sub::SubCmd as _};
 use bencher_api_tests as _;
 pub use error::CliError;
 pub use parser::CliBencher;
+use rustls as _;
+#[cfg(test)]
 use tokio_rustls as _;
 
 pub const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");

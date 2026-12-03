@@ -6,7 +6,7 @@
 use std::{io::ErrorKind, process::ExitCode};
 
 use bencher_cli::{CliError, RunError};
-use tokio_rustls::rustls::crypto::aws_lc_rs;
+use rustls::crypto::aws_lc_rs;
 
 #[expect(clippy::print_stderr, reason = "CLI binary reports errors to stderr")]
 #[tokio::main(flavor = "current_thread")]
