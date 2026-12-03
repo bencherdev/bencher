@@ -17,6 +17,7 @@ import FlowDiagram from "../flow-diagram.mdx";
 这些消息可以依次发往该 Job 的 Spec 下的不同 Runner，
 也可以穿插在其他 Job 的执行之间。
 一个 Job 同一时间最多只有一次执行在进行：上一次执行有了结果后，才会发出下一条 `job` 消息。
+Bencher Plus 上的拆分 Job 是例外：其 Spec 下任何空闲的 Runner 都会接收它的下一条 `job` 消息，因此它的执行会同时在多个 Runner 上进行。
 在优先级相同的 Job 之间，最后一次执行发出时间最早的 Job 排在下一个，
 因此一个只有一次迭代的 Job 最多等待较长 Job 的一次迭代。
 

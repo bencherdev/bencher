@@ -186,6 +186,11 @@ export interface JsonJobConfig {
 	bmf_version?: BmfVersion;
 	/** Allow benchmark failure without short-circuiting iterations */
 	allow_failure?: boolean;
+	/**
+	 * Any free runner of the spec may take the job's next execution, which the server stores and
+	 * never sends to a runner
+	 */
+	split?: boolean;
 	/** Backdate the report start time */
 	backdate?: string;
 	/** The control of an experiment, which the server stores and never sends to a runner */
@@ -2440,6 +2445,12 @@ export interface JsonNewRunJob {
 	iter?: Iteration;
 	/** Allow benchmark failure without short-circuiting iterations */
 	allow_failure?: boolean;
+	/**
+	 * Let any free runner of the spec take the job's next execution, so its executions run on
+	 * several runners at once, only for a claimed project of an organization with a Bencher Plus
+	 * plan; otherwise the job runs 1 execution at a time
+	 */
+	split?: boolean;
 	/** Backdate the report start time */
 	backdate?: string;
 	/**
@@ -3057,6 +3068,12 @@ export interface JsonReport {
 	 * only on the response that created the report, and omitted when there is nothing to know.
 	 */
 	license?: JsonReportLicense;
+	/**
+	 * Whether the report's job runs its executions on several runners at once,
+	 * only on the response that created the report, and only when its run asked to split the job.
+	 * A job splits only on Bencher Plus, and otherwise runs 1 execution at a time.
+	 */
+	split?: boolean;
 	created: string;
 }
 

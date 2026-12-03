@@ -17,6 +17,7 @@ Ein Job mit drei Iterationen wird als drei `job`-Nachrichten versendet,
 die nacheinander an verschiedene Runner der Spec des Jobs gehen können,
 auch zwischen den Ausführungen anderer Jobs.
 Ein Job hat höchstens eine Ausführung in Arbeit: Seine nächste `job`-Nachricht geht erst hinaus, wenn die vorherige ihr Ergebnis hat.
+Ein geteilter Job auf Bencher Plus ist die Ausnahme: Jeder freie Runner seiner Spec nimmt seine nächste `job`-Nachricht, sodass seine Ausführungen auf mehreren Runnern gleichzeitig laufen.
 Unter Jobs derselben Priorität kommt der Job als Nächstes an die Reihe, dessen letzte Ausführung am längsten zurückliegt,
 sodass ein Job mit einer Iteration höchstens auf eine Iteration eines längeren Jobs wartet.
 

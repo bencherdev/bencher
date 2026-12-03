@@ -1553,6 +1553,8 @@ mod tests {
             control: None,
             #[cfg(feature = "plus")]
             license: None,
+            #[cfg(feature = "plus")]
+            split: None,
             created: DateTime::TEST,
         }
     }

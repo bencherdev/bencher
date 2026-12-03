@@ -2227,6 +2227,621 @@ struct StoredResults {
 }
 
 // =============================================================================
+// Split
+// =============================================================================
+
+/// A Plus split job of 3 iterations with 3 free runners has all 3 executions in flight at once, 1
+/// on each runner, and its report stores them as iterations 0, 1, and 2.
+///
+/// Kills: a claim that keeps a split job to 1 execution in flight.
+#[tokio::test]
+async fn a_split_job_runs_on_every_free_runner_at_once() {
+    let lab = Lab::without_heartbeat_timeout("split-three").await;
+    let job = lab.job(Job::plus().iterations(3).split());
+    let mut runners = [
+        lab.runner("First").await,
+        lab.runner("Second").await,
+        lab.runner("Third").await,
+    ];
+
+    let mut executions = Vec::new();
+    for runner in &mut runners {
+        executions.push(runner.claim().await);
+        runner.running().await;
+    }
+    assert_eq!(
+        lab.executions(job),
+        vec![
+            (0, runners[0].id, ExecutionState::RUNNING),
+            (1, runners[1].id, ExecutionState::RUNNING),
+            (2, runners[2].id, ExecutionState::RUNNING),
+        ],
+        "3 executions in flight at once, 1 on each runner"
+    );
+    for ((runner, execution), value) in runners.iter_mut().zip(&executions).zip([1.0, 2.0, 3.0]) {
+        runner.complete(execution.uuid, value).await;
+    }
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 2.0), (2, 3.0)]);
+}
+
+/// A split job with 1 free runner still runs every execution, 1 after another.
+#[tokio::test]
+async fn a_split_job_on_one_runner_runs_each_execution_in_turn() {
+    let lab = Lab::new("split-one").await;
+    let job = lab.job(Job::plus().iterations(3).split());
+    let mut runner = lab.runner("Runner").await;
+
+    assert_eq!(runner.run_all(&lab).await, vec![job, job, job]);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 1.0), (2, 1.0)]);
+}
+
+/// A Free job's next execution waits while a Plus split job has executions left to send: each
+/// runner that frees takes the split job's next, and once the split job has nothing left to send,
+/// a runner that frees takes the Free job's next.
+///
+/// Kills: a split job held to 1 execution in flight, so the Free job's next takes the freed runner,
+/// and a Free job's next sent ahead of a Plus job's.
+#[tokio::test]
+async fn a_split_job_goes_before_a_free_jobs_next_execution() {
+    let lab = Lab::without_heartbeat_timeout("split-free").await;
+    let free = lab.job(Job::free().iterations(2));
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    let free_0 = first.claim().await;
+    first.running().await;
+    let plus = lab.job(Job::plus().iterations(3).split());
+    let plus_0 = second.claim().await;
+    assert_eq!(lab.execution_job(plus_0.uuid), plus);
+    second.running().await;
+
+    first.complete(free_0.uuid, 1.0).await;
+    let plus_1 = first.claim().await;
+    assert_eq!(
+        lab.execution_job(plus_1.uuid),
+        plus,
+        "the split job's next goes before the Free job's"
+    );
+    first.running().await;
+    second.complete(plus_0.uuid, 1.0).await;
+    let plus_2 = second.claim().await;
+    assert_eq!(lab.execution_job(plus_2.uuid), plus);
+    second.running().await;
+    first.complete(plus_1.uuid, 2.0).await;
+    assert_eq!(
+        first.run_all(&lab).await,
+        vec![free],
+        "the Free job's next once the split job has nothing left to send"
+    );
+    second.complete(plus_2.uuid, 3.0).await;
+
+    assert_eq!(get_status(&lab.server, plus), JobStatus::Processed);
+    assert_eq!(lab.stored(plus), vec![(0, 1.0), (1, 2.0), (2, 3.0)]);
+    assert_eq!(get_status(&lab.server, free), JobStatus::Processed);
+}
+
+/// 2 Plus split jobs alternate by when each last sent an execution, also with every execution in
+/// flight.
+///
+/// Kills: an order by creation alone, which sends the older job's executions first.
+#[tokio::test]
+async fn two_split_jobs_alternate_by_last_sent() {
+    let lab = Lab::without_heartbeat_timeout("split-alternate").await;
+    let a = lab.job(Job::plus().iterations(2).split());
+    let b = lab.job(Job::plus().iterations(2).split());
+    let mut runners = [
+        lab.runner("First").await,
+        lab.runner("Second").await,
+        lab.runner("Third").await,
+        lab.runner("Fourth").await,
+    ];
+
+    let mut jobs = Vec::new();
+    for runner in &mut runners {
+        let execution = runner.claim().await;
+        jobs.push(lab.execution_job(execution.uuid));
+        lab.advance(1);
+    }
+    assert_eq!(jobs, vec![a, b, a, b]);
+}
+
+/// Executions of a split job may end in any order: with the last iteration first, the job
+/// completes only once every execution has ended, and its report is the same as a serial run's.
+///
+/// Kills: a job that completes when its last iteration ends, and a report in the order the results
+/// arrived.
+#[tokio::test]
+async fn a_split_job_ending_out_of_order_stores_in_iteration_order() {
+    let lab = Lab::without_heartbeat_timeout("split-order").await;
+    let job = lab.job(Job::plus().iterations(3).split());
+    let mut runners = [
+        lab.runner("First").await,
+        lab.runner("Second").await,
+        lab.runner("Third").await,
+    ];
+    let mut executions = Vec::new();
+    for runner in &mut runners {
+        executions.push(runner.claim().await);
+        runner.running().await;
+    }
+
+    runners[2].complete(executions[2].uuid, 3.0).await;
+    runners[1].complete(executions[1].uuid, 2.0).await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+    assert_eq!(lab.stored(job), Vec::new(), "no report while 1 runs");
+    runners[0].complete(executions[0].uuid, 1.0).await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 2.0), (2, 3.0)]);
+}
+
+/// A result names its execution by the execution's UUID: while another execution of its split job
+/// runs, another runner cannot finish it, and its own runner's resend lands on its own iteration.
+///
+/// Kills: a server that pins a result on the job's latest execution, or takes a result from a
+/// runner the execution was not sent to.
+#[tokio::test]
+async fn a_resent_result_lands_on_its_own_execution_while_another_runs() {
+    let lab = Lab::without_heartbeat_timeout("split-resend").await;
+    let job = lab.job(Job::plus().iterations(2).split());
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    let execution_0 = first.claim().await;
+    first.running().await;
+    first.disconnect().await;
+    let execution_1 = second.claim().await;
+    second.running().await;
+
+    let mut second_again = second.reconnect(&lab).await;
+    second_again
+        .resend(RunnerMessage::Completed {
+            job: execution_0.uuid,
+            results: vec![bmf(9.0)],
+        })
+        .await;
+    assert_eq!(
+        lab.execution_status(execution_0.uuid),
+        Some(ExecutionState::RUNNING),
+        "another runner cannot finish it"
+    );
+
+    let mut first_again = first.reconnect(&lab).await;
+    first_again
+        .resend(RunnerMessage::Completed {
+            job: execution_0.uuid,
+            results: vec![bmf(1.0)],
+        })
+        .await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+    second.complete(execution_1.uuid, 2.0).await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 2.0)]);
+}
+
+/// While 1 execution of a split job is silent and another runs, the job stays `Running`; when the
+/// other ends, the silent one still holds the job, which completes once its result lands.
+///
+/// Kills: a job status that goes `Unknown` while another execution is live, and a job that
+/// completes without its silent execution.
+#[tokio::test]
+async fn a_silent_execution_holds_its_job_while_another_runs() {
+    let lab = Lab::new("split-silent").await;
+    let job = lab.job(Job::plus().iterations(2).split());
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    let execution_0 = first.claim().await;
+    first.running().await;
+    let execution_1 = second.claim().await;
+    second.running().await;
+    first.disconnect().await;
+    // Past the heartbeat timeout by both clocks, while the second runner keeps its heartbeat.
+    lab.advance(i64::try_from(HEARTBEAT_TIMEOUT.as_secs()).unwrap_or(i64::MAX));
+    for _ in 0..4 {
+        tokio::time::sleep(HEARTBEAT_TIMEOUT / 4).await;
+        let ack = second.send(RunnerMessage::Heartbeat).await;
+        assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
+    }
+    assert_eq!(
+        lab.execution_status(execution_0.uuid),
+        Some(ExecutionState::UNKNOWN)
+    );
+    assert_eq!(
+        lab.execution_status(execution_1.uuid),
+        Some(ExecutionState::RUNNING)
+    );
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+
+    second.complete(execution_1.uuid, 2.0).await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Unknown);
+    let mut first = first.reconnect(&lab).await;
+    first
+        .resend(RunnerMessage::Completed {
+            job: execution_0.uuid,
+            results: vec![bmf(1.0)],
+        })
+        .await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 2.0)]);
+}
+
+/// A lost execution of a split job ends the job as it ends a serial one: its result resent after
+/// its budget and the grace period ends the job without a report, and the job's other execution
+/// in flight gets `Cancel` at its next heartbeat.
+///
+/// Kills: a split job that completes without its lost execution, and a lost execution that leaves
+/// its job's other execution running.
+#[tokio::test]
+async fn a_lost_execution_ends_its_split_job() {
+    let lab = Lab::new("split-lost").await;
+    let job = lab.job(Job::plus().iterations(2).timeout(100).split());
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    let execution_0 = first.claim().await;
+    first.running().await;
+    let execution_1 = second.claim().await;
+    second.running().await;
+    first.disconnect().await;
+    // Past the heartbeat timeout by both clocks, while the second runner keeps its heartbeat.
+    lab.advance(i64::try_from(HEARTBEAT_TIMEOUT.as_secs()).unwrap_or(i64::MAX));
+    for _ in 0..4 {
+        tokio::time::sleep(HEARTBEAT_TIMEOUT / 4).await;
+        let ack = second.send(RunnerMessage::Heartbeat).await;
+        assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
+    }
+    assert_eq!(
+        lab.execution_status(execution_0.uuid),
+        Some(ExecutionState::UNKNOWN)
+    );
+
+    // Past the lost execution's budget of 100 and the 60 of grace.
+    lab.advance(100 + 61);
+    let mut first = first.reconnect(&lab).await;
+    first
+        .resend(RunnerMessage::Completed {
+            job: execution_0.uuid,
+            results: vec![bmf(1.0)],
+        })
+        .await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Canceled);
+    assert_eq!(
+        lab.execution_status(execution_1.uuid),
+        Some(ExecutionState::CANCELED)
+    );
+    let reply = second.send(RunnerMessage::Heartbeat).await;
+    assert!(matches!(reply, ServerMessage::Cancel), "{reply:?}");
+    assert_eq!(lab.stored(job), Vec::new());
+}
+
+/// Under `--allow-failure`, a failed execution of a split job drops only its own iteration: the
+/// next iteration in flight on another runner runs on, and its result is stored.
+///
+/// Kills: a partner cancel that ends every execution of the job in flight, not only its iteration's.
+#[tokio::test]
+async fn an_allowed_failure_cancels_only_its_own_iteration() {
+    let lab = Lab::without_heartbeat_timeout("split-own-iteration").await;
+    let job = lab.job(Job::plus().iterations(2).split().allow_failure());
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    let execution_0 = first.claim().await;
+    first.running().await;
+    let execution_1 = second.claim().await;
+    second.running().await;
+    let ack = first
+        .send(RunnerMessage::Completed {
+            job: execution_0.uuid,
+            results: vec![exit(1)],
+        })
+        .await;
+    assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
+    assert_eq!(
+        lab.execution_status(execution_1.uuid),
+        Some(ExecutionState::RUNNING),
+        "iteration 1 runs on"
+    );
+
+    let ack = second.send(RunnerMessage::Heartbeat).await;
+    assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
+    second.complete(execution_1.uuid, 2.0).await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.stored(job), vec![(1, 2.0)]);
+}
+
+/// 8 runners that claim at the same time take each execution of a split job of 5 iterations once:
+/// no iteration twice, none past the job's iterations, and 1 per runner. Then all 5 results land
+/// at the same time, and the job is processed once, in iteration order.
+#[tokio::test]
+async fn parallel_claims_take_each_split_execution_once() {
+    let lab = Lab::without_heartbeat_timeout("parallel-split").await;
+    let job = lab.job(Job::plus().iterations(5).split());
+    let mut runners = Vec::new();
+    for i in 0..8 {
+        runners.push(lab.runner(&format!("Runner {i}")).await);
+    }
+
+    let claimed = futures::future::join_all(runners.iter_mut().map(FakeRunner::poll)).await;
+    assert_eq!(claimed.iter().flatten().count(), 5, "{claimed:?}");
+    let executions = lab.executions(job);
+    let mut iterations: Vec<i32> = executions.iter().map(|(i, _, _)| *i).collect();
+    iterations.sort_unstable();
+    assert_eq!(iterations, vec![0, 1, 2, 3, 4], "{executions:?}");
+    let mut runner_ids: Vec<i32> = executions.iter().map(|(_, r, _)| *r).collect();
+    runner_ids.sort_unstable();
+    runner_ids.dedup();
+    assert_eq!(runner_ids.len(), 5, "1 execution per runner");
+
+    let busy: Vec<(&mut FakeRunner, JsonClaimedJob)> = runners
+        .iter_mut()
+        .zip(claimed)
+        .filter_map(|(runner, claimed)| claimed.map(|claimed| (runner, claimed)))
+        .collect();
+    let iteration_of = |runner_id: i32| {
+        executions
+            .iter()
+            .find(|(_, r, _)| *r == runner_id)
+            .map(|(i, _, _)| *i)
+            .unwrap_or_default()
+    };
+    futures::future::join_all(busy.into_iter().map(|(runner, claimed)| {
+        let value = f64::from(iteration_of(runner.id) + 1);
+        async move {
+            runner.running().await;
+            runner.complete(claimed.uuid, value).await;
+        }
+    }))
+    .await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(
+        lab.stored(job),
+        vec![(0, 1.0), (1, 2.0), (2, 3.0), (3, 4.0), (4, 5.0)]
+    );
+}
+
+/// 8 runners that claim at the same time take 1 execution of a job without `--split` and every
+/// execution of a split job beside it.
+#[tokio::test]
+async fn parallel_claims_keep_a_serial_job_to_one() {
+    let lab = Lab::without_heartbeat_timeout("parallel-serial").await;
+    let serial = lab.job(Job::plus().iterations(3));
+    let split = lab.job(Job::plus().iterations(3).split());
+    let mut runners = Vec::new();
+    for i in 0..8 {
+        runners.push(lab.runner(&format!("Runner {i}")).await);
+    }
+
+    let claimed = futures::future::join_all(runners.iter_mut().map(FakeRunner::poll)).await;
+    assert_eq!(claimed.iter().flatten().count(), 4, "{claimed:?}");
+    assert_eq!(
+        lab.executions(serial).len(),
+        1,
+        "1 in flight without --split"
+    );
+    assert_eq!(lab.executions(split).len(), 3);
+}
+
+/// When a split job fails, its execution in flight on another runner gets `Cancel` on its next
+/// heartbeat, and its result is discarded.
+///
+/// Kills: a failure that leaves the job's other execution in flight, or takes its result.
+#[tokio::test]
+async fn a_failed_job_cancels_its_other_execution() {
+    let lab = Lab::without_heartbeat_timeout("split-cancel").await;
+    let job = lab.job(Job::plus().iterations(2).split());
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    let execution_0 = first.claim().await;
+    first.running().await;
+    let execution_1 = second.claim().await;
+    second.running().await;
+    second
+        .send(RunnerMessage::Failed {
+            job: execution_1.uuid,
+            results: Vec::new(),
+            error: "boom".to_owned(),
+        })
+        .await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+
+    let reply = first.send(RunnerMessage::Heartbeat).await;
+    assert!(matches!(reply, ServerMessage::Cancel), "{reply:?}");
+    let ack = first
+        .send(RunnerMessage::Completed {
+            job: execution_0.uuid,
+            results: vec![bmf(1.0)],
+        })
+        .await;
+    assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    assert_eq!(
+        lab.execution_status(execution_0.uuid),
+        Some(ExecutionState::CANCELED)
+    );
+    assert_eq!(lab.stored(job), Vec::new());
+}
+
+/// The job's timeout bounds the sum of its executions: 2 executions of a split job in flight that
+/// together pass the timeout plus the grace period end the job at the next heartbeat, though
+/// neither alone does.
+///
+/// Kills: a heartbeat that checks only the execution's own budget.
+#[tokio::test]
+async fn the_sum_of_executions_in_flight_ends_the_job_at_a_heartbeat() {
+    let lab = Lab::without_heartbeat_timeout("split-sum").await;
+    let job = lab.job(Job::plus().iterations(2).timeout(100).split());
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    let execution = first.claim().await;
+    first.running().await;
+    let other = second.claim().await;
+    second.running().await;
+    assert_eq!(u32::from(execution.timeout), 100);
+    assert_eq!(u32::from(other.timeout), 100, "no time used yet");
+
+    // 90 seconds each, within 100 plus the 60 of grace, and 180 in all, past it.
+    lab.advance(90);
+    let reply = second.send(RunnerMessage::Heartbeat).await;
+    assert!(matches!(reply, ServerMessage::Cancel), "{reply:?}");
+    assert_eq!(get_status(&lab.server, job), JobStatus::Canceled);
+    let reply = first.send(RunnerMessage::Heartbeat).await;
+    assert!(matches!(reply, ServerMessage::Cancel), "{reply:?}");
+}
+
+/// 2 executions of a split job in flight on 2 runners each keep their own heartbeat timeout: when
+/// both runners drop, both executions go `Unknown`.
+///
+/// Kills: timeout tasks keyed by job, where the second replaces the first.
+#[tokio::test]
+async fn each_execution_keeps_its_own_timeout() {
+    let lab = Lab::new("split-own-timeout").await;
+    let job = lab.job(Job::plus().iterations(2).split());
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    let execution_0 = first.claim().await;
+    first.running().await;
+    let execution_1 = second.claim().await;
+    second.running().await;
+    first.disconnect().await;
+    second.disconnect().await;
+
+    // Past the heartbeat timeout by both clocks: the server's, and the timers'.
+    lab.advance(i64::try_from(HEARTBEAT_TIMEOUT.as_secs()).unwrap_or(i64::MAX));
+    tokio::time::sleep(HEARTBEAT_TIMEOUT).await;
+    assert_eq!(
+        lab.execution_status(execution_0.uuid),
+        Some(ExecutionState::UNKNOWN)
+    );
+    assert_eq!(
+        lab.execution_status(execution_1.uuid),
+        Some(ExecutionState::UNKNOWN)
+    );
+    assert!(!get_status(&lab.server, job).has_run());
+}
+
+/// A job's outcome and the cancel of its executions in flight commit together, also for a caller
+/// outside any transaction: a heartbeat that finds the split job out of time.
+///
+/// Kills: an end of a job that commits its outcome before it cancels its executions in flight, so
+/// a failure between the 2 leaves executions in flight under a job that has its outcome.
+#[tokio::test]
+async fn a_job_ends_with_its_executions_in_flight() {
+    let lab = Lab::without_heartbeat_timeout("split-end-atomic").await;
+    let job = lab.job(Job::plus().iterations(2).timeout(100).split());
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+    first.claim().await;
+    first.running().await;
+    second.claim().await;
+    second.running().await;
+
+    lab.fail_execution_cancels(true);
+    // 180 seconds in all, past 100 plus the 60 of grace.
+    lab.advance(90);
+    first.send_only(RunnerMessage::Heartbeat).await;
+    first.closed().await;
+    lab.fail_execution_cancels(false);
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+    assert_eq!(
+        lab.executions(job),
+        vec![
+            (0, first.id, ExecutionState::RUNNING),
+            (1, second.id, ExecutionState::RUNNING),
+        ]
+    );
+}
+
+/// A restart with 2 executions of a split job in flight, 1 running and 1 sent, leaves both to
+/// their runners: each takes its runner's messages, and the job completes with both.
+///
+/// Kills: a startup that ends or forgets an execution in flight when its job has another.
+#[tokio::test]
+async fn a_restart_with_two_executions_in_flight_keeps_both() {
+    let lab = Lab::new("split-restart").await;
+    let job = lab.job(Job::plus().iterations(2).split());
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    let execution_0 = first.claim().await;
+    first.running().await;
+    let execution_1 = second.claim().await;
+    lab.restart().await;
+    assert_eq!(
+        lab.executions(job),
+        vec![
+            (0, first.id, ExecutionState::RUNNING),
+            (1, second.id, ExecutionState::SENT),
+        ]
+    );
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+
+    second.running().await;
+    let ack = first.send(RunnerMessage::Heartbeat).await;
+    assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
+    second.complete(execution_1.uuid, 2.0).await;
+    first.complete(execution_0.uuid, 1.0).await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 2.0)]);
+}
+
+/// A parse failure on an execution of a split job that ends while another is in flight cancels
+/// that one, and its later result is discarded.
+///
+/// Kills: a parse failure that leaves the job's other execution in flight, or takes its result.
+#[tokio::test]
+async fn an_unreadable_execution_cancels_its_other_execution() {
+    let lab = Lab::without_heartbeat_timeout("split-unreadable").await;
+    let job = lab.job(Job::plus().iterations(2).split());
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    let execution_0 = first.claim().await;
+    first.running().await;
+    let execution_1 = second.claim().await;
+    second.running().await;
+    let ack = second
+        .send(RunnerMessage::Completed {
+            job: execution_1.uuid,
+            results: vec![unreadable()],
+        })
+        .await;
+    assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    assert_eq!(
+        lab.execution_status(execution_0.uuid),
+        Some(ExecutionState::CANCELED)
+    );
+
+    let reply = first.send(RunnerMessage::Heartbeat).await;
+    assert!(matches!(reply, ServerMessage::Cancel), "{reply:?}");
+    let ack = first
+        .send(RunnerMessage::Completed {
+            job: execution_0.uuid,
+            results: vec![bmf(1.0)],
+        })
+        .await;
+    assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    assert_eq!(
+        lab.execution_status(execution_0.uuid),
+        Some(ExecutionState::CANCELED)
+    );
+    assert_eq!(lab.stored(job), Vec::new());
+}
+
+// =============================================================================
 // Harness
 // =============================================================================
 
@@ -2237,8 +2852,10 @@ const HEARTBEAT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(7)
 struct ExecutionState;
 
 impl ExecutionState {
+    const SENT: i32 = 0;
     const RUNNING: i32 = 1;
     const COMPLETED: i32 = 2;
+    const CANCELED: i32 = 4;
     const UNKNOWN: i32 = 5;
 }
 
@@ -2263,6 +2880,8 @@ struct Job {
     iter: u32,
     timeout: i32,
     allow_failure: bool,
+    /// Any free runner may take the job's next execution.
+    split: bool,
     file_paths: &'static [&'static str],
     /// The job config's BMF version, if it declares one.
     bmf_version: Option<u8>,
@@ -2277,6 +2896,7 @@ impl Job {
             iter: 1,
             timeout: 3600,
             allow_failure: false,
+            split: false,
             file_paths: &[],
             bmf_version: None,
             adapter: None,
@@ -2308,6 +2928,13 @@ impl Job {
     fn allow_failure(self) -> Self {
         Self {
             allow_failure: true,
+            ..self
+        }
+    }
+
+    fn split(self) -> Self {
+        Self {
+            split: true,
             ..self
         }
     }
@@ -2385,6 +3012,7 @@ impl Lab {
             iter,
             timeout,
             allow_failure,
+            split,
             file_paths,
             bmf_version,
             adapter,
@@ -2410,6 +3038,7 @@ impl Lab {
             "timeout": timeout,
             "iter": iter,
             "allow_failure": allow_failure,
+            "split": split.then_some(true),
             "file_paths": (!file_paths.is_empty()).then_some(file_paths),
         });
         if let Some(bmf_version) = bmf_version

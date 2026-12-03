@@ -14006,6 +14006,11 @@
               }
             ]
           },
+          "split": {
+            "nullable": true,
+            "description": "Any free runner of the spec may take the job's next execution, which the server stores and never sends to a runner",
+            "type": "boolean"
+          },
           "timeout": {
             "description": "Maximum execution time in seconds",
             "allOf": [
@@ -15495,6 +15500,11 @@
                 "$ref": "#/components/schemas/ResourceId"
               }
             ]
+          },
+          "split": {
+            "nullable": true,
+            "description": "Let any free runner of the spec take the job's next execution, so its executions run on several runners at once, only for a claimed project of an organization with a Bencher Plus plan; otherwise the job runs 1 execution at a time",
+            "type": "boolean"
           },
           "timeout": {
             "nullable": true,
@@ -18149,6 +18159,11 @@
                 "$ref": "#/components/schemas/JsonReportResult"
               }
             }
+          },
+          "split": {
+            "nullable": true,
+            "description": "Whether the report's job runs its executions on several runners at once, only on the response that created the report, and only when its run asked to split the job. A job splits only on Bencher Plus, and otherwise runs 1 execution at a time.",
+            "type": "boolean"
           },
           "start_time": {
             "$ref": "#/components/schemas/DateTime"
