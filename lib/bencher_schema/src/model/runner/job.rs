@@ -7,7 +7,7 @@ use bencher_json::{
     ReportUuid, Timeout,
     project::{
         github::LinkedRepositoryStatus,
-        report::{Adapter, JsonReportSettings},
+        report::{Adapter, JsonReportSettings, ParseOutcome},
     },
     runner::{
         JsonIterationOutput, JsonJobOutput, JsonNewCallback, JsonNewJobGitHub, job::JsonNewRunJob,
@@ -25,7 +25,7 @@ use slog::Logger;
 
 use crate::{
     auth_conn,
-    context::{ApiContext, Callbacks, DbConnection},
+    context::{ApiContext, Callbacks, DbConnection, ProcessingClaim},
     error::{bad_request_error, conflict_error, issue_error, resource_not_found_err},
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
@@ -37,7 +37,7 @@ use crate::{
             ProjectId, QueryProject,
             linked_repository::QueryLinkedRepository,
             report::{
-                QueryReport, ReportId,
+                QueryReport, ReportId, clear_results,
                 results::{ReportBmfVersion, parse_payloads},
                 warning::ReportWarnings,
             },
@@ -49,7 +49,7 @@ use crate::{
                 ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions,
                 QueryJobExecution, UpdateJobExecution, end_job, sync_job_status,
             },
-            job_outcome::assemble_results,
+            job_outcome::{AssembleError, assemble_results, is_unparsable},
         },
         spec::{QuerySpec, SpecId},
         user::{actor::ApiActor, public::PublicUser},
@@ -77,6 +77,9 @@ pub struct QueryJob {
     pub timeout: Timeout,
     pub priority: Priority,
     pub status: JobStatus,
+    /// Why the job failed, recorded with its `Failed` status. A job failed before it was
+    /// recorded here has its error in its stored output.
+    pub error: Option<String>,
     pub runner_id: Option<RunnerId>,
     pub claimed: Option<DateTime>,
     pub started: Option<DateTime>,
@@ -127,18 +130,103 @@ impl QueryJob {
             })
     }
 
-    /// Process benchmark results from a completed job into the report.
+    /// Process benchmark results from a completed job into the report, whole or not at all.
     ///
     /// Looks up the report and branch, parses benchmark output via the adapter,
     /// creates metrics/alerts, counts a license's active series, and updates the report timestamps.
+    ///
+    /// A server can stop at any step, and a restart processes the job again. A report that its
+    /// job's duration shows is whole is left as it is. Otherwise what an earlier try wrote is
+    /// cleared before the results are written, and what this try wrote is cleared when it fails.
+    /// A report that cannot be read or cleared defers the job to the next start.
     pub async fn process_results(
         &self,
         log: &Logger,
         context: &ApiContext,
         results: &[JsonIterationOutput],
         now: DateTime,
+    ) -> Result<(), ProcessResultsError> {
+        if self
+            .report_is_whole(context)
+            .await
+            .map_err(ProcessResultsError::Deferred)?
+        {
+            slog::info!(log, "Job's report already holds its results"; "job_id" => ?self.id);
+            return Ok(());
+        }
+        with_retries(log, self.id, || self.clear_earlier_try(context))
+            .await
+            .map_err(ProcessResultsError::Deferred)?;
+
+        let Err(error) = self.write_results(log, context, results, now).await else {
+            return Ok(());
+        };
+        if let Err(cleared) =
+            with_retries(log, self.id, || clear_results(context, self.report_id)).await
+        {
+            slog::error!(log, "Failed to clear a failed job's results"; "job_id" => ?self.id, "error" => %error);
+            return Err(ProcessResultsError::Deferred(cleared));
+        }
+        Err(ProcessResultsError::Failed(error))
+    }
+
+    /// Whether the job's report holds its results whole: its duration commits with the last of
+    /// them, in the transaction that records their parse and warnings.
+    async fn report_is_whole(&self, context: &ApiContext) -> Result<bool, HttpError> {
+        diesel::select(diesel::dsl::exists(
+            schema::job_duration_by_report::table
+                .filter(schema::job_duration_by_report::report_id.eq(self.report_id)),
+        ))
+        .get_result(auth_conn!(context))
+        .map_err(|e| {
+            issue_error(
+                "Failed to read a job's duration",
+                &format!("Failed to read the duration of job ({}).", self.id),
+                e,
+            )
+        })
+    }
+
+    /// Clear what an earlier try that a restart cut short wrote to the job's report, so the
+    /// report is as its submit left it.
+    async fn clear_earlier_try(&self, context: &ApiContext) -> Result<(), HttpError> {
+        clear_results(context, self.report_id).await?;
+        let parse: (Option<Adapter>, Option<ParseOutcome>) = schema::report::table
+            .filter(schema::report::id.eq(self.report_id))
+            .select((
+                schema::report::resolved_adapter,
+                schema::report::parse_outcome,
+            ))
+            .first(auth_conn!(context))
+            .map_err(resource_not_found_err!(Report, self.report_id))?;
+        if parse == (None, None) {
+            return Ok(());
+        }
+        diesel::update(schema::report::table.filter(schema::report::id.eq(self.report_id)))
+            .set((
+                schema::report::resolved_adapter.eq(None::<Adapter>),
+                schema::report::parse_outcome.eq(None::<ParseOutcome>),
+            ))
+            .execute(write_conn!(context))
+            .map_err(|e| {
+                issue_error(
+                    "Failed to clear report parse",
+                    &format!("Failed to clear the parse of report ({}).", self.report_id),
+                    e,
+                )
+            })?;
+        Ok(())
+    }
+
+    /// Write the job's results to its report. Each iteration commits on its own, and the parse,
+    /// the warnings, the report's times, and the job's duration commit together after the last.
+    async fn write_results(
+        &self,
+        log: &Logger,
+        context: &ApiContext,
+        results: &[JsonIterationOutput],
+        now: DateTime,
     ) -> Result<(), HttpError> {
-        // Look up the report
         let mut query_report: QueryReport = schema::report::table
             .filter(schema::report::id.eq(self.report_id))
             .first(auth_conn!(context))
@@ -158,34 +246,6 @@ impl QueryJob {
         let api_actor = ApiActor::Public(PublicUser::Public(None));
         let plan_kind = PlanKind::new_for_job_results(context, &query_project, &api_actor).await?;
 
-        // Each runner iteration is one report iteration. Each file parses on its own and merges
-        // into its iteration, so with fold, the iterations fold and not the files.
-        let parser = OutputParser::new(self, &query_report);
-        let iterations: Vec<Vec<&str>> = results.iter().map(|run| parser.payloads(run)).collect();
-
-        // Process results (adapter parsing, metrics, alerts, usage)
-        query_report
-            .process_iteration_results(
-                log,
-                context,
-                branch_id,
-                &iterations,
-                parser.adapter,
-                parser.settings,
-                parser.report_version,
-                ReportWarnings::default(),
-                &plan_kind,
-                #[cfg(feature = "otel")]
-                self.priority,
-                &query_project,
-            )
-            .await?;
-        // The response for this report went out when the job was submitted,
-        // so the count only raises the peak of the license's term.
-        plan_kind
-            .license_after_report(log, context, query_project.organization_id)
-            .await;
-
         let (started, ended, duration_secs) = self.clock(context, now).await?;
         let (start_time, end_time) = if let Some(backdate) = self.config.backdate {
             let elapsed = ended.into_inner() - started.into_inner();
@@ -199,30 +259,49 @@ impl QueryJob {
         )]
         let job_duration = duration_secs.min(i64::from(i32::MAX)) as i32;
 
-        // Update report times and record job duration atomically
+        // Each runner iteration is one report iteration. Each file parses on its own and merges
+        // into its iteration, so with fold, the iterations fold and not the files.
+        let parser = OutputParser::new(self, &query_report);
+        let iterations: Vec<Vec<&str>> = results.iter().map(|run| parser.payloads(run)).collect();
+
+        // Process results (adapter parsing, metrics, alerts, usage), then update the report's
+        // times and record the job's duration in the transaction that makes the report whole.
         let report_id = self.report_id;
-        write_transaction!(context, |conn| {
-            let updated =
-                diesel::update(schema::report::table.filter(schema::report::id.eq(report_id)))
+        query_report
+            .process_iteration_results_then(
+                log,
+                context,
+                branch_id,
+                &iterations,
+                parser.adapter,
+                parser.settings,
+                parser.report_version,
+                ReportWarnings::default(),
+                &plan_kind,
+                #[cfg(feature = "otel")]
+                self.priority,
+                &query_project,
+                |conn| {
+                    let updated = diesel::update(
+                        schema::report::table.filter(schema::report::id.eq(report_id)),
+                    )
                     .set((
                         schema::report::start_time.eq(start_time),
                         schema::report::end_time.eq(end_time),
                     ))
                     .execute(conn)?;
-            if updated == 0 {
-                return Err(diesel::result::Error::NotFound);
-            }
-            insert_job_duration(conn, report_id, job_duration)
-        })
-        .map_err(|e| {
-            issue_error(
-                "Failed to update report times and insert job duration",
-                &format!(
-                    "Failed to update report times / insert job duration for report {report_id}.",
-                ),
-                e,
+                    if updated == 0 {
+                        return Err(diesel::result::Error::NotFound);
+                    }
+                    insert_job_duration(conn, report_id, job_duration)
+                },
             )
-        })?;
+            .await?;
+        // The response for this report went out when the job was submitted,
+        // so the count only raises the peak of the license's term.
+        plan_kind
+            .license_after_report(log, context, query_project.organization_id)
+            .await;
 
         #[cfg(feature = "otel")]
         {
@@ -315,6 +394,18 @@ impl QueryJob {
             output: None,
         })
     }
+}
+
+/// Why a job's results were not processed.
+#[derive(Debug, thiserror::Error)]
+pub enum ProcessResultsError {
+    /// Processing failed, and the job's report holds none of its results.
+    #[error("{0}")]
+    Failed(HttpError),
+    /// The job's report could not be read or cleared, so it may hold an earlier try's results:
+    /// the job stays `Completed`, and the next start processes it again.
+    #[error("{0}")]
+    Deferred(HttpError),
 }
 
 /// How a job's output parses: with its report's adapter, at the job's BMF version and settings.
@@ -791,9 +882,7 @@ fn resolve_timeout(requested: Option<Timeout>, plan_kind: &PlanKind, is_claimed:
 
 /// Insert the job duration summary for a report.
 ///
-/// Uses `on_conflict.do_nothing()` for idempotency — the first write wins.
-/// This handles the `reprocess_completed_jobs` path where a report may be
-/// processed more than once.
+/// Uses `on_conflict.do_nothing()` for idempotency: the first write wins.
 fn insert_job_duration(
     conn: &mut DbConnection,
     report_id: ReportId,
@@ -1527,6 +1616,7 @@ mod tests {
 #[diesel(table_name = job_table)]
 pub struct UpdateJob {
     pub status: Option<JobStatus>,
+    pub error: Option<Option<String>>,
     pub runner_id: Option<Option<RunnerId>>,
     pub claimed: Option<Option<DateTime>>,
     pub started: Option<Option<DateTime>>,
@@ -1557,6 +1647,14 @@ impl UpdateJob {
             status: Some(status),
             modified: Some(now),
             ..Default::default()
+        }
+    }
+
+    /// `Failed`, with why, for a job that already has its completed timestamp.
+    pub fn fail(error: Option<String>, now: DateTime) -> Self {
+        Self {
+            error: Some(error),
+            ..Self::set_status(JobStatus::Failed, now)
         }
     }
 
@@ -1821,10 +1919,11 @@ impl JobTimeout {
 /// Mark an orphaned Completed job, which an older server ran whole, as Unknown and arm its
 /// heartbeat timeout.
 ///
-/// Called when a Completed job has no stored output in OCI storage and no executions to rebuild
-/// it from, meaning its results were lost. Transitions to Unknown, preserving the original
-/// completed timestamp, with 1 Unknown execution under the job's own UUID, as the migration to
-/// executions gave every job in flight.
+/// Called when a Completed job has no readable stored output and no executions to rebuild it from,
+/// meaning its results were lost, once its report is cleared. A job with executions never comes
+/// here, so its execution at iteration 0 never collides with one the job already has.
+/// Transitions to Unknown, preserving the original completed timestamp, with 1 Unknown execution
+/// under the job's own UUID, as the migration to executions gave every job in flight.
 ///
 /// **Why Unknown instead of leaving as Completed?**
 /// If the job stays in Completed, the runner's retry of the Completed message
@@ -1900,9 +1999,10 @@ async fn mark_orphaned_completed_unknown(log: &Logger, context: &ApiContext, job
 
 /// Reprocess jobs stuck in `Completed` status on startup.
 ///
-/// These are jobs where output was stored but result processing (adapter parsing,
-/// metrics, alerts) failed or was interrupted. Fetches stored output from OCI
-/// storage, runs `process_results`, and transitions to `Processed` on success.
+/// These are jobs whose result processing (adapter parsing, metrics, alerts) failed or was
+/// interrupted, or that a start completed unprocessed because the store could not read their
+/// executions' outputs. Reads each job's output, or rebuilds it from its executions, runs
+/// `process_results`, and transitions to `Processed` on success.
 pub async fn reprocess_completed_jobs(log: &Logger, context: &ApiContext) {
     let loaded = schema::job::table
         .filter(schema::job::status.eq(JobStatus::Completed))
@@ -1922,121 +2022,268 @@ pub async fn reprocess_completed_jobs(log: &Logger, context: &ApiContext) {
     slog::info!(log, "Reprocessing {count} completed job(s)");
 
     for job in &completed_jobs {
+        let Some(_processing) = claim_completed(log, context, job).await else {
+            continue;
+        };
         reprocess_single_completed_job(log, context, job).await;
     }
 }
 
 /// Attempt to reprocess a single Completed job.
 ///
-/// Fetches stored output, or rebuilds it from the job's executions, runs result processing, and
-/// transitions state accordingly.
+/// A report its last try made whole needs nothing more, whatever became of the job's output.
+/// Otherwise the job's output is its stored output, or the output its executions rebuild, and its
+/// results are processed again.
 async fn reprocess_single_completed_job(log: &Logger, context: &ApiContext, job: &QueryJob) {
+    let now = context.clock.now();
+    match job.report_is_whole(context).await {
+        Ok(true) => {
+            slog::info!(log, "Job's report already holds its results"; "job_id" => ?job.id);
+            if let Err(e) = finish_completed(
+                log,
+                context,
+                job,
+                UpdateJob::set_status(JobStatus::Processed, now),
+            )
+            .await
+            {
+                slog::error!(log, "Failed to mark a whole report's job as Processed"; "job_id" => ?job.id, "error" => %e);
+            }
+            return;
+        },
+        Ok(false) => {},
+        Err(e) => {
+            slog::error!(log, "Failed to read a completed job's report, leaving it Completed"; "job_id" => ?job.id, "error" => %e);
+            return;
+        },
+    }
+    let Some(output) = completed_output(log, context, job).await else {
+        return;
+    };
+    let processed = job
+        .process_results(log, context, &output.results, now)
+        .await;
+    if let Err(ProcessResultsError::Failed(e)) = &processed {
+        slog::warn!(log, "Failed to reprocess job results, marking as Failed"; "job_id" => ?job.id, "error" => %e);
+    }
+    if let Err(e) = finish_processing(log, context, job, output, processed, now).await {
+        slog::error!(log, "Failed to give a reprocessed job its outcome"; "job_id" => ?job.id, "error" => %e);
+    }
+}
+
+/// The output of a `Completed` job whose report is not whole: its stored output, or else the
+/// output its executions rebuild, which is stored again for the job's reader.
+///
+/// A job whose output is lost, missing or unreadable with no rebuild, has its report cleared first,
+/// then moves on: a job an older server ran whole, which has no executions, goes `Unknown` to wait
+/// for its runner to send its result again, and any other job fails. A store or a database that
+/// could not be read leaves the job `Completed` for the next start.
+async fn completed_output(
+    log: &Logger,
+    context: &ApiContext,
+    job: &QueryJob,
+) -> Option<JsonJobOutput> {
     let stored = context
         .oci_storage()
         .job_output()
         .get(job.config.project, job.uuid)
         .await;
-    let output = match stored {
-        Ok(Some(output)) => output,
-        Ok(None) => match rebuild_results(context, job).await {
-            Ok(Some(results)) => JsonJobOutput {
-                results,
-                error: None,
-            },
-            Ok(None) => {
-                // See mark_orphaned_completed_unknown doc comment.
-                slog::warn!(log, "No stored output for completed job, marking as Unknown"; "job_id" => ?job.id);
-                mark_orphaned_completed_unknown(log, context, job).await;
-                return;
-            },
-            Err(e) => {
-                slog::error!(log, "Failed to rebuild a completed job's output, marking as Failed"; "job_id" => ?job.id, "error" => %e);
-                mark_completed_failed(log, context, job).await;
-                return;
-            },
-        },
+    let stored_error = match stored {
+        Ok(Some(output)) => return Some(output),
+        Ok(None) => None,
         Err(e) => {
-            // See mark_orphaned_completed_unknown doc comment.
-            slog::error!(log, "Failed to fetch job output for reprocessing, marking as Unknown"; "job_id" => ?job.id, "error" => %e);
-            mark_orphaned_completed_unknown(log, context, job).await;
-            return;
+            slog::warn!(log, "Failed to read a completed job's stored output, rebuilding it"; "job_id" => ?job.id, "error" => %e);
+            Some(e)
         },
     };
-
-    let now = context.clock.now();
-    if let Err(e) = job
-        .process_results(log, context, &output.results, now)
-        .await
-    {
-        slog::warn!(log, "Failed to reprocess job results, marking as Failed"; "job_id" => ?job.id, "error" => %e);
-        record_results_error(log, context, job, output, &e).await;
-        let failed_update = UpdateJob::set_status(JobStatus::Failed, now);
-        let result =
-            failed_update.execute_if_status(write_conn!(context), job.id, JobStatus::Completed);
-        match result {
-            Ok(updated) if updated > 0 => {
-                slog::info!(log, "Marked failed reprocessing job as Failed"; "job_id" => ?job.id);
-                context.callbacks.fire(log, job.id);
-                #[cfg(feature = "otel")]
-                bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobUpdate(
-                    bencher_otel::JobStatusKind::Failed,
-                ));
+    let rebuilt = match rebuild_results(context, job).await {
+        Ok(Some(results)) => {
+            let output = JsonJobOutput {
+                results,
+                error: None,
+            };
+            store_output(log, context, job, &output).await;
+            return Some(output);
+        },
+        Ok(None) => None,
+        Err(e) => Some(e),
+    };
+    if let Some(e) = stored_error.filter(|e| !is_unparsable(e)) {
+        slog::error!(log, "Failed to read a completed job's stored output, leaving it Completed"; "job_id" => ?job.id, "error" => %e, "rebuild_error" => ?rebuilt.as_ref().map(ToString::to_string));
+        return None;
+    }
+    if let Some(e) = rebuilt.as_ref().filter(|e| !e.is_lost()) {
+        slog::error!(log, "Failed to rebuild a completed job's output from its executions, leaving it Completed"; "job_id" => ?job.id, "error" => %e);
+        return None;
+    }
+    if let Err(e) = with_retries(log, job.id, || job.clear_earlier_try(context)).await {
+        slog::error!(log, "Failed to clear a completed job's report, leaving it Completed"; "job_id" => ?job.id, "error" => %e);
+        return None;
+    }
+    if let Some(e) = rebuilt {
+        slog::error!(log, "Failed to rebuild a completed job's output, marking as Failed"; "job_id" => ?job.id, "error" => %e);
+        let now = context.clock.now();
+        let error = e.to_string();
+        match finish_completed(log, context, job, UpdateJob::fail(Some(error.clone()), now)).await {
+            Ok(true) => {
+                let output = JsonJobOutput {
+                    results: Vec::new(),
+                    error: Some(error),
+                };
+                store_output(log, context, job, &output).await;
             },
-            Ok(_) => {
-                slog::info!(log, "Job already changed state during reprocessing failure"; "job_id" => ?job.id);
-            },
+            Ok(false) => {},
             Err(e) => {
-                slog::error!(log, "Failed to mark reprocessing job as Failed"; "job_id" => ?job.id, "error" => %e);
+                slog::error!(log, "Failed to mark a completed job as Failed"; "job_id" => ?job.id, "error" => %e);
             },
         }
-        return;
+    } else {
+        // See mark_orphaned_completed_unknown doc comment.
+        slog::warn!(log, "No output for completed job, marking as Unknown"; "job_id" => ?job.id);
+        mark_orphaned_completed_unknown(log, context, job).await;
     }
-
-    let processed_update = UpdateJob::set_status(JobStatus::Processed, now);
-    let result =
-        processed_update.execute_if_status(write_conn!(context), job.id, JobStatus::Completed);
-    match result {
-        Ok(updated) if updated > 0 => {
-            slog::info!(log, "Reprocessed completed job"; "job_id" => ?job.id);
-            context.callbacks.fire(log, job.id);
-            #[cfg(feature = "otel")]
-            bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobUpdate(
-                bencher_otel::JobStatusKind::Processed,
-            ));
-        },
-        Ok(_) => {
-            slog::info!(log, "Job already changed state during reprocessing"; "job_id" => ?job.id);
-        },
-        Err(e) => {
-            slog::error!(log, "Failed to mark reprocessed job as processed"; "job_id" => ?job.id, "error" => %e);
-        },
-    }
+    None
 }
 
-/// Store a job's output with the error its results failed on, before the job is marked `Failed`,
-/// so whoever reads the finished job sees why.
-pub async fn record_results_error(
+/// Give a `Completed` job the outcome of processing its results.
+///
+/// A failure records the error a reader may see in the write that fails the job, and only then
+/// stores it with the job's output too. A success first stores the job's output without any error
+/// an earlier try left on it. A deferred job stays `Completed` for the next start.
+pub async fn finish_processing(
     log: &Logger,
     context: &ApiContext,
     job: &QueryJob,
     output: JsonJobOutput,
-    error: &HttpError,
-) {
-    let Some(error) = results_error(error) else {
-        return;
+    processed: Result<(), ProcessResultsError>,
+    now: DateTime,
+) -> QueryResult<()> {
+    match processed {
+        Ok(()) => {
+            if output.error.is_some() {
+                let output = JsonJobOutput {
+                    error: None,
+                    ..output
+                };
+                store_output(log, context, job, &output).await;
+            }
+            finish_completed(
+                log,
+                context,
+                job,
+                UpdateJob::set_status(JobStatus::Processed, now),
+            )
+            .await?;
+        },
+        Err(ProcessResultsError::Failed(e)) => {
+            let error = results_error(&e);
+            let failed =
+                finish_completed(log, context, job, UpdateJob::fail(error.clone(), now)).await?;
+            if failed && let Some(error) = error {
+                let output = JsonJobOutput {
+                    error: Some(error),
+                    ..output
+                };
+                store_output(log, context, job, &output).await;
+            }
+        },
+        Err(ProcessResultsError::Deferred(e)) => {
+            slog::error!(log, "Failed to clear a job's report, leaving it Completed"; "job_id" => ?job.id, "error" => %e);
+        },
+    }
+    Ok(())
+}
+
+/// Move a `Completed` job on with `update`, and fire its callback if this call moved it. Returns
+/// whether it did.
+async fn finish_completed(
+    log: &Logger,
+    context: &ApiContext,
+    job: &QueryJob,
+    update: UpdateJob,
+) -> QueryResult<bool> {
+    let status = update.status;
+    let updated = update.execute_if_status(write_conn!(context), job.id, JobStatus::Completed)?;
+    if updated == 0 {
+        slog::info!(log, "Job already changed state after processing"; "job_id" => ?job.id);
+        return Ok(false);
+    }
+    slog::info!(log, "Job has its outcome"; "job_id" => ?job.id, "status" => ?status);
+    context.callbacks.fire(log, job.id);
+    #[cfg(feature = "otel")]
+    bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobUpdate(
+        if status == Some(JobStatus::Processed) {
+            bencher_otel::JobStatusKind::Processed
+        } else {
+            bencher_otel::JobStatusKind::Failed
+        },
+    ));
+    Ok(true)
+}
+
+/// Claim the job's processing, unless another task holds it or the job is no longer `Completed`.
+///
+/// The server takes requests during recovery, so the task that completed the job may be
+/// processing it, or may have given it its outcome since the startup read it.
+async fn claim_completed(
+    log: &Logger,
+    context: &ApiContext,
+    job: &QueryJob,
+) -> Option<ProcessingClaim> {
+    let Some(processing) = context.processing_jobs.claim(job.id) else {
+        slog::info!(log, "Job's results are being processed by another task"; "job_id" => ?job.id);
+        return None;
     };
-    let JsonJobOutput { results, error: _ } = output;
-    let output = JsonJobOutput {
-        results,
-        error: Some(error),
-    };
+    let status = QueryJob::get(write_conn!(context), job.id).map(|current| current.status);
+    match status {
+        Ok(JobStatus::Completed) => Some(processing),
+        Ok(_) => {
+            slog::info!(log, "Job already changed state before reprocessing"; "job_id" => ?job.id);
+            None
+        },
+        Err(e) => {
+            slog::error!(log, "Failed to read a completed job for reprocessing"; "job_id" => ?job.id, "error" => %e);
+            None
+        },
+    }
+}
+
+/// The tries a clear of a job's report gets before the job is left `Completed` for the next start.
+const CLEAR_TRIES: u32 = 3;
+
+/// The wait between the tries of a clear.
+const CLEAR_RETRY_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Run `clear` until it succeeds, [`CLEAR_TRIES`] times at most, so a passing database error does
+/// not leave a job for the next start.
+async fn with_retries<F, Fut>(log: &Logger, job_id: JobId, mut clear: F) -> Result<(), HttpError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<(), HttpError>>,
+{
+    let mut tries = 1;
+    loop {
+        let Err(e) = clear().await else {
+            return Ok(());
+        };
+        if tries == CLEAR_TRIES {
+            return Err(e);
+        }
+        slog::warn!(log, "Failed to clear a job's report, trying again"; "job_id" => ?job_id, "try" => tries, "error" => %e);
+        tries += 1;
+        tokio::time::sleep(CLEAR_RETRY_WAIT).await;
+    }
+}
+
+/// Store a job's output where a job's output is stored.
+async fn store_output(log: &Logger, context: &ApiContext, job: &QueryJob, output: &JsonJobOutput) {
     if let Err(e) = context
         .oci_storage()
         .job_output()
-        .put(job.config.project, job.uuid, &output)
+        .put(job.config.project, job.uuid, output)
         .await
     {
-        slog::error!(log, "Failed to record the job's results error"; "job_id" => ?job.id, "error" => %e);
+        slog::error!(log, "Failed to store job output"; "job_id" => ?job.id, "error" => %e);
     }
 }
 
@@ -2058,7 +2305,7 @@ fn results_error(error: &HttpError) -> Option<String> {
 async fn rebuild_results(
     context: &ApiContext,
     job: &QueryJob,
-) -> Result<Option<Vec<JsonIterationOutput>>, HttpError> {
+) -> Result<Option<Vec<JsonIterationOutput>>, RebuildError> {
     let executions = QueryJobExecution::of_job(auth_conn!(context), job.id).map_err(|e| {
         issue_error(
             "Failed to read a job's executions",
@@ -2073,31 +2320,26 @@ async fn rebuild_results(
         job: job.clone(),
         executions,
     };
-    assemble_results(context, &job_executions)
-        .await
-        .map(Some)
-        .map_err(|e| {
-            issue_error(
-                "Failed to rebuild a job's output",
-                &format!("Failed to rebuild the output of job ({}).", job.id),
-                e,
-            )
-        })
+    Ok(Some(assemble_results(context, &job_executions).await?))
 }
 
-/// A Completed job whose output is lost fails, so startup recovery does not retry it forever.
-async fn mark_completed_failed(log: &Logger, context: &ApiContext, job: &QueryJob) {
-    let now = context.clock.now();
-    let updated = UpdateJob::set_status(JobStatus::Failed, now).execute_if_status(
-        write_conn!(context),
-        job.id,
-        JobStatus::Completed,
-    );
-    match updated {
-        Ok(0) => {},
-        Ok(_) => context.callbacks.fire(log, job.id),
-        Err(e) => {
-            slog::error!(log, "Failed to mark a completed job as Failed"; "job_id" => ?job.id, "error" => %e);
-        },
+/// Why a job's output could not be rebuilt from its executions.
+#[derive(Debug, thiserror::Error)]
+enum RebuildError {
+    /// The database could not be read.
+    #[error(transparent)]
+    Database(#[from] HttpError),
+    #[error(transparent)]
+    Assemble(#[from] AssembleError),
+}
+
+impl RebuildError {
+    /// Whether an execution's output is missing or unparsable, so no later start rebuilds it, as
+    /// against a database or a store that could not be read.
+    fn is_lost(&self) -> bool {
+        match self {
+            Self::Database(_) => false,
+            Self::Assemble(e) => e.is_lost(),
+        }
     }
 }
