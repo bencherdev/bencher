@@ -41,7 +41,7 @@ use crate::metrics::{self, SweepAction};
 use crate::part_copy::PartCopy;
 use crate::recording::{RecordingMultipart, RecordingStore};
 use crate::s3_error;
-use crate::types::{Digest, UploadId};
+use crate::types::{Digest, RepositoryName, Tag, UploadId};
 
 mod session;
 mod upload;
@@ -89,6 +89,10 @@ const TAIL: &str = "tail";
 
 /// The state object of an upload session in the old layout, which only the sweep reads
 const OLD_STATE: &str = "state.json";
+
+/// Key segment under a project that holds its named repositories, each under its 1 segment name.
+/// No key of the project's own repository or shared content is under it.
+const REPOSITORIES: &str = "repositories";
 
 /// Region used when none is configured. S3-compatible stores expect this.
 const DEFAULT_REGION: &str = "auto";
@@ -319,9 +323,24 @@ impl OciStorage {
         self.prefix.clone().unwrap_or(Path::ROOT)
     }
 
-    /// Returns the key prefix for the given repository
-    fn repository_prefix(&self, repository: &ProjectUuid) -> Path {
-        self.root().join(repository.to_string())
+    /// Returns the key prefix of a project, which holds its blobs, manifests, and referrers
+    fn project_prefix(&self, project: &ProjectUuid) -> Path {
+        self.root().join(project.to_string())
+    }
+
+    /// Returns the key prefix of a project's named repositories
+    fn repositories_prefix(&self, project: &ProjectUuid) -> Path {
+        self.project_prefix(project).join(REPOSITORIES)
+    }
+
+    /// Returns the key prefix of a repository, which holds its tags and links
+    fn repository_prefix(&self, repository: Repository<'_>) -> Path {
+        match repository.name {
+            Some(name) => self
+                .repositories_prefix(repository.project)
+                .join(name.as_str()),
+            None => self.project_prefix(repository.project),
+        }
     }
 
     /// Returns the key prefix for the upload staging area
@@ -364,25 +383,33 @@ impl OciStorage {
 
     /// Returns the key for a manifest by digest
     fn manifest_key(&self, repository: &ProjectUuid, digest: &Digest) -> Path {
-        self.repository_prefix(repository)
+        self.project_prefix(repository)
             .join("manifests")
             .join(digest.algorithm())
             .join(digest.hex_hash())
     }
 
     /// Returns the key prefix for all tag links in a repository
-    fn tags_prefix(&self, repository: &ProjectUuid) -> Path {
-        self.repository_prefix(repository).join("tags")
+    fn tags_prefix<'a>(&self, repository: impl Into<Repository<'a>>) -> Path {
+        self.repository_prefix(repository.into()).join("tags")
     }
 
     /// Returns the key for a manifest tag link
-    fn tag_key(&self, repository: &ProjectUuid, tag: &str) -> Path {
+    fn tag_key<'a>(&self, repository: impl Into<Repository<'a>>, tag: &str) -> Path {
         self.tags_prefix(repository).join(tag)
+    }
+
+    /// Returns the key of a repository's link to a manifest, its hold on it
+    fn link_key<'a>(&self, repository: impl Into<Repository<'a>>, digest: &Digest) -> Path {
+        self.repository_prefix(repository.into())
+            .join("links")
+            .join(digest.algorithm())
+            .join(digest.hex_hash())
     }
 
     /// Returns the key prefix for referrers to a given digest
     fn referrers_prefix(&self, repository: &ProjectUuid, subject_digest: &Digest) -> Path {
-        self.repository_prefix(repository)
+        self.project_prefix(repository)
             .join("referrers")
             .join(subject_digest.algorithm())
             .join(subject_digest.hex_hash())
@@ -405,7 +432,7 @@ impl OciStorage {
 
     /// Returns the key for a job output blob
     fn job_output_key(&self, project: ProjectUuid, job: bencher_json::JobUuid) -> Path {
-        self.repository_prefix(&project)
+        self.project_prefix(&project)
             .join("output")
             .join("v0")
             .join("jobs")
@@ -779,18 +806,31 @@ impl OciStorage {
 
     // ==================== Manifest Operations ====================
 
-    /// Stores a manifest
-    pub async fn put_manifest(
+    /// Stores a manifest in its project, with the repository's hold on it
+    ///
+    /// The hold goes first, so a delete of the same digest that checks the holds after it
+    /// keeps the content.
+    pub async fn put_manifest<'a, R>(
         &self,
-        repository: &ProjectUuid,
+        repository: R,
         content: Bytes,
-        tag: Option<&crate::types::Tag>,
+        tag: Option<&Tag>,
         manifest: &bencher_json::oci::Manifest,
-    ) -> Result<Digest, OciStorageError> {
+    ) -> Result<Digest, OciStorageError>
+    where
+        R: Into<Repository<'a>>,
+    {
+        let repository = repository.into();
         let digest = Digest::from_sha256_bytes(&content);
 
+        self.put(
+            &self.link_key(repository, &digest),
+            Bytes::from(digest.to_string()),
+        )
+        .await?;
+
         let content_len = content.len();
-        self.put(&self.manifest_key(repository, &digest), content)
+        self.put(&self.manifest_key(repository.project, &digest), content)
             .await?;
 
         if let Some(tag) = tag {
@@ -802,7 +842,7 @@ impl OciStorage {
         if let Some((subject_digest, descriptor)) =
             crate::types::build_referrer_descriptor(manifest, &digest, content_len)
         {
-            let key = self.referrer_key(repository, &subject_digest, &digest);
+            let key = self.referrer_key(repository.project, &subject_digest, &digest);
             let data = serde_json::to_vec(&descriptor)
                 .map_err(|e| OciStorageError::Json(e.to_string()))?;
             self.put(&key, Bytes::from(data)).await?;
@@ -833,12 +873,15 @@ impl OciStorage {
         self.exists(&self.manifest_key(repository, digest)).await
     }
 
-    /// Resolves a tag to a digest
-    pub async fn resolve_tag(
+    /// Resolves a repository's tag to a digest
+    pub async fn resolve_tag<'a, R>(
         &self,
-        repository: &ProjectUuid,
-        tag: &crate::types::Tag,
-    ) -> Result<Digest, OciStorageError> {
+        repository: R,
+        tag: &Tag,
+    ) -> Result<Digest, OciStorageError>
+    where
+        R: Into<Repository<'a>>,
+    {
         let data = self
             .get_bytes(
                 &self.tag_key(repository, tag.as_str()),
@@ -859,12 +902,15 @@ impl OciStorage {
     /// - `start_after`: Tag to start listing after (for cursor-based pagination)
     ///
     /// Tags are returned in lexicographic order.
-    pub async fn list_tags(
+    pub async fn list_tags<'a, R>(
         &self,
-        repository: &ProjectUuid,
+        repository: R,
         limit: Option<usize>,
         start_after: Option<&str>,
-    ) -> Result<ListTagsResult, OciStorageError> {
+    ) -> Result<ListTagsResult, OciStorageError>
+    where
+        R: Into<Repository<'a>>,
+    {
         let prefix = self.tags_prefix(repository);
         let listed = match start_after {
             Some(start) => {
@@ -888,61 +934,128 @@ impl OciStorage {
         Ok(ListTagsResult { tags, has_more })
     }
 
-    /// Deletes a manifest by digest
+    /// Deletes a repository's hold on a manifest: its link, and its tags that point at the digest
     ///
-    /// Also cleans up any referrer link if this manifest references another manifest
-    /// via the `subject` field, and any tag pointing at this digest.
-    pub async fn delete_manifest(
+    /// The manifest itself, with any referrer link it has through its `subject` field,
+    /// is deleted only when no repository of the project still holds it by a link or a tag.
+    pub async fn delete_manifest<'a, R>(
         &self,
-        repository: &ProjectUuid,
+        repository: R,
         digest: &Digest,
-    ) -> Result<(), OciStorageError> {
-        // Read the manifest first so a referrer link can be cleaned up with it
-        if let Ok(data) = self.get_manifest_by_digest(repository, digest).await
+    ) -> Result<(), OciStorageError>
+    where
+        R: Into<Repository<'a>>,
+    {
+        let repository = repository.into();
+        let project = repository.project;
+        self.delete_key(&self.link_key(repository, digest)).await?;
+        for tag in self.tags_pointing_at(repository, digest).await? {
+            self.delete_tag(repository, &tag).await?;
+        }
+
+        // A push of the same digest that lands between this check and the delete below
+        // loses its manifest, until the image is pushed again.
+        if self.is_held(project, digest).await? {
+            return Ok(());
+        }
+
+        if let Ok(data) = self.get_manifest_by_digest(project, digest).await
             && let Some(subject_digest) = crate::types::extract_subject_digest(&data)
         {
-            let key = self.referrer_key(repository, &subject_digest, digest);
+            let key = self.referrer_key(project, &subject_digest, digest);
             if let Err(e) = self.delete_key(&key).await {
                 report_cleanup_error(&self.log, "delete_manifest: referrer link delete", &e);
             }
         }
-
-        // Clean up any tags that point to this digest (best-effort)
-        if let Ok(result) = self.list_tags(repository, None, None).await {
-            let tags = stream::iter(
-                result
-                    .tags
-                    .into_iter()
-                    .filter_map(|name| name.parse::<crate::types::Tag>().ok())
-                    .map(|tag| async move {
-                        match self.resolve_tag(repository, &tag).await {
-                            Ok(tag_digest) if tag_digest.as_str() == digest.as_str() => Some(tag),
-                            _ => None,
-                        }
-                    }),
-            )
-            .buffer_unordered(self.concurrency)
-            .filter_map(|tag| async { tag })
-            .collect::<Vec<_>>()
-            .await;
-
-            for tag in tags {
-                if let Err(e) = self.delete_tag(repository, &tag).await {
-                    report_cleanup_error(&self.log, "delete_manifest: tag link delete", &e);
-                }
-            }
-        }
-
-        self.delete_key(&self.manifest_key(repository, digest))
-            .await
+        self.delete_key(&self.manifest_key(project, digest)).await
     }
 
-    /// Deletes a tag (removes the tag link, not the manifest itself)
-    pub async fn delete_tag(
+    /// Whether any repository of the project holds the manifest, by a link or a tag
+    ///
+    /// A manifest stored before repositories has tags and no link, so a tag counts too.
+    async fn is_held(
         &self,
-        repository: &ProjectUuid,
-        tag: &crate::types::Tag,
-    ) -> Result<(), OciStorageError> {
+        project: &ProjectUuid,
+        digest: &Digest,
+    ) -> Result<bool, OciStorageError> {
+        let names = self.repository_names(project).await?;
+        let repositories: Vec<Repository<'_>> = std::iter::once(Repository::from(project))
+            .chain(
+                names
+                    .iter()
+                    .map(|name| Repository::new(project, Some(name))),
+            )
+            .collect();
+
+        let links: Vec<Path> = repositories
+            .iter()
+            .map(|repository| self.link_key(*repository, digest))
+            .collect();
+        let linked: Vec<bool> = stream::iter(links)
+            .map(|key| async move { self.exists(&key).await })
+            .buffer_unordered(self.concurrency)
+            .try_collect()
+            .await?;
+        if linked.into_iter().any(|linked| linked) {
+            return Ok(true);
+        }
+
+        for repository in repositories {
+            if !self.tags_pointing_at(repository, digest).await?.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The names of a project's named repositories
+    async fn repository_names(
+        &self,
+        project: &ProjectUuid,
+    ) -> Result<Vec<RepositoryName>, OciStorageError> {
+        let listed = self
+            .store
+            .list_with_delimiter(Some(&self.repositories_prefix(project)))
+            .await
+            .map_err(|e| storage_error(&e))?;
+        Ok(listed
+            .common_prefixes
+            .iter()
+            .filter_map(|prefix| prefix.filename()?.parse().ok())
+            .collect())
+    }
+
+    /// A repository's tags that point at the digest
+    async fn tags_pointing_at(
+        &self,
+        repository: Repository<'_>,
+        digest: &Digest,
+    ) -> Result<Vec<Tag>, OciStorageError> {
+        let listed = self.list_tags(repository, None, None).await?;
+        stream::iter(
+            listed
+                .tags
+                .into_iter()
+                .filter_map(|name| name.parse::<Tag>().ok())
+                .map(|tag| async move {
+                    match self.resolve_tag(repository, &tag).await {
+                        Ok(tag_digest) => Ok((tag_digest == *digest).then_some(tag)),
+                        Err(OciStorageError::ManifestNotFound(_)) => Ok(None),
+                        Err(e) => Err(e),
+                    }
+                }),
+        )
+        .buffer_unordered(self.concurrency)
+        .try_filter_map(|tag| async { Ok(tag) })
+        .try_collect()
+        .await
+    }
+
+    /// Deletes a repository's tag (removes the tag link, not the manifest itself)
+    pub async fn delete_tag<'a, R>(&self, repository: R, tag: &Tag) -> Result<(), OciStorageError>
+    where
+        R: Into<Repository<'a>>,
+    {
         self.delete_key(&self.tag_key(repository, tag.as_str()))
             .await
     }
@@ -1036,6 +1149,28 @@ impl OciStorage {
             Err(e) if is_not_found(&e) => Ok(false),
             Err(e) => Err(storage_error(&e)),
         }
+    }
+}
+
+/// A repository of a project: the project's own, or one named inside it
+///
+/// Blobs, manifests, and referrers belong to the project, so every repository
+/// of a project shares them. Tags and links belong to the repository.
+#[derive(Debug, Clone, Copy)]
+pub struct Repository<'a> {
+    project: &'a ProjectUuid,
+    name: Option<&'a RepositoryName>,
+}
+
+impl<'a> Repository<'a> {
+    pub fn new(project: &'a ProjectUuid, name: Option<&'a RepositoryName>) -> Self {
+        Self { project, name }
+    }
+}
+
+impl<'a> From<&'a ProjectUuid> for Repository<'a> {
+    fn from(project: &'a ProjectUuid) -> Self {
+        Self::new(project, None)
     }
 }
 
@@ -1468,10 +1603,11 @@ mod tests {
         BufferPool, Clock, DEFAULT_CHUNK_SIZE, DEFAULT_MAX_BODY_SIZE, DEFAULT_MAX_UPLOAD_MEMORY,
         Digest, ListTagsResult, MAX_CHUNK_SIZE, MAX_PARTS, MIN_CHUNK_SIZE, OciStorage,
         OciStorageError, ProjectUuid, READ_TIMEOUT, RecordingMultipart, RecordingStore,
-        RegistryStorage, Sweep, UploadId, part_size,
+        RegistryStorage, Repository, Sweep, UploadId, part_size,
     };
     use crate::mock_s3::{self, Request, Response};
     use crate::part_copy::{Completion, PartCopy};
+    use crate::types::RepositoryName;
 
     /// The clamped default chunk size, as `OciStorage` holds it.
     fn default_chunk_size() -> usize {
@@ -1499,6 +1635,10 @@ mod tests {
 
     fn digest(hex: &str) -> Digest {
         Digest::sha256(hex).unwrap()
+    }
+
+    fn name(name: &str) -> RepositoryName {
+        name.parse().unwrap()
     }
 
     /// Storage over an arbitrary object store, for key layout and behavior tests.
@@ -1685,6 +1825,27 @@ mod tests {
                 .job_output_key(repository, JOB.parse().unwrap())
                 .as_ref(),
             format!("registry/{PROJECT}/output/v0/jobs/{JOB}")
+        );
+    }
+
+    #[test]
+    fn keys_of_repositories() {
+        let storage = in_memory(Some("registry"));
+        let project = project();
+        let api = name("api");
+        let named = Repository::new(&project, Some(&api));
+
+        assert_eq!(
+            storage.tag_key(named, "latest").as_ref(),
+            format!("registry/{PROJECT}/repositories/api/tags/latest")
+        );
+        assert_eq!(
+            storage.link_key(named, &digest(EMPTY_SHA256)).as_ref(),
+            format!("registry/{PROJECT}/repositories/api/links/sha256/{EMPTY_SHA256}")
+        );
+        assert_eq!(
+            storage.link_key(&project, &digest(EMPTY_SHA256)).as_ref(),
+            format!("registry/{PROJECT}/links/sha256/{EMPTY_SHA256}")
         );
     }
 
@@ -2308,6 +2469,73 @@ mod tests {
         storage.resolve_tag(&repository, &first).await.unwrap_err();
         storage.resolve_tag(&repository, &second).await.unwrap_err();
         assert!(!storage.manifest_exists(&repository, &stored).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn delete_manifest_stored_before_repositories() {
+        // A manifest stored before repositories has its content and a tag, and no link
+        let storage = in_memory(None);
+        let project = project();
+        let content = manifest_json(&format!("sha256:{SUBJECT_SHA256}"));
+        let stored = Digest::from_sha256_bytes(content.as_bytes());
+        storage
+            .put(
+                &storage.manifest_key(&project, &stored),
+                Bytes::from(content),
+            )
+            .await
+            .unwrap();
+        storage
+            .put(
+                &storage.tag_key(&project, "v1"),
+                Bytes::from(stored.to_string()),
+            )
+            .await
+            .unwrap();
+
+        // A repository with no hold on it leaves it, since its tag holds it
+        let api = name("api");
+        storage
+            .delete_manifest(Repository::new(&project, Some(&api)), &stored)
+            .await
+            .unwrap();
+        assert!(storage.manifest_exists(&project, &stored).await.unwrap());
+
+        storage.delete_manifest(&project, &stored).await.unwrap();
+        assert!(!storage.manifest_exists(&project, &stored).await.unwrap());
+        storage
+            .resolve_tag(&project, &"v1".parse().unwrap())
+            .await
+            .unwrap_err();
+    }
+
+    #[tokio::test]
+    async fn delete_manifest_keeps_other_holds() {
+        let storage = in_memory(None);
+        let project = project();
+        let content = manifest_json(&format!("sha256:{SUBJECT_SHA256}"));
+        let manifest = bencher_json::oci::Manifest::from_bytes(content.as_bytes()).unwrap();
+        let tag: crate::types::Tag = "v1".parse().unwrap();
+        let (api, client) = (name("api"), name("client"));
+        let api = Repository::new(&project, Some(&api));
+        let client = Repository::new(&project, Some(&client));
+
+        let stored = storage
+            .put_manifest(api, Bytes::from(content.clone()), Some(&tag), &manifest)
+            .await
+            .unwrap();
+        // A push by digest holds the manifest by its link alone
+        storage
+            .put_manifest(client, Bytes::from(content), None, &manifest)
+            .await
+            .unwrap();
+
+        storage.delete_manifest(api, &stored).await.unwrap();
+        storage.resolve_tag(api, &tag).await.unwrap_err();
+        assert!(storage.manifest_exists(&project, &stored).await.unwrap());
+
+        storage.delete_manifest(client, &stored).await.unwrap();
+        assert!(!storage.manifest_exists(&project, &stored).await.unwrap());
     }
 
     async fn tag_listing(storage: &OciStorage) {

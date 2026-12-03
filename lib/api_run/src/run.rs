@@ -319,11 +319,11 @@ enum TargetProject {
 impl TargetProject {
     /// Find the target project for a run, if any.
     ///
-    /// Bencher registry images are named `[{registry}/]{project}:{tag}`,
+    /// Bencher registry images are named `[{registry}/]{project}[/{name}]:{tag}`,
     /// so a job image project repository that parses as a project
     /// resource ID derives the target project.
-    /// Multi-segment repositories (e.g. `{user}/{image}`) are not
-    /// supported by the Bencher registry, so no project is derived for them.
+    /// Deeper repositories are not in the Bencher registry,
+    /// so no project is derived for them.
     fn find(json_run: &JsonNewRun) -> Option<Self> {
         if let Some(project) = json_run.project.clone() {
             return Some(Self::Explicit(project));

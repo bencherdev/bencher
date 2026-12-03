@@ -10,23 +10,13 @@
 
 //! Bencher OCI Registry API - A Bencher Plus Feature
 //!
-//! Implements the OCI Distribution Specification endpoints using a unified
-//! path structure that avoids Dropshot router conflicts.
-//!
-//! Path structure:
+//! Implements the OCI Distribution Specification endpoints:
 //! - GET `/v2/` - API version check
-//! - `/v2/{name}/blobs/{ref}` - Blob and upload-start operations (4 segments)
-//!   - GET/HEAD/DELETE when ref is a digest - blob operations
-//!   - POST/PUT when ref is "uploads" - upload start
-//! - `/v2/{name}/blobs/{ref}/{session_id}` - Upload session operations (5 segments)
-//!   - GET/PATCH/PUT/DELETE when ref is "uploads" - upload session operations
-//! - HEAD/GET/PUT/DELETE `/v2/{name}/manifests/{reference}` - Manifest operations
-//! - GET `/v2/{name}/tags/list` - List tags
+//! - `/v2/{name}/{path:.*}` - Every other endpoint, 1 wildcard route per method.
+//!   A project holds any number of repositories, `<project>` and `<project>/<name>`,
+//!   and the `route` module parses each request's repository and endpoint from its path.
 //!
 //! Note: The OCI token endpoint (`GET /v0/auth/oci/token`) is registered by `api_auth`.
-//!
-//! This structure maintains OCI spec compliance while avoiding the Dropshot
-//! router limitation of mixing literal and variable segments at the same position.
 
 mod auth;
 mod base;
@@ -35,6 +25,7 @@ mod error;
 mod manifests;
 mod referrers;
 mod response;
+mod route;
 mod tags;
 mod uploads;
 
@@ -60,35 +51,14 @@ impl Registrar for Api {
         api_description.register(base::oci_base_options)?;
         api_description.register(base::oci_base)?;
 
-        // Blob and upload-start endpoints (4 segments: /v2/{name}/blobs/{ref})
-        api_description.register(blobs::oci_blob_options)?;
-        api_description.register(blobs::oci_blob_exists)?;
-        api_description.register(blobs::oci_blob_get)?;
-        api_description.register(blobs::oci_blob_delete)?;
-        api_description.register(blobs::oci_upload_start)?;
-        api_description.register(blobs::oci_upload_monolithic)?;
-
-        // Upload session endpoints (5 segments: /v2/{name}/blobs/{ref}/{session_id})
-        api_description.register(uploads::oci_upload_session_options)?;
-        api_description.register(uploads::oci_upload_status)?;
-        api_description.register(uploads::oci_upload_chunk)?;
-        api_description.register(uploads::oci_upload_complete)?;
-        api_description.register(uploads::oci_upload_cancel)?;
-
-        // Manifest endpoints
-        api_description.register(manifests::oci_manifest_options)?;
-        api_description.register(manifests::oci_manifest_exists)?;
-        api_description.register(manifests::oci_manifest_get)?;
-        api_description.register(manifests::oci_manifest_put)?;
-        api_description.register(manifests::oci_manifest_delete)?;
-
-        // Tags endpoint
-        api_description.register(tags::oci_tags_options)?;
-        api_description.register(tags::oci_tags_list)?;
-
-        // Referrers endpoint
-        api_description.register(referrers::oci_referrers_options)?;
-        api_description.register(referrers::oci_referrers_list)?;
+        // Every endpoint under a project
+        api_description.register(route::oci_options)?;
+        api_description.register(route::oci_head)?;
+        api_description.register(route::oci_get)?;
+        api_description.register(route::oci_put)?;
+        api_description.register(route::oci_post)?;
+        api_description.register(route::oci_patch)?;
+        api_description.register(route::oci_delete)?;
 
         Ok(())
     }

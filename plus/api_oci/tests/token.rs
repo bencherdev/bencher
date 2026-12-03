@@ -994,6 +994,84 @@ async fn oci_token_mount_source_first_user_without_push_permission() {
     );
 }
 
+// --- Repositories inside a project --------------------------------------------
+
+// GET with a user API token, push scope for a repository of a claimed project the user cannot push to → 403
+#[tokio::test]
+async fn oci_token_named_repository_without_push_permission() {
+    let server = TestServer::new().await;
+    let owner = server
+        .signup("NamedOwner User", "namedowner@example.com")
+        .await;
+    let org = server.create_org(&owner, "NamedOwner Org").await;
+    let project = server.create_project(&owner, &org, "NamedOwner").await;
+    let outsider = server
+        .signup("NamedOutsider User", "namedoutsider@example.com")
+        .await;
+    let api_key = seed_token(&server, &outsider, "Docker Login").token;
+    let slug: &str = project.slug.as_ref();
+
+    assert_eq!(
+        oci_token_status(
+            &server,
+            &format!("repository:{slug}/api:pull,push"),
+            &outsider,
+            &api_key
+        )
+        .await,
+        [StatusCode::FORBIDDEN; 2]
+    );
+}
+
+// GET with a project key: push scope for a repository of its own project → a push token for it,
+// and for a repository of another project → 403
+#[tokio::test]
+async fn oci_token_named_repository_project_key() {
+    let server = TestServer::new().await;
+    let user = server.signup("NamedKey User", "namedkey@example.com").await;
+    let org = server.create_org(&user, "NamedKey Org").await;
+    let project_a = server.create_project(&user, &org, "NamedKey A").await;
+    let project_b = server.create_project(&user, &org, "NamedKey B").await;
+    let project_key_a = server
+        .create_project_key(&user, &project_a, "named-key-a")
+        .await;
+    let slug_a: &str = project_a.slug.as_ref();
+    let slug_b: &str = project_b.slug.as_ref();
+
+    let resp = server
+        .client
+        .get(server.api_url(&format!(
+            "/v0/auth/oci/token?scope=repository:{slug_a}/api:pull,push&service=localhost"
+        )))
+        .basic_auth(slug_a, Some(project_key_a.key.as_ref()))
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value = resp.json().await.expect("Invalid JSON");
+    let token = body["token"].as_str().expect("Missing token");
+    assert_eq!(
+        push_blob(&server, &format!("{slug_a}/api"), token, b"named key blob").await,
+        StatusCode::CREATED
+    );
+
+    let resp = server
+        .client
+        .get(server.api_url(&format!(
+            "/v0/auth/oci/token?scope=repository:{slug_b}/api:pull,push&service=localhost"
+        )))
+        .basic_auth(slug_a, Some(project_key_a.key.as_ref()))
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let body = resp.text().await.expect("Failed to read body");
+    assert!(
+        body.contains("Project key is not authorized for the requested repository"),
+        "Unexpected body: {body}"
+    );
+}
+
 #[expect(clippy::expect_used, reason = "test helper outside #[test] fns")]
 async fn push_blob(server: &TestServer, repository: &str, token: &str, data: &[u8]) -> StatusCode {
     server
