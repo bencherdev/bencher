@@ -180,6 +180,7 @@ diesel::table! {
         timeout -> Integer,
         priority -> Integer,
         status -> Integer,
+        error -> Nullable<Text>,
         runner_id -> Nullable<Integer>,
         claimed -> Nullable<BigInt>,
         started -> Nullable<BigInt>,

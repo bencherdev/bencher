@@ -74,10 +74,15 @@ pub struct ReportResults {
     /// The thresholds with a changepoint model, by the measure each watches.
     #[cfg(feature = "plus")]
     pub changepoint_cache: HashMap<MeasureId, Vec<ChangepointWatch>>,
-    /// Whether the report queued lines for the changepoint task to scan, once its write
+    /// Whether the report wrote lines for the changepoint task to scan, once its write
     /// committed.
     #[cfg(feature = "plus")]
     pub pending: bool,
+    /// Whether each iteration's write queues the report for the changepoint task. A report that
+    /// holds its results whole or not at all is queued by the write that makes it whole instead,
+    /// so the task never reads results that a failure or a restart clears.
+    #[cfg(feature = "plus")]
+    pub queue_each_iteration: bool,
     /// How the results parsed, once [`Self::process`] has parsed them.
     pub parse: Option<ParseRecord>,
 }
@@ -106,6 +111,8 @@ impl ReportResults {
             changepoint_cache: HashMap::new(),
             #[cfg(feature = "plus")]
             pending: false,
+            #[cfg(feature = "plus")]
+            queue_each_iteration: true,
             parse: None,
         }
     }
@@ -325,7 +332,7 @@ impl ReportResults {
             }
 
             #[cfg(feature = "plus")]
-            if watched {
+            if watched && self.queue_each_iteration {
                 PendingReport::insert(conn, self.report_id, context.clock.now())?;
             }
             diesel::QueryResult::Ok(())
