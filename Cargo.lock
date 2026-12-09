@@ -291,6 +291,7 @@ name = "api_projects"
 version = "0.6.20"
 dependencies = [
  "bencher_api_tests",
+ "bencher_comment",
  "bencher_endpoint",
  "bencher_github_client",
  "bencher_json",

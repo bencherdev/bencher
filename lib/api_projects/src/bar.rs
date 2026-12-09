@@ -1,0 +1,77 @@
+use bencher_comment::{BAR_VERSION, Bar};
+use bencher_endpoint::{CorsResponse, Endpoint, Get};
+use bencher_schema::{context::ApiContext, error::bad_request_error};
+use dropshot::{Body, HttpError, Query, RequestContext, endpoint};
+use http::{Response, StatusCode, header};
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+/// A bar is drawn from its query alone, so it never changes and any cache may keep it.
+const IMMUTABLE_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
+
+#[derive(Deserialize, JsonSchema)]
+pub struct BarQuery {
+    /// The version of the drawing. Only version 1 is drawn, and a missing version is read as 1.
+    pub v: Option<u8>,
+    /// The change from the baseline, as a percent of the baseline.
+    pub c: f64,
+    /// The lower limit, as a percent change from the baseline.
+    pub l: Option<f64>,
+    /// The upper limit, as a percent change from the baseline.
+    pub u: Option<f64>,
+    /// `1` when the change has an alert, which draws the bar red past its limit.
+    pub a: Option<u8>,
+}
+
+#[endpoint {
+    method = OPTIONS,
+    path =  "/v0/bar",
+    tags = ["reports"]
+}]
+pub async fn bar_options(
+    _rqctx: RequestContext<ApiContext>,
+    _query_params: Query<BarQuery>,
+) -> Result<CorsResponse, HttpError> {
+    Ok(Endpoint::cors(&[Get.into()]))
+}
+
+/// View a change bar
+///
+/// View an SVG bar of a change against its threshold's limits, as a pull request comment shows it.
+/// The bar is an arrow from zero that points the way the change moved, over tinted zones:
+/// with an upper limit alone, green below zero, amber from zero to the limit, and red past it;
+/// with a lower limit alone, the same zones mirrored;
+/// with both limits, amber between them and red outside;
+/// and with neither, no zones and a blue bar on dotted guides.
+/// The bar takes the color of the zone its tip ends in, and an alert draws it red past its limit.
+/// The numbers are rounded, so bars that look the same have the same URL.
+/// The bar is drawn from the query alone, so the user does not need to be authenticated.
+#[endpoint {
+    method = GET,
+    path =  "/v0/bar",
+    tags = ["reports"]
+}]
+pub async fn bar_get(
+    _rqctx: RequestContext<ApiContext>,
+    query_params: Query<BarQuery>,
+) -> Result<Response<Body>, HttpError> {
+    let BarQuery { v, c, l, u, a } = query_params.into_inner();
+    if let Some(v) = v.filter(|v| *v != BAR_VERSION) {
+        return Err(bad_request_error(format!("Unknown bar version: {v}")));
+    }
+    let alert = match a {
+        None => false,
+        Some(1) => true,
+        Some(a) => return Err(bad_request_error(format!("Unknown bar alert: {a}"))),
+    };
+    let bar = Bar::new(c, l, u, alert)
+        .ok_or_else(|| bad_request_error("The change and its limits must be finite numbers"))?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "image/svg+xml")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(header::CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL)
+        .body(bar.svg().into())
+        .map_err(Into::into)
+}

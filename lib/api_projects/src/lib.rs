@@ -17,6 +17,7 @@ mod allowed;
 #[cfg(feature = "plus")]
 pub mod artifacts;
 pub mod badge;
+pub mod bar;
 pub mod benchmarks;
 pub mod branches;
 pub mod changepoints;
@@ -242,11 +243,8 @@ impl bencher_endpoint::Registrar for Api {
         #[cfg(feature = "plus")]
         changepoints::register(api_description, http_options)?;
 
-        // Badge
-        if http_options {
-            api_description.register(badge::proj_badge_options)?;
-        }
-        api_description.register(badge::proj_badge_get)?;
+        // Badge and bar
+        register_images(api_description, http_options)?;
 
         // Console
         if http_options {
@@ -275,4 +273,18 @@ impl bencher_endpoint::Registrar for Api {
 
         Ok(())
     }
+}
+
+/// The images a README or a pull request comment embeds.
+fn register_images(
+    api_description: &mut dropshot::ApiDescription<bencher_schema::ApiContext>,
+    http_options: bool,
+) -> Result<(), dropshot::ApiDescriptionRegisterError> {
+    if http_options {
+        api_description.register(badge::proj_badge_options)?;
+        api_description.register(bar::bar_options)?;
+    }
+    api_description.register(badge::proj_badge_get)?;
+    api_description.register(bar::bar_get)?;
+    Ok(())
 }

@@ -153,6 +153,8 @@ mod tests {
     const THRESHOLD_3: &str = "30000000-0000-0000-0000-000000000000";
     const ALERT: &str = "ffffffff-ffff-ffff-ffff-ffffffffffff";
     const CONSOLE: &str = "https://bencher.example.com/console/projects/my-project";
+    /// A self-hosted server's API, through its console.
+    const BAR: &str = "https://bencher.example.com/api/v0/bar";
 
     fn date() -> Value {
         serde_json::to_value(DateTime::TEST).unwrap()
@@ -582,8 +584,8 @@ mod tests {
         let html = report_comment_for(report).html(false, None);
         let table = benchmark_tables(&html);
 
-        let micros = "<th>Benchmark Result<br />microseconds (µs)<br />(Result Δ%)</th><th>Upper Boundary<br />microseconds (µs)<br />(Limit %)</th>";
-        let nanos = "<th>Benchmark Result<br />nanoseconds (ns)<br />(Result Δ%)</th><th>Lower Boundary<br />nanoseconds (ns)<br />(Limit %)</th><th>Upper Boundary<br />nanoseconds (ns)<br />(Limit %)</th>";
+        let micros = "<th>Result<br />microseconds (µs)</th><th>Change</th><th>Δ</th><th>Upper Boundary<br />microseconds (µs)<br />(Limit %)</th>";
+        let nanos = "<th>Result<br />nanoseconds (ns)</th><th>Change</th><th>Δ</th><th>Lower Boundary<br />nanoseconds (ns)<br />(Limit %)</th><th>Upper Boundary<br />nanoseconds (ns)<br />(Limit %)</th>";
         let latency = format!("{CONSOLE}/measures/latency");
         assert_eq!(
             head(table),
@@ -595,18 +597,18 @@ mod tests {
         let rows = body_rows(table);
         assert_eq!(rows.len(), 2, "{table}");
         assert!(
-            rows[0].contains("<td>2.40 µs<br /><details><summary>(+20.00%)</summary>Baseline: 2.00 µs</details></td><td>3.00 µs<br />(80.00%)</td>"),
+            rows[0].contains(&format!(r#"<td align="right"><code>2.40 µs</code></td><td><img src="{BAR}?v=1&c=20&u=50" width="120" height="20" alt="Δ +20.00%, upper limit +50.00%" /></td><td align="right"><details><summary><code>+20.00%</code></summary>Baseline: <code>2.00 µs</code></details></td><td align="right"><code>3.00 µs</code><br /><code>(80.00%)</code></td>"#)),
             "{}",
             rows[0]
         );
         assert!(
-            rows[0].ends_with("<td>120.00 ns<br /><details><summary>(+20.00%)</summary>Baseline: 100.00 ns</details></td><td>50.00 ns<br />(41.67%)</td><td>200.00 ns<br />(60.00%)</td></tr>"),
+            rows[0].ends_with(&format!(r#"<td align="right"><code>120.00 ns</code></td><td><img src="{BAR}?v=1&c=20&l=-50&u=100" width="120" height="20" alt="Δ +20.00%, lower limit -50.00%, upper limit +100.00%" /></td><td align="right"><details><summary><code>+20.00%</code></summary>Baseline: <code>100.00 ns</code></details></td><td align="right"><code>50.00 ns</code><br /><code>(41.67%)</code></td><td align="right"><code>200.00 ns</code><br /><code>(60.00%)</code></td></tr>"#)),
             "{}",
             rows[0]
         );
         assert!(
             rows[1].ends_with(
-                "<td>3.00 µs<br />(86.67%)</td><td></td><td></td><td></td><td></td></tr>"
+                r#"<td align="right"><code>3.00 µs</code><br /><code>(86.67%)</code></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>"#
             ),
             "{}",
             rows[1]
@@ -758,14 +760,14 @@ mod tests {
             rows[0]
         );
         assert!(
-            rows[0].ends_with("<td>58.00 ns<br /><details><summary>(+45.00%)</summary>Baseline: 40.00 ns</details></td><td>30.00 ns<br />(51.72%)</td><td>60.00 ns<br />(96.67%)</td></tr>"),
+            rows[0].ends_with(&format!(r#"<td align="right"><code>58.00 ns</code></td><td><img src="{BAR}?v=1&c=45&l=-25&u=50" width="120" height="20" alt="Δ +45.00%, lower limit -25.00%, upper limit +50.00%" /></td><td align="right"><details><summary><code>+45.00%</code></summary>Baseline: <code>40.00 ns</code></details></td><td align="right"><code>30.00 ns</code><br /><code>(51.72%)</code></td><td align="right"><code>60.00 ns</code><br /><code>(96.67%)</code></td></tr>"#)),
             "{}",
             rows[0]
         );
         assert!(!rows[0].contains("<b>"), "{}", rows[0]);
 
         assert!(
-            rows[1].starts_with("<td></td><td></td><td></td><td>📈"),
+            rows[1].starts_with("<td></td><td></td><td></td><td></td><td></td><td>📈"),
             "the second sub-row has no benchmark cell and an empty CPU Time group: {}",
             rows[1]
         );
@@ -780,7 +782,7 @@ mod tests {
             rows[1]
         );
         assert!(
-            rows[1].ends_with("<td><b>58.00 ns<br /><details><summary>(+28.89%)</summary>Baseline: 45.00 ns</details></b></td><td></td><td><b>55.00 ns<br />(105.45%)<br /><br /></b></td></tr>"),
+            rows[1].ends_with(&format!(r#"<td align="right"><b><code>58.00 ns</code></b></td><td><img src="{BAR}?v=1&c=29&u=22&a=1" width="120" height="20" alt="Δ +28.89%, upper limit +22.22%" /></td><td align="right"><b><details><summary><code>+28.89%</code></summary>Baseline: <code>45.00 ns</code></details></b></td><td></td><td align="right"><b><code>55.00 ns</code><br /><code>(105.45%)</code></b></td></tr>"#)),
             "{}",
             rows[1]
         );
@@ -852,7 +854,11 @@ mod tests {
         let rows = body_rows(tables[1]);
         assert!(!rows[0].contains("/alerts/"), "{}", rows[0]);
         assert_eq!(rows[1].matches("/alerts/").count(), 1, "{}", rows[1]);
-        assert!(rows[1].contains("<b>30.00 ns"), "{}", rows[1]);
+        assert!(
+            rows[1].contains("<b><code>30.00 ns</code></b>"),
+            "{}",
+            rows[1]
+        );
     }
 
     // Kills an alerts table or alert line that names neither the metric nor the variant, so two
@@ -943,7 +949,9 @@ mod tests {
             let threshold =
                 format!(r#"<a href="{CONSOLE}/thresholds/{THRESHOLD_1}">view threshold</a>"#);
             assert!(
-                body_rows(table)[0].ends_with(&format!("{threshold}</td><td>12.00 ns</td></tr>")),
+                body_rows(table)[0].ends_with(&format!(
+                    r#"{threshold}</td><td align="right"><code>12.00 ns</code></td></tr>"#
+                )),
                 "{table}"
             );
         }
@@ -1058,5 +1066,128 @@ mod tests {
             ],
             "{human}"
         );
+    }
+
+    /// One latency result checked by one threshold, `[baseline, lower limit, upper limit]`.
+    fn one_result(value: f64, limits: [Option<f64>; 3]) -> JsonReport {
+        report(json!([[result(
+            0,
+            VARIANT_A,
+            &json!({}),
+            &[report_measure(
+                "latency",
+                &[metric(
+                    "value",
+                    value,
+                    &[boundary(THRESHOLD_1, "t_test", "value", limits)]
+                )]
+            )]
+        )]]))
+    }
+
+    // Kills a bar whose threshold has no limit yet that draws a tick or drops its cell, and an
+    // alt text that leaves out that there is no limit.
+    #[test]
+    fn a_baseline_without_a_limit_draws_a_bar_without_one() {
+        let html =
+            report_comment_for(one_result(102.0, [Some(100.0), None, None])).html(false, None);
+        let table = benchmark_tables(&html);
+        assert!(
+            head(table)
+                .ends_with("<th>Result<br />nanoseconds (ns)</th><th>Change</th><th>Δ</th></tr>"),
+            "{table}"
+        );
+        assert!(
+            body_rows(table)[0].ends_with(&format!(
+                r#"<td><img src="{BAR}?v=1&c=2" width="120" height="20" alt="Δ +2.00%, no limit" /></td><td align="right"><details><summary><code>+2.00%</code></summary>Baseline: <code>100.00 ns</code></details></td></tr>"#
+            )),
+            "{table}"
+        );
+    }
+
+    // Kills a Δ and an alt text that divide by the signed baseline, which give a rise from a
+    // negative baseline the sign of a drop while its bar points the way it rose.
+    #[test]
+    fn a_rise_from_a_negative_baseline_is_a_rise_in_every_cell() {
+        let html = report_comment_for(one_result(-90.0, [Some(-100.0), None, Some(-80.0)]))
+            .html(false, None);
+        let row = body_rows(benchmark_tables(&html))[0];
+        assert!(
+            row.contains(&format!(
+                r#"<td><img src="{BAR}?v=1&c=10&u=20" width="120" height="20" alt="Δ +10.00%, upper limit +20.00%" /></td>"#
+            )),
+            "{row}"
+        );
+        assert!(
+            row.contains("<details><summary><code>+10.00%</code></summary>"),
+            "{row}"
+        );
+    }
+
+    // Kills a bar that compares the value with its limit again, which draws within the limit a
+    // value the alert found past it by less than a percent can tell.
+    #[test]
+    fn an_alert_within_float_precision_of_its_limit_draws_its_bar_red() {
+        let value = 22.990_000_000_000_002;
+        let report = Alert {
+            iteration: 0,
+            variant: VARIANT_A,
+            parameters: json!({}),
+            measure: "latency",
+            metric: "value",
+            threshold: THRESHOLD_1,
+            value,
+            upper_limit: 22.99,
+        }
+        .on(one_result(value, [Some(10.0), None, Some(22.99)]));
+        let html = report_comment_for(report).html(false, None);
+        let row = body_rows(benchmark_tables(&html))[0];
+        assert!(
+            row.contains(&format!(r#"<img src="{BAR}?v=1&c=140&u=130&a=1""#)),
+            "{row}"
+        );
+    }
+
+    // Kills a self-hosted comment whose bars call another server, and a Bencher Cloud comment
+    // whose bars go through its console.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn each_bar_comes_from_the_server_s_own_api() {
+        for (console, api) in [
+            ("https://bencher.dev", "https://api.bencher.dev"),
+            ("https://dev.bencher.dev", "https://dev.api.bencher.dev"),
+            (
+                "https://bencher.example.com",
+                "https://bencher.example.com/api",
+            ),
+        ] {
+            let html = ReportComment::new(
+                console.parse().unwrap(),
+                one_result(98.0, [Some(100.0), Some(95.0), None]),
+                crate::SubAdapter {
+                    build_time: false,
+                    file_size: false,
+                },
+                "cli".to_owned(),
+            )
+            .html(false, None);
+            let img = format!(
+                r#"<img src="{api}/v0/bar?v=1&c=-2&l=-5" width="120" height="20" alt="Δ -2.00%, lower limit -5.00%" />"#
+            );
+            assert!(html.contains(&img), "{img}: {html}");
+        }
+    }
+
+    // Kills a length budget that leaves the longer result cells out, which posts a comment over
+    // the platform's limit, and a truncated comment that keeps its bars.
+    #[test]
+    fn the_length_budget_counts_the_bar_cells() {
+        let comment = report_comment_for(two_thresholds_report());
+        let full = comment.html(false, None);
+        assert!(full.contains(BAR), "{full}");
+        assert_eq!(comment.html_with_max_length(false, None, full.len()), full);
+        let truncated = comment.html_with_max_length(false, None, full.len() - 1);
+        assert!(truncated.contains(crate::TRUNCATED_NOTICE), "{truncated}");
+        assert!(!truncated.contains(BAR), "{truncated}");
     }
 }

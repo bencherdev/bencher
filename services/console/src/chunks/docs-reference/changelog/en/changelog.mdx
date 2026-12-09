@@ -8,6 +8,7 @@
 - A Bare Metal Job whose results were being processed when the API server restarted now finishes, and a Bare Metal Job that fails while its results are processed keeps no partial results
 - At BMF version 1, a t-test, z-score, or log-normal boundary covers the whole report, so a report with many lines no longer raises more false alerts
 - `bencher run --artifact` stores a local run's output files with its report, with download from the report
+- The pull request comment draws each result's change as a bar against the Threshold's limit, with the result, the bar, and the change in aligned columns
 
 ## `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back
