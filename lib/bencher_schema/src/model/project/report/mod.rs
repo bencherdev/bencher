@@ -28,6 +28,7 @@ use diesel::{
 };
 
 use dropshot::HttpError;
+use report_benchmark::ReportBenchmarkId;
 use results::{ParseRecord, ReportBmfVersion, ReportResults};
 use slog::Logger;
 use warning::{ReportWarnings, get_report_warnings};
@@ -46,7 +47,7 @@ use crate::model::{
     runner::{JobId, PendingInsertJob, SourceIp, check_job_github, check_tokenless_dispatch},
 };
 use crate::{
-    actor_conn,
+    actor_conn, auth_conn,
     context::{ApiContext, DbConnection},
     error::{issue_error, resource_conflict_err, resource_not_found_err},
     macros::fn_get::{fn_get_id, fn_get_uuid},
@@ -70,7 +71,7 @@ use crate::{
         user::{QueryUser, UserId, actor::ApiActor},
     },
     schema::{self, report as report_table},
-    write_transaction,
+    write_conn, write_transaction,
 };
 
 /// Encapsulates all context from a run request for report creation.
@@ -705,11 +706,53 @@ impl QueryReport {
         adapter: Adapter,
         settings: JsonReportSettings,
         report_version: ReportBmfVersion,
-        mut warnings: ReportWarnings,
+        warnings: ReportWarnings,
         #[cfg(feature = "plus")] plan_kind: &PlanKind,
         #[cfg(all(feature = "plus", feature = "otel"))] priority: bencher_json::Priority,
         #[cfg(feature = "plus")] query_project: &QueryProject,
     ) -> Result<(), HttpError> {
+        self.process_iteration_results_then(
+            log,
+            context,
+            branch_id,
+            iterations,
+            adapter,
+            settings,
+            report_version,
+            warnings,
+            #[cfg(feature = "plus")]
+            plan_kind,
+            #[cfg(all(feature = "plus", feature = "otel"))]
+            priority,
+            #[cfg(feature = "plus")]
+            query_project,
+            |_| Ok(()),
+        )
+        .await
+    }
+
+    /// As [`Self::process_iteration_results`], and once every iteration is written, `finish`
+    /// writes in the transaction that records the parse and the warnings, so they commit or roll
+    /// back together.
+    #[expect(clippy::too_many_arguments, reason = "cfg features add extra params")]
+    pub async fn process_iteration_results_then<F>(
+        &mut self,
+        log: &Logger,
+        context: &ApiContext,
+        branch_id: BranchId,
+        iterations: &[Vec<&str>],
+        adapter: Adapter,
+        settings: JsonReportSettings,
+        report_version: ReportBmfVersion,
+        mut warnings: ReportWarnings,
+        #[cfg(feature = "plus")] plan_kind: &PlanKind,
+        #[cfg(all(feature = "plus", feature = "otel"))] priority: bencher_json::Priority,
+        #[cfg(feature = "plus")] query_project: &QueryProject,
+        finish: F,
+    ) -> Result<(), HttpError>
+    where
+        F: FnOnce(&mut DbConnection) -> diesel::QueryResult<()>,
+    {
         #[cfg(feature = "plus")]
         let mut usage = 0;
         // The active-series billing context (customer + period); `None` for any plan without one.
@@ -738,8 +781,9 @@ impl QueryReport {
         // The parse is recorded whether or not the rest of processing succeeded,
         // so a report whose results failed to parse says so.
         let parse = report_results.parse;
-        let write_warnings = processed.is_ok() && !warnings.is_empty();
-        if parse.is_some() || write_warnings {
+        let written_whole = processed.is_ok();
+        let write_warnings = written_whole && !warnings.is_empty();
+        if parse.is_some() || written_whole {
             let report_id = self.id;
             let written = write_transaction!(context, |conn| {
                 if let Some(parse) = parse {
@@ -747,6 +791,9 @@ impl QueryReport {
                 }
                 if write_warnings {
                     warnings.insert(conn, report_id)?;
+                }
+                if written_whole {
+                    finish(conn)?;
                 }
                 diesel::QueryResult::Ok(())
             })
@@ -1505,6 +1552,98 @@ pub fn upsert_metric_count(
         .execute(conn)?;
     Ok(())
 }
+
+/// Delete the results a remote job's processing wrote to its report.
+///
+/// Its `report_benchmark` rows go in chunks, then its count of metrics. Its warnings stay, since
+/// its submit wrote some of them, and processing writes its own only in the transaction that
+/// makes the report whole.
+///
+/// Each step is idempotent, so a restart in the middle leaves what the next try clears.
+pub async fn clear_results(context: &ApiContext, report_id: ReportId) -> Result<(), HttpError> {
+    delete_report_benchmarks(context, report_id)
+        .await
+        .map_err(|e| {
+            issue_error(
+                "Failed to clear report results",
+                &format!("Failed to clear the results of report ({report_id}):"),
+                e,
+            )
+        })?;
+    let counted = diesel::select(diesel::dsl::exists(
+        schema::metric_count_by_report::table
+            .filter(schema::metric_count_by_report::report_id.eq(report_id)),
+    ))
+    .get_result::<bool>(auth_conn!(context))
+    .map_err(|e| {
+        issue_error(
+            "Failed to read report metric count",
+            &format!("Failed to read the metric count of report ({report_id}):"),
+            e,
+        )
+    })?;
+    if counted {
+        diesel::delete(
+            schema::metric_count_by_report::table
+                .filter(schema::metric_count_by_report::report_id.eq(report_id)),
+        )
+        .execute(write_conn!(context))
+        .map_err(|e| {
+            issue_error(
+                "Failed to clear report metric count",
+                &format!("Failed to clear the metric count of report ({report_id}):"),
+                e,
+            )
+        })?;
+    }
+    Ok(())
+}
+
+/// Delete a report's `report_benchmark` rows and what cascades from them, in chunks.
+///
+/// Each chunk of [`DELETE_CHUNK_SIZE`] is its own write statement, so a large report never holds
+/// the single writer connection for its whole cascade. A report with no results takes only a read.
+pub async fn delete_report_benchmarks(
+    context: &ApiContext,
+    report_id: ReportId,
+) -> Result<(), DeleteResultsError> {
+    loop {
+        let report_benchmark_ids = schema::report_benchmark::table
+            .filter(schema::report_benchmark::report_id.eq(report_id))
+            .select(schema::report_benchmark::id)
+            .limit(DELETE_CHUNK_SIZE)
+            .load::<ReportBenchmarkId>(auth_conn!(context))
+            .map_err(DeleteResultsError::Read)?;
+        if report_benchmark_ids.is_empty() {
+            return Ok(());
+        }
+        diesel::delete(
+            schema::report_benchmark::table
+                .filter(schema::report_benchmark::id.eq_any(report_benchmark_ids)),
+        )
+        .execute(write_conn!(context))
+        .map_err(DeleteResultsError::Delete)?;
+    }
+}
+
+/// Why a chunk of a report's results could not be deleted.
+#[derive(Debug, thiserror::Error)]
+pub enum DeleteResultsError {
+    #[error(transparent)]
+    Connection(#[from] HttpError),
+    #[error("Failed to read a chunk of a report's results: {0}")]
+    Read(diesel::result::Error),
+    #[error("Failed to delete a chunk of a report's results: {0}")]
+    Delete(diesel::result::Error),
+}
+
+/// Number of `report_benchmark` rows deleted per write statement when
+/// deleting a report's results.
+///
+/// Bounds how long each delete holds the single
+/// writer connection (validated at ~1s per chunk against a production-scale
+/// report).
+pub const DELETE_CHUNK_SIZE: i64 = 1024;
 
 #[cfg(test)]
 mod tests {

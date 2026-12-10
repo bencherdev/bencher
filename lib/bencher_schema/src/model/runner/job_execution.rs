@@ -409,6 +409,16 @@ pub async fn end_job_now(
     end_job(conn, job_id, status, context.clock.now())
 }
 
+/// [`end_job_failed`] under the write lock, at the time the lock is taken, as [`end_job_now`].
+pub async fn end_job_failed_now(
+    context: &ApiContext,
+    job_id: JobId,
+    error: String,
+) -> QueryResult<bool> {
+    let conn = write_conn!(context);
+    end_job_failed(conn, job_id, error, context.clock.now())
+}
+
 /// Give a job its outcome, if it has none yet, and end its executions in flight, whose results
 /// are then discarded as late. Returns whether this call ended the job.
 pub fn end_job(
@@ -417,8 +427,32 @@ pub fn end_job(
     status: JobStatus,
     now: DateTime,
 ) -> QueryResult<bool> {
+    end_job_with(conn, job_id, &UpdateJob::terminate(status, now), now)
+}
+
+/// [`end_job`] with `Failed`, which records `error` in the same transaction, so a restart never
+/// finds the job `Failed` without it.
+pub fn end_job_failed(
+    conn: &mut DbConnection,
+    job_id: JobId,
+    error: String,
+    now: DateTime,
+) -> QueryResult<bool> {
+    let update = UpdateJob {
+        error: Some(Some(error)),
+        ..UpdateJob::terminate(JobStatus::Failed, now)
+    };
+    end_job_with(conn, job_id, &update, now)
+}
+
+fn end_job_with(
+    conn: &mut DbConnection,
+    job_id: JobId,
+    update: &UpdateJob,
+    now: DateTime,
+) -> QueryResult<bool> {
     conn.transaction(|conn| {
-        let updated = UpdateJob::terminate(status, now).execute_if_any_status(
+        let updated = update.execute_if_any_status(
             conn,
             job_id,
             &[JobStatus::Claimed, JobStatus::Running, JobStatus::Unknown],
@@ -588,6 +622,7 @@ mod tests {
             timeout: Timeout::try_from(timeout).unwrap(),
             priority: Priority::Plus,
             status: JobStatus::Running,
+            error: None,
             runner_id: Some(RunnerId::try_from_raw(1).unwrap()),
             claimed: Some(DateTime::TEST),
             started: Some(DateTime::TEST),
@@ -772,8 +807,13 @@ mod tests {
         .unwrap();
 
         conn.batch_execute("PRAGMA foreign_keys = OFF").unwrap();
-        let version = conn.revert_last_migration(crate::MIGRATIONS).unwrap();
-        assert_eq!(version.to_string(), "20261201120000");
+        // Every later migration goes first, back to the shape this one found.
+        while conn
+            .revert_last_migration(crate::MIGRATIONS)
+            .unwrap()
+            .to_string()
+            != "20261201120000"
+        {}
         let jobs: Vec<(JobStatus, JobId)> = [
             JobStatus::Pending,
             JobStatus::Claimed,

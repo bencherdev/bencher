@@ -34,7 +34,7 @@ pub mod variants;
 
 mod macros;
 
-pub use reports::DELETE_CHUNK_SIZE;
+pub use bencher_schema::model::project::report::DELETE_CHUNK_SIZE;
 
 pub struct Api;
 

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk, TotalCount};
 use bencher_json::{
     JobStatus, JobUuid, JsonDirection, JsonJob, JsonPagination, ProjectResourceId, ReportUuid,
-    runner::JsonJobs,
+    runner::{JsonJobOutput, JsonJobs},
 };
 use bencher_schema::{
     actor_conn,
@@ -298,7 +298,9 @@ pub async fn get_one_inner(
         .first(actor_conn!(context, api_actor))
         .map_err(resource_not_found_err!(Job, (&query_project, job_uuid)))?;
 
-    let has_run = query_job.status.has_run();
+    let status = query_job.status;
+    let has_run = status.has_run();
+    let error = query_job.error.clone();
     let mut job = query_job.into_json_with_github(
         actor_conn!(context, api_actor),
         report_uuid,
@@ -308,7 +310,7 @@ pub async fn get_one_inner(
 
     // Fetch output from blob storage for terminal jobs only when authenticated
     if has_run && api_actor.is_auth() {
-        job.output = match context
+        let stored = match context
             .oci_storage()
             .job_output()
             .get(query_project.uuid, job_uuid)
@@ -320,7 +322,31 @@ pub async fn get_one_inner(
                 None
             },
         };
+        job.output = with_recorded_error(stored, status, error);
     }
 
     Ok(job)
+}
+
+/// A job's stored output with the error its job recorded when it failed. A job failed before jobs
+/// recorded their error keeps it in its stored output alone, and a job that did not fail shows
+/// none, whatever an earlier try left in its stored output.
+fn with_recorded_error(
+    stored: Option<JsonJobOutput>,
+    status: JobStatus,
+    error: Option<String>,
+) -> Option<JsonJobOutput> {
+    if status != JobStatus::Failed {
+        return stored.map(|output| JsonJobOutput {
+            error: None,
+            ..output
+        });
+    }
+    let Some(error) = error else {
+        return stored;
+    };
+    Some(JsonJobOutput {
+        results: stored.map(|output| output.results).unwrap_or_default(),
+        error: Some(error),
+    })
 }

@@ -27,8 +27,8 @@ use bencher_schema::{
             branch::{head::HeadId, version::VersionId},
             github_link::GitHubLink,
             report::{
-                NewRunReport, QueryReport, ReportId, ReportMode,
-                report_benchmark::ReportBenchmarkId,
+                DeleteResultsError, NewRunReport, QueryReport, ReportId, ReportMode,
+                delete_report_benchmarks,
             },
         },
         user::{
@@ -490,14 +490,6 @@ pub async fn proj_report_delete(
     Ok(Delete::auth_response_deleted())
 }
 
-/// Number of `report_benchmark` rows deleted per write statement when
-/// deleting a report's results.
-///
-/// Bounds how long each delete holds the single
-/// writer connection (validated at ~1s per chunk against a production-scale
-/// report).
-pub const DELETE_CHUNK_SIZE: i64 = 1024;
-
 async fn delete_inner(
     context: &ApiContext,
     path_params: ProjReportParams,
@@ -590,21 +582,13 @@ async fn delete_report_results(
     query_project: &QueryProject,
     report_id: ReportId,
 ) -> Result<(), HttpError> {
-    loop {
-        let report_benchmark_ids = schema::report_benchmark::table
-            .filter(schema::report_benchmark::report_id.eq(report_id))
-            .select(schema::report_benchmark::id)
-            .limit(DELETE_CHUNK_SIZE)
-            .load::<ReportBenchmarkId>(auth_conn!(context))
-            .map_err(resource_not_found_err!(Report, (query_project, report_id)))?;
-        if report_benchmark_ids.is_empty() {
-            return Ok(());
-        }
-        diesel::delete(
-            schema::report_benchmark::table
-                .filter(schema::report_benchmark::id.eq_any(report_benchmark_ids)),
-        )
-        .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(Report, report_id))?;
-    }
+    delete_report_benchmarks(context, report_id)
+        .await
+        .map_err(|e| match e {
+            DeleteResultsError::Connection(e) => e,
+            DeleteResultsError::Read(e) => {
+                resource_not_found_err!(Report, (query_project, report_id))(e)
+            },
+            DeleteResultsError::Delete(e) => resource_conflict_err!(Report, report_id)(e),
+        })
 }

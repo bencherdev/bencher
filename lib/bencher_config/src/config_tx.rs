@@ -538,6 +538,8 @@ async fn into_context(
         #[cfg(feature = "plus")]
         heartbeat_tasks: bencher_schema::context::HeartbeatTasks::new(),
         #[cfg(feature = "plus")]
+        processing_jobs: bencher_schema::context::ProcessingJobs::new(),
+        #[cfg(feature = "plus")]
         callback_key,
         #[cfg(feature = "plus")]
         callbacks,
@@ -799,7 +801,7 @@ fn into_if_exists(if_exists: &IfExists) -> ConfigLoggingIfExists {
 pub async fn spawn_job_recovery(log: &Logger, context: &ApiContext) {
     use bencher_schema::model::runner::{
         in_flight_executions, jobs_between_executions, mark_orphaned_sent_executions_unknown,
-        settle_job,
+        settle_job_at_startup,
     };
 
     let (in_flight_executions, jobs_between_executions) = {
@@ -854,7 +856,7 @@ pub async fn spawn_job_recovery(log: &Logger, context: &ApiContext) {
     // A job between its executions goes on when a runner takes its next one, unless it is done
     // with them or out of time.
     for job_id in jobs_between_executions {
-        if let Err(e) = settle_job(log, context, job_id).await {
+        if let Err(e) = settle_job_at_startup(log, context, job_id).await {
             error!(log, "Failed to settle job {job_id} for recovery: {e}");
         }
     }

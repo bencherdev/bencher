@@ -13,9 +13,11 @@ use crate::{
     context::ApiContext,
     error::issue_error,
     model::runner::{
-        JobId, QueryJob, UpdateJob,
-        job::record_results_error,
-        job_execution::{ExecutionStatus, JobExecutions, JobStep, QueryJobExecution, end_job_now},
+        JobId, ProcessResultsError, QueryJob, UpdateJob,
+        job::finish_processing,
+        job_execution::{
+            ExecutionStatus, JobExecutions, JobStep, QueryJobExecution, end_job_failed_now,
+        },
     },
     write_conn,
 };
@@ -27,6 +29,37 @@ pub async fn settle_job(
     context: &ApiContext,
     job_id: JobId,
 ) -> Result<(), HttpError> {
+    settle_job_from(log, context, job_id, Settle::Live).await
+}
+
+/// [`settle_job`] from the recovery at startup, which never fails a job for a brief outage.
+///
+/// A store that could not be read completes the job without its output: the recovery of
+/// `Completed` jobs, which runs next, reads its output with the same rule, or leaves it
+/// `Completed`, which holds no slot.
+pub async fn settle_job_at_startup(
+    log: &Logger,
+    context: &ApiContext,
+    job_id: JobId,
+) -> Result<(), HttpError> {
+    settle_job_from(log, context, job_id, Settle::Startup).await
+}
+
+/// Where a job is settled from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Settle {
+    /// A runner's result, or a claim that finds the job out of time.
+    Live,
+    /// The recovery at startup.
+    Startup,
+}
+
+async fn settle_job_from(
+    log: &Logger,
+    context: &ApiContext,
+    job_id: JobId,
+    from: Settle,
+) -> Result<(), HttpError> {
     let now = context.clock.now();
     let job_executions = JobExecutions::get(auth_conn!(context), job_id).map_err(|e| {
         issue_error(
@@ -37,15 +70,15 @@ pub async fn settle_job(
     })?;
     match job_executions.step(now) {
         JobStep::Wait => Ok(()),
-        JobStep::Complete => complete_job(log, context, &job_executions, now).await,
+        JobStep::Complete => complete_job(log, context, &job_executions, now, from).await,
         JobStep::OutOfTime(error) | JobStep::Fail(error) => {
             fail_job(log, context, &job_executions, error).await
         },
     }
 }
 
-/// Fail a job: give it its outcome, end its executions in flight, store its output with `error`,
-/// and fire its callback. Its results are not processed.
+/// Fail a job: give it its outcome with `error`, end its executions in flight, store its output
+/// with `error`, and fire its callback. Its results are not processed.
 async fn fail_job(
     log: &Logger,
     context: &ApiContext,
@@ -53,7 +86,7 @@ async fn fail_job(
     error: String,
 ) -> Result<(), HttpError> {
     let job = &job_executions.job;
-    let ended = end_job_now(context, job.id, JobStatus::Failed)
+    let ended = end_job_failed_now(context, job.id, error.clone())
         .await
         .map_err(|e| {
             issue_error(
@@ -70,8 +103,9 @@ async fn fail_job(
     Ok(())
 }
 
-/// Finish a job the caller just failed with [`end_job`](super::job_execution::end_job): store
-/// its output with `error`, and fire its callback.
+/// Finish a job the caller just failed with
+/// [`end_job_failed`](super::job_execution::end_job_failed): store its output with `error`, and
+/// fire its callback.
 pub async fn finish_failed_job(
     log: &Logger,
     context: &ApiContext,
@@ -111,31 +145,46 @@ pub async fn finish_failed_job(
 
 /// Complete a job whose iterations all have their outcome: store its assembled output where a
 /// job's output is stored, then process it once.
+///
+/// At startup, a job whose own stored output can be read, or whose executions' outputs the store
+/// could not read, completes unprocessed, for the recovery of `Completed` jobs, which runs next in
+/// the start, to process it from its output.
 async fn complete_job(
     log: &Logger,
     context: &ApiContext,
     job_executions: &JobExecutions,
     now: DateTime,
+    from: Settle,
 ) -> Result<(), HttpError> {
     let job = &job_executions.job;
-    let results = match assemble_results(context, job_executions).await {
-        Ok(results) => results,
-        Err(e) => {
-            slog::error!(log, "Failed to assemble a job's output"; "job_id" => ?job.id, "error" => %e);
-            return fail_job(log, context, job_executions, e.to_string()).await;
-        },
+    let output = if from == Settle::Startup && stored_output_is_readable(log, context, job).await {
+        slog::info!(log, "Job's stored output is readable at startup, completing it unprocessed"; "job_id" => ?job.id);
+        None
+    } else {
+        match assemble_results(context, job_executions).await {
+            Ok(results) => Some(JsonJobOutput {
+                results,
+                error: None,
+            }),
+            Err(e) => {
+                if from == Settle::Live || e.is_lost() {
+                    slog::error!(log, "Failed to assemble a job's output"; "job_id" => ?job.id, "error" => %e);
+                    return fail_job(log, context, job_executions, e.to_string()).await;
+                }
+                slog::error!(log, "Failed to read a job's output at startup, completing it unprocessed"; "job_id" => ?job.id, "error" => %e);
+                None
+            },
+        }
     };
-    let output = JsonJobOutput {
-        results,
-        error: None,
-    };
-    // Stored before the job is `Completed`, so a restart that finds it `Completed` finds its
-    // output too.
-    if let Err(e) = context
-        .oci_storage()
-        .job_output()
-        .put(job.config.project, job.uuid, &output)
-        .await
+    // Stored before the job is `Completed`, so recovery reads it. A job completed at startup
+    // without it reads the output stored before the restart, or has it rebuilt from its
+    // executions' outputs.
+    if let Some(output) = &output
+        && let Err(e) = context
+            .oci_storage()
+            .job_output()
+            .put(job.config.project, job.uuid, output)
+            .await
     {
         slog::error!(log, "Failed to store job output"; "job_id" => ?job.id, "error" => %e);
     }
@@ -157,7 +206,7 @@ async fn complete_job(
         slog::debug!(log, "Job already has its outcome"; "job_id" => ?job.id);
         return Ok(());
     }
-    slog::info!(log, "Job completed"; "job_id" => ?job.id, "iterations" => output.results.len());
+    slog::info!(log, "Job completed"; "job_id" => ?job.id, "iterations" => output.as_ref().map(|output| output.results.len()));
 
     #[cfg(feature = "otel")]
     {
@@ -170,6 +219,9 @@ async fn complete_job(
         );
     }
 
+    let Some(output) = output else {
+        return Ok(());
+    };
     process_completed(log, context, job, output, now).await
 }
 
@@ -182,39 +234,44 @@ async fn process_completed(
     output: JsonJobOutput,
     now: DateTime,
 ) -> Result<(), HttpError> {
-    let status = if let Err(e) = job
-        .process_results(log, context, &output.results, now)
-        .await
-    {
-        slog::error!(log, "Failed to process job results"; "job_id" => ?job.id, "error" => %e);
-        record_results_error(log, context, job, output, &e).await;
-        JobStatus::Failed
-    } else {
-        JobStatus::Processed
+    // Startup recovery can find the job `Completed` while this task processes it.
+    let Some(_processing) = context.processing_jobs.claim(job.id) else {
+        slog::info!(log, "Job's results are being processed by another task"; "job_id" => ?job.id);
+        return Ok(());
     };
-    let updated = UpdateJob::set_status(status, now)
-        .execute_if_status(write_conn!(context), job.id, JobStatus::Completed)
+    let processed = job
+        .process_results(log, context, &output.results, now)
+        .await;
+    if let Err(ProcessResultsError::Failed(e)) = &processed {
+        slog::error!(log, "Failed to process job results"; "job_id" => ?job.id, "error" => %e);
+    }
+    finish_processing(log, context, job, output, processed, now)
+        .await
         .map_err(|e| {
             issue_error(
                 "Failed to record a job's processing",
                 &format!("Failed to record the processing of job ({}).", job.id),
                 e,
             )
-        })?;
-    if updated == 0 {
-        slog::info!(log, "Job already changed state after processing"; "job_id" => ?job.id);
-        return Ok(());
-    }
-    context.callbacks.fire(log, job.id);
-    #[cfg(feature = "otel")]
-    bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobUpdate(
-        if status == JobStatus::Processed {
-            bencher_otel::JobStatusKind::Processed
-        } else {
-            bencher_otel::JobStatusKind::Failed
+        })
+}
+
+/// Whether the job's own stored output, which a completion stores before the job is `Completed`,
+/// can be read. A store that could not read it falls back to the executions' outputs, as a missing
+/// or unparsable output does.
+async fn stored_output_is_readable(log: &Logger, context: &ApiContext, job: &QueryJob) -> bool {
+    match context
+        .oci_storage()
+        .job_output()
+        .get(job.config.project, job.uuid)
+        .await
+    {
+        Ok(output) => output.is_some(),
+        Err(e) => {
+            slog::warn!(log, "Failed to read a job's stored output at startup, assembling it"; "job_id" => ?job.id, "error" => %e);
+            false
         },
-    ));
-    Ok(())
+    }
 }
 
 /// Why a job's output could not be assembled.
@@ -227,6 +284,22 @@ pub enum AssembleError {
     },
     #[error("The output of iteration {0} is missing")]
     Missing(i32),
+}
+
+impl AssembleError {
+    /// Whether an execution's output is missing or unparsable, so no later read finds it, as
+    /// against a store that could not be read.
+    pub fn is_lost(&self) -> bool {
+        match self {
+            Self::Missing(_) => true,
+            Self::Storage { error, .. } => is_unparsable(error),
+        }
+    }
+}
+
+/// Whether a stored output was read but could not be parsed.
+pub fn is_unparsable(error: &bencher_oci_storage::OciStorageError) -> bool {
+    matches!(error, bencher_oci_storage::OciStorageError::Json(_))
 }
 
 /// The job's results to process, from each execution's stored output in iteration order.

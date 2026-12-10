@@ -11,12 +11,36 @@ use api_runners::{RunnerMessage, ServerMessage};
 use bencher_api_tests::{TestServer, TestServerOptions, TestUser};
 use bencher_config::spawn_job_recovery;
 use bencher_json::{
-    DateTime, JobStatus, JobUuid, JsonClaimedJob, PollTimeout, Priority, RunnerUuid,
-    project::report::{Adapter, ParseOutcome},
-    runner::{JsonIterationOutput, JsonReady},
+    DateTime, JobStatus, JobUuid, JsonClaimedJob, JsonJob, MeasureUuid, ModelTest, ModelUuid,
+    PollTimeout, Priority, RunnerUuid, ThresholdUuid,
+    project::{
+        Visibility,
+        report::{
+            Adapter, JsonReportSettings, ParseOutcome, ReportWarningAction, ReportWarningResource,
+        },
+    },
+    runner::{JsonIterationOutput, JsonJobOutput, JsonReady},
 };
-use bencher_schema::schema;
-use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+use bencher_schema::{
+    model::{
+        organization::OrganizationId,
+        project::{
+            branch::BranchId,
+            report::{
+                QueryReport,
+                results::{ReportBmfVersion, ReportResults},
+                warning::ReportWarnings,
+            },
+        },
+        runner::JobId,
+    },
+    schema,
+};
+use camino::{Utf8Path, Utf8PathBuf};
+use diesel::{
+    ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
+    connection::SimpleConnection as _,
+};
 use futures::StreamExt as _;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -25,7 +49,7 @@ use super::{
         TEST_SOURCE_IP, WsStream, assert_one_callback, associate_runner_spec, connect_channel_ws,
         create_runner, create_sibling_report, create_test_report, get_project_id, get_runner_id,
         insert_pending_callback, insert_test_spec, recv_server_msg, runner_metadata,
-        send_runner_msg,
+        send_runner_msg, set_job_status,
     },
     get_status,
 };
@@ -641,6 +665,28 @@ async fn a_failed_execution_commits_with_the_end_of_its_job() {
     assert!(runner.poll().await.is_none(), "no second execution");
 }
 
+/// A job's first execution and the claim of the job commit together. When the job cannot be
+/// claimed, no execution is sent, so a restart never finds a `Pending` job with an execution in
+/// flight, which no heartbeat timeout ends; the next claim sends it.
+///
+/// Kills: a claim that inserts the execution and claims the job in 2 transactions.
+#[tokio::test]
+async fn a_jobs_first_execution_commits_with_its_claim() {
+    let lab = Lab::new("claim-atomic").await;
+    let job = lab.job(Job::plus().iterations(1));
+    let mut runner = lab.runner("Runner").await;
+
+    lab.fail_job_status_changes(true);
+    assert!(runner.poll().await.is_none(), "the claim fails");
+    lab.fail_job_status_changes(false);
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Pending);
+    assert_eq!(lab.executions(job), Vec::new(), "no execution was sent");
+    let execution = runner.claim().await;
+    runner.run(execution.uuid, 1.0).await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+}
+
 /// A canceled execution and the end of its job commit together, as a failed one does.
 ///
 /// Kills: a server that commits the canceled execution before its job ends.
@@ -1239,6 +1285,948 @@ async fn a_version_1_job_refuses_version_0_output_on_arrival() {
 }
 
 // =============================================================================
+// Restart safe processing
+// =============================================================================
+
+/// A server that stops after 2 of a job's 3 iterations are written processes the job whole at
+/// its next start: the report holds each iteration once, and holds what a first try writes.
+///
+/// Kills: a reprocess that writes iteration 0 again on top of the earlier try's, and a clear of
+/// the report's results that also removes what its submit stored.
+#[tokio::test]
+async fn a_restart_mid_results_processes_the_job_whole() {
+    let first = Lab::first_try("mid-results-first", None).await;
+    let (lab, job) = Lab::stopped_mid_results("mid-results", None).await;
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    let results = lab.results(job);
+    assert_eq!(results.values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+    assert_eq!(results, first);
+}
+
+/// With a threshold, a job processed again after such a stop holds 1 boundary per metric, each
+/// from the history a first try sees, and the same alerts.
+///
+/// Kills: a reprocess that keeps the earlier try's metrics, boundaries, or alerts, so a metric
+/// has 2 boundaries, or a later iteration's baseline counts a value twice.
+#[tokio::test]
+async fn a_restart_mid_results_detects_as_a_first_try() {
+    let first = Lab::first_try("mid-threshold-first", Some(Model::PERCENTAGE)).await;
+    let (lab, job) = Lab::stopped_mid_results("mid-threshold", Some(Model::PERCENTAGE)).await;
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    let results = lab.results(job);
+    assert_eq!(results.boundaries.len(), 3, "1 boundary per metric");
+    assert_ne!(results.alerts, Vec::new(), "the threshold alerts");
+    assert_eq!(results, first);
+}
+
+/// Processing that fails at iteration 1 leaves the report as its submit left it, and the job
+/// `Failed` with the refusal recorded.
+///
+/// Kills: a failure that keeps the iterations written before it.
+#[tokio::test]
+async fn processing_that_fails_keeps_no_partial_results() {
+    let lab = Lab::new("fails-mid").await;
+    let job = lab.restart_job(Some(Model::REFUSES_ITERATION_1));
+    let mut runner = lab.runner("Runner").await;
+
+    for value in RESTART_VALUES {
+        run_restart(&mut runner, value).await;
+    }
+
+    lab.assert_failed_without_results(job).await;
+}
+
+/// A server that stops after processing fails, before the job is `Failed`, fails the job at its
+/// next start, again with no partial results.
+///
+/// Kills: a failed try whose written iterations a restart finds and keeps.
+#[tokio::test]
+async fn a_restart_after_processing_fails_keeps_no_partial_results() {
+    let lab = Lab::new("fails-restart").await;
+    let job = lab.restart_job(Some(Model::REFUSES_ITERATION_1));
+    let mut runner = lab.runner("Runner").await;
+
+    lab.run_until_stopped(&mut runner, Stop::AfterProcessing)
+        .await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    let lab = lab.reboot().await;
+
+    lab.assert_failed_without_results(job).await;
+}
+
+/// A server that stops after a job's report is written whole, before the job is `Processed`,
+/// moves the job to `Processed` at its next start and writes nothing again.
+///
+/// Kills: a reprocess of a whole report, which writes iteration 0 again, or which counts the
+/// report's warnings twice.
+#[tokio::test]
+async fn a_restart_after_the_report_is_whole_writes_nothing_again() {
+    let lab = Lab::new("whole-restart").await;
+    let job = lab.restart_job(Some(Model::PERCENTAGE));
+    let mut runner = lab.runner("Runner").await;
+
+    lab.run_until_stopped(&mut runner, Stop::AfterProcessing)
+        .await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    let written = (lab.report_benchmarks(job), lab.results(job));
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!((lab.report_benchmarks(job), lab.results(job)), written);
+}
+
+/// A server that stops after a job's last execution, before the job is `Completed`, completes and
+/// processes the job at its next start.
+#[tokio::test]
+async fn a_restart_after_the_last_execution_processes_the_job() {
+    let first = Lab::first_try("last-execution-first", None).await;
+    let lab = Lab::new("last-execution").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+
+    lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+        .await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job), first);
+}
+
+/// The last write of a job's results, which makes its report whole, commits the parse, the
+/// warnings, and the job's duration together: when it fails, none of them stays, so the next
+/// start counts each warning once.
+///
+/// Kills: a job's duration written in a transaction of its own after the warnings.
+#[tokio::test]
+async fn a_failed_last_write_keeps_none_of_the_processing() {
+    let lab = Lab::new("last-write").await;
+    let job = lab.job(
+        Job::plus()
+            .iterations(1)
+            .file_paths(&["/output/a.json", "/output/b.json"]),
+    );
+    let mut runner = lab.runner("Runner").await;
+    let execution = runner.claim().await;
+    runner.running().await;
+
+    lab.fail_job_duration_inserts(true);
+    lab.stop_at(Stop::AfterProcessing, true);
+    runner
+        .send_only(RunnerMessage::Completed {
+            job: execution.uuid,
+            results: vec![files(&[
+                ("/output/a.json", bmf_text(1.0)),
+                ("/output/b.json", bmf_text(2.0)),
+            ])],
+        })
+        .await;
+    runner.closed().await;
+    lab.stop_at(Stop::AfterProcessing, false);
+    lab.fail_job_duration_inserts(false);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    assert_eq!(lab.warnings(job), 0, "the failed write kept no warning");
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    let results = lab.results(job);
+    assert_eq!(results.values, vec![(0, 2.0)]);
+    assert_eq!(
+        results.warnings,
+        vec![(
+            ReportWarningResource::Metric,
+            ReportWarningAction::Ignore,
+            1
+        )],
+        "the later file's value replaced the earlier one's once"
+    );
+    assert!(results.job_duration.is_some(), "the report is whole");
+    assert_eq!(results.parse.1, Some(ParseOutcome::Parsed));
+}
+
+/// A restart after a job is `Processed` processes nothing again.
+///
+/// Kills: a startup that processes a finished job again, or clears its results.
+#[tokio::test]
+async fn a_restart_after_processed_processes_nothing() {
+    let lab = Lab::new("processed-restart").await;
+    let job = lab.restart_job(Some(Model::PERCENTAGE));
+    let mut runner = lab.runner("Runner").await;
+    for value in RESTART_VALUES {
+        run_restart(&mut runner, value).await;
+    }
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    let written = (lab.report_benchmarks(job), lab.results(job));
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!((lab.report_benchmarks(job), lab.results(job)), written);
+}
+
+/// Startup recovery leaves a `Completed` job alone while another task of the server processes
+/// it, and processes it whole once that task lets it go.
+///
+/// Kills: a recovery that processes a job beside the task that completed it, so each clears what
+/// the other wrote.
+#[tokio::test]
+async fn recovery_leaves_a_job_another_task_processes() {
+    let (lab, job) = Lab::stopped_mid_results("claimed", None).await;
+    let written = lab.report_benchmarks(job);
+    let claim = lab
+        .server
+        .context()
+        .processing_jobs
+        .claim(lab.job_id(job))
+        .expect("no task processes the job");
+
+    lab.restart().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    assert_eq!(
+        lab.report_benchmarks(job),
+        written,
+        "recovery wrote nothing"
+    );
+    drop(claim);
+    lab.restart().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// A restart that finds a report half written and the job's output lost, with no execution's
+/// output to rebuild it from, fails the job with none of its results.
+///
+/// Kills: a job failed for lost output that keeps the iterations an earlier try wrote.
+#[tokio::test]
+async fn a_restart_with_the_output_lost_fails_without_partial_results() {
+    let (lab, job) = Lab::stopped_mid_results("output-lost", None).await;
+    lab.remove_stored(JOB_OUTPUTS);
+    lab.corrupt_stored(EXECUTION_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    assert_eq!(lab.results(job).values, Vec::new(), "no partial results");
+}
+
+/// A restart that finds a report half written and the job's stored output unreadable rebuilds the
+/// output from its executions and processes the job whole.
+///
+/// Kills: a job with executions sent to `Unknown`, whose execution at iteration 0 collides with
+/// the job's own, so the job stays `Completed` at every start.
+#[tokio::test]
+async fn a_restart_with_unreadable_output_rebuilds_it() {
+    let (lab, job) = Lab::stopped_mid_results("output-unreadable", None).await;
+    lab.corrupt_stored(JOB_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// A restart that finds a whole report moves its job to `Processed`, whatever became of the job's
+/// output and its executions' outputs.
+///
+/// Kills: a whole report's job left `Completed` or failed because no output can be read.
+#[tokio::test]
+async fn a_whole_report_with_unreadable_output_is_processed() {
+    let lab = Lab::new("whole-unreadable").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::AfterProcessing)
+        .await;
+    let written = (lab.report_benchmarks(job), lab.results(job));
+    lab.corrupt_stored(JOB_OUTPUTS);
+    lab.corrupt_stored(EXECUTION_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!((lab.report_benchmarks(job), lab.results(job)), written);
+}
+
+/// A clear of an earlier try that keeps failing leaves the job `Completed` with the report as it
+/// found it, and the next start clears it and processes the job whole.
+///
+/// Kills: a failed clear that fails the job with the earlier try's results.
+#[tokio::test]
+async fn a_clear_that_keeps_failing_leaves_the_job_completed() {
+    let (lab, job) = Lab::stopped_mid_results("clear-fails", None).await;
+    lab.fail_result_deletes(true);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0)]);
+    lab.fail_result_deletes(false);
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// When processing fails and the clear of what it wrote keeps failing, the job stays `Completed`,
+/// and the next start clears it and fails it with none of its results.
+///
+/// Kills: a job failed with the iterations its failed processing wrote.
+#[tokio::test]
+async fn a_failed_clear_after_a_failure_leaves_the_job_completed() {
+    let lab = Lab::new("failure-clear-fails").await;
+    let job = lab.restart_job(Some(Model::REFUSES_ITERATION_1));
+    let mut runner = lab.runner("Runner").await;
+    lab.fail_result_deletes(true);
+    for value in RESTART_VALUES {
+        run_restart(&mut runner, value).await;
+    }
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0)]);
+    lab.fail_result_deletes(false);
+    let lab = lab.reboot().await;
+    lab.assert_failed_without_results(job).await;
+}
+
+/// A failed job's error is recorded with its `Failed` status, so a restart before its output is
+/// stored keeps it, and the job's reader reads it.
+///
+/// Kills: an error that only the stored output holds.
+#[tokio::test]
+async fn a_failed_jobs_error_survives_a_restart_before_its_output() {
+    const ERROR: &str = "Benchmark exited with non-zero exit code: 1";
+    let lab = Lab::new("error-restart").await;
+    let job = lab.job(Job::plus().iterations(1));
+    let mut runner = lab.runner("Runner").await;
+    let execution = runner.claim().await;
+    runner.running().await;
+    runner
+        .resend(RunnerMessage::Failed {
+            job: execution.uuid,
+            results: vec![exit(1)],
+            error: ERROR.to_owned(),
+        })
+        .await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    lab.remove_stored(JOB_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    let output = lab.read_job(job).await.output;
+    assert_eq!(
+        output.and_then(|output| output.error).as_deref(),
+        Some(ERROR)
+    );
+}
+
+/// A job whose earlier try stored a results error and that a restart then processes whole holds
+/// no error, in its stored output or for its reader.
+///
+/// Kills: a stale error that outlives the success.
+#[tokio::test]
+async fn a_later_success_clears_a_stale_error() {
+    let (lab, job) = Lab::stopped_mid_results("stale-error", None).await;
+    let mut stale = lab.output(job).await.expect("the job's output is stored");
+    stale.error = Some("Unclaimed organization has exceeded the daily rate limit".to_owned());
+    lab.server
+        .context()
+        .oci_storage()
+        .job_output()
+        .put(lab.project_uuid, job, &stale)
+        .await
+        .expect("Failed to store the stale error");
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    let stored = lab.output(job).await.expect("the job's output is stored");
+    assert_eq!(stored.error, None, "the stored output");
+    let read = lab.read_job(job).await.output;
+    assert_eq!(read.and_then(|output| output.error), None, "the reader");
+}
+
+/// A job that recovery processes is left alone by the task that completes it at the same time,
+/// and recovery then processes it whole.
+///
+/// Kills: a completion that processes a job beside recovery.
+#[tokio::test]
+async fn a_completion_leaves_a_job_recovery_processes() {
+    let lab = Lab::new("completion-claimed").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    let (last, runs) = RESTART_VALUES
+        .split_last()
+        .expect("A restart test runs its job");
+    for value in runs {
+        run_restart(&mut runner, *value).await;
+    }
+    let claim = lab
+        .server
+        .context()
+        .processing_jobs
+        .claim(lab.job_id(job))
+        .expect("no task processes the job");
+
+    run_restart(&mut runner, *last).await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    assert_eq!(
+        lab.report_benchmarks(job),
+        Vec::<i32>::new(),
+        "the completion wrote nothing"
+    );
+    drop(claim);
+    lab.restart().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+}
+
+/// A try that fails before it parses, after an earlier try recorded a parse, leaves the report
+/// with no parse, as its submit left it.
+///
+/// Kills: a clear that keeps the parse an earlier try recorded.
+#[tokio::test]
+async fn a_retry_that_fails_before_parsing_keeps_no_earlier_parse() {
+    let (lab, job) = Lab::stopped_mid_results("earlier-parse", None).await;
+    lab.set_parse(job, (Some(Adapter::Json), Some(ParseOutcome::Parsed)));
+    // A private project with no plan is refused before its results are parsed.
+    lab.make_private();
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    let results = lab.results(job);
+    assert_eq!(results.values, Vec::new());
+    assert_eq!(results.parse, (None, None));
+}
+
+/// Recovery leaves a job that has its outcome since the startup read it, here failed when the
+/// other job of the lab was processed.
+///
+/// Kills: a recovery that processes a job no longer `Completed`, so a `Failed` job gets results.
+#[tokio::test]
+async fn recovery_leaves_a_job_that_changed_since_its_startup_read() {
+    let lab = Lab::new("changed-since-read").await;
+    let jobs = [lab.completed_job(1.0).await, lab.completed_job(2.0).await];
+    let ids = jobs.map(|job| lab.job_id(job));
+    lab.fail_the_other_once_one_is_processed(ids);
+
+    let lab = lab.reboot().await;
+
+    let outcomes = jobs.map(|job| {
+        (
+            get_status(&lab.server, job),
+            lab.report_benchmarks(job).len(),
+        )
+    });
+    let mut sorted = outcomes;
+    sorted.sort_by_key(|(status, _)| *status == JobStatus::Failed);
+    assert_eq!(
+        sorted,
+        [(JobStatus::Processed, 1), (JobStatus::Failed, 0)],
+        "{outcomes:?}"
+    );
+}
+
+/// A job whose results are refused records the refusal with its `Failed` status, so a restart
+/// before its output is stored keeps it, and the job's reader reads it.
+///
+/// Kills: a results error that only the stored output holds.
+#[tokio::test]
+async fn a_results_error_survives_a_restart_before_its_output() {
+    let lab = Lab::new("results-error-restart").await;
+    let job = lab.restart_job(Some(Model::REFUSES_ITERATION_1));
+    let mut runner = lab.runner("Runner").await;
+    for value in RESTART_VALUES {
+        run_restart(&mut runner, value).await;
+    }
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    lab.remove_stored(JOB_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    let error = lab
+        .read_job(job)
+        .await
+        .output
+        .and_then(|output| output.error);
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("Invalid Boundary")),
+        "{error:?}"
+    );
+}
+
+/// A whole report's job whose stored output keeps an error an earlier try left shows no error once
+/// it is `Processed`.
+///
+/// Kills: a reader that shows a stored error for a job that did not fail.
+#[tokio::test]
+async fn a_whole_reports_job_shows_no_stale_error() {
+    let lab = Lab::new("stale-whole").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::AfterProcessing)
+        .await;
+    lab.store_stale_error(job).await;
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    let read = lab.read_job(job).await.output;
+    assert_eq!(read.and_then(|output| output.error), None);
+}
+
+/// A job whose stale error stays in its stored output, because the store of its cleaned output
+/// fails, shows no error once it is `Processed`.
+///
+/// Kills: a reader that shows a stored error for a job that did not fail.
+#[tokio::test]
+async fn a_failed_clean_up_shows_no_stale_error() {
+    let (lab, job) = Lab::stopped_mid_results("stale-clean-up", None).await;
+    lab.store_stale_error(job).await;
+    lab.set_stored_mode(JOB_OUTPUTS, READ_ONLY);
+
+    let lab = lab.reboot().await;
+
+    lab.set_stored_mode(JOB_OUTPUTS, WRITABLE);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    let stored = lab.output(job).await.and_then(|output| output.error);
+    assert!(stored.is_some(), "the store of the cleaned output failed");
+    let read = lab.read_job(job).await.output;
+    assert_eq!(read.and_then(|output| output.error), None);
+}
+
+/// A clear of an earlier try that fails once is tried again in the same start, and the job is
+/// processed whole.
+///
+/// Kills: a clear tried once, which leaves the job for the next start.
+#[tokio::test]
+async fn a_clear_that_fails_once_is_tried_again() {
+    let (lab, job) = Lab::stopped_mid_results("clear-fails-once", None).await;
+    lab.fail_the_first_result_delete();
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// Recovery stores the output it rebuilds from a job's executions, so the job's reader reads it.
+///
+/// Kills: a rebuilt output that only processing sees.
+#[tokio::test]
+async fn a_rebuilt_output_is_stored_for_the_reader() {
+    let (lab, job) = Lab::stopped_mid_results("rebuilt-stored", None).await;
+    lab.remove_stored(JOB_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    let read = lab.read_job(job).await.output;
+    assert_eq!(read.map(|output| output.results.len()), Some(3));
+}
+
+/// A store that cannot be read at recovery leaves the job `Completed` with its report as found,
+/// and the next start processes it whole.
+///
+/// Kills: a job failed for good by a store that could not be read for a moment.
+#[tokio::test]
+async fn a_store_that_cannot_be_read_leaves_the_job_completed() {
+    let (lab, job) = Lab::stopped_mid_results("store-unreadable", None).await;
+    lab.set_stored_mode(JOB_OUTPUTS, NO_ACCESS);
+    lab.set_stored_mode(EXECUTION_OUTPUTS, NO_ACCESS);
+
+    let lab = lab.reboot().await;
+
+    lab.set_stored_mode(JOB_OUTPUTS, WRITABLE);
+    lab.set_stored_mode(EXECUTION_OUTPUTS, WRITABLE);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0)]);
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// A stored output the store cannot read, with an execution's output missing, leaves the job
+/// `Completed`: only a missing or unparsable stored output counts as lost.
+///
+/// Kills: a store that could not be read counted as a lost output.
+#[tokio::test]
+async fn an_unreadable_store_with_a_missing_execution_leaves_the_job_completed() {
+    let (lab, job) = Lab::stopped_mid_results("store-unreadable-missing", None).await;
+    lab.set_stored_mode(JOB_OUTPUTS, NO_ACCESS);
+    lab.remove_stored(EXECUTION_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    lab.set_stored_mode(JOB_OUTPUTS, WRITABLE);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0)]);
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// A missing stored output with an execution's output the store cannot read leaves the job
+/// `Completed`, and the next start rebuilds and processes it.
+///
+/// Kills: every rebuild error counted as a lost output.
+#[tokio::test]
+async fn an_unreadable_execution_output_leaves_the_job_completed() {
+    let (lab, job) = Lab::stopped_mid_results("execution-unreadable", None).await;
+    lab.remove_stored(JOB_OUTPUTS);
+    lab.set_stored_mode(EXECUTION_OUTPUTS, NO_ACCESS);
+
+    let lab = lab.reboot().await;
+
+    lab.set_stored_mode(EXECUTION_OUTPUTS, WRITABLE);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0)]);
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// An unparsable stored output with every execution's output missing fails the job with none of
+/// its results.
+///
+/// Kills: an unparsable output, or a missing execution output, counted as one a later start reads.
+#[tokio::test]
+async fn an_unparsable_output_with_no_execution_output_fails_the_job() {
+    let (lab, job) = Lab::stopped_mid_results("unparsable-missing", None).await;
+    lab.corrupt_stored(JOB_OUTPUTS);
+    lab.remove_stored(EXECUTION_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    assert_eq!(lab.results(job).values, Vec::new());
+}
+
+/// A rebuild that cannot read the job's executions leaves the job `Completed`, and the next start
+/// rebuilds and processes it.
+///
+/// Kills: a database error in the rebuild counted as a lost output.
+#[tokio::test]
+async fn a_database_error_in_the_rebuild_leaves_the_job_completed() {
+    let (lab, job) = Lab::stopped_mid_results("rebuild-database", None).await;
+    lab.remove_stored(JOB_OUTPUTS);
+    lab.hide_executions(true);
+
+    let lab = lab.reboot().await;
+
+    lab.hide_executions(false);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0)]);
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// A start that finds a job past its last execution while the store cannot read any of its
+/// outputs completes the job unprocessed and leaves it `Completed`, and the next start processes it.
+///
+/// Kills: a startup that fails a job for a store that could not be read for a moment.
+#[tokio::test]
+async fn a_store_that_cannot_be_read_at_startup_leaves_the_job_completed() {
+    let lab = Lab::new("startup-unreadable").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+        .await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+    lab.set_stored_mode(JOB_OUTPUTS, NO_ACCESS);
+    lab.set_stored_mode(EXECUTION_OUTPUTS, NO_ACCESS);
+
+    let lab = lab.reboot().await;
+
+    lab.set_stored_mode(JOB_OUTPUTS, WRITABLE);
+    lab.set_stored_mode(EXECUTION_OUTPUTS, WRITABLE);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    assert_eq!(lab.results(job).values, Vec::new());
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// A Free job that a start leaves for a later one, because the store could not read its outputs,
+/// holds no slot of its organization: the organization's next job is sent at once.
+///
+/// Kills: a deferred job left `Running`, which holds its organization until the next start.
+#[tokio::test]
+async fn a_deferred_free_job_holds_no_slot() {
+    let lab = Lab::new("deferred-free").await;
+    let job = lab.job(Job::free().iterations(3).file_paths(&RESTART_FILES));
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+        .await;
+    lab.set_stored_mode(JOB_OUTPUTS, NO_ACCESS);
+    lab.set_stored_mode(EXECUTION_OUTPUTS, NO_ACCESS);
+
+    let lab = lab.reboot().await;
+
+    lab.set_stored_mode(JOB_OUTPUTS, WRITABLE);
+    lab.set_stored_mode(EXECUTION_OUTPUTS, WRITABLE);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    let next = lab.job(Job::free());
+    let mut runner = lab.runner("Runner 2").await;
+    let claimed = runner.poll().await;
+    assert!(claimed.is_some(), "the organization's next job is sent");
+    assert_eq!(get_status(&lab.server, next), JobStatus::Claimed);
+}
+
+/// A start that finds a job past its last execution, whose executions' outputs the store cannot
+/// read but whose own stored output it can, processes the job in that start.
+///
+/// Kills: a start that recovers `Completed` jobs before it settles the jobs past their last
+/// execution, so a job completed for recovery waits for the next start.
+#[tokio::test]
+async fn a_start_processes_a_job_from_its_own_stored_output() {
+    let lab = Lab::new("startup-stored").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+        .await;
+    lab.set_stored_mode(EXECUTION_OUTPUTS, NO_ACCESS);
+
+    let lab = lab.reboot().await;
+
+    lab.set_stored_mode(EXECUTION_OUTPUTS, WRITABLE);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// A start that finds an execution's output missing processes the job from its own stored output,
+/// which holds every result.
+///
+/// Kills: a start that assembles from the executions while the job's stored output can be read.
+#[tokio::test]
+async fn a_stored_output_at_startup_outlives_a_missing_execution_output() {
+    let lab = Lab::new("startup-missing").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+        .await;
+    lab.remove_stored(EXECUTION_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// A start that finds an execution's output unparsable processes the job from its own stored
+/// output.
+///
+/// Kills: a start that assembles from the executions while the job's stored output can be read.
+#[tokio::test]
+async fn a_stored_output_at_startup_outlives_an_unparsable_execution_output() {
+    let lab = Lab::new("startup-unparsable").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+        .await;
+    lab.corrupt_stored(EXECUTION_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// A start that finds an execution's output missing, with no stored output of the job's own, fails
+/// the job, and its reader reads why.
+///
+/// Kills: a missing execution output counted as one a later start reads.
+#[tokio::test]
+async fn a_missing_execution_output_without_a_stored_output_fails_the_job() {
+    let lab = Lab::new("startup-missing-bare").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+        .await;
+    lab.remove_stored(JOB_OUTPUTS);
+    lab.remove_stored(EXECUTION_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    lab.assert_failed_for(job, "is missing").await;
+}
+
+/// A start that finds an execution's output unparsable, with no stored output of the job's own,
+/// fails the job, and its reader reads why.
+///
+/// Kills: an unparsable execution output counted as one a later start reads.
+#[tokio::test]
+async fn an_unparsable_execution_output_without_a_stored_output_fails_the_job() {
+    let lab = Lab::new("startup-unparsable-bare").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+        .await;
+    lab.remove_stored(JOB_OUTPUTS);
+    lab.corrupt_stored(EXECUTION_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    lab.assert_failed_for(job, "Failed to read the output of iteration")
+        .await;
+}
+
+/// A job a start leaves `Completed`, whose execution output a later start finds lost, fails with
+/// none of its results, and its reader reads why.
+///
+/// Kills: a job failed for a lost output with no error.
+#[tokio::test]
+async fn a_deferred_job_whose_output_is_lost_fails_with_its_error() {
+    let lab = Lab::new("deferred-lost").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+        .await;
+    lab.remove_stored(JOB_OUTPUTS);
+    lab.set_stored_mode(EXECUTION_OUTPUTS, NO_ACCESS);
+    let lab = lab.reboot().await;
+    lab.set_stored_mode(EXECUTION_OUTPUTS, WRITABLE);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    lab.remove_stored(EXECUTION_OUTPUTS);
+
+    let lab = lab.reboot().await;
+
+    lab.assert_failed_for(job, "is missing").await;
+    assert_eq!(lab.results(job).values, Vec::new());
+}
+
+/// A live completion whose earlier executions' outputs the store cannot read fails the job, as
+/// before: only a start defers.
+///
+/// Kills: a live completion that defers.
+#[tokio::test]
+async fn a_live_completion_with_an_unreadable_store_fails_the_job() {
+    let lab = Lab::new("live-unreadable").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    let (last, runs) = RESTART_VALUES
+        .split_last()
+        .expect("A restart test runs its job");
+    for value in runs {
+        run_restart(&mut runner, *value).await;
+    }
+    lab.set_stored_mode(EXECUTION_OUTPUTS, NO_ACCESS);
+
+    run_restart(&mut runner, *last).await;
+
+    lab.set_stored_mode(EXECUTION_OUTPUTS, WRITABLE);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+}
+
+/// A stored file's mode, and its directory's: the file cannot be read.
+const NO_ACCESS: (u32, u32) = (0o000, 0o755);
+
+/// A stored file's mode, and its directory's: read only.
+const READ_ONLY: (u32, u32) = (0o444, 0o555);
+
+/// A stored file's mode, and its directory's: as the store writes them.
+const WRITABLE: (u32, u32) = (0o644, 0o755);
+
+/// Where the lab stores each job's output.
+const JOB_OUTPUTS: &str = "output/v0/jobs";
+
+/// Where the lab stores each execution's output.
+const EXECUTION_OUTPUTS: &str = "output/v0/executions";
+
+/// The value of each of a restart test's 3 runs. The 3rd is far from the first 2, so a baseline
+/// that counts a value twice moves its limit.
+const RESTART_VALUES: [f64; 3] = [1.0, 2.0, 4.0];
+
+/// The 2 files each run of a restart test writes. Both report `bench`, so the later file's value is
+/// stored, and each run adds 1 replaced value to the warnings its processing writes.
+const RESTART_FILES: [&str; 2] = ["/output/a.json", "/output/b.json"];
+
+/// The value the earlier file of each run reports, which the later file replaces.
+const RESTART_REPLACED: f64 = 100.0;
+
+/// A run of a restart test that reports `value`.
+fn restart_run(value: f64) -> JsonIterationOutput {
+    files(&[
+        ("/output/a.json", bmf_text(RESTART_REPLACED)),
+        ("/output/b.json", bmf_text(value)),
+    ])
+}
+
+/// Run the next execution of a restart test's job, which reports `value`.
+async fn run_restart(runner: &mut FakeRunner, value: f64) {
+    let execution = runner.claim().await;
+    runner.running().await;
+    let ack = runner
+        .send(RunnerMessage::Completed {
+            job: execution.uuid,
+            results: vec![restart_run(value)],
+        })
+        .await;
+    assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
+}
+
+/// The threshold model a restart test gives its job's branch.
+#[derive(Clone, Copy)]
+struct Model {
+    test: ModelTest,
+    min_sample_size: Option<i64>,
+    upper_boundary: f64,
+}
+
+impl Model {
+    /// A limit 10% above the mean of the history, so each run above its baseline alerts.
+    const PERCENTAGE: Self = Self {
+        test: ModelTest::Percentage,
+        min_sample_size: None,
+        upper_boundary: 0.1,
+    };
+
+    /// A z-score whose boundary is no percentile. Iteration 0 has no history, so it detects
+    /// nothing, and iteration 1's detection refuses it.
+    const REFUSES_ITERATION_1: Self = Self {
+        test: ModelTest::ZScore,
+        min_sample_size: Some(1),
+        upper_boundary: 2.0,
+    };
+}
+
+/// Where a restart test stops its server: the job's status change that fails, as a server that
+/// stops there leaves the job.
+#[derive(Clone, Copy)]
+enum Stop {
+    /// After the job's last execution, before the job is `Completed`.
+    BeforeCompleted,
+    /// After the job's results are processed, before the job is `Processed` or `Failed`.
+    AfterProcessing,
+}
+
+/// A stored boundary, as its metric's iteration, its baseline, and its limits.
+type StoredBoundary = (i32, Option<f64>, Option<f64>, Option<f64>);
+
+/// What a job's report holds once its results are processed.
+#[derive(Debug, PartialEq)]
+struct StoredResults {
+    /// Each stored value, as its iteration and value.
+    values: Vec<(i32, f64)>,
+    boundaries: Vec<StoredBoundary>,
+    /// Each alert, as its metric's iteration, whether it is the upper limit, and its status.
+    alerts: Vec<(i32, bool, i32)>,
+    metric_count: Option<i32>,
+    warnings: Vec<(ReportWarningResource, ReportWarningAction, i32)>,
+    parse: (Option<Adapter>, Option<ParseOutcome>),
+    job_duration: Option<i32>,
+}
+
+// =============================================================================
 // Harness
 // =============================================================================
 
@@ -1258,6 +2246,7 @@ impl ExecutionState {
 struct Lab {
     server: TestServer,
     time: Arc<AtomicI64>,
+    heartbeat_timeout: Option<std::time::Duration>,
     admin: TestUser,
     label: String,
     project_uuid: bencher_json::ProjectUuid,
@@ -1358,18 +2347,7 @@ impl Lab {
         heartbeat_timeout: Option<std::time::Duration>,
     ) -> Self {
         let time = Arc::new(AtomicI64::new(DateTime::TEST.timestamp()));
-        let time_ref = time.clone();
-        let clock = bencher_json::Clock::Custom(Arc::new(move || {
-            DateTime::try_from(time_ref.load(Ordering::Relaxed)).unwrap_or(DateTime::TEST)
-        }));
-        let server = TestServer::new_with_options(TestServerOptions {
-            upload_timeout: Some(3600),
-            max_body_size: Some(1024 * 1024),
-            clock: Some(clock),
-            heartbeat_timeout,
-            ..TestServerOptions::default()
-        })
-        .await;
+        let server = TestServer::new_with_options(server_options(&time, heartbeat_timeout)).await;
         let admin = server
             .signup("Admin", &format!("dispatch-{label}@example.com"))
             .await;
@@ -1385,6 +2363,7 @@ impl Lab {
         Self {
             server,
             time,
+            heartbeat_timeout,
             admin,
             label: label.to_owned(),
             project_uuid: project.uuid,
@@ -1498,10 +2477,44 @@ impl Lab {
         }
     }
 
-    /// What a server restart runs: the job recovery at startup.
+    /// What a server restart runs, the job recovery at startup, in this same process, for a test
+    /// that holds something of the process across it.
     async fn restart(&self) {
         let log = slog::Logger::root(slog::Discard, slog::o!());
         spawn_job_recovery(&log, self.server.context()).await;
+    }
+
+    /// Stop the server and start another on its database, as the API's own restart does, then run
+    /// the job recovery its start runs. Nothing of the old process, its claims or its tasks,
+    /// carries over.
+    async fn reboot(self) -> Self {
+        let Self {
+            server,
+            time,
+            heartbeat_timeout,
+            admin,
+            label,
+            project_uuid,
+            project_id,
+            spec_id,
+            report_id,
+        } = self;
+        let server = server
+            .restart(server_options(&time, heartbeat_timeout))
+            .await;
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+        spawn_job_recovery(&log, server.context()).await;
+        Self {
+            server,
+            time,
+            heartbeat_timeout,
+            admin,
+            label,
+            project_uuid,
+            project_id,
+            spec_id,
+            report_id,
+        }
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
@@ -1559,7 +2572,7 @@ impl Lab {
             .expect("Failed to count the report's warnings")
     }
 
-    async fn output(&self, job: JobUuid) -> Option<bencher_json::runner::JsonJobOutput> {
+    async fn output(&self, job: JobUuid) -> Option<JsonJobOutput> {
         self.server
             .context()
             .oci_storage()
@@ -1703,6 +2716,627 @@ impl Lab {
         diesel::sql_query(sql)
             .execute(&mut self.server.db_conn())
             .expect("Failed to toggle the trigger");
+    }
+
+    /// What a restart test's job writes on a first try, with no restart.
+    async fn first_try(label: &str, model: Option<Model>) -> StoredResults {
+        let lab = Self::new(label).await;
+        let job = lab.restart_job(model);
+        let mut runner = lab.runner("Runner").await;
+        for value in RESTART_VALUES {
+            run_restart(&mut runner, value).await;
+        }
+        assert_eq!(
+            get_status(&lab.server, job),
+            JobStatus::Processed,
+            "a first try processes the job"
+        );
+        lab.results(job)
+    }
+
+    /// A restart test's job whose server stopped once its results' first 2 iterations were
+    /// written: it is `Completed` with its output stored, and its report holds iterations 0 and
+    /// 1 and nothing else of its results.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn stopped_mid_results(label: &str, model: Option<Model>) -> (Self, JobUuid) {
+        let lab = Self::new(label).await;
+        let job = lab.restart_job(model);
+        let mut runner = lab.runner("Runner").await;
+        lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+            .await;
+        set_job_status(&lab.server, job, JobStatus::Completed);
+        let (_, written) = RESTART_VALUES
+            .split_last()
+            .expect("A restart test runs its job");
+        lab.write_iterations(job, written).await;
+        (lab, job)
+    }
+
+    /// A job of 3 runs of [`RESTART_FILES`] whose report holds a warning from its submit, with
+    /// `model` as its branch's threshold for `latency`, if any.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn restart_job(&self, model: Option<Model>) -> JobUuid {
+        let job = self.job(Job::plus().iterations(3).file_paths(&RESTART_FILES));
+        let report_id = self.job_report(job);
+        let mut conn = self.server.db_conn();
+        diesel::insert_into(schema::report_warning::table)
+            .values((
+                schema::report_warning::report_id.eq(report_id),
+                schema::report_warning::resource.eq(ReportWarningResource::Measure),
+                schema::report_warning::action.eq(ReportWarningAction::Ignore),
+                schema::report_warning::count.eq(1),
+            ))
+            .execute(&mut conn)
+            .expect("Failed to insert the submit's warning");
+        let Some(model) = model else {
+            return job;
+        };
+        let (head_id, version_id, branch_id, testbed_id): (i32, i32, i32, i32) =
+            schema::report::table
+                .inner_join(schema::head::table)
+                .filter(schema::report::id.eq(report_id))
+                .select((
+                    schema::report::head_id,
+                    schema::report::version_id,
+                    schema::head::branch_id,
+                    schema::report::testbed_id,
+                ))
+                .first(&mut conn)
+                .expect("Failed to get the report's branch");
+        // The detector reads a branch's history through the versions of its head.
+        diesel::insert_into(schema::head_version::table)
+            .values((
+                schema::head_version::head_id.eq(head_id),
+                schema::head_version::version_id.eq(version_id),
+            ))
+            .execute(&mut conn)
+            .expect("Failed to put the report's version on its head");
+        let measure_uuid = MeasureUuid::new();
+        diesel::insert_into(schema::measure::table)
+            .values((
+                schema::measure::uuid.eq(measure_uuid),
+                schema::measure::project_id.eq(self.project_id),
+                schema::measure::name.eq("latency"),
+                schema::measure::slug.eq("latency"),
+                schema::measure::units.eq("ns"),
+                schema::measure::created.eq(DateTime::TEST),
+                schema::measure::modified.eq(DateTime::TEST),
+            ))
+            .execute(&mut conn)
+            .expect("Failed to insert the measure");
+        let measure_id: i32 = schema::measure::table
+            .filter(schema::measure::uuid.eq(measure_uuid))
+            .select(schema::measure::id)
+            .first(&mut conn)
+            .expect("Failed to get the measure");
+        let threshold_uuid = ThresholdUuid::new();
+        diesel::insert_into(schema::threshold::table)
+            .values((
+                schema::threshold::uuid.eq(threshold_uuid),
+                schema::threshold::project_id.eq(self.project_id),
+                schema::threshold::branch_id.eq(branch_id),
+                schema::threshold::testbed_id.eq(testbed_id),
+                schema::threshold::measure_id.eq(measure_id),
+                schema::threshold::created.eq(DateTime::TEST),
+                schema::threshold::modified.eq(DateTime::TEST),
+            ))
+            .execute(&mut conn)
+            .expect("Failed to insert the threshold");
+        let threshold_id: i32 = schema::threshold::table
+            .filter(schema::threshold::uuid.eq(threshold_uuid))
+            .select(schema::threshold::id)
+            .first(&mut conn)
+            .expect("Failed to get the threshold");
+        let model_uuid = ModelUuid::new();
+        diesel::insert_into(schema::model::table)
+            .values((
+                schema::model::uuid.eq(model_uuid),
+                schema::model::threshold_id.eq(threshold_id),
+                schema::model::test.eq(model.test),
+                schema::model::min_sample_size.eq(model.min_sample_size),
+                schema::model::upper_boundary.eq(Some(model.upper_boundary)),
+                schema::model::created.eq(DateTime::TEST),
+            ))
+            .execute(&mut conn)
+            .expect("Failed to insert the model");
+        let model_id: i32 = schema::model::table
+            .filter(schema::model::uuid.eq(model_uuid))
+            .select(schema::model::id)
+            .first(&mut conn)
+            .expect("Failed to get the model");
+        diesel::update(schema::threshold::table.filter(schema::threshold::id.eq(threshold_id)))
+            .set(schema::threshold::model_id.eq(model_id))
+            .execute(&mut conn)
+            .expect("Failed to set the threshold's model");
+        job
+    }
+
+    /// Run each of the job's 3 executions while its status cannot change at `stop`, so the last
+    /// result fails and the server closes the channel, as a stop there leaves the job.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn run_until_stopped(&self, runner: &mut FakeRunner, stop: Stop) {
+        let (last, runs) = RESTART_VALUES
+            .split_last()
+            .expect("A restart test runs its job");
+        for value in runs {
+            run_restart(runner, *value).await;
+        }
+        let execution = runner.claim().await;
+        runner.running().await;
+        self.stop_at(stop, true);
+        runner
+            .send_only(RunnerMessage::Completed {
+                job: execution.uuid,
+                results: vec![restart_run(*last)],
+            })
+            .await;
+        runner.closed().await;
+        self.stop_at(stop, false);
+    }
+
+    /// Make every insert of a job's duration fail, or stop that.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn fail_job_duration_inserts(&self, fail: bool) {
+        let sql = if fail {
+            "CREATE TRIGGER fail_job_duration BEFORE INSERT ON job_duration_by_report
+                BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
+        } else {
+            "DROP TRIGGER fail_job_duration"
+        };
+        diesel::sql_query(sql)
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to toggle the trigger");
+    }
+
+    /// Make the job status change at `stop` fail, or stop that.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn stop_at(&self, stop: Stop, fail: bool) {
+        let sql = match (stop, fail) {
+            (Stop::BeforeCompleted, true) => {
+                "CREATE TRIGGER stop_at BEFORE UPDATE OF status ON job
+                    WHEN NEW.status = 3 AND OLD.status <> 3
+                    BEGIN SELECT RAISE(ABORT, 'stopped before the job completed'); END"
+            },
+            (Stop::AfterProcessing, true) => {
+                "CREATE TRIGGER stop_at BEFORE UPDATE OF status ON job
+                    WHEN OLD.status = 3 AND NEW.status <> 3
+                    BEGIN SELECT RAISE(ABORT, 'stopped after processing'); END"
+            },
+            (_, false) => "DROP TRIGGER stop_at",
+        };
+        diesel::sql_query(sql)
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to toggle the trigger");
+    }
+
+    /// Write `values` as the first iterations of the job's results, each in its own transaction,
+    /// as processing writes them before a stop.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn write_iterations(&self, job: JobUuid, values: &[f64]) {
+        let report_id = self.job_report(job);
+        let (report, branch_id, organization_id) = {
+            let mut conn = self.server.db_conn();
+            let report: QueryReport = schema::report::table
+                .filter(schema::report::id.eq(report_id))
+                .first(&mut conn)
+                .expect("Failed to get the report");
+            let branch_id: BranchId = schema::head::table
+                .filter(schema::head::id.eq(report.head_id))
+                .select(schema::head::branch_id)
+                .first(&mut conn)
+                .expect("Failed to get the report's branch");
+            let organization_id: OrganizationId = schema::project::table
+                .filter(schema::project::id.eq(self.project_id))
+                .select(schema::project::organization_id)
+                .first(&mut conn)
+                .expect("Failed to get the organization");
+            (report, branch_id, organization_id)
+        };
+        let earlier = bmf_text(RESTART_REPLACED);
+        let payloads: Vec<String> = values.iter().copied().map(bmf_text).collect();
+        let iterations: Vec<Vec<&str>> = payloads
+            .iter()
+            .map(|later| vec![earlier.as_str(), later.as_str()])
+            .collect();
+        let settings = JsonReportSettings {
+            adapter: Some(report.adapter),
+            ..JsonReportSettings::default()
+        };
+        let version = ReportBmfVersion::job(report.bmf_version, None);
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+        ReportResults::new(&report, branch_id, organization_id)
+            .process(
+                &log,
+                self.server.context(),
+                &iterations,
+                report.adapter,
+                settings,
+                version,
+                &mut ReportWarnings::default(),
+                &mut 0,
+            )
+            .await
+            .expect("Failed to write the iterations");
+    }
+
+    /// The job is `Failed` with its refusal recorded, and its report holds none of its results.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn assert_failed_without_results(&self, job: JobUuid) {
+        assert_eq!(
+            get_status(&self.server, job),
+            JobStatus::Failed,
+            "the job fails"
+        );
+        let error = self
+            .output(job)
+            .await
+            .expect("the job's output is stored")
+            .error
+            .expect("the job's error");
+        assert!(error.starts_with("Invalid Boundary"), "{error}");
+        let report_id = self.job_report(job);
+        let mut conn = self.server.db_conn();
+        let mut count = |table: &str| -> i64 {
+            #[derive(diesel::QueryableByName)]
+            struct Row {
+                #[diesel(sql_type = diesel::sql_types::BigInt)]
+                count: i64,
+            }
+            diesel::sql_query(format!(
+                "SELECT COUNT(*) AS count FROM {table} WHERE report_id = ?"
+            ))
+            .bind::<diesel::sql_types::Integer, _>(report_id)
+            .get_result::<Row>(&mut conn)
+            .expect("Failed to count the report's rows")
+            .count
+        };
+        let rows = [
+            "report_benchmark",
+            "metric_count_by_report",
+            "alert",
+            "job_duration_by_report",
+        ]
+        .map(|table| (table, count(table)));
+        assert_eq!(rows.map(|(_, count)| count), [0; 4], "{rows:?}");
+        let metrics: i64 = schema::metric::table
+            .count()
+            .get_result(&mut conn)
+            .expect("Failed to count the metrics");
+        let boundaries: i64 = schema::boundary::table
+            .count()
+            .get_result(&mut conn)
+            .expect("Failed to count the boundaries");
+        assert_eq!(
+            (metrics, boundaries),
+            (0, 0),
+            "the lab holds no other report"
+        );
+        drop(conn);
+        assert_eq!(
+            self.results(job).warnings,
+            vec![(
+                ReportWarningResource::Measure,
+                ReportWarningAction::Ignore,
+                1
+            )],
+            "only the submit's warning"
+        );
+    }
+
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn job_id(&self, job: JobUuid) -> JobId {
+        schema::job::table
+            .filter(schema::job::uuid.eq(job))
+            .select(schema::job::id)
+            .first(&mut self.server.db_conn())
+            .expect("Failed to get the job's ID")
+    }
+
+    /// The files the lab stores under `part` of its storage.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn stored_files(&self, part: &str) -> Vec<Utf8PathBuf> {
+        let root = Utf8Path::from_path(self.server.db_path())
+            .and_then(Utf8Path::parent)
+            .expect("The database has a UTF-8 directory")
+            .to_owned();
+        let mut files = Vec::new();
+        let mut dirs = vec![root];
+        while let Some(dir) = dirs.pop() {
+            for entry in dir.read_dir_utf8().expect("Failed to read a directory") {
+                let path = entry.expect("Failed to read an entry").into_path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.as_str().contains(part) {
+                    files.push(path);
+                }
+            }
+        }
+        assert_ne!(files, Vec::<Utf8PathBuf>::new(), "the lab stores {part}");
+        files
+    }
+
+    /// Remove every file the lab stores under `part`, as a store that never happened leaves it.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn remove_stored(&self, part: &str) {
+        for file in self.stored_files(part) {
+            std::fs::remove_file(file).expect("Failed to remove a stored file");
+        }
+    }
+
+    /// Make every file the lab stores under `part` unreadable as output.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn corrupt_stored(&self, part: &str) {
+        for file in self.stored_files(part) {
+            std::fs::write(file, b"not json").expect("Failed to corrupt a stored file");
+        }
+    }
+
+    /// The job as its reader reads it.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn read_job(&self, job: JobUuid) -> JsonJob {
+        let response = self
+            .server
+            .client
+            .get(
+                self.server
+                    .api_url(&format!("/v0/projects/{}/jobs/{job}", self.project_uuid)),
+            )
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&self.admin.token),
+            )
+            .send()
+            .await
+            .expect("Request failed");
+        assert!(response.status().is_success(), "{}", response.status());
+        response.json().await.expect("Failed to parse the job")
+    }
+
+    /// Make every delete of a report's results fail, or stop that.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn fail_result_deletes(&self, fail: bool) {
+        let sql = if fail {
+            "CREATE TRIGGER fail_result_delete BEFORE DELETE ON report_benchmark
+                BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
+        } else {
+            "DROP TRIGGER fail_result_delete"
+        };
+        diesel::sql_query(sql)
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to toggle the trigger");
+    }
+
+    /// Record a parse on the job's report, as an earlier try did.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn set_parse(&self, job: JobUuid, parse: (Option<Adapter>, Option<ParseOutcome>)) {
+        let (resolved_adapter, parse_outcome) = parse;
+        diesel::update(schema::report::table.filter(schema::report::id.eq(self.job_report(job))))
+            .set((
+                schema::report::resolved_adapter.eq(resolved_adapter),
+                schema::report::parse_outcome.eq(parse_outcome),
+            ))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to record the parse");
+    }
+
+    /// Make the lab's project private, which its organization has no plan for.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn make_private(&self) {
+        diesel::update(schema::project::table.filter(schema::project::id.eq(self.project_id)))
+            .set(schema::project::visibility.eq(Visibility::Private))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to make the project private");
+    }
+
+    /// A job of 1 run that reports `value`, `Completed` with its output stored, as a server that
+    /// stops before it processes the job leaves it.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn completed_job(&self, value: f64) -> JobUuid {
+        let job = self.job(Job::plus().iterations(1));
+        set_job_status(&self.server, job, JobStatus::Completed);
+        let output = JsonJobOutput {
+            results: vec![bmf(value)],
+            error: None,
+        };
+        self.server
+            .context()
+            .oci_storage()
+            .job_output()
+            .put(self.project_uuid, job, &output)
+            .await
+            .expect("Failed to store the job's output");
+        job
+    }
+
+    /// Fail whichever of the 2 jobs is still `Completed` once the other is `Processed`.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn fail_the_other_once_one_is_processed(&self, jobs: [JobId; 2]) {
+        let [first, second] = jobs.map(i32::from);
+        diesel::sql_query(format!(
+            "CREATE TRIGGER fail_the_other AFTER UPDATE OF status ON job
+                WHEN NEW.status = 4 AND NEW.id IN ({first}, {second})
+                BEGIN UPDATE job SET status = 5
+                    WHERE id IN ({first}, {second}) AND id != NEW.id AND status = 3; END"
+        ))
+        .execute(&mut self.server.db_conn())
+        .expect("Failed to create the trigger");
+    }
+
+    /// Store the job's output again with an error an earlier try left on it.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn store_stale_error(&self, job: JobUuid) {
+        let mut stale = self.output(job).await.expect("the job's output is stored");
+        stale.error = Some("Unclaimed organization has exceeded the daily rate limit".to_owned());
+        self.server
+            .context()
+            .oci_storage()
+            .job_output()
+            .put(self.project_uuid, job, &stale)
+            .await
+            .expect("Failed to store the stale error");
+    }
+
+    /// Set the mode of every file the lab stores under `part`, and of each one's directory.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn set_stored_mode(&self, part: &str, (file, dir): (u32, u32)) {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let files = self.stored_files(part);
+        let dirs: std::collections::BTreeSet<Utf8PathBuf> = files
+            .iter()
+            .filter_map(|path| path.parent().map(Utf8Path::to_owned))
+            .collect();
+        for path in files {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(file))
+                .expect("Failed to set a file's mode");
+        }
+        for path in dirs {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(dir))
+                .expect("Failed to set a directory's mode");
+        }
+    }
+
+    /// Make the first delete of a report's results fail, and every later one succeed.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn fail_the_first_result_delete(&self) {
+        // A `FAIL` keeps the changes its statement made before it, so the count of tries stays.
+        self.server
+            .db_conn()
+            .batch_execute(
+                "CREATE TABLE result_delete_try (id INTEGER PRIMARY KEY);
+                CREATE TRIGGER fail_the_first_result_delete BEFORE DELETE ON report_benchmark
+                BEGIN
+                    INSERT INTO result_delete_try (id) VALUES (NULL);
+                    SELECT RAISE(FAIL, 'injected failure')
+                        WHERE (SELECT COUNT(*) FROM result_delete_try) = 1;
+                END;",
+            )
+            .expect("Failed to create the trigger");
+    }
+
+    /// Hide the executions table, so every read of a job's executions fails, or show it again.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn hide_executions(&self, hide: bool) {
+        let sql = if hide {
+            "ALTER TABLE job_execution RENAME TO job_execution_hidden"
+        } else {
+            "ALTER TABLE job_execution_hidden RENAME TO job_execution"
+        };
+        self.server
+            .db_conn()
+            .batch_execute(sql)
+            .expect("Failed to rename the executions table");
+    }
+
+    /// The job is `Failed`, and its reader reads an error that holds `why`.
+    async fn assert_failed_for(&self, job: JobUuid, why: &str) {
+        let read = self.read_job(job).await;
+        assert_eq!(read.status, JobStatus::Failed, "the job fails");
+        let error = read.output.and_then(|output| output.error);
+        assert!(
+            error.as_deref().is_some_and(|error| error.contains(why)),
+            "{error:?}"
+        );
+    }
+
+    /// The IDs of the job's report's rows, in order.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn report_benchmarks(&self, job: JobUuid) -> Vec<i32> {
+        schema::report_benchmark::table
+            .filter(schema::report_benchmark::report_id.eq(self.job_report(job)))
+            .select(schema::report_benchmark::id)
+            .order(schema::report_benchmark::id)
+            .load(&mut self.server.db_conn())
+            .expect("Failed to load the report's rows")
+    }
+
+    /// What the job's report holds.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn results(&self, job: JobUuid) -> StoredResults {
+        let report_id = self.job_report(job);
+        let mut conn = self.server.db_conn();
+        let values = self.stored(job);
+        let boundaries = schema::boundary::table
+            .inner_join(schema::metric::table.inner_join(schema::report_benchmark::table))
+            .filter(schema::report_benchmark::report_id.eq(report_id))
+            .select((
+                schema::report_benchmark::iteration,
+                schema::boundary::baseline,
+                schema::boundary::lower_limit,
+                schema::boundary::upper_limit,
+            ))
+            .order(schema::report_benchmark::iteration)
+            .load(&mut conn)
+            .expect("Failed to load the boundaries");
+        let alerts = schema::alert::table
+            .inner_join(
+                schema::boundary::table
+                    .inner_join(schema::metric::table.inner_join(schema::report_benchmark::table)),
+            )
+            .filter(schema::alert::report_id.eq(report_id))
+            .select((
+                schema::report_benchmark::iteration,
+                schema::alert::boundary_limit,
+                schema::alert::status,
+            ))
+            .order(schema::report_benchmark::iteration)
+            .load(&mut conn)
+            .expect("Failed to load the alerts");
+        let metric_count = schema::metric_count_by_report::table
+            .filter(schema::metric_count_by_report::report_id.eq(report_id))
+            .select(schema::metric_count_by_report::metric_count)
+            .first(&mut conn)
+            .optional()
+            .expect("Failed to load the metric count");
+        let warnings = schema::report_warning::table
+            .filter(schema::report_warning::report_id.eq(report_id))
+            .select((
+                schema::report_warning::resource,
+                schema::report_warning::action,
+                schema::report_warning::count,
+            ))
+            .order((
+                schema::report_warning::resource,
+                schema::report_warning::action,
+            ))
+            .load(&mut conn)
+            .expect("Failed to load the warnings");
+        let parse = schema::report::table
+            .filter(schema::report::id.eq(report_id))
+            .select((
+                schema::report::resolved_adapter,
+                schema::report::parse_outcome,
+            ))
+            .first(&mut conn)
+            .expect("Failed to load the report's parse");
+        drop(conn);
+        StoredResults {
+            values,
+            boundaries,
+            alerts,
+            metric_count,
+            warnings,
+            parse,
+            job_duration: self.job_duration(job),
+        }
+    }
+}
+
+/// A lab server's options: its clock reads `time`.
+fn server_options(
+    time: &Arc<AtomicI64>,
+    heartbeat_timeout: Option<std::time::Duration>,
+) -> TestServerOptions {
+    let time = Arc::clone(time);
+    let clock = bencher_json::Clock::Custom(Arc::new(move || {
+        DateTime::try_from(time.load(Ordering::Relaxed)).unwrap_or(DateTime::TEST)
+    }));
+    TestServerOptions {
+        upload_timeout: Some(3600),
+        max_body_size: Some(1024 * 1024),
+        clock: Some(clock),
+        heartbeat_timeout,
+        ..TestServerOptions::default()
     }
 }
 

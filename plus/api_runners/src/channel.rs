@@ -27,8 +27,9 @@ use bencher_schema::{
         runner::{
             ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions, JobId, JobTimeout,
             QueryJob, QueryJobExecution, QueryRunner, QueryRunnerStatus, RunnerId, RunnerReport,
-            StatusChange, UpdateJob, UpdateJobExecution, end_job, end_job_now, execution_runs,
-            finish_failed_job, job_execution::is_in_progress, settle_job, sync_job_status,
+            StatusChange, UpdateJob, UpdateJobExecution, end_job, end_job_failed, end_job_now,
+            execution_runs, finish_failed_job, job_execution::is_in_progress, settle_job,
+            sync_job_status,
         },
         spec::QuerySpec,
     },
@@ -771,14 +772,14 @@ fn record_result(
     Ok(if updated == 0 {
         Recorded::Late
     } else if let Some(job_failure) = job_failure {
-        if end_job(conn, job.id, JobStatus::Failed, now)? {
-            let error = match job_failure {
-                JobFailure::Run(error) => error,
-                JobFailure::Unreadable(error) => {
-                    ParseRecord::FAILED.update(conn, job.report_id)?;
-                    error
-                },
-            };
+        let (error, unreadable) = match job_failure {
+            JobFailure::Run(error) => (error, false),
+            JobFailure::Unreadable(error) => (error, true),
+        };
+        if end_job_failed(conn, job.id, error.clone(), now)? {
+            if unreadable {
+                ParseRecord::FAILED.update(conn, job.report_id)?;
+            }
             Recorded::JobFailed(Box::new(JobExecutions::get(conn, job.id)?), error)
         } else {
             Recorded::JobEnded
@@ -952,7 +953,12 @@ async fn try_claim_job(
             };
             let JobExecutions { job, executions } = job_executions;
 
-            let execution = claim_execution(conn, &job, executions.len(), runner_key, budget, now)
+            // 1 transaction, so a restart never finds a `Pending` job with an execution in flight,
+            // which no heartbeat timeout ends.
+            let execution = conn
+                .immediate_transaction(|conn| {
+                    claim_execution(conn, &job, executions.len(), runner_key, budget, now)
+                })
                 .map_err(resource_conflict_err!(Job, job))?;
             let json_spec = QuerySpec::get(conn, job.spec_id).map(QuerySpec::into_json)?;
             break Some((job, execution, json_spec));
@@ -2313,6 +2319,7 @@ mod tests {
             timeout: Timeout::MIN,
             priority: Priority::Plus,
             status: JobStatus::Running,
+            error: None,
             runner_id: Some(RunnerId::try_from_raw(1).unwrap()),
             claimed: Some(DateTime::TEST),
             started: Some(DateTime::TEST),

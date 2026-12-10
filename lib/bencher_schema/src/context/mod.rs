@@ -34,6 +34,8 @@ mod messenger;
 #[cfg(feature = "plus")]
 mod oauth;
 #[cfg(feature = "plus")]
+mod processing_jobs;
+#[cfg(feature = "plus")]
 mod rate_limiting;
 mod rbac;
 mod relay;
@@ -60,6 +62,8 @@ pub use messenger::{
 pub use messenger::{RunnerStatusBody, ServerStatsBody};
 #[cfg(feature = "plus")]
 pub use oauth::OAuthServer;
+#[cfg(feature = "plus")]
+pub use processing_jobs::{ProcessingClaim, ProcessingJobs};
 #[cfg(feature = "plus")]
 pub use rate_limiting::{
     HeaderMap, OAuthCredential, RateLimiting, RateLimitingError, RateLimitingPruneTask,
@@ -120,6 +124,8 @@ pub struct ApiContext {
     pub job_timeout_grace_period: std::time::Duration,
     #[cfg(feature = "plus")]
     pub heartbeat_tasks: HeartbeatTasks,
+    #[cfg(feature = "plus")]
+    pub processing_jobs: ProcessingJobs,
     #[cfg(feature = "plus")]
     pub callback_key: CallbackKey,
     #[cfg(feature = "plus")]
