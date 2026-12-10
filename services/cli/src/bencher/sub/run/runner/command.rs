@@ -31,6 +31,25 @@ impl fmt::Display for Command {
 }
 
 impl Command {
+    /// A program and its arguments run in the shell when there is only the program, and as an
+    /// executable when there are arguments or `exec` is set.
+    pub fn new(
+        sh_c: CliRunShell,
+        exec: bool,
+        program: String,
+        arguments: Vec<String>,
+    ) -> Result<Self, RunError> {
+        if !exec && arguments.is_empty() {
+            Self::new_shell(sh_c, program)
+        } else if let Some(shell) = sh_c.shell {
+            Err(RunError::ShellWithExec(shell))
+        } else if let Some(flag) = sh_c.flag {
+            Err(RunError::FlagWithExec(flag))
+        } else {
+            Ok(Self::new_exec(program, arguments))
+        }
+    }
+
     pub fn new_shell(sh_c: CliRunShell, command: String) -> Result<Self, RunError> {
         let CliRunShell { shell, flag } = sh_c;
         Ok(Self::Shell {

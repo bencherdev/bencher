@@ -25,11 +25,12 @@ use bencher_schema::{
         organization::OrganizationId,
         project::report::results::ParseRecord,
         runner::{
-            ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions, JobId, JobTimeout,
-            QueryJob, QueryJobExecution, QueryRunner, QueryRunnerStatus, RunnerId, RunnerReport,
-            StatusChange, UpdateJob, UpdateJobExecution, end_job, end_job_failed, end_job_now,
-            execution_runs, finish_failed_job, job_execution::is_in_progress, settle_job,
-            sync_job_status,
+            ExecutionSide, ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions,
+            JobId, JobTimeout, QueryJob, QueryJobExecution, QueryRunner, QueryRunnerStatus,
+            RunnerId, RunnerReport, StatusChange, UpdateJob, UpdateJobExecution, end_job,
+            end_job_failed, end_job_now, execution_runs, finish_failed_job,
+            job_execution::{NextExecution, is_in_progress},
+            settle_job, sync_job_status,
         },
         spec::QuerySpec,
     },
@@ -726,7 +727,7 @@ async fn handle_result(
     } else {
         // Parsed before the write lock, so a parse never holds it.
         let runs = execution_runs(job, &execution, status, output);
-        job.output_parser(context)
+        job.output_parser(context, execution.side)
             .await?
             .parse_execution(execution.iteration, &runs)
             .err()
@@ -896,9 +897,10 @@ enum Claim {
 
 /// Attempt to claim the next execution of a job with tier-based concurrency limits.
 ///
-/// A job is eligible while it still has an iteration to send, none of its executions is in flight
+/// A job is eligible while it still has an execution to send, none of its executions is in flight
 /// (`Sent`, `Running`, or `Unknown`), it has time left, and its spec is one of the runner's. Its
-/// iterations may go to different runners, one after another.
+/// executions may go to different runners, one after another. The first execution of an
+/// experiment's iteration runs the side a fair coin picks, and its second the other side.
 ///
 /// Priority tiers:
 /// - Plus: Unlimited concurrent jobs
@@ -916,8 +918,9 @@ async fn try_claim_job(
     runner_key: &RunnerAuth,
 ) -> Result<Claim, HttpError> {
     let now = context.clock.now();
-    // Jobs out of time are passed over, and fail once the lock is released.
-    let mut out_of_time = Vec::new();
+    // Jobs out of time or with nothing left to send are passed over, and settle once the lock is
+    // released.
+    let mut passed_over = Vec::new();
 
     // Acquire write lock for the entire read-check-update to prevent TOCTOU races
     // where concurrent runners could bypass concurrency limits.
@@ -933,7 +936,7 @@ async fn try_claim_job(
 
         loop {
             let next_job =
-                next_eligible_job(conn, runner_key.runner_id, &out_of_time).map_err(|e| {
+                next_eligible_job(conn, runner_key.runner_id, &passed_over).map_err(|e| {
                     HttpError::for_internal_error(format!("Failed to query pending jobs: {e}"))
                 })?;
             let Some(job) = next_job else {
@@ -944,20 +947,23 @@ async fn try_claim_job(
                 .map_err(resource_conflict_err!(Job, job))?;
             let job_executions = JobExecutions { job, executions };
             let budget = job_executions.budget_secs(now);
-            let Some(budget) = u32::try_from(budget)
-                .ok()
-                .and_then(|budget| Timeout::try_from(budget).ok())
-            else {
-                out_of_time.push(job_executions.job.id);
+            let next = job_executions.next_execution(coin);
+            let (Some(budget), Some(next)) = (
+                u32::try_from(budget)
+                    .ok()
+                    .and_then(|budget| Timeout::try_from(budget).ok()),
+                next,
+            ) else {
+                passed_over.push(job_executions.job.id);
                 continue;
             };
-            let JobExecutions { job, executions } = job_executions;
+            let JobExecutions { job, .. } = job_executions;
 
             // 1 transaction, so a restart never finds a `Pending` job with an execution in flight,
             // which no heartbeat timeout ends.
             let execution = conn
                 .immediate_transaction(|conn| {
-                    claim_execution(conn, &job, executions.len(), runner_key, budget, now)
+                    claim_execution(conn, &job, next, runner_key, budget, now)
                 })
                 .map_err(resource_conflict_err!(Job, job))?;
             let json_spec = QuerySpec::get(conn, job.spec_id).map(QuerySpec::into_json)?;
@@ -965,9 +971,9 @@ async fn try_claim_job(
         }
     };
 
-    for job_id in out_of_time {
+    for job_id in passed_over {
         if let Err(e) = settle_job(log, context, job_id).await {
-            slog::error!(log, "Failed to end a job out of time"; "job_id" => ?job_id, "error" => %e);
+            slog::error!(log, "Failed to settle a job passed over"; "job_id" => ?job_id, "error" => %e);
         }
     }
 
@@ -1069,14 +1075,17 @@ fn next_eligible_job(
             .select(schema::runner_spec::spec_id),
     );
 
-    // The job still has an iteration to send: fewer executions than `iter`, at least 1.
-    let has_iteration_left = schema::job_execution::table
+    // The job may still have an execution to send: fewer executions than `iter`, at least 1, of
+    // each side. An experiment's iteration whose first execution failed sends no second, so the
+    // claim passes over a job that has none left.
+    let has_execution_left = schema::job_execution::table
         .filter(schema::job_execution::job_id.eq(id))
         .count()
         .single_value()
         .assume_not_null()
         .lt(sql::<diesel::sql_types::BigInt>(
-            "MAX(COALESCE(json_extract(job.config, '$.iter'), 1), 1)",
+            "MAX(COALESCE(json_extract(job.config, '$.iter'), 1), 1)
+                * IIF(json_extract(job.config, '$.control') IS NULL, 1, 2)",
         ));
 
     // A job has at most 1 execution in flight, and nothing more is sent while one is silent.
@@ -1103,7 +1112,7 @@ fn next_eligible_job(
         .filter(in_progress)
         .filter(eligible)
         .filter(spec_filter)
-        .filter(has_iteration_left)
+        .filter(has_execution_left)
         .filter(none_in_flight)
         .filter(not_sent_whole)
         .filter(id.ne_all(passed_over))
@@ -1112,21 +1121,37 @@ fn next_eligible_job(
         .optional()
 }
 
-/// Record the next iteration of `job` as an execution sent to the runner, and the runner as the
-/// job's latest. The job's first execution claims it.
+/// A fair coin for the side that runs first in an experiment's iteration.
+fn coin() -> ExecutionSide {
+    if rand::random() {
+        ExecutionSide::Control
+    } else {
+        ExecutionSide::Candidate
+    }
+}
+
+/// Record the next execution of `job` as sent to the runner, and the runner as the job's latest.
+/// The job's first execution claims it.
 fn claim_execution(
     conn: &mut bencher_schema::context::DbConnection,
     job: &QueryJob,
-    iteration: usize,
+    next: NextExecution,
     runner_key: &RunnerAuth,
     budget: Timeout,
     now: bencher_json::DateTime,
 ) -> diesel::QueryResult<QueryJobExecution> {
+    let NextExecution {
+        iteration,
+        side,
+        position,
+    } = next;
     let insert = InsertJobExecution {
         uuid: JobUuid::new(),
         job_id: job.id,
         report_id: job.report_id,
-        iteration: i32::try_from(iteration).unwrap_or(i32::MAX),
+        side,
+        iteration,
+        position,
         runner_id: runner_key.runner_id,
         timeout: budget,
         status: ExecutionStatus::Sent,
@@ -1156,8 +1181,10 @@ fn claim_execution(
         .first(conn)
 }
 
-/// The `Job` message for 1 execution: the job's config as 1 iteration, with what is left of the
-/// job's timeout as its timeout, under the execution's UUID, and with a pull token of its own.
+/// The `Job` message for 1 execution: the config of the execution's side as 1 iteration, with
+/// what is left of the job's timeout as its timeout, under the execution's UUID, and with a pull
+/// token of its own. An experiment's message carries only its own side, so a runner never learns
+/// the other image.
 fn build_claimed_job(
     context: &ApiContext,
     job: &QueryJob,
@@ -1190,7 +1217,16 @@ fn build_claimed_job(
             HttpError::for_internal_error(format!("Failed to generate OCI runner token: {e}"))
         })?;
 
-    let mut config = job.config.clone();
+    let config = match execution.side {
+        ExecutionSide::Candidate => Some(job.config.candidate_config()),
+        ExecutionSide::Control => job.config.control_config(),
+    };
+    let Some(mut config) = config else {
+        return Err(HttpError::for_internal_error(format!(
+            "Execution ({}) runs the control of job ({}), which has none",
+            execution.id, job.id
+        )));
+    };
     config.iter = Some(Iteration(1));
     config.timeout = execution.timeout;
     Ok(JsonClaimedJob {

@@ -42,10 +42,10 @@ pub use job_callback::{
     CallbackOutcome, HttpStatus, InsertJobCallback, QueryJobCallback, QueryJobCallbackView,
 };
 pub use job_execution::{
-    ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions, QueryJobExecution,
-    UpdateJobExecution, end_job, end_job_failed, end_job_failed_now, end_job_now,
-    in_flight_executions, jobs_between_executions, mark_orphaned_sent_executions_unknown,
-    sync_job_status,
+    ExecutionPosition, ExecutionSide, ExecutionStatus, InsertJobExecution, JobExecutionId,
+    JobExecutions, QueryJobExecution, UpdateJobExecution, end_job, end_job_failed,
+    end_job_failed_now, end_job_now, in_flight_executions, jobs_between_executions,
+    mark_orphaned_sent_executions_unknown, sync_job_status,
 };
 pub use job_github::{InsertJobGitHub, PostOutcome, QueryJobGitHub, QueryJobGitHubView};
 pub use job_outcome::{execution_runs, finish_failed_job, settle_job, settle_job_at_startup};

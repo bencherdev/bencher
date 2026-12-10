@@ -1057,6 +1057,10 @@ pub struct JsonReport {
     #[cfg(feature = "plus")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub job: Option<JobUuid>,
+    /// The report of the control that the report's experiment runs beside it, made when the
+    /// experiment is submitted. Absent when the report is not an experiment's candidate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<ReportUuid>,
     /// What the organization needs to know about its Self-Hosted license,
     /// only on the response that created the report, and omitted when there is nothing to know.
     #[cfg(feature = "plus")]

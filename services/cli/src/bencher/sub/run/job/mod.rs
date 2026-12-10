@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
 use bencher_json::{JobUuid, JsonNewCallback, ProjectResourceId, SpecResourceId};
+use camino::Utf8PathBuf;
 
-use crate::parser::run::CliRunJob;
+use crate::parser::run::{CliRunJob, CliRunShell};
 
-use super::RunError;
+use super::{RunError, runner::command::Command};
 
 mod callback;
 mod job_wait;
@@ -43,6 +44,18 @@ pub struct SubmitJob {
     pub wait: JobWait,
     pub detach: bool,
     pub callback: Option<Box<JsonNewCallback>>,
+    pub control: Option<Box<SubmitControl>>,
+}
+
+/// The control of an experiment, with its own options and none of the candidate's.
+#[derive(Debug)]
+pub struct SubmitControl {
+    pub image: bencher_json::ImageReference,
+    pub entrypoint: Option<String>,
+    pub env: Option<HashMap<String, String>>,
+    pub cmd: Option<Vec<String>>,
+    pub file_paths: Option<Vec<Utf8PathBuf>>,
+    pub file_size: bool,
 }
 
 #[derive(Debug)]
@@ -70,6 +83,15 @@ impl Job {
             callback_url,
             callback_header,
             callback_body,
+            control_image,
+            control_entrypoint,
+            control_env,
+            control_cmd: control_command,
+            control_shell,
+            control_flag,
+            control_exec,
+            control_file,
+            control_file_size,
         } = cli_job;
         let poll_interval = job_poll_interval.unwrap_or(*DEFAULT_POLL_INTERVAL);
         if let Some(uuid) = job {
@@ -80,6 +102,22 @@ impl Job {
             })));
         }
         let callback = new_callback(callback_url, callback_header, callback_body)?.map(Box::new);
+        let control = if let Some(image) = control_image {
+            let sh_c = CliRunShell {
+                shell: control_shell,
+                flag: control_flag,
+            };
+            Some(Box::new(SubmitControl {
+                image,
+                entrypoint: control_entrypoint,
+                env: control_env.map(bencher_parser::parse_env),
+                cmd: control_cmd(control_command, sh_c, control_exec)?,
+                file_size: control_file_size.is_some(),
+                file_paths: control_file.or(control_file_size),
+            }))
+        } else {
+            None
+        };
         Ok(image.map(|image| {
             Self::Submit(SubmitJob {
                 image,
@@ -91,7 +129,94 @@ impl Job {
                 wait: JobWait::submitted(poll_interval, job_timeout),
                 detach,
                 callback,
+                control,
             })
         }))
+    }
+}
+
+/// The control's command, built as the candidate's is from its trailing arguments: 1 value runs
+/// in the shell, and more values, or `exec`, run as a program.
+fn control_cmd(
+    cmd: Option<Vec<String>>,
+    sh_c: CliRunShell,
+    exec: bool,
+) -> Result<Option<Vec<String>>, RunError> {
+    let mut cmd = cmd.unwrap_or_default().into_iter();
+    cmd.next()
+        .map(|program| Command::new(sh_c, exec, program, cmd.collect()))
+        .transpose()
+        .map(|command| command.map(|command| command.to_args()))
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser as _;
+
+    use super::{Job, SubmitJob};
+    use crate::{bencher::sub::run::runner::Runner, parser::run::CliRun};
+
+    fn submitted_control_cmd(args: &[&str]) -> Option<Vec<String>> {
+        let args = [
+            "run",
+            "--image",
+            "candidate:1",
+            "--control-image",
+            "control:1",
+        ]
+        .into_iter()
+        .chain(args.iter().copied())
+        .chain(["bencher", "mock"])
+        .collect::<Vec<_>>();
+        let run = CliRun::try_parse_from(&args).unwrap();
+        let Some(Job::Submit(SubmitJob {
+            control: Some(control),
+            ..
+        })) = Job::new(run.job, None, false).unwrap()
+        else {
+            panic!("an experiment has a control: {args:?}");
+        };
+        control.cmd
+    }
+
+    fn candidate_cmd(args: &[&str]) -> Option<Vec<String>> {
+        let run = CliRun::try_parse_from(["run"].into_iter().chain(args.iter().copied())).unwrap();
+        Runner::try_from(run.cmd).unwrap().cmd_args()
+    }
+
+    // Kills a control command built apart from the candidate's, which drifts from it.
+    #[test]
+    fn control_command_forms_match_the_candidates() {
+        for (control, candidate) in [
+            (&["--control-cmd", "make bench"][..], &["make bench"][..]),
+            (
+                &["--control-cmd", "cargo", "--control-cmd", "bench"],
+                &["cargo", "bench"],
+            ),
+            (
+                &["--control-cmd", "make", "--control-exec"],
+                &["--exec", "make"],
+            ),
+            (
+                &[
+                    "--control-cmd",
+                    "make",
+                    "--control-shell",
+                    "bash",
+                    "--control-flag",
+                    "-lc",
+                ],
+                &["--shell", "bash", "--flag", "-lc", "make"],
+            ),
+        ] {
+            let cmd = submitted_control_cmd(control);
+            assert!(cmd.is_some(), "{control:?}");
+            assert_eq!(cmd, candidate_cmd(candidate), "{control:?}");
+        }
+        assert_eq!(
+            submitted_control_cmd(&[]),
+            None,
+            "no command takes the image's own"
+        );
     }
 }

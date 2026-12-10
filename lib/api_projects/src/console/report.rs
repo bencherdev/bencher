@@ -30,6 +30,8 @@ use bencher_json::{
     },
 };
 use bencher_rbac::project::Permission;
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::report::job_of_report;
 use bencher_schema::{
     actor_conn,
     context::{ApiContext, DbConnection},
@@ -481,7 +483,8 @@ type SpecRow = (
     Disk,
 );
 
-/// The report's runner job, while its results are not in, and the spec it ran on.
+/// The report's runner job, while its results are not in, and the spec it ran on: for an
+/// experiment's control report, its candidate's.
 #[cfg(feature = "plus")]
 fn report_job(
     conn: &mut DbConnection,
@@ -489,7 +492,7 @@ fn report_job(
 ) -> diesel::QueryResult<(Option<JsonConsoleJob>, Option<JsonConsoleSpec>)> {
     let Some(((_, status, created, started, completed), spec)) = schema::job::table
         .inner_join(schema::spec::table)
-        .filter(schema::job::report_id.eq(report_id))
+        .filter(job_of_report(report_id))
         .select((
             (
                 schema::job::report_id,

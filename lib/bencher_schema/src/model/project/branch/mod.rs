@@ -591,7 +591,7 @@ impl From<JsonUpdateBranch> for UpdateBranch {
 }
 
 impl UpdateBranch {
-    fn unarchive() -> Self {
+    pub fn unarchive() -> Self {
         JsonUpdateBranch {
             name: None,
             slug: None,

@@ -108,6 +108,7 @@ struct JsonUncheckedNewRunJob {
     pub backdate: Option<DateTime>,
     pub callback: Option<JsonNewCallback>,
     pub github: Option<JsonNewJobGitHub>,
+    pub control: Option<JsonNewRunJobControl>,
 }
 
 impl TryFrom<JsonUncheckedNewRunJob> for JsonNewRunJob {
@@ -129,6 +130,7 @@ impl TryFrom<JsonUncheckedNewRunJob> for JsonNewRunJob {
             backdate,
             callback,
             github,
+            control,
         } = unchecked;
         if callback.is_some() && github.is_some() {
             return Err(JobConfigError::CallbackAndGitHub);
@@ -154,6 +156,7 @@ impl TryFrom<JsonUncheckedNewRunJob> for JsonNewRunJob {
             backdate,
             callback,
             github,
+            control,
         })
     }
 }
@@ -212,6 +215,79 @@ pub struct JsonNewRunJob {
     /// run's check and pull request comment instead of a callback
     #[serde(skip_serializing_if = "Option::is_none")]
     pub github: Option<JsonNewJobGitHub>,
+    /// A control image to run beside the candidate in the same job, making the job an experiment
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<JsonNewRunJobControl>,
+}
+
+/// Unchecked deserialization target for `JsonNewRunJobControl`.
+#[derive(Deserialize)]
+struct JsonUncheckedNewRunJobControl {
+    pub image: ImageReference,
+    pub entrypoint: Option<Vec<String>>,
+    pub cmd: Option<Vec<String>>,
+    pub env: Option<HashMap<String, String>>,
+    pub file_paths: Option<Vec<Utf8PathBuf>>,
+    pub file_size: Option<bool>,
+}
+
+impl TryFrom<JsonUncheckedNewRunJobControl> for JsonNewRunJobControl {
+    type Error = JobConfigError;
+
+    fn try_from(unchecked: JsonUncheckedNewRunJobControl) -> Result<Self, Self::Error> {
+        let JsonUncheckedNewRunJobControl {
+            image,
+            entrypoint,
+            cmd,
+            env,
+            file_paths,
+            file_size,
+        } = unchecked;
+        validate_collection_sizes(
+            entrypoint.as_ref(),
+            cmd.as_ref(),
+            file_paths.as_ref(),
+            env.as_ref(),
+        )?;
+        Ok(Self {
+            image,
+            entrypoint,
+            cmd,
+            env,
+            file_paths,
+            file_size,
+        })
+    }
+}
+
+/// The control of an experiment: an image that runs beside the candidate, with options of its own.
+///
+/// An option it does not give takes the control image's own default, never the candidate's.
+/// The spec, the adapter, the build time, the iterations, the failure rule, the timeout, and the
+/// callback are the job's, shared by both sides.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "JsonUncheckedNewRunJobControl")]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonNewRunJobControl {
+    /// OCI image reference of the control, in the same project registry as the candidate
+    pub image: ImageReference,
+    /// The control's entrypoint override (like Docker ENTRYPOINT)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entrypoint: Option<Vec<String>>,
+    /// The control's command override (like Docker CMD)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cmd: Option<Vec<String>>,
+    /// Environment variables passed to the control's container
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub env: Option<HashMap<String, String>>,
+    /// File paths to collect from the control's VM after each run
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<String>>"))]
+    pub file_paths: Option<Vec<Utf8PathBuf>>,
+    /// Track the file size of the control's output files instead of parsing their contents
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_size: Option<bool>,
 }
 
 /// Default poll timeout in seconds for job claiming long-poll.
@@ -319,6 +395,7 @@ struct JsonUncheckedJobConfig {
     pub bmf_version: Option<BmfVersion>,
     pub allow_failure: Option<bool>,
     pub backdate: Option<DateTime>,
+    pub control: Option<JsonJobControl>,
 }
 
 impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
@@ -345,6 +422,7 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             bmf_version,
             allow_failure,
             backdate,
+            control,
         } = unchecked;
         validate_collection_sizes(
             entrypoint.as_ref(),
@@ -352,6 +430,14 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             file_paths.as_ref(),
             env.as_ref(),
         )?;
+        if let Some(control) = &control {
+            validate_collection_sizes(
+                control.entrypoint.as_ref(),
+                control.cmd.as_ref(),
+                control.file_paths.as_ref(),
+                control.env.as_ref(),
+            )?;
+        }
         Ok(Self {
             registry,
             project,
@@ -372,6 +458,7 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             bmf_version,
             allow_failure,
             backdate,
+            control,
         })
     }
 }
@@ -443,6 +530,75 @@ pub struct JsonJobConfig {
     /// Backdate the report start time
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backdate: Option<DateTime>,
+    /// The control of an experiment, which the server stores and never sends to a runner
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<JsonJobControl>,
+}
+
+impl JsonJobConfig {
+    /// The config a runner receives for a run of the candidate: the job's config without its
+    /// control.
+    #[must_use]
+    pub fn candidate_config(&self) -> Self {
+        Self {
+            control: None,
+            ..self.clone()
+        }
+    }
+
+    /// The config a runner receives for a run of the control, if the job has one: the job's
+    /// shared options with the control's image and options, and none of the candidate's.
+    #[must_use]
+    pub fn control_config(&self) -> Option<Self> {
+        let JsonJobControl {
+            digest,
+            image,
+            entrypoint,
+            cmd,
+            env,
+            file_paths,
+            file_size,
+        } = self.control.clone()?;
+        Some(Self {
+            digest,
+            image,
+            entrypoint,
+            cmd,
+            env,
+            file_paths,
+            file_size,
+            control: None,
+            ..self.clone()
+        })
+    }
+}
+
+/// The control of an experiment as the server stores it, with its image's digest.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonJobControl {
+    /// The control image's digest
+    pub digest: ImageDigest,
+    /// The control's OCI image reference
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageReference>,
+    /// The control's entrypoint override (like Docker ENTRYPOINT)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entrypoint: Option<Vec<String>>,
+    /// The control's command override (like Docker CMD)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cmd: Option<Vec<String>>,
+    /// Environment variables passed to the control's container
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub env: Option<HashMap<String, String>>,
+    /// File paths to read from the control's VM after each run
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<String>>"))]
+    pub file_paths: Option<Vec<Utf8PathBuf>>,
+    /// Track the file size of the control's output files instead of parsing their contents
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_size: Option<bool>,
 }
 
 #[cfg(test)]

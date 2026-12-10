@@ -16,7 +16,8 @@ use crate::{
         JobId, ProcessResultsError, QueryJob, UpdateJob,
         job::finish_processing,
         job_execution::{
-            ExecutionStatus, JobExecutions, JobStep, QueryJobExecution, end_job_failed_now,
+            ExecutionSide, ExecutionStatus, JobExecutions, JobStep, QueryJobExecution,
+            end_job_failed_now,
         },
     },
     write_conn,
@@ -148,7 +149,8 @@ pub async fn finish_failed_job(
 ///
 /// At startup, a job whose own stored output can be read, or whose executions' outputs the store
 /// could not read, completes unprocessed, for the recovery of `Completed` jobs, which runs next in
-/// the start, to process it from its output.
+/// the start, to process it from its output. An experiment's output holds only its candidate's
+/// results, so the recovery rebuilds its control's from their executions under the same rule.
 async fn complete_job(
     log: &Logger,
     context: &ApiContext,
@@ -157,15 +159,19 @@ async fn complete_job(
     from: Settle,
 ) -> Result<(), HttpError> {
     let job = &job_executions.job;
-    let output = if from == Settle::Startup && stored_output_is_readable(log, context, job).await {
+    let assembled = if from == Settle::Startup && stored_output_is_readable(log, context, job).await
+    {
         slog::info!(log, "Job's stored output is readable at startup, completing it unprocessed"; "job_id" => ?job.id);
         None
     } else {
-        match assemble_results(context, job_executions).await {
-            Ok(results) => Some(JsonJobOutput {
-                results,
-                error: None,
-            }),
+        match assemble_job(context, job_executions).await {
+            Ok((results, control)) => Some((
+                JsonJobOutput {
+                    results,
+                    error: None,
+                },
+                control,
+            )),
             Err(e) => {
                 if from == Settle::Live || e.is_lost() {
                     slog::error!(log, "Failed to assemble a job's output"; "job_id" => ?job.id, "error" => %e);
@@ -179,7 +185,7 @@ async fn complete_job(
     // Stored before the job is `Completed`, so recovery reads it. A job completed at startup
     // without it reads the output stored before the restart, or has it rebuilt from its
     // executions' outputs.
-    if let Some(output) = &output
+    if let Some((output, _)) = &assembled
         && let Err(e) = context
             .oci_storage()
             .job_output()
@@ -206,7 +212,7 @@ async fn complete_job(
         slog::debug!(log, "Job already has its outcome"; "job_id" => ?job.id);
         return Ok(());
     }
-    slog::info!(log, "Job completed"; "job_id" => ?job.id, "iterations" => output.as_ref().map(|output| output.results.len()));
+    slog::info!(log, "Job completed"; "job_id" => ?job.id, "iterations" => assembled.as_ref().map(|(output, _)| output.results.len()));
 
     #[cfg(feature = "otel")]
     {
@@ -219,10 +225,10 @@ async fn complete_job(
         );
     }
 
-    let Some(output) = output else {
+    let Some((output, control)) = assembled else {
         return Ok(());
     };
-    process_completed(log, context, job, output, now).await
+    process_completed(log, context, job, output, control, now).await
 }
 
 /// Process a `Completed` job's results into its report, and move it to `Processed`, or to
@@ -232,6 +238,7 @@ async fn process_completed(
     context: &ApiContext,
     job: &QueryJob,
     output: JsonJobOutput,
+    control: Option<Vec<JsonIterationOutput>>,
     now: DateTime,
 ) -> Result<(), HttpError> {
     // Startup recovery can find the job `Completed` while this task processes it.
@@ -240,7 +247,7 @@ async fn process_completed(
         return Ok(());
     };
     let processed = job
-        .process_results(log, context, &output.results, now)
+        .process_results(log, context, &output.results, control.as_deref(), now)
         .await;
     if let Err(ProcessResultsError::Failed(e)) = &processed {
         slog::error!(log, "Failed to process job results"; "job_id" => ?job.id, "error" => %e);
@@ -302,15 +309,52 @@ pub fn is_unparsable(error: &bencher_oci_storage::OciStorageError) -> bool {
     matches!(error, bencher_oci_storage::OciStorageError::Json(_))
 }
 
-/// The job's results to process, from each execution's stored output in iteration order.
+/// A job's results to process: its candidate's, which its output stores, and an experiment's
+/// control's.
+async fn assemble_job(
+    context: &ApiContext,
+    job_executions: &JobExecutions,
+) -> Result<(Vec<JsonIterationOutput>, Option<Vec<JsonIterationOutput>>), AssembleError> {
+    let candidate = assemble_results(context, job_executions, ExecutionSide::Candidate).await?;
+    let control = if job_executions.is_experiment() {
+        Some(assemble_results(context, job_executions, ExecutionSide::Control).await?)
+    } else {
+        None
+    };
+    Ok((candidate, control))
+}
+
+/// A side's results to process, from each of its executions' stored output in iteration order.
+///
+/// In an experiment, an iteration with a failed execution is 1 gap on both sides, the failed
+/// execution's, so neither report takes the run of its partner, and the next iteration keeps its
+/// number on both.
 pub async fn assemble_results(
     context: &ApiContext,
     job_executions: &JobExecutions,
+    side: ExecutionSide,
 ) -> Result<Vec<JsonIterationOutput>, AssembleError> {
     let job = &job_executions.job;
     let mut results = Vec::with_capacity(job_executions.executions.len());
-    for (execution, output) in stored_outputs(context, job_executions).await? {
-        results.extend(execution_runs(job, execution, execution.status, output));
+    if !job_executions.is_experiment() {
+        for (execution, output) in stored_outputs(context, job_executions).await? {
+            results.extend(execution_runs(job, execution, execution.status, output));
+        }
+        return Ok(results);
+    }
+    let executions = &job_executions.executions;
+    for iteration in executions.chunk_by(|a, b| a.iteration == b.iteration) {
+        let failed = iteration
+            .iter()
+            .find(|execution| execution.status == ExecutionStatus::Failed);
+        if let Some(failed) = failed {
+            let output = stored_output(context, job, failed).await?;
+            results.push(gap(output));
+        } else if let Some(execution) = iteration.iter().find(|execution| {
+            execution.side == side && execution.status == ExecutionStatus::Completed
+        }) {
+            results.extend(stored_output(context, job, execution).await?.results);
+        }
     }
     Ok(results)
 }
@@ -342,19 +386,27 @@ async fn stored_outputs<'a>(
         ) {
             continue;
         }
-        let output = context
-            .oci_storage()
-            .job_output()
-            .get_execution(job.config.project, execution.uuid)
-            .await
-            .map_err(|error| AssembleError::Storage {
-                iteration: execution.iteration,
-                error,
-            })?
-            .ok_or(AssembleError::Missing(execution.iteration))?;
-        outputs.push((execution, output));
+        outputs.push((execution, stored_output(context, job, execution).await?));
     }
     Ok(outputs)
+}
+
+/// An execution's stored output.
+async fn stored_output(
+    context: &ApiContext,
+    job: &QueryJob,
+    execution: &QueryJobExecution,
+) -> Result<JsonJobOutput, AssembleError> {
+    context
+        .oci_storage()
+        .job_output()
+        .get_execution(job.config.project, execution.uuid)
+        .await
+        .map_err(|error| AssembleError::Storage {
+            iteration: execution.iteration,
+            error,
+        })?
+        .ok_or(AssembleError::Missing(execution.iteration))
 }
 
 /// The runs an execution that ended with `status` gives its job to parse and process.

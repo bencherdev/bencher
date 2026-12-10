@@ -49,6 +49,15 @@ use detector::{Detector, PreparedDetection, Threshold};
 
 use super::{QueryReport, ReportId, warning::ReportWarnings};
 
+/// Whether a report's results are checked against its branch's thresholds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Detection {
+    /// Each result is checked, and may make a boundary and an alert.
+    Check,
+    /// The results are only stored: an experiment's control report.
+    Skip,
+}
+
 /// `ReportResults` is used to process the report results.
 pub struct ReportResults {
     pub project_id: ProjectId,
@@ -117,19 +126,24 @@ impl ReportResults {
         settings: JsonReportSettings,
         report_version: ReportBmfVersion,
         warnings: &mut ReportWarnings,
+        detection: Detection,
         #[cfg(feature = "plus")] usage: &mut u32,
     ) -> Result<(), HttpError> {
         #[cfg(feature = "otel")]
         let process_start = context.clock.now();
 
-        self.threshold_cache =
-            Threshold::load(auth_conn!(context), self.branch_id, self.testbed_id).map_err(|e| {
-                issue_error(
-                    "Failed to load report thresholds",
-                    "Failed to load the thresholds for a report:",
-                    e,
-                )
-            })?;
+        if detection == Detection::Check {
+            self.threshold_cache =
+                Threshold::load(auth_conn!(context), self.branch_id, self.testbed_id).map_err(
+                    |e| {
+                        issue_error(
+                            "Failed to load report thresholds",
+                            "Failed to load the thresholds for a report:",
+                            e,
+                        )
+                    },
+                )?;
+        }
 
         // Each payload parses on its own, so the parse the report records is the same
         // whether an iteration returned one payload or several.

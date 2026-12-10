@@ -478,10 +478,10 @@ pub fn insert_whole_job_execution(server: &TestServer, job_uuid: JobUuid) -> Job
     }
     diesel::sql_query(
         "INSERT INTO job_execution (
-                uuid, job_id, report_id, iteration, runner_id, timeout, status, sent, started,
-                last_heartbeat
+                uuid, job_id, report_id, side, iteration, position, runner_id, timeout, status,
+                sent, started, last_heartbeat
             )
-            SELECT uuid, id, report_id, 0, runner_id, timeout,
+            SELECT uuid, id, report_id, 0, 0, 0, runner_id, timeout,
                 CASE status WHEN 1 THEN 0 WHEN 2 THEN 1 ELSE 5 END,
                 COALESCE(claimed, created), started, COALESCE(last_heartbeat, claimed, created)
             FROM job WHERE uuid = ?",

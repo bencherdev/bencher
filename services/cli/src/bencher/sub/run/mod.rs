@@ -1,11 +1,11 @@
 use std::{future::Future, pin::Pin};
 
-#[cfg(feature = "plus")]
-use bencher_client::types::JsonNewRunJob;
 use bencher_client::types::{
     Adapter, BenchmarkPrefix, JsonAverage, JsonFold, JsonNewRun, JsonReportSettings,
     JsonReportThresholds, MeasureFilter,
 };
+#[cfg(feature = "plus")]
+use bencher_client::types::{JsonNewRunJob, JsonNewRunJobControl};
 use bencher_comment::{GitHubApi, ReportComment};
 use bencher_json::{
     BmfVersion, DateTime, JsonProject, JsonReport, ProjectResourceId, ProjectSlug, ReportUuid,
@@ -559,6 +559,17 @@ impl Run {
                 backdate: self.backdate.map(Into::into),
                 callback: None,
                 github: None,
+                control: job.control.as_ref().map(|control| JsonNewRunJobControl {
+                    image: control.image.clone().into(),
+                    entrypoint: control.entrypoint.clone().map(|ep| vec![ep]),
+                    cmd: control.cmd.clone(),
+                    env: control.env.clone(),
+                    file_paths: control
+                        .file_paths
+                        .clone()
+                        .map(|paths| paths.into_iter().map(Into::into).collect()),
+                    file_size: control.file_size.then_some(true),
+                }),
             }),
         }
     }
