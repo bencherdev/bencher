@@ -10,9 +10,4 @@ pub struct ProjectKeyHash(String);
 
 crate::keys::api_key_hash_impl!(ProjectKeyHash, ProjectKey, error = ProjectKeyHash);
 
-crate::keys::api_key_hash_tests!(
-    ProjectKeyHash,
-    ProjectKey,
-    key_sample = "bencher_run_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh",
-    other_sample = "bencher_run_xY9mN2pQ7rS4tU8vW1zK5jL0fGhaB3",
-);
+crate::keys::api_key_hash_tests!(ProjectKeyHash, ProjectKey);

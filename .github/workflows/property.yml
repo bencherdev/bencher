@@ -1,0 +1,34 @@
+name: Property Tests
+
+# Pull requests run every property test derandomized with a fixed case count.
+# This runs them with a fresh seed and many more cases, to find what those miss.
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  property_tests:
+    name: Property Tests
+    runs-on: ubuntu-22.04
+    env:
+      HEGEL_DERANDOMIZE: "false"
+      HEGEL_TEST_CASES: "10000"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: devel
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: property
+          mold-version: "2.34.1"
+      # No retries: a retry draws a fresh seed and would pass a real failure as flaky.
+      - name: Run property tests
+        run: RUST_BACKTRACE=1 cargo nextest run --all-features --no-fail-fast --retries 0 -E 'test(/(^|::)property_/)'

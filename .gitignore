@@ -26,6 +26,9 @@ out*.html
 lychee.md
 out/
 
+# Property test failure database
+.hegel/
+
 # Default docker volume
 data/
 

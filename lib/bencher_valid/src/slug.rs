@@ -197,52 +197,86 @@ impl Slug {
 
 #[cfg(test)]
 mod tests {
+    use hegel::{TestCase, generators as gs};
+    use pretty_assertions::assert_eq;
+
     use crate::tests::{LEN_64_STR, LEN_65_STR};
 
     use super::{Slug, is_valid_slug};
-    use pretty_assertions::assert_eq;
 
-    #[test]
-    fn is_valid_slug_true() {
-        for slug in ["a-valid-slug", "2nd-valid-slug", LEN_64_STR] {
-            assert_eq!(true, is_valid_slug(slug), "{slug}");
+    /// A 96 byte benchmark name that once reached the slug validator.
+    const REGRESSION_96: &str = "client-submit-serialize-deserialize-handle-client-submit-serialize-deserialize-handle-1996529012";
+
+    /// The slug grammar: `[a-z0-9]+(-[a-z0-9]+)*`, at most [`Slug::MAX_LEN`] bytes.
+    fn is_slug_grammar(slug: &str) -> bool {
+        slug.len() <= Slug::MAX_LEN
+            && slug.split('-').all(|part| {
+                !part.is_empty()
+                    && part
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+            })
+    }
+
+    /// Slugs, long slugs, near misses, and any text at all.
+    fn candidate() -> impl gs::PrintableGenerator<String> {
+        hegel::one_of!(
+            gs::from_regex("[a-z0-9]+(-[a-z0-9]+)*"),
+            gs::from_regex("[a-z0-9]{1,8}(-[a-z0-9]{1,8}){6,9}"),
+            gs::from_regex("[a-z0-9]{31}-[a-z0-9]{32,33}"),
+            gs::text().alphabet("az09-A _.\u{e9}"),
+            gs::text(),
+        )
+    }
+
+    #[hegel::test]
+    #[hegel::explicit_test_case(slug = "a-valid-slug".to_owned())]
+    #[hegel::explicit_test_case(slug = "2nd-valid-slug".to_owned())]
+    #[hegel::explicit_test_case(slug = LEN_64_STR.to_owned())]
+    #[hegel::explicit_test_case(slug = "".to_owned())]
+    #[hegel::explicit_test_case(slug = " a-valid-slug".to_owned())]
+    #[hegel::explicit_test_case(slug = "a- valid-slug".to_owned())]
+    #[hegel::explicit_test_case(slug = "a-valid-slug ".to_owned())]
+    #[hegel::explicit_test_case(slug = " a-valid-slug ".to_owned())]
+    #[hegel::explicit_test_case(slug = "-a-valid-slug".to_owned())]
+    #[hegel::explicit_test_case(slug = "a-valid-slug-".to_owned())]
+    #[hegel::explicit_test_case(slug = "-a-valid-slug-".to_owned())]
+    #[hegel::explicit_test_case(slug = "a--valid-slug".to_owned())]
+    #[hegel::explicit_test_case(slug = "a-Valid-slug".to_owned())]
+    #[hegel::explicit_test_case(slug = LEN_65_STR.to_owned())]
+    #[hegel::explicit_test_case(slug = REGRESSION_96.to_owned())]
+    #[hegel::explicit_test_case(slug = "...".to_owned())]
+    fn property_accepts_exactly_the_slug_grammar(tc: TestCase) {
+        let slug = tc.draw(candidate());
+        let valid = is_slug_grammar(&slug);
+        assert_eq!(is_valid_slug(&slug), valid, "{slug}");
+        assert_eq!(slug.parse::<Slug>().is_ok(), valid, "{slug}");
+
+        let json = serde_json::to_string(&slug).unwrap();
+        let parsed = serde_json::from_str::<Slug>(&json);
+        assert_eq!(parsed.is_ok(), valid, "{slug}");
+        if let Ok(parsed) = parsed {
+            assert_eq!(parsed.as_ref(), slug);
+            assert_eq!(serde_json::to_string(&parsed).unwrap(), json);
         }
     }
 
-    #[test]
-    fn is_valid_slug_false() {
-        for slug in [
-            "",
-            " a-valid-slug",
-            "a- valid-slug",
-            "a-valid-slug ",
-            " a-valid-slug ",
-            "-a-valid-slug",
-            "a-valid-slug-",
-            "-a-valid-slug-",
-            "a--valid-slug",
-            "a-Valid-slug",
-            LEN_65_STR,
-            "client-submit-serialize-deserialize-handle-client-submit-serialize-deserialize-handle-1996529012",
-            "...",
-        ] {
-            assert_eq!(false, is_valid_slug(slug), "{slug}");
+    #[hegel::test]
+    fn property_new_makes_a_valid_slug(tc: TestCase) {
+        let name = tc.draw(gs::text());
+        if let Some(slug) = Slug::new(&name) {
+            assert!(is_slug_grammar(slug.as_ref()), "{name} makes {slug}");
+        } else {
+            assert!(
+                !name.chars().any(|c| c.is_ascii_alphanumeric()),
+                "{name} makes no slug"
+            );
         }
     }
 
     #[test]
     fn benchmark_name_issue_610() {
         assert!(Slug::new("...").is_none());
-    }
-
-    #[test]
-    fn slug_serde_roundtrip() {
-        let slug: Slug = serde_json::from_str("\"a-valid-slug\"").unwrap();
-        assert_eq!(slug.as_ref(), "a-valid-slug");
-        let json = serde_json::to_string(&slug).unwrap();
-        assert_eq!(json, "\"a-valid-slug\"");
-
-        serde_json::from_str::<Slug>("\"NOT A VALID SLUG\"").unwrap_err();
     }
 
     #[cfg(feature = "server")]
