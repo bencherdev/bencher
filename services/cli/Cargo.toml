@@ -10,7 +10,6 @@ publish = false
 default = ["plus"]
 plus = [
     "bencher_adapter/plus",
-    "bencher_api_tests/plus",
     "bencher_client/plus",
     "bencher_comment/plus",
     "bencher_json/plus",
@@ -64,7 +63,7 @@ windows-native-keyring-store = { workspace = true, optional = true }
 zbus-secret-service-keyring-store = { workspace = true, optional = true }
 
 [dev-dependencies]
-bencher_api_tests = { workspace = true, default-features = false }
+bencher_api_tests.workspace = true
 reqwest = { workspace = true, features = ["form", "json", "rustls-no-provider"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
