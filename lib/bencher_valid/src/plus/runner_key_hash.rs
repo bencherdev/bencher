@@ -10,9 +10,4 @@ pub struct RunnerKeyHash(String);
 
 crate::keys::api_key_hash_impl!(RunnerKeyHash, RunnerKey, error = RunnerKeyHash);
 
-crate::keys::api_key_hash_tests!(
-    RunnerKeyHash,
-    RunnerKey,
-    key_sample = "bencher_runner_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh",
-    other_sample = "bencher_runner_xY9mN2pQ7rS4tU8vW1zK5jL0fGhaB3",
-);
+crate::keys::api_key_hash_tests!(RunnerKeyHash, RunnerKey);

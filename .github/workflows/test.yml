@@ -20,6 +20,10 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Property tests run derandomized with a fixed case count, so every run of a
+  # commit draws the same cases. `property.yml` runs them with a fresh seed.
+  HEGEL_DERANDOMIZE: "true"
+  HEGEL_TEST_CASES: "100"
 
 jobs:
   cargo_test:

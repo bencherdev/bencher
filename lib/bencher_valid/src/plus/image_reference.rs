@@ -242,58 +242,175 @@ impl<'de> Deserialize<'de> for ImageReference {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use hegel::{Generator as _, TestCase, generators as gs};
     use pretty_assertions::assert_eq;
 
-    #[test]
-    fn parse_simple_image() {
-        let ref_ = ImageReference::parse("alpine").unwrap();
-        assert_eq!(ref_.registry(), DEFAULT_OCI_REGISTRY);
-        assert_eq!(ref_.repository(), "library/alpine");
-        assert_eq!(ref_.reference(), "latest");
-        assert!(!ref_.is_digest());
+    use super::{DEFAULT_OCI_REGISTRY, ImageReference};
+
+    /// An image reference drawn as its parts: the string, and what each part parses to.
+    struct Drawn {
+        raw: String,
+        host: Option<String>,
+        port: Option<u16>,
+        namespace: Vec<String>,
+        image: String,
+        reference: Option<(bool, String)>,
     }
 
-    #[test]
-    fn parse_image_with_tag() {
-        let ref_ = ImageReference::parse("alpine:3.18").unwrap();
-        assert_eq!(ref_.registry(), DEFAULT_OCI_REGISTRY);
-        assert_eq!(ref_.repository(), "library/alpine");
-        assert_eq!(ref_.reference(), "3.18");
-        assert!(!ref_.is_digest());
+    impl Drawn {
+        fn registry(&self) -> String {
+            match (&self.host, self.port) {
+                (Some(host), Some(port)) => format!("{host}:{port}"),
+                (Some(host), None) => host.clone(),
+                (None, _) => DEFAULT_OCI_REGISTRY.to_owned(),
+            }
+        }
+
+        fn repository(&self) -> String {
+            let mut segments = self.namespace.clone();
+            if self.host.is_none() && segments.is_empty() {
+                segments.push("library".to_owned());
+            }
+            segments.push(self.image.clone());
+            segments.join("/")
+        }
     }
 
-    #[test]
-    fn parse_user_image() {
-        let ref_ = ImageReference::parse("myuser/myimage:v1").unwrap();
-        assert_eq!(ref_.registry(), DEFAULT_OCI_REGISTRY);
-        assert_eq!(ref_.repository(), "myuser/myimage");
-        assert_eq!(ref_.reference(), "v1");
+    fn draw(tc: &TestCase) -> Drawn {
+        let segment = || gs::from_regex("[a-z0-9]+([_-][a-z0-9]+)*");
+        let (host, port) = match tc.draw_named("registry", gs::integers::<u8>().max_value(3)) {
+            0 => (None, None),
+            1 => (
+                Some("localhost".to_owned()),
+                tc.draw_named("port", gs::optional(gs::integers())),
+            ),
+            2 => (
+                Some(tc.draw_named(
+                    "host",
+                    hegel::one_of!(
+                        gs::just(DEFAULT_OCI_REGISTRY.to_owned()),
+                        gs::from_regex("[a-z0-9]+(-[a-z0-9]+)*(\\.[a-z0-9]+)+"),
+                    ),
+                )),
+                tc.draw_named("port", gs::optional(gs::integers())),
+            ),
+            // A host with neither a dot nor a port is a namespace, not a registry.
+            _ => (
+                Some(tc.draw_named("host", segment())),
+                Some(tc.draw_named("port", gs::integers())),
+            ),
+        };
+        let namespace = tc.draw_named(
+            "namespace",
+            gs::vecs(hegel::one_of!(gs::just("library".to_owned()), segment())).max_size(3),
+        );
+        // `localhost` as the first segment names a registry.
+        tc.assume(host.is_some() || namespace.first().is_none_or(|first| first != "localhost"));
+        let image = tc.draw_named("image", gs::from_regex("[a-z0-9]+([._-][a-z0-9]+)*"));
+        let reference = tc.draw_named(
+            "reference",
+            gs::optional(hegel::one_of!(
+                gs::from_regex("[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}").map(|tag| (false, tag)),
+                gs::from_regex("[a-z0-9]+:[0-9a-f]{1,64}").map(|digest| (true, digest)),
+            )),
+        );
+        let registry = host.as_ref().map(|host| match port {
+            Some(port) => format!("{host}:{port}"),
+            None => host.clone(),
+        });
+        let mut raw = registry
+            .into_iter()
+            .chain(namespace.iter().cloned())
+            .chain([image.clone()])
+            .collect::<Vec<_>>()
+            .join("/");
+        match &reference {
+            Some((true, digest)) => raw = format!("{raw}@{digest}"),
+            Some((false, tag)) => {
+                // An all digit tag after a `/` parses as a port (`user/image:5000`).
+                tc.assume(!(raw.contains('/') && tag.bytes().all(|b| b.is_ascii_digit())));
+                raw = format!("{raw}:{tag}");
+            },
+            None => {},
+        }
+        Drawn {
+            raw,
+            host,
+            port,
+            namespace,
+            image,
+            reference,
+        }
     }
 
-    #[test]
-    fn parse_custom_registry() {
-        let ref_ = ImageReference::parse("ghcr.io/owner/repo:latest").unwrap();
-        assert_eq!(ref_.registry(), "ghcr.io");
-        assert_eq!(ref_.repository(), "owner/repo");
-        assert_eq!(ref_.reference(), "latest");
+    #[hegel::test]
+    fn property_parses_its_parts(tc: TestCase) {
+        let drawn = draw(&tc);
+        let parsed: ImageReference = drawn.raw.parse().unwrap();
+        assert_eq!(parsed.registry(), drawn.registry());
+        assert_eq!(parsed.repository(), drawn.repository());
+        let (is_digest, reference) = drawn
+            .reference
+            .clone()
+            .unwrap_or_else(|| (false, "latest".to_owned()));
+        assert_eq!(parsed.reference(), reference);
+        assert_eq!(parsed.is_digest(), is_digest);
+        assert_eq!(
+            parsed.full_name(),
+            format!(
+                "{}/{}{}{reference}",
+                drawn.registry(),
+                drawn.repository(),
+                if is_digest { "@" } else { ":" }
+            )
+        );
+
+        // The implied `library/` namespace of the default registry is no namespace.
+        let mut namespace = drawn.namespace.as_slice();
+        if drawn.registry() == DEFAULT_OCI_REGISTRY
+            && namespace.first().is_some_and(|first| first == "library")
+        {
+            namespace = &namespace[1..];
+        }
+        assert_eq!(
+            parsed.project_repository(),
+            namespace.is_empty().then_some(drawn.image.as_str())
+        );
+
+        assert_eq!(parsed.to_string(), drawn.raw);
+        assert_eq!(String::from(parsed.clone()), drawn.raw);
+        let json = serde_json::to_string(&parsed).unwrap();
+        assert_eq!(
+            serde_json::from_str::<ImageReference>(&json).unwrap(),
+            parsed
+        );
     }
 
-    #[test]
-    fn parse_registry_with_port() {
-        let ref_ = ImageReference::parse("localhost:5000/myimage:v1").unwrap();
-        assert_eq!(ref_.registry(), "localhost:5000");
-        assert_eq!(ref_.repository(), "myimage");
-        assert_eq!(ref_.reference(), "v1");
-    }
+    #[hegel::test]
+    fn property_validate_registry_accepts_the_default_and_the_expected(tc: TestCase) {
+        let drawn = draw(&tc);
+        let parsed: ImageReference = drawn.raw.parse().unwrap();
+        let expected_host = tc.draw(hegel::one_of!(
+            gs::just(drawn.host.clone().unwrap_or_default()),
+            gs::from_regex("[a-z0-9]+(\\.[a-z0-9]+)*"),
+        ));
+        let expected_port = tc.draw(gs::optional(hegel::one_of!(
+            gs::just(drawn.port.unwrap_or_default()),
+            gs::integers(),
+        )));
 
-    #[test]
-    fn parse_digest() {
-        let ref_ = ImageReference::parse("alpine@sha256:abc123").unwrap();
-        assert_eq!(ref_.registry(), DEFAULT_OCI_REGISTRY);
-        assert_eq!(ref_.repository(), "library/alpine");
-        assert_eq!(ref_.reference(), "sha256:abc123");
-        assert!(ref_.is_digest());
+        let accepted = drawn.registry() == DEFAULT_OCI_REGISTRY
+            || (drawn.host.as_deref() == Some(expected_host.as_str())
+                && (drawn.port.is_none() || drawn.port == expected_port));
+        match parsed.validate_registry(&expected_host, expected_port) {
+            Ok(()) => assert!(accepted, "{} is not {expected_host}", drawn.raw),
+            Err(err) => {
+                assert!(!accepted, "{} is {expected_host}", drawn.raw);
+                let message = err.to_string();
+                assert!(message.contains(&drawn.registry()), "{message}");
+                assert!(message.contains(&expected_host), "{message}");
+            },
+        }
     }
 
     #[test]
@@ -301,182 +418,17 @@ mod tests {
         ImageReference::parse("").unwrap_err();
     }
 
+    // Without a `/` the first component cannot be a registry, so a numeric suffix
+    // is a tag, as Docker reads it.
     #[test]
-    fn project_repository_unqualified() {
-        let ref_ = ImageReference::parse("my-project:v1").unwrap();
-        assert_eq!(ref_.project_repository(), Some("my-project"));
-    }
-
-    #[test]
-    fn project_repository_qualified() {
-        let ref_ = ImageReference::parse("localhost/my-project:v1").unwrap();
-        assert_eq!(ref_.project_repository(), Some("my-project"));
-    }
-
-    #[test]
-    fn project_repository_qualified_with_port() {
-        let ref_ = ImageReference::parse("localhost:5000/my-project:v1").unwrap();
-        assert_eq!(ref_.project_repository(), Some("my-project"));
-    }
-
-    #[test]
-    fn project_repository_explicit_library() {
-        let ref_ = ImageReference::parse("library/my-project:v1").unwrap();
-        assert_eq!(ref_.project_repository(), Some("my-project"));
-    }
-
-    #[test]
-    fn project_repository_user_image() {
-        let ref_ = ImageReference::parse("myuser/myimage:v1").unwrap();
-        assert_eq!(ref_.project_repository(), None);
-    }
-
-    #[test]
-    fn project_repository_custom_registry_multi_segment() {
-        let ref_ = ImageReference::parse("ghcr.io/owner/repo:latest").unwrap();
-        assert_eq!(ref_.project_repository(), None);
-    }
-
-    #[test]
-    fn round_trip_serde() {
-        let original = ImageReference::parse("ghcr.io/owner/repo:v1").unwrap();
-        let json = serde_json::to_string(&original).unwrap();
-        let deserialized: ImageReference = serde_json::from_str(&json).unwrap();
-        assert_eq!(original, deserialized);
-    }
-
-    #[test]
-    fn from_str_impl() {
-        let ref_: ImageReference = "alpine:3.18".parse().unwrap();
-        assert_eq!(ref_.registry(), DEFAULT_OCI_REGISTRY);
-        assert_eq!(ref_.reference(), "3.18");
-    }
-
-    #[test]
-    fn display_impl() {
-        let ref_ = ImageReference::parse("alpine:3.18").unwrap();
-        // Display uses the raw input form, not the expanded full_name()
-        assert_eq!(ref_.to_string(), "alpine:3.18");
-        assert_eq!(ref_.full_name(), "docker.io/library/alpine:3.18");
-    }
-
-    #[test]
-    fn parse_bare_name_with_numeric_tag() {
-        let ref_ = ImageReference::parse("myregistry:5000").unwrap();
-        assert_eq!(ref_.registry(), DEFAULT_OCI_REGISTRY);
-        assert_eq!(ref_.repository(), "library/myregistry");
-        assert_eq!(ref_.reference(), "5000");
-        assert!(!ref_.is_digest());
-    }
-
-    #[test]
-    fn parse_bare_name_with_numeric_tag_full_name() {
-        let ref_ = ImageReference::parse("myregistry:5000").unwrap();
-        assert_eq!(ref_.full_name(), "docker.io/library/myregistry:5000");
-    }
-
-    #[test]
-    fn parse_registry_port_with_path() {
-        let ref_ = ImageReference::parse("myregistry:5000/myimage").unwrap();
-        assert_eq!(ref_.registry(), "myregistry:5000");
-        assert_eq!(ref_.repository(), "myimage");
-        assert_eq!(ref_.reference(), "latest");
-    }
-
-    #[test]
-    fn parse_registry_port_with_path_and_tag() {
-        let ref_ = ImageReference::parse("myregistry:5000/myimage:v2").unwrap();
-        assert_eq!(ref_.registry(), "myregistry:5000");
-        assert_eq!(ref_.repository(), "myimage");
-        assert_eq!(ref_.reference(), "v2");
-    }
-
-    #[test]
-    fn parse_localhost_with_port_no_path() {
-        let ref_ = ImageReference::parse("localhost:5000").unwrap();
-        assert_eq!(ref_.registry(), DEFAULT_OCI_REGISTRY);
-        assert_eq!(ref_.repository(), "library/localhost");
-        assert_eq!(ref_.reference(), "5000");
-    }
-
-    #[test]
-    fn parse_dotted_registry_with_port_no_path() {
-        let ref_ = ImageReference::parse("registry.io:5000").unwrap();
-        assert_eq!(ref_.registry(), DEFAULT_OCI_REGISTRY);
-        assert_eq!(ref_.repository(), "library/registry.io");
-        assert_eq!(ref_.reference(), "5000");
-    }
-
-    #[test]
-    fn validate_registry_default_ok() {
-        // Images from docker.io are always accepted
-        let ref_ = ImageReference::parse("alpine:3.18").unwrap();
-        ref_.validate_registry("registry.bencher.dev", Some(443))
-            .unwrap();
-    }
-
-    #[test]
-    fn validate_registry_expected_ok() {
-        // Images from the expected registry (bare host) are accepted
-        let ref_ = ImageReference::parse("registry.bencher.dev/owner/repo:v1").unwrap();
-        ref_.validate_registry("registry.bencher.dev", Some(443))
-            .unwrap();
-    }
-
-    #[test]
-    fn validate_registry_default_port_ok() {
-        // The scheme's default port (443 for HTTPS) is accepted explicitly
-        let ref_ = ImageReference::parse("registry.bencher.dev:443/owner/repo:v1").unwrap();
-        ref_.validate_registry("registry.bencher.dev", Some(443))
-            .unwrap();
-    }
-
-    #[test]
-    fn validate_registry_custom_port_ok() {
-        // A self-hosted registry on a non-default port accepts the host:port form
-        let ref_ = ImageReference::parse("localhost:6610/my-project:v1").unwrap();
-        ref_.validate_registry("localhost", Some(6610)).unwrap();
-    }
-
-    #[test]
-    fn validate_registry_bare_host_for_custom_port_ok() {
-        // The bare host is accepted even when the registry serves on a non-default port
-        let ref_ = ImageReference::parse("bencher.example.com/my-project:v1").unwrap();
-        ref_.validate_registry("bencher.example.com", Some(8443))
-            .unwrap();
-    }
-
-    #[test]
-    fn validate_registry_unsupported() {
-        // Images from an external registry are rejected
-        let ref_ = ImageReference::parse("ghcr.io/owner/repo:v1").unwrap();
-        let err = ref_
-            .validate_registry("registry.bencher.dev", Some(443))
-            .unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("ghcr.io"),
-            "Error should mention the image registry: {msg}"
-        );
-        assert!(
-            msg.contains("registry.bencher.dev"),
-            "Error should mention the expected registry: {msg}"
-        );
-    }
-
-    #[test]
-    fn validate_registry_wrong_port_unsupported() {
-        // The right host on the wrong port is rejected
-        let ref_ = ImageReference::parse("registry.bencher.dev:8080/owner/repo:v1").unwrap();
-        ref_.validate_registry("registry.bencher.dev", Some(443))
-            .unwrap_err();
-    }
-
-    #[test]
-    fn validate_registry_user_image_ok() {
-        // user/image format defaults to docker.io, which is allowed
-        let ref_ = ImageReference::parse("myuser/myimage:v1").unwrap();
-        ref_.validate_registry("registry.bencher.dev", Some(443))
-            .unwrap();
+    fn a_bare_name_with_a_numeric_suffix_is_tagged() {
+        for name in ["myregistry", "localhost", "registry.io"] {
+            let parsed = ImageReference::parse(&format!("{name}:5000")).unwrap();
+            assert_eq!(parsed.registry(), DEFAULT_OCI_REGISTRY);
+            assert_eq!(parsed.repository(), format!("library/{name}"));
+            assert_eq!(parsed.reference(), "5000");
+            assert!(!parsed.is_digest(), "{name}");
+            assert_eq!(parsed.full_name(), format!("docker.io/library/{name}:5000"));
+        }
     }
 }

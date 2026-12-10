@@ -144,53 +144,64 @@ pub const fn is_valid_disk(disk: u64) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use hegel::{TestCase, generators as gs};
     use pretty_assertions::assert_eq;
 
-    use super::{Disk, is_valid_disk};
+    use super::Disk;
 
-    #[test]
-    fn boundary() {
-        assert_eq!(true, is_valid_disk(Disk::MIN.into()));
-        assert_eq!(true, is_valid_disk(1));
-        assert_eq!(true, is_valid_disk(10_737_418_240)); // 10 GB
-        assert_eq!(true, is_valid_disk(Disk::MAX.into()));
+    /// The largest size the database can hold, a signed 64 bit integer.
+    const MAX_BYTES: u64 = i64::MAX.unsigned_abs();
+    /// The largest whole number of MiB at most [`MAX_BYTES`].
+    const MAX_MIB: u64 = MAX_BYTES >> 20;
+    const MIB: u128 = 1 << 20;
 
-        assert_eq!(false, is_valid_disk(0));
-        assert_eq!(false, is_valid_disk(u64::MAX));
+    #[hegel::test]
+    #[hegel::explicit_test_case(bytes = 0u64)]
+    #[hegel::explicit_test_case(bytes = 1u64)]
+    #[hegel::explicit_test_case(bytes = MAX_BYTES)]
+    #[hegel::explicit_test_case(bytes = MAX_BYTES + 1)]
+    #[hegel::explicit_test_case(bytes = u64::MAX)]
+    fn property_valid_from_one_byte_to_i64_max(tc: TestCase) {
+        let bytes = tc.draw(gs::integers::<u64>());
+        let valid = (1..=MAX_BYTES).contains(&bytes);
+        assert_eq!(Disk::try_from(bytes).is_ok(), valid, "{bytes}");
+        let parsed = serde_json::from_str::<Disk>(&bytes.to_string());
+        assert_eq!(parsed.is_ok(), valid, "{bytes}");
+        if let Ok(size) = parsed {
+            assert_eq!(u64::from(size), bytes);
+            assert_eq!(serde_json::to_string(&size).unwrap(), bytes.to_string());
+        }
     }
 
-    #[test]
-    fn to_mib_exact() {
-        let d = Disk::try_from(512 * 1024 * 1024u64).unwrap();
-        assert_eq!(d.to_mib(), 512);
+    #[hegel::test]
+    #[hegel::explicit_test_case(bytes = 1u64)]
+    #[hegel::explicit_test_case(bytes = 512u64 << 20)]
+    #[hegel::explicit_test_case(bytes = (512u64 << 20) + 1)]
+    #[hegel::explicit_test_case(bytes = MAX_BYTES)]
+    fn property_to_mib_rounds_up(tc: TestCase) {
+        let bytes = tc.draw(gs::integers::<u64>().min_value(1).max_value(MAX_BYTES));
+        let mib = u128::from(Disk::try_from(bytes).unwrap().to_mib());
+        let bytes = u128::from(bytes);
+        assert!(mib * MIB >= bytes, "{bytes} rounds down to {mib} MiB");
+        assert!(
+            mib > 0 && (mib - 1) * MIB < bytes,
+            "{bytes} rounds past {mib} MiB"
+        );
     }
 
-    #[test]
-    fn to_mib_rounds_up() {
-        let d = Disk::try_from(512 * 1024 * 1024u64 + 1).unwrap();
-        assert_eq!(d.to_mib(), 513);
-    }
-
-    #[test]
-    fn to_mib_one_byte() {
-        let d = Disk::try_from(1u64).unwrap();
-        assert_eq!(d.to_mib(), 1); // rounds up
-    }
-
-    #[test]
-    fn from_mib_round_trip() {
-        let d = Disk::from_mib(2048).unwrap();
-        assert_eq!(d.to_mib(), 2048);
-        assert_eq!(u64::from(d), 2048 * 1024 * 1024);
-    }
-
-    #[test]
-    fn from_mib_overflow_returns_none() {
-        assert_eq!(Disk::from_mib(u64::MAX), None);
-    }
-
-    #[test]
-    fn from_mib_zero_returns_none() {
-        assert_eq!(Disk::from_mib(0), None);
+    #[hegel::test]
+    #[hegel::explicit_test_case(mib = 0u64)]
+    #[hegel::explicit_test_case(mib = 2048u64)]
+    #[hegel::explicit_test_case(mib = MAX_MIB)]
+    #[hegel::explicit_test_case(mib = MAX_MIB + 1)]
+    #[hegel::explicit_test_case(mib = u64::MAX)]
+    fn property_from_mib_inverts_to_mib(tc: TestCase) {
+        let mib = tc.draw(gs::integers::<u64>());
+        let size = Disk::from_mib(mib);
+        assert_eq!(size.is_some(), (1..=MAX_MIB).contains(&mib), "{mib} MiB");
+        if let Some(size) = size {
+            assert_eq!(u128::from(u64::from(size)), u128::from(mib) * MIB);
+            assert_eq!(size.to_mib(), mib);
+        }
     }
 }

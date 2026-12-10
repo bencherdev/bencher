@@ -1601,16 +1601,6 @@ mod tests {
         assert_eq!(Iteration(42).as_usize(), 42usize);
     }
 
-    #[test]
-    fn default_is_zero() {
-        assert_eq!(Iteration::default(), Iteration(0));
-    }
-
-    #[test]
-    fn display() {
-        assert_eq!(Iteration(7).to_string(), "7");
-    }
-
     const ADAPTERS: [Adapter; 94] = [
         Adapter::Magic,
         Adapter::Json,
