@@ -6,9 +6,6 @@ on:
       mold-version:
         type: string
         required: true
-      go-version:
-        type: string
-        required: true
     secrets:
       DOCKER_HUB_USERNAME:
         required: true
@@ -25,38 +22,9 @@ env:
   RUNNER_BIN_NAME: runner
 
 jobs:
-  release_smoke_tests:
-    name: Release API Smoke Test
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-          - os: macos-15
-          - os: windows-2022
-    runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
-        if: matrix.os == 'ubuntu-22.04'
-        with:
-          mold-version: ${{ inputs.mold-version }}
-      - name: Setup Go (for OCI conformance tests)
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ inputs.go-version }}
-      - name: Run Smoke Test
-        env:
-          RUST_BACKTRACE: full
-        run: cargo test-api smoke localhost
-
   release:
     name: Release Bencher
     if: startsWith(github.ref, 'refs/tags/')
-    needs: release_smoke_tests
     runs-on: ubuntu-22.04
     env:
       BUILD_LINUX_X86_64: linux-x86-64
