@@ -650,7 +650,18 @@ mod tests {
                 "{value:?}: {err}"
             );
         }
-        new_callback(URL, &[("X-Token", "tab\tand obs-text é")], None).unwrap();
+        new_callback(URL, &[("X-Token", "a tab\tand visible ASCII ~!")], None).unwrap();
+    }
+
+    #[test]
+    fn refuses_obs_text_in_a_header_value() {
+        for value in ["obs-text é", "\u{a0}", "token\u{80}"] {
+            let err = new_callback(URL, &[("X-Token", value)], None).unwrap_err();
+            assert!(
+                matches!(&err, CallbackError::HeaderValue { name, .. } if name == "x-token"),
+                "{value:?}: {err}"
+            );
+        }
     }
 
     #[test]

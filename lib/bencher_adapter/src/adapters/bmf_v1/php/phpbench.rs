@@ -89,16 +89,16 @@ impl Dump {
     /// dump.
     fn open(&mut self, element: &BytesStart<'_>, parent: Option<&Element>) -> Option<Element> {
         let Some(parent) = parent else {
-            return (element.name().as_ref() == b"phpbench" && is_version_1(element))
+            return (element.name().into_inner() == "phpbench" && is_version_1(element))
                 .then_some(Element::Root);
         };
-        Some(match (parent, element.name().as_ref()) {
-            (Element::Root, b"suite") => Element::Suite,
-            (Element::Suite, b"benchmark") => {
+        Some(match (parent, element.name().into_inner()) {
+            (Element::Root, "suite") => Element::Suite,
+            (Element::Suite, "benchmark") => {
                 self.class = attribute(element, "class");
                 Element::Benchmark
             },
-            (Element::Benchmark, b"subject") => {
+            (Element::Benchmark, "subject") => {
                 self.name = self
                     .class
                     .as_deref()
@@ -109,24 +109,24 @@ impl Dump {
                     });
                 Element::Subject
             },
-            (Element::Subject, b"variant") => {
+            (Element::Subject, "variant") => {
                 self.variant = Some(VariantDump::new(element));
                 Element::Variant
             },
-            (Element::Variant, b"parameter-set") => Element::ParameterSet,
-            (Element::ParameterSet | Element::Parameter, b"parameter") => {
+            (Element::Variant, "parameter-set") => Element::ParameterSet,
+            (Element::ParameterSet | Element::Parameter, "parameter") => {
                 if let Some(variant) = &mut self.variant {
                     variant.parameters.open(element);
                 }
                 Element::Parameter
             },
-            (Element::Variant, b"iteration") => {
+            (Element::Variant, "iteration") => {
                 if let Some(variant) = &mut self.variant {
                     variant.read_iteration(element);
                 }
                 Element::Other
             },
-            (Element::Variant, b"stats") => {
+            (Element::Variant, "stats") => {
                 if let Some(variant) = &mut self.variant {
                     variant.stats = Some(Stats::new(element));
                 }

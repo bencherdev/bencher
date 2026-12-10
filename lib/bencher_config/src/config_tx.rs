@@ -97,6 +97,8 @@ pub enum ConfigTxError {
     CallbackKey(bencher_callback::CallbackKeyError),
     #[error("{0}")]
     CodeKey(CodeKeyError),
+    #[error("{0}")]
+    TokenKey(bencher_token::TokenError),
     #[cfg(feature = "plus")]
     #[error("{0}")]
     OAuthSigningKey(bencher_token::OAuthSigningKeyError),
@@ -344,7 +346,8 @@ async fn into_context(
     let token_key = TokenKey::new(
         security.issuer.unwrap_or_else(|| console_url.to_string()),
         &security.secret_key,
-    );
+    )
+    .map_err(ConfigTxError::TokenKey)?;
 
     info!(log, "Running database migrations");
     bencher_schema::run_migrations_with_token_key(&mut database_connection, Some(&token_key))?;

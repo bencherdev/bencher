@@ -9,12 +9,11 @@ fn main() {
     println!("cargo:rerun-if-changed={src}");
     let file = fs::File::open(src).unwrap();
     let spec = serde_json::from_reader(file).unwrap();
-    let mut generator = progenitor::Generator::new(
-        progenitor::GenerationSettings::default()
-            .with_interface(progenitor::InterfaceStyle::Builder),
-    );
+    let mut settings = progenitor::GenerationSettings::default();
+    settings.with_interface(progenitor::InterfaceStyle::Builder);
+    let generator = progenitor::Generator::build(&settings, &spec).unwrap();
 
-    let tokens = generator.generate_tokens(&spec).unwrap();
+    let tokens = generator.generate_sdk().into_stream();
     let ast = syn::parse2(tokens).unwrap();
     let content = prettyplease::unparse(&ast);
 

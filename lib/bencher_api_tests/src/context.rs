@@ -317,7 +317,8 @@ impl TestServer {
         let log = log.unwrap_or_else(stderr_logger);
 
         // Build minimal ApiContext
-        let token_key = TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let token_key =
+            TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY).expect("Invalid secret key");
         let rbac = init_rbac().expect("Failed to init RBAC").into();
 
         let request_body_max_bytes = max_body_size.map_or(DEFAULT_MAX_BODY_SIZE, |s| {
@@ -341,7 +342,8 @@ impl TestServer {
         let context = ApiContext {
             console_url: ISSUER.parse().expect("Invalid console URL"),
             request_body_max_bytes,
-            token_key: TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY),
+            token_key: TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY)
+                .expect("Invalid secret key"),
             rbac,
             messenger: messenger.unwrap_or_default(),
             database,
@@ -419,14 +421,16 @@ impl TestServer {
         let (database, db_path, db_dir) = temp_database();
 
         // Build minimal ApiContext
-        let token_key = TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let token_key =
+            TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY).expect("Invalid secret key");
         let rbac = init_rbac().expect("Failed to init RBAC").into();
 
         let _ = (upload_timeout, max_body_size);
         let context = ApiContext {
             console_url: ISSUER.parse().expect("Invalid console URL"),
             request_body_max_bytes: DEFAULT_MAX_BODY_SIZE,
-            token_key: TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY),
+            token_key: TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY)
+                .expect("Invalid secret key"),
             rbac,
             messenger: Messenger::default(),
             database,
@@ -926,7 +930,8 @@ fn database_at(db_path: &str) -> Database {
         DbConnection::establish(db_path).expect("Failed to establish database connection");
     set_busy_timeout(&mut conn).expect("Failed to set the busy timeout");
     // With the server's key, as the API's startup runs them.
-    let token_key = TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+    let token_key =
+        TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY).expect("Invalid secret key");
     run_migrations_with_token_key(&mut conn, Some(&token_key)).expect("Failed to run migrations");
 
     Database {

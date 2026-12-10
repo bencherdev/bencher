@@ -38,12 +38,15 @@ pub struct TokenKey {
 }
 
 impl TokenKey {
-    pub fn new(issuer: String, secret_key: &Secret) -> Self {
-        Self {
+    pub fn new(issuer: String, secret_key: &Secret) -> Result<Self, TokenError> {
+        let secret_key = secret_key.as_ref().as_bytes();
+        Ok(Self {
             issuer,
-            encoding: EncodingKey::from_secret(secret_key.as_ref().as_bytes()),
-            decoding: DecodingKey::from_secret(secret_key.as_ref().as_bytes()),
-        }
+            encoding: EncodingKey::from_secret(secret_key)
+                .map_err(|error| TokenError::Key { error })?,
+            decoding: DecodingKey::from_secret(secret_key)
+                .map_err(|error| TokenError::Key { error })?,
+        })
     }
 
     fn new_jwt(
@@ -494,7 +497,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_github_state() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let user = UserUuid::new();
         let project = bencher_json::ProjectUuid::new();
 
@@ -513,7 +517,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_github_grant() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let (_state_token, state) = github_state(&secret_key);
 
         let token = github_grant(&secret_key, &state);
@@ -531,7 +536,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_github_state_and_grant_expire() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let (state_token, state) = github_state(&secret_key);
         let grant_token = github_grant(&secret_key, &state);
         let expiration = NOW + i64::from(GITHUB_TTL);
@@ -555,7 +561,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_github_state_and_grant_need_their_own_audience() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let (_state_token, state) = github_state(&secret_key);
         let grant_token = github_grant(&secret_key, &state);
         let mut claims = secret_key
@@ -576,7 +583,8 @@ mod tests {
 
     #[test]
     fn jwt_oci_public() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
 
         let repository = Some("test-project".to_owned());
         let actions = vec![OciAction::Push];
@@ -593,7 +601,8 @@ mod tests {
 
     #[test]
     fn jwt_oci_public_expired() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
 
         let now = chrono::Utc::now().timestamp();
         let claims = crate::claims::PublicOciTokenClaims {
@@ -618,7 +627,8 @@ mod tests {
 
     #[test]
     fn jwt_oci_auth() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
 
         let repository = Some("test-org/test-project".to_owned());
         let actions = vec![OciAction::Pull, OciAction::Push];
@@ -639,7 +649,8 @@ mod tests {
 
     #[test]
     fn jwt_oci_auth_expired() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let oci = OciScopeClaims {
             repository: None,
             actions: vec![OciAction::Pull],
@@ -650,7 +661,8 @@ mod tests {
 
     #[test]
     fn jwt_oci_auth_empty_actions() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
 
         let token = secret_key
             .new_oci_auth(EMAIL.clone(), TTL, None, vec![])
@@ -668,7 +680,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_project_round_trip() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
 
         let project_uuid = bencher_json::ProjectUuid::new();
         let repository = Some("test-org/test-project".to_owned());
@@ -692,7 +705,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_project_expired() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
 
         let project_uuid = bencher_json::ProjectUuid::new();
         let now = chrono::Utc::now().timestamp();
@@ -720,7 +734,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_runner_round_trip() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
 
         let runner_uuid = bencher_json::RunnerUuid::new();
         let repository = Some("test-org/test-project".to_owned());
@@ -744,7 +759,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_runner_expired() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
 
         let runner_uuid = bencher_json::RunnerUuid::new();
         let now = chrono::Utc::now().timestamp();
@@ -771,21 +787,24 @@ mod tests {
 
     #[test]
     fn jwt_api_key_rejected_as_oci_auth() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let token = secret_key.new_api_key(EMAIL.clone(), TTL).unwrap();
         secret_key.validate_oci_auth(&token).unwrap_err();
     }
 
     #[test]
     fn jwt_oci_public_rejected_as_oci_auth() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let token = secret_key.new_oci_public(TTL, None, vec![]).unwrap();
         secret_key.validate_oci_auth(&token).unwrap_err();
     }
 
     #[test]
     fn jwt_oci_auth_rejected_as_oci_public() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let token = secret_key
             .new_oci_auth(EMAIL.clone(), TTL, None, vec![])
             .unwrap();
@@ -795,7 +814,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_public_rejected_as_oci_runner() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let token = secret_key.new_oci_public(TTL, None, vec![]).unwrap();
         secret_key.validate_oci_runner(&token).unwrap_err();
     }
@@ -803,7 +823,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_runner_rejected_as_oci_public() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let runner_uuid = bencher_json::RunnerUuid::new();
         let token = secret_key
             .new_oci_runner(runner_uuid, TTL, None, vec![OciAction::Pull])
@@ -814,7 +835,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_auth_rejected_as_oci_runner() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let token = secret_key
             .new_oci_auth(EMAIL.clone(), TTL, None, vec![OciAction::Pull])
             .unwrap();
@@ -824,7 +846,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_runner_rejected_as_oci_auth() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let runner_uuid = bencher_json::RunnerUuid::new();
         let token = secret_key
             .new_oci_runner(runner_uuid, TTL, None, vec![OciAction::Pull])
@@ -837,7 +860,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_public_rejected_as_oci_project() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let token = secret_key.new_oci_public(TTL, None, vec![]).unwrap();
         secret_key.validate_oci_project(&token).unwrap_err();
     }
@@ -845,7 +869,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_project_rejected_as_oci_public() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let project_uuid = bencher_json::ProjectUuid::new();
         let token = secret_key
             .new_oci_project(project_uuid, TTL, None, vec![OciAction::Push])
@@ -856,7 +881,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_auth_rejected_as_oci_project() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let token = secret_key
             .new_oci_auth(EMAIL.clone(), TTL, None, vec![OciAction::Pull])
             .unwrap();
@@ -866,7 +892,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_project_rejected_as_oci_auth() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let project_uuid = bencher_json::ProjectUuid::new();
         let token = secret_key
             .new_oci_project(project_uuid, TTL, None, vec![OciAction::Push])
@@ -877,7 +904,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_runner_rejected_as_oci_project() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let runner_uuid = bencher_json::RunnerUuid::new();
         let token = secret_key
             .new_oci_runner(runner_uuid, TTL, None, vec![OciAction::Pull])
@@ -888,7 +916,8 @@ mod tests {
     #[cfg(feature = "plus")]
     #[test]
     fn jwt_oci_project_rejected_as_oci_runner() {
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let project_uuid = bencher_json::ProjectUuid::new();
         let token = secret_key
             .new_oci_project(project_uuid, TTL, None, vec![OciAction::Push])
@@ -911,7 +940,8 @@ mod tests {
             sub: &'static str,
         }
 
-        let secret_key = TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY);
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
         let now = chrono::Utc::now().timestamp();
         let expired = |audience: Audience| {
             let claims = ExpiredClaims {

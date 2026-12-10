@@ -412,8 +412,13 @@ pub fn token_last_used(server: &TestServer, token: TokenUuid) -> Option<DateTime
 }
 
 /// A key with the test server's secret that issues tokens as `issuer`, which the server is not.
+#[expect(
+    clippy::expect_used,
+    reason = "test helper with the default secret key"
+)]
 pub fn token_key_issued_by(issuer: &str) -> bencher_token::TokenKey {
     bencher_token::TokenKey::new(issuer.to_owned(), &bencher_token::DEFAULT_SECRET_KEY)
+        .expect("Invalid secret key")
 }
 
 /// The issuer of the OAuth server that tests configure.

@@ -23,14 +23,8 @@ unsound = "all"
 # output a note when they are encountered.
 # rustsec advisory exemptions
 ignore = [
-    # https://rustsec.org/advisories/RUSTSEC-2023-0071.html
-    # `rsa` only signs (Google service account, OIDC ID tokens, GitHub App JWT), with blinding through `jsonwebtoken`, and never decrypts
-    "RUSTSEC-2023-0071",
     # https://rustsec.org/advisories/RUSTSEC-2024-0436.html
     "RUSTSEC-2024-0436",
-    # https://rustsec.org/advisories/RUSTSEC-2026-0387.html
-    # `p256` signs in the API only for a Self-Hosted license at plan creation, one per organization with a Stripe call in the same request, and every verification uses a public key
-    "RUSTSEC-2026-0387",
     # https://rustsec.org/advisories/RUSTSEC-2026-0543.html
     # `chrono` is unmaintained with no known vulnerability, the workspace and many of its dependencies use it directly, and a chrono vulnerability comes as a new advisory ID that still fails
     "RUSTSEC-2026-0543",
@@ -67,6 +61,7 @@ allow = [
     "CC0-1.0",
     "ISC",
     "MIT",
+    "MIT-0",
     "MPL-2.0",
     "Unicode-3.0",
     "Zlib",
