@@ -1,8 +1,4 @@
-#![expect(
-    unused_crate_dependencies,
-    clippy::tests_outside_test_module,
-    reason = "integration test file"
-)]
+#![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for the checkout endpoint.
 //!
 //! `TestServer::new_with_cloud_routes` registers checkout without a biller, so a body

@@ -1,5 +1,4 @@
 #![expect(
-    unused_crate_dependencies,
     clippy::decimal_literal_representation,
     clippy::expect_used,
     clippy::similar_names,

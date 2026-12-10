@@ -719,8 +719,8 @@ impl ReportComment {
             "📈 <a href=\"{url}\">view plot</a>",
             url = self.perf_url(&result.benchmark, &report_measure.measure)
         ));
+        html.push_str("<br />");
         if let Some(check) = check {
-            html.push_str("<br />");
             html.push_str(&format!(
                 "🚷 <a href=\"{url}\">view threshold{test}</a>",
                 url = self.resource_url(Resource::Threshold(check.threshold.uuid)),
@@ -731,7 +731,6 @@ impl ReportComment {
                 },
             ));
         } else {
-            html.push_str("<br />");
             html.push_str("⚠️ NO THRESHOLD");
         }
         if let Some(alert) = alert {
@@ -982,8 +981,7 @@ impl ReportComment {
                 .testbed
                 .spec
                 .as_ref()
-                .map(|spec| vec![Some(spec.uuid)])
-                .unwrap_or_default(),
+                .map_or_default(|spec| vec![Some(spec.uuid)]),
             benchmarks: vec![benchmark.uuid],
             parameters,
             measures: vec![measure.uuid],

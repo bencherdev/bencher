@@ -15,7 +15,8 @@ path = "src/main.rs"
 default = []
 plus = []
 
-[dependencies]
+# The init process runs only on Linux
+[target.'cfg(target_os = "linux")'.dependencies]
 bencher_output_protocol.workspace = true
 camino.workspace = true
 libc.workspace = true

@@ -148,7 +148,7 @@ impl Plus {
             )
             .transpose()?;
 
-        let stats = plus.stats.map(Into::into).unwrap_or_default();
+        let stats = plus.stats.map_or_default(Into::into);
 
         let Some(JsonCloud {
             billing,

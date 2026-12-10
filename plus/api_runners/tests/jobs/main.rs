@@ -1,8 +1,4 @@
-#![expect(
-    unused_crate_dependencies,
-    clippy::tests_outside_test_module,
-    reason = "integration test file"
-)]
+#![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for runner agent job endpoints.
 //!
 //! Note: These tests require a job to exist in the database.

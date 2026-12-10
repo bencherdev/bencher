@@ -714,9 +714,7 @@ fn connection_pool(
     database_path: &str,
     busy_timeout: u32,
 ) -> Result<Pool<ConnectionManager<DbConnection>>, ConfigTxError> {
-    let cpu_count = std::thread::available_parallelism()
-        .map(NonZeroUsize::get)
-        .unwrap_or_default();
+    let cpu_count = std::thread::available_parallelism().map_or_default(NonZeroUsize::get);
     // todo(epompeii): Make this configurable
     let max_size = u32::try_from((cpu_count).clamp(2, 8)).unwrap_or(2);
     // todo(epompeii): Make this configurable
@@ -938,7 +936,7 @@ mod tests {
             matches!(refused, Err(ConfigTxError::DisasterRecoveryLicense)),
             "{refused:?}"
         );
-        let message = refused.err().map(|e| e.to_string()).unwrap_or_default();
+        let message = refused.err().map_or_default(|e| e.to_string());
         assert!(
             message.contains("Bencher Plus Enterprise license"),
             "{message}"

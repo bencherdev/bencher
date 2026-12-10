@@ -1,5 +1,4 @@
 #![expect(
-    unused_crate_dependencies,
     clippy::expect_used,
     clippy::tests_outside_test_module,
     reason = "integration test file"
@@ -272,12 +271,7 @@ fn titles(plots: &JsonConsolePlots) -> Vec<String> {
     plots
         .order
         .iter()
-        .map(|plot| {
-            plot.title
-                .as_ref()
-                .map(ToString::to_string)
-                .unwrap_or_default()
-        })
+        .map(|plot| plot.title.as_ref().map_or_default(ToString::to_string))
         .collect()
 }
 

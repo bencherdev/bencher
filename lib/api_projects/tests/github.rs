@@ -1,6 +1,5 @@
 #![cfg(feature = "plus")]
 #![expect(
-    unused_crate_dependencies,
     clippy::expect_used,
     clippy::tests_outside_test_module,
     clippy::too_many_lines,
@@ -2025,9 +2024,8 @@ fn repository_list(ids: &[u64]) -> String {
 }
 
 fn installation_event(action: &str, installation: u64, repositories: Option<&[u64]>) -> String {
-    let repositories = repositories
-        .map(|ids| format!(r#""repositories": {}, "#, repository_list(ids)))
-        .unwrap_or_default();
+    let repositories =
+        repositories.map_or_default(|ids| format!(r#""repositories": {}, "#, repository_list(ids)));
     format!(
         r#"{{"action": "{action}", "installation": {{"id": {installation}}}, {repositories}"sender": {{"login": "octo-cat"}}}}"#
     )

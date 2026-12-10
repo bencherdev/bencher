@@ -1,7 +1,3 @@
-#![expect(
-    unused_crate_dependencies,
-    reason = "integration test of the `bencher` binary"
-)]
 #![cfg(all(feature = "plus", target_os = "linux"))]
 #![expect(
     clippy::missing_assert_message,

@@ -94,6 +94,7 @@ jobs:
             nix:
               - 'flake.nix'
               - 'flake.lock'
+              - 'rust-toolchain.toml'
               - 'Cargo.toml'
               - 'Cargo.lock'
             console_e2e:

@@ -1,5 +1,3 @@
-#![expect(unused_crate_dependencies, reason = "bench binary has different deps")]
-
 use criterion::{Criterion, criterion_group, criterion_main};
 
 use bencher_adapter::{Adaptable as _, Settings};

@@ -1,6 +1,5 @@
 //! Integration tests for run endpoint.
 #![expect(
-    unused_crate_dependencies,
     clippy::decimal_literal_representation,
     clippy::expect_used,
     clippy::tests_outside_test_module,

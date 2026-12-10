@@ -40,7 +40,6 @@ plus = [
 [dependencies]
 bencher_json = { workspace = true, optional = true }
 bencher_logger = { workspace = true, optional = true }
-bencher_output_protocol = { workspace = true, optional = true }
 bencher_oci = { workspace = true, optional = true }
 bencher_rootfs = { workspace = true, optional = true }
 bencher_valid = { workspace = true, optional = true }
@@ -64,6 +63,7 @@ libc = { workspace = true }
 
 # Linux-only dependencies
 [target.'cfg(target_os = "linux")'.dependencies]
+bencher_output_protocol = { workspace = true, optional = true }
 nix = { workspace = true, features = [
     "feature",
     "fs",

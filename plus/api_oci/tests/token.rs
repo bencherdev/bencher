@@ -1,9 +1,5 @@
 #![cfg(feature = "plus")]
-#![expect(
-    unused_crate_dependencies,
-    clippy::tests_outside_test_module,
-    reason = "integration test file"
-)]
+#![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for the OCI token endpoint (GET and POST /v0/auth/oci/token).
 
 use bencher_api_tests::{

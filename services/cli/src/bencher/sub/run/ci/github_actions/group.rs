@@ -586,8 +586,7 @@ impl Comments {
             .filter(|(_, body)| {
                 CommentTag::parse(body, project) == Some(CommentTag::Group(head_sha.clone()))
             })
-            .map(|(_, body)| SectionCheck::parse_all(body))
-            .unwrap_or_default()
+            .map_or_default(|(_, body)| SectionCheck::parse_all(body))
     }
 }
 

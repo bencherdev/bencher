@@ -50,11 +50,7 @@ fn failure_reason(
         Some(JobGitHubFailure::Exhausted) => "every attempt failed",
         None => "the post failed",
     };
-    let status = status
-        .map(|status| format!(" (HTTP {status})"))
-        .unwrap_or_default();
-    let approve = approval_url
-        .map(|url| format!(". Approve them at {url}"))
-        .unwrap_or_default();
+    let status = status.map_or_default(|status| format!(" (HTTP {status})"));
+    let approve = approval_url.map_or_default(|url| format!(". Approve them at {url}"));
     format!("{reason}{status}{approve}")
 }

@@ -267,9 +267,8 @@ mod tests {
         cache_control: Option<&str>,
         body: &[u8],
     ) -> Vec<u8> {
-        let cache_control = cache_control
-            .map(|value| format!("cache-control: {value}\r\n"))
-            .unwrap_or_default();
+        let cache_control =
+            cache_control.map_or_default(|value| format!("cache-control: {value}\r\n"));
         let mut response = format!(
             "HTTP/1.1 {status} Status\r\ncontent-type: {content_type}\r\n{cache_control}content-length: {}\r\nconnection: close\r\n\r\n",
             body.len()

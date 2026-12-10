@@ -66,12 +66,10 @@ impl FmtBody for ButtonBody {
         } = self;
         let button = button
             .as_ref()
-            .map(|Button { text, url }| format!("\n{text}: {url}"))
-            .unwrap_or_default();
+            .map_or_default(|Button { text, url }| format!("\n{text}: {url}"));
         let clipboard = clipboard
             .as_ref()
-            .map(|Clipboard { text, target }| format!("\n{text}: {target}"))
-            .unwrap_or_default();
+            .map_or_default(|Clipboard { text, target }| format!("\n{text}: {target}"));
 
         format!(
             "\n{greeting}\n{pre_body}{button}{clipboard}\n{post_body}\n{closing}\n{signature}\nBencher - Continuous Benchmarking\nManage email settings ({settings_url})"
@@ -103,10 +101,10 @@ impl ButtonBody {
         let preheader = escape(preheader);
         let greeting = escape(greeting);
         let pre_body = escape(pre_body);
-        let button = button.as_ref().map(Button::template).unwrap_or_default();
+        let button = button.as_ref().map_or_default(Button::template);
         let clipboard = clipboard
             .as_ref()
-            .map(|Clipboard { target, .. }| {
+            .map_or_default(|Clipboard { target, .. }| {
                 format!(
                     "
           <br/>
@@ -117,8 +115,7 @@ impl ButtonBody {
           </div>",
                     target = escape(target)
                 )
-            })
-            .unwrap_or_default();
+            });
         let post_body = escape(post_body);
         let closing = escape(closing);
         let signature = escape(signature);

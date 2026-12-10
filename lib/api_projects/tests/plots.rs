@@ -1,8 +1,4 @@
-#![expect(
-    unused_crate_dependencies,
-    clippy::tests_outside_test_module,
-    reason = "integration test file"
-)]
+#![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for what a plot keeps of its view: the metrics it draws, the lines
 //! it hides, the line it focuses, and its layout.
 
@@ -286,8 +282,7 @@ fn view_of(plot: &Value) -> Value {
 fn fields_of(plot: &Value) -> Vec<String> {
     let mut fields = plot
         .as_object()
-        .map(|plot| plot.keys().cloned().collect::<Vec<_>>())
-        .unwrap_or_default();
+        .map_or_default(|plot| plot.keys().cloned().collect::<Vec<_>>());
     fields.sort();
     fields
 }

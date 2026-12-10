@@ -1,8 +1,4 @@
-#![expect(
-    unused_crate_dependencies,
-    clippy::tests_outside_test_module,
-    reason = "integration test file"
-)]
+#![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! The budget of wrong codes for an address, which holds on every server: in a build without
 //! `plus`, which has no rate limiter and no Turnstile, as in one with it. Run it without `plus` as
 //! `cargo nextest run -p bencher_api_tests --no-default-features`, since every API crate's own

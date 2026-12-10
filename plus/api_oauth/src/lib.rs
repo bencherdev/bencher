@@ -1,12 +1,4 @@
 #![cfg(feature = "plus")]
-// Dev-dependencies are used in tests but not in the lib crate
-#![cfg_attr(
-    test,
-    expect(
-        unused_crate_dependencies,
-        reason = "dev-dependencies used by integration tests"
-    )
-)]
 
 //! Bencher as an OAuth 2.1 authorization server for its MCP server - A Bencher Plus Feature
 //!

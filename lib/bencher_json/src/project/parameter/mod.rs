@@ -482,6 +482,8 @@ fn hex_digit(nibble: u32) -> char {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use ordered_float::OrderedFloat;
 
     use super::{
@@ -511,14 +513,10 @@ mod tests {
     /// A one key parameter set holding an exact `f64`, built without a parsing
     /// step so a bit pattern reaches the canonicalizer unchanged.
     fn number(value: f64) -> ParameterSet {
-        ParameterSet(
-            [(
-                ParameterKey("n".parse().expect("Failed to parse parameter key")),
-                ParameterScalar::Number(OrderedFloat(value)),
-            )]
-            .into_iter()
-            .collect(),
-        )
+        ParameterSet(BTreeMap::from([(
+            ParameterKey("n".parse().expect("Failed to parse parameter key")),
+            ParameterScalar::Number(OrderedFloat(value)),
+        )]))
     }
 
     #[test]

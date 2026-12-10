@@ -28,8 +28,7 @@ impl FmtBody for NewUserBody {
         } = self;
         let github = github
             .as_ref()
-            .map(|github| format!("\n        GitHub: {github}"))
-            .unwrap_or_default();
+            .map_or_default(|github| format!("\n        GitHub: {github}"));
         format!(
             "Ahoy {admin},
         A new user {invited_or_joined} your Bencher instance ({console_url}) via {method}!
@@ -60,13 +59,10 @@ impl FmtBody for NewUserBody {
             escape(email),
             escape(method),
         );
-        let github_link = github
-            .as_ref()
-            .map(|github| {
-                let github = escape(github.as_str());
-                format!(r#"<a href="{github}">View {name} on GitHub</a><br/>"#)
-            })
-            .unwrap_or_default();
+        let github_link = github.as_ref().map_or_default(|github| {
+            let github = escape(github.as_str());
+            format!(r#"<a href="{github}">View {name} on GitHub</a><br/>"#)
+        });
         format!(
             "<!doctype html>
 <html>

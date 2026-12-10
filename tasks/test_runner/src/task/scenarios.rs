@@ -5381,15 +5381,13 @@ fn partition_diagnosis() -> String {
         return "the bencher cgroup is gone".to_owned();
     }
     let procs = fs::read_to_string(root.join("cgroup.procs")).unwrap_or_default();
-    let children: Vec<String> = fs::read_dir(root)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
+    let children: Vec<String> = fs::read_dir(root).map_or_default(|entries| {
+        entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect()
+    });
     let child_procs: Vec<String> = children
         .iter()
         .map(|child| {

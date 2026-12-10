@@ -45,12 +45,9 @@ impl RunContext {
     }
 
     pub fn slug(&self) -> Option<Slug> {
-        let name = self.repo_name().map(short_name).unwrap_or_default();
-        let hash = self.repo_hash().map(short_hash).unwrap_or_default();
-        let fingerprint = self
-            .testbed_fingerprint()
-            .map(short_fingerprint)
-            .unwrap_or_default();
+        let name = self.repo_name().map_or_default(short_name);
+        let hash = self.repo_hash().map_or_default(short_hash);
+        let fingerprint = self.testbed_fingerprint().map_or_default(short_fingerprint);
         // The spaces here are important,
         // in case any of the values are empty
         // they will essentially be ignored

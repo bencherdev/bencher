@@ -1,5 +1,4 @@
 #![expect(
-    unused_crate_dependencies,
     clippy::expect_used,
     clippy::tests_outside_test_module,
     reason = "integration test file"
@@ -7,7 +6,10 @@
 //! `GET /v0/console/users/{user}`: what the console shows about its reader, in
 //! one request.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    iter,
+};
 
 use bencher_api_tests::{
     TestProject, TestServer, TestUser,
@@ -435,10 +437,7 @@ async fn console_user_reads_each_projects_newest_report_and_active_alerts() {
     assert_eq!(read(&quiet), (Some(millis(MAR_1_NOON_THIRTY)), 0));
     assert_eq!(read(&unrun), (None, 0));
 
-    for project in [&alerting]
-        .into_iter()
-        .chain(archived.iter().map(|(_, project)| project))
-    {
+    for project in iter::once(&alerting).chain(archived.iter().map(|(_, project)| project)) {
         assert_eq!(
             read(project).1,
             console_project(&server, &reader, project)

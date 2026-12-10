@@ -1,5 +1,4 @@
 #![expect(
-    unused_crate_dependencies,
     clippy::expect_used,
     clippy::similar_names,
     clippy::tests_outside_test_module,

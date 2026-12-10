@@ -372,8 +372,7 @@ impl Run {
         for warning in json_report
             .license
             .as_ref()
-            .map(license::license_warnings)
-            .unwrap_or_default()
+            .map_or_default(license::license_warnings)
         {
             cli_eprintln_quietable!(self.log, "{warning}");
         }

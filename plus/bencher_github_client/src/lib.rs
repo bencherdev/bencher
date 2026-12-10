@@ -153,8 +153,7 @@ impl GitHubClient {
             token_type: token.token_type().as_ref().to_owned(),
             scope: token
                 .scopes()
-                .map(|s| s.iter().map(AsRef::as_ref).map(ToOwned::to_owned).collect())
-                .unwrap_or_default(),
+                .map_or_default(|s| s.iter().map(AsRef::as_ref).map(ToOwned::to_owned).collect()),
             expires_in: None,
             refresh_token: None,
             refresh_token_expires_in: None,

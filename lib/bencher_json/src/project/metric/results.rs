@@ -8,7 +8,7 @@ use super::{JsonMetricsMap, JsonNewMetric, JsonResultsMap, MetricResults};
 use crate::MeasureNameId;
 
 /// Benchmark results as BMF, at either version.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum JsonNewResults {
     V0(JsonResultsMap),
@@ -36,7 +36,7 @@ impl JsonNewResults {
 }
 
 /// One BMF version 1 entry of a benchmark: its measures, each with its named metrics.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct JsonNewVariant {
     pub measures: HashMap<MeasureNameId, HashMap<MetricName, OrderedFloat<f64>>>,
 }

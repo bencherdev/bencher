@@ -1,4 +1,7 @@
-use std::sync::{Arc, LazyLock};
+use std::{
+    iter,
+    sync::{Arc, LazyLock},
+};
 
 use bencher_endpoint::TotalCount;
 use bencher_json::{OAuthScope, OAuthScopes};
@@ -436,7 +439,7 @@ impl ToolAccess {
     /// The scopes a client signs in with to use a tool: a tool that writes also reads.
     pub fn sign_in_scopes(self) -> OAuthScopes {
         match self {
-            Self::Read => [Self::Read.scope()].into_iter().collect(),
+            Self::Read => iter::once(Self::Read.scope()).collect(),
             Self::Write => [Self::Read.scope(), Self::Write.scope()]
                 .into_iter()
                 .collect(),

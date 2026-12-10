@@ -373,7 +373,7 @@ where
     values.iter().any(Option::is_some).then(|| {
         values
             .iter()
-            .map(|value| value.as_ref().map(to_urlencoded).unwrap_or_default())
+            .map(|value| value.as_ref().map_or_default(to_urlencoded))
             .collect::<Vec<_>>()
             .join(",")
     })
@@ -658,8 +658,7 @@ mod tests {
     fn box_list(url: &Url, name: &str) -> Vec<String> {
         every_pair(url, name)
             .first()
-            .map(|list| list.split(',').map(str::to_owned).collect())
-            .unwrap_or_default()
+            .map_or_default(|list| list.split(',').map(str::to_owned).collect())
     }
 
     /// `URLSearchParams.getAll`.

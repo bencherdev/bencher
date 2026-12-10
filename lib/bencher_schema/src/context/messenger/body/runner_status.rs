@@ -42,8 +42,7 @@ impl FmtBody for RunnerStatusBody {
             RunnerNotice::Health { was, health, new } => {
                 let was = was
                     .as_ref()
-                    .map(|was| format!(" (it was {})", state(was)))
-                    .unwrap_or_default();
+                    .map_or_default(|was| format!(" (it was {})", state(was)));
                 lines.push(format!(
                     "Runner {runner} reports its disk health as {}{was}.",
                     state(&health.state)
@@ -136,8 +135,7 @@ fn pause_reason(reason: &PauseReason) -> String {
         } => {
             let progress = done
                 .zip(*total)
-                .map(|(done, total)| format!(", {done} of {total} sectors"))
-                .unwrap_or_default();
+                .map_or_default(|(done, total)| format!(", {done} of {total} sectors"));
             format!(
                 "RAID array {array} is running {}{progress}",
                 sync_action(action)

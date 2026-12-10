@@ -188,10 +188,10 @@ async fn patch_inner(
         .map_err(resource_not_found_err!(Project, query_project))?;
 
     #[cfg(feature = "plus")]
-    if query_project.slug == new_query_project.slug {
-        context.update_index(log, &new_query_project).await;
-    } else {
-        context.delete_index(log, &query_project).await;
+    {
+        if query_project.slug != new_query_project.slug {
+            context.delete_index(log, &query_project).await;
+        }
         context.update_index(log, &new_query_project).await;
     }
 

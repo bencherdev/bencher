@@ -8,7 +8,7 @@
 //! Storage is backed by a single [`object_store::ObjectStore`], configured as
 //! either a local filesystem directory or any S3-compatible bucket.
 
-// Reference dev-dependency used only in integration tests to silence unused_crate_dependencies warning
+// Dev dependency used by integration tests
 #[cfg(test)]
 use reqwest as _;
 

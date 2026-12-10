@@ -19,7 +19,6 @@
 
 #![cfg(feature = "plus")]
 #![expect(
-    unused_crate_dependencies,
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::missing_assert_message,

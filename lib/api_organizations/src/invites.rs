@@ -362,8 +362,7 @@ pub(crate) async fn email_invite(
             .console_url
             .clone()
             .join("/help")
-            .map(Into::into)
-            .unwrap_or_default(),
+            .map_or_default(Into::into),
     }));
     let message = Message {
         to_name: None,

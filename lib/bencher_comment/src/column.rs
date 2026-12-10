@@ -54,7 +54,7 @@ impl DefaultMetrics {
     }
 
     pub(crate) fn get(&self, measure: &Measure) -> &[MetricName] {
-        self.0.get(measure).map(Vec::as_slice).unwrap_or_default()
+        self.0.get(measure).map_or_default(Vec::as_slice)
     }
 
     /// The groups of an iteration's table: each default metric that a result of the iteration
