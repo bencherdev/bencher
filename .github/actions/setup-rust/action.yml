@@ -36,6 +36,6 @@ runs:
         mold-version: ${{ inputs.mold-version }}
 
     - name: Install cargo-nextest
-      uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2.88.0
+      uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
       with:
         tool: cargo-nextest
