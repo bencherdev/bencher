@@ -1066,6 +1066,12 @@ pub struct JsonReport {
     #[cfg(feature = "plus")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<JsonReportLicense>,
+    /// Whether the report's job runs its executions on several runners at once,
+    /// only on the response that created the report, and only when its run asked to split the job.
+    /// A job splits only on Bencher Plus, and otherwise runs 1 execution at a time.
+    #[cfg(feature = "plus")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<bool>,
     pub created: DateTime,
 }
 

@@ -17,6 +17,7 @@ import FlowDiagram from "../flow-diagram.mdx";
 이 메시지들은 Job의 Spec을 가진 서로 다른 Runner로 하나씩 차례로,
 그리고 다른 Job의 실행 사이에 전송될 수 있습니다.
 Job은 진행 중인 실행을 최대 하나만 가지며, 다음 `job` 메시지는 이전 실행에 결과가 나온 뒤에만 전송됩니다.
+Bencher Plus의 분할된 Job은 예외로, 해당 Spec을 가진 비어 있는 Runner 누구나 다음 `job` 메시지를 받으므로 실행이 여러 Runner에서 동시에 진행됩니다.
 우선순위가 같은 Job 사이에서는 마지막 실행이 가장 오래전에 전송된 Job이 다음 차례가 되므로,
 반복이 한 번인 Job은 더 긴 Job의 반복을 최대 한 번만 기다립니다.
 

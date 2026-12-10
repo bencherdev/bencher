@@ -348,6 +348,7 @@ pub struct CliRunJob {
             "spec",
             "entrypoint",
             "env",
+            "split",
             "detach",
             "callback_url",
             "callback_header",
@@ -387,6 +388,10 @@ pub struct CliRunJob {
     // TODO remove in due time
     #[clap(long, alias = "poll-interval", requires = "remote_job")]
     pub job_poll_interval: Option<bencher_json::PollTimeout>,
+
+    /// Run the job's executions on several runners at once: any free runner of the spec takes the job's next execution, on Bencher Plus only (requires: --image)
+    #[clap(long, requires = "image")]
+    pub split: bool,
 
     /// Detach after submitting the remote job, without waiting for completion (requires: --image; conflicts with: --error-on-alert).
     #[clap(
@@ -559,6 +564,7 @@ mod tests {
         ("spec", &["--spec", "test-spec"]),
         ("entrypoint", &["--entrypoint", "sh"]),
         ("env", &["--env", "KEY=VALUE"]),
+        ("split", &["--split"]),
         ("detach", &["--detach"]),
         ("callback_url", &["--callback-url", CALLBACK_URL]),
         ("callback_header", &["--callback-header", "X-Token: token"]),

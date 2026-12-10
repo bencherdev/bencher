@@ -3,7 +3,8 @@
 //! An iteration of a job is 1 execution, or for an experiment 1 execution of each side, in an
 //! order a coin picks. The server sends a job's executions one at a time, and the next only once
 //! none is in flight, so its iterations may run on different runners, one after another, and
-//! between other jobs' executions.
+//! between other jobs' executions. A split job's next execution goes to any free runner, whatever
+//! it has in flight, in iteration order and with the control first in each iteration.
 
 use bencher_json::{DateTime, JobStatus, JobUuid, Timeout};
 use diesel::{
@@ -406,9 +407,15 @@ impl JobExecutions {
         self.job.config.control.is_some()
     }
 
+    /// Whether any free runner of the job's spec may take its next execution.
+    pub fn is_split(&self) -> bool {
+        self.job.config.split.unwrap_or_default()
+    }
+
     /// The next execution to send, if the job has one left: the other side of an experiment's
-    /// iteration whose first execution completed, or else the first execution of the next
-    /// iteration, which is the candidate in a plain run and the side `coin` picks in an experiment.
+    /// iteration whose first execution was sent, or else the first execution of the next
+    /// iteration. That is the candidate in a plain run, the control in a split experiment, and the
+    /// side `coin` picks in any other experiment.
     ///
     /// An experiment's iteration whose first execution failed has no second.
     pub fn next_execution<F>(&self, coin: F) -> Option<NextExecution>
@@ -425,23 +432,31 @@ impl JobExecutions {
         let started = self.started();
         (started < self.iterations()).then(|| NextExecution {
             iteration: i32::try_from(started).unwrap_or(i32::MAX),
-            side: if self.is_experiment() {
-                coin()
-            } else {
+            side: if !self.is_experiment() {
                 ExecutionSide::Candidate
+            } else if self.is_split() {
+                ExecutionSide::Control
+            } else {
+                coin()
             },
             position: ExecutionPosition::First,
         })
     }
 
-    /// The first execution of an experiment's iteration that still sends its second.
+    /// The first execution of an experiment's iteration that still sends its second: one that
+    /// completed, or in a split job, one that has not failed.
     ///
-    /// A job starts an iteration only once the one before has every execution it will have, so
-    /// only its last iteration can be open.
+    /// A job sends its executions in iteration order, and a serial job starts an iteration only
+    /// once the one before has every execution it will have, so only its last iteration can be
+    /// open.
     fn open_iteration(&self) -> Option<&QueryJobExecution> {
         let last = self.executions.last().filter(|_| self.is_experiment())?;
-        (last.position == ExecutionPosition::First && last.status == ExecutionStatus::Completed)
-            .then_some(last)
+        let sends_second = if self.is_split() {
+            last.status.is_in_flight() || last.status == ExecutionStatus::Completed
+        } else {
+            last.status == ExecutionStatus::Completed
+        };
+        (last.position == ExecutionPosition::First && sends_second).then_some(last)
     }
 
     /// How many iterations have an execution.
@@ -1038,6 +1053,76 @@ mod tests {
             );
             let complete = job_executions.step(at(20)) == JobStep::Complete;
             assert_eq!(complete, expected.is_none(), "{job_executions:?}");
+        }
+    }
+
+    /// A split experiment sends its executions in iteration order with the control first, draws no
+    /// coin, and sends an iteration's second while its first is in flight; under `allow_failure`, an
+    /// iteration whose first failed has no second.
+    ///
+    /// Kills: a coin drawn for a split job, and a second held until the first completes.
+    #[test]
+    fn a_split_experiment_sends_in_order_with_no_coin() {
+        use ExecutionPosition::{First, Second};
+        use ExecutionSide::{Candidate, Control};
+        use ExecutionStatus::{Completed, Failed, Running, Unknown};
+
+        let split = |allow_failure| {
+            let mut job = experiment(2, allow_failure);
+            let mut config = serde_json::to_value(&job.config).unwrap();
+            config["split"] = true.into();
+            job.config = serde_json::from_value(config).unwrap();
+            job
+        };
+        let next = |iteration, side, position| {
+            Some(NextExecution {
+                iteration,
+                side,
+                position,
+            })
+        };
+        for (job, executions, expected) in [
+            (split(false), vec![], next(0, Control, First)),
+            (
+                split(false),
+                vec![side(0, Control, First, Running)],
+                next(0, Candidate, Second),
+            ),
+            (
+                split(false),
+                vec![side(0, Control, First, Unknown)],
+                next(0, Candidate, Second),
+            ),
+            (
+                split(false),
+                vec![
+                    side(0, Control, First, Running),
+                    side(0, Candidate, Second, Running),
+                ],
+                next(1, Control, First),
+            ),
+            (
+                split(true),
+                vec![side(0, Control, First, Failed)],
+                next(1, Control, First),
+            ),
+            (
+                split(false),
+                vec![
+                    side(0, Control, First, Completed),
+                    side(0, Candidate, Second, Completed),
+                    side(1, Control, First, Completed),
+                    side(1, Candidate, Second, Running),
+                ],
+                None,
+            ),
+        ] {
+            let job_executions = job_executions(job, executions);
+            assert_eq!(
+                job_executions.next_execution(|| panic!("a split job draws no coin")),
+                expected,
+                "{job_executions:?}"
+            );
         }
     }
 

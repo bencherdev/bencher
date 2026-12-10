@@ -18,6 +18,7 @@ import FlowDiagram from "../flow-diagram.mdx";
 それらは Job の Spec を持つ別々の Runner へ、1 つずつ順番に、
 他の Job の実行の合間にも送られることがあります。
 Job が同時に進行させる実行は最大 1 つで、次の `job` メッセージは前の実行に結果が出てから送信されます。
+Bencher Plus の分割された Job は例外で、その Spec を持つ空いている Runner のどれもが次の `job` メッセージを受け取るため、実行が複数の Runner で同時に進みます。
 同じ優先度の Job の間では、最後の実行が最も前に送信された Job が次に送られるため、
 1 回の反復の Job が待つのは、より長い Job の反復 1 回分までです。
 

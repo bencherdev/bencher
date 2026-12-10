@@ -11,8 +11,8 @@ use std::sync::{
 use api_runners::{RunnerMessage, ServerMessage};
 use bencher_api_tests::{TestServer, TestServerOptions, TestUser};
 use bencher_json::{
-    DateTime, JobStatus, JobUuid, JsonClaimedJob, ModelTest, ModelUuid, PollTimeout, SpecUuid,
-    ThresholdUuid,
+    DateTime, JobStatus, JobUuid, JsonClaimedJob, ModelTest, ModelUuid, PollTimeout, RunnerUuid,
+    SpecUuid, ThresholdUuid,
     runner::{JsonIterationOutput, JsonReady},
 };
 use bencher_schema::schema;
@@ -1153,6 +1153,455 @@ async fn a_plain_run_is_the_candidate_first() {
     assert_eq!(lab.control_of(&report).await, None);
 }
 
+/// A Plus split experiment of 2 iterations with 4 free runners has all 4 executions in flight at
+/// once. They go out in iteration order, the control before the candidate in each iteration, and
+/// each records its position as the order it was sent in its iteration, with no coin.
+///
+/// Kills: a claim that keeps a split experiment to 1 execution in flight, a coin drawn for a split
+/// job, a position that does not record the order sent, and a message that tells a runner the job
+/// is split.
+#[tokio::test]
+async fn a_split_experiment_runs_every_execution_at_once_in_order() {
+    let lab = Lab::plus("split").await;
+    let report = lab.run(Run::experiment("main").iterations(2).split()).await;
+    let mut runners = Vec::new();
+    for name in ["First", "Second", "Third", "Fourth"] {
+        runners.push(lab.runner(name).await);
+    }
+
+    let mut sent = Vec::new();
+    for runner in &mut runners {
+        let execution = runner.claim().await;
+        runner.running().await;
+        sent.push(execution);
+    }
+    let order: Vec<(i32, Side, i32)> = sent
+        .iter()
+        .map(|execution| {
+            let stored = lab.execution(execution.uuid);
+            (stored.iteration, Side::of(execution), stored.position)
+        })
+        .collect();
+    assert_eq!(
+        order,
+        vec![
+            (0, Side::Control, 0),
+            (0, Side::Candidate, 1),
+            (1, Side::Control, 0),
+            (1, Side::Candidate, 1),
+        ]
+    );
+    for execution in &sent {
+        let config = serde_json::to_value(&execution.config).expect("Failed to serialize");
+        assert!(config.get("split").is_none(), "{config}");
+    }
+
+    for (runner, execution) in runners.iter_mut().zip(&sent) {
+        let stored = lab.execution(execution.uuid);
+        let value = f64::from(stored.iteration * 10 + stored.side);
+        runner
+            .acked(RunnerMessage::Completed {
+                job: execution.uuid,
+                results: vec![stdout(value)],
+            })
+            .await;
+    }
+    assert_eq!(lab.job_status(&report), JobStatus::Processed);
+    let control = lab.control_of(&report).await.expect("a control report");
+    assert_eq!(lab.values(&report), vec![(0, 0.0), (1, 10.0)]);
+    assert_eq!(lab.values(&control), vec![(0, 1.0), (1, 11.0)]);
+}
+
+/// Executions of a split experiment may end in any order: with the last iteration's ending first,
+/// the job completes once every execution has ended, and both reports are a serial run's.
+///
+/// Kills: a job that completes when its last iteration ends, and reports in the order the results
+/// arrived.
+#[tokio::test]
+async fn a_split_experiment_ending_out_of_order_keeps_iteration_order() {
+    let lab = Lab::plus("split-order").await;
+    let report = lab.run(Run::experiment("main").iterations(2).split()).await;
+    let mut runners = Vec::new();
+    for name in ["First", "Second", "Third", "Fourth"] {
+        runners.push(lab.runner(name).await);
+    }
+    let mut sent = Vec::new();
+    for runner in &mut runners {
+        let execution = runner.claim().await;
+        runner.running().await;
+        sent.push(execution);
+    }
+
+    for (runner, execution) in runners.iter_mut().zip(&sent).rev() {
+        assert_eq!(lab.job_status(&report), JobStatus::Running);
+        let stored = lab.execution(execution.uuid);
+        let value = f64::from(stored.iteration * 10 + stored.side);
+        runner
+            .acked(RunnerMessage::Completed {
+                job: execution.uuid,
+                results: vec![stdout(value)],
+            })
+            .await;
+    }
+
+    assert_eq!(lab.job_status(&report), JobStatus::Processed);
+    let control = lab.control_of(&report).await.expect("a control report");
+    assert_eq!(lab.values(&report), vec![(0, 0.0), (1, 10.0)]);
+    assert_eq!(lab.values(&control), vec![(0, 1.0), (1, 11.0)]);
+}
+
+/// A Plus split experiment whose server restarts with both its executions in flight completes
+/// once each lands on its runner's new channel, with both reports whole.
+///
+/// Kills: a start that ends or forgets 1 of 2 executions in flight, and an experiment that
+/// completes without its control's results.
+#[tokio::test]
+async fn a_restart_with_a_split_experiment_in_flight_completes_both_reports() {
+    let lab = Lab::plus_without_heartbeat_timeout("split-restart").await;
+    let report = lab.run(Run::experiment("main").split()).await;
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+    let control_execution = first.claim().await;
+    first.running().await;
+    let candidate_execution = second.claim().await;
+    second.running().await;
+    assert_eq!(
+        (Side::of(&control_execution), Side::of(&candidate_execution)),
+        (Side::Control, Side::Candidate)
+    );
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(lab.job_status(&report), JobStatus::Running);
+    let mut first = first.reconnect(&lab).await;
+    let mut second = second.reconnect(&lab).await;
+    second.run_to(candidate_execution.uuid, stdout(1.0)).await;
+    first.run_to(control_execution.uuid, stdout(2.0)).await;
+
+    assert_eq!(lab.job_status(&report), JobStatus::Processed);
+    let control = lab.control_of(&report).await.expect("a control report");
+    assert_eq!(lab.values(&report), vec![(0, 1.0)]);
+    assert_eq!(lab.values(&control), vec![(0, 2.0)]);
+}
+
+/// A Plus experiment without `--split` keeps 1 execution in flight.
+///
+/// Kills: a split granted by the plan alone.
+#[tokio::test]
+async fn a_plus_experiment_without_split_runs_one_execution_at_a_time() {
+    let lab = Lab::plus("plus-serial").await;
+    let report = lab.run(Run::experiment("main")).await;
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    let execution = first.claim().await;
+    first.running().await;
+    assert!(second.poll().await.is_none(), "1 execution at a time");
+    first
+        .acked(RunnerMessage::Completed {
+            job: execution.uuid,
+            results: vec![stdout(1.0)],
+        })
+        .await;
+    let partner = second.claim().await;
+    second.run(partner.uuid, stdout(1.0)).await;
+    assert_eq!(lab.job_status(&report), JobStatus::Processed);
+}
+
+/// A Free project's `--split` run is taken, runs 1 execution at a time, and its response says it
+/// does not split.
+///
+/// Kills: a split refused below Bencher Plus, a split granted below it, and a response that does
+/// not say so.
+#[tokio::test]
+async fn a_free_split_run_runs_one_execution_at_a_time() {
+    let lab = Lab::new("free-split").await;
+    let response = lab.submit(Run::plain("main").iterations(2).split()).await;
+    assert_eq!(response.get("split"), Some(&serde_json::json!(false)));
+    one_execution_at_a_time(&lab, &uuid_of(&response)).await;
+}
+
+/// An Unclaimed project's `--split` run is taken, runs 1 execution at a time, and its response
+/// says it does not split.
+#[tokio::test]
+async fn an_unclaimed_split_run_runs_one_execution_at_a_time() {
+    let lab = Lab::new("unclaimed-split").await;
+    let response = lab
+        .submit_unclaimed(
+            "unclaimed-split-run",
+            Run::plain("main").iterations(2).split(),
+        )
+        .await;
+    assert_eq!(response.get("split"), Some(&serde_json::json!(false)));
+    one_execution_at_a_time(&lab, &uuid_of(&response)).await;
+}
+
+/// The response of a Plus split run says it splits, and that of a run that does not ask says
+/// nothing.
+#[tokio::test]
+async fn a_plus_split_run_says_it_splits() {
+    let lab = Lab::plus("plus-split").await;
+    let split = lab.submit(Run::plain("main").split()).await;
+    assert_eq!(split.get("split"), Some(&serde_json::json!(true)));
+    let plain = lab.submit(Run::plain("main")).await;
+    assert_eq!(plain.get("split"), None);
+}
+
+/// Run the report's job of 2 iterations on 2 runners, and check that it has 1 execution in flight
+/// at a time.
+async fn one_execution_at_a_time(lab: &Lab, report: &str) {
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+    let execution = first.claim().await;
+    first.running().await;
+    assert!(second.poll().await.is_none(), "1 execution at a time");
+    first
+        .acked(RunnerMessage::Completed {
+            job: execution.uuid,
+            results: vec![stdout(1.0)],
+        })
+        .await;
+    let next = second.claim().await;
+    second.run(next.uuid, stdout(2.0)).await;
+    assert_eq!(
+        lab.job_status(report),
+        JobStatus::Processed,
+        "both iterations ran"
+    );
+    assert_eq!(
+        lab.values(report),
+        vec![(0, 1.0), (1, 2.0)],
+        "each run is the iteration it was sent as"
+    );
+}
+
+/// Without `--allow-failure`, a failed execution of a split experiment fails the job: a partner
+/// in flight gets `Cancel` and its later result is discarded, and a partner not yet sent is never
+/// sent. Neither report gets results.
+///
+/// Kills: a failure that leaves its partner in flight or takes its result, and a partner sent
+/// after its job failed.
+#[tokio::test]
+async fn a_failed_split_execution_fails_its_job() {
+    // The partner in flight.
+    let lab = Lab::plus("split-fail-flight").await;
+    let report = lab.run(Run::experiment("main").split()).await;
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+    let execution = first.claim().await;
+    first.running().await;
+    let partner = second.claim().await;
+    second.running().await;
+    first.run_to(execution.uuid, exit(1)).await;
+    assert_eq!(lab.job_status(&report), JobStatus::Failed);
+    second.canceled_at_heartbeat(partner.uuid).await;
+    assert_eq!(lab.job_status(&report), JobStatus::Failed);
+    let control = lab.control_of(&report).await.expect("a control report");
+    assert_eq!(lab.values(&report), Vec::new());
+    assert_eq!(lab.values(&control), Vec::new());
+
+    // The partner not yet sent.
+    let lab = Lab::plus("split-fail-unsent").await;
+    let report = lab.run(Run::experiment("main").split()).await;
+    let mut runner = lab.runner("Runner").await;
+    let execution = runner.claim().await;
+    runner.run(execution.uuid, exit(1)).await;
+    assert_eq!(lab.job_status(&report), JobStatus::Failed);
+    assert!(runner.poll().await.is_none(), "the partner is never sent");
+    assert_eq!(lab.executions(&report).len(), 1);
+}
+
+/// Under `--allow-failure`, a failed execution of a split experiment drops its whole iteration
+/// from both reports: a partner in flight, sent before or after it, gets `Cancel` and its later
+/// result is discarded, and a partner not yet sent is never sent. The other iterations run on.
+///
+/// Kills: a failure that drops only its own side, a partner in flight left to run or its result
+/// taken, and a partner sent after the first failed.
+#[tokio::test]
+async fn an_allowed_split_failure_drops_its_whole_iteration() {
+    let lab = Lab::plus("split-allowed").await;
+    let report = lab
+        .run(
+            Run::experiment("main")
+                .iterations(3)
+                .split()
+                .allow_failure(),
+        )
+        .await;
+    let mut first = lab.runner("First").await;
+    let mut second = lab.runner("Second").await;
+
+    // Iteration 0: the first sent fails while its partner runs.
+    let execution = first.claim().await;
+    first.running().await;
+    let partner = second.claim().await;
+    second.running().await;
+    first.run_to(execution.uuid, exit(1)).await;
+    second.canceled_at_heartbeat(partner.uuid).await;
+    // Iteration 1: the second sent fails while its partner runs.
+    let execution = first.claim().await;
+    first.running().await;
+    let partner = second.claim().await;
+    second.running().await;
+    second.run_to(partner.uuid, exit(1)).await;
+    first.canceled_at_heartbeat(execution.uuid).await;
+    // Iteration 2 runs.
+    let execution = first.claim().await;
+    first.running().await;
+    let partner = second.claim().await;
+    second.run(partner.uuid, stdout(3.0)).await;
+    first
+        .acked(RunnerMessage::Completed {
+            job: execution.uuid,
+            results: vec![stdout(3.0)],
+        })
+        .await;
+
+    assert_eq!(lab.job_status(&report), JobStatus::Processed);
+    let control = lab.control_of(&report).await.expect("a control report");
+    assert_eq!(lab.values(&report), vec![(2, 3.0)]);
+    assert_eq!(lab.values(&control), vec![(2, 3.0)]);
+
+    // The partner not yet sent: with 1 runner, iteration 0's first fails, and iteration 1 is next.
+    let lab = Lab::plus("split-allowed-unsent").await;
+    let report = lab
+        .run(
+            Run::experiment("main")
+                .iterations(2)
+                .split()
+                .allow_failure(),
+        )
+        .await;
+    let mut runner = lab.runner("Runner").await;
+    let execution = runner.claim().await;
+    runner.run(execution.uuid, exit(1)).await;
+    while let Some(execution) = runner.poll().await {
+        assert_eq!(
+            lab.execution(execution.uuid).iteration,
+            1,
+            "iteration 0's partner is never sent"
+        );
+        runner.run(execution.uuid, stdout(2.0)).await;
+    }
+    assert_eq!(lab.job_status(&report), JobStatus::Processed);
+    assert_eq!(lab.executions(&report).len(), 3);
+    assert_eq!(lab.values(&report), vec![(1, 2.0)]);
+}
+
+/// 8 runners that claim a split experiment of 3 iterations at the same time take its 6
+/// executions once each: in each iteration the control at position 0 and the candidate at 1.
+/// All 6 results land at the same time, and both reports are a serial run's.
+#[tokio::test]
+async fn parallel_claims_of_a_split_experiment() {
+    let lab = Lab::plus_without_heartbeat_timeout("parallel-split").await;
+    let report = lab.run(Run::experiment("main").iterations(3).split()).await;
+    let mut runners = Vec::new();
+    for i in 0..8 {
+        runners.push(lab.runner(&format!("Runner {i}")).await);
+    }
+
+    let claimed = futures::future::join_all(runners.iter_mut().map(FakeRunner::poll)).await;
+    assert_eq!(claimed.iter().flatten().count(), 6);
+    let mut order: Vec<(i32, i32, Side)> = claimed
+        .iter()
+        .flatten()
+        .map(|execution| {
+            let stored = lab.execution(execution.uuid);
+            (stored.iteration, stored.position, Side::of(execution))
+        })
+        .collect();
+    order.sort_by_key(|(iteration, position, _)| (*iteration, *position));
+    assert_eq!(
+        order,
+        vec![
+            (0, 0, Side::Control),
+            (0, 1, Side::Candidate),
+            (1, 0, Side::Control),
+            (1, 1, Side::Candidate),
+            (2, 0, Side::Control),
+            (2, 1, Side::Candidate),
+        ]
+    );
+
+    let busy: Vec<(&mut FakeRunner, JsonClaimedJob, f64)> = runners
+        .iter_mut()
+        .zip(claimed)
+        .filter_map(|(runner, claimed)| {
+            claimed.map(|claimed| {
+                let stored = lab.execution(claimed.uuid);
+                let value = f64::from(stored.iteration * 10 + stored.side);
+                (runner, claimed, value)
+            })
+        })
+        .collect();
+    futures::future::join_all(busy.into_iter().map(|(runner, claimed, value)| async move {
+        runner.running().await;
+        runner
+            .acked(RunnerMessage::Completed {
+                job: claimed.uuid,
+                results: vec![stdout(value)],
+            })
+            .await;
+    }))
+    .await;
+
+    assert_eq!(lab.job_status(&report), JobStatus::Processed);
+    let control = lab.control_of(&report).await.expect("a control report");
+    assert_eq!(lab.values(&report), vec![(0, 0.0), (1, 10.0), (2, 20.0)]);
+    assert_eq!(lab.values(&control), vec![(0, 1.0), (1, 11.0), (2, 21.0)]);
+}
+
+/// Under `--allow-failure`, an iteration whose control fails while its candidate completes at the
+/// same time is dropped from both reports, in either order, and the other iteration stays.
+#[tokio::test]
+async fn allowed_failure_racing_its_partner() {
+    for round in 0..4 {
+        let lab = Lab::plus_without_heartbeat_timeout(&format!("race-{round}")).await;
+        let report = lab
+            .run(
+                Run::experiment("main")
+                    .iterations(2)
+                    .split()
+                    .allow_failure(),
+            )
+            .await;
+        let mut runners = Vec::new();
+        for i in 0..4 {
+            let mut runner = lab.runner(&format!("Runner {i}")).await;
+            let claimed = runner.claim().await;
+            runner.running().await;
+            runners.push((runner, claimed));
+        }
+        futures::future::join_all(runners.iter_mut().map(|(runner, claimed)| {
+            let stored = lab.execution(claimed.uuid);
+            let output = if stored.iteration == 0 && Side::of(claimed) == Side::Control {
+                exit(1)
+            } else {
+                stdout(f64::from(stored.iteration * 10 + stored.side))
+            };
+            let uuid = claimed.uuid;
+            async move {
+                runner
+                    .acked(RunnerMessage::Completed {
+                        job: uuid,
+                        results: vec![output],
+                    })
+                    .await;
+            }
+        }))
+        .await;
+
+        assert_eq!(
+            lab.job_status(&report),
+            JobStatus::Processed,
+            "round {round}"
+        );
+        let control = lab.control_of(&report).await.expect("a control report");
+        assert_eq!(lab.values(&report), vec![(1, 10.0)], "round {round}");
+        assert_eq!(lab.values(&control), vec![(1, 11.0)], "round {round}");
+    }
+}
+
 /// The side an execution's message runs, from its image digest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Side {
@@ -1212,6 +1661,7 @@ struct Run {
     max_sample_size: Option<u32>,
     iter: usize,
     allow_failure: bool,
+    split: bool,
     job: serde_json::Value,
     control: Option<serde_json::Value>,
 }
@@ -1225,6 +1675,7 @@ impl Run {
             max_sample_size: None,
             iter: 1,
             allow_failure: false,
+            split: false,
             job: serde_json::json!({}),
             control: None,
         }
@@ -1274,6 +1725,13 @@ impl Run {
         }
     }
 
+    fn split(self) -> Self {
+        Self {
+            split: true,
+            ..self
+        }
+    }
+
     fn job(self, job: serde_json::Value) -> Self {
         Self { job, ..self }
     }
@@ -1285,13 +1743,14 @@ impl Run {
         }
     }
 
-    fn body(&self, lab: &Lab) -> serde_json::Value {
-        let slug = lab.slug.as_str();
+    /// The run's body for the project `slug`.
+    fn body(&self, slug: &str, spec: SpecUuid) -> serde_json::Value {
         let mut job = serde_json::json!({
             "image": format!("localhost/{slug}@{}", Side::Candidate.digest()),
-            "spec": lab.spec_uuid,
+            "spec": spec,
             "iter": self.iter,
             "allow_failure": self.allow_failure,
+            "split": self.split.then_some(true),
         });
         merge(&mut job, &self.job);
         if let Some(options) = &self.control {
@@ -1377,6 +1836,7 @@ struct JobViews {
 struct Lab {
     server: TestServer,
     time: Arc<AtomicI64>,
+    heartbeat_timeout: Option<std::time::Duration>,
     admin: TestUser,
     label: String,
     slug: String,
@@ -1386,8 +1846,27 @@ struct Lab {
 
 impl Lab {
     async fn new(label: &str) -> Self {
+        Self::with_plan(label, false, None).await
+    }
+
+    /// A lab whose organization has a Bencher Plus plan.
+    async fn plus(label: &str) -> Self {
+        Self::with_plan(label, true, None).await
+    }
+
+    /// A Plus lab whose heartbeat timeout outlasts the test, for a test that leaves executions in
+    /// flight without heartbeats while other runners act.
+    async fn plus_without_heartbeat_timeout(label: &str) -> Self {
+        Self::with_plan(label, true, Some(std::time::Duration::from_hours(1))).await
+    }
+
+    async fn with_plan(
+        label: &str,
+        plus: bool,
+        heartbeat_timeout: Option<std::time::Duration>,
+    ) -> Self {
         let time = Arc::new(AtomicI64::new(DateTime::TEST.timestamp()));
-        let server = TestServer::new_with_options(server_options(&time)).await;
+        let server = TestServer::new_with_options(server_options(&time, heartbeat_timeout)).await;
         let admin = server
             .signup("Admin", &format!("experiments-{label}@example.com"))
             .await;
@@ -1397,10 +1876,14 @@ impl Lab {
         let project = server
             .create_project(&admin, &org, &format!("Experiments {label}"))
             .await;
+        if plus {
+            server.license_org(&admin, &org).await;
+        }
         let (spec_uuid, spec_id) = insert_test_spec(&server);
         Self {
             server,
             time,
+            heartbeat_timeout,
             admin,
             label: label.to_owned(),
             slug: project.slug.to_string(),
@@ -1414,8 +1897,13 @@ impl Lab {
     }
 
     /// Submit `run` and return its report's UUID.
-    #[expect(clippy::expect_used, reason = "test helper")]
     async fn run(&self, run: Run) -> String {
+        uuid_of(&self.submit(run).await)
+    }
+
+    /// Submit `run` and return the report the response holds.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn submit(&self, run: Run) -> serde_json::Value {
         self.advance();
         let resp = self
             .server
@@ -1425,17 +1913,36 @@ impl Lab {
                 bencher_json::AUTHORIZATION,
                 bencher_json::bearer_header(&self.admin.token),
             )
-            .json(&run.body(self))
+            .json(&run.body(&self.slug, self.spec_uuid))
             .send()
             .await
             .expect("Request failed");
         assert_eq!(resp.status(), http::StatusCode::CREATED, "submit the run");
-        let report: serde_json::Value = resp.json().await.expect("Failed to parse the report");
-        report
-            .get("uuid")
-            .and_then(serde_json::Value::as_str)
-            .expect("The report has a UUID")
-            .to_owned()
+        resp.json().await.expect("Failed to parse the report")
+    }
+
+    /// Submit `run` with no token to a new project `slug`, which the run makes unclaimed, and
+    /// return the report the response holds.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn submit_unclaimed(&self, slug: &str, run: Run) -> serde_json::Value {
+        let mut body = run.body(slug, self.spec_uuid);
+        set(
+            &mut body,
+            "context",
+            serde_json::json!({ "bencher.dev/v0/repo/name": slug }),
+        );
+        let resp = self
+            .server
+            .client
+            .post(self.server.api_url("/v0/run"))
+            .json(&body)
+            .send()
+            .await
+            .expect("Request failed");
+        let status = resp.status();
+        let body = resp.text().await.expect("Failed to read the response");
+        assert_eq!(status, http::StatusCode::CREATED, "{body}");
+        serde_json::from_str(&body).expect("Failed to parse the report")
     }
 
     /// Submit a plain run and run each of its executions to `value`.
@@ -1487,8 +1994,13 @@ impl Lab {
         .await;
         let id = get_runner_id(&self.server, runner.uuid);
         associate_runner_spec(&self.server, id, self.spec_id);
-        let ws = connect_channel_ws(&self.server, runner.uuid, runner.key.as_ref()).await;
-        FakeRunner { ws }
+        let key = runner.key.to_string();
+        let ws = connect_channel_ws(&self.server, runner.uuid, &key).await;
+        FakeRunner {
+            ws,
+            uuid: runner.uuid,
+            key,
+        }
     }
 
     /// What a server restart runs: the job recovery at startup.
@@ -1503,18 +2015,22 @@ impl Lab {
         let Self {
             server,
             time,
+            heartbeat_timeout,
             admin,
             label,
             slug,
             spec_uuid,
             spec_id,
         } = self;
-        let server = server.restart(server_options(&time)).await;
+        let server = server
+            .restart(server_options(&time, heartbeat_timeout))
+            .await;
         let log = slog::Logger::root(slog::Discard, slog::o!());
         bencher_config::spawn_job_recovery(&log, server.context()).await;
         Self {
             server,
             time,
+            heartbeat_timeout,
             admin,
             label,
             slug,
@@ -2170,6 +2686,8 @@ impl Lab {
 /// A runner that speaks the channel protocol by hand.
 struct FakeRunner {
     ws: WsStream,
+    uuid: RunnerUuid,
+    key: String,
 }
 
 impl FakeRunner {
@@ -2199,9 +2717,13 @@ impl FakeRunner {
         send_runner_msg(&mut self.ws, &msg).await;
     }
 
-    async fn acked(&mut self, msg: RunnerMessage) {
+    async fn send(&mut self, msg: RunnerMessage) -> ServerMessage {
         self.send_only(msg).await;
-        let ack = recv_server_msg(&mut self.ws).await;
+        recv_server_msg(&mut self.ws).await
+    }
+
+    async fn acked(&mut self, msg: RunnerMessage) {
+        let ack = self.send(msg).await;
         assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
     }
 
@@ -2219,6 +2741,36 @@ impl FakeRunner {
         .await;
     }
 
+    /// Complete the running execution with `output`.
+    async fn run_to(&mut self, execution: JobUuid, output: JsonIterationOutput) {
+        self.acked(RunnerMessage::Completed {
+            job: execution,
+            results: vec![output],
+        })
+        .await;
+    }
+
+    /// A new channel for the same runner.
+    async fn reconnect(&self, lab: &Lab) -> Self {
+        Self {
+            ws: connect_channel_ws(&lab.server, self.uuid, &self.key).await,
+            uuid: self.uuid,
+            key: self.key.clone(),
+        }
+    }
+
+    /// The execution in flight gets `Cancel` at its next heartbeat; the runner acknowledges it,
+    /// and then a result it sends anyway is acknowledged and discarded.
+    async fn canceled_at_heartbeat(&mut self, execution: JobUuid) {
+        let reply = self.send(RunnerMessage::Heartbeat).await;
+        assert!(matches!(reply, ServerMessage::Cancel), "{reply:?}");
+        self.acked(RunnerMessage::Completed {
+            job: execution,
+            results: vec![stdout(9.0)],
+        })
+        .await;
+    }
+
     /// Wait, up to 10 seconds, until the server closes the channel.
     async fn closed(&mut self) {
         use futures::StreamExt as _;
@@ -2231,14 +2783,18 @@ impl FakeRunner {
     }
 }
 
-/// A server whose clock reads `time`.
-fn server_options(time: &Arc<AtomicI64>) -> TestServerOptions {
+/// A server whose clock reads `time`, with `heartbeat_timeout` if given.
+fn server_options(
+    time: &Arc<AtomicI64>,
+    heartbeat_timeout: Option<std::time::Duration>,
+) -> TestServerOptions {
     let time = Arc::clone(time);
     let clock = bencher_json::Clock::Custom(Arc::new(move || {
         DateTime::try_from(time.load(Ordering::Relaxed)).unwrap_or(DateTime::TEST)
     }));
     TestServerOptions {
         clock: Some(clock),
+        heartbeat_timeout,
         ..TestServerOptions::default()
     }
 }
@@ -2254,6 +2810,16 @@ const JOB_OUTPUTS: &str = "output/v0/jobs";
 
 /// Where the lab stores each execution's output.
 const EXECUTION_OUTPUTS: &str = "output/v0/executions";
+
+/// The UUID of a report the API returned.
+#[expect(clippy::expect_used, reason = "test helper")]
+fn uuid_of(report: &serde_json::Value) -> String {
+    report
+        .get("uuid")
+        .and_then(serde_json::Value::as_str)
+        .expect("The report has a UUID")
+        .to_owned()
+}
 
 /// Set `key` of the JSON object `object` to `value`.
 fn set(object: &mut serde_json::Value, key: &str, value: serde_json::Value) {

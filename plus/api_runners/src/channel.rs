@@ -734,12 +734,12 @@ async fn handle_result(
             .map(JobFailure::Unreadable)
     };
     // 1 transaction, so neither a claim nor a restart finds a failed execution whose job has an
-    // iteration to send.
+    // iteration to send, or whose partner is still in flight.
     let recorded = write_transaction!(context, |conn| {
         // Read after the store, under the lock, so a heartbeat of another execution of the job
         // never bills to a later time than this execution's end.
         let now = context.clock.now();
-        record_result(conn, execution_id, job, status, job_failure, now)
+        record_result(conn, &execution, job, status, job_failure, now)
     })?;
 
     match recorded {
@@ -756,10 +756,11 @@ async fn handle_result(
 }
 
 /// End an execution with `status`, and fail its job with `job_failure`, if any, or else bring the
-/// job's status up to date.
+/// job's status up to date. A failed execution that does not fail its job drops its iteration, so
+/// its partner in flight is canceled.
 fn record_result(
     conn: &mut bencher_schema::context::DbConnection,
-    execution_id: JobExecutionId,
+    execution: &QueryJobExecution,
     job: &QueryJob,
     status: ExecutionStatus,
     job_failure: Option<JobFailure>,
@@ -767,9 +768,19 @@ fn record_result(
 ) -> diesel::QueryResult<Recorded> {
     let updated = UpdateJobExecution::end(status, now).execute_if_any_status(
         conn,
-        execution_id,
+        execution.id,
         &ExecutionStatus::IN_FLIGHT,
     )?;
+    if updated > 0 && status == ExecutionStatus::Failed && job_failure.is_none() {
+        diesel::update(
+            schema::job_execution::table
+                .filter(schema::job_execution::job_id.eq(job.id))
+                .filter(schema::job_execution::iteration.eq(execution.iteration))
+                .filter(schema::job_execution::status.eq_any(ExecutionStatus::IN_FLIGHT)),
+        )
+        .set(UpdateJobExecution::end(ExecutionStatus::Canceled, now))
+        .execute(conn)?;
+    }
     Ok(if updated == 0 {
         Recorded::Late
     } else if let Some(job_failure) = job_failure {
@@ -899,8 +910,10 @@ enum Claim {
 ///
 /// A job is eligible while it still has an execution to send, none of its executions is in flight
 /// (`Sent`, `Running`, or `Unknown`), it has time left, and its spec is one of the runner's. Its
-/// executions may go to different runners, one after another. The first execution of an
-/// experiment's iteration runs the side a fair coin picks, and its second the other side.
+/// executions may go to different runners, one after another. A split job is eligible whatever
+/// it has in flight, so its executions run on several runners at once. The first execution of an
+/// experiment's iteration runs the side a fair coin picks, or in a split job the control, and its
+/// second the other side.
 ///
 /// Priority tiers:
 /// - Plus: Unlimited concurrent jobs
@@ -994,10 +1007,7 @@ fn next_eligible_job(
     runner_id: RunnerId,
     passed_over: &[JobId],
 ) -> diesel::QueryResult<Option<QueryJob>> {
-    use diesel::{
-        NullableExpressionMethods as _,
-        dsl::{max, sql},
-    };
+    use diesel::{NullableExpressionMethods as _, dsl::max};
     use schema::job::dsl::{claimed, created, id, organization_id, priority, source_ip, status};
 
     // A job between its iterations is still Claimed or Running.
@@ -1075,25 +1085,22 @@ fn next_eligible_job(
             .select(schema::runner_spec::spec_id),
     );
 
-    // The job may still have an execution to send: fewer executions than `iter`, at least 1, of
-    // each side. An experiment's iteration whose first execution failed sends no second, so the
-    // claim passes over a job that has none left.
+    // The job may still have an execution to send.
     let has_execution_left = schema::job_execution::table
         .filter(schema::job_execution::job_id.eq(id))
         .count()
         .single_value()
         .assume_not_null()
-        .lt(sql::<diesel::sql_types::BigInt>(
-            "MAX(COALESCE(json_extract(job.config, '$.iter'), 1), 1)
-                * IIF(json_extract(job.config, '$.control') IS NULL, 1, 2)",
-        ));
+        .lt(executions_to_send());
 
-    // A job has at most 1 execution in flight, and nothing more is sent while one is silent.
+    // A job has at most 1 execution in flight, and nothing more is sent while one is silent,
+    // unless it is split.
     let none_in_flight = not(exists(
         schema::job_execution::table
             .filter(schema::job_execution::job_id.eq(id))
             .filter(schema::job_execution::status.eq_any(ExecutionStatus::IN_FLIGHT)),
-    ));
+    ))
+    .or(is_split());
 
     // Nothing more is sent for a job that an older server sent whole, under its own UUID.
     let not_sent_whole = not(exists(
@@ -1119,6 +1126,31 @@ fn next_eligible_job(
         .order((priority.desc(), last_sent.asc(), created.asc(), id.asc()))
         .first(conn)
         .optional()
+}
+
+/// How many executions a job sends: `iter`, at least 1, of each side, less the second of each
+/// experiment's iteration whose first execution failed, which is never sent. The failed first is
+/// `status = 3` at `position = 0`, and the second it drops would be at `position = 1`.
+fn executions_to_send() -> diesel::expression::SqlLiteral<diesel::sql_types::BigInt> {
+    diesel::dsl::sql(
+        "MAX(COALESCE(json_extract(job.config, '$.iter'), 1), 1)
+            * IIF(json_extract(job.config, '$.control') IS NULL, 1, 2)
+            - IIF(json_extract(job.config, '$.control') IS NULL, 0, (
+                SELECT COUNT(*) FROM job_execution AS first
+                WHERE first.job_id = job.id AND first.position = 0 AND first.status = 3
+                    AND NOT EXISTS (
+                        SELECT 1 FROM job_execution AS second
+                        WHERE second.job_id = job.id
+                            AND second.iteration = first.iteration
+                            AND second.position = 1
+                    )
+            ))",
+    )
+}
+
+/// Whether a job is split, so any free runner of its spec may take its next execution.
+fn is_split() -> diesel::expression::SqlLiteral<diesel::sql_types::Bool> {
+    diesel::dsl::sql("COALESCE(json_extract(job.config, '$.split'), 0) = 1")
 }
 
 /// A fair coin for the side that runs first in an experiment's iteration.

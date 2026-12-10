@@ -17,6 +17,7 @@ A Job of three iterations goes out as three `job` messages,
 which may go to different Runners of the Job's Spec, one after another,
 and between the executions of other Jobs.
 A Job has at most one execution in flight: its next `job` message goes out only once the one before has its result.
+A split Job, on Bencher Plus, is the exception: any free Runner of its Spec takes its next `job` message, so its executions run on several Runners at once.
 Among Jobs of the same priority, the Job whose last execution went out longest ago goes next,
 so a Job of one iteration waits for at most one iteration of a longer Job.
 

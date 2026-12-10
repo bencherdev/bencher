@@ -105,6 +105,7 @@ struct JsonUncheckedNewRunJob {
     pub file_size: Option<bool>,
     pub iter: Option<Iteration>,
     pub allow_failure: Option<bool>,
+    pub split: Option<bool>,
     pub backdate: Option<DateTime>,
     pub callback: Option<JsonNewCallback>,
     pub github: Option<JsonNewJobGitHub>,
@@ -127,6 +128,7 @@ impl TryFrom<JsonUncheckedNewRunJob> for JsonNewRunJob {
             file_size,
             iter,
             allow_failure,
+            split,
             backdate,
             callback,
             github,
@@ -153,6 +155,7 @@ impl TryFrom<JsonUncheckedNewRunJob> for JsonNewRunJob {
             file_size,
             iter,
             allow_failure,
+            split,
             backdate,
             callback,
             github,
@@ -204,6 +207,11 @@ pub struct JsonNewRunJob {
     /// Allow benchmark failure without short-circuiting iterations
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allow_failure: Option<bool>,
+    /// Let any free runner of the spec take the job's next execution, so its executions run on
+    /// several runners at once, only for a claimed project of an organization with a Bencher Plus
+    /// plan; otherwise the job runs 1 execution at a time
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub split: Option<bool>,
     /// Backdate the report start time
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backdate: Option<DateTime>,
@@ -394,6 +402,7 @@ struct JsonUncheckedJobConfig {
     pub benchmark_prefix: Option<BenchmarkPrefix>,
     pub bmf_version: Option<BmfVersion>,
     pub allow_failure: Option<bool>,
+    pub split: Option<bool>,
     pub backdate: Option<DateTime>,
     pub control: Option<JsonJobControl>,
 }
@@ -421,6 +430,7 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             benchmark_prefix,
             bmf_version,
             allow_failure,
+            split,
             backdate,
             control,
         } = unchecked;
@@ -457,6 +467,7 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             benchmark_prefix,
             bmf_version,
             allow_failure,
+            split,
             backdate,
             control,
         })
@@ -527,6 +538,10 @@ pub struct JsonJobConfig {
     /// Allow benchmark failure without short-circuiting iterations
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allow_failure: Option<bool>,
+    /// Any free runner of the spec may take the job's next execution, which the server stores and
+    /// never sends to a runner
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub split: Option<bool>,
     /// Backdate the report start time
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backdate: Option<DateTime>,
@@ -537,10 +552,11 @@ pub struct JsonJobConfig {
 
 impl JsonJobConfig {
     /// The config a runner receives for a run of the candidate: the job's config without its
-    /// control.
+    /// control or its split.
     #[must_use]
     pub fn candidate_config(&self) -> Self {
         Self {
+            split: None,
             control: None,
             ..self.clone()
         }
@@ -567,6 +583,7 @@ impl JsonJobConfig {
             env,
             file_paths,
             file_size,
+            split: None,
             control: None,
             ..self.clone()
         })

@@ -17,6 +17,7 @@ Un Job de trois itérations part sous forme de trois messages `job`,
 qui peuvent aller à différents Runners du Spec du Job, l'un après l'autre,
 et entre les exécutions d'autres Jobs.
 Un Job a au plus une exécution en cours : son message `job` suivant ne part qu'une fois que la précédente a son résultat.
+Un Job divisé, sur Bencher Plus, fait exception : tout Runner libre de son Spec prend son message `job` suivant, de sorte que ses exécutions tournent sur plusieurs Runners à la fois.
 Parmi les Jobs de même priorité, le Job dont la dernière exécution est partie il y a le plus longtemps passe en premier,
 de sorte qu'un Job d'une itération attend au plus une itération d'un Job plus long.
 

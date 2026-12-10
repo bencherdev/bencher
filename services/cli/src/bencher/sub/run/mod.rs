@@ -377,6 +377,10 @@ impl Run {
         {
             cli_eprintln_quietable!(self.log, "{warning}");
         }
+        #[cfg(feature = "plus")]
+        if json_report.split == Some(false) {
+            cli_eprintln_quietable!(self.log, "{NOT_SPLIT}");
+        }
 
         #[cfg(feature = "plus")]
         if let (Some(job_uuid), Some(job)) = (json_report.job, self.submit_job()) {
@@ -556,6 +560,7 @@ impl Run {
                 file_size: file_size.then_some(true),
                 iter: Some(self.iter.into()),
                 allow_failure: self.allow_failure.then_some(true),
+                split: job.split.then_some(true),
                 backdate: self.backdate.map(Into::into),
                 callback: None,
                 github: None,
@@ -970,6 +975,10 @@ enum Reporter {
 /// on a GitHub that is not its own.
 #[cfg(feature = "plus")]
 const POSTING_VERSION: semver::Version = semver::Version::new(0, 6, 18);
+
+/// What a run that asked to split its job says when the job runs 1 execution at a time.
+#[cfg(feature = "plus")]
+const NOT_SPLIT: &str = "Warning: `--split` runs a job's executions on several runners at once only on Bencher Plus, so this job runs 1 execution at a time.";
 
 #[cfg(feature = "plus")]
 fn posts_detached_runs(server_version: &str) -> bool {

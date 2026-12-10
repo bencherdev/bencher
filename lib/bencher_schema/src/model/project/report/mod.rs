@@ -311,6 +311,8 @@ impl QueryReport {
         let posts_to_github = pending_job
             .as_ref()
             .is_some_and(PendingInsertJob::posts_to_github);
+        #[cfg(feature = "plus")]
+        let split = pending_job.as_ref().and_then(PendingInsertJob::split);
         #[cfg(all(feature = "plus", feature = "otel"))]
         let callback_skipped = pending_job
             .as_ref()
@@ -444,7 +446,7 @@ impl QueryReport {
             let license = plan_kind
                 .license_after_report(log, context, query_project.organization_id)
                 .await;
-            return query_report
+            let json_report = query_report
                 .finish_create(
                     log,
                     context,
@@ -453,7 +455,11 @@ impl QueryReport {
                     #[cfg(feature = "otel")]
                     create_start,
                 )
-                .await;
+                .await?;
+            return Ok(JsonReport {
+                split,
+                ..json_report
+            });
         }
 
         // Process and record the report results
@@ -656,6 +662,8 @@ impl QueryReport {
             control,
             #[cfg(feature = "plus")]
             license: None,
+            #[cfg(feature = "plus")]
+            split: None,
             created,
         })
     }

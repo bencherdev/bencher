@@ -199,6 +199,8 @@ struct Scene {
     completed_name: Option<&'static str>,
     /// What the report that answers the run says about its organization's license.
     run_license: Option<serde_json::Value>,
+    /// What the report that answers the run says about whether its job splits.
+    run_split: Option<bool>,
     /// The warnings of the report a run creates.
     warnings: Option<serde_json::Value>,
     /// How every read of a project answers, after `project_failures` server errors.
@@ -249,6 +251,7 @@ impl Default for Scene {
             report_ok_then_fail: None,
             completed_name: None,
             run_license: None,
+            run_split: None,
             warnings: None,
             project: ProjectRead::Version(0),
             project_failures: 0,
@@ -745,6 +748,9 @@ fn respond(request: &Request, stand_in: StandIn, scene: &mut Scene) -> (&'static
             if let Some(report) = report.as_object_mut() {
                 if let Some(license) = &scene.run_license {
                     report.insert("license".to_owned(), license.clone());
+                }
+                if let Some(split) = scene.run_split {
+                    report.insert("split".to_owned(), serde_json::json!(split));
                 }
                 if let Some(warnings) = &scene.warnings {
                     report.insert("warnings".to_owned(), warnings.clone());
@@ -1434,6 +1440,57 @@ fn run_prints_the_license_warning_of_its_report() {
         "{}",
         run.stderr()
     );
+}
+
+/// A detached run against a stand-in whose run report says whether its job splits.
+fn detach_with_split(split: bool, args: &[&str]) -> Run {
+    bencher_run_in_scene(
+        StandIn {
+            job_read: JobRead::Callback("skipped"),
+            version: VersionRead::Current,
+            check_runs: CheckRuns::Create,
+        },
+        Scene {
+            run_split: Some(split),
+            ..Scene::default()
+        },
+        None,
+        &[],
+        &[&ATTEMPTS[..], &PROJECT, &DETACH, args].concat(),
+    )
+}
+
+// Fails if `--split` does not ask for a split job, if a run without it does, or if a run whose
+// report says its job does not split prints nothing, prints it under `--quiet`, or prints it when
+// the job splits.
+#[test]
+fn run_split_warns_when_its_job_runs_one_execution_at_a_time() {
+    const NOT_SPLIT: &str = "Warning: `--split` runs a job's executions on several runners at once only on Bencher Plus, so this job runs 1 execution at a time.";
+
+    let run = detach_with_split(false, &["--split"]);
+    run.assert_success();
+    assert_eq!(
+        run.body("POST", "/v0/run")["job"]["split"],
+        serde_json::json!(true)
+    );
+    assert!(
+        run.stderr_lines().iter().any(|line| line == NOT_SPLIT),
+        "{}",
+        run.stderr()
+    );
+
+    let run = detach_with_split(false, &["--split", "--quiet"]);
+    run.assert_success();
+    assert!(!run.stderr().contains("Bencher Plus"), "{}", run.stderr());
+
+    let run = detach_with_split(true, &["--split"]);
+    run.assert_success();
+    assert!(!run.stderr().contains("Bencher Plus"), "{}", run.stderr());
+
+    let run = detach(JobRead::Callback("skipped"), &[]);
+    run.assert_success();
+    let sent = run.body("POST", "/v0/run");
+    assert!(sent["job"].get("split").is_none(), "{sent}");
 }
 
 #[test]

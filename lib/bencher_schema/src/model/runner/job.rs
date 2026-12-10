@@ -758,6 +758,8 @@ pub struct PendingInsertJob {
     config: JsonJobConfig,
     timeout: Timeout,
     priority: Priority,
+    /// Whether the run asked to split its job.
+    asked_split: bool,
     callback: Option<PendingCallback>,
     github: Option<JsonNewJobGitHub>,
 }
@@ -791,6 +793,7 @@ impl PendingInsertJob {
             file_size,
             iter,
             allow_failure,
+            split,
             backdate,
             callback,
             github,
@@ -812,6 +815,11 @@ impl PendingInsertJob {
         // 3. Resolve timeout (clamped by plan tier)
         let timeout = resolve_timeout(timeout, plan_kind, is_claimed);
 
+        // A job splits only for a claimed project on a paid plan, and otherwise runs 1 execution
+        // at a time.
+        let asked_split = split.unwrap_or_default();
+        let split = (asked_split && is_claimed && plan_kind.is_paid()).then_some(true);
+
         // 4. Build config
         let config = JsonJobConfig {
             registry: registry_url,
@@ -832,6 +840,7 @@ impl PendingInsertJob {
             benchmark_prefix: settings.benchmark_prefix.clone(),
             bmf_version: Some(bmf_version),
             allow_failure,
+            split,
             backdate,
             control,
         };
@@ -859,9 +868,16 @@ impl PendingInsertJob {
             config,
             timeout,
             priority,
+            asked_split,
             callback,
             github,
         })
+    }
+
+    /// Whether the job splits, if the run asked it to.
+    pub fn split(&self) -> Option<bool> {
+        self.asked_split
+            .then(|| self.config.split.unwrap_or_default())
     }
 
     /// Whether Bencher posts the job's GitHub check and comment.
@@ -897,6 +913,7 @@ impl PendingInsertJob {
             config,
             timeout,
             priority,
+            asked_split: _,
             callback,
             github,
         } = self;
@@ -1667,6 +1684,7 @@ mod tests {
                 config: config.clone(),
                 timeout: Timeout::PLUS_DEFAULT,
                 priority: Priority::Plus,
+                asked_split: false,
                 callback: Some(
                     PendingCallback::new(&key, uuid, &plan_kind, true, &callback()).unwrap(),
                 ),
