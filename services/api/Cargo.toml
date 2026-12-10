@@ -93,12 +93,12 @@ dropshot.workspace = true
 futures-concurrency.workspace = true
 futures-util.workspace = true
 libsqlite3-sys.workspace = true
+rustls.workspace = true
 sentry = { workspace = true, optional = true }
 serde_json.workspace = true
 slog.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "process", "rt-multi-thread", "signal", "sync", "time"] }
-tokio-rustls.workspace = true
 
 # Unix dependencies (SIGTERM for Litestream)
 [target.'cfg(unix)'.dependencies]

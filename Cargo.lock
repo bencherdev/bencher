@@ -897,13 +897,13 @@ dependencies = [
  "futures-util",
  "libsqlite3-sys",
  "nix",
+ "rustls",
  "sentry",
  "serde_json",
  "slog",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "tokio-rustls",
 ]
 
 [[package]]
@@ -1048,6 +1048,7 @@ dependencies = [
  "progenitor-client",
  "rand 0.10.3",
  "reqwest",
+ "rustls",
  "semver",
  "serde",
  "serde_json",

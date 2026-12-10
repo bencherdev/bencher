@@ -160,7 +160,7 @@ regex = "1.12"
 regex-lite = "0.1"
 reqwest = { version = "0.13", default-features = false }
 rmcp = { version = "3.9.0", default-features = false }
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum"] }
 rust_decimal = "1.40"
 # ECMAScript `Number::toString` formatting, which is what RFC 8785 (JCS) requires
 ryu-js = "1.0"

@@ -23,6 +23,7 @@ use nix::{
     sys::signal::{Signal, kill},
     unistd::Pid,
 };
+use rustls::crypto::{CryptoProvider, aws_lc_rs};
 #[cfg(feature = "sentry")]
 use sentry::ClientInitGuard;
 use slog::{Logger, error, info};
@@ -32,7 +33,6 @@ use tokio::process::Child;
 use tokio::signal::unix::{SignalKind, signal};
 #[cfg(feature = "plus")]
 use tokio::{process::Command, sync::oneshot, task::JoinSet};
-use tokio_rustls::rustls::crypto::{CryptoProvider, aws_lc_rs};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
