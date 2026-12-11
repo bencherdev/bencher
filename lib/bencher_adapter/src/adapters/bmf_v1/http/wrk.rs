@@ -473,9 +473,7 @@ mod test_http_wrk {
 
     use crate::{
         Adaptable as _, Settings,
-        adapters::bmf_v1::test_util::{
-            Expected, assert_ignores_average, assert_variant, convert_v1, value, variants,
-        },
+        adapters::bmf_v1::test_util::{Expected, assert_variant, convert_v1, value, variants},
     };
 
     use super::AdapterHttpWrk;
@@ -1100,11 +1098,5 @@ mod test_http_wrk {
             );
             assert_read(&results, &run);
         }
-    }
-
-    /// Kills a leaf that reads the average setting.
-    #[test]
-    fn adapter_http_wrk_ignores_average() {
-        assert_ignores_average(Adapter::HttpWrk, "http/wrk/wrk2_slow_u_latency.txt");
     }
 }

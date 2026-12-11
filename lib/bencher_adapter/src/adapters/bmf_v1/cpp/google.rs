@@ -316,6 +316,9 @@ enum AggregateUnit {
 
 #[cfg(test)]
 mod test_cpp_google_v1 {
+    use hegel::TestCase;
+
+    use crate::adapters::bmf_v1::{cpp::google::AdapterCppGoogleV1, generated};
     use bencher_json::{
         BmfVersion, MAX_PARAMETER_KEYS,
         project::{
@@ -973,5 +976,17 @@ mod test_cpp_google_v1 {
         for suffix in ["cpp/google/v1_10.json", "cpp/google/repetitions.json"] {
             assert_ignores_average(Adapter::CppGoogle, suffix);
         }
+    }
+
+    /// Kills a leaf that drops a run, misreads its time unit, its argument, or its rate, or reads
+    /// its real time as its CPU time: each run of a report with no repetitions reads back as its
+    /// times in nanoseconds, its argument as `@arg0`, and its items per second.
+    #[hegel::test]
+    fn property_google_benchmark_json_round_trips(tc: TestCase) {
+        let output = generated::google(&tc);
+        output.assert_read(AdapterCppGoogleV1::parse(
+            &output.text,
+            Settings::new(None, BmfVersion::V1),
+        ));
     }
 }

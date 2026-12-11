@@ -856,6 +856,7 @@ dependencies = [
  "criterion",
  "gungraun-runner",
  "gungraun-summary",
+ "hegeltest",
  "jsonschema 0.60.2",
  "nom",
  "ordered-float",

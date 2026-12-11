@@ -121,6 +121,9 @@ pub(crate) mod test_json_v1 {
     use bencher_json::{
         BenchmarkName, BenchmarkNameId, BmfVersion, MAX_PARAMETER_KEYS, MetricName, ParameterSet,
     };
+    use hegel::TestCase;
+
+    use crate::adapters::bmf_v1::generated;
     use ordered_float::OrderedFloat;
     use pretty_assertions::assert_eq;
 
@@ -577,6 +580,19 @@ pub(crate) mod test_json_v1 {
                 measures: 1,
                 metrics: 1,
             }
+        );
+    }
+
+    /// Kills a leaf that drops a benchmark, a variant, a measure, or a metric, misreads
+    /// parameters, or rounds a value: a BMF version 1 payload reads back as each variant's
+    /// measures, each its named metrics, and the version 0 leaf refuses it.
+    #[hegel::test]
+    fn property_bmf_v1_round_trips(tc: TestCase) {
+        let output = generated::bmf_v1(&tc);
+        output.assert_read(AdapterJsonV1::parse(&output.text, Settings::default()));
+        assert_eq!(
+            AdapterJsonV0::parse(&output.text, Settings::default()),
+            None
         );
     }
 }

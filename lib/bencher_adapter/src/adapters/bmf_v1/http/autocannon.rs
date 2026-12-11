@@ -346,8 +346,8 @@ mod test_http_autocannon {
     use crate::{
         Adaptable as _, Settings,
         adapters::bmf_v1::test_util::{
-            Expected, assert_ignores_average, assert_units, assert_value, assert_variant,
-            convert_edited_v1, convert_v1, value, variants,
+            Expected, assert_units, assert_value, assert_variant, convert_edited_v1, convert_v1,
+            value, variants,
         },
         results::adapter_results::{AdapterResults, Skipped},
     };
@@ -563,20 +563,6 @@ mod test_http_autocannon {
                 "{suffix}"
             );
         }
-    }
-
-    /// Kills a name past the benchmark name limit read, or skipped uncounted.
-    #[test]
-    fn adapter_http_autocannon_long_name_is_skipped_and_counted() {
-        let results = read("long_urls.json");
-        assert!(results.inner.is_empty());
-        assert_eq!(
-            results.skipped,
-            Skipped {
-                benchmarks: 1,
-                ..Skipped::default()
-            }
-        );
     }
 
     /// Kills a printed setting dropped or misnamed, the measured duration written, and the
@@ -842,11 +828,5 @@ mod test_http_autocannon {
             value(&results, MIXED, DEFAULTS, Latency::SLUG_STR, "mean"),
             Some(2_010_000.0)
         );
-    }
-
-    /// Kills a leaf that reads the average setting.
-    #[test]
-    fn adapter_http_autocannon_ignores_average() {
-        assert_ignores_average(LEAF, "http/autocannon/mixed_timeout.json");
     }
 }

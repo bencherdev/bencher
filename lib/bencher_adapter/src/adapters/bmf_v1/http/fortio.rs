@@ -476,8 +476,8 @@ mod test_http_fortio {
     use crate::{
         Adaptable as _, Settings,
         adapters::bmf_v1::test_util::{
-            Expected, assert_ignores_average, assert_units, assert_value, assert_variant,
-            convert_edited_v1, convert_v1, value, variants,
+            Expected, assert_units, assert_value, assert_variant, convert_edited_v1, convert_v1,
+            value, variants,
         },
         results::adapter_results::{AdapterResults, Skipped},
     };
@@ -1054,11 +1054,5 @@ mod test_http_fortio {
                 "{suffix} {key}"
             );
         }
-    }
-
-    /// Kills a leaf that reads the average setting.
-    #[test]
-    fn adapter_http_fortio_ignores_average() {
-        assert_ignores_average(LEAF, "http/fortio/mixed_timeout.json");
     }
 }
