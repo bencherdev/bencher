@@ -5505,6 +5505,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "merge_tests"
+version = "0.6.21"
+dependencies = [
+ "anyhow",
+ "camino",
+ "clap",
+ "tempfile",
+]
+
+[[package]]
 name = "micromap"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
