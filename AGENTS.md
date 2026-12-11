@@ -56,6 +56,10 @@ Test a single package:
 cargo nextest run -p my_package
 ```
 
+A crate's integration tests build as one test binary, `tests/<name>/main.rs` (`<name>` is the package name without its `api_` or `bencher_` prefix), with one module per file, since each test binary links the crate and all of its dependencies again. Add a new test file as a module of the crate's binary. A new `tests/<file>.rs` or `tests/<dir>/main.rs` beside it builds a binary of its own: `cargo merge-tests` folds it in, and `cargo merge-tests --check`, which Lint runs, fails while one is left. Run one file's tests by its module: `cargo nextest run -p api_projects branches::`.
+
+Integration tests rely on nextest running each test in its own process. Under `cargo test`, a crate's integration tests run as threads of one process: there `api_users`'s `console_user_statements` counts the SQL statements of every test in the process, so it fails whenever another test runs statements during its count, and `api_server`'s `config::config_get_redacts_the_signing_key` sets `BENCHER_CONFIG_PATH` for every test beside it.
+
 `bencher_schema` tests require the `plus` feature (`cargo nextest run -p bencher_schema --features plus`); some `#[cfg(test)]` modules (e.g., `model/project/metric.rs`) use `plus`-only items without a feature gate, so the default-feature test build fails to compile.
 
 `nextest` does not support doctests, so also run:
