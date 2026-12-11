@@ -27,9 +27,9 @@ impl Adaptable for AdapterCppCatch2Xml {
         let mut benchmark = None;
         loop {
             match reader.read_event().ok()? {
-                Event::Start(element) => match element.name().as_ref() {
-                    b"TestCase" | b"Section" => path.push(attribute(&element, "name")?),
-                    b"BenchmarkResults" => {
+                Event::Start(element) => match element.name().into_inner() {
+                    "TestCase" | "Section" => path.push(attribute(&element, "name")?),
+                    "BenchmarkResults" => {
                         benchmark = Some(Benchmark {
                             name: attribute(&element, "name").unwrap_or_default(),
                             mean: None,
@@ -40,18 +40,18 @@ impl Adaptable for AdapterCppCatch2Xml {
                 },
                 Event::Empty(element) => {
                     if let Some(benchmark) = &mut benchmark {
-                        match element.name().as_ref() {
-                            b"mean" => benchmark.mean = Estimate::new(&element),
-                            b"standardDeviation" => benchmark.std_dev = Estimate::new(&element),
+                        match element.name().into_inner() {
+                            "mean" => benchmark.mean = Estimate::new(&element),
+                            "standardDeviation" => benchmark.std_dev = Estimate::new(&element),
                             _ => {},
                         }
                     }
                 },
-                Event::End(element) => match element.name().as_ref() {
-                    b"TestCase" | b"Section" => {
+                Event::End(element) => match element.name().into_inner() {
+                    "TestCase" | "Section" => {
                         path.pop();
                     },
-                    b"BenchmarkResults" => {
+                    "BenchmarkResults" => {
                         if let Some(benchmark) = benchmark.take() {
                             benchmark.insert(&mut results, &path);
                         }

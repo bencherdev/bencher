@@ -44,7 +44,7 @@ pub(crate) fn root_name(body: &[u8]) -> Option<String> {
     loop {
         match reader.read_event_into(&mut buf).ok()? {
             Event::Start(element) | Event::Empty(element) => {
-                return String::from_utf8(element.local_name().as_ref().to_vec()).ok();
+                return Some(element.local_name().into_inner().to_owned());
             },
             Event::Eof => return None,
             Event::Decl(_)

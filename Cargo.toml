@@ -123,7 +123,7 @@ http-body-util = "0.1"
 hyper = "1.8"
 icu_properties = "2.4"
 jsonschema = { version = "0.60", default-features = false }
-jsonwebtoken = { version = "11.1", features = ["rust_crypto"] }
+jsonwebtoken = { version = "12.0", features = ["rust_crypto"] }
 keyring-core = "1.1"
 libc = "0.2"
 # https://github.com/diesel-rs/diesel/blob/48acdc824d1eb93beaf169541b8dab3d3e5eaf3c/diesel/Cargo.toml#L61
@@ -141,7 +141,7 @@ oauth2 = { version = "5.0", default-features = false }
 oauth2-reqwest = "0.1.0-alpha.3"
 object_store = { version = "0.14", default-features = false, features = ["aws", "fs"] }
 oci-spec = "0.10"
-octocrab = { version = "0.54", default-features = false, features = ["follow-redirect", "retry", "rustls", "timeout", "tracing", "default-client", "rustls-aws-lc-rs", "jwt-rust-crypto", "rustls-webpki-tokio"] }
+octocrab = { version = "0.54", default-features = false, features = ["follow-redirect", "retry", "rustls", "timeout", "tracing", "default-client", "rustls-aws-lc-rs", "rustls-webpki-tokio"] }
 opentelemetry = "0.33"
 opentelemetry-otlp = "0.33"
 opentelemetry_sdk = "0.33"
@@ -151,7 +151,7 @@ paste = "1.0"
 percent-encoding = "2.3"
 pretty_assertions = "1.4"
 prettyplease = "0.3"
-quick-xml = "0.41"
+quick-xml = "0.42"
 rand = "0.10"
 regex = "1.12"
 regex-lite = "0.1"
@@ -206,9 +206,9 @@ windows-native-keyring-store = { version = "1.1", default-features = false }
 zbus-secret-service-keyring-store = { version = "1.0", features = ["crypto-rust"] }
 zstd = "0.14"
 # oxide
-dropshot = { version = "0.17.1", default-features = false }
-progenitor = { version = "0.15", default-features = false }
-progenitor-client = { version = "0.15", default-features = false }
+dropshot = { version = "0.18.0", default-features = false }
+progenitor = { version = "0.17", default-features = false }
+progenitor-client = { version = "0.17", default-features = false }
 
 [workspace.lints.rust]
 # https://doc.rust-lang.org/rustc/lints/listing/index.html

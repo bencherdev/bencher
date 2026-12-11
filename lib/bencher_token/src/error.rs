@@ -1,5 +1,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum TokenError {
+    #[error("The secret key is not a valid HMAC key: {error}")]
+    Key { error: jsonwebtoken::errors::Error },
     #[error("Failed to encode JSON Web Token: {error}")]
     Encode { error: jsonwebtoken::errors::Error },
     #[error("Failed to decode JSON Web Token: {error}")]

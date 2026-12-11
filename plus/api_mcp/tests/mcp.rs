@@ -240,7 +240,7 @@ async fn mcp_batch_rejected() {
 
     let resp = mcp_post(&server, None, &json!([initialize_request("2025-06-18")])).await;
 
-    assert_eq!(resp.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
 
 // Methods outside the tools and resources capabilities return JSON-RPC method not found

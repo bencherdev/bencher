@@ -466,7 +466,7 @@ mod tests {
 
     /// The key the seeded tokens are issued and signed by, as a server's would be.
     fn token_key() -> TokenKey {
-        TokenKey::new("https://bencher.dev/".to_owned(), &DEFAULT_SECRET_KEY)
+        TokenKey::new("https://bencher.dev/".to_owned(), &DEFAULT_SECRET_KEY).unwrap()
     }
 
     fn text(conn: &mut diesel::SqliteConnection, query: &str) -> String {

@@ -213,12 +213,6 @@ try_from_client!(
     JsonJob
 );
 
-impl From<bencher_json::DateTime> for types::DateTime {
-    fn from(date_time: bencher_json::DateTime) -> Self {
-        Self(date_time.into_inner())
-    }
-}
-
 impl From<bencher_json::DateTimeMillis> for types::DateTimeMillis {
     fn from(date_time: bencher_json::DateTimeMillis) -> Self {
         Self(types::TimestampMillis(date_time.into()))

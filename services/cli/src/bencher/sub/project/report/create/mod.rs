@@ -1,6 +1,6 @@
 use bencher_client::types::{
-    Adapter, BenchmarkPrefix, DateTime, GitHash, JsonAverage, JsonFold, JsonNewReport,
-    JsonReportSettings, JsonUpdateStartPoint, MeasureFilter,
+    Adapter, BenchmarkPrefix, GitHash, JsonAverage, JsonFold, JsonNewReport, JsonReportSettings,
+    JsonUpdateStartPoint, MeasureFilter,
 };
 use bencher_json::{BranchNameId, ProjectResourceId, TestbedNameId};
 
@@ -32,8 +32,8 @@ pub struct Create {
     pub start_point: Option<JsonUpdateStartPoint>,
     pub testbed: TestbedNameId,
     pub thresholds: Thresholds,
-    pub start_time: DateTime,
-    pub end_time: DateTime,
+    pub start_time: chrono::DateTime<chrono::Utc>,
+    pub end_time: chrono::DateTime<chrono::Utc>,
     pub results: Vec<String>,
     pub adapter: Option<Adapter>,
     pub average: Option<JsonAverage>,
@@ -71,8 +71,8 @@ impl TryFrom<CliReportCreate> for Create {
             start_point: StartPoint::from(start_point).into(),
             testbed,
             thresholds: thresholds.try_into().map_err(CliError::Thresholds)?,
-            start_time: start_time.into(),
-            end_time: end_time.into(),
+            start_time,
+            end_time,
             results,
             adapter: adapter.map(Into::into),
             average: average.map(Into::into),
@@ -141,8 +141,8 @@ impl Create {
             start_point: start_point.clone(),
             testbed: testbed.clone().into(),
             thresholds: thresholds.at(declared)?,
-            start_time: start_time.clone(),
-            end_time: end_time.clone(),
+            start_time: *start_time,
+            end_time: *end_time,
             results: results.clone(),
             bmf_version: Some(declared.version().into()),
             settings: Some(JsonReportSettings {
