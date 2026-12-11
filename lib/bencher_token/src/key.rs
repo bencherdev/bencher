@@ -421,38 +421,31 @@ mod tests {
     use std::{str::FromStr as _, sync::LazyLock};
 
     #[cfg(feature = "plus")]
-    use bencher_json::{DateTime, UserUuid};
+    use bencher_json::{
+        DateTime, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName, ProjectUuid,
+        RunnerUuid, UserUuid,
+    };
     use bencher_json::{Email, Jwt};
+    use hegel::{TestCase, generators as gs};
+    use serde::Serialize;
 
-    use crate::{Audience, Claims, DEFAULT_SECRET_KEY, OciAction, OciScopeClaims};
+    #[cfg(feature = "plus")]
+    use crate::claims::{ProjectOciTokenClaims, RunnerOciTokenClaims};
+    use crate::{
+        Audience, Claims, DEFAULT_SECRET_KEY, OciAction, OciScopeClaims, TokenError,
+        claims::PublicOciTokenClaims,
+    };
+    #[cfg(feature = "plus")]
+    use crate::{GitHubGrantClaims, GitHubStateClaims};
 
     use super::TokenKey;
 
-    const BENCHER_DOT_DEV_ISSUER: &str = "bencher.dev";
-    const TTL: u32 = u32::MAX;
+    const ISSUER: &str = "bencher.dev";
 
     static EMAIL: LazyLock<Email> = LazyLock::new(|| "info@bencher.dev".parse().unwrap());
 
-    /// Long past, so only the `now` a validation is given can accept a token issued then.
-    #[cfg(feature = "plus")]
-    const NOW: i64 = 1_789_344_000;
-
-    fn make_expired_token(
-        secret_key: &TokenKey,
-        audience: Audience,
-        oci: Option<OciScopeClaims>,
-    ) -> Jwt {
-        let now = chrono::Utc::now().timestamp();
-        let claims = Claims {
-            aud: audience.to_string(),
-            exp: now - 100,
-            iat: now - 200,
-            iss: BENCHER_DOT_DEV_ISSUER.to_owned(),
-            sub: EMAIL.clone(),
-            oci,
-        };
-        Jwt::from_str(&jsonwebtoken::encode(&super::HEADER, &claims, &secret_key.encoding).unwrap())
-            .unwrap()
+    fn key() -> TokenKey {
+        TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap()
     }
 
     #[cfg(feature = "plus")]
@@ -460,509 +453,511 @@ mod tests {
         DateTime::try_from(timestamp).unwrap()
     }
 
-    // --- GitHub link tokens ---
-
-    #[cfg(feature = "plus")]
-    const GITHUB_TTL: u32 = 10 * 60;
-
-    #[cfg(feature = "plus")]
-    fn github_state(secret_key: &TokenKey) -> (Jwt, crate::GitHubStateClaims) {
-        let token = secret_key
-            .new_github_state(
-                at(NOW),
-                GITHUB_TTL,
-                UserUuid::new(),
-                bencher_json::ProjectUuid::new(),
-            )
-            .unwrap();
-        let claims = secret_key.validate_github_state(&token, at(NOW)).unwrap();
-        (token, claims)
+    fn now() -> i64 {
+        chrono::Utc::now().timestamp()
     }
 
-    #[cfg(feature = "plus")]
-    fn github_grant(secret_key: &TokenKey, state: &crate::GitHubStateClaims) -> Jwt {
-        secret_key
-            .new_github_grant(
-                at(NOW),
-                GITHUB_TTL,
-                state,
-                bencher_json::GitHubInstallationId::try_from(2048).unwrap(),
-                bencher_json::GitHubRepositoryId::try_from(4096).unwrap(),
-                "octo-cat/hello-world".parse().unwrap(),
-            )
-            .unwrap()
+    /// Each kind of token, minted by its own constructor and checked by its own validation.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Kind {
+        ApiKey,
+        OciPublic,
+        OciAuth,
+        #[cfg(feature = "plus")]
+        OciProject,
+        #[cfg(feature = "plus")]
+        OciRunner,
+        #[cfg(feature = "plus")]
+        GitHubState,
+        #[cfg(feature = "plus")]
+        GitHubGrant,
     }
 
-    // Kills a state that loses its user or its project, or expires by the system clock.
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_github_state() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let user = UserUuid::new();
-        let project = bencher_json::ProjectUuid::new();
+    const KINDS: &[Kind] = &[
+        Kind::ApiKey,
+        Kind::OciPublic,
+        Kind::OciAuth,
+        #[cfg(feature = "plus")]
+        Kind::OciProject,
+        #[cfg(feature = "plus")]
+        Kind::OciRunner,
+        #[cfg(feature = "plus")]
+        Kind::GitHubState,
+        #[cfg(feature = "plus")]
+        Kind::GitHubGrant,
+    ];
 
-        let token = secret_key
-            .new_github_state(at(NOW), GITHUB_TTL, user, project)
-            .unwrap();
+    /// The kinds whose validation reads the system clock rather than a `now` it is given.
+    const CLOCK_KINDS: &[Kind] = &[
+        Kind::ApiKey,
+        Kind::OciPublic,
+        Kind::OciAuth,
+        #[cfg(feature = "plus")]
+        Kind::OciProject,
+        #[cfg(feature = "plus")]
+        Kind::OciRunner,
+    ];
 
-        let claims = secret_key.validate_github_state(&token, at(NOW)).unwrap();
-        assert_eq!(claims.aud, Audience::GitHubState.to_string());
-        assert_eq!(claims.sub, user);
-        assert_eq!(claims.project, project);
+    impl Kind {
+        fn audience(self) -> Audience {
+            match self {
+                Self::ApiKey => Audience::ApiKey,
+                Self::OciPublic => Audience::OciPublic,
+                Self::OciAuth => Audience::OciAuth,
+                #[cfg(feature = "plus")]
+                Self::OciProject => Audience::OciProject,
+                #[cfg(feature = "plus")]
+                Self::OciRunner => Audience::OciRunner,
+                #[cfg(feature = "plus")]
+                Self::GitHubState => Audience::GitHubState,
+                #[cfg(feature = "plus")]
+                Self::GitHubGrant => Audience::GitHubGrant,
+            }
+        }
     }
 
-    // Kills a grant that takes its user or its project from anywhere but the state, or loses its
-    // installation, its repository, or its full name.
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_github_grant() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let (_state_token, state) = github_state(&secret_key);
-
-        let token = github_grant(&secret_key, &state);
-
-        let claims = secret_key.validate_github_grant(&token, at(NOW)).unwrap();
-        assert_eq!(claims.aud, Audience::GitHubGrant.to_string());
-        assert_eq!(claims.sub, state.sub);
-        assert_eq!(claims.project, state.project);
-        assert_eq!(u64::from(claims.installation), 2048);
-        assert_eq!(u64::from(claims.repository), 4096);
-        assert_eq!(claims.full_name.to_string(), "octo-cat/hello-world");
+    /// What a token is minted with, beyond its kind and lifetime.
+    #[derive(Debug, Clone)]
+    struct Subject {
+        repository: Option<String>,
+        actions: Vec<OciAction>,
+        #[cfg(feature = "plus")]
+        project: ProjectUuid,
+        #[cfg(feature = "plus")]
+        runner: RunnerUuid,
+        #[cfg(feature = "plus")]
+        user: UserUuid,
     }
 
-    // Kills a state or a grant that outlives its ten minutes, or expires by the system clock.
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_github_state_and_grant_expire() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let (state_token, state) = github_state(&secret_key);
-        let grant_token = github_grant(&secret_key, &state);
-        let expiration = NOW + i64::from(GITHUB_TTL);
-
-        secret_key
-            .validate_github_state(&state_token, at(expiration))
-            .unwrap();
-        secret_key
-            .validate_github_state(&state_token, at(expiration + 1))
-            .unwrap_err();
-        secret_key
-            .validate_github_grant(&grant_token, at(expiration))
-            .unwrap();
-        secret_key
-            .validate_github_grant(&grant_token, at(expiration + 1))
-            .unwrap_err();
+    fn repository() -> impl gs::PrintableGenerator<Option<String>> {
+        gs::optional(gs::text().max_size(40))
     }
 
-    // A grant holds every claim of a state, so this kills a state or a grant accepted without
-    // its own audience.
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_github_state_and_grant_need_their_own_audience() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let (_state_token, state) = github_state(&secret_key);
-        let grant_token = github_grant(&secret_key, &state);
-        let mut claims = secret_key
-            .validate_github_grant(&grant_token, at(NOW))
-            .unwrap();
-        claims.aud = Audience::GitHubState.to_string();
-        let grant_as_state = secret_key.encode_claims(&claims).unwrap();
-
-        secret_key
-            .validate_github_state(&grant_token, at(NOW))
-            .unwrap_err();
-        secret_key
-            .validate_github_grant(&grant_as_state, at(NOW))
-            .unwrap_err();
+    fn actions() -> impl gs::PrintableGenerator<Vec<OciAction>> {
+        gs::vecs(gs::sampled_from(vec![OciAction::Pull, OciAction::Push])).max_size(3)
     }
 
-    // --- OCI Public tokens ---
-
-    #[test]
-    fn jwt_oci_public() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-
-        let repository = Some("test-project".to_owned());
-        let actions = vec![OciAction::Push];
-
-        let token = secret_key
-            .new_oci_public(TTL, repository.clone(), actions.clone())
-            .unwrap();
-
-        let claims = secret_key.validate_oci_public(&token).unwrap();
-
-        assert_eq!(claims.oci.repository, repository);
-        assert_eq!(claims.oci.actions, actions);
+    fn subject(repository: Option<String>, actions: Vec<OciAction>) -> Subject {
+        Subject {
+            repository,
+            actions,
+            #[cfg(feature = "plus")]
+            project: ProjectUuid::new(),
+            #[cfg(feature = "plus")]
+            runner: RunnerUuid::new(),
+            #[cfg(feature = "plus")]
+            user: UserUuid::new(),
+        }
     }
 
-    #[test]
-    fn jwt_oci_public_expired() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-
-        let now = chrono::Utc::now().timestamp();
-        let claims = crate::claims::PublicOciTokenClaims {
-            aud: Audience::OciPublic.to_string(),
-            exp: now - 100,
-            iat: now - 200,
-            iss: BENCHER_DOT_DEV_ISSUER.to_owned(),
-            oci: Some(OciScopeClaims {
-                repository: None,
-                actions: vec![],
-            }),
-        };
-        let token = Jwt::from_str(
-            &jsonwebtoken::encode(&super::HEADER, &claims, &secret_key.encoding).unwrap(),
-        )
-        .unwrap();
-
-        secret_key.validate_oci_public(&token).unwrap_err();
-    }
-
-    // --- OCI Auth tokens ---
-
-    #[test]
-    fn jwt_oci_auth() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-
-        let repository = Some("test-org/test-project".to_owned());
-        let actions = vec![OciAction::Pull, OciAction::Push];
-
-        let token = secret_key
-            .new_oci_auth(EMAIL.clone(), TTL, repository.clone(), actions.clone())
-            .unwrap();
-
-        let claims = secret_key.validate_oci_auth(&token).unwrap();
-
-        assert_eq!(claims.aud, Audience::OciAuth.to_string());
-        assert_eq!(claims.iss, BENCHER_DOT_DEV_ISSUER.to_owned());
-        assert_eq!(claims.iat, claims.exp - i64::from(TTL));
-        assert_eq!(claims.sub, *EMAIL);
-        assert_eq!(claims.oci.repository, repository);
-        assert_eq!(claims.oci.actions, actions);
-    }
-
-    #[test]
-    fn jwt_oci_auth_expired() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let oci = OciScopeClaims {
-            repository: None,
-            actions: vec![OciAction::Pull],
-        };
-        let token = make_expired_token(&secret_key, Audience::OciAuth, Some(oci));
-        secret_key.validate_oci_auth(&token).unwrap_err();
-    }
-
-    #[test]
-    fn jwt_oci_auth_empty_actions() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-
-        let token = secret_key
-            .new_oci_auth(EMAIL.clone(), TTL, None, vec![])
-            .unwrap();
-
-        let claims = secret_key.validate_oci_auth(&token).unwrap();
-        assert_eq!(claims.aud, Audience::OciAuth.to_string());
-        assert_eq!(claims.sub, *EMAIL);
-        assert_eq!(claims.oci.actions, Vec::new());
-        assert!(claims.oci.repository.is_none());
-    }
-
-    // --- OCI Project tokens ---
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_project_round_trip() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-
-        let project_uuid = bencher_json::ProjectUuid::new();
-        let repository = Some("test-org/test-project".to_owned());
-        let actions = vec![OciAction::Pull, OciAction::Push];
-
-        let token = secret_key
-            .new_oci_project(project_uuid, TTL, repository.clone(), actions.clone())
-            .unwrap();
-
-        let claims = secret_key.validate_oci_project(&token).unwrap();
-
-        assert_eq!(claims.aud, Audience::OciProject.to_string());
-        assert_eq!(claims.iss, BENCHER_DOT_DEV_ISSUER.to_owned());
-        assert_eq!(claims.iat, claims.exp - i64::from(TTL));
-        assert_eq!(claims.sub, project_uuid);
-        assert_eq!(claims.project_uuid(), project_uuid);
-        assert_eq!(claims.oci.repository, repository);
-        assert_eq!(claims.oci.actions, actions);
-    }
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_project_expired() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-
-        let project_uuid = bencher_json::ProjectUuid::new();
-        let now = chrono::Utc::now().timestamp();
-        let claims = crate::claims::ProjectOciTokenClaims {
-            aud: Audience::OciProject.to_string(),
-            exp: now - 100,
-            iat: now - 200,
-            iss: BENCHER_DOT_DEV_ISSUER.to_owned(),
-            sub: project_uuid,
-            oci: Some(OciScopeClaims {
-                repository: None,
-                actions: vec![OciAction::Push],
-            }),
-        };
-        let token = Jwt::from_str(
-            &jsonwebtoken::encode(&super::HEADER, &claims, &secret_key.encoding).unwrap(),
-        )
-        .unwrap();
-
-        secret_key.validate_oci_project(&token).unwrap_err();
-    }
-
-    // --- OCI Runner tokens ---
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_runner_round_trip() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-
-        let runner_uuid = bencher_json::RunnerUuid::new();
-        let repository = Some("test-org/test-project".to_owned());
-        let actions = vec![OciAction::Pull];
-
-        let token = secret_key
-            .new_oci_runner(runner_uuid, TTL, repository.clone(), actions.clone())
-            .unwrap();
-
-        let claims = secret_key.validate_oci_runner(&token).unwrap();
-
-        assert_eq!(claims.aud, Audience::OciRunner.to_string());
-        assert_eq!(claims.iss, BENCHER_DOT_DEV_ISSUER.to_owned());
-        assert_eq!(claims.iat, claims.exp - i64::from(TTL));
-        assert_eq!(claims.sub, runner_uuid);
-        assert_eq!(claims.runner_uuid(), runner_uuid);
-        assert_eq!(claims.oci.repository, repository);
-        assert_eq!(claims.oci.actions, actions);
-    }
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_runner_expired() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-
-        let runner_uuid = bencher_json::RunnerUuid::new();
-        let now = chrono::Utc::now().timestamp();
-        let claims = crate::claims::RunnerOciTokenClaims {
-            aud: Audience::OciRunner.to_string(),
-            exp: now - 100,
-            iat: now - 200,
-            iss: BENCHER_DOT_DEV_ISSUER.to_owned(),
-            sub: runner_uuid,
-            oci: Some(OciScopeClaims {
-                repository: None,
-                actions: vec![OciAction::Pull],
-            }),
-        };
-        let token = Jwt::from_str(
-            &jsonwebtoken::encode(&super::HEADER, &claims, &secret_key.encoding).unwrap(),
-        )
-        .unwrap();
-
-        secret_key.validate_oci_runner(&token).unwrap_err();
-    }
-
-    // --- Cross-type rejection: each OCI token type rejected by the other ---
-
-    #[test]
-    fn jwt_api_key_rejected_as_oci_auth() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let token = secret_key.new_api_key(EMAIL.clone(), TTL).unwrap();
-        secret_key.validate_oci_auth(&token).unwrap_err();
-    }
-
-    #[test]
-    fn jwt_oci_public_rejected_as_oci_auth() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let token = secret_key.new_oci_public(TTL, None, vec![]).unwrap();
-        secret_key.validate_oci_auth(&token).unwrap_err();
-    }
-
-    #[test]
-    fn jwt_oci_auth_rejected_as_oci_public() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let token = secret_key
-            .new_oci_auth(EMAIL.clone(), TTL, None, vec![])
-            .unwrap();
-        secret_key.validate_oci_public(&token).unwrap_err();
-    }
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_public_rejected_as_oci_runner() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let token = secret_key.new_oci_public(TTL, None, vec![]).unwrap();
-        secret_key.validate_oci_runner(&token).unwrap_err();
-    }
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_runner_rejected_as_oci_public() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let runner_uuid = bencher_json::RunnerUuid::new();
-        let token = secret_key
-            .new_oci_runner(runner_uuid, TTL, None, vec![OciAction::Pull])
-            .unwrap();
-        secret_key.validate_oci_public(&token).unwrap_err();
-    }
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_auth_rejected_as_oci_runner() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let token = secret_key
-            .new_oci_auth(EMAIL.clone(), TTL, None, vec![OciAction::Pull])
-            .unwrap();
-        secret_key.validate_oci_runner(&token).unwrap_err();
-    }
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_runner_rejected_as_oci_auth() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let runner_uuid = bencher_json::RunnerUuid::new();
-        let token = secret_key
-            .new_oci_runner(runner_uuid, TTL, None, vec![OciAction::Pull])
-            .unwrap();
-        secret_key.validate_oci_auth(&token).unwrap_err();
-    }
-
-    // --- Cross-type rejection: OCI Project tokens ---
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_public_rejected_as_oci_project() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let token = secret_key.new_oci_public(TTL, None, vec![]).unwrap();
-        secret_key.validate_oci_project(&token).unwrap_err();
-    }
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_project_rejected_as_oci_public() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let project_uuid = bencher_json::ProjectUuid::new();
-        let token = secret_key
-            .new_oci_project(project_uuid, TTL, None, vec![OciAction::Push])
-            .unwrap();
-        secret_key.validate_oci_public(&token).unwrap_err();
-    }
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_auth_rejected_as_oci_project() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let token = secret_key
-            .new_oci_auth(EMAIL.clone(), TTL, None, vec![OciAction::Pull])
-            .unwrap();
-        secret_key.validate_oci_project(&token).unwrap_err();
-    }
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_project_rejected_as_oci_auth() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let project_uuid = bencher_json::ProjectUuid::new();
-        let token = secret_key
-            .new_oci_project(project_uuid, TTL, None, vec![OciAction::Push])
-            .unwrap();
-        secret_key.validate_oci_auth(&token).unwrap_err();
-    }
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_runner_rejected_as_oci_project() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let runner_uuid = bencher_json::RunnerUuid::new();
-        let token = secret_key
-            .new_oci_runner(runner_uuid, TTL, None, vec![OciAction::Pull])
-            .unwrap();
-        secret_key.validate_oci_project(&token).unwrap_err();
-    }
-
-    #[cfg(feature = "plus")]
-    #[test]
-    fn jwt_oci_project_rejected_as_oci_runner() {
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let project_uuid = bencher_json::ProjectUuid::new();
-        let token = secret_key
-            .new_oci_project(project_uuid, TTL, None, vec![OciAction::Push])
-            .unwrap();
-        secret_key.validate_oci_runner(&token).unwrap_err();
-    }
-
-    // --- Legacy API keys ---
-
-    // Kills a legacy API key check that refuses a token for its expiry, which the token's row
-    // decides, or that takes a token for another audience.
-    #[test]
-    fn jwt_legacy_api_key_whatever_its_expiry() {
-        #[derive(serde::Serialize)]
-        struct ExpiredClaims {
-            aud: String,
-            exp: i64,
-            iat: i64,
-            iss: &'static str,
-            sub: &'static str,
+    impl Subject {
+        fn scope(&self) -> OciScopeClaims {
+            OciScopeClaims {
+                repository: self.repository.clone(),
+                actions: self.actions.clone(),
+            }
         }
 
-        let secret_key =
-            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
-        let now = chrono::Utc::now().timestamp();
-        let expired = |audience: Audience| {
-            let claims = ExpiredClaims {
-                aud: audience.to_string(),
-                exp: now - 100,
-                iat: now - 200,
-                iss: BENCHER_DOT_DEV_ISSUER,
-                sub: "info@bencher.dev",
-            };
-            Jwt::from_str(
-                &jsonwebtoken::encode(&super::HEADER, &claims, &secret_key.encoding).unwrap(),
-            )
-            .unwrap()
-        };
+        #[cfg(feature = "plus")]
+        fn state(&self, now: i64, ttl: u32) -> GitHubStateClaims {
+            GitHubStateClaims {
+                aud: Audience::GitHubState.into(),
+                exp: now + i64::from(ttl),
+                iat: now,
+                iss: ISSUER.to_owned(),
+                sub: self.user,
+                project: self.project,
+            }
+        }
 
-        let claims = secret_key
-            .validate_legacy_api_key(&expired(Audience::ApiKey))
-            .unwrap();
-        assert_eq!(claims.sub, *EMAIL);
-        secret_key
-            .validate_legacy_api_key(&expired(Audience::OciAuth))
-            .unwrap_err();
+        /// What the validation of a token of `kind` minted for this subject reads back.
+        fn read(&self, kind: Kind, ttl: u32) -> Read {
+            let lifetime = Some(i64::from(ttl));
+            let audience = Some(kind.audience().to_string());
+            let scope = Some((self.repository.clone(), self.actions.clone()));
+            match kind {
+                Kind::ApiKey => Read {
+                    audience,
+                    subject: Some(EMAIL.to_string()),
+                    lifetime,
+                    scope: None,
+                },
+                Kind::OciPublic => Read {
+                    audience: None,
+                    subject: None,
+                    lifetime: None,
+                    scope,
+                },
+                Kind::OciAuth => Read {
+                    audience,
+                    subject: Some(EMAIL.to_string()),
+                    lifetime,
+                    scope,
+                },
+                #[cfg(feature = "plus")]
+                Kind::OciProject => Read {
+                    audience,
+                    subject: Some(self.project.to_string()),
+                    lifetime,
+                    scope,
+                },
+                #[cfg(feature = "plus")]
+                Kind::OciRunner => Read {
+                    audience,
+                    subject: Some(self.runner.to_string()),
+                    lifetime,
+                    scope,
+                },
+                #[cfg(feature = "plus")]
+                Kind::GitHubState => Read {
+                    audience,
+                    subject: Some(format!("{} {}", self.user, self.project)),
+                    lifetime,
+                    scope: None,
+                },
+                #[cfg(feature = "plus")]
+                Kind::GitHubGrant => {
+                    let (installation, repository, full_name) = grant();
+                    Read {
+                        audience,
+                        subject: Some(format!(
+                            "{} {} {} {} {full_name}",
+                            self.user,
+                            self.project,
+                            u64::from(installation),
+                            u64::from(repository)
+                        )),
+                        lifetime,
+                        scope: None,
+                    }
+                },
+            }
+        }
+    }
+
+    /// The repository a grant links.
+    #[cfg(feature = "plus")]
+    fn grant() -> (
+        GitHubInstallationId,
+        GitHubRepositoryId,
+        GitHubRepositoryName,
+    ) {
+        (
+            GitHubInstallationId::try_from(2048).unwrap(),
+            GitHubRepositoryId::try_from(4096).unwrap(),
+            "octo-cat/hello-world".parse().unwrap(),
+        )
+    }
+
+    /// The claims a validation reads back, as far as each kind exposes them.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Read {
+        audience: Option<String>,
+        subject: Option<String>,
+        lifetime: Option<i64>,
+        scope: Option<(Option<String>, Vec<OciAction>)>,
+    }
+
+    /// A token of `kind` from its own constructor, issued at `now` for `ttl` seconds.
+    #[cfg_attr(
+        not(feature = "plus"),
+        expect(
+            unused_variables,
+            reason = "only the GitHub link tokens are issued at a given time"
+        )
+    )]
+    fn mint(key: &TokenKey, kind: Kind, subject: &Subject, now: i64, ttl: u32) -> Jwt {
+        let Subject {
+            repository,
+            actions,
+            ..
+        } = subject.clone();
+        match kind {
+            Kind::ApiKey => key.new_api_key(EMAIL.clone(), ttl),
+            Kind::OciPublic => key.new_oci_public(ttl, repository, actions),
+            Kind::OciAuth => key.new_oci_auth(EMAIL.clone(), ttl, repository, actions),
+            #[cfg(feature = "plus")]
+            Kind::OciProject => key.new_oci_project(subject.project, ttl, repository, actions),
+            #[cfg(feature = "plus")]
+            Kind::OciRunner => key.new_oci_runner(subject.runner, ttl, repository, actions),
+            #[cfg(feature = "plus")]
+            Kind::GitHubState => key.new_github_state(at(now), ttl, subject.user, subject.project),
+            #[cfg(feature = "plus")]
+            Kind::GitHubGrant => {
+                let (installation, repository, full_name) = grant();
+                key.new_github_grant(
+                    at(now),
+                    ttl,
+                    &subject.state(now, ttl),
+                    installation,
+                    repository,
+                    full_name,
+                )
+            },
+        }
+        .unwrap()
+    }
+
+    fn encode(key: &TokenKey, claims: &impl Serialize) -> Jwt {
+        Jwt::from_str(&jsonwebtoken::encode(&super::HEADER, claims, &key.encoding).unwrap())
+            .unwrap()
+    }
+
+    /// The claims a token of `kind` carries, under `audience` and expiring at `exp`, written
+    /// without its constructor.
+    fn forge(key: &TokenKey, kind: Kind, subject: &Subject, audience: Audience, exp: i64) -> Jwt {
+        let (aud, iat, iss) = (audience.to_string(), exp - 1, ISSUER.to_owned());
+        let oci = Some(subject.scope());
+        match kind {
+            Kind::ApiKey | Kind::OciAuth => encode(
+                key,
+                &Claims {
+                    aud,
+                    exp,
+                    iat,
+                    iss,
+                    sub: EMAIL.clone(),
+                    oci: (kind == Kind::OciAuth).then_some(subject.scope()),
+                },
+            ),
+            Kind::OciPublic => encode(
+                key,
+                &PublicOciTokenClaims {
+                    aud,
+                    exp,
+                    iat,
+                    iss,
+                    oci,
+                },
+            ),
+            #[cfg(feature = "plus")]
+            Kind::OciProject => encode(
+                key,
+                &ProjectOciTokenClaims {
+                    aud,
+                    exp,
+                    iat,
+                    iss,
+                    sub: subject.project,
+                    oci,
+                },
+            ),
+            #[cfg(feature = "plus")]
+            Kind::OciRunner => encode(
+                key,
+                &RunnerOciTokenClaims {
+                    aud,
+                    exp,
+                    iat,
+                    iss,
+                    sub: subject.runner,
+                    oci,
+                },
+            ),
+            #[cfg(feature = "plus")]
+            Kind::GitHubState => encode(
+                key,
+                &GitHubStateClaims {
+                    aud,
+                    ..subject.state(iat, 1)
+                },
+            ),
+            #[cfg(feature = "plus")]
+            Kind::GitHubGrant => {
+                let (installation, repository, full_name) = grant();
+                encode(
+                    key,
+                    &GitHubGrantClaims {
+                        aud,
+                        exp,
+                        iat,
+                        iss,
+                        sub: subject.user,
+                        project: subject.project,
+                        installation,
+                        repository,
+                        full_name,
+                    },
+                )
+            },
+        }
+    }
+
+    /// The validation of a token of `kind`, with `now` for the kinds that are given one.
+    #[cfg_attr(
+        not(feature = "plus"),
+        expect(
+            unused_variables,
+            reason = "only the GitHub link tokens are given the time"
+        )
+    )]
+    fn validate(key: &TokenKey, kind: Kind, token: &Jwt, now: i64) -> Result<Read, TokenError> {
+        let scope = |oci: OciScopeClaims| Some((oci.repository, oci.actions));
+        Ok(match kind {
+            Kind::ApiKey => {
+                let claims = key.validate_legacy_api_key(token)?;
+                Read {
+                    audience: Some(claims.aud),
+                    subject: Some(claims.sub.to_string()),
+                    lifetime: Some(claims.exp - claims.iat),
+                    scope: claims.oci.and_then(scope),
+                }
+            },
+            Kind::OciPublic => Read {
+                audience: None,
+                subject: None,
+                lifetime: None,
+                scope: scope(key.validate_oci_public(token)?.oci),
+            },
+            Kind::OciAuth => {
+                let claims = key.validate_oci_auth(token)?;
+                Read {
+                    audience: Some(claims.aud),
+                    subject: Some(claims.sub.to_string()),
+                    lifetime: Some(claims.exp - claims.iat),
+                    scope: scope(claims.oci),
+                }
+            },
+            #[cfg(feature = "plus")]
+            Kind::OciProject => {
+                let claims = key.validate_oci_project(token)?;
+                Read {
+                    subject: Some(claims.project_uuid().to_string()),
+                    audience: Some(claims.aud),
+                    lifetime: Some(claims.exp - claims.iat),
+                    scope: scope(claims.oci),
+                }
+            },
+            #[cfg(feature = "plus")]
+            Kind::OciRunner => {
+                let claims = key.validate_oci_runner(token)?;
+                Read {
+                    subject: Some(claims.runner_uuid().to_string()),
+                    audience: Some(claims.aud),
+                    lifetime: Some(claims.exp - claims.iat),
+                    scope: scope(claims.oci),
+                }
+            },
+            #[cfg(feature = "plus")]
+            Kind::GitHubState => {
+                let claims = key.validate_github_state(token, at(now))?;
+                Read {
+                    audience: Some(claims.aud),
+                    subject: Some(format!("{} {}", claims.sub, claims.project)),
+                    lifetime: Some(claims.exp - claims.iat),
+                    scope: None,
+                }
+            },
+            #[cfg(feature = "plus")]
+            Kind::GitHubGrant => {
+                let claims = key.validate_github_grant(token, at(now))?;
+                Read {
+                    audience: Some(claims.aud),
+                    subject: Some(format!(
+                        "{} {} {} {} {}",
+                        claims.sub,
+                        claims.project,
+                        u64::from(claims.installation),
+                        u64::from(claims.repository),
+                        claims.full_name
+                    )),
+                    lifetime: Some(claims.exp - claims.iat),
+                    scope: None,
+                }
+            },
+        })
+    }
+
+    // A token minted for one kind passes only that kind's validation, which reads back what
+    // it was minted with. And each validation takes its own claims only under its own audience,
+    // so a grant, which holds every claim of a state, is no state.
+    #[hegel::test]
+    #[hegel::explicit_test_case(ttl = u32::MAX, repository = None::<String>, actions = Vec::<OciAction>::new())]
+    #[hegel::explicit_test_case(ttl = 60u32, repository = Some("test-org/test-project".to_owned()), actions = vec![OciAction::Pull, OciAction::Push])]
+    fn property_a_token_passes_only_its_own_kind_s_validation(tc: TestCase) {
+        let ttl = tc.draw(gs::integers::<u32>().min_value(60));
+        let repository = tc.draw(repository());
+        let actions = tc.draw(actions());
+        let subject = subject(repository, actions);
+        let key = key();
+        let now = now();
+        for &minted in KINDS {
+            let token = mint(&key, minted, &subject, now, ttl);
+            for &checked in KINDS {
+                let read = validate(&key, checked, &token, now);
+                if checked == minted {
+                    assert_eq!(read.unwrap(), subject.read(minted, ttl), "{minted:?}");
+                } else if let Ok(read) = read {
+                    panic!("{minted:?} passed as {checked:?}: {read:?}");
+                }
+            }
+        }
+        for &checked in KINDS {
+            for &audience in KINDS {
+                let forged = forge(&key, checked, &subject, audience.audience(), now + 3600);
+                let read = validate(&key, checked, &forged, now);
+                assert_eq!(
+                    read.is_ok(),
+                    audience == checked,
+                    "{checked:?} as {audience:?}"
+                );
+            }
+        }
+    }
+
+    // A token passes only until it expires, except a legacy API key, whose expiry its row
+    // decides. The validation that reads the system clock is given tokens that expired up to
+    // a minute ago, inside the leeway the JWT library allows itself, and long ago.
+    #[hegel::test]
+    #[hegel::explicit_test_case(age = 1u32, ttl = 60u32, repository = None::<String>, actions = Vec::<OciAction>::new())]
+    #[hegel::explicit_test_case(age = 59u32, ttl = 60u32, repository = None::<String>, actions = vec![OciAction::Pull])]
+    #[hegel::explicit_test_case(age = 100u32, ttl = 60u32, repository = None::<String>, actions = vec![OciAction::Push])]
+    fn property_a_token_passes_only_before_it_expires(tc: TestCase) {
+        let age = tc.draw(gs::integers::<u32>().min_value(1).max_value(1_000_000));
+        let ttl = tc.draw(gs::integers::<u32>().min_value(60));
+        let repository = tc.draw(repository());
+        let actions = tc.draw(actions());
+        let subject = subject(repository, actions);
+        let key = key();
+        let now = now();
+        for &kind in CLOCK_KINDS {
+            let fresh = mint(&key, kind, &subject, now, ttl);
+            assert_eq!(
+                validate(&key, kind, &fresh, now).ok(),
+                Some(subject.read(kind, ttl))
+            );
+            let expired = forge(&key, kind, &subject, kind.audience(), now - i64::from(age));
+            let passes = validate(&key, kind, &expired, now).is_ok();
+            assert_eq!(passes, kind == Kind::ApiKey, "{kind:?} expired {age} s ago");
+        }
+    }
+
+    // A GitHub link token lasts its time to live by the server's clock, the `now` it is given,
+    // so it passes at its expiry and not a second after.
+    #[cfg(feature = "plus")]
+    #[hegel::test]
+    #[hegel::explicit_test_case(grant = false, ttl = 600u32, after = 600u32)]
+    #[hegel::explicit_test_case(grant = false, ttl = 600u32, after = 601u32)]
+    #[hegel::explicit_test_case(grant = true, ttl = 600u32, after = 600u32)]
+    #[hegel::explicit_test_case(grant = true, ttl = 600u32, after = 601u32)]
+    fn property_a_github_link_token_lasts_its_ttl(tc: TestCase) {
+        let grant = tc.draw(gs::booleans());
+        let ttl = tc.draw(gs::integers::<u32>().max_value(3600));
+        let after = tc.draw(gs::integers::<u32>().max_value(7200));
+        let subject = subject(None, Vec::new());
+        let kind = if grant {
+            Kind::GitHubGrant
+        } else {
+            Kind::GitHubState
+        };
+        // Long past, so only the `now` a validation is given can accept a token issued then.
+        let issued = 1_789_344_000;
+        let key = key();
+        let token = mint(&key, kind, &subject, issued, ttl);
+        let read = validate(&key, kind, &token, issued + i64::from(after));
+        assert_eq!(read.is_ok(), after <= ttl, "{kind:?} {ttl} {after}");
+        if let Ok(read) = read {
+            assert_eq!(read, subject.read(kind, ttl));
+        }
     }
 }

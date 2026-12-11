@@ -981,6 +981,7 @@ version = "0.6.19"
 dependencies = [
  "bencher_json",
  "bencher_logger",
+ "hegeltest",
  "ordered-float",
  "pretty_assertions",
  "slog",
@@ -1091,6 +1092,7 @@ name = "bencher_comment"
 version = "0.6.19"
 dependencies = [
  "bencher_json",
+ "hegeltest",
  "ordered-float",
  "serde",
  "serde_json",
@@ -1295,6 +1297,7 @@ dependencies = [
  "bencher_adapter",
  "bencher_json",
  "camino",
+ "hegeltest",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
@@ -1438,6 +1441,7 @@ dependencies = [
  "bencher_valid",
  "camino",
  "flate2",
+ "hegeltest",
  "hex",
  "libc",
  "nix",
@@ -1540,6 +1544,7 @@ version = "0.6.19"
 dependencies = [
  "bencher_json",
  "chrono",
+ "hegeltest",
  "jsonwebtoken",
  "serde",
  "thiserror 2.0.21",

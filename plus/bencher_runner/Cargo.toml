@@ -75,6 +75,7 @@ nix = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+hegeltest.workspace = true
 tar.workspace = true
 
 [build-dependencies]

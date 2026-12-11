@@ -122,6 +122,8 @@ pub fn cpu_steal_level(steal_percent: f64) -> NoiseLevel {
 
 #[cfg(test)]
 mod tests {
+    use hegel::{TestCase, generators as gs};
+
     use super::*;
     use crate::platform::CacheSizes;
 
@@ -135,82 +137,96 @@ mod tests {
         }
     }
 
-    #[test]
-    fn noise_score_zero_cov() {
-        let compute = make_result(0.0);
-        let cache = make_result(0.0);
-        let io = make_result(0.0);
-        let platform = PlatformMetrics {
-            cpu_steal_percent: Some(0.0),
+    fn platform(cpu_steal_percent: Option<f64>) -> PlatformMetrics {
+        PlatformMetrics {
+            cpu_steal_percent,
             context_switch_rate: None,
             is_virtualized: None,
             virtualization_type: None,
             cache_sizes: CacheSizes::default(),
+        }
+    }
+
+    fn close(actual: f64, expected: f64) -> bool {
+        (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0)
+    }
+
+    fn cov() -> gs::FloatGenerator<f64> {
+        gs::floats::<f64>().min_value(0.0).max_value(1e4)
+    }
+
+    #[hegel::test]
+    #[hegel::explicit_test_case(cov = 0.0)]
+    #[hegel::explicit_test_case(cov = 0.5)]
+    #[hegel::explicit_test_case(cov = 1.0)]
+    #[hegel::explicit_test_case(cov = 10.0)]
+    #[hegel::explicit_test_case(cov = 1000.0)]
+    fn property_log_scale_adds_33_for_each_tenfold(tc: TestCase) {
+        let cov = tc.draw(cov());
+        let score = log_scale(cov);
+        assert!((0.0..=100.0).contains(&score), "{cov}: {score}");
+        // No more than 1% is silent, and tenfold more is 33 louder until the scale tops out.
+        if cov <= 1.0 {
+            assert_eq!(score, 0.0, "{cov}");
+        } else if score < 100.0 {
+            assert!(
+                close(log_scale(cov * 10.0), (score + 33.0).min(100.0)),
+                "{cov}: {score}"
+            );
+            assert!(close(log_scale(cov.sqrt()), score / 2.0), "{cov}: {score}");
+        }
+        assert!(log_scale(cov * 1.5) >= score, "{cov}");
+    }
+
+    #[hegel::test]
+    #[hegel::explicit_test_case(covs = [0.0, 0.0, 0.0], steal = Some(0.0), more = 0usize, by = 1.0)]
+    #[hegel::explicit_test_case(covs = [5.0, 5.0, 5.0], steal = None::<f64>, more = 1usize, by = 1.0)]
+    #[hegel::explicit_test_case(covs = [20.0, 30.0, 15.0], steal = Some(10.0), more = 3usize, by = 5.0)]
+    fn property_noise_score_rises_with_each_jitter_and_steal(tc: TestCase) {
+        let covs: [f64; 3] = tc.draw(gs::arrays(cov()));
+        let steal = tc.draw(gs::optional(
+            gs::floats::<f64>().min_value(0.0).max_value(100.0),
+        ));
+        let more = tc.draw(gs::integers::<usize>().max_value(3));
+        let by = tc.draw(gs::floats::<f64>().min_value(0.0).max_value(1e3));
+        let score = |covs: [f64; 3], steal: Option<f64>| {
+            let [compute, cache, io] = covs.map(make_result);
+            calculate_noise_score(&compute, &cache, &io, &platform(steal))
         };
-        let score = calculate_noise_score(&compute, &cache, &io, &platform);
-        assert!((score - 0.0).abs() < f64::EPSILON);
+        let base = score(covs, steal);
+        assert!((0.0..=100.0).contains(&base), "{covs:?} {steal:?}: {base}");
+        // More jitter in any one benchmark, or more steal, is never quieter.
+        let (mut louder, mut louder_steal) = (covs, steal);
+        if let Some(cov) = louder.get_mut(more) {
+            *cov += by;
+        } else {
+            louder_steal = steal.map(|steal| steal + by);
+        }
+        let raised = score(louder, louder_steal);
+        assert!(
+            raised >= base,
+            "{covs:?} {steal:?}: {base}, raised: {raised}"
+        );
+        // Each benchmark weighs in, so raising one raises the score until it tops out.
+        if by >= 1.0 && base > 0.0 && base < 100.0 && (more < 3 || steal.is_some()) {
+            assert!(
+                raised > base,
+                "{covs:?} {steal:?}: {base}, raised: {raised}"
+            );
+        }
     }
 
-    #[test]
-    fn noise_score_moderate() {
-        let compute = make_result(2.0);
-        let cache = make_result(3.0);
-        let io = make_result(1.5);
-        let platform = PlatformMetrics {
-            cpu_steal_percent: Some(1.0),
-            context_switch_rate: None,
-            is_virtualized: None,
-            virtualization_type: None,
-            cache_sizes: CacheSizes::default(),
-        };
-        let score = calculate_noise_score(&compute, &cache, &io, &platform);
-        assert!(score > 0.0);
-        assert!(score < 80.0);
-    }
-
-    #[test]
-    fn noise_score_high() {
-        let compute = make_result(20.0);
-        let cache = make_result(30.0);
-        let io = make_result(15.0);
-        let platform = PlatformMetrics {
-            cpu_steal_percent: Some(10.0),
-            context_switch_rate: None,
-            is_virtualized: None,
-            virtualization_type: None,
-            cache_sizes: CacheSizes::default(),
-        };
-        let score = calculate_noise_score(&compute, &cache, &io, &platform);
-        assert!(score > 40.0);
-    }
-
-    #[test]
-    fn noise_score_no_steal_redistributes_weights() {
-        let compute = make_result(5.0);
-        let cache = make_result(5.0);
-        let io = make_result(5.0);
-        let platform = PlatformMetrics {
-            cpu_steal_percent: None,
-            context_switch_rate: None,
-            is_virtualized: None,
-            virtualization_type: None,
-            cache_sizes: CacheSizes::default(),
-        };
-        let score = calculate_noise_score(&compute, &cache, &io, &platform);
-        assert!(score > 0.0);
-    }
-
-    #[test]
-    fn log_scale_clamped() {
-        assert!((log_scale(0.0) - 0.0).abs() < f64::EPSILON);
-        assert!(log_scale(1000.0) <= 100.0);
-    }
-
-    #[test]
-    fn log_scale_sub_one_percent_clamped_to_zero() {
-        // CoV < 1% produces a negative raw log value, which should be clamped to 0.0
-        let score = log_scale(0.5);
-        assert!((score - 0.0).abs() < f64::EPSILON);
+    #[hegel::test]
+    #[hegel::explicit_test_case(cov = 5.0, steal = false)]
+    #[hegel::explicit_test_case(cov = 50.0, steal = true)]
+    fn property_equal_jitter_scores_as_that_jitter(tc: TestCase) {
+        let cov = tc.draw(cov());
+        let steal = tc.draw(gs::booleans());
+        // The weights sum to one with or without steal, so equal parts score as one of them.
+        let result = make_result(cov);
+        let score =
+            calculate_noise_score(&result, &result, &result, &platform(steal.then_some(cov)));
+        assert!(close(score, log_scale(cov)), "{cov} {steal}: {score}");
     }
 
     #[test]
