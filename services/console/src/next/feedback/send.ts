@@ -1,4 +1,6 @@
-import { captureFeedback, getClient, getReplay } from "@sentry/astro";
+import { captureFeedback, getClient } from "@sentry/astro";
+// The Cloudflare build resolves `@sentry/astro` to its server SDK, which has no Replay.
+import { getReplay } from "@sentry/browser";
 import { type About, type Form, feedbackArgs, scrub } from "./report";
 
 /** How long a report waits for Sentry, which the console loads once the page is idle. */
