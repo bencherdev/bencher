@@ -43,7 +43,8 @@ static PROFILE_SCOPE: LazyLock<Scope> = LazyLock::new(|| Scope::new("profile".to
 /// The issuers Google's ID tokens name.
 /// <https://developers.google.com/identity/openid-connect/openid-connect#validatinganidtoken>
 const ISSUERS: [&str; 2] = ["https://accounts.google.com", "accounts.google.com"];
-/// How long the exchange waits for Google before it gives up.
+/// How long the exchange waits for Google before it gives up, unless the client is given another
+/// wait.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 type GoogleTokenResponse = StandardTokenResponse<IdTokenFields, BasicTokenType>;
@@ -64,6 +65,8 @@ type OAuthClient = Client<
 #[derive(Debug, Clone)]
 pub struct GoogleClient {
     oauth2_client: OAuthClient,
+    /// How long the exchange waits for Google before it gives up.
+    timeout: Duration,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -111,7 +114,10 @@ impl GoogleClient {
             .set_token_uri(TOKEN_URL.clone())
             .set_redirect_uri(redirect_url);
 
-        Self { oauth2_client }
+        Self {
+            oauth2_client,
+            timeout: TIMEOUT,
+        }
     }
 
     /// Sends every code exchange to `base` instead of Google.
@@ -124,7 +130,14 @@ impl GoogleClient {
             oauth2_client: self
                 .oauth2_client
                 .set_token_uri(TokenUrl::from_url(token_url)),
+            ..self
         }
+    }
+
+    /// The exchange waits `timeout` for Google's answer.
+    #[must_use]
+    pub fn with_timeout(self, timeout: Duration) -> Self {
+        Self { timeout, ..self }
     }
 
     /// The authorize URL that starts a sign-in: the identity scopes of `OpenID` Connect, the
@@ -164,7 +177,7 @@ impl GoogleClient {
             reqwest::ClientBuilder::new()
                 // Following redirects opens the client up to SSRF vulnerabilities.
                 .redirect(reqwest::redirect::Policy::none())
-                .timeout(TIMEOUT)
+                .timeout(self.timeout)
                 .build()
                 .map_err(GoogleClientError::Reqwest)?,
         );

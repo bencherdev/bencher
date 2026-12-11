@@ -91,7 +91,7 @@ pub fn github_signature(body: &str) -> String {
 
 /// The app, with a fresh key.
 #[expect(clippy::expect_used, reason = "test helper")]
-pub(crate) fn app(base: url::Url) -> GitHubApp {
+pub fn app(base: url::Url) -> GitHubApp {
     install_crypto_provider();
     let (private_key, _public_key) = app_key();
     GitHubApp::new(

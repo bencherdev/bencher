@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, time::Duration};
 
 use bencher_valid::{
     DateTime, GitHash, GitHubAppSlug, GitHubInstallationId, GitHubRepositoryId,
@@ -93,11 +93,23 @@ impl GitHubApp {
         Ok(app)
     }
 
-    /// Sends every request to `base` instead of GitHub, as github.com lays its API out.
+    /// Sends every request to `base` instead of GitHub, as github.com lays its API out, with the
+    /// default timeout.
     #[cfg(any(test, feature = "test-base-url"))]
     pub fn with_base_url(self, base: Url) -> Result<Self, GitHubAppError> {
         Ok(Self {
-            api: GitHubApi::new(base).map_err(GitHubAppError::Reqwest)?,
+            api: GitHubApi::new(base, crate::api::TIMEOUT).map_err(GitHubAppError::Reqwest)?,
+            ..self
+        })
+    }
+
+    /// Each request waits `timeout` for GitHub's answer.
+    pub fn with_timeout(self, timeout: Duration) -> Result<Self, GitHubAppError> {
+        Ok(Self {
+            api: self
+                .api
+                .with_timeout(timeout)
+                .map_err(GitHubAppError::Reqwest)?,
             ..self
         })
     }
@@ -405,6 +417,8 @@ struct JsonInstallationPage {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use bencher_valid::{DateTime, GitHash, GitHubInstallationId, GitHubRepositoryId, Jwt, Secret};
     use jsonwebtoken::{Algorithm, DecodingKey, Validation};
@@ -414,7 +428,7 @@ mod tests {
     use crate::{
         GitHubApiError, GitHubCommitsError, GitHubHost,
         api::USER_AGENT,
-        test_server::{Received, Server, app_key, install_crypto_provider},
+        test_server::{HOLD, Received, Server, app_key, install_crypto_provider},
     };
 
     const CLIENT_ID: &str = "Iv1.0123456789abcdef";
@@ -930,6 +944,33 @@ mod tests {
         let printed = format!("{error} {error:?}");
         assert!(!printed.contains(TOKEN), "{printed}");
         server.received().await;
+    }
+
+    // Kills an app whose requests wait on a GitHub that never answers past the app's timeout, and
+    // a request that never answers read as anything but a timeout.
+    #[tokio::test]
+    async fn a_mint_gives_up_after_the_app_s_timeout() {
+        const TIMEOUT: Duration = Duration::from_secs(2);
+        let (private_key, _public) = key_pair();
+        let server =
+            Server::start_with_headers(vec![(200, vec![(HOLD, String::new())], String::new())])
+                .await;
+        let app = app(&private_key, Some(&server))
+            .with_timeout(TIMEOUT)
+            .unwrap();
+
+        let minted = tokio::time::timeout(
+            TIMEOUT * 4,
+            app.mint_post(DateTime::TEST, installation(), repository()),
+        )
+        .await
+        .expect("The mint waited on GitHub past the app's timeout");
+
+        server.until_held().await;
+        let Err(GitHubAppError::Mint(GitHubApiError::Request(error))) = minted else {
+            panic!("{minted:?}");
+        };
+        assert!(error.is_timeout(), "{error}");
     }
 
     // Kills folding a 404 or either known 422 into any other refusal, which would keep a dead link
