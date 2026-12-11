@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: all-features
+          cache-key: clippy
           mold-version: ${{ inputs.mold-version }}
       - name: Add clippy
         run: rustup component add clippy
