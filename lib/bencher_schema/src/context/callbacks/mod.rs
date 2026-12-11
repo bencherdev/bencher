@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, PoisonError},
+    time::Duration,
 };
 
 use bencher_callback::{CallbackKey, CallbackSender};
@@ -37,6 +38,42 @@ pub struct GitHubPosts {
     pub licensor: Licensor,
 }
 
+/// What deliveries post to GitHub with, if anything, and how they pace their attempts.
+#[derive(Default)]
+pub struct CallbackSettings {
+    pub github: Option<GitHubPosts>,
+    pub schedule: CallbackSchedule,
+}
+
+/// How long a callback or a post waits before its second attempt and before its third, and how
+/// long one credential waits between two sends.
+#[derive(Debug, Clone, Copy)]
+pub struct CallbackSchedule {
+    pub retries: [Duration; 2],
+    pub spacing: Duration,
+}
+
+impl Default for CallbackSchedule {
+    fn default() -> Self {
+        Self {
+            retries: [Duration::from_secs(4), Duration::from_secs(16)],
+            spacing: Duration::from_secs(1),
+        }
+    }
+}
+
+impl CallbackSchedule {
+    /// The wait before an attempt, by its number alone, however the delivery reached it.
+    fn wait_before(self, attempt: i32) -> Option<Duration> {
+        let [second, third] = self.retries;
+        match attempt {
+            2 => Some(second),
+            3 => Some(third),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Tasks {
     running: JoinSet<()>,
@@ -64,18 +101,26 @@ impl Callbacks {
         shutdown: CancellationToken,
         clock: Clock,
     ) -> Self {
-        Self::new_with_github_posts(connection, reader, key, sender, shutdown, clock, None)
+        Self::new_with_settings(
+            connection,
+            reader,
+            key,
+            sender,
+            shutdown,
+            clock,
+            CallbackSettings::default(),
+        )
     }
 
-    /// With the GitHub App and the console that a post's comment links to.
-    pub fn new_with_github_posts(
+    /// With the GitHub App and the console that a post's comment links to, and the schedule.
+    pub fn new_with_settings(
         connection: Arc<tokio::sync::Mutex<DbConnection>>,
         reader: Pool<ConnectionManager<DbConnection>>,
         key: CallbackKey,
         sender: Arc<dyn CallbackSender>,
         shutdown: CancellationToken,
         clock: Clock,
-        github: Option<GitHubPosts>,
+        settings: CallbackSettings,
     ) -> Self {
         // Counted at each export, on a connection only if one is free, so a busy pool skips a point.
         #[cfg(feature = "otel")]
@@ -87,7 +132,7 @@ impl Callbacks {
         }
         Self {
             delivery: Arc::new(Delivery::new(
-                connection, reader, key, sender, shutdown, clock, github,
+                connection, reader, key, sender, shutdown, clock, settings,
             )),
             tasks: Arc::default(),
         }
@@ -225,10 +270,16 @@ mod tests {
         AddressClass, CallbackAttempt, CallbackBlock, CallbackKey, CallbackRequest, CallbackSender,
         RateLimit,
     };
-    use bencher_json::{
-        BENCHER_API_VERSION, Clock, DateTime, JobStatus, JobUuid, JsonNewCallback, Secret,
-        runner::JobCallbackState,
+    use bencher_github_client::{
+        GitHubApp,
+        test_server::{app_key, install_crypto_provider},
     };
+    use bencher_json::{
+        BENCHER_API_VERSION, BENCHER_URL, Clock, DateTime, GitHubRepositoryId, JobStatus, JobUuid,
+        JsonNewCallback, Secret,
+        runner::{JobCallbackState, JobGitHubFailure, JobGitHubState, JsonNewJobGitHub},
+    };
+    use bencher_license::Licensor;
     use diesel::{
         Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
         connection::SimpleConnection as _,
@@ -240,7 +291,7 @@ mod tests {
     use tokio::time::Instant;
     use tokio_util::sync::CancellationToken;
 
-    use super::Callbacks;
+    use super::{CallbackSchedule, CallbackSettings, Callbacks, GitHubPosts};
     use crate::{
         context::DbConnection,
         model::{
@@ -248,7 +299,10 @@ mod tests {
                 github_link::GitHubLinking,
                 report::{QueryReport, ReportMode},
             },
-            runner::{InsertJobCallback, JobId, QueryJob, QueryJobCallback},
+            runner::{
+                InsertJobCallback, InsertJobGitHub, JobId, QueryJob, QueryJobCallback,
+                QueryJobGitHub,
+            },
         },
         run_migrations, schema,
         test_util::{JobFixture, create_job, create_job_fixture},
@@ -377,6 +431,38 @@ mod tests {
         where
             A: IntoIterator<Item = Answer>,
         {
+            Self::with_settings(answers, CallbackSettings::default())
+        }
+
+        /// With a GitHub App on github.com that mints every post's token, on the production
+        /// schedule.
+        fn with_github() -> Self {
+            install_crypto_provider();
+            let (private_key, _public_key) = app_key();
+            let app = GitHubApp::new(
+                "Iv1.0123456789abcdef".parse().unwrap(),
+                "bencher-test".parse().unwrap(),
+                &private_key,
+                "webhook-secret-marker".parse().unwrap(),
+            )
+            .unwrap();
+            Self::with_settings(
+                [],
+                CallbackSettings {
+                    github: Some(GitHubPosts {
+                        app: Arc::new(app),
+                        console_url: BENCHER_URL.clone(),
+                        licensor: Licensor::self_hosted().unwrap(),
+                    }),
+                    schedule: CallbackSchedule::default(),
+                },
+            )
+        }
+
+        fn with_settings<A>(answers: A, settings: CallbackSettings) -> Self
+        where
+            A: IntoIterator<Item = Answer>,
+        {
             // A file, so the delivery's read pool sees what the writer commits.
             let dir = tempfile::TempDir::new().unwrap();
             let path = dir.path().join("callbacks.db").to_str().unwrap().to_owned();
@@ -405,13 +491,14 @@ mod tests {
                 sent: Mutex::new(Vec::new()),
             });
             let shutdown = CancellationToken::new();
-            let callbacks = Callbacks::new(
+            let callbacks = Callbacks::new_with_settings(
                 Arc::clone(&connection),
                 reader.clone(),
                 key.clone(),
                 sender.clone(),
                 shutdown.clone(),
                 Clock::Custom(Arc::new(|| DateTime::TEST)),
+                settings,
             );
             let capture = Capture::default();
             let log = Logger::root(capture.clone(), slog::o!());
@@ -516,6 +603,66 @@ mod tests {
 
         fn logs(&self) -> Vec<String> {
             self.capture.0.lock().unwrap().clone()
+        }
+
+        /// A job in `status` with a pending GitHub post, for a push to github.com.
+        async fn post_job(&self, status: JobStatus) -> JobId {
+            let conn = &mut *self.connection.lock().await;
+            let job_id = create_job(conn, self.fixture, status);
+            let github = JsonNewJobGitHub {
+                api_url: None,
+                repository_id: GitHubRepositoryId::try_from(4096).unwrap(),
+                head_sha: "0123456789abcdef0123456789abcdef01234567".parse().unwrap(),
+                number: None,
+                ci_id: None,
+                ci_only_thresholds: None,
+                ci_only_on_alert: None,
+            };
+            InsertJobGitHub::pending(job_id, github, at(-1))
+                .insert(conn)
+                .unwrap();
+            job_id
+        }
+
+        /// The post's state, its failure, and its attempt count.
+        async fn posted(&self, job_id: JobId) -> (JobGitHubState, Option<JobGitHubFailure>, i32) {
+            let post = QueryJobGitHub::get(&mut *self.connection.lock().await, job_id).unwrap();
+            (post.state, post.failure, post.attempts)
+        }
+
+        /// Wait, without moving the paused clock, until the post has counted `count` attempts, and
+        /// no more.
+        async fn until_attempts(&self, job_id: JobId, count: i32) {
+            for _ in 0..10_000 {
+                let attempts = self.posted(job_id).await.2;
+                if attempts >= count {
+                    assert_eq!(attempts, count, "more than {count} attempt(s) at once");
+                    return;
+                }
+                tokio::task::yield_now().await;
+            }
+            panic!("the post never counted {count} attempt(s)");
+        }
+
+        /// Move the paused clock to just short of `wait`, where the post has made no other
+        /// attempt, then to `wait`, where it makes its next one.
+        async fn until_attempt_after(&self, job_id: JobId, wait: Duration) {
+            let attempts = self.posted(job_id).await.2;
+            // The delivery registers its sleep only once it runs.
+            for _ in 0..16 {
+                tokio::task::yield_now().await;
+            }
+            tokio::time::advance(wait.checked_sub(Duration::from_millis(1)).unwrap()).await;
+            for _ in 0..16 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(
+                self.posted(job_id).await.2,
+                attempts,
+                "an attempt before {wait:?}"
+            );
+            tokio::time::advance(Duration::from_millis(1)).await;
+            self.until_attempts(job_id, attempts + 1).await;
         }
 
         fn logged(&self, message: &str) -> Vec<String> {
@@ -1003,6 +1150,61 @@ mod tests {
         assert_eq!(
             harness.settled(job_id).await,
             (JobCallbackState::Delivered, 3, Some(200), false)
+        );
+    }
+
+    // A post that cannot load itself counts each failed load as an attempt, on the post's own
+    // schedule. Kills a load's wait by an attempt number off by one, and a post settled after its
+    // second failed load.
+    #[tokio::test(start_paused = true)]
+    async fn a_post_s_failed_loads_wait_four_then_sixteen_seconds_and_the_third_exhausts_it() {
+        let harness = Harness::new([]);
+        let job_id = harness.post_job(JobStatus::Processed).await;
+        harness
+            .connection
+            .lock()
+            .await
+            .batch_execute("ALTER TABLE organization RENAME TO organization_hidden")
+            .unwrap();
+
+        harness.fire(job_id);
+        harness.until_attempts(job_id, 1).await;
+        harness
+            .until_attempt_after(job_id, Duration::from_secs(4))
+            .await;
+        harness
+            .until_attempt_after(job_id, Duration::from_secs(16))
+            .await;
+        harness.callbacks.drain(&harness.log).await;
+
+        assert_eq!(
+            harness.posted(job_id).await,
+            (JobGitHubState::Failed, Some(JobGitHubFailure::Exhausted), 3)
+        );
+    }
+
+    // A post whose report never builds counts each attempt, on the post's own schedule. Kills a
+    // post attempt's wait by an attempt number off by one, and a post settled after its second
+    // attempt.
+    #[tokio::test(start_paused = true)]
+    async fn a_post_s_attempts_wait_four_then_sixteen_seconds_and_the_third_exhausts_it() {
+        let harness = Harness::with_github();
+        let job_id = harness.post_job(JobStatus::Processed).await;
+        harness.lose_the_testbed().await;
+
+        harness.fire(job_id);
+        harness.until_attempts(job_id, 1).await;
+        harness
+            .until_attempt_after(job_id, Duration::from_secs(4))
+            .await;
+        harness
+            .until_attempt_after(job_id, Duration::from_secs(16))
+            .await;
+        harness.callbacks.drain(&harness.log).await;
+
+        assert_eq!(
+            harness.posted(job_id).await,
+            (JobGitHubState::Failed, Some(JobGitHubFailure::Exhausted), 3)
         );
     }
 

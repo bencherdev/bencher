@@ -477,13 +477,32 @@ async fn state_ends_ten_minutes_after_its_start() {
 
 // A provider that never answers its exchange holds no finish open: once the exchange's time is up,
 // the finish is refused, as any provider failure is.
-// Kills an exchange that waits on either provider for as long as it takes.
+// Kills an exchange that waits on either provider for as long as it takes, or past the client's
+// timeout.
 #[tokio::test]
 async fn finish_gives_up_on_a_provider_that_never_answers() {
+    const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(2);
     let held = || vec![(200, vec![(HOLD, String::new())], String::new())];
     let github = GitHubServer::start_with_headers(held()).await;
     let google = GitHubServer::start_with_headers(held()).await;
-    let Harness { server, .. } = harness(&github.base(), &google.base()).await;
+    let Harness { server, .. } = harness_with(
+        &github.base(),
+        &google.base(),
+        TestServerOptions {
+            github_client: Some(
+                github_client()
+                    .with_base_url(github.base())
+                    .with_timeout(EXCHANGE_TIMEOUT),
+            ),
+            google_client: Some(
+                google_client()
+                    .with_base_url(&google.base())
+                    .with_timeout(EXCHANGE_TIMEOUT),
+            ),
+            ..TestServerOptions::default()
+        },
+    )
+    .await;
     let started_and_finished = |provider: &'static str| {
         let server = &server;
         async move {
@@ -499,7 +518,7 @@ async fn finish_gives_up_on_a_provider_that_never_answers() {
         }
     };
 
-    let (github_resp, google_resp) = tokio::time::timeout(Duration::from_secs(30), async {
+    let (github_resp, google_resp) = tokio::time::timeout(EXCHANGE_TIMEOUT * 4, async {
         tokio::join!(
             started_and_finished("github"),
             started_and_finished("google")
@@ -1838,14 +1857,19 @@ async fn harness(github: &Url, google: &Url) -> Harness {
     harness_with(github, google, TestServerOptions::default()).await
 }
 
+/// A server with `options`, and clients to `github` and `google` unless the options hold theirs.
 async fn harness_with(github: &Url, google: &Url, options: TestServerOptions) -> Harness {
     let log = LogCapture::default();
     let clock = TestClock::new();
     let server = TestServer::new_with_options(TestServerOptions {
         clock: Some(clock.clock()),
         log: Some(log.logger()),
-        github_client: Some(github_client().with_base_url(github.clone())),
-        google_client: Some(google_client().with_base_url(google)),
+        github_client: options
+            .github_client
+            .or_else(|| Some(github_client().with_base_url(github.clone()))),
+        google_client: options
+            .google_client
+            .or_else(|| Some(google_client().with_base_url(google))),
         ..options
     })
     .await;

@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, time::Duration};
 
 use bencher_valid::{
     Email, Jwt, NonEmpty, PkceVerifier, ProviderAccountId, ProviderState, Secret, UserName,
@@ -37,6 +37,8 @@ pub struct GitHubClient {
         BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>,
     api_url: Url,
     host: GitHubHost,
+    /// How long each request waits for GitHub's answer.
+    timeout: Duration,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -85,6 +87,7 @@ impl GitHubClient {
             oauth2_client,
             api_url: host.api(),
             host: host.clone(),
+            timeout: TIMEOUT,
         }
     }
 
@@ -96,8 +99,14 @@ impl GitHubClient {
         Self {
             oauth2_client: self.oauth2_client.set_token_uri(token_url),
             api_url: base,
-            host: self.host,
+            ..self
         }
+    }
+
+    /// Each request waits `timeout` for GitHub's answer.
+    #[must_use]
+    pub fn with_timeout(self, timeout: Duration) -> Self {
+        Self { timeout, ..self }
     }
 
     /// The GitHub instance that users sign in on.
@@ -162,7 +171,7 @@ impl GitHubClient {
         let github_client = Octocrab::builder()
             .add_retry_config(RetryConfig::None)
             .set_connect_timeout(Some(CONNECT_TIMEOUT))
-            .set_read_timeout(Some(TIMEOUT))
+            .set_read_timeout(Some(self.timeout))
             .base_uri(self.api_url.as_str())
             .and_then(|builder| builder.oauth(oauth).build())
             .map_err(GitHubClientError::Auth)?;
@@ -198,7 +207,7 @@ impl GitHubClient {
         redirect_url: Url,
     ) -> Result<Vec<GitHubRepository>, GitHubClientError> {
         let token = self.exchange(code, Some(redirect_url), None).await?;
-        GitHubApi::new(self.api_url.clone())
+        GitHubApi::new(self.api_url.clone(), self.timeout)
             .map_err(GitHubClientError::Reqwest)?
             .user_repositories(token.access_token())
             .await
@@ -216,7 +225,7 @@ impl GitHubClient {
             reqwest::ClientBuilder::new()
                 // Following redirects opens the client up to SSRF vulnerabilities.
                 .redirect(reqwest::redirect::Policy::none())
-                .timeout(TIMEOUT)
+                .timeout(self.timeout)
                 .build()
                 .map_err(GitHubClientError::Reqwest)?,
         );
@@ -474,16 +483,19 @@ mod tests {
     }
 
     // Kills a sign-in whose user or email read waits on a GitHub that never answers, or tries it
-    // again: each gives up after one read's timeout.
+    // again: each gives up after one read's timeout, well before a second read's could end.
     #[tokio::test]
     async fn sign_in_gives_up_on_reads_that_never_answer() {
+        const READ_TIMEOUT: Duration = Duration::from_secs(2);
         let held = || (200, vec![(HOLD, String::new())], String::new());
         let answered = |(status, body): (u16, String)| (status, Vec::new(), body);
         let user_held = Server::start_with_headers(vec![answered(exchanged()), held()]).await;
         let emails_held =
             Server::start_with_headers(vec![answered(exchanged()), answered(user()), held()]).await;
         let sign_in = |server: &Server| {
-            let client = client().with_base_url(server.base());
+            let client = client()
+                .with_base_url(server.base())
+                .with_timeout(READ_TIMEOUT);
             async move {
                 client
                     .sign_in_user(
@@ -495,7 +507,7 @@ mod tests {
             }
         };
 
-        let (user_read, emails_read) = tokio::time::timeout(Duration::from_secs(15), async {
+        let (user_read, emails_read) = tokio::time::timeout(READ_TIMEOUT * 7 / 4, async {
             tokio::join!(sign_in(&user_held), sign_in(&emails_held))
         })
         .await

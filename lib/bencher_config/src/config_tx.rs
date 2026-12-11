@@ -576,14 +576,17 @@ fn new_callbacks(
             error_chain(build_error)
         );
     }
-    Callbacks::new_with_github_posts(
+    Callbacks::new_with_settings(
         Arc::clone(&database.connection),
         database.auth_pool.clone(),
         callback_key.clone(),
         Arc::new(callback_client),
         shutdown.clone(),
         clock.clone(),
-        github,
+        bencher_schema::context::CallbackSettings {
+            github,
+            schedule: bencher_schema::context::CallbackSchedule::default(),
+        },
     )
 }
 

@@ -21,6 +21,7 @@ use crate::GitHubHost;
 pub(crate) const USER_AGENT: &str = concat!("Bencher/", env!("CARGO_PKG_VERSION"));
 /// GitHub's largest page.
 const PER_PAGE: usize = 100;
+/// How long a request waits for GitHub's answer, unless the client is given another wait.
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// From GitHub's 422 for a repository outside the installation.
@@ -65,16 +66,25 @@ pub enum GitHubApiError {
 
 impl GitHubApi {
     /// The REST API at `base`, with GraphQL under it, as on github.com.
-    pub(crate) fn new(base: Url) -> Result<Self, reqwest::Error> {
+    pub(crate) fn new(base: Url, timeout: Duration) -> Result<Self, reqwest::Error> {
         let graphql = join_path(&base, &["graphql"]);
-        Self::new_with_graphql(base, graphql)
+        Self::new_with_graphql(base, graphql, timeout)
     }
 
     pub(crate) fn for_host(host: &GitHubHost) -> Result<Self, reqwest::Error> {
-        Self::new_with_graphql(host.api(), host.graphql())
+        Self::new_with_graphql(host.api(), host.graphql(), TIMEOUT)
     }
 
-    fn new_with_graphql(base: Url, graphql: Url) -> Result<Self, reqwest::Error> {
+    /// The same API, with each request waiting `timeout` for its answer.
+    pub(crate) fn with_timeout(self, timeout: Duration) -> Result<Self, reqwest::Error> {
+        Self::new_with_graphql(self.base, self.graphql, timeout)
+    }
+
+    fn new_with_graphql(
+        base: Url,
+        graphql: Url,
+        timeout: Duration,
+    ) -> Result<Self, reqwest::Error> {
         let headers = HeaderMap::from_iter([
             (
                 ACCEPT,
@@ -91,7 +101,7 @@ impl GitHubApi {
             .redirect(redirect::Policy::none())
             .retry(reqwest::retry::never())
             .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(TIMEOUT)
+            .timeout(timeout)
             .build()?;
         Ok(Self {
             http,
@@ -470,7 +480,7 @@ mod tests {
 
     use super::{
         GitHubApi, GitHubApiError, GitHubInstallationPermission, GitHubRepository,
-        JsonInstallationPermissions, PER_PAGE,
+        JsonInstallationPermissions, PER_PAGE, TIMEOUT,
     };
     use crate::test_server::{Received, Server};
 
@@ -554,7 +564,7 @@ mod tests {
             page("repositories", &[repository(501, true)]),
         ])
         .await;
-        let api = GitHubApi::new(server.base()).unwrap();
+        let api = GitHubApi::new(server.base(), TIMEOUT).unwrap();
 
         let repositories = api
             .user_repositories(&AccessToken::new(USER_TOKEN.to_owned()))
@@ -651,7 +661,7 @@ mod tests {
             ),
         ])
         .await;
-        let api = GitHubApi::new(server.base()).unwrap();
+        let api = GitHubApi::new(server.base(), TIMEOUT).unwrap();
 
         let error = api
             .user_repositories(&AccessToken::new(USER_TOKEN.to_owned()))
