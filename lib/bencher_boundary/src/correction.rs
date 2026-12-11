@@ -32,6 +32,7 @@ mod tests {
     use std::num::NonZeroU32;
 
     use bencher_json::{Boundary, CdfBoundary, ModelTest};
+    use hegel::{TestCase, generators as gs};
     use statrs::distribution::{ContinuousCDF as _, Normal};
 
     use super::per_test_level;
@@ -59,13 +60,35 @@ mod tests {
         assert!((per_report - 3.89).abs() < 0.01, "{per_report}");
     }
 
-    // A level that rounds to 1 is no probability boundary, and would fail the test it
-    // corrects, so it stays at the largest one.
-    #[test]
-    fn a_level_that_rounds_to_1_stays_a_probability() {
-        let level = per_test_level(Boundary::MAX_STATISTICAL, family(u32::MAX));
-        assert_eq!(level, Boundary::MAX_STATISTICAL);
+    // The checks of a family share the chance of a false alert its boundary leaves, so a family
+    // of one keeps its boundary, and a larger one tests each check at a stricter level. A level
+    // that rounds to 1 is no probability boundary, and would fail the test it corrects, so it
+    // stays at the largest one.
+    #[hegel::test]
+    #[hegel::explicit_test_case(stated = 0.99, size = 1u32)]
+    #[hegel::explicit_test_case(stated = 0.5, size = 2u32)]
+    #[hegel::explicit_test_case(stated = f64::from(Boundary::MAX_STATISTICAL), size = u32::MAX)]
+    fn property_a_family_shares_the_chance_its_boundary_leaves(tc: TestCase) {
+        let largest = f64::from(Boundary::MAX_STATISTICAL);
+        let stated = tc.draw(gs::floats::<f64>().min_value(0.5).max_value(largest));
+        let size = tc.draw(gs::integers::<u32>().min_value(1));
+        let level = per_test_level(boundary(stated), family(size));
         CdfBoundary::try_from(level).expect("a probability boundary");
+        let level = f64::from(level);
+        if size == 1 {
+            assert_eq!(boundary(level), boundary(stated));
+        }
+        assert!(level >= stated, "{level} for {size} at {stated}");
+        // A level near 1 holds its distance from 1 to within one rounding step.
+        let (each, chance) = (1.0 - level, 1.0 - stated);
+        let share = chance / f64::from(size);
+        assert!(
+            (each - share).abs() <= f64::EPSILON,
+            "{each} for {size} at {stated}"
+        );
+        if share < 1.0 - largest {
+            assert_eq!(boundary(level), Boundary::MAX_STATISTICAL);
+        }
     }
 
     /// A seeded simulation of unchanged version 1 reports: each report has `LINES` lines,

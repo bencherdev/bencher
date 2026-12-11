@@ -366,218 +366,242 @@ pub fn pin_thread(thread_id: libc::pthread_t, cpus: &[usize]) -> io::Result<()> 
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
+    use hegel::{TestCase, generators as gs};
+
     use super::*;
 
-    #[test]
-    fn layout_single_core() {
-        let layout = CpuLayout::with_core_count(1);
-        assert_eq!(layout.housekeeping, vec![0]);
-        assert_eq!(layout.benchmark, vec![0]);
-        assert!(!layout.has_isolation());
+    /// Online CPU IDs as a host reports them: unsorted, with duplicates, and with gaps.
+    fn cpu_ids() -> impl gs::PrintableGenerator<Vec<usize>> {
+        gs::vecs(gs::integers::<usize>().max_value(255)).max_size(24)
     }
 
-    #[test]
-    fn layout_two_cores() {
-        let layout = CpuLayout::with_core_count(2);
-        assert_eq!(layout.housekeeping, vec![0]);
-        assert_eq!(layout.benchmark, vec![1]);
-        assert!(layout.has_isolation());
+    /// The IDs of a cpuset string, read range by range, with each range checked to be
+    /// written in the most compact form: `a-b` only for `a < b`, and no two ranges that
+    /// could have been one.
+    fn read_compact_cpuset(cpuset: &str) -> Vec<usize> {
+        let mut ids = Vec::new();
+        if cpuset.is_empty() {
+            return ids;
+        }
+        let mut last_end: Option<usize> = None;
+        for part in cpuset.split(',') {
+            let (start, end) = if let Some((start, end)) = part.split_once('-') {
+                let (start, end) = (start.parse().unwrap(), end.parse().unwrap());
+                assert!(start < end, "{part} in {cpuset} is a range of one");
+                (start, end)
+            } else {
+                let id = part.parse().unwrap();
+                (id, id)
+            };
+            if let Some(last_end) = last_end {
+                assert!(
+                    start > last_end + 1,
+                    "{part} in {cpuset} joins the range before it"
+                );
+            }
+            ids.extend(start..=end);
+            last_end = Some(end);
+        }
+        ids
     }
 
-    #[test]
-    fn layout_four_cores() {
-        let layout = CpuLayout::with_core_count(4);
-        assert_eq!(layout.housekeeping, vec![0]);
-        assert_eq!(layout.benchmark, vec![1, 2, 3]);
-        assert!(layout.has_isolation());
-    }
-
-    #[test]
-    fn layout_eight_cores() {
-        let layout = CpuLayout::with_core_count(8);
-        assert_eq!(layout.housekeeping, vec![0, 1]);
-        assert_eq!(layout.benchmark, vec![2, 3, 4, 5, 6, 7]);
-        assert!(layout.has_isolation());
-    }
-
-    #[test]
-    fn layout_sixteen_cores() {
-        let layout = CpuLayout::with_core_count(16);
-        assert_eq!(layout.housekeeping, vec![0, 1]);
-        assert_eq!(layout.benchmark.len(), 14);
-        assert!(layout.has_isolation());
-    }
-
-    #[test]
-    fn layout_interleaved_smt_offline() {
-        // SMT disabled on an interleaved-sibling topology (e.g., AMD):
-        // only the even-numbered cores remain online.
-        let layout = CpuLayout::with_cpu_ids(vec![0, 2, 4, 6]);
-        assert_eq!(layout.housekeeping, vec![0]);
-        assert_eq!(layout.benchmark, vec![2, 4, 6]);
-        assert!(layout.has_isolation());
-        assert_eq!(layout.benchmark_cpuset(), "2,4,6");
-    }
-
-    #[test]
-    fn layout_interleaved_eight_ids() {
-        let layout = CpuLayout::with_cpu_ids(vec![0, 2, 4, 6, 8, 10, 12, 14]);
-        assert_eq!(layout.housekeeping, vec![0, 2]);
-        assert_eq!(layout.benchmark, vec![4, 6, 8, 10, 12, 14]);
-        assert!(layout.has_isolation());
-    }
-
-    #[test]
-    fn layout_ids_unsorted_and_duplicated() {
-        let layout = CpuLayout::with_cpu_ids(vec![6, 2, 0, 4, 2]);
-        assert_eq!(layout.housekeeping, vec![0]);
-        assert_eq!(layout.benchmark, vec![2, 4, 6]);
-    }
-
-    #[test]
-    fn layout_single_nonzero_id() {
-        let layout = CpuLayout::with_cpu_ids(vec![5]);
-        assert_eq!(layout.housekeeping, vec![5]);
-        assert_eq!(layout.benchmark, vec![5]);
-        assert!(!layout.has_isolation());
-    }
-
-    #[test]
-    fn layout_empty_ids() {
-        let layout = CpuLayout::with_cpu_ids(Vec::new());
-        assert_eq!(layout.housekeeping, vec![0]);
-        assert_eq!(layout.benchmark, vec![0]);
-        assert!(!layout.has_isolation());
-    }
-
-    #[test]
-    fn format_cpuset_empty() {
-        assert_eq!(format_cpuset(&[]), "");
-    }
-
-    #[test]
-    fn format_cpuset_single() {
-        assert_eq!(format_cpuset(&[3]), "3");
-    }
-
-    #[test]
-    fn format_cpuset_range() {
-        assert_eq!(format_cpuset(&[2, 3, 4, 5]), "2-5");
-    }
-
-    #[test]
-    fn format_cpuset_mixed() {
-        assert_eq!(format_cpuset(&[0, 2, 3, 4, 7, 8]), "0,2-4,7-8");
-    }
-
-    #[test]
-    fn format_cpuset_unsorted() {
-        assert_eq!(format_cpuset(&[5, 3, 4, 2]), "2-5");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn format_cpumask_empty() {
-        assert_eq!(format_cpumask(&[]), "0");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn format_cpumask_single() {
-        assert_eq!(format_cpumask(&[0]), "1");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn format_cpumask_low_cores() {
-        assert_eq!(format_cpumask(&[0, 1]), "3");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn format_cpumask_full_byte() {
-        assert_eq!(format_cpumask(&[0, 1, 2, 3, 4, 5, 6, 7]), "ff");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn format_cpumask_high_bit() {
-        assert_eq!(format_cpumask(&[31]), "80000000");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn format_cpumask_second_word() {
-        assert_eq!(format_cpumask(&[32]), "1,00000000");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn format_cpumask_spanning_words() {
-        assert_eq!(format_cpumask(&[0, 32, 33]), "3,00000001");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn format_cpumask_third_word() {
-        assert_eq!(format_cpumask(&[64, 1]), "1,00000000,00000002");
-    }
-
-    #[test]
-    fn two_cores_is_enough_for_isolation() {
-        // The scenario suite runs on two-vCPU runners, so without isolation at
-        // two cores its cgroup placement would silently go unexercised in CI.
-        let layout = CpuLayout::with_cpu_ids(vec![0, 1]);
-
-        assert!(layout.has_isolation());
-        assert_eq!(layout.housekeeping, vec![0]);
-        assert_eq!(layout.benchmark, vec![1]);
-    }
-
-    #[test]
-    fn one_core_offers_no_isolation() {
-        let layout = CpuLayout::with_cpu_ids(vec![0]);
-
-        assert!(!layout.has_isolation());
-    }
-
-    #[test]
-    fn benchmark_cpuset_string() {
-        let layout = CpuLayout::with_core_count(8);
-        assert_eq!(layout.benchmark_cpuset(), "2-7");
-    }
-
-    #[test]
-    fn housekeeping_cpuset_string() {
-        let layout = CpuLayout::with_core_count(8);
-        assert_eq!(layout.housekeeping_cpuset(), "0-1");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn parse_cpu_id_list_simple() {
-        assert_eq!(parse_cpu_id_list("0-3"), Some(vec![0, 1, 2, 3]));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn parse_cpu_id_list_complex() {
+    /// The housekeeping cores are the lowest one, or the lowest two from eight IDs up,
+    /// and the benchmark cores are the rest, so the two never share a core unless there is
+    /// only one. No IDs at all falls back to core 0 for both.
+    fn assert_partitions(ids: &[usize], layout: &CpuLayout) {
+        let online = ids.iter().copied().collect::<BTreeSet<_>>();
+        let sorted = online.iter().copied().collect::<Vec<_>>();
+        match sorted.as_slice() {
+            [] => {
+                assert_eq!(layout.housekeeping, [0], "{ids:?}");
+                assert_eq!(layout.benchmark, [0], "{ids:?}");
+            },
+            [only] => {
+                assert_eq!(layout.housekeeping, [*only], "{ids:?}");
+                assert_eq!(layout.benchmark, [*only], "{ids:?}");
+            },
+            _ => {
+                let housekeeping = if sorted.len() >= 8 { 2 } else { 1 };
+                assert_eq!(layout.housekeeping, sorted[..housekeeping], "{ids:?}");
+                assert_eq!(layout.benchmark, sorted[housekeeping..], "{ids:?}");
+            },
+        }
+        assert_eq!(layout.has_isolation(), online.len() >= 2, "{ids:?}");
         assert_eq!(
-            parse_cpu_id_list("0-3,8-11\n"),
-            Some(vec![0, 1, 2, 3, 8, 9, 10, 11])
+            read_compact_cpuset(&layout.housekeeping_cpuset()),
+            layout.housekeeping,
+            "{ids:?}"
+        );
+        assert_eq!(
+            read_compact_cpuset(&layout.benchmark_cpuset()),
+            layout.benchmark,
+            "{ids:?}"
         );
     }
 
+    #[hegel::test]
+    #[hegel::explicit_test_case(ids = Vec::<usize>::new())]
+    #[hegel::explicit_test_case(ids = vec![5usize])]
+    // The scenario suite runs on two-vCPU runners, so without isolation at two cores its
+    // cgroup placement would silently go unexercised in CI.
+    #[hegel::explicit_test_case(ids = vec![0usize, 1])]
+    #[hegel::explicit_test_case(ids = vec![0usize, 1, 2, 3, 4, 5, 6])]
+    #[hegel::explicit_test_case(ids = vec![0usize, 1, 2, 3, 4, 5, 6, 7])]
+    // SMT disabled on an interleaved-sibling topology (e.g., AMD): only the even-numbered
+    // cores remain online.
+    #[hegel::explicit_test_case(ids = vec![0usize, 2, 4, 6])]
+    #[hegel::explicit_test_case(ids = vec![0usize, 2, 4, 6, 8, 10, 12, 14])]
+    #[hegel::explicit_test_case(ids = vec![6usize, 2, 0, 4, 2])]
+    fn property_layout_partitions_the_online_ids(tc: TestCase) {
+        let ids: Vec<usize> = tc.draw(cpu_ids());
+        assert_partitions(&ids, &CpuLayout::with_cpu_ids(ids.clone()));
+    }
+
+    #[hegel::test]
+    #[hegel::explicit_test_case(cores = 0usize)]
+    #[hegel::explicit_test_case(cores = 1usize)]
+    #[hegel::explicit_test_case(cores = 7usize)]
+    #[hegel::explicit_test_case(cores = 8usize)]
+    fn property_core_count_layout_numbers_cores_from_zero(tc: TestCase) {
+        let cores = tc.draw(gs::integers::<usize>().max_value(256));
+        let ids = (0..cores).collect::<Vec<_>>();
+        assert_partitions(&ids, &CpuLayout::with_core_count(cores));
+    }
+
+    #[hegel::test]
+    #[hegel::explicit_test_case(cpus = Vec::<usize>::new())]
+    #[hegel::explicit_test_case(cpus = vec![3usize])]
+    #[hegel::explicit_test_case(cpus = vec![2usize, 3, 4, 5])]
+    #[hegel::explicit_test_case(cpus = vec![0usize, 2, 3, 4, 7, 8])]
+    #[hegel::explicit_test_case(cpus = vec![5usize, 3, 4, 2])]
+    fn property_cpuset_lists_each_cpu_once_in_compact_ranges(tc: TestCase) {
+        let cpus: Vec<usize> = tc.draw(cpu_ids());
+        let cpuset = format_cpuset(&cpus);
+        let expected = cpus.iter().copied().collect::<BTreeSet<_>>();
+        assert_eq!(
+            read_compact_cpuset(&cpuset),
+            expected.iter().copied().collect::<Vec<_>>(),
+            "{cpus:?} as {cpuset}"
+        );
+        #[cfg(target_os = "linux")]
+        if !cpus.is_empty() {
+            assert_eq!(
+                parse_cpu_id_list(&cpuset),
+                Some(expected.into_iter().collect()),
+                "{cpus:?} as {cpuset}"
+            );
+        }
+    }
+
+    /// A kernel CPU list as `/sys/devices/system/cpu/online` writes it, from
+    /// `(start, extra)` parts: `start` alone when `extra` is `None`, else `start-(start+extra)`.
     #[cfg(target_os = "linux")]
-    #[test]
-    fn parse_cpu_id_list_individual() {
-        assert_eq!(parse_cpu_id_list("0,2,4"), Some(vec![0, 2, 4]));
+    fn cpu_list(parts: &[(usize, Option<usize>)]) -> (String, Vec<usize>) {
+        let mut ids = Vec::new();
+        let list = parts
+            .iter()
+            .map(|&(start, extra)| {
+                if let Some(extra) = extra {
+                    ids.extend(start..=start + extra);
+                    format!("{start}-{}", start + extra)
+                } else {
+                    ids.push(start);
+                    start.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        (list, ids)
     }
 
     #[cfg(target_os = "linux")]
-    #[test]
-    fn parse_cpu_id_list_invalid() {
-        assert_eq!(parse_cpu_id_list("abc"), None);
-        assert_eq!(parse_cpu_id_list("3-1"), None);
+    #[hegel::test]
+    #[hegel::explicit_test_case(parts = vec![(0usize, Some(3usize))], newline = false)]
+    #[hegel::explicit_test_case(parts = vec![(0usize, Some(3usize)), (8, Some(3))], newline = true)]
+    #[hegel::explicit_test_case(parts = vec![(0usize, None::<usize>), (2, None), (4, None)], newline = false)]
+    #[hegel::explicit_test_case(parts = vec![(3usize, Some(0usize))], newline = false)]
+    fn property_cpu_id_list_expands_each_part_in_order(tc: TestCase) {
+        let parts = tc.draw(
+            gs::vecs(gs::tuples!(
+                gs::integers::<usize>().max_value(255),
+                gs::optional(gs::integers::<usize>().max_value(8)),
+            ))
+            .min_size(1)
+            .max_size(8),
+        );
+        let newline = tc.draw(gs::booleans());
+        let (mut list, ids) = cpu_list(&parts);
+        if newline {
+            list.push('\n');
+        }
+        assert_eq!(parse_cpu_id_list(&list), Some(ids), "{list:?}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[hegel::test]
+    #[hegel::explicit_test_case(low = 1usize, gap = 2usize, word = "abc".to_owned())]
+    #[hegel::explicit_test_case(low = 0usize, gap = 1usize, word = "x".to_owned())]
+    fn property_cpu_id_list_refuses_a_reversed_range_or_a_word(tc: TestCase) {
+        let low = tc.draw(gs::integers::<usize>().max_value(255));
+        let gap = tc.draw(gs::integers::<usize>().min_value(1).max_value(255));
+        let word = tc.draw(
+            gs::text()
+                .alphabet("abcdefghijklmnopqrstuvwxyz")
+                .min_size(1)
+                .max_size(8),
+        );
+        let reversed = format!("{}-{low}", low + gap);
+        assert_eq!(parse_cpu_id_list(&reversed), None, "{reversed}");
+        assert_eq!(parse_cpu_id_list(&word), None, "{word}");
+        let trailing = format!("0-3,{word}");
+        assert_eq!(parse_cpu_id_list(&trailing), None, "{trailing}");
+    }
+
+    /// The CPUs whose bits a kernel hex bitmask sets, with each word after the first checked
+    /// to be eight hex digits and the first to carry no leading zero.
+    #[cfg(target_os = "linux")]
+    fn read_cpumask(mask: &str) -> BTreeSet<usize> {
+        let words = mask.split(',').collect::<Vec<_>>();
+        let (first, rest) = words.split_first().unwrap();
+        assert!(
+            *first == "0" || !first.starts_with('0'),
+            "{mask} has a leading zero word or digit"
+        );
+        let mut cpus = BTreeSet::new();
+        for (index, word) in words.iter().rev().enumerate() {
+            if rest.len() == index {
+                assert!(word.len() <= 8, "{mask}");
+            } else {
+                assert_eq!(word.len(), 8, "{mask}");
+            }
+            let bits = u32::from_str_radix(word, 16).unwrap();
+            for bit in 0..32 {
+                if bits & (1 << bit) != 0 {
+                    cpus.insert(index * 32 + bit);
+                }
+            }
+        }
+        cpus
+    }
+
+    #[cfg(target_os = "linux")]
+    #[hegel::test]
+    #[hegel::explicit_test_case(cpus = Vec::<usize>::new())]
+    #[hegel::explicit_test_case(cpus = vec![0usize])]
+    #[hegel::explicit_test_case(cpus = vec![0usize, 1, 2, 3, 4, 5, 6, 7])]
+    #[hegel::explicit_test_case(cpus = vec![31usize])]
+    #[hegel::explicit_test_case(cpus = vec![32usize])]
+    #[hegel::explicit_test_case(cpus = vec![0usize, 32, 33])]
+    #[hegel::explicit_test_case(cpus = vec![64usize, 1])]
+    fn property_cpumask_sets_one_bit_per_cpu(tc: TestCase) {
+        let cpus: Vec<usize> = tc.draw(cpu_ids());
+        let mask = format_cpumask(&cpus);
+        assert_eq!(
+            read_cpumask(&mask),
+            cpus.iter().copied().collect::<BTreeSet<_>>(),
+            "{cpus:?} as {mask}"
+        );
     }
 }
