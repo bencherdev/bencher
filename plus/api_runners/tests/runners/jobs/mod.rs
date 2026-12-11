@@ -6,8 +6,6 @@
 //! some tests may be marked as ignored until full integration is available.
 
 mod callbacks;
-#[path = "../common/mod.rs"]
-mod common;
 mod mail;
 mod status;
 mod websocket;
@@ -48,6 +46,8 @@ use futures::{SinkExt as _, StreamExt as _};
 use futures_concurrency::future::Join as _;
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest as _};
+
+use crate::common;
 
 // =============================================================================
 // Auth Tests — WS channel connection should be closed for invalid auth
@@ -3329,7 +3329,7 @@ async fn reprocess_completed_job_refusal_names_the_remote_job() {
 /// that names the project's version as where its version came from.
 #[tokio::test]
 async fn reprocess_completed_job_version_1_only_adapter_refuses_version_0() {
-    let stdout = include_str!("../../../../lib/bencher_adapter/tool_output/rust/bench/json.txt");
+    let stdout = include_str!("../../../../../lib/bencher_adapter/tool_output/rust/bench/json.txt");
     let capture = LogCapture::default();
     let (status, metrics, _, _) = reprocess_stdout_with(
         Adapter::RustBenchJson,

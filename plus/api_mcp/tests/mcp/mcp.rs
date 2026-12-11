@@ -315,7 +315,7 @@ async fn mcp_perf_app() {
         json!([{
             "uri": PERF_APP_URI,
             "mimeType": "text/html;profile=mcp-app",
-            "text": include_str!("../ui/perf.html"),
+            "text": include_str!("../../ui/perf.html"),
             "_meta": meta
         }])
     );
@@ -405,7 +405,10 @@ async fn mcp_perf_app_2026() {
     );
     let read = request_2026("resources/read", json!({"uri": PERF_APP_URI}));
     let read = mcp_result_2026(&server, None, &read).await;
-    assert_eq!(read["contents"][0]["text"], include_str!("../ui/perf.html"));
+    assert_eq!(
+        read["contents"][0]["text"],
+        include_str!("../../ui/perf.html")
+    );
     let unknown = request_2026("resources/read", json!({"uri": UNKNOWN_URI}));
     let message: Value = mcp_post_2026(&server, None, &unknown)
         .await
