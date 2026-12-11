@@ -59,6 +59,7 @@ RUN cargo init --bin gen_installer
 RUN cargo init --bin gen_pkg
 RUN cargo init --bin gen_notes
 RUN cargo init --bin gen_types
+RUN cargo init --bin merge_tests
 RUN cargo init --bin test_api
 RUN cargo init --bin test_console
 RUN cargo init --bin test_runner
