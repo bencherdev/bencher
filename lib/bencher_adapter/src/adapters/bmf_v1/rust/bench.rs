@@ -133,6 +133,13 @@ enum Event {
 
 #[cfg(test)]
 mod test_rust_bench_v1 {
+    use hegel::{TestCase, generators as gs};
+
+    use crate::adapters::{
+        bmf_v1::{generated, rust::bench::AdapterRustBenchText},
+        rust::bench::AdapterRustBench,
+        test_util::validate_latency,
+    };
     use bencher_json::{
         BmfVersion,
         project::{
@@ -300,5 +307,42 @@ mod test_rust_bench_v1 {
     #[test]
     fn adapter_rust_bench_v1_json_ignores_average() {
         assert_ignores_average(Adapter::RustBenchJson, "rust/bench/json.txt");
+    }
+
+    /// libtest's lines that are not a benchmark's: a blank line, a test's name alone, an ignored
+    /// test, and an ignored test's line with text before it.
+    const NOISE: [&str; 5] = [
+        "",
+        "tests::is_ignored",
+        "test tests::is_ignored ... ignored",
+        " test tests::is_ignored ... ignored",
+        "prefix test tests::is_ignored ... ignored",
+    ];
+
+    /// Kills a reader that drops a benchmark line or misreads its thousands separators, its
+    /// decimals, or its rate, that reads any other line of libtest's as a benchmark, or that
+    /// depends on the order of the lines: each benchmark of a libtest run reads back with its
+    /// median and range at version 1, and at version 0, which reads no rate, as its median within
+    /// the band of the range around it, unless it sets its bytes.
+    #[hegel::test]
+    fn property_libtest_text_round_trips(tc: TestCase) {
+        let noise = if tc.draw(gs::booleans()) {
+            NOISE.to_vec()
+        } else {
+            tc.draw(gs::vecs(gs::sampled_from(NOISE.as_slice())).max_size(3))
+        };
+        let (output, medians) = generated::libtest(&tc, &noise);
+        output.assert_read(AdapterRustBenchText::parse(
+            &output.text,
+            Settings::new(None, BmfVersion::V1),
+        ));
+        let results = AdapterRustBench::parse(&output.text, Settings::default());
+        assert_eq!(results.is_some(), !medians.is_empty());
+        let results = results.unwrap_or_default();
+        assert_eq!(results.inner.len(), medians.len());
+        for (name, median, range) in medians {
+            let metrics = results.get(&name).expect("a benchmark");
+            validate_latency(metrics, median, Some(median - range), Some(median + range));
+        }
     }
 }

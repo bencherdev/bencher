@@ -1362,15 +1362,24 @@ const WHITESPACE: [char; 4] = [' ', '\t', '\r', '\n'];
 
 #[cfg(test)]
 mod test_cpp_catch2_text {
+    use std::sync::OnceLock;
+
     use bencher_json::project::report::Adapter;
+    use hegel::{TestCase, generators as gs};
     use pretty_assertions::assert_eq;
 
-    use crate::adapters::bmf_v1::{
-        cpp::catch2::test_cpp_catch2_v1::{GENERIC, assert_v3, latency, mean},
-        test_util::{assert_ignores_average, assert_variant, convert_v1},
+    use crate::{
+        Adaptable as _, Settings,
+        adapters::bmf_v1::{
+            cpp::catch2::test_cpp_catch2_v1::{GENERIC, assert_v3, latency, mean},
+            test_util::{assert_ignores_average, assert_variant, convert_v1},
+        },
     };
 
-    use super::{COLUMN_WIDTH, Justify, Printer, join, name_length, reading, value_cell};
+    use super::{
+        AdapterCppCatch2Text, COLUMN_WIDTH, FAILED, Justify, Printer, TABLE_HEADER, join,
+        name_length, reading, value_cell,
+    };
 
     /// Kills a printer that leaves a line it cannot place uncounted, or that cannot place a line
     /// of Catch2's own: on every Catch2 text fixture, each line is placed or counted, a counted
@@ -1412,30 +1421,151 @@ mod test_cpp_catch2_text {
     }
 
     /// Kills a reader that can loop without end, as one that took a benchmark named like the
-    /// table's header for the header did: on every line prefix of each Catch2 text fixture, with
-    /// each of its lines deleted, and with each written twice, the reader stops within its bound
-    /// of steps.
+    /// table's header for the header did: on every line prefix of each hand-written Catch2 text
+    /// fixture, with each of its lines deleted, and with each written twice, and on each corpus
+    /// fixture as Catch2 printed it, the reader stops within its bound of steps.
     #[test]
     fn adapter_cpp_catch2_v1_text_terminates() {
         for (fixture, input) in fixtures() {
+            if is_corpus(&fixture) {
+                assert!(!reading(&input).exhausted, "{fixture}");
+                continue;
+            }
             let lines: Vec<&str> = input.split_inclusive('\n').collect();
             let mut inputs: Vec<String> = (0..=lines.len())
                 .map(|end| lines.get(..end).unwrap_or_default().concat())
                 .collect();
             for line in 0..lines.len() {
-                let (before, after) = lines.split_at(line);
-                let rest = after.get(1..).unwrap_or_default();
-                inputs.push([before, rest].concat().concat());
-                inputs.push(
-                    [before, after.get(..1).unwrap_or_default(), after]
-                        .concat()
-                        .concat(),
-                );
+                inputs.push(edit(&lines, line, Edit::Delete));
+                inputs.push(edit(&lines, line, Edit::Double));
             }
             for (case, input) in inputs.iter().enumerate() {
                 assert!(!reading(input).exhausted, "{fixture}: input {case}");
             }
         }
+    }
+
+    /// Kills a reader that can loop without end, or panic, on output that Catch2 printed and a
+    /// program or a pipe then cut short or garbled: a corpus fixture cut at a line, with a line
+    /// deleted, with a line written twice, or with text written into a line, at any line or at
+    /// one around a table's header, is read within the reader's bound of steps. The explicit case
+    /// is a stray print's line written twice by a 60 column console, on which a reader that looks
+    /// for the rest of a row from the line before the cell, not the line after, loops.
+    #[hegel::test]
+    #[hegel::explicit_test_case(
+        fixture = "./tool_output/cpp/catch2/corpus_width_60_straysc_decl_na.txt".to_owned(),
+        around_header = true,
+        header_line_1 = 66_usize,
+        insert = false,
+        kind_1 = Edit::Double,
+    )]
+    fn property_catch2_text_reader_terminates_on_an_edited_corpus_fixture(tc: TestCase) {
+        let corpus = corpus();
+        let fixture = tc.draw(gs::sampled_from(
+            corpus
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect::<Vec<_>>(),
+        ));
+        let (_, input) = corpus
+            .iter()
+            .find(|(name, _)| *name == fixture)
+            .expect("a corpus fixture");
+        let lines: Vec<&str> = input.split_inclusive('\n').collect();
+        let headers = around_headers(&lines);
+        let around_header = tc.draw(gs::booleans());
+        let line = if around_header && !headers.is_empty() {
+            tc.draw_named("header_line", gs::sampled_from(headers))
+        } else {
+            tc.draw_named("any_line", gs::integers::<usize>().max_value(lines.len()))
+        };
+        let insert = tc.draw(gs::booleans());
+        let edited = if insert {
+            let text = tc.draw(hegel::one_of!(
+                gs::text().max_size(16),
+                gs::sampled_from(vec![
+                    "\n".to_owned(),
+                    "-".repeat(16),
+                    TABLE_HEADER.to_owned(),
+                    FAILED.to_owned(),
+                    "\u{1b}[".to_owned(),
+                ])
+            ));
+            let length = lines.get(line).map_or(0, |line| line.len());
+            let column = tc.draw(gs::integers::<usize>().max_value(length));
+            let mut at = lines.get(..line).unwrap_or_default().concat().len() + column;
+            while !input.is_char_boundary(at) {
+                at -= 1;
+            }
+            let mut edited = input.clone();
+            edited.insert_str(at, &text);
+            edited
+        } else {
+            let kind = tc.draw(gs::sampled_from(vec![
+                Edit::Truncate,
+                Edit::Delete,
+                Edit::Double,
+            ]));
+            edit(&lines, line, kind)
+        };
+        tc.note(&format!("{fixture} edited at line {line}"));
+        assert!(!reading(&edited).exhausted);
+        AdapterCppCatch2Text::parse(&edited, Settings::default());
+    }
+
+    /// An edit of a fixture's lines at one of them.
+    #[derive(Debug, Clone, Copy)]
+    enum Edit {
+        /// The lines before it.
+        Truncate,
+        /// Every line but it.
+        Delete,
+        /// Every line, it twice.
+        Double,
+    }
+
+    /// The fixture's lines after an edit at `line`, which past the last line cuts nothing,
+    /// deletes nothing, and writes nothing twice.
+    fn edit(lines: &[&str], line: usize, kind: Edit) -> String {
+        let (before, after) = lines.split_at(line.min(lines.len()));
+        match kind {
+            Edit::Truncate => before.concat(),
+            Edit::Delete => [before, after.get(1..).unwrap_or_default()]
+                .concat()
+                .concat(),
+            Edit::Double => [before, after.get(..1).unwrap_or_default(), after]
+                .concat()
+                .concat(),
+        }
+    }
+
+    /// The lines from the empty line before each table header of Catch2's to the first line after
+    /// its rule.
+    fn around_headers(lines: &[&str]) -> Vec<usize> {
+        let mut around = Vec::new();
+        for (header, line) in lines.iter().enumerate() {
+            if line.contains("samples") && line.contains("iterations") {
+                around.extend(header.saturating_sub(1)..=header + 4);
+            }
+        }
+        around.dedup();
+        around
+    }
+
+    /// The corpus fixtures, each read once.
+    fn corpus() -> &'static [(String, String)] {
+        static CORPUS: OnceLock<Vec<(String, String)>> = OnceLock::new();
+        CORPUS.get_or_init(|| {
+            fixtures()
+                .into_iter()
+                .filter(|(fixture, _)| is_corpus(fixture))
+                .collect()
+        })
+    }
+
+    /// Whether a fixture is one of the corpus of Catch2 runs, rather than written by hand.
+    fn is_corpus(fixture: &str) -> bool {
+        fixture.contains("/corpus_")
     }
 
     /// Kills a reader with no bound on its steps, or one that keeps a benchmark past its bound:
@@ -1472,9 +1602,9 @@ mod test_cpp_catch2_text {
         );
     }
 
-    /// Each Catch2 text fixture's path and text.
+    /// Each Catch2 text fixture's path and text, in the order of their paths.
     fn fixtures() -> Vec<(String, String)> {
-        std::fs::read_dir("./tool_output/cpp/catch2")
+        let mut fixtures: Vec<(String, String)> = std::fs::read_dir("./tool_output/cpp/catch2")
             .expect("Failed to read fixtures")
             .map(|entry| entry.expect("Failed to read a fixture").path())
             .filter(|path| path.extension().is_some_and(|extension| extension == "txt"))
@@ -1482,7 +1612,9 @@ mod test_cpp_catch2_text {
                 let input = std::fs::read_to_string(&path).expect("Failed to read a fixture");
                 (path.display().to_string(), input)
             })
-            .collect()
+            .collect();
+        fixtures.sort();
+        fixtures
     }
 
     /// Kills a reader that slices every cell at its width, where Catch2 writes a longer text

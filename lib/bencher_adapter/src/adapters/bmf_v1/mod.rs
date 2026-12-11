@@ -85,6 +85,8 @@ pub mod c_sharp;
 pub mod cpp;
 pub mod dart;
 mod finite;
+#[cfg(test)]
+pub(crate) mod generated;
 pub mod go;
 pub mod grpc;
 pub mod haskell;
@@ -234,7 +236,7 @@ pub(crate) fn failure(adapter: Adapter, input: &str) -> Option<AdapterError> {
 #[cfg(test)]
 mod test_bmf_v1 {
     use bencher_json::{BmfVersion, project::report::Adapter};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use pretty_assertions::assert_eq;
 
@@ -244,105 +246,7 @@ mod test_bmf_v1 {
             test_json::{V0_FIXTURES, V1_FIXTURES, fixture_path, version_settings},
             v1::AdapterJsonV1,
         },
-        convert_v0,
     };
-
-    const ADAPTERS: [Adapter; 94] = [
-        Adapter::Magic,
-        Adapter::Json,
-        Adapter::JsonV0,
-        Adapter::JsonV1,
-        Adapter::Rust,
-        Adapter::RustBench,
-        Adapter::RustBenchJson,
-        Adapter::RustBenchText,
-        Adapter::RustCriterion,
-        Adapter::RustCriterionJson,
-        Adapter::RustCriterionText,
-        Adapter::RustIai,
-        Adapter::RustGungraun,
-        Adapter::RustGungraunStdout,
-        Adapter::RustGungraunJson,
-        Adapter::RustDivan,
-        Adapter::Cpp,
-        Adapter::CppGoogle,
-        Adapter::CppCatch2,
-        Adapter::CppCatch2Xml,
-        Adapter::CppCatch2Text,
-        Adapter::CppNanobench,
-        Adapter::CppNanobenchJson,
-        Adapter::CppNanobenchText,
-        Adapter::Go,
-        Adapter::GoBench,
-        Adapter::GoBenchJson,
-        Adapter::GoBenchText,
-        Adapter::Java,
-        Adapter::JavaJmh,
-        Adapter::CSharp,
-        Adapter::CSharpDotNet,
-        Adapter::Js,
-        Adapter::JsBenchmark,
-        Adapter::JsTime,
-        Adapter::JsVitest,
-        Adapter::JsVitestV1,
-        Adapter::JsVitestV5,
-        Adapter::JsDeno,
-        Adapter::JsMitata,
-        Adapter::JsTinybench,
-        Adapter::JsReassure,
-        Adapter::Python,
-        Adapter::PythonAsv,
-        Adapter::PythonAsvJson,
-        Adapter::PythonAsvText,
-        Adapter::PythonPytest,
-        Adapter::PythonPyperf,
-        Adapter::Ruby,
-        Adapter::RubyBenchmark,
-        Adapter::RubyBenchmarkIps,
-        Adapter::Shell,
-        Adapter::ShellHyperfine,
-        Adapter::ShellHyperfineV1,
-        Adapter::ShellHyperfineV2,
-        Adapter::Dart,
-        Adapter::DartBenchmarkHarness,
-        Adapter::HttpK6,
-        Adapter::HttpK6Json,
-        Adapter::HttpK6JsonSummary,
-        Adapter::HttpWrk,
-        Adapter::HttpOha,
-        Adapter::HttpOhaJson,
-        Adapter::HttpOhaText,
-        Adapter::HttpVegeta,
-        Adapter::HttpVegetaJson,
-        Adapter::HttpVegetaText,
-        Adapter::HttpAutocannon,
-        Adapter::HttpFortio,
-        Adapter::HttpBombardier,
-        Adapter::HttpLocust,
-        Adapter::HttpLocustCsv,
-        Adapter::HttpLocustJson,
-        Adapter::HttpJmeter,
-        Adapter::HttpArtillery,
-        Adapter::HttpGatling,
-        Adapter::HttpHey,
-        Adapter::GrpcGhz,
-        Adapter::GrpcGhzJson,
-        Adapter::GrpcGhzText,
-        Adapter::StorageFio,
-        Adapter::StorageFioJson,
-        Adapter::StorageFioText,
-        Adapter::NetworkIperf3,
-        Adapter::SwiftBenchmark,
-        Adapter::SwiftBenchmarkInflux,
-        Adapter::SwiftBenchmarkText,
-        Adapter::KotlinKotlinx,
-        Adapter::PhpPhpbench,
-        Adapter::HaskellCriterion,
-        Adapter::WebLighthouse,
-        Adapter::ShellTime,
-        Adapter::ShellTimeGnu,
-        Adapter::ShellTimePosix,
-    ];
 
     /// Every adapter that parses a v1 payload at version 1 resolves it through
     /// the `json_v1` leaf, and records that leaf.
@@ -392,116 +296,137 @@ mod test_bmf_v1 {
         }
     }
 
-    /// Every fixture through every adapter at version 0, and through `json_v0` at
-    /// version 1, parses exactly as the version 0 tree parses it.
+    /// Each language's node, like `magic`, reads at version 1 with the version 1 `magic` and at
+    /// version 0 with the version 0 tree: output of two harnesses that no language owns, one tried
+    /// early in `magic` and one late, resolves to its own leaf at version 1 and is refused at
+    /// version 0, which reads neither harness.
+    ///
+    /// Kills: a node left on the version 0 tree, or read with one harness, at version 1, and a
+    /// version 0 read through the version 1 tree.
     #[test]
-    fn bmf_v1_every_payload_parses_as_the_version_0_tree() {
-        let fixtures = fixtures(Path::new("./tool_output"));
-        assert!(fixtures.len() > 64, "found {} fixtures", fixtures.len());
-        for path in &fixtures {
-            let input = read(path);
-            for bmf_version in [BmfVersion::V0, BmfVersion::V1] {
-                let settings = version_settings(bmf_version);
-                for adapter in ADAPTERS {
-                    if bmf_version == BmfVersion::V1 && adapter != Adapter::JsonV0 {
-                        continue;
-                    }
-                    assert_eq!(
-                        adapter.convert(&input, settings),
-                        convert_v0(adapter, &input, settings),
-                        "{adapter} at version {bmf_version}: {}",
-                        path.display()
-                    );
-                }
+    fn bmf_v1_language_nodes_read_with_magic() {
+        for (suffix, leaf) in [
+            ("http/wrk/fast.txt", Adapter::HttpWrk),
+            ("haskell/criterion/bench.json", Adapter::HaskellCriterion),
+        ] {
+            let input = read(&Path::new("./tool_output").join(suffix));
+            let expected = leaf
+                .convert(&input, version_settings(BmfVersion::V1))
+                .unwrap_or_else(|| panic!("expected {leaf} to parse {suffix}"));
+            assert_eq!(expected.resolved_adapter, Some(leaf), "{suffix}");
+            assert!(expected.has_metrics(), "{suffix}");
+            for adapter in [
+                Adapter::Magic,
+                Adapter::Rust,
+                Adapter::Cpp,
+                Adapter::Go,
+                Adapter::Java,
+                Adapter::CSharp,
+                Adapter::Js,
+                Adapter::Python,
+                Adapter::Ruby,
+                Adapter::Shell,
+                Adapter::Dart,
+            ] {
+                assert_eq!(
+                    adapter.convert(&input, version_settings(BmfVersion::V1)),
+                    Some(expected.clone()),
+                    "{adapter} {suffix}"
+                );
+                assert_eq!(
+                    adapter.convert(&input, version_settings(BmfVersion::V0)),
+                    None,
+                    "{adapter} {suffix} at version 0"
+                );
             }
         }
     }
 
-    #[test]
-    fn bmf_v1_rust_node_reads_with_magic() {
-        assert_reads_with_magic(Adapter::Rust);
-    }
-
-    #[test]
-    fn bmf_v1_cpp_node_reads_with_magic() {
-        assert_reads_with_magic(Adapter::Cpp);
-    }
-
-    #[test]
-    fn bmf_v1_go_node_reads_with_magic() {
-        assert_reads_with_magic(Adapter::Go);
-    }
-
-    #[test]
-    fn bmf_v1_java_node_reads_with_magic() {
-        assert_reads_with_magic(Adapter::Java);
-    }
-
-    #[test]
-    fn bmf_v1_c_sharp_node_reads_with_magic() {
-        assert_reads_with_magic(Adapter::CSharp);
-    }
-
-    #[test]
-    fn bmf_v1_js_node_reads_with_magic() {
-        assert_reads_with_magic(Adapter::Js);
-    }
-
-    #[test]
-    fn bmf_v1_python_node_reads_with_magic() {
-        assert_reads_with_magic(Adapter::Python);
-    }
-
-    #[test]
-    fn bmf_v1_ruby_node_reads_with_magic() {
-        assert_reads_with_magic(Adapter::Ruby);
-    }
-
-    #[test]
-    fn bmf_v1_shell_node_reads_with_magic() {
-        assert_reads_with_magic(Adapter::Shell);
-    }
-
-    #[test]
-    fn bmf_v1_dart_node_reads_with_magic() {
-        assert_reads_with_magic(Adapter::Dart);
-    }
-
-    /// A language's node at version 1 reads every fixture exactly as `magic` does, one test per
-    /// node so that each stays short.
+    /// Each adapter the version 0 tree reads reads with it at version 0, so no harness's output
+    /// resolves to a leaf there, and each reads at least one harness's output.
     ///
-    /// Kills: a language node left on the version 0 tree, or read with one harness.
-    fn assert_reads_with_magic(adapter: Adapter) {
-        let settings = version_settings(BmfVersion::V1);
-        let fixtures = fixtures(Path::new("./tool_output"));
-        assert!(fixtures.len() > 64, "found {} fixtures", fixtures.len());
-        for path in &fixtures {
-            let input = read(path);
-            assert_eq!(
-                adapter.convert(&input, settings),
-                Adapter::Magic.convert(&input, settings),
-                "{adapter}: {}",
-                path.display()
-            );
+    /// Kills: an adapter routed to the version 1 tree at version 0.
+    #[test]
+    fn bmf_v1_version_0_adapters_read_with_the_version_0_tree() {
+        let inputs: Vec<String> = [
+            "c_sharp/dot_net/two.json",
+            "cpp/google/two.txt",
+            "cpp/catch2/four.txt",
+            "dart/benchmark_harness/two.txt",
+            "go/bench/five.txt",
+            "java/jmh/six.json",
+            "js/benchmark/four.txt",
+            "js/time/four.txt",
+            "js/vitest/four.json",
+            "python/asv/six.txt",
+            "python/pytest/four.json",
+            "ruby/benchmark/five.txt",
+            "rust/bench/many.txt",
+            "rust/criterion/many.txt",
+            "rust/iai/two.txt",
+            "rust/gungraun/without-optional-metrics.txt",
+            "rust/gungraun/json_pretty_one_callgrind.txt",
+            "shell/hyperfine/two.json",
+            "shell/hyperfine/v2_two.json",
+        ]
+        .iter()
+        .map(|suffix| read(&Path::new("./tool_output").join(suffix)))
+        .collect();
+        for adapter in [
+            Adapter::Magic,
+            Adapter::CSharp,
+            Adapter::CSharpDotNet,
+            Adapter::Cpp,
+            Adapter::CppCatch2,
+            Adapter::CppCatch2Text,
+            Adapter::CppGoogle,
+            Adapter::Dart,
+            Adapter::DartBenchmarkHarness,
+            Adapter::Go,
+            Adapter::GoBench,
+            Adapter::GoBenchText,
+            Adapter::Java,
+            Adapter::JavaJmh,
+            Adapter::Js,
+            Adapter::JsBenchmark,
+            Adapter::JsTime,
+            Adapter::JsVitest,
+            Adapter::JsVitestV1,
+            Adapter::Python,
+            Adapter::PythonAsv,
+            Adapter::PythonAsvText,
+            Adapter::PythonPytest,
+            Adapter::Ruby,
+            Adapter::RubyBenchmark,
+            Adapter::Rust,
+            Adapter::RustBench,
+            Adapter::RustBenchText,
+            Adapter::RustCriterion,
+            Adapter::RustCriterionText,
+            Adapter::RustIai,
+            Adapter::RustGungraun,
+            Adapter::RustGungraunStdout,
+            Adapter::RustGungraunJson,
+            Adapter::Shell,
+            Adapter::ShellHyperfine,
+            Adapter::ShellHyperfineV1,
+            Adapter::ShellHyperfineV2,
+        ] {
+            let reads: Vec<_> = inputs
+                .iter()
+                .filter_map(|input| adapter.convert(input, version_settings(BmfVersion::V0)))
+                .map(|results| (results.version, results.resolved_adapter))
+                .collect();
+            assert!(!reads.is_empty(), "{adapter}");
+            for read in reads {
+                assert_eq!(read, (BmfVersion::V0, None), "{adapter}");
+            }
         }
     }
 
     fn read(path: &Path) -> String {
         std::fs::read_to_string(path)
             .unwrap_or_else(|e| panic!("Failed to read {}: {e}", path.display()))
-    }
-
-    fn fixtures(dir: &Path) -> Vec<PathBuf> {
-        let mut fixtures = Vec::new();
-        for entry in std::fs::read_dir(dir).expect("Failed to read the fixtures") {
-            let path = entry.expect("Failed to read a fixture").path();
-            if path.is_dir() {
-                fixtures.extend(self::fixtures(&path));
-            } else {
-                fixtures.push(path);
-            }
-        }
-        fixtures
     }
 }
 

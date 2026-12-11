@@ -502,43 +502,38 @@ pub(crate) mod test_rust_gungraun_stdout {
     use super::AdapterRustGungraunStdout;
     use std::collections::HashMap;
 
+    /// Each output of callgrind alone, plain, with gungraun's summary and regressions, or with
+    /// ANSI escapes, reads every callgrind metric and no optional one.
     #[test]
     fn without_optional_metrics() {
-        let results = convert_file_path::<AdapterRustGungraunStdout>(
-            "./tool_output/rust/gungraun/without-optional-metrics.txt",
-        );
-
-        validate_adapter_rust_gungraun_stdout(&results, &OptionalMetrics::default());
+        for fixture in [
+            "without-optional-metrics.txt",
+            "with-summary-and-regressions.txt",
+            "with-gungraun-summary.txt",
+            "ansi-escapes.txt",
+        ] {
+            let results = convert_file_path::<AdapterRustGungraunStdout>(&format!(
+                "./tool_output/rust/gungraun/{fixture}"
+            ));
+            validate_adapter_rust_gungraun_stdout(&results, &OptionalMetrics::default());
+        }
     }
 
+    /// Output with DHAT, after callgrind or before it, reads DHAT's metrics too.
     #[test]
     fn with_dhat() {
-        let results = convert_file_path::<AdapterRustGungraunStdout>(
-            "./tool_output/rust/gungraun/with-dhat.txt",
-        );
-
-        validate_adapter_rust_gungraun_stdout(
-            &results,
-            &OptionalMetrics {
-                dhat: true,
-                ..Default::default()
-            },
-        );
-    }
-
-    #[test]
-    fn with_dhat_first_then_callgrind() {
-        let results = convert_file_path::<AdapterRustGungraunStdout>(
-            "./tool_output/rust/gungraun/dhat-then-callgrind.txt",
-        );
-
-        validate_adapter_rust_gungraun_stdout(
-            &results,
-            &OptionalMetrics {
-                dhat: true,
-                ..Default::default()
-            },
-        );
+        for fixture in ["with-dhat.txt", "dhat-then-callgrind.txt"] {
+            let results = convert_file_path::<AdapterRustGungraunStdout>(&format!(
+                "./tool_output/rust/gungraun/{fixture}"
+            ));
+            validate_adapter_rust_gungraun_stdout(
+                &results,
+                &OptionalMetrics {
+                    dhat: true,
+                    ..Default::default()
+                },
+            );
+        }
     }
 
     #[test]
@@ -605,33 +600,6 @@ pub(crate) mod test_rust_gungraun_stdout {
                 "rust_iai_callgrind::bench_fibonacci_group::bench_fibonacci long:30",
             );
         }
-    }
-
-    #[test]
-    fn with_summary_and_regressions() {
-        let results = convert_file_path::<AdapterRustGungraunStdout>(
-            "./tool_output/rust/gungraun/with-summary-and-regressions.txt",
-        );
-
-        validate_adapter_rust_gungraun_stdout(&results, &OptionalMetrics::default());
-    }
-
-    #[test]
-    fn with_gungraun_summary() {
-        let results = convert_file_path::<AdapterRustGungraunStdout>(
-            "./tool_output/rust/gungraun/with-gungraun-summary.txt",
-        );
-
-        validate_adapter_rust_gungraun_stdout(&results, &OptionalMetrics::default());
-    }
-
-    #[test]
-    fn ansi_escapes_issue_345() {
-        let results = convert_file_path::<AdapterRustGungraunStdout>(
-            "./tool_output/rust/gungraun/ansi-escapes.txt",
-        );
-
-        validate_adapter_rust_gungraun_stdout(&results, &OptionalMetrics::default());
     }
 
     #[test]

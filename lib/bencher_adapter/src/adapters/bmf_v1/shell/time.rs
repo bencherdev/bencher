@@ -139,4 +139,33 @@ mod test_shell_time {
             );
         }
     }
+
+    /// Kills a capture read one way from a file and another as `bencher run` passes it, with no
+    /// blank line at the start and no last line break, as a reader that needs bash's blank line
+    /// or a line break after `sys` does.
+    #[test]
+    fn adapter_shell_time_leaves_read_bencher_run_output() {
+        let mut paths = std::fs::read_dir("./tool_output/shell/time")
+            .expect("Failed to read the captures")
+            .map(|entry| entry.expect("Failed to read a capture").path())
+            .collect::<Vec<_>>();
+        paths.sort();
+        for path in paths {
+            let raw = std::fs::read_to_string(&path).expect("Failed to read a capture");
+            let rebuilt = raw
+                .lines()
+                .skip_while(|line| line.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            for leaf in [Adapter::ShellTimePosix, Adapter::ShellTimeGnu] {
+                let settings = Settings::new(None, BmfVersion::V1);
+                assert_eq!(
+                    leaf.convert(&rebuilt, settings),
+                    leaf.convert(&raw, settings),
+                    "{leaf} {}",
+                    path.display()
+                );
+            }
+        }
+    }
 }

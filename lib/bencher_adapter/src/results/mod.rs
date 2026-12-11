@@ -224,13 +224,14 @@ mod test_results_array {
     use super::{
         AdapterResultsArray,
         adapter_metrics::{AdapterMetric, AdapterMetrics, MetricsMap, NamedMap},
-        adapter_results::{BenchmarkEntries, ResultsMap},
+        adapter_results::{BenchmarkEntries, MeasureUnits, ResultsMap, Skipped},
     };
     use crate::{
         AdapterError, AdapterResults, Settings,
         adapters::json::v1::test_json_v1::{named, names, variant},
         error::JmhLookalike,
     };
+    use hegel::{TestCase, generators as gs};
 
     const V0: &str = r#"{"bench": {"latency": {"value": 10.0}}}"#;
     const V1: &str = r#"{"bench": [{"measures": {"latency": {"value": 10.0}}}]}"#;
@@ -607,6 +608,122 @@ mod test_results_array {
         let merged = only(&array);
         let metrics = variant(&merged, "bench", "{}");
         assert_eq!(names(metrics, "latency").len(), MAX_METRIC_NAMES);
+    }
+
+    /// Each iteration's payloads merge into one result that holds every value they report, each
+    /// from the last payload that reports it, and counts the rest as replaced. A value is a metric
+    /// at BMF version 1 and a whole measure at version 0.
+    ///
+    /// Kills: a merge that keeps an earlier payload's value or drops one only a later payload
+    /// reports, that is keyed without the variant, the measure, or the version 1 metric name, or
+    /// that keeps part of a replaced version 0 measure; a count of the values added rather than
+    /// repeated; a payload merged into another iteration; an empty iteration given a result; and a
+    /// payload's skips or units left out.
+    #[hegel::test]
+    fn property_merged_iteration_holds_the_last_payload_of_each_value(tc: TestCase) {
+        let version = tc.draw(gs::sampled_from(vec![BmfVersion::V0, BmfVersion::V1]));
+        let iterations = tc.draw(gs::vecs(gs::vecs(payload(version)).max_size(3)).max_size(4));
+        let (merged, replaced) = AdapterResultsArray::from_iterations(iterations.concat())
+            .merge_iterations(iterations.iter().map(Vec::len));
+
+        let expected: Vec<(Values, Skipped, MeasureUnits)> = iterations
+            .iter()
+            .filter(|payloads| !payloads.is_empty())
+            .map(|payloads| {
+                (
+                    payloads.iter().flat_map(values).collect(),
+                    AdapterResultsArray::from_iterations(payloads.clone()).skipped(),
+                    payloads.iter().flat_map(|p| p.units.clone()).collect(),
+                )
+            })
+            .collect();
+        let actual: Vec<(Values, Skipped, MeasureUnits)> = merged
+            .inner
+            .iter()
+            .map(|results| (values(results), results.skipped, results.units.clone()))
+            .collect();
+        assert_eq!(actual, expected);
+
+        let reported: usize = iterations.iter().flatten().map(|p| values(p).len()).sum();
+        let held: usize = actual.iter().map(|(values, ..)| values.len()).sum();
+        assert_eq!(replaced, reported - held);
+    }
+
+    /// A payload's values over few enough names that two payloads often report the same one, with
+    /// what it skipped and the unit it names a measure in.
+    #[hegel::composite]
+    fn payload(tc: &TestCase, version: BmfVersion) -> AdapterResults {
+        let mut results = AdapterResults {
+            version,
+            skipped: Skipped {
+                variants: tc.draw_named("skipped", gs::integers().max_value(2)),
+                ..Skipped::default()
+            },
+            ..AdapterResults::default()
+        };
+        if let Some(unit) =
+            tc.draw_named("unit", gs::optional(gs::sampled_from(vec!["ns", "cycles"])))
+        {
+            results
+                .units
+                .insert("latency".parse().unwrap(), unit.parse().unwrap());
+        }
+        for _ in 0..tc.draw_named("values", gs::integers::<usize>().max_value(6)) {
+            let benchmark = tc.draw_named("benchmark", gs::sampled_from(vec!["parse", "render"]));
+            let sized = version == BmfVersion::V1 && tc.draw_named("sized", gs::booleans());
+            let parameters = if sized { r#"{"size":1}"# } else { "{}" };
+            let measure = tc.draw_named("measure", gs::sampled_from(vec!["latency", "throughput"]));
+            let name = tc.draw_named(
+                "name",
+                gs::sampled_from(vec!["value", "lower_value", "upper_value"]),
+            );
+            let value = tc.draw_named("value", gs::integers::<i32>());
+            results
+                .inner
+                .entry(benchmark.parse().unwrap())
+                .or_default()
+                .entry(parameters.parse().unwrap())
+                .or_default()
+                .inner
+                .entry(measure.parse().unwrap())
+                .or_default()
+                .inner
+                .insert(name.parse().unwrap(), f64::from(value).into());
+        }
+        results
+    }
+
+    /// What a merge replaces as one value, by its benchmark, canonical parameters, and measure,
+    /// and its metric name at version 1.
+    type Values = BTreeMap<(String, String, String, Option<MetricName>), NamedMap>;
+
+    fn values(results: &AdapterResults) -> Values {
+        let mut values = Values::new();
+        for (benchmark, entries) in &results.inner {
+            for (parameters, metrics) in entries {
+                for (measure, metric) in &metrics.inner {
+                    let key = |name| {
+                        (
+                            benchmark.to_string(),
+                            parameters.canonical(),
+                            measure.to_string(),
+                            name,
+                        )
+                    };
+                    if results.version == BmfVersion::V1 {
+                        values.extend(metric.inner.iter().map(|(name, value)| {
+                            (
+                                key(Some(name.clone())),
+                                NamedMap::from([(name.clone(), *value)]),
+                            )
+                        }));
+                    } else {
+                        values.insert(key(None), metric.inner.clone());
+                    }
+                }
+            }
+        }
+        values
     }
 
     /// Each benchmark's variants, by canonical parameters, with their measures.

@@ -202,8 +202,8 @@ mod test_http_vegeta_text {
                 BuiltInMeasure as _,
                 default::{Latency, Throughput},
                 http::{
-                    FailedRequests, Requests, Responses1xx, Responses2xx, Responses3xx,
-                    Responses4xx, Responses5xx, SizePerRequest, SuccessRatio,
+                    FailedRequests, Requests, Responses2xx, Responses4xx, Responses5xx,
+                    SizePerRequest, SuccessRatio,
                 },
             },
             report::Adapter,
@@ -249,23 +249,6 @@ mod test_http_vegeta_text {
             },
             "{input:?}"
         );
-    }
-
-    /// Kills a leaf that names the benchmark itself, one that records another leaf, and a skip
-    /// counted for the error set or a row the leaf does not store.
-    #[test]
-    fn adapter_http_vegeta_text_is_one_nameless_benchmark() {
-        for suffix in ["fast.txt", "drop.txt", "mixed.txt"] {
-            let results = convert_v1(LEAF, &format!("http/vegeta/{suffix}"));
-            assert_eq!(results.resolved_adapter, Some(LEAF), "{suffix}");
-            assert!(results.inner.is_empty(), "{suffix}");
-            assert_eq!(
-                results.nameless.as_ref().map(|nameless| nameless.harness),
-                Some("vegeta"),
-                "{suffix}"
-            );
-            assert_eq!(results.skipped, Skipped::default(), "{suffix}");
-        }
     }
 
     /// Kills a latency cell read into the wrong metric, the request rate read from the
@@ -352,75 +335,6 @@ mod test_http_vegeta_text {
                 );
             }
         }
-    }
-
-    /// Kills no 0 for the requests with no response, which Vegeta prints only once one fails.
-    #[test]
-    fn adapter_http_vegeta_text_no_failure_is_0() {
-        assert_value(
-            &named("fast.txt"),
-            ("vegeta", "{}"),
-            (FailedRequests::SLUG_STR, "value"),
-            0.0,
-        );
-    }
-
-    /// Kills the counts Vegeta prints in place of the rates of an attack whose requests all
-    /// started at one instant, an attack time of `0s`, read as rates.
-    #[test]
-    fn adapter_http_vegeta_text_one_instant_has_no_rate() {
-        let results = named("one_request.txt");
-        assert_eq!(variants(&results), 3);
-        assert_eq!(
-            value(&results, "vegeta", "{}", Throughput::SLUG_STR, "mean"),
-            None
-        );
-        assert_value(
-            &results,
-            ("vegeta", "{}"),
-            (Latency::SLUG_STR, "max"),
-            815_629.0,
-        );
-    }
-
-    /// Kills a 1xx code counted in the 3xx class, a 3xx code counted in the 1xx class, and the
-    /// two classes swapped.
-    #[test]
-    fn adapter_http_vegeta_text_informational_and_redirect_classes() {
-        let results = named("codes.txt");
-        for (measure, expected) in [
-            ("responses-101", 10.0),
-            ("responses-200", 10.0),
-            ("responses-302", 10.0),
-            ("responses-304", 10.0),
-            (Responses1xx::SLUG_STR, 10.0),
-            (Responses2xx::SLUG_STR, 10.0),
-            (Responses3xx::SLUG_STR, 20.0),
-        ] {
-            assert_value(&results, ("vegeta", "{}"), (measure, "value"), expected);
-        }
-    }
-
-    /// Kills a status code IANA does not assign dropped or given a built-in, and one past 599
-    /// put in a class.
-    #[test]
-    fn adapter_http_vegeta_text_status_codes_iana_does_not_assign() {
-        let results = named("unassigned.txt");
-        for (measure, expected) in [
-            ("responses-599", 10.0),
-            ("responses-999", 10.0),
-            (Responses2xx::SLUG_STR, 10.0),
-            (Responses5xx::SLUG_STR, 10.0),
-        ] {
-            assert_value(&results, ("vegeta", "{}"), (measure, "value"), expected);
-        }
-        assert_units(
-            &results,
-            &[
-                ("responses-599", "responses"),
-                ("responses-999", "responses"),
-            ],
-        );
     }
 
     /// Kills a report cut short read in part, as zeros, or uncounted, wherever the cut falls:

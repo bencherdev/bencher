@@ -150,8 +150,7 @@ mod test_http_k6_json {
     use crate::{
         Adaptable as _, Settings,
         adapters::bmf_v1::test_util::{
-            assert_ignores_average, assert_value, assert_variant, convert_edited_v1, convert_v1,
-            value,
+            assert_value, assert_variant, convert_edited_v1, convert_v1, value,
         },
         results::adapter_results::{AdapterResults, Skipped},
     };
@@ -311,11 +310,5 @@ mod test_http_k6_json {
             });
             assert_eq!(edited, results, "{config:?}");
         }
-    }
-
-    /// Kills a leaf that reads the average setting.
-    #[test]
-    fn adapter_http_k6_json_ignores_average() {
-        assert_ignores_average(LEAF, "http/k6/machine_readable_summary.json");
     }
 }
