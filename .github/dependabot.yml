@@ -13,7 +13,10 @@ updates:
       default-days: 7
 
   - package-ecosystem: npm
-    directory: /
+    directories:
+      - /services/console
+      - /packages/ui
+      - /services/action
     schedule:
       interval: weekly
       day: sunday
@@ -24,7 +27,9 @@ updates:
       default-days: 7
 
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
       day: sunday
@@ -33,3 +38,6 @@ updates:
       - dependencies
     cooldown:
       default-days: 7
+    groups:
+      github-actions:
+        group-by: dependency-name
