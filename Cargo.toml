@@ -12,7 +12,6 @@ exclude = ["services/benchers", "services/cargo-bencher"]
 resolver = "3"
 
 [workspace.package]
-homepage = "https://bencher.dev"
 version = "0.6.19"
 authors = ["Everett Pompeii <everett@bencher.dev>"]
 edition = "2024"
@@ -75,7 +74,6 @@ bencher_turnstile = { path = "plus/bencher_turnstile" }
 bencher_runner = { path = "plus/bencher_runner" }
 bencher_oci = { path = "plus/bencher_oci" }
 bencher_rootfs = { path = "plus/bencher_rootfs" }
-bencher_init = { path = "plus/bencher_init" }
 bencher_output_protocol = { path = "plus/bencher_output_protocol" }
 # crates.io
 anyhow = "1.0"
@@ -139,7 +137,6 @@ minijinja = "3.0"
 newline-converter = "0.3"
 nix = { version = "0.31", default-features = false }
 nom = "8.0"
-notify-rust = "4.12"
 oauth2 = { version = "5.0", default-features = false }
 oauth2-reqwest = "0.1.0-alpha.3"
 object_store = { version = "0.14", default-features = false, features = ["aws", "fs"] }
@@ -228,7 +225,6 @@ trivial_casts = "warn"
 trivial_numeric_casts = "warn"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tokio_unstable)"] }
 unsafe_code = "warn"
-unused_crate_dependencies = "warn"
 unused_import_braces = "warn"
 unused_lifetimes = "warn"
 unused_macro_rules = "warn"

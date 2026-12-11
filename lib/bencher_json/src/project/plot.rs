@@ -13,6 +13,7 @@ use crate::{
     ParameterFilterInput, ProjectUuid, TestbedUuid,
 };
 
+#[cfg(feature = "schema")]
 use super::perf::MAX_DIMENSION_ENTRIES;
 
 crate::typed_uuid::typed_uuid!(PlotUuid);

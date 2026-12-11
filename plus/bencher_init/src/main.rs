@@ -17,13 +17,6 @@
     target_os = "linux",
     expect(unsafe_code, reason = "Linux syscalls for init process")
 )]
-#![cfg_attr(
-    not(target_os = "linux"),
-    allow(
-        unused_crate_dependencies,
-        reason = "conditional compilation excludes dependents"
-    )
-)]
 
 #[cfg(target_os = "linux")]
 mod init;

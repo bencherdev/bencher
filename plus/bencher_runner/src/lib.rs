@@ -10,15 +10,6 @@
 //! - Result collection from the results drive (sandboxed) or stdout/stderr
 //!   (non-sandboxed)
 
-// Suppress unused crate warnings on non-Linux or without plus
-#![cfg_attr(
-    any(not(target_os = "linux"), not(feature = "plus")),
-    allow(
-        unused_crate_dependencies,
-        reason = "conditional compilation excludes dependents"
-    )
-)]
-
 #[cfg(feature = "plus")]
 mod config;
 #[cfg(feature = "plus")]

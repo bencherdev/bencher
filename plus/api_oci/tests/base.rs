@@ -1,9 +1,5 @@
 #![cfg(feature = "plus")]
-#![expect(
-    unused_crate_dependencies,
-    clippy::tests_outside_test_module,
-    reason = "integration test file"
-)]
+#![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for OCI base endpoint (/v2/).
 
 use bencher_api_tests::oci::{compute_digest, create_oci_manifest};

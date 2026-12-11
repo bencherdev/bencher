@@ -149,8 +149,7 @@ pub fn run_firecracker(
     let housekeeping_cores = config
         .cpu_layout
         .as_ref()
-        .map(|l| l.housekeeping.clone())
-        .unwrap_or_default();
+        .map_or_default(|l| l.housekeeping.clone());
     let cgroup_procs = placement_target(&cgroup)?;
     if deadline.remaining().is_zero() {
         return Err(FirecrackerError::Timeout(format!(

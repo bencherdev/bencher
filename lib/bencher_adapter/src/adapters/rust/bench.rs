@@ -159,7 +159,8 @@ pub(crate) mod test_rust_bench {
 
     #[test]
     fn parse_cargo_line() {
-        for (index, (expected, input)) in [(
+        let input = "test tests::is_bench_test ... bench:             5,280 ns/iter (+/- 333)";
+        assert_eq!(
             Ok((
                 "",
                 (
@@ -171,13 +172,9 @@ pub(crate) mod test_rust_bench {
                     },
                 ),
             )),
-            "test tests::is_bench_test ... bench:             5,280 ns/iter (+/- 333)",
-        )]
-        .into_iter()
-        .enumerate()
-        {
-            assert_eq!(expected, parse_cargo(input), "#{index}: {input}");
-        }
+            parse_cargo(input),
+            "{input}"
+        );
 
         for (index, input) in [
             "",

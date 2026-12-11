@@ -19,7 +19,7 @@ pub enum Messenger {
 
 impl From<Option<JsonSmtp>> for Messenger {
     fn from(smtp: Option<JsonSmtp>) -> Self {
-        smtp.map(Into::into).map(Self::Email).unwrap_or_default()
+        smtp.map(Into::into).map_or_default(Self::Email)
     }
 }
 

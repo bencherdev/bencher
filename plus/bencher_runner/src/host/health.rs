@@ -74,11 +74,7 @@ impl Health {
                     .collect(),
             ));
         }
-        let nvme = self
-            .nvme
-            .as_ref()
-            .map(|(_, nvme)| nvme.clone())
-            .unwrap_or_default();
+        let nvme = self.nvme.as_ref().map_or_default(|(_, nvme)| nvme.clone());
         health(arrays, nvme)
     }
 }

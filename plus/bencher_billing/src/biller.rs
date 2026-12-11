@@ -264,11 +264,10 @@ impl Biller {
             Some(CreateCheckoutSessionConsentCollectionTermsOfService::Required);
 
         let mut sub_data = CreateCheckoutSessionSubscriptionData::new();
-        sub_data.metadata = Some(
-            [(METADATA_ORGANIZATION.into(), organization.to_string())]
-                .into_iter()
-                .collect(),
-        );
+        sub_data.metadata = Some(HashMap::from([(
+            METADATA_ORGANIZATION.to_owned(),
+            organization.to_string(),
+        )]));
         // Native free trial set at the subscription level (Checkout-compatible), not as
         // a per-price default. No charge during the trial; billing starts at trial end.
         sub_data.trial_period_days = trial_period_days;
@@ -508,11 +507,10 @@ impl Biller {
         CreateCustomer::new()
             .name(customer.name.as_ref())
             .email(customer.email.as_ref())
-            .metadata(
-                [(METADATA_UUID.into(), customer.uuid.to_string())]
-                    .into_iter()
-                    .collect::<HashMap<String, String>>(),
-            )
+            .metadata(HashMap::from([(
+                METADATA_UUID.to_owned(),
+                customer.uuid.to_string(),
+            )]))
             .send(&self.client)
             .await
             .map(|customer| customer.id)
@@ -568,11 +566,10 @@ impl Biller {
             .customer(customer_id.to_string())
             .items(items)
             .default_payment_method(payment_method_id.to_string())
-            .metadata(
-                [(METADATA_ORGANIZATION.to_owned(), organization.to_string())]
-                    .into_iter()
-                    .collect::<HashMap<String, String>>(),
-            );
+            .metadata(HashMap::from([(
+                METADATA_ORGANIZATION.to_owned(),
+                organization.to_string(),
+            )]));
         // Native free trial (subscription-level): no charge during the trial; billing
         // starts at trial end.
         if let Some(days) = trial_period_days {

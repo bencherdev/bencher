@@ -1,7 +1,3 @@
-#![expect(
-    unused_crate_dependencies,
-    reason = "integration test of the `bencher` binary"
-)]
 #![cfg(feature = "plus")]
 #![expect(
     clippy::tests_outside_test_module,

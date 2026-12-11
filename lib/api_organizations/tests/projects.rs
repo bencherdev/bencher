@@ -1,5 +1,4 @@
 #![expect(
-    unused_crate_dependencies,
     clippy::tests_outside_test_module,
     clippy::uninlined_format_args,
     reason = "integration test file"

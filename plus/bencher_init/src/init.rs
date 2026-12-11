@@ -226,8 +226,7 @@ fn run_init() -> Result<Record, InitError> {
     let mut output_files = config
         .file_paths
         .as_deref()
-        .map(encode_output_files)
-        .unwrap_or_default();
+        .map_or_default(encode_output_files);
     // Cut at the cap the host sized the drive for, which fails the host's decode.
     output_files.truncate(config.max_output_size);
 

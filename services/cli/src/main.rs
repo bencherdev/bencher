@@ -1,8 +1,3 @@
-#![expect(
-    unused_crate_dependencies,
-    reason = "dependencies used by lib but not binary"
-)]
-
 use std::{io::ErrorKind, process::ExitCode};
 
 use bencher_cli::{CliError, RunError};

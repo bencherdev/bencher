@@ -378,8 +378,7 @@ fn signature(request: &Request) -> String {
     let credential = request.query("X-Amz-Credential").unwrap_or_default();
     let scope = credential
         .split_once('/')
-        .map(|(_key, scope)| scope.to_owned())
-        .unwrap_or_default();
+        .map_or_default(|(_key, scope)| scope.to_owned());
     let string_to_sign = format!(
         "AWS4-HMAC-SHA256\n{date}\n{scope}\n{}",
         hex::encode(Sha256::digest(canonical_request.as_bytes()))

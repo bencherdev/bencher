@@ -216,8 +216,7 @@ mod tests {
 
     fn installation_event(action: &str, repositories: Option<&[u64]>) -> String {
         let repositories = repositories
-            .map(|ids| format!(r#""repositories": {}, "#, repository_list(ids)))
-            .unwrap_or_default();
+            .map_or_default(|ids| format!(r#""repositories": {}, "#, repository_list(ids)));
         format!(
             r#"{{"action": "{action}", "installation": {{"id": 2048, "account": {{"login": "octo-cat"}}, "repository_selection": "selected", "suspended_at": null}}, {repositories}"requester": null, "sender": {{"login": "octo-cat", "id": 1}}}}"#
         )

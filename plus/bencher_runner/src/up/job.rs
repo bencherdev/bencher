@@ -619,8 +619,7 @@ fn housekeeping_cores(config: &UpConfig) -> Vec<usize> {
     config
         .cpu_layout
         .as_ref()
-        .map(|l| l.housekeeping.clone())
-        .unwrap_or_default()
+        .map_or_default(|l| l.housekeeping.clone())
 }
 
 #[cfg(test)]

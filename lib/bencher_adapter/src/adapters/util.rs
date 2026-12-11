@@ -195,12 +195,10 @@ pub fn parse_int(input: &str) -> IResult<&str, Vec<&str>> {
         alt((digit1, tag(","))),
         Vec::new,
         |mut int_chars, int_char| {
-            if int_char == "," {
-                int_chars
-            } else {
+            if int_char != "," {
                 int_chars.push(int_char);
-                int_chars
             }
+            int_chars
         },
     )
     .parse(input)
@@ -211,12 +209,10 @@ pub fn parse_float(input: &str) -> IResult<&str, Vec<&str>> {
         alt((digit1, tag("."), tag(","))),
         Vec::new,
         |mut float_chars, float_char| {
-            if float_char == "," {
-                float_chars
-            } else {
+            if float_char != "," {
                 float_chars.push(float_char);
-                float_chars
             }
+            float_chars
         },
     )
     .parse(input)

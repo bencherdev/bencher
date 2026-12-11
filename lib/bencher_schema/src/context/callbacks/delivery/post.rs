@@ -999,7 +999,7 @@ impl Post {
         report: &ReportComment,
     ) -> SectionCheck {
         SectionCheck {
-            id: check_run_id.map(u64::from).unwrap_or_default(),
+            id: check_run_id.map_or_default(u64::from),
             name: self.check_name(ci_id),
             conclusion: finish.map(|finish| finish.conclusion(report).as_str().to_owned()),
             external_id: String::new(),

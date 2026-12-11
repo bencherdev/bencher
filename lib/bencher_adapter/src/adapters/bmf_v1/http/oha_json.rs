@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, iter};
 
 use bencher_json::project::{
     measure::built_in::{
@@ -116,11 +116,7 @@ impl Report {
         let mut measures = vec![(Latency::name_id(), latency)];
         if let Some(first_byte) = details.first_byte {
             let mut metrics = first_byte.metrics();
-            metrics.extend(
-                first_byte_percentiles
-                    .map(Percentiles::nanos)
-                    .unwrap_or_default(),
-            );
+            metrics.extend(first_byte_percentiles.map_or_default(Percentiles::nanos));
             measures.push((TimeToFirstByte::name_id(), metrics));
         }
         measures.push((DnsDialupTime::name_id(), details.dns_dialup.metrics()));
@@ -185,8 +181,7 @@ impl Windows {
         .into_iter()
         .chain(percentiles)
         .map(|(metric, rate)| (format!("window_{metric}"), rate));
-        [(MEAN.to_owned(), run_rate)]
-            .into_iter()
+        iter::once((MEAN.to_owned(), run_rate))
             .chain(windows)
             .collect()
     }

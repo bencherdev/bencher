@@ -1,8 +1,4 @@
-#![expect(
-    unused_crate_dependencies,
-    clippy::tests_outside_test_module,
-    reason = "integration test file"
-)]
+#![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Nothing mints, accepts, or holds a session JWT, the `client` audience the old sign-in confirmed
 //! with, but the one forger the tests that pin its refusal call.
 

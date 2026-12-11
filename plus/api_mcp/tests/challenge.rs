@@ -1,9 +1,5 @@
 #![cfg(feature = "plus")]
-#![expect(
-    unused_crate_dependencies,
-    clippy::tests_outside_test_module,
-    reason = "integration test file"
-)]
+#![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for the apps domain verification challenge
 //! (GET /.well-known/openai-apps-challenge).
 

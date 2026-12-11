@@ -1,6 +1,5 @@
 #![cfg(feature = "plus")]
 #![expect(
-    unused_crate_dependencies,
     clippy::expect_used,
     clippy::tests_outside_test_module,
     clippy::too_many_lines,
@@ -478,11 +477,7 @@ fn titles(reports: &[JsonConsolePointReport]) -> Vec<(String, Option<String>)> {
         .iter()
         .map(|report| {
             (
-                report
-                    .hash
-                    .as_ref()
-                    .map(ToString::to_string)
-                    .unwrap_or_default(),
+                report.hash.as_ref().map_or_default(ToString::to_string),
                 report.title.as_ref().map(ToString::to_string),
             )
         })

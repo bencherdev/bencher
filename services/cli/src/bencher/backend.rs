@@ -76,7 +76,7 @@ pub enum BackendError {
     },
     #[error("{0}")]
     Client(#[from] bencher_client::ClientError),
-    #[error("{err}\nHint: Do this in the Bencher Console{at}.", at = console.as_ref().map(|console| format!(" at {console}")).unwrap_or_default())]
+    #[error("{err}\nHint: Do this in the Bencher Console{at}.", at = console.as_ref().map_or_default(|console| format!(" at {console}")))]
     SessionOnly {
         err: bencher_client::ClientError,
         console: Option<Box<url::Url>>,

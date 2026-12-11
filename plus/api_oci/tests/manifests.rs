@@ -1,6 +1,5 @@
 #![cfg(feature = "plus")]
 #![expect(
-    unused_crate_dependencies,
     clippy::missing_assert_message,
     clippy::tests_outside_test_module,
     clippy::uninlined_format_args,

@@ -275,13 +275,12 @@ impl Oci {
         println!();
         println!("Running conformance tests...");
         println!("Test categories enabled:");
+        println!("  - Pull: 1");
         if self.pull_only {
-            println!("  - Pull: 1");
             println!("  - Push: 0");
             println!("  - Content Discovery: 0");
             println!("  - Content Management: 0");
         } else {
-            println!("  - Pull: 1");
             println!("  - Push: 1");
             println!("  - Content Discovery: 1");
             println!("  - Content Management: 1");

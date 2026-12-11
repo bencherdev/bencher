@@ -183,6 +183,8 @@ impl FromIterator<OAuthScope> for OAuthScopes {
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
+
     use pretty_assertions::assert_eq;
 
     use super::{OAuthScope, OAuthScopes};
@@ -206,7 +208,7 @@ mod tests {
         let projects: OAuthScopes = "projects:read projects:write".parse().unwrap();
         let identity = [OAuthScope::Openid, OAuthScope::Email, OAuthScope::Profile];
         for scope in identity {
-            let held: OAuthScopes = [scope].into_iter().collect();
+            let held: OAuthScopes = iter::once(scope).collect();
             assert!(!held.permits(OAuthScope::ProjectsRead), "{scope}");
             assert!(!projects.permits(scope), "{scope}");
             for other in identity {

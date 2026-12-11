@@ -857,7 +857,7 @@ mod tests {
     };
 
     use super::{
-        InsertPlot, PlotId, QueryPlot, UpdatePlot, benchmark::InsertPlotBenchmark,
+        InsertPlot, PlotId, QueryPlot, Rank, UpdatePlot, benchmark::InsertPlotBenchmark,
         branch::InsertPlotBranch, measure::InsertPlotMeasure, testbed::InsertPlotTestbed,
     };
     use crate::{
@@ -919,21 +919,16 @@ mod tests {
             2_000_000,
         );
 
-        // Default index = append (after last)
-        let rank = QueryPlot::new_rank(&mut conn, &project, None).expect("Failed to get rank");
-        let p2_rank = get_plot_rank(&mut conn, p2);
-        // Rank (i64 internally) should be beyond p2's rank
-        // We can't access Rank inner directly but we can verify via DB
-        // Insert the plot with this rank and check ordering
-        create_plot(
-            &mut conn,
-            base.project_id,
-            "00000000-0000-0000-0000-000000000012",
-            // We'd ideally use rank directly but test_util stores i64
-            // Just verify the new_rank didn't error
-            p2_rank + 1, // placeholder — the important thing is new_rank succeeded
-        );
-        let _ = rank; // rank is valid
+        // An index past the last plot appends after it
+        let index = bencher_json::Index::try_from(2u8).unwrap();
+        let rank =
+            QueryPlot::new_rank(&mut conn, &project, Some(index)).expect("Failed to get rank");
+        let p2_rank: Rank = schema::plot::table
+            .filter(schema::plot::id.eq(p2))
+            .select(schema::plot::rank)
+            .first(&mut conn)
+            .expect("Failed to get plot rank");
+        assert!(rank > p2_rank);
     }
 
     #[test]

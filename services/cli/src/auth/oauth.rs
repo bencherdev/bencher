@@ -78,7 +78,7 @@ pub enum OAuthError {
     Refused { host: String, error: String },
     #[error(
         "The server at {host} answered the sign-in with {status}{}",
-        .error.map(|error| format!(": {error}")).unwrap_or_default()
+        .error.map_or_default(|error| format!(": {error}"))
     )]
     Token {
         host: String,

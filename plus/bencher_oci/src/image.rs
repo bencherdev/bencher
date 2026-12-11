@@ -52,14 +52,12 @@ impl ImageConfig {
         let entrypoint: Vec<String> = config
             .as_ref()
             .and_then(|c| c.entrypoint().as_ref())
-            .map(|e| e.iter().map(String::clone).collect())
-            .unwrap_or_default();
+            .map_or_default(|e| e.iter().map(String::clone).collect());
 
         let cmd: Vec<String> = config
             .as_ref()
             .and_then(|c| c.cmd().as_ref())
-            .map(|c| c.iter().map(String::clone).collect())
-            .unwrap_or_default();
+            .map_or_default(|c| c.iter().map(String::clone).collect());
 
         if entrypoint.is_empty() {
             cmd
@@ -86,12 +84,11 @@ impl ImageConfig {
             .config()
             .as_ref()
             .and_then(|c| c.env().as_ref())
-            .map(|env| {
+            .map_or_default(|env| {
                 env.iter()
                     .filter_map(|e| e.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     /// Get the entrypoint (without CMD).
@@ -101,8 +98,7 @@ impl ImageConfig {
             .config()
             .as_ref()
             .and_then(|c| c.entrypoint().as_ref())
-            .map(|e| e.iter().map(String::clone).collect())
-            .unwrap_or_default()
+            .map_or_default(|e| e.iter().map(String::clone).collect())
     }
 
     /// Get the cmd (without ENTRYPOINT).
@@ -112,8 +108,7 @@ impl ImageConfig {
             .config()
             .as_ref()
             .and_then(|c| c.cmd().as_ref())
-            .map(|c| c.iter().map(String::clone).collect())
-            .unwrap_or_default()
+            .map_or_default(|c| c.iter().map(String::clone).collect())
     }
 
     /// Get the user to run as.

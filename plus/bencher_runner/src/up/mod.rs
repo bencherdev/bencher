@@ -393,7 +393,7 @@ struct Turn {
 type TurnLock = crate::job_lock::JobLock;
 /// Only Linux hosts have a job lock.
 #[cfg(not(target_os = "linux"))]
-enum TurnLock {}
+type TurnLock = !;
 
 impl Turn {
     fn release(&mut self) {

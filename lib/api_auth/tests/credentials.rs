@@ -1,6 +1,5 @@
 #![cfg(feature = "plus")]
 #![expect(
-    unused_crate_dependencies,
     clippy::expect_used,
     clippy::missing_assert_message,
     clippy::tests_outside_test_module,
@@ -40,7 +39,8 @@ async fn failing_credentials_are_one_unauthorized() {
             let resp = request(&server, &path, Some(&value)).await;
             assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{case} at {path}");
             let body = resp.text().await.expect("Failed to read the body");
-            let json: serde_json::Value = serde_json::from_str(&body).expect("{body}");
+            let json: serde_json::Value = serde_json::from_str(&body)
+                .unwrap_or_else(|err| panic!("Failed to parse the body {body}: {err}"));
             assert_eq!(json["message"], INVALID_CREDENTIAL, "{case} at {path}");
         }
 

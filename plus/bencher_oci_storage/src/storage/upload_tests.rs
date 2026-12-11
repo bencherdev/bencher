@@ -1520,7 +1520,7 @@ impl ObjectStore for Faulty {
     }
 
     fn list(&self, prefix: Option<&Path>) -> BoxStream<'static, Result<ObjectMeta>> {
-        let call = Call::List(prefix.map(ToString::to_string).unwrap_or_default());
+        let call = Call::List(prefix.map_or_default(ToString::to_string));
         match self.faults.decide(call) {
             Decision::Forward => self.store.list(prefix),
             Decision::Fail | Decision::ForwardThenFail => {
@@ -1530,7 +1530,7 @@ impl ObjectStore for Faulty {
     }
 
     async fn list_with_delimiter(&self, prefix: Option<&Path>) -> Result<ListResult> {
-        let call = Call::List(prefix.map(ToString::to_string).unwrap_or_default());
+        let call = Call::List(prefix.map_or_default(ToString::to_string));
         self.faults
             .call(call, self.store.list_with_delimiter(prefix))
             .await

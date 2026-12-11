@@ -309,13 +309,9 @@ fn requested_scopes(
     scope: Option<&str>,
 ) -> OAuthScopes {
     if client_id.is_bencher_cli() {
-        scope
-            .map(|scope| cli_scopes(Some(scope)))
-            .unwrap_or_default()
+        scope.map_or_default(|scope| cli_scopes(Some(scope)))
     } else {
-        oauth
-            .map(|oauth| supported_scopes(oauth, scope))
-            .unwrap_or_default()
+        oauth.map_or_default(|oauth| supported_scopes(oauth, scope))
     }
 }
 
