@@ -1,8 +1,6 @@
 #![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for runner-spec association endpoints and spec-based claim matching.
 
-mod common;
-
 use bencher_api_tests::TestServer;
 use bencher_json::{JsonRunner, JsonSpecs};
 use common::{
@@ -10,6 +8,8 @@ use common::{
     get_runner_id, insert_test_job, insert_test_spec, insert_test_spec_full,
 };
 use http::StatusCode;
+
+use crate::common;
 
 // POST /v0/runners/{runner}/specs - add spec to runner
 #[tokio::test]

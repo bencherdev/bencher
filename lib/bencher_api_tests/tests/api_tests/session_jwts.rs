@@ -35,7 +35,7 @@ const EXTENSIONS: [&str; 15] = [
     "toml", "html",
 ];
 /// This file, which names every pattern.
-const THIS_FILE: &str = "lib/bencher_api_tests/tests/session_jwts.rs";
+const THIS_FILE: &str = "lib/bencher_api_tests/tests/api_tests/session_jwts.rs";
 
 // Kills a way back for the old sign-in's session JWT: a mint, an audience that accepts one, or a
 // test or a doc that holds one, which would keep working only as long as the API took it.

@@ -539,7 +539,8 @@ async fn report_explicit_leaf_is_held_to_the_contract() {
 }
 
 /// libtest's JSON output, which only a version 1 leaf reads.
-const RUST_BENCH_JSON: &str = include_str!("../../bencher_adapter/tool_output/rust/bench/json.txt");
+const RUST_BENCH_JSON: &str =
+    include_str!("../../../bencher_adapter/tool_output/rust/bench/json.txt");
 
 /// An adapter with no version 0 tree refuses a version 0 report with a 400 that names the
 /// adapter and the version, and the fix for where the version came from; once its project
@@ -587,7 +588,8 @@ async fn report_version_1_only_adapter_refuses_version_0() {
 }
 
 /// fio's JSON, which only a version 1 leaf reads.
-const FIO_JSON: &str = include_str!("../../bencher_adapter/tool_output/storage/fio/randread.json");
+const FIO_JSON: &str =
+    include_str!("../../../bencher_adapter/tool_output/storage/fio/randread.json");
 
 /// Every version 1 only adapter refuses a version 0 project by name, and lands once the project is
 /// at version 1.
@@ -636,30 +638,31 @@ async fn report_version_1_only_adapters_refuse_version_0() {
 }
 
 /// iperf3's JSON, which only a version 1 leaf reads.
-const IPERF3_JSON: &str = include_str!("../../bencher_adapter/tool_output/network/iperf3/tcp.json");
+const IPERF3_JSON: &str =
+    include_str!("../../../bencher_adapter/tool_output/network/iperf3/tcp.json");
 
 /// nanobench's markdown table, which only a version 1 leaf reads.
 const NANOBENCH_TABLE: &str =
-    include_str!("../../bencher_adapter/tool_output/cpp/nanobench/bitcoin_stdout.md");
+    include_str!("../../../bencher_adapter/tool_output/cpp/nanobench/bitcoin_stdout.md");
 
 /// pyperf's JSON file, which only a version 1 leaf reads.
 const PYPERF_SUITE: &str =
-    include_str!("../../bencher_adapter/tool_output/python/pyperf/suite_fast.json");
+    include_str!("../../../bencher_adapter/tool_output/python/pyperf/suite_fast.json");
 
 /// Reassure's `.perf` file, which only a version 1 leaf reads.
 const REASSURE_CURRENT: &str =
-    include_str!("../../bencher_adapter/tool_output/js/reassure/current.perf");
+    include_str!("../../../bencher_adapter/tool_output/js/reassure/current.perf");
 
 /// Swift package-benchmark's Influx export, which only a version 1 leaf reads.
 const SWIFT_INFLUX: &str =
-    include_str!("../../bencher_adapter/tool_output/swift/benchmark/influx_insert.csv");
+    include_str!("../../../bencher_adapter/tool_output/swift/benchmark/influx_insert.csv");
 
 /// kotlinx-benchmark's report for a Native target, which only a version 1 leaf reads.
 const KOTLINX: &str =
-    include_str!("../../bencher_adapter/tool_output/kotlin/kotlinx/params_linuxX64.json");
+    include_str!("../../../bencher_adapter/tool_output/kotlin/kotlinx/params_linuxX64.json");
 /// Swift package-benchmark's JMH export, which no leaf reads.
 const SWIFT_JMH: &str =
-    include_str!("../../bencher_adapter/tool_output/swift/benchmark/jmh_insert.json");
+    include_str!("../../../bencher_adapter/tool_output/swift/benchmark/jmh_insert.json");
 
 /// `java_jmh` refuses a JMH-shaped report that no benchmark of it names its JMH version with a
 /// 400 that names the adapter or format that reads it and no adapter hint, under `java_jmh` and
@@ -707,18 +710,18 @@ async fn report_java_jmh_names_the_reader_of_a_lookalike() {
 }
 
 /// A `PHPBench` dump file, which only a version 1 leaf reads.
-const PHPBENCH: &str = include_str!("../../bencher_adapter/tool_output/php/phpbench/dump.xml");
+const PHPBENCH: &str = include_str!("../../../bencher_adapter/tool_output/php/phpbench/dump.xml");
 
 /// A `bench` run of one command, which only a version 1 leaf reads.
 const HASKELL_CRITERION: &str =
-    include_str!("../../bencher_adapter/tool_output/haskell/criterion/bench_single.json");
+    include_str!("../../../bencher_adapter/tool_output/haskell/criterion/bench_single.json");
 
 /// A Lighthouse Result, which only a version 1 leaf reads.
 const LIGHTHOUSE: &str =
-    include_str!("../../bencher_adapter/tool_output/web/lighthouse/perf_only.json");
+    include_str!("../../../bencher_adapter/tool_output/web/lighthouse/perf_only.json");
 /// A Lighthouse Result of a page that failed to load, with its runtime error.
 const LIGHTHOUSE_NOT_FOUND: &str =
-    include_str!("../../bencher_adapter/tool_output/web/lighthouse/not_found.json");
+    include_str!("../../../bencher_adapter/tool_output/web/lighthouse/not_found.json");
 
 /// A Lighthouse Result with a runtime error gets a 400 that names the page and Lighthouse's
 /// error code with no adapter hint, under `web_lighthouse` and `magic` alike.
