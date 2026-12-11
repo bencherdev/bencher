@@ -1,4 +1,5 @@
 ## Pending `v0.6.20`
+- Fix a z-score, t-test, or log normal Threshold over historical Metrics that are all the same value: any change past a side the Threshold sets now alerts, where before it alerted for some such histories and never for others
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back
 - Add `max_upload_memory` to the registry server config, the memory for upload part buffers that all requests share (default 512 MiB), and the S3 `chunk_size` is now the upload part size (default 16 MiB)
 - Fix a registry push failing with 403 when the image shares a layer with an image in another Project

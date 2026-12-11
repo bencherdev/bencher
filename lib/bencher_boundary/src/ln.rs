@@ -1,4 +1,4 @@
-use crate::mean::{mean, std_deviation};
+use crate::mean::{mean, variance};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ln {
@@ -9,11 +9,28 @@ pub struct Ln {
 impl Ln {
     pub fn new(data: &[f64]) -> Option<Self> {
         // https://towardsdatascience.com/log-normal-distribution-a-simple-explanation-7605864fb67c
-        let ln_data = data.iter().copied().map(f64::ln).collect::<Vec<_>>();
+        let ln_data = ln_data(data);
         let location = mean(&ln_data)?;
-        let scale = std_deviation(location, &ln_data)?;
+        // Zero spread is judged in the units of the data, so only logarithms that are exactly
+        // equal, or whose variance is exactly zero, have no scale.
+        let (first, rest) = ln_data.split_first()?;
+        if rest.iter().all(|value| value - first == 0.0) {
+            return None;
+        }
+        let scale = variance(location, &ln_data)
+            .filter(|&variance| variance > 0.0)?
+            .sqrt();
         scale.is_finite().then_some(Self { location, scale })
     }
+
+    /// The mean of the logarithm of the data, the logarithm of their geometric mean.
+    pub fn location(data: &[f64]) -> Option<f64> {
+        mean(&ln_data(data))
+    }
+}
+
+fn ln_data(data: &[f64]) -> Vec<f64> {
+    data.iter().copied().map(f64::ln).collect()
 }
 
 #[cfg(test)]
@@ -33,6 +50,7 @@ mod tests {
     #[hegel::explicit_test_case(exponents = vec![0])]
     #[hegel::explicit_test_case(exponents = vec![0, 1])]
     #[hegel::explicit_test_case(exponents = vec![3, 2, 1, 0])]
+    #[hegel::explicit_test_case(exponents = vec![-3, -3, -3])]
     fn property_ln_of_powers_of_two_is_ln_2_times_their_exponents(tc: TestCase) {
         let exponents: Vec<i32> =
             tc.draw(gs::vecs(gs::integers::<i32>().min_value(-60).max_value(60)).max_size(32));
@@ -47,6 +65,7 @@ mod tests {
             return;
         }
         if rest.iter().all(|k| k == first) {
+            assert_eq!(ln, None, "{data:?}");
             return;
         }
         // The mean and the sample standard deviation of the exponents, exactly.
