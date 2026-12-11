@@ -157,7 +157,7 @@ mod tests {
 
     use super::{QueryToken, TokenId};
     use crate::{
-        model::user::UserId, run_migrations, run_migrations_with_token_key, schema,
+        model::user::UserId, run_migrations, run_migrations_with_token_key, schema, test_db,
         test_util::setup_test_db,
     };
 
@@ -385,7 +385,9 @@ mod tests {
     fn assert_no_token_in_the_file(copies: i64) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bencher.db");
+        test_db::copy_template_to(&path).unwrap();
         let mut conn = diesel::SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+        test_db::no_sync(&mut conn).unwrap();
         run_migrations(&mut conn).unwrap();
         revert_to_before_the_migration(&mut conn);
         let jwts = seed_tokens(&mut conn);

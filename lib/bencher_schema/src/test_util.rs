@@ -19,9 +19,7 @@ use bencher_json::{
 };
 #[cfg(feature = "plus")]
 use bencher_json::{JobStatus, JobUuid, Priority};
-use diesel::{
-    Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection,
-};
+use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection};
 
 #[cfg(feature = "plus")]
 use crate::model::runner::JobId;
@@ -43,13 +41,12 @@ use crate::{
         },
         spec::SpecId,
     },
-    run_migrations, schema,
+    run_migrations, schema, test_db,
 };
 
 /// Create an in-memory `SQLite` database with migrations applied.
 pub fn setup_test_db() -> SqliteConnection {
-    let mut conn =
-        SqliteConnection::establish(":memory:").expect("Failed to create in-memory database");
+    let mut conn = test_db::in_memory().expect("Failed to create in-memory database");
     run_migrations(&mut conn).expect("Failed to run migrations");
     conn
 }

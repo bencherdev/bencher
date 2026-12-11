@@ -41,6 +41,8 @@ plus = [
 ]
 sentry = ["dep:sentry"]
 otel = ["dep:bencher_otel", "bencher_oci_storage?/otel"]
+# Migrated test databases, copied from a template migrated once per build of the migrations.
+test-db = ["dep:tempfile"]
 
 [dependencies]
 async-trait.workspace = true
@@ -91,6 +93,7 @@ reqwest = { workspace = true, optional = true, features = ["query", "rustls-no-p
 sentry = { workspace = true, optional = true }
 slog.workspace = true
 subtle.workspace = true
+tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
 tokio-rustls.workspace = true
@@ -106,6 +109,10 @@ futures-concurrency.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "sync", "test-util"] }
+
+[build-dependencies]
+hex.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

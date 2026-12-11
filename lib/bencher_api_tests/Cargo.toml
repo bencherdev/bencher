@@ -43,7 +43,7 @@ bencher_json = { workspace = true, features = ["server", "schema", "db", "test-c
 bencher_license = { workspace = true, optional = true }
 bencher_oci_storage = { workspace = true, optional = true, features = ["test-clock"] }
 bencher_rbac.workspace = true
-bencher_schema.workspace = true
+bencher_schema = { workspace = true, features = ["test-db"] }
 bencher_token.workspace = true
 diesel = { workspace = true, features = ["sqlite"] }
 dropshot.workspace = true

@@ -16,7 +16,7 @@ use bencher_schema::{
             sign_in::{CODE_BUDGET, CodeKey},
         },
     },
-    run_migrations_with_token_key, schema,
+    run_migrations_with_token_key, schema, test_db,
 };
 use bencher_token::{DEFAULT_SECRET_KEY, TokenKey};
 use diesel::{
@@ -545,6 +545,7 @@ impl TestServer {
     pub fn db_conn(&self) -> DbConnection {
         let mut conn = DbConnection::establish(&self.db_path)
             .expect("Failed to establish database connection");
+        test_db::no_sync(&mut conn).expect("Failed to skip fsync");
         bencher_schema::register_migration_functions(&mut conn, Some(&self.token_key))
             .expect("Failed to register the migration functions");
         conn
@@ -920,6 +921,7 @@ fn temp_database() -> (Database, String, TempDir) {
         .to_str()
         .expect("Invalid db path")
         .to_owned();
+    test_db::copy_template_to(&db_path).expect("Failed to copy the template database");
     (database_at(&db_path), db_path, db_dir)
 }
 
@@ -928,7 +930,7 @@ fn temp_database() -> (Database, String, TempDir) {
 fn database_at(db_path: &str) -> Database {
     let mut conn =
         DbConnection::establish(db_path).expect("Failed to establish database connection");
-    set_busy_timeout(&mut conn).expect("Failed to set the busy timeout");
+    configure(&mut conn).expect("Failed to configure the connection");
     // With the server's key, as the API's startup runs them.
     let token_key =
         TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY).expect("Invalid secret key");
@@ -948,25 +950,28 @@ fn code_key() -> CodeKey {
     CodeKey::new(&DEFAULT_SECRET_KEY).expect("Failed to derive the sign-in code key")
 }
 
-/// Waits out a lock instead of failing at once, as the server's own pools do.
+/// Configures each pool connection as [`configure`] does.
 #[derive(Debug)]
-struct BusyTimeout;
+struct Configure;
 
-impl CustomizeConnection<DbConnection, diesel::r2d2::Error> for BusyTimeout {
+impl CustomizeConnection<DbConnection, diesel::r2d2::Error> for Configure {
     fn on_acquire(&self, conn: &mut DbConnection) -> Result<(), diesel::r2d2::Error> {
-        set_busy_timeout(conn).map_err(diesel::r2d2::Error::QueryError)
+        configure(conn).map_err(diesel::r2d2::Error::QueryError)
     }
 }
 
-fn set_busy_timeout(conn: &mut DbConnection) -> diesel::QueryResult<()> {
-    conn.batch_execute(&format!("PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}"))
+/// Waits out a lock instead of failing at once, as the server's own connections do, and skips
+/// fsync, since a test database never outlives a crash.
+fn configure(conn: &mut DbConnection) -> diesel::QueryResult<()> {
+    conn.batch_execute(&format!("PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}"))?;
+    test_db::no_sync(conn)
 }
 
 #[expect(clippy::expect_used, reason = "test server setup with fallible init")]
 fn connection_pool(db_path: &str) -> Pool<ConnectionManager<DbConnection>> {
     Pool::builder()
         .max_size(2)
-        .connection_customizer(Box::new(BusyTimeout))
+        .connection_customizer(Box::new(Configure))
         .build(ConnectionManager::<DbConnection>::new(db_path))
         .expect("Failed to create a connection pool")
 }
