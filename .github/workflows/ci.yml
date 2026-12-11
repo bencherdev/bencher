@@ -99,6 +99,7 @@ jobs:
               - 'Cargo.lock'
             console_e2e:
               - '.github/workflows/console_e2e.yml'
+              - '.github/workflows/console_bombadil.yml'
               - '.github/actions/**'
               - '.cargo/**'
               - 'Cargo.toml'
@@ -344,6 +345,16 @@ jobs:
       mold-version: "2.34.1"
       wasm-pack-version: "0.12.1"
 
+  # Gates pull requests and CI Success, but not Deploy: a browser that dies need not hold a deploy.
+  console_bombadil:
+    name: Console Bombadil
+    needs: changes
+    if: ${{ github.ref != 'refs/heads/cloud' && (needs.changes.outputs.console_e2e == 'true' || github.ref == 'refs/heads/devel') }}
+    uses: ./.github/workflows/console_bombadil.yml
+    with:
+      mold-version: "2.34.1"
+      wasm-pack-version: "0.12.1"
+
   build:
     name: Build
     permissions:
@@ -440,7 +451,7 @@ jobs:
   ci-success:
     name: CI Success
     if: always()
-    needs: [lint, cli, runner, fetch_devel_builds, publish_runner_canary, test, console_e2e, build, docker, deploy, release]
+    needs: [lint, cli, runner, fetch_devel_builds, publish_runner_canary, test, console_e2e, console_bombadil, build, docker, deploy, release]
     runs-on: ubuntu-22.04
     steps:
       - name: Check all jobs passed
@@ -467,6 +478,10 @@ jobs:
           fi
           if [[ "${{ needs.console_e2e.result }}" != "success" && "${{ needs.console_e2e.result }}" != "skipped" ]]; then
             echo "Console E2E failed"
+            exit 1
+          fi
+          if [[ "${{ needs.console_bombadil.result }}" != "success" && "${{ needs.console_bombadil.result }}" != "skipped" ]]; then
+            echo "Console Bombadil failed"
             exit 1
           fi
           # Cloud fetches devel's builds instead of building, and every other run builds.

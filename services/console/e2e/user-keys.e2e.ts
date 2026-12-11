@@ -160,8 +160,10 @@ test.describe("Legacy tokens", () => {
 	// so the list is the API's answer rewritten, and the real API refuses to
 	// revoke a token it never made.
 	test("Profile's link lists them, and a refused revoke keeps the token", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^404 DELETE \/api\/v0\/users\/[^/]+\/tokens\/[0-9a-f-]{36}$/);
 		await twoLegacyTokens(page);
 		await page.goto(`/console/users/${slug}/settings`);
 		await page.evaluate(() => {
@@ -197,13 +199,6 @@ test.describe("Legacy tokens", () => {
 
 test.describe("accessibility", () => {
 	test.use({ storageState: signedIn(seed.member) });
-
-	// Kills contrast, names, and roles that fail axe in either theme.
-	test("Keys passes axe in both themes", async ({ page }) => {
-		await axeInBothThemes(page, keysPath, () =>
-			expect(page.getByRole("table", { name: "Active keys" })).toBeVisible(),
-		);
-	});
 
 	test("Legacy tokens passes axe in both themes", async ({ page }) => {
 		await twoLegacyTokens(page);

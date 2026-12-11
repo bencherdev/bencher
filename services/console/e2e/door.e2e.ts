@@ -250,8 +250,10 @@ test.describe("signed out", () => {
 
 	// Kills a wrong code taken, or not said.
 	test("a wrong code says so, and the right one still signs in", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^403 POST \/api\/v0\/auth\/code$/);
 		const { user } = await signUp();
 		await page.goto("/auth/login");
 		const { code } = await continueWithEmail(page, user.email);
@@ -353,7 +355,8 @@ test.describe("signed in to a session that ended", () => {
 
 	// Kills a door that sends a reader whose session ended on to where a
 	// sign-in goes, which sends them back to sign in, or keeps their hint.
-	test("the door forgets the hint and stays", async ({ page }) => {
+	test("the door forgets the hint and stays", async ({ allowErrors, page }) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const documents: string[] = [];
 		page.on("request", (sent) => {
 			if (sent.resourceType() === "document") {
@@ -377,8 +380,13 @@ test.describe("Resend after a sign-in ended", () => {
 	// ended, which strands the reader on Sign-in failed, instead of starting
 	// another for the same address.
 	test("after the last try, Resend starts again and its code signs in", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(
+			/^403 POST \/api\/v0\/auth\/code$/,
+			/^401 POST \/api\/v0\/auth\/email\/resend$/,
+		);
 		const email = newEmail();
 		await page.goto("/auth/signup");
 		const { code } = await continueWithEmail(page, email);
@@ -425,9 +433,16 @@ test("/auth/logout ends the session and lands on the door", async ({
 // Kills an auth page a referrer or a cache can carry, one that loads Google
 // Analytics, and Turnstile loaded anywhere but the door and Check your inbox.
 test("auth pages send no referrer, are never stored, and load Turnstile only where a sign-in starts", async ({
+	allowErrors,
 	context,
 	request,
 }) => {
+	allowErrors(
+		/^401 GET \/api\/v0\/auth\/session$/,
+		/^404 GET \/api\/v0\/oauth\/authorizations\/[0-9a-f-]{36}$/,
+		/^401 DELETE \/api\/v0\/auth\/session$/,
+		/^400 POST \/api\/v0\/auth\/link$/,
+	);
 	const inbox = pendingEntry(newEmail());
 	const pages: [path: string, turnstile: boolean, kept?: [string, string]][] = [
 		["/auth/login", true],
@@ -488,16 +503,11 @@ test("auth pages send no referrer, are never stored, and load Turnstile only whe
 test.describe("accessibility", () => {
 	test.use({ storageState: signedOut });
 
-	// Kills contrast, names, and roles that fail axe in either theme.
-	test("the door passes axe in both themes", async ({ page }) => {
-		await axeInBothThemes(page, "/auth/signup", () =>
-			expect(heading(page, "Sign up for Bencher")).toBeVisible(),
-		);
-	});
-
 	test("Check your inbox, with a wrong code, passes axe in both themes", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^403 POST \/api\/v0\/auth\/code$/);
 		const { user } = await signUp();
 		await page.goto("/auth/login");
 		const { code } = await continueWithEmail(page, user.email);
@@ -510,16 +520,6 @@ test.describe("accessibility", () => {
 				await expect(heading(page, "Check your inbox")).toBeVisible();
 				await typeCode(page, wrong);
 			},
-		);
-	});
-
-	test("a provider's refusal passes axe in both themes", async ({ page }) => {
-		// Each scan returns afresh: the page took the state out of its URL.
-		await axeInBothThemes(
-			page,
-			"/auth/google?error=access_denied&state=s7a7e",
-			() => expect(page.getByRole("alert")).toHaveText("Refused by Google"),
-			async () => {},
 		);
 	});
 

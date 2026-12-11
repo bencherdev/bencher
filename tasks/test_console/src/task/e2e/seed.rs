@@ -17,7 +17,9 @@ use serde::Serialize;
 use super::{RELAY_SECRET, jobs};
 
 /// The cookies a console on `http://127.0.0.1` gets: the session, and the sign-in that proves it.
-const SESSION_COOKIE: &str = "__Host-bencher_session";
+pub(super) const SESSION_COOKIE: &str = "__Host-bencher_session";
+/// The `localStorage` key of the reader hint, which names who signed in and authenticates nothing.
+const READER_KEY: &str = "BENCHER_READER";
 const PENDING_COOKIE: &str = "__Host-bencher_pending";
 /// The longest the seed waits for the API to log a sign-in's email.
 const MAIL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -87,6 +89,15 @@ const SPLIT_STARTS: [(i64, &str); 4] = [(0, TESTBED), (2, TESTBED), (3, KEY_TEST
 const SPLIT_HASH: &str = "5917e00";
 /// A report with no hash, a day after the split run.
 const NO_HASH_REPORT: i64 = SPLIT_RUN + 24 * 60 * 60;
+
+/// The control that opens the alerting line's full plot on its report.
+const ALERTING_LINE: &str = "Expand blake3 input_bytes=65536 simd=avx2 threads=1 Latency";
+/// A pinned plot's tile, drawn before its plot, which draws only on screen.
+const PINNED: &str = "main section.plots-tile";
+/// How each project's run list is named.
+const RUNS: &str = "Runs, newest first";
+/// The running run's second report, as its link is named.
+const RUNNING_REPORT: &str = "report 2,";
 
 /// The variant whose latency jumps in the newest `main` report.
 const ALERTING: Variant = Variant::new("blake3", KIB_64, Some(1), "avx2");
@@ -171,6 +182,9 @@ pub struct Seed {
     projects: SeedProjects,
     /// The admin's version 1 project with the newest report, in an organization no test changes.
     admin_newest: SeedProject,
+    /// The admin's organization, which has no license.
+    #[serde(skip)]
+    admin_organization: String,
     last_main_hash: &'static str,
     split_hash: &'static str,
     /// The short form of the newest version 0 run's hash.
@@ -284,7 +298,7 @@ impl Seed {
         version_zero_history(&api, &version_zero, token).await?;
         version_zero_pin(&api, &version_zero, token).await?;
         let jobs = jobs::seed(&api, db, &organization, token, admin_token).await?;
-        let admin_newest = admin_projects(&api, admin_token).await?;
+        let (admin_organization, admin_newest) = admin_projects(&api, admin_token).await?;
 
         Ok(Self {
             api_url: api_url.to_owned(),
@@ -312,12 +326,502 @@ impl Seed {
                 handover: jobs.handover.into_iter().map(Into::into).collect(),
             },
             admin_newest,
+            admin_organization,
             last_main_hash: LAST_MAIN_HASH,
             split_hash: SPLIT_HASH,
             version_zero_hash: format!("{:07x}", V0_HASH + u64::try_from(V0_REPORTS - 1)?),
             jobs_hash: jobs::JOBS_HASH,
             held_hash: jobs::HELD_HASH,
         })
+    }
+
+    /// Every route the member visits: each tab and page of its projects, its organization's, and its own.
+    fn member_routes(&self) -> Vec<Route> {
+        let project = |slug: &str, rest: &str| format!("/console/projects/{slug}/{rest}");
+        let projects = &self.projects;
+        let hashbrown = projects.hashbrown.slug.as_str();
+        let mut routes = [
+            ("", Marker::table(RUNS)),
+            ("explore", Marker::labeled("section", "Query")),
+            ("runs", Marker::table(RUNS)),
+            (
+                "alerts?status=all",
+                Marker::table("Alerts, grouped by the report that raised them"),
+            ),
+            (
+                "thresholds",
+                Marker::table("Thresholds, with the alerts each raised in the last 4 weeks"),
+            ),
+            ("plots", Marker::element(PINNED)),
+            ("settings", Marker::element("main input#f-url")),
+            ("branches", Marker::table("Active branches")),
+            ("branches/main", Marker::heading("Head")),
+            ("testbeds", Marker::table("Active testbeds")),
+            ("testbeds/ubuntu-latest", Marker::heading("Spec")),
+            ("benchmarks", Marker::table("Active benchmarks")),
+            ("benchmarks/blake3", Marker::table("Active variants")),
+            ("measures", Marker::table("Active measures")),
+            ("keys", Marker::table("Active keys")),
+            ("connections", Marker::heading("GitHub")),
+        ]
+        .into_iter()
+        .map(|(rest, marker)| Route::new(project(hashbrown, rest), marker))
+        .collect::<Vec<_>>();
+        // An active alert first, as the seed raises one, then any once exploring dismissed it.
+        for (kind, filters, marker) in [
+            (
+                "alerts",
+                ["status=active&", ""].as_slice(),
+                Marker::labeled("section", "The alert"),
+            ),
+            (
+                "reports",
+                [""].as_slice(),
+                Marker::element("main table[aria-label^=\"Lines in report \"]"),
+            ),
+            (
+                "thresholds",
+                [""].as_slice(),
+                Marker::table("Alerts this threshold raised"),
+            ),
+        ] {
+            routes.push(Route {
+                lookup: filters
+                    .iter()
+                    .map(|filter| format!("/api/v0/projects/{hashbrown}/{kind}?{filter}per_page=1"))
+                    .collect(),
+                ..Route::new(project(hashbrown, &format!("{kind}/{{uuid}}")), marker)
+            });
+        }
+        // The newest run on main opened in place, then its page, which lists the alert it raised.
+        let newest = format!("run {LAST_MAIN_HASH}");
+        routes.push(Route::following(
+            project(hashbrown, ""),
+            &[&newest],
+            Marker::element("main [aria-expanded=\"true\"]"),
+        ));
+        routes.push(Route::following(
+            project(hashbrown, ""),
+            &[LAST_MAIN_HASH],
+            Marker::table(&format!("Alerts in run {LAST_MAIN_HASH}, by report")),
+        ));
+        // The newest report on main, with the line that alerted opened to its full plot.
+        routes.push(Route {
+            lookup: vec![format!(
+                "/api/v0/projects/{hashbrown}/reports?branch={MAIN}&testbed={TESTBED}&per_page=1"
+            )],
+            ..Route::following(
+                project(hashbrown, "reports/{uuid}"),
+                &[ALERTING_LINE],
+                Marker::element("main section[aria-label$=\", full plot\"]"),
+            )
+        });
+        // The runner project's running run, the running report in it, and Explore with the run opened.
+        let runner = projects.runner.slug.as_str();
+        let running = format!("run {}", jobs::JOBS_HASH);
+        routes.extend([
+            Route::following(
+                project(runner, "runs"),
+                &[jobs::JOBS_HASH],
+                Marker::table(&format!("Alerts in run {}, by report", jobs::JOBS_HASH)),
+            ),
+            Route::following(
+                project(runner, "runs"),
+                &[jobs::JOBS_HASH, RUNNING_REPORT],
+                Marker::element("main .rp-titlerow .rn-st[data-status=\"running\"]"),
+            ),
+            Route::following(
+                project(runner, "explore"),
+                &[&running],
+                Marker::labeled("section", &format!("Reports in run {}", jobs::JOBS_HASH)),
+            ),
+        ]);
+        routes.extend(self.other_project_routes());
+        routes.extend(self.account_routes());
+        routes
+    }
+
+    /// The other projects' pages: a project of the version zero format, one with no report,
+    /// a private one, one of iterations with no pin, and the runner's runs.
+    fn other_project_routes(&self) -> Vec<Route> {
+        let projects = &self.projects;
+        let first_report = || Marker::heading("Send the first report");
+        [
+            (&projects.version_zero.slug, "", Marker::table(RUNS)),
+            (
+                &projects.version_zero.slug,
+                "explore",
+                Marker::labeled("section", "Query"),
+            ),
+            (&projects.empty.slug, "", first_report()),
+            (&projects.private.slug, "", first_report()),
+            (&projects.iterations.slug, "", Marker::table(RUNS)),
+            (
+                &projects.iterations.slug,
+                "explore",
+                Marker::labeled("section", "Query"),
+            ),
+            // Reports, and no pin.
+            (
+                &projects.iterations.slug,
+                "plots",
+                Marker::element("main .plots-empty"),
+            ),
+            (&projects.runner.slug, "runs", Marker::table(RUNS)),
+        ]
+        .into_iter()
+        .map(|(slug, rest, marker)| Route::new(format!("/console/projects/{slug}/{rest}"), marker))
+        .collect()
+    }
+
+    /// The member's organization's pages and its own, and the public perf page.
+    fn account_routes(&self) -> Vec<Route> {
+        let hashbrown = self.projects.hashbrown.slug.as_str();
+        let pompeii = &self.organization.slug;
+        let member_slug = &self.member.user.slug;
+        [
+            (
+                "/console/organizations".to_owned(),
+                Marker::table("Your organizations"),
+            ),
+            (
+                format!("/console/organizations/{pompeii}/settings"),
+                Marker::element("main input#f-slug"),
+            ),
+            (
+                format!("/console/organizations/{pompeii}/members"),
+                Marker::table("Members"),
+            ),
+            (
+                format!("/console/organizations/{pompeii}/projects"),
+                Marker::table("Projects"),
+            ),
+            (
+                format!("/console/organizations/{pompeii}/projects/add"),
+                Marker::element("main input#np-name"),
+            ),
+            (
+                format!("/console/organizations/{pompeii}/billing"),
+                Marker::element("main input#f-license"),
+            ),
+            (
+                format!("/console/users/{member_slug}/settings"),
+                Marker::element("main input#f-email"),
+            ),
+            (
+                format!("/console/users/{member_slug}/keys"),
+                Marker::table("Active keys"),
+            ),
+            (
+                format!("/console/users/{member_slug}/tokens"),
+                Marker::table("Legacy API tokens"),
+            ),
+            (
+                format!("/console/users/{member_slug}/apps"),
+                Marker::text("main .keys-empty", "No connected apps"),
+            ),
+            (
+                format!("/perf/{hashbrown}"),
+                Marker::labeled("section", "Query, read only"),
+            ),
+        ]
+        .into_iter()
+        .map(|(path, marker)| Route::new(path, marker))
+        .collect()
+    }
+
+    /// Each reader Bombadil explores as, in turn, with the routes its pages are reached by.
+    pub(super) fn explorations(&self) -> Vec<Explorer<'_>> {
+        let Self {
+            now,
+            admin,
+            member,
+            outsider,
+            ..
+        } = self;
+        let routes = |list: Vec<(String, Marker)>| {
+            list.into_iter()
+                .map(|(path, marker)| Route::new(path, marker))
+                .collect()
+        };
+        // The admin goes last: the switches on another reader's Profile would lock
+        // out, or make an admin of, a reader explored after it.
+        vec![
+            Explorer::signed_in("member", member, *now, self.member_routes()),
+            Explorer::signed_in("outsider", outsider, *now, routes(self.outsider_routes())),
+            Explorer {
+                name: "signed-out",
+                session: None,
+                exploration: Exploration {
+                    now: *now,
+                    reader: None,
+                    routes: routes(self.signed_out_routes()),
+                },
+            },
+            Explorer::signed_in("admin", admin, *now, routes(self.admin_routes())),
+        ]
+    }
+
+    /// The server admin's pages: the users, another reader's Profile with its switches, and its
+    /// organization with no license.
+    fn admin_routes(&self) -> Vec<(String, Marker)> {
+        let member_slug = &self.member.user.slug;
+        let diner = &self.admin_organization;
+        vec![
+            ("/console/server/users".to_owned(), Marker::table("Users")),
+            (
+                format!("/console/users/{member_slug}/settings"),
+                Marker::heading("Server"),
+            ),
+            (
+                "/console/organizations".to_owned(),
+                Marker::table("Your organizations"),
+            ),
+            (
+                format!("/console/organizations/{diner}/settings"),
+                Marker::element("main input#f-slug"),
+            ),
+            (
+                format!("/console/organizations/{diner}/members"),
+                Marker::table("Members"),
+            ),
+            (
+                format!("/console/organizations/{diner}/projects"),
+                Marker::table("Projects"),
+            ),
+            // With no license, its usage this month.
+            (
+                format!("/console/organizations/{diner}/billing"),
+                Marker::heading("This month"),
+            ),
+            (
+                format!("/console/projects/{}/", self.admin_newest.slug),
+                Marker::table(RUNS),
+            ),
+        ]
+    }
+
+    /// An organization the reader is no member of, and a public project it may only read.
+    fn outsider_routes(&self) -> Vec<(String, Marker)> {
+        let pompeii = &self.organization.slug;
+        let hashbrown = &self.projects.hashbrown.slug;
+        let not_found = || Marker::text("main .keys-empty", "Organization not found");
+        vec![
+            (
+                format!("/console/organizations/{pompeii}/projects"),
+                not_found(),
+            ),
+            (
+                format!("/console/organizations/{pompeii}/settings"),
+                not_found(),
+            ),
+            (
+                format!("/console/organizations/{pompeii}/members"),
+                not_found(),
+            ),
+            (
+                format!("/console/organizations/{pompeii}/billing"),
+                not_found(),
+            ),
+            (
+                format!("/console/projects/{hashbrown}/"),
+                Marker::table(RUNS),
+            ),
+            (
+                format!("/console/projects/{hashbrown}/plots"),
+                Marker::element(PINNED),
+            ),
+            (
+                format!("/console/projects/{hashbrown}/settings"),
+                Marker::heading("Project"),
+            ),
+            (
+                format!("/console/projects/{hashbrown}/keys"),
+                Marker::heading("Keys"),
+            ),
+            (
+                format!("/console/projects/{}/", self.projects.empty.slug),
+                Marker::heading("Send the first report"),
+            ),
+        ]
+    }
+
+    /// The door, a provider's refusal, and a public project's page.
+    fn signed_out_routes(&self) -> Vec<(String, Marker)> {
+        vec![
+            (
+                "/auth/signup".to_owned(),
+                Marker::heading("Sign up for Bencher"),
+            ),
+            (
+                "/auth/login".to_owned(),
+                Marker::heading("Sign in to Bencher"),
+            ),
+            (
+                "/auth/google?error=access_denied&state=s7a7e".to_owned(),
+                Marker::text("[role=\"alert\"]", "Refused by Google"),
+            ),
+            (
+                format!("/perf/{}", self.projects.hashbrown.slug),
+                Marker::labeled("section", "Query, read only"),
+            ),
+        ]
+    }
+}
+
+impl<'seed> Explorer<'seed> {
+    fn signed_in(
+        name: &'static str,
+        reader: &'seed SeedReader,
+        now: DateTime,
+        routes: Vec<Route>,
+    ) -> Self {
+        Self {
+            name,
+            session: Some(reader.session.as_str()),
+            exploration: Exploration {
+                now,
+                reader: Some(ReaderHint::of(&reader.user)),
+                routes,
+            },
+        }
+    }
+}
+
+/// A reader Bombadil explores as: its session, and what it reads.
+#[derive(Debug)]
+pub(super) struct Explorer<'seed> {
+    pub name: &'static str,
+    /// The session cookie's value, or none for a reader who is not signed in.
+    pub session: Option<&'seed str>,
+    pub exploration: Exploration,
+}
+
+/// What a Bombadil run reads: when the seed's clock stands, who reads, and the routes to visit.
+#[derive(Debug, Serialize)]
+pub(super) struct Exploration {
+    now: DateTime,
+    reader: Option<ReaderHint>,
+    routes: Vec<Route>,
+}
+
+impl Exploration {
+    /// Each route as its path and the controls it presses, in the order the specification numbers them.
+    pub(super) fn routes(&self) -> Vec<String> {
+        self.routes
+            .iter()
+            .map(|Route { path, follow, .. }| {
+                if follow.is_empty() {
+                    path.clone()
+                } else {
+                    format!("{path} pressing {}", follow.join(", then "))
+                }
+            })
+            .collect()
+    }
+
+    /// Where exploration starts: the first route, a page drawn on the design system.
+    pub(super) fn start(&self) -> &str {
+        self.routes
+            .first()
+            .map_or("/auth/login", |route| route.path.as_str())
+    }
+}
+
+/// The reader hint the console keeps in `localStorage` for the signed in reader.
+#[derive(Debug, Serialize)]
+struct ReaderHint {
+    key: &'static str,
+    value: String,
+}
+
+impl ReaderHint {
+    fn of(user: &JsonUser) -> Self {
+        let JsonUser {
+            uuid,
+            slug,
+            name,
+            admin,
+            ..
+        } = user;
+        let mut hint = serde_json::json!({ "uuid": uuid, "slug": slug, "name": name });
+        if let (true, Some(fields)) = (*admin, hint.as_object_mut()) {
+            fields.insert("admin".to_owned(), serde_json::Value::Bool(true));
+        }
+        Self {
+            key: READER_KEY,
+            value: hint.to_string(),
+        }
+    }
+}
+
+/// A page to visit: `path`, with `{uuid}` taken from the first item of the first `lookup` that lists one,
+/// then each control named in `follow` pressed in turn, for a page or a state no path holds.
+/// It counts as scanned only where `marker` shows: what only the state it is for draws.
+#[derive(Debug, Serialize)]
+struct Route {
+    path: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lookup: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    follow: Vec<String>,
+    marker: Marker,
+}
+
+impl Route {
+    fn new(path: String, marker: Marker) -> Self {
+        Self {
+            path,
+            lookup: Vec::new(),
+            follow: Vec::new(),
+            marker,
+        }
+    }
+
+    fn following(path: String, follow: &[&str], marker: Marker) -> Self {
+        Self {
+            follow: follow.iter().map(|name| (*name).to_owned()).collect(),
+            ..Self::new(path, marker)
+        }
+    }
+}
+
+/// An element that only the state a route is for draws: one `selector` matches,
+/// with exactly `text` as its text when it names one.
+#[derive(Debug, Serialize)]
+struct Marker {
+    selector: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+}
+
+impl Marker {
+    fn element(selector: &str) -> Self {
+        Self {
+            selector: selector.to_owned(),
+            text: None,
+        }
+    }
+
+    fn text(selector: &str, text: &str) -> Self {
+        Self {
+            text: Some(text.to_owned()),
+            ..Self::element(selector)
+        }
+    }
+
+    /// The `tag` in `main` named `label`.
+    fn labeled(tag: &str, label: &str) -> Self {
+        Self::element(&format!("main {tag}[aria-label=\"{label}\"]"))
+    }
+
+    fn table(label: &str) -> Self {
+        Self::labeled("table", label)
+    }
+
+    /// A title in `main` that reads `text`.
+    fn heading(text: &str) -> Self {
+        Self::text("main h1, main h2, main h3", text)
     }
 }
 
@@ -333,7 +837,8 @@ impl From<JsonProject> for SeedProject {
 
 /// Two projects of the admin's, the newer report posted first so the newest is not
 /// the last posted.
-async fn admin_projects(api: &Api, token: &str) -> anyhow::Result<SeedProject> {
+/// The admin's organization, with no license, and its newer project.
+async fn admin_projects(api: &Api, token: &str) -> anyhow::Result<(String, SeedProject)> {
     let organization: JsonOrganization = api
         .send(
             Method::Post,
@@ -345,7 +850,7 @@ async fn admin_projects(api: &Api, token: &str) -> anyhow::Result<SeedProject> {
     let newest =
         admin_project(api, &organization, ADMIN_NEWEST, ADMIN_NEWEST_REPORT, token).await?;
     admin_project(api, &organization, ADMIN_OLDER, ADMIN_OLDER_REPORT, token).await?;
-    Ok(newest)
+    Ok((organization.slug.to_string(), newest))
 }
 
 /// A version 1 project with one report that starts at `start`.

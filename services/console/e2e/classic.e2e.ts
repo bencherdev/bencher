@@ -54,8 +54,16 @@ test.describe("every classic route", () => {
 		// server does not make or makes to another page, and a shortcut that
 		// does not find the reader.
 		for (const route of CLASSIC_ROUTES) {
-			test(route, async ({ page }) => {
+			test(route, async ({ allowErrors, page }) => {
 				const path = classicPath(route, PARAMS);
+				// What a link names is made up, and a page may ask for it before it moves on.
+				if (path.includes(UUID)) {
+					allowErrors(
+						new RegExp(
+							`^404 GET /api/v0/(console/)?projects/${hashbrown.slug}/[a-z]+/${UUID}([?]|$)`,
+						),
+					);
+				}
 				const response = await page.goto(`${path}${SEARCH}`);
 				expect(response?.status()).toBe(200);
 				const shortcut = shortcutPage(path);
@@ -169,7 +177,10 @@ test.describe("a released CLI's pull request comment", () => {
 			// Kills a released CLI's link that lands anywhere but the page that
 			// replaced its classic page, a plot link that keeps the classic query
 			// or loses its lines, and tracking that changes the page it lands on.
-			test("each link lands on its page", async ({ page }) => {
+			test("each link lands on its page", async ({ allowErrors, page }) => {
+				allowErrors(
+					/^404 GET \/api\/v0\/(console\/)?projects\/hashbrown\/(reports|thresholds|alerts|measures|branches|benchmarks|testbeds)\/[0-9a-f-]{36}(\?|$)/,
+				);
 				for (const [link, to] of shapes) {
 					const response = await page.goto(link);
 					const expected = new URL(to, seed.console_url);

@@ -379,7 +379,7 @@ const UuidRow = (props: { uuid: string }) => {
 				<span class="mono">{props.uuid}</span>
 				<Button
 					size="sm"
-					aria-label={copied() ? "UUID copied" : "Copy the UUID"}
+					aria-label={copied() ? "Copied the UUID" : "Copy the UUID"}
 					onClick={() =>
 						navigator.clipboard.writeText(props.uuid).then(
 							() => setCopied(true),

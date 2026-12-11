@@ -4,7 +4,6 @@ import type {
 	Page,
 } from "@playwright/test";
 import { createReader, readUser, unique } from "./api";
-import { axeInBothThemes } from "./axe";
 import {
 	expect,
 	consolePath,
@@ -186,16 +185,5 @@ test.describe("the account's root", () => {
 
 		await expect(page).toHaveURL(profilePath(seed.member.user.slug));
 		await expect(heading(page)).toBeVisible();
-	});
-});
-
-test.describe("accessibility", () => {
-	test.use({ storageState: signedIn(seed.member) });
-
-	// Kills contrast, names, and roles that fail axe in either theme.
-	test("Profile passes axe in both themes", async ({ page }) => {
-		await axeInBothThemes(page, profilePath(seed.member.user.slug), () =>
-			expect(textbox(page, "Name")).toHaveValue(seed.member.user.name),
-		);
 	});
 });

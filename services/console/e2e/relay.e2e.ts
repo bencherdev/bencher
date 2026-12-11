@@ -64,9 +64,15 @@ const remoteIp = async (id: string | undefined) => {
 // `INTERNAL_API_URL`, and an API that honors a cookie from a relay without its
 // secret.
 test("a session the relay sets signs in through it, and through no relay without the API's secret", async ({
+	allowErrors,
 	page,
 	context,
 }) => {
+	allowErrors(
+		/^429 POST \/api\/v0\/auth\/email\/resend$/,
+		/^403 POST \/api\/v0\/auth\/code$/,
+		/^401 GET \/api\/v0\/auth\/session$/,
+	);
 	const email = `${randomUUID()}@nowhere.com`;
 	await page.goto("/api/v0/server/version");
 	const started = await fetchFrom(page, "/api/v0/auth/email", {

@@ -1,5 +1,4 @@
 import { createProject, postReport } from "./api";
-import { axeInBothThemes } from "./axe";
 import { dimensions } from "./explore";
 import {
 	expect,
@@ -206,7 +205,11 @@ test.describe("a project's Maintainer", () => {
 
 	// Kills blank Explore held on its skeleton for good when its latest runs
 	// do not load.
-	test("blank Explore draws when its latest runs fail", async ({ page }) => {
+	test("blank Explore draws when its latest runs fail", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(/^500 GET \/api\/v0\/console\/projects\/hashbrown\/runs\?/);
 		await page.route(
 			(url) =>
 				url.pathname === `/api/v0/console/projects/${hashbrown.slug}/runs` &&
@@ -217,14 +220,6 @@ test.describe("a project's Maintainer", () => {
 		await expect(page.getByRole("region", { name: "Query" })).toBeVisible({
 			timeout: 15_000,
 		});
-	});
-
-	test("the setup card passes axe in both themes", async ({ page }) => {
-		await axeInBothThemes(page, consolePath(empty.slug), () =>
-			expect(
-				card(page).getByRole("button", { name: "Create key" }),
-			).toBeEnabled(),
-		);
 	});
 });
 

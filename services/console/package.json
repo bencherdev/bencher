@@ -67,6 +67,7 @@
 		"zod": "4.6.7"
 	},
 	"devDependencies": {
+		"@antithesishq/bombadil": "0.8.0",
 		"@axe-core/playwright": "^4.14.0",
 		"@bencherdev/ui": "file:../../packages/ui",
 		"@biomejs/biome": "^2.6.4",

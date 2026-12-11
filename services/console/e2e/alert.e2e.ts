@@ -173,28 +173,12 @@ test.describe("signed in", () => {
 	});
 
 	// Kills an alert page drawn as a failure, or as some alert, for a UUID no alert has.
-	test("an unknown alert is not found", async ({ page }) => {
+	test("an unknown alert is not found", async ({ allowErrors, page }) => {
+		allowErrors(
+			/^404 GET \/api\/v0\/console\/projects\/hashbrown\/alerts\/[0-9a-f-]{36}$/,
+		);
 		await page.goto(alertPage(hashbrown.slug, randomUUID()));
 		await expect(heading(page)).toHaveText("Alert not found");
-	});
-
-	// Kills a page any of whose colors, names, or targets fail axe in either theme, wide or on a phone.
-	test("an alert's page passes axe in both themes", async ({
-		page,
-		request,
-	}) => {
-		const alert = await alertOf(request, hashbrown.slug, "blake3");
-		await axeInBothThemes(
-			page,
-			alertPage(hashbrown.slug, alert.uuid),
-			async () => {
-				await expect(dismiss(page, BLAKE3)).toBeVisible();
-				await expect(readout(page)).toHaveAttribute("aria-live", "polite");
-				await expect(
-					page.getByRole("link", { name: `Open in Explore: ${BLAKE3}` }),
-				).toBeVisible();
-			},
-		);
 	});
 
 	// Kills a pinned readout on an alert whose colors, names, or targets fail
@@ -218,9 +202,11 @@ test.describe("signed in", () => {
 
 	// Kills a refused Dismiss from a pinned readout that says nothing where it was made.
 	test("a refused Dismiss from a pinned readout in Explore says so there", async ({
+		allowErrors,
 		page,
 		request,
 	}) => {
+		allowErrors(/^500 PATCH \/api\/v0\/console\/projects\/hashbrown\/alerts$/);
 		const alert = await alertOf(request, hashbrown.slug, "blake3");
 		await page.goto(await exploreOf(page, hashbrown.slug, alert.uuid));
 		await page.route(

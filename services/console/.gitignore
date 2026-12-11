@@ -30,3 +30,8 @@ public/diagrams/
 # Playwright output
 test-results/
 playwright-report/
+
+# What `cargo test-console bombadil` writes for Bombadil, and its traces
+bombadil/run.json
+bombadil/axe.txt
+bombadil/results/

@@ -370,7 +370,7 @@ test("a threshold whose model changed lists both, and its snippet declares the c
 		.getByRole("button", { name: "Copy the bencher run command" })
 		.click();
 	await expect(
-		code.getByRole("button", { name: "Copy the bencher run command" }),
+		code.getByRole("button", { name: "Copied the bencher run command" }),
 	).toHaveText("Copied");
 	const copied = await page.evaluate(() => navigator.clipboard.readText());
 	expect(copied).toContain("--threshold-test z_score \\\n");
@@ -425,7 +425,13 @@ test("Open in Explore names the threshold's lines that alerted", async ({
 
 // Kills a malformed link sent to the API, which refuses it, and an unknown
 // threshold shown as a failure to retry.
-test("a malformed or unknown threshold is not found", async ({ page }) => {
+test("a malformed or unknown threshold is not found", async ({
+	allowErrors,
+	page,
+}) => {
+	allowErrors(
+		/^404 GET \/api\/v0\/console\/projects\/hashbrown\/thresholds\/[^/?]+$/,
+	);
 	const requests: string[] = [];
 	page.on("request", (request) => {
 		if (/\/v0\/console\/projects\/[^/]+\/thresholds\//.test(request.url())) {
