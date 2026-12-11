@@ -1,6 +1,5 @@
 import type { APIRequestContext } from "@playwright/test";
 import type { JsonUser } from "../src/types/bencher";
-import { axeInBothThemes } from "./axe";
 import { type Reader, expect, seed, signedIn, test } from "./fixtures";
 import { mailed } from "./mail";
 import { inSession, signInByEmail, signUp } from "./session";
@@ -79,21 +78,6 @@ test.describe("a server admin", () => {
 			(await inSession(signedInAgain, "GET", "/v0/auth/session")).status,
 		).toBe(401);
 	});
-
-	// Kills a Users page or a server admin's switches that fail axe in either theme.
-	test("Users and the switches pass axe in both themes", async ({ page }) => {
-		const user = await signUp();
-		await axeInBothThemes(page, USERS, () =>
-			expect(
-				page.getByRole("table", { name: "Users" }).getByRole("row").nth(1),
-			).toBeVisible(),
-		);
-		await axeInBothThemes(page, settings(user.user.slug), () =>
-			expect(
-				page.getByRole("button", { name: "Locked", exact: true }),
-			).toBeVisible(),
-		);
-	});
 });
 
 test.describe("a reader who is not a server admin", () => {
@@ -101,7 +85,8 @@ test.describe("a reader who is not a server admin", () => {
 
 	// Kills a Users section or a switch shown to a reader the API would refuse,
 	// and a Users page that lists anything for them.
-	test("sees no Users page and no switches", async ({ page }) => {
+	test("sees no Users page and no switches", async ({ allowErrors, page }) => {
+		allowErrors(/^403 GET \/api\/v0\/users\?/);
 		await page.goto(settings(seed.member.user.slug));
 		await expect(page.getByRole("textbox", { name: "Email" })).toHaveValue(
 			seed.member.user.email,

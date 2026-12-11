@@ -73,9 +73,11 @@ test("a signed-in reader who opens a claim link presses Claim and lands on the c
 // Kills a claim press drawn for an organization someone else claimed, which
 // would only be refused, and a press that fails axe in either theme.
 test("a claimed organization says so, and the press passes axe in both themes", async ({
+	allowErrors,
 	newContext,
 	request,
 }) => {
+	allowErrors(/^409 GET \/api\/v0\/auth\/claim\/[0-9a-f-]{36}$/);
 	const start = new Date(Date.parse(seed.now) - 60 * 60 * 1000);
 	const run = await request.post(`${seed.api_url}/v0/run`, {
 		data: {

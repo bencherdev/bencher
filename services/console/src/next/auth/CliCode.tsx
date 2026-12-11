@@ -45,7 +45,7 @@ const CliCode = (props: {
 						<span>{code()}</span>
 						<Button
 							size="sm"
-							aria-label={copied() ? "Code copied" : "Copy the code"}
+							aria-label={copied() ? "Copied the code" : "Copy the code"}
 							onClick={() => void copy(code())}
 						>
 							{copied() ? "Copied" : "Copy"}

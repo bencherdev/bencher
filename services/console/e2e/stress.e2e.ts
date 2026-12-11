@@ -367,6 +367,23 @@ const GROUPS = [
 	"auth pages",
 ] as const;
 
+/** What the API refuses each group's states, as they ask for it. */
+const REFUSED: Record<(typeof GROUPS)[number], RegExp[]> = {
+	"project tabs": [],
+	"project pages": [],
+	// A project slug at the cap names no project.
+	"settings and account": [
+		/^404 GET \/api\/v0\/console\/projects\/q+(\/runs\?|$)/,
+	],
+	"public pages": [],
+	// An address at the cap, a session the page checks for, and a made up request.
+	"auth pages": [
+		/^400 POST \/api\/v0\/auth\/email\/change$/,
+		/^401 GET \/api\/v0\/auth\/session$/,
+		/^404 GET \/api\/v0\/oauth\/authorizations\/[0-9a-f-]{36}$/,
+	],
+};
+
 /** Each page state, by group, with its path and what to do once it has drawn. */
 const groups = (
 	s: Seeded,
@@ -589,8 +606,10 @@ test.beforeAll(async ({ playwright }) => {
 for (const viewport of WIDTHS) {
 	for (const group of GROUPS) {
 		test(`no ${group} scroll sideways at the caps at ${viewport.width} px`, async ({
+			allowErrors,
 			newContext,
 		}) => {
+			allowErrors(...REFUSED[group]);
 			test.setTimeout(120_000);
 			const s = seeded;
 			const reader =

@@ -81,9 +81,11 @@ test.describe("signed out", () => {
 	// Kills an old link that still works once the invitation was sent again, a
 	// revoked invitation that still works, and a refusal that blocks signing in.
 	test("a resent invitation's old link and a revoked one read as not valid", async ({
+		allowErrors,
 		page,
 		request,
 	}) => {
+		allowErrors(/^400 POST \/api\/v0\/auth\/invite$/);
 		const organization = await createOrganization(request);
 		const email = newEmail();
 		const first = await invite(seed.member, organization, email);
@@ -239,9 +241,11 @@ test.describe("signed in", () => {
 	});
 
 	test("each press passes axe in both themes", async ({
+		allowErrors,
 		newContext,
 		request,
 	}) => {
+		allowErrors(/^400 POST \/api\/v0\/auth\/invite$/);
 		const organization = await createOrganization(request);
 		const reader = await createReader();
 		const page = await (

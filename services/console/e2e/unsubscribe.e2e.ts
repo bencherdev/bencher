@@ -71,9 +71,11 @@ test("the link's press turns the digest off through the relay, and loading the p
 
 // Kills a refused token read as done, or as a failure to try again.
 test("a link the API refuses says so and changes nothing", async ({
+	allowErrors,
 	page,
 	request,
 }) => {
+	allowErrors(/^400 POST \/api\/v0\/auth\/unsubscribe\?token=/);
 	const reader = await signUp();
 	const token = unsubscribeToken(reader.user.uuid, "NOT_THE_APIS_KEY");
 

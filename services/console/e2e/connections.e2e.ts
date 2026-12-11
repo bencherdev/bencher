@@ -262,9 +262,14 @@ test.describe("as the project's Maintainer", () => {
 	// the project's Connections by the UUID the state names, and contrast,
 	// names, and roles that fail axe in either theme.
 	test("a refused exchange says why and leads back to the project", async ({
+		allowErrors,
 		page,
 		request,
 	}) => {
+		allowErrors(
+			/^400 POST \/api\/v0\/github\/exchange$/,
+			/^404 GET \/api\/v0\/projects\/[0-9a-f-]{36}\/github$/,
+		);
 		const project = await createProject(request);
 		await page.route(`${RELAY}/v0/github/exchange`, (route) =>
 			route.request().method() === "POST"
@@ -313,9 +318,11 @@ test.describe("as the project's Maintainer", () => {
 		],
 	] as const) {
 		test(`a reader who ${leaves} as the return page loads leaves without the code or the state`, async ({
+			allowErrors,
 			page,
 			request,
 		}) => {
+			allowErrors(/^401 POST \/api\/v0\/github\/exchange$/);
 			const project = await createProject(request);
 			let release = () => {};
 			const held = new Promise<void>((resolve) => {
@@ -340,8 +347,10 @@ test.describe("as the project's Maintainer", () => {
 	// Kills a server with no app drawn as a project with no link, which offers
 	// a Link repository the API would refuse.
 	test("a server with no GitHub App says so, with no action", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^404 GET \/api\/v0\/projects\/hashbrown\/github$/);
 		await page.goto(consolePath(hashbrown.slug, "connections"));
 		await expect(card(page)).toContainText(
 			"This server has no GitHub App, so a project cannot link a GitHub repository.",
@@ -350,7 +359,11 @@ test.describe("as the project's Maintainer", () => {
 	});
 
 	// Kills a rail with no Connections, and one that leaves the app for it.
-	test("the rail opens Connections in the app", async ({ page }) => {
+	test("the rail opens Connections in the app", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(/^404 GET \/api\/v0\/projects\/hashbrown\/github$/);
 		await page.goto(consolePath(hashbrown.slug, "settings"));
 		await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(
 			hashbrown.name,
@@ -386,9 +399,11 @@ for (const [reader, storageState, refused] of [
 		// or the way back it keeps; and a return after sign in that sends an
 		// exchange with no code or never says it read nothing.
 		test("a return sends the reader to sign in without the code or the state", async ({
+			allowErrors,
 			page,
 			request,
 		}) => {
+			allowErrors(/^401 POST \/api\/v0\/github\/exchange$/);
 			const project = await createProject(request);
 			await refuseExchange(page);
 			const exchanged: string[] = [];
@@ -421,7 +436,11 @@ test.describe("as a reader who is a member of nothing", () => {
 	test.use({ storageState: signedIn(seed.outsider) });
 
 	// Kills Connections controls drawn for a reader without manage.
-	test("Connections is read only, with no action", async ({ page }) => {
+	test("Connections is read only, with no action", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(/^404 GET \/api\/v0\/projects\/hashbrown\/github$/);
 		await page.goto(consolePath(hashbrown.slug, "connections"));
 		await expect(card(page)).toBeVisible();
 		await expect(page.getByText("Read only", { exact: true })).toBeVisible();

@@ -302,9 +302,11 @@ test("Back to a drawn query redraws at once, with no request", async ({
 // waits for good, a Retry that does not ask again, and a refused edit that
 // takes away the lines already drawn or leaves them dimmed.
 test("a refused plot query says so, keeps what was drawn, and Retry asks again", async ({
+	allowErrors,
 	page,
 	request,
 }) => {
+	allowErrors(/^(500|400) GET \/api\/v0\/console\/projects\/hashbrown\/perf\?/);
 	const { query } = await twoLines(request);
 	const perf = `${RELAY}/v0/console/projects/*/perf?*`;
 	const failed = page.getByRole("region", { name: "Plot" }).getByRole("alert");
@@ -478,9 +480,11 @@ test("a plot whose code did not load says so, and Retry loads it in place", asyn
 // Kills a Retry that keeps asking for a chunk a newer deploy took away, which
 // only reading the page again replaces.
 test("Retry reads the page again when the server no longer has the plot's code", async ({
+	allowErrors,
 	page,
 	request,
 }) => {
+	allowErrors(/^404 GET \/assets\/Plot\.[\w-]+\.js(\?|$)/);
 	const { query } = await twoLines(request);
 	const thrown: Error[] = [];
 	page.on("pageerror", (error) => thrown.push(error));
@@ -550,9 +554,11 @@ const plotOnlyImport = async (request: APIRequestContext, link: string) => {
 // heads with on a phone, and a Retry under 44 px, at any width.
 for (const measures of [["Latency"], ["Latency", "Throughput"]]) {
 	test(`a refused edit's banner covers the plot's axes rows at every width with ${measures.length} measures`, async ({
+		allowErrors,
 		page,
 		request,
 	}) => {
+		allowErrors(/^400 GET \/api\/v0\/console\/projects\/hashbrown\/perf\?/);
 		const { id, query } = await twoLines(request);
 		await page.goto(
 			explore(hashbrown.slug, { ...query, measures: measures.map(id.measure) }),
@@ -1117,10 +1123,12 @@ test("Discard returns a pin to what it saved, and Save as new pins the edit besi
 // Kills a bare link to a pin that never opens the pin's query, and a link to a
 // pin deleted since that still opens as that pin.
 test("a link to a pin opens its query, and one to a deleted pin is an unsaved plot", async ({
+	allowErrors,
 	newContext,
 	page,
 	request,
 }) => {
+	allowErrors(/^404 GET \/api\/v0\/projects\/[^/]+\/plots\/[0-9a-f-]{36}$/);
 	const { project, query } = await pinnable(request);
 	await page.goto(explore(project.slug, query));
 	await page.getByRole("button", { name: "Pin to Plots" }).click();

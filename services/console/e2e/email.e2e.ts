@@ -37,9 +37,11 @@ test.describe("a new email", () => {
 	// request's URL, or keeps any session of the reader's but the one that
 	// asked.
 	test("asks to sign in again, tells the old address, and its link confirms in the browser that asked, keeping only its session", async ({
+		allowErrors,
 		newContext,
 		request,
 	}) => {
+		allowErrors(/^403 PATCH \/api\/v0\/users\/[0-9a-f-]{36}$/);
 		const reader = await signUp();
 		const other = await signInByEmail(reader.user.email);
 		provedAgo(reader.session, HOUR);
@@ -138,9 +140,11 @@ test.describe("a confirm link", () => {
 	// also sign that browser in as the reader; and a refusal that offers the
 	// press again.
 	test("opened anywhere but the browser that asked says where to open it and changes nothing", async ({
+		allowErrors,
 		newContext,
 		request,
 	}) => {
+		allowErrors(/^403 POST \/api\/v0\/auth\/email\/change\/confirm$/);
 		const reader = await signUp();
 		const other = await signInByEmail(reader.user.email);
 		const link = await askForEmail(reader, `new-${reader.user.email}`);
@@ -225,7 +229,16 @@ test.describe("a confirm link", () => {
 	// not read as expired, a second use not read as used, a taken address not
 	// named, a refused link that offers the press, and Open Profile that goes
 	// anywhere but the reader's Profile.
-	test("each state of board 05", async ({ page, newContext, request }) => {
+	test("each state of board 05", async ({
+		allowErrors,
+		page,
+		newContext,
+		request,
+	}) => {
+		allowErrors(
+			/^400 POST \/api\/v0\/auth\/email\/change$/,
+			/^40[39] POST \/api\/v0\/auth\/email\/change\/confirm$/,
+		);
 		const banner = page.getByRole("alert");
 		const openProfile = page.getByRole("link", { name: "Open Profile" });
 		const press = page.getByRole("button", { name: "Change email" });
@@ -281,7 +294,15 @@ test.describe("a confirm link", () => {
 	});
 
 	// Kills a state of board 05 that fails axe in either theme.
-	test("each state passes axe in both themes", async ({ page, newContext }) => {
+	test("each state passes axe in both themes", async ({
+		allowErrors,
+		page,
+		newContext,
+	}) => {
+		allowErrors(
+			/^400 POST \/api\/v0\/auth\/email\/change$/,
+			/^40[39] POST \/api\/v0\/auth\/email\/change\/confirm$/,
+		);
 		const reader = await signUp();
 		const link = await askForEmail(reader, `new-${reader.user.email}`);
 		// Each scan opens the link afresh, as a new page: the page took the secret

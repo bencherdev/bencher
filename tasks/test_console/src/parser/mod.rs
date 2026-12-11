@@ -13,6 +13,9 @@ pub enum TaskSub {
     /// Run the console end-to-end suite against a fresh, seeded API
     #[cfg(feature = "plus")]
     E2e(TaskE2e),
+    /// Explore a console against a fresh, seeded API with Bombadil
+    #[cfg(feature = "plus")]
+    Bombadil(TaskBombadil),
 }
 
 #[derive(Parser, Debug)]
@@ -33,4 +36,16 @@ pub struct TaskE2e {
     /// Arguments passed through to Playwright, after `--`
     #[clap(last = true)]
     pub playwright: Vec<String>,
+}
+
+#[cfg(feature = "plus")]
+#[derive(Parser, Debug)]
+pub struct TaskBombadil {
+    /// Serve the console build already in `services/console/dist`
+    #[clap(long)]
+    pub skip_console_build: bool,
+
+    /// How long to explore, shared among the readers (`90s`, `5m`)
+    #[clap(long)]
+    pub time_limit: String,
 }

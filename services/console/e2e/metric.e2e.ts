@@ -51,9 +51,11 @@ test("a metric's link opens Explore on exactly its line at its report", async ({
 // Kills a landing that stays in the history, so Back opens it again and it
 // sends the reader forward to Explore once more.
 test("Back from a metric's Explore returns to the page before it", async ({
+	allowErrors,
 	page,
 	request,
 }) => {
+	allowErrors(/^404 GET \/api\/v0\/projects\/[^/]+\/metrics\/[0-9a-f-]{36}$/);
 	const project = await createProject(request);
 	await page.goto(consolePath(project.slug, "runs"));
 	await page.goto(consolePath(project.slug, `metrics/${randomUUID()}`));
@@ -67,9 +69,11 @@ test("Back from a metric's Explore returns to the page before it", async ({
 // Kills a metric that cannot be read leaving the reader on the landing, or
 // opening Explore with something chosen.
 test("a metric that cannot be read opens Explore with nothing chosen", async ({
+	allowErrors,
 	page,
 	request,
 }) => {
+	allowErrors(/^404 GET \/api\/v0\/projects\/[^/]+\/metrics\/[0-9a-f-]{36}$/);
 	const project = await createProject(request);
 
 	await page.goto(consolePath(project.slug, `metrics/${randomUUID()}`));
