@@ -1,10 +1,3 @@
-// Each test file (`jobs.rs`, `channel.rs`, etc.) includes this module separately,
-// so not all helpers are used by every test binary.
-#![allow(
-    dead_code,
-    unused_imports,
-    reason = "shared helpers; not all used by every test binary"
-)]
 //! Shared test helpers for `api_runners` integration tests.
 //!
 //! Common helpers (`get_project_id`, `create_test_report`, `set_job_status`,
