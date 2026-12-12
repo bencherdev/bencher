@@ -589,30 +589,48 @@ async fn report_version_1_only_adapter_refuses_version_0() {
 /// fio's JSON, which only a version 1 leaf reads.
 const FIO_JSON: &str = include_str!("../../bencher_adapter/tool_output/storage/fio/randread.json");
 
-/// fio refuses a version 0 project by name, and lands once the project is at version 1.
+/// Every version 1 only adapter refuses a version 0 project by name, and lands once the project is
+/// at version 1.
 ///
-/// Kills: fio given a version 0 parser, or left to the generic adapter 400.
+/// Kills: any one of them given a version 0 parser, left to the generic adapter 400, or its wire
+/// name read as another adapter.
 #[tokio::test]
-async fn report_fio_refuses_version_0() {
+async fn report_version_1_only_adapters_refuse_version_0() {
+    const ADAPTERS: [(&str, &str); 10] = [
+        ("storage_fio", FIO_JSON),
+        ("network_iperf3", IPERF3_JSON),
+        ("cpp_nanobench", NANOBENCH_TABLE),
+        ("python_pyperf", PYPERF_SUITE),
+        ("js_reassure", REASSURE_CURRENT),
+        ("swift_benchmark", SWIFT_INFLUX),
+        ("kotlin_kotlinx", KOTLINX),
+        ("php_phpbench", PHPBENCH),
+        ("haskell_criterion", HASKELL_CRITERION),
+        ("web_lighthouse", LIGHTHOUSE),
+    ];
     let server = TestServer::new().await;
-    let fixture = fixture(&server, "fiov1only").await;
-    let post = || Post {
-        results: vec![FIO_JSON],
-        adapter: Some("storage_fio"),
+    let fixture = fixture(&server, "v1onlyadapters").await;
+    let post = |adapter, results| Post {
+        results: vec![results],
+        adapter: Some(adapter),
         ..Post::default()
     };
 
-    let body = refused(&server, &fixture, post()).await;
-    assert!(
-        body.contains(
-            "`storage_fio` reads results at BMF version 1 only, and this project is at BMF version 0."
-        ),
-        "{body}"
-    );
+    for (adapter, results) in ADAPTERS {
+        let body = refused(&server, &fixture, post(adapter, results)).await;
+        assert!(
+            body.contains(&format!(
+                "`{adapter}` reads results at BMF version 1 only, and this project is at BMF version 0."
+            )),
+            "{body}"
+        );
+    }
 
     set_bmf_version(&server, &fixture, BmfVersion::V1).await;
-    let landed = report(&server, &fixture, post()).await;
-    assert_eq!(iterations(&landed), 1, "{landed}");
+    for (adapter, results) in ADAPTERS {
+        let landed = report(&server, &fixture, post(adapter, results)).await;
+        assert_eq!(iterations(&landed), 1, "{adapter}: {landed}");
+    }
 
     server.close().await;
 }
@@ -620,162 +638,21 @@ async fn report_fio_refuses_version_0() {
 /// iperf3's JSON, which only a version 1 leaf reads.
 const IPERF3_JSON: &str = include_str!("../../bencher_adapter/tool_output/network/iperf3/tcp.json");
 
-/// iperf3 refuses a version 0 project by name, and lands once the project is at version 1.
-///
-/// Kills: iperf3 given a version 0 parser, or left to the generic adapter 400.
-#[tokio::test]
-async fn report_iperf3_refuses_version_0() {
-    let server = TestServer::new().await;
-    let fixture = fixture(&server, "iperf3v1only").await;
-    let post = || Post {
-        results: vec![IPERF3_JSON],
-        adapter: Some("network_iperf3"),
-        ..Post::default()
-    };
-
-    let body = refused(&server, &fixture, post()).await;
-    assert!(
-        body.contains(
-            "`network_iperf3` reads results at BMF version 1 only, and this project is at BMF version 0."
-        ),
-        "{body}"
-    );
-
-    set_bmf_version(&server, &fixture, BmfVersion::V1).await;
-    let landed = report(&server, &fixture, post()).await;
-    assert_eq!(iterations(&landed), 1, "{landed}");
-
-    server.close().await;
-}
-
 /// nanobench's markdown table, which only a version 1 leaf reads.
 const NANOBENCH_TABLE: &str =
     include_str!("../../bencher_adapter/tool_output/cpp/nanobench/bitcoin_stdout.md");
-
-/// nanobench refuses a version 0 project by name, and lands once the project is at version 1.
-///
-/// Kills: nanobench given a version 0 parser, or left to the generic adapter 400.
-#[tokio::test]
-async fn report_nanobench_refuses_version_0() {
-    let server = TestServer::new().await;
-    let fixture = fixture(&server, "nanobenchv1only").await;
-    let post = || Post {
-        results: vec![NANOBENCH_TABLE],
-        adapter: Some("cpp_nanobench"),
-        ..Post::default()
-    };
-
-    let body = refused(&server, &fixture, post()).await;
-    assert!(
-        body.contains(
-            "`cpp_nanobench` reads results at BMF version 1 only, and this project is at BMF version 0."
-        ),
-        "{body}"
-    );
-
-    set_bmf_version(&server, &fixture, BmfVersion::V1).await;
-    let landed = report(&server, &fixture, post()).await;
-    assert_eq!(iterations(&landed), 1, "{landed}");
-
-    server.close().await;
-}
 
 /// pyperf's JSON file, which only a version 1 leaf reads.
 const PYPERF_SUITE: &str =
     include_str!("../../bencher_adapter/tool_output/python/pyperf/suite_fast.json");
 
-/// pyperf refuses a version 0 project by name, and lands once the project is at version 1.
-///
-/// Kills: pyperf given a version 0 parser, or left to the generic adapter 400.
-#[tokio::test]
-async fn report_pyperf_refuses_version_0() {
-    let server = TestServer::new().await;
-    let fixture = fixture(&server, "pyperfv1only").await;
-    let post = || Post {
-        results: vec![PYPERF_SUITE],
-        adapter: Some("python_pyperf"),
-        ..Post::default()
-    };
-
-    let body = refused(&server, &fixture, post()).await;
-    assert!(
-        body.contains(
-            "`python_pyperf` reads results at BMF version 1 only, and this project is at BMF version 0."
-        ),
-        "{body}"
-    );
-
-    set_bmf_version(&server, &fixture, BmfVersion::V1).await;
-    let landed = report(&server, &fixture, post()).await;
-    assert_eq!(iterations(&landed), 1, "{landed}");
-
-    server.close().await;
-}
-
 /// Reassure's `.perf` file, which only a version 1 leaf reads.
 const REASSURE_CURRENT: &str =
     include_str!("../../bencher_adapter/tool_output/js/reassure/current.perf");
 
-/// Reassure refuses a version 0 project by name, and lands once the project is at version 1.
-///
-/// Kills: Reassure given a version 0 parser, or left to the generic adapter 400.
-#[tokio::test]
-async fn report_reassure_refuses_version_0() {
-    let server = TestServer::new().await;
-    let fixture = fixture(&server, "reassurev1only").await;
-    let post = || Post {
-        results: vec![REASSURE_CURRENT],
-        adapter: Some("js_reassure"),
-        ..Post::default()
-    };
-
-    let body = refused(&server, &fixture, post()).await;
-    assert!(
-        body.contains(
-            "`js_reassure` reads results at BMF version 1 only, and this project is at BMF version 0."
-        ),
-        "{body}"
-    );
-
-    set_bmf_version(&server, &fixture, BmfVersion::V1).await;
-    let landed = report(&server, &fixture, post()).await;
-    assert_eq!(iterations(&landed), 1, "{landed}");
-
-    server.close().await;
-}
-
 /// Swift package-benchmark's Influx export, which only a version 1 leaf reads.
 const SWIFT_INFLUX: &str =
     include_str!("../../bencher_adapter/tool_output/swift/benchmark/influx_insert.csv");
-
-/// Swift package-benchmark refuses a version 0 project by name, and lands once the project is at
-/// version 1.
-///
-/// Kills: Swift package-benchmark given a version 0 parser, or left to the generic adapter 400.
-#[tokio::test]
-async fn report_swift_benchmark_refuses_version_0() {
-    let server = TestServer::new().await;
-    let fixture = fixture(&server, "swiftv1only").await;
-    let post = || Post {
-        results: vec![SWIFT_INFLUX],
-        adapter: Some("swift_benchmark"),
-        ..Post::default()
-    };
-
-    let body = refused(&server, &fixture, post()).await;
-    assert!(
-        body.contains(
-            "`swift_benchmark` reads results at BMF version 1 only, and this project is at BMF version 0."
-        ),
-        "{body}"
-    );
-
-    set_bmf_version(&server, &fixture, BmfVersion::V1).await;
-    let landed = report(&server, &fixture, post()).await;
-    assert_eq!(iterations(&landed), 1, "{landed}");
-
-    server.close().await;
-}
 
 /// kotlinx-benchmark's report for a Native target, which only a version 1 leaf reads.
 const KOTLINX: &str =
@@ -783,35 +660,6 @@ const KOTLINX: &str =
 /// Swift package-benchmark's JMH export, which no leaf reads.
 const SWIFT_JMH: &str =
     include_str!("../../bencher_adapter/tool_output/swift/benchmark/jmh_insert.json");
-
-/// kotlinx-benchmark refuses a version 0 project by name, and lands once the project is at
-/// version 1.
-///
-/// Kills: kotlinx-benchmark given a version 0 parser, or left to the generic adapter 400.
-#[tokio::test]
-async fn report_kotlinx_refuses_version_0() {
-    let server = TestServer::new().await;
-    let fixture = fixture(&server, "kotlinxv1only").await;
-    let post = || Post {
-        results: vec![KOTLINX],
-        adapter: Some("kotlin_kotlinx"),
-        ..Post::default()
-    };
-
-    let body = refused(&server, &fixture, post()).await;
-    assert!(
-        body.contains(
-            "`kotlin_kotlinx` reads results at BMF version 1 only, and this project is at BMF version 0."
-        ),
-        "{body}"
-    );
-
-    set_bmf_version(&server, &fixture, BmfVersion::V1).await;
-    let landed = report(&server, &fixture, post()).await;
-    assert_eq!(iterations(&landed), 1, "{landed}");
-
-    server.close().await;
-}
 
 /// `java_jmh` refuses a JMH-shaped report that no benchmark of it names its JMH version with a
 /// 400 that names the adapter or format that reads it and no adapter hint, under `java_jmh` and
@@ -861,66 +709,9 @@ async fn report_java_jmh_names_the_reader_of_a_lookalike() {
 /// A `PHPBench` dump file, which only a version 1 leaf reads.
 const PHPBENCH: &str = include_str!("../../bencher_adapter/tool_output/php/phpbench/dump.xml");
 
-/// `PHPBench` refuses a version 0 project by name, and lands once the project is at version 1.
-///
-/// Kills: `PHPBench` given a version 0 parser, or left to the generic adapter 400.
-#[tokio::test]
-async fn report_phpbench_refuses_version_0() {
-    let server = TestServer::new().await;
-    let fixture = fixture(&server, "phpbenchv1only").await;
-    let post = || Post {
-        results: vec![PHPBENCH],
-        adapter: Some("php_phpbench"),
-        ..Post::default()
-    };
-
-    let body = refused(&server, &fixture, post()).await;
-    assert!(
-        body.contains(
-            "`php_phpbench` reads results at BMF version 1 only, and this project is at BMF version 0."
-        ),
-        "{body}"
-    );
-
-    set_bmf_version(&server, &fixture, BmfVersion::V1).await;
-    let landed = report(&server, &fixture, post()).await;
-    assert_eq!(iterations(&landed), 1, "{landed}");
-
-    server.close().await;
-}
-
 /// A `bench` run of one command, which only a version 1 leaf reads.
 const HASKELL_CRITERION: &str =
     include_str!("../../bencher_adapter/tool_output/haskell/criterion/bench_single.json");
-
-/// Haskell criterion refuses a version 0 project by name, and lands once the project is at
-/// version 1.
-///
-/// Kills: Haskell criterion given a version 0 parser, or left to the generic adapter 400.
-#[tokio::test]
-async fn report_haskell_criterion_refuses_version_0() {
-    let server = TestServer::new().await;
-    let fixture = fixture(&server, "haskellv1only").await;
-    let post = || Post {
-        results: vec![HASKELL_CRITERION],
-        adapter: Some("haskell_criterion"),
-        ..Post::default()
-    };
-
-    let body = refused(&server, &fixture, post()).await;
-    assert!(
-        body.contains(
-            "`haskell_criterion` reads results at BMF version 1 only, and this project is at BMF version 0."
-        ),
-        "{body}"
-    );
-
-    set_bmf_version(&server, &fixture, BmfVersion::V1).await;
-    let landed = report(&server, &fixture, post()).await;
-    assert_eq!(iterations(&landed), 1, "{landed}");
-
-    server.close().await;
-}
 
 /// A Lighthouse Result, which only a version 1 leaf reads.
 const LIGHTHOUSE: &str =
@@ -928,34 +719,6 @@ const LIGHTHOUSE: &str =
 /// A Lighthouse Result of a page that failed to load, with its runtime error.
 const LIGHTHOUSE_NOT_FOUND: &str =
     include_str!("../../bencher_adapter/tool_output/web/lighthouse/not_found.json");
-
-/// Lighthouse refuses a version 0 project by name, and lands once the project is at version 1.
-///
-/// Kills: Lighthouse given a version 0 parser, or left to the generic adapter 400.
-#[tokio::test]
-async fn report_lighthouse_refuses_version_0() {
-    let server = TestServer::new().await;
-    let fixture = fixture(&server, "lighthousev1only").await;
-    let post = || Post {
-        results: vec![LIGHTHOUSE],
-        adapter: Some("web_lighthouse"),
-        ..Post::default()
-    };
-
-    let body = refused(&server, &fixture, post()).await;
-    assert!(
-        body.contains(
-            "`web_lighthouse` reads results at BMF version 1 only, and this project is at BMF version 0."
-        ),
-        "{body}"
-    );
-
-    set_bmf_version(&server, &fixture, BmfVersion::V1).await;
-    let landed = report(&server, &fixture, post()).await;
-    assert_eq!(iterations(&landed), 1, "{landed}");
-
-    server.close().await;
-}
 
 /// A Lighthouse Result with a runtime error gets a 400 that names the page and Lighthouse's
 /// error code with no adapter hint, under `web_lighthouse` and `magic` alike.

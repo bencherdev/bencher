@@ -1148,14 +1148,7 @@ async fn an_evicted_row_no_longer_counts_toward_the_total() {
     assert_eq!(evicted, expected);
 }
 
-/// The status of a request that another organization's caller, or no caller, may make.
-const REFUSED: [StatusCode; 3] = [
-    StatusCode::UNAUTHORIZED,
-    StatusCode::FORBIDDEN,
-    StatusCode::NOT_FOUND,
-];
-
-/// A project with 2 reports, and another organization's project with 1.
+/// A public project with 2 reports, and another organization's public project with 1.
 struct Access {
     server: TestServer,
     user: TestUser,
@@ -1215,9 +1208,9 @@ async fn an_upload_starts_only_under_the_callers_own_report_and_project() {
         1,
     )
     .await;
-    assert!(REFUSED.contains(&status), "{status} {body}");
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     let (status, body) = start(&server, None, &project, report, "a.bin", 1).await;
-    assert!(REFUSED.contains(&status), "{status} {body}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     let (status, body) = start(
         &server,
         Some(&user.token),
@@ -1228,6 +1221,8 @@ async fn an_upload_starts_only_under_the_callers_own_report_and_project() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // The first user to sign up is the server admin, whom every project admits, so what refuses
+    // this start is that the report is not the project's.
     let (status, body) = start(
         &server,
         Some(&user.token),
@@ -1237,7 +1232,7 @@ async fn an_upload_starts_only_under_the_callers_own_report_and_project() {
         1,
     )
     .await;
-    assert!(REFUSED.contains(&status), "{status} {body}");
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
 
 // Fails if an upload's chunks, status, cancel, finish, or download answer under a report or
@@ -1283,7 +1278,7 @@ async fn an_upload_answers_only_under_its_own_report_and_project() {
         b"abcd",
     )
     .await;
-    assert!(REFUSED.contains(&status), "{status} {body}");
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     let (status, body) = patch(
         &server,
         &other_user,

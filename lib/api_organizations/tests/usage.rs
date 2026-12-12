@@ -6,9 +6,12 @@
 //! Integration tests for organization usage endpoint.
 
 use bencher_api_tests::TestServer;
+#[cfg(feature = "plus")]
+use bencher_json::organization::usage::{JsonUsage, UsageKind};
 use http::StatusCode;
 
 // GET /v0/organizations/{organization}/usage - view usage
+#[cfg(feature = "plus")]
 #[tokio::test]
 async fn usage_get() {
     let server = TestServer::new().await;
@@ -27,15 +30,15 @@ async fn usage_get() {
         .await
         .expect("Request failed");
 
-    // Usage endpoint may return NOT_FOUND if no usage data exists yet
-    assert!(
-        resp.status() == StatusCode::OK || resp.status() == StatusCode::NOT_FOUND,
-        "Unexpected status: {}",
-        resp.status()
-    );
+    // A Self-Hosted server with no license reads the free plan.
+    assert_eq!(resp.status(), StatusCode::OK);
+    let usage: JsonUsage = resp.json().await.expect("Failed to parse usage");
+    assert_eq!(usage.organization, org.uuid);
+    assert_eq!(usage.kind, UsageKind::SelfHostedFree);
 }
 
 // GET /v0/organizations/{organization}/usage - requires auth
+#[cfg(feature = "plus")]
 #[tokio::test]
 async fn usage_requires_auth() {
     let server = TestServer::new().await;
@@ -50,12 +53,7 @@ async fn usage_requires_auth() {
         .await
         .expect("Request failed");
 
-    // Without auth, should get an error (either 401 Unauthorized or 404 Not Found)
-    assert!(
-        resp.status() == StatusCode::UNAUTHORIZED || resp.status() == StatusCode::NOT_FOUND,
-        "Expected 401 or 404, got: {}",
-        resp.status()
-    );
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
 // GET /v0/organizations/{organization}/usage - not found org

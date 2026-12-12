@@ -5,7 +5,7 @@ use bencher_api_tests::TestServer;
 use bencher_json::JsonApiVersion;
 use http::StatusCode;
 
-// GET /v0/server/version - public, no auth required
+// GET /v0/server/version - public, no auth required, and a semver-like version
 #[tokio::test]
 async fn version_get() {
     let server = TestServer::new().await;
@@ -20,25 +20,9 @@ async fn version_get() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body: JsonApiVersion = resp.json().await.expect("Failed to parse response");
     assert_ne!(body.version, "");
-}
-
-// Verify version format is semver-like
-#[tokio::test]
-async fn version_format() {
-    let server = TestServer::new().await;
-
-    let resp = server
-        .client
-        .get(server.api_url("/v0/server/version"))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let body: JsonApiVersion = resp.json().await.expect("Failed to parse response");
-    // Version should contain dots (semver format)
     assert!(
         body.version.contains('.'),
-        "Version should be semver format"
+        "Version should be semver format: {}",
+        body.version
     );
 }

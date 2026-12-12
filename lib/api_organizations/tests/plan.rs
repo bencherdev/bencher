@@ -7,62 +7,72 @@
 //!
 //! NOTE: The organization plan endpoints are registered only on Bencher Cloud
 //! (`is_bencher_cloud` in `lib.rs`), so the default test harness returns 404 for
-//! them; the GET tests below accept that. `TestServer::new_with_cloud_routes`
-//! registers them without a biller, which is enough to reach PATCH's session
-//! gate. DELETE uses the same `AdminUser` extractor tested by
-//! `organizations_hard_delete_requires_admin`.
+//! them. `TestServer::new_with_cloud_routes` registers them without a biller,
+//! which is enough to reach each endpoint's credential gate. DELETE uses the
+//! same `AdminUser` extractor tested by `organizations_hard_delete_requires_admin`.
 
 use bencher_api_tests::TestServer;
+#[cfg(feature = "plus")]
+use bencher_api_tests::{
+    TestOrg, TestUser,
+    stripe_stub::{StripeStub, StubObjects},
+};
 use http::StatusCode;
 
-// GET /v0/organizations/{organization}/plan - view plan
+// GET /v0/organizations/{organization}/plan - view plan, a route only Bencher Cloud serves
+// Fails if the plan route is served off Bencher Cloud, or if Bencher Cloud answers an organization
+// with no plan with anything but a 404.
+#[cfg(feature = "plus")]
 #[tokio::test]
 async fn plan_get() {
     let server = TestServer::new().await;
     let user = server.signup("Test User", "planget@example.com").await;
     let org = server.create_org(&user, "Plan Org").await;
+    let (status, _body) = get_plan(&server, &org, Some(&user)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 
-    let org_slug: &str = org.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/organizations/{}/plan", org_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    // Plan may or may not exist - both OK and NOT_FOUND are valid
-    assert!(
-        resp.status() == StatusCode::OK || resp.status() == StatusCode::NOT_FOUND,
-        "Unexpected status: {}",
-        resp.status()
-    );
+    let stub = StripeStub::new(StubObjects::default()).await;
+    let server = TestServer::new_with_stripe(&stub).await;
+    let user = server.signup("Test User", "planget@example.com").await;
+    let org = server.create_org(&user, "Plan Org").await;
+    let (status, body) = get_plan(&server, &org, Some(&user)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(body.contains("Plan ("), "{body}");
 }
 
 // GET /v0/organizations/{organization}/plan - requires auth
+// Fails if Bencher Cloud's plan is read without a credential.
+#[cfg(feature = "plus")]
 #[tokio::test]
 async fn plan_requires_auth() {
-    let server = TestServer::new().await;
+    let server = TestServer::new_with_cloud_routes().await;
     let user = server.signup("Test User", "planauth@example.com").await;
     let org = server.create_org(&user, "Plan Auth Org").await;
 
-    let org_slug: &str = org.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/organizations/{}/plan", org_slug)))
-        .send()
-        .await
-        .expect("Request failed");
+    let (status, _body) = get_plan(&server, &org, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
 
-    // Without auth, should get an error (either 401 Unauthorized or 404 Not Found)
-    assert!(
-        resp.status() == StatusCode::UNAUTHORIZED || resp.status() == StatusCode::NOT_FOUND,
-        "Expected 401 or 404, got: {}",
-        resp.status()
-    );
+#[cfg(feature = "plus")]
+#[expect(clippy::expect_used, reason = "test helper")]
+async fn get_plan(
+    server: &TestServer,
+    org: &TestOrg,
+    user: Option<&TestUser>,
+) -> (StatusCode, String) {
+    let org_slug: &str = org.slug.as_ref();
+    let mut request = server
+        .client
+        .get(server.api_url(&format!("/v0/organizations/{}/plan", org_slug)));
+    if let Some(user) = user {
+        request = request.header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(&user.token),
+        );
+    }
+    let resp = request.send().await.expect("Request failed");
+    let status = resp.status();
+    (status, resp.text().await.expect("Failed to read body"))
 }
 
 // GET /v0/organizations/{organization}/plan - not found org

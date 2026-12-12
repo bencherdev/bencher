@@ -13,9 +13,10 @@ use diesel::{
 };
 use http::StatusCode;
 
-// GET /v0/projects/{project}/benchmarks - list benchmarks (empty)
+// GET and DELETE /v0/projects/{project}/benchmarks - an empty list, a search, and a benchmark
+// that does not exist, on one project
 #[tokio::test]
-async fn benchmarks_list_empty() {
+async fn benchmarks_list_and_not_found() {
     let server = TestServer::new().await;
     let user = server
         .signup("Test User", "benchmarklist@example.com")
@@ -24,113 +25,37 @@ async fn benchmarks_list_empty() {
     let project = server
         .create_project(&user, &org, "Benchmark Project")
         .await;
+    let path = format!("/v0/projects/{}/benchmarks", project.slug);
+    let send = |method: http::Method, path: String| {
+        server
+            .client
+            .request(method, server.api_url(&path))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .send()
+    };
 
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/benchmarks", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
+    let resp = send(http::Method::GET, path.clone())
         .await
         .expect("Request failed");
-
     assert_eq!(resp.status(), StatusCode::OK);
     let benchmarks: JsonBenchmarks = resp.json().await.expect("Failed to parse response");
     // New project should have no benchmarks
     assert!(benchmarks.0.is_empty());
-}
 
-// GET /v0/projects/{project}/benchmarks - with search
-#[tokio::test]
-async fn benchmarks_list_with_search() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("Test User", "benchmarksearch@example.com")
-        .await;
-    let org = server.create_org(&user, "Benchmark Search Org").await;
-    let project = server
-        .create_project(&user, &org, "Benchmark Search Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{}/benchmarks?search=foo",
-            project_slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
+    let resp = send(http::Method::GET, format!("{path}?search=foo"))
         .await
         .expect("Request failed");
-
     assert_eq!(resp.status(), StatusCode::OK);
-}
 
-// GET /v0/projects/{project}/benchmarks/{benchmark} - not found
-#[tokio::test]
-async fn benchmarks_get_not_found() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("Test User", "benchmarknotfound@example.com")
-        .await;
-    let org = server.create_org(&user, "Benchmark NotFound Org").await;
-    let project = server
-        .create_project(&user, &org, "Benchmark NotFound Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{}/benchmarks/nonexistent-benchmark",
-            project_slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-}
-
-// DELETE /v0/projects/{project}/benchmarks/{benchmark} - not found
-#[tokio::test]
-async fn benchmarks_delete_not_found() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("Test User", "benchmarkdelnotfound@example.com")
-        .await;
-    let org = server.create_org(&user, "Benchmark Del NotFound Org").await;
-    let project = server
-        .create_project(&user, &org, "Benchmark Del NotFound Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .delete(server.api_url(&format!(
-            "/v0/projects/{}/benchmarks/nonexistent-benchmark",
-            project_slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    for method in [http::Method::GET, http::Method::DELETE] {
+        let resp = send(method.clone(), format!("{path}/nonexistent-benchmark"))
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{method}");
+    }
 }
 
 // Every benchmark is born with exactly one empty variant, so no benchmark

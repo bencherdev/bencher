@@ -173,6 +173,30 @@ fn button(sign_up: bool) -> &'static str {
 mod tests {
     use super::SignInBody;
 
+    // Kills a Debug of a sign-in email that prints its code or its link.
+    #[test]
+    fn debug_never_prints_the_code_or_the_link() {
+        let link: url::Url = "https://bencher.example/auth/confirm#linksecret"
+            .parse()
+            .unwrap();
+        for body in [
+            SignInBody::Code {
+                sign_up: true,
+                code: "123456".parse().unwrap(),
+                link: link.clone(),
+            },
+            SignInBody::Fresh {
+                code: "123456".parse().unwrap(),
+                link,
+            },
+        ] {
+            let debug = format!("{body:?}");
+            for secret in ["123456", "linksecret"] {
+                assert!(!debug.contains(secret), "{debug}");
+            }
+        }
+    }
+
     // Every value the template interpolates is escaped, links included.
     #[test]
     fn template_escapes_every_interpolated_value() {
