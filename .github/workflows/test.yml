@@ -41,8 +41,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: all-features
+          cache-key: test
           mold-version: ${{ inputs.mold-version }}
+          save-stacked-pr: true
       - name: Run Tests
         run: ./scripts/test.sh
 
@@ -57,13 +58,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
+      - uses: ./.github/actions/setup-rust
         with:
+          cache-key: test
           mold-version: ${{ inputs.mold-version }}
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
-        with:
-          tool: cargo-nextest
       - name: cargo nextest run
         run: RUST_BACKTRACE=1 cargo nextest run --all-features --no-capture --profile ci
 
@@ -83,13 +81,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
-        if: ${{ !inputs.is-fork }}
         with:
-          cache-key: api
-          mold-version: ${{ inputs.mold-version }}
-      - uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
-        if: ${{ inputs.is-fork }}
-        with:
+          cache-key: api-smoke
           mold-version: ${{ inputs.mold-version }}
       - name: Setup Go (for OCI conformance tests)
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

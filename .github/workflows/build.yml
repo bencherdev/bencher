@@ -96,7 +96,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: wasm
+          cache-key: wasm-pack
           mold-version: ${{ inputs.mold-version }}
       - name: Install `wasm-pack`
         env:
@@ -127,7 +127,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: wasm
+          cache-key: wasm-test
           mold-version: ${{ inputs.mold-version }}
       - name: cargo test `bencher_valid` WASM
         working-directory: ./lib/bencher_valid

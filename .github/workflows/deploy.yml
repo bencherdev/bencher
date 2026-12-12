@@ -53,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: cli
+          cache-key: deploy-dev
           mold-version: ${{ inputs.mold-version }}
       - name: Install musl toolchain (for runner daemon)
         run: |
