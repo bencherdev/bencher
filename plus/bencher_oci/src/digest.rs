@@ -1,8 +1,16 @@
 //! Digest hashing abstraction over SHA-256 and SHA-512.
 
+use bencher_valid::ImageDigest;
 use sha2::{Digest as _, Sha256, Sha512};
 
 use crate::error::OciError;
+
+/// Parses a digest of an algorithm the store hashes with.
+pub(crate) fn parse_digest(digest: &str) -> Result<ImageDigest, OciError> {
+    digest
+        .parse()
+        .map_err(|_err| OciError::InvalidReference(digest.to_owned()))
+}
 
 /// A digest hasher that supports both SHA-256 and SHA-512.
 pub enum DigestHasher {
