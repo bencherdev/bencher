@@ -15,11 +15,10 @@ async fn root_get() {
         .await
         .expect("Request failed");
 
-    // Root returns 200 OK or redirect
-    assert!(resp.status().is_success() || resp.status().is_redirection());
+    assert_eq!(resp.status(), http::StatusCode::OK);
 }
 
-// POST / - only available with plus feature
+// Only Bencher Cloud takes a POST at the root
 #[tokio::test]
 async fn root_post() {
     let server = TestServer::new().await;
@@ -31,14 +30,7 @@ async fn root_post() {
         .await
         .expect("Request failed");
 
-    // Root POST behavior depends on plus feature
-    // With plus: returns 404 NOT_FOUND (endpoint exists but needs proper request)
-    // Without plus: returns client error
-    assert!(
-        resp.status().is_client_error(),
-        "Expected client error, got: {}",
-        resp.status()
-    );
+    assert_eq!(resp.status(), http::StatusCode::METHOD_NOT_ALLOWED);
 }
 
 // GET / - with auth header still works
@@ -58,5 +50,5 @@ async fn root_get_with_auth() {
         .await
         .expect("Request failed");
 
-    assert!(resp.status().is_success() || resp.status().is_redirection());
+    assert_eq!(resp.status(), http::StatusCode::OK);
 }

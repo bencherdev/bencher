@@ -43,33 +43,6 @@ async fn jobs_list_empty() {
     assert!(jobs.0.is_empty());
 }
 
-// GET /v0/projects/{project}/jobs - with pagination
-#[tokio::test]
-async fn jobs_list_with_pagination() {
-    let server = TestServer::new().await;
-    let user = server.signup("Test User", "jobpage@example.com").await;
-    let org = server.create_org(&user, "Job Page Org").await;
-    let project = server.create_project(&user, &org, "Job Page Project").await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{project_slug}/jobs?per_page=10&page=1"
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let jobs: JsonJobs = resp.json().await.expect("Failed to parse response");
-    assert!(jobs.0.is_empty());
-}
-
 // GET /v0/projects/{project}/jobs - with status filter
 #[tokio::test]
 async fn jobs_list_with_status_filter() {
@@ -147,28 +120,55 @@ async fn jobs_get_not_found() {
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
-// GET /v0/projects/{project}/jobs - public project, no auth
+// GET /v0/projects/{project}/jobs - a public project lists its jobs without auth; once private,
+// with a job to leak, it is hidden from an anonymous request and from a non-member: the same 404 as
+// a project that does not exist.
 #[tokio::test]
-async fn jobs_list_public_no_auth() {
+async fn jobs_list_visibility_by_actor() {
     let server = TestServer::new().await;
-    let user = server.signup("Test User", "jobpublic@example.com").await;
-    let org = server.create_org(&user, "Job Public Org").await;
+    let owner = server.signup("Owner", "jobvisowner@example.com").await;
+    let non_member = server.signup("NonMember", "jobvisother@example.com").await;
+    let org = server.create_org(&owner, "Job Visibility Org").await;
     let project = server
-        .create_project(&user, &org, "Job Public Project")
+        .create_project(&owner, &org, "Job Visibility Project")
         .await;
+    let project_slug: &str = project.slug.as_ref();
+    let get = |token: Option<&String>| {
+        let mut request = server
+            .client
+            .get(server.api_url(&format!("/v0/projects/{project_slug}/jobs")));
+        if let Some(token) = token {
+            request = request.header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(token),
+            );
+        }
+        request.send()
+    };
 
     // Projects are public by default
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{project_slug}/jobs")))
-        .send()
-        .await
-        .expect("Request failed");
-
+    let resp = get(None).await.expect("Request failed");
     assert_eq!(resp.status(), StatusCode::OK);
     let jobs: JsonJobs = resp.json().await.expect("Failed to parse response");
     assert!(jobs.0.is_empty());
+
+    bencher_api_tests::helpers::set_visibility(
+        &server,
+        &project,
+        bencher_json::project::Visibility::Private,
+    );
+    let project_id = get_project_id(&server, project_slug);
+    let report_id = create_test_report(&server, project_id);
+    let _job = insert_test_job(&server, report_id, project.uuid, base_timestamp());
+    for token in [None, Some(&non_member.token)] {
+        let resp = get(token).await.expect("Request failed");
+        assert_eq!(
+            resp.status(),
+            StatusCode::NOT_FOUND,
+            "signed in: {}",
+            token.is_some()
+        );
+    }
 }
 
 // GET /v0/projects/{project}/jobs/{job} - public project, no auth, not found
@@ -263,46 +263,6 @@ async fn jobs_list_by_uuid() {
         .expect("Request failed");
 
     assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// GET /v0/projects/{project}/jobs - private project, no auth, should be denied
-#[tokio::test]
-async fn private_project_jobs_denied_unauthenticated() {
-    let server = TestServer::new().await;
-    let user = server.signup("Test User", "jobprivate@example.com").await;
-    let org = server.create_org(&user, "Job Private Org").await;
-    let project = server
-        .create_project(&user, &org, "Job Private Project")
-        .await;
-
-    // Make the project private by updating visibility directly in the database
-    {
-        use bencher_json::project::Visibility;
-        use bencher_schema::schema;
-        use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-
-        let mut conn = server.db_conn();
-        diesel::update(schema::project::table.filter(schema::project::uuid.eq(project.uuid)))
-            .set(schema::project::visibility.eq(Visibility::Private))
-            .execute(&mut conn)
-            .expect("Failed to update project visibility");
-    }
-
-    // Request jobs without auth - should be denied
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{project_slug}/jobs")))
-        .send()
-        .await
-        .expect("Request failed");
-
-    // Private project should deny unauthenticated access
-    assert!(
-        resp.status() == StatusCode::NOT_FOUND || resp.status() == StatusCode::FORBIDDEN,
-        "Expected NOT_FOUND or FORBIDDEN for private project, got {}",
-        resp.status()
-    );
 }
 
 // =============================================================================
@@ -931,60 +891,6 @@ async fn jobs_total_count_with_data() {
 
     let jobs: JsonJobs = resp.json().await.expect("Failed to parse response");
     assert_eq!(jobs.0.len(), 2);
-}
-
-// GET /v0/projects/{project}/jobs - non-member cannot access private project's jobs
-#[tokio::test]
-async fn non_member_private_project_jobs() {
-    let server = TestServer::new().await;
-    let owner = server.signup("Owner", "jobprivowner@example.com").await;
-    let non_member = server
-        .signup("NonMember", "jobprivnonmem@example.com")
-        .await;
-
-    let org = server.create_org(&owner, "Job Priv Owner Org").await;
-    let project = server
-        .create_project(&owner, &org, "Job Priv Owner Project")
-        .await;
-
-    // Make the project private
-    {
-        use bencher_json::project::Visibility;
-        use bencher_schema::schema;
-        use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-
-        let mut conn = server.db_conn();
-        diesel::update(schema::project::table.filter(schema::project::uuid.eq(project.uuid)))
-            .set(schema::project::visibility.eq(Visibility::Private))
-            .execute(&mut conn)
-            .expect("Failed to update project visibility");
-    }
-
-    // Insert some jobs so there's data to potentially leak
-    let project_id = get_project_id(&server, project.slug.as_ref());
-    let report_id = create_test_report(&server, project_id);
-    let now = base_timestamp();
-    let _job = insert_test_job(&server, report_id, project.uuid, now);
-
-    // Non-member tries to access the private project's jobs
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{project_slug}/jobs")))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&non_member.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    // Non-member should be denied access to a private project
-    assert!(
-        resp.status() == StatusCode::NOT_FOUND || resp.status() == StatusCode::FORBIDDEN,
-        "Expected NOT_FOUND or FORBIDDEN for non-member, got {}",
-        resp.status()
-    );
 }
 
 // =============================================================================

@@ -272,7 +272,8 @@ async fn mcp_method_not_found() {
 }
 
 // `query_perf` names the perf plot's MCP App, which the server lists and serves exactly as
-// committed, as an MCP App under a URI that each release renames
+// committed, as an MCP App under a URI that each release renames; a `2026-07-28` client discovers
+// the resources capability and reads the page without an `initialize` handshake
 #[tokio::test]
 async fn mcp_perf_app() {
     let server = TestServer::new().await;
@@ -334,6 +335,23 @@ async fn mcp_perf_app() {
         .await
         .expect("Invalid JSON-RPC response");
     assert_unknown_resource(&message, -32002);
+
+    let discover = request_2026("server/discover", json!({}));
+    let discovered = mcp_result_2026(&server, None, &discover).await;
+    assert!(
+        discovered["capabilities"]["resources"].is_object(),
+        "{discovered}"
+    );
+    let read = request_2026("resources/read", json!({"uri": PERF_APP_URI}));
+    let read = mcp_result_2026(&server, None, &read).await;
+    assert_eq!(read["contents"][0]["text"], include_str!("../ui/perf.html"));
+    let unknown = request_2026("resources/read", json!({"uri": UNKNOWN_URI}));
+    let message: Value = mcp_post_2026(&server, None, &unknown)
+        .await
+        .json()
+        .await
+        .expect("Invalid JSON-RPC response");
+    assert_unknown_resource(&message, -32602);
 }
 
 // With OAuth on, `query_perf` keeps its MCP App beside how to sign in, and `ChatGPT` serves the page
@@ -391,30 +409,6 @@ async fn mcp_perf_app_with_sign_in() {
     }
 }
 
-// A `2026-07-28` client discovers the resources capability and reads the page without an
-// `initialize` handshake
-#[tokio::test]
-async fn mcp_perf_app_2026() {
-    let server = TestServer::new().await;
-
-    let discover = request_2026("server/discover", json!({}));
-    let discovered = mcp_result_2026(&server, None, &discover).await;
-    assert!(
-        discovered["capabilities"]["resources"].is_object(),
-        "{discovered}"
-    );
-    let read = request_2026("resources/read", json!({"uri": PERF_APP_URI}));
-    let read = mcp_result_2026(&server, None, &read).await;
-    assert_eq!(read["contents"][0]["text"], include_str!("../ui/perf.html"));
-    let unknown = request_2026("resources/read", json!({"uri": UNKNOWN_URI}));
-    let message: Value = mcp_post_2026(&server, None, &unknown)
-        .await
-        .json()
-        .await
-        .expect("Invalid JSON-RPC response");
-    assert_unknown_resource(&message, -32602);
-}
-
 const UNKNOWN_URI: &str = "ui://bencher/perf-v0.0.0.html";
 
 /// An unknown resource is the error `code` its protocol version names, with its URI.
@@ -464,7 +458,8 @@ fn resources_request(method: &str, params: &Value) -> Value {
     json!({"jsonrpc": "2.0", "id": 5, "method": method, "params": params})
 }
 
-// tools/list returns the full tool surface with schemas, titles, and annotations
+// tools/list returns the full tool surface with schemas, titles, and annotations, and a
+// `2026-07-28` client lists the same tools without an `initialize` handshake
 #[tokio::test]
 async fn mcp_tools_list() {
     let server = TestServer::new().await;
@@ -509,6 +504,12 @@ async fn mcp_tools_list() {
         assert_eq!(annotations["openWorldHint"], true, "{tool}");
         assert_eq!(tool["outputSchema"]["type"], "object", "{tool}");
     }
+
+    let result = mcp_result_2026(&server, None, &request_2026("tools/list", json!({}))).await;
+    assert_eq!(
+        result["tools"].as_array().map(Vec::len),
+        Some(MCP_TOOL_COUNT)
+    );
 }
 
 // An unknown tool is a JSON-RPC invalid params error
@@ -553,7 +554,7 @@ async fn mcp_invalid_credential() {
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
-// A user token sees an organization's projects via tools/call
+// A user token sees an organization's projects via tools/call, under a `2026-07-28` tool call too
 #[tokio::test]
 async fn mcp_list_projects_user_token() {
     let server = TestServer::new().await;
@@ -578,6 +579,24 @@ async fn mcp_list_projects_user_token() {
     let slug: &str = project.slug.as_ref();
     assert!(slugs.contains(&slug), "Missing project: {slugs:?}");
     assert!(content["total_count"].is_number());
+
+    let result = mcp_result_2026(
+        &server,
+        Some(&user.token),
+        &request_2026(
+            "tools/call",
+            json!({"name": "list_projects", "arguments": {"organization": org.slug}}),
+        ),
+    )
+    .await;
+    let content = tool_content(&result);
+    let slugs: Vec<&str> = content["data"]
+        .as_array()
+        .expect("Missing data array")
+        .iter()
+        .filter_map(|p| p["slug"].as_str())
+        .collect();
+    assert!(slugs.contains(&slug), "Missing project: {slugs:?}");
 }
 
 // A project key lists only its own project, and only under its own organization;
@@ -755,7 +774,8 @@ async fn mcp_project_key_create_and_update_plot() {
     assert_eq!(updated["window"], 604_800, "{updated}");
 }
 
-// Anonymous requests can read a public project, mirroring the REST API
+// Anonymous requests can read a public project, mirroring the REST API, under a `2026-07-28` tool
+// call too
 #[tokio::test]
 async fn mcp_anonymous_public_project() {
     let server = TestServer::new().await;
@@ -768,6 +788,18 @@ async fn mcp_anonymous_public_project() {
         &server,
         None,
         &call_tool_request("view_project", &json!({"project": project_slug})),
+    )
+    .await;
+    let content = tool_content(&result);
+    assert_eq!(content["slug"], project_slug);
+
+    let result = mcp_result_2026(
+        &server,
+        None,
+        &request_2026(
+            "tools/call",
+            json!({"name": "view_project", "arguments": {"project": project_slug}}),
+        ),
     )
     .await;
     let content = tool_content(&result);
@@ -1705,77 +1737,6 @@ async fn mcp_discover() {
         result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
         "bencher"
     );
-}
-
-// A `2026-07-28` client lists tools without an `initialize` handshake
-#[tokio::test]
-async fn mcp_tools_list_2026() {
-    let server = TestServer::new().await;
-
-    let result = mcp_result_2026(&server, None, &request_2026("tools/list", json!({}))).await;
-
-    assert_eq!(
-        result["tools"].as_array().map(Vec::len),
-        Some(MCP_TOOL_COUNT)
-    );
-}
-
-// A `2026-07-28` tool call with a user token sees the user's projects
-#[tokio::test]
-async fn mcp_list_projects_2026_user_token() {
-    let server = TestServer::new().await;
-    let user = server.signup("MCP Modern", "mcp-modern@bencher.dev").await;
-    let org = server.create_org(&user, "MCP Modern Org").await;
-    let project = server
-        .create_project(&user, &org, "MCP Modern Project")
-        .await;
-
-    let result = mcp_result_2026(
-        &server,
-        Some(&user.token),
-        &request_2026(
-            "tools/call",
-            json!({"name": "list_projects", "arguments": {"organization": org.slug}}),
-        ),
-    )
-    .await;
-
-    let content = tool_content(&result);
-    let slugs: Vec<&str> = content["data"]
-        .as_array()
-        .expect("Missing data array")
-        .iter()
-        .filter_map(|p| p["slug"].as_str())
-        .collect();
-    let slug: &str = project.slug.as_ref();
-    assert!(slugs.contains(&slug), "Missing project: {slugs:?}");
-}
-
-// An anonymous `2026-07-28` tool call can read a public project
-#[tokio::test]
-async fn mcp_anonymous_public_project_2026() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("MCP Modern Anon", "mcp-modern-anon@bencher.dev")
-        .await;
-    let org = server.create_org(&user, "MCP Modern Anon Org").await;
-    let project = server
-        .create_project(&user, &org, "MCP Modern Anon Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let result = mcp_result_2026(
-        &server,
-        None,
-        &request_2026(
-            "tools/call",
-            json!({"name": "view_project", "arguments": {"project": project_slug}}),
-        ),
-    )
-    .await;
-
-    let content = tool_content(&result);
-    assert_eq!(content["slug"], project_slug);
 }
 
 // A protocol version header that disagrees with the body is rejected,

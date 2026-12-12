@@ -130,12 +130,8 @@ async fn run_post_unauthenticated() {
         .await
         .expect("Request failed");
 
-    // Without auth, should get unauthorized or forbidden
-    assert!(
-        resp.status() == StatusCode::UNAUTHORIZED || resp.status() == StatusCode::FORBIDDEN,
-        "Expected auth error, got: {}",
-        resp.status()
-    );
+    // The project's organization is claimed, so a run without auth is unauthorized.
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
 // POST /v0/run - an authenticated run whose claim finds its organization claimed by someone else
@@ -2780,11 +2776,7 @@ async fn run_post_unauthenticated_with_job_fails() {
         .expect("Request failed");
 
     // Organization is claimed (has members), so unauthenticated requests are rejected
-    assert!(
-        resp.status() == StatusCode::UNAUTHORIZED || resp.status() == StatusCode::FORBIDDEN,
-        "Expected auth error, got: {}",
-        resp.status()
-    );
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 
     // Verify no jobs were created
     let jobs = list_project_jobs(&server, &user, project_slug).await;

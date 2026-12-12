@@ -130,21 +130,72 @@ async fn oci_error_digest_invalid() {
     assert_eq!(oci_error_codes(resp).await, ["DIGEST_INVALID"]);
 }
 
-// GET /v2/{name}/tags/list with a name that is neither a UUID nor a slug, which the path
-// extractor rejects before the handler runs: 400 UNSUPPORTED
+// Requests that no route serves, answered before any token is read, on one server:
+// - GET /v2/{name}/tags/list with a name that is neither a UUID nor a slug, which the path
+//   extractor rejects before the handler runs: 400 UNSUPPORTED
+// - GET /v2/{name}/blobs/{ref}/{session_id} with a ref other than `uploads`: 404
+//   BLOB_UPLOAD_UNKNOWN
+// - GET or DELETE /v2/{name}/blobs/uploads without a session, POST /v2/{name}/blobs/{digest}, and
+//   PUT /v2/{name}/blobs/{digest}?digest=: 405 UNSUPPORTED
 #[tokio::test]
-async fn oci_error_extractor() {
+async fn oci_error_unrouted_requests() {
     let server = TestServer::new().await;
+    let post_digest = compute_digest(b"post blob");
+    let put_digest = compute_digest(b"put blob");
 
-    let resp = server
-        .client
-        .get(server.api_url("/v2/Not%20A%20Name/tags/list"))
-        .send()
-        .await
-        .expect("Request failed");
+    for (method, path, body, status, code) in [
+        (
+            http::Method::GET,
+            "/v2/Not%20A%20Name/tags/list".to_owned(),
+            None,
+            StatusCode::BAD_REQUEST,
+            "UNSUPPORTED",
+        ),
+        (
+            http::Method::GET,
+            "/v2/some-project/blobs/downloads/some-session".to_owned(),
+            None,
+            StatusCode::NOT_FOUND,
+            "BLOB_UPLOAD_UNKNOWN",
+        ),
+        (
+            http::Method::GET,
+            "/v2/some-project/blobs/uploads".to_owned(),
+            None,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "UNSUPPORTED",
+        ),
+        (
+            http::Method::DELETE,
+            "/v2/some-project/blobs/uploads".to_owned(),
+            None,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "UNSUPPORTED",
+        ),
+        (
+            http::Method::POST,
+            format!("/v2/some-project/blobs/{post_digest}"),
+            None,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "UNSUPPORTED",
+        ),
+        (
+            http::Method::PUT,
+            format!("/v2/some-project/blobs/{put_digest}?digest={put_digest}"),
+            Some(b"put blob".to_vec()),
+            StatusCode::METHOD_NOT_ALLOWED,
+            "UNSUPPORTED",
+        ),
+    ] {
+        let mut request = server.client.request(method.clone(), server.api_url(&path));
+        if let Some(body) = body {
+            request = request.body(body);
+        }
+        let resp = request.send().await.expect("Request failed");
 
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(oci_error_codes(resp).await, ["UNSUPPORTED"]);
+        assert_eq!(resp.status(), status, "{method} {path}");
+        assert_eq!(oci_error_codes(resp).await, [code], "{method} {path}");
+    }
 }
 
 // GET /v2/{name}/manifests/{tag} for a tag that was never pushed: 404 MANIFEST_UNKNOWN
@@ -188,89 +239,6 @@ async fn oci_error_name_unknown() {
 
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     assert_eq!(oci_error_codes(resp).await, ["NAME_UNKNOWN"]);
-}
-
-// GET /v2/{name}/blobs/{ref}/{session_id} with a ref other than `uploads`: 404 BLOB_UPLOAD_UNKNOWN
-#[tokio::test]
-async fn oci_error_upload_path_unknown() {
-    let server = TestServer::new().await;
-
-    let resp = server
-        .client
-        .get(server.api_url("/v2/some-project/blobs/downloads/some-session"))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(oci_error_codes(resp).await, ["BLOB_UPLOAD_UNKNOWN"]);
-}
-
-// GET /v2/{name}/blobs/uploads without a session: 405 UNSUPPORTED
-#[tokio::test]
-async fn oci_error_get_uploads_unsupported() {
-    let server = TestServer::new().await;
-
-    let resp = server
-        .client
-        .get(server.api_url("/v2/some-project/blobs/uploads"))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(oci_error_codes(resp).await, ["UNSUPPORTED"]);
-}
-
-// DELETE /v2/{name}/blobs/uploads without a session: 405 UNSUPPORTED
-#[tokio::test]
-async fn oci_error_delete_uploads_unsupported() {
-    let server = TestServer::new().await;
-
-    let resp = server
-        .client
-        .delete(server.api_url("/v2/some-project/blobs/uploads"))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(oci_error_codes(resp).await, ["UNSUPPORTED"]);
-}
-
-// POST /v2/{name}/blobs/{digest}: 405 UNSUPPORTED
-#[tokio::test]
-async fn oci_error_post_blob_unsupported() {
-    let server = TestServer::new().await;
-    let digest = compute_digest(b"post blob");
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v2/some-project/blobs/{digest}")))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(oci_error_codes(resp).await, ["UNSUPPORTED"]);
-}
-
-// PUT /v2/{name}/blobs/{digest}?digest=: 405 UNSUPPORTED
-#[tokio::test]
-async fn oci_error_put_blob_unsupported() {
-    let server = TestServer::new().await;
-    let digest = compute_digest(b"put blob");
-
-    let resp = server
-        .client
-        .put(server.api_url(&format!("/v2/some-project/blobs/{digest}?digest={digest}")))
-        .body(b"put blob".to_vec())
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(oci_error_codes(resp).await, ["UNSUPPORTED"]);
 }
 
 // PUT /v2/{name}/blobs/uploads/{session_id} whose body stalls past the fill deadline:

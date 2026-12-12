@@ -13,193 +13,69 @@ use bencher_schema::{context::DbConnection, schema};
 use diesel::{ExpressionMethods as _, JoinOnDsl as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
 
-// GET /v0/projects/{project}/branches - list branches
+// GET, POST, and DELETE /v0/projects/{project}/branches - list, create with a slug and without
+// one, get, and delete, on one project
 #[tokio::test]
-async fn branches_list() {
+async fn branches_crud() {
     let server = TestServer::new().await;
-    let user = server.signup("Test User", "branchlist@example.com").await;
+    let user = server.signup("Test User", "branchcrud@example.com").await;
     let org = server.create_org(&user, "Branch Org").await;
     let project = server.create_project(&user, &org, "Branch Project").await;
+    let path = format!("/v0/projects/{}/branches", project.slug);
+    let send = |method: http::Method, path: String| {
+        server
+            .client
+            .request(method, server.api_url(&path))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .send()
+    };
 
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
+    let resp = send(http::Method::GET, path.clone())
         .await
         .expect("Request failed");
-
     assert_eq!(resp.status(), StatusCode::OK);
     let _branches: JsonBranches = resp.json().await.expect("Failed to parse response");
-}
 
-// POST /v0/projects/{project}/branches - create branch
-#[tokio::test]
-async fn branches_create() {
-    let server = TestServer::new().await;
-    let user = server.signup("Test User", "branchcreate@example.com").await;
-    let org = server.create_org(&user, "Branch Create Org").await;
-    let project = server
-        .create_project(&user, &org, "Branch Create Project")
-        .await;
-
-    let body = serde_json::json!({
-        "name": "feature-branch",
-        "slug": "feature-branch"
-    });
-
-    let project_slug: &str = project.slug.as_ref();
     let resp = server
         .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
+        .post(server.api_url(&path))
         .header(
             bencher_json::AUTHORIZATION,
             bencher_json::bearer_header(&user.token),
         )
-        .json(&body)
+        .json(&serde_json::json!({
+            "name": "feature-branch",
+            "slug": "feature-branch"
+        }))
         .send()
         .await
         .expect("Request failed");
-
     assert_eq!(resp.status(), StatusCode::CREATED);
-    let branch: JsonBranch = resp.json().await.expect("Failed to parse response");
-    assert_eq!(branch.name.as_ref(), "feature-branch");
-}
-
-// POST /v0/projects/{project}/branches - auto-generate slug
-#[tokio::test]
-async fn branches_create_auto_slug() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("Test User", "branchautoslug@example.com")
-        .await;
-    let org = server.create_org(&user, "Branch Auto Org").await;
-    let project = server
-        .create_project(&user, &org, "Branch Auto Project")
-        .await;
+    let created: JsonBranch = resp.json().await.expect("Failed to parse response");
+    assert_eq!(created.name.as_ref(), "feature-branch");
 
     // Branch names follow git naming rules - no spaces allowed
-    let body = serde_json::json!({
-        "name": "auto-slug-branch"
-    });
+    let body = serde_json::json!({ "name": "auto-slug-branch" });
+    let status = send_branch_json(&server, &user, http::Method::POST, &path, &body).await;
+    assert_eq!(status, StatusCode::CREATED);
 
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
+    let branch = format!("{path}/{}", created.slug);
+    let resp = send(http::Method::GET, branch.clone())
         .await
         .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::CREATED);
-}
-
-// GET /v0/projects/{project}/branches/{branch} - get branch
-#[tokio::test]
-async fn branches_get() {
-    let server = TestServer::new().await;
-    let user = server.signup("Test User", "branchget@example.com").await;
-    let org = server.create_org(&user, "Branch Get Org").await;
-    let project = server
-        .create_project(&user, &org, "Branch Get Project")
-        .await;
-
-    // Create a branch first
-    let body = serde_json::json!({
-        "name": "get-branch",
-        "slug": "get-branch"
-    });
-
-    let project_slug: &str = project.slug.as_ref();
-    let create_resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(create_resp.status(), StatusCode::CREATED);
-    let created: JsonBranch = create_resp.json().await.expect("Failed to parse response");
-
-    // Get the branch
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{}/branches/{}",
-            project_slug, created.slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
     assert_eq!(resp.status(), StatusCode::OK);
-}
 
-// DELETE /v0/projects/{project}/branches/{branch} - delete branch
-#[tokio::test]
-async fn branches_delete() {
-    let server = TestServer::new().await;
-    let user = server.signup("Test User", "branchdelete@example.com").await;
-    let org = server.create_org(&user, "Branch Delete Org").await;
-    let project = server
-        .create_project(&user, &org, "Branch Delete Project")
-        .await;
-
-    // Create a branch first
-    let body = serde_json::json!({
-        "name": "delete-branch",
-        "slug": "delete-branch"
-    });
-
-    let project_slug: &str = project.slug.as_ref();
-    let create_resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
+    let resp = send(http::Method::DELETE, branch.clone())
         .await
         .expect("Request failed");
-
-    assert_eq!(create_resp.status(), StatusCode::CREATED);
-
-    // Delete the branch
-    let resp = server
-        .client
-        .delete(server.api_url(&format!(
-            "/v0/projects/{}/branches/delete-branch",
-            project_slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    let resp = send(http::Method::GET, branch)
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
 // GET /v0/projects/{project}/branches/{branch}?head= - view branch with specific head

@@ -68,7 +68,7 @@ uuid = { workspace = true, optional = true, features = ["v4"] }
 [dev-dependencies]
 bencher_json = { workspace = true, features = ["server", "plus", "test-clock"] }
 http-body-util.workspace = true
-reqwest = { workspace = true, features = ["blocking"] }
+reqwest.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "test-util", "time"] }
 

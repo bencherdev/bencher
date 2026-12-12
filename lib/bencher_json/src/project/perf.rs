@@ -505,19 +505,99 @@ mod tests {
         JsonPerfQueryParams, MAX_FILTER_SETS, MeasureUuid, MetricName, ParameterSet, TestbedUuid,
     };
     use crate::MAX_PARAMETER_KEYS;
+    use crate::urlencoded::UrlEncodedError;
 
     fn query_params(parameters: String) -> JsonPerfQueryParams {
+        JsonPerfQueryParams {
+            parameters: Some(parameters),
+            ..full_params()
+        }
+    }
+
+    fn full_params() -> JsonPerfQueryParams {
         JsonPerfQueryParams {
             branches: BranchUuid::new().to_string(),
             heads: None,
             testbeds: TestbedUuid::new().to_string(),
             specs: None,
             benchmarks: BenchmarkUuid::new().to_string(),
-            parameters: Some(parameters),
+            parameters: None,
             measures: MeasureUuid::new().to_string(),
             start_time: None,
             end_time: None,
         }
+    }
+
+    /// A required dimension of the query, and the error its empty list is refused with.
+    type Dimension = fn(&mut JsonPerfQueryParams) -> &mut String;
+    const DIMENSIONS: [(Dimension, &str); 4] = [
+        (|params| &mut params.branches, "EmptyBranches"),
+        (|params| &mut params.testbeds, "EmptyTestbeds"),
+        (|params| &mut params.benchmarks, "EmptyBenchmarks"),
+        (|params| &mut params.measures, "EmptyMeasures"),
+    ];
+
+    // Kills a dimension read without its own emptiness check: an empty list would then
+    // fail as an empty list element, not as the missing dimension it is.
+    #[test]
+    fn an_empty_dimension_is_refused_by_name() {
+        for (dimension, variant) in DIMENSIONS {
+            let mut params = full_params();
+            dimension(&mut params).clear();
+            let err = JsonPerfQuery::try_from(params).expect_err(variant);
+            assert_eq!(format!("{err:?}"), variant);
+        }
+    }
+
+    // Kills a dimension list read leniently: an empty element or an element that is not
+    // a UUID is refused, in every dimension.
+    #[test]
+    fn a_bad_dimension_element_is_refused() {
+        let uuid = BranchUuid::new();
+        for (dimension, variant) in DIMENSIONS {
+            for (list, error) in [
+                (
+                    format!("{uuid},"),
+                    UrlEncodedError::EmptyValue(format!("{uuid},")),
+                ),
+                (
+                    "not-a-uuid".to_owned(),
+                    UrlEncodedError::Urlencoded("not-a-uuid".to_owned()),
+                ),
+            ] {
+                let mut params = full_params();
+                *dimension(&mut params) = list.clone();
+                let err = JsonPerfQuery::try_from(params).expect_err(variant);
+                assert_eq!(
+                    format!("{err:?}"),
+                    format!("{error:?}"),
+                    "{variant}: {list}"
+                );
+            }
+        }
+        JsonPerfQuery::try_from(full_params()).expect("Failed to read full params");
+    }
+
+    // Kills a required dimension read as optional: a query string without any one of them is
+    // refused before it is converted, which is what the endpoint answers with a 400.
+    #[test]
+    fn a_query_without_a_dimension_is_refused() {
+        let uuid = BranchUuid::new();
+        let keys = ["branches", "testbeds", "benchmarks", "measures"];
+        let query = |without: Option<&str>| {
+            keys.iter()
+                .filter(|key| Some(**key) != without)
+                .map(|key| format!("{key}={uuid}"))
+                .collect::<Vec<_>>()
+                .join("&")
+        };
+        serde_urlencoded::from_str::<JsonPerfQueryParams>(&query(None))
+            .expect("Failed to read a full query");
+        for key in keys {
+            let query = query(Some(key));
+            serde_urlencoded::from_str::<JsonPerfQueryParams>(&query).expect_err(key);
+        }
+        serde_urlencoded::from_str::<JsonPerfQueryParams>("").expect_err("an empty query");
     }
 
     #[test]

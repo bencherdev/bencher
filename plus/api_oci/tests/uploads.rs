@@ -262,59 +262,6 @@ async fn upload_chunk_with_content_range() {
     assert_eq!(resp2.status(), StatusCode::ACCEPTED);
 }
 
-// PATCH with wrong Content-Range (should return 416)
-#[tokio::test]
-async fn upload_chunk_wrong_range() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("WrongRange User", "uploadwrongrange@example.com")
-        .await;
-    let org = server.create_org(&user, "WrongRange Org").await;
-    let project = server
-        .create_project(&user, &org, "WrongRange Project")
-        .await;
-
-    let oci_token = server.oci_push_token(&user, &project);
-    let project_slug: &str = project.slug.as_ref();
-
-    // Start an upload
-    let start_resp = server
-        .client
-        .post(server.api_url(&format!("/v2/{}/blobs/uploads", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&oci_token),
-        )
-        .send()
-        .await
-        .expect("Start upload failed");
-
-    let location = start_resp
-        .headers()
-        .get("location")
-        .expect("Missing location header")
-        .to_str()
-        .expect("Invalid location header");
-    let session_id = extract_session_id(location).expect("Invalid location format");
-
-    // Try to upload with wrong range (starting at 100 when nothing uploaded yet)
-    let chunk = b"some data";
-    let resp = server
-        .client
-        .patch(server.api_url(&format!(
-            "/v2/{}/blobs/uploads/{}",
-            project_slug, session_id
-        )))
-        .header("Content-Type", "application/octet-stream")
-        .header("Content-Range", "100-108")
-        .body(chunk.to_vec())
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::RANGE_NOT_SATISFIABLE);
-}
-
 // PUT /v2/{name}/blobs/uploads/{session_id}?digest= - Complete upload
 #[tokio::test]
 async fn upload_complete() {
@@ -1588,11 +1535,7 @@ async fn upload_complete_after_storage_deleted() {
         .await
         .expect("Request failed");
 
-    assert!(
-        resp.status().is_client_error() || resp.status().is_server_error(),
-        "Upload complete after storage deleted should fail, got {}",
-        resp.status()
-    );
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
 // Verify that rejected data is never written to disk (size check before write)

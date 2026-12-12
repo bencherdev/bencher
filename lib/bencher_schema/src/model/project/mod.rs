@@ -1032,12 +1032,37 @@ mod tests {
 
     use bencher_json::DateTime;
 
-    use super::ProjectId;
+    use super::{ProjectId, QueryProject};
     use crate::{
         macros::sql::last_insert_rowid,
         schema,
         test_util::{create_base_entities, setup_test_db},
     };
+
+    // Kills a project URL check that lets a scheme other than http or https through, or that
+    // refuses a web URL or no URL at all.
+    #[test]
+    fn is_web_url_takes_only_http_and_https() {
+        QueryProject::is_web_url(None).expect("No URL is refused");
+        for url in ["http://example.com", "https://example.com/path"] {
+            let url: bencher_json::Url = url.parse().expect("Invalid URL");
+            assert!(QueryProject::is_web_url(Some(&url)).is_ok(), "{url}");
+        }
+        for url in [
+            "javascript:alert(document.domain)",
+            "data:text/html,<script>alert(document.domain)</script>",
+            "ftp://example.com",
+            "file:///etc/passwd",
+        ] {
+            let url: bencher_json::Url = url.parse().expect("Invalid URL");
+            let err = QueryProject::is_web_url(Some(&url)).expect_err("A non-web URL is accepted");
+            assert_eq!(
+                err.status_code,
+                dropshot::ClientErrorStatusCode::BAD_REQUEST,
+                "{url}"
+            );
+        }
+    }
 
     #[test]
     fn last_insert_rowid_returns_project_id() {

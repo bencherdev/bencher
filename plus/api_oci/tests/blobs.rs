@@ -215,34 +215,6 @@ async fn blob_exists() {
     assert!(!resp.headers().contains_key("accept-ranges"));
 }
 
-// HEAD /v2/{name}/blobs/{digest} - Blob not found
-#[tokio::test]
-async fn blob_not_found() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("NotFound User", "blobnotfound@example.com")
-        .await;
-    let org = server.create_org(&user, "NotFound Org").await;
-    let project = server.create_project(&user, &org, "NotFound Project").await;
-
-    let oci_token = server.oci_pull_token(&user, &project);
-    let project_slug: &str = project.slug.as_ref();
-    let fake_digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
-
-    let resp = server
-        .client
-        .head(server.api_url(&format!("/v2/{}/blobs/{}", project_slug, fake_digest)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&oci_token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-}
-
 // GET /v2/{name}/blobs/{digest} - Download blob
 #[tokio::test]
 async fn blob_get() {

@@ -81,7 +81,8 @@ async fn projects_list_refuses_a_project_key() {
         .send()
         .await
         .expect("Request failed");
-    assert_ne!(resp.status(), StatusCode::OK);
+    // A project key is not a user credential, so the organization does not know it.
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
 // GET /v0/organizations/{organization}/projects - kills a u32 offset multiply, which wraps
