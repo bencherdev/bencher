@@ -36,7 +36,7 @@ use url::Url;
 #[cfg(feature = "sentry")]
 use super::governor::Signal;
 use super::{
-    GitHubPosts,
+    CallbackSchedule, CallbackSettings, GitHubPosts,
     governor::{Governor, rate_limit},
 };
 use crate::{
@@ -77,6 +77,7 @@ pub(super) struct Delivery {
     /// Where a post's comment links to.
     console_url: Url,
     report_builds: Semaphore,
+    schedule: CallbackSchedule,
     governor: Governor,
     /// A job's start and its post, one at a time.
     jobs: Locks<JobId>,
@@ -151,7 +152,7 @@ impl Delivery {
         sender: Arc<dyn CallbackSender>,
         shutdown: CancellationToken,
         clock: Clock,
-        github: Option<GitHubPosts>,
+        CallbackSettings { github, schedule }: CallbackSettings,
     ) -> Self {
         let (github, console_url) = github.map_or_else(
             || (None, BENCHER_URL.clone()),
@@ -171,7 +172,8 @@ impl Delivery {
             github,
             console_url,
             report_builds: Semaphore::new(REPORT_BUILDS),
-            governor: Governor::default(),
+            schedule,
+            governor: Governor::new(schedule.spacing),
             jobs: Locks::default(),
             pull_requests: Locks::default(),
             #[cfg(feature = "sentry")]
@@ -411,7 +413,7 @@ impl Delivery {
                 .await;
                 return;
             }
-            if let Some(wait) = wait_before(number)
+            if let Some(wait) = self.schedule.wait_before(number)
                 && self
                     .shutdown
                     .run_until_cancelled(tokio::time::sleep(wait))
@@ -836,15 +838,6 @@ fn settled(
         },
     }
     false
-}
-
-/// The wait before an attempt, by its number alone, however the delivery reached it.
-fn wait_before(attempt: i32) -> Option<Duration> {
-    match attempt {
-        2 => Some(Duration::from_secs(4)),
-        3 => Some(Duration::from_secs(16)),
-        _ => None,
-    }
 }
 
 fn verdict(attempt: &CallbackAttempt) -> Verdict {

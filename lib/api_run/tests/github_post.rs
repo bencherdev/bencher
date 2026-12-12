@@ -15,7 +15,9 @@ use std::{
 };
 
 use bencher_api_tests::{
-    LogCapture, TestOrg, TestProject, TestServer, TestUser, github::github_signature,
+    LogCapture, TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
+    github::{self, github_signature},
+    helpers::github_client,
 };
 use bencher_json::{
     Clock, JobStatus, JobUuid, JsonReport,
@@ -23,6 +25,7 @@ use bencher_json::{
     runner::{JobGitHubFailure, JobGitHubState},
 };
 use bencher_schema::{
+    context::CallbackSchedule,
     model::{
         project::linked_repository::QueryLinkedRepository,
         runner::{JobId, QueryJobGitHub},
@@ -66,6 +69,10 @@ const UPDATE_COMMENT: &str = "PATCH /github/repos/octo-cat/repo/issues/comments/
 const ENTERPRISE_API_URL: &str = "https://github.example.com/api/v3";
 /// Long enough for a retry after its wait, and well short of a fallback pause.
 const SETTLE: Duration = Duration::from_secs(30);
+/// How long the app's requests wait for GitHub where a test silences one, well past any answer.
+const SILENCE_TIMEOUT: Duration = Duration::from_secs(2);
+/// Long enough for a test to change the database between two attempts.
+const RETRY_WINDOW: Duration = Duration::from_millis(250);
 
 // Kills a comment written before the check is complete, a start that creates no check in
 // progress, a check with an `external_id`, a completion that is not the job's conclusion, a mint
@@ -751,7 +758,15 @@ async fn a_refused_mint_is_retried_when_its_answer_says_to() {
 // Kills a mint that never answers classed as anything but a timeout, and one that ends the post.
 #[tokio::test]
 async fn a_mint_timeout_is_retried() {
-    let setup = Setup::new(Fake::default()).await;
+    let setup = Setup::new_with(Fake::default(), |base| TestServerOptions {
+        github_app: Some(Arc::new(
+            github::app(base.clone())
+                .with_timeout(SILENCE_TIMEOUT)
+                .unwrap(),
+        )),
+        ..TestServerOptions::default()
+    })
+    .await;
     let job = setup.submit_ok(&github(None)).await;
     setup.until_checks(1).await;
     setup.github.silence(MINT);
@@ -823,7 +838,7 @@ async fn a_rate_limit_pauses_only_its_installation() {
 // post before it mints again.
 #[tokio::test]
 async fn the_next_attempt_finds_a_removed_link_and_mints_nothing() {
-    let setup = Setup::new(Fake::default()).await;
+    let setup = Setup::new_with_retry_window(Fake::default()).await;
     let job = setup.submit_ok(&github(None)).await;
     setup.until_checks(1).await;
     setup.github.fail_with(MINT, 500, &[]);
@@ -1314,7 +1329,7 @@ async fn a_database_error_at_the_start_leaves_the_post_pending() {
 async fn a_database_error_during_a_post_counts_an_attempt_and_retries() {
     let mut fake = Fake::default();
     fake.fail(UPDATE_CHECK, 500);
-    let setup = Setup::new(fake).await;
+    let setup = Setup::new_with_retry_window(fake).await;
     let job = setup.submit_ok(&github(None)).await;
     setup.until_checks(1).await;
     setup.end(job, JobStatus::Processed);
@@ -1351,7 +1366,7 @@ async fn a_database_error_during_a_post_counts_an_attempt_and_retries() {
 // render and fails for good, and one that does not count the attempt.
 #[tokio::test]
 async fn a_database_error_while_the_post_builds_its_report_counts_an_attempt_and_retries() {
-    let setup = Setup::new(Fake::default()).await;
+    let setup = Setup::new_with_retry_window(Fake::default()).await;
     let job = setup.submit_ok(&github(Some(NUMBER))).await;
     setup.until_checks(1).await;
     setup.rename_table("testbed", "testbed_hidden");
@@ -1402,7 +1417,7 @@ async fn a_database_error_while_the_post_reads_the_pull_request_s_jobs_counts_an
         };
         let mut fake = Fake::default();
         fake.hold(HEAD);
-        let setup = Setup::new(fake).await;
+        let setup = Setup::new_with_retry_window(fake).await;
         let other = setup.submit_ok(&with_ci_id("alpha")).await;
         let job = setup.submit_ok(&with_ci_id("beta")).await;
         setup.until_checks(2).await;
@@ -1457,7 +1472,7 @@ async fn a_database_error_while_the_post_reads_the_pull_request_s_jobs_counts_an
 // does not count the attempt.
 #[tokio::test]
 async fn a_database_error_while_the_post_loads_counts_an_attempt_and_retries() {
-    let setup = Setup::new(Fake::default()).await;
+    let setup = Setup::new_with_retry_window(Fake::default()).await;
     let job = setup.submit_ok(&github(Some(NUMBER))).await;
     setup.until_checks(1).await;
     setup.end(job, JobStatus::Processed);
@@ -1634,7 +1649,7 @@ async fn a_post_stops_once_its_job_is_gone() {
     for _ in 0..2 {
         fake.fail(CREATE_COMMENT, 500);
     }
-    let setup = Setup::new(fake).await;
+    let setup = Setup::new_with_retry_window(fake).await;
     let job = setup.submit_ok(&github(Some(NUMBER))).await;
     setup.until_checks(1).await;
     setup.end(job, JobStatus::Processed);
@@ -1843,10 +1858,39 @@ impl Setup {
     }
 
     async fn new(fake: Fake) -> Self {
+        Self::new_with(fake, |_| TestServerOptions::default()).await
+    }
+
+    /// With a wait before each retry long enough for the test to act before the next attempt.
+    async fn new_with_retry_window(fake: Fake) -> Self {
+        Self::new_with(fake, |_| TestServerOptions {
+            callback_schedule: Some(CallbackSchedule {
+                retries: [RETRY_WINDOW; 2],
+                spacing: Duration::from_millis(1),
+            }),
+            ..TestServerOptions::default()
+        })
+        .await
+    }
+
+    /// With `options` for the fake's base, and the GitHub App, unless they hold their own.
+    async fn new_with<F>(fake: Fake, options: F) -> Self
+    where
+        F: FnOnce(&url::Url) -> TestServerOptions,
+    {
         let github = FakeGitHub::start(fake).await;
         let log = LogCapture::default();
-        let server =
-            TestServer::new_with_github(github.base.clone(), Clock::System, log.logger()).await;
+        let options = options(&github.base);
+        let server = TestServer::new_with_options(TestServerOptions {
+            clock: Some(Clock::System),
+            log: Some(log.logger()),
+            github_client: Some(github_client().with_base_url(github.base.clone())),
+            github_app: options
+                .github_app
+                .or_else(|| Some(Arc::new(github::app(github.base.clone())))),
+            ..options
+        })
+        .await;
         let (user, project) = seed(&server).await;
         let setup = Self {
             server,

@@ -33,6 +33,16 @@ const ISSUER: &str = "http://localhost:3000";
 const BUSY_TIMEOUT_MS: u32 = 5_000;
 /// Long enough for a request to pass its reads and queue on the API's writer.
 const QUEUE: std::time::Duration = std::time::Duration::from_secs(1);
+/// The production schedule in milliseconds, so a test of a retry or of pacing never waits it out.
+#[cfg(feature = "plus")]
+const CALLBACK_SCHEDULE: bencher_schema::context::CallbackSchedule =
+    bencher_schema::context::CallbackSchedule {
+        retries: [
+            std::time::Duration::from_millis(4),
+            std::time::Duration::from_millis(16),
+        ],
+        spacing: std::time::Duration::from_millis(1),
+    };
 
 /// A test server for running API integration tests.
 #[expect(
@@ -260,6 +270,7 @@ impl TestServer {
             messenger: None,
             http_options: false,
             cloud: None,
+            callback_schedule: None,
         })
         .await
     }
@@ -312,6 +323,7 @@ impl TestServer {
             messenger,
             http_options,
             cloud,
+            callback_schedule,
         } = options;
         // Create logger early so it can be used for OCI storage
         let log = log.unwrap_or_else(stderr_logger);
@@ -327,17 +339,13 @@ impl TestServer {
         let clock = clock.unwrap_or(bencher_json::Clock::System);
         let callback_key = bencher_callback::CallbackKey::new(&DEFAULT_SECRET_KEY)
             .expect("Failed to derive callback key");
-        let shutdown = bencher_schema::context::CancellationToken::new();
-        // Callbacks go to the recording sender, never through the real client.
-        let callback_sender = Arc::new(crate::RecordingSender::default());
-        let (callbacks, commit_titles) = background_tasks(
+        let tasks = BackgroundTasks::spawn(
             &log,
             &database,
             &callback_key,
-            &callback_sender,
-            &shutdown,
             &clock,
             github_app.as_ref(),
+            callback_schedule.unwrap_or(CALLBACK_SCHEDULE),
         );
         let context = ApiContext {
             console_url: ISSUER.parse().expect("Invalid console URL"),
@@ -378,12 +386,12 @@ impl TestServer {
             job_timeout_grace_period: std::time::Duration::from_mins(1),
             heartbeat_tasks: bencher_schema::context::HeartbeatTasks::new(),
             callback_key,
-            callbacks,
-            commit_titles,
+            callbacks: tasks.callbacks,
+            commit_titles: tasks.commit_titles,
             runner_update: bencher_schema::context::RunnerUpdate::new(runner_update_base_url),
             openai_apps_challenge,
             oauth,
-            shutdown,
+            shutdown: tasks.shutdown,
         };
 
         Self::start_server(
@@ -392,7 +400,7 @@ impl TestServer {
             token_key,
             db_path,
             db_dir,
-            callback_sender,
+            tasks.callback_sender,
             Routes {
                 cloud: cloud_routes,
                 http_options,
@@ -809,40 +817,97 @@ impl TestServer {
     }
 }
 
-/// The tasks a test server runs, each with the server's GitHub App if it has one, and the licensor
-/// that reads whether a GitHub Enterprise Server may be used: callbacks to the recording sender,
-/// and the commit title task.
+/// The tasks a test server runs, the shutdown that ends them, and the recording sender that its
+/// callbacks go to in place of the real client.
 #[cfg(feature = "plus")]
-fn background_tasks(
-    log: &slog::Logger,
+struct BackgroundTasks {
+    shutdown: bencher_schema::context::CancellationToken,
+    callback_sender: Arc<crate::RecordingSender>,
+    callbacks: bencher_schema::context::Callbacks,
+    commit_titles: bencher_schema::context::CommitTitles,
+}
+
+#[cfg(feature = "plus")]
+impl BackgroundTasks {
+    /// Callbacks on `schedule`, and with the server's GitHub App if it has one, its posts and the
+    /// commit title task.
+    fn spawn(
+        log: &slog::Logger,
+        database: &Database,
+        callback_key: &bencher_callback::CallbackKey,
+        clock: &bencher_json::Clock,
+        github_app: Option<&Arc<bencher_github_client::GitHubApp>>,
+        schedule: bencher_schema::context::CallbackSchedule,
+    ) -> Self {
+        let shutdown = bencher_schema::context::CancellationToken::new();
+        let callback_sender = Arc::new(crate::RecordingSender::default());
+        let github = github_app.zip(bencher_license::Licensor::self_hosted().ok());
+        let callbacks = callbacks(
+            database,
+            callback_key,
+            &callback_sender,
+            &shutdown,
+            clock,
+            github.clone(),
+            schedule,
+        );
+        let commit_titles = commit_titles(log, database, &shutdown, clock, github);
+        Self {
+            shutdown,
+            callback_sender,
+            callbacks,
+            commit_titles,
+        }
+    }
+}
+
+/// The server's GitHub App if it has one, and the licensor that reads whether a GitHub Enterprise
+/// Server may be used. Test builds trust the test license key, which always loads.
+#[cfg(feature = "plus")]
+type TestGitHub<'a> = Option<(
+    &'a Arc<bencher_github_client::GitHubApp>,
+    bencher_license::Licensor,
+)>;
+
+/// Callbacks to the recording sender, and GitHub posts if the server has the app, on `schedule`.
+#[cfg(feature = "plus")]
+fn callbacks(
     database: &Database,
     callback_key: &bencher_callback::CallbackKey,
     callback_sender: &Arc<crate::RecordingSender>,
     shutdown: &bencher_schema::context::CancellationToken,
     clock: &bencher_json::Clock,
-    github_app: Option<&Arc<bencher_github_client::GitHubApp>>,
-) -> (
-    bencher_schema::context::Callbacks,
-    bencher_schema::context::CommitTitles,
-) {
-    // Test builds trust the test license key, which always loads.
-    let github = github_app.zip(bencher_license::Licensor::self_hosted().ok());
-    let callbacks = bencher_schema::context::Callbacks::new_with_github_posts(
+    github: TestGitHub<'_>,
+    schedule: bencher_schema::context::CallbackSchedule,
+) -> bencher_schema::context::Callbacks {
+    bencher_schema::context::Callbacks::new_with_settings(
         Arc::clone(&database.connection),
         database.auth_pool.clone(),
         callback_key.clone(),
         callback_sender.clone(),
         shutdown.clone(),
         clock.clone(),
-        github
-            .clone()
-            .map(|(app, licensor)| bencher_schema::context::GitHubPosts {
+        bencher_schema::context::CallbackSettings {
+            github: github.map(|(app, licensor)| bencher_schema::context::GitHubPosts {
                 app: Arc::clone(app),
                 console_url: bencher_json::BENCHER_URL.clone(),
                 licensor,
             }),
-    );
-    let commit_titles = github.map_or_else(
+            schedule,
+        },
+    )
+}
+
+/// The commit title task, if the server has the GitHub App.
+#[cfg(feature = "plus")]
+fn commit_titles(
+    log: &slog::Logger,
+    database: &Database,
+    shutdown: &bencher_schema::context::CancellationToken,
+    clock: &bencher_json::Clock,
+    github: TestGitHub<'_>,
+) -> bencher_schema::context::CommitTitles {
+    github.map_or_else(
         bencher_schema::context::CommitTitles::none,
         |(app, licensor)| {
             bencher_schema::context::CommitTitles::spawn(
@@ -855,8 +920,7 @@ fn background_tasks(
                 licensor,
             )
         },
-    );
-    (callbacks, commit_titles)
+    )
 }
 
 /// The settings of a test server, each left at the plain test server's default when unset.
@@ -882,6 +946,9 @@ pub struct TestServerOptions {
     pub http_options: bool,
     /// With which the server is Bencher Cloud.
     pub cloud: Option<TestCloud>,
+    /// How callbacks and GitHub posts wait between attempts and between sends. Unset, the
+    /// production schedule in milliseconds.
+    pub callback_schedule: Option<bencher_schema::context::CallbackSchedule>,
 }
 
 /// Bencher Cloud's biller, and the licensor that signs its licenses.

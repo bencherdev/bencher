@@ -22,7 +22,7 @@ use tokio::time::Instant;
 
 use super::{
     super::Kind, Claim, Delivery, MAX_ATTEMPTS, NoToken, NoTokenCause, Stage, Unprepared, Verdict,
-    answered, millis, response_status, verdict, wait_before,
+    answered, millis, response_status, verdict,
 };
 use crate::{
     model::{
@@ -92,7 +92,7 @@ impl Poster<'_> {
             if last {
                 return None;
             }
-            if let Some(wait) = wait_before(unread + 1)
+            if let Some(wait) = self.0.schedule.wait_before(unread + 1)
                 && self
                     .0
                     .shutdown
@@ -296,7 +296,7 @@ impl Poster<'_> {
                 .await;
                 return;
             }
-            if let Some(wait) = wait_before(number)
+            if let Some(wait) = self.0.schedule.wait_before(number)
                 && self
                     .0
                     .shutdown
