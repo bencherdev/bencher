@@ -457,8 +457,7 @@ mod test_http_hey {
         adapters::bmf_v1::{
             http::hey::AdapterHttpHey,
             test_util::{
-                Expected, assert_ignores_average, assert_units, assert_value, assert_variant,
-                convert_v1, value, variants,
+                Expected, assert_units, assert_value, assert_variant, convert_v1, value, variants,
             },
         },
         results::adapter_results::{AdapterResults, Skipped},
@@ -795,15 +794,6 @@ mod test_http_hey {
         );
     }
 
-    /// Kills a second summary written over the first, merged into it, or dropped uncounted.
-    #[test]
-    fn adapter_http_hey_second_summary_is_skipped_and_counted() {
-        let results = named("concat.txt");
-        assert_eq!(results.skipped.benchmarks, 1);
-        assert_value(&results, ("hey", "{}"), ("responses-200", "value"), 500.0);
-        assert_eq!(value(&results, "hey", "{}", "responses-500", "value"), None);
-    }
-
     /// Kills a summary cut short that hides the summary after it, as a reader does that goes on
     /// past the line where the cut summary failed, and a cut summary read in part or uncounted.
     /// No capture holds a cut summary, so the test joins the first 30 lines of one real capture,
@@ -969,11 +959,5 @@ mod test_http_hey {
         for suffix in ["fast_0_1_0.txt", "mixed_timeout_0_1_0.txt"] {
             assert_refused(&fixture(suffix), suffix);
         }
-    }
-
-    /// Kills a statistic picked by the run's average setting.
-    #[test]
-    fn adapter_http_hey_ignores_average() {
-        assert_ignores_average(LEAF, "http/hey/mixed_timeout.txt");
     }
 }

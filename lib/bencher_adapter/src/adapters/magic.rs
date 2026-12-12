@@ -29,7 +29,7 @@ mod test_magic {
 
     use super::AdapterMagic;
     use crate::adapters::{
-        c_sharp::{AdapterCSharp, dot_net::test_c_sharp_dot_net},
+        c_sharp::dot_net::test_c_sharp_dot_net,
         cpp::{catch2::test_cpp_catch2, google::test_cpp_google},
         dart::benchmark_harness::test_dart_benchmark_harness,
         go::bench::test_go_bench,
@@ -44,266 +44,213 @@ mod test_magic {
             iai::test_rust_iai,
         },
         shell::hyperfine::{v1::test_shell_hyperfine_v1, v2::test_shell_hyperfine_v2},
-        test_util::{convert_file_path, opt_convert_file_path},
+        test_util::opt_convert_file_path,
     };
     use crate::{Adaptable as _, AdapterJson, Settings, results::adapter_results::AdapterResults};
 
-    #[test]
-    fn adapter_magic_json_latency() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/json/report_latency.json");
-        test_json::validate_adapter_json_latency(&results);
+    const V0: BmfVersion = BmfVersion::V0;
+    const V1: BmfVersion = BmfVersion::V1;
+
+    /// What `magic` reads from a fixture.
+    enum Read {
+        /// The results that its harness's own test validates.
+        Validated(fn(&AdapterResults)),
+        /// The results the `json` node reads.
+        AsJson,
+        /// Nothing.
+        Refused,
     }
 
-    #[test]
-    fn adapter_magic_json_dhat() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/json/report_dhat.json");
-        test_json::validate_adapter_json_dhat(&results);
-    }
+    /// Each fixture, the version `magic` reads it at, and what it reads.
+    const FIXTURES: [(&str, BmfVersion, Read); 39] = [
+        (
+            "json/report_latency.json",
+            V0,
+            Read::Validated(test_json::validate_adapter_json_latency),
+        ),
+        (
+            "json/report_dhat.json",
+            V0,
+            Read::Validated(test_json::validate_adapter_json_dhat),
+        ),
+        (
+            "json/report_bmf_mixed.json",
+            V0,
+            Read::Validated(test_json_v0::validate_adapter_json_bmf_mixed),
+        ),
+        ("json/report_mixed_versions.json", V0, Read::Refused),
+        ("json/report_v1_canonical.json", V0, Read::Refused),
+        (
+            "json/report_v1_latency.json",
+            V1,
+            Read::Validated(test_json_v1::validate_adapter_json_v1_latency),
+        ),
+        (
+            "json/report_v1_parameters.json",
+            V1,
+            Read::Validated(test_json_v1::validate_adapter_json_v1_parameters),
+        ),
+        (
+            "json/report_v1_named.json",
+            V1,
+            Read::Validated(test_json_v1::validate_adapter_json_v1_named),
+        ),
+        (
+            "json/report_v1_canonical.json",
+            V1,
+            Read::Validated(test_json_v1::validate_adapter_json_v1_canonical),
+        ),
+        ("json/report_v1_latency.json", V1, Read::AsJson),
+        ("json/report_v1_parameters.json", V1, Read::AsJson),
+        ("json/report_v1_named.json", V1, Read::AsJson),
+        ("json/report_v1_canonical.json", V1, Read::AsJson),
+        ("json/report_v1_cap.json", V1, Read::AsJson),
+        ("json/report_v1_cap_permuted.json", V1, Read::AsJson),
+        ("json/report_v1_bad_parameters.json", V1, Read::AsJson),
+        ("json/report_latency.json", V1, Read::Refused),
+        ("json/report_dhat.json", V1, Read::Refused),
+        ("json/report_bmf_mixed.json", V1, Read::Refused),
+        (
+            "c_sharp/dot_net/two.json",
+            V0,
+            Read::Validated(test_c_sharp_dot_net::validate_adapter_c_sharp_dot_net),
+        ),
+        (
+            "cpp/google/two.txt",
+            V0,
+            Read::Validated(test_cpp_google::validate_adapter_cpp_google),
+        ),
+        (
+            "cpp/catch2/four.txt",
+            V0,
+            Read::Validated(test_cpp_catch2::validate_adapter_cpp_catch2),
+        ),
+        (
+            "dart/benchmark_harness/two.txt",
+            V0,
+            Read::Validated(test_dart_benchmark_harness::validate_adapter_dart_benchmark_harness),
+        ),
+        (
+            "go/bench/five.txt",
+            V0,
+            Read::Validated(test_go_bench::validate_adapter_go_bench),
+        ),
+        (
+            "java/jmh/six.json",
+            V0,
+            Read::Validated(test_java_jmh::validate_adapter_java_jmh),
+        ),
+        (
+            "js/benchmark/four.txt",
+            V0,
+            Read::Validated(test_js_benchmark::validate_adapter_js_benchmark),
+        ),
+        (
+            "js/time/four.txt",
+            V0,
+            Read::Validated(test_js_time::validate_adapter_js_time),
+        ),
+        (
+            "js/vitest/four.json",
+            V0,
+            Read::Validated(test_js_vitest::validate_adapter_js_vitest),
+        ),
+        (
+            "python/asv/six.txt",
+            V0,
+            Read::Validated(test_python_asv::validate_adapter_python_asv),
+        ),
+        (
+            "python/pytest/four.json",
+            V0,
+            Read::Validated(test_python_pytest::validate_adapter_python_pytest),
+        ),
+        (
+            "ruby/benchmark/five.txt",
+            V0,
+            Read::Validated(test_ruby_benchmark::validate_adapter_ruby_benchmark),
+        ),
+        (
+            "rust/bench/many.txt",
+            V0,
+            Read::Validated(test_rust_bench::validate_adapter_rust_bench),
+        ),
+        (
+            "rust/criterion/many.txt",
+            V0,
+            Read::Validated(test_rust_criterion::validate_adapter_rust_criterion),
+        ),
+        (
+            "rust/iai/two.txt",
+            V0,
+            Read::Validated(test_rust_iai::validate_adapter_rust_iai),
+        ),
+        (
+            "rust/gungraun/without-optional-metrics.txt",
+            V0,
+            Read::Validated(validate_rust_gungraun_stdout),
+        ),
+        (
+            "rust/gungraun/json_pretty_one_callgrind.txt",
+            V0,
+            Read::Validated(test_rust_gungraun_json::validate_adapter_rust_gungraun_json),
+        ),
+        (
+            "rust/gungraun/json_one_callgrind_diff.txt",
+            V0,
+            Read::Validated(test_rust_gungraun_json::validate_adapter_rust_gungraun_json),
+        ),
+        (
+            "shell/hyperfine/two.json",
+            V0,
+            Read::Validated(test_shell_hyperfine_v1::validate_adapter_shell_hyperfine_v1),
+        ),
+        (
+            "shell/hyperfine/v2_two.json",
+            V0,
+            Read::Validated(test_shell_hyperfine_v2::validate_adapter_shell_hyperfine_v2),
+        ),
+    ];
 
-    #[test]
-    fn adapter_magic_json_bmf_mixed() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/json/report_bmf_mixed.json");
-        test_json_v0::validate_adapter_json_bmf_mixed(&results);
-    }
-
-    /// A v1 fixture through magic at declared version 1.
-    fn convert_magic_v1(suffix: &str) -> AdapterResults {
-        opt_convert_file_path::<AdapterMagic>(
-            &test_json::fixture_path(suffix),
-            test_json::version_settings(BmfVersion::V1),
-        )
-        .unwrap_or_else(|| panic!("expected {suffix} to parse at version 1"))
-    }
-
-    #[test]
-    fn adapter_magic_json_v1_latency() {
-        let results = convert_magic_v1("v1_latency");
-        test_json_v1::validate_adapter_json_v1_latency(&results);
-    }
-
-    #[test]
-    fn adapter_magic_json_v1_parameters() {
-        let results = convert_magic_v1("v1_parameters");
-        test_json_v1::validate_adapter_json_v1_parameters(&results);
-    }
-
-    #[test]
-    fn adapter_magic_json_v1_named() {
-        let results = convert_magic_v1("v1_named");
-        test_json_v1::validate_adapter_json_v1_named(&results);
-    }
-
-    #[test]
-    fn adapter_magic_json_v1_canonical() {
-        let results = convert_magic_v1("v1_canonical");
-        test_json_v1::validate_adapter_json_v1_canonical(&results);
-    }
-
-    /// A payload that mixes the two BMF shapes fails the json node,
-    /// and no other adapter claims it either.
-    #[test]
-    fn adapter_magic_json_mixed_versions_fails() {
-        assert!(
-            opt_convert_file_path::<AdapterMagic>(
-                "./tool_output/json/report_mixed_versions.json",
-                Settings::default()
-            )
-            .is_none(),
-            "expected a mixed version payload to fail magic"
-        );
-    }
-
-    /// Magic reaches the JSON leaves only through the `json` node, so at version 1
-    /// it parses the empty payload as v1 and refuses every v0 JSON fixture.
-    #[test]
-    fn adapter_magic_version_1_parses_json_v1_only() {
-        let settings = test_json::version_settings(BmfVersion::V1);
-        let results = AdapterMagic::parse("{}", settings).unwrap();
-        assert!(results.is_empty());
-        assert_eq!(results.version, BmfVersion::V1);
-
-        for suffix in test_json::V1_FIXTURES {
-            assert_eq!(
-                opt_convert_file_path::<AdapterMagic>(&test_json::fixture_path(suffix), settings),
-                opt_convert_file_path::<AdapterJson>(&test_json::fixture_path(suffix), settings),
-                "{suffix}"
-            );
-        }
-        for suffix in test_json::V0_FIXTURES {
-            assert!(
-                opt_convert_file_path::<AdapterMagic>(&test_json::fixture_path(suffix), settings)
-                    .is_none(),
-                "expected magic to refuse the v0 payload {suffix} at version 1"
-            );
-        }
-    }
-
-    /// A non-JSON payload is a v0 payload, so at version 0 the key moves nothing.
-    #[test]
-    fn adapter_magic_non_json_is_unmoved_at_version_0() {
-        for file_path in [
-            "./tool_output/cpp/google/two.txt",
-            "./tool_output/go/bench/five.txt",
-            "./tool_output/rust/bench/many.txt",
-            "./tool_output/shell/hyperfine/two.json",
-            "./tool_output/shell/hyperfine/v2_two.json",
-            "./tool_output/java/jmh/six.json",
-        ] {
-            let results = opt_convert_file_path::<AdapterMagic>(
-                file_path,
-                test_json::version_settings(BmfVersion::V0),
-            )
-            .unwrap_or_else(|| panic!("expected {file_path} to parse at version 0"));
-            assert_eq!(results.version, BmfVersion::V0, "{file_path}");
-        }
-    }
-
-    /// At version 0 magic refuses a BMF v1 payload: the json node refuses it and no
-    /// other adapter claims it.
-    #[test]
-    fn adapter_magic_version_0_refuses_json_v1() {
-        assert!(
-            opt_convert_file_path::<AdapterMagic>(
-                "./tool_output/json/report_v1_canonical.json",
-                test_json::version_settings(BmfVersion::V0)
-            )
-            .is_none(),
-            "expected magic to refuse a v1 payload at version 0"
-        );
-    }
-
-    #[test]
-    fn adapter_magic_c_sharp_dot_net() {
-        let results = convert_file_path::<AdapterCSharp>("./tool_output/c_sharp/dot_net/two.json");
-        test_c_sharp_dot_net::validate_adapter_c_sharp_dot_net(&results);
-    }
-
-    #[test]
-    fn adapter_magic_cpp_google() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/cpp/google/two.txt");
-        test_cpp_google::validate_adapter_cpp_google(&results);
-    }
-
-    #[test]
-    fn adapter_magic_cpp_catch2() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/cpp/catch2/four.txt");
-        test_cpp_catch2::validate_adapter_cpp_catch2(&results);
-    }
-
-    #[test]
-    fn adapter_magic_dart_benchmark_harness() {
-        let results =
-            convert_file_path::<AdapterMagic>("./tool_output/dart/benchmark_harness/two.txt");
-        test_dart_benchmark_harness::validate_adapter_dart_benchmark_harness(&results);
-    }
-
-    #[test]
-    fn adapter_magic_go_bench() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/go/bench/five.txt");
-        test_go_bench::validate_adapter_go_bench(&results);
-    }
-
-    #[test]
-    fn adapter_magic_java_jmh() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/java/jmh/six.json");
-        test_java_jmh::validate_adapter_java_jmh(&results);
-    }
-
-    #[test]
-    fn adapter_magic_js_benchmark() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/js/benchmark/four.txt");
-        test_js_benchmark::validate_adapter_js_benchmark(&results);
-    }
-
-    #[test]
-    fn adapter_magic_js_time() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/js/time/four.txt");
-        test_js_time::validate_adapter_js_time(&results);
-    }
-
-    #[test]
-    fn adapter_magic_js_vitest() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/js/vitest/four.json");
-        test_js_vitest::validate_adapter_js_vitest(&results);
-    }
-
-    #[test]
-    fn adapter_python_asv() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/python/asv/six.txt");
-        test_python_asv::validate_adapter_python_asv(&results);
-    }
-
-    #[test]
-    fn adapter_python_pytest() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/python/pytest/four.json");
-        test_python_pytest::validate_adapter_python_pytest(&results);
-    }
-
-    #[test]
-    fn adapter_ruby_benchmark() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/ruby/benchmark/five.txt");
-        test_ruby_benchmark::validate_adapter_ruby_benchmark(&results);
-    }
-
-    #[test]
-    fn adapter_magic_rust_bench() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/rust/bench/many.txt");
-        test_rust_bench::validate_adapter_rust_bench(&results);
-    }
-
-    #[test]
-    fn adapter_magic_rust_criterion() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/rust/criterion/many.txt");
-        test_rust_criterion::validate_adapter_rust_criterion(&results);
-    }
-
-    #[test]
-    fn adapter_magic_rust_iai() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/rust/iai/two.txt");
-        test_rust_iai::validate_adapter_rust_iai(&results);
-    }
-
-    #[test]
-    fn adapter_magic_rust_gungraun_stdout() {
-        let results = convert_file_path::<AdapterMagic>(
-            "./tool_output/rust/gungraun/without-optional-metrics.txt",
-        );
-
+    fn validate_rust_gungraun_stdout(results: &AdapterResults) {
         test_rust_gungraun_stdout::validate_adapter_rust_gungraun_stdout(
-            &results,
+            results,
             &test_rust_gungraun_stdout::OptionalMetrics::default(),
         );
     }
 
+    /// Each harness's fixture through `magic` at version 0, and each BMF fixture at its own version
+    /// and the other: a harness's output is read as its harness reads it at version 0, a BMF
+    /// payload only through the `json` node at its own version, and a payload of the other
+    /// version, or one that mixes both, is refused. At version 1 the empty payload is version 1.
+    ///
+    /// Kills: a `magic` that skips a harness or the `json` node, reads a harness's output with
+    /// another, records another version, or claims a payload the `json` node refuses.
     #[test]
-    fn adapter_magic_rust_gungraun_json() {
-        {
-            let results = convert_file_path::<AdapterMagic>(
-                "./tool_output/rust/gungraun/json_pretty_one_callgrind.txt",
-            );
-
-            test_rust_gungraun_json::validate_adapter_rust_gungraun_json(&results);
+    fn adapter_magic_reads_each_harness() {
+        for (fixture, bmf_version, read) in FIXTURES {
+            let file_path = format!("./tool_output/{fixture}");
+            let settings = Settings::new(None, bmf_version);
+            let results = opt_convert_file_path::<AdapterMagic>(&file_path, settings);
+            match read {
+                Read::Validated(validate) => {
+                    let results = results.unwrap_or_else(|| {
+                        panic!("expected magic to read {fixture} at version {bmf_version}")
+                    });
+                    assert_eq!(results.version, bmf_version, "{fixture}");
+                    validate(&results);
+                },
+                Read::AsJson => assert_eq!(
+                    results,
+                    opt_convert_file_path::<AdapterJson>(&file_path, settings),
+                    "{fixture}"
+                ),
+                Read::Refused => assert_eq!(results, None, "{fixture} at version {bmf_version}"),
+            }
         }
 
-        {
-            let results = convert_file_path::<AdapterMagic>(
-                "./tool_output/rust/gungraun/json_one_callgrind_diff.txt",
-            );
-
-            test_rust_gungraun_json::validate_adapter_rust_gungraun_json(&results);
-        }
-    }
-
-    #[test]
-    fn adapter_magic_shell_hyperfine_v1() {
-        let results = convert_file_path::<AdapterMagic>("./tool_output/shell/hyperfine/two.json");
-        test_shell_hyperfine_v1::validate_adapter_shell_hyperfine_v1(&results);
-    }
-
-    #[test]
-    fn adapter_magic_shell_hyperfine_v2() {
-        let results =
-            convert_file_path::<AdapterMagic>("./tool_output/shell/hyperfine/v2_two.json");
-        test_shell_hyperfine_v2::validate_adapter_shell_hyperfine_v2(&results);
+        let results = AdapterMagic::parse("{}", Settings::new(None, V1)).unwrap();
+        assert!(results.is_empty());
+        assert_eq!(results.version, V1);
     }
 }

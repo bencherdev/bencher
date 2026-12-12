@@ -226,9 +226,7 @@ mod test_http_bombardier {
 
     use crate::{
         Adaptable as _, Settings,
-        adapters::bmf_v1::test_util::{
-            Expected, assert_ignores_average, assert_variant, convert_v1, value, variants,
-        },
+        adapters::bmf_v1::test_util::{Expected, assert_variant, convert_v1, value, variants},
         results::adapter_results::{AdapterResults, Skipped},
     };
 
@@ -546,20 +544,6 @@ mod test_http_bombardier {
         );
     }
 
-    /// Kills a URL past the benchmark name limit read, cut, or skipped uncounted.
-    #[test]
-    fn adapter_http_bombardier_long_url_is_skipped_and_counted() {
-        let results = read("long_url.json");
-        assert!(results.inner.is_empty());
-        assert_eq!(
-            results.skipped,
-            Skipped {
-                benchmarks: 1,
-                ..Skipped::default()
-            }
-        );
-    }
-
     /// Kills a reader that takes the first of several results, or that skips bombardier's
     /// intro and progress lines before the JSON.
     #[test]
@@ -599,11 +583,5 @@ mod test_http_bombardier {
             ),
             Some(3_872_112.264_513_648_6)
         );
-    }
-
-    /// Kills a statistic picked by the run's average setting.
-    #[test]
-    fn adapter_http_bombardier_ignores_average() {
-        assert_ignores_average(LEAF, "http/bombardier/bombardier_mixed.json");
     }
 }

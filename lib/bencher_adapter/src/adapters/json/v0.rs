@@ -48,6 +48,15 @@ fn from_wire(results: JsonV0Results) -> AdapterResults {
 
 #[cfg(test)]
 pub(crate) mod test_json_v0 {
+    use hegel::TestCase;
+
+    use crate::adapters::{
+        bmf_v1::{
+            generated,
+            test_util::{assert_variant, variants},
+        },
+        json::v1::AdapterJsonV1,
+    };
     use bencher_json::{BenchmarkNameId, MetricName};
     use ordered_float::OrderedFloat;
     use pretty_assertions::assert_eq;
@@ -206,5 +215,23 @@ pub(crate) mod test_json_v0 {
         let results = AdapterJsonV0::parse("{}", Settings::default()).unwrap();
         assert!(results.is_empty());
         assert_eq!(results.version, BmfVersion::V0);
+    }
+
+    /// Kills a leaf that drops a benchmark, a measure, or a bound, renames a metric, or rounds a
+    /// value: a BMF version 0 payload reads back as each benchmark's measures, each its value and
+    /// the bounds it has, and the version 1 leaf refuses it.
+    #[hegel::test]
+    fn property_bmf_v0_round_trips(tc: TestCase) {
+        let (payload, expected) = generated::bmf_v0(&tc);
+        let results = AdapterJsonV0::parse(&payload, Settings::default()).expect("a v0 payload");
+        assert_eq!(
+            (results.version, results.resolved_adapter),
+            (BmfVersion::V0, None)
+        );
+        assert_eq!(variants(&results), expected.len());
+        for (benchmark, parameters, measures) in &expected {
+            assert_variant(&results, benchmark, parameters, measures);
+        }
+        assert_eq!(AdapterJsonV1::parse(&payload, Settings::default()), None);
     }
 }

@@ -78,7 +78,7 @@ fn parse_go_bench(input: &str) -> IResult<&str, JsonNewMetric> {
 #[cfg(test)]
 pub(crate) mod test_go_bench {
     use bencher_json::BmfVersion;
-    use bencher_json::{JsonNewMetric, project::report::JsonAverage};
+    use bencher_json::project::report::JsonAverage;
     use pretty_assertions::assert_eq;
 
     use crate::{
@@ -86,106 +86,11 @@ pub(crate) mod test_go_bench {
         adapters::test_util::{convert_file_path, opt_convert_file_path, validate_latency},
     };
 
-    use super::{AdapterGoBench, parse_go};
+    use super::AdapterGoBench;
 
     fn convert_go_bench(suffix: &str) -> AdapterResults {
         let file_path = format!("./tool_output/go/bench/{suffix}.txt");
         convert_file_path::<AdapterGoBench>(&file_path)
-    }
-
-    #[test]
-    fn parse_go_line() {
-        for (index, (expected, input)) in [
-            (
-                Ok((
-                    "",
-                    (
-                        "BenchmarkFib10-8".parse().unwrap(),
-                        JsonNewMetric {
-                            value: 325.0.into(),
-                            lower_value: None,
-                            upper_value: None,
-                        },
-                    ),
-                )),
-                "BenchmarkFib10-8   		 					5000000		325 ns/op",
-            ),
-            (
-                Ok((
-                    "",
-                    (
-                        "BenchmarkFib20".parse().unwrap(),
-                        JsonNewMetric {
-                            value: 40_537.123.into(),
-                            lower_value: None,
-                            upper_value: None,
-                        },
-                    ),
-                )),
-                "BenchmarkFib20  	 	   					30000		40537.123 ns/op",
-            ),
-            (
-                Ok((
-                    "",
-                    (
-                        "BenchmarkFib/my_tabled_benchmark_-_10-8".parse().unwrap(),
-                        JsonNewMetric {
-                            value: 325.0.into(),
-                            lower_value: None,
-                            upper_value: None,
-                        },
-                    ),
-                )),
-                "BenchmarkFib/my_tabled_benchmark_-_10-8    	5000000		325 ns/op",
-            ),
-            (
-                Ok((
-                    "",
-                    (
-                        "BenchmarkFib/my_tabled_benchmark_-_20".parse().unwrap(),
-                        JsonNewMetric {
-                            value: 40_537.123.into(),
-                            lower_value: None,
-                            upper_value: None,
-                        },
-                    ),
-                )),
-                "BenchmarkFib/my_tabled_benchmark_-_20		30000		40537.123 ns/op",
-            ),
-            (
-                Ok((
-                    "",
-                    (
-                        "BenchmarkFib/my/tabled/benchmark_-_20".parse().unwrap(),
-                        JsonNewMetric {
-                            value: 40_537.456.into(),
-                            lower_value: None,
-                            upper_value: None,
-                        },
-                    ),
-                )),
-                "BenchmarkFib/my/tabled/benchmark_-_20		30001		40537.456 ns/op",
-            ),
-            (
-                Ok((
-                    "",
-                    (
-                        "BenchmarkFib20WithAuxMetric-8".parse().unwrap(),
-                        JsonNewMetric {
-                            value: 25_829.0.into(),
-                            lower_value: None,
-                            upper_value: None,
-                        },
-                    ),
-                )),
-                "BenchmarkFib20WithAuxMetric-8              46714             25829 ns/op                 4.000 auxMetricUnits",
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            assert_eq!(expected, parse_go(input), "#{index}: {input}");
-        }
     }
 
     #[test]

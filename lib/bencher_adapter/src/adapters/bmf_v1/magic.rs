@@ -108,13 +108,19 @@ impl Adaptable for AdapterMagicV1 {
 mod test_magic_v1 {
     use std::{
         ffi::OsStr,
+        num::NonZero,
         path::{Path, PathBuf},
+        sync::{Mutex, OnceLock},
     };
 
     use bencher_json::{BmfVersion, project::report::Adapter};
+    use hegel::{TestCase, generators as gs};
     use pretty_assertions::assert_eq;
 
-    use crate::{Adaptable as _, Settings};
+    use crate::{
+        Adaptable as _, Settings, adapters::bmf_v1::generated,
+        results::adapter_results::AdapterResults,
+    };
 
     const FIXTURES: &str = "./tool_output";
 
@@ -444,7 +450,6 @@ mod test_magic_v1 {
     /// libtest or criterion before Divan.
     #[test]
     fn magic_v1_every_fixture_is_claimed_by_its_owner_alone() {
-        let settings = Settings::new(None, BmfVersion::V1);
         let mut fixtures = fixtures(Path::new(FIXTURES));
         fixtures.sort();
         for exception in EXCEPTIONS
@@ -457,35 +462,142 @@ mod test_magic_v1 {
                 "no fixture {exception}"
             );
         }
-        for (fixture, path) in &fixtures {
-            let input = std::fs::read_to_string(path)
-                .unwrap_or_else(|e| panic!("Failed to read {fixture}: {e}"));
-            let owner = owner(fixture);
-            let claimants: Vec<Adapter> = LEAVES
-                .into_iter()
-                .filter(|leaf| leaf.convert(&input, settings).is_some())
-                .collect();
-            let expected: Vec<Adapter> = LEAVES
-                .into_iter()
-                .filter(|leaf| {
-                    owner == Some(*leaf) || LATER_CLAIMANTS.contains(&(fixture.as_str(), *leaf))
-                })
-                .collect();
-            assert_eq!(claimants, expected, "{fixture}");
-            let read = owner.and_then(|owner| owner.convert(&input, settings));
-            if let Some(results) = &read {
-                assert_eq!(
-                    (results.resolved_adapter, results.version),
-                    (owner, BmfVersion::V1),
-                    "{fixture}"
-                );
+        // The fixtures are independent, so they are checked on every core, and each one that
+        // fails is named in one assertion.
+        let workers = std::thread::available_parallelism().map_or(1, NonZero::get);
+        let failed = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for chunk in fixtures.chunks(fixtures.len().div_ceil(workers)) {
+                let failed = &failed;
+                scope.spawn(move || {
+                    for (fixture, path) in chunk {
+                        let check = std::panic::catch_unwind(|| {
+                            assert_claimed_by_its_owner_alone(fixture, path);
+                        });
+                        if check.is_err() {
+                            failed
+                                .lock()
+                                .expect("Failed to lock the failures")
+                                .push(fixture.as_str());
+                        }
+                    }
+                });
             }
+        });
+        let mut failed = failed.into_inner().expect("Failed to read the failures");
+        failed.sort_unstable();
+        assert!(failed.is_empty(), "failed fixtures: {failed:?}");
+    }
+
+    /// The fixture is claimed by its own leaf alone, but for the later claimants listed, and
+    /// `magic` reads it exactly as that leaf.
+    fn assert_claimed_by_its_owner_alone(fixture: &str, path: &Path) {
+        let settings = Settings::new(None, BmfVersion::V1);
+        let input = std::fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("Failed to read {fixture}: {e}"));
+        let owner = owner(fixture);
+        let reads: Vec<(Adapter, Option<AdapterResults>)> = LEAVES
+            .into_iter()
+            .map(|leaf| (leaf, leaf.convert(&input, settings)))
+            .collect();
+        let claimants: Vec<Adapter> = reads
+            .iter()
+            .filter(|(_, read)| read.is_some())
+            .map(|(leaf, _)| *leaf)
+            .collect();
+        let expected: Vec<Adapter> = LEAVES
+            .into_iter()
+            .filter(|leaf| owner == Some(*leaf) || LATER_CLAIMANTS.contains(&(fixture, *leaf)))
+            .collect();
+        assert_eq!(claimants, expected, "{fixture}");
+        let read = owner.and_then(|owner| {
+            reads
+                .into_iter()
+                .find_map(|(leaf, read)| (leaf == owner).then_some(read))
+                .unwrap_or_else(|| panic!("{owner} is no leaf"))
+        });
+        if let Some(results) = &read {
             assert_eq!(
-                Adapter::Magic.convert(&input, settings),
-                read,
-                "magic {fixture}"
+                (results.resolved_adapter, results.version),
+                (owner, BmfVersion::V1),
+                "{fixture}"
             );
         }
+        assert_eq!(
+            Adapter::Magic.convert(&input, settings),
+            read,
+            "magic {fixture}"
+        );
+    }
+
+    /// Kills a leaf that claims another harness's output or refuses its own, and a `magic` that
+    /// reads it with another leaf: output drawn of each harness is claimed by its own leaf alone,
+    /// which reads it as the harness wrote it, and `magic` reads it as that leaf.
+    #[hegel::test]
+    fn property_magic_v1_generated_output_is_claimed_by_its_leaf_alone(tc: TestCase) {
+        let settings = Settings::new(None, BmfVersion::V1);
+        for output in generated::outputs(&tc) {
+            let claimants: Vec<Adapter> = LEAVES
+                .into_iter()
+                .filter(|leaf| leaf.convert(&output.text, settings).is_some())
+                .collect();
+            assert_eq!(claimants, [output.leaf], "{}", output.text);
+            let read = output.leaf.convert(&output.text, settings);
+            assert_eq!(Adapter::Magic.convert(&output.text, settings), read);
+            output.assert_read(read);
+        }
+    }
+
+    /// Kills a leaf that panics, and a `magic` that records a version other than the one it read
+    /// at, on text no harness wrote, or on a fixture cut short, with a line deleted or written
+    /// twice, or with text written into it.
+    #[hegel::test]
+    fn property_magic_reads_any_text(tc: TestCase) {
+        let text = if tc.draw(gs::booleans()) {
+            tc.draw(gs::text().max_size(256))
+        } else {
+            let fixtures = all_fixtures();
+            let path = tc.draw(gs::sampled_from(fixtures));
+            let fixture = std::fs::read_to_string(path).expect("Failed to read a fixture");
+            edited(&tc, &fixture)
+        };
+        for bmf_version in [BmfVersion::V0, BmfVersion::V1] {
+            let settings = Settings::new(None, bmf_version);
+            if let Some(results) = Adapter::Magic.convert(&text, settings) {
+                assert_eq!(results.version, bmf_version);
+            }
+        }
+        for leaf in LEAVES {
+            leaf.convert(&text, Settings::new(None, BmfVersion::V1));
+        }
+    }
+
+    /// The fixture cut at a character, with a line deleted or written twice, or with text written
+    /// in at a character.
+    fn edited(tc: &TestCase, fixture: &str) -> String {
+        let mut at = tc.draw(gs::integers::<usize>().max_value(fixture.len()));
+        while !fixture.is_char_boundary(at) {
+            at -= 1;
+        }
+        let (before, after) = fixture.split_at(at);
+        let line_end = after.find('\n').map_or(after.len(), |end| end + 1);
+        let (line, rest) = after.split_at(line_end);
+        match tc.draw(gs::integers::<u8>().max_value(3)) {
+            0 => before.to_owned(),
+            1 => [before, rest].concat(),
+            2 => [before, line, line, rest].concat(),
+            _ => [before, &tc.draw(gs::text().max_size(16)), after].concat(),
+        }
+    }
+
+    /// Every fixture's path, found once.
+    fn all_fixtures() -> &'static [PathBuf] {
+        static FIXTURE_PATHS: OnceLock<Vec<PathBuf>> = OnceLock::new();
+        FIXTURE_PATHS.get_or_init(|| {
+            let mut fixtures = fixtures(Path::new(FIXTURES));
+            fixtures.sort();
+            fixtures.into_iter().map(|(_, path)| path).collect()
+        })
     }
 
     /// criterion's `--output-format bencher` prints libtest's lines, which the libtest node reads

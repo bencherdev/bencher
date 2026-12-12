@@ -236,8 +236,8 @@ mod test_http_k6_json_summary {
     use crate::{
         Adaptable as _, Settings,
         adapters::bmf_v1::test_util::{
-            Expected, assert_ignores_average, assert_units, assert_value, assert_variant,
-            convert_edited_v1, convert_v1, value, variants,
+            Expected, assert_units, assert_value, assert_variant, convert_edited_v1, convert_v1,
+            value, variants,
         },
         results::adapter_results::{AdapterResults, Skipped},
     };
@@ -769,14 +769,6 @@ mod test_http_k6_json_summary {
                 f64::to_bits(expected),
                 "{measure} {metric}"
             );
-        }
-    }
-
-    /// Kills a leaf that reads the average setting.
-    #[test]
-    fn adapter_http_k6_json_summary_ignores_average() {
-        for suffix in ["export_summary.json", "data_summary.json"] {
-            assert_ignores_average(LEAF, &format!("http/k6/{suffix}"));
         }
     }
 

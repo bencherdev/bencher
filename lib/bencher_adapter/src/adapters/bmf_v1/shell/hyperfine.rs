@@ -294,6 +294,12 @@ fn measure_of(metric: &str) -> Option<(MeasureNameId, f64)> {
 
 #[cfg(test)]
 mod test_shell_hyperfine_v1 {
+    use hegel::TestCase;
+
+    use crate::{
+        Adaptable as _, Settings,
+        adapters::bmf_v1::{generated, shell::hyperfine::AdapterShellHyperfineV1},
+    };
     use bencher_json::{
         MAX_PARAMETER_KEYS,
         project::{
@@ -816,5 +822,22 @@ mod test_shell_hyperfine_v1 {
                 .to_string();
             assert_ignores_average(Adapter::ShellHyperfine, &suffix);
         }
+    }
+
+    /// Kills a node that tries only one export, and a leaf that drops a command or a metric,
+    /// misreads its unit, or swaps statistics: each command of a hyperfine 2 export reads back as
+    /// the summary of each metric, and of a hyperfine 1 export as its wall clock statistics and
+    /// its user and system time, in nanoseconds.
+    #[hegel::test]
+    fn property_hyperfine_json_round_trips(tc: TestCase) {
+        let output = if tc.draw(hegel::generators::booleans()) {
+            generated::hyperfine_2(&tc)
+        } else {
+            generated::hyperfine_1(&tc)
+        };
+        output.assert_read(AdapterShellHyperfineV1::parse(
+            &output.text,
+            Settings::new(None, bencher_json::BmfVersion::V1),
+        ));
     }
 }

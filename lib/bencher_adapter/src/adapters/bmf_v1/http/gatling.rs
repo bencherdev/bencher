@@ -553,7 +553,7 @@ mod test_http_gatling {
         Adaptable as _, Settings,
         adapters::bmf_v1::{
             http::gatling::AdapterHttpGatling,
-            test_util::{Expected, assert_ignores_average, assert_variant, convert_v1, value},
+            test_util::{Expected, assert_variant, convert_v1, value},
         },
         results::adapter_results::{AdapterResults, Skipped},
     };
@@ -1247,11 +1247,5 @@ mod test_http_gatling {
             .skip_while(|line| line.is_empty())
             .collect::<Vec<_>>()
             .join("\n")
-    }
-
-    /// Kills a statistic picked by the run's average setting.
-    #[test]
-    fn adapter_http_gatling_ignores_average() {
-        assert_ignores_average(LEAF, "http/gatling/maven_spread.txt");
     }
 }
