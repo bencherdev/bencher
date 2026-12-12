@@ -32,6 +32,33 @@ impl MetricsLimits {
         }
     }
 
+    /// Limits at the least and the greatest of `data`, on the sides that are set.
+    pub fn new_zero_spread(
+        log: &Logger,
+        baseline: f64,
+        data: &[f64],
+        lower: bool,
+        upper: bool,
+    ) -> Self {
+        if !lower && !upper {
+            return Self::default();
+        }
+
+        let min = data.iter().copied().fold(f64::INFINITY, f64::min);
+        let max = data.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        // The mean can round past every value, so hold the baseline within them.
+        let baseline = baseline.clamp(min, max);
+        debug!(
+            log,
+            "Zero spread: baseline={baseline}, min={min}, max={max}"
+        );
+        Self {
+            baseline: Some(baseline),
+            lower: lower.then_some(MetricsLimit { value: min }),
+            upper: upper.then_some(MetricsLimit { value: max }),
+        }
+    }
+
     pub fn new_percentage(
         log: &Logger,
         mean: f64,
