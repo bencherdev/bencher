@@ -71,6 +71,7 @@
 //! | `StateDir::check_root_is_ours`: the root holds `blobs` but is not owned by the runner's user, or is writable by its group or others, or `blobs` or an entry of it is not a real directory owned by that user and closed to its group and others | fails the job, or stops a runner with an image cache at startup, and nothing is chowned or chmodded: anybody could have planted a blob there, and blobs are trusted when read |
 //! | `StateDir::create`: `blobs` appears, not the runner's own, between the check and its creation | the same: it is verified again once created, never taken |
 //! | `RegistryClient::pull`, into a private store: `blobs` or the algorithm directory is not a real directory private to the runner | fails the job before anything is read or written below it |
+//! | `RegistryClient::pull`: the manifest names a digest that is not lowercase `sha256` or `sha512` hex of its length | fails the job before the store is read or written |
 //! | `Up::run`, with an image cache: `StateDir::create` fails | the runner exits, naming the path, rather than failing every Job it claims |
 //! | `PulledImage::pull`, for a Job with a blob store: `StateDir::create` fails | fails the job: the store is written only into a state directory the runner has taken |
 //! | `evict_blob_store`, at a clear probe: there is no `blobs`, or, with no cap, the runner cannot reach it | nothing to evict: a runner with no cap keeps no store, so one it cannot reach is not its own |

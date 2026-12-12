@@ -5,8 +5,10 @@ use std::io::ErrorKind;
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 use std::path::Path;
 
+use bencher_valid::ImageDigest;
 use camino::{Utf8Path, Utf8PathBuf};
 
+use crate::digest::parse_digest;
 use crate::error::OciError;
 
 /// The directory an OCI image layout keeps its blobs in.
@@ -50,50 +52,27 @@ impl BlobStore {
         &self.dir
     }
 
-    /// Where the blob of `digest` lives.
-    ///
-    /// The algorithm must be alphanumeric (plus `+`, `-`, `.`, `_`) per the OCI
-    /// spec and the hex only hexadecimal, so no digest reaches outside the store.
+    /// Where the blob of `digest` lives, for a digest of an algorithm the store
+    /// hashes with.
     pub fn blob_path(&self, digest: &str) -> Result<Utf8PathBuf, OciError> {
-        let (algorithm, hex) = digest
-            .split_once(':')
-            .ok_or_else(|| OciError::PathTraversal(format!("Invalid digest format: {digest}")))?;
+        parse_digest(digest).map(|digest| self.path_of(&digest))
+    }
 
-        // OCI digest algorithm: [a-z][a-z0-9]*([+.-_][a-z][a-z0-9]*)*
-        // We accept alphanumeric plus `+`, `-`, `.`, `_` which covers all valid algorithms.
-        if algorithm.is_empty()
-            || !algorithm.bytes().all(|b| {
-                b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.' || b == b'_'
-            })
-        {
-            return Err(OciError::PathTraversal(format!(
-                "Invalid digest algorithm: {algorithm}"
-            )));
-        }
-
-        if !is_hex(hex) {
-            return Err(OciError::PathTraversal(format!(
-                "Invalid digest hex: {hex}"
-            )));
-        }
-
-        Ok(self.dir.join(algorithm).join(hex))
+    fn path_of(&self, digest: &ImageDigest) -> Utf8PathBuf {
+        self.dir.join(digest.algorithm()).join(digest.hex_hash())
     }
 
     /// Where a pull keeps the blob of `digest`, its algorithm directory made
     /// private when missing.
-    pub(crate) fn writable_path(&self, digest: &str) -> Result<Utf8PathBuf, OciError> {
-        let path = self.blob_path(digest)?;
-        let algorithm = path
-            .parent()
-            .ok_or_else(|| OciError::InvalidLayout(format!("No directory for blob {digest}")))?;
+    pub(crate) fn writable_path(&self, digest: &ImageDigest) -> Result<Utf8PathBuf, OciError> {
+        let algorithm = self.dir.join(digest.algorithm());
         self.check(self.dir.as_std_path())?;
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
-            .create(algorithm)?;
+            .create(&algorithm)?;
         self.check(algorithm.as_std_path())?;
-        Ok(path)
+        Ok(self.path_of(digest))
     }
 
     /// Refuses a store that is not private to its owner at every level, every
@@ -379,6 +358,93 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_a_digest_the_store_can_verify_has_a_blob_path() {
+        // Kills an algorithm check looser than the algorithms the store hashes
+        // with, a hex check that takes uppercase, a character outside hex, or a
+        // length the algorithm never makes, and any blob path but
+        // `<algorithm>/<hex>`.
+        let store = BlobStore::new(Utf8PathBuf::from("/oci/blobs"));
+        let sha256 = "0123456789abcdef".repeat(4);
+        let sha512 = sha256.repeat(2);
+        let short = "a".repeat(63);
+        let long = format!("{sha256}0");
+        let not_hex = format!("{short}g");
+        let upper = sha256.to_uppercase();
+        let upper_sha512 = sha512.to_uppercase();
+        let short_sha512 = "a".repeat(127);
+        let long_sha512 = format!("{sha512}0");
+        let dashed = format!("{}-{}", "a".repeat(31), "a".repeat(32));
+        let spaced = format!(" {short}");
+        let signed = format!("{short}+");
+        let algorithms = [
+            "sha256",
+            "sha512",
+            "sha",
+            "sha-256",
+            "",
+            "SHA256",
+            "sha256+b64",
+            "sha384",
+            "sha256 ",
+            "sha_256",
+            "blob",
+            "sha2560",
+            "sha256\0",
+            "sha256\n",
+            "\u{ff53}ha256",
+        ];
+        let separators = [":", "::", "", ": ", "\0:"];
+        let hexes = [
+            sha256.as_str(),
+            sha512.as_str(),
+            short.as_str(),
+            long.as_str(),
+            not_hex.as_str(),
+            upper.as_str(),
+            short_sha512.as_str(),
+            long_sha512.as_str(),
+            upper_sha512.as_str(),
+            dashed.as_str(),
+            spaced.as_str(),
+            signed.as_str(),
+            "abc",
+            "abcdef",
+            "abcdef0123456789",
+            "xyz123",
+            "zz",
+            "sha256:zz",
+            "-",
+            "+",
+            "",
+            "-abc",
+            "abc-",
+            " abc",
+            "abc\0",
+            "\u{ff10}\u{ff11}",
+        ];
+
+        let mut paths = Vec::new();
+        for algorithm in algorithms {
+            for separator in separators {
+                for hex in hexes {
+                    let digest = format!("{algorithm}{separator}{hex}");
+                    if let Ok(path) = store.blob_path(&digest) {
+                        let below = path.strip_prefix(store.dir()).unwrap();
+                        assert_eq!(below, Utf8Path::new(algorithm).join(hex), "{digest}");
+                        paths.push(digest);
+                    }
+                }
+            }
+        }
+
+        // Only `sha256` and `sha512`, each with lowercase hex of its own length.
+        assert_eq!(
+            paths,
+            [format!("sha256:{sha256}"), format!("sha512:{sha512}")]
+        );
+    }
+
     /// A store private to the test's user, as the runner keeps one.
     fn private_store() -> (tempfile::TempDir, BlobStore) {
         let dir = tempfile::tempdir().unwrap();
@@ -394,9 +460,12 @@ mod tests {
         (dir, store)
     }
 
-    /// A blob of `len` bytes, stamped `stamp` seconds after the epoch.
-    fn put(store: &BlobStore, hex: &str, len: usize, stamp: u64) -> Utf8PathBuf {
-        let path = store.blob_path(&format!("sha256:{hex}")).unwrap();
+    /// A blob of `len` bytes, its hex `byte` over and over, stamped `stamp`
+    /// seconds after the epoch.
+    fn put(store: &BlobStore, byte: &str, len: usize, stamp: u64) -> Utf8PathBuf {
+        let path = store
+            .blob_path(&format!("sha256:{}", byte.repeat(32)))
+            .unwrap();
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, vec![0; len]).unwrap();
         File::options()

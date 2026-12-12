@@ -8,10 +8,11 @@
 use std::fs;
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::digest::DigestHasher;
+use crate::digest::{DigestHasher, parse_digest};
 use crate::error::OciError;
 use crate::oci_arch;
 use crate::store::BlobStore;
+use bencher_valid::ImageDigest;
 use camino::{Utf8Path, Utf8PathBuf};
 
 /// Media types for manifests.
@@ -58,13 +59,13 @@ fn select_platform_manifest(
 /// Resolve the blob path for a given digest under the blobs directory.
 ///
 /// OCI layout stores blobs at `blobs/<algorithm>/<hex>`.
-fn blob_path_for_digest(blobs_base: &Utf8Path, digest: &str) -> Result<Utf8PathBuf, OciError> {
-    let parsed: bencher_valid::ImageDigest = digest
-        .parse()
-        .map_err(|_err| OciError::InvalidReference(digest.to_owned()))?;
-    let dir = blobs_base.join(parsed.algorithm());
+fn blob_path_for_digest(
+    blobs_base: &Utf8Path,
+    digest: &ImageDigest,
+) -> std::io::Result<Utf8PathBuf> {
+    let dir = blobs_base.join(digest.algorithm());
     fs::create_dir_all(&dir)?;
-    Ok(dir.join(parsed.hex_hash()))
+    Ok(dir.join(digest.hex_hash()))
 }
 
 /// OCI registry client for pulling images.
@@ -160,7 +161,7 @@ impl RegistryClient {
         let (manifest_digest, manifest_bytes) = self.pull_manifest(image_ref)?;
 
         // Save manifest blob
-        let manifest_path = blob_path_for_digest(&blobs_base, &manifest_digest)?;
+        let manifest_path = blob_path_for_digest(&blobs_base, &parse_digest(&manifest_digest)?)?;
         fs::write(&manifest_path, &manifest_bytes)?;
 
         // Parse manifest to determine type and extract layers/config
@@ -175,10 +176,11 @@ impl RegistryClient {
         let image_manifest = match &parsed {
             bencher_json::oci::Manifest::OciImageIndex(index) => {
                 let desc = select_platform_manifest(&index.manifests)?;
-                let (_, nested_bytes) = self.pull_manifest_by_digest(image_ref, &desc.digest)?;
+                let nested_digest = parse_digest(&desc.digest)?;
+                let (_, nested_bytes) = self.pull_manifest_by_digest(image_ref, &nested_digest)?;
 
                 // Save nested manifest blob
-                let nested_path = blob_path_for_digest(&blobs_base, &desc.digest)?;
+                let nested_path = blob_path_for_digest(&blobs_base, &nested_digest)?;
                 fs::write(&nested_path, &nested_bytes)?;
 
                 let nested: bencher_json::oci::OciImageManifest =
@@ -189,10 +191,11 @@ impl RegistryClient {
             },
             bencher_json::oci::Manifest::DockerManifestList(list) => {
                 let desc = select_platform_manifest(&list.manifests)?;
-                let (_, nested_bytes) = self.pull_manifest_by_digest(image_ref, &desc.digest)?;
+                let nested_digest = parse_digest(&desc.digest)?;
+                let (_, nested_bytes) = self.pull_manifest_by_digest(image_ref, &nested_digest)?;
 
                 // Save nested manifest blob
-                let nested_path = blob_path_for_digest(&blobs_base, &desc.digest)?;
+                let nested_path = blob_path_for_digest(&blobs_base, &nested_digest)?;
                 fs::write(&nested_path, &nested_bytes)?;
 
                 let nested: bencher_json::oci::OciImageManifest =
@@ -216,9 +219,13 @@ impl RegistryClient {
             },
         };
 
+        // Every digest is parsed before any of them reaches the store.
+        let digests = std::iter::once(&image_manifest.config)
+            .chain(&image_manifest.layers)
+            .map(|blob| parse_digest(&blob.digest))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut pulled = PulledBlobs::default();
-        let blobs = std::iter::once(&image_manifest.config).chain(&image_manifest.layers);
-        for digest in blobs.map(|blob| blob.digest.as_str()) {
+        for digest in &digests {
             let path = store.writable_path(digest)?;
             if path
                 .symlink_metadata()
@@ -285,11 +292,7 @@ impl RegistryClient {
         // Compute digest: use the algorithm from the reference when pulling by digest,
         // otherwise default to SHA-256.
         let algorithm = if image_ref.is_digest() {
-            let parsed: bencher_valid::ImageDigest = image_ref
-                .reference()
-                .parse()
-                .map_err(|_err| OciError::InvalidReference(image_ref.reference().to_owned()))?;
-            parsed.algorithm().to_owned()
+            parse_digest(image_ref.reference())?.algorithm().to_owned()
         } else {
             "sha256".to_owned()
         };
@@ -309,7 +312,7 @@ impl RegistryClient {
     fn pull_manifest_by_digest(
         &self,
         image_ref: &ImageReference,
-        digest: &str,
+        digest: &ImageDigest,
     ) -> Result<(String, Vec<u8>), OciError> {
         let url = self.registry_url(
             image_ref.registry(),
@@ -324,13 +327,10 @@ impl RegistryClient {
             .read_to_vec()
             .map_err(|e| registry_error("Failed to read manifest", &e))?;
 
-        let parsed: bencher_valid::ImageDigest = digest
-            .parse()
-            .map_err(|_err| OciError::InvalidReference(digest.to_owned()))?;
-        let computed_digest = DigestHasher::digest(parsed.algorithm(), &bytes)?;
-        if computed_digest != digest {
+        let computed_digest = DigestHasher::digest(digest.algorithm(), &bytes)?;
+        if computed_digest != digest.as_ref() {
             return Err(OciError::DigestMismatch {
-                expected: digest.to_owned(),
+                expected: digest.to_string(),
                 actual: computed_digest,
             });
         }
@@ -344,7 +344,7 @@ impl RegistryClient {
     fn download_blob(
         &self,
         image_ref: &ImageReference,
-        digest: &str,
+        digest: &ImageDigest,
         path: &Utf8Path,
     ) -> Result<u64, OciError> {
         use std::io::{Read as _, Write as _};
@@ -362,15 +362,11 @@ impl RegistryClient {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.parse::<u64>().ok());
 
-        let parsed: bencher_valid::ImageDigest = digest
-            .parse()
-            .map_err(|_err| OciError::InvalidReference(digest.to_owned()))?;
-
         let dir = path
             .parent()
             .ok_or_else(|| OciError::InvalidLayout(format!("No directory for blob {digest}")))?;
         let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        let mut hasher = DigestHasher::from_algorithm(parsed.algorithm())?;
+        let mut hasher = DigestHasher::from_algorithm(digest.algorithm())?;
         let mut total_bytes: u64 = 0;
         let mut buf = vec![0u8; 64 * 1024];
 
@@ -399,9 +395,9 @@ impl RegistryClient {
         }
 
         let computed = hasher.finalize();
-        if computed != digest {
+        if computed != digest.as_ref() {
             return Err(OciError::DigestMismatch {
-                expected: digest.to_owned(),
+                expected: digest.to_string(),
                 actual: computed,
             });
         }
@@ -809,6 +805,145 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_pull_touches_nothing_for_a_digest_it_refuses() {
+        // Kills a pull that uses a layer's digest before it parses it: a digest
+        // the store cannot hash with never reaches the store.
+        let (_dir, store) = store();
+        let sha384 = format!("{}{}", hex(LAYER), "a".repeat(32));
+
+        for (algorithm, encoded) in [
+            ("SHA256", hex(LAYER)),
+            ("sha256+b64", hex(LAYER)),
+            ("sha384", sha384),
+        ] {
+            let layer = format!("{algorithm}:{encoded}");
+            let registry =
+                FakeRegistry::serving(Duration::ZERO, LayerResponse::Whole, &layer, None);
+
+            let result = pull(&registry, &store);
+
+            assert!(
+                matches!(result, Err(OciError::InvalidReference(_))),
+                "{layer}: {result:?}"
+            );
+            assert_eq!(
+                registry.stop(),
+                Served {
+                    manifests: 1,
+                    configs: 0,
+                    layers: 0,
+                },
+                "{layer}"
+            );
+            assert!(
+                store.dir().symlink_metadata().is_err(),
+                "{layer} made the store"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pull_through_an_index_takes_only_the_manifest_it_names() {
+        // Kills a pull that uses the digest an index or manifest list names
+        // before it parses it, and one that takes the manifest it then fetches
+        // without checking it against that digest.
+        for media_type in [
+            bencher_json::oci::OCI_IMAGE_INDEX_MEDIA_TYPE,
+            "application/vnd.docker.distribution.manifest.list.v2+json",
+        ] {
+            let (_dir, store) = store();
+            let named = Index {
+                media_type,
+                digest: Some(format!("SHA256:{}", hex(LAYER))),
+                tail: b"",
+            };
+            let registry = FakeRegistry::serving(
+                Duration::ZERO,
+                LayerResponse::Whole,
+                &digest(LAYER),
+                Some(named),
+            );
+
+            let result = pull(&registry, &store);
+
+            assert!(
+                matches!(result, Err(OciError::InvalidReference(_))),
+                "{media_type}: {result:?}"
+            );
+            assert_eq!(
+                registry.stop(),
+                Served {
+                    manifests: 1,
+                    configs: 0,
+                    layers: 0,
+                },
+                "{media_type}"
+            );
+            assert!(store.dir().symlink_metadata().is_err(), "{media_type}");
+
+            // Still a manifest, though not the bytes the index names.
+            let altered = Index {
+                media_type,
+                digest: None,
+                tail: b"\n",
+            };
+            let registry = FakeRegistry::serving(
+                Duration::ZERO,
+                LayerResponse::Whole,
+                &digest(LAYER),
+                Some(altered),
+            );
+
+            let result = pull(&registry, &store);
+
+            assert!(
+                matches!(result, Err(OciError::DigestMismatch { .. })),
+                "{media_type}: {result:?}"
+            );
+            assert_eq!(
+                registry.stop(),
+                Served {
+                    manifests: 2,
+                    configs: 0,
+                    layers: 0,
+                },
+                "{media_type}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pull_by_a_sha512_digest_checks_the_manifest_with_sha512() {
+        // Kills hashing a manifest pulled by digest with sha256 whatever the
+        // reference names, which refuses every image pulled by a sha512 digest.
+        let (_dir, store) = store();
+        let registry = FakeRegistry::start(Duration::ZERO, LayerResponse::Whole);
+        let manifest = DigestHasher::digest("sha512", &image_manifest(&digest(LAYER))).unwrap();
+        let image =
+            ImageReference::parse(&format!("{}/bench@{manifest}", registry.image.registry()))
+                .unwrap();
+
+        let pulled = pull_image(&image, &store);
+
+        assert_eq!(
+            registry.stop(),
+            Served {
+                manifests: 1,
+                configs: 1,
+                layers: 1,
+            }
+        );
+        assert_eq!(
+            pulled.unwrap(),
+            PulledBlobs {
+                reused: 0,
+                downloaded: 2,
+                bytes: u64::try_from(CONFIG.len() + LAYER.len()).unwrap(),
+            }
+        );
+    }
+
     const CONFIG: &[u8] = br#"{"architecture":"amd64","os":"linux"}"#;
     const LAYER: &[u8] = b"layer";
 
@@ -828,21 +963,22 @@ mod tests {
     }
 
     /// Pulls the image into a layout of its own, with its blobs in `store`.
+    fn pull(registry: &FakeRegistry, store: &BlobStore) -> Result<PulledBlobs, OciError> {
+        pull_image(&registry.image, store)
+    }
+
+    /// Like [`pull`], for any reference to the registry.
     #[expect(
         clippy::unwrap_in_result,
         reason = "the setup failing fails the test, while the pull's result is the test's"
     )]
-    fn pull(registry: &FakeRegistry, store: &BlobStore) -> Result<PulledBlobs, OciError> {
+    fn pull_image(image: &ImageReference, store: &BlobStore) -> Result<PulledBlobs, OciError> {
         let output = tempfile::tempdir().unwrap();
         RegistryClient::new()
             .unwrap()
             .with_scheme(RegistryScheme::Http)
             .with_timeout(Duration::from_secs(30))
-            .pull(
-                &registry.image,
-                Utf8Path::from_path(output.path()).unwrap(),
-                store,
-            )
+            .pull(image, Utf8Path::from_path(output.path()).unwrap(), store)
     }
 
     /// Every file in the store's `sha256` directory, temporary or not.
@@ -882,23 +1018,38 @@ mod tests {
     impl FakeRegistry {
         /// Answers each request `late`.
         fn start(late: Duration, layer_response: LayerResponse) -> Self {
+            Self::serving(late, layer_response, &digest(LAYER), None)
+        }
+
+        /// Like [`Self::start`], but the manifest names the layer `layer_digest`,
+        /// and with an `index`, the tag is answered with that index instead.
+        fn serving(
+            late: Duration,
+            layer_response: LayerResponse,
+            layer_digest: &str,
+            index: Option<Index>,
+        ) -> Self {
             let config_digest = digest(CONFIG);
-            let layer_digest = digest(LAYER);
-            let manifest = serde_json::to_vec(&serde_json::json!({
-                "schemaVersion": 2,
-                "mediaType": "application/vnd.oci.image.manifest.v1+json",
-                "config": {
-                    "mediaType": "application/vnd.oci.image.config.v1+json",
-                    "digest": config_digest,
-                    "size": CONFIG.len(),
-                },
-                "layers": [{
-                    "mediaType": "application/vnd.oci.image.layer.v1.tar",
-                    "digest": layer_digest,
-                    "size": LAYER.len(),
-                }],
-            }))
-            .unwrap();
+            let layer_digest = layer_digest.to_owned();
+            let mut manifest = image_manifest(&layer_digest);
+            let tagged = index.map(|index| {
+                let named = index
+                    .digest
+                    .unwrap_or_else(|| DigestHasher::digest("sha256", &manifest).unwrap());
+                let tagged = serde_json::to_vec(&serde_json::json!({
+                    "schemaVersion": 2,
+                    "mediaType": index.media_type,
+                    "manifests": [{
+                        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                        "digest": named,
+                        "size": manifest.len(),
+                        "platform": { "architecture": oci_arch(), "os": "linux" },
+                    }],
+                }))
+                .unwrap();
+                manifest.extend_from_slice(index.tail);
+                tagged
+            });
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             listener.set_nonblocking(true).unwrap();
             let image =
@@ -960,7 +1111,10 @@ mod tests {
                         CONFIG.to_vec()
                     } else {
                         served.manifests += 1;
-                        manifest.clone()
+                        match &tagged {
+                            Some(tagged) if path.ends_with("/manifests/v1") => tagged.clone(),
+                            _ => manifest.clone(),
+                        }
                     };
                     let mut response = format!(
                         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -990,6 +1144,34 @@ mod tests {
             drop(release);
             server.join().unwrap()
         }
+    }
+
+    /// An index the fake registry answers the tag with, naming the manifest.
+    struct Index {
+        media_type: &'static str,
+        /// The manifest's digest as the index names it, or its own when none.
+        digest: Option<String>,
+        /// Bytes added to the manifest the registry serves by digest.
+        tail: &'static [u8],
+    }
+
+    /// The manifest of the fake registry's image, its layer `layer_digest`.
+    fn image_manifest(layer_digest: &str) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {
+                "mediaType": "application/vnd.oci.image.config.v1+json",
+                "digest": digest(CONFIG),
+                "size": CONFIG.len(),
+            },
+            "layers": [{
+                "mediaType": "application/vnd.oci.image.layer.v1.tar",
+                "digest": layer_digest,
+                "size": LAYER.len(),
+            }],
+        }))
+        .unwrap()
     }
 
     /// How the fake registry answers for the layer.

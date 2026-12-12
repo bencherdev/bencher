@@ -50,13 +50,19 @@ pub fn unpack_with_store(
     // Get the manifest
     let manifest = get_manifest(image_dir, &index)?;
 
+    // Every layer's digest is parsed before anything is written.
+    let layers = manifest
+        .manifest
+        .layers()
+        .iter()
+        .map(|layer| Ok((layer, store.blob_path(layer.digest().as_ref())?)))
+        .collect::<Result<Vec<_>, OciError>>()?;
+
     // Create target directory
     std::fs::create_dir_all(target_dir)?;
 
     // Extract layers in order
-    for layer in manifest.manifest.layers() {
-        let blob_path = store.blob_path(layer.digest().as_ref())?;
-
+    for (layer, blob_path) in layers {
         let compression = detect_layer_media_type(layer.media_type())?;
 
         extract_layer(&blob_path, target_dir, compression)?;
@@ -69,9 +75,7 @@ pub fn unpack_with_store(
 pub fn verify_digest(blob_path: &Utf8Path, expected_digest: &str) -> Result<(), OciError> {
     use std::io::Read as _;
 
-    let parsed: bencher_valid::ImageDigest = expected_digest
-        .parse()
-        .map_err(|_err| OciError::InvalidReference(expected_digest.to_owned()))?;
+    let parsed = crate::digest::parse_digest(expected_digest)?;
 
     let mut file = std::fs::File::open(blob_path)?;
     let mut hasher = crate::digest::DigestHasher::from_algorithm(parsed.algorithm())?;
@@ -103,6 +107,63 @@ mod tests {
 
     use super::verify_digest;
     use crate::error::OciError;
+
+    #[test]
+    fn an_image_with_a_digest_the_store_cannot_verify_unpacks_nothing() {
+        // Kills an unpack that makes its target, or extracts a layer, before
+        // it refuses a layer digest of an algorithm the store does not hash
+        // with, though the image layout itself takes it.
+        use sha2::{Digest as _, Sha256};
+
+        let dir = tempfile::tempdir().unwrap();
+        let image = Utf8Path::from_path(dir.path()).unwrap().join("image");
+        let blobs = image.join("blobs").join("sha256");
+        std::fs::create_dir_all(&blobs).unwrap();
+        std::fs::write(
+            image.join("oci-layout"),
+            r#"{"imageLayoutVersion":"1.0.0"}"#,
+        )
+        .unwrap();
+        let put = |bytes: &[u8]| {
+            let hex = hex::encode(Sha256::digest(bytes));
+            std::fs::write(blobs.join(&hex), bytes).unwrap();
+            format!("sha256:{hex}")
+        };
+        let config = br#"{"architecture":"amd64","os":"linux"}"#;
+        let layer = "application/vnd.oci.image.layer.v1.tar";
+        let manifest = serde_json::to_vec(&serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {
+                "mediaType": "application/vnd.oci.image.config.v1+json",
+                "digest": put(config),
+                "size": config.len(),
+            },
+            "layers": [
+                {"mediaType": layer, "digest": put(b""), "size": 0},
+                {"mediaType": layer, "digest": format!("sha384:{}", "a".repeat(96)), "size": 0},
+            ],
+        }))
+        .unwrap();
+        let index = serde_json::json!({
+            "schemaVersion": 2,
+            "manifests": [{
+                "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                "digest": put(&manifest),
+                "size": manifest.len(),
+            }],
+        });
+        std::fs::write(image.join("index.json"), index.to_string()).unwrap();
+        let target = Utf8Path::from_path(dir.path()).unwrap().join("rootfs");
+
+        let result = super::unpack(&image, &target);
+
+        assert!(
+            matches!(result, Err(OciError::InvalidReference(_))),
+            "{result:?}"
+        );
+        assert!(!target.exists());
+    }
 
     #[test]
     fn verify_digest_sha256_valid() {
