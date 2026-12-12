@@ -30,7 +30,7 @@ use tokio::sync::Mutex;
 
 const ISSUER: &str = "http://localhost:3000";
 /// How long a connection waits out another's lock, as the server's own connections do.
-const BUSY_TIMEOUT_MS: u32 = 5_000;
+const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Long enough for a request to pass its reads and queue on the API's writer.
 const QUEUE: std::time::Duration = std::time::Duration::from_secs(1);
 /// A second of a runner's poll timeout, so a poll that finds no job ends at once.
@@ -186,6 +186,17 @@ impl TestServer {
         Self::build(None, None, None, None, Some(rate_limiting), None, false).await
     }
 
+    /// Create a new test server whose connections wait out another's lock for only
+    /// `busy_timeout`, so a write behind [`Self::hold_the_write_lock`] fails soon.
+    #[cfg(feature = "plus")]
+    pub async fn new_with_busy_timeout(busy_timeout: std::time::Duration) -> Self {
+        Self::new_with_options(TestServerOptions {
+            busy_timeout: Some(busy_timeout),
+            ..TestServerOptions::default()
+        })
+        .await
+    }
+
     /// Create a new test server that serves `challenge` at `/.well-known/openai-apps-challenge`.
     #[cfg(feature = "plus")]
     pub async fn new_with_openai_apps_challenge(challenge: bencher_json::NonEmpty) -> Self {
@@ -278,6 +289,7 @@ impl TestServer {
             artifact_limits: None,
             poll_tick: None,
             callback_schedule: None,
+            busy_timeout: None,
         })
         .await
     }
@@ -286,8 +298,8 @@ impl TestServer {
     /// The server is built at the call, so a caller's future never holds the options.
     #[cfg(feature = "plus")]
     pub fn new_with_options(options: TestServerOptions) -> std::future::Ready<Self> {
-        let (database, db_path, db_dir) = temp_database();
-        std::future::ready(Self::with_database(options, database, db_path, db_dir))
+        let (db_path, db_dir) = temp_database();
+        std::future::ready(Self::with_database(options, db_path, db_dir))
     }
 
     /// Stop this server and start another on the same database file, with these settings and
@@ -301,17 +313,12 @@ impl TestServer {
             ..
         } = self;
         Self::shut_down(server).await;
-        Self::with_database(options, database_at(&db_path), db_path, db_dir)
+        Self::with_database(options, db_path, db_dir)
     }
 
     #[cfg(feature = "plus")]
     #[expect(clippy::expect_used, reason = "test server setup with fallible init")]
-    fn with_database(
-        options: TestServerOptions,
-        database: Database,
-        db_path: String,
-        db_dir: TempDir,
-    ) -> Self {
+    fn with_database(options: TestServerOptions, db_path: String, db_dir: TempDir) -> Self {
         let TestServerOptions {
             upload_timeout,
             max_body_size,
@@ -335,11 +342,13 @@ impl TestServer {
             artifact_limits,
             poll_tick,
             callback_schedule,
+            busy_timeout,
         } = options;
         // Create logger early so it can be used for OCI storage
         let log = log.unwrap_or_else(stderr_logger);
 
         // Build minimal ApiContext
+        let database = database_at(&db_path, busy_timeout.unwrap_or(BUSY_TIMEOUT));
         let token_key =
             TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY).expect("Invalid secret key");
         let rbac = init_rbac().expect("Failed to init RBAC").into();
@@ -436,7 +445,8 @@ impl TestServer {
     ) -> Self {
         let log = log.unwrap_or_else(stderr_logger);
 
-        let (database, db_path, db_dir) = temp_database();
+        let (db_path, db_dir) = temp_database();
+        let database = database_at(&db_path, BUSY_TIMEOUT);
 
         // Build minimal ApiContext
         let token_key =
@@ -563,9 +573,20 @@ impl TestServer {
     pub fn db_conn(&self) -> DbConnection {
         let mut conn = DbConnection::establish(&self.db_path)
             .expect("Failed to establish database connection");
-        configure(&mut conn).expect("Failed to configure the connection");
+        configure(&mut conn, BUSY_TIMEOUT).expect("Failed to configure the connection");
         bencher_schema::register_migration_functions(&mut conn, Some(&self.token_key))
             .expect("Failed to register the migration functions");
+        conn
+    }
+
+    /// Take the database's write lock on a connection outside the API, as a long writer beside it
+    /// does, once any write of the server's own is done, and hold it until the returned
+    /// connection drops.
+    #[expect(clippy::expect_used, reason = "test helper taking the write lock")]
+    pub fn hold_the_write_lock(&self) -> DbConnection {
+        let mut conn = self.db_conn();
+        conn.batch_execute("BEGIN IMMEDIATE")
+            .expect("Failed to take the write lock");
         conn
     }
 
@@ -1015,6 +1036,9 @@ pub struct TestServerOptions {
     /// How callbacks and GitHub posts wait between attempts and between sends. Unset, the
     /// production schedule in milliseconds.
     pub callback_schedule: Option<bencher_schema::context::CallbackSchedule>,
+    /// How long each of the server's connections waits out another's lock before it fails with
+    /// "database is locked". Unset, 5 seconds.
+    pub busy_timeout: Option<std::time::Duration>,
 }
 
 /// Bencher Cloud's biller, and the licensor that signs its licenses.
@@ -1040,12 +1064,12 @@ struct Routes {
     http_options: bool,
 }
 
-/// A migrated database in a temporary directory of a test server's own, with its path and the
-/// directory that keeps it.
+/// The path of a copy of the template database in a temporary directory of a test server's own, and
+/// the directory that keeps it.
 ///
 /// The file registry sits beside the database, so no two test servers share one.
 #[expect(clippy::expect_used, reason = "test server setup with fallible init")]
-fn temp_database() -> (Database, String, TempDir) {
+fn temp_database() -> (String, TempDir) {
     let db_dir = tempfile::tempdir().expect("Failed to create temp db dir");
     let db_path = db_dir
         .path()
@@ -1054,15 +1078,16 @@ fn temp_database() -> (Database, String, TempDir) {
         .expect("Invalid db path")
         .to_owned();
     test_db::copy_template_to(&db_path).expect("Failed to copy the template database");
-    (database_at(&db_path), db_path, db_dir)
+    (db_path, db_dir)
 }
 
-/// The database in the file at `db_path`, migrated, on new connections.
+/// The database in the file at `db_path`, migrated, on new connections that each wait out another's
+/// lock for `busy_timeout`.
 #[expect(clippy::expect_used, reason = "test server setup with fallible init")]
-fn database_at(db_path: &str) -> Database {
+fn database_at(db_path: &str, busy_timeout: std::time::Duration) -> Database {
     let mut conn =
         DbConnection::establish(db_path).expect("Failed to establish database connection");
-    configure(&mut conn).expect("Failed to configure the connection");
+    configure(&mut conn, busy_timeout).expect("Failed to configure the connection");
     // With the server's key, as the API's startup runs them.
     let token_key =
         TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY).expect("Invalid secret key");
@@ -1070,9 +1095,9 @@ fn database_at(db_path: &str) -> Database {
 
     Database {
         path: PathBuf::from(db_path),
-        busy_timeout: BUSY_TIMEOUT_MS,
-        public_pool: connection_pool(db_path),
-        auth_pool: connection_pool(db_path),
+        busy_timeout: u32::try_from(busy_timeout.as_millis()).expect("Invalid busy timeout"),
+        public_pool: connection_pool(db_path, busy_timeout),
+        auth_pool: connection_pool(db_path, busy_timeout),
         connection: Arc::new(Mutex::new(conn)),
     }
 }
@@ -1082,28 +1107,37 @@ fn code_key() -> CodeKey {
     CodeKey::new(&DEFAULT_SECRET_KEY).expect("Failed to derive the sign-in code key")
 }
 
-/// Configures each pool connection as [`configure`] does.
+/// Configures each pool connection as [`configure`] does with its busy timeout.
 #[derive(Debug)]
-struct Configure;
+struct Configure(std::time::Duration);
 
 impl CustomizeConnection<DbConnection, diesel::r2d2::Error> for Configure {
     fn on_acquire(&self, conn: &mut DbConnection) -> Result<(), diesel::r2d2::Error> {
-        configure(conn).map_err(diesel::r2d2::Error::QueryError)
+        configure(conn, self.0).map_err(diesel::r2d2::Error::QueryError)
     }
 }
 
-/// Waits out a lock instead of failing at once, as the server's own connections do, and skips
-/// fsync, since a test database never outlives a crash.
-fn configure(conn: &mut DbConnection) -> diesel::QueryResult<()> {
-    conn.batch_execute(&format!("PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}"))?;
+/// Waits out a lock for `busy_timeout` instead of failing at once, as the server's own connections
+/// do, and skips fsync, since a test database never outlives a crash.
+fn configure(
+    conn: &mut DbConnection,
+    busy_timeout: std::time::Duration,
+) -> diesel::QueryResult<()> {
+    conn.batch_execute(&format!(
+        "PRAGMA busy_timeout = {}",
+        busy_timeout.as_millis()
+    ))?;
     test_db::no_sync(conn)
 }
 
 #[expect(clippy::expect_used, reason = "test server setup with fallible init")]
-fn connection_pool(db_path: &str) -> Pool<ConnectionManager<DbConnection>> {
+fn connection_pool(
+    db_path: &str,
+    busy_timeout: std::time::Duration,
+) -> Pool<ConnectionManager<DbConnection>> {
     Pool::builder()
         .max_size(2)
-        .connection_customizer(Box::new(Configure))
+        .connection_customizer(Box::new(Configure(busy_timeout)))
         .build(ConnectionManager::<DbConnection>::new(db_path))
         .expect("Failed to create a connection pool")
 }
