@@ -1671,3 +1671,168 @@ async fn plot_parameters_match_all_is_absent() {
         assert!(cleared.parameters.is_none());
     }
 }
+
+// Each endpoint that changes a project's resources, or reads its keys, asks for more than view
+// permission: a project Viewer is refused with 403 on a public project, before the endpoint looks
+// for the resources it names. The project itself, its GitHub repository, and the console's
+// updates of many alerts or changepoints have their own tests.
+#[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one row per endpoint")]
+async fn a_viewer_is_refused_every_change() {
+    let server = TestServer::new().await;
+    let owner = server
+        .signup("Owner", "viewerrefusedowner@example.com")
+        .await;
+    let org = server.create_org(&owner, "Viewer Refused Org").await;
+    let project = server
+        .create_project(&owner, &org, "Viewer Refused Project")
+        .await;
+    let viewer = server
+        .signup("Viewer", "viewerrefusedviewer@example.com")
+        .await;
+    grant_project_role(&server, &viewer, project.slug.as_ref(), Role::Viewer);
+    let missing = ProjectUuid::new();
+    // The keys take a session (a token is refused before the permission); the rest take the
+    // Viewer's token.
+    let session = server.fresh_session(&viewer);
+
+    let archive = serde_json::json!({ "archived": true });
+    let dismiss = serde_json::json!({ "status": "dismissed" });
+    let remove_model = serde_json::json!({ "test": null });
+    let named = serde_json::json!({ "name": "new" });
+    let measure = serde_json::json!({ "name": "new", "units": "new" });
+    let threshold = serde_json::json!({
+        "branch": "missing",
+        "testbed": "missing",
+        "measure": "missing",
+        "test": "percentage",
+        "upper_boundary": 0.1,
+    });
+    let plot = serde_json::json!({
+        "lower_value": true,
+        "upper_value": true,
+        "lower_boundary": false,
+        "upper_boundary": false,
+        "x_axis": "date_time",
+        "window": 2_592_000,
+        "branches": [],
+        "testbeds": [],
+        "benchmarks": [],
+        "measures": [],
+    });
+    let report = serde_json::json!({
+        "branch": "new",
+        "testbed": "new",
+        "start_time": "2024-01-01T00:00:00Z",
+        "end_time": "2024-01-01T00:00:01Z",
+        "results": ["{}"],
+    });
+    for (method, path, body) in [
+        (http::Method::POST, "branches".to_owned(), Some(&named)),
+        (
+            http::Method::PATCH,
+            "branches/missing".to_owned(),
+            Some(&archive),
+        ),
+        (http::Method::DELETE, "branches/missing".to_owned(), None),
+        (http::Method::POST, "testbeds".to_owned(), Some(&named)),
+        (
+            http::Method::PATCH,
+            "testbeds/missing".to_owned(),
+            Some(&archive),
+        ),
+        (http::Method::DELETE, "testbeds/missing".to_owned(), None),
+        (http::Method::POST, "benchmarks".to_owned(), Some(&named)),
+        (
+            http::Method::PATCH,
+            "benchmarks/missing".to_owned(),
+            Some(&archive),
+        ),
+        (http::Method::DELETE, "benchmarks/missing".to_owned(), None),
+        (
+            http::Method::POST,
+            "benchmarks/missing/variants".to_owned(),
+            Some(&serde_json::json!({ "parameters": { "size": 1 } })),
+        ),
+        (
+            http::Method::PATCH,
+            format!("benchmarks/missing/variants/{missing}"),
+            Some(&archive),
+        ),
+        (
+            http::Method::DELETE,
+            format!("benchmarks/missing/variants/{missing}"),
+            None,
+        ),
+        (http::Method::POST, "measures".to_owned(), Some(&measure)),
+        (
+            http::Method::PATCH,
+            "measures/missing".to_owned(),
+            Some(&archive),
+        ),
+        (http::Method::DELETE, "measures/missing".to_owned(), None),
+        (
+            http::Method::POST,
+            "thresholds".to_owned(),
+            Some(&threshold),
+        ),
+        (
+            http::Method::PUT,
+            format!("thresholds/{missing}"),
+            Some(&remove_model),
+        ),
+        (http::Method::DELETE, format!("thresholds/{missing}"), None),
+        (http::Method::POST, "plots".to_owned(), Some(&plot)),
+        (
+            http::Method::PATCH,
+            format!("plots/{missing}"),
+            Some(&serde_json::json!({ "title": "new" })),
+        ),
+        (http::Method::DELETE, format!("plots/{missing}"), None),
+        (http::Method::POST, "reports".to_owned(), Some(&report)),
+        (http::Method::DELETE, format!("reports/{missing}"), None),
+        (
+            http::Method::PATCH,
+            format!("alerts/{missing}"),
+            Some(&dismiss),
+        ),
+        (http::Method::GET, "keys".to_owned(), None),
+        (http::Method::POST, "keys".to_owned(), Some(&named)),
+        (http::Method::GET, format!("keys/{missing}"), None),
+        (http::Method::PATCH, format!("keys/{missing}"), Some(&named)),
+        (http::Method::DELETE, format!("keys/{missing}"), None),
+        #[cfg(feature = "plus")]
+        (
+            http::Method::PATCH,
+            format!("changepoints/{missing}"),
+            Some(&dismiss),
+        ),
+        // Every endpoint of an artifact upload asks for the same permission in one place.
+        #[cfg(feature = "plus")]
+        (
+            http::Method::POST,
+            format!("reports/{missing}/uploads"),
+            Some(&serde_json::json!({ "iteration": 0, "path": "a.bin", "size": 1 })),
+        ),
+    ] {
+        let mut request = server.client.request(
+            method.clone(),
+            server.api_url(&format!("/v0/projects/{}/{path}", project.slug)),
+        );
+        request = if path.starts_with("keys") {
+            request.headers(session.clone())
+        } else {
+            request.header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&viewer.token),
+            )
+        };
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let resp = request.send().await.expect("Request failed");
+        let status = resp.status();
+        let text = resp.text().await.expect("Failed to read the response");
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {text}");
+    }
+}

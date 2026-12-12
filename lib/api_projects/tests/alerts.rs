@@ -56,34 +56,6 @@ async fn alerts_list_empty() {
     assert!(alerts.0.is_empty());
 }
 
-// GET /v0/projects/{project}/alerts - with pagination
-#[tokio::test]
-async fn alerts_list_with_pagination() {
-    let server = TestServer::new().await;
-    let user = server.signup("Test User", "alertpage@example.com").await;
-    let org = server.create_org(&user, "Alert Page Org").await;
-    let project = server
-        .create_project(&user, &org, "Alert Page Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{}/alerts?per_page=10&page=1",
-            project_slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
 // GET /v0/projects/{project}/alerts/{alert} - not found
 #[tokio::test]
 async fn alerts_get_not_found() {

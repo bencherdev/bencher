@@ -216,7 +216,10 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt as _, symlink};
     use std::time::{Duration, SystemTime};
 
+    use hegel::{Generator as _, TestCase, generators as gs};
+
     use super::*;
+    use crate::digest::tests::algorithms;
 
     #[test]
     fn eviction_removes_the_oldest_stamps_first_down_to_the_cap() {
@@ -442,6 +445,59 @@ mod tests {
         assert_eq!(
             paths,
             [format!("sha256:{sha256}"), format!("sha512:{sha512}")]
+        );
+    }
+
+    /// An algorithm, a colon, and an encoded hash, each either as a digest writes it or of
+    /// characters near those.
+    #[hegel::composite]
+    fn digest_shaped(tc: &TestCase) -> String {
+        let algorithm = tc.draw_named(
+            "algorithm",
+            hegel::one_of!(
+                algorithms().map(str::to_owned),
+                gs::text().alphabet("ahs256AS+-_").max_size(8),
+            ),
+        );
+        let len = tc.draw_named("len", gs::sampled_from(vec![64, 128, 6]));
+        let encoded = |alphabet| gs::text().alphabet(alphabet).min_size(len).max_size(len);
+        let hash = tc.draw_named(
+            "hash",
+            hegel::one_of!(encoded("0123456789abcdef"), encoded("09afAFgz: ")),
+        );
+        format!("{algorithm}:{hash}")
+    }
+
+    // `sha256` with 64 lowercase hex digits, or `sha512` with 128, is a digest, which is written
+    // as it was read and whose blob is at `<algorithm>/<hex>` in the store. Any other string is
+    // no digest and has no blob.
+    #[hegel::test]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}", "0123456789abcdef".repeat(4)))]
+    #[hegel::explicit_test_case(digest = format!("sha512:{}", "0123456789abcdef".repeat(8)))]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}", "0123456789abcdef".repeat(8)))]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}", "0123456789abcdeg".repeat(4)))]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}", "0123456789ABCDEF".repeat(4)))]
+    #[hegel::explicit_test_case(digest = format!(" sha256:{}", "0123456789abcdef".repeat(4)))]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}\n", "0123456789abcdef".repeat(4)))]
+    #[hegel::explicit_test_case(digest = "sha256+b64:abcdef".to_owned())]
+    fn property_a_digest_has_its_blob_at_its_algorithm_and_hex(tc: TestCase) {
+        let digest = tc.draw(hegel::one_of!(digest_shaped(), gs::text()));
+        let store = BlobStore::new(Utf8PathBuf::from("/oci/blobs"));
+        let blob = store.blob_path(&digest);
+        let parsed = parse_digest(&digest);
+        let accepted = digest.split_once(':').filter(|(algorithm, hex)| {
+            matches!((*algorithm, hex.len()), ("sha256", 64) | ("sha512", 128))
+                && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        });
+        let Some((algorithm, hex)) = accepted else {
+            assert!(parsed.is_err(), "{digest:?}: {parsed:?}");
+            assert!(blob.is_err(), "{digest:?}: {blob:?}");
+            return;
+        };
+        assert_eq!(parsed.unwrap().to_string(), digest);
+        assert_eq!(
+            blob.unwrap().as_str(),
+            format!("{}/{algorithm}/{hex}", store.dir())
         );
     }
 

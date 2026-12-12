@@ -46,6 +46,7 @@ thiserror = { workspace = true, optional = true }
 zstd = { workspace = true, optional = true }
 
 [dev-dependencies]
+hegeltest.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
 

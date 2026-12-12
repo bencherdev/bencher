@@ -36,6 +36,9 @@ pub mod testbeds;
 pub mod thresholds;
 pub mod variants;
 
+#[cfg(test)]
+mod test_db;
+
 mod macros;
 
 pub use bencher_schema::model::project::report::DELETE_CHUNK_SIZE;

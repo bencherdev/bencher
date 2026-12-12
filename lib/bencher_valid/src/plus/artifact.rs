@@ -271,9 +271,14 @@ mod db {
 
 #[cfg(test)]
 mod tests {
+    use hegel::{Generator as _, TestCase, generators as gs};
     use pretty_assertions::assert_eq;
 
-    use super::{ArtifactPath, ArtifactSize, is_valid_artifact_digest, is_valid_artifact_path};
+    use super::{ArtifactDigest, ArtifactPath, ArtifactSize, is_valid_artifact_path};
+    use crate::image_digest::{
+        ImageDigest,
+        tests::{broken_digests, digests},
+    };
 
     fn kind(path: &str) -> String {
         path.parse::<ArtifactPath>().unwrap().kind().to_string()
@@ -307,21 +312,31 @@ mod tests {
         assert_eq!(false, is_valid_artifact_path(&"a".repeat(1025)));
     }
 
-    #[test]
-    fn digest() {
-        assert_eq!(
-            true,
-            is_valid_artifact_digest(&format!("sha256:{}", "0a".repeat(32)))
-        );
-        assert_eq!(
-            false,
-            is_valid_artifact_digest(&format!("sha512:{}", "0a".repeat(64)))
-        );
-        assert_eq!(
-            false,
-            is_valid_artifact_digest(&format!("sha256:{}", "0A".repeat(32)))
-        );
-        assert_eq!(false, is_valid_artifact_digest("sha256:0a"));
+    // An artifact's digest is an image's SHA-256 digest, and no other string is one.
+    #[hegel::test]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}", "0a".repeat(32)))]
+    #[hegel::explicit_test_case(digest = format!("sha512:{}", "0a".repeat(64)))]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}", "0A".repeat(32)))]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}", "0g".repeat(32)))]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}0", "0a".repeat(32)))]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}", "0a".repeat(64)))]
+    #[hegel::explicit_test_case(digest = "sha256:0a".to_owned())]
+    fn property_takes_exactly_the_sha256_image_digests(tc: TestCase) {
+        let digest = tc.draw(hegel::one_of!(
+            digests().map(|(digest, _algorithm, _hex)| digest),
+            broken_digests(),
+            gs::text()
+        ));
+        let parsed = digest
+            .parse::<ArtifactDigest>()
+            .ok()
+            .map(|digest| (digest.to_string(), digest.hex().to_owned()));
+        let image = digest
+            .parse::<ImageDigest>()
+            .ok()
+            .filter(|digest| digest.algorithm() == "sha256")
+            .map(|digest| (digest.to_string(), digest.hex_hash().to_owned()));
+        assert_eq!(parsed, image, "{digest}");
     }
 
     #[test]

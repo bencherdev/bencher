@@ -402,17 +402,185 @@ pub(crate) fn build_referrer_descriptor(
 
 #[cfg(test)]
 mod tests {
+    use hegel::{TestCase, generators as gs};
+
     use super::*;
 
-    #[test]
-    fn digest_parsing() {
-        let digest = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-        let parsed: Digest = digest.parse().unwrap();
-        assert_eq!(parsed.algorithm(), "sha256");
-        assert_eq!(
-            parsed.hex_hash(),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    const LOWER_HEX: &str = "0123456789abcdef";
+    const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    /// The bytes of a SHA-256 or SHA-512 hash, with the algorithm's name.
+    #[hegel::composite]
+    fn hashes(tc: &TestCase) -> (&'static str, Vec<u8>) {
+        let (algorithm, len) = tc.draw_named(
+            "algorithm",
+            gs::sampled_from(vec![("sha256", 32), ("sha512", 64)]),
         );
+        let bytes = tc.draw_named(
+            "bytes",
+            gs::vecs(gs::integers::<u8>()).min_size(len).max_size(len),
+        );
+        (algorithm, bytes)
+    }
+
+    /// `hex` with each of its letters in either case.
+    #[hegel::composite]
+    fn any_case(tc: &TestCase, hex: String) -> String {
+        let upper = tc.draw_named(
+            "upper",
+            gs::vecs(gs::booleans())
+                .min_size(hex.len())
+                .max_size(hex.len()),
+        );
+        hex.chars()
+            .zip(upper)
+            .map(|(c, upper)| if upper { c.to_ascii_uppercase() } else { c })
+            .collect()
+    }
+
+    /// A digest of any hash in any case, as is or broken one way: another algorithm, a digit
+    /// short or long, sized for the other algorithm, or one digit swapped for a character that
+    /// is not hex.
+    #[hegel::composite]
+    fn near_digests(tc: &TestCase) -> String {
+        let (algorithm, bytes) = tc.draw_named("hash", hashes());
+        let mut hex = tc.draw_named("hex", any_case(hex::encode(bytes)));
+        let mut algorithm = algorithm.to_owned();
+        match tc.draw_named("way", gs::integers::<u8>().max_value(4)) {
+            0 => {},
+            1 => {
+                algorithm = tc
+                    .draw_named(
+                        "other_algorithm",
+                        gs::sampled_from(vec!["SHA256", "sha384", "md5", "sha256+b64", ""]),
+                    )
+                    .to_owned();
+            },
+            2 => {
+                if tc.draw_named("longer", gs::booleans()) {
+                    hex.push('a');
+                } else {
+                    hex.pop();
+                }
+            },
+            3 => {
+                let at = tc.draw_named("at", gs::integers().max_value(hex.len() - 1));
+                let character =
+                    tc.draw_named("character", gs::sampled_from(vec!['g', 'G', ':', ' ']));
+                hex.replace_range(at..=at, &character.to_string());
+            },
+            _ => {
+                if hex.len() == 64 {
+                    hex = hex.repeat(2);
+                } else {
+                    hex.truncate(64);
+                }
+            },
+        }
+        format!("{algorithm}:{hex}")
+    }
+
+    /// `digest` with the hex after its first `:` in lowercase.
+    fn lowercase_hex(digest: &str) -> String {
+        match digest.split_once(':') {
+            Some((algorithm, hex)) => format!("{algorithm}:{}", hex.to_ascii_lowercase()),
+            None => digest.to_owned(),
+        }
+    }
+
+    #[hegel::test]
+    fn property_round_trips_any_hash_in_either_case(tc: TestCase) {
+        let hash = tc.draw(hashes());
+        let (algorithm, bytes) = hash;
+        let hex = hex::encode(&bytes);
+        let digest = format!("{algorithm}:{hex}");
+        let written = format!("{algorithm}:{}", tc.draw(any_case(hex.clone())));
+
+        let parsed: Digest = written.parse().unwrap();
+        assert_eq!(parsed.as_str(), digest);
+        assert_eq!(parsed.to_string(), digest);
+        assert_eq!(parsed.algorithm(), algorithm);
+        assert_eq!(parsed.hex_hash(), hex);
+        assert_eq!(digest.parse::<Digest>().unwrap(), parsed);
+        let json = serde_json::to_string(&parsed).unwrap();
+        assert_eq!(serde_json::from_str::<Digest>(&json).unwrap(), parsed);
+        assert_eq!(
+            serde_json::from_str::<Digest>(&serde_json::to_string(&written).unwrap()).unwrap(),
+            parsed
+        );
+        if algorithm == "sha256" {
+            assert_eq!(
+                Digest::sha256(written.strip_prefix("sha256:").unwrap()).unwrap(),
+                parsed
+            );
+        }
+    }
+
+    // The registry's digests and a job's `ImageDigest` take the same digests, except that the
+    // registry also takes the hex in uppercase, as the same digest in lowercase.
+    #[hegel::test]
+    #[hegel::explicit_test_case(digest = format!("sha256:{EMPTY_SHA256}"))]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}", EMPTY_SHA256.to_uppercase()))]
+    #[hegel::explicit_test_case(digest = format!("SHA256:{EMPTY_SHA256}"))]
+    #[hegel::explicit_test_case(digest = "sha256:abc".to_owned())]
+    #[hegel::explicit_test_case(digest = format!("sha256:{EMPTY_SHA256}0"))]
+    #[hegel::explicit_test_case(digest = format!("sha256:{}", EMPTY_SHA256.repeat(2)))]
+    #[hegel::explicit_test_case(digest = format!("sha512:{EMPTY_SHA256}"))]
+    #[hegel::explicit_test_case(digest = format!("sha512:{}", "a".repeat(127)))]
+    #[hegel::explicit_test_case(digest = format!("sha512:{}", "a".repeat(129)))]
+    #[hegel::explicit_test_case(digest = "not-a-digest".to_owned())]
+    #[hegel::explicit_test_case(digest = "sha512:abc123".to_owned())]
+    fn property_parses_as_an_image_digest_of_its_lowercase_hex(tc: TestCase) {
+        let digest = tc.draw(hegel::one_of!(near_digests(), gs::text()));
+        let parsed = digest
+            .parse::<Digest>()
+            .ok()
+            .map(|digest| digest.to_string());
+        let image = lowercase_hex(&digest)
+            .parse::<bencher_json::ImageDigest>()
+            .ok()
+            .map(|digest| digest.to_string());
+        assert_eq!(parsed, image, "{digest}");
+        if digest.parse::<bencher_json::ImageDigest>().is_ok() {
+            assert_eq!(parsed.as_deref(), Some(digest.as_str()));
+        }
+        let json = serde_json::to_string(&digest).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Digest>(&json)
+                .ok()
+                .map(|digest| digest.to_string()),
+            parsed
+        );
+    }
+
+    #[hegel::test]
+    #[hegel::explicit_test_case(hex = String::new())]
+    #[hegel::explicit_test_case(hex = "not-hex!".to_owned())]
+    #[hegel::explicit_test_case(hex = "ZZZZ".to_owned())]
+    #[hegel::explicit_test_case(hex = "abc123".to_owned())]
+    #[hegel::explicit_test_case(hex = EMPTY_SHA256[1..].to_owned())]
+    #[hegel::explicit_test_case(hex = format!("{EMPTY_SHA256}0"))]
+    fn property_takes_a_sha256_hex_as_its_digest_does(tc: TestCase) {
+        let hex = tc.draw(hegel::one_of!(
+            gs::text().alphabet(LOWER_HEX).min_size(64).max_size(64),
+            gs::text()
+                .alphabet("0123456789abcdefABCDEFgz-")
+                .min_size(62)
+                .max_size(66),
+            gs::text()
+        ));
+        assert_eq!(
+            Digest::sha256(&hex).ok(),
+            format!("sha256:{hex}").parse::<Digest>().ok(),
+            "{hex}"
+        );
+    }
+
+    #[test]
+    fn digest_from_sha256_bytes() {
+        // SHA-256 of empty input is well-known
+        let digest = Digest::from_sha256_bytes(b"");
+        assert_eq!(digest.to_string(), format!("sha256:{EMPTY_SHA256}"));
     }
 
     #[test]
@@ -481,87 +649,10 @@ mod tests {
     }
 
     #[test]
-    fn digest_sha256_valid() {
-        let digest =
-            Digest::sha256("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
-                .unwrap();
-        assert_eq!(digest.algorithm(), "sha256");
-        assert_eq!(
-            digest.hex_hash(),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-    }
-
-    #[test]
-    fn digest_sha256_invalid() {
-        Digest::sha256("").unwrap_err();
-        Digest::sha256("not-hex!").unwrap_err();
-        Digest::sha256("ZZZZ").unwrap_err();
-        // Too short
-        Digest::sha256("abc123").unwrap_err();
-        // Too long (65 chars)
-        Digest::sha256("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8550")
-            .unwrap_err();
-    }
-
-    #[test]
-    fn digest_sha512_valid() {
-        let hash = "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e";
-        let digest: Digest = format!("sha512:{hash}").parse().unwrap();
-        assert_eq!(digest.algorithm(), "sha512");
-        assert_eq!(digest.hex_hash(), hash);
-    }
-
-    #[test]
-    fn digest_sha512_invalid_length() {
-        // Too short
-        "sha512:abc123".parse::<Digest>().unwrap_err();
-        // sha256-length hash with sha512 algorithm
-        "sha512:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-            .parse::<Digest>()
-            .unwrap_err();
-    }
-
-    #[test]
-    fn digest_from_str_rejects_short_sha256() {
-        "sha256:abc".parse::<Digest>().unwrap_err();
-    }
-
-    #[test]
-    fn digest_case_normalization() {
-        let upper = "sha256:E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855";
-        let lower = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-        let parsed_upper: Digest = upper.parse().unwrap();
-        let parsed_lower: Digest = lower.parse().unwrap();
-        assert_eq!(parsed_upper, parsed_lower);
-        assert_eq!(parsed_upper.to_string(), lower);
-    }
-
-    #[test]
-    fn digest_mixed_case_normalization() {
-        let mixed = "sha256:AbCdEf0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789";
-        let parsed: Digest = mixed.parse().unwrap();
-        assert_eq!(
-            parsed.to_string(),
-            "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
-        );
-    }
-
-    #[test]
     fn upload_id() {
         let id = UploadId::new();
         let parsed: UploadId = id.as_str().parse().unwrap();
         assert_eq!(id, parsed);
-    }
-
-    #[test]
-    fn digest_from_sha256_bytes() {
-        // SHA-256 of empty input is well-known
-        let digest = Digest::from_sha256_bytes(b"");
-        assert_eq!(
-            digest.to_string(),
-            "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
     }
 
     #[test]
@@ -574,19 +665,6 @@ mod tests {
     fn tag_deserialize_accepts_valid() {
         let tag: Tag = serde_json::from_str(r#""latest""#).unwrap();
         assert_eq!(tag.as_str(), "latest");
-    }
-
-    #[test]
-    fn digest_deserialize_rejects_invalid() {
-        serde_json::from_str::<Digest>(r#""not-a-digest""#).unwrap_err();
-    }
-
-    #[test]
-    fn digest_deserialize_accepts_valid() {
-        serde_json::from_str::<Digest>(
-            r#""sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855""#,
-        )
-        .unwrap();
     }
 
     #[test]

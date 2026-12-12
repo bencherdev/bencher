@@ -51,27 +51,103 @@ impl FromStr for OAuthCodeVerifier {
 
 #[cfg(test)]
 mod tests {
+    use hegel::{TestCase, generators as gs};
+
     use super::{MAX_LEN, MIN_LEN, OAuthCodeVerifier};
 
-    #[test]
-    fn verifier_is_43_to_128_unreserved_characters() {
-        for verifier in [
-            "a".repeat(MIN_LEN),
-            "a".repeat(MAX_LEN),
-            "-._~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".to_owned(),
-        ] {
-            verifier.parse::<OAuthCodeVerifier>().unwrap();
+    /// The characters RFC 7636 allows in a code verifier.
+    const UNRESERVED: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+
+    fn verifiers() -> impl gs::PrintableGenerator<String> {
+        gs::text()
+            .alphabet(UNRESERVED)
+            .min_size(MIN_LEN)
+            .max_size(MAX_LEN)
+    }
+
+    /// A string near a verifier: unreserved characters at a length around either bound,
+    /// or a verifier with one character that base64 or a form would bring in.
+    #[hegel::composite]
+    fn near_verifier(tc: &TestCase) -> String {
+        if tc.draw_named("bad_character", gs::booleans()) {
+            let mut verifier = tc.draw_named("verifier", verifiers()).into_bytes();
+            let at = tc.draw_named("at", gs::integers().max_value(verifier.len() - 1));
+            verifier[at] = tc.draw_named(
+                "character",
+                gs::sampled_from(vec![b'+', b'/', b'=', b' ', b'%']),
+            );
+            String::from_utf8(verifier).unwrap()
+        } else {
+            let len = tc.draw_named(
+                "len",
+                hegel::one_of!(
+                    gs::integers().min_value(MIN_LEN - 3).max_value(MIN_LEN + 2),
+                    gs::integers().min_value(MAX_LEN - 2).max_value(MAX_LEN + 3),
+                ),
+            );
+            tc.draw_named(
+                "text",
+                gs::text().alphabet(UNRESERVED).min_size(len).max_size(len),
+            )
         }
-        for verifier in [
-            "a".repeat(MIN_LEN - 1),
-            "a".repeat(MAX_LEN + 1),
-            format!("{}+", "a".repeat(MIN_LEN)),
-            format!("{}/", "a".repeat(MIN_LEN)),
-            format!("{}=", "a".repeat(MIN_LEN)),
-            format!("{} ", "a".repeat(MIN_LEN)),
-        ] {
-            assert!(verifier.parse::<OAuthCodeVerifier>().is_err(), "{verifier}");
-        }
+    }
+
+    #[hegel::test]
+    #[hegel::explicit_test_case(verifier = "a".repeat(42))]
+    #[hegel::explicit_test_case(verifier = "a".repeat(43))]
+    #[hegel::explicit_test_case(verifier = "a".repeat(128))]
+    #[hegel::explicit_test_case(verifier = "a".repeat(129))]
+    #[hegel::explicit_test_case(verifier = format!("{}+", "a".repeat(43)))]
+    #[hegel::explicit_test_case(verifier = format!("{}/", "a".repeat(43)))]
+    #[hegel::explicit_test_case(verifier = format!("{}=", "a".repeat(43)))]
+    #[hegel::explicit_test_case(verifier = format!("{} ", "a".repeat(43)))]
+    #[hegel::explicit_test_case(verifier = UNRESERVED.to_owned())]
+    fn property_accepts_exactly_43_to_128_unreserved_characters(tc: TestCase) {
+        let verifier = tc.draw(hegel::one_of!(verifiers(), near_verifier(), gs::text()));
+        let unreserved = verifier.chars().all(|c| UNRESERVED.contains(c));
+        let expected = unreserved && (43..=128).contains(&verifier.chars().count());
+        assert_eq!(
+            verifier.parse::<OAuthCodeVerifier>().is_ok(),
+            expected,
+            "{verifier:?}"
+        );
+    }
+
+    /// The `S256` challenge of `verifier`, as RFC 7636 section 4.2 defines it.
+    #[cfg(feature = "server")]
+    fn s256(verifier: &str) -> crate::OAuthCodeChallenge {
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        use sha2::{Digest as _, Sha256};
+
+        URL_SAFE_NO_PAD
+            .encode(Sha256::digest(verifier.as_bytes()))
+            .parse()
+            .unwrap()
+    }
+
+    #[cfg(feature = "server")]
+    #[hegel::test]
+    fn property_verifies_only_its_own_s256_challenge(tc: TestCase) {
+        use hegel::Generator as _;
+
+        let verifier = tc.draw(verifiers());
+        let mine = verifier.clone();
+        let other = tc.draw(verifiers().filter(move |other: &String| *other != mine));
+        let challenge = s256(&verifier);
+        assert!(
+            verifier
+                .parse::<OAuthCodeVerifier>()
+                .unwrap()
+                .verifies(&challenge),
+            "{verifier}"
+        );
+        assert!(
+            !other
+                .parse::<OAuthCodeVerifier>()
+                .unwrap()
+                .verifies(&challenge),
+            "{other} verifies {verifier}"
+        );
     }
 
     // RFC 7636, Appendix B

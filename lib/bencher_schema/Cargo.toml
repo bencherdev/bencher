@@ -105,6 +105,7 @@ bencher_github_client = { workspace = true, features = ["test-base-url"] }
 bencher_json = { workspace = true, features = ["server", "schema", "db", "test-clock"] }
 criterion.workspace = true
 futures-concurrency.workspace = true
+hegeltest.workspace = true
 jsonwebtoken.workspace = true
 pretty_assertions.workspace = true
 smtp-proto.workspace = true
