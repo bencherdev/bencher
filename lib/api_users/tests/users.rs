@@ -107,29 +107,27 @@ async fn users_get_by_uuid() {
 #[tokio::test]
 async fn users_get_other_forbidden() {
     let server = TestServer::new().await;
-    let user1 = server.signup("User One", "user1@example.com").await;
-    let user2 = server.signup("User Two", "user2@example.com").await;
+    // The first user to sign up is the server admin.
+    let admin = server.signup("User One", "user1@example.com").await;
+    let user = server.signup("User Two", "user2@example.com").await;
 
-    // User1 tries to view User2
-    let user2_slug: &str = user2.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/users/{}", user2_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user1.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    // First user is admin, so they can view
-    // For non-first users, this would be forbidden
-    assert!(
-        resp.status() == StatusCode::OK || resp.status() == StatusCode::FORBIDDEN,
-        "Expected OK (admin) or FORBIDDEN, got: {}",
-        resp.status()
-    );
+    for (viewer, viewed, status) in [
+        (&user, &admin, StatusCode::FORBIDDEN),
+        (&admin, &user, StatusCode::OK),
+    ] {
+        let viewed_slug: &str = viewed.slug.as_ref();
+        let resp = server
+            .client
+            .get(server.api_url(&format!("/v0/users/{}", viewed_slug)))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&viewer.token),
+            )
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), status, "{}", viewer.email);
+    }
 }
 
 // PATCH /v0/users/{user} - update own profile

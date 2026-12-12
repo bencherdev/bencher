@@ -30,10 +30,7 @@ async fn projects_list_is_gone() {
             );
         }
         let status = request.send().await.expect("Request failed").status();
-        assert!(
-            status == StatusCode::NOT_FOUND || status == StatusCode::METHOD_NOT_ALLOWED,
-            "{bearer:?}: {status}"
-        );
+        assert_eq!(status, StatusCode::NOT_FOUND, "{bearer:?}");
     }
 }
 

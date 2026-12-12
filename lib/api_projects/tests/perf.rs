@@ -1239,144 +1239,6 @@ async fn perf_multi_benchmark_query() {
 // =============================================================================
 
 #[tokio::test]
-async fn perf_missing_branches_param() {
-    let server = perf_server().await;
-    let user = server.signup("Test User", "perfnobranch@example.com").await;
-    let org = server.create_org(&user, "Perf NoBranch Org").await;
-    let project = server
-        .create_project(&user, &org, "Perf NoBranch Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let uuid = TestbedUuid::new();
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{project_slug}/perf?testbeds={uuid}&benchmarks={uuid}&measures={uuid}"
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-}
-
-#[tokio::test]
-async fn perf_missing_testbeds_param() {
-    let server = perf_server().await;
-    let user = server
-        .signup("Test User", "perfnotestbed@example.com")
-        .await;
-    let org = server.create_org(&user, "Perf NoTestbed Org").await;
-    let project = server
-        .create_project(&user, &org, "Perf NoTestbed Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let uuid = BranchUuid::new();
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{project_slug}/perf?branches={uuid}&benchmarks={uuid}&measures={uuid}"
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-}
-
-#[tokio::test]
-async fn perf_missing_benchmarks_param() {
-    let server = perf_server().await;
-    let user = server.signup("Test User", "perfnobench@example.com").await;
-    let org = server.create_org(&user, "Perf NoBench Org").await;
-    let project = server
-        .create_project(&user, &org, "Perf NoBench Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let uuid = BranchUuid::new();
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{project_slug}/perf?branches={uuid}&testbeds={uuid}&measures={uuid}"
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-}
-
-#[tokio::test]
-async fn perf_missing_measures_param() {
-    let server = perf_server().await;
-    let user = server
-        .signup("Test User", "perfnomeasure@example.com")
-        .await;
-    let org = server.create_org(&user, "Perf NoMeasure Org").await;
-    let project = server
-        .create_project(&user, &org, "Perf NoMeasure Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let uuid = BranchUuid::new();
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{project_slug}/perf?branches={uuid}&testbeds={uuid}&benchmarks={uuid}"
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-}
-
-#[tokio::test]
-async fn perf_invalid_branch_uuid() {
-    let server = perf_server().await;
-    let user = server
-        .signup("Test User", "perfinvbranch@example.com")
-        .await;
-    let org = server.create_org(&user, "Perf InvBranch Org").await;
-    let project = server
-        .create_project(&user, &org, "Perf InvBranch Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let uuid = TestbedUuid::new();
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{project_slug}/perf?branches=not-a-uuid&testbeds={uuid}&benchmarks={uuid}&measures={uuid}"
-        )))
-        .header(bencher_json::AUTHORIZATION, bencher_json::bearer_header(&user.token))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-}
-
-#[tokio::test]
 async fn perf_nonexistent_project() {
     let server = perf_server().await;
     let user = server.signup("Test User", "perfnoproj@example.com").await;
@@ -1395,30 +1257,8 @@ async fn perf_nonexistent_project() {
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
-#[tokio::test]
-async fn perf_no_query_params() {
-    let server = perf_server().await;
-    let user = server.signup("Test User", "perfnoparams@example.com").await;
-    let org = server.create_org(&user, "Perf NoParams Org").await;
-    let project = server
-        .create_project(&user, &org, "Perf NoParams Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{project_slug}/perf")))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-}
-
+// The wire test of a refused query: which dimensions and elements are refused is unit tested where
+// the query is read, in `bencher_json`.
 #[tokio::test]
 async fn perf_empty_branches_value() {
     let server = perf_server().await;
@@ -1449,20 +1289,21 @@ async fn perf_empty_branches_value() {
 // Section 4: Auth
 // =============================================================================
 
+// A public project's perf reads without auth; once private, it reads only for a member, and is
+// hidden from an anonymous request and from a non-member: the same 404 as a project that does not
+// exist.
 #[tokio::test]
-async fn perf_public_project_no_auth() {
+async fn perf_visibility_by_actor() {
     let server = perf_server().await;
-    let user = server
-        .signup("Test User", "perfpublicnoauth@example.com")
-        .await;
-    let org = server.create_org(&user, "Perf PublicNoAuth Org").await;
+    let owner = server.signup("Owner", "perfvisowner@example.com").await;
+    let other = server.signup("Other", "perfvisother@example.com").await;
+    let org = server.create_org(&owner, "Perf Visibility Org").await;
     let project = server
-        .create_project(&user, &org, "Perf PublicNoAuth Project")
+        .create_project(&owner, &org, "Perf Visibility Project")
         .await;
 
     let project_id = get_project_id(&server, project.slug.as_ref());
     let data = create_perf_data(&server, project_id);
-
     let url = build_perf_url(
         project.slug.as_ref(),
         &[data.branch_uuid],
@@ -1471,131 +1312,37 @@ async fn perf_public_project_no_auth() {
         &[data.measure_uuid],
         "",
     );
-    // No auth header — public project
-    let resp = server
-        .client
-        .get(server.api_url(&url))
-        .send()
-        .await
-        .expect("Request failed");
+    let get = |token: Option<&String>| {
+        let mut request = server.client.get(server.api_url(&url));
+        if let Some(token) = token {
+            request = request.header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(token),
+            );
+        }
+        request.send()
+    };
 
+    // No auth header on a public project
+    let resp = get(None).await.expect("Request failed");
     assert_eq!(resp.status(), StatusCode::OK);
     let perf: JsonPerf = resp.json().await.expect("parse response");
     assert_eq!(perf.results.len(), 1);
-}
 
-#[tokio::test]
-async fn perf_private_project_no_auth() {
-    let server = perf_server().await;
-    let user = server
-        .signup("Test User", "perfprivnoauth@example.com")
-        .await;
-    let org = server.create_org(&user, "Perf PrivNoAuth Org").await;
-    let project = server
-        .create_project(&user, &org, "Perf PrivNoAuth Project")
-        .await;
-
-    let project_id = get_project_id(&server, project.slug.as_ref());
-    let data = create_perf_data(&server, project_id);
     set_project_private(&server, project.uuid);
-
-    let url = build_perf_url(
-        project.slug.as_ref(),
-        &[data.branch_uuid],
-        &[data.testbed_uuid],
-        &[data.benchmark_uuid],
-        &[data.measure_uuid],
-        "",
-    );
-    let resp = server
-        .client
-        .get(server.api_url(&url))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert!(
-        resp.status() == StatusCode::NOT_FOUND || resp.status() == StatusCode::FORBIDDEN,
-        "Expected NOT_FOUND or FORBIDDEN for private project, got {}",
-        resp.status()
-    );
-}
-
-#[tokio::test]
-async fn perf_private_project_with_auth() {
-    let server = perf_server().await;
-    let user = server.signup("Test User", "perfprivauth@example.com").await;
-    let org = server.create_org(&user, "Perf PrivAuth Org").await;
-    let project = server
-        .create_project(&user, &org, "Perf PrivAuth Project")
-        .await;
-
-    let project_id = get_project_id(&server, project.slug.as_ref());
-    let data = create_perf_data(&server, project_id);
-    set_project_private(&server, project.uuid);
-
-    let url = build_perf_url(
-        project.slug.as_ref(),
-        &[data.branch_uuid],
-        &[data.testbed_uuid],
-        &[data.benchmark_uuid],
-        &[data.measure_uuid],
-        "",
-    );
-    let resp = server
-        .client
-        .get(server.api_url(&url))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
+    let resp = get(Some(&owner.token)).await.expect("Request failed");
     assert_eq!(resp.status(), StatusCode::OK);
     let perf: JsonPerf = resp.json().await.expect("parse response");
     assert_eq!(perf.results.len(), 1);
-}
-
-#[tokio::test]
-async fn perf_private_project_wrong_user() {
-    let server = perf_server().await;
-    let owner = server.signup("Owner", "perfprivowner@example.com").await;
-    let other = server.signup("Other", "perfprivother@example.com").await;
-    let org = server.create_org(&owner, "Perf PrivOther Org").await;
-    let project = server
-        .create_project(&owner, &org, "Perf PrivOther Project")
-        .await;
-
-    let project_id = get_project_id(&server, project.slug.as_ref());
-    let data = create_perf_data(&server, project_id);
-    set_project_private(&server, project.uuid);
-
-    let url = build_perf_url(
-        project.slug.as_ref(),
-        &[data.branch_uuid],
-        &[data.testbed_uuid],
-        &[data.benchmark_uuid],
-        &[data.measure_uuid],
-        "",
-    );
-    let resp = server
-        .client
-        .get(server.api_url(&url))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&other.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert!(
-        resp.status() == StatusCode::NOT_FOUND || resp.status() == StatusCode::FORBIDDEN,
-        "Expected NOT_FOUND or FORBIDDEN for non-member, got {}",
-        resp.status()
-    );
+    for token in [None, Some(&other.token)] {
+        let resp = get(token).await.expect("Request failed");
+        assert_eq!(
+            resp.status(),
+            StatusCode::NOT_FOUND,
+            "signed in: {}",
+            token.is_some()
+        );
+    }
 }
 
 // =============================================================================

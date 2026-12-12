@@ -913,10 +913,7 @@ async fn console_run_not_found_and_signed_out() {
         ),
     ] {
         let (status, _) = get(&server, None, &path).await;
-        assert!(
-            matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN),
-            "{path}: {status}"
-        );
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
     }
 }
 

@@ -64,9 +64,9 @@ async fn thresholds_list() {
     assert!(thresholds.0.is_empty());
 }
 
-// GET /v0/projects/{project}/thresholds - requires auth
+// GET /v0/projects/{project}/thresholds - a public project lists its thresholds without auth
 #[tokio::test]
-async fn thresholds_list_requires_auth() {
+async fn thresholds_list_public_without_auth() {
     let server = TestServer::new().await;
     let user = server
         .signup("Test User", "thresholdauth@example.com")
@@ -84,12 +84,7 @@ async fn thresholds_list_requires_auth() {
         .await
         .expect("Request failed");
 
-    // Public project can be viewed without auth
-    assert!(
-        resp.status() == StatusCode::OK || resp.status() == StatusCode::BAD_REQUEST,
-        "Expected OK or BAD_REQUEST, got: {}",
-        resp.status()
-    );
+    assert_eq!(resp.status(), StatusCode::OK);
 }
 
 // GET /v0/projects/{project}/thresholds/{threshold} - not found
@@ -534,80 +529,42 @@ async fn create_threshold_percentage_max_sample_size_one_succeeds() {
     let _threshold: JsonThreshold = resp.json().await.expect("Failed to parse threshold");
 }
 
+// POST /v0/projects/{project}/thresholds - a maximum sample size of one is too small for a t-test
+// or an IQR: the model's validation refuses it with a 400
 #[tokio::test]
-async fn create_threshold_t_test_max_sample_size_one_rejected() {
+async fn create_threshold_max_sample_size_one_rejected() {
     let server = TestServer::new().await;
-    let user = server.signup("Test User", "ssize-ttest@example.com").await;
+    let user = server.signup("Test User", "ssize-one@example.com").await;
     let project_slug = create_project_with_branch_testbed_measure(
         &server,
         &user,
-        "Sample Size TTest Org",
-        "Sample Size TTest Project",
+        "Sample Size One Org",
+        "Sample Size One Project",
     )
     .await;
 
-    let body = serde_json::json!({
-        "branch": "ssize-branch",
-        "testbed": "ssize-testbed",
-        "measure": "latency",
-        "test": "t_test",
-        "max_sample_size": 1,
-        "upper_boundary": 0.99,
-    });
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{project_slug}/thresholds")))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-    assert!(
-        resp.status().is_client_error(),
-        "Expected 4xx, got: {}",
-        resp.status()
-    );
-}
-
-#[tokio::test]
-async fn create_threshold_iqr_max_sample_size_one_rejected() {
-    let server = TestServer::new().await;
-    let user = server.signup("Test User", "ssize-iqr@example.com").await;
-    let project_slug = create_project_with_branch_testbed_measure(
-        &server,
-        &user,
-        "Sample Size IQR Org",
-        "Sample Size IQR Project",
-    )
-    .await;
-
-    let body = serde_json::json!({
-        "branch": "ssize-branch",
-        "testbed": "ssize-testbed",
-        "measure": "latency",
-        "test": "iqr",
-        "max_sample_size": 1,
-        "upper_boundary": 1.5,
-    });
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{project_slug}/thresholds")))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-    assert!(
-        resp.status().is_client_error(),
-        "Expected 4xx, got: {}",
-        resp.status()
-    );
+    for (test, upper_boundary) in [("t_test", 0.99), ("iqr", 1.5)] {
+        let body = serde_json::json!({
+            "branch": "ssize-branch",
+            "testbed": "ssize-testbed",
+            "measure": "latency",
+            "test": test,
+            "max_sample_size": 1,
+            "upper_boundary": upper_boundary,
+        });
+        let resp = server
+            .client
+            .post(server.api_url(&format!("/v0/projects/{project_slug}/thresholds")))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .json(&body)
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{test}");
+    }
 }
 
 async fn send_json(
