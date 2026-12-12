@@ -69,7 +69,7 @@ RUN --mount=type=secret,id=s3_access_key_id,required=false \
     --mount=type=secret,id=s3_secret_access_key,required=false \
     AWS_ACCESS_KEY_ID="$(cat /run/secrets/s3_access_key_id 2>/dev/null || true)" \
     AWS_SECRET_ACCESS_KEY="$(cat /run/secrets/s3_secret_access_key 2>/dev/null || true)" \
-    cargo chef cook --release --bin api --recipe-path recipe.json \
+    cargo chef cook --release -p bencher_api --bin api --recipe-path recipe.json \
     && (sccache --show-stats || true)
 
 # Build the first-party code. Dependencies are already compiled above; sccache restores any
@@ -79,7 +79,7 @@ RUN --mount=type=secret,id=s3_access_key_id,required=false \
     --mount=type=secret,id=s3_secret_access_key,required=false \
     AWS_ACCESS_KEY_ID="$(cat /run/secrets/s3_access_key_id 2>/dev/null || true)" \
     AWS_SECRET_ACCESS_KEY="$(cat /run/secrets/s3_secret_access_key 2>/dev/null || true)" \
-    cargo build --release --bin api \
+    cargo build --release -p bencher_api --bin api \
     && (sccache --show-stats || true)
 
 WORKDIR /usr/lib/bencher

@@ -521,7 +521,7 @@ mod tests {
     use crate::{
         context::{DbConnection, Messenger, StatsSettings},
         model::organization::license::ServerLicense,
-        run_migrations, schema,
+        run_migrations, schema, test_db,
         test_util::create_base_entities,
     };
 
@@ -562,7 +562,9 @@ mod tests {
     async fn one_day(held: Held, is_bencher_cloud: bool, disaster_recovery: bool) -> Vec<String> {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("bencher.db");
+        test_db::copy_template_to(&db_path).unwrap();
         let mut conn = DbConnection::establish(db_path.to_str().unwrap()).unwrap();
+        test_db::no_sync(&mut conn).unwrap();
         run_migrations(&mut conn).unwrap();
         let organization_id = create_base_entities(&mut conn).organization_id;
         let organization: OrganizationUuid = schema::organization::table
