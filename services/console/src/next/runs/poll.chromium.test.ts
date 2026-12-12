@@ -1,7 +1,7 @@
 import { QueryObserver, focusManager } from "@tanstack/solid-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Api } from "../api";
-import { createQueryClient } from "../cache";
+import { type CacheStore, createQueryClient, persistCache } from "../cache";
 import { startQueries } from "../explore/start";
 import { batchQuery as reportBatchQuery } from "../report/query";
 import { parseReportView } from "../report/view";
@@ -34,6 +34,15 @@ const api = (ended: () => boolean) => {
 	};
 	return { api: reading, asked: () => asked };
 };
+
+/** An empty store that keeps nothing, each write given to `set`. */
+const storing = (set: CacheStore["set"]): CacheStore => ({
+	get: async () => undefined,
+	set,
+	keys: async () => [],
+	delete: async () => {},
+	clear: async () => {},
+});
 
 const SURFACES: [string, (api: Api) => object][] = [
 	[
@@ -145,5 +154,90 @@ test("a run page's later batch asks again only while its own reports run", async
 	await vi.advanceTimersByTimeAsync(3 * POLL);
 	expect(asked).toBe(last);
 	stop();
+	client.clear();
+});
+
+// Kills a Runs list that asks again, or keeps its answer from the store, only
+// while every run on it is unfinished, and one whose answer reaches the store
+// while any run is, where a return would paint a stale status.
+test("the Runs list asks again while any run on it is unfinished, and never stores that answer", async () => {
+	let asked = 0;
+	const reading: Api = {
+		get: async <T>() => {
+			asked += 1;
+			const runs = [{ jobs: ENDED }, { jobs: RUNNING }];
+			return { data: { total: 2, runs } as T, headers: new Headers() };
+		},
+		send: async () => {
+			throw new Error("A poll sends nothing");
+		},
+	};
+	const stored: unknown[][] = [];
+	const store = storing(async (_, { state }) => {
+		stored.push(...state.queries.map(({ queryKey }) => [...queryKey]));
+	});
+	const client = createQueryClient();
+	const persisted = persistCache(client, store, "reader", "v1", { delay: 0 });
+	client.setQueryData(["console", "project", "hashbrown"], {});
+	const observer = new QueryObserver(
+		client,
+		client.defaultQueryOptions(
+			batchQuery(reading, "hashbrown", DEFAULT_SEARCH, {
+				page: 1,
+				perPage: 8,
+			}) as never,
+		),
+	);
+	const stop = observer.subscribe(() => {});
+	await vi.advanceTimersByTimeAsync(10);
+	const first = asked;
+	await vi.advanceTimersByTimeAsync(POLL);
+	expect(asked).toBe(first + 1);
+	await persisted.flush();
+	expect(stored).toContainEqual(["console", "project", "hashbrown"]);
+	expect(stored.filter(([, kind]) => kind === "runs")).toEqual([]);
+	stop();
+	persisted.stop();
+	client.clear();
+});
+
+// Kills a Runs query whose answer is new on every poll even when it says the
+// same, which writes the reader's whole store again each time the setup card asks.
+test("a poll of the Runs list that hears nothing new writes nothing", async () => {
+	let asked = 0;
+	const reading: Api = {
+		get: async <T>() => {
+			asked += 1;
+			return { data: { total: 0, runs: [] } as T, headers: new Headers() };
+		},
+		send: async () => {
+			throw new Error("A poll sends nothing");
+		},
+	};
+	let writes = 0;
+	const store = storing(async () => {
+		writes += 1;
+	});
+	const client = createQueryClient();
+	const persisted = persistCache(client, store, "reader", "v1", { delay: 0 });
+	const observer = new QueryObserver(
+		client,
+		client.defaultQueryOptions({
+			...batchQuery(reading, "hashbrown", DEFAULT_SEARCH, {
+				page: 1,
+				perPage: 8,
+			}),
+			refetchInterval: POLL,
+		} as never),
+	);
+	const stop = observer.subscribe(() => {});
+	await vi.advanceTimersByTimeAsync(10);
+	const [first, written] = [asked, writes];
+	expect(written).toBeGreaterThanOrEqual(1);
+	await vi.advanceTimersByTimeAsync(3 * POLL);
+	expect(asked).toBe(first + 3);
+	expect(writes).toBe(written);
+	stop();
+	persisted.stop();
 	client.clear();
 });

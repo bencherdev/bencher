@@ -5,6 +5,7 @@ import {
 	expect,
 	consolePath,
 	seed,
+	SERVED,
 	settle,
 	signedIn,
 	test,
@@ -186,7 +187,9 @@ test.describe("a long report", () => {
 
 		const failed: string[] = [];
 		page.on("requestfailed", (request) => {
-			failed.push(request.url());
+			if (SERVED.has(new URL(request.url()).origin)) {
+				failed.push(request.url());
+			}
 		});
 		const before = requests.length;
 		await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));

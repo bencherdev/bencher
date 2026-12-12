@@ -1,7 +1,7 @@
 import "./page.css";
 import { render } from "solid-js/web";
 import { afterEach, expect, test, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import type { JsonEmailChange } from "../../types/bencher";
 import { axeInBothThemes } from "../axe/testing";
 import EmailChange, { type EmailChangeEffects, PROFILE } from "./EmailChange";
@@ -40,6 +40,7 @@ afterEach(() => {
 	dispose?.();
 	dispose = undefined;
 	document.body.replaceChildren();
+	vi.useRealTimers();
 });
 
 const mount = (
@@ -88,6 +89,23 @@ test("names both addresses, and the press confirms once and goes to Profile", as
 	await expect.poll(() => vi.mocked(fx.leave).mock.calls.length).toBe(1);
 	expect(fx.confirm).toHaveBeenCalledTimes(1);
 	expect(fx.confirm).toHaveBeenCalledWith(SECRET);
+});
+
+// Kills a confirm sent seconds after the page loads, or on an Enter that no
+// press made, as a link scanner sends.
+test("Enter and time change nothing before the press", async () => {
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+	});
+	const fx = effects(ok(CHANGE));
+	mount(fx);
+
+	await expect.element(press()).toBeVisible();
+	await userEvent.keyboard("{Enter}");
+	vi.advanceTimersByTime(60_000);
+	expect(fx.confirm).not.toHaveBeenCalled();
+	expect(fx.leave).not.toHaveBeenCalled();
+	await expect.element(press()).toBeEnabled();
 });
 
 // Kills a press left live while its confirm is on the way, so a second

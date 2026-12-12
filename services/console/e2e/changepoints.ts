@@ -146,6 +146,7 @@ const write = (
 	const db = new DatabaseSync(seed.db);
 	try {
 		db.exec("PRAGMA busy_timeout = 10000");
+		db.exec("PRAGMA synchronous = OFF");
 		whileBusy(() => {
 			db.exec("BEGIN IMMEDIATE");
 			try {

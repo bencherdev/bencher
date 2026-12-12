@@ -341,6 +341,7 @@ impl Poster<'_> {
 fn give_jobs(db: &Utf8Path, jobs: &[(&String, Job)]) -> anyhow::Result<()> {
     let mut conn = SqliteConnection::establish(db.as_str())?;
     diesel::sql_query("PRAGMA busy_timeout = 10000").execute(&mut conn)?;
+    diesel::sql_query("PRAGMA synchronous = OFF").execute(&mut conn)?;
     conn.transaction(|conn| {
         for (report, job) in jobs {
             let time = |at: Option<i64>| at.map_or_else(|| "NULL".to_owned(), |at| at.to_string());

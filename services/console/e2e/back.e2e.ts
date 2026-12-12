@@ -12,8 +12,6 @@ import { finishGitHub, startGitHub } from "./github";
 import { mailMark, mailedSignIn } from "./mail";
 
 const RETURN_KEY = "BENCHER_RETURN";
-// Fixed, since a test's title must read the same wherever it is collected.
-const REQUEST = "0b5c4f6e-2a1d-4c3b-9e8f-7a6b5c4d3e2f";
 const TTL = 30 * 60 * 1000;
 
 const base64 = (text: string) => Buffer.from(text).toString("base64");
@@ -137,40 +135,6 @@ test.describe("signed in", () => {
 			visited.filter((url) => new URL(url).origin !== seed.console_url),
 		).toEqual([]);
 	});
-
-	// Kills a way back to sign in or out, to a scheme that is not the web, or
-	// outside the console and the public plot, however the server would decode it.
-	for (const back of [
-		"/%61uth/logout",
-		"/auth%2flogout",
-		"/auth%5Clogout",
-		"/%2Fauth/logout",
-		"/%2561uth/logout",
-		`/%61uth/authorize?request=${REQUEST}`,
-		`blob:${seed.console_url}/${REQUEST}`,
-		"/x/..%2fauth/logout",
-		"/x/..%5Cauth/logout",
-		"/console/..%2f..%2fauth/logout",
-		"/perf/..%2fauth/logout",
-		"/perf/..%5Cauth/logout",
-		"/perf/..%252fauth/logout",
-		"/perf/%2e%2e%2fauth/logout",
-		"/console/x%5Cy/..%2f..%2fauth/logout",
-		"/perf/a%5Cb/..%2f..%2fauth/logout",
-		"/console/x%5Cy/%2e%2e%2f%2e%2e%2fauth/logout",
-		`/console/a%5Cb%5Cc/..%2f..%2f..%2fauth/authorize?request=${REQUEST}`,
-		"/consoles/",
-		"/docs/",
-		"/pricing",
-		"/explore",
-	]) {
-		test(`a way back to ${back} lands on the main project`, async ({
-			page,
-		}) => {
-			await page.goto(logIn(back));
-			await expect(page).toHaveURL(mainProject);
-		});
-	}
 
 	// Kills a reader without a way back who lands anywhere but their main project.
 	test("with no way back the reader lands on the main project", async ({

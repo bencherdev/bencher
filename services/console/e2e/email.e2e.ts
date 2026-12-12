@@ -15,6 +15,7 @@ import {
 	persistedQueries,
 	provedAgo,
 	seed,
+	settle,
 	signedIn,
 	signedOut,
 	test,
@@ -106,8 +107,8 @@ test.describe("a new email", () => {
 test.describe("a confirm link", () => {
 	test.use({ storageState: signedOut });
 
-	// Kills a confirm sent on load, seconds later, or on a scanner's Enter,
-	// signed out or in the asking reader's own browser.
+	// Kills a confirm sent on load or on a scanner's Enter, signed out or in
+	// the asking reader's own browser.
 	test("changes nothing before the press, signed out or signed in", async ({
 		page,
 		newContext,
@@ -129,7 +130,8 @@ test.describe("a confirm link", () => {
 		for (const opened of [page, same]) {
 			await opened.keyboard.press("Enter");
 		}
-		await page.waitForTimeout(5_000);
+		// A confirm on a timer is the component test's; here, one sent at once.
+		await Promise.all([settle(page), settle(same)]);
 		expect(confirms).toEqual([[], []]);
 		expect(await apiEmail(request, reader)).toBe(reader.user.email);
 		expect(await hint(same)).toBe(hintOf(reader));

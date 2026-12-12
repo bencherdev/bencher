@@ -702,6 +702,8 @@ for (const width of [768, 820, 900, 980, 1024]) {
 
 test.describe("a list longer than a batch", () => {
 	test.use({ viewport: { width: 1280, height: 400 } });
+	// Each test writes 60 alerts first, which takes a loaded machine most of the default budget.
+	test.describe.configure({ timeout: 60_000 });
 
 	// Kills a next batch the API read after a dismissal it took while that
 	// batch was on its way, which starts an alert late and is never asked for

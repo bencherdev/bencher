@@ -188,63 +188,119 @@ export const refocusThenReread = async (
 	return { size, focus, reread: () => offsets.slice(asked) };
 };
 
-/** Each alert row's name in the table labelled `label`, top to bottom, once every batch has loaded. */
+/**
+ * Each alert row's name in the table labelled `label`, top to bottom, once
+ * every batch has loaded. The page scrolls by the wheel and is read as it
+ * stands, never by waiting on an animation frame inside the page: on a busy
+ * machine headless Chromium can stop drawing a page that no input reaches, and
+ * a frame awaited there never comes, so the evaluate outlives the test.
+ */
 export const alertsTopToBottom = async (
 	page: Page,
 	label: string,
 	last: string,
 ) => {
-	const named = (rows: string) =>
-		page.evaluate(
-			async ([name, which]) => {
-				const names = new Map<number, string>();
-				const frame = () =>
-					new Promise((resolve) =>
-						requestAnimationFrame(() => requestAnimationFrame(resolve)),
-					);
-				const read = () => {
-					const list = [...document.querySelectorAll("table")].find(
-						(each) => each.getAttribute("aria-label") === name,
-					);
-					for (const row of list?.querySelectorAll("tbody tr[aria-rowindex]") ??
-						[]) {
-						const expand = row
-							.querySelector("button[aria-label^='Expand ']")
-							?.getAttribute("aria-label");
-						if (expand) {
-							names.set(
-								Number(row.getAttribute("aria-rowindex")),
-								expand.slice("Expand ".length),
-							);
-						}
-					}
-				};
-				if (which === "last") {
-					window.scrollTo({
-						top: document.documentElement.scrollHeight,
-						behavior: "instant",
-					});
-					await frame();
-					read();
-				} else {
-					for (
-						let top = 0;
-						top <= document.documentElement.scrollHeight;
-						top += window.innerHeight / 2
-					) {
-						window.scrollTo({ top, behavior: "instant" });
-						await frame();
-						read();
-					}
-				}
-				return [...names].sort(([a], [b]) => a - b).map(([, each]) => each);
-			},
-			[label, rows] as const,
-		);
+	// Over the table, since a wheel over a plot zooms it instead.
+	const wheel = async (
+		{ over }: { over: { x: number; y: number } | undefined },
+		by: number,
+	) => {
+		if (over) {
+			await page.mouse.move(over.x, over.y);
+		}
+		await page.mouse.wheel(0, by);
+	};
 	await expect(async () => {
-		await page.mouse.wheel(0, 5_000);
-		expect((await named("last")).at(-1)).toBe(last);
+		await wheel(await drawnRows(page, label), 5_000);
+		expect((await drawnRows(page, label)).names.at(-1)?.[1]).toBe(last);
 	}).toPass();
 	await settle(page);
-	return named("all");
+
+	const names = new Map<number, string>();
+	let nudge = 0;
+	await page.evaluate((name) => {
+		[...document.querySelectorAll("table")]
+			.find((each) => each.getAttribute("aria-label") === name)
+			?.scrollIntoView({ block: "start", behavior: "instant" });
+	}, label);
+	await expect(async () => {
+		const drawn = await drawnRows(page, label);
+		// Rows drawn for where the page last stood until the table catches up.
+		if (drawn.caughtUp) {
+			for (const [index, name] of drawn.names) {
+				names.set(index, name);
+			}
+			if (!drawn.end) {
+				await wheel(drawn, drawn.half);
+			}
+		} else {
+			// The table may be waiting on a frame, which no input here would bring:
+			// a pixel aside each time, since a pointer that stays put sends none.
+			nudge = 1 - nudge;
+			await page.mouse.move((drawn.over?.x ?? 0) + nudge, drawn.over?.y ?? 0);
+		}
+		expect(drawn.caughtUp && drawn.end).toBe(true);
+	}).toPass({ intervals: [50] });
+	return [...names].sort(([a], [b]) => a - b).map(([, each]) => each);
 };
+
+/**
+ * The alert rows the table labelled `label` draws now, by row index; whether
+ * they reach both edges of the screen, so none is left out between two reads
+ * half a screen apart; and whether the page is at its end with the last of
+ * them on screen.
+ */
+const drawnRows = (page: Page, label: string) =>
+	page.evaluate((name) => {
+		const table = [...document.querySelectorAll("table")].find(
+			(each) => each.getAttribute("aria-label") === name,
+		);
+		const rows = [
+			...(table?.querySelectorAll<HTMLElement>("tbody tr[aria-rowindex]") ??
+				[]),
+		];
+		const index = (row: HTMLElement | undefined) =>
+			Number(row?.getAttribute("aria-rowindex"));
+		const names: [number, string][] = [];
+		for (const row of rows) {
+			const expand = row
+				.querySelector("button[aria-label^='Expand ']")
+				?.getAttribute("aria-label");
+			if (expand) {
+				names.push([index(row), expand.slice("Expand ".length)]);
+			}
+		}
+		const first = rows.at(0);
+		const lastRow = rows.at(-1);
+		const box = table?.getBoundingClientRect();
+		const top = Math.max(
+			0,
+			table?.tBodies[0]?.getBoundingClientRect().top ?? 0,
+		);
+		// A point over the table on screen.
+		const over =
+			box && box.bottom > 0 && box.top < window.innerHeight
+				? {
+						x: box.left + box.width / 2,
+						y:
+							(Math.max(box.top, 0) +
+								Math.min(box.bottom, window.innerHeight)) /
+							2,
+					}
+				: undefined;
+		// The page's end, not the table's count, which may name a row never drawn.
+		const bottom =
+			window.scrollY + window.innerHeight >=
+			document.documentElement.scrollHeight - 1;
+		const lastBottom = lastRow?.getBoundingClientRect().bottom ?? 0;
+		// No spacer below the last row drawn: it is the last row the table holds.
+		const last =
+			(table?.tBodies[0]?.getBoundingClientRect().bottom ?? 0) - lastBottom <=
+			1;
+		const caughtUp =
+			first !== undefined &&
+			first.getBoundingClientRect().top <= top + 1 &&
+			(last || lastBottom >= window.innerHeight);
+		const end = bottom && last && lastBottom <= window.innerHeight;
+		return { names, caughtUp, end, over, half: window.innerHeight / 2 };
+	}, label);

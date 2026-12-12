@@ -1,5 +1,6 @@
 import "../public/public.css";
-import { afterEach, expect, test } from "vitest";
+import { focusManager } from "@tanstack/solid-query";
+import { afterEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { Api } from "../api";
 import { DEFAULT_SEARCH } from "../reports/search";
@@ -7,11 +8,14 @@ import { bootstrapOf, fakeApi, mount } from "../settings/testing";
 import { batchKey, batchQuery } from "./query";
 import Setup from "./Setup";
 import { SAMPLE_V0, runCommandV0 } from "./setupV0";
+import { POLL } from "./status";
 
 let dispose: (() => void) | undefined;
 afterEach(() => {
 	dispose?.();
 	dispose = undefined;
+	focusManager.setFocused(undefined);
+	vi.useRealTimers();
 });
 
 const CREATED = {
@@ -129,4 +133,30 @@ test("each version gets its own sample and command", async () => {
 	await expect
 		.element(page.getByText("--threshold-metric", { exact: false }))
 		.toBeInTheDocument();
+});
+
+// Kills a card that never asks again for its first run, keeps asking while
+// its tab is hidden, or stops for good once it was.
+test("the card asks again while it shows, only while its tab is in view", async () => {
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+	});
+	let asked = 0;
+	const { api } = fakeApi(undefined, async () => {
+		asked += 1;
+		return { data: { runs: [], total: 0 }, headers: new Headers() } as never;
+	});
+	dispose = mount(() => card(api), { api, cached: [NO_RUNS] }).dispose;
+	await expect
+		.element(page.getByRole("button", { name: "Create key" }))
+		.toBeVisible();
+	await vi.advanceTimersByTimeAsync(POLL);
+	expect(asked).toBe(1);
+
+	focusManager.setFocused(false);
+	await vi.advanceTimersByTimeAsync(3 * POLL);
+	expect(asked).toBe(1);
+	focusManager.setFocused(true);
+	await vi.advanceTimersByTimeAsync(POLL);
+	expect(asked).toBe(2);
 });

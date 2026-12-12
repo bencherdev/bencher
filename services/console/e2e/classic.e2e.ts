@@ -53,30 +53,28 @@ test.describe("every classic route", () => {
 		// Kills a classic route with no page and no redirect, a redirect the
 		// server does not make or makes to another page, and a shortcut that
 		// does not find the reader.
-		for (const route of CLASSIC_ROUTES) {
-			test(route, async ({ allowErrors, page }) => {
+		test("each lands on its page", async ({ page }) => {
+			// Room for every shortcut's wait to run out and the rest still to be read.
+			test.setTimeout(120_000);
+			for (const route of CLASSIC_ROUTES) {
 				const path = classicPath(route, PARAMS);
-				// What a link names is made up, and a page may ask for it before it moves on.
-				if (path.includes(UUID)) {
-					allowErrors(
-						new RegExp(
-							`^404 GET /api/v0/(console/)?projects/${hashbrown.slug}/[a-z]+/${UUID}([?]|$)`,
-						),
-					);
-				}
-				const response = await page.goto(`${path}${SEARCH}`);
-				expect(response?.status()).toBe(200);
 				const shortcut = shortcutPage(path);
 				if (shortcut) {
-					await expect(page).toHaveURL(
-						accountPath(seed.member.user.slug, shortcut),
-					);
-					return;
+					const response = await page.goto(`${path}${SEARCH}`);
+					expect.soft(response?.status(), route).toBe(200);
+					await expect
+						.soft(page, route)
+						.toHaveURL(accountPath(seed.member.user.slug, shortcut));
+					continue;
 				}
-				const { to } = landing(path, SEARCH);
-				expect(response?.url()).toBe(new URL(to, seed.console_url).href);
-			});
-		}
+				// The server answers from the path and query alone, so no page need load.
+				const response = await page.request.get(`${path}${SEARCH}`);
+				expect.soft(response.status(), route).toBe(200);
+				expect
+					.soft(response.url(), route)
+					.toBe(new URL(landing(path, SEARCH).to, seed.console_url).href);
+			}
+		});
 	});
 
 	test.describe("signed out", () => {
@@ -85,8 +83,9 @@ test.describe("every classic route", () => {
 		// Kills a classic route that a reader who is not signed in reaches with
 		// no way back to the page it now lands on, and a public page sent to
 		// sign in.
-		for (const route of CLASSIC_ROUTES) {
-			test(route, async ({ page }) => {
+		test("each lands on its page or on sign in for it", async ({ page }) => {
+			test.setTimeout(120_000);
+			for (const route of CLASSIC_ROUTES) {
 				const path = classicPath(route, PARAMS);
 				await page.goto(`${path}${SEARCH}`);
 				const { to, public: open } = shortcutPage(path)
@@ -94,17 +93,21 @@ test.describe("every classic route", () => {
 					: landing(path, SEARCH);
 				// The console's root stays classic, and its sign in lands on the main project.
 				if (to === "/console") {
-					await expect(page).toHaveURL((url) => url.pathname === "/auth/login");
+					await expect
+						.soft(page, route)
+						.toHaveURL((url) => url.pathname === "/auth/login");
 				} else if (open) {
-					await expect(page).toHaveURL(
-						(url) => url.pathname === new URL(to, seed.console_url).pathname,
-					);
-					await expect(page).not.toHaveURL(/\/auth\/login/);
+					await expect
+						.soft(page, route)
+						.toHaveURL(
+							(url) => url.pathname === new URL(to, seed.console_url).pathname,
+						);
+					await expect.soft(page, route).not.toHaveURL(/\/auth\/login/);
 				} else {
-					await expect(page).toHaveURL(logInTo(to));
+					await expect.soft(page, route).toHaveURL(logInTo(to));
 				}
-			});
-		}
+			}
+		});
 	});
 });
 

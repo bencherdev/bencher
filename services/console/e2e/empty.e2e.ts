@@ -94,66 +94,6 @@ test.describe("a project's Maintainer", () => {
 		);
 	});
 
-	// Kills a card that keeps asking while its tab is hidden, and a poll that
-	// rewrites the reader's whole stored cache each time it hears nothing new.
-	test("the card asks only while its tab shows, and an unchanged answer writes nothing", async ({
-		page,
-		request,
-	}) => {
-		test.setTimeout(60_000);
-		const project = await createProject(request);
-		await page.addInitScript(() => {
-			const holder = window as Window & { __puts?: number; __hidden?: boolean };
-			holder.__puts = 0;
-			const put = IDBObjectStore.prototype.put;
-			IDBObjectStore.prototype.put = function (
-				this: IDBObjectStore,
-				...args: Parameters<IDBObjectStore["put"]>
-			) {
-				holder.__puts = (holder.__puts ?? 0) + 1;
-				return put.apply(this, args);
-			};
-			Object.defineProperty(document, "visibilityState", {
-				configurable: true,
-				get: () => (holder.__hidden ? "hidden" : "visible"),
-			});
-		});
-		let polls = 0;
-		page.on("request", (sent) => {
-			const url = new URL(sent.url());
-			// Each poll asks for the Runs list's first batch.
-			if (
-				url.pathname === `/api/v0/console/projects/${project.slug}/runs` &&
-				url.searchParams.get("page") === "1" &&
-				url.searchParams.has("start_time")
-			) {
-				polls += 1;
-			}
-		});
-		const puts = () =>
-			page.evaluate(() => (window as Window & { __puts?: number }).__puts ?? 0);
-		const hide = (hidden: boolean) =>
-			page.evaluate((hidden) => {
-				(window as Window & { __hidden?: boolean }).__hidden = hidden;
-				document.dispatchEvent(new Event("visibilitychange"));
-			}, hidden);
-
-		await page.goto(consolePath(project.slug));
-		await expect(card(page)).toBeVisible();
-		await expect.poll(() => polls, { timeout: 8_000 }).toBe(2);
-		const written = await puts();
-		await expect.poll(() => polls, { timeout: 8_000 }).toBe(3);
-		await page.waitForTimeout(1_500);
-		expect(await puts()).toBe(written);
-
-		await hide(true);
-		const hidden = polls;
-		await page.waitForTimeout(7_000);
-		expect(polls).toBe(hidden);
-		await hide(false);
-		await expect.poll(() => polls, { timeout: 8_000 }).toBeGreaterThan(hidden);
-	});
-
 	// Kills blank Explore that unmounts the editor on screen for its skeleton
 	// while it decides, which empties the page for an API round.
 	test("from an Explore link, the Explore tab keeps the editor while blank Explore decides", async ({

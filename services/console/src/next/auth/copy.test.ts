@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+	type Failure,
 	VERIFICATION_FAILED,
 	capped,
 	doorFailure,
@@ -17,28 +18,38 @@ const refused = (
 describe("the door's failures", () => {
 	// Kills a refusal the reader cannot tell apart from any other, a Try again
 	// offered where trying again cannot help, and a wait that is not the API's.
-	test("each refusal says what went wrong", () => {
-		expect(doorFailure(refused("turnstile_failed"))).toBe(VERIFICATION_FAILED);
-		expect(doorFailure(refused("email_failed"))).toEqual({
-			text: "The email did not send",
-			retry: true,
-		});
-		expect(doorFailure(refused("too_many_attempts", 90))).toEqual({
-			text: "Too many attempts. Try again in 2 minutes.",
-			retry: false,
-		});
-		expect(doorFailure(refused("invalid_invite"))).toEqual({
-			text: "This invite is not valid",
-			retry: false,
-		});
-		expect(doorFailure(refused("invite_for_another_email"))).toEqual({
-			text: "This invite is for another email",
-			retry: false,
-		});
-		expect(doorFailure(refused("unknown_organization"))).toEqual({
-			text: "This organization no longer exists",
-			retry: false,
-		});
+	test.each([
+		{ code: "turnstile_failed", failure: VERIFICATION_FAILED },
+		{
+			code: "email_failed",
+			failure: { text: "The email did not send", retry: true },
+		},
+		{
+			code: "too_many_attempts",
+			retryAfter: 90,
+			failure: {
+				text: "Too many attempts. Try again in 2 minutes.",
+				retry: false,
+			},
+		},
+		{
+			code: "invalid_invite",
+			failure: { text: "This invite is not valid", retry: false },
+		},
+		{
+			code: "invite_for_another_email",
+			failure: { text: "This invite is for another email", retry: false },
+		},
+		{
+			code: "unknown_organization",
+			failure: { text: "This organization no longer exists", retry: false },
+		},
+	] satisfies {
+		code: RefusalCode;
+		retryAfter?: number;
+		failure: Failure;
+	}[])("$code says what went wrong", ({ code, retryAfter, failure }) => {
+		expect(doorFailure(refused(code, retryAfter))).toEqual(failure);
 	});
 
 	// A 500 carries an issue's ID where a refusal's code goes. Kills a page

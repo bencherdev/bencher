@@ -7,10 +7,14 @@ import {
 	createMemoryHistory,
 	useLocation,
 } from "@solidjs/router";
-import { type QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import {
+	type QueryClient,
+	QueryClientProvider,
+	focusManager,
+} from "@tanstack/solid-query";
 import { Suspense } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { JsonConsoleRunSummary } from "../../types/bencher";
 import { type Api, ApiError } from "../api";
@@ -21,7 +25,7 @@ import { fakeApi, watchFallback } from "../reports/testing";
 import { screenBatch } from "../list/rows";
 import { screenBatch as reportScreenBatch } from "../report/query";
 import { type RunsBatch, batchKey } from "../runs/query";
-import { runReportsQuery } from "../runs/status";
+import { POLL, runReportsQuery } from "../runs/status";
 import { bootstrapOf } from "../settings/testing";
 import { nameFloor } from "../ui/testing";
 import {
@@ -964,6 +968,42 @@ test("an opened run's reports asked again, unchanged, keep their rows and the fo
 	expect(document.activeElement).toBe(shown);
 });
 
+// Kills an opened run that stops asking for its reports while its job runs, and
+// one whose poll takes the focus from them.
+test("an opened run asks again while its job runs, and keeps the focus", async () => {
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+	});
+	try {
+		const jobs = { queued: 0, running: 1, failed: 0, canceled: 0, since: 0 };
+		const run = runFixture(0, { reports: 2, jobs });
+		const { api, requests } = fakeApi((url) =>
+			url.pathname.endsWith(`/runs/${run.uuid}`)
+				? { data: { ...firstReports(run, 2), jobs } }
+				: answered([run], 1),
+		);
+		mount(api, client());
+		await vi.advanceTimersByTimeAsync(10);
+		await table()
+			.getByRole("button", { name: /^main, run / })
+			.click();
+		const link = table().getByRole("link", {
+			name: /^ubuntu-latest, report 2, /,
+		});
+		await expect.element(link).toBeVisible();
+		const shown = link.element() as HTMLElement;
+		shown.focus();
+		const before = reportsAsked(requests, run).length;
+		await vi.advanceTimersByTimeAsync(POLL);
+		expect(reportsAsked(requests, run)).toHaveLength(before + 1);
+		// Long enough for the answer to be drawn.
+		await vi.advanceTimersByTimeAsync(100);
+		expect(document.activeElement).toBe(shown);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 // Kills an opened run's likely report cut in a fixed-length cell (its time,
 // counts, alerts, or status) on a laptop or wider.
 test("from 1280 px an opened likely run's reports keep their fixed-length cells whole", async () => {
@@ -1157,4 +1197,39 @@ test("a move to another project's list, Back, and Forward ask for no run in a pr
 		read("croissant", mine.uuid),
 		read("hashbrown", theirs.uuid),
 	]).toEqual([0, 0]);
+});
+
+// Kills a Runs page that never asks again while a run on it is unfinished, or
+// keeps asking from a tab in the background.
+test("the list asks again while a run on it is unfinished, only while the tab is in view", async () => {
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+	});
+	try {
+		const running = runFixture(0, {
+			jobs: { queued: 0, running: 1, failed: 0, canceled: 0, since: 0 },
+		});
+		const { api, requests } = fakeApi(() =>
+			answered([running, runFixture(1)], 2),
+		);
+		const listAsked = () =>
+			requests.filter((url) => url.pathname.endsWith("/hashbrown/runs")).length;
+		mount(api, client());
+		await vi.advanceTimersByTimeAsync(10);
+		await expect.element(table()).toBeVisible();
+		const first = listAsked();
+		expect(first).toBeGreaterThanOrEqual(1);
+		await vi.advanceTimersByTimeAsync(POLL);
+		expect(listAsked()).toBe(first + 1);
+
+		focusManager.setFocused(false);
+		await vi.advanceTimersByTimeAsync(3 * POLL);
+		expect(listAsked()).toBe(first + 1);
+		focusManager.setFocused(true);
+		await vi.advanceTimersByTimeAsync(POLL);
+		expect(listAsked()).toBeGreaterThan(first + 1);
+	} finally {
+		focusManager.setFocused(undefined);
+		vi.useRealTimers();
+	}
 });
