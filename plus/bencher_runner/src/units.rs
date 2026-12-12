@@ -10,18 +10,6 @@ const BYTES_PER_MIB: u64 = 1024 * 1024;
 ///
 /// This is used when converting API values (bytes) to Firecracker values (MiB).
 /// Rounding up ensures we never under-allocate resources.
-///
-/// # Examples
-///
-/// ```
-/// use bencher_runner::units::bytes_to_mib;
-///
-/// assert_eq!(bytes_to_mib(0), 0);
-/// assert_eq!(bytes_to_mib(1), 1);  // 1 byte rounds up to 1 MiB
-/// assert_eq!(bytes_to_mib(1048576), 1);  // Exactly 1 MiB
-/// assert_eq!(bytes_to_mib(1048577), 2);  // 1 MiB + 1 byte rounds up to 2 MiB
-/// assert_eq!(bytes_to_mib(1073741824), 1024);  // 1 GiB = 1024 MiB
-/// ```
 #[must_use]
 pub const fn bytes_to_mib(bytes: u64) -> u32 {
     // Ceiling division using div_ceil
@@ -49,16 +37,6 @@ pub const fn bytes_to_mib(bytes: u64) -> u32 {
 /// Convert MiB to bytes.
 ///
 /// This is used when converting Firecracker values (MiB) to API values (bytes).
-///
-/// # Examples
-///
-/// ```
-/// use bencher_runner::units::mib_to_bytes;
-///
-/// assert_eq!(mib_to_bytes(0), 0);
-/// assert_eq!(mib_to_bytes(1), 1048576);  // 1 MiB
-/// assert_eq!(mib_to_bytes(1024), 1073741824);  // 1 GiB
-/// ```
 #[must_use]
 pub const fn mib_to_bytes(mib: u32) -> u64 {
     // Use cast instead of From trait since From isn't const

@@ -5,7 +5,9 @@ on:
   push:
     branches: [devel, cloud]
     tags: [v**]
+  # A draft pull request runs Lint and Cargo Test only. Marking it ready runs everything.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main, cloud, devel, 'u/**']
 
 # Cancel in-progress runs for the same branch
@@ -123,7 +125,7 @@ jobs:
   cli:
     name: CLI
     needs: changes
-    if: github.ref != 'refs/heads/cloud'
+    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft }}
     uses: ./.github/workflows/cli.yml
     with:
       mold-version: "2.34.1"
@@ -141,7 +143,7 @@ jobs:
   runner:
     name: Runner
     needs: changes
-    if: ${{ github.ref != 'refs/heads/cloud' && (needs.changes.outputs.runner == 'true' || github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/')) }}
+    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft && (needs.changes.outputs.runner == 'true' || github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/')) }}
     uses: ./.github/workflows/runner.yml
     with:
       mold-version: "2.34.1"
@@ -331,6 +333,7 @@ jobs:
       mold-version: "2.34.1"
       go-version: "1.25"
       is-fork: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      is-draft: ${{ github.event.pull_request.draft == true }}
     secrets:
       TEST_BILLING_KEY: ${{ secrets.TEST_BILLING_KEY }}
       BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
@@ -338,7 +341,7 @@ jobs:
   console_e2e:
     name: Console E2E
     needs: changes
-    if: ${{ github.ref != 'refs/heads/cloud' && (needs.changes.outputs.console_e2e == 'true' || github.ref == 'refs/heads/devel') }}
+    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft && (needs.changes.outputs.console_e2e == 'true' || github.ref == 'refs/heads/devel') }}
     uses: ./.github/workflows/console_e2e.yml
     with:
       mold-version: "2.34.1"
@@ -350,7 +353,7 @@ jobs:
       contents: read
       packages: write
     needs: changes
-    if: github.ref != 'refs/heads/cloud'
+    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft }}
     uses: ./.github/workflows/build.yml
     with:
       mold-version: "2.34.1"
@@ -380,7 +383,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: ${{ github.ref != 'refs/heads/cloud' && (github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'docker'))) }}
+    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft && (github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/') || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'docker'))) }}
     uses: ./.github/workflows/docker.yml
     with:
       mold-version: "2.34.1"
@@ -395,7 +398,7 @@ jobs:
   nix:
     name: Nix
     needs: changes
-    if: github.ref != 'refs/heads/cloud'
+    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft }}
     uses: ./.github/workflows/nix.yml
     with:
       nix-lint: ${{ needs.changes.outputs.nix == 'true' }}
@@ -407,7 +410,8 @@ jobs:
       contents: write
       packages: read
     needs: [lint, cli, test, console_e2e, build, fetch_devel_builds]
-    if: ${{ !failure() && !cancelled() && (github.ref == 'refs/heads/devel' || github.ref == 'refs/heads/cloud' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'deploy'))) }}
+    # A draft skips the build that a deploy needs, so a draft with the `deploy` label does not deploy.
+    if: ${{ !failure() && !cancelled() && (github.ref == 'refs/heads/devel' || github.ref == 'refs/heads/cloud' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'deploy'))) }}
     uses: ./.github/workflows/deploy.yml
     with:
       mold-version: "2.34.1"
@@ -422,29 +426,47 @@ jobs:
       BENCHER_USER_AGENT: ${{ secrets.BENCHER_USER_AGENT }}
       BENCHER_DEV_RELAY_SECRET: ${{ secrets.BENCHER_DEV_RELAY_SECRET }}
 
+  # The release smoke needs nothing from the other jobs, so it starts with the run.
+  # It never runs on a pull request; on devel it is informational, and on a tag it gates the release.
+  release_smoke:
+    name: Release Smoke
+    if: github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/')
+    uses: ./.github/workflows/release_smoke.yml
+    with:
+      mold-version: "2.34.1"
+      go-version: "1.25"
+
   release:
     name: Release
     permissions:
       contents: write
       packages: write
-    if: ${{ !failure() && !cancelled() && github.ref != 'refs/heads/cloud' && (needs.changes.outputs.rust == 'true' || github.ref == 'refs/heads/devel' || startsWith(github.ref, 'refs/tags/')) }}
-    needs: [changes, lint, cli, runner, test, build, docker, nix]
+    if: ${{ !failure() && !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.release_smoke.result == 'success' }}
+    needs: [lint, cli, runner, test, build, docker, nix, release_smoke]
     uses: ./.github/workflows/release.yml
     with:
       mold-version: "2.34.1"
-      go-version: "1.25"
     secrets:
       DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
       DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
 
   ci-success:
-    name: CI Success
-    if: always()
-    needs: [lint, cli, runner, fetch_devel_builds, publish_runner_canary, test, console_e2e, build, docker, deploy, release]
+    # A draft runs only Lint and Cargo Test, so its result never reads as the full one once the pull request is ready.
+    name: ${{ github.event.pull_request.draft && 'CI Success (draft)' || 'CI Success' }}
+    # A draft run cancelled by its own ready_for_review run skips, so it leaves no red check beside the full one.
+    if: ${{ always() && !(github.event.pull_request.draft && cancelled()) }}
+    needs: [changes, lint, cli, runner, fetch_devel_builds, publish_runner_canary, test, console_e2e, build, docker, deploy, release_smoke, release]
     runs-on: ubuntu-22.04
     steps:
       - name: Check all jobs passed
+        env:
+          DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
+          # Every run detects changes, and a draft that skips the build passes only on that detection.
+          if [[ "${{ needs.changes.result }}" != "success" ]]; then
+            echo "Detect Changes failed"
+            exit 1
+          fi
           if [[ "${{ needs.lint.result }}" != "success" && "${{ needs.lint.result }}" != "skipped" ]]; then
             echo "Lint failed"
             exit 1
@@ -469,12 +491,12 @@ jobs:
             echo "Console E2E failed"
             exit 1
           fi
-          # Cloud fetches devel's builds instead of building, and every other run builds.
+          # Cloud fetches devel's builds instead of building, a draft skips the build, and every other run builds.
           if [[ "${{ needs.fetch_devel_builds.result }}" != "success" && ( "$GITHUB_REF" == "refs/heads/cloud" || "${{ needs.fetch_devel_builds.result }}" != "skipped" ) ]]; then
             echo "Fetch Devel Builds failed"
             exit 1
           fi
-          if [[ "${{ needs.build.result }}" != "success" && ( "$GITHUB_REF" != "refs/heads/cloud" || "${{ needs.build.result }}" != "skipped" ) ]]; then
+          if [[ "${{ needs.build.result }}" != "success" && ( ( "$GITHUB_REF" != "refs/heads/cloud" && "$DRAFT" != "true" ) || "${{ needs.build.result }}" != "skipped" ) ]]; then
             echo "Build failed"
             exit 1
           fi
@@ -484,6 +506,10 @@ jobs:
           fi
           if [[ "${{ needs.deploy.result }}" != "success" && "${{ needs.deploy.result }}" != "skipped" ]]; then
             echo "Deploy failed"
+            exit 1
+          fi
+          if [[ "${{ needs.release_smoke.result }}" != "success" && "${{ needs.release_smoke.result }}" != "skipped" ]]; then
+            echo "Release Smoke failed"
             exit 1
           fi
           if [[ "${{ needs.release.result }}" != "success" && "${{ needs.release.result }}" != "skipped" ]]; then

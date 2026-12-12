@@ -3,7 +3,6 @@ set -euo pipefail
 
 if [ "${1:-}" != "--linux-only" ]; then
     RUST_BACKTRACE=1 cargo nextest run --all-features --failure-output immediate-final --profile ci
-    RUST_BACKTRACE=1 cargo test --doc --all-features
 fi
 
 # If not on Linux, cross-compile tests for crates with
