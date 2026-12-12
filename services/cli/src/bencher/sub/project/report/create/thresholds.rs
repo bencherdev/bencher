@@ -2,8 +2,8 @@ use bencher_client::types::{
     JsonReportThresholdEntry, JsonReportThresholdModels, JsonReportThresholds,
 };
 use bencher_json::{
-    BmfVersion, Boundary, MeasureNameId, MetricName, ModelSlot, ParameterFilter, ParameterSet,
-    ParameterSetInput, SampleSize, Window,
+    BmfVersion, Boundary, Confirmations, MeasureNameId, MetricName, ModelSlot, ParameterFilter,
+    ParameterSet, ParameterSetInput, SampleSize, Significance, Window,
 };
 
 use super::DeclaredBmfVersion;
@@ -12,10 +12,7 @@ use crate::{
     bencher::sub::project::threshold::model::Model,
     parser::{
         ElidedOption,
-        project::{
-            report::CliReportThresholds,
-            threshold::{CliModel, CliModelTest},
-        },
+        project::{report::CliReportThresholds, threshold::CliModelTest},
     },
 };
 
@@ -41,6 +38,10 @@ pub enum ThresholdsError {
     )]
     MissingMetric(MeasureNameId),
     #[error(
+        "The {0} Measure Threshold has a changepoint model, which needs a metric and BMF version 1. Use the `--threshold-metric` option to set the metric."
+    )]
+    ChangepointMissingMetric(MeasureNameId),
+    #[error(
         "The {0} Measure Threshold has a metric or parameters, which need BMF version 1, but this report is read at BMF version 0. A user who can edit the project can move it to BMF version 1 with `bencher project update --bmf-version 1`. Otherwise, remove `--threshold-metric` and `--threshold-parameters`."
     )]
     MetricAtVersion0(MeasureNameId),
@@ -48,6 +49,14 @@ pub enum ThresholdsError {
         "The {0} Measure Threshold has a metric or parameters, which need BMF version 1, but `--adapter json_v0` reads at BMF version 0. Use `--adapter json_v1`, or remove `--threshold-metric` and `--threshold-parameters`."
     )]
     MetricWithJsonV0(MeasureNameId),
+    #[error(
+        "The {0} Measure Threshold has a changepoint model, which needs BMF version 1, but this report is read at BMF version 0. A user who can edit the project can move it to BMF version 1 with `bencher project update --bmf-version 1`. Otherwise, remove the Threshold whose `--threshold-test` is `changepoint`."
+    )]
+    ChangepointAtVersion0(MeasureNameId),
+    #[error(
+        "The {0} Measure Threshold has a changepoint model, which needs BMF version 1, but `--adapter json_v0` reads at BMF version 0. Use `--adapter json_v1`, or remove the Threshold whose `--threshold-test` is `changepoint`."
+    )]
+    ChangepointWithJsonV0(MeasureNameId),
     #[error("Failed to send the parameters of the {measure} Measure Threshold: {err}")]
     BadParameters {
         measure: MeasureNameId,
@@ -69,6 +78,10 @@ pub enum ThresholdsError {
     ExtraLowerBoundaries(Vec<ElidedOption<Boundary>>),
     #[error("There are more upper boundaries than model tests")]
     ExtraUpperBoundaries(Vec<ElidedOption<Boundary>>),
+    #[error("There are more significances than model tests")]
+    ExtraSignificances(Vec<ElidedOption<Significance>>),
+    #[error("There are more confirmations than model tests")]
+    ExtraConfirmations(Vec<ElidedOption<Confirmations>>),
 }
 
 impl TryFrom<CliReportThresholds> for Thresholds {
@@ -85,6 +98,8 @@ impl TryFrom<CliReportThresholds> for Thresholds {
             threshold_window,
             threshold_lower_boundary,
             threshold_upper_boundary,
+            threshold_significance,
+            threshold_confirmations,
             thresholds_reset,
         } = thresholds;
 
@@ -98,6 +113,8 @@ impl TryFrom<CliReportThresholds> for Thresholds {
         let mut windows = threshold_window.into_iter();
         let mut lower_boundaries = threshold_lower_boundary.into_iter();
         let mut upper_boundaries = threshold_upper_boundary.into_iter();
+        let mut significances = threshold_significance.into_iter();
+        let mut confirmations = threshold_confirmations.into_iter();
         for measure in threshold_measure {
             let metric = metrics.next().and_then(Into::into);
             let parameter_set = parameters
@@ -112,17 +129,22 @@ impl TryFrom<CliReportThresholds> for Thresholds {
             let window = windows.next();
             let lower_boundary = lower_boundaries.next();
             let upper_boundary = upper_boundaries.next();
+            let significance = significances.next();
+            let confirmation = confirmations.next();
 
-            let slot = bencher_json::ModelTest::from(test).slot();
-            let cli_model = CliModel {
+            let test = bencher_json::ModelTest::from(test);
+            let slot = test.slot();
+            let json_model = bencher_json::Model {
                 test,
                 min_sample_size: min_sample_size.and_then(Into::into),
                 max_sample_size: max_sample_size.and_then(Into::into),
                 window: window.and_then(Into::into),
                 lower_boundary: lower_boundary.and_then(Into::into),
                 upper_boundary: upper_boundary.and_then(Into::into),
+                significance: significance.and_then(Into::into),
+                confirmations: confirmation.and_then(Into::into),
             };
-            let model = Model::try_from(cli_model).map_err(|err| ThresholdsError::BadModel {
+            let model = Model::try_from(json_model).map_err(|err| ThresholdsError::BadModel {
                 measure: measure.clone(),
                 err,
             })?;
@@ -136,51 +158,34 @@ impl TryFrom<CliReportThresholds> for Thresholds {
             });
         }
 
-        let remaining_metrics = metrics.collect::<Vec<_>>();
-        if !remaining_metrics.is_empty() {
-            return Err(ThresholdsError::ExtraMetrics(remaining_metrics));
-        }
-        let remaining_parameters = parameters.collect::<Vec<_>>();
-        if !remaining_parameters.is_empty() {
-            return Err(ThresholdsError::ExtraParameters(remaining_parameters));
-        }
-        let remaining_tests = tests.collect::<Vec<_>>();
-        if !remaining_tests.is_empty() {
-            return Err(ThresholdsError::ExtraTests(remaining_tests));
-        }
-        let remaining_min_sample_sizes = min_sample_sizes.collect::<Vec<_>>();
-        if !remaining_min_sample_sizes.is_empty() {
-            return Err(ThresholdsError::ExtraMinSampleSizes(
-                remaining_min_sample_sizes,
-            ));
-        }
-        let remaining_max_sample_sizes = max_sample_sizes.collect::<Vec<_>>();
-        if !remaining_max_sample_sizes.is_empty() {
-            return Err(ThresholdsError::ExtraMaxSampleSizes(
-                remaining_max_sample_sizes,
-            ));
-        }
-        let remaining_windows = windows.collect::<Vec<_>>();
-        if !remaining_windows.is_empty() {
-            return Err(ThresholdsError::ExtraWindows(remaining_windows));
-        }
-        let remaining_lower_boundaries = lower_boundaries.collect::<Vec<_>>();
-        if !remaining_lower_boundaries.is_empty() {
-            return Err(ThresholdsError::ExtraLowerBoundaries(
-                remaining_lower_boundaries,
-            ));
-        }
-        let remaining_upper_boundaries = upper_boundaries.collect::<Vec<_>>();
-        if !remaining_upper_boundaries.is_empty() {
-            return Err(ThresholdsError::ExtraUpperBoundaries(
-                remaining_upper_boundaries,
-            ));
-        }
+        leftover(metrics, ThresholdsError::ExtraMetrics)?;
+        leftover(parameters, ThresholdsError::ExtraParameters)?;
+        leftover(tests, ThresholdsError::ExtraTests)?;
+        leftover(min_sample_sizes, ThresholdsError::ExtraMinSampleSizes)?;
+        leftover(max_sample_sizes, ThresholdsError::ExtraMaxSampleSizes)?;
+        leftover(windows, ThresholdsError::ExtraWindows)?;
+        leftover(lower_boundaries, ThresholdsError::ExtraLowerBoundaries)?;
+        leftover(upper_boundaries, ThresholdsError::ExtraUpperBoundaries)?;
+        leftover(significances, ThresholdsError::ExtraSignificances)?;
+        leftover(confirmations, ThresholdsError::ExtraConfirmations)?;
 
         Ok(Self {
             models: Models::new(declared)?,
             reset: thresholds_reset,
         })
+    }
+}
+
+/// Refuse the values of an option that no measure is left to take.
+fn leftover<T>(
+    values: impl Iterator<Item = T>,
+    extra: impl FnOnce(Vec<T>) -> ThresholdsError,
+) -> Result<(), ThresholdsError> {
+    let values = values.collect::<Vec<_>>();
+    if values.is_empty() {
+        Ok(())
+    } else {
+        Err(extra(values))
     }
 }
 
@@ -212,8 +217,17 @@ impl Thresholds {
 #[derive(Debug, Clone)]
 enum Models {
     Map(JsonReportThresholdModels),
-    /// The list, and the measure of its first threshold, which a version 0 refusal names.
-    List(JsonReportThresholdModels, MeasureNameId),
+    /// The list, and the threshold a version 0 refusal names.
+    List(JsonReportThresholdModels, NeedsVersion1),
+}
+
+/// The threshold that puts the flags in the BMF version 1 list, which a version 0 refusal names.
+#[derive(Debug, Clone)]
+enum NeedsVersion1 {
+    /// The first threshold whose model checks a line, which no version 0 report can hold.
+    Changepoint(MeasureNameId),
+    /// The first threshold, once any gives a metric or parameters and none checks a line.
+    Metric(MeasureNameId),
 }
 
 impl Models {
@@ -221,31 +235,44 @@ impl Models {
         let Some(first) = declared.first() else {
             return Ok(None);
         };
-        Ok(Some(
-            if declared.iter().any(|threshold| {
-                threshold.metric.is_some()
-                    || threshold.parameters.is_some()
-                    || threshold.slot == ModelSlot::ChangepointModel
-            }) {
-                let measure = first.measure.clone();
-                Self::List(
-                    JsonReportThresholdModels::List(
-                        declared
-                            .into_iter()
-                            .map(Declared::into_entry)
-                            .collect::<Result<_, _>>()?,
-                    ),
-                    measure,
-                )
-            } else {
-                Self::Map(JsonReportThresholdModels::Map(
+        if let Some(threshold) = declared.iter().find(|threshold| {
+            threshold.slot == ModelSlot::ChangepointModel && threshold.metric.is_none()
+        }) {
+            return Err(ThresholdsError::ChangepointMissingMetric(
+                threshold.measure.clone(),
+            ));
+        }
+        let needs_version_1 = if let Some(threshold) = declared
+            .iter()
+            .find(|threshold| threshold.slot == ModelSlot::ChangepointModel)
+        {
+            Some(NeedsVersion1::Changepoint(threshold.measure.clone()))
+        } else if declared
+            .iter()
+            .any(|threshold| threshold.metric.is_some() || threshold.parameters.is_some())
+        {
+            Some(NeedsVersion1::Metric(first.measure.clone()))
+        } else {
+            None
+        };
+        Ok(Some(if let Some(needs_version_1) = needs_version_1 {
+            Self::List(
+                JsonReportThresholdModels::List(
                     declared
                         .into_iter()
-                        .map(|threshold| (threshold.measure.to_string(), threshold.model.into()))
-                        .collect(),
-                ))
-            },
-        ))
+                        .map(Declared::into_entry)
+                        .collect::<Result<_, _>>()?,
+                ),
+                needs_version_1,
+            )
+        } else {
+            Self::Map(JsonReportThresholdModels::Map(
+                declared
+                    .into_iter()
+                    .map(|threshold| (threshold.measure.to_string(), threshold.model.into()))
+                    .collect(),
+            ))
+        }))
     }
 
     fn at(
@@ -253,13 +280,22 @@ impl Models {
         declared: DeclaredBmfVersion,
     ) -> Result<JsonReportThresholdModels, ThresholdsError> {
         let (Self::Map(models) | Self::List(models, _)) = self;
-        if let Self::List(_, measure) = self
+        if let Self::List(_, needs_version_1) = self
             && declared.version() != BmfVersion::V1
         {
-            let measure = measure.clone();
-            return Err(match declared {
-                DeclaredBmfVersion::Adapter(_) => ThresholdsError::MetricWithJsonV0(measure),
-                DeclaredBmfVersion::Project(_) => ThresholdsError::MetricAtVersion0(measure),
+            return Err(match (needs_version_1.clone(), declared) {
+                (NeedsVersion1::Metric(measure), DeclaredBmfVersion::Adapter(_)) => {
+                    ThresholdsError::MetricWithJsonV0(measure)
+                },
+                (NeedsVersion1::Metric(measure), DeclaredBmfVersion::Project(_)) => {
+                    ThresholdsError::MetricAtVersion0(measure)
+                },
+                (NeedsVersion1::Changepoint(measure), DeclaredBmfVersion::Adapter(_)) => {
+                    ThresholdsError::ChangepointWithJsonV0(measure)
+                },
+                (NeedsVersion1::Changepoint(measure), DeclaredBmfVersion::Project(_)) => {
+                    ThresholdsError::ChangepointAtVersion0(measure)
+                },
             });
         }
         Ok(models.clone())
@@ -325,6 +361,18 @@ mod tests {
         "_",
         "--threshold-upper-boundary",
         "0.99",
+    ];
+    const CHANGEPOINT: [&str; 10] = [
+        "--threshold-measure",
+        "latency",
+        "--threshold-test",
+        "changepoint",
+        "--threshold-lower-boundary",
+        "_",
+        "--threshold-upper-boundary",
+        "0.05",
+        "--threshold-max-sample-size",
+        "50",
     ];
     const THROUGHPUT: [&str; 8] = [
         "--threshold-measure",
@@ -530,6 +578,237 @@ mod tests {
         assert!(
             Cli::try_parse_from(std::iter::once("bencher".to_owned()).chain(flags(&past_the_cap)))
                 .is_err()
+        );
+    }
+
+    // A group with the changepoint test checks a line, so it sends the BMF version 1 list, with its
+    // significance, and a metric group and a changepoint group for one key are two entries.
+    #[test]
+    fn a_changepoint_group_goes_in_the_list() {
+        let flags = [
+            LATENCY.as_slice(),
+            &[
+                "--threshold-metric",
+                "p99",
+                "--threshold-max-sample-size",
+                "_",
+                "--threshold-significance",
+                "_",
+            ],
+            CHANGEPOINT.as_slice(),
+            &[
+                "--threshold-metric",
+                "p99",
+                "--threshold-significance",
+                "0.001",
+            ],
+        ]
+        .concat();
+        assert_eq!(
+            thresholds(&flags).unwrap(),
+            serde_json::json!({
+                "models": [
+                    {
+                        "measure": "latency",
+                        "metric": "p99",
+                        "model": model("upper_boundary"),
+                    },
+                    {
+                        "measure": "latency",
+                        "metric": "p99",
+                        "model": {
+                            "test": "changepoint",
+                            "upper_boundary": 0.05,
+                            "max_sample_size": 50,
+                            "significance": 0.001,
+                        },
+                    },
+                ],
+            })
+        );
+    }
+
+    // A report read at BMF version 0 refuses a changepoint group, and the refusal names the first
+    // changepoint model, not the metric the group must give, for the project and the adapter alike.
+    // Kills: the metric refusal for a changepoint group, a refusal that names the first threshold
+    // when it checks a metric, and the project's words for the adapter.
+    #[test]
+    fn thresholds_at_version_0_refuse_a_changepoint_model() {
+        let flags = [
+            THROUGHPUT.as_slice(),
+            &[
+                "--threshold-metric",
+                "value",
+                "--threshold-max-sample-size",
+                "_",
+                "--threshold-significance",
+                "_",
+            ],
+            CHANGEPOINT.as_slice(),
+            &[
+                "--threshold-metric",
+                "p99",
+                "--threshold-significance",
+                "0.001",
+            ],
+        ]
+        .concat();
+        let thresholds = Thresholds::try_from(parse(&flags)).unwrap();
+        let err = thresholds
+            .at(DeclaredBmfVersion::Project(BmfVersion::V0))
+            .unwrap_err();
+        assert!(
+            matches!(&err, ThresholdsError::ChangepointAtVersion0(measure) if measure.to_string() == "latency"),
+            "{err}"
+        );
+        assert!(
+            err.to_string()
+                .contains("`bencher project update --bmf-version 1`"),
+            "{err}"
+        );
+        let err = thresholds
+            .at(DeclaredBmfVersion::Adapter(BmfVersion::V0))
+            .unwrap_err();
+        assert!(
+            matches!(&err, ThresholdsError::ChangepointWithJsonV0(measure) if measure.to_string() == "latency"),
+            "{err}"
+        );
+        thresholds
+            .at(DeclaredBmfVersion::Adapter(BmfVersion::V1))
+            .expect("Failed to send a changepoint group at version 1");
+    }
+
+    // The list needs a metric for every entry, so a changepoint group needs one too, and its
+    // refusal names the changepoint model ahead of any metric group without a metric, since no
+    // other threshold gave the metric that a plain missing metric refusal would blame.
+    // Kills: the plain missing metric refusal for a changepoint group, and one that names the
+    // first threshold.
+    #[test]
+    fn a_changepoint_group_needs_a_metric() {
+        for flags in [
+            [
+                CHANGEPOINT.as_slice(),
+                &["--threshold-significance", "0.001"],
+            ]
+            .concat(),
+            [
+                THROUGHPUT.as_slice(),
+                &[
+                    "--threshold-max-sample-size",
+                    "_",
+                    "--threshold-significance",
+                    "_",
+                ],
+                CHANGEPOINT.as_slice(),
+                &["--threshold-significance", "0.001"],
+            ]
+            .concat(),
+        ] {
+            let err = Thresholds::try_from(parse(&flags)).unwrap_err();
+            assert!(
+                matches!(&err, ThresholdsError::ChangepointMissingMetric(measure) if measure.to_string() == "latency"),
+                "{err}"
+            );
+            assert!(err.to_string().contains("BMF version 1"), "{err}");
+        }
+    }
+
+    // A changepoint group sends the count of confirming scans it names.
+    #[test]
+    fn a_changepoint_group_sends_its_confirmations() {
+        let flags = [
+            CHANGEPOINT.as_slice(),
+            &[
+                "--threshold-metric",
+                "p99",
+                "--threshold-significance",
+                "0.001",
+                "--threshold-confirmations",
+                "3",
+            ],
+        ]
+        .concat();
+        assert_eq!(
+            thresholds(&flags).unwrap(),
+            serde_json::json!({
+                "models": [
+                    {
+                        "measure": "latency",
+                        "metric": "p99",
+                        "model": {
+                            "test": "changepoint",
+                            "upper_boundary": 0.05,
+                            "max_sample_size": 50,
+                            "significance": 0.001,
+                            "confirmations": 3,
+                        },
+                    },
+                ],
+            })
+        );
+    }
+
+    // A count of confirming scans with no group left to pair with is refused, and so is one on a
+    // metric test, and one out of its range is refused as the flag is read.
+    #[test]
+    fn thresholds_refuse_a_dangling_or_misplaced_confirmations() {
+        let dangling = [
+            LATENCY.as_slice(),
+            &[
+                "--threshold-confirmations",
+                "_",
+                "--threshold-confirmations",
+                "5",
+            ],
+        ]
+        .concat();
+        assert!(matches!(
+            thresholds(&dangling),
+            Err(ThresholdsError::ExtraConfirmations(_))
+        ));
+        let misplaced = [LATENCY.as_slice(), &["--threshold-confirmations", "5"]].concat();
+        let err = thresholds(&misplaced).unwrap_err();
+        assert!(
+            matches!(&err, ThresholdsError::BadModel { .. })
+                && err.to_string().contains("`confirmations`"),
+            "{err}"
+        );
+        for out_of_range in ["0", "21"] {
+            let flags = [
+                LATENCY.as_slice(),
+                &["--threshold-confirmations", out_of_range],
+            ]
+            .concat();
+            let err = Cli::try_parse_from(std::iter::once("bencher").chain(flags))
+                .err()
+                .expect("the flag is refused");
+            assert!(err.to_string().contains("`confirmations`"), "{err}");
+        }
+    }
+
+    // A significance with no group left to pair with is refused, and so is one on a metric test.
+    #[test]
+    fn thresholds_refuse_a_dangling_or_misplaced_significance() {
+        let dangling = [
+            LATENCY.as_slice(),
+            &[
+                "--threshold-significance",
+                "_",
+                "--threshold-significance",
+                "0.001",
+            ],
+        ]
+        .concat();
+        assert!(matches!(
+            thresholds(&dangling),
+            Err(ThresholdsError::ExtraSignificances(_))
+        ));
+        let misplaced = [LATENCY.as_slice(), &["--threshold-significance", "0.001"]].concat();
+        let err = thresholds(&misplaced).unwrap_err();
+        assert!(
+            matches!(&err, ThresholdsError::BadModel { .. })
+                && err.to_string().contains("`significance`"),
+            "{err}"
         );
     }
 
