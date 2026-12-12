@@ -17,6 +17,8 @@ const APPLICATION_JSON: &str = "application/json";
 const METADATA_CACHE_CONTROL: &str = "public, max-age=300";
 /// The shortest window the rate limits count over.
 const RETRY_AFTER_SECONDS: &str = "60";
+/// When a request that found the server temporarily unavailable may try again.
+const UNAVAILABLE_RETRY_AFTER_SECONDS: &str = "1";
 
 /// Send the browser to `location`. The response is never cached, since it can carry
 /// a client's `state`.
@@ -61,6 +63,12 @@ pub(crate) fn oauth_error(
         response
             .headers_mut()
             .insert(RETRY_AFTER, HeaderValue::from_static(RETRY_AFTER_SECONDS));
+    }
+    if status == StatusCode::SERVICE_UNAVAILABLE {
+        response.headers_mut().insert(
+            RETRY_AFTER,
+            HeaderValue::from_static(UNAVAILABLE_RETRY_AFTER_SECONDS),
+        );
     }
     Ok(response)
 }

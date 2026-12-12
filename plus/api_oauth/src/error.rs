@@ -4,7 +4,7 @@ use bencher_schema::{
     error::issue_error,
     model::user::oauth::OAuthGrantFailure,
 };
-use dropshot::{Body, HttpError, RequestContext};
+use dropshot::{Body, ErrorStatusCode, HttpError, RequestContext};
 use http::{Response, StatusCode};
 use slog::Logger;
 
@@ -22,16 +22,22 @@ pub(crate) enum TokenError {
     Target,
     Throttled,
     Server,
+    /// The database was locked, so a retry may succeed.
+    Unavailable,
 }
 
 impl TokenError {
     pub(crate) fn server(error: diesel::result::Error) -> Self {
-        let _err = issue_error(
+        let error = issue_error(
             "Failed to answer an OAuth token request",
             "Failed to answer an OAuth token request:",
             error,
         );
-        Self::Server
+        if error.status_code == ErrorStatusCode::SERVICE_UNAVAILABLE {
+            Self::Unavailable
+        } else {
+            Self::Server
+        }
     }
 
     /// The pool reports its own failures, so this one is not reported again.
@@ -83,6 +89,7 @@ impl TokenError {
             Self::Client => StatusCode::UNAUTHORIZED,
             Self::Throttled => StatusCode::TOO_MANY_REQUESTS,
             Self::Server => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 
@@ -94,7 +101,7 @@ impl TokenError {
             Self::Grant(_) => "invalid_grant",
             Self::Scope => "invalid_scope",
             Self::Target => "invalid_target",
-            Self::Throttled => "temporarily_unavailable",
+            Self::Throttled | Self::Unavailable => "temporarily_unavailable",
             Self::Server => "server_error",
         }
     }
@@ -115,6 +122,7 @@ impl TokenError {
             Self::Target => "The resource is not one this server issues tokens for",
             Self::Throttled => "Too many requests, please try again later",
             Self::Server => "The request could not be completed, please try again",
+            Self::Unavailable => "The server is temporarily unavailable, please try again",
         }
     }
 }
@@ -207,7 +215,7 @@ impl From<TokenError> for bencher_otel::OAuthTokenFailureReason {
             TokenError::Scope => Self::InvalidScope,
             TokenError::Target => Self::InvalidTarget,
             TokenError::Throttled => Self::Throttled,
-            TokenError::Server => Self::ServerError,
+            TokenError::Server | TokenError::Unavailable => Self::ServerError,
         }
     }
 }

@@ -349,6 +349,26 @@ async fn refusal_returns_state_and_iss() {
     consent_request(&resp);
 }
 
+// A request that another connection's lock held out past the busy timeout is refused to its
+// client as temporarily unavailable, and a retry once the lock is gone is recorded.
+// Kills the lock refused as a server error, which a client does not retry.
+#[tokio::test]
+async fn request_behind_a_held_lock_is_temporarily_unavailable() {
+    let harness = Harness::with_busy_timeout(100).await;
+
+    let lock = harness.server.hold_the_write_lock();
+    let url = location(&harness.authorize(&request()).await);
+    assert!(
+        url.as_str().starts_with(&format!("{REDIRECT_URI}?")),
+        "{url}"
+    );
+    let params = query(&url);
+    assert_eq!(param(&params, "error"), "temporarily_unavailable", "{url}");
+    assert_eq!(param(&params, "state"), STATE, "{url}");
+    drop(lock);
+    consent_request(&harness.authorize(&request()).await);
+}
+
 #[tokio::test]
 async fn repeated_parameter_is_refused() {
     let harness = Harness::new().await;
@@ -1173,6 +1193,57 @@ async fn code_needs_its_verifier() {
         .await;
     assert_oauth_error(resp, StatusCode::BAD_REQUEST, "invalid_grant").await;
     token_body(harness.token(&exchange(&code)).await).await;
+}
+
+// An exchange, a refresh, or a revocation that another connection's lock held out past the busy
+// timeout is refused as temporarily unavailable, and leaves its code or token to a retry once the
+// lock is gone.
+// Kills the lock refused as a non-retryable server error.
+#[tokio::test]
+async fn token_behind_a_held_lock_is_temporarily_unavailable() {
+    let harness = Harness::with_busy_timeout(100).await;
+    let user = harness.server.signup("Locked", "locked@example.com").await;
+    let code = harness.code_in_session(&request(), &user).await;
+
+    let lock = harness.server.hold_the_write_lock();
+    let resp = harness.token(&exchange(&code)).await;
+    assert_eq!(header(&resp, "retry-after"), "1");
+    assert_oauth_error(
+        resp,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "temporarily_unavailable",
+    )
+    .await;
+    drop(lock);
+    let tokens = token_body(harness.token(&exchange(&code)).await).await;
+
+    let lock = harness.server.hold_the_write_lock();
+    let refresh_token = string(&tokens, "refresh_token");
+    let resp = harness.token(&refresh(&refresh_token)).await;
+    assert_oauth_error(
+        resp,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "temporarily_unavailable",
+    )
+    .await;
+    drop(lock);
+    let tokens = token_body(harness.token(&refresh(&refresh_token)).await).await;
+
+    let refresh_token = string(&tokens, "refresh_token");
+    let revocation = params(&[("token", refresh_token.as_str()), ("client_id", CLIENT_ID)]);
+    let lock = harness.server.hold_the_write_lock();
+    let resp = harness.revoke(&revocation).await;
+    assert_eq!(header(&resp, "retry-after"), "1");
+    assert_oauth_error(
+        resp,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "temporarily_unavailable",
+    )
+    .await;
+    drop(lock);
+    assert_eq!(harness.revoke(&revocation).await.status(), StatusCode::OK);
+    let resp = harness.token(&refresh(&refresh_token)).await;
+    assert_oauth_error(resp, StatusCode::BAD_REQUEST, "invalid_grant").await;
 }
 
 // A code exchanged twice was stolen, so the grant made from it is revoked.
@@ -2391,12 +2462,26 @@ impl Harness {
             OAuthServer::try_from(json).expect("Invalid OAuth server"),
             None,
             Some(secret.parse().expect("Invalid secret")),
+            None,
+        ))
+        .await
+    }
+
+    /// A server whose connections wait out another's lock for only `busy_timeout` milliseconds.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn with_busy_timeout(busy_timeout: u32) -> Self {
+        let json: JsonOAuthServer = serde_json::from_value(config()).expect("Invalid OAuth config");
+        Box::pin(Self::with_options(
+            OAuthServer::try_from(json).expect("Invalid OAuth server"),
+            None,
+            None,
+            Some(busy_timeout),
         ))
         .await
     }
 
     async fn with_oauth(oauth: OAuthServer, rate_limiting: Option<RateLimiting>) -> Self {
-        Box::pin(Self::with_options(oauth, rate_limiting, None)).await
+        Box::pin(Self::with_options(oauth, rate_limiting, None, None)).await
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
@@ -2404,6 +2489,7 @@ impl Harness {
         oauth: OAuthServer,
         rate_limiting: Option<RateLimiting>,
         relay_secret: Option<Secret>,
+        busy_timeout: Option<u32>,
     ) -> Self {
         let now = Arc::new(AtomicI64::new(NOW));
         let clock_now = Arc::clone(&now);
@@ -2414,6 +2500,7 @@ impl Harness {
             rate_limiting,
             oauth: Some(oauth),
             relay_secret,
+            busy_timeout,
             ..TestServerOptions::default()
         })
         .await;

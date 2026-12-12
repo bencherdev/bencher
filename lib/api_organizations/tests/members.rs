@@ -7,7 +7,7 @@
 
 use bencher_api_tests::{
     TestOrg, TestServer, TestUser,
-    helpers::{grant_project_role, user_organizations},
+    helpers::{assert_database_locked, grant_project_role, user_organizations},
 };
 use bencher_json::{
     InviteSecret, JsonMembers, OrganizationUuid, UserUuid,
@@ -96,6 +96,38 @@ async fn members_invite() {
         .expect("Request failed");
 
     // Invitation sent
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+}
+
+// An invite that another connection's lock held out past the busy timeout is a retryable 503,
+// which a retry once the lock is gone sends.
+// Kills the lock answered as a non-retryable 500.
+#[tokio::test]
+async fn members_invite_behind_a_held_lock_is_retryable() {
+    let server = TestServer::new_with_busy_timeout(100).await;
+    let user = server
+        .signup("Test User", "lockedinviter@example.com")
+        .await;
+    let org = server.create_org(&user, "Locked Invite Org").await;
+    let session = server.fresh_session(&user);
+    let org_slug: &str = org.slug.as_ref();
+    let invite = || {
+        server
+            .client
+            .post(server.api_url(&format!("/v0/organizations/{}/members", org_slug)))
+            .headers(session.clone())
+            .json(&JsonNewMember {
+                name: None,
+                email: "invitee@example.com".parse().unwrap(),
+                role: OrganizationRole::Leader,
+            })
+            .send()
+    };
+
+    let lock = server.hold_the_write_lock();
+    assert_database_locked(invite().await.expect("Request failed")).await;
+    drop(lock);
+    let resp = invite().await.expect("Request failed");
     assert_eq!(resp.status(), StatusCode::ACCEPTED);
 }
 

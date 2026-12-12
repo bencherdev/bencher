@@ -12,7 +12,7 @@ use bencher_schema::{
     model::user::oauth_authorization::NewOAuthAuthorization,
     write_transaction,
 };
-use dropshot::{Body, HttpError, RequestContext, endpoint};
+use dropshot::{Body, ErrorStatusCode, HttpError, RequestContext, endpoint};
 use http::Response;
 use slog::Logger;
 use url::{Host, Url};
@@ -193,12 +193,18 @@ async fn authorize(
     };
     let now = context.clock.now();
     write_transaction!(context, |conn| authorization.insert(conn, now)).map_err(|error| {
-        let _err = issue_error(
+        let error = issue_error(
             "Failed to record an OAuth authorization request",
             "Failed to record an OAuth authorization request:",
             error,
         );
-        refuse(AuthorizeError::Server)
+        refuse(
+            if error.status_code == ErrorStatusCode::SERVICE_UNAVAILABLE {
+                AuthorizeError::Unavailable
+            } else {
+                AuthorizeError::Server
+            },
+        )
     })
 }
 
@@ -445,6 +451,8 @@ enum AuthorizeError {
     ConsentRequired,
     LoginRequired,
     Server,
+    /// The database was locked, so a retry may succeed.
+    Unavailable,
 }
 
 impl From<OAuthClientError> for AuthorizeError {
@@ -473,7 +481,7 @@ impl AuthorizeError {
             | Self::MaxAge
             | Self::Device => "invalid_request",
             Self::Client | Self::ClientFetch | Self::ClientDocument => "invalid_client",
-            Self::Throttled | Self::ClientBusy => "temporarily_unavailable",
+            Self::Throttled | Self::ClientBusy | Self::Unavailable => "temporarily_unavailable",
             Self::RedirectUri => "invalid_redirect_uri",
             Self::ResponseType => "unsupported_response_type",
             Self::Resource => "invalid_target",
@@ -506,7 +514,9 @@ impl AuthorizeError {
             },
             Self::ConsentRequired => "The user is always asked for consent",
             Self::LoginRequired => "The user cannot be asked to sign in again",
-            Self::Server => "The request could not be recorded, please try again",
+            Self::Server | Self::Unavailable => {
+                "The request could not be recorded, please try again"
+            },
         }
     }
 
@@ -533,7 +543,7 @@ impl AuthorizeError {
             Self::Resource => Reason::Resource,
             Self::ConsentRequired => Reason::ConsentRequired,
             Self::LoginRequired => Reason::LoginRequired,
-            Self::Server => Reason::ServerError,
+            Self::Server | Self::Unavailable => Reason::ServerError,
         }
     }
 }

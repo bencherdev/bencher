@@ -788,6 +788,11 @@ mod tests {
             issue_error(
                 "Failed to load report thresholds",
                 "Failed to load the thresholds for a report:",
+                "disk I/O error",
+            ),
+            issue_error(
+                "Failed to load report thresholds",
+                "Failed to load the thresholds for a report:",
                 "database is locked",
             ),
             resource_not_found_error(BencherResource::Report, 7, "Record not found"),

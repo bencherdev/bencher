@@ -31,6 +31,26 @@ use crate::{
     seed::{TestOrg, TestProject, TestUser},
 };
 
+/// Assert the answer to a write that another connection's lock held out past the busy timeout: a
+/// retryable 503.
+#[expect(clippy::expect_used, reason = "test helper reading the response")]
+pub async fn assert_database_locked(resp: reqwest::Response) {
+    let status = resp.status();
+    let retry_after = resp.headers().get(http::header::RETRY_AFTER).cloned();
+    let body: serde_json::Value = resp.json().await.expect("Failed to parse the error");
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(
+        retry_after.as_ref().and_then(|value| value.to_str().ok()),
+        Some("1"),
+        "{body}"
+    );
+    assert_eq!(
+        body.get("message").and_then(serde_json::Value::as_str),
+        Some("Service temporarily unavailable, please retry."),
+        "{body}"
+    );
+}
+
 /// Fixed base timestamp for deterministic tests (Unix epoch + 1 billion seconds).
 #[expect(clippy::expect_used, reason = "test helper creating fixed timestamp")]
 pub fn base_timestamp() -> DateTime {

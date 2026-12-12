@@ -8,7 +8,11 @@
 
 #[cfg(feature = "plus")]
 use bencher_api_tests::TestServerOptions;
-use bencher_api_tests::{TestServer, TestUser, helpers::seed_token, session_cookie};
+use bencher_api_tests::{
+    TestServer, TestUser,
+    helpers::{assert_database_locked, seed_token},
+    session_cookie,
+};
 use bencher_json::{
     DateTime, EmailChangeSecret, JsonEmailChange, SessionToken, SessionTokenHash, TokenUuid,
     UserKey,
@@ -546,6 +550,34 @@ async fn confirm_of_a_taken_email_conflicts_and_changes_nothing() {
     assert_eq!(confirmed(&server, &ada), None);
     assert_eq!(revoked(&server, api_token.uuid), None);
     assert!(session_exists(&server, &other));
+}
+
+// A confirm that another connection's lock held out past the busy timeout is a retryable 503 that
+// changes nothing, and a retry once the lock is gone switches.
+// Kills the lock answered as a non-retryable 500.
+#[tokio::test]
+async fn confirm_behind_a_held_lock_is_retryable() {
+    let server = TestServer::new_with_busy_timeout(100).await;
+    let ada = server.signup("Ada", ADA).await;
+    let asking = server.session(&ada);
+    let secret = server.email_change(&ada, Some(&asking), NEW);
+
+    let lock = server.hold_the_write_lock();
+    let resp = server
+        .client
+        .post(server.api_url(CONFIRM))
+        .header(SAME_ORIGIN.0, SAME_ORIGIN.1)
+        .header("Cookie", session_cookie(&asking))
+        .json(&json!({"secret": secret.as_ref()}))
+        .send()
+        .await
+        .expect("Request failed");
+    assert_database_locked(resp).await;
+    drop(lock);
+    assert_eq!(email_of(&server, &ada), ADA);
+    let (status, json) = post(&server, CONFIRM, &secret, Some(&asking), SAME_ORIGIN).await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(email_of(&server, &ada), NEW);
 }
 
 // A server admin's lock ends the pending change, so a user is locked under one only by a write that
