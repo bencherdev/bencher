@@ -39,7 +39,11 @@ pub async fn auth_link_post(
     let log = &rqctx.log;
     let context = rqctx.context();
     admit(log, context, &rqctx.request)?;
-    let JsonSignInLink { secret, confirm } = body.into_inner();
+    let JsonSignInLink {
+        secret,
+        confirm,
+        time_zone,
+    } = body.into_inner();
     let now = context.clock.now();
 
     let pending = QueryPendingSignIn::from_link(public_conn!(context), &secret, now)
@@ -64,7 +68,7 @@ pub async fn auth_link_post(
         }));
     }
 
-    let presented = Presented::new(context, &rqctx.request);
+    let presented = Presented::new(context, &rqctx.request, time_zone);
     let proof = write_transaction!(context, |conn| {
         // A fresh sign-in's link proves a session again and never signs in.
         let Some(pending) = QueryPendingSignIn::from_link(conn, &secret, now)?

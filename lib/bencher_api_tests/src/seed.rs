@@ -462,7 +462,7 @@ fn sign_up(
     now: DateTime,
 ) -> QueryUser {
     let (_insert_user, user) =
-        InsertUser::sign_up(conn, name, None, email.clone()).expect("Failed to sign up");
+        InsertUser::sign_up(conn, name, None, email.clone(), None, now).expect("Failed to sign up");
     if let Some(claim) = claim {
         QueryOrganization::find(conn, claim)
             .expect("Failed to find the organization to claim")

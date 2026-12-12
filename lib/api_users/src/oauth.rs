@@ -100,7 +100,7 @@ async fn get_ls_inner(
         .load::<QueryOAuthGrant>(auth_conn!(context))
         .map_err(resource_not_found_err!(
             OAuthGrant,
-            (&query_user, &pagination_params)
+            (query_user.uuid, &pagination_params)
         ))?;
 
     let json_grants = auth_conn!(context, |conn| grants
@@ -113,7 +113,7 @@ async fn get_ls_inner(
         .get_result::<i64>(auth_conn!(context))
         .map_err(resource_not_found_err!(
             OAuthGrant,
-            (&query_user, &pagination_params)
+            (query_user.uuid, &pagination_params)
         ))?
         .try_into()?;
 
@@ -213,7 +213,7 @@ async fn delete_inner(
     ))
     .map_err(resource_conflict_err!(
         OAuthGrant,
-        (&query_user, &query_grant)
+        (query_user.uuid, &query_grant)
     ))?;
 
     #[cfg(feature = "otel")]

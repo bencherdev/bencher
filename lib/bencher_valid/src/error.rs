@@ -77,6 +77,12 @@ pub enum ValidError {
     Window(u32),
     #[error("Failed to parse model window: {0}")]
     WindowStr(std::num::ParseIntError),
+    #[error("Unknown time zone: {0}")]
+    TimeZone(String),
+    #[error("Invalid hour of the day: {0}")]
+    Hour(u8),
+    #[error("Failed to parse hour of the day: {0}")]
+    HourStr(std::num::ParseIntError),
     #[error("Invalid plot index: {0}")]
     Index(u8),
     #[error("Failed to parse plot index: {0}")]

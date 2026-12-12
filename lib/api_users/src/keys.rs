@@ -376,7 +376,10 @@ async fn patch_inner(
             .set(&update_key)
             .execute(conn)
     })
-    .map_err(resource_conflict_err!(UserKey, (&query_user, &query_key)))?;
+    .map_err(resource_conflict_err!(
+        UserKey,
+        (query_user.uuid, &query_key)
+    ))?;
 
     auth_conn!(context, |conn| {
         let query_key = QueryUserKey::get(conn, query_key.id)?;
@@ -431,7 +434,10 @@ async fn delete_inner(
         query_key.id,
         now
     ))
-    .map_err(resource_conflict_err!(UserKey, (&query_user, &query_key)))?;
+    .map_err(resource_conflict_err!(
+        UserKey,
+        (query_user.uuid, &query_key)
+    ))?;
     if rows == 0 {
         return Err(conflict_error("User key has already been revoked"));
     }

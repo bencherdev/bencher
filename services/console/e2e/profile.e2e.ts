@@ -134,6 +134,41 @@ test.describe("Profile", () => {
 		expect(sent).toEqual([{ email: "courage@bagge.example" }]);
 	});
 
+	// Kills a time zone, digest, or hour that never reaches the API, and a form
+	// that forgets them after a reload.
+	test("a reader's time zone and alert digest reach the API and survive a reload", async ({
+		newContext,
+		request,
+	}) => {
+		const reader = await createReader();
+		const page = await readerPage(newContext, reader);
+		await page.goto(profilePath(reader.user.slug));
+		const zone = page.getByRole("combobox", { name: "Time zone" });
+		const hour = page.getByRole("combobox", { name: "Digest hour" });
+		const never = page.getByRole("radio", { name: "Never" });
+		await expect(zone).toHaveValue("UTC");
+		await expect(page.getByRole("radio", { name: "Daily" })).toBeChecked();
+
+		await zone.selectOption("America/St_Johns");
+		await never.check();
+		await hour.selectOption({ label: "07:00" });
+		await save(page).click();
+
+		await expect(page.getByRole("main").getByRole("status")).toHaveText(
+			"Saved",
+		);
+		const user = await readUser(request, reader.user.slug, reader.key);
+		expect([user.time_zone, user.digest, user.digest_hour]).toEqual([
+			"America/St_Johns",
+			"never",
+			7,
+		]);
+		await page.reload();
+		await expect(zone).toHaveValue("America/St_Johns");
+		await expect(never).toBeChecked();
+		await expect(hour).toHaveValue("7");
+	});
+
 	// Kills a link to legacy tokens drawn when there are none.
 	test("a reader without legacy tokens sees no link to them", async ({
 		newContext,
