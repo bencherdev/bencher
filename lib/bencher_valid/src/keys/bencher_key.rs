@@ -93,6 +93,7 @@ impl TryFrom<String> for BencherKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::tests::assert_never_quoted;
     use pretty_assertions::assert_eq;
 
     const VALID_USER: &str = "bencher_user_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh";
@@ -126,7 +127,7 @@ mod tests {
         let err = format!("bencher_other_{body}")
             .parse::<BencherKey>()
             .unwrap_err();
-        crate::keys::assert_never_quoted(&err, body);
+        assert_never_quoted(&err, body);
     }
 
     #[test]

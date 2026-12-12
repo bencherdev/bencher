@@ -84,63 +84,69 @@ pub fn is_valid_sha256(hex_str: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use hegel::{TestCase, generators as gs};
     use pretty_assertions::assert_eq;
 
-    use super::{Sha256, is_valid_sha256};
+    use super::{SHA256_HEX_LEN, Sha256, is_valid_sha256};
+    use crate::keys::tests::broken;
 
+    const LOWER_HEX: &str = "0123456789abcdef";
     const VALID_HEX: &str = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
 
-    #[test]
-    fn valid() {
-        assert_eq!(true, is_valid_sha256(VALID_HEX));
-        assert_eq!(
-            true,
-            is_valid_sha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-        );
+    fn hex() -> impl gs::PrintableGenerator<String> {
+        gs::text()
+            .alphabet(LOWER_HEX)
+            .min_size(SHA256_HEX_LEN)
+            .max_size(SHA256_HEX_LEN)
     }
 
-    #[test]
-    fn invalid() {
-        for hex_str in [
-            "",
-            "abc",
-            // 63 chars
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde",
-            // 65 chars
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeff",
-            // Uppercase
-            "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789",
-            // Invalid chars
-            "ghijklmnopqrstuvwxyz0123456789abcdef0123456789abcdef0123456789ab",
-        ] {
-            assert_eq!(false, is_valid_sha256(hex_str), "{hex_str}");
-        }
+    /// `hex` with one digit made uppercase.
+    #[hegel::composite]
+    fn uppercased(tc: &TestCase, hex: String) -> String {
+        let at = tc.draw(gs::integers::<usize>().max_value(SHA256_HEX_LEN - 1));
+        let upper = tc.draw(gs::sampled_from(vec!['A', 'B', 'C', 'D', 'E', 'F']));
+        hex.chars()
+            .enumerate()
+            .map(|(index, c)| if index == at { upper } else { c })
+            .collect()
     }
 
-    #[test]
-    fn from_str_valid() {
-        let sha: Sha256 = VALID_HEX.parse().unwrap();
-        assert_eq!(sha.as_ref(), VALID_HEX);
+    #[hegel::test]
+    #[hegel::explicit_test_case(hex = VALID_HEX.to_owned())]
+    fn property_accepts_64_lowercase_hex_digits(tc: TestCase) {
+        let hex = tc.draw(hex());
+        assert!(is_valid_sha256(&hex), "{hex}");
+        let sha: Sha256 = hex.parse().unwrap();
+        assert_eq!(sha.as_ref(), hex);
+        let json = serde_json::to_string(&sha).unwrap();
+        assert_eq!(serde_json::from_str::<Sha256>(&json).unwrap(), sha);
+        assert_eq!(String::from(sha), hex);
     }
 
-    #[test]
-    fn from_str_invalid() {
-        "invalid".parse::<Sha256>().unwrap_err();
+    #[hegel::test]
+    #[hegel::explicit_test_case(hex = VALID_HEX.to_owned(), broken = String::new())]
+    #[hegel::explicit_test_case(hex = VALID_HEX.to_owned(), broken = VALID_HEX.chars().skip(1).collect::<String>())]
+    #[hegel::explicit_test_case(hex = VALID_HEX.to_owned(), broken = format!("{VALID_HEX}0"))]
+    #[hegel::explicit_test_case(hex = VALID_HEX.to_owned(), broken = VALID_HEX.to_uppercase())]
+    #[hegel::explicit_test_case(hex = VALID_HEX.to_owned(), broken = "g".repeat(SHA256_HEX_LEN))]
+    fn property_rejects_anything_else(tc: TestCase) {
+        let hex = tc.draw(hex());
+        let broken = tc.draw(hegel::one_of!(
+            broken(hex.clone(), LOWER_HEX),
+            uppercased(hex)
+        ));
+        assert!(!is_valid_sha256(&broken), "{broken}");
+        broken.parse::<Sha256>().unwrap_err();
+        serde_json::from_str::<Sha256>(&serde_json::to_string(&broken).unwrap()).unwrap_err();
     }
 
+    // FIPS 180-2, appendix B.1.
     #[cfg(feature = "server")]
     #[test]
-    fn compute_and_display() {
-        let sha = Sha256::compute(b"hello");
-        assert_eq!(sha.as_ref().len(), 64);
-        assert!(is_valid_sha256(sha.as_ref()));
-    }
-
-    #[test]
-    fn serde_roundtrip() {
-        let sha: Sha256 = VALID_HEX.parse().unwrap();
-        let json = serde_json::to_string(&sha).unwrap();
-        let parsed: Sha256 = serde_json::from_str(&json).unwrap();
-        assert_eq!(sha, parsed);
+    fn compute_matches_the_fips_vector() {
+        assert_eq!(
+            Sha256::compute(b"abc").as_ref(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }

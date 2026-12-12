@@ -56,6 +56,8 @@ Test a single package:
 cargo nextest run -p my_package
 ```
 
+Property tests use Hegel (`hegeltest`, imported as `hegel`), and each `#[hegel::test]` is named `property_<behavior>` so `cargo nextest run -E 'test(/(^|::)property_/)'` selects them all. CI runs them derandomized with `HEGEL_DERANDOMIZE=true` and `HEGEL_TEST_CASES=100`, and `property.yml` runs them daily with a fresh seed; a failure prints a `#[hegel::reproduce_failure("...")]` line that replays it when pasted below `#[hegel::test]`, and once fixed that line is replaced with a `#[hegel::explicit_test_case(...)]` of the failing values (a blob that no longer fails fails the test). Outside CI, Hegel first replays the failures it stored in `.hegel/examples`, even when derandomized; that folder is gitignored. A property that replaces an example pinning a boundary or an exact rejected input reaches that input in every run, through an `explicit_test_case` or a generator branch.
+
 `bencher_schema` tests require the `plus` feature (`cargo nextest run -p bencher_schema --features plus`); some `#[cfg(test)]` modules (e.g., `model/project/metric.rs`) use `plus`-only items without a feature gate, so the default-feature test build fails to compile.
 
 `nextest` does not support doctests, so also run:

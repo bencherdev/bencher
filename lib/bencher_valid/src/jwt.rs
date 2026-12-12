@@ -118,7 +118,7 @@ pub fn is_valid_jwt(jwt: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::Jwt;
+    use crate::{Jwt, keys::tests::assert_never_quoted};
 
     use super::is_valid_jwt;
     use pretty_assertions::assert_eq;
@@ -166,7 +166,7 @@ mod tests {
         let unsigned = format!("{HEADER}.{PAYLOAD}.");
         for refused in [project_key, &unsigned] {
             let err = refused.parse::<Jwt>().unwrap_err();
-            crate::keys::assert_never_quoted(&err, refused);
+            assert_never_quoted(&err, refused);
         }
     }
 

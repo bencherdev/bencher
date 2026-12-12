@@ -482,8 +482,10 @@ fn hex_digit(nibble: u32) -> char {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::{collections::BTreeMap, fmt::Write as _};
 
+    use bencher_valid::{ParameterKey as ValidParameterKey, ParameterValue};
+    use hegel::{Generator as _, TestCase, generators as gs};
     use ordered_float::OrderedFloat;
 
     use super::{
@@ -517,20 +519,6 @@ mod tests {
             ParameterKey("n".parse().expect("Failed to parse parameter key")),
             ParameterScalar::Number(OrderedFloat(value)),
         )]))
-    }
-
-    #[test]
-    fn canonical_empty_set() {
-        assert_eq!(canonical("{}"), "{}");
-        assert_eq!(ParameterSet::default().canonical(), "{}");
-    }
-
-    #[test]
-    fn canonical_no_insignificant_whitespace() {
-        assert_eq!(
-            canonical("{\n  \"size_mb\": 16,\n  \"op\": \"read\"\n}"),
-            r#"{"op":"read","size_mb":16}"#
-        );
     }
 
     #[test]
@@ -581,14 +569,6 @@ mod tests {
         );
         // Everything else is literal, including the solidus and DEL.
         assert_eq!(canonical(r#"{"a": "/\u007f"}"#), "{\"a\":\"/\u{7f}\"}");
-    }
-
-    #[test]
-    fn canonical_booleans() {
-        assert_eq!(
-            canonical(r#"{"b": false, "a": true}"#),
-            r#"{"a":true,"b":false}"#
-        );
     }
 
     // RFC 8785 appendix B: ECMAScript `Number::toString` formatting.
@@ -667,67 +647,6 @@ mod tests {
                 "for {bits:016x}"
             );
         }
-    }
-
-    // The canonical form has to survive a write and a read: a parameter set read
-    // back out of the database is parsed, and re-canonicalizing it must land on
-    // the same bytes or `UNIQUE(benchmark_id, parameters)` stops holding.
-    #[test]
-    fn canonical_survives_a_round_trip() {
-        // Deterministic xorshift64, so the sample never varies between runs.
-        let mut bits: u64 = 0x2545_f491_4f6c_dd1d;
-        for _ in 0..10_000u32 {
-            bits ^= bits << 13;
-            bits ^= bits >> 7;
-            bits ^= bits << 17;
-            let value = f64::from_bits(bits);
-            if !value.is_finite() {
-                continue;
-            }
-
-            let once = number(value).canonical();
-            let twice = once
-                .parse::<ParameterSet>()
-                .expect("Failed to parse canonical parameters")
-                .canonical();
-            assert_eq!(once, twice, "for {bits:016x}");
-        }
-    }
-
-    #[test]
-    fn canonical_number_spellings_collapse() {
-        let sixteen = canonical(r#"{"n": 16}"#);
-        assert_eq!(sixteen, r#"{"n":16}"#);
-        assert_eq!(canonical(r#"{"n": 16.0}"#), sixteen);
-        assert_eq!(canonical(r#"{"n": 1.6e1}"#), sixteen);
-    }
-
-    #[test]
-    fn canonical_key_order_collapses() {
-        assert_eq!(
-            canonical(r#"{"b": 1, "a": 2}"#),
-            canonical(r#"{"a": 2, "b": 1}"#)
-        );
-    }
-
-    // A duplicate key is last wins, which is what parsing into a map does and what
-    // every JSON parser a harness is likely to use already does. That is the decided
-    // behavior, not an accident: it is the least bad of the options, the easiest to
-    // explain, and it just works. A duplicate is never an error.
-    //
-    // Two keys that differ only in case are not duplicates. They are two keys, and
-    // RFC 8785 orders `A` before `a` by UTF-16 code unit.
-    #[test]
-    fn duplicate_keys_are_last_wins() {
-        assert_eq!(canonical(r#"{"a": 1, "a": 2}"#), r#"{"a":2}"#);
-        assert_eq!(canonical(r#"{"a": 1, "a": "two"}"#), r#"{"a":"two"}"#);
-        assert_eq!(canonical(r#"{"A": 1, "a": 2}"#), r#"{"A":1,"a":2}"#);
-    }
-
-    #[test]
-    fn canonical_round_trips_through_parsing() {
-        let parameters = canonical(r#"{"size_mb": 16, "op": "read", "fsync": true}"#);
-        assert_eq!(canonical(&parameters), parameters);
     }
 
     #[test]
@@ -904,46 +823,6 @@ mod tests {
     }
 
     #[test]
-    fn subset_match_includes_supersets() {
-        let variant = parse(r#"{"fsync": true, "op": "read", "size_mb": 16}"#);
-
-        for filter in [
-            "{}",
-            r#"{"op": "read"}"#,
-            r#"{"size_mb": 16}"#,
-            r#"{"op": "read", "size_mb": 16}"#,
-            r#"{"fsync": true, "op": "read", "size_mb": 16}"#,
-        ] {
-            assert!(
-                parse(filter).is_subset_of(&variant),
-                "expected {filter} to match the variant"
-            );
-        }
-
-        for filter in [
-            r#"{"op": "write"}"#,
-            r#"{"size_mb": 32}"#,
-            r#"{"fsync": false}"#,
-            // A key the variant does not pin at all.
-            r#"{"threads": 4}"#,
-            // Every key has to match, not just one of them.
-            r#"{"op": "read", "size_mb": 32}"#,
-        ] {
-            assert!(
-                !parse(filter).is_subset_of(&variant),
-                "expected {filter} not to match the variant"
-            );
-        }
-    }
-
-    #[test]
-    fn subset_match_of_the_empty_set() {
-        let empty = ParameterSet::default();
-        assert!(empty.is_subset_of(&empty));
-        assert!(!parse(r#"{"op": "read"}"#).is_subset_of(&empty));
-    }
-
-    #[test]
     fn subset_match_is_number_spelling_blind() {
         let variant = parse(r#"{"n": 16}"#);
         for filter in [r#"{"n": 16}"#, r#"{"n": 16.0}"#, r#"{"n": 1.6e1}"#] {
@@ -955,23 +834,184 @@ mod tests {
         assert!(!parse(r#"{"n": 16.5}"#).is_subset_of(&variant));
     }
 
-    #[test]
-    fn subset_match_is_type_aware() {
-        let variant = parse(r#"{"a": 1, "b": "true", "c": true}"#);
-        for filter in [r#"{"a": "1"}"#, r#"{"b": true}"#, r#"{"c": "true"}"#] {
-            assert!(
-                !parse(filter).is_subset_of(&variant),
-                "expected {filter} not to match the variant"
-            );
+    /// Characters that sort, escape, or trim differently from plain ASCII.
+    const AWKWARD: &str = "aA1 \"\\/\u{1}\u{1f}\u{7f}\u{80}\u{20ac}\u{fb33}\u{1f600}";
+
+    fn text() -> impl gs::PrintableGenerator<String> {
+        hegel::one_of!(
+            gs::text().max_size(8),
+            gs::text().alphabet(AWKWARD).max_size(8)
+        )
+    }
+
+    fn key() -> impl gs::PrintableGenerator<ParameterKey> {
+        text()
+            .filter(|key| key.parse::<ValidParameterKey>().is_ok())
+            .map(|key| ParameterKey(key.parse().unwrap()))
+    }
+
+    fn scalar() -> impl gs::PrintableGenerator<ParameterScalar> {
+        let finite = |number: &f64| number.is_finite();
+        hegel::one_of!(
+            gs::booleans().map(ParameterScalar::Bool),
+            gs::floats::<f64>()
+                .allow_nan(false)
+                .allow_infinity(false)
+                .map(|number| ParameterScalar::Number(OrderedFloat(number))),
+            gs::integers::<u64>()
+                .map(f64::from_bits)
+                .filter(finite)
+                .map(|number| ParameterScalar::Number(OrderedFloat(number))),
+            gs::integers::<i32>()
+                .map(|number| ParameterScalar::Number(OrderedFloat(number.into()))),
+            text()
+                .filter(|value| value.parse::<ParameterValue>().is_ok())
+                .map(|value| ParameterScalar::String(value.parse().unwrap())),
+        )
+    }
+
+    pub(super) fn set() -> impl gs::PrintableGenerator<ParameterSet> {
+        gs::vecs(hegel::tuples!(key(), scalar()))
+            .max_size(MAX_PARAMETER_KEYS)
+            .map(|entries| ParameterSet(entries.into_iter().collect()))
+    }
+
+    /// A set over four keys and six values, so draws share keys and values often.
+    pub(super) fn small_set() -> impl gs::PrintableGenerator<ParameterSet> {
+        gs::vecs(small_entry()).map(|entries| ParameterSet(entries.into_iter().collect()))
+    }
+
+    fn small_entry() -> impl gs::PrintableGenerator<(ParameterKey, ParameterScalar)> {
+        hegel::tuples!(
+            gs::sampled_from(vec!["a", "b", "c", "d"])
+                .map(|key| ParameterKey(key.parse().unwrap())),
+            gs::sampled_from(vec!["true", "false", "1", "2", r#""1""#, r#""true""#])
+                .map(|value| serde_json::from_str(value).unwrap()),
+        )
+    }
+
+    /// One JSON spelling of `set`: keys in any order, any whitespace, any number
+    /// spelling, escaped or literal characters, and a duplicate key ahead of the
+    /// one that wins.
+    pub(super) fn spell(tc: &TestCase, set: &ParameterSet) -> String {
+        let entries = tc.draw_named("order", gs::permutations(set.0.iter().collect::<Vec<_>>()));
+        let mut json = String::from("{");
+        for (index, (key, value)) in entries.into_iter().enumerate() {
+            if index > 0 {
+                json.push(',');
+            }
+            if tc.draw_named("duplicate", gs::booleans()) {
+                let duplicate = tc.draw_named("duplicate_value", scalar());
+                write!(
+                    json,
+                    "{}:{},",
+                    spell_string(tc, key.as_ref()),
+                    spell_scalar(tc, &duplicate)
+                )
+                .unwrap();
+            }
+            let space = || tc.draw_named("space", gs::text().alphabet(" \t\n\r").max_size(2));
+            write!(
+                json,
+                "{}{}{}:{}{}{}",
+                space(),
+                spell_string(tc, key.as_ref()),
+                space(),
+                space(),
+                spell_scalar(tc, value),
+                space()
+            )
+            .unwrap();
+        }
+        json.push('}');
+        json
+    }
+
+    fn spell_scalar(tc: &TestCase, scalar: &ParameterScalar) -> String {
+        match scalar {
+            ParameterScalar::Bool(boolean) => boolean.to_string(),
+            ParameterScalar::Number(number) => {
+                let number = number.into_inner();
+                let spellings = vec![
+                    ryu_js::Buffer::new().format(number).to_owned(),
+                    number.to_string(),
+                    format!("{number:e}"),
+                    format!("{number:E}"),
+                ];
+                tc.draw_named("number", gs::sampled_from(spellings))
+            },
+            ParameterScalar::String(string) => spell_string(tc, string.as_ref()),
         }
     }
 
-    #[test]
-    fn accepts_scalar_values() {
-        let parameters = r#"{"s": "a", "n": 1, "b": true}"#
-            .parse::<ParameterSet>()
-            .expect("Failed to parse parameters");
-        assert!(!parameters.is_empty());
+    fn spell_string(tc: &TestCase, string: &str) -> String {
+        let mut spelled = String::from('"');
+        for character in string.chars() {
+            if matches!(character, '"' | '\\' | '\u{0}'..='\u{1f}')
+                || tc.draw_named("escape", gs::booleans())
+            {
+                for unit in character.encode_utf16(&mut [0; 2]) {
+                    write!(spelled, "\\u{unit:04X}").unwrap();
+                }
+            } else {
+                spelled.push(character);
+            }
+        }
+        spelled.push('"');
+        spelled
+    }
+
+    // The canonical form has to survive a write and a read: a parameter set read
+    // back out of the database is parsed, and re-canonicalizing it must land on
+    // the same bytes or `UNIQUE(benchmark_id, parameters)` stops holding.
+    #[hegel::test]
+    fn property_canonical_survives_a_round_trip(tc: TestCase) {
+        let set = tc.draw(set());
+        let canonical = set.canonical();
+        assert!(!canonical.contains(|c| c < '\u{20}'), "{canonical}");
+        assert_eq!(set.is_empty(), canonical == "{}", "{canonical}");
+
+        assert_eq!(set.to_string(), canonical);
+        let parsed = canonical.parse::<ParameterSet>().unwrap();
+        assert_eq!(parsed, set);
+        assert_eq!(parsed.canonical(), canonical);
+        let serialized = serde_json::to_string(&set).unwrap();
+        assert_eq!(serialized.parse::<ParameterSet>().unwrap(), set);
+        #[cfg(feature = "db")]
+        assert_eq!(
+            super::jsonb::to_json(&set.to_jsonb().unwrap()).unwrap(),
+            canonical
+        );
+    }
+
+    // A duplicate key is last wins, which is what parsing into a map does and what
+    // every JSON parser a harness is likely to use already does. That is the decided
+    // behavior, not an accident: it is the least bad of the options, the easiest to
+    // explain, and it just works. A duplicate is never an error.
+    #[hegel::test]
+    fn property_canonical_is_one_spelling_of_many(tc: TestCase) {
+        let set = tc.draw(set());
+        let spelled = spell(&tc, &set);
+        assert_eq!(
+            spelled.parse::<ParameterSet>().unwrap().canonical(),
+            set.canonical()
+        );
+    }
+
+    #[hegel::test]
+    fn property_subset_is_some_of_the_entries(tc: TestCase) {
+        let superset = tc.draw(small_set());
+        let entries = tc.draw(gs::subsequences(
+            superset.0.clone().into_iter().collect::<Vec<_>>(),
+        ));
+        let subset = ParameterSet(entries.into_iter().collect());
+        assert!(subset.is_subset_of(&superset), "{subset} is in {superset}");
+
+        let (key, value) = tc.draw(small_entry());
+        tc.assume(superset.0.get(&key) != Some(&value));
+        let mut more = subset;
+        more.0.insert(key, value);
+        assert!(!more.is_subset_of(&superset), "{more} is not in {superset}");
     }
 }
 

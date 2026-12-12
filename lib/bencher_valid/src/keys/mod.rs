@@ -235,85 +235,95 @@ macro_rules! api_key_impl {
 }
 
 /// Emit the standard `mod tests` block for a key type defined via
-/// [`api_key_impl!`]. `sample` is a fully-formed valid key whose body the
-/// negative tests also derive themselves.
+/// [`api_key_impl!`]. `sample` is a fully-formed valid key, drawn beside the
+/// generated ones so the wire prefix stays pinned.
 macro_rules! api_key_tests {
     (
         $name:ident,
         sample = $sample:literal $(,)?
     ) => {
         #[cfg(test)]
-        #[expect(clippy::string_slice, reason = "test strings have known ASCII content")]
         mod tests {
-            use super::*;
+            use hegel::{Generator as _, TestCase, generators as gs};
             use pretty_assertions::assert_eq;
 
-            #[test]
-            fn is_valid_true() {
-                let padded = format!(
-                    "{}{}",
-                    $name::PREFIX,
-                    "A".repeat($crate::keys::KEY_RANDOM_LEN)
-                );
-                assert!($name::is_valid(&padded));
-                assert!($name::is_valid($sample));
+            use super::*;
+            use $crate::keys::KEY_RANDOM_LEN;
+
+            // The explicit test cases name these, as an attribute cannot take a
+            // macro variable.
+            const SAMPLE: &str = $sample;
+            const PREFIX: &str = $name::PREFIX;
+
+            fn sample() -> String {
+                SAMPLE.to_owned()
             }
 
-            #[test]
-            fn is_valid_false() {
-                assert!(!$name::is_valid(""));
-                assert!(!$name::is_valid(
-                    "wrong_prefix_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh"
+            fn wrong_prefix() -> String {
+                SAMPLE.replacen("bencher", "Bencher", 1)
+            }
+
+            fn of_len(len: usize) -> String {
+                format!("{PREFIX}{}", "A".repeat(len))
+            }
+
+            fn ends_in_bang() -> String {
+                format!("{}!", of_len(KEY_RANDOM_LEN - 1))
+            }
+
+            fn key() -> impl gs::PrintableGenerator<String> {
+                hegel::one_of!(
+                    gs::just(sample()),
+                    gs::text()
+                        .alphabet($crate::keys::tests::ALPHANUMERIC)
+                        .min_size(KEY_RANDOM_LEN)
+                        .max_size(KEY_RANDOM_LEN)
+                        .map(|body| format!("{PREFIX}{body}")),
+                )
+            }
+
+            #[hegel::test]
+            fn property_accepts_the_prefix_and_an_alphanumeric_body(tc: TestCase) {
+                let key = tc.draw(key());
+                let parsed: $name = key.parse().unwrap();
+                assert_eq!(parsed.as_ref(), key);
+
+                let json = serde_json::to_string(&parsed).unwrap();
+                assert_eq!(json, format!("\"{key}\""));
+                assert_eq!(serde_json::from_str::<$name>(&json).unwrap(), parsed);
+                assert_eq!(String::from(parsed.clone()), key);
+
+                let mut sanitized = parsed;
+                $crate::Sanitize::sanitize(&mut sanitized);
+                assert_eq!(sanitized.as_ref(), $name::SANITIZED);
+            }
+
+            #[hegel::test]
+            #[hegel::explicit_test_case(key = sample(), broken = String::new())]
+            #[hegel::explicit_test_case(key = sample(), broken = wrong_prefix())]
+            #[hegel::explicit_test_case(key = sample(), broken = of_len(KEY_RANDOM_LEN - 1))]
+            #[hegel::explicit_test_case(key = sample(), broken = of_len(KEY_RANDOM_LEN + 1))]
+            #[hegel::explicit_test_case(key = sample(), broken = ends_in_bang())]
+            fn property_rejects_a_broken_key_without_quoting_it(tc: TestCase) {
+                let key = tc.draw(key());
+                let broken = tc.draw($crate::keys::tests::broken(
+                    key,
+                    $crate::keys::tests::ALPHANUMERIC,
                 ));
-                let short = format!("{}short", $name::PREFIX);
-                assert!(!$name::is_valid(&short));
-                let with_special = format!("{}aB3xY9mN2pQ7rS4tU8vW1zK5jL0f!", $name::PREFIX);
-                assert!(!$name::is_valid(&with_special));
-                let too_long = format!("{}{}", $name::PREFIX, "A".repeat(31));
-                assert!(!$name::is_valid(&too_long));
-            }
-
-            #[test]
-            fn serde_roundtrip() {
-                let json = format!("\"{}\"", $sample);
-                let key: $name = serde_json::from_str(&json).unwrap();
-                assert_eq!(key.as_ref(), $sample);
-                let serialized = serde_json::to_string(&key).unwrap();
-                assert_eq!(serialized, json);
-
-                serde_json::from_str::<$name>("\"invalid\"").unwrap_err();
+                let err = broken.parse::<$name>().unwrap_err();
+                let body = broken.get($name::PREFIX.len()..).unwrap_or_default();
+                $crate::keys::tests::assert_never_quoted(&err, body);
+                serde_json::from_str::<$name>(&serde_json::to_string(&broken).unwrap())
+                    .unwrap_err();
             }
 
             #[cfg(feature = "server")]
             #[test]
-            fn generate_valid() {
-                let key = $name::generate();
-                assert!(key.as_ref().starts_with($name::PREFIX));
-                assert_eq!(key.as_ref().len(), $name::LENGTH);
-                let random_part = &key.as_ref()[$name::PREFIX.len()..];
-                assert!(random_part.chars().all(|c| c.is_ascii_alphanumeric()));
-            }
-
-            #[cfg(feature = "server")]
-            #[test]
-            fn generate_unique() {
-                let k1 = $name::generate();
-                let k2 = $name::generate();
-                assert_ne!(k1, k2);
-            }
-
-            #[test]
-            fn sanitize_output() {
-                let mut key: $name = $sample.parse().unwrap();
-                $crate::Sanitize::sanitize(&mut key);
-                assert_eq!(key.as_ref(), $name::SANITIZED);
-            }
-
-            #[test]
-            fn error_never_quotes_the_key() {
-                let refused = &$sample[..$sample.len() - 1];
-                let err = refused.parse::<$name>().unwrap_err();
-                $crate::keys::assert_never_quoted(&err, &refused[$name::PREFIX.len()..]);
+            fn generate_makes_distinct_valid_keys() {
+                let (first, second) = ($name::generate(), $name::generate());
+                assert!($name::is_valid(first.as_ref()), "{first}");
+                assert!($name::is_valid(second.as_ref()), "{second}");
+                assert_ne!(first, second);
             }
         }
     };
@@ -362,56 +372,64 @@ macro_rules! api_key_hash_impl {
 }
 
 /// Emit the standard `mod tests` block for a hash type defined via
-/// [`api_key_hash_impl!`]. `key_sample` / `other_sample` are two distinct
-/// valid keys for the corresponding `$key_ty`; the test asserts they hash to
-/// different values.
+/// [`api_key_hash_impl!`] over the [`api_key_impl!`] key type `$key_ty`.
 macro_rules! api_key_hash_tests {
-    (
-        $name:ident,
-        $key_ty:ident,
-        key_sample = $key_sample:literal,
-        other_sample = $other_sample:literal $(,)?
-    ) => {
+    ($name:ident, $key_ty:ident $(,)?) => {
         #[cfg(test)]
         mod tests {
-            use super::*;
+            use hegel::{TestCase, generators as gs};
             use pretty_assertions::assert_eq;
 
-            const VALID_HEX: &str =
-                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+            use super::*;
 
-            #[test]
-            fn valid() {
-                VALID_HEX.parse::<$name>().unwrap();
-                "a".repeat($crate::keys::SHA256_HEX_LEN)
-                    .parse::<$name>()
-                    .unwrap();
+            fn hex() -> impl gs::PrintableGenerator<String> {
+                gs::text()
+                    .alphabet($crate::keys::tests::HEX)
+                    .min_size($crate::keys::SHA256_HEX_LEN)
+                    .max_size($crate::keys::SHA256_HEX_LEN)
             }
 
-            #[test]
-            fn invalid() {
-                "".parse::<$name>().unwrap_err();
-                "abc123".parse::<$name>().unwrap_err();
-                "g".repeat($crate::keys::SHA256_HEX_LEN)
-                    .parse::<$name>()
-                    .unwrap_err();
+            #[hegel::test]
+            #[hegel::explicit_test_case(hex = "0123456789abcdef".repeat(4))]
+            #[hegel::explicit_test_case(hex = "0123456789ABCDEF".repeat(4))]
+            fn property_accepts_64_hex_digits(tc: TestCase) {
+                let hex = tc.draw(hex());
+                let hash: $name = hex.parse().unwrap();
+                assert_eq!(hash.as_ref(), hex);
+                assert_eq!(hash.to_string(), hex);
             }
 
-            #[test]
-            fn roundtrip() {
-                let hash: $name = VALID_HEX.parse().unwrap();
-                assert_eq!(hash.to_string(), VALID_HEX);
+            #[hegel::test]
+            #[hegel::explicit_test_case(hex = "a".repeat(64), broken = String::new())]
+            #[hegel::explicit_test_case(hex = "a".repeat(64), broken = "a".repeat(63))]
+            #[hegel::explicit_test_case(hex = "a".repeat(64), broken = "a".repeat(65))]
+            #[hegel::explicit_test_case(hex = "a".repeat(64), broken = "g".repeat(64))]
+            fn property_rejects_anything_else(tc: TestCase) {
+                let hex = tc.draw(hex());
+                let broken = tc.draw($crate::keys::tests::broken(hex, $crate::keys::tests::HEX));
+                broken.parse::<$name>().unwrap_err();
             }
 
             #[cfg(feature = "server")]
-            #[test]
-            fn from_key() {
-                let key: $crate::$key_ty = $key_sample.parse().unwrap();
-                let hash = $name::from(&key);
-                assert_eq!(hash.as_ref().len(), $crate::keys::SHA256_HEX_LEN);
-                assert_eq!(hash, $name::from(&key));
+            #[hegel::test]
+            fn property_hashes_each_key_to_its_own_digest(tc: TestCase) {
+                let draw_key = || {
+                    let body = tc.draw(
+                        gs::text()
+                            .alphabet($crate::keys::tests::ALPHANUMERIC)
+                            .min_size($crate::keys::KEY_RANDOM_LEN)
+                            .max_size($crate::keys::KEY_RANDOM_LEN),
+                    );
+                    format!("{}{body}", $crate::$key_ty::PREFIX)
+                        .parse::<$crate::$key_ty>()
+                        .unwrap()
+                };
+                let (key, other) = (draw_key(), draw_key());
+                tc.assume(key != other);
 
-                let other: $crate::$key_ty = $other_sample.parse().unwrap();
+                let hash = $name::from(&key);
+                hash.as_ref().parse::<$name>().unwrap();
+                assert_eq!(hash, $name::from(&key));
                 assert_ne!(hash, $name::from(&other));
             }
         }
@@ -424,11 +442,49 @@ pub(crate) use api_key_impl;
 pub(crate) use api_key_tests;
 
 #[cfg(test)]
-pub(crate) fn assert_never_quoted(err: &crate::ValidError, secret: &str) {
-    for printed in [err.to_string(), format!("{err:?}")] {
-        for part in secret.as_bytes().windows(6) {
-            let part = std::str::from_utf8(part).unwrap();
-            assert!(!printed.contains(part), "{printed} quotes {part}");
+pub(crate) mod tests {
+    use hegel::{Generator as _, TestCase, generators as gs};
+
+    pub(crate) const ALPHANUMERIC: &str =
+        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    pub(crate) const HEX: &str = "0123456789ABCDEFabcdef";
+
+    /// `valid` broken one way: cut short, grown by characters from `alphabet`,
+    /// or with one character swapped for a different one from outside `alphabet`.
+    #[hegel::composite]
+    pub(crate) fn broken(tc: &TestCase, valid: String, alphabet: &'static str) -> String {
+        let mut chars = valid.chars().collect::<Vec<_>>();
+        match tc.draw_named("way", gs::integers::<u8>().max_value(2)) {
+            0 => {
+                let len = tc.draw_named("len", gs::integers().max_value(chars.len() - 1));
+                chars.truncate(len);
+            },
+            1 => chars.extend(
+                tc.draw_named("extra", gs::text().alphabet(alphabet).min_size(1))
+                    .chars(),
+            ),
+            _ => {
+                let at = tc.draw_named("at", gs::integers().max_value(chars.len() - 1));
+                let replaced = chars[at];
+                let character = tc.draw_named(
+                    "character",
+                    gs::characters().filter(move |character| {
+                        *character != replaced && !alphabet.contains(*character)
+                    }),
+                );
+                chars[at] = character;
+            },
+        }
+        chars.into_iter().collect()
+    }
+
+    pub(crate) fn assert_never_quoted(err: &crate::ValidError, secret: &str) {
+        for printed in [err.to_string(), format!("{err:?}")] {
+            for part in secret.as_bytes().windows(6) {
+                if let Ok(part) = std::str::from_utf8(part) {
+                    assert!(!printed.contains(part), "{printed} quotes {part}");
+                }
+            }
         }
     }
 }

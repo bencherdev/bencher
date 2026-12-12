@@ -117,6 +117,8 @@ git-validate = "0.7"
 # gungraun-summary 7 re-exports the summary model of whichever gungraun-runner resolves.
 gungraun-runner = { version = "0.20", default-features = false, features = ["summary"] }
 gungraun-summary = { version = "7" }
+# Property-based testing. Pinned exactly: the beta minor releases may break.
+hegeltest = "=0.54.5"
 hex = "0.4"
 http = "1.4"
 http-body-util = "0.1"

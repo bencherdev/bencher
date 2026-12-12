@@ -37,6 +37,7 @@ url = { workspace = true, features = ["serde"] }
 uuid = { workspace = true, features = ["v7", "serde"] }
 
 [dev-dependencies]
+hegeltest.workspace = true
 pretty_assertions.workspace = true
 
 [lints]
