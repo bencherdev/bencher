@@ -168,6 +168,7 @@ impl QueryServer {
                 } else {
                     "🐰 Bencher Cloud Server Stats".to_owned()
                 }),
+                list_unsubscribe: None,
                 body: Some(Body::ServerStats(ServerStatsBody {
                     server_stats: server_stats.to_owned(),
                 })),

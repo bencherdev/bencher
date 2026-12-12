@@ -361,6 +361,7 @@ impl InsertUser {
                 to_name: Some(admin.name.clone().into()),
                 to_email: admin.email.into(),
                 subject: Some("🐰 New Bencher User".into()),
+                list_unsubscribe: None,
                 body: Some(Body::NewUser(NewUserBody {
                     admin: admin.name.into(),
                     console_url: console_url.clone(),

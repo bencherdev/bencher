@@ -57,11 +57,11 @@ pub use database::{Database, DbConnection};
 pub use heartbeat_tasks::HeartbeatTasks;
 #[cfg(feature = "plus")]
 pub use indexer::{IndexError, Indexer};
+#[cfg(feature = "plus")]
+pub use messenger::{AlertDigestBody, RunnerStatusBody, ServerStatsBody, list_unsubscribe_url};
 pub use messenger::{
     Body, Button, ButtonBody, Clipboard, Email, Message, Messenger, NewUserBody, SignInBody,
 };
-#[cfg(feature = "plus")]
-pub use messenger::{RunnerStatusBody, ServerStatsBody};
 #[cfg(feature = "plus")]
 pub use oauth::OAuthServer;
 #[cfg(feature = "plus")]
