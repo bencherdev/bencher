@@ -43,7 +43,7 @@ use diesel::{
     ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
     SelectableHelper as _, connection::SimpleConnection as _,
 };
-use futures::StreamExt as _;
+use futures::{SinkExt as _, StreamExt as _};
 use tokio_tungstenite::tungstenite::Message;
 
 use super::{
@@ -355,7 +355,7 @@ async fn two_free_jobs_in_progress_take_turns() {
     let execution = runner.claim().await;
     assert_eq!(lab.execution_job(execution.uuid), first);
     runner.running().await;
-    go_silent().await;
+    runner.go_silent().await;
     lab.advance(10);
     let mut runner = runner.reconnect(&lab).await;
     let other = runner.claim().await;
@@ -393,7 +393,7 @@ async fn two_free_jobs_sent_at_once_take_turns_by_id() {
     let execution = runner.claim().await;
     assert_eq!(lab.execution_job(execution.uuid), first);
     runner.running().await;
-    go_silent().await;
+    runner.go_silent().await;
     let mut runner = runner.reconnect(&lab).await;
     let other = runner.claim().await;
     assert_eq!(lab.execution_job(other.uuid), second);
@@ -591,24 +591,24 @@ async fn a_failed_clean_run_fails_the_job_under_allow_failure() {
 ///
 /// The test holds the database's write lock while the failed result and then a second runner's
 /// claim wait for it. The lock goes to them in the order they asked, so the claim runs right
-/// after the result.
+/// after the result. The second runner's poll claims when it starts and after each `Ping` it
+/// answers, and at no other time, since its tick is an hour.
 ///
 /// Kills: a server that records the failed execution, releases the lock, and fails the job later.
 #[tokio::test]
 async fn no_claim_runs_between_a_failed_execution_and_its_job() {
-    let lab = Lab::new("fail-gap").await;
+    let lab = Lab::with_poll_tick("fail-gap", std::time::Duration::from_hours(1)).await;
     let job = lab.job(Job::plus().iterations(3));
     let mut first = lab.runner("First").await;
 
     let execution = first.claim().await;
     first.running().await;
-    go_silent().await;
+    first.go_silent().await;
     let mut first = first.reconnect(&lab).await;
     let mut second = lab.runner("Second").await;
 
-    // The second runner claims at once and then once a second, until its poll ends.
-    second.ready(5).await;
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    second.ready(1).await;
+    second.ping().await;
     let lock = lab.server.context().database.connection.lock().await;
     first
         .send_only(RunnerMessage::Failed {
@@ -620,16 +620,13 @@ async fn no_claim_runs_between_a_failed_execution_and_its_job() {
     // The result is stored before it waits for the lock.
     lab.wait_for_execution_output(execution.uuid).await;
     // The second runner's next claim waits behind it.
-    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    second.ping().await;
     drop(lock);
 
     let ack = first.recv().await;
     assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
-    let reply = second.recv().await;
-    assert!(
-        matches!(reply, ServerMessage::NoJob),
-        "no claim sees the job between its failed execution and its outcome: {reply:?}"
-    );
+    // A claim that saw the job between its failed execution and its outcome would send it first.
+    second.ping().await;
     assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
 }
 
@@ -797,7 +794,7 @@ async fn a_silent_execution_holds_its_job_until_its_result_lands() {
 
     let execution = first.claim().await;
     first.running().await;
-    go_silent().await;
+    first.go_silent().await;
     assert_eq!(
         lab.execution_status(execution.uuid),
         Some(ExecutionState::UNKNOWN)
@@ -837,7 +834,7 @@ async fn an_unknown_execution_holds_its_job_while_the_job_runs() {
     let execution = first.claim().await;
     first.running().await;
     lab.fail_job_status_changes(true);
-    go_silent().await;
+    first.go_silent().await;
     assert_eq!(
         lab.execution_status(execution.uuid),
         Some(ExecutionState::UNKNOWN)
@@ -859,7 +856,7 @@ async fn a_silent_execution_resent_in_the_grace_period_completes_the_job() {
 
     let execution = runner.claim().await;
     runner.running().await;
-    go_silent().await;
+    runner.go_silent().await;
 
     lab.advance(100 + 59);
     let mut runner = runner.reconnect(&lab).await;
@@ -883,7 +880,7 @@ async fn a_silent_execution_resent_too_late_ends_the_job() {
 
     let execution = runner.claim().await;
     runner.running().await;
-    go_silent().await;
+    runner.go_silent().await;
 
     lab.advance(100 + 61);
     let mut runner = runner.reconnect(&lab).await;
@@ -2518,6 +2515,7 @@ struct Lab {
     server: TestServer,
     time: Arc<AtomicI64>,
     heartbeat_timeout: Option<std::time::Duration>,
+    poll_tick: Option<std::time::Duration>,
     /// Whether the server runs no changepoint task, so each report keeps its row in the queue.
     changepoints_held: bool,
     admin: TestUser,
@@ -2611,7 +2609,7 @@ impl Lab {
 
     /// A lab whose server runs no changepoint task, so each report keeps its row in the queue.
     async fn changepoints_held(label: &str) -> Self {
-        Self::with_options(label, None, true).await
+        Self::with_options(label, None, None, true).await
     }
 
     /// A lab whose heartbeat timeout outlasts the test, for a test that leaves an execution in
@@ -2624,18 +2622,25 @@ impl Lab {
         label: &str,
         heartbeat_timeout: Option<std::time::Duration>,
     ) -> Self {
-        Self::with_options(label, heartbeat_timeout, false).await
+        Self::with_options(label, heartbeat_timeout, None, false).await
+    }
+
+    /// A lab whose server's polls try again to claim a job every `poll_tick`.
+    async fn with_poll_tick(label: &str, poll_tick: std::time::Duration) -> Self {
+        Self::with_options(label, None, Some(poll_tick), false).await
     }
 
     async fn with_options(
         label: &str,
         heartbeat_timeout: Option<std::time::Duration>,
+        poll_tick: Option<std::time::Duration>,
         changepoints_held: bool,
     ) -> Self {
         let time = Arc::new(AtomicI64::new(DateTime::TEST.timestamp()));
         let server = TestServer::new_with_options(server_options(
             &time,
             heartbeat_timeout,
+            poll_tick,
             changepoints_held,
         ))
         .await;
@@ -2655,6 +2660,7 @@ impl Lab {
             server,
             time,
             heartbeat_timeout,
+            poll_tick,
             changepoints_held,
             admin,
             label: label.to_owned(),
@@ -2784,6 +2790,7 @@ impl Lab {
             server,
             time,
             heartbeat_timeout,
+            poll_tick,
             changepoints_held,
             admin,
             label,
@@ -2793,7 +2800,12 @@ impl Lab {
             report_id,
         } = self;
         let server = server
-            .restart(server_options(&time, heartbeat_timeout, changepoints_held))
+            .restart(server_options(
+                &time,
+                heartbeat_timeout,
+                poll_tick,
+                changepoints_held,
+            ))
             .await;
         let log = slog::Logger::root(slog::Discard, slog::o!());
         spawn_job_recovery(&log, server.context()).await;
@@ -2801,6 +2813,7 @@ impl Lab {
             server,
             time,
             heartbeat_timeout,
+            poll_tick,
             changepoints_held,
             admin,
             label,
@@ -3753,6 +3766,7 @@ impl Lab {
 fn server_options(
     time: &Arc<AtomicI64>,
     heartbeat_timeout: Option<std::time::Duration>,
+    poll_tick: Option<std::time::Duration>,
     changepoints_held: bool,
 ) -> TestServerOptions {
     let time = Arc::clone(time);
@@ -3764,6 +3778,7 @@ fn server_options(
         max_body_size: Some(1024 * 1024),
         clock: Some(clock),
         heartbeat_timeout,
+        poll_tick,
         changepoints_held,
         ..TestServerOptions::default()
     }
@@ -3778,7 +3793,7 @@ struct FakeRunner {
 }
 
 impl FakeRunner {
-    /// Send `Ready` and return the job the server sends, if any, within 1 second.
+    /// Send `Ready` and return the job the server sends, if any, within 1 tick.
     #[expect(clippy::panic, reason = "test helper")]
     async fn poll(&mut self) -> Option<JsonClaimedJob> {
         self.ready(1).await;
@@ -3796,11 +3811,11 @@ impl FakeRunner {
         self.poll().await.expect("Expected a job")
     }
 
-    /// Send `Ready` with a poll of `secs` seconds, and do not wait for the reply.
+    /// Send `Ready` with a poll of `ticks` ticks, and do not wait for the reply.
     #[expect(clippy::expect_used, reason = "test helper")]
-    async fn ready(&mut self, secs: u32) {
+    async fn ready(&mut self, ticks: u32) {
         let ready = RunnerMessage::Ready(JsonReady::new(
-            Some(PollTimeout::try_from(secs).expect("Invalid poll timeout")),
+            Some(PollTimeout::try_from(ticks).expect("Invalid poll timeout")),
             Some(runner_metadata()),
         ));
         self.send_only(ready).await;
@@ -3855,6 +3870,29 @@ impl FakeRunner {
         jobs
     }
 
+    /// Send nothing, until the server's heartbeat timeout closes the channel.
+    async fn go_silent(&mut self) {
+        tokio::time::pause();
+        tokio::time::advance(HEARTBEAT_TIMEOUT).await;
+        tokio::time::resume();
+        self.closed().await;
+    }
+
+    /// Prove the server read every message so far and sent no other reply: the next frame is the
+    /// answer to a `Ping` sent now.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn ping(&mut self) {
+        self.ws
+            .send(Message::Ping(Vec::new().into()))
+            .await
+            .expect("Failed to send a ping");
+        let next = tokio::time::timeout(std::time::Duration::from_secs(10), self.ws.next()).await;
+        assert!(
+            matches!(next, Ok(Some(Ok(Message::Pong(_))))),
+            "Expected a Pong, got: {next:?}"
+        );
+    }
+
     /// Wait, up to 10 seconds, until the server closes the channel.
     async fn closed(&mut self) {
         let next = tokio::time::timeout(std::time::Duration::from_secs(10), self.ws.next()).await;
@@ -3878,11 +3916,6 @@ impl FakeRunner {
             id: self.id,
         }
     }
-}
-
-/// Send nothing, until the server's heartbeat timeout closes a silent runner's channel.
-async fn go_silent() {
-    tokio::time::sleep(HEARTBEAT_TIMEOUT).await;
 }
 
 /// A run's BMF output on stdout: one benchmark with one value.

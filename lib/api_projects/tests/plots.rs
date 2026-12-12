@@ -80,7 +80,7 @@ fn seed_dimensions(server: &TestServer, project_id: i32) -> Dimensions {
     let benchmark = BenchmarkUuid::new();
     let measure = MeasureUuid::new();
 
-    let mut conn = db_conn(server);
+    let mut conn = server.db_conn();
     diesel::insert_into(schema::branch::table)
         .values((
             schema::branch::uuid.eq(&branch),
@@ -139,15 +139,6 @@ fn seed_dimensions(server: &TestServer, project_id: i32) -> Dimensions {
         benchmark,
         measure,
     }
-}
-
-/// A connection that waits out the server's own, as the server's connections do.
-#[expect(clippy::expect_used, reason = "test helper opening a connection")]
-fn db_conn(server: &TestServer) -> DbConnection {
-    let mut conn = server.db_conn();
-    conn.batch_execute("PRAGMA busy_timeout = 5000")
-        .expect("Failed to set the busy timeout");
-    conn
 }
 
 impl Fixture {
@@ -557,7 +548,7 @@ async fn plot_create_keeps_at_most_64_plots() {
             schema::plot::created.eq(0i64),
             schema::plot::modified.eq(0i64),
         ))
-        .execute(&mut db_conn(&f.server))
+        .execute(&mut f.server.db_conn())
         .expect("Failed to insert another project's plot");
     let mut first = None;
     for _ in 0..64 {
@@ -600,7 +591,7 @@ async fn plot_view_migration_down_and_up_keeps_every_plot() {
         before.push(f.read(uuid_of(plot)).await);
     }
 
-    let mut conn = db_conn(&f.server);
+    let mut conn = f.server.db_conn();
     let rows = raw_rows(&mut conn, PLOT_ROWS);
     let components = raw_rows(&mut conn, COMPONENT_ROWS);
     let indexes = raw_rows(&mut conn, PLOT_INDEXES);
@@ -722,7 +713,7 @@ async fn plot_classic_metrics_migration_draws_each_classic_pin_as_before() {
     let other = f.server.create_project(&f.user, &org, "Version One").await;
     let v0 = get_project_id(&f.server, &f.project_slug);
     let v1 = get_project_id(&f.server, other.slug.as_ref());
-    let mut conn = db_conn(&f.server);
+    let mut conn = f.server.db_conn();
     set_bmf_version(&mut conn, v0, 0);
     for (project, title, bounds, metrics) in [
         (v0, "value", (false, false), None),
@@ -885,7 +876,7 @@ async fn plot_points_migration_down_and_up_keeps_every_plot() {
         .create(&json!({ "points": "median", "metrics": ["value"], "focus": "a1" }))
         .await;
 
-    let mut conn = db_conn(&f.server);
+    let mut conn = f.server.db_conn();
     let rows = raw_rows(&mut conn, UNPOINTED_ROWS);
     let components = raw_rows(&mut conn, COMPONENT_ROWS);
     let indexes = raw_rows(&mut conn, PLOT_INDEXES);

@@ -33,6 +33,9 @@ const ISSUER: &str = "http://localhost:3000";
 const BUSY_TIMEOUT_MS: u32 = 5_000;
 /// Long enough for a request to pass its reads and queue on the API's writer.
 const QUEUE: std::time::Duration = std::time::Duration::from_secs(1);
+/// A second of a runner's poll timeout, so a poll that finds no job ends at once.
+#[cfg(feature = "plus")]
+const POLL_TICK: std::time::Duration = std::time::Duration::from_millis(10);
 
 /// A test server for running API integration tests.
 #[expect(
@@ -263,6 +266,7 @@ impl TestServer {
             changepoints_held: false,
             cloud: None,
             artifact_limits: None,
+            poll_tick: None,
         })
         .await
     }
@@ -318,6 +322,7 @@ impl TestServer {
             changepoints_held,
             cloud,
             artifact_limits,
+            poll_tick,
         } = options;
         // Create logger early so it can be used for OCI storage
         let log = log.unwrap_or_else(stderr_logger);
@@ -375,6 +380,7 @@ impl TestServer {
             oci_storage: oci_storage(&log, &db_path, upload_timeout, max_body_size, clock),
             artifact_limits: artifact_limits.unwrap_or_default(),
             heartbeat_timeout: heartbeat_timeout.unwrap_or(std::time::Duration::from_secs(5)),
+            poll_tick: poll_tick.unwrap_or(POLL_TICK),
             job_timeout_grace_period: std::time::Duration::from_mins(1),
             heartbeat_tasks: bencher_schema::context::HeartbeatTasks::new(),
             processing_jobs: bencher_schema::context::ProcessingJobs::new(),
@@ -549,7 +555,7 @@ impl TestServer {
     pub fn db_conn(&self) -> DbConnection {
         let mut conn = DbConnection::establish(&self.db_path)
             .expect("Failed to establish database connection");
-        test_db::no_sync(&mut conn).expect("Failed to skip fsync");
+        configure(&mut conn).expect("Failed to configure the connection");
         bencher_schema::register_migration_functions(&mut conn, Some(&self.token_key))
             .expect("Failed to register the migration functions");
         conn
@@ -936,6 +942,8 @@ pub struct TestServerOptions {
     pub cloud: Option<TestCloud>,
     /// The bytes of artifacts that each plan level may store, in place of the plans' own.
     pub artifact_limits: Option<bencher_schema::context::ArtifactLimits>,
+    /// How long one second of a runner's poll timeout lasts. Unset, 10 milliseconds.
+    pub poll_tick: Option<std::time::Duration>,
 }
 
 /// Bencher Cloud's biller, and the licensor that signs its licenses.

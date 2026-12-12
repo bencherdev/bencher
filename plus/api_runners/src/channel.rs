@@ -927,9 +927,6 @@ fn discard_late_result(log: &slog::Logger, job_id: JobId, status: JobStatus) {
 diesel::alias!(schema::job as job_org: JobOrg);
 diesel::alias!(schema::job as job_ip: JobIp);
 
-/// Poll interval for long-polling (1 second)
-const POLL_INTERVAL: Duration = Duration::from_secs(1);
-
 /// The most bytes the server keeps of why a runner failed to store an artifact.
 const MAX_ARTIFACT_ERROR_LEN: usize = 1024;
 
@@ -1410,6 +1407,7 @@ pub async fn runner_channel(
 
     let (mut tx, mut rx) = ws_stream.split();
     let heartbeat_timeout = context.heartbeat_timeout;
+    let poll_tick = context.poll_tick;
     let shutdown = &context.shutdown;
 
     #[cfg(feature = "otel")]
@@ -1471,7 +1469,7 @@ pub async fn runner_channel(
             },
         };
 
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(u64::from(poll_timeout));
+        let deadline = tokio::time::Instant::now() + poll_tick.saturating_mul(poll_timeout);
 
         // Poll for a job, or hold a paused runner's poll, checking for WS disconnect between polls
         let claimed_job = if claim {
@@ -1486,7 +1484,7 @@ pub async fn runner_channel(
             )
             .await
         } else {
-            hold_for_poll(&log, deadline, &mut tx, &mut rx, shutdown).await
+            hold_for_poll(&log, deadline, poll_tick, &mut tx, &mut rx, shutdown).await
         };
 
         match claimed_job {
@@ -2200,13 +2198,23 @@ where
     S: futures::Sink<Message> + Unpin,
     R: futures::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
 {
-    poll_until(log, Some((context, runner_key)), deadline, tx, rx, shutdown).await
+    poll_until(
+        log,
+        Some((context, runner_key)),
+        deadline,
+        context.poll_tick,
+        tx,
+        rx,
+        shutdown,
+    )
+    .await
 }
 
 /// Hold a paused runner's poll until the deadline as `poll_for_job` would, but never claim a job.
 async fn hold_for_poll<S, R>(
     log: &slog::Logger,
     deadline: tokio::time::Instant,
+    interval: Duration,
     tx: &mut S,
     rx: &mut R,
     shutdown: &CancellationToken,
@@ -2215,13 +2223,15 @@ where
     S: futures::Sink<Message> + Unpin,
     R: futures::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
 {
-    poll_until(log, None, deadline, tx, rx, shutdown).await
+    poll_until(log, None, deadline, interval, tx, rx, shutdown).await
 }
 
+/// Until the deadline, try to claim a job for the claimant, if there is one, every `interval`.
 async fn poll_until<S, R>(
     log: &slog::Logger,
     claimant: Option<(&ApiContext, &RunnerAuth)>,
     deadline: tokio::time::Instant,
+    interval: Duration,
     tx: &mut S,
     rx: &mut R,
     shutdown: &CancellationToken,
@@ -2250,9 +2260,9 @@ where
             return Ok(PollOutcome::Deadline);
         }
 
-        // Wait POLL_INTERVAL, but check the WS for disconnect and the server for shutdown
+        // Wait the interval, but check the WS for disconnect and the server for shutdown
         match shutdown
-            .run_until_cancelled(tokio::time::timeout(POLL_INTERVAL, rx.next()))
+            .run_until_cancelled(tokio::time::timeout(interval, rx.next()))
             .await
         {
             None => return Ok(PollOutcome::ShuttingDown),

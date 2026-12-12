@@ -748,14 +748,17 @@ pub fn latest_execution(server: &TestServer, job_uuid: JobUuid) -> JobUuid {
         .expect("Failed to get the job's execution")
 }
 
-/// Assert the WebSocket stream is closed (no more messages or Close frame).
+/// Assert the server closed the WebSocket: a `Ping` sent now gets no `Pong`, where an open
+/// channel in any state would answer it, and the next frame is a Close, or the stream ends or resets.
 #[expect(clippy::panic, reason = "test helper")]
 pub async fn assert_ws_closed(ws: &mut WsStream) {
-    let result = tokio::time::timeout(std::time::Duration::from_secs(1), ws.next()).await;
+    // The send fails if the close already arrived.
+    drop(ws.send(Message::Ping(Vec::new().into())).await);
+    let result = tokio::time::timeout(std::time::Duration::from_secs(10), ws.next()).await;
     match result {
-        // Timed out, stream ended, close frame, or connection reset — all OK
-        Err(_) | Ok(None | Some(Ok(Message::Close(_)) | Err(_))) => {},
+        Ok(None | Some(Ok(Message::Close(_)) | Err(_))) => {},
         Ok(Some(Ok(other))) => panic!("Expected WS to be closed, got message: {other:?}"),
+        Err(elapsed) => panic!("Expected WS to be closed, but it stayed open: {elapsed}"),
     }
 }
 

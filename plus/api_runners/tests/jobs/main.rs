@@ -48,7 +48,7 @@ use common::{
     ws_url,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-use futures::{SinkExt as _, StreamExt as _};
+use futures::SinkExt as _;
 use futures_concurrency::future::Join as _;
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest as _};
@@ -357,10 +357,7 @@ mod job_lifecycle {
 mod job_spec {
     use super::*;
     use bencher_json::{JobStatus, JsonJobConfig};
-    use common::{
-        insert_test_job_with_invalid_config, insert_test_job_with_optional_fields,
-        insert_test_job_with_project,
-    };
+    use common::{insert_test_job_with_optional_fields, insert_test_job_with_project};
 
     // Test that the spec is included when claiming a job
     #[tokio::test]
@@ -452,66 +449,6 @@ mod job_spec {
         assert_eq!(file_paths, vec!["/output/results.json", "/tmp/bench.txt"]);
     }
 
-    // Test that invalid spec JSON causes error when claiming
-    #[tokio::test]
-    async fn claim_job_invalid_spec_returns_error() {
-        let server = TestServer::new().await;
-        let admin = server.signup("Admin", "spec4@example.com").await;
-        let org = server.create_org(&admin, "Spec Invalid Org").await;
-        let project = server
-            .create_project(&admin, &org, "Spec Invalid Project")
-            .await;
-
-        let (_, spec_id) = insert_test_spec(&server);
-        let runner = create_runner(&server, &admin.token, "Spec Invalid Runner").await;
-        let runner_key: &str = runner.key.as_ref();
-        let runner_id = get_runner_id(&server, runner.uuid);
-        associate_runner_spec(&server, runner_id, spec_id);
-
-        let project_id = get_project_id(&server, project.slug.as_ref());
-        let report_id = create_test_report(&server, project_id);
-
-        // Insert job with invalid config (missing required fields)
-        let _job_uuid = insert_test_job_with_invalid_config(&server, report_id, spec_id);
-
-        // Try to claim the job via channel WS - should get an error or close
-        let mut ws = connect_channel_ws(&server, runner.uuid, runner_key).await;
-        let ready = RunnerMessage::Ready(JsonReady::new(
-            Some(PollTimeout::try_from(5).unwrap()),
-            Some(common::runner_metadata()),
-        ));
-        send_msg(&mut ws, &ready).await;
-
-        // The server should close the connection or send an error
-        // because the config cannot be parsed
-        let result = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next()).await;
-        match result {
-            Ok(Some(Ok(Message::Text(text)))) => {
-                // If the server sent a message, it should NOT be a valid Job
-                let msg: ServerMessage = serde_json::from_str(&text).expect("Failed to parse");
-                assert!(
-                    !matches!(msg, ServerMessage::Job(_)),
-                    "Invalid config should not produce a valid Job response"
-                );
-            },
-            // Timed out, stream ended, error, close frame, or non-text message
-            Err(_)
-            | Ok(
-                None
-                | Some(
-                    Err(_)
-                    | Ok(
-                        Message::Close(_)
-                        | Message::Binary(_)
-                        | Message::Ping(_)
-                        | Message::Pong(_)
-                        | Message::Frame(_),
-                    ),
-                ),
-            ) => {},
-        }
-    }
-
     // Test that the config is NOT included in public job listing
     #[tokio::test]
     async fn public_job_list_excludes_spec() {
@@ -579,7 +516,7 @@ mod priority_scheduling {
     // Test that higher priority jobs are claimed before lower priority ones
     #[tokio::test]
     async fn priority_ordering() {
-        let server = TestServer::new().await;
+        let server = server_with_no_heartbeat_timeout().await;
         let admin = server.signup("Admin", "priority1@example.com").await;
         let org = server.create_org(&admin, "Priority Org").await;
         let project = server
@@ -775,7 +712,7 @@ mod priority_scheduling {
     // Test that different source IPs can run Unclaimed jobs concurrently
     #[tokio::test]
     async fn unclaimed_tier_different_ips() {
-        let server = TestServer::new().await;
+        let server = server_with_no_heartbeat_timeout().await;
         let admin = server.signup("Admin", "unclaimed2@example.com").await;
         let org = server.create_org(&admin, "Unclaimed IPs Org").await;
         let project = server
@@ -835,7 +772,7 @@ mod priority_scheduling {
     // Test Plus tier unlimited concurrency
     #[tokio::test]
     async fn enterprise_tier_unlimited() {
-        let server = TestServer::new().await;
+        let server = server_with_no_heartbeat_timeout().await;
         let admin = server.signup("Admin", "enterprise1@example.com").await;
         let org = server.create_org(&admin, "Enterprise Tier Org").await;
         let project = server
@@ -960,7 +897,7 @@ mod priority_scheduling {
     // Test FIFO ordering within same priority level
     #[tokio::test]
     async fn fifo_within_same_priority() {
-        let server = TestServer::new().await;
+        let server = server_with_no_heartbeat_timeout().await;
         let admin = server.signup("Admin", "fifo1@example.com").await;
         let org = server.create_org(&admin, "FIFO Org").await;
         let project = server.create_project(&admin, &org, "FIFO Project").await;
@@ -1052,7 +989,7 @@ mod priority_scheduling {
     // Test Free tier with different organizations can run concurrently
     #[tokio::test]
     async fn free_tier_different_orgs() {
-        let server = TestServer::new().await;
+        let server = server_with_no_heartbeat_timeout().await;
         let admin = server.signup("Admin", "freedifforg@example.com").await;
 
         // Create two different organizations
@@ -1354,7 +1291,7 @@ mod priority_scheduling {
     async fn fifo_same_timestamp_tiebreaker() {
         use common::insert_test_job_with_timestamp;
 
-        let server = TestServer::new().await;
+        let server = server_with_no_heartbeat_timeout().await;
         let admin = server.signup("Admin", "fifo-tie@example.com").await;
         let org = server.create_org(&admin, "FIFO Tie Org").await;
         let project = server
@@ -1452,8 +1389,7 @@ mod poll_timeout_boundaries {
     use super::*;
 
     // poll_timeout: 0 is below PollTimeout::MIN (1), so PollTimeout::try_from fails.
-    // Sending an invalid Ready message should cause the server to close the connection
-    // or ignore it.
+    // The server cannot read the Ready message, so it closes the connection.
     #[tokio::test]
     async fn poll_timeout_zero_rejected() {
         let server = TestServer::new().await;
@@ -1473,35 +1409,7 @@ mod poll_timeout_boundaries {
             .await
             .expect("Failed to send message");
 
-        // The server should close the connection or send an error
-        let result = tokio::time::timeout(std::time::Duration::from_secs(2), ws.next()).await;
-        match result {
-            Ok(Some(Ok(Message::Text(text)))) => {
-                // If we get a response, it should not be a Job
-                let msg: Result<ServerMessage, _> = serde_json::from_str(&text);
-                if let Ok(msg) = msg {
-                    assert!(
-                        !matches!(msg, ServerMessage::Job(_)),
-                        "poll_timeout: 0 should not produce a Job"
-                    );
-                }
-            },
-            // Timed out, stream ended, close frame, error, or non-text message
-            Err(_)
-            | Ok(
-                None
-                | Some(
-                    Err(_)
-                    | Ok(
-                        Message::Close(_)
-                        | Message::Binary(_)
-                        | Message::Ping(_)
-                        | Message::Pong(_)
-                        | Message::Frame(_),
-                    ),
-                ),
-            ) => {},
-        }
+        assert_ws_closed(&mut ws).await;
     }
 
     // poll_timeout: 901 is above PollTimeout::MAX (900), so serde deserialization
@@ -2638,9 +2546,8 @@ async fn in_flight_executions_include_unknown() {
     assert_eq!(in_flight, expected);
 }
 
-/// Claiming a job with invalid config (missing required fields) fails gracefully.
-/// The claim endpoint parses the config after claiming, so the job transitions to
-/// Claimed but the response is an error.
+/// A job whose stored config cannot be read is never sent: the claim fails, the job stays
+/// Pending, and the channel answers `NoJob` at the end of the poll instead of closing.
 #[tokio::test]
 async fn claim_job_invalid_config() {
     let server = TestServer::new().await;
@@ -2655,47 +2562,19 @@ async fn claim_job_invalid_config() {
     let (_, spec_id) = insert_test_spec(&server);
 
     // Insert a job with invalid config (missing required fields like digest, timeout)
-    insert_test_job_with_invalid_config(&server, report_id, spec_id);
+    let job_uuid = insert_test_job_with_invalid_config(&server, report_id, spec_id);
 
     let runner = create_runner(&server, &admin.token, "Invalid Config Runner").await;
     let runner_key: &str = runner.key.as_ref();
     let runner_id = get_runner_id(&server, runner.uuid);
     associate_runner_spec(&server, runner_id, spec_id);
 
-    // Try to claim the job via channel WS — parse_config should fail
-    let mut ws = connect_channel_ws(&server, runner.uuid, runner_key).await;
-    let ready = RunnerMessage::Ready(JsonReady::new(
-        Some(PollTimeout::try_from(1).unwrap()),
-        Some(common::runner_metadata()),
-    ));
-    send_msg(&mut ws, &ready).await;
-
-    // The server should close the connection or not send a valid Job
-    let result = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next()).await;
-    match result {
-        Ok(Some(Ok(Message::Text(text)))) => {
-            // If we get a message, it should NOT be a valid Job with a parsed config
-            let msg: Result<ServerMessage, _> = serde_json::from_str(&text);
-            if let Ok(ServerMessage::Job(_)) = msg {
-                panic!("Claiming a job with invalid config should not succeed");
-            }
-        },
-        // Timed out, stream ended, close frame, error, or non-text message
-        Err(_)
-        | Ok(
-            None
-            | Some(
-                Err(_)
-                | Ok(
-                    Message::Close(_)
-                    | Message::Binary(_)
-                    | Message::Ping(_)
-                    | Message::Pong(_)
-                    | Message::Frame(_),
-                ),
-            ),
-        ) => {},
-    }
+    let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+    assert!(
+        claimed.is_none(),
+        "A job with an invalid config is never sent"
+    );
+    assert_eq!(get_status(&server, job_uuid), JobStatus::Pending);
 }
 
 /// Heartbeat timeout for a claimed job without completing execution.
@@ -3442,14 +3321,20 @@ fn refusal_logged(capture: &LogCapture) -> String {
 // Poll Timeout Timing Test
 // =============================================================================
 
-/// Verify the server respects `poll_timeout`: with no pending jobs and a short
-/// timeout (2s), `NoJob` should arrive after the deadline — not instantly.
+/// Verify the server respects `poll_timeout`: with no pending jobs, `NoJob` arrives
+/// at the poll's deadline, `poll_timeout` ticks after `Ready`, and not before.
 ///
 /// Uses `tokio::time::pause()` / `advance()` for deterministic timing instead
-/// of wall-clock assertions that would be flaky under CI load.
+/// of wall-clock assertions that would be flaky under CI load. Time pauses only once
+/// `Ready` is sent, so the tick is a second: the real time before the pause must stay
+/// far inside one tick.
 #[tokio::test]
 async fn poll_timeout_delays_nojob() {
-    let server = TestServer::new().await;
+    let server = TestServer::new_with_options(bencher_api_tests::TestServerOptions {
+        poll_tick: Some(std::time::Duration::from_secs(1)),
+        ..bencher_api_tests::TestServerOptions::default()
+    })
+    .await;
     let admin = server.signup("Admin", "poll-timeout@example.com").await;
 
     let (_, spec_id) = insert_test_spec(&server);
@@ -3458,9 +3343,10 @@ async fn poll_timeout_delays_nojob() {
     let runner_id = get_runner_id(&server, runner.uuid);
     associate_runner_spec(&server, runner_id, spec_id);
 
+    let tick = server.context().poll_tick;
     let mut ws = connect_channel_ws(&server, runner.uuid, runner_key).await;
     let ready = RunnerMessage::Ready(JsonReady::new(
-        Some(PollTimeout::try_from(2).expect("Invalid poll timeout")),
+        Some(PollTimeout::try_from(3).expect("Invalid poll timeout")),
         Some(common::runner_metadata()),
     ));
     send_msg(&mut ws, &ready).await;
@@ -3469,15 +3355,14 @@ async fn poll_timeout_delays_nojob() {
     tokio::time::pause();
 
     // The server should NOT respond before the poll_timeout expires.
-    let before_deadline =
-        tokio::time::timeout(std::time::Duration::from_secs(1), recv_msg(&mut ws)).await;
+    let before_deadline = tokio::time::timeout(tick * 5 / 2, recv_msg(&mut ws)).await;
     assert!(
         before_deadline.is_err(),
         "NoJob arrived before poll_timeout expired"
     );
 
-    // Advance past the 2s poll_timeout so the server's deadline fires.
-    tokio::time::advance(std::time::Duration::from_secs(2)).await;
+    // Advance past the 3 tick poll_timeout so the server's deadline fires.
+    tokio::time::advance(tick * 2).await;
     tokio::time::resume();
 
     let resp = recv_msg(&mut ws).await;
