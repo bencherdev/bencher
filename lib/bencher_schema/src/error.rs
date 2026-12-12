@@ -373,25 +373,29 @@ where
     V: fmt::Debug,
     E: fmt::Debug + fmt::Display,
 {
-    let database_is_locked = error.to_string().contains("database is locked");
+    let database_is_locked = is_database_locked(&error);
     let err = ResourceError::Conflict {
         resource,
         value,
         error,
     };
     if database_is_locked {
-        // `SQLITE_BUSY` ("database is locked") is NOT a real conflict: the write never reached a
-        // conflicting state, the writer just could not acquire the lock within `busy_timeout`.
-        // This should never happen (see disaster-recovery WAL tuning), so KEEP the Sentry tripwire
-        // for visibility — but return a retryable `503` so clients retry instead of the request
-        // failing with a non-retryable `409`.
-        debug_assert!(false, "{err}");
+        // A locked database is no conflict: the write never ran, so a retry may succeed.
         #[cfg(feature = "sentry")]
         sentry::capture_error(&err);
         service_unavailable_error(err)
     } else {
         conflict_error(err)
     }
+}
+
+/// Whether the error is `SQLITE_BUSY` ("database is locked"): another connection held the write
+/// lock for longer than the `busy_timeout`.
+fn is_database_locked<E>(error: &E) -> bool
+where
+    E: fmt::Display,
+{
+    error.to_string().contains("database is locked")
 }
 
 #[derive(Debug, Error)]
@@ -447,10 +451,13 @@ const ALL_ORIGIN: &str = "*";
 const ALLOW_HEADERS: &str = "Content-Type, Authorization";
 const EXPOSE_HEADERS: &str = "X-Total-Count";
 
+/// An unexpected server error, reported to Sentry, with a link to report it as an issue.
+/// A locked database is instead a retryable `503`, since the write never ran.
 pub fn issue_error<E>(title: &str, body: &str, error: E) -> HttpError
 where
     E: fmt::Display,
 {
+    let database_is_locked = is_database_locked(&error);
     let error_code = uuid::Uuid::new_v4();
     let issue_url = github_issue_url(
         title,
@@ -466,7 +473,13 @@ where
     // debug_assert!(false, "Internal Error Found: {http_error}");
     #[cfg(feature = "sentry")]
     sentry::capture_error(&http_error);
-    cors_headers(http_error)
+    if database_is_locked {
+        let mut unavailable = service_unavailable_error(http_error.internal_message);
+        unavailable.error_code = http_error.error_code;
+        unavailable
+    } else {
+        cors_headers(http_error)
+    }
 }
 
 /// Log an error the server keeps running through, and send it to Sentry.
@@ -598,6 +611,33 @@ mod tests {
         let error = service_unavailable_error("database is locked");
         assert_eq!(error.status_code, ErrorStatusCode::SERVICE_UNAVAILABLE);
         assert!(!is_conflict(&error));
+    }
+
+    // Kills a locked database answered as a non-retryable 409 or 500, or as a panic in a debug
+    // build, a lock from `issue_error` that drops the error code its Sentry event carries, and any
+    // other error of `issue_error` answered as retryable.
+    #[test]
+    fn locked_database_is_a_retryable_503() {
+        for error in [
+            resource_conflict_error(BencherResource::Alert, "an-alert", "database is locked"),
+            issue_error("Failed to write", "Failed to write:", "database is locked"),
+        ] {
+            assert_eq!(error.status_code, ErrorStatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(
+                error.external_message,
+                "Service temporarily unavailable, please retry."
+            );
+        }
+        let error = issue_error("Failed to write", "Failed to write:", "database is locked");
+        assert!(
+            error
+                .error_code
+                .as_deref()
+                .is_some_and(|code| error.internal_message.contains(code)),
+            "{error:?}"
+        );
+        let error = issue_error("Failed to write", "Failed to write:", "disk I/O error");
+        assert_eq!(error.status_code, ErrorStatusCode::INTERNAL_SERVER_ERROR);
     }
 
     #[test]

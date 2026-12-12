@@ -20,8 +20,8 @@ use async_trait::async_trait;
 use bencher_api_tests::{
     LogCapture, TestServer, TestServerOptions,
     helpers::{
-        insert_sso, oauth_server, seed_cli_authorization, seed_oauth_authorization,
-        user_organizations,
+        assert_database_locked, insert_sso, oauth_server, seed_cli_authorization,
+        seed_oauth_authorization, user_organizations,
     },
     session_cookie,
 };
@@ -1146,6 +1146,18 @@ async fn proof_rolls_back_whole() {
         .expect("Failed to drop the trigger");
     let user = signed_in(&server, redeem_code(&server, Some(&pending), &code).await).await;
     assert_eq!(user_organizations(&server, user.user.uuid), [org.uuid]);
+}
+
+// A start that another connection's lock held out past the busy timeout is a retryable 503, which
+// a retry once the lock is gone starts.
+// Kills the lock answered as a non-retryable 500.
+#[tokio::test]
+async fn start_behind_a_held_lock_is_retryable() {
+    let server = TestServer::new_with_busy_timeout(100).await;
+    let lock = server.hold_the_write_lock();
+    assert_database_locked(start_raw(&server, "ada@example.com", None, &[SAME_ORIGIN]).await).await;
+    drop(lock);
+    start(&server, "ada@example.com", None).await;
 }
 
 // An invite for another address is refused as the sign-in starts, before any email goes out.
