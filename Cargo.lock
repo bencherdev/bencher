@@ -1042,6 +1042,7 @@ dependencies = [
  "futures-concurrency",
  "futures-util",
  "gethostname",
+ "hegeltest",
  "keyring-core",
  "literally",
  "octocrab",

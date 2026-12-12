@@ -23,10 +23,12 @@ use super::{PostedReport, SectionReports};
 
 mod external_id;
 mod group;
+mod round;
 mod section;
 
 use external_id::{ExternalId, Kind};
-use group::{Author, CheckApp, GroupWrite, Outcome, OwnSection};
+use group::{Author, CheckApp, GroupWrite, Outcome};
+use round::{OwnSection, Writer};
 use section::SectionKey;
 
 const GITHUB_ACTIONS: &str = "GITHUB_ACTIONS";
@@ -365,13 +367,15 @@ impl GitHubActions {
                     owner,
                     repo,
                     issue_number,
-                    head_sha,
-                    project: report.project,
-                    project_slug: report.comment.project_slug(),
-                    own: OwnSection {
-                        key,
-                        check: own_check,
-                        report: report.comment,
+                    writer: Writer {
+                        project: report.project,
+                        project_slug: report.comment.project_slug(),
+                        head_sha,
+                        own: OwnSection {
+                            key,
+                            check: own_check,
+                            report: report.comment,
+                        },
                     },
                     author,
                     reports,

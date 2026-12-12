@@ -64,6 +64,7 @@ zbus-secret-service-keyring-store = { workspace = true, optional = true }
 
 [dev-dependencies]
 bencher_api_tests.workspace = true
+hegeltest.workspace = true
 reqwest = { workspace = true, features = ["form", "json", "rustls-no-provider"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
