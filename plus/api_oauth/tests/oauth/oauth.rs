@@ -1055,7 +1055,7 @@ async fn protocol_responses_allow_any_origin() {
 }
 
 // The MCP server's own routes are absent until OAuth is configured. The authorization server's
-// routes answer the Bencher CLI on every server, which `tests/cli.rs` covers.
+// routes answer the Bencher CLI on every server, which `tests/oauth/cli.rs` covers.
 #[tokio::test]
 async fn oauth_unset_is_not_found() {
     let server = TestServer::new().await;

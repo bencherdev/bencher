@@ -5,7 +5,7 @@
 )]
 //! `GET /v0/console/users/{user}` answers in a fixed number of statements.
 //!
-//! Its own test binary, since the statement count is process wide.
+//! The statement count is process wide, so it needs nextest's process per test.
 
 use std::{collections::HashMap, sync::Mutex};
 

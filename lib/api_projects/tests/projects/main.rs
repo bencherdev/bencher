@@ -1,0 +1,30 @@
+//! The crate's integration tests, one module per area, in one test binary.
+
+mod alerts;
+mod badge;
+mod benchmarks;
+mod bmf_version;
+mod branches;
+mod commit_titles;
+mod console_alerts;
+mod console_dimensions;
+mod console_perf;
+mod console_plots;
+mod console_project;
+mod console_report;
+mod console_runs;
+mod console_thresholds;
+mod github;
+mod jobs;
+mod measures;
+mod metrics;
+mod perf;
+mod plots;
+mod project_key_auth;
+mod projects;
+mod report_license;
+mod report_thresholds;
+mod reports;
+mod testbeds;
+mod thresholds;
+mod variants;

@@ -11,7 +11,7 @@
 //! export BENCHER_REGISTRY_TEST_S3_ACCESS_KEY_ID=...
 //! export BENCHER_REGISTRY_TEST_S3_SECRET_ACCESS_KEY=...
 //! export BENCHER_REGISTRY_TEST_S3_PATH=registry-test
-//! cargo test -p bencher_oci_storage --features plus,test-clock --test s3_live -- --ignored --nocapture
+//! cargo test -p bencher_oci_storage --features plus,test-clock --test oci_storage -- s3_live:: --ignored --nocapture
 //! ```
 //!
 //! Every run works under its own key prefix, so concurrent runs and reruns do

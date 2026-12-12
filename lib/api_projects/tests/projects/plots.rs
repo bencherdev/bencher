@@ -769,7 +769,7 @@ async fn plot_classic_metrics_migration_draws_each_classic_pin_as_before() {
     ];
     assert_eq!(raw_rows(&mut conn, METRIC_ROWS), migrated, "up");
     conn.batch_execute(include_str!(
-        "../../bencher_schema/migrations/2026-10-19-120000_plot_classic_metrics/up.sql"
+        "../../../bencher_schema/migrations/2026-10-19-120000_plot_classic_metrics/up.sql"
     ))
     .expect("Failed to run up again");
     assert_eq!(raw_rows(&mut conn, METRIC_ROWS), migrated, "up again");
