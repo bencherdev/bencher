@@ -1,0 +1,55 @@
+Le résumé des alertes est un e-mail quotidien qui liste vos nouvelles [Alertes][alert]
+de chaque Projet dans chaque Organisation dont vous êtes membre.
+Il vous informe des Alertes que personne ne surveillait,
+comme une Alerte sur votre Branch de base après un merge.
+
+## Ce qu'il liste
+
+Le résumé des alertes regroupe ses Alertes par Projet.
+Chaque Alerte tient sur une ligne avec son Benchmark, sa Measure, sa Branch et son Testbed,
+la valeur de sa Métrique face à la Limite qu'elle a franchie,
+et un lien vers l'Alerte.
+Chaque Projet liste au plus 8 nouvelles Alertes,
+la pire d'abord, selon l'écart de chacune au-delà de sa Limite.
+Si un Projet en a plus, le résumé des alertes compte le reste et renvoie aux Alertes de ce Projet.
+Il compte aussi les Alertes des jours précédents qui sont encore actives.
+
+Une Alerte est nouvelle quand elle a été créée depuis votre dernier résumé des alertes et qu'elle est encore active.
+Une Alerte sur une Branch, un Testbed ou une Measure archivés est omise, comme dans la Console.
+
+## Qui le reçoit
+
+Chaque membre d'une Organisation reçoit le résumé des alertes pour les Projets de cette Organisation.
+Vous recevez un e-mail par jour pour toutes vos Organisations et tous vos Projets,
+et un jour sans nouvelle Alerte, vous ne recevez aucun e-mail.
+
+## Quand il est envoyé
+
+Le résumé des alertes est envoyé une fois par jour à l'heure que vous choisissez, dans votre fuseau horaire.
+Il liste les nouvelles Alertes jusqu'à une heure avant l'envoi,
+donc une Alerte de cette dernière heure figure dans le résumé des alertes du lendemain.
+
+Quand vous vous inscrivez dans la Console,
+votre fuseau horaire est celui de votre navigateur et votre heure du résumé est l'heure de votre inscription.
+Sinon, votre fuseau horaire est `UTC` et votre heure du résumé est l'heure de création de votre compte.
+
+## Le modifier ou le désactiver
+
+Votre page Profil dans la Console a trois réglages pour cela :
+
+- **Time zone** : Le fuseau horaire de votre heure du résumé.
+- **Alert digest** : `Daily` ou `Never`.
+- **Digest hour** : L'heure de la journée à laquelle votre résumé des alertes est envoyé.
+
+La sous-commande CLI `bencher user update` les règle aussi,
+avec ses options `--time-zone`, `--digest` et `--digest-hour`.
+
+Chaque résumé des alertes a un lien Unsubscribe.
+Il ouvre une page avec un bouton qui désactive votre résumé des alertes, sans connexion.
+C'est aussi le désabonnement que votre client de messagerie peut afficher à côté de l'e-mail.
+Quand vous réactivez votre résumé des alertes, il reprend à partir de ce moment.
+
+> 🐰 Bencher Self-Hosted envoie le résumé des alertes seulement quand le serveur a [SMTP][smtp] configuré.
+
+[alert]: /fr/docs/explanation/thresholds/
+[smtp]: /fr/docs/reference/server-config/#smtp

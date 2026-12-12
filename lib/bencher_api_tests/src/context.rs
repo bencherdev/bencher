@@ -368,15 +368,7 @@ impl TestServer {
             turnstile,
             clock: clock.clone(),
             registry_url: bencher_json::LOCALHOST_BENCHER_REGISTRY_URL.clone(),
-            oci_storage: bencher_oci_storage::OciStorage::try_from_config(
-                log.clone(),
-                None,
-                std::path::Path::new(&db_path),
-                upload_timeout,
-                max_body_size,
-                Some(clock),
-            )
-            .expect("Failed to create OCI storage"),
+            oci_storage: oci_storage(&log, &db_path, upload_timeout, max_body_size, clock),
             heartbeat_timeout: std::time::Duration::from_secs(5),
             job_timeout_grace_period: std::time::Duration::from_mins(1),
             heartbeat_tasks: bencher_schema::context::HeartbeatTasks::new(),
@@ -384,6 +376,8 @@ impl TestServer {
             callbacks,
             commit_titles,
             changepoints,
+            // The digest task has its own tests, so a test server sends no digest.
+            alert_digests: bencher_schema::context::AlertDigests::none(),
             runner_update: bencher_schema::context::RunnerUpdate::new(runner_update_base_url),
             openai_apps_challenge,
             oauth,
@@ -884,6 +878,27 @@ fn changepoint_task(
             clock.clone(),
         )
     }
+}
+
+/// The OCI storage of a test server, in files beside its database.
+#[cfg(feature = "plus")]
+#[expect(clippy::expect_used, reason = "test server setup with fallible init")]
+fn oci_storage(
+    log: &slog::Logger,
+    db_path: &str,
+    upload_timeout: Option<u64>,
+    max_body_size: Option<u64>,
+    clock: bencher_json::Clock,
+) -> bencher_oci_storage::OciStorage {
+    bencher_oci_storage::OciStorage::try_from_config(
+        log.clone(),
+        None,
+        std::path::Path::new(db_path),
+        upload_timeout,
+        max_body_size,
+        Some(clock),
+    )
+    .expect("Failed to create OCI storage")
 }
 
 /// The settings of a test server, each left at the plain test server's default when unset.

@@ -1,0 +1,55 @@
+Der Alarm-Digest ist eine tägliche E-Mail, die Ihre neuen [Alarme][alert]
+aus jedem Projekt in jeder Organisation auflistet, deren Mitglied Sie sind.
+So erfahren Sie von den Alarmen, auf die niemand geachtet hat,
+zum Beispiel von einem Alarm auf Ihrem Basis-Branch nach einem Merge.
+
+## Was er auflistet
+
+Der Alarm-Digest gruppiert seine Alarme nach Projekt.
+Jeder Alarm ist eine Zeile mit seinem Benchmark, seiner Measure, seinem Branch und seinem Testbed,
+dem Wert seiner Metrik gegenüber dem überschrittenen Grenzwert
+und einem Link zum Alarm.
+Jedes Projekt listet höchstens 8 neue Alarme auf,
+die schlimmsten zuerst, danach, wie weit jeder über seinem Grenzwert liegt.
+Hat ein Projekt mehr, zählt der Alarm-Digest den Rest und verlinkt die Alarme dieses Projekts.
+Außerdem zählt er die Alarme aus früheren Tagen, die noch aktiv sind.
+
+Ein Alarm ist neu, wenn er seit Ihrem letzten Alarm-Digest erstellt wurde und noch aktiv ist.
+Ein Alarm auf einem archivierten Branch, Testbed oder einer archivierten Measure fehlt, wie in der Konsole.
+
+## Wer ihn erhält
+
+Jedes Mitglied einer Organisation erhält den Alarm-Digest für die Projekte dieser Organisation.
+Sie erhalten eine E-Mail pro Tag für alle Ihre Organisationen und Projekte,
+und an einem Tag ohne neue Alarme erhalten Sie keine E-Mail.
+
+## Wann er gesendet wird
+
+Der Alarm-Digest wird einmal am Tag zu der Stunde gesendet, die Sie wählen, in Ihrer Zeitzone.
+Er listet die neuen Alarme bis eine Stunde vor dem Senden auf,
+daher steht ein Alarm aus dieser letzten Stunde im Alarm-Digest des nächsten Tages.
+
+Wenn Sie sich in der Konsole registrieren,
+ist Ihre Zeitzone die Ihres Browsers und Ihre Digest-Stunde die Stunde Ihrer Registrierung.
+Andernfalls ist Ihre Zeitzone `UTC` und Ihre Digest-Stunde die Stunde, in der Ihr Konto erstellt wurde.
+
+## Ändern oder abschalten
+
+Ihre Profilseite in der Konsole hat drei Einstellungen dafür:
+
+- **Time zone**: Die Zeitzone Ihrer Digest-Stunde.
+- **Alert digest**: `Daily` oder `Never`.
+- **Digest hour**: Die Stunde des Tages, zu der Ihr Alarm-Digest gesendet wird.
+
+Das CLI-Subkommando `bencher user update` setzt sie ebenfalls,
+mit seinen Optionen `--time-zone`, `--digest` und `--digest-hour`.
+
+Jeder Alarm-Digest hat einen Unsubscribe-Link.
+Er öffnet eine Seite mit einer Schaltfläche, die Ihren Alarm-Digest abschaltet, ohne Anmeldung.
+Es ist auch die Abmeldung, die Ihr E-Mail-Programm neben der E-Mail anzeigen kann.
+Wenn Sie Ihren Alarm-Digest wieder einschalten, beginnt er ab diesem Moment.
+
+> 🐰 Bencher Self-Hosted sendet den Alarm-Digest nur, wenn auf dem Server [SMTP][smtp] konfiguriert ist.
+
+[alert]: /de/docs/explanation/thresholds/
+[smtp]: /de/docs/reference/server-config/#smtp
