@@ -259,6 +259,7 @@ impl TestServer {
             turnstile: None,
             messenger: None,
             http_options: false,
+            changepoints_held: false,
             cloud: None,
         })
         .await
@@ -311,6 +312,7 @@ impl TestServer {
             turnstile,
             messenger,
             http_options,
+            changepoints_held,
             cloud,
         } = options;
         // Create logger early so it can be used for OCI storage
@@ -339,6 +341,7 @@ impl TestServer {
             &clock,
             github_app.as_ref(),
         );
+        let changepoints = changepoint_task(&log, &database, &shutdown, &clock, changepoints_held);
         let context = ApiContext {
             console_url: ISSUER.parse().expect("Invalid console URL"),
             request_body_max_bytes,
@@ -380,6 +383,7 @@ impl TestServer {
             callback_key,
             callbacks,
             commit_titles,
+            changepoints,
             runner_update: bencher_schema::context::RunnerUpdate::new(runner_update_base_url),
             openai_apps_challenge,
             oauth,
@@ -803,6 +807,8 @@ impl TestServer {
         let log = slog::Logger::root(slog::Discard, slog::o!());
         #[cfg(feature = "plus")]
         server.app_private().commit_titles.drain(&log).await;
+        #[cfg(feature = "plus")]
+        server.app_private().changepoints.drain(&log).await;
         drop(server.close().await);
         #[cfg(feature = "plus")]
         callbacks.drain(&log).await;
@@ -859,6 +865,27 @@ fn background_tasks(
     (callbacks, commit_titles)
 }
 
+/// The changepoint task of a test server, or none when it is held.
+#[cfg(feature = "plus")]
+fn changepoint_task(
+    log: &slog::Logger,
+    database: &Database,
+    shutdown: &bencher_schema::context::CancellationToken,
+    clock: &bencher_json::Clock,
+    held: bool,
+) -> bencher_schema::context::Changepoints {
+    if held {
+        bencher_schema::context::Changepoints::none()
+    } else {
+        bencher_schema::context::Changepoints::spawn(
+            log.clone(),
+            database,
+            shutdown.clone(),
+            clock.clone(),
+        )
+    }
+}
+
 /// The settings of a test server, each left at the plain test server's default when unset.
 #[cfg(feature = "plus")]
 #[derive(Default)]
@@ -880,6 +907,8 @@ pub struct TestServerOptions {
     pub messenger: Option<Messenger>,
     /// Whether every route's `OPTIONS` preflight is registered, as the API server registers it.
     pub http_options: bool,
+    /// Whether the server runs no changepoint task, so each report's row in its queue stays.
+    pub changepoints_held: bool,
     /// With which the server is Bencher Cloud.
     pub cloud: Option<TestCloud>,
 }
