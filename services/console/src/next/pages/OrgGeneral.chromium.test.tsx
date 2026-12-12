@@ -205,7 +205,7 @@ test("Copy copies the organization's UUID", async () => {
 	await button("Copy the UUID").click();
 
 	expect(copy).toHaveBeenCalledWith("o1");
-	await expect.element(button("UUID copied")).toBeVisible();
+	await expect.element(button("Copied the UUID")).toBeVisible();
 });
 
 describe("only what the reader can do", () => {

@@ -404,8 +404,10 @@ test.describe("signed out", () => {
 	// Kills a private project drawn for nobody, a page that asks the API again
 	// what it already refused, and a sign in that forgets the way back.
 	test("a private project asks the reader to sign in, through a link that keeps the page", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^404 GET \/api\/v0\/projects\/home-fries$/);
 		const asked: string[] = [];
 		page.on("request", (sent) => {
 			if (sent.url().startsWith(RELAY)) {
@@ -490,8 +492,10 @@ test.describe("a signed in member", () => {
 	// would lift a public project's window for members alone, and one whose
 	// Share offers an embed no one can load.
 	test("a private project's public plot opens for its member", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^404 GET \/api\/v0\/projects\/home-fries$/);
 		const { private: locked } = seed.projects;
 		const reads: Promise<boolean>[] = [];
 		page.on("request", (sent) => {
@@ -536,9 +540,11 @@ test.describe("a signed in member of a version 0 project", () => {
 
 	// Kills a private version 0 project's public plot sent anywhere else.
 	test("a private version 0 project's public plot opens for its member", async ({
+		allowErrors,
 		page,
 		request,
 	}) => {
+		allowErrors(/^404 GET \/api\/v0\/projects\/[^/]+$/);
 		const project = await createProject(request);
 		for (const [token, data] of [
 			[seed.member.key, { visibility: "private" }],
@@ -564,8 +570,10 @@ test.describe("a signed in reader who is not a member", () => {
 	// Kills a reader the project refuses who is shown a plot, or told to sign in
 	// or sign up while signed in.
 	test("a private project tells them it is private or missing", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^404 GET \/api\/v0\/projects\/home-fries$/);
 		await page.goto(publicPath(seed.projects.private.slug));
 		await expect(
 			page.getByRole("heading", { level: 1, name: "Private or not found" }),
@@ -583,8 +591,13 @@ test.describe("a reader whose session ended", () => {
 	// Kills an ended session taken for a reader once the API refuses it, which
 	// hides Sign in for good.
 	test("is asked to sign in once the API refuses the session", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(
+			/^404 GET \/api\/v0\/projects\/home-fries$/,
+			/^401 GET \/api\/v0\/auth\/session$/,
+		);
 		await page.goto(publicPath(seed.projects.private.slug));
 		await expect(
 			page.getByRole("heading", { level: 1, name: "Private or not found" }),

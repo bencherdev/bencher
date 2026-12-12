@@ -6,7 +6,6 @@ import {
 	readOrganization,
 	unique,
 } from "./api";
-import { axeInBothThemes } from "./axe";
 import {
 	VERSION_KEY,
 	crumb,
@@ -187,8 +186,10 @@ test.describe("Projects", () => {
 
 	// Kills a reader the API refuses shown a failure to retry.
 	test("a reader who is not a member is told it is not found", async ({
+		allowErrors,
 		newContext,
 	}) => {
+		allowErrors(/^404 GET \/api\/v0\/organizations\/pompeii-llc$/);
 		const page = await (
 			await newContext({ storageState: signedIn(seed.outsider) })
 		).newPage();
@@ -223,49 +224,30 @@ test.describe("from a project page", () => {
 });
 
 test.describe("accessibility", () => {
-	const path = generalPath(seed.organization.slug);
-	const loaded = (page: Page) => () =>
-		expect(textbox(page, "Name")).toHaveValue(seed.organization.name);
-
-	// Kills contrast, names, and roles that fail axe in either theme.
-	test("General passes axe in both themes", async ({ page }) => {
-		await axeInBothThemes(page, path, loaded(page));
-	});
-
-	// Kills a list whose rows, links, or counts fail axe in either theme.
-	test("Projects passes axe in both themes", async ({ page }) => {
-		await axeInBothThemes(
-			page,
-			`/console/organizations/${seed.organization.slug}/projects`,
-			() =>
-				expect(
-					page
-						.getByRole("table", { name: "Projects" })
-						.getByRole("link", { name: hashbrown.name }),
-				).toBeVisible(),
-		);
-	});
-
 	test.describe("for a reader the API refuses", () => {
 		test.use({ storageState: signedIn(seed.outsider) });
 
 		// Kills a page that draws nothing, or a failure to retry, for a reader
-		// the API refuses, and a not found card that fails axe in either theme.
+		// the API refuses.
 		for (const section of ["projects", "settings", "members", "billing"]) {
-			test(`the not found card on ${section} passes axe in both themes`, async ({
+			test(`the not found card on ${section} offers no Retry`, async ({
+				allowErrors,
 				page,
 			}) => {
-				await axeInBothThemes(
-					page,
+				allowErrors(
+					/^404 GET \/api\/v0\/organizations\/pompeii-llc(\/(members|invites)\?|$)/,
+				);
+				if (section === "billing") {
+					allowErrors(/^403 GET \/api\/v0\/organizations\/pompeii-llc\/usage$/);
+				}
+				await page.goto(
 					`/console/organizations/${seed.organization.slug}/${section}`,
-					async () => {
-						await expect(
-							page.getByRole("main").getByText("Organization not found"),
-						).toBeVisible();
-						await expect(
-							page.getByRole("button", { name: "Retry" }),
-						).toHaveCount(0);
-					},
+				);
+				await expect(
+					page.getByRole("main").getByText("Organization not found"),
+				).toBeVisible();
+				await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(
+					0,
 				);
 			});
 		}

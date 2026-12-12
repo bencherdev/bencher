@@ -1,0 +1,1061 @@
+/**
+ * What every console page keeps to, whatever a reader does: Bombadil checks
+ * each property on every state it reaches while it explores a seeded console.
+ * `cargo test-console bombadil` seeds the API, writes `run.json` and
+ * `axe.txt` beside this file, and runs it.
+ */
+import { always } from "@antithesishq/bombadil";
+import {
+	type ActionTemplate,
+	actions,
+	extract,
+	getFingerprint,
+	registerCustomAction,
+	weighted,
+} from "@antithesishq/bombadil/browser";
+import {
+	clicks,
+	inputs,
+	scroll,
+} from "@antithesishq/bombadil/browser/defaults/actions";
+// axe-core, as text: the harness copies it here, since Bombadil bundles a `.js` file as code.
+import AXE from "./axe.txt" with { type: "text" };
+import type { Result as AxeResult } from "axe-core";
+import { AXE_OPTIONS, misnamed } from "../src/next/axe/checks.ts";
+import run from "./run.json" with { type: "json" };
+
+export {
+	noConsoleErrors,
+	noHttpErrorCodes,
+	noUncaughtExceptions,
+	noUnhandledPromiseRejections,
+} from "@antithesishq/bombadil/browser/defaults";
+
+/** What the harness writes for a run: when the seed's clock stands, who reads, and where to go. */
+interface Run {
+	now: string;
+	/** The reader hint the console keeps for the signed in reader, whose session the harness sets as a cookie. */
+	reader: { key: string; value: string } | null;
+	routes: Route[];
+}
+
+/**
+ * A page to visit on purpose: `path`, with `{uuid}` taken from the first item
+ * of the first `lookup` that lists one, then each control named in `follow`
+ * pressed in turn, for a page or a state no path holds.
+ */
+interface Route {
+	path: string;
+	lookup?: string[];
+	follow?: string[];
+	marker: Marker;
+}
+
+/** What only the state a route is for draws: an element `selector` matches, reading exactly `text` when it names one. */
+type Marker = {
+	selector: string;
+	text?: string;
+};
+
+const { now, reader, routes } = run as Run;
+/** The reader's own Profile, where its switches would lock it out of its session. */
+const OWN_PROFILE = reader
+	? `/console/users/${(JSON.parse(reader.value) as { slug: string }).slug}/settings`
+	: null;
+
+/** The widths each route is visited at, in turn: a desktop, a phone, and a tablet. */
+const LAYOUTS = {
+	desktop: { width: 1280, height: 720 },
+	phone: { width: 390, height: 844 },
+	tablet: { width: 768, height: 1024 },
+} as const;
+type Layout = keyof typeof LAYOUTS;
+
+/** Widths whose states axe scans, in both themes: the tablet is checked for sideways scroll only. */
+const SCANNED: Layout[] = ["desktop", "phone"];
+
+/** The pages drawn on the design system, which axe scans: not the classic onboarding, help, or docs. */
+const DESIGNED =
+	/^\/(console\/(projects|organizations|server|github)(\/|$)|console\/users\/[^/]+\/(settings|keys|tokens|apps)$|perf\/|auth\/)/;
+
+/** The pages of plots and filters, whose location must bring them back on a reload. */
+const RELOADED = /^\/(console\/projects\/|perf\/)/;
+/** The pages whose plots are what their query asks for. */
+const PLOTTED =
+	/^\/(console\/projects\/[^/]+\/(explore|plots)$|perf\/[^/]+\/?$)/;
+
+/**
+ * What axe has found in exploration that the console has yet to fix: a rule,
+ * and an element the finding sits in.
+ */
+const KNOWN: [rule: string, within: string][] = [
+	// An Explore search menu left with no option keeps its menu role around a paragraph.
+	[
+		"aria-required-children",
+		'.ui-menu:has(input[type="search"]) .ui-menu-list',
+	],
+	// A threshold row at 390 px showed every part of its name and was named as at desktop.
+	["label-content-name-mismatch", ".th-link"],
+	// The links in Explore's saved confirmation fall short of contrast on its green.
+	["color-contrast", ".ex-confirm"],
+	// Two pins saved with one title name two landmarks alike.
+	["landmark-unique", ".plots-tile"],
+	// An alerting line's link on a report shows fewer parts than its name has.
+	["label-content-name-mismatch", ".al-link"],
+];
+
+/** The same findings, as the console's own check of a control's name words them. */
+const KNOWN_NAMES = [
+	// The same threshold row, as this check words it.
+	/^name-starts-with-text: "[^"]* every variant · [^"]*" is named "[^"]*, threshold on /,
+	// The same alerting line's link, as this check words it.
+	/^name-starts-with-text: "[^"]*" is named "[^"]*, open the alert"$/,
+];
+
+/** How many scans a location gets before its states stop asking for one, for a page that never settles. */
+const SCANS_PER_LOCATION = 4;
+
+/** How long a check waits for a page to come back as it was, or to settle. */
+const SETTLE_MS = 5_000;
+/** How long a page goes unchanged before a scan reads it as settled. */
+const QUIET_MS = 300;
+
+/** Where the custom actions keep what they found, which outlives every page load in the tab. */
+const AUDITS = "bombadil:audits";
+const SCANS = "bombadil:scans";
+const TITLES = "bombadil:titles";
+const VISITED = "bombadil:visited";
+const ARRIVING = "bombadil:arriving";
+const COUNTING = "bombadil:counting";
+const HISTORY = "bombadil:history";
+const RELOAD = "bombadil:reload";
+
+/** The page's requests still in flight, which the specification counts in every page. */
+const IN_FLIGHT = Symbol.for("bombadil:in-flight");
+type Counted = typeof globalThis & { [IN_FLIGHT]?: number };
+
+// The specification runs in every new document before the page's own scripts,
+// and also outside any page, where there is no document to change.
+if (typeof document !== "undefined") {
+	// Every request the page sends is counted until it ends, so a scan waits
+	// for what the page asked for.
+	const counted = globalThis as Counted;
+	counted[IN_FLIGHT] = 0;
+	const begin = () => {
+		counted[IN_FLIGHT] = (counted[IN_FLIGHT] ?? 0) + 1;
+	};
+	const end = () => {
+		counted[IN_FLIGHT] = (counted[IN_FLIGHT] ?? 1) - 1;
+	};
+	const realFetch = globalThis.fetch;
+	globalThis.fetch = (...args) => {
+		begin();
+		return realFetch(...args).finally(end);
+	};
+	const realSend = XMLHttpRequest.prototype.send;
+	XMLHttpRequest.prototype.send = function (...args) {
+		begin();
+		this.addEventListener("loadend", end, { once: true });
+		return realSend.apply(this, args);
+	};
+
+	// The seed's reports carry fixed dates, so each page's clock stands at the
+	// seed's, as in the end-to-end suite.
+	const frozen = Date.parse(now);
+	const RealDate = Date;
+	globalThis.Date = new Proxy(RealDate, {
+		construct: (target, args, newTarget) =>
+			Reflect.construct(target, args.length > 0 ? args : [frozen], newTarget),
+		apply: () => new RealDate(frozen).toString(),
+		get: (target, property, receiver) =>
+			property === "now"
+				? () => frozen
+				: Reflect.get(target, property, receiver),
+	});
+}
+
+const layoutOf = (width: number): Layout =>
+	width <= LAYOUTS.phone.width
+		? "phone"
+		: width <= LAYOUTS.tablet.width
+			? "tablet"
+			: "desktop";
+
+/** What `storage` keeps at `key`, or `empty`: a document of an opaque origin refuses its storage. */
+const read = <T>(storage: () => Storage, key: string, empty: T): T => {
+	try {
+		return JSON.parse(storage().getItem(key) ?? "null") ?? empty;
+	} catch {
+		return empty;
+	}
+};
+
+/** The page's structure without its text: roles and states, not the data they show. */
+const shape = (document: Document) => {
+	let hash = 0x811c9dc5;
+	const add = (text: string) => {
+		for (let index = 0; index < text.length; index++) {
+			hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+		}
+	};
+	for (const element of document.querySelectorAll("body *")) {
+		add(element.tagName);
+		for (const name of [
+			"role",
+			"aria-expanded",
+			"aria-selected",
+			"aria-pressed",
+			"aria-current",
+			"aria-checked",
+			"open",
+			"hidden",
+			"disabled",
+		]) {
+			const value = element.getAttribute(name);
+			if (value !== null) {
+				add(`${name}=${value}`);
+			}
+		}
+	}
+	return (hash >>> 0).toString(16);
+};
+
+const locationOf = (window: Window) =>
+	`${layoutOf(window.innerWidth)} ${window.location.pathname}${window.location.search}`;
+
+/** One axe scan serves every state at this width, location, and structure. */
+const keyOf = (document: Document, window: Window) =>
+	`${locationOf(window)} ${shape(document)}`;
+
+/**
+ * What a reload must bring back: the location and the title, and with a
+ * query, every filter shown outside a dialog, since the query is where they
+ * live, and on a page of plots, every plot. A page with no query keeps
+ * nothing a reload must restore, and a row opened elsewhere draws a plot no
+ * query holds.
+ */
+const signatureOf = (document: Document, window: Window) => {
+	const { pathname, search } = window.location;
+	const plotted = PLOTTED.test(pathname);
+	const shown =
+		search === ""
+			? {}
+			: {
+					figures: [
+						...(plotted
+							? document.querySelectorAll("figure, [role=figure]")
+							: []),
+					].map(
+						(figure) =>
+							figure.getAttribute("aria-label") ??
+							figure.querySelector("figcaption")?.textContent ??
+							"",
+					),
+					radios: [
+						...document.querySelectorAll<HTMLInputElement>(
+							"input[type=radio]:not(dialog *, [role=dialog] *)",
+						),
+					]
+						.filter((radio) => radio.checked)
+						.map((radio) => `${radio.name}=${radio.value}`),
+					selects: [
+						...document.querySelectorAll<HTMLSelectElement>(
+							"select:not(dialog *, [role=dialog] *)",
+						),
+					].map((select) => `${select.name}=${select.value}`),
+				};
+	return JSON.stringify({
+		location: `${pathname}${search}`,
+		title: document.title,
+		...shown,
+	});
+};
+
+/** A visit under way: the route at a layout, and the path it leads to. */
+type Arriving = {
+	at: string;
+	path: string;
+	follow: string[];
+	marker: Marker;
+};
+
+type Audit = {
+	location: string;
+	width: number;
+	/** What the page showed when scanned: its named regions, tables, and figures, and how many things it had open. */
+	shown: { named: string[]; open: number };
+	/** For the scan of a visit's arrival, the route's marker and whether the page drew it. */
+	marker?: Marker & { drawn: boolean };
+	violations: string[];
+};
+
+type HistoryCheck = {
+	action: "Back" | "Forward";
+	url: string;
+	expected: string;
+	shown: string | null;
+	ok: boolean | null;
+};
+
+type ReloadCheck = {
+	/** How far down the page was, so the same plots are on screen to draw. */
+	scroll: number;
+	before: string;
+	after: string | null;
+	ok: boolean | null;
+};
+
+// Extractors
+
+const layout = extract((state) => layoutOf(state.window.innerWidth));
+
+/** Whether the console knows its reader yet: the first visit tells it. */
+const known = extract(
+	(state) =>
+		reader === null ||
+		read<unknown>(() => state.window.localStorage, reader.key, null) !== null,
+);
+
+/** For the first rows of each table, or its top before it draws rows, how far to scroll to bring it under a pointer in the middle of the screen. */
+const rows = extract((state) => {
+	const { innerWidth, innerHeight } = state.window;
+	const origin = {
+		x: Math.round(innerWidth / 2),
+		y: Math.round(innerHeight / 2),
+	};
+	return [...state.document.querySelectorAll("main table")].flatMap((table) => {
+		const drawn = [...table.querySelectorAll("tbody tr")]
+			.slice(0, 4)
+			.map((row) => row.getBoundingClientRect())
+			.filter((box) => box.height > 0);
+		// A table drawn only once on screen has no row to aim for: aim for its top.
+		const aims = drawn.length > 0 ? drawn : [table.getBoundingClientRect()];
+		return aims.map((box) => ({
+			origin,
+			distance: Math.round(box.top + Math.min(box.height, 80) / 2 - origin.y),
+		}));
+	});
+});
+
+/** Each control on screen that opens something folded, with the point to press it at. */
+const folded = extract((state) => {
+	const { innerWidth, innerHeight } = state.window;
+	return [
+		...state.document.querySelectorAll<HTMLElement>(
+			'main [aria-expanded="false"]:not(:disabled)',
+		),
+	].flatMap((element) => {
+		const box = element.getBoundingClientRect();
+		return box.width > 0 &&
+			box.height > 0 &&
+			box.top >= 0 &&
+			box.bottom <= innerHeight &&
+			box.right <= innerWidth
+			? [
+					{
+						fingerprint: getFingerprint(element),
+						point: {
+							x: Math.round(box.left + box.width / 2),
+							y: Math.round(box.top + box.height / 2),
+						},
+					},
+				]
+			: [];
+	});
+});
+
+/** Where Sign out is drawn, in whatever control or menu shows it. */
+const signOut = extract((state) =>
+	[...state.document.querySelectorAll("a, button, [role^=menuitem]")]
+		.filter((element) => /sign out/i.test(element.textContent ?? ""))
+		.map((element) => {
+			const { left, top, right, bottom } = element.getBoundingClientRect();
+			return { left, top, right, bottom };
+		}),
+);
+
+/** Whether this is the reader's own Profile. */
+const ownProfile = extract(
+	(state) => state.window.location.pathname === OWN_PROFILE,
+);
+
+/** Whether a click left the pages drawn on the design system, which the harness keeps Bombadil to. */
+const outside = extract(
+	(state) => !DESIGNED.test(state.window.location.pathname),
+);
+
+/** Whether this page's plots and filters live in its location. */
+const reloadable = extract((state) =>
+	RELOADED.test(state.window.location.pathname),
+);
+
+/** Whether this state asks for a scan: a designed page at a scanned width, just visited on purpose, or not yet scanned at a location with scans to spare. */
+const unscanned = extract((state) => {
+	const { document, window } = state;
+	if (
+		!(
+			SCANNED.includes(layoutOf(window.innerWidth)) &&
+			DESIGNED.test(window.location.pathname)
+		)
+	) {
+		return false;
+	}
+	// A route visited on purpose is scanned on arrival, however often its state was, and counts once it is.
+	if (read<Arriving | null>(() => window.sessionStorage, COUNTING, null)) {
+		return true;
+	}
+	const scans = read<Record<string, number>>(
+		() => window.sessionStorage,
+		SCANS,
+		{},
+	);
+	return (
+		(scans[locationOf(window)] ?? 0) < SCANS_PER_LOCATION &&
+		read<Record<string, Audit>>(() => window.sessionStorage, AUDITS, {})[
+			keyOf(document, window)
+		] === undefined
+	);
+});
+
+/** The axe scan of this state, once one ran. */
+const audit = extract(
+	(state) =>
+		read<Record<string, Audit>>(() => state.window.sessionStorage, AUDITS, {})[
+			keyOf(state.document, state.window)
+		] ?? null,
+);
+
+/**
+ * How far a page drawn on the design system reaches past the viewport's right
+ * edge, when it does with no menu open: a menu opened near the edge may reach
+ * past it, a finding the console has yet to fix.
+ */
+const sideways = extract((state) => {
+	const { scrollWidth, clientWidth } = state.document.documentElement;
+	return scrollWidth > clientWidth &&
+		DESIGNED.test(state.window.location.pathname) &&
+		state.document.querySelector('[role="menu"]') === null
+		? { width: state.window.innerWidth, scrollWidth, clientWidth }
+		: null;
+});
+
+/** A visit whose arrival is not yet counted. */
+const arriving = extract((state) =>
+	read<Arriving | null>(() => state.window.sessionStorage, ARRIVING, null),
+);
+
+/** Each route visited at each layout, as `<layout> <route index>`: at a scanned width, once its arrival was scanned. */
+const visited = extract((state) =>
+	read<string[]>(() => state.window.sessionStorage, VISITED, []),
+);
+
+/** Where Back and Forward lead within this document, each with the title its page settled on, once a scan saw it settled. */
+const neighbours = extract((state) => {
+	const { navigation } = state.window;
+	let entries: NavigationHistoryEntry[] = [];
+	let index = -1;
+	try {
+		entries = navigation?.entries() ?? [];
+		index = navigation?.currentEntry?.index ?? -1;
+	} catch {
+		// A document of an opaque origin keeps no history it shows.
+	}
+	const titles = read<Record<string, string>>(
+		() => state.window.sessionStorage,
+		TITLES,
+		{},
+	);
+	const neighbour = (offset: number) => {
+		const entry = entries[index + offset];
+		const title = entry ? titles[entry.key] : undefined;
+		return entry?.sameDocument && entry.url && title !== undefined
+			? { url: entry.url, title }
+			: null;
+	};
+	return { back: neighbour(-1), forward: neighbour(1) };
+});
+
+/** The latest return through history, and whether the page came back. */
+const historyCheck = extract((state) =>
+	read<HistoryCheck | null>(() => state.window.sessionStorage, HISTORY, null),
+);
+
+/** The latest reload, and whether the page came back as it was. */
+const reloadCheck = extract((state) =>
+	read<ReloadCheck | null>(() => state.window.sessionStorage, RELOAD, null),
+);
+
+// Properties
+
+/** Kills a page or a state of one that axe, or a control named apart from its text, fails in either theme. */
+export const axeFindsNothing = always(
+	() => (audit.current?.violations.length ?? 0) === 0,
+);
+
+/** Kills a page drawn on the design system that scrolls sideways at any width, with no menu open. */
+export const noSidewaysScroll = always(() => sideways.current === null);
+
+/** Kills Back or Forward that changes the location but leaves the page another entry drew. */
+export const historyRestoresPages = always(
+	() => historyCheck.current?.ok ?? true,
+);
+
+/** Kills a plot or filter the location does not keep, so a reload shows something else. */
+export const reloadKeepsState = always(() => reloadCheck.current?.ok ?? true);
+
+// Custom actions
+
+const scan = registerCustomAction("scan", async (document, window) => {
+	await drawTiles(document, window);
+	await quiet(document);
+	const key = keyOf(document, window);
+	const scope = window as Window & { axe?: typeof import("axe-core") };
+	if (!scope.axe) {
+		const script = document.createElement("script");
+		script.textContent = AXE;
+		document.head.append(script);
+		script.remove();
+	}
+	const axe = scope.axe;
+	if (!axe) {
+		throw new Error("axe did not load");
+	}
+	const html = document.documentElement;
+	const theme = html.getAttribute("data-theme");
+	const violations: string[] = [];
+	// A pulse that never ends is off while axe reads, as it is with motion reduced.
+	const endless = document
+		.getAnimations()
+		.filter(
+			(animation) =>
+				animation.playState === "running" &&
+				animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
+		);
+	for (const animation of endless) {
+		animation.cancel();
+	}
+	// The pointer rests where the last click left it, and no script can move
+	// it: the contrast of the control it hovers is the hover's, which this scan
+	// leaves out, as the end-to-end suite moves the pointer away before a scan.
+	const hovered = [...document.querySelectorAll(":hover")]
+		.at(-1)
+		?.closest("a, button, [role=button], [role=link]");
+	const reported = (violation: AxeResult) => ({
+		...violation,
+		nodes: violation.nodes.filter((node) => {
+			const target = String(node.target[0]);
+			const known = KNOWN.some(
+				([rule, within]) =>
+					rule === violation.id &&
+					document.querySelector(target)?.closest(within) != null,
+			);
+			const underPointer =
+				violation.id === "color-contrast" &&
+				hovered?.contains(document.querySelector(target)) === true;
+			return !(known || underPointer);
+		}),
+	});
+	try {
+		for (const shown of ["dark", "light"]) {
+			html.setAttribute("data-theme", shown);
+			await stillAnimations(document);
+			const result = await axe.run(document, AXE_OPTIONS);
+			violations.push(
+				...[
+					...result.violations
+						.map(reported)
+						.filter((violation) => violation.nodes.length > 0)
+						.map(
+							(violation) =>
+								`${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`,
+						),
+					...misnamed().filter(
+						(found) => !KNOWN_NAMES.some((name) => name.test(found)),
+					),
+				].map((found) => `${window.innerWidth} ${shown} ${found}`),
+			);
+		}
+	} finally {
+		if (theme === null) {
+			html.removeAttribute("data-theme");
+		} else {
+			html.setAttribute("data-theme", theme);
+		}
+		for (const animation of endless) {
+			animation.play();
+		}
+	}
+	const entry = window.navigation?.currentEntry?.key;
+	if (entry) {
+		const titles = read<Record<string, string>>(
+			() => window.sessionStorage,
+			TITLES,
+			{},
+		);
+		titles[entry] = document.title;
+		window.sessionStorage.setItem(TITLES, JSON.stringify(titles));
+	}
+	const scans = read<Record<string, number>>(
+		() => window.sessionStorage,
+		SCANS,
+		{},
+	);
+	const location = locationOf(window);
+	scans[location] = (scans[location] ?? 0) + 1;
+	window.sessionStorage.setItem(SCANS, JSON.stringify(scans));
+	const counting = read<Arriving | null>(
+		() => window.sessionStorage,
+		COUNTING,
+		null,
+	);
+	window.sessionStorage.removeItem(COUNTING);
+	const drawn = counting ? marked(document, counting.marker) : false;
+	const audits = read<Record<string, Audit>>(
+		() => window.sessionStorage,
+		AUDITS,
+		{},
+	);
+	audits[key] = {
+		location: `${window.location.pathname}${window.location.search}`,
+		width: window.innerWidth,
+		shown: {
+			named: [
+				...new Set(
+					[
+						...document.querySelectorAll(
+							"main [role=region][aria-label], main table[aria-label], main figure[aria-label], main [role=figure][aria-label]",
+						),
+					].map((element) => element.getAttribute("aria-label") ?? ""),
+				),
+			].slice(0, 24),
+			open: document.querySelectorAll('main [aria-expanded="true"]').length,
+		},
+		...(counting ? { marker: { ...counting.marker, drawn } } : {}),
+		violations,
+	};
+	window.sessionStorage.setItem(AUDITS, JSON.stringify(audits));
+	// The visit counts where its state shows: at the route's own path, unless
+	// its presses lead on, and with its marker drawn.
+	if (
+		counting?.at.startsWith(`${layoutOf(window.innerWidth)} `) &&
+		(counting.follow.length > 0 ||
+			samePath(window.location.pathname, counting.path)) &&
+		drawn
+	) {
+		count(window, counting.at);
+	}
+});
+
+/** Whether `document` draws `marker`. */
+const marked = (document: Document, { selector, text }: Marker) =>
+	[...document.querySelectorAll(selector)].some(
+		(element) =>
+			text === undefined ||
+			(element.textContent ?? "").replace(/\s+/g, " ").trim() === text,
+	);
+
+/** Whether two paths are the same, a trailing slash aside. */
+const samePath = (path: string, other: string) =>
+	path.replace(/\/$/, "") === other.replace(/\/$/, "");
+
+/**
+ * Resolves once no request is in flight, nothing says it is busy, and the
+ * page has not changed for a moment: a page that has drawn what it read.
+ */
+const quiet = async (document: Document) => {
+	const deadline = performance.now() + SETTLE_MS;
+	while (
+		(((globalThis as Counted)[IN_FLIGHT] ?? 0) > 0 ||
+			document.querySelector(
+				'main[aria-busy="true"], main [aria-busy="true"]',
+			) !== null) &&
+		performance.now() < deadline
+	) {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+	await unchanged(document);
+};
+
+/** Resolves once the page has not changed for a moment. */
+const unchanged = (document: Document) =>
+	new Promise<void>((resolve) => {
+		let timer = setTimeout(done, QUIET_MS);
+		const observer = new MutationObserver(() => {
+			clearTimeout(timer);
+			timer = setTimeout(done, QUIET_MS);
+		});
+		const deadline = setTimeout(done, SETTLE_MS);
+		function done() {
+			observer.disconnect();
+			clearTimeout(timer);
+			clearTimeout(deadline);
+			resolve();
+		}
+		observer.observe(document, {
+			subtree: true,
+			childList: true,
+			attributes: true,
+			characterData: true,
+		});
+	});
+
+/** Brings each plot tile on screen in turn, as a plot draws only once it is seen, then scrolls back. */
+const drawTiles = async (document: Document, window: Window) => {
+	const tiles = [...document.querySelectorAll(".plots-tile")];
+	if (tiles.length === 0) {
+		return;
+	}
+	const { scrollX, scrollY } = window;
+	for (const tile of tiles) {
+		tile.scrollIntoView({ block: "center" });
+		await quiet(document);
+	}
+	window.scrollTo(scrollX, scrollY);
+};
+
+/** Resolves once no animation with an end runs, as a control easing between two states shows a contrast it never has at rest. */
+const stillAnimations = async (document: Document) => {
+	const deadline = performance.now() + SETTLE_MS;
+	while (
+		performance.now() < deadline &&
+		document
+			.getAnimations()
+			.some(
+				(animation) =>
+					animation.playState === "running" &&
+					animation.timeline instanceof DocumentTimeline,
+			)
+	) {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+};
+
+const visit = registerCustomAction(
+	"visit",
+	async (_document, window, index: number) => {
+		const route = routes[index];
+		if (!route) {
+			throw new Error(`No route ${index}`);
+		}
+		if (reader && window.localStorage.getItem(reader.key) === null) {
+			window.localStorage.setItem(reader.key, reader.value);
+		}
+		let path = route.path;
+		if (route.lookup) {
+			let uuid: string | undefined;
+			for (const lookup of route.lookup) {
+				const response = await window.fetch(lookup);
+				const [first] = (await response.json()) as { uuid: string }[];
+				uuid = first?.uuid;
+				if (uuid) {
+					break;
+				}
+			}
+			if (!uuid) {
+				throw new Error(`${route.lookup.join(", ")} list nothing`);
+			}
+			path = path.replace("{uuid}", uuid);
+		}
+		window.sessionStorage.removeItem(COUNTING);
+		const arriving: Arriving = {
+			at: `${layoutOf(window.innerWidth)} ${index}`,
+			path: new URL(path, window.location.href).pathname,
+			follow: route.follow ?? [],
+			marker: route.marker,
+		};
+		window.sessionStorage.setItem(ARRIVING, JSON.stringify(arriving));
+		window.location.assign(path);
+	},
+);
+
+/**
+ * Counts a visit once its page is the one shown and what the route names is
+ * pressed, and at a scanned width once the scan that follows ran: a click that
+ * lands first takes the visit's place, and the route waits for another.
+ */
+const arrive = registerCustomAction("arrive", async (document, window) => {
+	const arriving = read<Arriving | null>(
+		() => window.sessionStorage,
+		ARRIVING,
+		null,
+	);
+	window.sessionStorage.removeItem(ARRIVING);
+	if (!arriving || !samePath(window.location.pathname, arriving.path)) {
+		return;
+	}
+	for (const name of arriving.follow) {
+		const control = await named(document, name);
+		if (!control) {
+			return;
+		}
+		control.click();
+	}
+	if (SCANNED.includes(layoutOf(window.innerWidth))) {
+		window.sessionStorage.setItem(COUNTING, JSON.stringify(arriving));
+	} else {
+		count(window, arriving.at);
+	}
+});
+
+/** Counts the route at the layout `at` names as visited. */
+const count = (window: Window, at: string) => {
+	const seen = read<string[]>(() => window.sessionStorage, VISITED, []);
+	if (!seen.includes(at)) {
+		window.sessionStorage.setItem(VISITED, JSON.stringify([...seen, at]));
+	}
+};
+
+/** The link or button named `name`, else the one whose name has it, once the page draws one. */
+const named = async (document: Document, name: string) => {
+	const deadline = performance.now() + SETTLE_MS;
+	while (performance.now() < deadline) {
+		const controls = [
+			...document.querySelectorAll<HTMLElement>("main a, main button"),
+		].map((element) => ({
+			element,
+			name: (element.getAttribute("aria-label") ?? element.textContent ?? "")
+				.replace(/\s+/g, " ")
+				.trim(),
+		}));
+		// A control of exactly that name, else the one control whose name holds it.
+		const holding = controls.filter((control) => control.name.includes(name));
+		const control =
+			controls.find((control) => control.name === name) ??
+			(holding.length === 1 ? holding[0] : undefined);
+		if (control) {
+			return control.element;
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+	return undefined;
+};
+
+/**
+ * Notes the page a return through history must bring back, then goes back
+ * or forward. Bombadil moves on once the location changes, so the check
+ * itself waits for `compareHistory`.
+ */
+const travel = registerCustomAction(
+	"travel",
+	async (
+		_document,
+		window,
+		action: "Back" | "Forward",
+		url: string,
+		title: string,
+	) => {
+		const check: HistoryCheck = {
+			action,
+			url,
+			expected: title,
+			shown: null,
+			ok: null,
+		};
+		window.sessionStorage.setItem(HISTORY, JSON.stringify(check));
+		if (action === "Back") {
+			window.history.back();
+		} else {
+			window.history.forward();
+		}
+	},
+);
+
+/**
+ * What a title says of the page drawn, without the project and the site it
+ * ends with: a rename of the project in Settings changes every page's title.
+ */
+const drawn = (title: string) => title.split(" | ").slice(0, -2).join(" | ");
+
+/** After a return through history, records whether the page settled on the title it settled on before. */
+const compareHistory = registerCustomAction(
+	"compareHistory",
+	async (document, window) => {
+		const check = read<HistoryCheck | null>(
+			() => window.sessionStorage,
+			HISTORY,
+			null,
+		);
+		if (!check) {
+			return;
+		}
+		const deadline = performance.now() + SETTLE_MS;
+		while (window.location.href !== check.url && performance.now() < deadline) {
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		// A click that landed first took the entry away, so the browser went nowhere to check.
+		if (window.location.href !== check.url) {
+			window.sessionStorage.removeItem(HISTORY);
+			return;
+		}
+		await quiet(document);
+		window.sessionStorage.setItem(
+			HISTORY,
+			JSON.stringify({
+				...check,
+				shown: document.title,
+				ok: drawn(document.title) === drawn(check.expected),
+			}),
+		);
+	},
+);
+
+/** Notes what the page shows once settled, then reloads it. */
+const reloadPage = registerCustomAction(
+	"reloadPage",
+	async (document, window) => {
+		await quiet(document);
+		const check: ReloadCheck = {
+			scroll: window.scrollY,
+			before: signatureOf(document, window),
+			after: null,
+			ok: null,
+		};
+		window.sessionStorage.setItem(RELOAD, JSON.stringify(check));
+		window.location.reload();
+	},
+);
+
+/** After a reload, records whether the page came back as it was. */
+const compareReload = registerCustomAction(
+	"compareReload",
+	async (document, window) => {
+		const check = read<ReloadCheck | null>(
+			() => window.sessionStorage,
+			RELOAD,
+			null,
+		);
+		if (!check) {
+			return;
+		}
+		// A plot draws once it is on screen, and a reload may start at the top.
+		window.scrollTo(0, check.scroll);
+		const deadline = performance.now() + SETTLE_MS;
+		let after = signatureOf(document, window);
+		while (after !== check.before && performance.now() < deadline) {
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			after = signatureOf(document, window);
+		}
+		window.sessionStorage.setItem(
+			RELOAD,
+			JSON.stringify({ ...check, after, ok: after === check.before }),
+		);
+	},
+);
+
+// Actions
+
+/**
+ * Moves the pointer onto a row of a table, as a reader heading for it does,
+ * which brings out the row's links: no action moves the pointer alone, so a
+ * scroll from the middle of the screen brings the row under it there.
+ */
+const approach = actions(() =>
+	rows.current.map(({ origin, distance }) =>
+		distance < 0
+			? { ScrollUp: { origin, distance: -distance } }
+			: { ScrollDown: { origin, distance: Math.max(distance, 1) } },
+	),
+);
+
+/** Opens what a row or a card folds away, as a reader does for its detail. */
+const unfold = actions(() =>
+	folded.current.map((target) => ({ Click: target })),
+);
+
+/**
+ * Clicks anywhere but on Sign out, which would end the reader's session for
+ * the rest of the run, or on the Locked and Admin switches of the reader's own
+ * Profile: a click lands on whatever is drawn at its point, so no click lands
+ * where Sign out is.
+ */
+const staySignedIn = clicks.filter((action) => {
+	if (typeof action !== "object" || !("Click" in action)) {
+		return true;
+	}
+	const { accessibleName, textContent } = action.Click.fingerprint;
+	const { x, y } = action.Click.point;
+	const name = `${accessibleName ?? ""} ${textContent ?? ""}`;
+	return (
+		!/sign out/i.test(name) &&
+		!(ownProfile.current && /\b(locked|admin)\b/i.test(name)) &&
+		!signOut.current.some(
+			(box) =>
+				typeof x === "number" &&
+				typeof y === "number" &&
+				x >= box.left &&
+				x <= box.right &&
+				y >= box.top &&
+				y <= box.bottom,
+		)
+	);
+});
+
+const history = actions(() => {
+	const { back, forward } = neighbours.current;
+	return [
+		...(back ? [travel("Back", back.url, back.title)] : []),
+		...(forward ? [travel("Forward", forward.url, forward.title)] : []),
+	];
+});
+
+const wander = weighted([
+	[100, staySignedIn],
+	[100, inputs],
+	[50, scroll],
+	[30, approach],
+	[30, unfold],
+	[30, history],
+	[10, actions(() => (reloadable.current ? [reloadPage()] : []))],
+]);
+
+const routesAt = (at: Layout) =>
+	routes.flatMap((_route, index) =>
+		visited.current.includes(`${at} ${index}`) ? [] : [index],
+	);
+
+const resize = (at: Layout): ActionTemplate => ({ SetViewport: LAYOUTS[at] });
+
+/**
+ * A page outside the console is left at once; a visit's arrival, a return
+ * through history, or a reload is checked before anything else happens; every
+ * state is scanned once; and until every route is visited at every layout, a visit to one
+ * not yet seen is twice as likely as anything else.
+ */
+export const exploration = actions(() => {
+	if (outside.current) {
+		return ["Back"];
+	}
+	if (arriving.current) {
+		return [arrive()];
+	}
+	if (historyCheck.current?.ok === null) {
+		return [compareHistory()];
+	}
+	if (reloadCheck.current?.ok === null) {
+		return [compareReload()];
+	}
+	if (unscanned.current) {
+		return [scan()];
+	}
+	const here = routesAt(layout.current);
+	if (!known.current && here.length > 0) {
+		return here.map((index) => visit(index));
+	}
+	if (here.length > 0) {
+		return weighted([
+			[2, actions(() => here.map((index) => visit(index)))],
+			[1, wander],
+		]).generate();
+	}
+	const elsewhere = (Object.keys(LAYOUTS) as Layout[]).find(
+		(at) => routesAt(at).length > 0,
+	);
+	if (elsewhere) {
+		return [resize(elsewhere)];
+	}
+	return weighted([
+		[20, wander],
+		[1, actions(() => routes.map((_route, index) => visit(index)))],
+		[1, actions(() => (Object.keys(LAYOUTS) as Layout[]).map(resize))],
+	]).generate();
+});

@@ -12,6 +12,7 @@ use futures_concurrency::future::Race as _;
 
 use crate::parser::TaskE2e;
 
+pub mod bombadil;
 mod jobs;
 mod seed;
 

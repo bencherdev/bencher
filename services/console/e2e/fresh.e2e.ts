@@ -55,8 +55,10 @@ test.describe("Sign in again", () => {
 	// that offers no email, a code that proves nothing, and a key that needs
 	// a second press of Create key once the reader signed in again.
 	test("a new key asks to sign in again, and the code makes the key", async ({
+		allowErrors,
 		newContext,
 	}) => {
+		allowErrors(/^403 POST \/api\/v0\/users\/[^/]+\/keys$/);
 		const { reader, page } = await stale(newContext);
 		const name = unique("fresh-key");
 		const mark = mailMark();
@@ -80,8 +82,13 @@ test.describe("Sign in again", () => {
 	// its dialog waits for a code the reader will not type, and a used link
 	// that sends a signed in reader to the door's Use another email.
 	test("the link in another tab moves the dialog on, then ends", async ({
+		allowErrors,
 		newContext,
 	}) => {
+		allowErrors(
+			/^403 POST \/api\/v0\/users\/[^/]+\/keys$/,
+			/^401 POST \/api\/v0\/auth\/link$/,
+		);
 		const { reader, context, page } = await stale(newContext);
 		const name = unique("linked-key");
 		const mark = mailMark();
@@ -113,8 +120,13 @@ test.describe("Sign in again", () => {
 	// Kills a link that proves a session in a browser that never asked, or
 	// that spends itself there, so the asking browser loses it.
 	test("the link in another browser says where to open it, and proves nothing", async ({
+		allowErrors,
 		newContext,
 	}) => {
+		allowErrors(
+			/^403 POST \/api\/v0\/users\/[^/]+\/keys$/,
+			/^403 POST \/api\/v0\/auth\/link$/,
+		);
 		const { reader, page } = await stale(newContext);
 		const name = unique("elsewhere-key");
 		const mark = mailMark();
@@ -140,8 +152,10 @@ test.describe("Sign in again", () => {
 	// rather than signing in again in a window of its own, and a dialog that
 	// never hears its proof.
 	test("a provider pinned to the reader signs in again in its own window", async ({
+		allowErrors,
 		newContext,
 	}) => {
+		allowErrors(/^403 POST \/api\/v0\/users\/[^/]+\/keys$/);
 		const { reader, context, page } = await stale(newContext);
 		const state = "fresh-state";
 		const started: string[] = [];
@@ -195,8 +209,10 @@ test.describe("Sign in again", () => {
 	// Kills a Cancel that makes the key anyway, or that loses what the reader
 	// typed and why nothing was made, or cuts the reason short on a phone.
 	test("Cancel keeps the form and says why the key was not made", async ({
+		allowErrors,
 		newContext,
 	}) => {
+		allowErrors(/^403 POST \/api\/v0\/users\/[^/]+\/keys$/);
 		const { reader, page } = await stale(newContext);
 		await page.setViewportSize({ width: 390, height: 844 });
 		const name = unique("cancelled-key");
@@ -230,9 +246,11 @@ test.describe("Sign in again", () => {
 	// Kills a delete that needs no fresh sign-in, and one that the dialog's
 	// proof leaves undone.
 	test("deleting a project asks to sign in again, then deletes it", async ({
+		allowErrors,
 		newContext,
 		request,
 	}) => {
+		allowErrors(/^403 DELETE \/api\/v0\/projects\/[^/]+$/);
 		const { reader, page } = await stale(newContext);
 		const project = await createOwnProject(request, reader);
 		const mark = mailMark();
@@ -260,8 +278,10 @@ test.describe("Sign in again", () => {
 	// Kills an invitation, which grants Leader, that a sign-in more than 10
 	// minutes old sends, and one that the dialog's proof leaves unsent.
 	test("an invite asks to sign in again, then sends", async ({
+		allowErrors,
 		newContext,
 	}) => {
+		allowErrors(/^403 POST \/api\/v0\/organizations\/[^/]+\/members$/);
 		const { reader, page } = await stale(newContext);
 		const [own] = (
 			await inSession<JsonOrganization[]>(reader, "GET", "/v0/organizations")
@@ -286,7 +306,11 @@ test.describe("Sign in again", () => {
 	});
 
 	// Kills a dialog, or its code step, that fails axe in either theme.
-	test("Sign in again passes axe in both themes", async ({ newContext }) => {
+	test("Sign in again passes axe in both themes", async ({
+		allowErrors,
+		newContext,
+	}) => {
+		allowErrors(/^403 POST \/api\/v0\/users\/[^/]+\/keys$/);
 		const { reader, page } = await stale(newContext);
 		await axeInBothThemes(
 			page,

@@ -14,6 +14,7 @@ import { fakeApi } from "../reports/testing";
 import { type ReportLine, linesOf } from "./lines";
 import { REPORT, lineFixture, reportFixture } from "./testing";
 import ThresholdSheet from "./ThresholdSheet";
+import { expectNameStartsWithText } from "../ui/testing";
 
 const CLOUD = "https://api.bencher.dev";
 const SELF_HOSTED = "http://localhost:61016";
@@ -119,6 +120,20 @@ test("a self-hosted API is named in both commands, and Bencher Cloud in neither"
 	await expect.element(simple()).not.toHaveTextContent("--host");
 });
 
+// Kills a pressed Copy that shows Copied under a name that still says Copy.
+test("a pressed Copy is named for what it shows", async () => {
+	vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+	mount();
+	await exact()
+		.getByRole("button", { name: "Copy the command for exactly this line" })
+		.click();
+	const pressed = exact().getByRole("button", {
+		name: "Copied the command for exactly this line",
+	});
+	await expect.element(pressed).toHaveTextContent("Copied");
+	expectNameStartsWithText(pressed.element());
+});
+
 // Kills a Copy that copies nothing, one command in place of the other, or a
 // command that names `json` in place of the report's adapter.
 test("each Copy puts its own command on the clipboard", async () => {
@@ -159,7 +174,7 @@ test("each Copy puts its own command on the clipboard", async () => {
 		exactText.replace(/\n {2}--threshold-parameters [^\n]*/, ""),
 	);
 	await expect
-		.element(simple().getByRole("button", { name: /^Copy / }))
+		.element(simple().getByRole("button", { name: /^Copied / }))
 		.toHaveTextContent("Copied");
 });
 

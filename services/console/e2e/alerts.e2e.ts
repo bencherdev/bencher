@@ -1,6 +1,5 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { createAlerts, createManyAlerts, raiseAlerts } from "./api";
-import { axeInBothThemes } from "./axe";
 import { dimensions } from "./explore";
 import {
 	alertsTopToBottom,
@@ -9,7 +8,6 @@ import {
 	refocusThenReread,
 } from "./overtake";
 import {
-	approach,
 	expect,
 	consolePath,
 	seed,
@@ -228,9 +226,11 @@ test.describe("on a project of its own", () => {
 	// Kills a refusal that leaves the row grey, the count or the badge moved,
 	// or says nothing.
 	test("a refused dismiss rolls back with an error", async ({
+		allowErrors,
 		page,
 		request,
 	}) => {
+		allowErrors(/^500 PATCH \/api\/v0\/console\/projects\/[^/]+\/alerts$/);
 		const { project } = await createAlerts(request);
 		await page.route(
 			`${RELAY}/v0/console/projects/${project.slug}/alerts`,
@@ -870,24 +870,6 @@ test.describe("a reader who cannot edit", () => {
 		expect(href.pathname).toBe(consolePath(hashbrown.slug, "explore"));
 		expect(href.searchParams.get("only")?.split(",")).toHaveLength(1);
 	});
-});
-
-// Kills a contrast or structure failure in either theme, with a dimmed row and an open plot.
-test("Alerts passes axe in both themes", async ({ page }) => {
-	await axeInBothThemes(
-		page,
-		alerts(hashbrown.slug, "?status=all"),
-		async () => {
-			await expect(row(page, SHA256)).toContainText(/Dismissed /);
-			await approach(table(page));
-			await expect(
-				row(page, SHA256).getByRole("link", {
-					name: `Open in Explore: ${SHA256}`,
-				}),
-			).toBeVisible();
-			await settle(page);
-		},
-	);
 });
 
 test.describe("on a phone", () => {

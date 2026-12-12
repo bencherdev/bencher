@@ -154,8 +154,10 @@ test.describe("signed in", () => {
 	// Kills a first paint that waits for the app to name the project or to
 	// show the Alerts tab's count.
 	test("a returning reader's first paint names the project and counts its alerts before any module loads", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^uncaught Failed to fetch dynamically imported module: /);
 		await page.goto(consolePath(hashbrown.slug, "runs"));
 		await expect(
 			tabRow(page).getByRole("link", { name: "Alerts 1 active" }),

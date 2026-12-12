@@ -1,10 +1,11 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { JsonProjectKey } from "../../types/bencher";
 import { ApiError } from "../api";
 import { axeInBothThemes } from "../axe/testing";
 import { budget } from "../budget";
 import { screenBatch } from "../list/rows";
+import { expectNameStartsWithText } from "../ui/testing";
 import { KeyTable } from "./KeyList";
 import Keys from "./Keys";
 import { bootstrapOf, fakeApi, mount, watchFallback } from "./testing";
@@ -304,6 +305,38 @@ test("a key made from the Revoked list shows among the active ones", async () =>
 				.getByText("release-benchmarks"),
 		)
 		.toBeVisible();
+});
+
+// Kills a pressed Copy in the new key's dialog that shows Copied under a name
+// that does not start with it.
+test("each pressed Copy of a new key is named for what it shows", async () => {
+	vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+	const { api } = fakeApi(async ({ method }) =>
+		method === "POST"
+			? {
+					uuid: "new-uuid",
+					project: "p",
+					name: "release-benchmarks",
+					key: "bencher_run_secret",
+					creation: "2026-09-13T00:00:00Z",
+					expiration: "2026-12-12T00:00:00Z",
+				}
+			: undefined,
+	);
+	dispose = mount(() => <Keys />, { api, cached: cached() }).dispose;
+	await page.getByRole("button", { name: "New key" }).click();
+	await page.getByRole("textbox", { name: "Name" }).fill("release-benchmarks");
+	await page.getByRole("button", { name: "Create key" }).click();
+	const reveal = page.getByRole("dialog", { name: "Copy your new key" });
+	for (const [copy, copied] of [
+		["Copy the key", "Copied the key"],
+		["Copy the export line", "Copied the export line"],
+	] as const) {
+		await reveal.getByRole("button", { name: copy }).click();
+		const pressed = reveal.getByRole("button", { name: copied });
+		await expect.element(pressed).toHaveTextContent("Copied");
+		expectNameStartsWithText(pressed.element());
+	}
 });
 
 // Kills a name limit in letters, which lets through a name the API refuses

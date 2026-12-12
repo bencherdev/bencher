@@ -1,6 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { createProject, createReport } from "./api";
-import { axeInBothThemes } from "./axe";
 import {
 	approach,
 	expect,
@@ -444,7 +443,10 @@ test("the no-threshold sheet offers the exact and the simpler threshold with the
 });
 
 // Kills a missing report drawn as a failure to retry, or as an empty report.
-test("an unknown report says so", async ({ page }) => {
+test("an unknown report says so", async ({ allowErrors, page }) => {
+	allowErrors(
+		/^404 GET \/api\/v0\/console\/projects\/hashbrown\/reports\/[0-9a-f-]{36}\?/,
+	);
 	await page.goto(
 		reportPath(hashbrown.slug, "00000000-0000-4000-8000-000000000000"),
 	);
@@ -480,24 +482,6 @@ test.describe("a reader who cannot edit", () => {
 		await expect(page.getByText("Read only", { exact: true })).toBeVisible();
 		await page.getByRole("checkbox", { name: `Select ${ALERTING}` }).check();
 		await expect(page.getByText("1 line selected")).toBeVisible();
-	});
-});
-
-// Kills a contrast or structure failure in either theme, with a row open.
-test("the report passes axe in both themes", async ({ page, request }) => {
-	await page.goto(reportPath(hashbrown.slug, await newestMain(request)));
-	await page.getByRole("button", { name: `Expand ${ALERTING}` }).click();
-	const path = new URL(page.url()).pathname + new URL(page.url()).search;
-	await axeInBothThemes(page, path, async () => {
-		await expect(
-			page
-				.getByRole("region", { name: `${ALERTING}, full plot` })
-				.getByRole("button", { name: /: hide its line$/ }),
-		).toBeVisible();
-		await approach(page.getByRole("table", { name: /^Lines in report / }));
-		await expect(
-			page.getByRole("link", { name: `Open in Explore: ${ALERTING}` }),
-		).toBeVisible();
 	});
 });
 

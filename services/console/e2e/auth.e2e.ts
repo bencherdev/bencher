@@ -38,8 +38,10 @@ test.describe("signed in", () => {
 	// Kills a client that treats a 401 as an empty project, and a reader left
 	// signed in after one.
 	test("a 401 sends the reader to sign in with the way back", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^401 GET \/api\/v0\/console\/projects\/hashbrown[/?]?/);
 		await page.route(`${RELAY}/v0/console/projects/**`, (route) =>
 			route.fulfill({ status: 401, json: { message: "Unauthorized" } }),
 		);
@@ -53,8 +55,10 @@ test.describe("signed in", () => {
 // Kills a console that keeps the hint or the cache of a session the API has
 // ended, or forgets where the reader was going.
 test("a session that ended clears the hint and the cache and asks for a sign in with the way back", async ({
+	allowErrors,
 	newContext,
 }) => {
+	allowErrors(/^401 GET \/api\/v0\/users\/[^/?]+(\/tokens)?(\?|$)/);
 	const reader = await createReader();
 	const page = await (
 		await newContext({ storageState: signedIn(reader) })
@@ -85,8 +89,14 @@ test.describe("signed in to a session that ended", () => {
 	// Kills a classic page that reads a 401 as an empty page instead of a
 	// reader who must sign in again, or keeps the hint.
 	test("a classic page sends the reader to sign in with the way back", async ({
+		allowErrors,
 		page,
 	}) => {
+		// The classic page logs the refusal it then signs the reader out for.
+		allowErrors(
+			/^401 GET \/api\/v0\/organizations$/,
+			/^console\.error AxiosError: Request failed with status code 401/,
+		);
 		const path = "/console/onboard/project";
 		await page.goto(path);
 		await expect(page).toHaveURL(logInTo(path));

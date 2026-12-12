@@ -203,6 +203,10 @@ export const test = base.extend<{
 	strays: string[];
 	/** Every request a page sent with an `Authorization` header. */
 	authorized: string[];
+	/** Every uncaught error, console error, and 4xx or 5xx response from the console or the API. */
+	pageErrors: PageErrors;
+	/** Allows the errors a test expects, each matched against its line in `pageErrors`. */
+	allowErrors: (...patterns: RegExp[]) => void;
 	/** A browser of its own, at the same date as the test's. */
 	newContext: (options?: BrowserContextOptions) => Promise<BrowserContext>;
 }>({
@@ -272,7 +276,27 @@ export const test = base.extend<{
 		},
 		{ auto: true },
 	],
-	newContext: async ({ browser, freezeClock, strays, authorized }, use) => {
+	// Kills a page that throws, logs an error, or gets a 4xx or 5xx from the
+	// console or the API, unless the test allows that error by name.
+	pageErrors: [
+		async ({ context }, use) => {
+			const errors = new PageErrors();
+			errors.watch(context);
+			await use(errors);
+			expect(
+				errors.unexpected(),
+				"page errors, console errors, and error responses",
+			).toEqual([]);
+		},
+		{ auto: true },
+	],
+	allowErrors: async ({ pageErrors }, use) => {
+		await use((...patterns) => pageErrors.allow(patterns));
+	},
+	newContext: async (
+		{ browser, freezeClock, strays, authorized, pageErrors },
+		use,
+	) => {
 		const contexts: BrowserContext[] = [];
 		await use(async (options) => {
 			const context = await browser.newContext(options);
@@ -281,6 +305,7 @@ export const test = base.extend<{
 			trackPages(context);
 			watchOrigin(context, strays);
 			watchAuthorization(context, authorized);
+			pageErrors.watch(context);
 			if (freezeClock) {
 				await context.addInitScript(freezeDate, Date.parse(seed.now));
 			}
@@ -388,6 +413,51 @@ const watchOrigin = (context: BrowserContext, strays: string[]) => {
 		}
 	});
 };
+
+/** The origins whose error responses fail a test: the consoles and the API. */
+const SERVED = new Set([...CONSOLES, API_ORIGIN]);
+
+/**
+ * Every uncaught error, `console.error`, and 4xx or 5xx response from the
+ * console or the API, in each context it watches, one line each.
+ */
+class PageErrors {
+	readonly #lines: string[] = [];
+	readonly #allowed: RegExp[] = [];
+
+	watch(context: BrowserContext) {
+		context.on("weberror", (error) =>
+			this.#lines.push(`uncaught ${error.error().message}`),
+		);
+		context.on("console", (message) => {
+			// A failed load logs this too; its response is recorded on its own.
+			if (
+				message.type() === "error" &&
+				!message.text().startsWith("Failed to load resource:")
+			) {
+				this.#lines.push(`console.error ${message.text()}`);
+			}
+		});
+		context.on("response", (response) => {
+			const url = new URL(response.url());
+			if (response.status() >= 400 && SERVED.has(url.origin)) {
+				this.#lines.push(
+					`${response.status()} ${response.request().method()} ${url.pathname}${url.search}`,
+				);
+			}
+		});
+	}
+
+	allow(patterns: RegExp[]) {
+		this.#allowed.push(...patterns);
+	}
+
+	unexpected() {
+		return this.#lines.filter(
+			(line) => !this.#allowed.some((pattern) => pattern.test(line)),
+		);
+	}
+}
 
 /** Records every request a page in `context` sends with an `Authorization` header. */
 const watchAuthorization = (context: BrowserContext, authorized: string[]) => {

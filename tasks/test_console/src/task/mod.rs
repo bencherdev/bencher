@@ -7,7 +7,7 @@ mod e2e;
 mod test_console;
 
 #[cfg(feature = "plus")]
-use e2e::E2e;
+use e2e::{E2e, bombadil::Bombadil};
 use test_console::TestConsole;
 
 #[derive(Debug)]
@@ -21,6 +21,8 @@ pub enum Sub {
     Prod(TestConsole),
     #[cfg(feature = "plus")]
     E2e(E2e),
+    #[cfg(feature = "plus")]
+    Bombadil(Bombadil),
 }
 
 impl TryFrom<TaskTask> for Task {
@@ -42,6 +44,8 @@ impl TryFrom<TaskSub> for Sub {
             TaskSub::Prod(test_console) => Self::Prod(TestConsole::prod(test_console)),
             #[cfg(feature = "plus")]
             TaskSub::E2e(e2e) => Self::E2e(e2e.into()),
+            #[cfg(feature = "plus")]
+            TaskSub::Bombadil(bombadil) => Self::Bombadil(bombadil.into()),
         })
     }
 }
@@ -62,6 +66,8 @@ impl Sub {
             Self::Dev(test_console) | Self::Prod(test_console) => test_console.exec().await,
             #[cfg(feature = "plus")]
             Self::E2e(e2e) => e2e.exec().await,
+            #[cfg(feature = "plus")]
+            Self::Bombadil(bombadil) => bombadil.exec().await,
         }
     }
 }

@@ -6,7 +6,6 @@ import type {
 } from "@playwright/test";
 import type { JsonOrganization, JsonProject } from "../src/types/bencher";
 import { createReader, unique } from "./api";
-import { axeInBothThemes } from "./axe";
 import { expect, type Reader, seed, signedIn, test, RELAY } from "./fixtures";
 
 const ORGANIZATIONS = "/console/organizations";
@@ -209,17 +208,5 @@ test.describe("New organization's own path", () => {
 		await expect(dialog(page)).toHaveCount(0);
 		await expect(page).toHaveURL(ORGANIZATIONS);
 		await expect(heading(page)).toBeVisible();
-	});
-});
-
-test.describe("accessibility", () => {
-	test.use({ storageState: signedIn(seed.member) });
-
-	// Kills contrast, names, and roles that fail axe in either theme.
-	test("Organizations passes axe in both themes", async ({ page }) => {
-		// Other tests add the member's organizations, so the seed's may sort past the rows drawn.
-		await axeInBothThemes(page, ORGANIZATIONS, () =>
-			expect(table(page).getByRole("row").nth(1)).toBeVisible(),
-		);
 	});
 });

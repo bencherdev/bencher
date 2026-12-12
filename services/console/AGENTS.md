@@ -86,6 +86,36 @@ Playwright in Chromium over `e2e/*.e2e.ts`. `--skip-console-build` serves the
 console's dependencies (`npm ci`), `wasm-pack`, and Playwright's Chromium
 (`npx playwright install chromium`).
 
+Every test fails on an uncaught page error, a `console.error`, or a 4xx or 5xx
+response from the console or the API, unless it allows that error by name with
+the `allowErrors` fixture (`e2e/fixtures.ts`), as a test of a refusal does. The
+fixture records responses: a request that fails before any response, such as
+one the network drops or the page aborts, is not recorded.
+
+```bash
+cargo test-console bombadil --time-limit 7m
+```
+
+Seeds an API of its own and explores a console against it with
+[Bombadil](https://github.com/antithesishq/bombadil), as a member, a reader
+of nothing, a reader not signed in, and a server admin, one after another,
+checking the properties in
+`bombadil/spec.ts` on every state it reaches: no page error, console error, or
+error status; axe in both themes on each page drawn on the design system; no
+sideways scroll; Back, Forward, and a reload bring a page back. Its route list
+comes from the seed (`tasks/test_console/src/task/e2e/seed.rs`). Of
+`--time-limit`, each reader gets 30 seconds and its part of the rest by its
+routes. The run fails unless each reader scanned every route at 1280 and 390
+px, at the route's own path (or where its presses led) and with the route's
+marker drawn, an element only that page or state draws; it names each route it
+missed. CI runs it in a job of its own, Console Bombadil, which CI Success
+needs and Deploy does not. A reader's trace lands in `bombadil/results/<reader>`;
+open it with
+`npx bombadil browser inspect bombadil/results/member`. A browser that dies gets
+one more try, and the trace of the try that failed stays as
+`bombadil/results/<reader>.failed`. Bombadil needs Chrome or Chromium on the
+`PATH`, or `CHROME` naming one.
+
 The speed ceilings in `e2e/speed-ceilings.json` fail the suite above them.
 They measure the Node adapter build this task serves; the Cloudflare build that
 production serves runs a few bytes larger per stylesheet and script.

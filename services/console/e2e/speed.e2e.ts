@@ -1047,8 +1047,10 @@ const NO_APP = "This server has no GitHub App";
 // Kills a GitHub link that waits on the shell's request, section code the
 // document does not name, and a card that shifts as the link arrives.
 test("a cold load of Connections holds the speed ceilings", async ({
+	allowErrors,
 	page,
 }) => {
+	allowErrors(/^404 GET \/api\/v0\/projects\/hashbrown\/github$/);
 	const cost = await coldLoad(
 		page,
 		consolePath(hashbrown.slug, "connections"),
@@ -1161,8 +1163,12 @@ for (const [width, viewport] of [
 			],
 		] as const) {
 			test(`a cold load of ${name} moves nothing at ${width}`, async ({
+				allowErrors,
 				page,
 			}) => {
+				if (name === "Connections") {
+					allowErrors(/^404 GET \/api\/v0\/projects\/hashbrown\/github$/);
+				}
 				const cost = await coldLoad(page, path, () => shown(page));
 				report(`${name} cold load ${width}`, cost);
 				expect(cost.cls).toBeLessThanOrEqual(ceiling.cls);

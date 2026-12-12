@@ -92,9 +92,11 @@ test("a provider's return keeps its code and state out of every later address", 
 // Every real return arrives by the provider's redirect, from another site.
 // Kills a binding cookie that such an arrival keeps from the finish.
 test("a return from the provider's site carries the binding cookie to the finish", async ({
+	allowErrors,
 	page,
 	context,
 }) => {
+	allowErrors(/^401 POST \/api\/v0\/auth\/providers\/github\/finish$/);
 	await context.addCookies([
 		{ ...sessionCookie("b1nd1ng-s3cr3t"), name: "__Host-bencher_oauth" },
 	]);
@@ -188,8 +190,10 @@ test("Use another email returns to the door the provider's sign-in began at", as
 // signs anything in; an API refusal that reads as the provider's; and one that
 // does not say which.
 test("a refusal by the provider or the API says so and signs nothing in", async ({
+	allowErrors,
 	page,
 }) => {
+	allowErrors(/^40[13] POST \/api\/v0\/auth\/providers\/github\/finish$/);
 	let refusal = { status: 401, error_code: "provider_refused" };
 	const finishes: string[] = [];
 	await page.route(`${RELAY}/v0/auth/providers/**`, (route) => {
