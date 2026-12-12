@@ -28,6 +28,7 @@ const user = (organizations: string[], projects: string[]): JsonConsoleUser =>
 			organization,
 			bmf_version: 1,
 			active_alerts: 0,
+			active_changepoints: 0,
 		})),
 	}) as JsonConsoleUser;
 

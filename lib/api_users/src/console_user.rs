@@ -7,6 +7,8 @@ use bencher_json::{
     project::{alert::AlertStatus, console_project::JsonConsoleOrganization},
     user::console_user::{JsonConsoleUser, JsonConsoleUserProject},
 };
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::threshold::changepoint::ChangepointState;
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, DbConnection},
@@ -139,6 +141,11 @@ async fn get_inner(
 
         let project_ids = projects.iter().map(|project| project.0).collect::<Vec<_>>();
         let active_alerts = count_active_alerts(conn, &project_ids, query_user.uuid)?;
+        #[cfg(feature = "plus")]
+        let active_changepoints = count_active_changepoints(conn, &project_ids, query_user.uuid)?;
+        // A server without Bencher Plus finds no changepoints.
+        #[cfg(not(feature = "plus"))]
+        let active_changepoints = HashMap::new();
 
         let projects = projects
             .into_iter()
@@ -151,9 +158,8 @@ async fn get_inner(
                         organization,
                         bmf_version,
                         last_report: last_report.map(Into::into),
-                        active_alerts: active_alerts
-                            .get(&id)
-                            .map_or(0, |count| u32::try_from(*count).unwrap_or(u32::MAX)),
+                        active_alerts: count_of(&active_alerts, id),
+                        active_changepoints: count_of(&active_changepoints, id),
                     }
                 },
             )
@@ -201,6 +207,41 @@ fn count_active_alerts(
                 e,
             )
         })
+}
+
+/// The active changepoints of each project that has any, counted as its Changepoints list counts
+/// them. A changepoint that another supersedes is withdrawn, so none of these is superseded.
+#[cfg(feature = "plus")]
+fn count_active_changepoints(
+    conn: &mut DbConnection,
+    project_ids: &[ProjectId],
+    user: UserUuid,
+) -> Result<HashMap<ProjectId, i64>, HttpError> {
+    schema::changepoint::table
+        .inner_join(schema::threshold::table.inner_join(schema::branch::table))
+        .inner_join(schema::testbed::table)
+        .inner_join(schema::measure::table)
+        .filter(schema::changepoint::project_id.eq_any(project_ids))
+        .filter(schema::changepoint::status.eq(ChangepointState::Active))
+        .filter(archived_filter(None))
+        .group_by(schema::changepoint::project_id)
+        .select((schema::changepoint::project_id, count_star()))
+        .load::<(ProjectId, i64)>(conn)
+        .map(|counts| counts.into_iter().collect())
+        .map_err(|e| {
+            issue_error(
+                "Failed to count active changepoints",
+                &format!("Failed to count active changepoints for user ({user})."),
+                e,
+            )
+        })
+}
+
+/// A project's count, which a count by project leaves out when it is 0.
+fn count_of(counts: &HashMap<ProjectId, i64>, id: ProjectId) -> u32 {
+    counts
+        .get(&id)
+        .map_or(0, |count| u32::try_from(*count).unwrap_or(u32::MAX))
 }
 
 type ProjectRow = (

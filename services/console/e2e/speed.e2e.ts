@@ -13,6 +13,7 @@ import {
 	RELAY,
 } from "./fixtures";
 import { createOrganization, invite, listPlots } from "./api";
+import { createChangepoints } from "./changepoints";
 import { explore, twoLines } from "./explore";
 import { embedLink, publicPath, twoLinesDrawn, twoRecentLines } from "./public";
 import ceilings from "./speed-ceilings.json" with { type: "json" };
@@ -50,10 +51,10 @@ const shellCeiling = (page: Page) =>
 		String(page.viewportSize()?.width) as keyof typeof ceilings.shellShift
 	];
 
-/** The page is up, its deferred work has started, and the network is quiet. */
-const ready = async (page: Page) => {
+/** The page is up, its deferred work has started, and the network is quiet; the project's Alerts tab reads `alerts`. */
+const ready = async (page: Page, alerts = "Alerts 1 active") => {
 	await expect(
-		tabRow(page).getByRole("link", { name: "Alerts 1 active" }),
+		tabRow(page).getByRole("link", { name: alerts, exact: true }),
 	).toBeVisible();
 	await loadedAndIdle(page);
 	await settle(page);
@@ -561,6 +562,7 @@ const coldLoad = async (
 	path: string,
 	shown: () => Promise<void>,
 	delay: (url: string) => number = () => 500,
+	alerts?: string,
 ): Promise<Cost> => {
 	await observeLayoutShift(page);
 	await page.route(`${RELAY}/**`, async (route) => {
@@ -571,7 +573,7 @@ const coldLoad = async (
 	});
 	await page.goto(path);
 	await shown();
-	await ready(page);
+	await ready(page, alerts);
 	return measure(page, RELAY);
 };
 
@@ -2083,6 +2085,79 @@ for (const [width, viewport] of [
 		});
 	});
 }
+
+const expectChangepointsColdLoad = (
+	page: Page,
+	cost: Cost,
+	ceiling:
+		| typeof ceilings.changepointsColdLoad
+		| typeof ceilings.changepointColdLoad,
+) => {
+	expect(cost.apiAnswersBeforePaint).toBeLessThanOrEqual(
+		ceiling.apiAnswersBeforePaint,
+	);
+	expect(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
+	expect(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
+	expect(cost.cls).toBeLessThanOrEqual(ceiling.cls);
+	expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
+	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
+	expect(cost.deferredJsBytes).toBeLessThanOrEqual(ceiling.deferredJsBytes);
+	expect(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
+	expect(cost.htmlBytes).toBeLessThanOrEqual(ceiling.htmlBytes);
+	expect(cost.inlineScriptBytes).toBeLessThanOrEqual(ceiling.inlineScriptBytes);
+	expect(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+};
+
+// Kills a Changepoints list that waits on the shell's request or on its own
+// code arriving late, a first batch asked for twice, a page stylesheet of its
+// own, and a page that shifts as its changepoints arrive.
+test("a cold load of Changepoints holds its speed ceilings", async ({
+	page,
+	request,
+}) => {
+	const { project } = await createChangepoints(request);
+	const cost = await coldLoad(
+		page,
+		consolePath(project.slug, "alerts/changepoints"),
+		() =>
+			expect(
+				page
+					.getByRole("table", { name: "Changepoints" })
+					.getByRole("button", { name: /^Dismiss the changepoint on / })
+					.last(),
+			).toBeVisible(),
+		() => 500,
+		"Alerts 2 active",
+	);
+	report("changepoints cold load", cost);
+	expectChangepointsColdLoad(page, cost, ceilings.changepointsColdLoad);
+});
+
+// Kills a changepoint's page that waits on the shell's request or on its own
+// code or its plot's arriving late, a changepoint asked for twice, a page
+// stylesheet of its own, and a page that shifts as the changepoint arrives.
+test("a cold load of a changepoint holds its speed ceilings", async ({
+	page,
+	request,
+}) => {
+	const { project, changepoints } = await createChangepoints(request);
+	const cost = await coldLoad(
+		page,
+		consolePath(project.slug, `alerts/changepoints/${changepoints.blake3}`),
+		async () => {
+			await expect(
+				page.getByRole("figure").getByRole("group").first(),
+			).toBeVisible();
+			await expect(
+				page.getByRole("button", { name: /^Dismiss the changepoint on / }),
+			).toBeVisible();
+		},
+		() => 500,
+		"Alerts 2 active",
+	);
+	report("changepoint cold load", cost);
+	expectChangepointsColdLoad(page, cost, ceilings.changepointColdLoad);
+});
 
 // Kills a move to an alert that refetches the shell or the list, asks for
 // its alert more than once, finds its plot's code a round late, or pulls in

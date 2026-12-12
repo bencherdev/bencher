@@ -44,6 +44,7 @@ export const bootstrapOf = (
 		...permissions,
 	},
 	active_alerts: 1,
+	active_changepoints: 0,
 	plots: 0,
 });
 

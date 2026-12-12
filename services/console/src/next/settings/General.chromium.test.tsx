@@ -393,6 +393,7 @@ describe("BMF version", () => {
 				organization: PROJECT.organization,
 				bmf_version: 0,
 				active_alerts: 0,
+				active_changepoints: 0,
 			},
 		],
 	};

@@ -52,6 +52,7 @@ const bootstrap: JsonConsoleProject = {
 		manage: true,
 	},
 	active_alerts: 1,
+	active_changepoints: 0,
 	plots: 0,
 };
 
@@ -324,6 +325,7 @@ describe("newestHome", () => {
 			bmf_version,
 			...(last_report === undefined ? {} : { last_report }),
 			active_alerts: 0,
+			active_changepoints: 0,
 		}) as JsonConsoleUserProject;
 
 	// Kills a landing that is not the project with the newest run, or that

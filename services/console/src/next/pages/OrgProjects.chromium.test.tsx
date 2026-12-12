@@ -27,12 +27,17 @@ afterEach(() => {
 
 const HOUR = 60 * 60 * 1000;
 
-/** Pompeii LLC with Windmill, run two hours ago with 3 active alerts, and Gizmo, never run. */
+/** Pompeii LLC with Windmill, run two hours ago with 1 active alert and 2 active changepoints, and Gizmo, never run. */
 const MEMBER: JsonConsoleUser = {
 	...BOOTSTRAP,
 	projects: BOOTSTRAP.projects.map((project) =>
 		project.slug === "windmill"
-			? { ...project, last_report: Date.now() - 2 * HOUR, active_alerts: 3 }
+			? {
+					...project,
+					last_report: Date.now() - 2 * HOUR,
+					active_alerts: 1,
+					active_changepoints: 2,
+				}
 			: project,
 	),
 };
@@ -102,8 +107,9 @@ const href = (name: string) =>
 
 describe("a member's organization", () => {
 	// Kills rows in the API's order, another organization's project listed, a
-	// last run or alert count dropped or made up, and the endpoint read for
-	// an organization the bootstrap already holds.
+	// last run or alert count dropped or made up, an alert count that leaves
+	// out the changepoints, and the endpoint read for an organization the
+	// bootstrap already holds.
 	test("lists its projects by name from the bootstrap, with their runs and alerts", async () => {
 		const { reads } = open();
 		await expect.element(table()).toBeVisible();

@@ -170,6 +170,7 @@ const listed = (slug: string, last_report: number) =>
 		bmf_version: 1,
 		last_report,
 		active_alerts: 0,
+		active_changepoints: 0,
 	}) as JsonConsoleUserProject;
 
 // Kills a delete that lands anywhere but the main project the browser remembers.

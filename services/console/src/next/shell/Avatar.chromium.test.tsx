@@ -20,6 +20,7 @@ const READER: JsonConsoleUser = {
 			bmf_version: 1,
 			last_report: Date.now(),
 			active_alerts: 0,
+			active_changepoints: 0,
 		},
 	],
 };

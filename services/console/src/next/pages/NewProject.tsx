@@ -92,6 +92,7 @@ const NewProject = () => {
 							organization: owner,
 							bmf_version,
 							active_alerts: 0,
+							active_changepoints: 0,
 						},
 					],
 				},

@@ -43,6 +43,7 @@ export const BOOTSTRAP: JsonConsoleUser = {
 			organization: "o1",
 			bmf_version: 1,
 			active_alerts: 0,
+			active_changepoints: 0,
 		},
 		{
 			uuid: "p2",
@@ -51,6 +52,7 @@ export const BOOTSTRAP: JsonConsoleUser = {
 			organization: "o1",
 			bmf_version: 1,
 			active_alerts: 0,
+			active_changepoints: 0,
 		},
 		{
 			uuid: "p3",
@@ -59,6 +61,7 @@ export const BOOTSTRAP: JsonConsoleUser = {
 			organization: "o2",
 			bmf_version: 1,
 			active_alerts: 0,
+			active_changepoints: 0,
 		},
 	],
 };

@@ -1,5 +1,5 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
-import { createAlerts, createManyAlerts, raiseAlerts } from "./api";
+import { createAlerts, createManyAlerts, nextSecond, raiseAlerts } from "./api";
 import { axeInBothThemes } from "./axe";
 import { dimensions } from "./explore";
 import {
@@ -258,6 +258,7 @@ test.describe("on a project of its own", () => {
 		request,
 	}) => {
 		const { project } = await createAlerts(request);
+		await nextSecond();
 		await page.goto(alerts(project.slug));
 		await page
 			.getByRole("button", {
@@ -540,6 +541,7 @@ test.describe("Dismiss all", () => {
 		request,
 	}) => {
 		const { project } = await createAlerts(request);
+		await nextSecond();
 		const listed = page.waitForResponse(
 			(response) =>
 				/\/v0\/console\/projects\/[^/]+\/alerts\?/.test(response.url()) &&
@@ -584,6 +586,7 @@ test.describe("Dismiss all", () => {
 		// confirm only a keyboard reaches.
 		test("its confirm is in reach of a pointer", async ({ page, request }) => {
 			const { project } = await createAlerts(request);
+			await nextSecond();
 			await page.goto(alerts(project.slug));
 			await page
 				.getByRole("button", {

@@ -15,6 +15,7 @@ export interface SwitcherRow {
 	version: BmfVersion;
 	/** How long ago it last ran, if it ever has. */
 	age: string | undefined;
+	/** Its active alerts and changepoints, as its Alerts badge counts them. */
 	alerts: number;
 	current: boolean;
 }
@@ -58,7 +59,7 @@ export const switcherRows = (
 				age: project.last_report
 					? relativeTime(project.last_report, now)
 					: undefined,
-				alerts: project.active_alerts,
+				alerts: project.active_alerts + project.active_changepoints,
 				current: project.slug === current,
 			};
 		});

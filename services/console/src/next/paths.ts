@@ -91,6 +91,8 @@ export type PageName =
 	| "Run"
 	| "Report"
 	| "Alert"
+	| "Changepoints"
+	| "Changepoint"
 	| "Threshold"
 	| "Metric"
 	| "Dimensions"
@@ -118,6 +120,15 @@ export const pageName = (rest: string[]): PageName => {
 	}
 	if (rest.length === 2 && rest[0] === "thresholds") {
 		return "Threshold";
+	}
+	// The Alerts tab's list of changepoints, beside its boundary limits, and each changepoint's page.
+	if (rest[0] === "alerts" && rest[1] === "changepoints") {
+		if (rest.length === 2) {
+			return "Changepoints";
+		}
+		if (rest.length === 3) {
+			return "Changepoint";
+		}
 	}
 	if (rest.length === 2 && rest[0] === "alerts") {
 		return "Alert";

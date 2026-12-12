@@ -10,8 +10,8 @@ export interface ProjectRow {
 	slug: string;
 	/** When it last ran, `null` if never, and absent where the list does not know. */
 	last_report?: number | null;
-	/** Its active alerts, absent where the list does not know. */
-	active_alerts?: number;
+	/** Its active alerts and changepoints, as its Alerts badge counts them, and absent where the list does not know. */
+	alerts?: number;
 }
 
 const byName = (a: ProjectRow, b: ProjectRow) => a.name.localeCompare(b.name);
@@ -23,13 +23,22 @@ export const projectRows = (
 ): ProjectRow[] =>
 	user.projects
 		.filter((project) => project.organization === organization)
-		.map(({ uuid, name, slug, last_report, active_alerts }) => ({
-			uuid,
-			name,
-			slug,
-			last_report: last_report ?? null,
-			active_alerts,
-		}))
+		.map(
+			({
+				uuid,
+				name,
+				slug,
+				last_report,
+				active_alerts,
+				active_changepoints,
+			}) => ({
+				uuid,
+				name,
+				slug,
+				last_report: last_report ?? null,
+				alerts: active_alerts + active_changepoints,
+			}),
+		)
 		.sort(byName);
 
 /** The projects the organization's endpoint lists, by name. */

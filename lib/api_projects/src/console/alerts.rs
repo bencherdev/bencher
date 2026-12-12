@@ -65,7 +65,7 @@ use serde::Deserialize;
 
 use super::{
     AlertRow, BenchmarkRow, Check, Limits, MeasureRow, ModelRow, PointReport, Tables, VariantRow,
-    alert_json, before,
+    alert_json, before, last_whole_second,
     perf::{BranchRow, LineDimensions, PointCheck, TestbedRow, Window, draw_line},
     report::{
         BoundaryRow, History, HistoryRow, Line, LineKey, WindowTitleSource, history_counterparts,
@@ -575,7 +575,7 @@ where
         selected = Box::new(selected.and(schema::alert::created.ge(DateTime::from(start_time))));
     }
     if let Some(end_time) = end_time {
-        selected = Box::new(selected.and(schema::alert::created.le(DateTime::from(end_time))));
+        selected = Box::new(selected.and(schema::alert::created.le(last_whole_second(end_time))));
     }
     Ok(selected)
 }
@@ -1507,7 +1507,7 @@ fn matching(project_id: ProjectId, filter: JsonAlertsFilter) -> Result<Selection
         selection = Box::new(selection.and(schema::alert::created.ge(DateTime::from(start_time))));
     }
     if let Some(end_time) = end_time {
-        selection = Box::new(selection.and(schema::alert::created.le(DateTime::from(end_time))));
+        selection = Box::new(selection.and(schema::alert::created.le(last_whole_second(end_time))));
     }
 
     Ok(selection)

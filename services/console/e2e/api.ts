@@ -355,6 +355,18 @@ export const createAlerts = async (request: APIRequestContext) => {
 	return { project, older, newer, silenced };
 };
 
+/**
+ * Wait for the second after now. The API keeps times to the second, and Dismiss
+ * all leaves a row of the second its list was read in, so a list read after
+ * this holds every row written before it.
+ */
+export const nextSecond = () => {
+	const next = Math.floor(Date.now() / 1_000) * 1_000 + 1_000;
+	return expect
+		.poll(() => Date.now(), { intervals: [100] })
+		.toBeGreaterThanOrEqual(next);
+};
+
 /** One more `main` run of the project's, posted now, raising an alert on each of `high`. */
 export const raiseAlerts = (
 	request: APIRequestContext,

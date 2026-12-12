@@ -197,7 +197,9 @@ pub struct JsonAlertsFilter {
     /// The earliest time an alert was created, in milliseconds, inclusive.
     #[serde(default)]
     pub start_time: Option<DateTimeMillis>,
-    /// The latest time an alert was created, in milliseconds, inclusive.
+    /// The latest time an alert was created, in milliseconds.
+    /// Times are kept to the second, so an alert of a second that ends after this time is left
+    /// out.
     #[serde(default)]
     pub end_time: Option<DateTimeMillis>,
 }

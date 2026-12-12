@@ -10,6 +10,7 @@ import {
 	runPath,
 	tabOf,
 } from "./paths";
+import { changepointPath, changepointsPath } from "./changepoints/paths";
 
 describe("projectPath", () => {
 	// Kills a link built from anything but the one base path.
@@ -92,6 +93,9 @@ describe("pageName", () => {
 		expect(pageName(["thresholds", "abc", "def"])).toBe("Thresholds");
 		expect(pageName(["alerts", "abc"])).toBe("Alert");
 		expect(pageName(["alerts", "abc", "def"])).toBe("Alerts");
+		expect(pageName(["alerts", "changepoints"])).toBe("Changepoints");
+		expect(pageName(["alerts", "changepoints", "abc"])).toBe("Changepoint");
+		expect(pageName(["alerts", "changepoints", "abc", "def"])).toBe("Alerts");
 		expect(pageName(["metrics", "abc"])).toBe("Metric");
 		expect(pageName(["metrics"])).toBe("NotFound");
 		expect(pageName(["metrics", "abc", "def"])).toBe("NotFound");
@@ -129,6 +133,17 @@ test("alertPath is the alert under its project's Alerts", () => {
 	expect(alertPath("hashbrown", "abc")).toBe(
 		`${PROJECTS_PATH}/hashbrown/alerts/abc`,
 	);
+});
+
+// Kills a changepoint link outside the Alerts tab's Changepoints list.
+test("changepointPath is the changepoint under its project's Changepoints", () => {
+	expect(changepointsPath("hashbrown")).toBe(
+		`${PROJECTS_PATH}/hashbrown/alerts/changepoints`,
+	);
+	expect(changepointPath("hashbrown", "abc")).toBe(
+		`${PROJECTS_PATH}/hashbrown/alerts/changepoints/abc`,
+	);
+	expect(tabOf(["alerts", "changepoints", "abc"])).toBe("alerts");
 });
 
 // Kills a run link outside the project's Runs.

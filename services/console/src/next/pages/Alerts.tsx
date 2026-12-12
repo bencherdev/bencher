@@ -27,8 +27,9 @@ import type {
 import Dot from "../dot";
 import { leafOf } from "../leaf";
 import AlertActions from "../alerts/AlertActions";
+import AlertsTabs from "../alerts/Tabs";
 import Controls from "../alerts/Controls";
-import { FIRST, useAlertBatches } from "../alerts/batches";
+import { FIRST, alertsSize, useAlertBatches } from "../alerts/batches";
 import { type AlertsBatch, alertsBatch, alertsQuery } from "../alerts/query";
 import { type AlertLine, alertLinesOf } from "../alerts/lines";
 import {
@@ -116,7 +117,7 @@ const Alerts = () => {
 			view: searched,
 			query: (start) =>
 				alertsQuery(api, slug(), search(), { ...start, perPage }, now()),
-			alerts: ({ alerts }) => alerts,
+			size: ({ alerts }) => alertsSize(alerts),
 			perPage,
 			inView: (): number => inView(listed(), search().status, changes()),
 			keysInView: ({ alerts }) =>
@@ -551,6 +552,12 @@ const Alerts = () => {
 		>
 			<div class="pagehead al-head">
 				<div class="crumb-line">Alerts</div>
+				<AlertsTabs
+					slug={slug()}
+					current="limits"
+					limits={bootstrap().data?.active_alerts}
+					changepoints={bootstrap().data?.active_changepoints}
+				/>
 				<div class="al-titlerow">
 					<Heading
 						level={1}

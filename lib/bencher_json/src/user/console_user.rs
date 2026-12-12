@@ -35,4 +35,6 @@ pub struct JsonConsoleUserProject {
     pub last_report: Option<DateTimeMillis>,
     /// The active alerts its Alerts list shows by default.
     pub active_alerts: u32,
+    /// The active changepoints its Changepoints list shows by default.
+    pub active_changepoints: u32,
 }

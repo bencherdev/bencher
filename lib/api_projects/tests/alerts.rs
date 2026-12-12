@@ -12,9 +12,9 @@ use bencher_api_tests::{
     helpers::{base_timestamp, create_empty_variant, get_project_id, grant_project_role},
 };
 use bencher_json::{
-    AlertUuid, BenchmarkUuid, BoundaryUuid, BranchUuid, DateTime, HeadUuid, JsonAlerts,
-    JsonProjectKeyCreated, MeasureUuid, MetricName, MetricUuid, ModelUuid, ReportBenchmarkUuid,
-    ReportUuid, TestbedUuid, ThresholdUuid, VersionUuid,
+    AlertUuid, BenchmarkUuid, BoundaryUuid, BranchUuid, DateTime, DateTimeMillis, HeadUuid,
+    JsonAlerts, JsonProjectKeyCreated, MeasureUuid, MetricName, MetricUuid, ModelUuid,
+    ReportBenchmarkUuid, ReportUuid, TestbedUuid, ThresholdUuid, VersionUuid,
     project::{
         alert::{AlertStatus, JsonUpdatedAlerts, MAX_UPDATE_ALERTS},
         boundary::BoundaryLimit,
@@ -1119,8 +1119,8 @@ async fn console_alerts_change_the_listed_alerts() {
 }
 
 // PATCH /v0/console/projects/{project}/alerts - a filter changes every alert of the project that
-// matches its current status and its created window, inclusive at both ends, and never an alert
-// on an archived branch, testbed, or measure
+// matches its current status and its created window, inclusive at both ends to the second, and
+// never an alert on an archived branch, testbed, or measure
 #[tokio::test]
 async fn console_alerts_change_every_alert_the_filter_matches() {
     use AlertStatus::{Active, Dismissed, Silenced};
@@ -1167,7 +1167,7 @@ async fn console_alerts_change_every_alert_the_filter_matches() {
             "status": "active",
             "filter": {
                 "start_time": seconds(3).timestamp_millis(),
-                "end_time": seconds(5).timestamp_millis(),
+                "end_time": seconds(5).timestamp_millis() + 999,
             },
         }))
         .await,
@@ -1184,7 +1184,7 @@ async fn console_alerts_change_every_alert_the_filter_matches() {
     assert_eq!(
         patch(serde_json::json!({
             "status": "active",
-            "filter": { "end_time": seconds(1).timestamp_millis() },
+            "filter": { "end_time": seconds(1).timestamp_millis() + 999 },
         }))
         .await,
         (StatusCode::OK, Some(1))
@@ -1417,8 +1417,9 @@ async fn console_alerts_take_edit_permission() {
 // GET /v0/console/projects/{project}/alerts - the list counts and names exactly the alerts that
 // Dismiss all then changes, for the same filters and created window, with millisecond bounds
 // inside a second
-// Kills: a list window compared in milliseconds or with an exclusive bound, a list that keeps an
-// alert on an archived branch, testbed, or measure, and a dimension list read as a single value.
+// Kills: a list window compared in milliseconds or with an exclusive bound, an end that takes the
+// second it falls inside of, a list that keeps an alert on an archived branch, testbed, or
+// measure, and a dimension list read as a single value.
 #[tokio::test]
 async fn console_alerts_list_what_dismiss_all_changes() {
     let server = TestServer::new().await;
@@ -1441,7 +1442,7 @@ async fn console_alerts_list_what_dismiss_all_changes() {
         ),
         (
             "until early in a second",
-            |_| serde_json::json!({ "end_time": seconds(1).timestamp_millis() + 1 }),
+            |_| serde_json::json!({ "end_time": seconds(2).timestamp_millis() + 1 }),
             1,
         ),
         (
@@ -1546,6 +1547,47 @@ async fn console_alerts_list_says_when_it_was_read() {
         later,
         DateTime::try_from(DateTime::from(listed.read_time).timestamp() + 1).expect("a time"),
     );
+    assert_eq!(
+        patch_alerts(
+            &server,
+            &fixture.user.token,
+            &fixture.slug,
+            serde_json::json!({
+                "status": "dismissed",
+                "filter": { "status": "active", "end_time": listed.read_time },
+            }),
+        )
+        .await,
+        (StatusCode::OK, Some(2))
+    );
+    let active = console_alerts(&server, &fixture, "?per_page=64").await;
+    assert_eq!(listed_alerts(&active), counted[..1]);
+}
+
+// GET /v0/console/projects/{project}/alerts - Dismiss all ending at the read leaves active an alert
+// raised in the read's own second after the read, which the second it is kept to cannot tell
+// apart from one raised before
+// Kills: an end time compared as the second it falls inside of, which dismisses an alert the list
+// never counted.
+#[tokio::test]
+async fn console_alerts_dismiss_all_leaves_the_reads_own_second() {
+    let second = DateTime::now().timestamp();
+    let read = DateTimeMillis::try_from(second * 1_000 + 500).expect("a time");
+    let server = TestServer::new_at(DateTime::from(read)).await;
+    let fixture = seed_project(&server, "readsecond").await;
+    let alerts = insert_alerts(&server, &fixture);
+
+    let listed = console_alerts(&server, &fixture, "?per_page=64").await;
+    assert_eq!(listed.read_time, read);
+    let counted = listed_alerts(&listed);
+    assert_eq!(counted.len(), 3);
+    let (later, _) = fixture
+        .boundaries
+        .iter()
+        .zip(&alerts)
+        .find(|(_, alert)| counted.first() == Some(*alert))
+        .expect("the listed alerts are seeded");
+    set_created(&server, later, DateTime::try_from(second).expect("a time"));
     assert_eq!(
         patch_alerts(
             &server,

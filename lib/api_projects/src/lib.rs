@@ -254,6 +254,8 @@ impl bencher_endpoint::Registrar for Api {
         api_description.register(console::alerts::proj_console_alert_get)?;
         api_description.register(console::thresholds::proj_console_thresholds_get)?;
         api_description.register(console::thresholds::proj_console_threshold_get)?;
+        #[cfg(feature = "plus")]
+        console::changepoints::register(api_description, http_options)?;
         if http_options {
             api_description.register(console::dimensions::proj_console_branches_options)?;
             api_description.register(console::dimensions::proj_console_testbeds_options)?;
