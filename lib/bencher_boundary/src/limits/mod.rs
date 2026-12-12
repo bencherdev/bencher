@@ -223,457 +223,416 @@ impl MetricsLimits {
 
 #[cfg(test)]
 #[expect(
+    clippy::float_cmp,
     clippy::unreadable_literal,
-    reason = "float literals are test expected values"
+    reason = "limits of whole numbers and of data scaled by a power of two are exact, and float literals are expected values"
 )]
 mod tests {
-    use std::sync::LazyLock;
+    use std::f64::consts::LN_2;
 
     use bencher_json::{
         Boundary, CdfBoundary, IqrBoundary, PercentageBoundary, project::boundary::BoundaryLimit,
     };
     use bencher_logger::bootstrap_logger;
+    use hegel::{TestCase, generators as gs};
     use ordered_float::OrderedFloat;
     use pretty_assertions::assert_eq;
+    use slog::{Discard, Logger, o};
+    use statrs::distribution::{ContinuousCDF as _, Normal};
 
     use crate::{ln::Ln, quartiles::Quartiles};
 
     use super::{MetricsLimit, MetricsLimits, NormalTestKind};
 
-    const MEAN: f64 = 0.0;
-    const STD_DEV: f64 = 1.0;
-    const SAMPLE_SIZE: f64 = 6.0;
+    fn close(actual: f64, expected: f64, scale: f64) -> bool {
+        (actual - expected).abs() <= 1e-9 * scale.abs().max(expected.abs()).max(1.0)
+    }
 
-    static NEGATIVE_STATIC_LIMIT: LazyLock<Boundary> =
-        LazyLock::new(|| (-5.0).try_into().expect("Failed to parse boundary."));
-    static STATIC_LIMIT: LazyLock<Boundary> =
-        LazyLock::new(|| 5.0.try_into().expect("Failed to parse boundary."));
+    fn lower_of(limits: &MetricsLimits) -> Option<f64> {
+        limits.lower.as_ref().map(|limit| limit.value)
+    }
 
-    const STATIC_NEGATIVE_OUTLIER: f64 = -10.0;
-    const STATIC_NEGATIVE: f64 = -3.0;
-    const STATIC_ONE: f64 = 1.0;
-    const STATIC_POSITIVE: f64 = 3.0;
-    const STATIC_POSITIVE_OUTLIER: f64 = 10.0;
+    fn upper_of(limits: &MetricsLimits) -> Option<f64> {
+        limits.upper.as_ref().map(|limit| limit.value)
+    }
 
-    static PERCENTAGE: LazyLock<PercentageBoundary> = LazyLock::new(|| {
-        5.0.try_into()
-            .expect("Failed to parse percentage boundary.")
-    });
-    const PERCENTAGE_NEGATIVE: f64 = -4.0;
-    const PERCENTAGE_POSITIVE: f64 = 6.0;
+    fn finite() -> gs::FloatGenerator<f64> {
+        gs::floats::<f64>().min_value(-1e6).max_value(1e6)
+    }
 
-    static PERCENTILE: LazyLock<CdfBoundary> = LazyLock::new(|| {
-        0.85.try_into()
-            .expect("Failed to parse statistical boundary.")
-    });
-    const Z_LIMIT: f64 = 1.0364333894937896;
-    const T_LIMIT: f64 = 1.2483714094976244;
+    fn percentile() -> gs::FloatGenerator<f64> {
+        gs::floats::<f64>().min_value(0.5).max_value(0.999)
+    }
 
-    const LOG_DATA: &[f64] = &[
-        1.0, 2.0, 3.0, 4.0, 5.0, 1.0, 2.0, 3.0, 4.0, 5.0, 1.0, 2.0, 3.0, 4.0, 5.0, 1.0, 2.0, 3.0,
-        4.0, 5.0, 1.0, 2.0, 3.0, 4.0, 5.0, 1.0, 2.0, 3.0, 4.0, 5.0,
-    ];
-    const LOG_LOCATION: f64 = 2.6051710846973517;
-    const LOG_LOWER: f64 = 0.467218645251152;
-    const LOG_UPPER: f64 = 4.743123524143551;
+    fn cdf(percentile: f64) -> CdfBoundary {
+        percentile.try_into().unwrap()
+    }
 
-    const IQR_Q1: f64 = 1.0;
-    const IQR_Q2: f64 = 2.0;
-    const IQR_Q3: f64 = 3.0;
+    /// A limit is set for exactly the sides that have a boundary, and with neither there is no
+    /// baseline either. A datum is an outlier only when it is strictly past a limit, so a datum
+    /// on a limit is not one.
+    fn assert_sides_and_outliers(limits: &MetricsLimits, sides: (bool, bool), data: &[f64]) {
+        assert_eq!(
+            (limits.lower.is_some(), limits.upper.is_some()),
+            sides,
+            "{limits:?}"
+        );
+        if sides == (false, false) {
+            assert_eq!(limits.baseline, None, "{limits:?}");
+        }
+        let mut data = data.to_vec();
+        for limit in [lower_of(limits), upper_of(limits)].into_iter().flatten() {
+            data.extend([limit.next_down(), limit, limit.next_up()]);
+        }
+        for datum in data {
+            let expected = if lower_of(limits).is_some_and(|lower| datum < lower) {
+                Some(BoundaryLimit::Lower)
+            } else if upper_of(limits).is_some_and(|upper| datum > upper) {
+                Some(BoundaryLimit::Upper)
+            } else {
+                None
+            };
+            assert_eq!(limits.outlier(datum), expected, "{datum} with {limits:?}");
+        }
+    }
 
-    const QUARTILES: Quartiles = Quartiles {
-        q1: IQR_Q1,
-        q2: IQR_Q2,
-        q3: IQR_Q3,
-    };
-    const DELTA_QUARTILES: Quartiles = Quartiles {
-        q1: 0.5,
-        q2: 1.0,
-        q3: 1.5,
-    };
-    static IQR_MULTIPLIER: LazyLock<IqrBoundary> = LazyLock::new(|| {
-        1.5.try_into()
-            .expect("Failed to parse inter-quartile range boundary.")
-    });
-    const IQR_NEGATIVE_LIMIT: f64 = -1.0;
-    const IQR_POSITIVE_LIMIT: f64 = 5.0;
-
-    const LOG_NORMAL_NEGATIVE_OUTLIER: f64 = -3.0;
-    const NORMAL_NEGATIVE_OUTLIER: f64 = -1.5;
-    const NORMAL_NEGATIVE: f64 = -1.0;
-    const NORMAL_ZERO: f64 = 0.0;
-    const NORMAL_POSITIVE: f64 = 1.0;
-    const NORMAL_POSITIVE_OUTLIER: f64 = 1.5;
-    const LOG_NORMAL_POSITIVE_OUTLIER: f64 = 3.0;
-    const IQR_POSITIVE_OUTLIER: f64 = 6.0;
-
-    #[test]
-    fn limits_static_none() {
-        let limits = MetricsLimits::new_static(None, None);
+    #[hegel::test]
+    #[hegel::explicit_test_case(lower = Some(-5.0), upper = Some(5.0), datum = 10.0)]
+    #[hegel::explicit_test_case(lower = Some(-5.0), upper = None::<f64>, datum = -10.0)]
+    #[hegel::explicit_test_case(lower = None::<f64>, upper = Some(5.0), datum = 5.0)]
+    #[hegel::explicit_test_case(lower = None::<f64>, upper = None::<f64>, datum = 1.0)]
+    fn property_static_limits_are_the_boundaries(tc: TestCase) {
+        let lower = tc.draw(gs::optional(finite()));
+        let upper = tc.draw(gs::optional(finite()));
+        let datum = tc.draw(finite());
+        let (lower, upper) = match (lower, upper) {
+            (Some(lower), Some(upper)) => (Some(lower.min(upper)), Some(lower.max(upper))),
+            sides => sides,
+        };
+        let boundary = |limit: f64| Boundary::try_from(limit).unwrap();
+        let limits = MetricsLimits::new_static(lower.map(boundary), upper.map(boundary));
         assert_eq!(limits.baseline, None);
-        assert_eq!(limits.lower, None);
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(STATIC_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_ONE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
+        assert_eq!(lower_of(&limits), lower);
+        assert_eq!(upper_of(&limits), upper);
+        assert_sides_and_outliers(&limits, (lower.is_some(), upper.is_some()), &[datum]);
     }
 
-    #[test]
-    fn limits_static_lower() {
-        let limits = MetricsLimits::new_static(Some(*NEGATIVE_STATIC_LIMIT), None);
-        assert_eq!(limits.baseline, None);
+    #[hegel::test]
+    // The documented example: a mean of 100 and a boundary of 0.10 limit at 90 and 110.
+    #[hegel::explicit_test_case(mean = 100.0, lower = Some(0.1), upper = Some(0.1), exponent = 0, datum = 89.0)]
+    #[hegel::explicit_test_case(mean = 1.0, lower = Some(5.0), upper = None::<f64>, exponent = 1, datum = -10.0)]
+    #[hegel::explicit_test_case(mean = 1.0, lower = None::<f64>, upper = Some(5.0), exponent = 0, datum = 10.0)]
+    #[hegel::explicit_test_case(mean = 1.0, lower = None::<f64>, upper = None::<f64>, exponent = 0, datum = 10.0)]
+    #[hegel::explicit_test_case(mean = 0.0, lower = Some(0.5), upper = Some(0.5), exponent = 3, datum = 0.0)]
+    fn property_percentage_limits_are_a_fraction_of_the_mean_either_side(tc: TestCase) {
+        let mean = tc.draw(gs::floats::<f64>().min_value(1e-9).max_value(1e9));
+        let lower = tc.draw(gs::optional(
+            gs::floats::<f64>().min_value(0.0).max_value(10.0),
+        ));
+        let upper = tc.draw(gs::optional(
+            gs::floats::<f64>().min_value(0.0).max_value(10.0),
+        ));
+        let exponent = tc.draw(gs::integers::<i32>().min_value(-16).max_value(16));
+        let datum = tc.draw(finite());
+        let log = Logger::root(Discard, o!());
+        let percentage = |boundary: f64| PercentageBoundary::try_from(boundary).unwrap();
+        let limits_of = |mean| {
+            MetricsLimits::new_percentage(&log, mean, lower.map(percentage), upper.map(percentage))
+        };
+        let limits = limits_of(mean);
+        assert_sides_and_outliers(&limits, (lower.is_some(), upper.is_some()), &[datum, mean]);
+        if lower.is_none() && upper.is_none() {
+            return;
+        }
+        assert_eq!(limits.baseline, Some(mean));
+        if let (Some(boundary), Some(limit)) = (lower, lower_of(&limits)) {
+            assert!(close(mean - limit, mean * boundary, mean), "{limits:?}");
+        }
+        if let (Some(boundary), Some(limit)) = (upper, upper_of(&limits)) {
+            assert!(close(limit - mean, mean * boundary, mean), "{limits:?}");
+        }
+        // The limits are in the units of the data, so they scale with it.
+        let factor = 2f64.powi(exponent);
+        let scaled = limits_of(mean * factor);
         assert_eq!(
-            limits.lower,
-            Some(MetricsLimit {
-                value: (*NEGATIVE_STATIC_LIMIT).into()
-            })
+            scaled.baseline,
+            limits.baseline.map(|baseline| baseline * factor)
         );
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(STATIC_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(STATIC_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_ONE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
+        assert_eq!(
+            lower_of(&scaled),
+            lower_of(&limits).map(|limit| limit * factor)
+        );
+        assert_eq!(
+            upper_of(&scaled),
+            upper_of(&limits).map(|limit| limit * factor)
+        );
     }
 
-    #[test]
-    fn limits_static_upper() {
-        let _log = bootstrap_logger();
-        let limits = MetricsLimits::new_static(None, Some(*STATIC_LIMIT));
-        assert_eq!(limits.baseline, None);
-        assert_eq!(limits.lower, None);
+    #[hegel::test]
+    #[hegel::explicit_test_case(mean = 0.0, std_dev = 1.0, lower = Some(0.85), upper = Some(0.85), sample_size = None::<u16>, datum = -1.5)]
+    #[hegel::explicit_test_case(mean = 0.0, std_dev = 1.0, lower = Some(0.85), upper = None::<f64>, sample_size = Some(6u16), datum = 1.5)]
+    #[hegel::explicit_test_case(mean = 0.0, std_dev = 1.0, lower = None::<f64>, upper = Some(0.5), sample_size = None::<u16>, datum = 0.0)]
+    #[hegel::explicit_test_case(mean = 0.0, std_dev = 1.0, lower = None::<f64>, upper = None::<f64>, sample_size = Some(6u16), datum = 1.5)]
+    fn property_normal_limits_mirror_about_the_mean(tc: TestCase) {
+        let mean = tc.draw(finite());
+        let std_dev = tc.draw(gs::floats::<f64>().min_value(1e-3).max_value(1e6));
+        let lower = tc.draw(gs::optional(percentile()));
+        let upper = tc.draw(gs::optional(percentile()));
+        let sample_size = tc.draw(gs::optional(
+            gs::integers::<u16>().min_value(2).max_value(10_000),
+        ));
+        let datum = tc.draw(finite());
+        let log = Logger::root(Discard, o!());
+        let kind = sample_size.map_or(NormalTestKind::Z, |sample_size| NormalTestKind::T {
+            sample_size: f64::from(sample_size),
+        });
+        let limits_of = |std_dev, lower: Option<f64>, upper: Option<f64>| {
+            MetricsLimits::new_normal(&log, mean, std_dev, kind, lower.map(cdf), upper.map(cdf))
+                .unwrap()
+        };
+        let limits = limits_of(std_dev, lower, upper);
+        assert_sides_and_outliers(&limits, (lower.is_some(), upper.is_some()), &[datum, mean]);
+        if lower.is_none() && upper.is_none() {
+            return;
+        }
+        assert_eq!(limits.baseline, Some(mean));
+        // Each side is set by its own boundary alone.
         assert_eq!(
-            limits.upper,
-            Some(MetricsLimit {
-                value: (*STATIC_LIMIT).into()
-            })
+            lower_of(&limits),
+            lower_of(&limits_of(std_dev, lower, None))
         );
-
-        let side = limits.outlier(STATIC_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_ONE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
+        assert_eq!(
+            upper_of(&limits),
+            upper_of(&limits_of(std_dev, None, upper))
+        );
+        let wider = limits_of(std_dev * 2.0, lower, upper);
+        for percentile in [lower, upper].into_iter().flatten() {
+            let mirror = limits_of(std_dev, Some(percentile), Some(percentile));
+            let (low, high) = (lower_of(&mirror).unwrap(), upper_of(&mirror).unwrap());
+            // Near the median, the inverse CDF of Student's t is accurate to about 1e-7.
+            let slack = 1e-6 * std_dev;
+            assert!(low <= mean + slack && mean <= high + slack, "{mirror:?}");
+            assert!(close(low + high, 2.0 * mean, high - low), "{mirror:?}");
+            if let NormalTestKind::Z = kind {
+                // The upper limit is the percentile of a normal distribution, shown here for
+                // the standard one, since the distance from the mean scales and shifts below.
+                let standard =
+                    MetricsLimits::new_normal(&log, 0.0, 1.0, kind, None, Some(cdf(percentile)))
+                        .unwrap();
+                let z = upper_of(&standard).unwrap();
+                let at = Normal::new(0.0, 1.0).unwrap().cdf(z);
+                assert!(
+                    (at - percentile).abs() <= 1e-8,
+                    "{z} is at {at}, not {percentile}"
+                );
+            }
+        }
+        // The distance from the mean is in units of the standard deviation.
+        for (limit, wider) in [
+            (lower_of(&limits), lower_of(&wider)),
+            (upper_of(&limits), upper_of(&wider)),
+        ] {
+            if let (Some(limit), Some(wider)) = (limit, wider) {
+                assert!(
+                    close(wider - mean, 2.0 * (limit - mean), mean),
+                    "{limits:?} doubled to {wider}"
+                );
+            }
+        }
     }
 
-    #[test]
-    fn limits_static_both() {
-        let limits = MetricsLimits::new_static(Some(*NEGATIVE_STATIC_LIMIT), Some(*STATIC_LIMIT));
-        assert_eq!(limits.baseline, None);
-        assert_eq!(
-            limits.lower,
-            Some(MetricsLimit {
-                value: (*NEGATIVE_STATIC_LIMIT).into()
-            })
-        );
-        assert_eq!(
-            limits.upper,
-            Some(MetricsLimit {
-                value: (*STATIC_LIMIT).into()
-            })
-        );
-
-        let side = limits.outlier(STATIC_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(STATIC_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_ONE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
+    // As the sample grows, the t-test prediction interval narrows toward the z-score interval at
+    // the same percentile and standard deviation, and it is always the wider of the two.
+    // `limits_t_docs` pins the `sqrt(1 + 1/n)` scaling itself.
+    #[hegel::test]
+    #[hegel::explicit_test_case(sample_size = 2u16, more = 0u16, percentile = 0.85)]
+    #[hegel::explicit_test_case(sample_size = 10_000u16, more = 0u16, percentile = 0.85)]
+    #[hegel::explicit_test_case(sample_size = 9_999u16, more = 1u16, percentile = 0.55)]
+    #[hegel::explicit_test_case(sample_size = 8_166u16, more = 26u16, percentile = 0.7783203125)]
+    fn property_t_limits_narrow_toward_z_as_the_sample_grows(tc: TestCase) {
+        let sample_size = tc.draw(gs::integers::<u16>().min_value(2).max_value(10_000));
+        let more = tc.draw(gs::integers::<u16>().max_value(10_000 - sample_size));
+        // The inverse CDF of Student's t is accurate to about 1e-7 near the median, so the
+        // percentiles here stay clear of it.
+        let percentile = tc.draw(gs::floats::<f64>().min_value(0.55).max_value(0.999));
+        let log = Logger::root(Discard, o!());
+        let limits_of = |kind| {
+            MetricsLimits::new_normal(
+                &log,
+                0.0,
+                1.0,
+                kind,
+                Some(cdf(percentile)),
+                Some(cdf(percentile)),
+            )
+            .unwrap()
+        };
+        let t = |sample_size: u16| {
+            upper_of(&limits_of(NormalTestKind::T {
+                sample_size: f64::from(sample_size),
+            }))
+            .unwrap()
+        };
+        let z = upper_of(&limits_of(NormalTestKind::Z)).unwrap();
+        let (small, large) = (t(sample_size), t(sample_size + more));
+        assert!(small.is_finite(), "{small}");
+        // The inverse CDF of Student's t is accurate to about 1e-7.
+        assert!(small >= large - 1e-6, "{small} at {sample_size} < {large}");
+        if percentile > 0.5 {
+            assert!(
+                large > z,
+                "t {large} at {} is not wider than z {z}",
+                sample_size + more
+            );
+        }
+        if sample_size + more >= 10_000 {
+            assert!(large - z < 1e-3, "t {large} has not reached z {z}");
+        }
     }
 
-    #[test]
-    fn limits_percentage_none() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_percentage(&log, STATIC_ONE, None, None);
-        assert_eq!(limits.baseline, None);
-        assert_eq!(limits.lower, None);
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(STATIC_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_ONE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
+    #[hegel::test]
+    #[hegel::explicit_test_case(location = 1.0, scale = 0.5, lower = Some(0.85), upper = Some(0.85), exponent = 1, datum = 0.0)]
+    #[hegel::explicit_test_case(location = 1.0, scale = 0.5, lower = None::<f64>, upper = Some(0.5), exponent = 0, datum = 3.0)]
+    #[hegel::explicit_test_case(location = 1.0, scale = 0.5, lower = Some(0.5), upper = None::<f64>, exponent = 0, datum = 3.0)]
+    #[hegel::explicit_test_case(location = 1.0, scale = 0.5, lower = None::<f64>, upper = None::<f64>, exponent = 0, datum = 3.0)]
+    fn property_log_normal_limits_scale_with_the_data(tc: TestCase) {
+        let location = tc.draw(gs::floats::<f64>().min_value(-20.0).max_value(20.0));
+        let scale = tc.draw(gs::floats::<f64>().min_value(0.01).max_value(3.0));
+        let lower = tc.draw(gs::optional(percentile()));
+        let upper = tc.draw(gs::optional(percentile()));
+        let exponent = tc.draw(gs::integers::<i32>().min_value(-16).max_value(16));
+        let datum = tc.draw(finite());
+        let log = Logger::root(Discard, o!());
+        let limits_of = |location, scale, lower: Option<f64>, upper: Option<f64>| {
+            MetricsLimits::new_log_normal(
+                &log,
+                Ln { location, scale },
+                lower.map(cdf),
+                upper.map(cdf),
+            )
+            .unwrap()
+        };
+        let limits = limits_of(location, scale, lower, upper);
+        let baseline = location.exp();
+        assert_sides_and_outliers(
+            &limits,
+            (lower.is_some(), upper.is_some()),
+            &[datum, baseline],
+        );
+        if lower.is_none() && upper.is_none() {
+            return;
+        }
+        // The baseline is the median of the distribution, which the 0.5 percentile is.
+        assert_eq!(limits.baseline, Some(baseline));
+        for percentile in [lower, upper].into_iter().flatten() {
+            let mirror = limits_of(location, scale, Some(percentile), Some(percentile));
+            let (low, high) = (lower_of(&mirror).unwrap(), upper_of(&mirror).unwrap());
+            assert!(low <= baseline && baseline <= high, "{mirror:?}");
+            assert!(close(low + high, 2.0 * baseline, high), "{mirror:?}");
+            if percentile == 0.5 {
+                assert!(close(high, baseline, high), "{mirror:?}");
+            }
+            let wider = limits_of(location, scale * 2.0, Some(percentile), Some(percentile));
+            assert!(
+                upper_of(&wider).unwrap() >= high,
+                "{wider:?} from {mirror:?}"
+            );
+        }
+        // Scaling the data shifts the location of its logarithm, and scales every limit.
+        let factor = 2f64.powi(exponent);
+        let scaled = limits_of(location + f64::from(exponent) * LN_2, scale, lower, upper);
+        for (limit, scaled) in [
+            (limits.baseline, scaled.baseline),
+            (lower_of(&limits), lower_of(&scaled)),
+            (upper_of(&limits), upper_of(&scaled)),
+        ] {
+            let (limit, scaled) = (limit.unwrap_or_default(), scaled.unwrap_or_default());
+            assert!(
+                close(scaled, limit * factor, baseline * factor),
+                "{scaled} is not {limit} times {factor}"
+            );
+        }
     }
 
-    #[test]
-    fn limits_percentage_lower() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_percentage(&log, STATIC_ONE, Some(*PERCENTAGE), None);
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(STATIC_ONE)
-        );
-        assert_eq!(
-            limits.lower,
-            Some(MetricsLimit {
-                value: PERCENTAGE_NEGATIVE
-            })
-        );
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(STATIC_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(STATIC_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_ONE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
+    /// Three whole numbers in order, as quartiles.
+    fn ordered(values: [i32; 3]) -> [f64; 3] {
+        let mut values = values.map(f64::from);
+        values.sort_by(f64::total_cmp);
+        values
     }
 
-    #[test]
-    fn limits_percentage_upper() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_percentage(&log, STATIC_ONE, None, Some(*PERCENTAGE));
+    #[hegel::test]
+    #[hegel::explicit_test_case(quartiles = [1, 2, 3], delta = None::<[i32; 3]>, lower = Some(6u8), upper = Some(6u8), exponent = 0, datum = 6.0)]
+    #[hegel::explicit_test_case(quartiles = [1, 2, 3], delta = Some([512, 1024, 1536]), lower = Some(6u8), upper = None::<u8>, exponent = 1, datum = -1.5)]
+    #[hegel::explicit_test_case(quartiles = [1, 2, 3], delta = None::<[i32; 3]>, lower = None::<u8>, upper = Some(0u8), exponent = 0, datum = 2.0)]
+    #[hegel::explicit_test_case(quartiles = [1, 2, 3], delta = Some([512, 1024, 1536]), lower = None::<u8>, upper = None::<u8>, exponent = 0, datum = 6.0)]
+    fn property_iqr_limits_are_multiples_of_the_spread_from_the_median(tc: TestCase) {
+        let whole = || {
+            gs::integers::<i32>()
+                .min_value(-(1 << 20))
+                .max_value(1 << 20)
+        };
+        let quartiles = tc.draw(gs::arrays::<_, i32, 3>(whole()));
+        let delta = tc.draw(gs::optional(gs::arrays::<_, i32, 3>(
+            gs::integers::<i32>().min_value(0).max_value(1 << 12),
+        )));
+        let lower = tc.draw(gs::optional(gs::integers::<u8>().max_value(40)));
+        let upper = tc.draw(gs::optional(gs::integers::<u8>().max_value(40)));
+        let exponent = tc.draw(gs::integers::<i32>().min_value(-16).max_value(16));
+        let datum = tc.draw(finite());
+        let [q1, q2, q3] = ordered(quartiles);
+        // The delta quartiles are fractions in 1024ths, so every product below is exact.
+        let delta = delta.map(|delta| ordered(delta).map(|fraction| fraction / 1024.0));
+        let multiplier = |quarters: u8| IqrBoundary::try_from(f64::from(quarters) / 4.0).unwrap();
+        let log = Logger::root(Discard, o!());
+        let limits_of = |factor: f64| {
+            MetricsLimits::new_iqr(
+                &log,
+                Quartiles {
+                    q1: q1 * factor,
+                    q2: q2 * factor,
+                    q3: q3 * factor,
+                },
+                delta.map(|[q1, q2, q3]| Quartiles { q1, q2, q3 }),
+                lower.map(multiplier),
+                upper.map(multiplier),
+            )
+        };
+        let limits = limits_of(1.0);
+        assert_sides_and_outliers(&limits, (lower.is_some(), upper.is_some()), &[datum, q2]);
+        if lower.is_none() && upper.is_none() {
+            return;
+        }
+        assert_eq!(limits.baseline, Some(q2));
+        // The spread is the interquartile range, or for delta IQR the median times the
+        // interquartile range of the percent changes.
+        let spread = delta.map_or(q3 - q1, |[low, _, high]| q2 * (high - low));
+        if let Some(quarters) = lower {
+            assert_eq!(
+                lower_of(&limits),
+                Some(q2 - spread * f64::from(quarters) / 4.0)
+            );
+        }
+        if let Some(quarters) = upper {
+            assert_eq!(
+                upper_of(&limits),
+                Some(q2 + spread * f64::from(quarters) / 4.0)
+            );
+        }
+        let factor = 2f64.powi(exponent);
+        let scaled = limits_of(factor);
         assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(STATIC_ONE)
-        );
-        assert_eq!(limits.lower, None);
-        assert_eq!(
-            limits.upper,
-            Some(MetricsLimit {
-                value: PERCENTAGE_POSITIVE
-            })
-        );
-
-        let side = limits.outlier(STATIC_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_ONE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
-    }
-
-    #[test]
-    fn limits_percentage_both() {
-        let log = bootstrap_logger();
-        let limits =
-            MetricsLimits::new_percentage(&log, STATIC_ONE, Some(*PERCENTAGE), Some(*PERCENTAGE));
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(STATIC_ONE)
+            scaled.baseline,
+            limits.baseline.map(|baseline| baseline * factor)
         );
         assert_eq!(
-            limits.lower,
-            Some(MetricsLimit {
-                value: PERCENTAGE_NEGATIVE
-            })
+            lower_of(&scaled),
+            lower_of(&limits).map(|limit| limit * factor)
         );
         assert_eq!(
-            limits.upper,
-            Some(MetricsLimit {
-                value: PERCENTAGE_POSITIVE
-            })
+            upper_of(&scaled),
+            upper_of(&limits).map(|limit| limit * factor)
         );
-
-        let side = limits.outlier(STATIC_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(STATIC_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_ONE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(STATIC_POSITIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
-    }
-
-    #[test]
-    fn limits_z_none() {
-        let log = bootstrap_logger();
-        let limits =
-            MetricsLimits::new_normal(&log, MEAN, STD_DEV, NormalTestKind::Z, None, None).unwrap();
-        assert_eq!(limits.baseline, None);
-        assert_eq!(limits.lower, None);
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
-    }
-
-    #[test]
-    fn limits_z_lower() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_normal(
-            &log,
-            MEAN,
-            STD_DEV,
-            NormalTestKind::Z,
-            Some(*PERCENTILE),
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(MEAN)
-        );
-        assert_eq!(limits.lower, Some(MetricsLimit { value: -Z_LIMIT }));
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
-    }
-
-    #[test]
-    fn limits_z_upper() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_normal(
-            &log,
-            MEAN,
-            STD_DEV,
-            NormalTestKind::Z,
-            None,
-            Some(*PERCENTILE),
-        )
-        .unwrap();
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(MEAN)
-        );
-        assert_eq!(limits.lower, None);
-        assert_eq!(limits.upper, Some(MetricsLimit { value: Z_LIMIT }));
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
-    }
-
-    #[test]
-    fn limits_z_both() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_normal(
-            &log,
-            MEAN,
-            STD_DEV,
-            NormalTestKind::Z,
-            Some(*PERCENTILE),
-            Some(*PERCENTILE),
-        )
-        .unwrap();
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(MEAN)
-        );
-        assert_eq!(limits.lower, Some(MetricsLimit { value: -Z_LIMIT }));
-        assert_eq!(limits.upper, Some(MetricsLimit { value: Z_LIMIT }));
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
     }
 
     #[test]
@@ -724,151 +683,6 @@ mod tests {
     }
 
     #[test]
-    fn limits_t_none() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_normal(
-            &log,
-            MEAN,
-            STD_DEV,
-            NormalTestKind::T {
-                sample_size: SAMPLE_SIZE,
-            },
-            None,
-            None,
-        )
-        .unwrap();
-        assert_eq!(limits.baseline, None);
-        assert_eq!(limits.lower, None);
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
-    }
-
-    #[test]
-    fn limits_t_lower() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_normal(
-            &log,
-            MEAN,
-            STD_DEV,
-            NormalTestKind::T {
-                sample_size: SAMPLE_SIZE,
-            },
-            Some(*PERCENTILE),
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(MEAN)
-        );
-        assert_eq!(limits.lower, Some(MetricsLimit { value: -T_LIMIT }));
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
-    }
-
-    #[test]
-    fn limits_t_upper() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_normal(
-            &log,
-            MEAN,
-            STD_DEV,
-            NormalTestKind::T {
-                sample_size: SAMPLE_SIZE,
-            },
-            None,
-            Some(*PERCENTILE),
-        )
-        .unwrap();
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(MEAN)
-        );
-        assert_eq!(limits.lower, None);
-        assert_eq!(limits.upper, Some(MetricsLimit { value: T_LIMIT }));
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
-    }
-
-    #[test]
-    fn limits_t_both() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_normal(
-            &log,
-            MEAN,
-            STD_DEV,
-            NormalTestKind::T {
-                sample_size: SAMPLE_SIZE,
-            },
-            Some(*PERCENTILE),
-            Some(*PERCENTILE),
-        )
-        .unwrap();
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(MEAN)
-        );
-        assert_eq!(limits.lower, Some(MetricsLimit { value: -T_LIMIT }));
-        assert_eq!(limits.upper, Some(MetricsLimit { value: T_LIMIT }));
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
-    }
-
-    #[test]
     fn limits_t_docs() {
         const MEAN_100: f64 = 100.0;
         let log = bootstrap_logger();
@@ -915,190 +729,6 @@ mod tests {
         assert_eq!(side, Some(BoundaryLimit::Upper));
     }
 
-    // Invariant: as `sample_size` grows, the t-test prediction interval must converge
-    // to the z-score interval at the same percentile and `std_dev`. If the `sqrt(1 + 1/n)`
-    // scaling were dropped, or Bessel's correction were re-introduced as biased variance,
-    // this convergence would fail.
-    //
-    // Uses a tolerance-based `assert!` rather than `assert_eq!` — the existing tests
-    // in this module assert exact f64 values, but that would be the wrong tool for
-    // an "approaches a limit" check.
-    #[test]
-    fn limits_t_asymptotic_to_z() {
-        let log = bootstrap_logger();
-        let t_limits = MetricsLimits::new_normal(
-            &log,
-            MEAN,
-            STD_DEV,
-            NormalTestKind::T {
-                sample_size: 10_000.0,
-            },
-            Some(*PERCENTILE),
-            Some(*PERCENTILE),
-        )
-        .unwrap();
-        let z_limits = MetricsLimits::new_normal(
-            &log,
-            MEAN,
-            STD_DEV,
-            NormalTestKind::Z,
-            Some(*PERCENTILE),
-            Some(*PERCENTILE),
-        )
-        .unwrap();
-        let t_upper = t_limits.upper.unwrap().value;
-        let t_lower = t_limits.lower.unwrap().value;
-        let z_upper = z_limits.upper.unwrap().value;
-        let z_lower = z_limits.lower.unwrap().value;
-        assert!(
-            (t_upper - z_upper).abs() < 1e-3,
-            "t_upper ({t_upper}) should approach z_upper ({z_upper}) at large n"
-        );
-        assert!(
-            (t_lower - z_lower).abs() < 1e-3,
-            "t_lower ({t_lower}) should approach z_lower ({z_lower}) at large n"
-        );
-    }
-
-    // Edge case: at the minimum allowed sample size (`SampleSize::TWO = 2`), the t-test
-    // uses `freedom = 1` (a Cauchy distribution) and `sqrt(1 + 1/2) = sqrt(1.5)` scaling.
-    // The interval must still be finite, and it must be strictly wider than the
-    // z-score interval, since both the t-quantile with 1 dof and the PI scaling factor
-    // exceed their asymptotic values.
-    #[test]
-    fn limits_t_n_two_finite_and_wider_than_z() {
-        let log = bootstrap_logger();
-        let t_limits = MetricsLimits::new_normal(
-            &log,
-            MEAN,
-            STD_DEV,
-            NormalTestKind::T { sample_size: 2.0 },
-            Some(*PERCENTILE),
-            Some(*PERCENTILE),
-        )
-        .unwrap();
-        let z_limits = MetricsLimits::new_normal(
-            &log,
-            MEAN,
-            STD_DEV,
-            NormalTestKind::Z,
-            Some(*PERCENTILE),
-            Some(*PERCENTILE),
-        )
-        .unwrap();
-        let t_upper = t_limits.upper.unwrap().value;
-        let t_lower = t_limits.lower.unwrap().value;
-        let z_upper = z_limits.upper.unwrap().value;
-        let z_lower = z_limits.lower.unwrap().value;
-        assert!(t_upper.is_finite() && t_lower.is_finite());
-        assert!(
-            t_upper > z_upper,
-            "t_upper ({t_upper}) must exceed z_upper ({z_upper}) at n=2"
-        );
-        assert!(
-            t_lower < z_lower,
-            "t_lower ({t_lower}) must fall below z_lower ({z_lower}) at n=2"
-        );
-    }
-
-    #[test]
-    fn limits_log_normal_none() {
-        let log = bootstrap_logger();
-        let ln = Ln::new(LOG_DATA).unwrap();
-        let limits = MetricsLimits::new_log_normal(&log, ln, None, None).unwrap();
-        assert_eq!(limits.baseline, None);
-        assert_eq!(limits.lower, None);
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(LOG_NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(LOG_NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
-    }
-
-    #[test]
-    fn limits_log_normal_lower() {
-        let log = bootstrap_logger();
-        let ln = Ln::new(LOG_DATA).unwrap();
-        let limits = MetricsLimits::new_log_normal(&log, ln, Some(*PERCENTILE), None).unwrap();
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(LOG_LOCATION)
-        );
-        assert_eq!(limits.lower, Some(MetricsLimit { value: LOG_LOWER }));
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(0.0);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(3.0);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(5.0);
-        assert_eq!(side, None);
-    }
-
-    #[test]
-    fn limits_log_normal_upper() {
-        let log = bootstrap_logger();
-        let ln = Ln::new(LOG_DATA).unwrap();
-        let limits = MetricsLimits::new_log_normal(&log, ln, None, Some(*PERCENTILE)).unwrap();
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(LOG_LOCATION)
-        );
-        assert_eq!(limits.lower, None);
-        assert_eq!(limits.upper, Some(MetricsLimit { value: LOG_UPPER }));
-
-        let side = limits.outlier(0.0);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(3.0);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(5.0);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
-    }
-
-    #[test]
-    fn limits_long_normal_both() {
-        let log = bootstrap_logger();
-        let ln = Ln::new(LOG_DATA).unwrap();
-        let limits =
-            MetricsLimits::new_log_normal(&log, ln, Some(*PERCENTILE), Some(*PERCENTILE)).unwrap();
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(LOG_LOCATION)
-        );
-        assert_eq!(limits.lower, Some(MetricsLimit { value: LOG_LOWER }));
-        assert_eq!(limits.upper, Some(MetricsLimit { value: LOG_UPPER }));
-
-        let side = limits.outlier(0.0);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(3.0);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(5.0);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
-    }
-
     #[test]
     fn limits_log_normal_docs() {
         let log = bootstrap_logger();
@@ -1140,280 +770,6 @@ mod tests {
         assert_eq!(side, None);
 
         let side = limits.outlier(140.0);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
-    }
-
-    #[test]
-    fn limits_iqr_none() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_iqr(&log, QUARTILES, None, None, None);
-        assert_eq!(limits.baseline, None);
-        assert_eq!(limits.lower, None);
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
-    }
-
-    #[test]
-    fn limits_iqr_lower() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_iqr(&log, QUARTILES, None, Some(*IQR_MULTIPLIER), None);
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(IQR_Q2)
-        );
-        assert_eq!(
-            limits.lower,
-            Some(MetricsLimit {
-                value: IQR_NEGATIVE_LIMIT
-            })
-        );
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(IQR_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
-    }
-
-    #[test]
-    fn limits_iqr_upper() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_iqr(&log, QUARTILES, None, None, Some(*IQR_MULTIPLIER));
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(IQR_Q2)
-        );
-        assert_eq!(limits.lower, None);
-        assert_eq!(
-            limits.upper,
-            Some(MetricsLimit {
-                value: IQR_POSITIVE_LIMIT
-            })
-        );
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(IQR_POSITIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
-    }
-
-    #[test]
-    fn limits_iqr_both() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_iqr(
-            &log,
-            QUARTILES,
-            None,
-            Some(*IQR_MULTIPLIER),
-            Some(*IQR_MULTIPLIER),
-        );
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(IQR_Q2)
-        );
-        assert_eq!(
-            limits.lower,
-            Some(MetricsLimit {
-                value: IQR_NEGATIVE_LIMIT
-            })
-        );
-        assert_eq!(
-            limits.upper,
-            Some(MetricsLimit {
-                value: IQR_POSITIVE_LIMIT
-            })
-        );
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(IQR_POSITIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
-    }
-
-    #[test]
-    fn limits_delta_iqr_none() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_iqr(&log, QUARTILES, Some(DELTA_QUARTILES), None, None);
-        assert_eq!(limits.baseline, None);
-        assert_eq!(limits.lower, None);
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
-    }
-
-    #[test]
-    fn limits_delta_iqr_lower() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_iqr(
-            &log,
-            QUARTILES,
-            Some(DELTA_QUARTILES),
-            Some(*IQR_MULTIPLIER),
-            None,
-        );
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(IQR_Q2)
-        );
-        assert_eq!(
-            limits.lower,
-            Some(MetricsLimit {
-                value: IQR_NEGATIVE_LIMIT
-            })
-        );
-        assert_eq!(limits.upper, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(IQR_POSITIVE_OUTLIER);
-        assert_eq!(side, None);
-    }
-
-    #[test]
-    fn limits_delta_iqr_upper() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_iqr(
-            &log,
-            QUARTILES,
-            Some(DELTA_QUARTILES),
-            None,
-            Some(*IQR_MULTIPLIER),
-        );
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(IQR_Q2)
-        );
-        assert_eq!(limits.lower, None);
-        assert_eq!(
-            limits.upper,
-            Some(MetricsLimit {
-                value: IQR_POSITIVE_LIMIT
-            })
-        );
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(IQR_POSITIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Upper));
-    }
-
-    #[test]
-    fn limits_delta_iqr_both() {
-        let log = bootstrap_logger();
-        let limits = MetricsLimits::new_iqr(
-            &log,
-            QUARTILES,
-            Some(DELTA_QUARTILES),
-            Some(*IQR_MULTIPLIER),
-            Some(*IQR_MULTIPLIER),
-        );
-        assert_eq!(
-            OrderedFloat::from(limits.baseline.unwrap()),
-            OrderedFloat::from(IQR_Q2)
-        );
-        assert_eq!(
-            limits.lower,
-            Some(MetricsLimit {
-                value: IQR_NEGATIVE_LIMIT
-            })
-        );
-        assert_eq!(
-            limits.upper,
-            Some(MetricsLimit {
-                value: IQR_POSITIVE_LIMIT
-            })
-        );
-
-        let side = limits.outlier(NORMAL_NEGATIVE_OUTLIER);
-        assert_eq!(side, Some(BoundaryLimit::Lower));
-
-        let side = limits.outlier(NORMAL_NEGATIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_ZERO);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(NORMAL_POSITIVE);
-        assert_eq!(side, None);
-
-        let side = limits.outlier(IQR_POSITIVE_OUTLIER);
         assert_eq!(side, Some(BoundaryLimit::Upper));
     }
 

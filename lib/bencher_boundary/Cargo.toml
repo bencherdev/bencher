@@ -20,6 +20,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 bencher_logger.workspace = true
+hegeltest.workspace = true
 ordered-float.workspace = true
 pretty_assertions.workspace = true
 

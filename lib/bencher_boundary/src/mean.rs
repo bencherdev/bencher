@@ -54,377 +54,186 @@ fn variance(location: f64, data: &[f64]) -> Option<f64> {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::float_cmp,
-    clippy::unreadable_literal,
-    reason = "exact float equality and literal values are intended in tests"
-)]
 mod tests {
-    use std::sync::LazyLock;
+    use hegel::{TestCase, generators as gs};
 
-    use pretty_assertions::assert_eq;
+    use super::{Mean, mean, std_deviation, variance};
 
-    use crate::mean::variance;
-
-    use super::Mean;
-
-    const DATA_ZERO: &[f64] = &[];
-    const DATA_ONE: &[f64] = &[1.0];
-    const DATA_TWO: &[f64] = &[1.0, 2.0];
-    const DATA_THREE: &[f64] = &[1.0, 2.0, 3.0];
-    const DATA_FIVE: &[f64] = &[1.0, 2.0, 3.0, 4.0, 5.0];
-    const DATA_FIVE_DESC: &[f64] = &[5.0, 4.0, 3.0, 2.0, 1.0];
-    const DATA_FIVE_NEG: &[f64] = &[-1.0, -2.0, -3.0, -4.0, -5.0];
-    const DATA_FIVE_CONST: &[f64] = &[1.0, 1.0, 1.0, 1.0, 1.0];
-
-    static MEAN_ZERO: LazyLock<Mean> = LazyLock::new(|| Mean { mean: 0.0 });
-    static MEAN_ONE: LazyLock<Mean> = LazyLock::new(|| Mean { mean: 1.0 });
-    static MEAN_TWO: LazyLock<Mean> = LazyLock::new(|| Mean { mean: 1.5 });
-    static MEAN_THREE: LazyLock<Mean> = LazyLock::new(|| Mean { mean: 2.0 });
-    static MEAN_FIVE: LazyLock<Mean> = LazyLock::new(|| Mean { mean: 3.0 });
-
-    static MEAN_NEG_ONE: LazyLock<Mean> = LazyLock::new(|| Mean { mean: -1.0 });
-    static MEAN_NEG_TWO: LazyLock<Mean> = LazyLock::new(|| Mean { mean: -1.5 });
-    static MEAN_NEG_THREE: LazyLock<Mean> = LazyLock::new(|| Mean { mean: -2.0 });
-    static MEAN_NEG_FIVE: LazyLock<Mean> = LazyLock::new(|| Mean { mean: -3.0 });
-
-    #[test]
-    fn mean_zero() {
-        let m = Mean::new(DATA_ZERO);
-        assert_eq!(m, None);
+    /// Whole numbers small enough that every sum, every difference from a whole location,
+    /// and every square of one is exact in an `f64`.
+    fn whole_numbers() -> impl gs::PrintableGenerator<Vec<i32>> {
+        gs::vecs(
+            gs::integers::<i32>()
+                .min_value(-(1 << 20))
+                .max_value(1 << 20),
+        )
+        .max_size(64)
     }
 
-    #[test]
-    fn mean_one() {
-        let m = Mean::new(DATA_ONE).unwrap();
-        assert_eq!(m, *MEAN_ONE);
+    fn floats(data: &[i32]) -> Vec<f64> {
+        data.iter().copied().map(f64::from).collect()
     }
 
-    #[test]
-    fn mean_two() {
-        let m = Mean::new(DATA_TWO).unwrap();
-        assert_eq!(m, *MEAN_TWO);
+    fn len(data: &[i32]) -> i128 {
+        i128::try_from(data.len()).unwrap()
     }
 
-    #[test]
-    fn mean_three() {
-        let m = Mean::new(DATA_THREE).unwrap();
-        assert_eq!(m, *MEAN_THREE);
-    }
-
-    #[test]
-    fn mean_five() {
-        let m = Mean::new(DATA_FIVE).unwrap();
-        assert_eq!(m, *MEAN_FIVE);
-    }
-
-    #[test]
-    fn mean_five_desc() {
-        let m = Mean::new(DATA_FIVE_DESC).unwrap();
-        assert_eq!(m, *MEAN_FIVE);
-    }
-
-    #[test]
-    fn mean_five_neg() {
-        let m = Mean::new(DATA_FIVE_NEG).unwrap();
-        assert_eq!(m, Mean { mean: -3.0 });
-    }
-
-    #[test]
-    fn mean_five_const() {
-        let m = Mean::new(DATA_FIVE_CONST).unwrap();
-        assert_eq!(m, *MEAN_ONE);
-    }
-
-    #[test]
-    fn variance_zero() {
-        let v = variance(MEAN_ZERO.mean, DATA_ZERO);
-        assert_eq!(v, None);
-
-        let v = variance(MEAN_ONE.mean, DATA_ZERO);
-        assert_eq!(v, None);
-
-        let v = variance(MEAN_TWO.mean, DATA_ZERO);
-        assert_eq!(v, None);
-
-        let v = variance(MEAN_THREE.mean, DATA_ZERO);
-        assert_eq!(v, None);
-
-        let v = variance(MEAN_FIVE.mean, DATA_ZERO);
-        assert_eq!(v, None);
-    }
-
-    #[test]
-    fn variance_one() {
-        let v = variance(MEAN_ZERO.mean, DATA_ONE);
-        assert_eq!(v, None);
-
-        let v = variance(MEAN_ONE.mean, DATA_ONE);
-        assert_eq!(v, None);
-
-        let v = variance(MEAN_TWO.mean, DATA_ONE);
-        assert_eq!(v, None);
-
-        let v = variance(MEAN_THREE.mean, DATA_ONE);
-        assert_eq!(v, None);
-
-        let v = variance(MEAN_FIVE.mean, DATA_ONE);
-        assert_eq!(v, None);
-    }
-
-    #[test]
-    fn variance_two() {
-        let v = variance(MEAN_ZERO.mean, DATA_TWO).unwrap();
-        assert_eq!(v, 5.0);
-
-        let v = variance(MEAN_ONE.mean, DATA_TWO).unwrap();
-        assert_eq!(v, 1.0);
-
-        let v = variance(MEAN_TWO.mean, DATA_TWO).unwrap();
-        assert_eq!(v, 0.5);
-
-        let v = variance(MEAN_THREE.mean, DATA_TWO).unwrap();
-        assert_eq!(v, 1.0);
-
-        let v = variance(MEAN_FIVE.mean, DATA_TWO).unwrap();
-        assert_eq!(v, 5.0);
-    }
-
-    #[test]
-    fn variance_three() {
-        let v = variance(MEAN_ZERO.mean, DATA_THREE).unwrap();
-        assert_eq!(v, 7.0);
-
-        let v = variance(MEAN_ONE.mean, DATA_THREE).unwrap();
-        assert_eq!(v, 2.5);
-
-        let v = variance(MEAN_TWO.mean, DATA_THREE).unwrap();
-        assert_eq!(v, 1.375);
-
-        let v = variance(MEAN_THREE.mean, DATA_THREE).unwrap();
-        assert_eq!(v, 1.0);
-
-        let v = variance(MEAN_FIVE.mean, DATA_THREE).unwrap();
-        assert_eq!(v, 2.5);
-    }
-
-    #[test]
-    fn variance_five() {
-        let v = variance(MEAN_ZERO.mean, DATA_FIVE).unwrap();
-        assert_eq!(v, 13.75);
-
-        let v = variance(MEAN_ONE.mean, DATA_FIVE).unwrap();
-        assert_eq!(v, 7.5);
-
-        let v = variance(MEAN_TWO.mean, DATA_FIVE).unwrap();
-        assert_eq!(v, 5.3125);
-
-        let v = variance(MEAN_THREE.mean, DATA_FIVE).unwrap();
-        assert_eq!(v, 3.75);
-
-        let v = variance(MEAN_FIVE.mean, DATA_FIVE).unwrap();
-        assert_eq!(v, 2.5);
-    }
-
-    #[test]
-    fn variance_five_desc() {
-        let v = variance(MEAN_ZERO.mean, DATA_FIVE_DESC).unwrap();
-        assert_eq!(v, 13.75);
-
-        let v = variance(MEAN_ONE.mean, DATA_FIVE_DESC).unwrap();
-        assert_eq!(v, 7.5);
-
-        let v = variance(MEAN_TWO.mean, DATA_FIVE_DESC).unwrap();
-        assert_eq!(v, 5.3125);
-
-        let v = variance(MEAN_THREE.mean, DATA_FIVE_DESC).unwrap();
-        assert_eq!(v, 3.75);
-
-        let v = variance(MEAN_FIVE.mean, DATA_FIVE_DESC).unwrap();
-        assert_eq!(v, 2.5);
-    }
-
-    #[test]
-    fn variance_five_neg() {
-        let v = variance(MEAN_ZERO.mean, DATA_FIVE_NEG).unwrap();
-        assert_eq!(v, 13.75);
-
-        let v = variance(MEAN_NEG_ONE.mean, DATA_FIVE_NEG).unwrap();
-        assert_eq!(v, 7.5);
-
-        let v = variance(MEAN_NEG_TWO.mean, DATA_FIVE_NEG).unwrap();
-        assert_eq!(v, 5.3125);
-
-        let v = variance(MEAN_NEG_THREE.mean, DATA_FIVE_NEG).unwrap();
-        assert_eq!(v, 3.75);
-
-        let v = variance(MEAN_NEG_FIVE.mean, DATA_FIVE_NEG).unwrap();
-        assert_eq!(v, 2.5);
-    }
-
-    #[test]
-    fn variance_five_const() {
-        let v = variance(MEAN_ZERO.mean, DATA_FIVE_CONST).unwrap();
-        assert_eq!(v, 1.25);
-
-        let v = variance(MEAN_ONE.mean, DATA_FIVE_CONST).unwrap();
-        assert_eq!(v, 0.0);
-
-        let v = variance(MEAN_TWO.mean, DATA_FIVE_CONST).unwrap();
-        assert_eq!(v, 0.3125);
-
-        let v = variance(MEAN_THREE.mean, DATA_FIVE_CONST).unwrap();
-        assert_eq!(v, 1.25);
-
-        let v = variance(MEAN_FIVE.mean, DATA_FIVE_CONST).unwrap();
-        assert_eq!(v, 5.0);
-    }
-
-    #[test]
-    fn std_dev_zero() {
-        let std_dev = MEAN_ZERO.std_deviation(DATA_ZERO);
-        assert_eq!(std_dev, None);
-
-        let std_dev = MEAN_ONE.std_deviation(DATA_ZERO);
-        assert_eq!(std_dev, None);
-
-        let std_dev = MEAN_TWO.std_deviation(DATA_ZERO);
-        assert_eq!(std_dev, None);
-
-        let std_dev = MEAN_THREE.std_deviation(DATA_ZERO);
-        assert_eq!(std_dev, None);
-
-        let std_dev = MEAN_FIVE.std_deviation(DATA_ZERO);
-        assert_eq!(std_dev, None);
-    }
-
-    #[test]
-    fn std_dev_one() {
-        let std_dev = MEAN_ZERO.std_deviation(DATA_ONE);
-        assert_eq!(std_dev, None);
-
-        let std_dev = MEAN_ONE.std_deviation(DATA_ONE);
-        assert_eq!(std_dev, None);
-
-        let std_dev = MEAN_TWO.std_deviation(DATA_ONE);
-        assert_eq!(std_dev, None);
-
-        let std_dev = MEAN_THREE.std_deviation(DATA_ONE);
-        assert_eq!(std_dev, None);
-
-        let std_dev = MEAN_FIVE.std_deviation(DATA_ONE);
-        assert_eq!(std_dev, None);
-    }
-
-    #[test]
     #[expect(
-        clippy::approx_constant,
-        reason = "computed std dev value, not a math constant"
+        clippy::cast_precision_loss,
+        reason = "the sums of whole numbers here fit"
     )]
-    fn std_dev_two() {
-        let std_dev = MEAN_ZERO.std_deviation(DATA_TWO).unwrap();
-        assert_eq!(std_dev, 2.23606797749979);
-
-        let std_dev = MEAN_ONE.std_deviation(DATA_TWO).unwrap();
-        assert_eq!(std_dev, 1.0);
-
-        let std_dev = MEAN_TWO.std_deviation(DATA_TWO).unwrap();
-        assert_eq!(std_dev, 0.7071067811865476);
-
-        let std_dev = MEAN_THREE.std_deviation(DATA_TWO).unwrap();
-        assert_eq!(std_dev, 1.0);
-
-        let std_dev = MEAN_FIVE.std_deviation(DATA_TWO).unwrap();
-        assert_eq!(std_dev, 2.23606797749979);
+    fn float(value: i128) -> f64 {
+        value as f64
     }
 
-    #[test]
-    fn std_dev_three() {
-        let std_dev = MEAN_ZERO.std_deviation(DATA_THREE).unwrap();
-        assert_eq!(std_dev, 2.6457513110645907);
-
-        let std_dev = MEAN_ONE.std_deviation(DATA_THREE).unwrap();
-        assert_eq!(std_dev, 1.5811388300841898);
-
-        let std_dev = MEAN_TWO.std_deviation(DATA_THREE).unwrap();
-        assert_eq!(std_dev, 1.1726039399558574);
-
-        let std_dev = MEAN_THREE.std_deviation(DATA_THREE).unwrap();
-        assert_eq!(std_dev, 1.0);
-
-        let std_dev = MEAN_FIVE.std_deviation(DATA_THREE).unwrap();
-        assert_eq!(std_dev, 1.5811388300841898);
+    /// The sum of the squared differences from `location`, in exact integer arithmetic.
+    fn squares_about(location: i32, data: &[i32]) -> i128 {
+        data.iter()
+            .map(|&x| (i128::from(x) - i128::from(location)).pow(2))
+            .sum()
     }
 
-    #[test]
-    fn std_dev_five() {
-        let std_dev = MEAN_ZERO.std_deviation(DATA_FIVE).unwrap();
-        assert_eq!(std_dev, 3.7080992435478315);
-
-        let std_dev = MEAN_ONE.std_deviation(DATA_FIVE).unwrap();
-        assert_eq!(std_dev, 2.7386127875258306);
-
-        let std_dev = MEAN_TWO.std_deviation(DATA_FIVE).unwrap();
-        assert_eq!(std_dev, 2.3048861143232218);
-
-        let std_dev = MEAN_THREE.std_deviation(DATA_FIVE).unwrap();
-        assert_eq!(std_dev, 1.9364916731037085);
-
-        let std_dev = MEAN_FIVE.std_deviation(DATA_FIVE).unwrap();
-        assert_eq!(std_dev, 1.5811388300841898);
+    #[hegel::test]
+    #[hegel::explicit_test_case(data = Vec::<i32>::new())]
+    #[hegel::explicit_test_case(data = vec![1])]
+    #[hegel::explicit_test_case(data = vec![1, 2])]
+    #[hegel::explicit_test_case(data = vec![-1, -2, -3, -4, -5])]
+    fn property_mean_is_the_average(tc: TestCase) {
+        let data: Vec<i32> = tc.draw(whole_numbers());
+        let mean = Mean::new(&floats(&data));
+        if data.is_empty() {
+            assert_eq!(mean, None);
+            return;
+        }
+        let sum = data.iter().copied().map(i128::from).sum::<i128>();
+        let mean = mean.unwrap().mean;
+        // The mean is the sum over the count, rounded once.
+        let error = (mean * float(len(&data)) - float(sum)).abs();
+        assert!(
+            error <= mean.abs() * f64::EPSILON * float(len(&data)),
+            "{data:?}: {mean}"
+        );
     }
 
-    #[test]
-    fn std_dev_five_desc() {
-        let std_dev = MEAN_ZERO.std_deviation(DATA_FIVE_DESC).unwrap();
-        assert_eq!(std_dev, 3.7080992435478315);
-
-        let std_dev = MEAN_ONE.std_deviation(DATA_FIVE_DESC).unwrap();
-        assert_eq!(std_dev, 2.7386127875258306);
-
-        let std_dev = MEAN_TWO.std_deviation(DATA_FIVE_DESC).unwrap();
-        assert_eq!(std_dev, 2.3048861143232218);
-
-        let std_dev = MEAN_THREE.std_deviation(DATA_FIVE_DESC).unwrap();
-        assert_eq!(std_dev, 1.9364916731037085);
-
-        let std_dev = MEAN_FIVE.std_deviation(DATA_FIVE_DESC).unwrap();
-        assert_eq!(std_dev, 1.5811388300841898);
+    #[hegel::test]
+    #[hegel::explicit_test_case(data = Vec::<i32>::new(), location = 0)]
+    #[hegel::explicit_test_case(data = vec![1], location = 1)]
+    #[hegel::explicit_test_case(data = vec![1, 2], location = 0)]
+    #[hegel::explicit_test_case(data = vec![1, 1, 1, 1, 1], location = 1)]
+    #[hegel::explicit_test_case(data = vec![1, 1, 1, 1, 1], location = 0)]
+    #[hegel::explicit_test_case(data = vec![-1, -2, -3, -4, -5], location = -3)]
+    fn property_spread_about_a_location_is_the_sample_variance(tc: TestCase) {
+        let data: Vec<i32> = tc.draw(whole_numbers());
+        let location = tc.draw(
+            gs::integers::<i32>()
+                .min_value(-(1 << 20))
+                .max_value(1 << 20),
+        );
+        let squares = squares_about(location, &data);
+        let variance = variance(f64::from(location), &floats(&data));
+        let std_dev = std_deviation(f64::from(location), &floats(&data));
+        if data.len() < 2 {
+            assert_eq!(variance, None, "{data:?}");
+            assert_eq!(std_dev, None, "{data:?}");
+            return;
+        }
+        // Bessel's correction: divide by one less than the count.
+        let expected = float(squares) / float(len(&data) - 1);
+        assert_eq!(variance, Some(expected), "{data:?} about {location}");
+        if squares == 0 {
+            assert_eq!(std_dev, None, "{data:?} about {location}");
+        } else {
+            assert_eq!(std_dev, Some(expected.sqrt()), "{data:?} about {location}");
+        }
     }
 
-    #[test]
-    fn std_dev_five_neg() {
-        let std_dev = MEAN_ZERO.std_deviation(DATA_FIVE_NEG).unwrap();
-        assert_eq!(std_dev, 3.7080992435478315);
-
-        let std_dev = MEAN_NEG_ONE.std_deviation(DATA_FIVE_NEG).unwrap();
-        assert_eq!(std_dev, 2.7386127875258306);
-
-        let std_dev = MEAN_NEG_TWO.std_deviation(DATA_FIVE_NEG).unwrap();
-        assert_eq!(std_dev, 2.3048861143232218);
-
-        let std_dev = MEAN_NEG_THREE.std_deviation(DATA_FIVE_NEG).unwrap();
-        assert_eq!(std_dev, 1.9364916731037085);
-
-        let std_dev = MEAN_NEG_FIVE.std_deviation(DATA_FIVE_NEG).unwrap();
-        assert_eq!(std_dev, 1.5811388300841898);
+    #[hegel::test]
+    #[hegel::explicit_test_case(data = vec![1, 2, 3, 4, 5], shift = 1_000_000)]
+    fn property_std_deviation_about_the_mean_ignores_a_shift(tc: TestCase) {
+        let data: Vec<i32> = tc.draw(whole_numbers());
+        let shift = tc.draw(
+            gs::integers::<i32>()
+                .min_value(-(1 << 20))
+                .max_value(1 << 20),
+        );
+        let std_dev = |data: &[f64]| Mean::new(data).and_then(|mean| mean.std_deviation(data));
+        let shifted = data
+            .iter()
+            .map(|&x| f64::from(x) + f64::from(shift))
+            .collect::<Vec<_>>();
+        let (std_dev, shifted) = (std_dev(&floats(&data)), std_dev(&shifted));
+        // The textbook one-pass form, in exact integer arithmetic.
+        let sum = data.iter().copied().map(i128::from).sum::<i128>();
+        let n = len(&data);
+        let spread = n * squares_about(0, &data) - sum * sum;
+        if n < 2 || spread == 0 {
+            assert_eq!(std_dev, None, "{data:?}");
+            assert_eq!(shifted, None, "{data:?}");
+            return;
+        }
+        let expected = (float(spread) / float(n * (n - 1))).sqrt();
+        for actual in [std_dev.unwrap(), shifted.unwrap()] {
+            assert!(
+                (actual - expected).abs() <= 1e-9 * expected,
+                "{data:?} shifted {shift}: {actual} is not {expected}"
+            );
+        }
     }
 
-    #[test]
-    fn std_dev_five_const() {
-        let std_dev = MEAN_ZERO.std_deviation(DATA_FIVE_CONST).unwrap();
-        assert_eq!(std_dev, 1.118033988749895);
+    /// A finite `f64` far from overflow and underflow: a whole mantissa times a power of two.
+    fn dyadic() -> impl gs::PrintableGenerator<(i64, i32)> {
+        gs::tuples!(
+            gs::integers::<i64>()
+                .min_value(-(1 << 40))
+                .max_value(1 << 40),
+            gs::integers::<i32>().min_value(-40).max_value(40),
+        )
+    }
 
-        let std_dev = MEAN_ONE.std_deviation(DATA_FIVE_CONST);
-        assert_eq!(std_dev, None);
+    #[hegel::test]
+    fn property_mean_and_std_deviation_scale_with_the_data(tc: TestCase) {
+        let parts: Vec<(i64, i32)> = tc.draw(gs::vecs(dyadic()).max_size(64));
+        let exponent = tc.draw(gs::integers::<i32>().min_value(-64).max_value(64));
+        let negative = tc.draw(gs::booleans());
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a mantissa of at most 2^40 is exact"
+        )]
+        let data = parts
+            .iter()
+            .map(|&(mantissa, power)| mantissa as f64 * 2f64.powi(power))
+            .collect::<Vec<_>>();
+        let factor = if negative { -1.0 } else { 1.0 } * 2f64.powi(exponent);
+        let scaled = data.iter().map(|x| x * factor).collect::<Vec<_>>();
+        let mean = Mean::new(&data);
+        let scaled_mean = Mean::new(&scaled);
+        assert_eq!(
+            scaled_mean,
+            mean.map(|Mean { mean }| Mean {
+                mean: mean * factor
+            })
+        );
+        assert_eq!(
+            scaled_mean.and_then(|mean| mean.std_deviation(&scaled)),
+            mean.and_then(|mean| mean.std_deviation(&data))
+                .map(|std_dev| std_dev * factor.abs()),
+            "{data:?} times {factor}"
+        );
+    }
 
-        let std_dev = MEAN_TWO.std_deviation(DATA_FIVE_CONST).unwrap();
-        assert_eq!(std_dev, 0.5590169943749475);
-
-        let std_dev = MEAN_THREE.std_deviation(DATA_FIVE_CONST).unwrap();
-        assert_eq!(std_dev, 1.118033988749895);
-
-        let std_dev = MEAN_FIVE.std_deviation(DATA_FIVE_CONST).unwrap();
-        assert_eq!(std_dev, 2.23606797749979);
+    #[hegel::test]
+    #[hegel::explicit_test_case(halves = vec![1.0f64, 1.0])]
+    fn property_statistics_that_overflow_are_none(tc: TestCase) {
+        let halves: Vec<f64> = tc.draw(
+            gs::vecs(gs::floats::<f64>().min_value(0.75).max_value(1.0))
+                .min_size(2)
+                .max_size(8),
+        );
+        let data = halves
+            .iter()
+            .map(|half| half * f64::MAX)
+            .collect::<Vec<_>>();
+        assert_eq!(mean(&data), None, "{data:?}");
+        assert_eq!(std_deviation(0.0, &data), None, "{data:?}");
     }
 }

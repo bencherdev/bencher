@@ -17,93 +17,78 @@ impl Ln {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::unreadable_literal,
-    reason = "float literals are test expected values"
-)]
 mod tests {
-    use pretty_assertions::assert_eq;
+    use std::f64::consts::LN_2;
+
+    use hegel::{TestCase, generators as gs};
 
     use super::Ln;
 
-    const DATA_ZERO: &[f64] = &[];
-    const DATA_ONE: &[f64] = &[1.0];
-    const DATA_TWO: &[f64] = &[1.0, 2.0];
-    const DATA_THREE: &[f64] = &[1.0, 2.0, 3.0];
-    const DATA_FIVE: &[f64] = &[1.0, 2.0, 3.0, 4.0, 5.0];
-    const DATA_FIVE_DESC: &[f64] = &[5.0, 4.0, 3.0, 2.0, 1.0];
-    const DATA_FIVE_NEG: &[f64] = &[-1.0, -2.0, -3.0, -4.0, -5.0];
-    const DATA_FIVE_CONST: &[f64] = &[1.0, 1.0, 1.0, 1.0, 1.0];
-
-    #[test]
-    fn ln_zero() {
-        let ln = Ln::new(DATA_ZERO);
-        assert_eq!(ln, None);
+    fn close(actual: f64, expected: f64) -> bool {
+        (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0)
     }
 
-    #[test]
-    fn ln_one() {
-        let ln = Ln::new(DATA_ONE);
-        assert_eq!(ln, None);
+    #[hegel::test]
+    #[hegel::explicit_test_case(exponents = Vec::<i32>::new())]
+    #[hegel::explicit_test_case(exponents = vec![0])]
+    #[hegel::explicit_test_case(exponents = vec![0, 1])]
+    #[hegel::explicit_test_case(exponents = vec![3, 2, 1, 0])]
+    fn property_ln_of_powers_of_two_is_ln_2_times_their_exponents(tc: TestCase) {
+        let exponents: Vec<i32> =
+            tc.draw(gs::vecs(gs::integers::<i32>().min_value(-60).max_value(60)).max_size(32));
+        let data = exponents.iter().map(|&k| 2f64.powi(k)).collect::<Vec<_>>();
+        let ln = Ln::new(&data);
+        let Some((first, rest)) = exponents.split_first() else {
+            assert_eq!(ln, None);
+            return;
+        };
+        if rest.is_empty() {
+            assert_eq!(ln, None, "{data:?}");
+            return;
+        }
+        if rest.iter().all(|k| k == first) {
+            return;
+        }
+        // The mean and the sample standard deviation of the exponents, exactly.
+        let n = f64::from(i32::try_from(exponents.len()).unwrap());
+        let sum = f64::from(exponents.iter().sum::<i32>());
+        let squares = f64::from(exponents.iter().map(|k| k * k).sum::<i32>());
+        let mean = sum / n;
+        let std_dev = ((squares - sum * mean) / (n - 1.0)).sqrt();
+        let Ln { location, scale } = ln.unwrap();
+        assert!(close(location, mean * LN_2), "{data:?}: {location}");
+        assert!(close(scale, std_dev * LN_2), "{data:?}: {scale}");
     }
 
-    #[test]
-    fn ln_two() {
-        let ln = Ln::new(DATA_TWO).unwrap();
-        assert_eq!(
-            ln,
-            Ln {
-                location: 0.34657359027997264,
-                scale: 0.49012907173427356
-            }
-        );
-    }
-
-    #[test]
-    fn ln_three() {
-        let ln = Ln::new(DATA_THREE).unwrap();
-        assert_eq!(
-            ln,
-            Ln {
-                location: 0.5972531564093516,
-                scale: 0.5555483670248627,
-            }
-        );
-    }
-
-    #[test]
-    fn ln_five() {
-        let ln = Ln::new(DATA_FIVE).unwrap();
-        assert_eq!(
-            ln,
-            Ln {
-                location: 0.9574983485564091,
-                scale: 0.6355094387463041,
-            }
-        );
-    }
-
-    #[test]
-    fn ln_five_desc() {
-        let ln = Ln::new(DATA_FIVE_DESC).unwrap();
-        assert_eq!(
-            ln,
-            Ln {
-                location: 0.9574983485564091,
-                scale: 0.6355094387463041,
-            }
-        );
-    }
-
-    #[test]
-    fn ln_five_neg() {
-        let ln = Ln::new(DATA_FIVE_NEG);
-        assert_eq!(ln, None);
-    }
-
-    #[test]
-    fn ln_five_const() {
-        let ln = Ln::new(DATA_FIVE_CONST);
-        assert_eq!(ln, None);
+    #[hegel::test]
+    #[hegel::explicit_test_case(data = vec![1, 2, 3, 4, 5], bad = Some((0usize, 0)))]
+    #[hegel::explicit_test_case(data = vec![1, 2, 3, 4, 5], bad = Some((5usize, -1)))]
+    #[hegel::explicit_test_case(data = vec![1, 2, 3], bad = None::<(usize, i32)>)]
+    fn property_ln_needs_every_datum_positive(tc: TestCase) {
+        let data: Vec<i32> =
+            tc.draw(gs::vecs(gs::integers::<i32>().min_value(1).max_value(1 << 20)).max_size(32));
+        let bad = tc.draw(gs::optional(gs::tuples!(
+            gs::integers::<usize>().max_value(32),
+            gs::integers::<i32>().min_value(-(1 << 20)).max_value(0),
+        )));
+        let mut data = data.iter().copied().map(f64::from).collect::<Vec<_>>();
+        if let Some((at, datum)) = bad {
+            data.insert(at.min(data.len()), f64::from(datum));
+            assert_eq!(Ln::new(&data), None, "{data:?}");
+            return;
+        }
+        let min = data.iter().copied().fold(f64::INFINITY, f64::min);
+        let max = data.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if data.len() < 2 {
+            assert_eq!(Ln::new(&data), None, "{data:?}");
+        } else if min < max {
+            // The baseline is the geometric mean, which lies between the least and the greatest.
+            let Ln { location, scale } = Ln::new(&data).unwrap();
+            assert!(
+                min.ln() <= location + 1e-12 && location <= max.ln() + 1e-12,
+                "{data:?}: {location}"
+            );
+            assert!(scale > 0.0, "{data:?}: {scale}");
+        }
     }
 }

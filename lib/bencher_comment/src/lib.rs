@@ -1479,6 +1479,7 @@ mod tests {
             },
         },
     };
+    use hegel::{TestCase, generators as gs};
     use ordered_float::OrderedFloat;
     use url::Url;
 
@@ -2668,75 +2669,83 @@ mod tests {
         }
     }
 
-    #[test]
-    fn percent_difference_value() {
-        // A value that drops all the way to zero is a 100% improvement,
-        // not a 0% no-op.
-        assert_eq!(
-            percent_difference(OrderedFloat(0.0), OrderedFloat(3_069_448.0)),
-            OrderedFloat(-100.0)
-        );
-        assert_eq!(
-            percent_difference(OrderedFloat(50.0), OrderedFloat(100.0)),
-            OrderedFloat(-50.0)
-        );
-        assert_eq!(
-            percent_difference(OrderedFloat(150.0), OrderedFloat(100.0)),
-            OrderedFloat(50.0)
-        );
-        assert_eq!(
-            percent_difference(OrderedFloat(100.0), OrderedFloat(100.0)),
-            OrderedFloat(0.0)
-        );
+    // There is no percent difference from a baseline that is zero or not a normal number,
+    // nor of a value that is not finite, so it falls back to zero instead of infinity or `NaN`.
+    // A value that drops all the way to zero is a 100% improvement, not a 0% no-op.
+    #[hegel::test]
+    #[hegel::explicit_test_case(value = 0.0, baseline = 3_069_448.0)]
+    #[hegel::explicit_test_case(value = 50.0, baseline = 100.0)]
+    #[hegel::explicit_test_case(value = 100.0, baseline = 100.0)]
+    #[hegel::explicit_test_case(value = 0.0, baseline = 0.0)]
+    #[hegel::explicit_test_case(value = 100.0, baseline = 0.0)]
+    #[hegel::explicit_test_case(value = 100.0, baseline = f64::MIN_POSITIVE / 2.0)]
+    #[hegel::explicit_test_case(value = 100.0, baseline = f64::INFINITY)]
+    #[hegel::explicit_test_case(value = f64::INFINITY, baseline = 100.0)]
+    #[hegel::explicit_test_case(value = f64::NAN, baseline = 100.0)]
+    #[expect(clippy::float_cmp, reason = "a change to zero is exactly -100%")]
+    fn property_percent_difference_is_the_change_from_the_baseline(tc: TestCase) {
+        let value = tc.draw(gs::floats::<f64>());
+        let baseline = tc.draw(gs::floats::<f64>());
+        let percent = percent_difference(OrderedFloat(value), OrderedFloat(baseline)).0;
+        if !baseline.is_normal() || !value.is_finite() {
+            assert!(percent == 0.0, "{value} from {baseline}: {percent}");
+            return;
+        }
+        if value == 0.0 {
+            assert!(percent == -100.0, "{value} from {baseline}: {percent}");
+        }
+        if value == baseline {
+            assert!(percent == 0.0, "{value} from {baseline}: {percent}");
+        }
+        if percent != 0.0 {
+            assert_eq!(
+                percent > 0.0,
+                (value > baseline) == (baseline > 0.0),
+                "{value} from {baseline}: {percent}"
+            );
+        }
+        // The baseline moved by the percent is the value.
+        let moved = baseline + baseline * (percent / 100.0);
+        if (percent / 100.0).is_normal() && moved.is_finite() {
+            assert!(
+                (moved - value).abs() <= 1e-12 * value.abs().max(baseline.abs()),
+                "{value} from {baseline}: {percent}"
+            );
+        }
     }
 
-    #[test]
-    fn percent_difference_zero_baseline() {
-        // There is no percent difference from a zero baseline
-        // nor from a non-finite value,
-        // so fall back to zero instead of infinity or `NaN`.
-        assert_eq!(
-            percent_difference(OrderedFloat(0.0), OrderedFloat(0.0)),
-            OrderedFloat(0.0)
-        );
-        assert_eq!(
-            percent_difference(OrderedFloat(100.0), OrderedFloat(0.0)),
-            OrderedFloat(0.0)
-        );
-        assert_eq!(
-            percent_difference(OrderedFloat(100.0), OrderedFloat(f64::INFINITY)),
-            OrderedFloat(0.0)
-        );
-        assert_eq!(
-            percent_difference(OrderedFloat(f64::INFINITY), OrderedFloat(100.0)),
-            OrderedFloat(0.0)
-        );
-    }
-
-    #[test]
-    fn percent_of_value() {
-        // A zero numerator is zero percent of the denominator.
-        assert_eq!(
-            percent_of(OrderedFloat(0.0), OrderedFloat(100.0)),
-            OrderedFloat(0.0)
-        );
-        assert_eq!(
-            percent_of(OrderedFloat(50.0), OrderedFloat(100.0)),
-            OrderedFloat(50.0)
-        );
-        assert_eq!(
-            percent_of(OrderedFloat(100.0), OrderedFloat(100.0)),
-            OrderedFloat(100.0)
-        );
-        // A zero denominator has no percent, so fall back to zero.
-        assert_eq!(
-            percent_of(OrderedFloat(100.0), OrderedFloat(0.0)),
-            OrderedFloat(0.0)
-        );
-        assert_eq!(
-            percent_of(OrderedFloat(0.0), OrderedFloat(0.0)),
-            OrderedFloat(0.0)
-        );
+    // A zero numerator is zero percent, and there is no percent of a denominator that is zero
+    // or not a normal number, nor of a numerator that is not finite, so it falls back to zero.
+    #[hegel::test]
+    #[hegel::explicit_test_case(numerator = 0.0, denominator = 100.0)]
+    #[hegel::explicit_test_case(numerator = 50.0, denominator = 100.0)]
+    #[hegel::explicit_test_case(numerator = 100.0, denominator = 100.0)]
+    #[hegel::explicit_test_case(numerator = 100.0, denominator = 0.0)]
+    #[hegel::explicit_test_case(numerator = 0.0, denominator = 0.0)]
+    #[hegel::explicit_test_case(numerator = 100.0, denominator = f64::MIN_POSITIVE / 2.0)]
+    #[hegel::explicit_test_case(numerator = f64::INFINITY, denominator = 100.0)]
+    #[expect(clippy::float_cmp, reason = "a whole denominator is exactly 100%")]
+    fn property_percent_of_is_the_share_of_the_denominator(tc: TestCase) {
+        let numerator = tc.draw(gs::floats::<f64>());
+        let denominator = tc.draw(gs::floats::<f64>());
+        let percent = percent_of(OrderedFloat(numerator), OrderedFloat(denominator)).0;
+        if !denominator.is_normal() || !numerator.is_finite() {
+            assert!(percent == 0.0, "{numerator} of {denominator}: {percent}");
+            return;
+        }
+        if numerator == 0.0 {
+            assert!(percent == 0.0, "{numerator} of {denominator}: {percent}");
+        }
+        if numerator == denominator {
+            assert!(percent == 100.0, "{numerator} of {denominator}: {percent}");
+        }
+        let share = denominator * (percent / 100.0);
+        if (percent / 100.0).is_normal() && share.is_normal() {
+            assert!(
+                (share - numerator).abs() <= 1e-12 * numerator.abs(),
+                "{numerator} of {denominator}: {percent}"
+            );
+        }
     }
 
     #[test]
