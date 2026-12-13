@@ -1,7 +1,10 @@
 use api_projects::console::perf::{self, ProjConsolePerfParams};
 use bencher_json::{
     JsonProject, Url,
-    project::console::{JsonConsolePerf, JsonConsolePerfQuery, JsonConsolePerfQueryParams},
+    project::{
+        console::{JsonConsolePerf, JsonConsolePerfQuery, JsonConsolePerfQueryParams},
+        plot::PlotPoints,
+    },
 };
 use bencher_schema::{
     actor_conn, context::ApiContext, error::bad_request_error, model::user::actor::ApiActor,
@@ -20,6 +23,11 @@ struct QueryPerfInput {
     path: ProjConsolePerfParams,
     #[serde(flatten)]
     query: JsonConsolePerfQueryParams,
+    /// What the plot draws of each line: `reports` draws each report's point,
+    /// and `median` draws the median of each version's points.
+    /// Defaults to `reports` when omitted.
+    #[serde(default)]
+    points: PlotPoints,
 }
 
 /// The plot the console draws for a query, with its project and a link to it.
@@ -53,7 +61,11 @@ pub fn query_tool(name: &'static str) -> Tool {
          and `points.report` indexes into `reports`, \
          which carry each report's version number, and its git hash and commit title when it has them. \
          A plot holds at most 64 lines, and `total` counts every line the query names. \
-         `url` opens the plot in Bencher.",
+         `points` is optional and chooses what the plot draws of each line: \
+         `reports`, the default, draws each report's point, \
+         and `median` draws the median of each version's points at the version's first report, \
+         with each report's point faint behind it. It changes no value in the result. \
+         `url` opens the plot in Bencher, in the view `points` chose.",
         json_schema::<QueryPerfInput>(),
     )
     .with_raw_output_schema(json_schema::<QueryPerfOutput>())
@@ -64,16 +76,24 @@ pub async fn query(
     api_actor: &ApiActor,
     arguments: Value,
 ) -> Result<CallToolResult, HttpError> {
-    let QueryPerfInput { path, query } = parse_input(arguments)?;
+    let QueryPerfInput {
+        path,
+        query,
+        points,
+    } = parse_input(arguments)?;
     let query: JsonConsolePerfQuery = query.try_into().map_err(bad_request_error)?;
     let (project, perf) = perf::get_inner(context, path, query.clone(), api_actor).await?;
-    let url = query.perf.to_console_url(
+    let mut url = query.perf.to_console_url(
         &context.console_url,
         &project.slug,
         project.is_public(),
         query.metrics.as_deref().unwrap_or_default(),
         None,
     );
+    // Explore's own key, which leaves Reports out.
+    if points == PlotPoints::Median {
+        url.query_pairs_mut().append_pair("points", "median");
+    }
     let project = actor_conn!(context, api_actor, |conn| {
         let github = context.github_linking(conn)?;
         project.into_json(conn, github)?

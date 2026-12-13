@@ -1064,6 +1064,19 @@ export interface JsonConsoleSeries {
 	alerts: JsonConsoleAlertPoint[];
 }
 
+/** A changepoint as a plot marks it on its line. */
+export interface JsonConsoleLineChangepoint {
+	uuid: Uuid;
+	/** The version the line stepped at. */
+	version: VersionNumber;
+	/** The mean of the points before the changepoint. */
+	mean_before: number;
+	/** The mean of the points from the changepoint on. */
+	mean_after: number;
+	/** Active or dismissed: a plot draws no silenced or withdrawn changepoint. */
+	status: ChangepointStatus;
+}
+
 /**
  * One line of a plot: one metric name of one measure of one variant, on one
  * branch and one testbed.
@@ -1086,6 +1099,11 @@ export interface JsonConsolePerfLine {
 	 */
 	model?: number;
 	series: JsonConsoleSeries;
+	/**
+	 * The line's active and dismissed changepoints on a version it has a point at in the
+	 * window, in version order.
+	 */
+	changepoints?: JsonConsoleLineChangepoint[];
 }
 
 /**
@@ -1238,6 +1256,11 @@ export interface JsonConsoleReportLine {
 	alert?: JsonConsoleAlert;
 	/** The line over the window, aligned to `points`. */
 	history: JsonConsoleSeries;
+	/**
+	 * The line's active and dismissed changepoints on a version it has a point at in its
+	 * history, in version order.
+	 */
+	changepoints?: JsonConsoleLineChangepoint[];
 }
 
 /** An alert as the line it raised on, the way the report draws that line. */
@@ -1527,6 +1550,14 @@ export enum YAxis {
 	Log = "log",
 }
 
+/** What a plot draws of each line. */
+export enum PlotPoints {
+	/** Each report's point. */
+	Reports = "reports",
+	/** The median of each version's points, at the version's first report. */
+	Median = "median",
+}
+
 /** How a plot lays out two or more measures. */
 export enum PlotLayout {
 	/** One chart, with a y-axis for each measure. */
@@ -1545,6 +1576,11 @@ export interface JsonPlot {
 	upper_boundary: boolean;
 	x_axis: XAxis;
 	y_axis: YAxis;
+	/**
+	 * What the plot draws of each line.
+	 * Absent when the plot draws each report's point.
+	 */
+	points?: PlotPoints;
 	/**
 	 * The layout of the plot's measures.
 	 * Absent when the plot uses the default layout.
@@ -2494,6 +2530,12 @@ export interface JsonNewPlot {
 	 * Defaults to `auto` when omitted.
 	 */
 	y_axis?: YAxis;
+	/**
+	 * What the plot draws of each line: `reports` draws each report's point,
+	 * and `median` draws the median of each version's points.
+	 * Defaults to `reports` when omitted.
+	 */
+	points?: PlotPoints;
 	/**
 	 * How the plot lays out two or more measures:
 	 * `dual` draws them on one chart with a y-axis each, and `stacked` draws each on its own chart.

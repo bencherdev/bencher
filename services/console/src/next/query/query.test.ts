@@ -24,6 +24,7 @@ const FULL: ExploreQuery = {
 	metrics: ["value", "p99, tail & more"],
 	xAxis: "version",
 	yScale: "log",
+	points: "median",
 	window: { seconds: 7 * DAY, end: 1_757_800_000_000 },
 	layout: "stacked",
 	iteration: 3,
@@ -40,6 +41,19 @@ describe("encodeQuery and decodeQuery", () => {
 	// Kills dropping any field on either side of the codec.
 	test("round trip every field", () => {
 		expect(roundTrip(FULL)).toEqual(FULL);
+	});
+
+	// Kills Points left out of the link, Reports spelled into it, and a value
+	// the link cannot hold read as Median.
+	test("only Median rides in the link as Points", () => {
+		expect(encodeQuery(blankQuery())).toBe("");
+		expect(encodeQuery({ ...blankQuery(), points: "median" })).toBe(
+			"?points=median",
+		);
+		expect(decodeQuery("?points=median").points).toBe("median");
+		expect(decodeQuery("").points).toBe("reports");
+		expect(decodeQuery("?points=reports").points).toBe("reports");
+		expect(decodeQuery("?points=bogus").points).toBe("reports");
 	});
 
 	// Kills a field that only survives with a leading question mark, or only without one.
@@ -105,6 +119,7 @@ describe("encodeQuery and decodeQuery", () => {
 			metrics: [],
 			xAxis: "date",
 			yScale: "auto",
+			points: "reports",
 			window: { seconds: 28 * DAY },
 			layout: "dual",
 			hide: [],

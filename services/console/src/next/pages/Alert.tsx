@@ -24,6 +24,7 @@ import Dot from "../dot";
 import Tag from "../tag";
 import { plotData } from "../explore/data";
 import { projectPath, reportPath } from "../paths";
+import { changepointLinks } from "../changepoints/links";
 import Plot from "../plot/Plot";
 import { formatDate, formatWhen } from "../plot/format";
 import { leafOf } from "../leaf";
@@ -290,6 +291,7 @@ const Page = (props: {
 					status: (uuid) =>
 						uuid === props.detail.uuid ? props.status : undefined,
 				}}
+				changepoints={changepointLinks(() => props.slug)}
 			/>
 			<section class="ap-facts" aria-label="The alert">
 				<dl>

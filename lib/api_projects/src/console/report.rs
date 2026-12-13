@@ -8,8 +8,8 @@ use std::{
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
 #[cfg(feature = "plus")]
 use bencher_json::{
-    Architecture, Cpu, Disk, Memory, OperatingSystem, SpecSlug,
-    project::console::{JsonConsoleJob, JsonConsoleSpec},
+    Architecture, ChangepointUuid, Cpu, Disk, Memory, OperatingSystem, SpecSlug,
+    project::console::{JsonConsoleJob, JsonConsoleLineChangepoint, JsonConsoleSpec},
 };
 use bencher_json::{
     BranchName, BranchSlug, BranchUuid, CommitTitle, DateTime, DateTimeMillis, GitHash, HeadUuid,
@@ -20,16 +20,20 @@ use bencher_json::{
         console::{
             ConsoleLineGroup, ConsoleLineSort, DEFAULT_CONSOLE_HISTORY_POINTS,
             DEFAULT_CONSOLE_LINES_PER_PAGE, JsonConsoleBranch, JsonConsoleLineGroup,
-            JsonConsoleReport, JsonConsoleReportCounts, JsonConsoleReportLine,
-            JsonConsoleReportQueryParams, JsonConsoleReportRun, JsonConsoleRunReportLink,
-            JsonConsoleSeries, JsonConsoleTestbed, JsonConsoleWindow, MAX_CONSOLE_HISTORY_POINTS,
-            MAX_CONSOLE_HISTORY_REPORTS, MAX_CONSOLE_WINDOW_DAYS,
+            JsonConsolePointReport, JsonConsolePoints, JsonConsoleReport, JsonConsoleReportCounts,
+            JsonConsoleReportLine, JsonConsoleReportQueryParams, JsonConsoleReportRun,
+            JsonConsoleRunReportLink, JsonConsoleSeries, JsonConsoleTestbed, JsonConsoleWindow,
+            MAX_CONSOLE_HISTORY_POINTS, MAX_CONSOLE_HISTORY_REPORTS, MAX_CONSOLE_WINDOW_DAYS,
         },
         head::{JsonVersion, VersionNumber},
         report::{Iteration, JsonReportAlertsCounts, JsonReportWarning},
     },
 };
 use bencher_rbac::project::Permission;
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::{
+    branch::head::HeadId, testbed::TestbedId, threshold::changepoint::ChangepointState,
+};
 use bencher_schema::{
     actor_conn,
     context::{ApiContext, DbConnection},
@@ -60,6 +64,8 @@ use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+#[cfg(feature = "plus")]
+use super::LineSteps;
 #[cfg(feature = "plus")]
 use super::runs::{JobRow, console_job};
 use super::{
@@ -195,13 +201,10 @@ async fn get_inner(
     );
 
     let page_lines = page(ordered, query_params.page, query_params.per_page);
-    let history = page_history(conn, &window_reports, &page_lines, report.id, points)
+    let history = page_history(conn, &window_reports, &page_lines, &report, points)
         .map_err(resource_not_found_err!(Metric, (&project, report.uuid)))?;
-    let lines = page_lines
-        .into_iter()
-        .zip(history.series)
-        .map(|(line, history)| line_json(&mut tables, line, history))
-        .collect();
+    let (lines, history_points, history_reports) =
+        page_lines_json(&mut tables, page_lines, history);
 
     let Tables {
         benchmarks,
@@ -232,13 +235,49 @@ async fn get_inner(
         total,
         groups,
         lines,
-        points: history.points,
-        reports: history.reports,
+        points: history_points,
+        reports: history_reports,
         benchmarks,
         variants,
         measures,
         models,
     })
+}
+
+/// The page's lines as their rows draw them, each with its history, and the points and reports
+/// that the histories share.
+fn page_lines_json(
+    tables: &mut Tables,
+    lines: Vec<Line>,
+    history: Thinned,
+) -> (
+    Vec<JsonConsoleReportLine>,
+    JsonConsolePoints,
+    Vec<JsonConsolePointReport>,
+) {
+    let Thinned {
+        points,
+        reports,
+        series,
+        #[cfg(feature = "plus")]
+        changepoints,
+    } = history;
+    #[cfg(feature = "plus")]
+    let mut changepoints = changepoints.into_iter();
+    let lines = lines
+        .into_iter()
+        .zip(series)
+        .map(|(line, history)| {
+            line_json(
+                tables,
+                line,
+                history,
+                #[cfg(feature = "plus")]
+                changepoints.next().unwrap_or_default(),
+            )
+        })
+        .collect();
+    (lines, points, reports)
 }
 
 /// The start a request asks for: a start time, or a window of whole days before
@@ -1108,6 +1147,7 @@ pub(super) fn line_json(
     tables: &mut Tables,
     line: Line,
     history: JsonConsoleSeries,
+    #[cfg(feature = "plus")] changepoints: Vec<JsonConsoleLineChangepoint>,
 ) -> JsonConsoleReportLine {
     let Line {
         benchmark,
@@ -1153,6 +1193,8 @@ pub(super) fn line_json(
         upper_limit,
         alert,
         history,
+        #[cfg(feature = "plus")]
+        changepoints,
     }
 }
 
@@ -1242,22 +1284,29 @@ pub(super) fn windows_history_rows(
         .load::<HistoryRow>(conn)
 }
 
-/// The page's lines over the window, each thinned to `points`.
+/// The page's lines over the window that ends at the report, each thinned to `points`.
 fn page_history(
     conn: &mut DbConnection,
     window_reports: &[PointReport],
     lines: &[Line],
-    report_id: ReportId,
+    report: &QueryReport,
     points: usize,
 ) -> diesel::QueryResult<Thinned> {
-    let History { points: x, series } = if lines.is_empty() {
+    let history = if lines.is_empty() {
         History::default()
     } else {
         let rows = history_rows(conn, window_reports, lines)?;
         let counterparts = history_counterparts(conn, lines, &rows)?;
-        History::new(window_reports, lines, rows, &counterparts)
+        let history = History::new(window_reports, lines, rows, &counterparts);
+        #[cfg(feature = "plus")]
+        let history = {
+            let line = (report.head_id, report.testbed_id);
+            let rows = history_changepoint_rows(conn, &[(line, window_reports)], lines)?;
+            history.with_changepoints(lines, line, &rows)
+        };
+        history
     };
-    Ok(thin(x, series, report_id, points))
+    Ok(history.thin(report.id, points))
 }
 
 /// The thresholds the lines follow and those that drew a boundary on the rows.
@@ -1279,6 +1328,9 @@ pub(super) fn history_counterparts(
 pub(super) struct History {
     points: Points,
     series: Vec<JsonConsoleSeries>,
+    /// Each line's changepoints and the points their glyphs sit on, once read.
+    #[cfg(feature = "plus")]
+    steps: Vec<LineSteps>,
 }
 
 impl History {
@@ -1352,12 +1404,126 @@ impl History {
         Self {
             points,
             series: series.into_iter().map(SeriesBuilder::build).collect(),
+            #[cfg(feature = "plus")]
+            steps: Vec::new(),
         }
     }
 
-    pub(super) fn thin(self, report_id: ReportId, points: usize) -> Thinned {
-        thin(self.points, self.series, report_id, points)
+    /// The history with each line's active and dismissed changepoints, on the window's head and
+    /// testbed under any spec, on a version the line has a point at, in version order.
+    #[cfg(feature = "plus")]
+    pub(super) fn with_changepoints(
+        self,
+        lines: &[Line],
+        (head_id, testbed_id): (HeadId, TestbedId),
+        rows: &[HistoryChangepointRow],
+    ) -> Self {
+        let versions = self.points.versions();
+        let steps = lines
+            .iter()
+            .zip(&self.series)
+            .map(|(line, series)| {
+                let read = rows
+                    .iter()
+                    .filter(
+                        |((row_head, row_testbed, row_variant, row_measure, row_metric), _)| {
+                            *row_head == head_id
+                                && *row_testbed == testbed_id
+                                && *row_variant == line.variant.0
+                                && *row_measure == line.measure.0
+                                && *row_metric == line.metric
+                        },
+                    )
+                    .filter_map(|(_, (uuid, version, mean_before, mean_after, state))| {
+                        Some(JsonConsoleLineChangepoint {
+                            uuid: *uuid,
+                            version: *version,
+                            mean_before: *mean_before,
+                            mean_after: *mean_after,
+                            status: state.status()?,
+                        })
+                    })
+                    .collect();
+                LineSteps::new(&series.y, &versions, read)
+            })
+            .collect();
+        Self { steps, ..self }
     }
+
+    pub(super) fn thin(self, report_id: ReportId, points: usize) -> Thinned {
+        thin(
+            self.points,
+            self.series,
+            #[cfg(feature = "plus")]
+            self.steps,
+            report_id,
+            points,
+        )
+    }
+}
+
+/// A changepoint's line, then what a history marks of it.
+#[cfg(feature = "plus")]
+pub(super) type HistoryChangepointRow = (
+    (HeadId, TestbedId, VariantId, MeasureId, MetricName),
+    (ChangepointUuid, VersionNumber, f64, f64, ChangepointState),
+);
+
+/// The active and dismissed changepoints on each window's head and testbed under any spec, on
+/// the lines' variants and measures, on a version from the windows' first to their last, in
+/// version order.
+#[cfg(feature = "plus")]
+pub(super) fn history_changepoint_rows(
+    conn: &mut DbConnection,
+    windows: &[((HeadId, TestbedId), &[PointReport])],
+    lines: &[Line],
+) -> diesel::QueryResult<Vec<HistoryChangepointRow>> {
+    let numbers = windows
+        .iter()
+        .flat_map(|(_, reports)| reports.iter().map(|report| report.version.0));
+    let (Some(first), Some(last)) = (numbers.clone().min(), numbers.max()) else {
+        return Ok(Vec::new());
+    };
+    schema::changepoint::table
+        .inner_join(
+            schema::version::table.on(schema::version::id.eq(schema::changepoint::version_id)),
+        )
+        .filter(
+            schema::changepoint::head_id
+                .eq_any(unique(windows.iter().map(|((head_id, _), _)| *head_id))),
+        )
+        .filter(schema::changepoint::testbed_id.eq_any(unique(
+            windows.iter().map(|((_, testbed_id), _)| *testbed_id),
+        )))
+        .filter(
+            schema::changepoint::variant_id.eq_any(unique(lines.iter().map(|line| line.variant.0))),
+        )
+        .filter(
+            schema::changepoint::measure_id.eq_any(unique(lines.iter().map(|line| line.measure.0))),
+        )
+        .filter(
+            schema::changepoint::status
+                .eq_any([ChangepointState::Active, ChangepointState::Dismissed]),
+        )
+        .filter(schema::version::number.between(VersionNumber(first), VersionNumber(last)))
+        .order((schema::version::number, schema::changepoint::id))
+        .select((
+            (
+                schema::changepoint::head_id,
+                schema::changepoint::testbed_id,
+                schema::changepoint::variant_id,
+                schema::changepoint::measure_id,
+                schema::changepoint::metric,
+            ),
+            (
+                schema::changepoint::uuid,
+                schema::version::number,
+                schema::changepoint::mean_before,
+                schema::changepoint::mean_after,
+                schema::changepoint::status,
+            ),
+        ))
+        .load::<HistoryChangepointRow>(conn)
 }
 
 fn report_counts(lines: &[Line], alerts: JsonReportAlertsCounts) -> JsonConsoleReportCounts {

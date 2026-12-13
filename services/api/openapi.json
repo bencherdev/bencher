@@ -15580,6 +15580,14 @@
               }
             ]
           },
+          "points": {
+            "description": "What the plot draws of each line: `reports` draws each report's point, and `median` draws the median of each version's points. Defaults to `reports` when omitted.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlotPoints"
+              }
+            ]
+          },
           "testbeds": {
             "description": "The testbeds to include in the plot. At least one testbed must be specified, and at most 8.",
             "type": "array",
@@ -17470,6 +17478,14 @@
               }
             ]
           },
+          "points": {
+            "description": "What the plot draws of each line. Absent when the plot draws each report's point.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlotPoints"
+              }
+            ]
+          },
           "project": {
             "$ref": "#/components/schemas/ProjectUuid"
           },
@@ -17618,6 +17634,15 @@
               }
             ]
           },
+          "points": {
+            "nullable": true,
+            "description": "What the plot draws of each line: `reports` draws each report's point, and `median` draws the median of each version's points.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlotPoints"
+              }
+            ]
+          },
           "testbeds": {
             "nullable": true,
             "description": "The testbeds to include in the plot. Replaces the current testbeds for the plot. At least one testbed must be specified, and at most 8.",
@@ -17755,6 +17780,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/ParameterFilterInput"
+              }
+            ]
+          },
+          "points": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlotPoints"
               }
             ]
           },
@@ -22088,6 +22121,25 @@
             "type": "string",
             "enum": [
               "stacked"
+            ]
+          }
+        ]
+      },
+      "PlotPoints": {
+        "description": "What a plot draws of each line.",
+        "oneOf": [
+          {
+            "description": "Each report's point.",
+            "type": "string",
+            "enum": [
+              "reports"
+            ]
+          },
+          {
+            "description": "The median of each version's points, at the version's first report.",
+            "type": "string",
+            "enum": [
+              "median"
             ]
           }
         ]

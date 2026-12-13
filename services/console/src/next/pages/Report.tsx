@@ -72,6 +72,7 @@ import CopyHash from "../runs/CopyHash";
 import PageCommit from "../runs/PageCommit";
 import StatusPill from "../runs/StatusPill";
 import { formatCount } from "../plot/count";
+import { changepointLinks } from "../changepoints/links";
 
 const SKELETON_ROWS = 8;
 
@@ -102,6 +103,7 @@ const Report = () => {
 	const canChange = () => bootstrap().data?.permissions.edit === true;
 	const version = () => bootstrap().data?.project.bmf_version;
 	const github = consoleGitHub(() => bootstrap().data);
+	const changepoints = changepointLinks(slug);
 
 	const perPage = screenBatch();
 	const linesKey = createMemo(
@@ -487,6 +489,7 @@ const Report = () => {
 									iteration: line.chosen,
 									kept,
 									canChange,
+									changepoints,
 								})}
 								onNearEnd={nearEnd}
 								busy={busy()}

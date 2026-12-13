@@ -8,7 +8,8 @@ import type {
 	JsonConsoleSeries,
 	JsonConsoleTestbed,
 } from "../../types/bencher";
-import type { PlotData } from "../plot/types";
+import { plotChangepoints } from "../plot/changepoints";
+import type { PlotChangepoint, PlotData } from "../plot/types";
 import type { Guard } from "../plot/format";
 import { guardOf } from "./delta";
 import type { ParameterSet } from "./row";
@@ -62,6 +63,8 @@ export interface ReportLine {
 	iterations?: number;
 	/** The iteration the page chose, counting from 1, when the row shows it. */
 	chosen?: number;
+	/** The line's active and dismissed changepoints, in version order. */
+	changepoints?: readonly PlotChangepoint[];
 }
 
 export interface GroupRow {
@@ -116,6 +119,9 @@ export const linesOf = (batch: JsonConsoleReport): ReportLine[] => {
 				points,
 				...(line.iteration !== undefined && { iteration: line.iteration }),
 				...(line.iterations !== undefined && { iterations: line.iterations }),
+				...(line.changepoints && {
+					changepoints: plotChangepoints(line.changepoints),
+				}),
 			},
 		];
 	});
@@ -233,6 +239,7 @@ export const plotOf = (
 			testbed,
 			alerting: line.alert !== undefined,
 			...line.history,
+			...(line.changepoints && { changepoints: line.changepoints }),
 		},
 	],
 });

@@ -11,6 +11,8 @@ export interface Palette {
 	plot: string;
 	marker: string;
 	onMarker: string;
+	/** A changepoint's glyph. */
+	step: string;
 	muted: string;
 	faint: string;
 	text: string;
@@ -29,6 +31,7 @@ const readPalette = (): Palette => {
 		plot: token("--color-background-plot"),
 		marker: token("--color-marker"),
 		onMarker: token("--color-on-marker"),
+		step: token("--color-text-purple"),
 		muted: token("--color-text-muted"),
 		faint: token("--color-text-faint"),
 		text: token("--color-text-primary"),
@@ -44,6 +47,7 @@ const SERVER: Palette = {
 	plot: "",
 	marker: "",
 	onMarker: "",
+	step: "",
 	muted: "",
 	faint: "",
 	text: "",

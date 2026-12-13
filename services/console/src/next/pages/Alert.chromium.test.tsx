@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { page } from "vitest/browser";
 import {
 	AlertStatus,
+	ChangepointStatus,
 	type JsonConsoleAlertDetail,
 	type JsonConsoleProject,
 } from "../../types/bencher";
@@ -19,7 +20,7 @@ import { ALERT, REPORT, THRESHOLD, alertDetail, uuid } from "../alert/testing";
 import { type Api, ApiError, type Method } from "../api";
 import { createQueryClient } from "../cache";
 import { PROJECTS_PATH } from "../paths";
-import { rowsOf, tokenRgb } from "../plot/pixels";
+import { canvasOf, colorCenter, rowsOf, tokenRgb } from "../plot/pixels";
 import { ProjectContext } from "../project";
 import { consoleProjectQuery } from "../queries";
 import { decodeQuery } from "../query/query";
@@ -454,4 +455,52 @@ test("on a phone the page never scrolls sideways, with long names or without", a
 			document.body.replaceChildren();
 		}
 	}
+});
+
+// Kills an alert's page whose plot marks a changepoint with no way to its page.
+test("a changepoint's glyph on the alert's line pins a readout that opens its page", async () => {
+	const detail = alertDetail();
+	const marked: JsonConsoleAlertDetail = {
+		...detail,
+		perf: {
+			...detail.perf,
+			lines: detail.perf.lines.map((line) => ({
+				...line,
+				changepoints: [
+					{
+						uuid: uuid(9),
+						version: 3,
+						mean_before: 18_000,
+						mean_after: 19_800,
+						status: ChangepointStatus.Active,
+					},
+				],
+			})),
+		},
+	};
+	mount(fakeApi(answers(marked)).api);
+	const area = page.getByRole("group", { name: /lines?,/ });
+	await expect.element(area).toBeVisible();
+	const over = area.element() as HTMLElement;
+	const box = over.getBoundingClientRect();
+	const glyph = () =>
+		colorCenter(canvasOf(over), box, tokenRgb("--color-text-purple"));
+	await expect.poll(glyph).toBeDefined();
+	await area.click({
+		position: {
+			x: (glyph()?.x ?? 0) - box.left,
+			y: (glyph()?.y ?? 0) - box.top,
+		},
+	});
+	await expect
+		.element(
+			page
+				.getByRole("figure")
+				.getByRole("status")
+				.getByRole("link", { name: /^Changepoint: / }),
+		)
+		.toHaveAttribute(
+			"href",
+			`${PROJECTS_PATH}/hashbrown/alerts/changepoints/${uuid(9)}`,
+		);
 });

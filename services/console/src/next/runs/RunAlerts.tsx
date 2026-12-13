@@ -6,6 +6,7 @@ import type { Settable } from "../alerts/status";
 import { alertPath, projectPath, reportPath } from "../paths";
 import Dot from "../dot";
 import { useProject } from "../project";
+import { changepointLinks } from "../changepoints/links";
 import { consoleGitHub } from "../github";
 import { consoleProjectQuery } from "../queries";
 import { useQueryResult } from "../query";
@@ -30,6 +31,7 @@ const RunAlerts = (props: {
 	const bootstrap = useQueryResult(() => consoleProjectQuery(api, props.slug));
 	const canChange = () => bootstrap().data?.permissions.edit === true;
 	const github = consoleGitHub(() => bootstrap().data);
+	const changepoints = changepointLinks(() => props.slug);
 	const lines = createMemo(() =>
 		alertLinesOf(props.alerting).filter((line) => props.shown.has(line.key)),
 	);
@@ -129,6 +131,7 @@ const RunAlerts = (props: {
 					github,
 					kept,
 					canChange,
+					changepoints,
 				})}
 			/>
 		</div>

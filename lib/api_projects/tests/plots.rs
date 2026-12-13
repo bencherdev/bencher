@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 const PLOT_VIEW_MIGRATION: &str = "20261008120000";
 const PLOT_CLASSIC_METRICS_MIGRATION: &str = "20261019120000";
+const PLOT_POINTS_MIGRATION: &str = "20261213120000";
 
 /// The fields a plot made before it could keep a view reads with.
 const CLASSIC_FIELDS: [&str; 16] = [
@@ -465,7 +466,7 @@ const COMPONENT_ROWS: &str =
 const PLOT_TABLE: &str =
     "SELECT sql AS row FROM sqlite_master WHERE type = 'table' AND name = 'plot'";
 /// Every column `plot` had before it could keep a view, and every foreign key of `plot`.
-const PLOT_SCHEMA: &str = "SELECT json_array(name, type, \"notnull\", dflt_value, pk) AS row FROM pragma_table_info('plot') WHERE name NOT IN ('layout', 'metrics', 'hidden', 'focus')
+const PLOT_SCHEMA: &str = "SELECT json_array(name, type, \"notnull\", dflt_value, pk) AS row FROM pragma_table_info('plot') WHERE name NOT IN ('points', 'layout', 'metrics', 'hidden', 'focus')
     UNION ALL SELECT json_array(\"table\", \"from\", \"to\", on_update, on_delete) FROM pragma_foreign_key_list('plot')
     ORDER BY row";
 /// Every row whose foreign key points nowhere.
@@ -491,15 +492,20 @@ fn raw_rows(conn: &mut DbConnection, query: &str) -> Vec<String> {
 }
 
 /// Revert every migration down to and including the plot view migration.
-#[expect(clippy::expect_used, reason = "test helper reverting a migration")]
 fn revert_migration(conn: &mut DbConnection) {
+    revert_through(conn, PLOT_VIEW_MIGRATION);
+}
+
+/// Revert every migration down to and including `migration`.
+#[expect(clippy::expect_used, reason = "test helper reverting a migration")]
+fn revert_through(conn: &mut DbConnection, migration: &str) {
     conn.batch_execute("PRAGMA foreign_keys = OFF")
         .expect("Failed to disable foreign keys");
     loop {
         let version = conn
             .revert_last_migration(MIGRATIONS)
             .expect("Failed to revert a migration");
-        if version.to_string() == PLOT_VIEW_MIGRATION {
+        if version.to_string() == migration {
             break;
         }
     }
@@ -546,6 +552,7 @@ async fn plot_create_keeps_at_most_64_plots() {
             schema::plot::upper_boundary.eq(false),
             schema::plot::x_axis.eq(0),
             schema::plot::y_axis.eq(0),
+            schema::plot::points.eq(0),
             schema::plot::window.eq(604_800i64),
             schema::plot::created.eq(0i64),
             schema::plot::modified.eq(0i64),
@@ -693,6 +700,7 @@ fn insert_plot(
             schema::plot::upper_boundary.eq(true),
             schema::plot::x_axis.eq(0),
             schema::plot::y_axis.eq(0),
+            schema::plot::points.eq(0),
             schema::plot::window.eq(604_800i64),
             schema::plot::metrics.eq(metrics),
             schema::plot::created.eq(0i64),
@@ -800,4 +808,165 @@ async fn plot_classic_metrics_migration_draws_each_classic_pin_as_before() {
         })
         .unwrap_or_default();
     assert_eq!(lower.get("metrics"), Some(&json!(["value", "lower_value"])));
+}
+
+/// A plot body's Points, or `None` when it leaves them out.
+fn points_of(plot: &Value) -> Option<&Value> {
+    plot.get("points")
+}
+
+/// Assert that every read of a plot carries `points`, or leaves them out when `None`.
+async fn assert_points(f: &Fixture, plot: &Value, points: Option<&str>) {
+    let (one, listed) = f.read(uuid_of(plot)).await;
+    let expected = points.map(|points| json!(points));
+    for (read, body) in [("response", plot), ("get", &one), ("list", &listed)] {
+        assert_eq!(points_of(body), expected.as_ref(), "{read}: {body}");
+    }
+}
+
+// Kills: a pin that loses its Points on create, on a patch, or on a patch of the other
+// variant, a patch that leaves Points out and changes them, a Reports pin that reads
+// differently than one made before pins kept Points, and a value outside the two refused
+// as anything but a bad request.
+#[tokio::test]
+async fn plot_points_round_trip_and_patch() {
+    let f = fixture("plotpoints").await;
+    let median = f.create(&json!({ "points": "median" })).await;
+    assert_points(&f, &median, Some("median")).await;
+    for extra in [json!({}), json!({ "points": "reports" })] {
+        let reports = f.create(&extra).await;
+        assert_points(&f, &reports, None).await;
+        assert_eq!(fields_of(&reports), CLASSIC_FIELDS, "{extra}: {reports}");
+    }
+
+    let uuid = uuid_of(&median);
+    let untouched = f.patch(uuid, &json!({ "lower_value": true })).await;
+    assert_points(&f, &untouched, Some("median")).await;
+    let reports = f.patch(uuid, &json!({ "points": "reports" })).await;
+    assert_points(&f, &reports, None).await;
+    let retitled = f
+        .patch(uuid, &json!({ "title": null, "points": "median" }))
+        .await;
+    assert_eq!(retitled.get("title"), Some(&Value::Null), "{retitled}");
+    assert_points(&f, &retitled, Some("median")).await;
+
+    for (status, body) in [
+        f.try_create(&json!({ "points": "mean" })).await,
+        f.try_patch(uuid, &json!({ "points": "mean" })).await,
+    ] {
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+}
+
+/// One row per plot: every column but its Points.
+const UNPOINTED_ROWS: &str = "SELECT json_array(id, uuid, project_id, rank, title, lower_value, upper_value, lower_boundary, upper_boundary, x_axis, y_axis, layout, window, hex(parameters), metrics, hidden, focus, created, modified) AS row FROM plot ORDER BY id";
+/// One row per plot: its Points.
+const POINTS_ROWS: &str = "SELECT json_array(id, points) AS row FROM plot ORDER BY id";
+/// Every column of `plot` but its Points, and every foreign key of `plot`.
+const UNPOINTED_SCHEMA: &str = "SELECT json_array(name, type, \"notnull\", dflt_value, pk) AS row FROM pragma_table_info('plot') WHERE name != 'points'
+    UNION ALL SELECT json_array(\"table\", \"from\", \"to\", on_update, on_delete) FROM pragma_foreign_key_list('plot')
+    ORDER BY row";
+/// The columns of `plot` in order.
+const PLOT_COLUMNS: &str = "SELECT name AS row FROM pragma_table_info('plot') ORDER BY cid";
+
+// Kills: a down or an up that drops, renumbers, or changes a plot or its components,
+// loses an index or a key, or leaves the table other than it was, an up that leaves a
+// pin with no Points or other than Reports, and Points out of their place after the
+// y axis.
+// The server keeps serving on its own threads while this test's connection holds a lock.
+#[tokio::test(flavor = "multi_thread")]
+async fn plot_points_migration_down_and_up_keeps_every_plot() {
+    let f = fixture("plotpointsmigration").await;
+    let deleted = uuid_of(&f.create(&json!({})).await);
+    let reports = f.create(&json!({ "layout": "stacked" })).await;
+    let (status, body) = f.send(Method::DELETE, f.plot_url(deleted), None).await;
+    assert!(status.is_success(), "{body}");
+    let median = f
+        .create(&json!({ "points": "median", "metrics": ["value"], "focus": "a1" }))
+        .await;
+
+    let mut conn = db_conn(&f.server);
+    let rows = raw_rows(&mut conn, UNPOINTED_ROWS);
+    let components = raw_rows(&mut conn, COMPONENT_ROWS);
+    let indexes = raw_rows(&mut conn, PLOT_INDEXES);
+    let table = raw_rows(&mut conn, PLOT_TABLE);
+    let schema = raw_rows(&mut conn, UNPOINTED_SCHEMA);
+    let columns = raw_rows(&mut conn, PLOT_COLUMNS);
+    let ids = raw_rows(
+        &mut conn,
+        "SELECT CAST(id AS TEXT) AS row FROM plot ORDER BY id",
+    );
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(
+        raw_rows(&mut conn, POINTS_ROWS),
+        vec![format!("[{},0]", ids[0]), format!("[{},1]", ids[1])],
+        "Reports and Median as stored"
+    );
+    let y_axis = columns
+        .iter()
+        .position(|column| column == "y_axis")
+        .expect("a y axis");
+    assert_eq!(columns.get(y_axis + 1).map(String::as_str), Some("points"));
+
+    revert_through(&mut conn, PLOT_POINTS_MIGRATION);
+    assert_eq!(
+        raw_rows(&mut conn, UNPOINTED_ROWS),
+        rows,
+        "down keeps every plot"
+    );
+    assert_eq!(
+        raw_rows(&mut conn, COMPONENT_ROWS),
+        components,
+        "down keeps every component"
+    );
+    assert_eq!(
+        raw_rows(&mut conn, PLOT_INDEXES),
+        indexes,
+        "down keeps every index"
+    );
+    assert_eq!(
+        raw_rows(&mut conn, UNPOINTED_SCHEMA),
+        schema,
+        "down keeps every other column and key"
+    );
+    assert_eq!(
+        raw_rows(&mut conn, BROKEN_KEYS),
+        Vec::<String>::new(),
+        "down breaks no key"
+    );
+
+    apply_migration(&mut conn);
+    assert_eq!(
+        raw_rows(&mut conn, UNPOINTED_ROWS),
+        rows,
+        "up keeps every plot"
+    );
+    assert_eq!(
+        raw_rows(&mut conn, COMPONENT_ROWS),
+        components,
+        "up keeps every component"
+    );
+    assert_eq!(
+        raw_rows(&mut conn, PLOT_INDEXES),
+        indexes,
+        "up keeps every index"
+    );
+    assert_eq!(
+        raw_rows(&mut conn, PLOT_TABLE),
+        table,
+        "up writes the same table"
+    );
+    assert_eq!(
+        raw_rows(&mut conn, BROKEN_KEYS),
+        Vec::<String>::new(),
+        "up breaks no key"
+    );
+    assert_eq!(
+        raw_rows(&mut conn, POINTS_ROWS),
+        vec![format!("[{},0]", ids[0]), format!("[{},0]", ids[1])],
+        "every pin draws Reports again"
+    );
+    drop(conn);
+    assert_points(&f, &f.read(uuid_of(&reports)).await.0, None).await;
+    assert_points(&f, &f.read(uuid_of(&median)).await.0, None).await;
 }

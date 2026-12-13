@@ -10,6 +10,7 @@ import {
 	type JsonConsolePlotTitle,
 	type JsonPlot,
 	PlotLayout,
+	PlotPoints,
 	XAxis,
 	YAxis,
 } from "../../types/bencher";
@@ -384,6 +385,7 @@ const SavedWith = (props: {
 		[
 			props.plot.x_axis === XAxis.Version ? "version" : "report date",
 			`${props.plot.y_axis === YAxis.Auto ? "auto" : props.plot.y_axis} y scale`,
+			...(props.plot.points === PlotPoints.Median ? ["median"] : []),
 			...(props.plot.layout === PlotLayout.Stacked ? ["stacked"] : []),
 		].join(", ");
 	return (

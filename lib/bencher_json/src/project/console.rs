@@ -22,7 +22,7 @@ use crate::{
     urlencoded::{UrlEncodedError, from_urlencoded, from_urlencoded_list},
 };
 #[cfg(feature = "plus")]
-use crate::{SpecSlug, SpecUuid};
+use crate::{ChangepointUuid, SpecSlug, SpecUuid};
 
 #[cfg(feature = "plus")]
 use super::changepoint::{ChangepointStatus, JsonChangepoint, UpdateChangepointStatus};
@@ -357,6 +357,11 @@ pub struct JsonConsoleReportLine {
     pub alert: Option<JsonConsoleAlert>,
     /// The line over the window, aligned to `points`.
     pub history: JsonConsoleSeries,
+    /// The line's active and dismissed changepoints on a version it has a point at in its
+    /// history, in version order.
+    #[cfg(feature = "plus")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changepoints: Vec<JsonConsoleLineChangepoint>,
 }
 
 #[typeshare::typeshare]
@@ -950,6 +955,28 @@ pub struct JsonConsolePerfLine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<u32>,
     pub series: JsonConsoleSeries,
+    /// The line's active and dismissed changepoints on a version it has a point at in the
+    /// window, in version order.
+    #[cfg(feature = "plus")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changepoints: Vec<JsonConsoleLineChangepoint>,
+}
+
+/// A changepoint as a plot marks it on its line.
+#[cfg(feature = "plus")]
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonConsoleLineChangepoint {
+    pub uuid: ChangepointUuid,
+    /// The version the line stepped at.
+    pub version: VersionNumber,
+    /// The mean of the points before the changepoint.
+    pub mean_before: f64,
+    /// The mean of the points from the changepoint on.
+    pub mean_after: f64,
+    /// Active or dismissed: a plot draws no silenced or withdrawn changepoint.
+    pub status: ChangepointStatus,
 }
 
 /// How many pinned plots a page of Plots holds when the request does not say.

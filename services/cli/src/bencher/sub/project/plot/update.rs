@@ -4,7 +4,7 @@ use bencher_client::types::{
 use bencher_json::{
     BenchmarkUuid, BranchUuid, Index, MeasureUuid, MetricName, PlotUuid, ProjectResourceId,
     ResourceName, TestbedUuid, Window,
-    project::plot::{XAxis, YAxis},
+    project::plot::{PlotPoints, XAxis, YAxis},
 };
 
 use super::{PlotError, metric_filter};
@@ -16,7 +16,7 @@ use crate::{
     },
     parser::{
         ElidedOption,
-        project::plot::{CliPlotUpdate, CliXAxis, CliYAxis},
+        project::plot::{CliPlotPoints, CliPlotUpdate, CliXAxis, CliYAxis},
     },
 };
 
@@ -36,6 +36,7 @@ pub struct Update {
     pub upper_boundary: Option<bool>,
     pub x_axis: Option<XAxis>,
     pub y_axis: Option<YAxis>,
+    pub points: Option<PlotPoints>,
     pub window: Option<Window>,
     pub branches: Option<Vec<BranchUuid>>,
     pub testbeds: Option<Vec<TestbedUuid>>,
@@ -61,6 +62,7 @@ impl TryFrom<CliPlotUpdate> for Update {
             upper_boundary,
             x_axis,
             y_axis,
+            points,
             window,
             branches,
             testbeds,
@@ -93,6 +95,10 @@ impl TryFrom<CliPlotUpdate> for Update {
                 CliYAxis::Linear => YAxis::Linear,
                 CliYAxis::Log => YAxis::Log,
             }),
+            points: points.map(|points| match points {
+                CliPlotPoints::Reports => PlotPoints::Reports,
+                CliPlotPoints::Median => PlotPoints::Median,
+            }),
             window,
             branches,
             testbeds,
@@ -116,6 +122,7 @@ impl From<Update> for JsonUpdatePlot {
             upper_boundary,
             x_axis,
             y_axis,
+            points,
             window,
             branches,
             testbeds,
@@ -135,6 +142,10 @@ impl From<Update> for JsonUpdatePlot {
             YAxis::Linear => bencher_client::types::YAxis::Linear,
             YAxis::Log => bencher_client::types::YAxis::Log,
         });
+        let points = points.map(|points| match points {
+            PlotPoints::Reports => bencher_client::types::PlotPoints::Reports,
+            PlotPoints::Median => bencher_client::types::PlotPoints::Median,
+        });
         let window = window.map(Into::into);
         let branches = branches.map(|branches| branches.into_iter().map(Into::into).collect());
         let testbeds = testbeds.map(|testbeds| testbeds.into_iter().map(Into::into).collect());
@@ -151,6 +162,7 @@ impl From<Update> for JsonUpdatePlot {
             upper_boundary,
             x_axis,
             y_axis,
+            points,
             layout: None,
             window,
             branches,
@@ -206,6 +218,7 @@ fn clear_title(patch: JsonPlotPatch) -> JsonPlotPatchNull {
         upper_boundary,
         x_axis,
         y_axis,
+        points,
         layout,
         window,
         branches,
@@ -226,6 +239,7 @@ fn clear_title(patch: JsonPlotPatch) -> JsonPlotPatchNull {
         upper_boundary,
         x_axis,
         y_axis,
+        points,
         layout,
         window,
         branches,
@@ -352,6 +366,19 @@ mod tests {
                 ),
                 "{flags:?}"
             );
+        }
+    }
+
+    /// Kills: a `--points` the update drops, on the patch with a new title or on the patch that
+    /// removes the title, and an update without it that sends a view, which changes the plot's.
+    #[test]
+    fn plot_update_sends_its_points_only_when_given() {
+        for title in [None, Some("new title"), Some("_")] {
+            let title = title.map(|title| ["--title", title]);
+            let title = title.as_ref().map_or(&[][..], |title| title.as_slice());
+            assert_eq!(body(title).get("points"), None, "{title:?}");
+            let body = body(&[title, &["--points", "median"]].concat());
+            assert_eq!(body["points"], "median", "{body}");
         }
     }
 

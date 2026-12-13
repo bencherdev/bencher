@@ -2824,6 +2824,49 @@ async fn console_changepoint_view_holds_its_chain_and_its_line() {
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
 
+// A changepoint's page marks it on its line, and neither the withdrawn changepoint it supersedes
+// nor a candidate on the line.
+// Kills: a page line that leaves its own changepoint off, or marks a withdrawn one or a candidate.
+#[tokio::test]
+async fn console_changepoint_view_marks_it_on_its_line() {
+    let server = TestServer::new().await;
+    let f = Fixture::new(&server, "consolemarks").await;
+    let main = f.line(&server, MAIN);
+    let withdrawn = insert(&server, &main, ChangepointState::Withdrawn, STEP, 1, 3);
+    let active = insert(&server, &main, ChangepointState::Active, STEP, 5, 6);
+    insert_scan(&server, active, 110.0, 6);
+    supersede(&server, active, withdrawn);
+    insert(&server, &main, ChangepointState::Candidate, STEP, 7, 7);
+
+    let (status, body) = console(&server, &f, Method::GET, &format!("/{active}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let marked = body["perf"]["lines"][0]["changepoints"]
+        .as_array()
+        .expect("the line's changepoints")
+        .iter()
+        .map(|row| {
+            (
+                row["uuid"].clone(),
+                row["status"].clone(),
+                row["version"].clone(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        marked,
+        [(
+            json!(active.to_string()),
+            json!("active"),
+            body["changepoint"]["changepoint"]["threshold"]["branch"]["head"]["version"]["number"]
+                .clone(),
+        )]
+    );
+    assert_eq!(
+        body["perf"]["lines"][0]["changepoints"][0]["mean_after"],
+        110.0
+    );
+}
+
 // A changepoint was confirmed by its last scan, on the list and on its page. A withdrawn
 // changepoint that only a candidate claims stays in Withdrawn, and its page names no successor:
 // no user saw the candidate.

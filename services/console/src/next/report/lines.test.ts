@@ -222,4 +222,40 @@ describe("plotOf", () => {
 			}),
 		]);
 	});
+
+	// Kills a row plot that drops its line's changepoints, or one that keeps a silenced or withdrawn one.
+	test("marks the line's active and dismissed changepoints", () => {
+		const changepoint = {
+			uuid: "c1",
+			version: 24,
+			mean_before: 19.4,
+			mean_after: 20.6,
+			status: "active",
+		};
+		const batch = reportFixture([
+			lineFixture({
+				changepoints: [
+					changepoint,
+					{ ...changepoint, uuid: "c2", version: 23, status: "dismissed" },
+					{ ...changepoint, uuid: "c3", status: "silenced" },
+					{ ...changepoint, uuid: "c4", status: "withdrawn" },
+				] as never,
+			}),
+			lineFixture({ variant: 1 }),
+		]);
+		const [marked, plain] = linesOf(batch).map(
+			(line) => plotOf(line, "main", "ubuntu-latest").lines[0],
+		);
+		expect(marked?.changepoints).toEqual([
+			{ uuid: "c1", version: 24, before: 19.4, after: 20.6, status: "active" },
+			{
+				uuid: "c2",
+				version: 23,
+				before: 19.4,
+				after: 20.6,
+				status: "dismissed",
+			},
+		]);
+		expect(plain).not.toHaveProperty("changepoints");
+	});
 });

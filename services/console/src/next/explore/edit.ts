@@ -77,9 +77,9 @@ export const BOXES = [
 export const hasValues = (query: ExploreQuery): boolean =>
 	BOXES.some((box) => query[box].length > 0);
 
-/** Whether Explore's Clear has something to undo: a value in a box, or an x axis, y scale, window, layout, or iteration off its default. */
+/** Whether Explore's Clear has something to undo: a value in a box, or an x axis, y scale, window, layout, Points, or iteration off its default. */
 export const clearable = (query: ExploreQuery): boolean => {
-	const { xAxis, yScale, window, layout, iteration } = query;
+	const { xAxis, yScale, window, layout, points, iteration } = query;
 	const blank = blankQuery();
 	return (
 		hasValues(query) ||
@@ -89,6 +89,7 @@ export const clearable = (query: ExploreQuery): boolean => {
 			yScale,
 			window,
 			layout,
+			points,
 			...(iteration === undefined ? {} : { iteration }),
 		}) !== encodeQuery(blank)
 	);

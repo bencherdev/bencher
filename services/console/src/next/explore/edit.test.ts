@@ -97,7 +97,7 @@ test("hasValues is true for a value in any one box and false for the view alone"
 });
 
 // Kills a Clear hidden while only the x axis, the y scale, the window, the
-// layout, or the iteration is off its default, or one drawn for a blank query,
+// layout, the iteration, or Points is off its default, or one drawn for a blank query,
 // a rolling window that ends now, or one that only names the default length.
 test("clearable is true for a value or a view control off its default", () => {
 	expect(clearable(blankQuery())).toBe(false);
@@ -112,6 +112,7 @@ test("clearable is true for a value or a view control off its default", () => {
 		{ window: { start: 1_786_924_800_000 } },
 		{ layout: "stacked" },
 		{ iteration: 2 },
+		{ points: "median" },
 		{ measures: [uuid(3)] },
 	] as const) {
 		expect(clearable({ ...blankQuery(), ...view })).toBe(true);

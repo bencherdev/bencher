@@ -35,7 +35,7 @@ export const pickPoints = (
 export const pickLine = <
 	L extends Pick<
 		PlotLine,
-		"y" | "baseline" | "lower" | "upper" | "alerts" | "raised"
+		"y" | "faint" | "baseline" | "lower" | "upper" | "alerts" | "raised"
 	>,
 >(
 	line: L,
@@ -49,6 +49,7 @@ export const pickLine = <
 	return {
 		...line,
 		y: take(line.y),
+		...(line.faint && { faint: take(line.faint) }),
 		...(line.baseline && { baseline: take(line.baseline) }),
 		...(line.lower && { lower: take(line.lower) }),
 		...(line.upper && { upper: take(line.upper) }),
@@ -81,14 +82,14 @@ export const sameX = (
 	return [start, end];
 };
 
-/** The smallest and largest of the lines' values and limits, so a range always fits the band too. */
+/** The smallest and largest of the lines' values, faint ones too, and limits, so a range always fits the band too. */
 export const extent = (
-	lines: readonly Pick<PlotLine, "y" | "lower" | "upper">[],
+	lines: readonly Pick<PlotLine, "y" | "faint" | "lower" | "upper">[],
 ): [number, number] | undefined => {
 	let min = Number.POSITIVE_INFINITY;
 	let max = Number.NEGATIVE_INFINITY;
-	for (const { y, lower, upper } of lines) {
-		for (const column of [y, lower, upper]) {
+	for (const { y, faint, lower, upper } of lines) {
+		for (const column of [y, faint, lower, upper]) {
 			for (const value of column ?? []) {
 				if (value != null) {
 					min = Math.min(min, value);

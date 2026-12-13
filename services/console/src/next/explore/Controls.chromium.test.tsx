@@ -1,10 +1,11 @@
 import "@bencherdev/ui/styles.css";
 import "../styles/console.css";
 import "./explore.css";
+import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, expect, test } from "vitest";
 import { page } from "vitest/browser";
-import { blankQuery } from "../query/query";
+import { type ExploreQuery, blankQuery } from "../query/query";
 import Controls from "./Controls";
 
 let dispose: (() => void) | undefined;
@@ -37,7 +38,7 @@ for (const width of [320, 390, 768] as const) {
 			root,
 		);
 		const groups = page.getByRole("radiogroup").elements();
-		expect(groups).toHaveLength(4);
+		expect(groups).toHaveLength(5);
 		for (const group of groups) {
 			const label = group.previousElementSibling as Element;
 			expect(label.classList.contains("eyebrow")).toBe(true);
@@ -70,4 +71,42 @@ test("a link's lines drawn short say how many of them the plot drew", async () =
 	await expect
 		.element(page.getByRole("status"))
 		.toHaveTextContent("16 of 17 lines");
+});
+
+// Kills a Points control that is missing, that sets another view control, or
+// that does not go back to Reports.
+test("Points sets the view to Median and back to Reports beside the other view controls", async () => {
+	const root = document.createElement("div");
+	document.body.append(root);
+	const queries: ExploreQuery[] = [];
+	const [query, setQuery] = createSignal(blankQuery());
+	dispose = render(
+		() => (
+			<Controls
+				query={query()}
+				total={undefined}
+				now={() => 0}
+				onQuery={(next) => {
+					queries.push(next);
+					setQuery(next);
+				}}
+			/>
+		),
+		root,
+	);
+	const points = page.getByRole("radiogroup", { name: "Points" });
+	await expect
+		.element(points.getByRole("radio", { name: "Reports" }))
+		.toBeChecked();
+	await points.getByText("Median").click();
+	await points.getByText("Reports").click();
+	expect(queries).toEqual([
+		{ ...blankQuery(), points: "median" },
+		blankQuery(),
+	]);
+	const names = page
+		.getByRole("radiogroup")
+		.elements()
+		.map((group) => group.ariaLabel);
+	expect(names.slice(0, 4)).toEqual(["X axis", "Y scale", "Points", "Window"]);
 });

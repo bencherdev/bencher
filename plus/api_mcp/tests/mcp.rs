@@ -703,7 +703,7 @@ async fn mcp_project_key_create_but_not_rename() {
     assert!(error.starts_with("403"), "Expected 403 error: {error}");
 }
 
-// A project key can create a plot and update it, title included
+// A project key can create a plot and update it, title and Points included
 #[tokio::test]
 async fn mcp_project_key_create_and_update_plot() {
     let server = TestServer::new().await;
@@ -739,11 +739,13 @@ async fn mcp_project_key_create_and_update_plot() {
             "branches": [branch["uuid"]],
             "testbeds": [testbed["uuid"]],
             "benchmarks": [benchmark["uuid"]],
-            "measures": [measure["uuid"]]
+            "measures": [measure["uuid"]],
+            "points": "median"
         }),
     )
     .await;
     assert_eq!(plot["title"], "MCP Plot", "{plot}");
+    assert_eq!(plot["points"], "median", "{plot}");
 
     let updated = call(
         "update_plot",
@@ -753,6 +755,13 @@ async fn mcp_project_key_create_and_update_plot() {
     assert_eq!(updated["uuid"], plot["uuid"], "{updated}");
     assert_eq!(updated["title"], "Retitled", "{updated}");
     assert_eq!(updated["window"], 604_800, "{updated}");
+    assert_eq!(updated["points"], "median", "{updated}");
+    let reports = call(
+        "update_plot",
+        json!({"plot": plot["uuid"], "points": "reports"}),
+    )
+    .await;
+    assert_eq!(reports.get("points"), None, "{reports}");
 }
 
 // The threshold tools take and show a changepoint model and its significance, and the update tool
@@ -1444,6 +1453,58 @@ async fn mcp_query_perf_metrics_pick_the_lines() {
         [end_time.to_string()],
         "{url}"
     );
+}
+
+// `points` names the view the widget draws, in the link that opens it, Reports by leaving it out;
+// the tool says so, and a view it does not know is refused
+#[tokio::test]
+async fn mcp_query_perf_points_name_the_view() {
+    let server = TestServer::new_at(at(PLOT_NOW)).await;
+    let (user, project) = plot_project(&server, "points").await;
+    let mut arguments = seed_plot(&server, &user, &project).await;
+    let query_perf = async |arguments: &Value| {
+        mcp_result(
+            &server,
+            Some(&user.token),
+            &call_tool_request("query_perf", arguments),
+        )
+        .await
+    };
+
+    arguments["points"] = json!("median");
+    let median = tool_content(&query_perf(&arguments).await);
+    assert_eq!(
+        link_values(&plot_link(&median), "points"),
+        ["median"],
+        "{median}"
+    );
+    arguments["points"] = json!("reports");
+    let reports = tool_content(&query_perf(&arguments).await);
+    assert!(
+        link_values(&plot_link(&reports), "points").is_empty(),
+        "{reports}"
+    );
+    assert_eq!(
+        reports["lines"], median["lines"],
+        "the view changes no line"
+    );
+
+    arguments["points"] = json!("mean");
+    let error = tool_error(&query_perf(&arguments).await);
+    assert!(error.starts_with("400"), "Expected 400 error: {error}");
+
+    let tool = query_perf_tool(&server).await;
+    let input = &tool["inputSchema"]["properties"]["points"];
+    let views = input["oneOf"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|view| view["enum"].as_array().cloned().unwrap_or_default())
+        .collect::<Vec<_>>();
+    assert_eq!(views, [json!("reports"), json!("median")], "{input}");
+    assert_eq!(input["default"], "reports", "{input}");
+    let description = tool["description"].as_str().unwrap_or_default();
+    assert!(description.contains("`points`"), "{description}");
 }
 
 // A private project's plot links to Explore, and an anonymous caller cannot read it

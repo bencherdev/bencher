@@ -27,6 +27,7 @@ import type { Copied } from "../explore/Share";
 import { measuresLayout } from "../explore/layout";
 import Leave from "../explore/Leave";
 import { useAlertChange } from "../alerts/change";
+import { changepointLinks } from "../changepoints/links";
 import PlotFrame from "../explore/PlotFrame";
 import {
 	newPlot,
@@ -124,6 +125,7 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 	const alerts = useAlertChange().readout(
 		() => !props.readOnly && bootstrap().data?.permissions.edit === true,
 	);
+	const changepoints = changepointLinks(slug);
 	const full = () => (bootstrap().data?.plots ?? 0) >= PLOTS_LIMIT;
 	// Plots and the start lists show pins, so a change here is theirs to read again.
 	const pinsChanged = () => {
@@ -214,6 +216,7 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 	// The plot redraws only for what changed: a key toggle leaves the axes alone.
 	const xAxis = createMemo(() => query().xAxis);
 	const yScale = createMemo(() => query().yScale);
+	const points = createMemo(() => query().points);
 	const focused = createMemo(() => query().focus ?? null);
 	const layout = createMemo(
 		() => measuresLayout(query().measures.length, query().layout).layout,
@@ -716,12 +719,14 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 									}}
 									xAxis={xAxis()}
 									scale={yScale()}
+									points={points()}
 									layout={layout()}
 									iteration={query().iteration}
 									reportHref={(uuid) => reportPath(slug(), uuid)}
 									github={github}
 									reserve={reserve()}
 									alerts={alerts}
+									changepoints={changepoints}
 								/>
 							);
 						}}

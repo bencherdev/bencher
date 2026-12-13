@@ -102,9 +102,12 @@ export const readout = (
 	let count = 0;
 	for (const lineIndex of lines) {
 		const line = data.lines[lineIndex];
+		// A median view's alert under the cursor reads its report's point behind the line.
 		const point =
 			line &&
-			(lineIndex === focus && cursor.line === focus && line.y[index] != null
+			(lineIndex === focus &&
+			cursor.line === focus &&
+			(line.y[index] != null || line.alerts.includes(index))
 				? index
 				: shownPoint(line, start, end));
 		if (!line || point === undefined) {
@@ -118,7 +121,7 @@ export const readout = (
 		const row: ReadoutRow = {
 			line: lineIndex,
 			point,
-			value: formatMeasure(line.y[point] ?? 0, units),
+			value: formatMeasure(valueAt(line, point) ?? 0, units),
 			report: data.report[point] ?? 0,
 			focused: lineIndex === focus,
 		};
@@ -153,6 +156,10 @@ export const readout = (
 		more: count - rows.length,
 	};
 };
+
+/** The line's value at a point, or in a median view its report's value behind the line. */
+const valueAt = (line: PlotLine, point: number) =>
+	line.y[point] ?? line.faint?.[point];
 
 /** The last point among those that share the x that the line runs through. */
 const shownPoint = (
@@ -203,7 +210,7 @@ const guardAt = (line: PlotLine, point: number): Guard | undefined => {
 };
 
 const deltaAt = (line: PlotLine, point: number): Delta | null => {
-	const value = line.y[point];
+	const value = valueAt(line, point);
 	const baseline = line.baseline?.[point];
 	const guard = guardAt(line, point);
 	return value == null || baseline == null || !guard

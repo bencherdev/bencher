@@ -44,6 +44,7 @@ describe("exploreSearchFromClassic", () => {
 			metrics: [],
 			xAxis: "version",
 			yScale: "log",
+			points: "reports",
 			window: { start: 1_757_000_000_000, end: 1_757_800_000_000 },
 			layout: "dual",
 			hide: [],

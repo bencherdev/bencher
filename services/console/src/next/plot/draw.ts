@@ -118,6 +118,39 @@ export const drawAlert = (
 	ctx.restore();
 };
 
+/** A changepoint's glyph: a diamond ringed in the plot's ground, with a step through it. */
+export const drawStep = (
+	ctx: CanvasRenderingContext2D,
+	{ x, y }: Point,
+	radius: number,
+	palette: Palette,
+	muted: boolean,
+): void => {
+	ctx.save();
+	ctx.beginPath();
+	ctx.moveTo(x, y - radius);
+	ctx.lineTo(x + radius, y);
+	ctx.lineTo(x, y + radius);
+	ctx.lineTo(x - radius, y);
+	ctx.closePath();
+	ctx.fillStyle = muted ? palette.muted : palette.step;
+	ctx.fill();
+	ctx.lineWidth = (MARK_STROKE * radius) / 7;
+	ctx.strokeStyle = palette.plot;
+	ctx.stroke();
+	const run = radius * 0.4;
+	const rise = radius * 0.2;
+	ctx.beginPath();
+	ctx.moveTo(x - run, y + rise);
+	ctx.lineTo(x, y + rise);
+	ctx.lineTo(x, y - rise);
+	ctx.lineTo(x + run, y - rise);
+	ctx.lineCap = "round";
+	ctx.lineJoin = "round";
+	ctx.stroke();
+	ctx.restore();
+};
+
 /** A point's mark in its line's shape; a hollow one is filled with the plot's ground. */
 export const drawMark = (
 	ctx: CanvasRenderingContext2D,

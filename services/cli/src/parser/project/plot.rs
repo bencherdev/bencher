@@ -97,6 +97,10 @@ pub struct CliPlotCreate {
     #[clap(long, default_value = "auto")]
     pub y_axis: CliYAxis,
 
+    /// What the plot draws of each line.
+    #[clap(long, default_value = "reports")]
+    pub points: CliPlotPoints,
+
     /// The window of time for the plot, in seconds.
     /// Metrics outside of this window will be omitted.
     #[clap(long, value_name = "SECONDS")]
@@ -155,6 +159,16 @@ pub enum CliYAxis {
     Log,
 }
 
+/// What a plot draws of each line
+#[derive(ValueEnum, Debug, Clone)]
+#[clap(rename_all = "snake_case")]
+pub enum CliPlotPoints {
+    /// Each report's point
+    Reports,
+    /// The median of each version's points
+    Median,
+}
+
 #[derive(Parser, Debug)]
 pub struct CliPlotView {
     /// Project slug or UUID
@@ -209,6 +223,10 @@ pub struct CliPlotUpdate {
     /// The y-axis scale to use for the plot.
     #[clap(long)]
     pub y_axis: Option<CliYAxis>,
+
+    /// What the plot draws of each line.
+    #[clap(long)]
+    pub points: Option<CliPlotPoints>,
 
     /// The window of time for the plot, in seconds.
     /// Metrics outside of this window will be omitted.

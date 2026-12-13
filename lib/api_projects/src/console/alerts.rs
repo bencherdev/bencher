@@ -63,6 +63,8 @@ use dropshot::{HttpError, Path, Query, RequestContext, TypedBody, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+#[cfg(feature = "plus")]
+use super::report::history_changepoint_rows;
 use super::{
     AlertRow, BenchmarkRow, Check, Limits, MeasureRow, ModelRow, PointReport, Tables, VariantRow,
     alert_json, before, last_whole_second,
@@ -751,6 +753,22 @@ impl Page {
             .collect::<Vec<_>>();
         let rows = windows_history_rows(conn, &reads)?;
         let counterparts = history_counterparts(conn, &self.lines, &rows)?;
+        #[cfg(feature = "plus")]
+        let changepoint_rows = history_changepoint_rows(
+            conn,
+            &self
+                .groups
+                .iter()
+                .zip(&windows)
+                .map(|(group, (window_reports, _))| {
+                    (
+                        (group.report.head_id, group.report.testbed_id),
+                        window_reports.as_slice(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            &self.lines,
+        )?;
         let mut rows_by_line: HashMap<LineKey, Vec<HistoryRow>> = HashMap::new();
         for row in rows {
             rows_by_line
@@ -777,10 +795,16 @@ impl Page {
                     .filter(|(report_id, ..)| in_window.contains(report_id))
                     .cloned()
                     .collect();
+                let history = History::new(&window_reports, lines, group_rows, &counterparts);
+                #[cfg(feature = "plus")]
+                let history = history.with_changepoints(
+                    lines,
+                    (group.report.head_id, group.report.testbed_id),
+                    &changepoint_rows,
+                );
                 GroupHistory {
                     window,
-                    thinned: History::new(&window_reports, lines, group_rows, &counterparts)
-                        .thin(group.report.id, points),
+                    thinned: history.thin(group.report.id, points),
                 }
             })
             .collect())
@@ -993,13 +1017,21 @@ fn alerts_json(
                 *report = shared.get(*report as usize).copied().unwrap_or(*report);
             }
             let mut series = thinned.series.into_iter();
+            #[cfg(feature = "plus")]
+            let mut changepoints = thinned.changepoints.into_iter();
             let alerts = modified
                 .into_iter()
                 .filter_map(|modified| {
                     let line = lines.next()?;
                     let history = series.next().unwrap_or_default();
                     Some(JsonConsoleAlertLine {
-                        line: line_json(&mut tables, line, history),
+                        line: line_json(
+                            &mut tables,
+                            line,
+                            history,
+                            #[cfg(feature = "plus")]
+                            changepoints.next().unwrap_or_default(),
+                        ),
                         modified: modified.into(),
                     })
                 })

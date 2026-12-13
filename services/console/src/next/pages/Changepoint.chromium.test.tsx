@@ -10,7 +10,7 @@ import { type QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { Suspense } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, expect, test } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import {
 	ChangepointStatus,
 	type JsonConsoleChangepointDetail,
@@ -28,6 +28,7 @@ import {
 	rowOf,
 } from "../changepoints/testing";
 import { PROJECTS_PATH } from "../paths";
+import { canvasOf, colorCenter, rowsOf, tokenRgb } from "../plot/pixels";
 import { ProjectContext } from "../project";
 import { consoleProjectQuery } from "../queries";
 import { bootstrapOf } from "../settings/testing";
@@ -357,4 +358,77 @@ test("a changepoint that does not exist is not found", async () => {
 	await expect
 		.element(page.getByRole("heading", { level: 1 }))
 		.toHaveTextContent("Changepoint not found");
+});
+
+/** The page with its own changepoint marked on its line, at version 3, the plot's middle report. */
+const ownGlyph = (): JsonConsoleChangepointDetail => {
+	const detail = detailOf(1);
+	return {
+		...detail,
+		perf: {
+			...detail.perf,
+			lines: detail.perf.lines.map((line) => ({
+				...line,
+				changepoints: [
+					{
+						uuid: CHANGEPOINT,
+						version: 3,
+						mean_before: 18_000,
+						mean_after: 19_800,
+						status: ChangepointStatus.Active,
+					},
+				],
+			})),
+		},
+	};
+};
+
+/** The plot area's canvas and box, and the middle of its glyph in the step color, if one is drawn. */
+const plotGlyph = async () => {
+	const area = page.getByRole("group", { name: /lines?,/ });
+	await expect.element(area).toBeVisible();
+	const over = area.element() as HTMLElement;
+	const canvas = canvasOf(over);
+	const box = over.getBoundingClientRect();
+	return {
+		canvas,
+		box,
+		glyph: colorCenter(canvas, box, tokenRgb("--color-text-purple")),
+	};
+};
+
+// Kills the page's own glyph linked to the page it is on, and a glyph or a
+// pinned readout that keeps the status the page loaded with after a Dismiss.
+test("a changepoint's own glyph links nowhere, and its glyph and readout follow a Dismiss", async () => {
+	const { api } = fakeApi(ownGlyph);
+	mount(api);
+
+	await expect.poll(async () => (await plotGlyph()).glyph).toBeDefined();
+	const { canvas, box, glyph } = await plotGlyph();
+	const area = page.getByRole("group", { name: /^1 line,/ });
+	(area.element() as HTMLElement).focus();
+	await userEvent.keyboard("{Home}{ArrowRight}{ArrowRight}");
+	const readout = page.getByRole("figure").getByRole("status");
+	await expect.element(readout).toHaveTextContent("v3");
+	await expect.element(readout).toHaveTextContent("Active");
+	expect(
+		readout.getByRole("link", { name: /^Changepoint: / }).elements(),
+	).toEqual([]);
+	// Right of the step mark, inside the glyph.
+	const mutedRows = () =>
+		rowsOf(
+			canvas,
+			(glyph?.x ?? 0) + 5,
+			box.top,
+			box.bottom,
+			tokenRgb("--color-text-muted"),
+		).length;
+	expect(mutedRows()).toBe(0);
+
+	await page
+		.getByRole("button", { name: `Dismiss the changepoint on ${NAME}` })
+		.click();
+	await expect.poll(mutedRows).toBeGreaterThan(0);
+	expect((await plotGlyph()).glyph).toBeUndefined();
+	await expect.element(readout).toHaveTextContent("Dismissed");
 });

@@ -7,7 +7,7 @@ import { render } from "solid-js/web";
 import { afterEach, expect, test } from "vitest";
 import { commands, page } from "vitest/browser";
 import { drawnDuring, middle, rowsOf, tokenRgb, xLabels } from "../plot/pixels";
-import type { JsonConsolePlot } from "../../types/bencher";
+import { type JsonConsolePlot, PlotPoints } from "../../types/bencher";
 import { testTile } from "./testing";
 import Tile, { drawingOf } from "./Tile";
 
@@ -224,6 +224,27 @@ test("a tile's pinned readout on an alert links to it and dismisses it", async (
 		.click();
 	expect(changes).toEqual([["alert-1", "dismissed"]]);
 	await expect.element(flagged).not.toBeInTheDocument();
+});
+
+// Kills a tile that draws a Median pin's lines report by report.
+test("a tile draws a Median pin's lines as each version's median", async () => {
+	await page.viewport(1280, 900);
+	const tile = testTile({ lines: 1 });
+	tile.plot.points = PlotPoints.Median;
+	// Three reports on version 1, at 10, 11, and 12 ns, then two on version 2.
+	tile.perf.reports = [1, 1, 1, 2, 2].map((version, index) => ({
+		uuid: `report-${index}`,
+		version,
+	}));
+	const root = document.createElement("div");
+	root.style.width = "560px";
+	document.body.append(root);
+	dispose = render(() => <Tile title="Pin 1" tile={tile} openHref="#" />, root);
+	const plot = page.getByRole("group", { name: /^1 line/ });
+	await expect.element(plot).toBeVisible();
+	const box = plot.element().getBoundingClientRect();
+	await plot.hover({ position: { x: 2, y: box.height / 2 } });
+	await expect.element(page.getByRole("status")).toHaveTextContent("11.00 ns");
 });
 
 // Kills a tile whose pinned readout offers no link to the report its point came from.

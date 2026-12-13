@@ -465,7 +465,7 @@ async fn console_plots_pages_hold_their_plots_and_order_every_plot() {
 }
 
 // Kills: a plot's saved fields or lines taken from another plot on the page, and
-// saved fields the page leaves out.
+// saved fields the page leaves out, its Points among them.
 #[tokio::test]
 async fn console_plots_draw_each_plot_as_saved() {
     let server = TestServer::new_at(at(NOW)).await;
@@ -480,6 +480,7 @@ async fn console_plots_draw_each_plot_as_saved() {
         28,
         serde_json::json!({
             "y_axis": "log",
+            "points": "median",
             "layout": "stacked",
             "metrics": ["value"],
             "hidden": ["hiddenkey"],
@@ -509,6 +510,10 @@ async fn console_plots_draw_each_plot_as_saved() {
             serde_json::to_value(saved).expect("a plot"),
         );
     }
+    assert_eq!(
+        serde_json::to_value(&beta_tile.plot).expect("a plot")["points"],
+        serde_json::json!("median")
+    );
     let names = |perf: &JsonConsolePerf| {
         perf.benchmarks
             .iter()

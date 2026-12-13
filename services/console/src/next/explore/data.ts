@@ -4,6 +4,7 @@ import {
 	type JsonConsolePerf,
 	ModelTest,
 } from "../../types/bencher";
+import { plotChangepoints } from "../plot/changepoints";
 import type { PlotData, PlotLine } from "../plot/types";
 import { lineKey } from "../query/line";
 
@@ -56,6 +57,9 @@ export const plotData = (perf: JsonConsolePerf): PlotData => ({
 					uuid,
 					status,
 				})),
+				...(line.changepoints && {
+					changepoints: plotChangepoints(line.changepoints),
+				}),
 			},
 		];
 	}),

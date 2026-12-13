@@ -428,6 +428,7 @@ diesel::table! {
         upper_boundary -> Bool,
         x_axis -> Integer,
         y_axis -> Integer,
+        points -> Integer,
         layout -> Nullable<Integer>,
         window -> BigInt,
         parameters -> Nullable<Jsonb>,

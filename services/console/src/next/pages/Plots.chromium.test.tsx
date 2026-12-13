@@ -9,6 +9,7 @@ import { render } from "solid-js/web";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import {
+	ChangepointStatus,
 	GitHubLinkStatus,
 	type JsonConsolePlot,
 	type JsonConsolePlots,
@@ -18,7 +19,15 @@ import { type Api, ApiError, type Method } from "../api";
 import { budget } from "../budget";
 import { createQueryClient } from "../cache";
 import { PROJECTS_PATH } from "../paths";
-import { drawnDuring, middle, rowsOf, tokenRgb, xLabels } from "../plot/pixels";
+import {
+	canvasOf,
+	colorCenter,
+	drawnDuring,
+	middle,
+	rowsOf,
+	tokenRgb,
+	xLabels,
+} from "../plot/pixels";
 import { placed } from "../plots/order";
 import { testTile } from "../plots/testing";
 import { ProjectContext } from "../project";
@@ -782,6 +791,68 @@ test("a tile's pinned readout links to its point's report", async () => {
 	await expect
 		.element(figure("Pin 1").getByRole("status").getByRole("link"))
 		.toHaveAttribute("href", `${PROJECTS_PATH}/hashbrown/reports/report-4`);
+});
+
+// Kills a Plots page whose tiles mark a changepoint with no way to its page.
+test("a tile's glyph pins a readout that opens its changepoint's page", async () => {
+	const { api: plain } = plotsApi(1);
+	// Each tile's first line steps at version 3, its middle report.
+	const api: Api = {
+		...plain,
+		get: async <T,>(path: string, signal?: AbortSignal) => {
+			const read = await plain.get<JsonConsolePlots>(path, signal);
+			const data = read.data.plots && {
+				...read.data,
+				plots: read.data.plots.map((tile) => ({
+					...tile,
+					perf: {
+						...tile.perf,
+						lines: tile.perf.lines.map((line, index) =>
+							index === 0
+								? {
+										...line,
+										changepoints: [
+											{
+												uuid: "changepoint-1",
+												version: 3,
+												mean_before: 11,
+												mean_after: 12,
+												status: ChangepointStatus.Active,
+											},
+										],
+									}
+								: line,
+						),
+					},
+				})),
+			};
+			return { ...read, data: (data ?? read.data) as T };
+		},
+	};
+	mount(api, newClient(api, 1));
+	const plot = figure("Pin 1").getByRole("group", { name: /lines?,/ });
+	await expect.element(plot).toBeVisible();
+	const over = plot.element() as HTMLElement;
+	const box = over.getBoundingClientRect();
+	const glyph = () =>
+		colorCenter(canvasOf(over), box, tokenRgb("--color-text-purple"));
+	await expect.poll(glyph).toBeDefined();
+	await plot.click({
+		position: {
+			x: (glyph()?.x ?? 0) - box.left,
+			y: (glyph()?.y ?? 0) - box.top,
+		},
+	});
+	await expect
+		.element(
+			figure("Pin 1")
+				.getByRole("status")
+				.getByRole("link", { name: /^Changepoint: / }),
+		)
+		.toHaveAttribute(
+			"href",
+			`${PROJECTS_PATH}/hashbrown/alerts/changepoints/changepoint-1`,
+		);
 });
 
 // Kills a zoom kept for a tile's answer that a page window then brings back,

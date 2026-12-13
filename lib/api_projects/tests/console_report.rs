@@ -11,6 +11,8 @@
 //! thresholds compute real boundaries and alerts from a known history.
 
 use bencher_api_tests::TestServer;
+#[cfg(feature = "plus")]
+use bencher_json::{ChangepointUuid, ParameterSet, project::changepoint::ChangepointStatus};
 use bencher_json::{
     DateTime, DateTimeMillis, JsonReport, MAX_PARAMETER_KEYS, MeasureUuid, ModelTest, ProjectSlug,
     ProjectUuid, ReportUuid, VersionUuid,
@@ -23,6 +25,8 @@ use bencher_json::{
         report::{Adapter, Iteration},
     },
 };
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::threshold::changepoint::ChangepointState;
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
@@ -2583,4 +2587,229 @@ async fn console_report_thinning_defaults_to_64_points() {
         .await;
         assert_eq!(status, expected, "points={points}: {text}");
     }
+}
+
+/// The version of each of `report`'s project's reports, as its ID and number, in the order they
+/// started.
+#[cfg(feature = "plus")]
+fn report_versions(server: &TestServer, report: &JsonReport) -> Vec<(i32, VersionNumber)> {
+    let mut conn = server.db_conn();
+    let project_id = schema::report::table
+        .filter(schema::report::uuid.eq(report.uuid))
+        .select(schema::report::project_id)
+        .first::<i32>(&mut conn)
+        .expect("Failed to read the project");
+    schema::report::table
+        .inner_join(schema::version::table)
+        .filter(schema::report::project_id.eq(project_id))
+        .order(schema::report::start_time)
+        .select((schema::version::id, schema::version::number))
+        .load::<(i32, i32)>(&mut conn)
+        .expect("Failed to read the versions")
+        .into_iter()
+        .map(|(id, number)| {
+            (
+                id,
+                VersionNumber(u32::try_from(number).expect("a version number")),
+            )
+        })
+        .collect()
+}
+
+/// Insert a changepoint on `report`'s head and testbed, on the `alpha` variant with these
+/// parameters and its latency, at the version with this ID.
+#[cfg(feature = "plus")]
+fn insert_changepoint(
+    server: &TestServer,
+    report: &JsonReport,
+    parameters: &str,
+    version_id: i32,
+    state: ChangepointState,
+) -> ChangepointUuid {
+    let mut conn = server.db_conn();
+    let (project_id, head_id, testbed_id) = schema::report::table
+        .filter(schema::report::uuid.eq(report.uuid))
+        .select((
+            schema::report::project_id,
+            schema::report::head_id,
+            schema::report::testbed_id,
+        ))
+        .first::<(i32, i32, i32)>(&mut conn)
+        .expect("Failed to read the report");
+    let benchmark_id = schema::benchmark::table
+        .filter(schema::benchmark::project_id.eq(project_id))
+        .filter(schema::benchmark::name.eq("alpha"))
+        .select(schema::benchmark::id)
+        .first::<i32>(&mut conn)
+        .expect("Failed to read the benchmark");
+    let variant_id = schema::variant::table
+        .filter(schema::variant::benchmark_id.eq(benchmark_id))
+        .select((schema::variant::id, schema::variant::parameters))
+        .load::<(i32, ParameterSet)>(&mut conn)
+        .expect("Failed to read the variants")
+        .into_iter()
+        .find_map(|(id, set)| (set.to_string() == parameters).then_some(id))
+        .expect("a variant with the parameters");
+    let measure_id = schema::measure::table
+        .filter(schema::measure::project_id.eq(project_id))
+        .filter(schema::measure::slug.eq("latency"))
+        .select(schema::measure::id)
+        .first::<i32>(&mut conn)
+        .expect("Failed to read the measure");
+    let (threshold_id, model_id) = schema::threshold::table
+        .filter(schema::threshold::testbed_id.eq(testbed_id))
+        .filter(schema::threshold::measure_id.eq(measure_id))
+        .select((schema::threshold::id, schema::threshold::model_id))
+        .first::<(i32, Option<i32>)>(&mut conn)
+        .expect("Failed to read the threshold");
+    let uuid = ChangepointUuid::new();
+    diesel::insert_into(schema::changepoint::table)
+        .values((
+            schema::changepoint::uuid.eq(uuid),
+            schema::changepoint::project_id.eq(project_id),
+            schema::changepoint::head_id.eq(head_id),
+            schema::changepoint::testbed_id.eq(testbed_id),
+            schema::changepoint::spec_id.eq(None::<i32>),
+            schema::changepoint::benchmark_id.eq(benchmark_id),
+            schema::changepoint::variant_id.eq(variant_id),
+            schema::changepoint::measure_id.eq(measure_id),
+            schema::changepoint::metric.eq("value"),
+            schema::changepoint::version_id.eq(version_id),
+            schema::changepoint::threshold_id.eq(threshold_id),
+            // The read draws no model, so the threshold's own stands in for a changepoint model.
+            schema::changepoint::model_id.eq(model_id.expect("a model")),
+            schema::changepoint::mean_before.eq(150.0),
+            schema::changepoint::mean_after.eq(250.0),
+            schema::changepoint::stddev_before.eq(1.0),
+            schema::changepoint::stddev_after.eq(1.0),
+            schema::changepoint::pvalue.eq(0.000_1),
+            schema::changepoint::tstatistic.eq(Some(-5.0)),
+            schema::changepoint::degrees_of_freedom.eq(10),
+            schema::changepoint::status.eq(state),
+            schema::changepoint::created.eq(at(NOW)),
+            schema::changepoint::modified.eq(at(NOW)),
+        ))
+        .execute(&mut conn)
+        .expect("Failed to insert a changepoint");
+    uuid
+}
+
+// Kills: a row's history that leaves off its line's active or dismissed changepoints, marks a
+// silenced or withdrawn one or one on a version the line has no point at, puts them out of
+// version order, thins away the point a changepoint's glyph sits on, or keeps every point of a
+// line with a changepoint.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_report_rows_mark_their_changepoints_and_keep_their_points() {
+    const SIZE_10: &str = r#"{"size":10}"#;
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "changepoints").await;
+    // Thinning to four points leaves out the first and the fifth day: as in the thinning test,
+    // but the fifth day's 230 is neither an extreme of its bucket nor alerting.
+    let subject = alpha_days(
+        &server,
+        &fixture,
+        &[200.0, 150.0, 210.0, 300.0, 230.0, 140.0, 205.0],
+        &[0, 6],
+    )
+    .await;
+    let versions = report_versions(&server, &subject);
+    let dismissed = insert_changepoint(
+        &server,
+        &subject,
+        SIZE_10,
+        versions[3].0,
+        ChangepointState::Dismissed,
+    );
+    let active = insert_changepoint(
+        &server,
+        &subject,
+        SIZE_10,
+        versions[0].0,
+        ChangepointState::Active,
+    );
+    insert_changepoint(
+        &server,
+        &subject,
+        SIZE_10,
+        versions[4].0,
+        ChangepointState::Silenced,
+    );
+    insert_changepoint(
+        &server,
+        &subject,
+        SIZE_10,
+        versions[5].0,
+        ChangepointState::Withdrawn,
+    );
+    // The small line has no point on the fourth day.
+    insert_changepoint(
+        &server,
+        &subject,
+        r#"{"size":2}"#,
+        versions[3].0,
+        ChangepointState::Active,
+    );
+
+    let thin = console_report(
+        &server,
+        &fixture,
+        &subject,
+        &format!("{SINCE_NOVEMBER}&points=4"),
+    )
+    .await;
+
+    let marked = |line: &JsonConsoleReportLine| {
+        line.changepoints
+            .iter()
+            .map(|changepoint| {
+                (
+                    changepoint.uuid,
+                    changepoint.version,
+                    changepoint.mean_before,
+                    changepoint.mean_after,
+                    changepoint.status,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let ten = line(&thin, ALPHA_10_LATENCY);
+    assert_eq!(
+        marked(ten),
+        vec![
+            (
+                active,
+                versions[0].1,
+                150.0,
+                250.0,
+                ChangepointStatus::Active
+            ),
+            (
+                dismissed,
+                versions[3].1,
+                150.0,
+                250.0,
+                ChangepointStatus::Dismissed
+            ),
+        ]
+    );
+    assert_eq!(thin.points.x.len(), 6, "no line keeps the fifth day");
+    assert_eq!(ten.history.index, Some(vec![0, 1, 2, 3, 4, 5]));
+    assert_eq!(
+        ten.history.y,
+        vec![
+            Some(200.0),
+            Some(150.0),
+            Some(210.0),
+            Some(300.0),
+            Some(140.0),
+            Some(205.0)
+        ],
+        "the first day holds a changepoint's glyph, and the fifth holds none"
+    );
+    assert!(
+        line(&thin, r#"alpha {"size":2} Latency value"#)
+            .changepoints
+            .is_empty()
+    );
 }

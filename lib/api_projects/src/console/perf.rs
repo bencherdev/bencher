@@ -5,8 +5,6 @@ use std::{
 };
 
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
-#[cfg(feature = "plus")]
-use bencher_json::SpecUuid;
 use bencher_json::{
     BenchmarkUuid, BranchName, BranchSlug, BranchUuid, DateTime, GitHash, HeadUuid, JsonPerfQuery,
     MeasureUuid, MetricName, ParameterSet, ProjectResourceId, ReportBenchmarkUuid, ReportUuid,
@@ -21,6 +19,10 @@ use bencher_json::{
         report::Iteration,
     },
 };
+#[cfg(feature = "plus")]
+use bencher_json::{ChangepointUuid, SpecUuid, project::console::JsonConsoleLineChangepoint};
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::threshold::changepoint::ChangepointState;
 use bencher_schema::{
     actor_conn,
     context::{ApiContext, DbConnection},
@@ -48,6 +50,8 @@ use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+#[cfg(feature = "plus")]
+use super::LineSteps;
 use super::{
     AlertRow, BenchmarkRow, Counterparts, Limits, MeasureRow, ModelRow, PointReport, PointsBuilder,
     ReportOrder, SeriesBuilder, Tables, VariantRow, alert_json, before, clamp_start, fill_titles,
@@ -230,6 +234,10 @@ pub(super) fn draw(
     let counterparts = Counterparts::read(conn, checked_thresholds(&rows))
         .map_err(resource_not_found_err!(Threshold, project))?;
     let plot = Plot::new(&boxes, read_series, &names, rows, &counterparts);
+    #[cfg(feature = "plus")]
+    let plot = plot
+        .with_changepoints(conn, &boxes)
+        .map_err(resource_not_found_err!(Changepoint, project))?;
     let models =
         plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
     let mut json = plot.into_json(&boxes, &models, window, total);
@@ -290,6 +298,10 @@ pub(super) fn draw_line(
     let plot = Plot::following(&boxes, &series, &names, rows, &counterparts, |_, lines| {
         vec![Some(followed); lines]
     });
+    #[cfg(feature = "plus")]
+    let plot = plot
+        .with_changepoints(conn, &boxes)
+        .map_err(resource_not_found_err!(Changepoint, project))?;
     let models =
         plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
     let mut json = plot.into_json(&boxes, &models, window, 1);
@@ -339,7 +351,9 @@ pub(super) fn draw_spec_line(
         .map_err(resource_not_found_err!(Metric, project))?;
     let counterparts = Counterparts::read(conn, checked_thresholds(&rows))
         .map_err(resource_not_found_err!(Threshold, project))?;
-    let plot = Plot::new(&boxes, &series, &names, rows, &counterparts);
+    let plot = Plot::new(&boxes, &series, &names, rows, &counterparts)
+        .with_changepoints(conn, &boxes)
+        .map_err(resource_not_found_err!(Changepoint, project))?;
     let models =
         plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
     let mut json = plot.into_json(&boxes, &models, window, 1);
@@ -820,6 +834,20 @@ type PlotRowTuple = (
     Option<AlertRow>,
 );
 
+/// A changepoint's line, then what a plot marks of it.
+#[cfg(feature = "plus")]
+type ChangepointRow = (
+    (
+        HeadId,
+        TestbedId,
+        Option<SpecId>,
+        VariantId,
+        MeasureId,
+        MetricName,
+    ),
+    (ChangepointUuid, VersionNumber, f64, f64, ChangepointState),
+);
+
 /// One metric of a read series, once per head it is under and per threshold
 /// that checked it.
 #[derive(Clone)]
@@ -1133,6 +1161,9 @@ struct Plot {
     checks: Vec<Option<PointCheck>>,
     points: super::Points,
     series: Vec<SeriesBuilder>,
+    /// Each line's changepoints, once read.
+    #[cfg(feature = "plus")]
+    changepoints: Vec<Vec<JsonConsoleLineChangepoint>>,
 }
 
 impl Plot {
@@ -1210,11 +1241,80 @@ impl Plot {
             checks,
             points,
             series,
+            #[cfg(feature = "plus")]
+            changepoints: Vec::new(),
         }
     }
 
     fn model_ids(&self) -> Vec<ModelId> {
         unique(self.checks.iter().flatten().map(|check| check.model_id))
+    }
+
+    /// The plot with each line's active and dismissed changepoints on a version it has a point
+    /// at, in version order. A line read under a spec takes the changepoints read under it, and
+    /// one read under every spec takes each spec's, as its points are.
+    #[cfg(feature = "plus")]
+    fn with_changepoints(
+        self,
+        conn: &mut DbConnection,
+        boxes: &Boxes,
+    ) -> diesel::QueryResult<Self> {
+        let versions = self.points.versions();
+        let numbers = versions.iter().flatten().map(|version| version.0);
+        let (Some(first), Some(last)) = (numbers.clone().min(), numbers.max()) else {
+            return Ok(self);
+        };
+        let rows = changepoint_rows(
+            conn,
+            boxes,
+            &self.lines,
+            (VersionNumber(first), VersionNumber(last)),
+        )?;
+        let changepoints = self
+            .lines
+            .iter()
+            .zip(&self.series)
+            .map(|((series, metric), builder)| {
+                let (Some(head_id), Some(testbed), Some(variant), Some(measure)) = (
+                    boxes.head_id(*series),
+                    boxes.testbed(*series),
+                    boxes.variant(*series),
+                    boxes.measure(*series),
+                ) else {
+                    return Vec::new();
+                };
+                let read = rows
+                    .iter()
+                    .filter(
+                        |(
+                            (row_head, row_testbed, row_spec, row_variant, row_measure, row_metric),
+                            _,
+                        )| {
+                            *row_head == head_id
+                                && *row_testbed == testbed.testbed.0
+                                && testbed.spec_id.is_none_or(|spec| *row_spec == Some(spec))
+                                && *row_variant == variant.0
+                                && *row_measure == measure.0
+                                && row_metric == metric
+                        },
+                    )
+                    .filter_map(|(_, (uuid, version, mean_before, mean_after, state))| {
+                        Some(JsonConsoleLineChangepoint {
+                            uuid: *uuid,
+                            version: *version,
+                            mean_before: *mean_before,
+                            mean_after: *mean_after,
+                            status: state.status()?,
+                        })
+                    })
+                    .collect();
+                LineSteps::new(&builder.y, &versions, read).changepoints
+            })
+            .collect();
+        Ok(Self {
+            changepoints,
+            ..self
+        })
     }
 
     fn into_json(
@@ -1229,7 +1329,11 @@ impl Plot {
             checks,
             points,
             series,
+            #[cfg(feature = "plus")]
+            changepoints,
         } = self;
+        #[cfg(feature = "plus")]
+        let mut changepoints = changepoints.into_iter();
         let mut tables = Tables::default();
         let mut branches = Vec::new();
         let mut branch_index = HashMap::new();
@@ -1240,6 +1344,9 @@ impl Plot {
             .zip(checks)
             .zip(series)
             .filter_map(|(((line, metric), check), series)| {
+                // Taken first, so a line left out below leaves its changepoints with it.
+                #[cfg(feature = "plus")]
+                let changepoints = changepoints.next().unwrap_or_default();
                 let branch_head = boxes.branches.get(line.branch)?;
                 let testbed_spec = boxes.testbed(line)?;
                 let (benchmark, _) = boxes.benchmarks.get(line.benchmark)?;
@@ -1285,6 +1392,8 @@ impl Plot {
                     metric,
                     model,
                     series: series.build(),
+                    #[cfg(feature = "plus")]
+                    changepoints,
                 })
             })
             .collect();
@@ -1309,4 +1418,57 @@ impl Plot {
             models,
         }
     }
+}
+
+/// The active and dismissed changepoints on the lines' heads, testbeds, variants, and measures,
+/// on a version from `first` to `last`, in version order.
+#[cfg(feature = "plus")]
+fn changepoint_rows(
+    conn: &mut DbConnection,
+    boxes: &Boxes,
+    lines: &[(Series, MetricName)],
+    (first, last): (VersionNumber, VersionNumber),
+) -> diesel::QueryResult<Vec<ChangepointRow>> {
+    let series = || lines.iter().map(|(series, _)| *series);
+    schema::changepoint::table
+        .inner_join(
+            schema::version::table.on(schema::version::id.eq(schema::changepoint::version_id)),
+        )
+        .filter(
+            schema::changepoint::head_id
+                .eq_any(unique(series().filter_map(|series| boxes.head_id(series)))),
+        )
+        .filter(schema::changepoint::testbed_id.eq_any(unique(
+            series().filter_map(|series| boxes.testbed(series).map(|testbed| testbed.testbed.0)),
+        )))
+        .filter(schema::changepoint::variant_id.eq_any(unique(
+            series().filter_map(|series| boxes.variant(series).map(|variant| variant.0)),
+        )))
+        .filter(schema::changepoint::measure_id.eq_any(unique(
+            series().filter_map(|series| boxes.measure(series).map(|measure| measure.0)),
+        )))
+        .filter(
+            schema::changepoint::status
+                .eq_any([ChangepointState::Active, ChangepointState::Dismissed]),
+        )
+        .filter(schema::version::number.between(first, last))
+        .order((schema::version::number, schema::changepoint::id))
+        .select((
+            (
+                schema::changepoint::head_id,
+                schema::changepoint::testbed_id,
+                schema::changepoint::spec_id,
+                schema::changepoint::variant_id,
+                schema::changepoint::measure_id,
+                schema::changepoint::metric,
+            ),
+            (
+                schema::changepoint::uuid,
+                schema::version::number,
+                schema::changepoint::mean_before,
+                schema::changepoint::mean_after,
+                schema::changepoint::status,
+            ),
+        ))
+        .load::<ChangepointRow>(conn)
 }

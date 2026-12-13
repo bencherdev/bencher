@@ -36,6 +36,7 @@ import { Down, Plus, Reorder, Up } from "../plots/glyphs";
 import { type Move, moveIndex, placed } from "../plots/order";
 import { PLOTS_LIMIT, countPins } from "../plots/pins";
 import { type PageWindow, plotsQuery, screenTiles } from "../plots/queries";
+import { changepointLinks } from "../changepoints/links";
 import Tile, { listed } from "../plots/Tile";
 import { useProject } from "../project";
 import { consoleGitHub } from "../github";
@@ -401,6 +402,7 @@ const Plots = () => {
 	const total = () => shown().length;
 	const canEdit = () => permissions()?.edit === true;
 	const alerts = useAlertChange().readout(canEdit);
+	const changepoints = changepointLinks(slug);
 	const canCreate = () => permissions()?.create === true;
 
 	return (
@@ -637,6 +639,7 @@ const Plots = () => {
 										}
 										openHref={openHref(tile(), uuid)}
 										alerts={alerts}
+										changepoints={changepoints}
 										reportHref={(report) => reportPath(slug(), report)}
 										github={github}
 										onOpen={() => seed(tile())}

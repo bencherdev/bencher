@@ -6,6 +6,8 @@ use std::{
     time::Duration,
 };
 
+#[cfg(feature = "plus")]
+use bencher_json::project::console::JsonConsoleLineChangepoint;
 use bencher_json::{
     AlertUuid, BenchmarkName, BenchmarkSlug, Boundary, MeasureSlug, MeasureUuid, MetricName,
     ParameterFilter, ParameterSet, ResourceName, SampleSize, VariantUuid, Window,
@@ -173,6 +175,73 @@ impl PointsBuilder {
             json,
             reports: table,
             index,
+        }
+    }
+}
+
+#[cfg(feature = "plus")]
+impl Points {
+    /// Each point's version, read once for every line that marks its changepoints.
+    fn versions(&self) -> Vec<Option<VersionNumber>> {
+        self.json
+            .report
+            .iter()
+            .map(|report| {
+                self.reports
+                    .get(*report as usize)
+                    .map(|report| report.version)
+            })
+            .collect()
+    }
+}
+
+/// A line's changepoints on a version it has a value at, in version order, and the points it has
+/// a value at on their versions, which hold their glyphs.
+#[cfg(feature = "plus")]
+#[derive(Default)]
+struct LineSteps {
+    changepoints: Vec<JsonConsoleLineChangepoint>,
+    points: BTreeSet<usize>,
+}
+
+#[cfg(feature = "plus")]
+impl LineSteps {
+    /// The steps of a line with the values `y` at points on `versions`, among the `changepoints`
+    /// read on its line, in version order.
+    fn new(
+        y: &[Option<f64>],
+        versions: &[Option<VersionNumber>],
+        changepoints: Vec<JsonConsoleLineChangepoint>,
+    ) -> Self {
+        if changepoints.is_empty() {
+            return Self::default();
+        }
+        let read = changepoints
+            .iter()
+            .map(|changepoint| changepoint.version)
+            .collect::<HashSet<_>>();
+        let mut drawn = HashSet::new();
+        let mut points = BTreeSet::new();
+        let marked = y
+            .iter()
+            .zip(versions)
+            .enumerate()
+            .filter_map(|(point, (value, version))| {
+                value
+                    .and(*version)
+                    .filter(|version| read.contains(version))
+                    .map(|version| (point, version))
+            });
+        for (point, version) in marked {
+            drawn.insert(version);
+            points.insert(point);
+        }
+        Self {
+            changepoints: changepoints
+                .into_iter()
+                .filter(|changepoint| drawn.contains(&changepoint.version))
+                .collect(),
+            points,
         }
     }
 }
@@ -538,13 +607,22 @@ struct Thinned {
     points: JsonConsolePoints,
     reports: Vec<JsonConsolePointReport>,
     series: Vec<JsonConsoleSeries>,
+    /// Each line's changepoints, which thinning leaves whole.
+    #[cfg(feature = "plus")]
+    changepoints: Vec<Vec<JsonConsoleLineChangepoint>>,
 }
 
 /// Thin every series with more than `limit` values to the lowest and highest
 /// value of each of `limit / 2` equal stretches of its values, every alerting
-/// point, and the report's own points, then keep only the points some series
-/// still has a value at.
-fn thin(points: Points, series: Vec<JsonConsoleSeries>, report: ReportId, limit: usize) -> Thinned {
+/// point, the report's own points, and every point on the version of one of its
+/// line's changepoints, then keep only the points some series still has a value at.
+fn thin(
+    points: Points,
+    series: Vec<JsonConsoleSeries>,
+    #[cfg(feature = "plus")] steps: Vec<LineSteps>,
+    report: ReportId,
+    limit: usize,
+) -> Thinned {
     let Points {
         json,
         reports,
@@ -555,9 +633,20 @@ fn thin(points: Points, series: Vec<JsonConsoleSeries>, report: ReportId, limit:
         .filter(|((report_id, _), _)| *report_id == report)
         .map(|(_, point)| *point)
         .collect::<BTreeSet<_>>();
+    #[cfg(feature = "plus")]
+    let (changepoints, steps): (Vec<_>, Vec<_>) = steps
+        .into_iter()
+        .map(|steps| (steps.changepoints, steps.points))
+        .unzip();
+    #[cfg(not(feature = "plus"))]
+    let steps = Vec::<BTreeSet<usize>>::new();
+    let no_steps = BTreeSet::new();
     let kept = series
         .iter()
-        .map(|series| kept_points(series, &own, limit))
+        .enumerate()
+        .map(|(line, series)| {
+            kept_points(series, &own, steps.get(line).unwrap_or(&no_steps), limit)
+        })
         .collect::<Vec<_>>();
     let used = series
         .iter()
@@ -572,6 +661,8 @@ fn thin(points: Points, series: Vec<JsonConsoleSeries>, report: ReportId, limit:
             points: json,
             reports,
             series,
+            #[cfg(feature = "plus")]
+            changepoints,
         };
     }
     let position = used
@@ -598,6 +689,8 @@ fn thin(points: Points, series: Vec<JsonConsoleSeries>, report: ReportId, limit:
         points,
         reports,
         series,
+        #[cfg(feature = "plus")]
+        changepoints,
     }
 }
 
@@ -615,6 +708,7 @@ fn present(series: &JsonConsoleSeries) -> Vec<usize> {
 fn kept_points(
     series: &JsonConsoleSeries,
     own: &BTreeSet<usize>,
+    steps: &BTreeSet<usize>,
     limit: usize,
 ) -> Option<Vec<usize>> {
     let values = present(series);
@@ -652,6 +746,7 @@ fn kept_points(
     kept.extend(series.alerts.iter().map(|alert| alert.index as usize));
     kept.extend(
         own.iter()
+            .chain(steps)
             .copied()
             .filter(|point| values.binary_search(point).is_ok()),
     );

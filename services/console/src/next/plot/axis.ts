@@ -24,7 +24,7 @@ export const rangeTier = (
 
 /** The ticks an axis draws for `lines`, in the tier of the largest. */
 export const axisTicks = (
-	lines: readonly Pick<PlotLine, "y" | "lower" | "upper">[],
+	lines: readonly Pick<PlotLine, "y" | "faint" | "lower" | "upper">[],
 	units: string,
 	mode: PlotScale,
 	count = TICKS,

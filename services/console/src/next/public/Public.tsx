@@ -270,6 +270,7 @@ const Plotted = (props: PublicProps) => {
 									}}
 									xAxis={props.query.xAxis}
 									scale={props.query.yScale}
+									points={props.query.points}
 									layout={layout()}
 									reserve={reserve()}
 									github={publicGitHub(() => props.url)}

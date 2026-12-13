@@ -1,4 +1,4 @@
-import { useParams } from "@solidjs/router";
+import { useLocation, useParams } from "@solidjs/router";
 import Banner from "@bencherdev/ui/Banner";
 import Button from "@bencherdev/ui/Button";
 import Heading from "@bencherdev/ui/Heading";
@@ -32,11 +32,15 @@ import Dot from "../dot";
 import { plotData } from "../explore/data";
 import { type GitHubLinks, consoleGitHub } from "../github";
 import { leafOf } from "../leaf";
+import { changepointLinks } from "../changepoints/links";
 import { changepointPath, changepointsPath } from "../changepoints/paths";
+import { pointsSearch, readPoints } from "../changepoints/points";
 import { projectPath, reportPath } from "../paths";
 import Plot from "../plot/Plot";
+import PointsControl from "../plot/PointsControl";
+import type { PlotPoints } from "../plot/types";
 import { formatDate } from "../plot/format";
-import { useEntityTitle, useProject } from "../project";
+import { useEntityTitle, useProject, useProjectNavigate } from "../project";
 import { consoleProjectQuery } from "../queries";
 import { useQueryResult } from "../query";
 import Tag from "../tag";
@@ -52,6 +56,16 @@ const UUID =
 const Changepoint = () => {
 	const { api, slug } = useProject();
 	const params = useParams<{ changepoint: string }>();
+	const location = useLocation();
+	const navigate = useProjectNavigate();
+	// The page opens in the median view, the line its changepoint was found on.
+	const points = createMemo(() => readPoints(location.search));
+	const setPoints = (next: PlotPoints) =>
+		// Router paths are relative to the console's base.
+		navigate(
+			`/${slug()}/alerts/changepoints/${params.changepoint}${pointsSearch(next)}`,
+			{ scroll: false },
+		);
 	const bootstrap = useQueryResult(() => consoleProjectQuery(api, slug()));
 	const github = consoleGitHub(() => bootstrap().data);
 	const valid = () => UUID.test(params.changepoint);
@@ -109,6 +123,8 @@ const Changepoint = () => {
 								refused={changes.refused(uuid())}
 								onChange={(next) => changes.change(uuid(), status(), next)}
 								plot={drawn()}
+								points={points()}
+								onPoints={setPoints}
 								github={github}
 							/>
 						);
@@ -153,6 +169,8 @@ const Page = (props: {
 	refused: boolean;
 	onChange: (status: "active" | "dismissed") => void;
 	plot: ReturnType<typeof plotData> | undefined;
+	points: PlotPoints;
+	onPoints: (points: PlotPoints) => void;
 	github: GitHubLinks;
 }) => {
 	const [hidden, setHidden] = createSignal<string[]>([]);
@@ -248,6 +266,9 @@ const Page = (props: {
 					<span class="grow">The changepoint did not change</span>
 				</Banner>
 			</Show>
+			<div class="ex-ctl">
+				<PointsControl value={props.points} onChange={props.onPoints} />
+			</div>
 			<Plot
 				data={props.plot}
 				hidden={hidden()}
@@ -258,6 +279,15 @@ const Page = (props: {
 				label={`${props.facts.name}, 4 weeks either side of its version`}
 				reportHref={(uuid) => reportPath(props.slug, uuid)}
 				github={props.github}
+				points={props.points}
+				changepoints={{
+					...changepointLinks(() => props.slug, changepoint().uuid),
+					status: (uuid) =>
+						uuid === changepoint().uuid &&
+						(props.status === "active" || props.status === "dismissed")
+							? props.status
+							: undefined,
+				}}
 			/>
 			<section class="ap-facts" aria-label="The changepoint">
 				<dl>

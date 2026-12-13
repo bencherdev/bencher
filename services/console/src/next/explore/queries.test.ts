@@ -26,6 +26,7 @@ test("the plot query's answer is cached apart from the view", () => {
 			xAxis: "version",
 			yScale: "log",
 			layout: "stacked",
+			points: "median",
 			hide: ["k1"],
 			focus: "k2",
 		}),
