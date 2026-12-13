@@ -1,0 +1,140 @@
+import RunCode from "../run-code.mdx";
+import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ChangepointCliCode from "../changepoint-cli-code.mdx";
+
+Un [changepoint][changepoint detection] est une version à laquelle une Ligne a fait un saut et y est restée.
+Un modèle de changepoint trouve les sauts sur votre Branche de base qu'aucune vérification de pull request n'a vus,
+comme une mise à jour de dépendances ou de l'image du runner.
+La détection de changepoints est une fonctionnalité de Bencher Plus.
+Un modèle de changepoint vérifie une Métrique nommée,
+assurez-vous donc que votre Projet est en [version 1 de BMF][bmf versions] avant de continuer !
+
+## Ajouter un Modèle de Changepoint
+
+Ajoutez un modèle de changepoint aux Seuils de votre Branche de base, là où arrive chaque merge.
+Donnez-lui son propre groupe d'options de Seuil dans le même
+<code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code> qui suit votre Branche de base.
+Dans cet exemple, la Branche de base est `main`,
+et la Métrique `value` de la Mesure `latency` a à la fois un Modèle de test t et un modèle de changepoint :
+
+<RunCode />
+
+1. Utilisez la sous-commande CLI <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code>
+   pour exécuter vos benchmarks sur votre Branche de base.
+   Voir [la sous-commande CLI `bencher run`][bencher run] pour un aperçu complet.
+2. Définissez l'option `--project` sur le slug du Projet.
+   Voir [la documentation de `--project`][project option] pour plus de détails.
+   (ex : `--project project-abc4567-wxyz123456789`)
+3. Définissez l'option `--branch` sur le nom de la Branche de base.
+   Voir [la documentation de `--branch`][branch option] pour plus de détails.
+   (ex : `--branch main`)
+4. Définissez l'option `--testbed` sur le nom du Testbed.
+   Voir [la documentation de `--testbed`][testbed option] pour plus de détails.
+   (ex : `--testbed localhost`)
+5. Ajoutez un groupe d'options de Seuil pour le Modèle qui vérifie chaque nouvelle Métrique :
+   1. Définissez l'option `--threshold-measure` sur la Mesure (ex : `--threshold-measure latency`).
+   2. Définissez l'option `--threshold-metric` sur la Métrique (ex : `--threshold-metric value`).
+   3. Définissez l'option `--threshold-test` sur un Test, ici un test t de Student (ex : `--threshold-test t_test`).
+   4. Définissez l'option `--threshold-max-sample-size` (ex : `--threshold-max-sample-size 64`).
+   5. Définissez l'option `--threshold-upper-boundary` (ex : `--threshold-upper-boundary 0.99`).
+   6. Définissez l'option `--threshold-significance` sur `_`, car seul un modèle de changepoint accepte une signification.
+      Chaque option de Seuil va avec la `--threshold-measure` à la même position,
+      donc dès qu'un groupe donne une option, chaque groupe la donne.
+      (ex : `--threshold-significance _`)
+6. Ajoutez un groupe d'options de Seuil pour le modèle de changepoint, avec la même Mesure et la même Métrique :
+   1. Définissez l'option `--threshold-measure` sur la même Mesure (ex : `--threshold-measure latency`).
+   2. Définissez l'option `--threshold-metric` sur la même Métrique (ex : `--threshold-metric value`).
+   3. Définissez l'option `--threshold-test` sur `changepoint`.
+      Un Seuil place un modèle de changepoint dans son propre emplacement, à côté de son Modèle.
+      (ex : `--threshold-test changepoint`)
+   4. Définissez l'option `--threshold-max-sample-size` sur la fenêtre, le nombre de points dans chaque fenêtre d'une analyse.
+      (ex : `--threshold-max-sample-size 64`)
+   5. Définissez l'option `--threshold-upper-boundary` sur le plus petit changement qui compte,
+      du côté où se trouve une régression.
+      Pour une Mesure où une valeur plus petite est une régression, comme le Débit,
+      utilisez plutôt `--threshold-lower-boundary`.
+      (ex : `--threshold-upper-boundary 0.05`)
+   6. Définissez l'option `--threshold-significance` sur la plus grande valeur p d'un saut.
+      (ex : `--threshold-significance 0.001`)
+   7. En option, définissez l'option `--threshold-confirmations` sur le nombre d'analyses avec de nouvelles données
+      qui doivent trouver un saut avant qu'il devienne un changepoint.
+      Elle vaut `5` par défaut.
+      (ex : `--threshold-confirmations 5`)
+7. Définissez le drapeau `--thresholds-reset` pour que seuls les Modèles et modèles de changepoint spécifiés soient actifs.
+   Une réinitialisation vide chaque Modèle et modèle de changepoint que l'exécution ne spécifie pas.
+   Voir [la documentation de `--thresholds-reset`][thresholds reset] pour plus de détails.
+   (ex : `--thresholds-reset`)
+8. Définissez le drapeau `--error-on-alert` pour faire échouer la commande si une Alerte est générée.
+   Un changepoint ne fait jamais échouer la commande,
+   car il concerne une version passée et pas ce Rapport.
+   Voir [la documentation de `--error-on-alert`][error on alert] pour plus de détails.
+   (ex : `--error-on-alert`)
+9. Définissez l'option `--adapter` sur l'adaptateur de harnais de benchmark.
+   Voir [les adaptateurs de harnais de benchmark][adapters] pour un aperçu complet.
+   (ex : `--adapter json`)
+10. Spécifiez les arguments de la commande de benchmark.
+    Voir [la commande de benchmark][command argument] pour un aperçu complet.
+    (ex : `bencher mock`)
+
+La première fois que cela s'exécute, le Seuil est créé avec les deux modèles.
+Ensuite, une exécution avec les mêmes modèles ne change rien.
+Voir [le Test Changepoint][changepoint test] pour chaque option du modèle de changepoint.
+
+> 🐰 Un modèle de changepoint n'est pas utile sur une Branche de pull request.
+> Seules les versions du propre Head d'une Branche sont analysées, et une Branche de pull request en a rarement assez.
+> Si vous clonez les Seuils vers les Branches de pull request avec `--start-point-clone-thresholds`,
+> le modèle de changepoint est aussi cloné, et il y trouve rarement quelque chose.
+
+### Avec `bencher threshold create`
+
+Vous pouvez aussi créer le même Seuil avec la sous-commande CLI `bencher threshold create`.
+Les options `--changepoint-*` définissent le modèle de changepoint :
+
+<ThresholdCreateCode />
+
+`bencher threshold update` accepte les mêmes options `--changepoint-*` pour définir le modèle de changepoint d'un Seuil existant,
+et `--changepoint-remove` le supprime.
+
+## Lire un Changepoint
+
+Après chaque Rapport, Bencher analyse chaque Ligne que le modèle de changepoint surveille.
+Un saut est retenu jusqu'à ce que 5 analyses avec de nouvelles données le trouvent, ou le nombre de `--threshold-confirmations` que vous avez défini.
+Il devient alors un changepoint `active`.
+
+Dans la Console, ouvrez la page Alerts de votre Projet et sélectionnez l'onglet Changepoints.
+Chaque ligne montre la Ligne, la version, le changement et quand le changepoint a été confirmé.
+Ouvrez un changepoint pour voir sa page :
+le graphique de sa Ligne dans la vue Median, avec un glyphe de marche à sa version,
+les moyennes avant et après le saut, le changement, la valeur p et le modèle de changepoint.
+Chaque graphique de cette Ligne marque le changepoint avec le même glyphe de marche.
+
+Les nouveaux changepoints vous parviennent aussi par le [résumé des alertes][alert digest] quotidien.
+
+## Rejeter un Changepoint
+
+Si un changepoint est attendu, comme un saut dû à un changement voulu, rejetez-le.
+Sur sa page ou dans sa ligne de l'onglet Changepoints, sélectionnez Dismiss.
+Pour rejeter chaque changepoint actif qui correspond aux filtres, sélectionnez Dismiss all.
+Sélectionnez Restore pour rendre de nouveau `active` un changepoint rejeté.
+
+Vous pouvez aussi lister, consulter, rejeter et restaurer les changepoints avec la sous-commande CLI `bencher changepoint` :
+
+<ChangepointCliCode />
+
+Bencher définit lui-même les deux autres statuts :
+un changepoint est `silenced` quand le Head de sa Branche est remplacé,
+et `withdrawn` quand son saut se déplace ou disparaît à mesure que de nouveaux points arrivent.
+Aucun des deux ne peut être changé à la main.
+
+[changepoint detection]: /fr/docs/explanation/changepoints/
+[bmf versions]: /fr/docs/reference/bencher-metric-format/#bmf-versions
+[bencher run]: /fr/docs/explanation/bencher-run/
+[project option]: /fr/docs/explanation/bencher-run/#--project-project
+[branch option]: /fr/docs/explanation/branches/#--branch-branch
+[testbed option]: /fr/docs/explanation/testbeds/#--testbed-testbed
+[thresholds reset]: /fr/docs/explanation/thresholds/#--thresholds-reset
+[error on alert]: /fr/docs/explanation/thresholds/#--error-on-alert
+[adapters]: /fr/docs/explanation/adapters/
+[command argument]: /fr/docs/explanation/bencher-run/#benchmark-command
+[changepoint test]: /fr/docs/explanation/thresholds/#changepoint
+[alert digest]: /fr/docs/explanation/alert-digest/

@@ -1,0 +1,139 @@
+import RunCode from "../run-code.mdx";
+import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ChangepointCliCode from "../changepoint-cli-code.mdx";
+
+[变点][changepoint detection]是一条线发生阶跃并停留在新水平的版本。
+变点模型会在你的基础分支上，找到任何 pull request 检查都没有看到的阶跃，
+例如依赖更新或运行器镜像的更新。
+变点检测是 Bencher Plus 的功能。
+变点模型检查一个具名的指标，
+所以在继续之前，请确保你的项目使用 [BMF 版本 1][bmf versions]！
+
+## 添加变点模型
+
+把变点模型添加到你的基础分支的阈值上，每次合并都会落到这个分支。
+在跟踪基础分支的同一个 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> 中，
+给变点模型一组它自己的阈值选项。
+在这个例子中，基础分支是 `main`，
+`latency` 度量的 `value` 指标同时拥有一个 t 检验模型和一个变点模型：
+
+<RunCode />
+
+1. 使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令
+   在基础分支上运行你的基准测试。
+   完整概述请参见 [`bencher run` CLI 子命令][bencher run]。
+2. 将 `--project` 选项设置为项目 slug。
+   更多详情请参见 [`--project` 文档][project option]。
+   （例如：`--project project-abc4567-wxyz123456789`）
+3. 将 `--branch` 选项设置为基础分支名称。
+   更多详情请参见 [`--branch` 文档][branch option]。
+   （例如：`--branch main`）
+4. 将 `--testbed` 选项设置为测试平台名称。
+   更多详情请参见 [`--testbed` 文档][testbed option]。
+   （例如：`--testbed localhost`）
+5. 为逐个检查新指标的模型添加一组阈值选项：
+   1. 将 `--threshold-measure` 选项设置为度量（例如：`--threshold-measure latency`）。
+   2. 将 `--threshold-metric` 选项设置为指标（例如：`--threshold-metric value`）。
+   3. 将 `--threshold-test` 选项设置为一个测试，这里是学生 t 检验（例如：`--threshold-test t_test`）。
+   4. 设置 `--threshold-max-sample-size` 选项（例如：`--threshold-max-sample-size 64`）。
+   5. 设置 `--threshold-upper-boundary` 选项（例如：`--threshold-upper-boundary 0.99`）。
+   6. 将 `--threshold-significance` 选项设置为 `_`，因为只有变点模型接受显著性水平。
+      每个阈值选项都与相同位置上的 `--threshold-measure` 配对，
+      所以只要有一组给出某个选项，每一组都要给出它。
+      （例如：`--threshold-significance _`）
+6. 为变点模型添加一组阈值选项，使用相同的度量和指标：
+   1. 将 `--threshold-measure` 选项设置为相同的度量（例如：`--threshold-measure latency`）。
+   2. 将 `--threshold-metric` 选项设置为相同的指标（例如：`--threshold-metric value`）。
+   3. 将 `--threshold-test` 选项设置为 `changepoint`。
+      阈值会把变点模型放在它自己的槽位中，位于其模型旁边。
+      （例如：`--threshold-test changepoint`）
+   4. 将 `--threshold-max-sample-size` 选项设置为窗口，即扫描中每个窗口的点数。
+      （例如：`--threshold-max-sample-size 64`）
+   5. 将 `--threshold-upper-boundary` 选项设置为回归所在一侧计入的最小变化。
+      对于值越小越是回归的度量，例如吞吐量，
+      请改用 `--threshold-lower-boundary`。
+      （例如：`--threshold-upper-boundary 0.05`）
+   6. 将 `--threshold-significance` 选项设置为阶跃的最大 p 值。
+      （例如：`--threshold-significance 0.001`）
+   7. 可选地，将 `--threshold-confirmations` 选项设置为阶跃成为变点之前，
+      必须找到它的带有新数据的扫描次数。
+      默认为 `5`。
+      （例如：`--threshold-confirmations 5`）
+7. 设置 `--thresholds-reset` 标志，使只有指定的模型和变点模型处于活跃状态。
+   重置会清空本次运行未指定的每个模型和变点模型。
+   更多详情请参见 [`--thresholds-reset` 文档][thresholds reset]。
+   （例如：`--thresholds-reset`）
+8. 设置 `--error-on-alert` 标志，以便在生成警报时让命令失败。
+   变点从不会让命令失败，
+   因为它关注的是过去的版本，而不是这份报告。
+   更多详情请参见 [`--error-on-alert` 文档][error on alert]。
+   （例如：`--error-on-alert`）
+9. 将 `--adapter` 选项设置为基准测试工具适配器。
+   完整概述请参见[基准测试工具适配器][adapters]。
+   （例如：`--adapter json`）
+10. 指定基准测试命令的参数。
+    完整概述请参见[基准测试命令][command argument]。
+    （例如：`bencher mock`）
+
+第一次运行时，阈值会连同两个模型一起被创建。
+之后，使用相同模型的运行不会改变任何东西。
+变点模型的每个选项请参见 [Changepoint 测试][changepoint test]。
+
+> 🐰 变点模型在 pull request 分支上没有用处。
+> 只有分支自己的 Head 上的版本才会被扫描，而 pull request 分支很少有足够的版本。
+> 如果你用 `--start-point-clone-thresholds` 把阈值克隆到 pull request 分支，
+> 变点模型也会被克隆，但它在那里很少能找到什么。
+
+### 使用 `bencher threshold create`
+
+你也可以用 `bencher threshold create` CLI 子命令创建同样的阈值。
+`--changepoint-*` 选项用于设置变点模型：
+
+<ThresholdCreateCode />
+
+`bencher threshold update` 接受相同的 `--changepoint-*` 选项，用于设置已有阈值的变点模型，
+而 `--changepoint-remove` 会移除它。
+
+## 阅读变点
+
+每份报告之后，Bencher 会扫描变点模型监视的每一条线。
+阶跃会被保留，直到 5 次带有新数据的扫描找到它，或者达到你设置的 `--threshold-confirmations` 次数。
+之后它成为一个 `active` 变点。
+
+在控制台中，打开项目的 Alerts 页面并选择 Changepoints 标签页。
+每一行显示线、版本、变化以及变点被确认的时间。
+打开一个变点即可看到它的页面：
+以 Median 视图显示的线的图表，并在其版本处有台阶图标，
+以及阶跃前后的均值、变化、p 值和变点模型。
+这条线的每个图表都会用同样的台阶图标标出该变点。
+
+新的变点也会通过每日的[警报摘要][alert digest]送达。
+
+## 忽略变点
+
+如果一个变点是预期之中的，例如由你有意做出的更改引起的阶跃，请忽略它。
+在它的页面上，或在 Changepoints 标签页中它所在的行，选择 Dismiss。
+要忽略所有符合过滤条件的活跃变点，请选择 Dismiss all。
+选择 Restore 可以让已忽略的变点重新变为 `active`。
+
+你也可以用 `bencher changepoint` CLI 子命令列出、查看、忽略和恢复变点：
+
+<ChangepointCliCode />
+
+另外两种状态由 Bencher 自己设置：
+当分支的 Head 被替换时，变点变为 `silenced`，
+当新的点到来使其阶跃移动或消失时，变点变为 `withdrawn`。
+这两种状态都不能手动更改。
+
+[changepoint detection]: /zh/docs/explanation/changepoints/
+[bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
+[bencher run]: /zh/docs/explanation/bencher-run/
+[project option]: /zh/docs/explanation/bencher-run/#--project-project
+[branch option]: /zh/docs/explanation/branches/#--branch-branch
+[testbed option]: /zh/docs/explanation/testbeds/#--testbed-testbed
+[thresholds reset]: /zh/docs/explanation/thresholds/#--thresholds-reset
+[error on alert]: /zh/docs/explanation/thresholds/#--error-on-alert
+[adapters]: /zh/docs/explanation/adapters/
+[command argument]: /zh/docs/explanation/bencher-run/#benchmark-command
+[changepoint test]: /zh/docs/explanation/thresholds/#changepoint
+[alert digest]: /zh/docs/explanation/alert-digest/

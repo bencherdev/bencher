@@ -6,8 +6,12 @@
 
 例えば、最大サンプルサイズを`100`とするしきい値を使用するには、`--threshold-max-sample-size 100`と記述します。`100`を超えるメトリックがあった場合、最新の`100`メトリックのみが含まれます。逆に、`100`以下のメトリックがあった場合、すべてのメトリックが含まれます。
 
+[Changepoint（`changepoint`）テスト][changepoint]では必須です。
+ウィンドウ、つまりスキャンの各ウィンドウに含まれるラインのポイント数で、`2`から`1000`です。
+
 [metric]: /ja/docs/explanation/benchmarking/#metric
 
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
 [percentage]: #percentage
+[changepoint]: #changepoint

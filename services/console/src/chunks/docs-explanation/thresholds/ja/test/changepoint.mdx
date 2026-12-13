@@ -1,0 +1,66 @@
+import ChangepointCode from "../../changepoint-code.mdx";
+
+### Changepoint
+
+Changepointテスト（`changepoint`）は、新しいメトリックを1つずつチェックしません。
+ライン全体を事後にチェックし、
+ラインが新しいレベルに移ってそこにとどまったバージョンを見つけます。
+全体の概要は[チェンジポイント検出][changepoint detection]を参照してください。
+Changepointテストは Bencher Plus の機能です。
+
+しきい値は、Changepointテストを、モデルの隣の専用スロットであるチェンジポイントモデルに持ちます。
+そのため、1つのしきい値がt検定のモデルとチェンジポイントモデルの両方を持てます。
+<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code>では、
+`--threshold-test changepoint`を持つしきい値オプションのグループがチェンジポイントモデルを設定します。
+`--threshold-metric`でメトリックを指定する必要があるため、[BMFバージョン1][bmf versions]が必要です。
+
+チェンジポイントモデルは次のオプションを受け取ります。
+
+- [`--threshold-max-sample-size`][max sample size]：必須。ウィンドウ、つまりスキャンの各ウィンドウのポイント数で、`2`から`1000`です。
+- [`--threshold-significance`][significance]：必須。ステップが持てる最大のp値です。
+- [`--threshold-lower-boundary`][lower boundary]、[`--threshold-upper-boundary`][upper boundary]、またはその両方：
+  監視する各側で数える最小の相対的な変化です。
+- [`--threshold-min-sample-size`][min sample size]：任意。スキャンを始める前にラインが持つ必要のあるポイント数で、`2`からウィンドウまでです。
+- [`--threshold-confirmations`][confirmations]：任意。ステップを見つける必要がある新しいデータでのスキャンの数で、デフォルトは`5`です。
+
+ウィンドウは秒ではなくポイント数で数えるため、[`--threshold-window`][window]は受け取りません。
+
+たとえば、レイテンシメジャーの`value`メトリックで少なくとも`5%`の上向きのステップを、
+`64`ポイントのウィンドウと`0.001`の有意水準で見つけるには、
+次のように書きます。
+
+<ChangepointCode />
+
+`bencher threshold create`と`bencher threshold update`は、
+`--changepoint-test changepoint`、`--changepoint-max-sample-size`、`--changepoint-min-sample-size`、
+`--changepoint-lower-boundary`、`--changepoint-upper-boundary`、`--changepoint-significance`、
+`--changepoint-confirmations`オプションでチェンジポイントモデルを設定し、
+`bencher threshold update --changepoint-remove`はそれを削除します。
+
+> 🐰 レポートをJSONで送ると、Bencherは、負の境界を持つものなど、拒否したチェンジポイントモデルを警告付きでスキップし、
+> レポートの残りを作成します。
+> `1e400`のように、JSONパーサーが保持できない境界は、レポート全体を失敗させます。
+
+- #### チェンジポイントの下限境界
+  - Changepointテストの下限境界は、0以上の任意の割合を小数で指定できます（例：`5%`なら`0.05`）。
+小さい値がパフォーマンスのリグレッションを示す場合に使います。
+  - たとえば、下限境界が`0.05`のChangepointテストがあり、
+ステップ前のラインのポイントの平均が`100`の場合、
+平均が`95`未満に下がるステップは、有意でもあればチェンジポイントになり得ます。
+- #### チェンジポイントの上限境界
+  - Changepointテストの上限境界は、0以上の任意の割合を小数で指定できます（例：`5%`なら`0.05`）。
+大きい値がパフォーマンスのリグレッションを示す場合に使います。
+  - たとえば、上限境界が`0.05`のChangepointテストがあり、
+ステップ前のラインのポイントの平均が`100`の場合、
+平均が`105`を超えて上がるステップは、有意でもあればチェンジポイントになり得ます。
+
+[changepoint detection]: /ja/docs/explanation/changepoints/
+[bmf versions]: /ja/docs/reference/bencher-metric-format/#bmf-versions
+
+[max sample size]: #--threshold-max-sample-size-sample_size
+[min sample size]: #--threshold-min-sample-size-sample_size
+[window]: #--threshold-window-window
+[lower boundary]: #--threshold-lower-boundary-boundary
+[upper boundary]: #--threshold-upper-boundary-boundary
+[significance]: #--threshold-significance-significance
+[confirmations]: #--threshold-confirmations-confirmations

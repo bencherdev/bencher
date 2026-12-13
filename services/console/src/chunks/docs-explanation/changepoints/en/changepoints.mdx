@@ -1,0 +1,167 @@
+A changepoint is a version at which a Line stepped:
+its Metrics moved to a new level and held there.
+A [Threshold][threshold] checks each new [Metric][metric] as it arrives,
+against the history of that Metric.
+A changepoint model checks a whole Line after the fact,
+so it finds the steps that no Threshold saw at the time:
+a runner image update, a dependency bump outside of any pull request,
+or a merge that skipped your checks.
+
+Changepoint detection is a Bencher Plus feature.
+
+## Lines and Points
+
+A Line is one [Benchmark][benchmark] and its [Variant][variant],
+with one [Measure][measure] and one Metric name,
+on one [Branch][branch] and [Testbed][testbed].
+For changepoint detection, each point of a Line is a version, not a [Report][report]:
+
+- The value of a point is the median of every Metric that the Line has at that version.
+  If one of several runs is interrupted, the median removes it before it can look like a step.
+- The points are in version order on the Branch, not in Report order.
+  A backdated Report, or a rerun of an old commit, stays at its own commit.
+- The history is filtered by the Testbed's [Spec][spec], as it is for a Threshold.
+  A change of hardware is not a step in your code.
+- A version with no Metric on the Line is skipped.
+- On a Branch with a [Start Point][start point], only the versions of the Branch's own [Head][head] are points,
+  so a feature Branch seldom has enough points for a changepoint.
+
+## How Detection Works
+
+After each Report, Bencher scans every Line that the Report wrote and that a changepoint model watches.
+A scan reads the whole Line and runs the method of [Apache Otava][otava] over it.
+The E-divisive statistic of Matteson and James proposes the versions where the Line could have stepped.
+A Student's t-test on the points before and after each one decides whether that step is significant.
+The Line is scanned in overlapping windows,
+so a step that is quickly reverted is not averaged away.
+A step smaller than the Boundary of its side is dropped.
+
+A new changepoint is not shown at once.
+The newest point of a Line can look like a step that later points do not keep,
+so Bencher holds each new changepoint as a candidate, which no list, plot, or digest shows.
+Each later scan of the Line with new data that finds the step again counts toward its confirmations.
+When a candidate has the confirmations its changepoint model asks for, 5 by default,
+it becomes `active`, and what it measured is fixed.
+A scan that does not find a candidate deletes it.
+
+A step can move to a nearby version as new points arrive, or it can vanish.
+If an active changepoint moves, Bencher withdraws it and confirms a new changepoint at the new version,
+which names the changepoint that it moved from.
+A step that moves is still one changepoint.
+If an active changepoint vanishes, Bencher withdraws it.
+Bencher never rewrites a changepoint, so you can always see what you were shown.
+
+Changepoint detection is built to find steps.
+A ramp, which is many small changes in a row, is often found as one step at a version inside the ramp, not at its start.
+A single large outlier on a version with only one Metric can also be found as a step.
+
+## The Changepoint Model
+
+A Threshold holds two models for its Branch, Testbed, Measure, Metric, and parameters filter.
+Its Model checks each new Metric, and its changepoint model, with the `changepoint` Test, checks the Line.
+Either one can be empty.
+The changepoint model has these settings:
+
+- **Window** (`max_sample_size`): The number of points in each window of a scan, from `2` to `1000`.
+  A larger window gives each side of a step more points, so it can find a smaller step.
+  A smaller window keeps a short-lived step from being averaged away.
+- **Significance** (`significance`): The largest p value that Bencher accepts
+  from the Student's t-test on the points before and after a proposed step.
+  A smaller significance finds fewer false changepoints, and it needs a larger or a steadier step.
+- **Boundaries** (`lower_boundary` and `upper_boundary`): The smallest change that counts,
+  relative to the mean before the step (ex: `0.05` for `5%`).
+  A side with a Boundary is watched, and a side without one is not.
+  An Upper Boundary alone records an increase and not a decrease,
+  which is what you want for a Measure like Latency.
+- **Confirmations** (`confirmations`): The number of scans with new data that must find a step
+  before it becomes a changepoint, from `1` to `20`, and `5` by default.
+  More confirmations show fewer false changepoints, and they show each real one later.
+- **Minimum sample size** (`min_sample_size`): Optionally, the number of points a Line must have
+  before it is scanned at all.
+
+A changepoint model has no time window.
+See [the Changepoint Test][changepoint test] for its `bencher run` options.
+
+## Statuses
+
+A changepoint has one of four statuses:
+
+- `active`: A confirmed changepoint.
+- `dismissed`: You dismissed it.
+  You can restore it to `active`.
+  Bencher does not find a new changepoint at a dismissed changepoint's version on the same side.
+- `silenced`: Its Branch's Head was replaced, so it is no longer current.
+- `withdrawn`: Bencher took it back, because its step moved or vanished.
+
+Only `active` and `dismissed` can be changed by hand.
+A changepoint that is already `dismissed`, `silenced`, or `withdrawn` keeps its status when a Head is replaced.
+
+## Where You See Changepoints
+
+### Changepoints Tab
+
+The Alerts page in the Console has two tabs, Boundary Limits and Changepoints.
+The Changepoints tab lists a Project's changepoints by status,
+with filters for Branch, Testbed, and Measure.
+Each row shows the Line, the version, the change, and when the changepoint was confirmed.
+Dismiss or Restore a changepoint from its row, or dismiss every active changepoint that matches the filters with Dismiss all.
+
+### Changepoint Page
+
+Each changepoint has its own page.
+It shows the plot of its Line in the Median view,
+the means before and after the step, the change, the p value, and the changepoint model it was judged against.
+Its history shows when it was found, confirmed, and dismissed or restored,
+and the changepoints that it moved from or to.
+
+### Perf Plot
+
+The plot marks each active changepoint with a step glyph on its Line, at its version.
+A dismissed changepoint has a muted glyph.
+Click a glyph to pin its version, its means before and after, its change, and its status, with a link to its page.
+
+The Points control has two views.
+Reports draws each Report's Metric.
+Median draws the median of each version as the Line, with each Report's points faint behind it,
+which are the points that changepoint detection reads.
+
+### Alert Digest
+
+A changepoint is about a past version, not about the Report that found it.
+So a changepoint does not fail <code><a href="/docs/explanation/thresholds/#--error-on-alert">--error-on-alert</a></code>,
+and it is not in a pull request comment.
+New changepoints reach you through the daily [alert digest][alert digest].
+
+### API, CLI, and MCP
+
+List, view, and update changepoints with the `/v0/projects/{project}/changepoints` [REST API][changepoints api],
+with the `bencher changepoint list`, `bencher changepoint view`, and `bencher changepoint update` CLI subcommands,
+or with the `list_changepoints`, `view_changepoint`, and `update_changepoint` tools of [Bencher MCP][mcp].
+
+## Prior Art
+
+Bencher's changepoint detection is a faithful port to Rust of the default path of [Apache Otava][otava], formerly Hunter.
+The port is pinned by Otava's own tests, and by the changepoints that Otava finds in the same series.
+It is licensed under Apache-2.0, as Otava is.
+
+- Matteson and James, _A Nonparametric Approach for Multiple Change Point Analysis of Multivariate Data_ (2014): the E-divisive statistic.
+- Daly, Brown, Ingo, O'Leary, and Bradford, _The Use of Change Point Detection to Identify Software Performance Regressions in a Continuous Integration System_ (2020): MongoDB's use of E-divisive on performance tests, with a permutation test for significance.
+- Fleming, Kołaczkowski, Kumar, Das, McCarthy, Pattabhiraman, and Ingo, _Hunter: Using Change Point Detection to Hunt for Performance Regressions_ (2023): the Student's t-test in place of the permutation test, which makes each result fast and the same on every run.
+
+[otava]: https://github.com/apache/otava
+
+[threshold]: /docs/explanation/thresholds/
+[metric]: /docs/explanation/benchmarking/#metric
+[benchmark]: /docs/explanation/benchmarking/#benchmark
+[variant]: /docs/explanation/benchmarking/#parameters
+[measure]: /docs/explanation/benchmarking/#measure
+[branch]: /docs/explanation/benchmarking/#branch
+[testbed]: /docs/explanation/benchmarking/#testbed
+[report]: /docs/explanation/benchmarking/#report
+[spec]: /docs/explanation/testbeds/#--spec-spec
+[start point]: /docs/explanation/benchmarking/#start-point
+[head]: /docs/explanation/benchmarking/#head
+[changepoint test]: /docs/explanation/thresholds/#changepoint
+[alert digest]: /docs/explanation/alert-digest/
+[changepoints api]: /docs/api/projects/changepoints/
+[mcp]: /docs/how-to/mcp/

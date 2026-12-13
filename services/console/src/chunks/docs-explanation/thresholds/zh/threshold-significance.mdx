@@ -1,0 +1,16 @@
+## `--threshold-significance <SIGNIFICANCE>`
+
+<br />
+
+指定变点模型的显著性水平。
+[Changepoint（`changepoint`）测试][changepoint]要求设置它，其他测试都不接受它。
+显著性水平是 Bencher 对所提出阶跃前后的点做学生 t 检验时所接受的最大 p 值。
+指定的显著性水平必须大于 `0` 且小于 `1`。
+
+例如，要使用显著性水平为 `0.001` 的变点模型，
+你可以写 `--threshold-significance 0.001`。
+较小的显著性水平会找到更少的误报变点，
+并需要更大或更稳定的阶跃才能找到真实的变点。
+当你指定多个阈值时，请为每个不使用 Changepoint 测试的阈值使用 `_`。
+
+[changepoint]: #changepoint

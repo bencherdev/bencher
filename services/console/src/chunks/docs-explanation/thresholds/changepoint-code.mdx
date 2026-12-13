@@ -1,0 +1,14 @@
+```sh
+bencher run \
+--project project-abc4567-wxyz123456789 \
+--branch main \
+--testbed localhost \
+--threshold-measure latency \
+--threshold-metric value \
+--threshold-test changepoint \
+--threshold-max-sample-size 64 \
+--threshold-upper-boundary 0.05 \
+--threshold-significance 0.001 \
+--adapter json \
+bencher mock
+```

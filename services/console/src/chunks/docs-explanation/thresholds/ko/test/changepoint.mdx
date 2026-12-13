@@ -1,0 +1,66 @@
+import ChangepointCode from "../../changepoint-code.mdx";
+
+### Changepoint
+
+Changepoint 테스트(`changepoint`)는 새 메트릭을 하나씩 확인하지 않습니다.
+라인 전체를 사후에 확인하고,
+라인이 새로운 수준으로 옮겨 가서 그 수준에 머문 버전을 찾습니다.
+전체 개요는 [changepoint 감지][changepoint detection]를 참조하세요.
+Changepoint 테스트는 Bencher Plus 기능입니다.
+
+임계값은 Changepoint 테스트를 Model 옆의 자신만의 슬롯인 changepoint model에 둡니다.
+그래서 하나의 임계값이 t-검정 Model과 changepoint model을 모두 가질 수 있습니다.
+<code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code>에서는
+`--threshold-test changepoint`가 있는 임계값 옵션 그룹이 changepoint model을 설정합니다.
+`--threshold-metric`으로 메트릭을 지정해야 하므로 [BMF 버전 1][bmf versions]이 필요합니다.
+
+changepoint model은 다음 옵션을 받습니다.
+
+- [`--threshold-max-sample-size`][max sample size]: 필수. 윈도우, 즉 스캔의 각 윈도우에 있는 포인트 수로, `2`부터 `1000`까지입니다.
+- [`--threshold-significance`][significance]: 필수. 단계 변화가 가질 수 있는 가장 큰 p 값입니다.
+- [`--threshold-lower-boundary`][lower boundary], [`--threshold-upper-boundary`][upper boundary] 또는 둘 다:
+  감시하는 각 쪽에서 인정되는 가장 작은 상대 변화입니다.
+- [`--threshold-min-sample-size`][min sample size]: 선택. 스캔을 시작하기 전에 라인이 가져야 하는 포인트 수로, `2`부터 윈도우까지입니다.
+- [`--threshold-confirmations`][confirmations]: 선택. 단계 변화를 찾아야 하는 새 데이터로 한 스캔의 수로, 기본값은 `5`입니다.
+
+윈도우를 초가 아니라 포인트 수로 세므로 [`--threshold-window`][window]는 받지 않습니다.
+
+예를 들어 지연 시간 측정의 `value` 메트릭에서 적어도 `5%`의 상승 단계 변화를,
+`64` 포인트 윈도우와 `0.001` 유의 수준으로 찾으려면
+다음과 같이 작성할 수 있습니다.
+
+<ChangepointCode />
+
+`bencher threshold create`와 `bencher threshold update`는
+`--changepoint-test changepoint`, `--changepoint-max-sample-size`, `--changepoint-min-sample-size`,
+`--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`,
+`--changepoint-confirmations` 옵션으로 changepoint model을 설정하고,
+`bencher threshold update --changepoint-remove`는 그것을 제거합니다.
+
+> 🐰 보고서를 JSON으로 보내면, Bencher는 음수 경계를 가진 모델처럼 거부한 changepoint model을 경고와 함께 건너뛰고,
+> 보고서의 나머지를 생성합니다.
+> `1e400`처럼 JSON 파서가 담을 수 없는 경계는 보고서 전체를 실패시킵니다.
+
+- #### Changepoint 하한 경계
+  - Changepoint 테스트의 하한 경계는 0 이상의 어떤 비율이든 소수로 지정할 수 있습니다(예: `5%`라면 `0.05`).
+작은 값이 성능 회귀를 나타낼 때 사용합니다.
+  - 예를 들어 하한 경계가 `0.05`인 Changepoint 테스트가 있고
+단계 변화 전 라인의 포인트 평균이 `100`이라면,
+평균이 `95` 미만으로 내려가는 단계 변화는 유의하기도 하면 changepoint가 될 수 있습니다.
+- #### Changepoint 상한 경계
+  - Changepoint 테스트의 상한 경계는 0 이상의 어떤 비율이든 소수로 지정할 수 있습니다(예: `5%`라면 `0.05`).
+큰 값이 성능 회귀를 나타낼 때 사용합니다.
+  - 예를 들어 상한 경계가 `0.05`인 Changepoint 테스트가 있고
+단계 변화 전 라인의 포인트 평균이 `100`이라면,
+평균이 `105`를 넘어 올라가는 단계 변화는 유의하기도 하면 changepoint가 될 수 있습니다.
+
+[changepoint detection]: /ko/docs/explanation/changepoints/
+[bmf versions]: /ko/docs/reference/bencher-metric-format/#bmf-versions
+
+[max sample size]: #--threshold-max-sample-size-sample_size
+[min sample size]: #--threshold-min-sample-size-sample_size
+[window]: #--threshold-window-window
+[lower boundary]: #--threshold-lower-boundary-boundary
+[upper boundary]: #--threshold-upper-boundary-boundary
+[significance]: #--threshold-significance-significance
+[confirmations]: #--threshold-confirmations-confirmations

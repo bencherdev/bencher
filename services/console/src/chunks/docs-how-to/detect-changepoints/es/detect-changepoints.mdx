@@ -1,0 +1,140 @@
+import RunCode from "../run-code.mdx";
+import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ChangepointCliCode from "../changepoint-cli-code.mdx";
+
+Un [changepoint][changepoint detection] es una versión en la que una Línea dio un salto y se quedó allí.
+Un modelo de changepoint encuentra los saltos en su Rama base que ninguna comprobación de pull request vio,
+como una actualización de dependencias o de la imagen del runner.
+La detección de changepoints es una función de Bencher Plus.
+Un modelo de changepoint comprueba una Métrica con nombre,
+así que asegúrese de que su Proyecto está en la [versión 1 de BMF][bmf versions] antes de continuar.
+
+## Añadir un Modelo de Changepoint
+
+Añada un modelo de changepoint a los Umbrales de su Rama base, donde llega cada merge.
+Dele su propio grupo de opciones de Umbral en el mismo
+<code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code> que sigue su Rama base.
+En este ejemplo, la Rama base es `main`,
+y la Métrica `value` de la Medida `latency` tiene a la vez un Modelo de prueba t y un modelo de changepoint:
+
+<RunCode />
+
+1. Use el subcomando de la CLI <code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code>
+   para ejecutar sus benchmarks en su Rama base.
+   Vea [el subcomando de la CLI `bencher run`][bencher run] para una visión completa.
+2. Establezca la opción `--project` al slug del Proyecto.
+   Vea [la documentación de `--project`][project option] para más detalles.
+   (ej: `--project project-abc4567-wxyz123456789`)
+3. Establezca la opción `--branch` al nombre de la Rama base.
+   Vea [la documentación de `--branch`][branch option] para más detalles.
+   (ej: `--branch main`)
+4. Establezca la opción `--testbed` al nombre del Testbed.
+   Vea [la documentación de `--testbed`][testbed option] para más detalles.
+   (ej: `--testbed localhost`)
+5. Añada un grupo de opciones de Umbral para el Modelo que comprueba cada nueva Métrica:
+   1. Establezca la opción `--threshold-measure` a la Medida (ej: `--threshold-measure latency`).
+   2. Establezca la opción `--threshold-metric` a la Métrica (ej: `--threshold-metric value`).
+   3. Establezca la opción `--threshold-test` a una Prueba, aquí una prueba t de Student (ej: `--threshold-test t_test`).
+   4. Establezca la opción `--threshold-max-sample-size` (ej: `--threshold-max-sample-size 64`).
+   5. Establezca la opción `--threshold-upper-boundary` (ej: `--threshold-upper-boundary 0.99`).
+   6. Establezca la opción `--threshold-significance` a `_`, ya que solo un modelo de changepoint acepta una significancia.
+      Cada opción de Umbral se empareja con la `--threshold-measure` en la misma posición,
+      así que, en cuanto un grupo da una opción, todos los grupos la dan.
+      (ej: `--threshold-significance _`)
+6. Añada un grupo de opciones de Umbral para el modelo de changepoint, con la misma Medida y Métrica:
+   1. Establezca la opción `--threshold-measure` a la misma Medida (ej: `--threshold-measure latency`).
+   2. Establezca la opción `--threshold-metric` a la misma Métrica (ej: `--threshold-metric value`).
+   3. Establezca la opción `--threshold-test` a `changepoint`.
+      Un Umbral pone un modelo de changepoint en su propia ranura, junto a su Modelo.
+      (ej: `--threshold-test changepoint`)
+   4. Establezca la opción `--threshold-max-sample-size` a la ventana, el número de puntos en cada ventana de un escaneo.
+      (ej: `--threshold-max-sample-size 64`)
+   5. Establezca la opción `--threshold-upper-boundary` al menor cambio que cuenta,
+      en el lado donde está una regresión.
+      Para una Medida en la que un valor menor es una regresión, como el Rendimiento,
+      use `--threshold-lower-boundary` en su lugar.
+      (ej: `--threshold-upper-boundary 0.05`)
+   6. Establezca la opción `--threshold-significance` al mayor valor p de un salto.
+      (ej: `--threshold-significance 0.001`)
+   7. Opcionalmente, establezca la opción `--threshold-confirmations` al número de escaneos con datos nuevos
+      que deben encontrar un salto antes de que sea un changepoint.
+      Es `5` por defecto.
+      (ej: `--threshold-confirmations 5`)
+7. Establezca la bandera `--thresholds-reset` para que solo los Modelos y modelos de changepoint especificados estén activos.
+   Un restablecimiento vacía cada Modelo y modelo de changepoint que la ejecución no especifica.
+   Vea [la documentación de `--thresholds-reset`][thresholds reset] para más detalles.
+   (ej: `--thresholds-reset`)
+8. Establezca la bandera `--error-on-alert` para que el comando falle si se genera una Alerta.
+   Un changepoint nunca hace fallar el comando,
+   ya que trata de una versión pasada y no de este Informe.
+   Vea [la documentación de `--error-on-alert`][error on alert] para más detalles.
+   (ej: `--error-on-alert`)
+9. Establezca la opción `--adapter` al adaptador del harness de benchmark.
+   Vea [adaptadores de harness de benchmark][adapters] para una visión completa.
+   (ej: `--adapter json`)
+10. Especifique los argumentos del comando de benchmark.
+    Vea [comando de benchmark][command argument] para una visión completa.
+    (ej: `bencher mock`)
+
+La primera vez que esto se ejecuta, el Umbral se crea con ambos modelos.
+Después, una ejecución con los mismos modelos no cambia nada.
+Vea [la Prueba Changepoint][changepoint test] para cada opción del modelo de changepoint.
+
+> 🐰 Un modelo de changepoint no es útil en una Rama de pull request.
+> Solo se escanean las versiones del propio Head de una Rama, y una Rama de pull request rara vez tiene suficientes.
+> Si clona Umbrales a Ramas de pull request con `--start-point-clone-thresholds`,
+> el modelo de changepoint también se clona, y rara vez encuentra algo allí.
+
+### Con `bencher threshold create`
+
+También puede crear el mismo Umbral con el subcomando de la CLI `bencher threshold create`.
+Las opciones `--changepoint-*` establecen el modelo de changepoint:
+
+<ThresholdCreateCode />
+
+`bencher threshold update` acepta las mismas opciones `--changepoint-*` para establecer el modelo de changepoint de un Umbral existente,
+y `--changepoint-remove` lo elimina.
+
+## Leer un Changepoint
+
+Después de cada Informe, Bencher escanea cada Línea que vigila el modelo de changepoint.
+Un salto se retiene hasta que 5 escaneos con datos nuevos lo encuentran, o el número de `--threshold-confirmations` que establezca.
+Entonces pasa a ser un changepoint `active`.
+
+En la Consola, abra la página Alerts de su Proyecto y seleccione la pestaña Changepoints.
+Cada fila muestra la Línea, la versión, el cambio y cuándo se confirmó el changepoint.
+Abra un changepoint para ver su página:
+el gráfico de su Línea en la vista Median, con un glifo de escalón en su versión,
+las medias antes y después del salto, el cambio, el valor p y el modelo de changepoint.
+Cada gráfico de esa Línea marca el changepoint con el mismo glifo de escalón.
+
+Los changepoints nuevos también le llegan a través del [resumen de alertas][alert digest] diario.
+
+## Descartar un Changepoint
+
+Si un changepoint es esperado, como un salto por un cambio que usted quería hacer, descártelo.
+En su página o en su fila de la pestaña Changepoints, seleccione Dismiss.
+Para descartar cada changepoint activo que coincida con los filtros, seleccione Dismiss all.
+Seleccione Restore para que un changepoint descartado vuelva a ser `active`.
+
+También puede listar, ver, descartar y restaurar changepoints con el subcomando de la CLI `bencher changepoint`:
+
+<ChangepointCliCode />
+
+Bencher establece los otros dos estados por sí mismo:
+un changepoint es `silenced` cuando se reemplaza el Head de su Rama,
+y `withdrawn` cuando su salto se mueve o desaparece a medida que llegan puntos nuevos.
+Ninguno de los dos se puede cambiar a mano.
+
+[changepoint detection]: /es/docs/explanation/changepoints/
+[bmf versions]: /es/docs/reference/bencher-metric-format/#bmf-versions
+[bencher run]: /es/docs/explanation/bencher-run/
+[project option]: /es/docs/explanation/bencher-run/#--project-project
+[branch option]: /es/docs/explanation/branches/#--branch-branch
+[testbed option]: /es/docs/explanation/testbeds/#--testbed-testbed
+[thresholds reset]: /es/docs/explanation/thresholds/#--thresholds-reset
+[error on alert]: /es/docs/explanation/thresholds/#--error-on-alert
+[adapters]: /es/docs/explanation/adapters/
+[command argument]: /es/docs/explanation/bencher-run/#benchmark-command
+[changepoint test]: /es/docs/explanation/thresholds/#changepoint
+[alert digest]: /es/docs/explanation/alert-digest/

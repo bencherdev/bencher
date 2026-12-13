@@ -4,7 +4,8 @@
 
 Optionally specify the window of time for [Metrics][metric] used to perform the Test, in seconds.
 The specified window must be greater than `0`.
-This option cannot be used with [the Static (`static`) Test][static].
+This option cannot be used with [the Static (`static`) Test][static]
+or [the Changepoint (`changepoint`) Test][changepoint], whose window is counted in points with `--threshold-max-sample-size`.
 
 For example, to use a Threshold with a window of four weeks or `2419200` seconds,
 you could write `--threshold-window 2419200`.
@@ -15,3 +16,4 @@ Conversely, if all Metrics are from within the past four weeks, they would all b
 
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
+[changepoint]: #changepoint

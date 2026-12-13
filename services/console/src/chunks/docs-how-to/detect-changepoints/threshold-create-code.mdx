@@ -1,0 +1,14 @@
+```sh
+bencher threshold create project-abc4567-wxyz123456789 \
+--branch main \
+--testbed localhost \
+--measure latency \
+--metric value \
+--test t_test \
+--max-sample-size 64 \
+--upper-boundary 0.99 \
+--changepoint-test changepoint \
+--changepoint-max-sample-size 64 \
+--changepoint-upper-boundary 0.05 \
+--changepoint-significance 0.001
+```

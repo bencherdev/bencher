@@ -1,0 +1,17 @@
+## `--threshold-confirmations <CONFIRMATIONS>`
+
+<br />
+
+可选地，指定阶跃成为变点之前，
+必须找到它的、带有新数据的线扫描次数。
+只有 [Changepoint（`changepoint`）测试][changepoint]接受此选项。
+指定的次数必须在 `1` 到 `20` 之间，默认为 `5`。
+设为 `1` 时，阶跃会在第一次找到它的扫描中成为变点。
+
+例如，要使用确认次数为 `10` 的变点模型，
+你可以写 `--threshold-confirmations 10`。
+确认次数越多，误报的变点越少，
+而每个真实的变点也显示得越晚。
+当你指定多个阈值时，请为每个不使用 Changepoint 测试的阈值使用 `_`。
+
+[changepoint]: #changepoint

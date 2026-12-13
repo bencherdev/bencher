@@ -1,0 +1,17 @@
+## `--threshold-confirmations <CONFIRMATIONS>`
+
+<br />
+
+Opcionalmente, especifique o número de varreduras de uma Linha com dados novos que devem encontrar um salto
+antes que ele seja um changepoint.
+Só [o Teste Changepoint (`changepoint`)][changepoint] a aceita.
+O número especificado deve ser de `1` a `20`, e é `5` por padrão.
+Com `1`, um salto passa a ser um changepoint na primeira varredura que o encontra.
+
+Por exemplo, para usar um modelo de changepoint com `10` confirmações,
+você poderia escrever `--threshold-confirmations 10`.
+Mais confirmações mostram menos changepoints falsos,
+e mostram cada changepoint real mais tarde.
+Quando você especifica mais de um Limiar, use `_` para cada Limiar que não usa o Teste Changepoint.
+
+[changepoint]: #changepoint

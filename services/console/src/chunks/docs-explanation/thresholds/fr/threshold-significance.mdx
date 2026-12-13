@@ -1,0 +1,17 @@
+## `--threshold-significance <SIGNIFICANCE>`
+
+<br />
+
+Spécifiez la signification d'un modèle de changepoint.
+[Le Test Changepoint (`changepoint`)][changepoint] l'exige, et aucun autre Test ne l'accepte.
+La signification est la plus grande valeur p que Bencher accepte du test t de Student
+sur les points avant et après un saut proposé.
+La signification spécifiée doit être supérieure à `0` et inférieure à `1`.
+
+Par exemple, pour utiliser un modèle de changepoint avec une signification de `0.001`,
+vous pourriez écrire `--threshold-significance 0.001`.
+Une signification plus petite trouve moins de faux changepoints,
+et elle demande un saut plus grand ou plus stable pour en trouver un vrai.
+Quand vous spécifiez plus d'un Seuil, utilisez `_` pour chaque Seuil qui n'utilise pas le Test Changepoint.
+
+[changepoint]: #changepoint

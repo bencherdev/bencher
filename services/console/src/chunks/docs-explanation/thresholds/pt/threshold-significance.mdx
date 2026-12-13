@@ -1,0 +1,17 @@
+## `--threshold-significance <SIGNIFICANCE>`
+
+<br />
+
+Especifique a significância de um modelo de changepoint.
+[O Teste Changepoint (`changepoint`)][changepoint] a exige, e nenhum outro Teste a aceita.
+A significância é o maior valor p que o Bencher aceita do teste t de Student
+nos pontos antes e depois de um salto proposto.
+A significância especificada deve ser maior que `0` e menor que `1`.
+
+Por exemplo, para usar um modelo de changepoint com uma significância de `0.001`,
+você poderia escrever `--threshold-significance 0.001`.
+Uma significância menor encontra menos changepoints falsos,
+e precisa de um salto maior ou mais estável para encontrar um real.
+Quando você especifica mais de um Limiar, use `_` para cada Limiar que não usa o Teste Changepoint.
+
+[changepoint]: #changepoint

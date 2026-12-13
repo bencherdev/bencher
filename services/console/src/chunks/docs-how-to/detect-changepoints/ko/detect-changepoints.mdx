@@ -1,0 +1,139 @@
+import RunCode from "../run-code.mdx";
+import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ChangepointCliCode from "../changepoint-cli-code.mdx";
+
+[changepoint][changepoint detection]는 라인이 단계적으로 변하고 그 수준에 머문 버전입니다.
+changepoint model은 기본 Branch에서 어떤 pull request 검사도 보지 못한 단계 변화를 찾습니다.
+예를 들어 의존성 업데이트나 러너 이미지 업데이트입니다.
+changepoint 감지는 Bencher Plus 기능입니다.
+changepoint model은 이름이 있는 메트릭을 확인하므로,
+계속하기 전에 프로젝트가 [BMF 버전 1][bmf versions]인지 확인하세요!
+
+## changepoint model 추가하기
+
+모든 merge가 도착하는 기본 Branch의 임계값에 changepoint model을 추가합니다.
+기본 Branch를 추적하는 같은 <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> 안에서
+changepoint model에 자신만의 임계값 옵션 그룹을 줍니다.
+이 예에서 기본 Branch는 `main`이고,
+`latency` 측정의 `value` 메트릭은 t-검정 Model과 changepoint model을 모두 가집니다.
+
+<RunCode />
+
+1. <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> CLI 하위 명령을 사용해
+   기본 Branch에서 벤치마크를 실행합니다.
+   전체 개요는 [`bencher run` CLI 하위 명령][bencher run]을 참조하세요.
+2. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
+   자세한 내용은 [`--project` 문서][project option]를 참조하세요.
+   (예: `--project project-abc4567-wxyz123456789`)
+3. `--branch` 옵션을 기본 Branch 이름으로 설정합니다.
+   자세한 내용은 [`--branch` 문서][branch option]를 참조하세요.
+   (예: `--branch main`)
+4. `--testbed` 옵션을 Testbed 이름으로 설정합니다.
+   자세한 내용은 [`--testbed` 문서][testbed option]를 참조하세요.
+   (예: `--testbed localhost`)
+5. 새 메트릭을 하나씩 확인하는 Model을 위한 임계값 옵션 그룹을 추가합니다.
+   1. `--threshold-measure` 옵션을 측정으로 설정합니다(예: `--threshold-measure latency`).
+   2. `--threshold-metric` 옵션을 메트릭으로 설정합니다(예: `--threshold-metric value`).
+   3. `--threshold-test` 옵션을 테스트로 설정합니다. 여기서는 스튜던트 t-검정입니다(예: `--threshold-test t_test`).
+   4. `--threshold-max-sample-size` 옵션을 설정합니다(예: `--threshold-max-sample-size 64`).
+   5. `--threshold-upper-boundary` 옵션을 설정합니다(예: `--threshold-upper-boundary 0.99`).
+   6. 유의 수준은 changepoint model만 받으므로, `--threshold-significance` 옵션을 `_`로 설정합니다.
+      각 임계값 옵션은 같은 위치의 `--threshold-measure`와 짝을 이룹니다.
+      그래서 한 그룹이 어떤 옵션을 주면 모든 그룹이 그 옵션을 줍니다.
+      (예: `--threshold-significance _`)
+6. 같은 측정과 메트릭으로 changepoint model을 위한 임계값 옵션 그룹을 추가합니다.
+   1. `--threshold-measure` 옵션을 같은 측정으로 설정합니다(예: `--threshold-measure latency`).
+   2. `--threshold-metric` 옵션을 같은 메트릭으로 설정합니다(예: `--threshold-metric value`).
+   3. `--threshold-test` 옵션을 `changepoint`로 설정합니다.
+      임계값은 changepoint model을 Model 옆의 자신만의 슬롯에 둡니다.
+      (예: `--threshold-test changepoint`)
+   4. `--threshold-max-sample-size` 옵션을 윈도우, 즉 스캔의 각 윈도우에 있는 포인트 수로 설정합니다.
+      (예: `--threshold-max-sample-size 64`)
+   5. `--threshold-upper-boundary` 옵션을 회귀가 있는 쪽에서 인정되는 가장 작은 변화로 설정합니다.
+      처리량처럼 작은 값이 회귀인 측정에는
+      대신 `--threshold-lower-boundary`를 사용합니다.
+      (예: `--threshold-upper-boundary 0.05`)
+   6. `--threshold-significance` 옵션을 단계 변화의 가장 큰 p 값으로 설정합니다.
+      (예: `--threshold-significance 0.001`)
+   7. 선택적으로 `--threshold-confirmations` 옵션을, 단계 변화가 changepoint가 되기 전에
+      그것을 찾아야 하는 새 데이터로 한 스캔의 수로 설정합니다.
+      기본값은 `5`입니다.
+      (예: `--threshold-confirmations 5`)
+7. 지정한 Model과 changepoint model만 활성화되도록 `--thresholds-reset` 플래그를 설정합니다.
+   재설정은 실행이 지정하지 않은 모든 Model과 changepoint model을 비웁니다.
+   자세한 내용은 [`--thresholds-reset` 문서][thresholds reset]를 참조하세요.
+   (예: `--thresholds-reset`)
+8. 경고가 생성되면 명령이 실패하도록 `--error-on-alert` 플래그를 설정합니다.
+   changepoint는 이 보고서가 아니라 지난 버전에 관한 것이므로
+   명령을 실패시키지 않습니다.
+   자세한 내용은 [`--error-on-alert` 문서][error on alert]를 참조하세요.
+   (예: `--error-on-alert`)
+9. `--adapter` 옵션을 벤치마크 하네스 어댑터로 설정합니다.
+   전체 개요는 [벤치마크 하네스 어댑터][adapters]를 참조하세요.
+   (예: `--adapter json`)
+10. 벤치마크 명령의 인수를 지정합니다.
+    전체 개요는 [벤치마크 명령][command argument]을 참조하세요.
+    (예: `bencher mock`)
+
+처음 실행하면 임계값이 두 모델과 함께 생성됩니다.
+그 후에는 같은 모델로 실행해도 아무것도 바뀌지 않습니다.
+changepoint model의 모든 옵션은 [Changepoint 테스트][changepoint test]를 참조하세요.
+
+> 🐰 changepoint model은 pull request Branch에서는 쓸모가 없습니다.
+> Branch 자신의 Head의 버전만 스캔되는데, pull request Branch에 그것이 충분한 경우는 드뭅니다.
+> `--start-point-clone-thresholds`로 임계값을 pull request Branch에 복제하면
+> changepoint model도 복제되지만, 거기서 무언가를 찾는 경우는 드뭅니다.
+
+### `bencher threshold create`로
+
+같은 임계값은 `bencher threshold create` CLI 하위 명령으로도 만들 수 있습니다.
+`--changepoint-*` 옵션이 changepoint model을 설정합니다.
+
+<ThresholdCreateCode />
+
+`bencher threshold update`는 기존 임계값의 changepoint model을 설정하기 위해 같은 `--changepoint-*` 옵션을 받고,
+`--changepoint-remove`는 그것을 제거합니다.
+
+## changepoint 읽기
+
+각 보고서 후에 Bencher는 changepoint model이 감시하는 각 라인을 스캔합니다.
+단계 변화는 새 데이터로 한 5번의 스캔, 또는 설정한 `--threshold-confirmations` 횟수의 스캔이 그것을 찾을 때까지 보관됩니다.
+그 후 `active` changepoint가 됩니다.
+
+콘솔에서 프로젝트의 Alerts 페이지를 열고 Changepoints 탭을 선택합니다.
+각 행은 라인, 버전, 변화, changepoint가 확인된 시점을 보여 줍니다.
+changepoint를 열면 그 페이지가 보입니다.
+Median 보기의 라인 플롯과 그 버전의 계단 글리프,
+단계 변화 전후의 평균, 변화, p 값, changepoint model입니다.
+그 라인의 모든 플롯은 같은 계단 글리프로 changepoint를 표시합니다.
+
+새 changepoint는 매일의 [알림 다이제스트][alert digest]로도 전달됩니다.
+
+## changepoint 무시하기
+
+의도한 변경에 따른 단계 변화처럼 changepoint가 예상된 것이라면 무시합니다.
+그 페이지나 Changepoints 탭의 그 행에서 Dismiss를 선택합니다.
+필터에 맞는 모든 활성 changepoint를 무시하려면 Dismiss all을 선택합니다.
+무시한 changepoint를 다시 `active`로 만들려면 Restore를 선택합니다.
+
+`bencher changepoint` CLI 하위 명령으로도 changepoint를 나열하고, 보고, 무시하고, 복원할 수 있습니다.
+
+<ChangepointCliCode />
+
+나머지 두 상태는 Bencher가 직접 설정합니다.
+Branch의 Head가 교체되면 changepoint는 `silenced`가 되고,
+새 포인트가 도착해 단계 변화가 옮겨 가거나 사라지면 `withdrawn`이 됩니다.
+둘 다 손으로 바꿀 수 없습니다.
+
+[changepoint detection]: /ko/docs/explanation/changepoints/
+[bmf versions]: /ko/docs/reference/bencher-metric-format/#bmf-versions
+[bencher run]: /ko/docs/explanation/bencher-run/
+[project option]: /ko/docs/explanation/bencher-run/#--project-project
+[branch option]: /ko/docs/explanation/branches/#--branch-branch
+[testbed option]: /ko/docs/explanation/testbeds/#--testbed-testbed
+[thresholds reset]: /ko/docs/explanation/thresholds/#--thresholds-reset
+[error on alert]: /ko/docs/explanation/thresholds/#--error-on-alert
+[adapters]: /ko/docs/explanation/adapters/
+[command argument]: /ko/docs/explanation/bencher-run/#benchmark-command
+[changepoint test]: /ko/docs/explanation/thresholds/#changepoint
+[alert digest]: /ko/docs/explanation/alert-digest/

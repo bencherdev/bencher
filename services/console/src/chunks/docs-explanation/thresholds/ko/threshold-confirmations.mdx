@@ -1,0 +1,17 @@
+## `--threshold-confirmations <CONFIRMATIONS>`
+
+<br />
+
+선택적으로, 단계 변화가 changepoint가 되기 전에 그것을 찾아야 하는
+새 데이터로 한 라인 스캔의 수를 지정합니다.
+이 옵션은 [Changepoint (`changepoint`) 테스트][changepoint]만 받습니다.
+지정한 수는 `1`부터 `20`까지여야 하며, 기본값은 `5`입니다.
+`1`이면 단계 변화는 그것을 찾은 첫 스캔에서 changepoint가 됩니다.
+
+예를 들어 확인 수가 `10`인 changepoint model을 사용하려면
+`--threshold-confirmations 10`이라고 쓸 수 있습니다.
+확인 수가 많을수록 잘못된 changepoint는 줄고,
+진짜 changepoint는 늦게 표시됩니다.
+임계값을 둘 이상 지정할 때는 Changepoint 테스트를 쓰지 않는 각 임계값에 `_`를 사용합니다.
+
+[changepoint]: #changepoint

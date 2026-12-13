@@ -1,0 +1,17 @@
+## `--threshold-confirmations <CONFIRMATIONS>`
+
+<br />
+
+Spécifiez éventuellement le nombre d'analyses d'une Ligne avec de nouvelles données qui doivent trouver un saut
+avant qu'il devienne un changepoint.
+Seul [le Test Changepoint (`changepoint`)][changepoint] l'accepte.
+Le nombre spécifié doit aller de `1` à `20`, et il vaut `5` par défaut.
+Avec `1`, un saut devient un changepoint à la première analyse qui le trouve.
+
+Par exemple, pour utiliser un modèle de changepoint avec `10` confirmations,
+vous pourriez écrire `--threshold-confirmations 10`.
+Plus de confirmations montrent moins de faux changepoints,
+et montrent chaque vrai changepoint plus tard.
+Quand vous spécifiez plus d'un Seuil, utilisez `_` pour chaque Seuil qui n'utilise pas le Test Changepoint.
+
+[changepoint]: #changepoint

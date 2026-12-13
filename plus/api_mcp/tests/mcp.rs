@@ -8,14 +8,17 @@ use bencher_api_tests::{
     oci::create_oci_manifest,
 };
 use bencher_json::{
-    BenchmarkUuid, BranchUuid, DateTime, DateTimeMillis, JobStatus, MeasureUuid, TestbedUuid,
-    system::config::JsonRateLimiting,
+    BenchmarkUuid, BranchUuid, ChangepointUuid, DateTime, DateTimeMillis, JobStatus, MeasureUuid,
+    TestbedUuid, system::config::JsonRateLimiting,
 };
-use bencher_schema::context::RateLimiting;
+use bencher_schema::{
+    context::RateLimiting, model::project::threshold::changepoint::ChangepointState, schema,
+};
+use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::{StatusCode, header::WWW_AUTHENTICATE};
 use serde_json::{Value, json};
 
-const MCP_TOOL_COUNT: usize = 36;
+const MCP_TOOL_COUNT: usize = 39;
 const PROTOCOL_VERSION_2026: &str = "2026-07-28";
 
 /// Build a JSON-RPC POST to /mcp, optionally with a bearer credential.
@@ -849,23 +852,189 @@ async fn mcp_threshold_changepoint_model() {
     );
 }
 
-// Anonymous requests can read a public project, mirroring the REST API
+// The changepoint tools list a project's changepoints by status, active by default, view one with
+// the changepoint model it was judged against, and let a project key move one between active and
+// dismissed, and only between those two.
+#[tokio::test]
+async fn mcp_changepoint_tools() {
+    let server = TestServer::new().await;
+    let user = server.signup("MCP Steps", "mcp-steps@bencher.dev").await;
+    let org = server.create_org(&user, "MCP Steps Org").await;
+    let project = server
+        .create_project(&user, &org, "MCP Steps Project")
+        .await;
+    let key = server.create_project_key(&user, &project, "mcp-key").await;
+    let project_slug: &str = project.slug.as_ref();
+    let call = async |bearer: &str, name: &str, mut arguments: Value| {
+        arguments["project"] = json!(project_slug);
+        let request = call_tool_request(name, &arguments);
+        mcp_result(&server, Some(bearer), &request).await
+    };
+    let by_user = async |name: &str, arguments: Value| {
+        tool_content(&call(&user.token, name, arguments).await)
+    };
+    let by_key = async |name: &str, arguments: Value| call(key.key.as_ref(), name, arguments).await;
+
+    let branch = by_user("create_branch", json!({"name": "main"})).await;
+    let testbed = by_user("create_testbed", json!({"name": "localhost"})).await;
+    let measure = by_user("create_measure", json!({"name": "latency", "units": "ns"})).await;
+    // The report comes before the threshold, so no scan of the line changes the changepoints
+    let report = by_user(
+        "create_report",
+        json!({
+            "branch": branch["uuid"],
+            "testbed": testbed["uuid"],
+            "start_time": "2025-01-01T00:00:00Z",
+            "end_time": "2025-01-01T00:01:00Z",
+            "results": ["{\"mcp_bench\": [{\"measures\": {\"latency\": {\"value\": 10.0}}}]}"]
+        }),
+    )
+    .await;
+    let benchmark = &report["results"][0][0]["benchmark"];
+    let threshold = by_user(
+        "create_threshold",
+        json!({
+            "branch": branch["uuid"],
+            "testbed": testbed["uuid"],
+            "measure": measure["uuid"],
+            "test": "t_test",
+            "upper_boundary": 0.99,
+            "changepoint_model": changepoint_model()
+        }),
+    )
+    .await;
+    let insert = |state| insert_changepoint(&server, &threshold, benchmark, &report, state);
+    let active = insert(ChangepointState::Active);
+    let dismissed = insert(ChangepointState::Dismissed);
+    let withdrawn = insert(ChangepointState::Withdrawn);
+    let listed = async |arguments: Value| {
+        let content = tool_content(&by_key("list_changepoints", arguments).await);
+        let uuids: Vec<String> = content["data"]
+            .as_array()
+            .expect("Missing data array")
+            .iter()
+            .filter_map(|changepoint| changepoint["uuid"].as_str().map(str::to_owned))
+            .collect();
+        assert_eq!(content["total_count"], uuids.len(), "{content}");
+        uuids
+    };
+
+    for (arguments, expected) in [
+        (json!({}), &active),
+        (json!({"status": "dismissed"}), &dismissed),
+        (json!({"status": "withdrawn"}), &withdrawn),
+    ] {
+        assert_eq!(listed(arguments).await, [expected.as_str()]);
+    }
+
+    let viewed = tool_content(&by_key("view_changepoint", json!({"changepoint": active})).await);
+    assert_eq!(viewed["uuid"], active, "{viewed}");
+    assert_eq!(viewed["status"], "active", "{viewed}");
+    assert_eq!(viewed["threshold"]["uuid"], threshold["uuid"], "{viewed}");
+    assert_eq!(
+        viewed["threshold"]["changepoint_model"]["uuid"], threshold["changepoint_model"]["uuid"],
+        "{viewed}"
+    );
+
+    for status in ["dismissed", "active"] {
+        let arguments = json!({"changepoint": active, "status": status});
+        let updated = tool_content(&by_key("update_changepoint", arguments).await);
+        assert_eq!(updated["uuid"], active, "{updated}");
+        assert_eq!(updated["status"], status, "{updated}");
+    }
+    // A user changes a changepoint only between active and dismissed
+    for (changepoint, status, message) in [
+        (&withdrawn, "active", "is withdrawn"),
+        (&active, "silenced", "Invalid tool arguments"),
+        (&active, "withdrawn", "Invalid tool arguments"),
+    ] {
+        let arguments = json!({"changepoint": changepoint, "status": status});
+        let error = tool_error(&by_key("update_changepoint", arguments).await);
+        assert!(
+            error.starts_with("400") && error.contains(message),
+            "{status}: {error}"
+        );
+    }
+    assert_eq!(listed(json!({})).await, [active.as_str()]);
+}
+
+// Anonymous requests can read a public project, its alerts, and its changepoints,
+// mirroring the REST API
 #[tokio::test]
 async fn mcp_anonymous_public_project() {
     let server = TestServer::new().await;
     let user = server.signup("MCP Anon", "mcp-anon@bencher.dev").await;
     let org = server.create_org(&user, "MCP Anon Org").await;
     let project = server.create_project(&user, &org, "MCP Anon Project").await;
-
     let project_slug: &str = project.slug.as_ref();
-    let result = mcp_result(
-        &server,
-        None,
-        &call_tool_request("view_project", &json!({"project": project_slug})),
+    let call = async |bearer: Option<&str>, name: &str, mut arguments: Value| {
+        arguments["project"] = json!(project_slug);
+        let request = call_tool_request(name, &arguments);
+        tool_content(&mcp_result(&server, bearer, &request).await)
+    };
+    let by_user =
+        async |name: &str, arguments: Value| call(Some(&user.token), name, arguments).await;
+    let anonymous = async |name: &str, arguments: Value| call(None, name, arguments).await;
+
+    let viewed = anonymous("view_project", json!({})).await;
+    assert_eq!(viewed["slug"], project_slug);
+
+    let branch = by_user("create_branch", json!({"name": "main"})).await;
+    let testbed = by_user("create_testbed", json!({"name": "localhost"})).await;
+    let measure = by_user("create_measure", json!({"name": "latency", "units": "ns"})).await;
+    let threshold = by_user(
+        "create_threshold",
+        json!({
+            "branch": branch["uuid"],
+            "testbed": testbed["uuid"],
+            "measure": measure["uuid"],
+            "test": "static",
+            "upper_boundary": 100.0,
+            "changepoint_model": changepoint_model()
+        }),
     )
     .await;
-    let content = tool_content(&result);
-    assert_eq!(content["slug"], project_slug);
+    let mut report = Value::Null;
+    for (day, value) in [(1, 10.0), (2, 1000.0)] {
+        let results = json!({"mcp_bench": [{"measures": {"latency": {"value": value}}}]});
+        report = by_user(
+            "create_report",
+            json!({
+                "branch": branch["uuid"],
+                "testbed": testbed["uuid"],
+                "start_time": format!("2025-01-0{day}T00:00:00Z"),
+                "end_time": format!("2025-01-0{day}T00:01:00Z"),
+                "results": [results.to_string()]
+            }),
+        )
+        .await;
+    }
+    let alerts = by_user("list_alerts", json!({})).await;
+    let alert = &alerts["data"][0]["uuid"];
+    assert!(alert.is_string(), "Expected an alert: {alerts}");
+    let benchmark = &report["results"][0][0]["benchmark"];
+    let changepoint = insert_changepoint(
+        &server,
+        &threshold,
+        benchmark,
+        &report,
+        ChangepointState::Active,
+    );
+
+    for (list, view, key, uuid) in [
+        ("list_alerts", "view_alert", "alert", alert.clone()),
+        (
+            "list_changepoints",
+            "view_changepoint",
+            "changepoint",
+            json!(changepoint),
+        ),
+    ] {
+        let listed = anonymous(list, json!({})).await;
+        assert_eq!(listed["data"][0]["uuid"], uuid, "{list}: {listed}");
+        let viewed = anonymous(view, json!({key: uuid})).await;
+        assert_eq!(viewed["uuid"], uuid, "{view}: {viewed}");
+    }
 }
 
 // A project key can submit raw benchmark results end-to-end:
@@ -1102,6 +1271,31 @@ async fn seed_every_tool(
     let alerts = call("list_alerts", json!({})).await;
     let alert = &alerts["data"][0];
     assert!(alert.is_object(), "Expected an alert: {alerts}");
+    // No report writes the `memory` measure, so no scan of its line changes the changepoint
+    let memory = call(
+        "create_measure",
+        json!({"name": "memory", "units": "bytes"}),
+    )
+    .await;
+    let watched = call(
+        "create_threshold",
+        json!({
+            "branch": branch["uuid"],
+            "testbed": testbed["uuid"],
+            "measure": memory["uuid"],
+            "test": "static",
+            "upper_boundary": 100.0,
+            "changepoint_model": changepoint_model()
+        }),
+    )
+    .await;
+    let changepoint = insert_changepoint(
+        server,
+        &watched,
+        benchmark,
+        &report,
+        ChangepointState::Active,
+    );
 
     let new_plot = json!({
         "title": "MCP Plot",
@@ -1179,6 +1373,8 @@ async fn seed_every_tool(
         ("view_threshold", json!({"threshold": threshold["uuid"]})),
         ("list_alerts", json!({})),
         ("view_alert", json!({"alert": alert["uuid"]})),
+        ("list_changepoints", json!({})),
+        ("view_changepoint", json!({"changepoint": changepoint})),
         ("query_perf", perf),
         ("list_plots", json!({})),
         ("view_plot", json!({"plot": plot["uuid"]})),
@@ -1229,6 +1425,10 @@ async fn seed_every_tool(
             "update_alert",
             json!({"alert": alert["uuid"], "status": "dismissed"}),
         ),
+        (
+            "update_changepoint",
+            json!({"changepoint": changepoint, "status": "dismissed"}),
+        ),
         ("create_plot", new_plot),
         (
             "update_plot",
@@ -1243,6 +1443,80 @@ async fn seed_every_tool(
         }
     }
     every_tool
+}
+
+/// A changepoint model at the docs' settings.
+fn changepoint_model() -> Value {
+    json!({
+        "test": "changepoint",
+        "max_sample_size": 64,
+        "upper_boundary": 0.05,
+        "significance": 0.001
+    })
+}
+
+/// Insert a changepoint in `state` on the line of the threshold's changepoint model for the
+/// benchmark, at the version of the report, and return its UUID.
+#[expect(clippy::expect_used, reason = "test helper")]
+fn insert_changepoint(
+    server: &TestServer,
+    threshold: &Value,
+    benchmark: &Value,
+    report: &Value,
+    state: ChangepointState,
+) -> String {
+    let uuid_of = |value: &Value| value["uuid"].as_str().expect("Missing UUID").to_owned();
+    let mut conn = server.db_conn();
+    let (project_id, testbed_id, measure_id, threshold_id, model_id) = schema::threshold::table
+        .filter(schema::threshold::uuid.eq(uuid_of(threshold)))
+        .select((
+            schema::threshold::project_id,
+            schema::threshold::testbed_id,
+            schema::threshold::measure_id,
+            schema::threshold::id,
+            schema::threshold::changepoint_model_id,
+        ))
+        .first::<(i32, i32, i32, i32, Option<i32>)>(&mut conn)
+        .expect("Failed to read the threshold");
+    let (head_id, version_id) = schema::report::table
+        .filter(schema::report::uuid.eq(uuid_of(report)))
+        .select((schema::report::head_id, schema::report::version_id))
+        .first::<(i32, i32)>(&mut conn)
+        .expect("Failed to read the report");
+    let (benchmark_id, variant_id) = schema::variant::table
+        .inner_join(schema::benchmark::table)
+        .filter(schema::benchmark::uuid.eq(uuid_of(benchmark)))
+        .select((schema::benchmark::id, schema::variant::id))
+        .first::<(i32, i32)>(&mut conn)
+        .expect("Failed to read the variant");
+    let uuid = ChangepointUuid::new();
+    diesel::insert_into(schema::changepoint::table)
+        .values((
+            schema::changepoint::uuid.eq(uuid),
+            schema::changepoint::project_id.eq(project_id),
+            schema::changepoint::head_id.eq(head_id),
+            schema::changepoint::testbed_id.eq(testbed_id),
+            schema::changepoint::benchmark_id.eq(benchmark_id),
+            schema::changepoint::variant_id.eq(variant_id),
+            schema::changepoint::measure_id.eq(measure_id),
+            schema::changepoint::metric.eq("value"),
+            schema::changepoint::version_id.eq(version_id),
+            schema::changepoint::threshold_id.eq(threshold_id),
+            schema::changepoint::model_id.eq(model_id.expect("Missing changepoint model")),
+            schema::changepoint::mean_before.eq(100.0),
+            schema::changepoint::mean_after.eq(110.0),
+            schema::changepoint::stddev_before.eq(2.0),
+            schema::changepoint::stddev_after.eq(2.5),
+            schema::changepoint::pvalue.eq(0.000_1),
+            schema::changepoint::tstatistic.eq(Some(-21.5)),
+            schema::changepoint::degrees_of_freedom.eq(98),
+            schema::changepoint::status.eq(state),
+            schema::changepoint::created.eq(at("2025-01-02T00:00:00Z")),
+            schema::changepoint::modified.eq(at("2025-01-02T00:00:00Z")),
+        ))
+        .execute(&mut conn)
+        .expect("Failed to insert a changepoint");
+    uuid.to_string()
 }
 
 /// Register a hardware spec, which only the server admin can do.

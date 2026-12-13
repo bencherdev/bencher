@@ -90,6 +90,7 @@ bencher run \
 | Log Normal | `log_normal` | Log-normal distributions (common in latency) | `upper_boundary` (cumulative percentage) |
 | Interquartile Range | `iqr` | Skewed data, outlier-robust | `upper_boundary` (IQR multiplier, e.g., 3.0) |
 | Delta IQR | `delta_iqr` | Change-based IQR | `upper_boundary` (delta IQR multiplier) |
+| Changepoint | `changepoint` | Steps on the base branch, found after the fact (Bencher Plus) | `max_sample_size` (window), `significance`, `upper_boundary` (relative change, e.g., 0.05); see [Changepoint Detection](#changepoint-detection) |
 
 ## Choosing a Model
 
@@ -201,3 +202,69 @@ bencher run \
   --threshold-upper-boundary _ \
   "cargo bench"
 ```
+
+## Changepoint Detection
+
+A changepoint is a version at which a line (one benchmark, variant, measure, and
+metric on one branch and testbed) stepped to a new level and held there. A threshold's
+changepoint model finds it after the fact, with Apache Otava's method, so it catches the
+steps on the base branch that no pull request check saw (Bencher Plus, BMF version 1).
+
+A threshold holds a changepoint model in its own slot beside its model. In `bencher run`,
+give it its own flag group with `--threshold-test changepoint`, on the base branch only.
+Start from the docs model: a window of 64, a significance of 0.001, and a boundary of 0.05
+on the side where a regression lies (upper for latency, lower for throughput), with the
+default 5 confirmations. Every group gives every option, so the metric group takes
+`--threshold-significance _`:
+```bash
+bencher run \
+  --branch main \
+  --adapter rust_criterion \
+  --threshold-measure latency \
+  --threshold-metric typical \
+  --threshold-test t_test \
+  --threshold-upper-boundary 0.99 \
+  --threshold-max-sample-size 64 \
+  --threshold-significance _ \
+  --threshold-measure latency \
+  --threshold-metric typical \
+  --threshold-test changepoint \
+  --threshold-upper-boundary 0.05 \
+  --threshold-max-sample-size 64 \
+  --threshold-significance 0.001 \
+  --thresholds-reset \
+  "cargo bench"
+```
+
+| Flag | For a changepoint model |
+|------|-------------------------|
+| `--threshold-max-sample-size <n>` | Required: the window, points per scan window, 2 to 1000 |
+| `--threshold-significance <p>` | Required: the largest p value of a step, above 0 and below 1 |
+| `--threshold-upper-boundary` / `--threshold-lower-boundary` | At least one: the smallest relative change that counts; only a side with a boundary is recorded |
+| `--threshold-confirmations <n>` | Optional: scans with new data that must find a step, 1 to 20, default 5 |
+| `--threshold-min-sample-size <n>` | Optional: points a line needs before it is scanned |
+| `--threshold-window` | Refused: the window is counted in points |
+
+Outside `bencher run`, `bencher threshold create` and `bencher threshold update` take
+`--changepoint-test changepoint` with `--changepoint-max-sample-size`,
+`--changepoint-significance`, `--changepoint-upper-boundary`,
+`--changepoint-lower-boundary`, `--changepoint-min-sample-size`, and
+`--changepoint-confirmations`; `bencher threshold update --changepoint-remove` removes it.
+
+How it behaves:
+- A point of a line is a version, valued at the median of the line's metrics at that
+  version, in version order, with history filtered by the testbed's spec.
+- After each report, Bencher scans the lines it wrote. A new step is held as a candidate
+  that nobody sees until the confirmations are met, then it is `active`. It never fails
+  the run, `--error-on-alert` ignores it, and no PR comment shows it; new changepoints
+  reach users in the daily alert digest.
+- A step that moves is withdrawn and confirmed again at its new version, still one
+  changepoint. Statuses: `active`, `dismissed` (by a user), `silenced` (its branch head
+  was replaced), `withdrawn` (its step moved or vanished). Only `active` and `dismissed`
+  change by hand: `bencher changepoint update <project> <changepoint> --status dismissed`.
+- `--thresholds-reset` clears both slots of every threshold the run does not name. In a
+  report sent as JSON with `reset`, a changepoint entry with a typo is skipped with a
+  warning, so the reset deletes that threshold's existing changepoint model.
+
+Docs: https://bencher.dev/docs/explanation/changepoints/ and
+https://bencher.dev/docs/how-to/detect-changepoints/

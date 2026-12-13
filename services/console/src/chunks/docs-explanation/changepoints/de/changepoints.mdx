@@ -1,0 +1,168 @@
+Ein Changepoint ist eine Version, an der eine Linie einen Sprung gemacht hat:
+ihre Metriken sind auf ein neues Niveau gewechselt und dort geblieben.
+Ein [Schwellenwert][threshold] prüft jede neue [Metrik][metric], sobald sie ankommt,
+gegen die Historie dieser Metrik.
+Ein Changepoint-Modell prüft eine ganze Linie im Nachhinein.
+So findet es die Sprünge, die damals kein Schwellenwert gesehen hat:
+ein Update des Runner-Images, ein Dependency-Update außerhalb eines Pull Requests
+oder einen Merge, der Ihre Prüfungen übersprungen hat.
+
+Die Changepoint-Erkennung ist eine Funktion von Bencher Plus.
+
+## Linien und Punkte
+
+Eine Linie ist ein [Benchmark][benchmark] mit seiner [Variante][variant],
+mit einer [Measure][measure] und einem Metriknamen,
+auf einem [Branch][branch] und einem [Testbed][testbed].
+Für die Changepoint-Erkennung ist jeder Punkt einer Linie eine Version, kein [Bericht][report]:
+
+- Der Wert eines Punktes ist der Median aller Metriken, die die Linie in dieser Version hat.
+  Wenn einer von mehreren Läufen unterbrochen wird, entfernt ihn der Median, bevor er wie ein Sprung aussehen kann.
+- Die Punkte sind in der Reihenfolge der Versionen auf dem Branch, nicht in der Reihenfolge der Berichte.
+  Ein rückdatierter Bericht oder eine Wiederholung eines alten Commits bleibt bei seinem eigenen Commit.
+- Die Historie wird nach der [Spec][spec] des Testbeds gefiltert, wie bei einem Schwellenwert.
+  Ein Wechsel der Hardware ist kein Sprung in Ihrem Code.
+- Eine Version ohne Metrik auf der Linie wird übersprungen.
+- Auf einem Branch mit einem [Startpunkt][start point] sind nur die Versionen des eigenen [Heads][head] des Branches Punkte.
+  Ein Feature-Branch hat daher selten genug Punkte für einen Changepoint.
+
+## Wie die Erkennung funktioniert
+
+Nach jedem Bericht scannt Bencher jede Linie, die der Bericht geschrieben hat und die ein Changepoint-Modell überwacht.
+Ein Scan liest die ganze Linie und wendet die Methode von [Apache Otava][otava] auf sie an.
+Die E-divisive-Statistik von Matteson und James schlägt die Versionen vor, an denen die Linie gesprungen sein könnte.
+Ein Student-t-Test auf den Punkten vor und nach jeder dieser Versionen entscheidet, ob der Sprung signifikant ist.
+Die Linie wird in überlappenden Fenstern gescannt,
+damit ein Sprung, der schnell zurückgenommen wird, nicht herausgemittelt wird.
+Ein Sprung, der kleiner ist als die Grenze seiner Seite, wird verworfen.
+
+Ein neuer Changepoint wird nicht sofort angezeigt.
+Der neueste Punkt einer Linie kann wie ein Sprung aussehen, den spätere Punkte nicht bestätigen.
+Daher hält Bencher jeden neuen Changepoint als Kandidaten, den keine Liste, kein Plot und kein Digest zeigt.
+Jeder spätere Scan der Linie mit neuen Daten, der den Sprung wieder findet, zählt als Bestätigung.
+Wenn ein Kandidat die Bestätigungen hat, die sein Changepoint-Modell verlangt, standardmäßig 5,
+wird er `active`, und seine Messwerte werden festgeschrieben.
+Ein Scan, der einen Kandidaten nicht findet, löscht ihn.
+
+Ein Sprung kann sich mit neuen Punkten zu einer benachbarten Version verschieben, oder er kann verschwinden.
+Wenn sich ein aktiver Changepoint verschiebt, zieht Bencher ihn zurück und bestätigt einen neuen Changepoint an der neuen Version,
+der den Changepoint nennt, von dem er kam.
+Ein Sprung, der sich verschiebt, ist weiterhin ein einziger Changepoint.
+Wenn ein aktiver Changepoint verschwindet, zieht Bencher ihn zurück.
+Bencher schreibt einen Changepoint nie um, damit Sie immer sehen können, was Ihnen gezeigt wurde.
+
+Die Changepoint-Erkennung ist dafür gebaut, Sprünge zu finden.
+Eine Rampe, also viele kleine Änderungen hintereinander, wird oft als ein Sprung an einer Version innerhalb der Rampe gefunden, nicht an ihrem Anfang.
+Ein einzelner großer Ausreißer in einer Version mit nur einer Metrik kann ebenfalls als Sprung gefunden werden.
+
+## Das Changepoint-Modell
+
+Ein Schwellenwert hält zwei Modelle für seinen Branch, sein Testbed, seine Measure, seine Metrik und seinen Parameterfilter.
+Sein Modell prüft jede neue Metrik, und sein Changepoint-Modell mit dem Test `changepoint` prüft die Linie.
+Jedes der beiden kann leer sein.
+Das Changepoint-Modell hat diese Einstellungen:
+
+- **Fenster** (`max_sample_size`): Die Anzahl der Punkte in jedem Fenster eines Scans, von `2` bis `1000`.
+  Ein größeres Fenster gibt jeder Seite eines Sprungs mehr Punkte, sodass es einen kleineren Sprung finden kann.
+  Ein kleineres Fenster verhindert, dass ein kurzlebiger Sprung herausgemittelt wird.
+- **Signifikanz** (`significance`): Der größte p-Wert, den Bencher beim Student-t-Test
+  auf den Punkten vor und nach einem vorgeschlagenen Sprung annimmt.
+  Eine kleinere Signifikanz findet weniger falsche Changepoints und braucht einen größeren oder stetigeren Sprung.
+- **Grenzen** (`lower_boundary` und `upper_boundary`): Die kleinste Änderung, die zählt,
+  relativ zum Mittelwert vor dem Sprung (z.B. `0.05` für `5%`).
+  Eine Seite mit einer Grenze wird überwacht, eine Seite ohne Grenze nicht.
+  Eine Obergrenze allein erfasst einen Anstieg und keinen Rückgang,
+  was Sie für eine Measure wie die Latenz wollen.
+- **Bestätigungen** (`confirmations`): Die Anzahl der Scans mit neuen Daten, die einen Sprung finden müssen,
+  bevor er ein Changepoint wird, von `1` bis `20`, standardmäßig `5`.
+  Mehr Bestätigungen zeigen weniger falsche Changepoints und zeigen jeden echten später.
+- **Minimale Stichprobengröße** (`min_sample_size`): Optional die Anzahl der Punkte, die eine Linie haben muss,
+  bevor sie überhaupt gescannt wird.
+
+Ein Changepoint-Modell hat kein Zeitfenster.
+Siehe [den Changepoint-Test][changepoint test] für seine Optionen in `bencher run`.
+
+## Status
+
+Ein Changepoint hat einen von vier Status:
+
+- `active`: Ein bestätigter Changepoint.
+- `dismissed`: Sie haben ihn verworfen.
+  Sie können ihn wieder auf `active` setzen.
+  Bencher findet keinen neuen Changepoint an der Version eines verworfenen Changepoints auf derselben Seite.
+- `silenced`: Der Head seines Branches wurde ersetzt, daher ist er nicht mehr aktuell.
+- `withdrawn`: Bencher hat ihn zurückgezogen, weil sich sein Sprung verschoben hat oder verschwunden ist.
+
+Nur `active` und `dismissed` können von Hand geändert werden.
+Ein Changepoint, der schon `dismissed`, `silenced` oder `withdrawn` ist, behält seinen Status, wenn ein Head ersetzt wird.
+
+## Wo Sie Changepoints sehen
+
+### Changepoints-Tab
+
+Die Alerts-Seite in der Konsole hat zwei Tabs, Boundary Limits und Changepoints.
+Der Changepoints-Tab listet die Changepoints eines Projekts nach Status auf,
+mit Filtern für Branch, Testbed und Measure.
+Jede Zeile zeigt die Linie, die Version, die Änderung und wann der Changepoint bestätigt wurde.
+Verwerfen oder wiederherstellen Sie einen Changepoint in seiner Zeile mit Dismiss oder Restore,
+oder verwerfen Sie mit Dismiss all jeden aktiven Changepoint, der zu den Filtern passt.
+
+### Changepoint-Seite
+
+Jeder Changepoint hat seine eigene Seite.
+Sie zeigt den Plot seiner Linie in der Median-Ansicht,
+die Mittelwerte vor und nach dem Sprung, die Änderung, den p-Wert und das Changepoint-Modell, gegen das er geprüft wurde.
+Seine Historie zeigt, wann er gefunden, bestätigt und verworfen oder wiederhergestellt wurde,
+und die Changepoints, von denen oder zu denen er sich verschoben hat.
+
+### Perf-Plot
+
+Der Plot markiert jeden aktiven Changepoint mit einem Stufen-Symbol auf seiner Linie, an seiner Version.
+Ein verworfener Changepoint hat ein gedämpftes Symbol.
+Klicken Sie auf ein Symbol, um seine Version, seine Mittelwerte vor und nach dem Sprung, seine Änderung und seinen Status anzuheften, mit einem Link zu seiner Seite.
+
+Das Points-Steuerelement hat zwei Ansichten.
+Reports zeichnet die Metrik jedes Berichts.
+Median zeichnet den Median jeder Version als Linie, mit den Punkten jedes Berichts blass dahinter.
+Das sind die Punkte, die die Changepoint-Erkennung liest.
+
+### Alarm-Digest
+
+Ein Changepoint betrifft eine vergangene Version, nicht den Bericht, der ihn gefunden hat.
+Daher lässt ein Changepoint <code><a href="/de/docs/explanation/thresholds/#--error-on-alert">--error-on-alert</a></code> nicht fehlschlagen,
+und er steht nicht in einem Pull-Request-Kommentar.
+Neue Changepoints erreichen Sie über den täglichen [Alarm-Digest][alert digest].
+
+### API, CLI und MCP
+
+Listen, sehen und ändern Sie Changepoints mit der [REST API][changepoints api] `/v0/projects/{project}/changepoints`,
+mit den CLI-Unterbefehlen `bencher changepoint list`, `bencher changepoint view` und `bencher changepoint update`
+oder mit den Tools `list_changepoints`, `view_changepoint` und `update_changepoint` von [Bencher MCP][mcp].
+
+## Stand der Technik
+
+Die Changepoint-Erkennung von Bencher ist eine getreue Portierung des Standardpfads von [Apache Otava][otava], früher Hunter, nach Rust.
+Die Portierung ist durch Otavas eigene Tests festgelegt, und durch die Changepoints, die Otava in denselben Reihen findet.
+Sie steht wie Otava unter der Apache-2.0-Lizenz.
+
+- Matteson und James, _A Nonparametric Approach for Multiple Change Point Analysis of Multivariate Data_ (2014): die E-divisive-Statistik.
+- Daly, Brown, Ingo, O'Leary und Bradford, _The Use of Change Point Detection to Identify Software Performance Regressions in a Continuous Integration System_ (2020): MongoDBs Einsatz von E-divisive für Performance-Tests, mit einem Permutationstest für die Signifikanz.
+- Fleming, Kołaczkowski, Kumar, Das, McCarthy, Pattabhiraman und Ingo, _Hunter: Using Change Point Detection to Hunt for Performance Regressions_ (2023): der Student-t-Test anstelle des Permutationstests, der jedes Ergebnis schnell und bei jedem Lauf gleich macht.
+
+[otava]: https://github.com/apache/otava
+
+[threshold]: /de/docs/explanation/thresholds/
+[metric]: /de/docs/explanation/benchmarking/#metric
+[benchmark]: /de/docs/explanation/benchmarking/#benchmark
+[variant]: /de/docs/explanation/benchmarking/#parameters
+[measure]: /de/docs/explanation/benchmarking/#measure
+[branch]: /de/docs/explanation/benchmarking/#branch
+[testbed]: /de/docs/explanation/benchmarking/#testbed
+[report]: /de/docs/explanation/benchmarking/#report
+[spec]: /de/docs/explanation/testbeds/#--spec-spec
+[start point]: /de/docs/explanation/benchmarking/#start-point
+[head]: /de/docs/explanation/benchmarking/#head
+[changepoint test]: /de/docs/explanation/thresholds/#changepoint
+[alert digest]: /de/docs/explanation/alert-digest/
+[changepoints api]: /docs/api/projects/changepoints/
+[mcp]: /de/docs/how-to/mcp/

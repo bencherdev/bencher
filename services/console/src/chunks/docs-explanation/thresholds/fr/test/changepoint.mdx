@@ -1,0 +1,66 @@
+import ChangepointCode from "../../changepoint-code.mdx";
+
+### Changepoint
+
+Un Test Changepoint (`changepoint`) ne vérifie pas chaque nouvelle Métrique.
+Il vérifie une Ligne entière après coup,
+et il trouve les versions auxquelles la Ligne a sauté à un nouveau niveau et y est restée.
+Voir [Détection de changepoints][changepoint detection] pour un aperçu complet.
+Les Tests Changepoint sont une fonctionnalité de Bencher Plus.
+
+Un Seuil place un Test Changepoint dans son propre emplacement, le modèle de changepoint, à côté de son Modèle.
+Un Seuil peut donc avoir à la fois un Modèle de test t et un modèle de changepoint.
+Dans <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code>,
+un groupe d'options de Seuil avec `--threshold-test changepoint` définit le modèle de changepoint.
+Il doit nommer une Métrique avec `--threshold-metric`, il lui faut donc la [version 1 de BMF][bmf versions].
+
+Un modèle de changepoint accepte ces options :
+
+- [`--threshold-max-sample-size`][max sample size] : Obligatoire. La fenêtre, le nombre de points dans chaque fenêtre d'une analyse, de `2` à `1000`.
+- [`--threshold-significance`][significance] : Obligatoire. La plus grande valeur p qu'un saut peut avoir.
+- [`--threshold-lower-boundary`][lower boundary], [`--threshold-upper-boundary`][upper boundary], ou les deux :
+  Le plus petit changement relatif qui compte, de chaque côté surveillé.
+- [`--threshold-min-sample-size`][min sample size] : Facultatif. Le nombre de points qu'une Ligne doit avoir avant d'être analysée, de `2` à la fenêtre.
+- [`--threshold-confirmations`][confirmations] : Facultatif. Le nombre d'analyses avec de nouvelles données qui doivent trouver un saut, `5` par défaut.
+
+Il n'accepte pas [`--threshold-window`][window], car sa fenêtre est comptée en points, pas en secondes.
+
+Par exemple, pour trouver des sauts vers le haut d'au moins `5%` dans la Métrique `value` de la Mesure Latence,
+avec une fenêtre de `64` points et une signification de `0.001`,
+vous pourriez écrire quelque chose comme ceci :
+
+<ChangepointCode />
+
+`bencher threshold create` et `bencher threshold update` définissent le modèle de changepoint avec les options
+`--changepoint-test changepoint`, `--changepoint-max-sample-size`, `--changepoint-min-sample-size`,
+`--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`
+et `--changepoint-confirmations`,
+et `bencher threshold update --changepoint-remove` le supprime.
+
+> 🐰 Quand un Rapport est envoyé en JSON, Bencher ignore avec un avertissement un modèle de changepoint qu'il refuse, comme un modèle avec une Limite négative,
+> et il crée le reste du Rapport.
+> Une Limite que l'analyseur JSON ne peut pas contenir, comme `1e400`, fait échouer tout le Rapport.
+
+- #### Limite Inférieure de Changepoint
+  - Une Limite Inférieure de Test Changepoint peut être n'importe quel pourcentage supérieur ou égal à zéro sous forme décimale (ex : utilisez `0.05` pour `5%`).
+Elle est utilisée quand une valeur plus petite indiquerait une régression de performance.
+  - Par exemple, si vous aviez un Test Changepoint avec une Limite Inférieure de `0.05`
+et que les points d'une Ligne avaient une moyenne de `100` avant un saut,
+alors un saut vers le bas jusqu'à une moyenne inférieure à `95` pourrait être un changepoint, s'il est aussi significatif.
+- #### Limite Supérieure de Changepoint
+  - Une Limite Supérieure de Test Changepoint peut être n'importe quel pourcentage supérieur ou égal à zéro sous forme décimale (ex : utilisez `0.05` pour `5%`).
+Elle est utilisée quand une valeur plus grande indiquerait une régression de performance.
+  - Par exemple, si vous aviez un Test Changepoint avec une Limite Supérieure de `0.05`
+et que les points d'une Ligne avaient une moyenne de `100` avant un saut,
+alors un saut vers le haut jusqu'à une moyenne supérieure à `105` pourrait être un changepoint, s'il est aussi significatif.
+
+[changepoint detection]: /fr/docs/explanation/changepoints/
+[bmf versions]: /fr/docs/reference/bencher-metric-format/#bmf-versions
+
+[max sample size]: #--threshold-max-sample-size-sample_size
+[min sample size]: #--threshold-min-sample-size-sample_size
+[window]: #--threshold-window-window
+[lower boundary]: #--threshold-lower-boundary-boundary
+[upper boundary]: #--threshold-upper-boundary-boundary
+[significance]: #--threshold-significance-significance
+[confirmations]: #--threshold-confirmations-confirmations

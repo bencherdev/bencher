@@ -1,0 +1,66 @@
+import ChangepointCode from "../../changepoint-code.mdx";
+
+### Changepoint
+
+Ein Changepoint-Test (`changepoint`) prüft nicht jede neue Metrik.
+Er prüft eine ganze Linie im Nachhinein
+und findet die Versionen, an denen die Linie auf ein neues Niveau gesprungen und dort geblieben ist.
+Siehe [Changepoint-Erkennung][changepoint detection] für einen vollständigen Überblick.
+Changepoint-Tests sind eine Funktion von Bencher Plus.
+
+Ein Schwellenwert hält einen Changepoint-Test in einem eigenen Slot, dem Changepoint-Modell, neben seinem Modell.
+So kann ein Schwellenwert sowohl ein t-Test-Modell als auch ein Changepoint-Modell haben.
+In <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code>
+setzt eine Gruppe von Schwellenwert-Optionen mit `--threshold-test changepoint` das Changepoint-Modell.
+Sie muss mit `--threshold-metric` eine Metrik nennen, daher braucht sie [BMF Version 1][bmf versions].
+
+Ein Changepoint-Modell nimmt diese Optionen an:
+
+- [`--threshold-max-sample-size`][max sample size]: Erforderlich. Das Fenster, die Anzahl der Punkte in jedem Fenster eines Scans, von `2` bis `1000`.
+- [`--threshold-significance`][significance]: Erforderlich. Der größte p-Wert, den ein Sprung haben darf.
+- [`--threshold-lower-boundary`][lower boundary], [`--threshold-upper-boundary`][upper boundary] oder beide:
+  Die kleinste relative Änderung, die zählt, auf jeder überwachten Seite.
+- [`--threshold-min-sample-size`][min sample size]: Optional. Die Anzahl der Punkte, die eine Linie haben muss, bevor sie gescannt wird, von `2` bis zum Fenster.
+- [`--threshold-confirmations`][confirmations]: Optional. Die Anzahl der Scans mit neuen Daten, die einen Sprung finden müssen, standardmäßig `5`.
+
+Es nimmt [`--threshold-window`][window] nicht an, weil sein Fenster in Punkten gezählt wird, nicht in Sekunden.
+
+Um zum Beispiel Sprünge nach oben von mindestens `5%` in der Metrik `value` der Measure Latenz zu finden,
+mit einem Fenster von `64` Punkten und einer Signifikanz von `0.001`,
+könnten Sie etwa Folgendes schreiben:
+
+<ChangepointCode />
+
+`bencher threshold create` und `bencher threshold update` setzen das Changepoint-Modell mit den Optionen
+`--changepoint-test changepoint`, `--changepoint-max-sample-size`, `--changepoint-min-sample-size`,
+`--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`
+und `--changepoint-confirmations`,
+und `bencher threshold update --changepoint-remove` entfernt es.
+
+> 🐰 Wenn ein Bericht als JSON gesendet wird, überspringt Bencher ein Changepoint-Modell, das es ablehnt, etwa eines mit einer negativen Grenze,
+> mit einer Warnung, und erstellt den Rest des Berichts.
+> Eine Grenze, die der JSON-Parser nicht halten kann, etwa `1e400`, lässt den ganzen Bericht fehlschlagen.
+
+- #### Changepoint-Untergrenze
+  - Eine Untergrenze des Changepoint-Tests kann jeder Prozentsatz größer oder gleich null in Dezimalform sein (z.B. `0.05` für `5%`).
+Sie wird verwendet, wenn ein kleinerer Wert auf eine Leistungsregression hinweisen würde.
+  - Wenn Sie zum Beispiel einen Changepoint-Test mit einer Untergrenze von `0.05` hätten
+und die Punkte einer Linie vor einem Sprung einen Mittelwert von `100` hätten,
+dann könnte ein Sprung nach unten auf einen Mittelwert unter `95` ein Changepoint sein, wenn er auch signifikant ist.
+- #### Changepoint-Obergrenze
+  - Eine Obergrenze des Changepoint-Tests kann jeder Prozentsatz größer oder gleich null in Dezimalform sein (z.B. `0.05` für `5%`).
+Sie wird verwendet, wenn ein größerer Wert auf eine Leistungsregression hinweisen würde.
+  - Wenn Sie zum Beispiel einen Changepoint-Test mit einer Obergrenze von `0.05` hätten
+und die Punkte einer Linie vor einem Sprung einen Mittelwert von `100` hätten,
+dann könnte ein Sprung nach oben auf einen Mittelwert über `105` ein Changepoint sein, wenn er auch signifikant ist.
+
+[changepoint detection]: /de/docs/explanation/changepoints/
+[bmf versions]: /de/docs/reference/bencher-metric-format/#bmf-versions
+
+[max sample size]: #--threshold-max-sample-size-sample_size
+[min sample size]: #--threshold-min-sample-size-sample_size
+[window]: #--threshold-window-window
+[lower boundary]: #--threshold-lower-boundary-boundary
+[upper boundary]: #--threshold-upper-boundary-boundary
+[significance]: #--threshold-significance-significance
+[confirmations]: #--threshold-confirmations-confirmations

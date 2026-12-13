@@ -1,0 +1,166 @@
+チェンジポイントとは、ラインがステップしたバージョンです。
+つまり、そのメトリックが新しいレベルに移り、そこにとどまったバージョンです。
+[しきい値][threshold]は、新しい[メトリック][metric]が届くたびに、
+そのメトリックの履歴に対してチェックします。
+チェンジポイントモデルは、ライン全体を事後にチェックします。
+そのため、その時点でどのしきい値も見なかったステップを見つけます。
+たとえば、ランナーイメージの更新、プルリクエストの外での依存関係の更新、
+またはチェックを飛ばしたマージです。
+
+チェンジポイント検出は Bencher Plus の機能です。
+
+## ラインとポイント
+
+ラインは、1つの[Benchmark][benchmark]とその[バリアント][variant]、
+1つの[メジャー][measure]と1つのメトリック名、
+そして1つの[Branch][branch]と[Testbed][testbed]の組み合わせです。
+チェンジポイント検出では、ラインの各ポイントは[レポート][report]ではなく、バージョンです。
+
+- ポイントの値は、そのバージョンでラインが持つすべてのメトリックの中央値です。
+  複数回の実行のうち1回が中断されても、ステップに見える前に中央値がそれを取り除きます。
+- ポイントはレポートの順ではなく、Branch上のバージョンの順に並びます。
+  日付をさかのぼったレポートや古いコミットの再実行は、そのコミットの位置にとどまります。
+- 履歴は、しきい値と同じく、Testbedの[Spec][spec]で絞り込まれます。
+  ハードウェアの変更は、コードのステップではありません。
+- ライン上にメトリックがないバージョンはスキップされます。
+- [スタートポイント][start point]を持つBranchでは、そのBranch自身の[Head][head]のバージョンだけがポイントです。
+  そのため、フィーチャーBranchがチェンジポイントに十分なポイントを持つことはまれです。
+
+## 検出のしくみ
+
+各レポートの後、Bencherは、そのレポートが書き込み、チェンジポイントモデルが監視している各ラインをスキャンします。
+スキャンはライン全体を読み込み、[Apache Otava][otava]の手法を適用します。
+MattesonとJamesのE-divisive統計量が、ラインがステップした可能性のあるバージョンを提案します。
+それぞれの前後のポイントに対するスチューデントのt検定が、そのステップが有意かどうかを決めます。
+ラインは重なり合うウィンドウでスキャンされるため、
+すぐに元に戻されたステップも平均で消えません。
+その側の境界より小さいステップは捨てられます。
+
+新しいチェンジポイントはすぐには表示されません。
+ラインの最新のポイントは、後のポイントが保たないステップに見えることがあります。
+そのため、Bencherは新しいチェンジポイントを候補として保持し、どの一覧、プロット、ダイジェストにも表示しません。
+新しいデータでラインを再びスキャンしてステップが見つかるたびに、確認として数えられます。
+候補がチェンジポイントモデルの求める確認数（デフォルトは5）に達すると、
+`active`になり、測定した値は固定されます。
+候補を見つけなかったスキャンは、その候補を削除します。
+
+新しいポイントが届くと、ステップは近くのバージョンに移ることも、消えることもあります。
+アクティブなチェンジポイントが移った場合、Bencherはそれを取り下げ、新しいバージョンで新しいチェンジポイントを確認します。
+新しいチェンジポイントは、移る前のチェンジポイントを示します。
+移ったステップも、1つのチェンジポイントのままです。
+アクティブなチェンジポイントが消えた場合、Bencherはそれを取り下げます。
+Bencherはチェンジポイントを書き換えないため、表示された内容をいつでも確認できます。
+
+チェンジポイント検出は、ステップを見つけるために作られています。
+ランプ、つまり小さな変化が続く場合は、開始点ではなく、ランプの中のバージョンで1つのステップとして見つかることがよくあります。
+メトリックが1つだけのバージョンの大きな外れ値も、ステップとして見つかることがあります。
+
+## チェンジポイントモデル
+
+しきい値は、そのBranch、Testbed、メジャー、メトリック、パラメータフィルタに対して2つのモデルを持ちます。
+モデルは新しいメトリックを1つずつチェックし、`changepoint`テストのチェンジポイントモデルはラインをチェックします。
+どちらも空にできます。
+チェンジポイントモデルには次の設定があります。
+
+- **ウィンドウ**（`max_sample_size`）：スキャンの各ウィンドウのポイント数で、`2`から`1000`です。
+  ウィンドウが大きいほどステップの両側のポイントが増えるため、小さなステップも見つけられます。
+  ウィンドウが小さいほど、短いステップが平均で消えにくくなります。
+- **有意水準**（`significance`）：提案されたステップの前後のポイントに対するスチューデントのt検定で、Bencherが受け入れる最大のp値です。
+  有意水準を小さくすると、誤ったチェンジポイントは減り、より大きいか安定したステップが必要になります。
+- **境界**（`lower_boundary`と`upper_boundary`）：数える最小の変化で、
+  ステップ前の平均に対する比率です（例：`5%`なら`0.05`）。
+  境界のある側は監視され、境界のない側は監視されません。
+  上限境界だけなら、増加は記録し、減少は記録しません。
+  これは、レイテンシのようなメジャーに適しています。
+- **確認数**（`confirmations`）：ステップがチェンジポイントになる前に、それを見つける必要がある新しいデータでのスキャンの数です。
+  `1`から`20`で、デフォルトは`5`です。
+  確認数を増やすと誤ったチェンジポイントは減り、本物のチェンジポイントは遅れて表示されます。
+- **最小サンプルサイズ**（`min_sample_size`）：任意で、スキャンを始める前にラインが持つ必要のあるポイント数です。
+
+チェンジポイントモデルには時間のウィンドウはありません。
+`bencher run`のオプションは[Changepointテスト][changepoint test]を参照してください。
+
+## ステータス
+
+チェンジポイントは、次の4つのステータスのいずれかを持ちます。
+
+- `active`：確認されたチェンジポイントです。
+- `dismissed`：あなたが却下しました。
+  `active`に戻すことができます。
+  Bencherは、却下されたチェンジポイントのバージョンで、同じ側に新しいチェンジポイントを見つけません。
+- `silenced`：そのBranchのHeadが置き換えられたため、もう最新ではありません。
+- `withdrawn`：ステップが移ったか消えたため、Bencherが取り下げました。
+
+手動で変更できるのは`active`と`dismissed`だけです。
+すでに`dismissed`、`silenced`、`withdrawn`のチェンジポイントは、Headが置き換えられてもステータスを保ちます。
+
+## チェンジポイントを見る場所
+
+### Changepointsタブ
+
+コンソールのAlertsページには、Boundary LimitsとChangepointsの2つのタブがあります。
+Changepointsタブは、プロジェクトのチェンジポイントをステータスごとに一覧にし、
+Branch、Testbed、メジャーで絞り込めます。
+各行には、ライン、バージョン、変化、チェンジポイントが確認された時刻が表示されます。
+行のDismissまたはRestoreでチェンジポイントを却下または復元し、
+Dismiss allでフィルタに合うアクティブなチェンジポイントをすべて却下できます。
+
+### チェンジポイントのページ
+
+各チェンジポイントには専用のページがあります。
+そこには、Median表示のラインのプロット、
+ステップ前後の平均、変化、p値、判定に使ったチェンジポイントモデルが表示されます。
+履歴には、見つかった時刻、確認された時刻、却下または復元された時刻と、
+移動元または移動先のチェンジポイントが表示されます。
+
+### パフォーマンスプロット
+
+プロットは、各アクティブなチェンジポイントを、そのバージョンでライン上のステップのグリフで示します。
+却下されたチェンジポイントのグリフは薄く表示されます。
+グリフをクリックすると、バージョン、前後の平均、変化、ステータスがピン留めされ、そのページへのリンクも表示されます。
+
+Pointsコントロールには2つの表示があります。
+Reportsは各レポートのメトリックを描きます。
+Medianは各バージョンの中央値をラインとして描き、各レポートのポイントを後ろに薄く表示します。
+これが、チェンジポイント検出が読むポイントです。
+
+### アラートダイジェスト
+
+チェンジポイントは、それを見つけたレポートではなく、過去のバージョンに関するものです。
+そのため、チェンジポイントで<code><a href="/ja/docs/explanation/thresholds/#--error-on-alert">--error-on-alert</a></code>は失敗せず、
+プルリクエストのコメントにも表示されません。
+新しいチェンジポイントは、毎日の[アラートダイジェスト][alert digest]で届きます。
+
+### API、CLI、MCP
+
+チェンジポイントの一覧、表示、更新には、[REST API][changepoints api]の`/v0/projects/{project}/changepoints`、
+CLIサブコマンドの`bencher changepoint list`、`bencher changepoint view`、`bencher changepoint update`、
+または[Bencher MCP][mcp]の`list_changepoints`、`view_changepoint`、`update_changepoint`ツールを使います。
+
+## 先行研究
+
+Bencherのチェンジポイント検出は、[Apache Otava][otava]（旧Hunter）のデフォルトの経路をRustへ忠実に移植したものです。
+この移植は、Otava自身のテストと、同じ系列でOtavaが見つけるチェンジポイントによって固定されています。
+Otavaと同じく、Apache-2.0ライセンスです。
+
+- Matteson、James、_A Nonparametric Approach for Multiple Change Point Analysis of Multivariate Data_（2014年）：E-divisive統計量。
+- Daly、Brown、Ingo、O'Leary、Bradford、_The Use of Change Point Detection to Identify Software Performance Regressions in a Continuous Integration System_（2020年）：MongoDBによるパフォーマンステストでのE-divisiveの利用で、有意性には並べ替え検定を使います。
+- Fleming、Kołaczkowski、Kumar、Das、McCarthy、Pattabhiraman、Ingo、_Hunter: Using Change Point Detection to Hunt for Performance Regressions_（2023年）：並べ替え検定の代わりにスチューデントのt検定を使い、各結果を高速にし、実行ごとに同じにします。
+
+[otava]: https://github.com/apache/otava
+
+[threshold]: /ja/docs/explanation/thresholds/
+[metric]: /ja/docs/explanation/benchmarking/#metric
+[benchmark]: /ja/docs/explanation/benchmarking/#benchmark
+[variant]: /ja/docs/explanation/benchmarking/#parameters
+[measure]: /ja/docs/explanation/benchmarking/#measure
+[branch]: /ja/docs/explanation/benchmarking/#branch
+[testbed]: /ja/docs/explanation/benchmarking/#testbed
+[report]: /ja/docs/explanation/benchmarking/#report
+[spec]: /ja/docs/explanation/testbeds/#--spec-spec
+[start point]: /ja/docs/explanation/benchmarking/#start-point
+[head]: /ja/docs/explanation/benchmarking/#head
+[changepoint test]: /ja/docs/explanation/thresholds/#changepoint
+[alert digest]: /ja/docs/explanation/alert-digest/
+[changepoints api]: /docs/api/projects/changepoints/
+[mcp]: /ja/docs/how-to/mcp/

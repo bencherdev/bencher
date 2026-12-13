@@ -14,6 +14,10 @@
 BMF バージョン 1 では、`--threshold-metric`がないためにスキップされた`--threshold-measure`はしきい値を指定しません。
 そのため、`--thresholds-reset`は、実行がメトリック付きで指定していないすべてのしきい値のモデルを引き続き削除します。
 
+レポートを`reset`付きのJSONで送ると、Bencherは拒否したチェンジポイントモデルを警告付きでスキップします。
+スキップされたエントリは何も指定しないため、リセットはそのしきい値の既存のチェンジポイントモデルを削除します。
+つまり、チェンジポイントモデルの入力ミスは、しきい値が持っていたチェンジポイントモデルを削除します。
+
 [branch]: /ja/docs/explanation/branches/#--branch-branch
 [testbed]: /ja/docs/explanation/testbeds/#--testbed-testbed
 [model]: /ja/docs/explanation/benchmarking/#model

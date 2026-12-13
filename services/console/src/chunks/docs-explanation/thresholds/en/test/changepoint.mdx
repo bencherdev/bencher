@@ -1,0 +1,66 @@
+import ChangepointCode from "../../changepoint-code.mdx";
+
+### Changepoint
+
+A Changepoint Test (`changepoint`) does not check each new Metric.
+It checks a whole Line after the fact,
+and it finds the versions at which the Line stepped to a new level and held there.
+See [Changepoint Detection][changepoint detection] for a full overview.
+Changepoint Tests are a Bencher Plus feature.
+
+A Threshold holds a Changepoint Test in its own slot, the changepoint model, beside its Model.
+So one Threshold can have both a t-test Model and a changepoint model.
+In <code><a href="/docs/explanation/bencher-run/">bencher run</a></code>,
+a Threshold flag group with `--threshold-test changepoint` sets the changepoint model.
+It must name a Metric with `--threshold-metric`, so it needs [BMF version 1][bmf versions].
+
+A changepoint model takes these options:
+
+- [`--threshold-max-sample-size`][max sample size]: Required. The window, the number of points in each window of a scan, from `2` to `1000`.
+- [`--threshold-significance`][significance]: Required. The largest p value that a step can have.
+- [`--threshold-lower-boundary`][lower boundary], [`--threshold-upper-boundary`][upper boundary], or both:
+  The smallest relative change that counts, on each side that is watched.
+- [`--threshold-min-sample-size`][min sample size]: Optional. The number of points a Line must have before it is scanned, from `2` to the window.
+- [`--threshold-confirmations`][confirmations]: Optional. The number of scans with new data that must find a step, `5` by default.
+
+It cannot take [`--threshold-window`][window], because its window is counted in points, not in seconds.
+
+For example, to find steps up of at least `5%` in the `value` Metric of the Latency Measure,
+with a window of `64` points and a significance of `0.001`,
+you could write something like this:
+
+<ChangepointCode />
+
+`bencher threshold create` and `bencher threshold update` set the changepoint model with the
+`--changepoint-test changepoint`, `--changepoint-max-sample-size`, `--changepoint-min-sample-size`,
+`--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`,
+and `--changepoint-confirmations` options,
+and `bencher threshold update --changepoint-remove` removes it.
+
+> 🐰 When a Report is sent as JSON, Bencher skips a changepoint model that it refuses, such as one with a negative Boundary,
+> with a warning, and it creates the rest of the Report.
+> A Boundary that the JSON parser cannot hold, such as `1e400`, fails the whole Report.
+
+- #### Changepoint Lower Boundary
+  - A Changepoint Test Lower Boundary can be any percentage greater than or equal to zero in decimal form (ex: use `0.05` for `5%`).
+It is used when a smaller value would indicate a performance regression.
+  - For example, if you had a Changepoint Test with a Lower Boundary set to `0.05`
+and the points of a Line had a mean of `100` before a step,
+then a step down to a mean below `95` could be a changepoint, if it is also significant.
+- #### Changepoint Upper Boundary
+  - A Changepoint Test Upper Boundary can be any percentage greater than or equal to zero in decimal form (ex: use `0.05` for `5%`).
+It is used when a greater value would indicate a performance regression.
+  - For example, if you had a Changepoint Test with an Upper Boundary set to `0.05`
+and the points of a Line had a mean of `100` before a step,
+then a step up to a mean above `105` could be a changepoint, if it is also significant.
+
+[changepoint detection]: /docs/explanation/changepoints/
+[bmf versions]: /docs/reference/bencher-metric-format/#bmf-versions
+
+[max sample size]: #--threshold-max-sample-size-sample_size
+[min sample size]: #--threshold-min-sample-size-sample_size
+[window]: #--threshold-window-window
+[lower boundary]: #--threshold-lower-boundary-boundary
+[upper boundary]: #--threshold-upper-boundary-boundary
+[significance]: #--threshold-significance-significance
+[confirmations]: #--threshold-confirmations-confirmations

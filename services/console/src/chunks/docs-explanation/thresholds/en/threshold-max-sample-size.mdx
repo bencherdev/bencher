@@ -7,6 +7,8 @@ If this maximum is exceeded, the oldest Metrics will be ignored.
 The specified sample size must be greater than or equal to `1` for [the Percentage (`percentage`) Test][percentage],
 and greater than or equal to `2` for variance-based tests (`z_score`, `t_test`, `log_normal`, `iqr`, and `delta_iqr`).
 This option cannot be used with [the Static (`static`) Test][static].
+For [the Changepoint (`changepoint`) Test][changepoint], it is required:
+it is the window, the number of points of a Line in each window of a scan, from `2` to `1000`.
 If [the `--threshold-min-sample-size` option][threshold min sample size option] is also set,
 then the specified sample size must be greater than or equal to `--threshold-min-sample-size`.
 
@@ -20,3 +22,4 @@ Conversely, if there were `100` or fewer Metrics, all of the Metrics would be in
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
 [percentage]: #percentage
+[changepoint]: #changepoint

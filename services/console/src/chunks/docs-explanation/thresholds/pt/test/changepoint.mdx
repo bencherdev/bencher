@@ -1,0 +1,66 @@
+import ChangepointCode from "../../changepoint-code.mdx";
+
+### Changepoint
+
+Um Teste Changepoint (`changepoint`) não verifica cada nova Métrica.
+Ele verifica uma Linha inteira depois do fato,
+e encontra as versões em que a Linha saltou para um novo nível e ficou lá.
+Veja [Detecção de changepoints][changepoint detection] para uma visão geral completa.
+Os Testes Changepoint são um recurso do Bencher Plus.
+
+Um Limiar guarda um Teste Changepoint no seu próprio slot, o modelo de changepoint, ao lado do seu Modelo.
+Assim, um Limiar pode ter ao mesmo tempo um Modelo de teste t e um modelo de changepoint.
+No <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>,
+um grupo de opções de Limiar com `--threshold-test changepoint` define o modelo de changepoint.
+Ele deve nomear uma Métrica com `--threshold-metric`, então precisa da [versão 1 do BMF][bmf versions].
+
+Um modelo de changepoint aceita estas opções:
+
+- [`--threshold-max-sample-size`][max sample size]: Obrigatória. A janela, o número de pontos em cada janela de uma varredura, de `2` a `1000`.
+- [`--threshold-significance`][significance]: Obrigatória. O maior valor p que um salto pode ter.
+- [`--threshold-lower-boundary`][lower boundary], [`--threshold-upper-boundary`][upper boundary] ou ambas:
+  A menor mudança relativa que conta, em cada lado observado.
+- [`--threshold-min-sample-size`][min sample size]: Opcional. O número de pontos que uma Linha deve ter antes de ser varrida, de `2` até a janela.
+- [`--threshold-confirmations`][confirmations]: Opcional. O número de varreduras com dados novos que devem encontrar um salto, `5` por padrão.
+
+Ele não aceita [`--threshold-window`][window], porque sua janela é contada em pontos, não em segundos.
+
+Por exemplo, para encontrar saltos para cima de pelo menos `5%` na Métrica `value` da Medida Latência,
+com uma janela de `64` pontos e uma significância de `0.001`,
+você poderia escrever algo assim:
+
+<ChangepointCode />
+
+`bencher threshold create` e `bencher threshold update` definem o modelo de changepoint com as opções
+`--changepoint-test changepoint`, `--changepoint-max-sample-size`, `--changepoint-min-sample-size`,
+`--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`
+e `--changepoint-confirmations`,
+e `bencher threshold update --changepoint-remove` o remove.
+
+> 🐰 Quando um Relatório é enviado como JSON, o Bencher ignora com um aviso um modelo de changepoint que ele recusa, como um com um Limite negativo,
+> e cria o resto do Relatório.
+> Um Limite que o analisador de JSON não consegue guardar, como `1e400`, faz o Relatório inteiro falhar.
+
+- #### Limite Inferior de Changepoint
+  - Um Limite Inferior do Teste Changepoint pode ser qualquer porcentagem maior ou igual a zero em forma decimal (ex: use `0.05` para `5%`).
+Ele é usado quando um valor menor indicaria uma regressão de desempenho.
+  - Por exemplo, se você tivesse um Teste Changepoint com um Limite Inferior de `0.05`
+e os pontos de uma Linha tivessem uma média de `100` antes de um salto,
+então um salto para baixo até uma média menor que `95` poderia ser um changepoint, se também for significativo.
+- #### Limite Superior de Changepoint
+  - Um Limite Superior do Teste Changepoint pode ser qualquer porcentagem maior ou igual a zero em forma decimal (ex: use `0.05` para `5%`).
+Ele é usado quando um valor maior indicaria uma regressão de desempenho.
+  - Por exemplo, se você tivesse um Teste Changepoint com um Limite Superior de `0.05`
+e os pontos de uma Linha tivessem uma média de `100` antes de um salto,
+então um salto para cima até uma média maior que `105` poderia ser um changepoint, se também for significativo.
+
+[changepoint detection]: /pt/docs/explanation/changepoints/
+[bmf versions]: /pt/docs/reference/bencher-metric-format/#bmf-versions
+
+[max sample size]: #--threshold-max-sample-size-sample_size
+[min sample size]: #--threshold-min-sample-size-sample_size
+[window]: #--threshold-window-window
+[lower boundary]: #--threshold-lower-boundary-boundary
+[upper boundary]: #--threshold-upper-boundary-boundary
+[significance]: #--threshold-significance-significance
+[confirmations]: #--threshold-confirmations-confirmations

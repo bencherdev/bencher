@@ -1,0 +1,140 @@
+import RunCode from "../run-code.mdx";
+import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ChangepointCliCode from "../changepoint-cli-code.mdx";
+
+A [changepoint][changepoint detection] is a version at which a Line stepped and held.
+A changepoint model finds the steps on your base Branch that no pull request check saw,
+such as a dependency bump or a runner image update.
+Changepoint detection is a Bencher Plus feature.
+A changepoint model checks a named Metric,
+so make sure your Project is at [BMF version 1][bmf versions] before continuing on!
+
+## Add a Changepoint Model
+
+Add a changepoint model to the Thresholds of your base Branch, where every merge lands.
+Give it its own Threshold flag group in the same
+<code><a href="/docs/explanation/bencher-run/">bencher run</a></code> that tracks your base Branch.
+In this example, the base Branch is `main`,
+and the `value` Metric of the `latency` Measure has both a t-test Model and a changepoint model:
+
+<RunCode />
+
+1. Use the <code><a href="/docs/explanation/bencher-run/">bencher run</a></code> CLI subcommand
+   to run your benchmarks on your base Branch.
+   See [the `bencher run` CLI subcommand][bencher run] for a full overview.
+2. Set the `--project` option to the Project slug.
+   See [the `--project` docs][project option] for more details.
+   (ex: `--project project-abc4567-wxyz123456789`)
+3. Set the `--branch` option to the base Branch name.
+   See [the `--branch` docs][branch option] for more details.
+   (ex: `--branch main`)
+4. Set the `--testbed` option to the Testbed name.
+   See [the `--testbed` docs][testbed option] for more details.
+   (ex: `--testbed localhost`)
+5. Add a Threshold flag group for the Model that checks each new Metric:
+   1. Set the `--threshold-measure` option to the Measure (ex: `--threshold-measure latency`).
+   2. Set the `--threshold-metric` option to the Metric (ex: `--threshold-metric value`).
+   3. Set the `--threshold-test` option to a Test, here a Student's t-test (ex: `--threshold-test t_test`).
+   4. Set the `--threshold-max-sample-size` option (ex: `--threshold-max-sample-size 64`).
+   5. Set the `--threshold-upper-boundary` option (ex: `--threshold-upper-boundary 0.99`).
+   6. Set the `--threshold-significance` option to `_`, since only a changepoint model takes a significance.
+      Each Threshold option pairs with the `--threshold-measure` in the same place,
+      so once one group gives an option, every group gives it.
+      (ex: `--threshold-significance _`)
+6. Add a Threshold flag group for the changepoint model, with the same Measure and Metric:
+   1. Set the `--threshold-measure` option to the same Measure (ex: `--threshold-measure latency`).
+   2. Set the `--threshold-metric` option to the same Metric (ex: `--threshold-metric value`).
+   3. Set the `--threshold-test` option to `changepoint`.
+      A Threshold puts a changepoint model in its own slot, beside its Model.
+      (ex: `--threshold-test changepoint`)
+   4. Set the `--threshold-max-sample-size` option to the window, the number of points in each window of a scan.
+      (ex: `--threshold-max-sample-size 64`)
+   5. Set the `--threshold-upper-boundary` option to the smallest change that counts,
+      on the side where a regression lies.
+      For a Measure where a smaller value is a regression, such as Throughput,
+      use `--threshold-lower-boundary` instead.
+      (ex: `--threshold-upper-boundary 0.05`)
+   6. Set the `--threshold-significance` option to the largest p value of a step.
+      (ex: `--threshold-significance 0.001`)
+   7. Optionally, set the `--threshold-confirmations` option to the number of scans with new data
+      that must find a step before it becomes a changepoint.
+      It is `5` by default.
+      (ex: `--threshold-confirmations 5`)
+7. Set the `--thresholds-reset` flag so that only the specified Models and changepoint models are active.
+   A reset clears every Model and changepoint model that the run does not specify.
+   See [the `--thresholds-reset` docs][thresholds reset] for more details.
+   (ex: `--thresholds-reset`)
+8. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
+   A changepoint never fails the command,
+   since it is about a past version and not about this Report.
+   See [the `--error-on-alert` docs][error on alert] for more details.
+   (ex: `--error-on-alert`)
+9. Set the `--adapter` option to the benchmark harness adapter.
+   See [benchmark harness adapters][adapters] for a full overview.
+   (ex: `--adapter json`)
+10. Specify the benchmark command arguments.
+    See [benchmark command][command argument] for a full overview.
+    (ex: `bencher mock`)
+
+The first time this runs, the Threshold is created with both models.
+After that, a run with the same models changes nothing.
+See [the Changepoint Test][changepoint test] for every changepoint model option.
+
+> 🐰 A changepoint model is not useful on a pull request Branch.
+> Only the versions of a Branch's own Head are scanned, and a pull request Branch seldom has enough of them.
+> If you clone Thresholds to pull request Branches with `--start-point-clone-thresholds`,
+> then the changepoint model is cloned too, and it seldom finds anything there.
+
+### With `bencher threshold create`
+
+You can also create the same Threshold with the `bencher threshold create` CLI subcommand.
+The `--changepoint-*` options set the changepoint model:
+
+<ThresholdCreateCode />
+
+`bencher threshold update` takes the same `--changepoint-*` options to set the changepoint model of an existing Threshold,
+and `--changepoint-remove` removes it.
+
+## Read a Changepoint
+
+After each Report, Bencher scans each Line that the changepoint model watches.
+A step is held until 5 scans with new data find it, or the number of `--threshold-confirmations` you set.
+Then it becomes an `active` changepoint.
+
+In the Console, open your Project's Alerts page and select the Changepoints tab.
+Each row shows the Line, the version, the change, and when the changepoint was confirmed.
+Open a changepoint to see its page:
+the plot of its Line in the Median view, with a step glyph at its version,
+the means before and after the step, the change, the p value, and the changepoint model.
+Every plot of that Line marks the changepoint with the same step glyph.
+
+New changepoints also reach you through the daily [alert digest][alert digest].
+
+## Dismiss a Changepoint
+
+If a changepoint is expected, such as a step from a change you meant to make, dismiss it.
+On its page or in its row on the Changepoints tab, select Dismiss.
+To dismiss every active changepoint that matches the filters, select Dismiss all.
+Select Restore to make a dismissed changepoint `active` again.
+
+You can also list, view, dismiss, and restore changepoints with the `bencher changepoint` CLI subcommand:
+
+<ChangepointCliCode />
+
+Bencher sets the other two statuses itself:
+a changepoint is `silenced` when its Branch's Head is replaced,
+and `withdrawn` when its step moves or vanishes as new points arrive.
+Neither can be changed by hand.
+
+[changepoint detection]: /docs/explanation/changepoints/
+[bmf versions]: /docs/reference/bencher-metric-format/#bmf-versions
+[bencher run]: /docs/explanation/bencher-run/
+[project option]: /docs/explanation/bencher-run/#--project-project
+[branch option]: /docs/explanation/branches/#--branch-branch
+[testbed option]: /docs/explanation/testbeds/#--testbed-testbed
+[thresholds reset]: /docs/explanation/thresholds/#--thresholds-reset
+[error on alert]: /docs/explanation/thresholds/#--error-on-alert
+[adapters]: /docs/explanation/adapters/
+[command argument]: /docs/explanation/bencher-run/#benchmark-command
+[changepoint test]: /docs/explanation/thresholds/#changepoint
+[alert digest]: /docs/explanation/alert-digest/

@@ -16,6 +16,10 @@ então a Métrica `p99` terá seu Modelo removido.
 Na versão 1 do BMF, um `--threshold-measure` que é ignorado por não ter `--threshold-metric` não especifica nenhum Limiar,
 então `--thresholds-reset` ainda remove o Modelo de todo Limiar que a execução não especifica com uma Métrica.
 
+Quando um Relatório é enviado como JSON com `reset`, o Bencher ignora com um aviso um modelo de changepoint que ele recusa.
+Uma entrada ignorada não especifica nada, então a redefinição remove o modelo de changepoint existente desse Limiar.
+Um erro de digitação em um modelo de changepoint, portanto, exclui o modelo de changepoint que o Limiar tinha.
+
 [branch]: /pt/docs/explanation/branches/#--branch-branch
 [testbed]: /pt/docs/explanation/testbeds/#--testbed-testbed
 [model]: /pt/docs/explanation/benchmarking/#model

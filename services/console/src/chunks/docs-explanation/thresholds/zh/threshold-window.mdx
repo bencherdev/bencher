@@ -10,7 +10,11 @@
 如果有任何指标早于四周，它们将被排除。
 相反，如果所有指标都来自过去四周内，则它们都将被纳入。
 
+此选项也不能与 [Changepoint（`changepoint`）测试][changepoint]一起使用，
+后者的窗口用 `--threshold-max-sample-size` 按点数计算。
+
 [metric]: /zh/docs/explanation/benchmarking/#metric
 
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
+[changepoint]: #changepoint

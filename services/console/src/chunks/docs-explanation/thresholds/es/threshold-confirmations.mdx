@@ -1,0 +1,17 @@
+## `--threshold-confirmations <CONFIRMATIONS>`
+
+<br />
+
+Opcionalmente, especifique el número de escaneos de una Línea con datos nuevos que deben encontrar un salto
+antes de que sea un changepoint.
+Solo [la Prueba Changepoint (`changepoint`)][changepoint] la acepta.
+El número especificado debe ser de `1` a `20`, y es `5` por defecto.
+Con `1`, un salto pasa a ser un changepoint en el primer escaneo que lo encuentra.
+
+Por ejemplo, para usar un modelo de changepoint con `10` confirmaciones,
+podría escribir `--threshold-confirmations 10`.
+Más confirmaciones muestran menos changepoints falsos,
+y muestran cada changepoint real más tarde.
+Cuando especifique más de un Umbral, use `_` para cada Umbral que no use la Prueba Changepoint.
+
+[changepoint]: #changepoint

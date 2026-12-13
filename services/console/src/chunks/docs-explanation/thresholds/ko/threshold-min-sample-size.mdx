@@ -6,8 +6,12 @@
 
 예를 들어 최소 샘플 크기가 `10`인 임계값을 사용하려면, `--threshold-min-sample-size 10`으로 작성할 수 있습니다. 만약 `10`개 미만의 메트릭이 있다면, 테스트는 실행되지 않습니다. 반대로 `10`개 이상의 메트릭이 있다면, 테스트는 실행됩니다.
 
+[Changepoint (`changepoint`) 테스트][changepoint]에서는 스캔을 시작하기 전에 라인이 가져야 하는 포인트 수이며,
+`2` 이상이어야 합니다.
+
 [metric]: /ko/docs/explanation/benchmarking/#metric
 
 [threshold max sample size option]: #--threshold-max-sample-size-sample-size
 [static]: #static
 [percentage]: #percentage
+[changepoint]: #changepoint

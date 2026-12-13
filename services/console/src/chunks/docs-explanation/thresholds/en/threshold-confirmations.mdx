@@ -1,0 +1,17 @@
+## `--threshold-confirmations <CONFIRMATIONS>`
+
+<br />
+
+Optionally specify the number of scans of a Line with new data that must find a step
+before it becomes a changepoint.
+Only [the Changepoint (`changepoint`) Test][changepoint] takes it.
+The specified count must be from `1` to `20`, and it is `5` by default.
+With `1`, a step becomes a changepoint at the first scan that finds it.
+
+For example, to use a changepoint model with `10` confirmations,
+you could write `--threshold-confirmations 10`.
+More confirmations show fewer false changepoints,
+and they show each real changepoint later.
+When you specify more than one Threshold, use `_` for each Threshold that does not use the Changepoint Test.
+
+[changepoint]: #changepoint

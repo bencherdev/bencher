@@ -11,7 +11,11 @@ podrías escribir `--threshold-window 2419200`.
 Si hay alguna Métrica más antigua de cuatro semanas, sería excluida.
 Por el contrario, si todas las Métricas son de las últimas cuatro semanas, todas serían incluidas.
 
+Esta opción tampoco se puede usar con [la Prueba Changepoint (`changepoint`)][changepoint],
+cuya ventana se cuenta en puntos con `--threshold-max-sample-size`.
+
 [metric]: /es/docs/explanation/benchmarking/#metric
 
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
+[changepoint]: #changepoint

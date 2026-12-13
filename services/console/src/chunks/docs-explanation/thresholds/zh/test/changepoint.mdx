@@ -1,0 +1,66 @@
+import ChangepointCode from "../../changepoint-code.mdx";
+
+### Changepoint
+
+Changepoint 测试（`changepoint`）不会逐个检查新指标。
+它在事后检查整条线，
+并找到线跃升到新水平并停留在那里的版本。
+完整概述请参见[变点检测][changepoint detection]。
+Changepoint 测试是 Bencher Plus 的功能。
+
+阈值把 Changepoint 测试放在它自己的槽位，即变点模型中，位于其模型旁边。
+因此，一个阈值可以同时拥有 t 检验模型和变点模型。
+在 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> 中，
+带有 `--threshold-test changepoint` 的一组阈值选项会设置变点模型。
+它必须用 `--threshold-metric` 指定一个指标，所以它需要 [BMF 版本 1][bmf versions]。
+
+变点模型接受以下选项：
+
+- [`--threshold-max-sample-size`][max sample size]：必需。窗口，即扫描中每个窗口的点数，从 `2` 到 `1000`。
+- [`--threshold-significance`][significance]：必需。阶跃可以具有的最大 p 值。
+- [`--threshold-lower-boundary`][lower boundary]、[`--threshold-upper-boundary`][upper boundary] 或两者：
+  在每个被监视的一侧计入的最小相对变化。
+- [`--threshold-min-sample-size`][min sample size]：可选。线在被扫描之前必须拥有的点数，从 `2` 到窗口大小。
+- [`--threshold-confirmations`][confirmations]：可选。必须找到阶跃的带有新数据的扫描次数，默认为 `5`。
+
+它不接受 [`--threshold-window`][window]，因为它的窗口按点数计算，而不是按秒计算。
+
+例如，要在延迟度量的 `value` 指标中找到至少 `5%` 的向上阶跃，
+窗口为 `64` 个点，显著性水平为 `0.001`，
+你可以这样写：
+
+<ChangepointCode />
+
+`bencher threshold create` 和 `bencher threshold update` 使用以下选项设置变点模型：
+`--changepoint-test changepoint`、`--changepoint-max-sample-size`、`--changepoint-min-sample-size`、
+`--changepoint-lower-boundary`、`--changepoint-upper-boundary`、`--changepoint-significance`
+和 `--changepoint-confirmations`，
+而 `bencher threshold update --changepoint-remove` 会移除它。
+
+> 🐰 当报告以 JSON 发送时，Bencher 会跳过它拒绝的变点模型，例如带有负边界的模型，并给出警告，
+> 然后创建报告的其余部分。
+> JSON 解析器无法容纳的边界，例如 `1e400`，会让整份报告失败。
+
+- #### 变点下边界
+  - Changepoint 测试的下边界可以是任何大于或等于零的百分比，以小数形式表示（例如：用 `0.05` 表示 `5%`）。
+当较小的值表示性能回归时使用它。
+  - 例如，如果你有一个下边界为 `0.05` 的 Changepoint 测试，
+并且线在阶跃之前的点的均值为 `100`，
+那么下降到均值低于 `95` 的阶跃，如果同时显著，就可能是一个变点。
+- #### 变点上边界
+  - Changepoint 测试的上边界可以是任何大于或等于零的百分比，以小数形式表示（例如：用 `0.05` 表示 `5%`）。
+当较大的值表示性能回归时使用它。
+  - 例如，如果你有一个上边界为 `0.05` 的 Changepoint 测试，
+并且线在阶跃之前的点的均值为 `100`，
+那么上升到均值高于 `105` 的阶跃，如果同时显著，就可能是一个变点。
+
+[changepoint detection]: /zh/docs/explanation/changepoints/
+[bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
+
+[max sample size]: #--threshold-max-sample-size-sample_size
+[min sample size]: #--threshold-min-sample-size-sample_size
+[window]: #--threshold-window-window
+[lower boundary]: #--threshold-lower-boundary-boundary
+[upper boundary]: #--threshold-upper-boundary-boundary
+[significance]: #--threshold-significance-significance
+[confirmations]: #--threshold-confirmations-confirmations

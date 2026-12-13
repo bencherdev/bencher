@@ -11,7 +11,11 @@
 Если существуют какие-либо метрики, которые старше четырех недель, они будут исключены.
 Наоборот, если все метрики находятся в пределах последних четырех недель, они будут включены.
 
+Эту опцию также нельзя использовать с [Тестом Changepoint (`changepoint`)][changepoint],
+окно которого считается в точках через `--threshold-max-sample-size`.
+
 [metric]: /ru/docs/explanation/benchmarking/#metric
 
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
+[changepoint]: #changepoint
