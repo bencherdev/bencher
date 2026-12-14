@@ -1,14 +1,20 @@
-//! The daily alert digest: the users it is due for at a wake, and the alerts it lists for each.
+//! The daily alert digest: the users it is due for at a wake, and the alerts and changepoints it
+//! lists for each.
 
 use std::{cmp::Ordering, collections::HashMap};
 
 use bencher_json::{
-    AlertDigest, AlertUuid, BenchmarkName, BranchName, DateTime, MetricName, ParameterSet,
-    ProjectSlug, ProjectUuid, ResourceName, UserUuid,
-    project::{alert::AlertStatus, boundary::BoundaryLimit},
+    AlertDigest, AlertUuid, BenchmarkName, BranchName, DateTime, GitHash, MetricName, ParameterSet,
+    ProjectSlug, ProjectUuid, ResourceName, UserUuid, VersionUuid,
+    project::{alert::AlertStatus, boundary::BoundaryLimit, head::VersionNumber},
 };
 use bencher_token::{TokenError, TokenKey};
-use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, dsl::count_star};
+use diesel::{
+    ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, QueryDsl as _,
+    RunQueryDsl as _,
+    dsl::{count_star, sql},
+    sql_types::BigInt,
+};
 use url::Url;
 
 use super::{QueryUser, UserId};
@@ -17,13 +23,21 @@ use crate::{
     macros::sql::max,
     model::project::{
         ProjectId,
-        threshold::alert::{AlertId, archived_filter},
+        branch::version::VersionId,
+        threshold::{
+            alert::{AlertId, archived_filter},
+            changepoint::{CONFIRMED, ChangepointId, ChangepointState},
+        },
     },
     schema,
 };
 
 /// The most new alerts a project lists.
 const MAX_ALERTS: usize = 8;
+/// The most versions a project lists new changepoints at.
+const MAX_VERSIONS: usize = 8;
+/// The most changes a version lists.
+const MAX_CHANGES: usize = 3;
 /// How long before the send a window ends: a report takes its time when its upload starts, so an
 /// upload still running at the send dates its alerts inside the window that just ended.
 const GRACE: chrono::Duration = chrono::Duration::hours(1);
@@ -35,7 +49,7 @@ const UNSUBSCRIBE_TTL: u32 = 365 * 24 * 60 * 60;
 pub struct Digest {
     pub user: QueryUser,
     pub window: DigestWindow,
-    /// Only the projects with a new alert, so empty on a day with none.
+    /// Only the projects with a new alert or a new changepoint, so empty on a day with neither.
     pub projects: Vec<DigestProject>,
 }
 
@@ -69,7 +83,7 @@ impl Digest {
     ) -> Result<Message, TokenError> {
         let Self { user, projects, .. } = self;
         let token = token_key.new_unsubscribe(now, UNSUBSCRIBE_TTL, user.uuid)?;
-        let body = AlertDigestBody::new(console_url, &user.slug, projects.clone(), &token);
+        let body = AlertDigestBody::new(console_url, &user.slug, projects.clone(), &token, now);
         Ok(Message {
             to_name: None,
             to_email: user.email.to_string(),
@@ -129,10 +143,17 @@ pub struct DigestProject {
     pub more: u32,
     /// The active alerts created before the window.
     pub outstanding: u32,
+    /// The versions that the new changepoints stepped at, worst first.
+    pub versions: Vec<DigestVersion>,
+    /// The versions with a new changepoint past the ones listed.
+    pub more_versions: u32,
+    /// The new changepoints at every version, listed or not.
+    pub changepoints: u32,
 }
 
 impl DigestProject {
-    /// Each project of each organization the user belongs to that has a new alert, by name.
+    /// Each project of each organization the user belongs to that has a new alert or a new
+    /// changepoint, by name.
     fn select(
         conn: &mut DbConnection,
         user: UserId,
@@ -156,18 +177,45 @@ impl DigestProject {
         }
         let project_ids = projects.iter().map(|(id, ..)| *id).collect::<Vec<_>>();
         let mut new_alerts = RankedAlert::select_new(conn, &project_ids, window)?;
-        if new_alerts.is_empty() {
+        let mut new_versions = NewChangepoint::select_new(conn, &project_ids, window)?
+            .into_iter()
+            .map(|(project_id, changepoints)| (project_id, Versions::group(changepoints)))
+            .collect::<HashMap<_, _>>();
+        if new_alerts.is_empty() && new_versions.is_empty() {
             return Ok(Vec::new());
         }
         let with_new = new_alerts.keys().copied().collect::<Vec<_>>();
-        let outstanding = count_outstanding(conn, &with_new, window.start)?;
+        let outstanding = if with_new.is_empty() {
+            HashMap::new()
+        } else {
+            count_outstanding(conn, &with_new, window.start)?
+        };
+        let listed = new_versions
+            .values()
+            .flat_map(|versions| versions.listed.iter().map(|(id, _)| *id))
+            .collect::<Vec<_>>();
+        let first_measured = if listed.is_empty() {
+            HashMap::new()
+        } else {
+            first_measured(conn, &listed)?
+        };
 
         Ok(projects
             .into_iter()
             .filter_map(|(id, uuid, slug, name)| {
-                let mut alerts = new_alerts.remove(&id)?;
+                let alerts = new_alerts.remove(&id);
+                let versions = new_versions.remove(&id);
+                if alerts.is_none() && versions.is_none() {
+                    return None;
+                }
+                let mut alerts = alerts.unwrap_or_default();
                 alerts.sort_by(RankedAlert::worst_first);
                 let more = saturate(alerts.len().saturating_sub(MAX_ALERTS));
+                let Versions {
+                    listed,
+                    more: more_versions,
+                    changepoints,
+                } = versions.unwrap_or_default();
                 Some(Self {
                     uuid,
                     slug,
@@ -179,6 +227,15 @@ impl DigestProject {
                         .collect(),
                     more,
                     outstanding: outstanding.get(&id).copied().unwrap_or_default(),
+                    versions: listed
+                        .into_iter()
+                        .map(|(version_id, mut version)| {
+                            version.first_measured = first_measured.get(&version_id).copied();
+                            version
+                        })
+                        .collect(),
+                    more_versions,
+                    changepoints,
                 })
             })
             .collect())
@@ -420,6 +477,344 @@ type AlertDimensions = diesel::dsl::InnerJoin<
     >,
 >;
 
+// The changepoint a new one supersedes, and that one's version, which marks the new one as moved
+// from it or as confirmed again at it.
+diesel::alias!(
+    schema::changepoint as predecessor: Predecessor,
+    schema::version as predecessor_version: PredecessorVersion,
+);
+
+/// The new changepoints of a project at one version: one item of its digest.
+#[derive(Debug, Clone)]
+pub struct DigestVersion {
+    pub uuid: VersionUuid,
+    pub number: VersionNumber,
+    pub hash: Option<GitHash>,
+    /// How many lines stepped up, onto their upper side.
+    pub up: u32,
+    /// How many lines stepped down, onto their lower side.
+    pub down: u32,
+    /// The measures of the lines that stepped, each once, by name.
+    pub measures: Vec<ResourceName>,
+    /// The largest changes, largest first.
+    pub changes: Vec<DigestChange>,
+    /// When a report first measured the version, unless no report on it is left.
+    pub first_measured: Option<DateTime>,
+}
+
+/// The step of one line at a version.
+#[derive(Debug, Clone)]
+pub struct DigestChange {
+    pub benchmark: BenchmarkName,
+    /// The parameters of the line's variant.
+    pub parameters: ParameterSet,
+    pub measure: ResourceName,
+    pub metric: MetricName,
+    /// The measure's units, which scale how its means print.
+    pub units: ResourceName,
+    pub branch: BranchName,
+    pub testbed: ResourceName,
+    pub mean_before: f64,
+    pub mean_after: f64,
+    /// The changepoint this one supersedes, unless it supersedes none or its version is gone.
+    pub supersedes: Option<Supersedes>,
+}
+
+/// Where the withdrawn changepoint that a step supersedes was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Supersedes {
+    /// At another version, which the step moved from.
+    Moved {
+        number: VersionNumber,
+        hash: Option<GitHash>,
+    },
+    /// At the step's own version, where it was confirmed again.
+    ConfirmedAgain,
+}
+
+impl DigestChange {
+    /// How large the step is, relative to the mean before, so that steps in different units
+    /// compare. A step from a mean of 0 is infinitely large.
+    fn size(&self) -> f64 {
+        let step = (self.mean_after - self.mean_before).abs();
+        if step == 0.0 {
+            0.0
+        } else {
+            step / self.mean_before.abs()
+        }
+    }
+}
+
+/// A new changepoint: an active one confirmed in the window.
+struct NewChangepoint {
+    id: ChangepointId,
+    version: (VersionId, VersionUuid, VersionNumber, Option<GitHash>),
+    change: DigestChange,
+}
+
+impl NewChangepoint {
+    /// The new changepoints of each project that has any.
+    fn select_new(
+        conn: &mut DbConnection,
+        project_ids: &[ProjectId],
+        window: DigestWindow,
+    ) -> diesel::QueryResult<HashMap<ProjectId, Vec<Self>>> {
+        schema::changepoint::table
+            .inner_join(schema::threshold::table.inner_join(schema::branch::table))
+            .inner_join(schema::testbed::table)
+            .inner_join(schema::measure::table)
+            .inner_join(schema::benchmark::table)
+            .inner_join(schema::variant::table)
+            .inner_join(schema::version::table)
+            .left_join(
+                predecessor.on(schema::changepoint::supersedes_id
+                    .eq(predecessor.field(schema::changepoint::id).nullable())),
+            )
+            .left_join(
+                predecessor_version.on(predecessor_version
+                    .field(schema::version::id)
+                    .eq(predecessor.field(schema::changepoint::version_id))),
+            )
+            .filter(schema::changepoint::project_id.eq_any(project_ids))
+            .filter(schema::changepoint::status.eq(ChangepointState::Active))
+            // A changepoint's last write is at its confirmation or after it, so one confirmed in
+            // the window was written at or after its start, and the project, status, and
+            // modified index reads only those.
+            .filter(schema::changepoint::modified.ge(window.start))
+            .filter(sql::<BigInt>(CONFIRMED).ge(window.start))
+            .filter(sql::<BigInt>(CONFIRMED).lt(window.end))
+            .filter(archived_filter(None))
+            .select((
+                schema::changepoint::project_id,
+                schema::changepoint::id,
+                (
+                    schema::version::id,
+                    schema::version::uuid,
+                    schema::version::number,
+                    schema::version::hash,
+                ),
+                schema::benchmark::name,
+                schema::variant::parameters,
+                schema::measure::name,
+                schema::changepoint::metric,
+                schema::measure::units,
+                schema::branch::name,
+                schema::testbed::name,
+                schema::changepoint::mean_before,
+                schema::changepoint::mean_after,
+                predecessor_version
+                    .fields((
+                        schema::version::id,
+                        schema::version::number,
+                        schema::version::hash,
+                    ))
+                    .nullable(),
+            ))
+            .load::<NewChangepointRow>(conn)
+            .map(|rows| {
+                rows.into_iter().fold(
+                    HashMap::<ProjectId, Vec<Self>>::new(),
+                    |mut new_changepoints, row| {
+                        let (project_id, changepoint) = Self::from_row(row);
+                        new_changepoints
+                            .entry(project_id)
+                            .or_default()
+                            .push(changepoint);
+                        new_changepoints
+                    },
+                )
+            })
+    }
+
+    fn from_row(row: NewChangepointRow) -> (ProjectId, Self) {
+        let (
+            project_id,
+            id,
+            version,
+            benchmark,
+            parameters,
+            measure,
+            metric,
+            units,
+            branch,
+            testbed,
+            mean_before,
+            mean_after,
+            supersedes,
+        ) = row;
+        let change = DigestChange {
+            benchmark,
+            parameters,
+            measure,
+            metric,
+            units,
+            branch,
+            testbed,
+            mean_before,
+            mean_after,
+            supersedes: supersedes.map(|(version_id, number, hash)| {
+                if version_id == version.0 {
+                    Supersedes::ConfirmedAgain
+                } else {
+                    Supersedes::Moved { number, hash }
+                }
+            }),
+        };
+        (
+            project_id,
+            Self {
+                id,
+                version,
+                change,
+            },
+        )
+    }
+
+    /// Largest first, then the one written first.
+    fn largest_first(a: &Self, b: &Self) -> Ordering {
+        b.change
+            .size()
+            .total_cmp(&a.change.size())
+            .then_with(|| a.id.cmp(&b.id))
+    }
+}
+
+type NewChangepointRow = (
+    ProjectId,
+    ChangepointId,
+    (VersionId, VersionUuid, VersionNumber, Option<GitHash>),
+    BenchmarkName,
+    ParameterSet,
+    ResourceName,
+    MetricName,
+    ResourceName,
+    BranchName,
+    ResourceName,
+    f64,
+    f64,
+    Option<(VersionId, VersionNumber, Option<GitHash>)>,
+);
+
+/// A project's new changepoints, grouped by version.
+#[derive(Default)]
+struct Versions {
+    /// The worst versions, worst first, by id.
+    listed: Vec<(VersionId, DigestVersion)>,
+    /// The versions past the ones listed.
+    more: u32,
+    /// The new changepoints at every version.
+    changepoints: u32,
+}
+
+impl Versions {
+    /// Worst first by the largest step at each, then by more lines stepped, then the newer.
+    fn group(new_changepoints: Vec<NewChangepoint>) -> Self {
+        let changepoints = saturate(new_changepoints.len());
+        let mut by_version = HashMap::<VersionId, Vec<NewChangepoint>>::new();
+        for changepoint in new_changepoints {
+            by_version
+                .entry(changepoint.version.0)
+                .or_default()
+                .push(changepoint);
+        }
+        let mut versions = by_version
+            .into_values()
+            .map(|mut changepoints| {
+                changepoints.sort_by(NewChangepoint::largest_first);
+                changepoints
+            })
+            .collect::<Vec<_>>();
+        versions.sort_by(|a, b| Self::worst_first(a, b));
+        let more = saturate(versions.len().saturating_sub(MAX_VERSIONS));
+        let listed = versions
+            .into_iter()
+            .take(MAX_VERSIONS)
+            .filter_map(Self::version)
+            .collect();
+        Self {
+            listed,
+            more,
+            changepoints,
+        }
+    }
+
+    /// Two versions' changepoints, each largest first.
+    fn worst_first(a: &[NewChangepoint], b: &[NewChangepoint]) -> Ordering {
+        let largest = |changepoints: &[NewChangepoint]| {
+            changepoints
+                .first()
+                .map_or(0.0, |changepoint| changepoint.change.size())
+        };
+        let number = |changepoints: &[NewChangepoint]| {
+            changepoints
+                .first()
+                .map(|changepoint| (changepoint.version.2.0, changepoint.version.0))
+        };
+        largest(b)
+            .total_cmp(&largest(a))
+            .then_with(|| b.len().cmp(&a.len()))
+            .then_with(|| number(b).cmp(&number(a)))
+    }
+
+    /// The item of one version's changepoints, largest first.
+    fn version(changepoints: Vec<NewChangepoint>) -> Option<(VersionId, DigestVersion)> {
+        let (id, uuid, number, hash) = changepoints.first()?.version.clone();
+        let up = saturate(
+            changepoints
+                .iter()
+                .filter(|changepoint| {
+                    changepoint.change.mean_after > changepoint.change.mean_before
+                })
+                .count(),
+        );
+        let down = saturate(changepoints.len()).saturating_sub(up);
+        let mut measures = changepoints
+            .iter()
+            .map(|changepoint| changepoint.change.measure.clone())
+            .collect::<Vec<_>>();
+        measures.sort_by(|a, b| a.as_ref().cmp(b.as_ref()));
+        measures.dedup();
+        let changes = changepoints
+            .into_iter()
+            .take(MAX_CHANGES)
+            .map(|changepoint| changepoint.change)
+            .collect();
+        Some((
+            id,
+            DigestVersion {
+                uuid,
+                number,
+                hash,
+                up,
+                down,
+                measures,
+                changes,
+                first_measured: None,
+            },
+        ))
+    }
+}
+
+/// When a report first measured each version, for those with a report.
+fn first_measured(
+    conn: &mut DbConnection,
+    version_ids: &[VersionId],
+) -> diesel::QueryResult<HashMap<VersionId, DateTime>> {
+    schema::report::table
+        .filter(schema::report::version_id.eq_any(version_ids))
+        .group_by(schema::report::version_id)
+        .select((
+            schema::report::version_id,
+            diesel::dsl::min(schema::report::start_time),
+        ))
+        .load::<(VersionId, Option<DateTime>)>(conn)
+        .map(|rows| {
+            rows.into_iter()
+                .filter_map(|(version_id, start_time)| Some((version_id, start_time?)))
+                .collect()
+        })
+}
+
 fn saturate<N>(count: N) -> u32
 where
     u32: TryFrom<N>,
@@ -429,17 +824,19 @@ where
 
 #[cfg(test)]
 mod tests {
+    use bencher_changepoint::Changepoint;
     use bencher_json::{
         AlertDigest, AlertUuid, DateTime, Jwt, MetricName, ParameterSet, ProjectUuid, UserUuid,
-        project::{alert::AlertStatus, boundary::BoundaryLimit},
+        VersionUuid,
+        project::{alert::AlertStatus, boundary::BoundaryLimit, head::VersionNumber},
     };
     use bencher_token::{DEFAULT_SECRET_KEY, TokenKey};
     use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
     use pretty_assertions::assert_eq;
 
-    use super::{Digest, DigestWindow};
+    use super::{Digest, DigestWindow, Supersedes};
     use crate::{
-        context::list_unsubscribe_url,
+        context::{FmtBody as _, list_unsubscribe_url},
         macros::sql::last_insert_rowid,
         model::{
             organization::OrganizationId,
@@ -449,16 +846,25 @@ mod tests {
                 branch::{BranchId, head::HeadId, version::VersionId},
                 measure::MeasureId,
                 testbed::TestbedId,
-                threshold::{ThresholdId, boundary::BoundaryId, model::ModelId},
+                threshold::{
+                    ThresholdId,
+                    boundary::BoundaryId,
+                    changepoint::{
+                        ChangepointId, ChangepointLine, ChangepointState, InsertChangepoint,
+                        QueryChangepoint,
+                    },
+                    changepoint_scan::tests::confirmed_again,
+                    model::ModelId,
+                },
             },
             user::UserId,
         },
         schema,
         test_util::{
-            BranchIds, archive_benchmark, archive_measure, archive_testbed,
+            BranchIds, MEASURED_STEP, archive_benchmark, archive_measure, archive_testbed,
             create_branch_with_head, create_measure, create_model, create_named_metric,
             create_report, create_report_benchmark_for_variant, create_testbed, create_threshold,
-            create_variant, create_version, get_empty_variant, setup_test_db,
+            create_variant, create_version, get_empty_variant, scanned, setup_test_db,
         },
     };
 
@@ -1004,6 +1410,741 @@ mod tests {
         );
     }
 
+    // A new changepoint is an active one confirmed in the window, by the scan that confirmed it:
+    // one confirmed at the window's start is new, and one confirmed at its end, before its start,
+    // or still a candidate is not. One created before the window and confirmed in it is new, and
+    // so is one restored after the window, but not one confirmed before the window and restored
+    // in it. A dismissed, silenced, or withdrawn changepoint is not new.
+    // Kills a window read from a changepoint's creation or its last change, and a candidate or a
+    // settled changepoint listed.
+    #[test]
+    fn new_changepoints_are_active_and_confirmed_in_the_window() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start());
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (project, project_uuid) = project(&mut conn, organization, "Project");
+        let dims = dims(&mut conn, project, "main");
+        let mut next = 0;
+        let mut at = |conn: &mut diesel::SqliteConnection, name: &str, percent: f64| {
+            next += 1;
+            let version = version(conn, &dims, next, None);
+            (version, name.to_owned(), step(percent))
+        };
+        let confirmed_at_start = at(&mut conn, "at-start", 10.0);
+        confirm(
+            &mut conn,
+            &dims,
+            &confirmed_at_start,
+            start() - minutes(60),
+            start(),
+        );
+        let at_end = at(&mut conn, "at-end", 20.0);
+        confirm(&mut conn, &dims, &at_end, start(), end());
+        let before = at(&mut conn, "before", 30.0);
+        confirm(
+            &mut conn,
+            &dims,
+            &before,
+            start() - minutes(60),
+            start() - minutes(1),
+        );
+        let candidate = at(&mut conn, "candidate", 40.0);
+        candidate_at(&mut conn, &dims, &candidate, start() + minutes(1));
+        let created_long_ago = at(&mut conn, "created-long-ago", 50.0);
+        confirm(
+            &mut conn,
+            &dims,
+            &created_long_ago,
+            start() - minutes(60 * 24 * 10),
+            start() + minutes(60),
+        );
+        let restored_after = at(&mut conn, "restored-after", 60.0);
+        let id = confirm(
+            &mut conn,
+            &dims,
+            &restored_after,
+            start(),
+            start() + minutes(2),
+        );
+        restore(&mut conn, id, end() + minutes(30));
+        let restored_inside = at(&mut conn, "restored-inside", 70.0);
+        let id = confirm(
+            &mut conn,
+            &dims,
+            &restored_inside,
+            start() - minutes(60),
+            start() - minutes(30),
+        );
+        restore(&mut conn, id, start() + minutes(30));
+        for (name, percent, state) in [
+            ("dismissed", 80.0, ChangepointState::Dismissed),
+            ("silenced", 90.0, ChangepointState::Silenced),
+            ("withdrawn", 100.0, ChangepointState::Withdrawn),
+        ] {
+            let settled = at(&mut conn, name, percent);
+            let id = confirm(&mut conn, &dims, &settled, start(), start() + minutes(3));
+            set_changepoint_state(&mut conn, id, state, start() + minutes(4));
+        }
+
+        assert_eq!(
+            steps(&Digest::select(&mut conn, now()).unwrap()),
+            vec![(
+                project_uuid,
+                vec![
+                    item(&mut conn, &restored_after),
+                    item(&mut conn, &created_long_ago),
+                    item(&mut conn, &confirmed_at_start),
+                ],
+                0,
+                3
+            )]
+        );
+    }
+
+    // A changepoint that supersedes another is listed, and carries the version of the one it
+    // supersedes, whether a digest listed that one or not:
+    // - moved: its predecessor was confirmed before the window, so a digest listed it.
+    // - lost: its predecessor was confirmed and withdrawn in the window, before any digest.
+    // - chain: it moved twice, so it names the version of the last step it moved from.
+    // - plain: it supersedes none, so it carries no version.
+    // Kills a selection that skips a successor, drops the version it moved from, names the first
+    // step of a chain, or names a version for a step that never moved.
+    #[test]
+    fn a_moved_step_lists_with_the_version_it_moved_from() {
+        const HASH: &str = "1234567890abcdef1234567890abcdef12345678";
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start() - minutes(24 * 60));
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (project, _) = project(&mut conn, organization, "Project");
+        let dims = dims(&mut conn, project, "main");
+        let mut next = 10;
+        let mut at =
+            |conn: &mut diesel::SqliteConnection, name: &str, percent: f64, hash: Option<&str>| {
+                next += 1;
+                let version = version(conn, &dims, next, hash);
+                (version, name.to_owned(), step(percent))
+            };
+        let moved = |conn: &mut diesel::SqliteConnection,
+                     to: &New,
+                     predecessor: ChangepointId,
+                     withdrawn: DateTime| {
+            set_changepoint_state(conn, predecessor, ChangepointState::Withdrawn, withdrawn);
+            let successor = confirm(conn, &dims, to, withdrawn, withdrawn + minutes(10));
+            QueryChangepoint::supersede(conn, successor, Some(predecessor)).unwrap();
+            successor
+        };
+
+        let listed = at(&mut conn, "listed", 10.0, Some(HASH));
+        let listed_id = confirm(
+            &mut conn,
+            &dims,
+            &listed,
+            start() - minutes(120),
+            start() - minutes(60),
+        );
+        let moved_on = at(&mut conn, "moved", 20.0, None);
+        moved(&mut conn, &moved_on, listed_id, start() + minutes(30));
+
+        let unlisted = at(&mut conn, "unlisted", 30.0, None);
+        let unlisted_id = confirm(&mut conn, &dims, &unlisted, start(), start() + minutes(10));
+        let lost = at(&mut conn, "lost", 40.0, None);
+        moved(&mut conn, &lost, unlisted_id, start() + minutes(20));
+
+        let first = at(&mut conn, "first", 50.0, None);
+        let first_id = confirm(
+            &mut conn,
+            &dims,
+            &first,
+            start() - minutes(120),
+            start() - minutes(60),
+        );
+        let second = at(&mut conn, "second", 60.0, None);
+        let second_id = moved(&mut conn, &second, first_id, start() + minutes(30));
+        let chain = at(&mut conn, "chain", 70.0, None);
+        moved(&mut conn, &chain, second_id, start() + minutes(60));
+
+        let plain = at(&mut conn, "plain", 80.0, None);
+        confirm(&mut conn, &dims, &plain, start(), start() + minutes(10));
+
+        assert_eq!(
+            moves(&Digest::select(&mut conn, now()).unwrap()),
+            vec![
+                ("plain".to_owned(), None),
+                ("chain".to_owned(), Some(moved_from(16, None))),
+                ("lost".to_owned(), Some(moved_from(13, None))),
+                ("moved".to_owned(), Some(moved_from(11, Some(HASH)))),
+            ]
+        );
+    }
+
+    // A step that moves is listed again: the first wake lists a changepoint, and the second lists
+    // the one that moved it, marked with the version it moved from. A changepoint withdrawn before
+    // the first wake was never listed, and the second wake lists its move the same way.
+    // Kills a selection that skips the move of a step a digest listed or of one it never did.
+    #[test]
+    fn a_step_that_moves_lists_again_across_wakes() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start() - minutes(24 * 60));
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (project, project_uuid) = project(&mut conn, organization, "Project");
+        let dims = dims(&mut conn, project, "main");
+        let mut next = 0;
+        let mut at = |conn: &mut diesel::SqliteConnection, name: &str, percent: f64| {
+            next += 1;
+            let version = version(conn, &dims, next, None);
+            (version, name.to_owned(), step(percent))
+        };
+        let listed = at(&mut conn, "listed", 10.0);
+        let listed_id = confirm(
+            &mut conn,
+            &dims,
+            &listed,
+            start() - minutes(180),
+            start() - minutes(120),
+        );
+        let lost = at(&mut conn, "lost", 20.0);
+        let lost_id = confirm(
+            &mut conn,
+            &dims,
+            &lost,
+            start() - minutes(180),
+            start() - minutes(120),
+        );
+        set_changepoint_state(
+            &mut conn,
+            lost_id,
+            ChangepointState::Withdrawn,
+            start() + minutes(30),
+        );
+
+        let first = Digest::select(&mut conn, now() - minutes(24 * 60)).unwrap();
+        assert_eq!(
+            steps(&first),
+            vec![(project_uuid, vec![item(&mut conn, &listed)], 0, 1)]
+        );
+        assert_eq!(moves(&first), vec![("listed".to_owned(), None)]);
+        for digest in &first {
+            digest.mark(&mut conn).unwrap();
+        }
+
+        set_changepoint_state(
+            &mut conn,
+            listed_id,
+            ChangepointState::Withdrawn,
+            start() + minutes(120),
+        );
+        let mut moved = |conn: &mut diesel::SqliteConnection,
+                         name: &str,
+                         percent: f64,
+                         predecessor: ChangepointId| {
+            let to = at(conn, name, percent);
+            let successor = confirm(
+                conn,
+                &dims,
+                &to,
+                start() + minutes(150),
+                start() + minutes(180),
+            );
+            QueryChangepoint::supersede(conn, successor, Some(predecessor)).unwrap();
+            to
+        };
+        let listed_moved = moved(&mut conn, "listed-moved", 30.0, listed_id);
+        let lost_moved = moved(&mut conn, "lost-moved", 40.0, lost_id);
+
+        let second = Digest::select(&mut conn, now()).unwrap();
+        assert_eq!(
+            steps(&second),
+            vec![(
+                project_uuid,
+                vec![item(&mut conn, &lost_moved), item(&mut conn, &listed_moved)],
+                0,
+                2
+            )]
+        );
+        assert_eq!(
+            moves(&second),
+            vec![
+                ("lost-moved".to_owned(), Some(moved_from(2, None))),
+                ("listed-moved".to_owned(), Some(moved_from(1, None))),
+            ]
+        );
+    }
+
+    // A step withdrawn from its version, claimed by a candidate at the next version, that returns
+    // before that candidate is confirmed, passes the claim to a new changepoint at its own version,
+    // as the scan writes it. The digest lists that changepoint under its version as confirmed
+    // again, not as moved from it, in both parts.
+    // Kills a step confirmed again marked as moved, or with no mark.
+    #[test]
+    fn a_step_confirmed_again_at_its_version_is_marked_so() {
+        let mut conn = confirmed_again().into_conn();
+        let user = user(&mut conn, "UTC", 14, DateTime::TEST - minutes(60));
+        let organization = schema::project::table
+            .select(schema::project::organization_id)
+            .first(&mut conn)
+            .unwrap();
+        member(&mut conn, user, organization);
+        let wake = utc(2024, 7, 11, 14, 0);
+
+        let digests = Digest::select(&mut conn, wake).unwrap();
+        assert_eq!(
+            moves(&digests),
+            vec![("changepoint-0".to_owned(), Some(Supersedes::ConfirmedAgain))]
+        );
+        let console_url: url::Url = "https://bencher.example".parse().unwrap();
+        let token_key =
+            TokenKey::new("https://bencher.example/".to_owned(), &DEFAULT_SECRET_KEY).unwrap();
+        let body = digests[0]
+            .message(&console_url, &token_key, wake)
+            .unwrap()
+            .body
+            .unwrap();
+        let text = body.text();
+        let html = body.html(&slog::Logger::root(slog::Discard, slog::o!()));
+        let prefix = "  - changepoint-0, changepoint-0, main, changepoint-0: ";
+        let changes = text
+            .lines()
+            .filter(|line| line.starts_with(prefix))
+            .collect::<Vec<_>>();
+        assert_eq!(changes.len(), 1, "{text}");
+        assert!(changes[0].ends_with(", confirmed again"), "{text}");
+        assert!(text.contains("\n- Version 20: "), "{text}");
+        assert!(html.contains(", confirmed again</li>"), "{html}");
+        assert!(!text.contains("moved from"), "{text}");
+        assert!(!html.contains("moved from"), "{html}");
+    }
+
+    // Two equal changes at one version list the one written first first, though the other was
+    // confirmed later and so is read first.
+    // Kills a tie of equal changes broken by anything but the order they were written in.
+    #[test]
+    fn equal_changes_list_the_one_written_first_first() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start());
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (project, project_uuid) = project(&mut conn, organization, "Project");
+        let dims = dims(&mut conn, project, "main");
+        let version = version(&mut conn, &dims, 1, None);
+        let first = (version, "written-first".to_owned(), step(10.0));
+        let second = (version, "written-second".to_owned(), step(10.0));
+        confirm(
+            &mut conn,
+            &dims,
+            &first,
+            start() - minutes(60),
+            start() + minutes(30),
+        );
+        confirm(
+            &mut conn,
+            &dims,
+            &second,
+            start() - minutes(60),
+            start() + minutes(60),
+        );
+
+        assert_eq!(
+            steps(&Digest::select(&mut conn, now()).unwrap()),
+            vec![(
+                project_uuid,
+                vec![(
+                    version_uuid(&mut conn, version),
+                    vec!["written-first".to_owned(), "written-second".to_owned()]
+                )],
+                0,
+                2
+            )]
+        );
+    }
+
+    // A changepoint on an archived branch, testbed, or measure is left out, as on the console's
+    // Changepoints list. An archived benchmark hides nothing.
+    #[test]
+    fn archived_dimensions_hide_their_changepoints() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start());
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (project, project_uuid) = project(&mut conn, organization, "Project");
+        let mut listed = Vec::new();
+        for (number, name) in (1..).zip(["live", "branch", "testbed", "measure", "benchmark"]) {
+            let dims = dims(&mut conn, project, name);
+            let new = (
+                version(&mut conn, &dims, number, None),
+                name.to_owned(),
+                step(f64::from(number)),
+            );
+            confirm(&mut conn, &dims, &new, start(), start() + minutes(1));
+            match name {
+                "branch" => archive_branch(&mut conn, dims.branch),
+                "testbed" => archive_testbed(&mut conn, dims.testbed),
+                "measure" => archive_measure(&mut conn, dims.measure),
+                "benchmark" => {
+                    archive_benchmark(&mut conn, dims.benchmark);
+                    listed.push(new);
+                },
+                _ => listed.push(new),
+            }
+        }
+        listed.reverse();
+
+        let expected = listed
+            .iter()
+            .map(|new| item(&mut conn, new))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            steps(&Digest::select(&mut conn, now()).unwrap()),
+            vec![(project_uuid, expected, 0, 2)]
+        );
+    }
+
+    // Each project lists only its own changepoints, a user only their organizations' projects,
+    // and a user with no organization nothing.
+    #[test]
+    fn changepoints_reach_only_their_projects_members() {
+        let mut conn = setup_test_db();
+        let stranger = user(&mut conn, "UTC", 14, start());
+        let user = user(&mut conn, "UTC", 14, start());
+        let other = organization(&mut conn);
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let mut news = Vec::new();
+        for (number, (organization, name)) in
+            (1..).zip([(organization, "A"), (organization, "B"), (other, "C")])
+        {
+            let (project, project_uuid) = project(&mut conn, organization, name);
+            let dims = dims(&mut conn, project, name);
+            let new = (
+                version(&mut conn, &dims, number, None),
+                name.to_owned(),
+                step(10.0),
+            );
+            confirm(&mut conn, &dims, &new, start(), start() + minutes(1));
+            news.push((project_uuid, new));
+        }
+
+        let expected = news
+            .iter()
+            .take(2)
+            .map(|(project_uuid, new)| (*project_uuid, vec![item(&mut conn, new)], 0, 1))
+            .collect::<Vec<_>>();
+        let digests = Digest::select(&mut conn, now()).unwrap();
+        assert_eq!(steps(&digests), expected);
+        assert_eq!(
+            summary(&digests)
+                .into_iter()
+                .map(|(user, window, projects)| (user, window, projects.len()))
+                .collect::<Vec<_>>(),
+            vec![(stranger, window(), 0), (user, window(), 2)]
+        );
+    }
+
+    // A version's new changepoints are 1 item: how many lines stepped up and down, their measures
+    // each once by name, and its 3 largest changes, largest first relative to the mean before, a
+    // step from 0 the largest. Items go worst first by their largest change, then by more lines,
+    // then the newer version.
+    #[test]
+    #[expect(clippy::too_many_lines, reason = "one version per rule of the order")]
+    fn a_version_groups_its_changepoints_largest_first() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start());
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (project, project_uuid) = project(&mut conn, organization, "Project");
+        let latency = dims(&mut conn, project, "latency");
+        let throughput = dims(&mut conn, project, "throughput");
+        let x = version(
+            &mut conn,
+            &latency,
+            1,
+            Some("1234567890abcdef1234567890abcdef12345678"),
+        );
+        let y = version(&mut conn, &latency, 2, None);
+        let z = version(&mut conn, &latency, 3, None);
+        let w = version(&mut conn, &latency, 4, None);
+        let mut minute = 0;
+        let mut new = |conn: &mut diesel::SqliteConnection,
+                       dims: &Dims,
+                       version: VersionId,
+                       name: &str,
+                       (before, after): (f64, f64)| {
+            minute += 1;
+            let new = (version, name.to_owned(), (before, after));
+            confirm(conn, dims, &new, start(), start() + minutes(minute));
+        };
+        new(&mut conn, &latency, x, "x-ten", step(10.0));
+        new(&mut conn, &throughput, x, "x-halved", (100.0, 50.0));
+        new(&mut conn, &latency, x, "x-thirty", step(30.0));
+        new(&mut conn, &latency, x, "x-from-zero", (0.0, 5.0));
+        new(&mut conn, &latency, y, "y", step(80.0));
+        new(&mut conn, &latency, z, "z-one", step(80.0));
+        new(&mut conn, &latency, z, "z-two", step(5.0));
+        new(&mut conn, &latency, w, "w", step(80.0));
+
+        let digests = Digest::select(&mut conn, now()).unwrap();
+        let uuid = |conn: &mut diesel::SqliteConnection, version| version_uuid(conn, version);
+        assert_eq!(
+            steps(&digests),
+            vec![(
+                project_uuid,
+                vec![
+                    (
+                        uuid(&mut conn, x),
+                        vec![
+                            "x-from-zero".to_owned(),
+                            "x-halved".to_owned(),
+                            "x-thirty".to_owned()
+                        ]
+                    ),
+                    (
+                        uuid(&mut conn, z),
+                        vec!["z-one".to_owned(), "z-two".to_owned()]
+                    ),
+                    (uuid(&mut conn, w), vec!["w".to_owned()]),
+                    (uuid(&mut conn, y), vec!["y".to_owned()]),
+                ],
+                0,
+                8
+            )]
+        );
+        let listed = &digests.first().unwrap().projects.first().unwrap().versions;
+        let first = listed.first().unwrap();
+        assert_eq!(
+            (
+                first.number.0,
+                first.hash.as_ref().map(ToString::to_string),
+                first.up,
+                first.down,
+                first
+                    .measures
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+            ),
+            (
+                1,
+                Some("1234567890abcdef1234567890abcdef12345678".to_owned()),
+                3,
+                1,
+                vec![
+                    "latency-measure".to_owned(),
+                    "throughput-measure".to_owned()
+                ]
+            )
+        );
+        assert_eq!(
+            first
+                .changes
+                .iter()
+                .map(|change| {
+                    (
+                        change.benchmark.to_string(),
+                        change.measure.to_string(),
+                        change.units.to_string(),
+                        change.branch.to_string(),
+                        change.testbed.to_string(),
+                        change.mean_before.to_bits(),
+                        change.mean_after.to_bits(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            [
+                ("x-from-zero", "latency", 0.0f64, 5.0f64),
+                ("x-halved", "throughput", 100.0, 50.0),
+                ("x-thirty", "latency", 100.0, 130.0),
+            ]
+            .map(|(benchmark, dims, before, after)| {
+                (
+                    benchmark.to_owned(),
+                    format!("{dims}-measure"),
+                    "ns".to_owned(),
+                    format!("{dims}-branch"),
+                    format!("{dims}-testbed"),
+                    before.to_bits(),
+                    after.to_bits(),
+                )
+            })
+        );
+        assert_eq!(
+            listed
+                .iter()
+                .map(|version| (version.up, version.down))
+                .collect::<Vec<_>>(),
+            [(3, 1), (2, 0), (1, 0), (1, 0)]
+        );
+    }
+
+    // A change carries its line's variant parameters and metric name.
+    #[test]
+    fn a_change_carries_its_lines_variant_and_metric() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start());
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (project, _) = project(&mut conn, organization, "Project");
+        let dims = dims(&mut conn, project, "main");
+        let new = (dims.version, "sized".to_owned(), step(10.0));
+        let id = candidate_on(
+            &mut conn,
+            &dims,
+            &new,
+            start(),
+            Some(r#"{"size": 64}"#),
+            "median".parse().unwrap(),
+        );
+        assert_eq!(
+            QueryChangepoint::confirm(&mut conn, id, scanned(&MEASURED_STEP), start() + minutes(1)),
+            Ok(1)
+        );
+
+        let digests = Digest::select(&mut conn, now()).unwrap();
+        let change = digests
+            .first()
+            .and_then(|digest| digest.projects.first())
+            .and_then(|project| project.versions.first())
+            .and_then(|version| version.changes.first())
+            .unwrap();
+        assert_eq!(
+            (
+                change.parameters.tags().collect::<Vec<_>>(),
+                change.metric.to_string()
+            ),
+            (vec!["size=64".to_owned()], "median".to_owned())
+        );
+    }
+
+    // A project lists at most 8 versions, worst first, then counts the rest, and counts every new
+    // changepoint, listed or not.
+    #[test]
+    fn a_project_lists_8_versions_and_counts_the_rest() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start());
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (project, project_uuid) = project(&mut conn, organization, "Project");
+        let dims = dims(&mut conn, project, "main");
+        let mut news = Vec::new();
+        for number in 1..=10 {
+            let new = (
+                version(&mut conn, &dims, number, None),
+                format!("bench-{number}"),
+                step(f64::from(number)),
+            );
+            confirm(
+                &mut conn,
+                &dims,
+                &new,
+                start(),
+                start() + minutes(i64::from(number)),
+            );
+            news.push(new);
+        }
+        let smallest = news.first().unwrap().0;
+        let again = (smallest, "bench-again".to_owned(), step(0.5));
+        confirm(&mut conn, &dims, &again, start(), start() + minutes(11));
+
+        let expected = news
+            .iter()
+            .rev()
+            .take(8)
+            .map(|new| item(&mut conn, new))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            steps(&Digest::select(&mut conn, now()).unwrap()),
+            vec![(project_uuid, expected, 2, 11)]
+        );
+    }
+
+    // Each version carries when a report first measured it, its step's age, and none once no
+    // report on it is left.
+    #[test]
+    fn each_version_carries_when_it_was_first_measured() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start());
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (project, _) = project(&mut conn, organization, "Project");
+        let dims = dims(&mut conn, project, "main");
+        let measured = version(&mut conn, &dims, 1, None);
+        let unmeasured = version(&mut conn, &dims, 2, None);
+        let first = start() - minutes(60 * 24 * 47);
+        for started in [first + minutes(60), first, first + minutes(120)] {
+            let report = create_report(
+                &mut conn,
+                &uuid(),
+                project,
+                dims.head,
+                measured,
+                dims.testbed,
+            );
+            diesel::update(schema::report::table.filter(schema::report::id.eq(report)))
+                .set(schema::report::start_time.eq(started))
+                .execute(&mut conn)
+                .unwrap();
+        }
+        let other = version(&mut conn, &dims, 3, None);
+        let report = create_report(&mut conn, &uuid(), project, dims.head, other, dims.testbed);
+        diesel::update(schema::report::table.filter(schema::report::id.eq(report)))
+            .set(schema::report::start_time.eq(first - minutes(60)))
+            .execute(&mut conn)
+            .unwrap();
+        confirm(
+            &mut conn,
+            &dims,
+            &(measured, "measured".to_owned(), step(20.0)),
+            start(),
+            start() + minutes(1),
+        );
+        confirm(
+            &mut conn,
+            &dims,
+            &(unmeasured, "unmeasured".to_owned(), step(10.0)),
+            start(),
+            start() + minutes(2),
+        );
+
+        let digests = Digest::select(&mut conn, now()).unwrap();
+        let versions = &digests.first().unwrap().projects.first().unwrap().versions;
+        assert_eq!(
+            versions
+                .iter()
+                .map(|version| version.first_measured)
+                .collect::<Vec<_>>(),
+            [Some(first), None]
+        );
+    }
+
+    // A day with a new changepoint and no new alert lists the project, with no alerts and no
+    // outstanding count, and a project with only alerts from before is not listed.
+    #[test]
+    fn a_day_with_only_changepoints_lists_their_project() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start());
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (stepped, stepped_uuid) = project(&mut conn, organization, "Stepped");
+        let stepped = dims(&mut conn, stepped, "stepped");
+        alert(&mut conn, &stepped, start() - minutes(1), 30.0, upper(10.0));
+        let new = (stepped.version, "stepped".to_owned(), step(10.0));
+        confirm(&mut conn, &stepped, &new, start(), start() + minutes(1));
+        let (quiet, _) = project(&mut conn, organization, "Quiet");
+        let quiet = dims(&mut conn, quiet, "quiet");
+        alert(&mut conn, &quiet, start() - minutes(1), 30.0, upper(10.0));
+
+        let digests = Digest::select(&mut conn, now()).unwrap();
+        assert_eq!(
+            summary(&digests),
+            vec![(user, window(), vec![(stepped_uuid, Vec::new(), 0, 0)])]
+        );
+        assert_eq!(
+            steps(&digests),
+            vec![(stepped_uuid, vec![item(&mut conn, &new)], 0, 1)]
+        );
+    }
+
     /// The wake.
     fn now() -> DateTime {
         utc(2027, 1, 15, 14, 0)
@@ -1293,6 +2434,194 @@ mod tests {
             .set(schema::alert::status.eq(status))
             .execute(conn)
             .unwrap();
+    }
+
+    /// Each project listed, with each version it lists by the benchmarks of its changes in
+    /// order, how many more versions, and how many new changepoints.
+    type Steps = Vec<(ProjectUuid, Vec<(VersionUuid, Vec<String>)>, u32, u32)>;
+
+    fn steps(digests: &[Digest]) -> Steps {
+        digests
+            .iter()
+            .flat_map(|digest| &digest.projects)
+            .map(|project| {
+                (
+                    project.uuid,
+                    project
+                        .versions
+                        .iter()
+                        .map(|version| {
+                            (
+                                version.uuid,
+                                version
+                                    .changes
+                                    .iter()
+                                    .map(|change| change.benchmark.to_string())
+                                    .collect(),
+                            )
+                        })
+                        .collect(),
+                    project.more_versions,
+                    project.changepoints,
+                )
+            })
+            .collect()
+    }
+
+    /// Each change listed, in order, by its benchmark, with where the changepoint it supersedes
+    /// was, if it supersedes one.
+    type Moves = Vec<(String, Option<Supersedes>)>;
+
+    fn moves(digests: &[Digest]) -> Moves {
+        digests
+            .iter()
+            .flat_map(|digest| &digest.projects)
+            .flat_map(|project| &project.versions)
+            .flat_map(|version| &version.changes)
+            .map(|change| (change.benchmark.to_string(), change.supersedes.clone()))
+            .collect()
+    }
+
+    /// A step that moved from the version numbered `number`, with its hash if any.
+    fn moved_from(number: u32, hash: Option<&str>) -> Supersedes {
+        Supersedes::Moved {
+            number: VersionNumber(number),
+            hash: hash.map(|hash| hash.parse().unwrap()),
+        }
+    }
+
+    /// A changepoint at a version, on the line of a benchmark of its own named `name`, and its
+    /// means before and after.
+    type New = (VersionId, String, (f64, f64));
+
+    /// The listed item of a version with one changepoint.
+    fn item(
+        conn: &mut diesel::SqliteConnection,
+        (version, name, _): &New,
+    ) -> (VersionUuid, Vec<String>) {
+        (version_uuid(conn, *version), vec![name.clone()])
+    }
+
+    /// The means of a step up by `percent`.
+    fn step(percent: f64) -> (f64, f64) {
+        (100.0, 100.0 + percent)
+    }
+
+    /// A version of the project numbered `number`, with its hash if any.
+    fn version(
+        conn: &mut diesel::SqliteConnection,
+        dims: &Dims,
+        number: i32,
+        hash: Option<&str>,
+    ) -> VersionId {
+        create_version(conn, dims.project, &uuid(), number, hash)
+    }
+
+    fn version_uuid(conn: &mut diesel::SqliteConnection, version: VersionId) -> VersionUuid {
+        schema::version::table
+            .filter(schema::version::id.eq(version))
+            .select(schema::version::uuid)
+            .first(conn)
+            .unwrap()
+    }
+
+    /// A candidate created at `created` on the dimensions' branch, testbed, and measure, which a
+    /// scan confirms at `confirmed`.
+    fn confirm(
+        conn: &mut diesel::SqliteConnection,
+        dims: &Dims,
+        new: &New,
+        created: DateTime,
+        confirmed: DateTime,
+    ) -> ChangepointId {
+        let id = candidate_at(conn, dims, new, created);
+        let (_, _, (mean_before, mean_after)) = new;
+        let measured = Changepoint {
+            mean_before: *mean_before,
+            mean_after: *mean_after,
+            ..MEASURED_STEP
+        };
+        assert_eq!(
+            QueryChangepoint::confirm(conn, id, scanned(&measured), confirmed),
+            Ok(1)
+        );
+        id
+    }
+
+    /// A candidate created at `created` on a benchmark of its own, its empty variant, and the
+    /// metric `value`.
+    fn candidate_at(
+        conn: &mut diesel::SqliteConnection,
+        dims: &Dims,
+        new: &New,
+        created: DateTime,
+    ) -> ChangepointId {
+        candidate_on(conn, dims, new, created, None, MetricName::value())
+    }
+
+    /// A candidate created at `created` on a benchmark of its own, on its variant with
+    /// `parameters` or its empty one, and on `metric`.
+    fn candidate_on(
+        conn: &mut diesel::SqliteConnection,
+        dims: &Dims,
+        (version, name, (mean_before, mean_after)): &New,
+        created: DateTime,
+        parameters: Option<&str>,
+        metric: MetricName,
+    ) -> ChangepointId {
+        let benchmark =
+            crate::test_util::create_benchmark(conn, dims.project, &uuid(), name, &uuid());
+        let variant = if let Some(parameters) = parameters {
+            create_variant(conn, benchmark, &parameters.parse().unwrap())
+        } else {
+            get_empty_variant(conn, benchmark)
+        };
+        let line = ChangepointLine {
+            project_id: dims.project,
+            head_id: dims.head,
+            testbed_id: dims.testbed,
+            spec_id: None,
+            benchmark_id: benchmark,
+            variant_id: variant,
+            measure_id: dims.measure,
+            metric,
+        };
+        let measured = Changepoint {
+            mean_before: *mean_before,
+            mean_after: *mean_after,
+            ..MEASURED_STEP
+        };
+        InsertChangepoint::candidate(
+            conn,
+            line,
+            *version,
+            dims.threshold,
+            dims.model,
+            scanned(&measured),
+            created,
+        )
+        .unwrap()
+    }
+
+    fn set_changepoint_state(
+        conn: &mut diesel::SqliteConnection,
+        id: ChangepointId,
+        state: ChangepointState,
+        at: DateTime,
+    ) {
+        diesel::update(schema::changepoint::table.filter(schema::changepoint::id.eq(id)))
+            .set((
+                schema::changepoint::status.eq(state),
+                schema::changepoint::modified.eq(at),
+            ))
+            .execute(conn)
+            .unwrap();
+    }
+
+    /// Dismiss the changepoint and restore it at `at`.
+    fn restore(conn: &mut diesel::SqliteConnection, id: ChangepointId, at: DateTime) {
+        set_changepoint_state(conn, id, ChangepointState::Dismissed, at);
+        set_changepoint_state(conn, id, ChangepointState::Active, at);
     }
 
     fn archive_branch(conn: &mut diesel::SqliteConnection, branch: BranchId) {

@@ -3,17 +3,24 @@
 use std::fmt::{self, Write as _};
 
 use bencher_json::{
-    BenchmarkName, BranchName, Jwt, MetricName, ParameterSet, ResourceName, Units, UserSlug,
-    project::boundary::BoundaryLimit,
+    BenchmarkName, BranchName, DateTime, GitHash, Jwt, MetricName, ParameterSet, ResourceName,
+    Units, UserSlug,
+    project::{boundary::BoundaryLimit, head::VersionNumber},
 };
 use slog::Logger;
 use url::Url;
 
 use super::{FmtBody, escape, inline_css};
-use crate::model::user::digest::{DigestAlert, DigestProject};
+use crate::model::user::digest::{
+    DigestAlert, DigestChange, DigestProject, DigestVersion, Supersedes,
+};
 
 const UNSUBSCRIBE: &str = "Unsubscribe";
 const SETTINGS: &str = "Digest settings";
+const CHANGEPOINTS: &str = "Changepoints";
+/// How many characters of a version's hash it shows, as the console does.
+const SHORT_HASH: usize = 7;
+const DAY: i64 = 24 * 60 * 60;
 /// The fewest decimals a number prints in full with, as a pull request's comment prints them.
 const MIN_DECIMALS: usize = 2;
 const MIN_SIGNIFICANT: usize = 3;
@@ -23,9 +30,11 @@ const MAX_SIGNIFICANT: usize = 17;
 const FULL_MIN: f64 = 1e-3;
 const FULL_MAX: f64 = 1e6;
 
-/// The daily alert digest: each project's new alerts, then the way out.
+/// The daily alert digest: each project's new alerts and changepoints, then the way out.
 pub struct AlertDigestBody {
     projects: Vec<DigestProject>,
+    /// When the digest is sent, which a step's age counts to.
+    now: DateTime,
     console_url: Url,
     /// The user's Profile, where the digest is set.
     settings_url: Url,
@@ -39,20 +48,23 @@ impl AlertDigestBody {
         user: &UserSlug,
         projects: Vec<DigestProject>,
         token: &Jwt,
+        now: DateTime,
     ) -> Self {
         let mut unsubscribe_url = console_link(console_url, "/auth/unsubscribe");
         unsubscribe_url.set_fragment(Some(&format!("token={}", token.as_ref())));
         Self {
             projects,
+            now,
             console_url: console_url.clone(),
             settings_url: console_link(console_url, &format!("/console/users/{user}/settings")),
             unsubscribe_url,
         }
     }
 
-    /// The count of the new alerts, the listed ones and the more alike.
+    /// The count of the new alerts, the listed ones and the more alike, and of the new
+    /// changepoints, each only when there is one.
     pub fn subject(&self) -> String {
-        let count = self
+        let alert_count = self
             .projects
             .iter()
             .map(|project| {
@@ -61,7 +73,21 @@ impl AlertDigestBody {
                     .saturating_add(u64::from(project.more))
             })
             .fold(0, u64::saturating_add);
-        format!("{count} new {} in Bencher", alerts(count))
+        let changepoint_count = self
+            .projects
+            .iter()
+            .map(|project| u64::from(project.changepoints))
+            .fold(0, u64::saturating_add);
+        let new_alerts = format!("{alert_count} new {}", alerts(alert_count));
+        let new_changepoints = format!(
+            "{changepoint_count} {}",
+            plural(changepoint_count, "changepoint")
+        );
+        match (alert_count, changepoint_count) {
+            (_, 0) => format!("{new_alerts} in Bencher"),
+            (0, _) => format!("{new_changepoints} in Bencher"),
+            _ => format!("{new_alerts} and {new_changepoints} in Bencher"),
+        }
     }
 
     /// The HTML before its styles are inlined, with every name escaped.
@@ -130,15 +156,122 @@ impl AlertDigestBody {
         let outstanding = outstanding(project).map_or_default(|outstanding| {
             format!("\n          <p><a href=\"{alerts_url}\">{outstanding}</a></p>")
         });
-        format!(
-            "
-          <h2 class=\"subtitle\"><a href=\"{alerts_url}\">{name}</a></h2>
+        let alerts = if alerts.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "
           <div class=\"content\">
             <ul>{alerts}
             </ul>
-          </div>{more}{outstanding}",
+          </div>"
+            )
+        };
+        format!(
+            "
+          <h2 class=\"subtitle\"><a href=\"{heading_url}\">{name}</a></h2>{alerts}{more}{outstanding}{changepoints}",
+            heading_url = escape(self.heading_url(project).as_str()),
             name = escape(project.name.as_ref()),
+            changepoints = self.changepoints_template(project),
         )
+    }
+
+    /// The project's new changepoints by version, if it has any.
+    fn changepoints_template(&self, project: &DigestProject) -> String {
+        if project.versions.is_empty() {
+            return String::new();
+        }
+        let changepoints_url = escape(self.changepoints_url(project).as_str());
+        let versions = project
+            .versions
+            .iter()
+            .fold(String::new(), |mut versions, version| {
+                let changes = version
+                    .changes
+                    .iter()
+                    .fold(String::new(), |mut changes, change| {
+                        // Writing to a `String` never fails.
+                        _ = write!(
+                            changes,
+                            "
+                  <li>{line}: {stepped}{superseded}</li>",
+                            line = escape(&change_line(change).to_string()),
+                            stepped = escape(&stepped(change)),
+                            superseded = escape(&superseded(change)),
+                        );
+                        changes
+                    });
+                // Writing to a `String` never fails.
+                _ = write!(
+                    versions,
+                    "
+              <li><a href=\"{version_url}\">{label}</a>: {summary}
+                <ul>{changes}
+                </ul>
+              </li>",
+                    version_url = escape(self.version_url(project, version).as_str()),
+                    label = escape(&label(version.number, version.hash.as_ref())),
+                    summary = escape(&self.summary(version)),
+                );
+                versions
+            });
+        let more = more_versions(project).map_or_default(|more| {
+            format!("\n          <p><a href=\"{changepoints_url}\">{more}</a></p>")
+        });
+        format!(
+            "
+          <h3 class=\"subtitle\"><a href=\"{changepoints_url}\">{CHANGEPOINTS}</a></h3>
+          <div class=\"content\">
+            <ul>{versions}
+            </ul>
+          </div>{more}"
+        )
+    }
+
+    /// How many lines stepped at the version, which way, in which measures, and how long ago it
+    /// was first measured.
+    fn summary(&self, version: &DigestVersion) -> String {
+        let DigestVersion {
+            up,
+            down,
+            measures,
+            first_measured,
+            ..
+        } = version;
+        let lines = up.saturating_add(*down);
+        let lines = format!("{lines} {}", plural(u64::from(lines), "line"));
+        let stepped = match (up, down) {
+            (_, 0) => format!("{lines} stepped up"),
+            (0, _) => format!("{lines} stepped down"),
+            _ => format!("{lines} stepped, {up} up and {down} down,"),
+        };
+        let measures = measures.iter().map(AsRef::as_ref).collect::<Vec<&str>>();
+        let age = first_measured.map_or_default(|first_measured| {
+            let days = self
+                .now
+                .timestamp()
+                .saturating_sub(first_measured.timestamp())
+                .div_euclid(DAY);
+            match days {
+                ..=0 => ", first measured in the last day".to_owned(),
+                1 => ", first measured 1 day ago".to_owned(),
+                days => format!(", first measured {days} days ago"),
+            }
+        });
+        format!(
+            "{stepped} in {measures}{age}",
+            measures = and_list(&measures)
+        )
+    }
+
+    /// Where the project's heading links: its alerts page, or its Changepoints tab when it lists
+    /// no alert.
+    fn heading_url(&self, project: &DigestProject) -> Url {
+        if project.alerts.is_empty() {
+            self.changepoints_url(project)
+        } else {
+            self.alerts_url(project)
+        }
     }
 
     /// The project's alerts page in the console.
@@ -147,6 +280,24 @@ impl AlertDigestBody {
             &self.console_url,
             &format!("/console/projects/{slug}/alerts", slug = project.slug),
         )
+    }
+
+    /// The project's Changepoints tab in the console.
+    fn changepoints_url(&self, project: &DigestProject) -> Url {
+        console_link(
+            &self.console_url,
+            &format!(
+                "/console/projects/{slug}/alerts/changepoints",
+                slug = project.slug
+            ),
+        )
+    }
+
+    /// The project's Changepoints tab in the console, filtered to the version.
+    fn version_url(&self, project: &DigestProject, version: &DigestVersion) -> Url {
+        let mut url = self.changepoints_url(project);
+        url.set_query(Some(&format!("version={}", version.uuid)));
+        url
     }
 
     /// The alert's page in the console.
@@ -177,7 +328,11 @@ impl FmtBody for AlertDigestBody {
         for project in &self.projects {
             let alerts_url = self.alerts_url(project);
             lines.push(String::new());
-            lines.push(format!("{name}: {alerts_url}", name = project.name));
+            lines.push(format!(
+                "{name}: {heading_url}",
+                name = project.name,
+                heading_url = self.heading_url(project)
+            ));
             for alert in &project.alerts {
                 lines.push(format!(
                     "- {line}: {crossed}",
@@ -190,6 +345,29 @@ impl FmtBody for AlertDigestBody {
             lines.extend(
                 outstanding(project).map(|outstanding| format!("{outstanding}: {alerts_url}")),
             );
+            if !project.versions.is_empty() {
+                let changepoints_url = self.changepoints_url(project);
+                lines.push(format!("{CHANGEPOINTS}: {changepoints_url}"));
+                for version in &project.versions {
+                    lines.push(format!(
+                        "- {label}: {summary}",
+                        label = label(version.number, version.hash.as_ref()),
+                        summary = self.summary(version),
+                    ));
+                    lines.push(format!("  {}", self.version_url(project, version)));
+                    for change in &version.changes {
+                        lines.push(format!(
+                            "  - {line}: {stepped}{superseded}",
+                            line = change_line(change),
+                            stepped = stepped(change),
+                            superseded = superseded(change),
+                        ));
+                    }
+                }
+                lines.extend(
+                    more_versions(project).map(|more| format!("{more}: {changepoints_url}")),
+                );
+            }
         }
         lines.push(String::new());
         lines.push(format!("{UNSUBSCRIBE}: {}", self.unsubscribe_url));
@@ -229,6 +407,18 @@ fn alert_line(alert: &DigestAlert) -> Line {
         &alert.metric,
         &alert.branch,
         &alert.testbed,
+    )
+}
+
+/// The line that stepped.
+fn change_line(change: &DigestChange) -> Line {
+    Line::new(
+        &change.benchmark,
+        &change.parameters,
+        &change.measure,
+        &change.metric,
+        &change.branch,
+        &change.testbed,
     )
 }
 
@@ -287,19 +477,7 @@ fn crossed(alert: &DigestAlert) -> String {
         .into_iter()
         .flatten()
         .fold(alert.value, f64::min);
-    let units = Units::new(min, alert.units.clone());
-    let factor = units.scale_factor().into_inner();
-    // Units with no symbol in parentheses print whole, as the console prints them.
-    let symbol = if has_symbol(alert.units.as_ref()) {
-        units.scale_units_symbol()
-    } else {
-        units.scale_units()
-    };
-    // An empty symbol takes no space, as a pull request's comment prints it.
-    let symbol = match symbol.trim() {
-        "" => String::new(),
-        symbol => format!(" {symbol}"),
-    };
+    let (factor, symbol) = scaled(&alert.units, min);
     let value = alert.value / factor;
     if let Some(limit) = alert.limit() {
         let (value, limit) = apart(value, limit / factor);
@@ -312,6 +490,77 @@ fn crossed(alert: &DigestAlert) -> String {
     }
 }
 
+/// A version's number, and its short hash if it has one.
+fn label(number: VersionNumber, hash: Option<&GitHash>) -> String {
+    hash.map_or_else(
+        || format!("Version {number}"),
+        |hash| {
+            let short = hash.as_ref().chars().take(SHORT_HASH).collect::<String>();
+            format!("Version {number} ({short})")
+        },
+    )
+}
+
+/// The mark of a step that supersedes another: the version it moved from, labeled as its own
+/// version is, or that it was confirmed again at its own version.
+fn superseded(change: &DigestChange) -> String {
+    change
+        .supersedes
+        .as_ref()
+        .map_or_default(|supersedes| match supersedes {
+            Supersedes::Moved { number, hash } => {
+                format!(", moved from {}", label(*number, hash.as_ref()))
+            },
+            Supersedes::ConfirmedAgain => ", confirmed again".to_owned(),
+        })
+}
+
+/// The means before and after the step, in the measure's units scaled together, and the change
+/// in percent of the mean before, unless that mean is 0.
+fn stepped(change: &DigestChange) -> String {
+    let DigestChange {
+        mean_before,
+        mean_after,
+        ..
+    } = *change;
+    let (scaled, symbol) = scaled(&change.units, mean_before.min(mean_after));
+    let (before, after) = apart(mean_before / scaled, mean_after / scaled);
+    let means = format!("{before}{symbol} to {after}{symbol}");
+    if mean_before == 0.0 {
+        return means;
+    }
+    let percent = (mean_after / mean_before.abs() - mean_before.signum()) * 100.0;
+    let digits = if percent.abs() < FULL_MAX {
+        Units::format_decimals(percent.abs(), 1)
+    } else {
+        format!("{:.2e}", percent.abs())
+    };
+    let sign = if percent < 0.0 && digits != "0.0" {
+        "-"
+    } else {
+        "+"
+    };
+    format!("{means}, {sign}{digits}%")
+}
+
+/// The factor that scales numbers from `min` up in `units`, and the symbol they print with,
+/// with its space.
+fn scaled(units: &ResourceName, min: f64) -> (f64, String) {
+    let scale = Units::new(min, units.clone());
+    // Units with no symbol in parentheses print whole, as the console prints them.
+    let symbol = if has_symbol(units.as_ref()) {
+        scale.scale_units_symbol()
+    } else {
+        scale.scale_units()
+    };
+    // An empty symbol takes no space, as a pull request's comment prints it.
+    let symbol = match symbol.trim() {
+        "" => String::new(),
+        symbol => format!(" {symbol}"),
+    };
+    (scale.scale_factor().into_inner(), symbol)
+}
+
 /// Whether the units name a symbol in parentheses, as "nanoseconds (ns)" does.
 fn has_symbol(units: &str) -> bool {
     units
@@ -319,7 +568,8 @@ fn has_symbol(units: &str) -> bool {
         .is_some_and(|(_, delimited)| delimited.contains(')'))
 }
 
-/// `value` and `limit` with the fewest extra digits at which they print as different numbers.
+/// `value` and `limit`, or 2 means, with the fewest extra digits at which they print as
+/// different numbers.
 fn apart(value: f64, limit: f64) -> (String, String) {
     (0..=MAX_SIGNIFICANT - MIN_SIGNIFICANT)
         .map(|extra| (significant(value, extra), significant(limit, extra)))
@@ -369,26 +619,56 @@ fn outstanding(project: &DigestProject) -> Option<String> {
     })
 }
 
+/// The count of the project's versions with a new changepoint past the ones listed, if any.
+fn more_versions(project: &DigestProject) -> Option<String> {
+    (project.more_versions > 0).then(|| format!("and {} more", project.more_versions))
+}
+
 fn alerts(count: u64) -> &'static str {
     if count == 1 { "alert" } else { "alerts" }
+}
+
+/// The noun, with an `s` unless the count is 1.
+fn plural(count: u64, noun: &str) -> String {
+    if count == 1 {
+        noun.to_owned()
+    } else {
+        format!("{noun}s")
+    }
+}
+
+/// The items joined with commas and a last "and", as "A, B, and C".
+fn and_list(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use bencher_json::{
-        AlertUuid, DateTime, MetricName, ParameterSet, ProjectUuid,
-        project::boundary::BoundaryLimit,
+        AlertUuid, DateTime, MetricName, ParameterSet, ProjectUuid, VersionUuid,
+        project::{boundary::BoundaryLimit, head::VersionNumber},
     };
     use pretty_assertions::assert_eq;
 
     use super::{AlertDigestBody, FmtBody as _, crossed, list_unsubscribe_url};
-    use crate::model::user::digest::{DigestAlert, DigestProject};
+    use crate::model::user::digest::{
+        DigestAlert, DigestChange, DigestProject, DigestVersion, Supersedes,
+    };
 
     const CONSOLE: &str = "https://bencher.example";
     const TOKEN: &str = "aaaa.bbbb.cccc";
     const ALERT_A: &str = "00000000-0000-0000-0000-00000000000a";
     const ALERT_B1: &str = "00000000-0000-0000-0000-0000000000b1";
     const ALERT_B2: &str = "00000000-0000-0000-0000-0000000000b2";
+    const VERSION_A: &str = "00000000-0000-0000-0000-0000000000c1";
+    const VERSION_B: &str = "00000000-0000-0000-0000-0000000000c2";
+    const HASH: &str = "1234567890abcdef1234567890abcdef12345678";
+    const DAY: i64 = 24 * 60 * 60;
 
     // A digest of two projects, one with a single alert and one past its listed alerts with more
     // and outstanding: each project's line, each alert's line with its side of the limit, and
@@ -721,6 +1001,450 @@ Digest settings: {CONSOLE}/console/users/ada-lovelace/settings
         );
     }
 
+    // The subject counts the new alerts and the new changepoints, each only when there is one,
+    // across every project, listed or not, in the singular for one.
+    // Kills a subject that counts only one kind, counts listed versions in place of changepoints,
+    // or leaves out a project.
+    #[test]
+    fn subject_counts_alerts_and_changepoints() {
+        let one_alert = || {
+            vec![alert(
+                ALERT_A,
+                "blake3",
+                20.6,
+                Some(18.2),
+                BoundaryLimit::Upper,
+            )]
+        };
+        let one_version = || {
+            vec![version(
+                VERSION_A,
+                42,
+                None,
+                (1, 0),
+                &["Latency"],
+                vec![change("blake3", "nanoseconds (ns)", 100.0, 110.0)],
+                None,
+            )]
+        };
+        let alerts = |count| project("Hashbrown", "hashbrown", one_alert(), count, 0);
+        let changepoints = |count| {
+            stepped(
+                project("Tater Tot", "tater-tot", Vec::new(), 0, 0),
+                one_version(),
+                0,
+                count,
+            )
+        };
+        let both = |alerts, changepoints| {
+            stepped(
+                project("Hashbrown", "hashbrown", one_alert(), alerts, 0),
+                one_version(),
+                1,
+                changepoints,
+            )
+        };
+        for (projects, subject) in [
+            (vec![alerts(2)], "3 new alerts in Bencher"),
+            (vec![changepoints(1)], "1 changepoint in Bencher"),
+            (vec![changepoints(2)], "2 changepoints in Bencher"),
+            (
+                vec![alerts(2), changepoints(2)],
+                "3 new alerts and 2 changepoints in Bencher",
+            ),
+            (vec![both(0, 1)], "1 new alert and 1 changepoint in Bencher"),
+            (
+                vec![both(0, 5), changepoints(4)],
+                "1 new alert and 9 changepoints in Bencher",
+            ),
+        ] {
+            let body = body(projects);
+            assert_eq!(body.subject(), subject);
+            assert!(
+                body.template()
+                    .contains(&format!("<title>{subject}</title>")),
+                "{subject}"
+            );
+            assert!(
+                body.text().starts_with(&format!("{subject}\n")),
+                "{subject}"
+            );
+        }
+    }
+
+    // Each project's changepoints follow its alerts: a heading that links to its Changepoints tab,
+    // then one item per version with its number and short hash, how many lines stepped up and
+    // down, their measures, the step's age, a link to the tab filtered to the version, and its
+    // largest changes with their lines, their means in the measure's units, and their percents,
+    // then a count of the versions past the ones listed. Both parts, every link absolute.
+    #[test]
+    fn changepoints_follow_the_alerts_grouped_by_version() {
+        let body = body(vec![stepped(
+            project(
+                "Hashbrown",
+                "hashbrown",
+                vec![alert(
+                    ALERT_A,
+                    "blake3",
+                    20.6,
+                    Some(18.2),
+                    BoundaryLimit::Upper,
+                )],
+                0,
+                0,
+            ),
+            vec![
+                version(
+                    VERSION_A,
+                    42,
+                    Some(HASH),
+                    (4, 0),
+                    &["Latency"],
+                    vec![
+                        change("blake3", "nanoseconds (ns)", 100.0, 121.4),
+                        change("sha256", "nanoseconds (ns)", 0.0, 5.0),
+                        change("xxh3", "nanoseconds (ns)", 1_000.0, 1_100.0),
+                    ],
+                    Some(47),
+                ),
+                version(
+                    VERSION_B,
+                    7,
+                    None,
+                    (1, 2),
+                    &["Latency", "Throughput"],
+                    vec![change("md5", "operations (ops)", 200.0, 150.0)],
+                    None,
+                ),
+            ],
+            3,
+            9,
+        )]);
+
+        assert_eq!(
+            body.text(),
+            format!(
+                "1 new alert and 9 changepoints in Bencher
+
+Hashbrown: {CONSOLE}/console/projects/hashbrown/alerts
+- blake3, Latency, main, ubuntu-latest: 20.60 ns above the upper limit of 18.20 ns
+  {CONSOLE}/console/projects/hashbrown/alerts/{ALERT_A}
+Changepoints: {CONSOLE}/console/projects/hashbrown/alerts/changepoints
+- Version 42 (1234567): 4 lines stepped up in Latency, first measured 47 days ago
+  {CONSOLE}/console/projects/hashbrown/alerts/changepoints?version={VERSION_A}
+  - blake3, Latency, main, ubuntu-latest: 100.00 ns to 121.40 ns, +21.4%
+  - sha256, Latency, main, ubuntu-latest: 0.00 ns to 5.00 ns
+  - xxh3, Latency, main, ubuntu-latest: 1.00 µs to 1.10 µs, +10.0%
+- Version 7: 3 lines stepped, 1 up and 2 down, in Latency and Throughput
+  {CONSOLE}/console/projects/hashbrown/alerts/changepoints?version={VERSION_B}
+  - md5, Latency, main, ubuntu-latest: 200.00 ops to 150.00 ops, -25.0%
+and 3 more: {CONSOLE}/console/projects/hashbrown/alerts/changepoints
+
+Unsubscribe: {CONSOLE}/auth/unsubscribe#token={TOKEN}
+Digest settings: {CONSOLE}/console/users/ada-lovelace/settings
+"
+            )
+        );
+
+        let template = body.template();
+        for expected in [
+            format!(
+                "<h2 class=\"subtitle\"><a href=\"{CONSOLE}/console/projects/hashbrown/alerts\">Hashbrown</a></h2>"
+            ),
+            format!(
+                "<h3 class=\"subtitle\"><a href=\"{CONSOLE}/console/projects/hashbrown/alerts/changepoints\">Changepoints</a></h3>"
+            ),
+            format!(
+                "<li><a href=\"{CONSOLE}/console/projects/hashbrown/alerts/changepoints?version={VERSION_A}\">Version 42 (1234567)</a>: 4 lines stepped up in Latency, first measured 47 days ago"
+            ),
+            "<li>blake3, Latency, main, ubuntu-latest: 100.00 ns to 121.40 ns, +21.4%</li>"
+                .to_owned(),
+            "<li>sha256, Latency, main, ubuntu-latest: 0.00 ns to 5.00 ns</li>".to_owned(),
+            "<li>xxh3, Latency, main, ubuntu-latest: 1.00 µs to 1.10 µs, +10.0%</li>".to_owned(),
+            format!(
+                "<li><a href=\"{CONSOLE}/console/projects/hashbrown/alerts/changepoints?version={VERSION_B}\">Version 7</a>: 3 lines stepped, 1 up and 2 down, in Latency and Throughput"
+            ),
+            "<li>md5, Latency, main, ubuntu-latest: 200.00 ops to 150.00 ops, -25.0%</li>"
+                .to_owned(),
+            format!(
+                "<p><a href=\"{CONSOLE}/console/projects/hashbrown/alerts/changepoints\">and 3 more</a></p>"
+            ),
+        ] {
+            assert!(template.contains(&expected), "{expected}\n{template}");
+        }
+        let alerts = template.find(&format!("alerts/{ALERT_A}")).unwrap();
+        let changepoints = template.find(">Changepoints</a></h3>").unwrap();
+        assert!(alerts < changepoints, "{template}");
+    }
+
+    // A project with only changepoints lists no alerts and no outstanding count, links its heading
+    // to its Changepoints tab in both parts, and says nothing of more versions when there are none.
+    // Kills a heading that links a project with no alert to its alerts.
+    #[test]
+    fn a_project_with_only_changepoints_lists_no_alerts() {
+        let body = body(vec![stepped(
+            project("Tater Tot", "tater-tot", Vec::new(), 0, 0),
+            vec![version(
+                VERSION_A,
+                3,
+                None,
+                (0, 1),
+                &["Throughput"],
+                vec![change("md5", "operations (ops)", 200.0, 150.0)],
+                None,
+            )],
+            0,
+            1,
+        )]);
+
+        assert_eq!(
+            body.text(),
+            format!(
+                "1 changepoint in Bencher
+
+Tater Tot: {CONSOLE}/console/projects/tater-tot/alerts/changepoints
+Changepoints: {CONSOLE}/console/projects/tater-tot/alerts/changepoints
+- Version 3: 1 line stepped down in Throughput
+  {CONSOLE}/console/projects/tater-tot/alerts/changepoints?version={VERSION_A}
+  - md5, Latency, main, ubuntu-latest: 200.00 ops to 150.00 ops, -25.0%
+
+Unsubscribe: {CONSOLE}/auth/unsubscribe#token={TOKEN}
+Digest settings: {CONSOLE}/console/users/ada-lovelace/settings
+"
+            )
+        );
+        let template = body.template();
+        let heading = format!(
+            "<h2 class=\"subtitle\"><a href=\"{CONSOLE}/console/projects/tater-tot/alerts/changepoints\">Tater Tot</a></h2>"
+        );
+        assert!(template.contains(&heading), "{template}");
+        assert_eq!(template.matches("<ul>").count(), 2, "{template}");
+        assert!(!template.contains("more</a>"), "{template}");
+        assert!(!template.contains("outstanding"), "{template}");
+    }
+
+    // A single version past the ones listed is counted as one more, in both parts.
+    // Kills a count of more versions that needs 2.
+    #[test]
+    fn one_more_version_is_counted() {
+        let body = body(vec![stepped(
+            project("Tater Tot", "tater-tot", Vec::new(), 0, 0),
+            vec![version(
+                VERSION_A,
+                3,
+                None,
+                (0, 1),
+                &["Throughput"],
+                vec![change("md5", "operations (ops)", 200.0, 150.0)],
+                None,
+            )],
+            1,
+            2,
+        )]);
+
+        let text = body.text();
+        assert!(
+            text.contains(&format!(
+                "\nand 1 more: {CONSOLE}/console/projects/tater-tot/alerts/changepoints\n"
+            )),
+            "{text}"
+        );
+        let template = body.template();
+        assert!(
+            template.contains(&format!(
+                "<p><a href=\"{CONSOLE}/console/projects/tater-tot/alerts/changepoints\">and 1 more</a></p>"
+            )),
+            "{template}"
+        );
+    }
+
+    // How a version reads its lines, sides, measures, and age.
+    // Kills a count in the wrong number, a side or a measure dropped, and an age off by a day.
+    #[test]
+    fn a_version_reads_its_lines_sides_measures_and_age() {
+        for (sides, measures, days, reads) in [
+            ((1, 0), &["A"][..], None, "1 line stepped up in A"),
+            (
+                (0, 2),
+                &["A", "B"][..],
+                None,
+                "2 lines stepped down in A and B",
+            ),
+            (
+                (2, 1),
+                &["A", "B", "C"][..],
+                None,
+                "3 lines stepped, 2 up and 1 down, in A, B, and C",
+            ),
+            (
+                (1, 0),
+                &["A"][..],
+                Some(0),
+                "1 line stepped up in A, first measured in the last day",
+            ),
+            (
+                (1, 0),
+                &["A"][..],
+                Some(1),
+                "1 line stepped up in A, first measured 1 day ago",
+            ),
+            (
+                (1, 0),
+                &["A"][..],
+                Some(2),
+                "1 line stepped up in A, first measured 2 days ago",
+            ),
+        ] {
+            let text = body(vec![stepped(
+                project("Hashbrown", "hashbrown", Vec::new(), 0, 0),
+                vec![version(
+                    VERSION_A,
+                    1,
+                    None,
+                    sides,
+                    measures,
+                    Vec::new(),
+                    days,
+                )],
+                0,
+                1,
+            )])
+            .text();
+            assert!(
+                text.contains(&format!("\n- Version 1: {reads}\n")),
+                "{reads}\n{text}"
+            );
+        }
+    }
+
+    // A change names its line in full, as a pull request's comment does: the benchmark with its
+    // variant's parameters, and the measure with a colon and its metric unless that is `value`.
+    #[test]
+    fn a_change_names_its_line_in_full() {
+        for (parameters, metric, line) in [
+            ("{}", "value", "blake3, Latency, main, ubuntu-latest"),
+            (
+                r#"{"size": 64, "warm": true}"#,
+                "median",
+                "blake3 size=64 warm=true, Latency: median, main, ubuntu-latest",
+            ),
+        ] {
+            let change = DigestChange {
+                parameters: parameters.parse().unwrap(),
+                metric: metric.parse().unwrap(),
+                ..change("blake3", "nanoseconds (ns)", 100.0, 110.0)
+            };
+            let text = body(vec![stepped(
+                project("Hashbrown", "hashbrown", Vec::new(), 0, 0),
+                vec![version(
+                    VERSION_A,
+                    1,
+                    None,
+                    (1, 0),
+                    &["Latency"],
+                    vec![change],
+                    None,
+                )],
+                0,
+                1,
+            )])
+            .text();
+            assert!(
+                text.contains(&format!("\n  - {line}: 100.00 ns to 110.00 ns, +10.0%\n")),
+                "{line}\n{text}"
+            );
+        }
+    }
+
+    // A moved step's change ends with the version it moved from, labeled as the digest labels a
+    // version, a step confirmed again at its own version ends with that, in both parts, and a
+    // step that supersedes none has no mark.
+    // Kills a mark dropped from either part, a mark on a step that supersedes none, a version
+    // labeled in another form, and a step confirmed again marked as moved or not at all.
+    #[test]
+    fn a_step_that_supersedes_another_is_marked() {
+        let moved = |benchmark: &str, number: u32, hash: Option<&str>| DigestChange {
+            supersedes: Some(Supersedes::Moved {
+                number: VersionNumber(number),
+                hash: hash.map(|hash| hash.parse().unwrap()),
+            }),
+            ..change(benchmark, "nanoseconds (ns)", 100.0, 110.0)
+        };
+        let again = DigestChange {
+            supersedes: Some(Supersedes::ConfirmedAgain),
+            ..change("siphash", "nanoseconds (ns)", 100.0, 110.0)
+        };
+        let body = body(vec![stepped(
+            project("Hashbrown", "hashbrown", Vec::new(), 0, 0),
+            vec![version(
+                VERSION_A,
+                42,
+                None,
+                (4, 0),
+                &["Latency"],
+                vec![
+                    moved("blake3", 12, Some(HASH)),
+                    moved("sha256", 5, None),
+                    again,
+                    change("xxh3", "nanoseconds (ns)", 100.0, 110.0),
+                ],
+                None,
+            )],
+            0,
+            4,
+        )]);
+
+        let lines = [
+            "blake3, Latency, main, ubuntu-latest: 100.00 ns to 110.00 ns, +10.0%, moved from Version 12 (1234567)",
+            "sha256, Latency, main, ubuntu-latest: 100.00 ns to 110.00 ns, +10.0%, moved from Version 5",
+            "siphash, Latency, main, ubuntu-latest: 100.00 ns to 110.00 ns, +10.0%, confirmed again",
+            "xxh3, Latency, main, ubuntu-latest: 100.00 ns to 110.00 ns, +10.0%",
+        ];
+        let text = body.text();
+        let template = body.template();
+        for line in lines {
+            assert!(text.contains(&format!("\n  - {line}\n")), "{line}\n{text}");
+            assert!(
+                template.contains(&format!("<li>{line}</li>")),
+                "{line}\n{template}"
+            );
+        }
+    }
+
+    // A name a person chooses in a changepoint reaches the HTML part as text, and the text part
+    // as it is.
+    #[test]
+    fn html_escapes_every_changepoint_name() {
+        const CHOSEN: &str = "<b>&\"x";
+        const ESCAPED: &str = "&lt;b&gt;&amp;&quot;x";
+        let mut change = change(CHOSEN, CHOSEN, 1.0, 2.0);
+        change.measure = CHOSEN.parse().unwrap();
+        change.branch = CHOSEN.parse().unwrap();
+        change.testbed = CHOSEN.parse().unwrap();
+        let body = body(vec![stepped(
+            project("Hashbrown", "hashbrown", Vec::new(), 0, 0),
+            vec![version(
+                VERSION_A,
+                1,
+                None,
+                (1, 0),
+                &[CHOSEN],
+                vec![change],
+                None,
+            )],
+            0,
+            1,
+        )]);
+
+        let template = body.template();
+        assert!(!template.contains(CHOSEN), "{template}");
+        // The measure of the version, then the benchmark, the measure, the branch, the testbed,
+        // and the units of the means before and after.
+        assert_eq!(template.matches(ESCAPED).count(), 7, "{template}");
+        let text = body.text();
+        assert_eq!(text.matches(CHOSEN).count(), 7, "{text}");
+    }
+
     // A mail client's own button posts to the API through the console's relay, the token in the
     // query, since the API knows the console's origin and not its own.
     #[test]
@@ -737,6 +1461,7 @@ Digest settings: {CONSOLE}/console/users/ada-lovelace/settings
             &"ada-lovelace".parse().unwrap(),
             projects,
             &TOKEN.parse().unwrap(),
+            DateTime::TEST,
         )
     }
 
@@ -762,7 +1487,71 @@ Digest settings: {CONSOLE}/console/users/ada-lovelace/settings
             alerts,
             more,
             outstanding,
+            versions: Vec::new(),
+            more_versions: 0,
+            changepoints: 0,
         }
+    }
+
+    /// The project with these versions listed, `more` past them, and `changepoints` in all.
+    fn stepped(
+        project: DigestProject,
+        versions: Vec<DigestVersion>,
+        more: u32,
+        changepoints: u32,
+    ) -> DigestProject {
+        DigestProject {
+            versions,
+            more_versions: more,
+            changepoints,
+            ..project
+        }
+    }
+
+    /// A version that `up` lines stepped up at and `down` down, in `measures`, first measured
+    /// `days` before the send.
+    fn version(
+        uuid: &str,
+        number: u32,
+        hash: Option<&str>,
+        (up, down): (u32, u32),
+        measures: &[&str],
+        changes: Vec<DigestChange>,
+        days: Option<i64>,
+    ) -> DigestVersion {
+        DigestVersion {
+            uuid: uuid.parse::<VersionUuid>().unwrap(),
+            number: VersionNumber(number),
+            hash: hash.map(|hash| hash.parse().unwrap()),
+            up,
+            down,
+            measures: measures
+                .iter()
+                .map(|measure| measure.parse().unwrap())
+                .collect(),
+            changes,
+            first_measured: days.map(ago),
+        }
+    }
+
+    fn change(benchmark: &str, units: &str, mean_before: f64, mean_after: f64) -> DigestChange {
+        DigestChange {
+            benchmark: benchmark.parse().unwrap(),
+            parameters: ParameterSet::default(),
+            measure: "Latency".parse().unwrap(),
+            metric: MetricName::value(),
+            units: units.parse().unwrap(),
+            branch: "main".parse().unwrap(),
+            testbed: "ubuntu-latest".parse().unwrap(),
+            mean_before,
+            mean_after,
+            supersedes: None,
+        }
+    }
+
+    /// The time `days` before the send, less a second so it is never a whole day short.
+    fn ago(days: i64) -> DateTime {
+        DateTime::try_from(DateTime::TEST.timestamp() - days * DAY - 1).unwrap()
     }
 
     fn alert(

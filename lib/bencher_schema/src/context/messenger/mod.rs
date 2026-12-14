@@ -3,6 +3,8 @@ mod email;
 mod message;
 
 use bencher_json::system::config::JsonSmtp;
+#[cfg(all(test, feature = "plus"))]
+pub(crate) use body::FmtBody;
 #[cfg(feature = "plus")]
 pub use body::{AlertDigestBody, RunnerStatusBody, ServerStatsBody, list_unsubscribe_url};
 pub use body::{Body, Button, ButtonBody, Clipboard, NewUserBody, SignInBody};

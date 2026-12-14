@@ -117,8 +117,11 @@ Glossary of terms for Bencher concepts.
 - **Alert Digest**:
   The daily email that lists each user's new Alerts across every Project they belong to:
   at most 8 per Project, then a count of the rest and of the Alerts outstanding from previous days.
+  With Plus, each Project also lists its new Changepoints grouped by version, at most 8 versions,
+  and a step that moves is listed at its new version, marked with the version it moved from,
+  and a step that returns to its version is marked as confirmed again.
   It goes out at the hour each user picks in their own time zone,
-  sends nothing on a day with no new Alert, and each user can turn it off.
+  sends nothing on a day with no new Alert or Changepoint, and each user can turn it off.
   "Digest" alone stays the OCI content hash.
 
 ## Bare Metal

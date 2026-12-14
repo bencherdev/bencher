@@ -240,6 +240,39 @@ test("the status and the filters in the link pick what the list asks for", async
 	);
 });
 
+// Kills a version in the link that the list does not send, a chip that does
+// not name the version the API read, in its text and its label, and a chip
+// that leaves the version on.
+test("a version in the link filters the list, and its chip takes it off", async () => {
+	const version = uuid(30);
+	const { api, reads } = fakeApi(
+		answers((path) =>
+			path.includes(`version=${version}`)
+				? {
+						...changepointsOf([rowOf(changepointOf(1))]),
+						version: { number: 12, hash: "9c1f2e4a0b" },
+					}
+				: changepointsOf([rowOf(changepointOf(1)), rowOf(changepointOf(2))]),
+		),
+	);
+	const { history } = mount(
+		api,
+		`${PROJECTS_PATH}/hashbrown/alerts/changepoints?version=${version}`,
+	);
+	const chip = page.getByRole("button", {
+		name: "Remove the version filter v12 · 9c1f2e4",
+	});
+	await expect.element(chip).toBeVisible();
+	await expect.element(chip).toHaveTextContent("v12 · 9c1f2e4");
+	expect(reads.at(-1)).toContain(`version=${version}`);
+
+	await chip.click();
+	await expect.element(heading()).toHaveTextContent("2 active");
+	expect(reads.at(-1)).not.toContain("version=");
+	expect(history.get()).not.toContain("version=");
+	await expect.element(chip).not.toBeInTheDocument();
+});
+
 // Kills a Dismiss or a Restore sent anywhere but the changepoint's own
 // status, a row that leaves or does not change in place, and an active or a
 // dismissed count or a badge that does not follow.

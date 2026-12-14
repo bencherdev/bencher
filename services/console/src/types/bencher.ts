@@ -868,6 +868,8 @@ export interface JsonChangepointsFilter {
 	testbed?: Uuid;
 	/** The measure the changepoints are on. */
 	measure?: Uuid;
+	/** The version the changepoints are at. */
+	version?: Uuid;
 	/**
 	 * The latest time a changepoint was confirmed or last changed status, in milliseconds.
 	 * Times are kept to the second, so a changepoint of a second that ends after this time is
@@ -1454,6 +1456,8 @@ export interface JsonConsoleChangepoints {
 	 * it changes no changepoint confirmed or changed after the list was read.
 	 */
 	read_time: DateTimeMillis;
+	/** The version the list is filtered to, when the filter names one of the project's versions. */
+	version?: JsonVersion;
 	changepoints: JsonConsoleChangepoint[];
 }
 

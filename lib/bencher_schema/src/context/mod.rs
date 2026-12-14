@@ -61,6 +61,8 @@ pub use database::{Database, DbConnection};
 pub use heartbeat_tasks::HeartbeatTasks;
 #[cfg(feature = "plus")]
 pub use indexer::{IndexError, Indexer};
+#[cfg(all(test, feature = "plus"))]
+pub(crate) use messenger::FmtBody;
 #[cfg(feature = "plus")]
 pub use messenger::{AlertDigestBody, RunnerStatusBody, ServerStatsBody, list_unsubscribe_url};
 pub use messenger::{

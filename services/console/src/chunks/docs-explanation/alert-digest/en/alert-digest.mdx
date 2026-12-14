@@ -1,7 +1,9 @@
 The alert digest is a daily email that lists your new [Alerts][alert]
+and, with Bencher Plus, your new [changepoints][changepoints]
 across every Project in every Organization you are a member of.
 It tells you about the Alerts that no one was watching for,
-such as an Alert on your base Branch after a merge.
+such as an Alert on your base Branch after a merge,
+and about the steps that changepoint detection finds after the fact.
 
 ## What It Lists
 
@@ -18,17 +20,50 @@ It also counts the Alerts from previous days that are still active.
 An Alert is new when it was created since your last alert digest and it is still active.
 An Alert on an archived Branch, Testbed, or Measure is left out, as it is in the Console.
 
+## Changepoints
+
+With Bencher Plus, a Project's Alerts are followed by a Changepoints section.
+It lists the Project's new changepoints, grouped by version:
+the changepoints at one version are one item.
+Each item shows:
+
+- The version's number and short hash.
+- How many Lines stepped at that version, up or down, and their Measures.
+- The step's age: how long ago a Report first measured that version.
+  A changepoint is confirmed after the fact, so a step can be days or weeks old.
+- The 3 largest changes, each with its Line,
+  its means before and after in the Measure's units,
+  and its change in percent.
+- A link to the Project's Changepoints tab in the Console, filtered to that version.
+
+Each Project lists at most 8 versions,
+worst first by the largest change at each version, then by the most Lines.
+If a Project has more, the alert digest counts the rest and links to that Project's Changepoints tab.
+
+A changepoint is new when it was confirmed since your last alert digest and it is still active.
+A step that moves is listed at its new version, marked with the version it moved from,
+and a step that returns to its version is marked as confirmed again.
+When a changepoint model is first set on a Line with history,
+its scans confirm the Line's past steps, so your next alert digest lists them.
+A changepoint on an archived Branch, Testbed, or Measure is left out, as it is in the Console.
+To learn how changepoints are found, see [Changepoint Detection][changepoints].
+
 ## Who Gets It
 
 Every member of an Organization gets the alert digest for that Organization's Projects.
-You get one email a day for all of your Organizations and Projects,
-and on a day with no new Alerts, you get no email.
+You get one email a day for all of your Organizations and Projects.
+A day with a new Alert or a new changepoint sends an email,
+and on a day with neither, you get no email.
+
+The subject counts both kinds, for example `3 new alerts and 2 changepoints in Bencher`.
+On a day with only one kind, it counts only that kind,
+for example `2 changepoints in Bencher` on a day with changepoints and no new Alerts.
 
 ## When It Sends
 
 The alert digest sends once a day at the hour you choose, in your time zone.
-It lists the new Alerts up to one hour before it sends,
-so an Alert from that last hour is in the next day's alert digest.
+It lists the new Alerts and changepoints up to one hour before it sends,
+so one from that last hour is in the next day's alert digest.
 
 When you sign up in the Console,
 your time zone is your browser's and your digest hour is the hour you signed up.
@@ -53,4 +88,5 @@ When you turn your alert digest back on, it starts from that moment.
 > 🐰 Bencher Self-Hosted sends the alert digest only when the server has [SMTP][smtp] configured.
 
 [alert]: /docs/explanation/thresholds/
+[changepoints]: /docs/explanation/changepoints/
 [smtp]: /docs/reference/server-config/#smtp

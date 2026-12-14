@@ -35,7 +35,7 @@ import {
 	useChangepointChange,
 } from "../changepoints/change";
 import Controls from "../changepoints/Controls";
-import { factsOf, modifiedOf } from "../changepoints/facts";
+import { factsOf, modifiedOf, versionText } from "../changepoints/facts";
 import {
 	changepointsBatch,
 	changepointsPath as changepointsApiPath,
@@ -240,7 +240,14 @@ const Changepoints = () => {
 					</p>
 				</Show>
 			</div>
-			<Controls search={search()} names={names()} onSearch={setSearch} />
+			<Controls
+				search={search()}
+				names={names()}
+				version={
+					first() ? versionText(first()?.version) || "unknown" : undefined
+				}
+				onSearch={setSearch}
+			/>
 			<Show
 				when={
 					refused() ||

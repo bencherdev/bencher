@@ -2,6 +2,8 @@ Der Alarm-Digest ist eine tägliche E-Mail, die Ihre neuen [Alarme][alert]
 aus jedem Projekt in jeder Organisation auflistet, deren Mitglied Sie sind.
 So erfahren Sie von den Alarmen, auf die niemand geachtet hat,
 zum Beispiel von einem Alarm auf Ihrem Basis-Branch nach einem Merge.
+Mit Bencher Plus listet er auch Ihre neuen [Changepoints][changepoints] auf,
+die Sprünge, die die Changepoint-Erkennung im Nachhinein findet.
 
 ## Was er auflistet
 
@@ -18,17 +20,50 @@ Außerdem zählt er die Alarme aus früheren Tagen, die noch aktiv sind.
 Ein Alarm ist neu, wenn er seit Ihrem letzten Alarm-Digest erstellt wurde und noch aktiv ist.
 Ein Alarm auf einem archivierten Branch, Testbed oder einer archivierten Measure fehlt, wie in der Konsole.
 
+## Changepoints
+
+Mit Bencher Plus folgt auf die Alarme eines Projekts ein Abschnitt Changepoints.
+Er listet die neuen Changepoints des Projekts auf, gruppiert nach Version:
+Die Changepoints einer Version sind ein Eintrag.
+Jeder Eintrag zeigt:
+
+- Die Nummer der Version und ihren kurzen Hash.
+- Wie viele Linien an dieser Version einen Sprung gemacht haben, nach oben oder nach unten, und ihre Measures.
+- Das Alter des Sprungs: wie lange es her ist, dass ein Bericht diese Version zuerst gemessen hat.
+  Ein Changepoint wird im Nachhinein bestätigt, daher kann ein Sprung Tage oder Wochen alt sein.
+- Die 3 größten Änderungen, jede mit ihrer Linie,
+  ihren Mittelwerten davor und danach in den Einheiten der Measure
+  und ihrer Änderung in Prozent.
+- Einen Link zum Changepoints-Tab des Projekts in der Konsole, gefiltert auf diese Version.
+
+Jedes Projekt listet höchstens 8 Versionen auf,
+die schlimmste zuerst nach der größten Änderung an jeder Version, dann nach den meisten Linien.
+Hat ein Projekt mehr, zählt der Alarm-Digest den Rest und verlinkt den Changepoints-Tab dieses Projekts.
+
+Ein Changepoint ist neu, wenn er seit Ihrem letzten Alarm-Digest bestätigt wurde und noch aktiv ist.
+Ein Sprung, der sich verschiebt, wird bei seiner neuen Version aufgeführt, markiert mit der Version, von der er sich verschoben hat,
+und ein Sprung, der zu seiner Version zurückkehrt, wird als erneut bestätigt markiert.
+Wird ein Changepoint-Modell zum ersten Mal für eine Linie mit Historie gesetzt,
+bestätigen seine Scans die früheren Sprünge der Linie, sodass Ihr nächster Alarm-Digest sie aufführt.
+Ein Changepoint auf einem archivierten Branch, Testbed oder einer archivierten Measure fehlt, wie in der Konsole.
+Wie Changepoints gefunden werden, erklärt [Changepoint-Erkennung][changepoints].
+
 ## Wer ihn erhält
 
 Jedes Mitglied einer Organisation erhält den Alarm-Digest für die Projekte dieser Organisation.
-Sie erhalten eine E-Mail pro Tag für alle Ihre Organisationen und Projekte,
-und an einem Tag ohne neue Alarme erhalten Sie keine E-Mail.
+Sie erhalten eine E-Mail pro Tag für alle Ihre Organisationen und Projekte.
+An einem Tag mit einem neuen Alarm oder einem neuen Changepoint wird eine E-Mail gesendet,
+und an einem Tag ohne beides erhalten Sie keine E-Mail.
+
+Der Betreff zählt beide Arten, zum Beispiel `3 new alerts and 2 changepoints in Bencher`.
+An einem Tag mit nur einer Art zählt er nur diese,
+zum Beispiel `2 changepoints in Bencher` an einem Tag mit Changepoints und ohne neue Alarme.
 
 ## Wann er gesendet wird
 
 Der Alarm-Digest wird einmal am Tag zu der Stunde gesendet, die Sie wählen, in Ihrer Zeitzone.
-Er listet die neuen Alarme bis eine Stunde vor dem Senden auf,
-daher steht ein Alarm aus dieser letzten Stunde im Alarm-Digest des nächsten Tages.
+Er listet die neuen Alarme und Changepoints bis eine Stunde vor dem Senden auf,
+daher steht einer aus dieser letzten Stunde im Alarm-Digest des nächsten Tages.
 
 Wenn Sie sich in der Konsole registrieren,
 ist Ihre Zeitzone die Ihres Browsers und Ihre Digest-Stunde die Stunde Ihrer Registrierung.
@@ -53,4 +88,5 @@ Wenn Sie Ihren Alarm-Digest wieder einschalten, beginnt er ab diesem Moment.
 > 🐰 Bencher Self-Hosted sendet den Alarm-Digest nur, wenn auf dem Server [SMTP][smtp] konfiguriert ist.
 
 [alert]: /de/docs/explanation/thresholds/
+[changepoints]: /de/docs/explanation/changepoints/
 [smtp]: /de/docs/reference/server-config/#smtp

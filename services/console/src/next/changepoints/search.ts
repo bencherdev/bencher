@@ -16,12 +16,16 @@ const STATUSES: readonly ChangepointsStatus[] = [
 export const FILTERS = ["branch", "testbed", "measure"] as const;
 export type Filter = (typeof FILTERS)[number];
 
+/** Every filter a link carries: the dimensions a menu picks, and the version a digest links to. */
+const LINKED = [...FILTERS, "version"] as const;
+
 /** What the Changepoints list shows, as its link carries it; filters are UUIDs, as the API takes them. */
 export interface ChangepointsSearch {
 	status: ChangepointsStatus;
 	branch?: string;
 	testbed?: string;
 	measure?: string;
+	version?: string;
 }
 
 const DEFAULT_STATUS: ChangepointsStatus = "active";
@@ -37,7 +41,7 @@ export const decodeSearch = (params: URLSearchParams): ChangepointsSearch => {
 			STATUSES.find((status) => status === params.get("status")) ??
 			DEFAULT_STATUS,
 	};
-	for (const filter of FILTERS) {
+	for (const filter of LINKED) {
 		const value = params.get(filter);
 		if (value && UUID.test(value)) {
 			search[filter] = value;
@@ -52,7 +56,7 @@ export const encodeSearch = (search: ChangepointsSearch) => {
 	if (search.status !== DEFAULT_STATUS) {
 		params.set("status", search.status);
 	}
-	for (const filter of FILTERS) {
+	for (const filter of LINKED) {
 		const value = search[filter];
 		if (value) {
 			params.set(filter, value);
@@ -78,7 +82,7 @@ export const withFilter = (
 
 /** How many filters narrow the list; the status is not a filter. */
 export const filterCount = (search: ChangepointsSearch) =>
-	FILTERS.filter((filter) => search[filter] !== undefined).length;
+	LINKED.filter((filter) => search[filter] !== undefined).length;
 
 /** Where a batch starts in the list, and how many it holds. */
 export interface Batch {
@@ -92,7 +96,7 @@ export const changepointsParams = (
 	batch: Batch,
 ) => {
 	const params = new URLSearchParams({ status: search.status });
-	for (const filter of FILTERS) {
+	for (const filter of LINKED) {
 		const value = search[filter];
 		if (value) {
 			params.set(filter, value);
@@ -114,7 +118,7 @@ export const dismissAllFilter = (
 	const filter: JsonChangepointsFilter = {
 		status: "active" as NonNullable<JsonChangepointsFilter["status"]>,
 	};
-	for (const name of FILTERS) {
+	for (const name of LINKED) {
 		const value = search[name];
 		if (value) {
 			filter[name] = value;

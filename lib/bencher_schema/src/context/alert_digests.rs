@@ -301,15 +301,19 @@ mod tests {
                 branch::{head::HeadId, version::VersionId},
                 measure::MeasureId,
                 testbed::TestbedId,
-                threshold::{ThresholdId, boundary::BoundaryId, model::ModelId},
+                threshold::{
+                    ThresholdId, boundary::BoundaryId, changepoint::InsertChangepoint,
+                    model::ModelId,
+                },
             },
             user::UserId,
         },
         run_migrations, schema,
         test_util::{
-            create_base_entities, create_benchmark, create_branch_with_head, create_measure,
-            create_metric, create_model, create_report, create_report_benchmark, create_testbed,
-            create_threshold, create_version,
+            BranchIds, MEASURED_STEP, create_base_entities, create_benchmark,
+            create_branch_with_head, create_changepoint_fixture, create_measure, create_metric,
+            create_model, create_report, create_report_benchmark, create_testbed, create_threshold,
+            create_version, scanned,
         },
     };
 
@@ -335,6 +339,20 @@ mod tests {
         let mailbox = Mailbox::new([]);
 
         harness.wake(&mailbox, wake()).await;
+        assert_eq!(mailbox.sent(), [email]);
+        assert_eq!(harness.mark(user), end());
+    }
+
+    // A day with a new changepoint and no new alert sends a digest, once, and moves the mark.
+    #[tokio::test(start_paused = true)]
+    async fn a_day_with_only_a_changepoint_sends_a_digest() {
+        let harness = Harness::new();
+        let (user, email) = harness.user(14);
+        harness.changepoint(at(15, 12, 0));
+        let mailbox = Mailbox::new([]);
+
+        harness.wake(&mailbox, wake()).await;
+        harness.wake(&mailbox, at(15, 14, 30)).await;
         assert_eq!(mailbox.sent(), [email]);
         assert_eq!(harness.mark(user), end());
     }
@@ -771,6 +789,21 @@ mod tests {
         );
     }
 
+    // A kill after the relay takes a digest of only a changepoint and before its mark sends it
+    // again, as with an alert. Kills a mark written before the send.
+    #[tokio::test(start_paused = true)]
+    async fn a_kill_after_the_relay_takes_a_changepoint_digest_and_before_its_mark_sends_it_again()
+    {
+        assert_eq!(
+            kill_with(KillAt::Taken(0), News::Changepoint).await,
+            Killed {
+                taken: vec!["A"],
+                marks: [start(), quiet(), start()],
+                sent: vec![("A", until_the_next_hour()), ("B", until_the_next_hour())],
+            }
+        );
+    }
+
     // A kill after a mark and before the next send sends only the digests not marked. Kills a mark
     // written before the send, a mark that moves the next user's mark too, and marks written at
     // the end of the wake.
@@ -826,15 +859,30 @@ mod tests {
         sent: Vec<(&'static str, Duration)>,
     }
 
-    /// Kill a task at `kill` in the wake at 14:00 UTC of users A, Q, and B, due then in that order,
-    /// where Q has no new alert. Then start a new task on the same database with a new writer and
-    /// new readers, as a restarted server does, and let it run past the next top of the hour.
+    /// What the digests of a kill test list.
+    #[derive(Debug, Clone, Copy)]
+    enum News {
+        Alert,
+        Changepoint,
+    }
+
     async fn kill_at(kill: KillAt) -> Killed {
+        kill_with(kill, News::Alert).await
+    }
+
+    /// Kill a task at `kill` in the wake at 14:00 UTC of users A, Q, and B, due then in that order,
+    /// where Q has no new alert or changepoint and A and B have `news`. Then start a new task on
+    /// the same database with a new writer and new readers, as a restarted server does, and let it
+    /// run past the next top of the hour.
+    async fn kill_with(kill: KillAt, news: News) -> Killed {
         let harness = Harness::new();
         let (a, a_email) = harness.user(14);
         let (q, _) = harness.user(14);
         let (b, b_email) = harness.user(14);
-        harness.alert(at(15, 12, 0));
+        match news {
+            News::Alert => harness.alert(at(15, 12, 0)),
+            News::Changepoint => harness.changepoint(at(15, 12, 0)),
+        }
         harness.set_mark(q, quiet());
         let label = |email: &str| {
             if email == a_email {
@@ -1034,6 +1082,7 @@ mod tests {
 
     struct Dims {
         project: ProjectId,
+        branch: BranchIds,
         head: HeadId,
         version: VersionId,
         testbed: TestbedId,
@@ -1069,6 +1118,7 @@ mod tests {
             );
             let dims = Dims {
                 project,
+                branch,
                 head: branch.head_id,
                 version: create_version(&mut conn, project, &uuid(), 0, None),
                 testbed,
@@ -1199,6 +1249,7 @@ mod tests {
                 project,
                 head,
                 version,
+                branch: _,
                 testbed,
                 measure,
                 benchmark,
@@ -1235,6 +1286,23 @@ mod tests {
                 ))
                 .execute(conn)
                 .unwrap();
+        }
+
+        /// A changepoint that a scan at `confirmed` confirms, at a version of its own.
+        fn changepoint(&self, confirmed: DateTime) {
+            let mut conn = self.connection.try_lock().unwrap();
+            let conn = &mut *conn;
+            let fixture = create_changepoint_fixture(conn, self.dims.project, self.dims.branch, 1);
+            InsertChangepoint::confirmed(
+                conn,
+                fixture.line,
+                fixture.version_id,
+                fixture.threshold_id,
+                fixture.model_id,
+                scanned(&MEASURED_STEP),
+                confirmed,
+            )
+            .unwrap();
         }
 
         fn mark(&self, user: UserId) -> DateTime {

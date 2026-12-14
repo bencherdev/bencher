@@ -13,7 +13,7 @@ use bencher_api_tests::{
 };
 use bencher_json::{
     ChangepointUuid, DateTime, DateTimeMillis, HeadIdempotencyKey, JsonChangepoint,
-    JsonChangepoints, JsonProjectKeyCreated, SpecUuid, project::Visibility,
+    JsonChangepoints, JsonProjectKeyCreated, SpecUuid, VersionUuid, project::Visibility,
 };
 use bencher_rbac::project::Role;
 use bencher_schema::{
@@ -3068,4 +3068,119 @@ async fn console_changepoints_keep_to_their_project_and_its_members() {
     assert_eq!(state_of(&server, mine), ChangepointState::Dismissed);
     let (status, body) = console(&server, &f, Method::GET, "", None).await;
     assert_eq!(status, StatusCode::OK, "a member reads it: {body}");
+}
+
+// The console's list filtered to a version holds and counts only the changepoints at that
+// version, and names the version, and Dismiss all under that filter changes only them. A version
+// of another project, or no version, lists nothing and names none.
+// Kills a version filter that the list, the counts, or Dismiss all leaves out, and a version named
+// from another project.
+#[tokio::test]
+async fn console_changepoints_filter_by_version() {
+    let server = TestServer::new().await;
+    let f = Fixture::new(&server, "consoleversion").await;
+    let main = f.line(&server, MAIN);
+    let two = f.line(
+        &server,
+        Line {
+            benchmark: "bench-two",
+            ..MAIN
+        },
+    );
+    let later = f.line(
+        &server,
+        Line {
+            testbed: "other-testbed",
+            ..MAIN
+        },
+    );
+    assert_ne!(main.version_id, later.version_id);
+    let first = insert(&server, &main, ChangepointState::Active, STEP, 1, 10);
+    let second = insert(&server, &two, ChangepointState::Active, STEP, 2, 10);
+    let dismissed = insert(&server, &two, ChangepointState::Dismissed, STEP, 3, 10);
+    let elsewhere = insert(&server, &later, ChangepointState::Active, STEP, 4, 10);
+    let (main_version, main_number) = version_of(&server, &main);
+    let (later_version, _) = version_of(&server, &later);
+    let g = Fixture::new(&server, "consoleversiontheirs").await;
+    let (theirs, _) = version_of(&server, &g.line(&server, MAIN));
+
+    let (status, body) = console(
+        &server,
+        &f,
+        Method::GET,
+        &format!("?version={main_version}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        console_uuids(&body),
+        [second, first].map(|uuid| uuid.to_string())
+    );
+    assert_eq!(
+        body.get("counts"),
+        Some(&json!({ "active": 2, "dismissed": 1, "silenced": 0, "withdrawn": 0 }))
+    );
+    assert_eq!(
+        body.get("version"),
+        Some(&json!({ "number": main_number, "hash": null }))
+    );
+    let (status, body) = console(
+        &server,
+        &f,
+        Method::GET,
+        &format!("?version={later_version}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(console_uuids(&body), [elsewhere.to_string()]);
+    for unknown in [theirs, VersionUuid::new()] {
+        let (status, body) = console(
+            &server,
+            &f,
+            Method::GET,
+            &format!("?version={unknown}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(console_uuids(&body), Vec::<String>::new(), "{unknown}");
+        assert_eq!(body.get("version"), None, "{unknown}");
+    }
+    let (status, body) = console(&server, &f, Method::GET, "", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body.get("version"), None);
+
+    let (status, body) = console(
+        &server,
+        &f,
+        Method::PATCH,
+        "",
+        Some(&json!({
+            "status": "dismissed",
+            "filter": { "status": "active", "version": main_version },
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "changed": 2 }));
+    assert_eq!(
+        [first, second, dismissed, elsewhere].map(|uuid| state_of(&server, uuid)),
+        [
+            ChangepointState::Dismissed,
+            ChangepointState::Dismissed,
+            ChangepointState::Dismissed,
+            ChangepointState::Active,
+        ]
+    );
+}
+
+/// The UUID and the number of the version the line is at.
+fn version_of(server: &TestServer, line: &LineIds) -> (VersionUuid, i32) {
+    schema::version::table
+        .filter(schema::version::id.eq(line.version_id.expect("a version")))
+        .select((schema::version::uuid, schema::version::number))
+        .first::<(VersionUuid, i32)>(&mut server.db_conn())
+        .expect("Failed to get the version")
 }
