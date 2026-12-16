@@ -1,0 +1,139 @@
+import RunCode from "../run-code.mdx";
+import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ChangepointCliCode from "../changepoint-cli-code.mdx";
+
+[チェンジポイント][changepoint detection]とは、ラインがステップしてそのレベルにとどまったバージョンです。
+チェンジポイントモデルは、ベースBranchで、どのプルリクエストのチェックも見なかったステップを見つけます。
+たとえば、依存関係の更新やランナーイメージの更新です。
+チェンジポイント検出は Bencher Plus の機能です。
+チェンジポイントモデルは名前付きのメトリックをチェックするため、
+続ける前に、プロジェクトが[BMFバージョン1][bmf versions]であることを確認してください！
+
+## チェンジポイントモデルを追加する
+
+すべてのマージが届くベースBranchのしきい値に、チェンジポイントモデルを追加します。
+ベースBranchを追跡する同じ<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code>の中で、
+チェンジポイントモデルに専用のしきい値オプションのグループを与えます。
+この例では、ベースBranchは`main`で、
+`latency`メジャーの`value`メトリックは、t検定のモデルとチェンジポイントモデルの両方を持ちます。
+
+<RunCode />
+
+1. <code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> CLIサブコマンドを使って、
+   ベースBranchでベンチマークを実行します。
+   全体の概要は[`bencher run` CLIサブコマンド][bencher run]を参照してください。
+2. `--project`オプションをプロジェクトのスラッグに設定します。
+   詳しくは[`--project`のドキュメント][project option]を参照してください。
+   （例：`--project project-abc4567-wxyz123456789`）
+3. `--branch`オプションをベースBranchの名前に設定します。
+   詳しくは[`--branch`のドキュメント][branch option]を参照してください。
+   （例：`--branch main`）
+4. `--testbed`オプションをTestbedの名前に設定します。
+   詳しくは[`--testbed`のドキュメント][testbed option]を参照してください。
+   （例：`--testbed localhost`）
+5. 新しいメトリックを1つずつチェックするモデルのために、しきい値オプションのグループを追加します。
+   1. `--threshold-measure`オプションをメジャーに設定します（例：`--threshold-measure latency`）。
+   2. `--threshold-metric`オプションをメトリックに設定します（例：`--threshold-metric value`）。
+   3. `--threshold-test`オプションをテストに設定します。ここではスチューデントのt検定です（例：`--threshold-test t_test`）。
+   4. `--threshold-max-sample-size`オプションを設定します（例：`--threshold-max-sample-size 64`）。
+   5. `--threshold-upper-boundary`オプションを設定します（例：`--threshold-upper-boundary 0.99`）。
+   6. 有意水準を受け取るのはチェンジポイントモデルだけなので、`--threshold-significance`オプションを`_`に設定します。
+      各しきい値オプションは、同じ位置の`--threshold-measure`と組になります。
+      そのため、あるグループがオプションを指定したら、すべてのグループがそれを指定します。
+      （例：`--threshold-significance _`）
+6. 同じメジャーとメトリックで、チェンジポイントモデルのためのしきい値オプションのグループを追加します。
+   1. `--threshold-measure`オプションを同じメジャーに設定します（例：`--threshold-measure latency`）。
+   2. `--threshold-metric`オプションを同じメトリックに設定します（例：`--threshold-metric value`）。
+   3. `--threshold-test`オプションを`changepoint`に設定します。
+      しきい値は、チェンジポイントモデルをモデルの隣の専用スロットに置きます。
+      （例：`--threshold-test changepoint`）
+   4. `--threshold-max-sample-size`オプションをウィンドウ、つまりスキャンの各ウィンドウのポイント数に設定します。
+      （例：`--threshold-max-sample-size 64`）
+   5. `--threshold-upper-boundary`オプションを、リグレッションがある側で数える最小の変化に設定します。
+      スループットのように、小さい値がリグレッションになるメジャーでは、
+      代わりに`--threshold-lower-boundary`を使います。
+      （例：`--threshold-upper-boundary 0.05`）
+   6. `--threshold-significance`オプションを、ステップの最大のp値に設定します。
+      （例：`--threshold-significance 0.001`）
+   7. 任意で、`--threshold-confirmations`オプションを、ステップがチェンジポイントになる前に
+      それを見つける必要がある新しいデータでのスキャンの数に設定します。
+      デフォルトは`5`です。
+      （例：`--threshold-confirmations 5`）
+7. 指定したモデルとチェンジポイントモデルだけがアクティブになるように、`--thresholds-reset`フラグを設定します。
+   リセットは、実行が指定しないモデルとチェンジポイントモデルをすべてクリアします。
+   詳しくは[`--thresholds-reset`のドキュメント][thresholds reset]を参照してください。
+   （例：`--thresholds-reset`）
+8. アラートが生成されたらコマンドを失敗させるために、`--error-on-alert`フラグを設定します。
+   チェンジポイントは、このレポートではなく過去のバージョンに関するものなので、
+   コマンドを失敗させることはありません。
+   詳しくは[`--error-on-alert`のドキュメント][error on alert]を参照してください。
+   （例：`--error-on-alert`）
+9. `--adapter`オプションをベンチマークハーネスアダプターに設定します。
+   全体の概要は[ベンチマークハーネスアダプター][adapters]を参照してください。
+   （例：`--adapter json`）
+10. ベンチマークコマンドの引数を指定します。
+    全体の概要は[ベンチマークコマンド][command argument]を参照してください。
+    （例：`bencher mock`）
+
+初めて実行すると、しきい値が両方のモデルとともに作成されます。
+その後は、同じモデルで実行しても何も変わりません。
+チェンジポイントモデルのすべてのオプションは[Changepointテスト][changepoint test]を参照してください。
+
+> 🐰 チェンジポイントモデルは、プルリクエストのBranchでは役に立ちません。
+> スキャンされるのはBranch自身のHeadのバージョンだけで、プルリクエストのBranchにそれが十分あることはまれです。
+> `--start-point-clone-thresholds`でしきい値をプルリクエストのBranchに複製すると、
+> チェンジポイントモデルも複製されますが、そこで何かを見つけることはまれです。
+
+### `bencher threshold create`を使う
+
+同じしきい値は、`bencher threshold create` CLIサブコマンドでも作成できます。
+`--changepoint-*`オプションがチェンジポイントモデルを設定します。
+
+<ThresholdCreateCode />
+
+`bencher threshold update`は、既存のしきい値のチェンジポイントモデルを設定するために同じ`--changepoint-*`オプションを受け取り、
+`--changepoint-remove`はそれを削除します。
+
+## チェンジポイントを読む
+
+各レポートの後、Bencherはチェンジポイントモデルが監視する各ラインをスキャンします。
+ステップは、新しいデータでの5回のスキャン、または設定した`--threshold-confirmations`の回数のスキャンがそれを見つけるまで保持されます。
+その後、`active`のチェンジポイントになります。
+
+コンソールでプロジェクトのAlertsページを開き、Changepointsタブを選択します。
+各行には、ライン、バージョン、変化、チェンジポイントが確認された時刻が表示されます。
+チェンジポイントを開くと、そのページが表示されます。
+Median表示のラインのプロットと、そのバージョンのステップのグリフ、
+ステップ前後の平均、変化、p値、チェンジポイントモデルです。
+そのラインのすべてのプロットは、同じステップのグリフでチェンジポイントを示します。
+
+新しいチェンジポイントは、毎日の[アラートダイジェスト][alert digest]でも届きます。
+
+## チェンジポイントを却下する
+
+意図した変更によるステップのように、チェンジポイントが予想どおりなら、却下します。
+そのページか、Changepointsタブのその行で、Dismissを選択します。
+フィルタに合うすべてのアクティブなチェンジポイントを却下するには、Dismiss allを選択します。
+却下したチェンジポイントを再び`active`にするには、Restoreを選択します。
+
+`bencher changepoint` CLIサブコマンドでも、チェンジポイントの一覧、表示、却下、復元ができます。
+
+<ChangepointCliCode />
+
+残りの2つのステータスは、Bencher自身が設定します。
+BranchのHeadが置き換えられると、チェンジポイントは`silenced`になり、
+新しいポイントが届いてステップが移るか消えると、`withdrawn`になります。
+どちらも手動では変更できません。
+
+[changepoint detection]: /ja/docs/explanation/changepoints/
+[bmf versions]: /ja/docs/reference/bencher-metric-format/#bmf-versions
+[bencher run]: /ja/docs/explanation/bencher-run/
+[project option]: /ja/docs/explanation/bencher-run/#--project-project
+[branch option]: /ja/docs/explanation/branches/#--branch-branch
+[testbed option]: /ja/docs/explanation/testbeds/#--testbed-testbed
+[thresholds reset]: /ja/docs/explanation/thresholds/#--thresholds-reset
+[error on alert]: /ja/docs/explanation/thresholds/#--error-on-alert
+[adapters]: /ja/docs/explanation/adapters/
+[command argument]: /ja/docs/explanation/bencher-run/#benchmark-command
+[changepoint test]: /ja/docs/explanation/thresholds/#changepoint
+[alert digest]: /ja/docs/explanation/alert-digest/

@@ -15,8 +15,12 @@ podría escribir `--threshold-max-sample-size 100`.
 Si hubiera más de `100` Métricas, solo se incluirían las `100` Métricas más recientes.
 Por el contrario, si hubiera `100` o menos Métricas, todas las Métricas serían incluidas.
 
+Para [la Prueba Changepoint (`changepoint`)][changepoint] es obligatoria:
+es la ventana, el número de puntos de una Línea en cada ventana de un escaneo, de `2` a `1000`.
+
 [metric]: /es/docs/explanation/benchmarking/#metric
 
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
 [percentage]: #percentage
+[changepoint]: #changepoint

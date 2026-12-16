@@ -110,6 +110,7 @@ the same tool set applied across all of the user's projects.
 | `list_measures`, `create_measure`, `view_measure`, `update_measure` | Measures (no rename with a project key) |
 | `list_thresholds`, `create_threshold`, `view_threshold`, `update_threshold` | Thresholds |
 | `list_alerts`, `view_alert`, `update_alert` | Alerts (status-only updates with a project key) |
+| `list_changepoints`, `view_changepoint`, `update_changepoint` | Changepoints: versions at which a line stepped, found after the fact by a threshold's changepoint model |
 | `list_plots`, `create_plot`, `view_plot`, `update_plot` | Saved dashboard plots |
 | `list_jobs`, `view_job` | Bare metal runner jobs (Bencher Plus) |
 
@@ -130,20 +131,30 @@ Notes:
   it has them. A plot holds at most 64 lines, and `total` counts every line
   the query names. The result also carries the `project` and a `url` that opens
   the plot in Bencher.
+  An optional `points` of `median` draws the median of each version as the line,
+  the points changepoint detection reads; `reports` (the default) draws each report.
 - At BMF version 1, the version every new project starts at, `submit_run`'s
   `thresholds.models` is a list of entries, each naming its `measure`, `metric`,
   optional `parameters` filter, and `model`; a map of measure to model is the
   BMF version 0 shape. `create_threshold` takes a `metric` (default `value`) and a
   `parameters` filter: a version 1 harness measure usually has no `value`, so name
   a metric its adapter writes (see [local-runs.md](./local-runs.md#adapters)).
+- `list_changepoints` lists active changepoints unless `status` names `dismissed`,
+  `silenced`, or `withdrawn`, and filters by `branch`, `testbed`, `benchmark`, and
+  `measure`. `view_changepoint` adds the scans that confirmed it and its threshold's
+  changepoint model. `update_changepoint` takes `status` `dismissed` or `active` only:
+  Bencher sets `silenced` (its head was replaced) and `withdrawn` (its step moved or
+  vanished) itself, and those cannot be changed.
 - Tool errors carry the REST status code and message
   (e.g. `403: Project keys cannot rename testbeds`).
 
 ## Typical Investigation Flow
 
 1. `view_project` to confirm the project.
-2. `list_alerts` to find active performance alerts.
-3. `view_alert` for the boundary that was exceeded.
+2. `list_alerts` to find active performance alerts, and `list_changepoints` for the
+   steps on the base branch that no alert saw.
+3. `view_alert` for the boundary that was exceeded, or `view_changepoint` for a
+   step's version, means before and after, and p value.
 4. `list_branches` / `list_testbeds` / `list_benchmarks` / `list_measures`
    to collect UUIDs.
 5. `query_perf` to pull the metric history around the regression.

@@ -13,6 +13,10 @@
 BMF 버전 1에서는 `--threshold-metric`이 없어 건너뛴 `--threshold-measure`는 임계값을 지정하지 않으므로,
 `--thresholds-reset`은 실행이 메트릭과 함께 지정하지 않은 모든 임계값의 Model을 여전히 제거합니다.
 
+보고서를 `reset`과 함께 JSON으로 보내면, Bencher는 거부한 changepoint model을 경고와 함께 건너뜁니다.
+건너뛴 항목은 아무것도 지정하지 않으므로, 재설정은 그 임계값의 기존 changepoint model을 제거합니다.
+따라서 changepoint model의 오타는 임계값이 가지고 있던 changepoint model을 삭제합니다.
+
 [branch]: /ko/docs/explanation/branches/#--branch-branch
 [testbed]: /ko/docs/explanation/testbeds/#--testbed-testbed
 [model]: /ko/docs/explanation/benchmarking/#model

@@ -1,0 +1,66 @@
+import ChangepointCode from "../../changepoint-code.mdx";
+
+### Changepoint
+
+Тест Changepoint (`changepoint`) не проверяет каждую новую Метрику.
+Он проверяет всю Линию задним числом
+и находит версии, на которых Линия перешла на новый уровень и осталась на нём.
+См. [Обнаружение точек изменения][changepoint detection] для полного обзора.
+Тесты Changepoint являются функцией Bencher Plus.
+
+Порог хранит Тест Changepoint в собственном слоте, модели точек изменения, рядом со своей Моделью.
+Поэтому у одного Порога могут быть и Модель t-теста, и модель точек изменения.
+В <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>
+группа опций Порога с `--threshold-test changepoint` задаёт модель точек изменения.
+Она должна назвать Метрику через `--threshold-metric`, поэтому ей нужна [BMF версии 1][bmf versions].
+
+Модель точек изменения принимает такие опции:
+
+- [`--threshold-max-sample-size`][max sample size]: Обязательно. Окно, число точек в каждом окне сканирования, от `2` до `1000`.
+- [`--threshold-significance`][significance]: Обязательно. Наибольшее p-значение, которое может иметь скачок.
+- [`--threshold-lower-boundary`][lower boundary], [`--threshold-upper-boundary`][upper boundary] или обе:
+  Наименьшее относительное изменение, которое учитывается, на каждой отслеживаемой стороне.
+- [`--threshold-min-sample-size`][min sample size]: Необязательно. Число точек, которое должна иметь Линия, прежде чем её сканируют, от `2` до размера окна.
+- [`--threshold-confirmations`][confirmations]: Необязательно. Число сканирований с новыми данными, которые должны найти скачок, по умолчанию `5`.
+
+Она не принимает [`--threshold-window`][window], потому что её окно считается в точках, а не в секундах.
+
+Например, чтобы находить скачки вверх не меньше `5%` в Метрике `value` Измерения Задержка,
+с окном в `64` точки и значимостью `0.001`,
+вы могли бы написать примерно так:
+
+<ChangepointCode />
+
+`bencher threshold create` и `bencher threshold update` задают модель точек изменения опциями
+`--changepoint-test changepoint`, `--changepoint-max-sample-size`, `--changepoint-min-sample-size`,
+`--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`
+и `--changepoint-confirmations`,
+а `bencher threshold update --changepoint-remove` удаляет её.
+
+> 🐰 Когда Отчёт отправляется как JSON, Bencher с предупреждением пропускает модель точек изменения, которую он отклоняет, например модель с отрицательной Границей,
+> и создаёт остальную часть Отчёта.
+> Граница, которую парсер JSON не может вместить, например `1e400`, приводит к сбою всего Отчёта.
+
+- #### Нижняя граница точки изменения
+  - Нижняя граница Теста Changepoint может быть любым процентом больше или равным нулю в десятичной форме (например: используйте `0.05` для `5%`).
+Она используется, когда меньшее значение указывало бы на регрессию производительности.
+  - Например, если бы у вас был Тест Changepoint с Нижней границей `0.05`,
+а точки Линии до скачка имели среднее `100`,
+то скачок вниз к среднему ниже `95` мог бы быть точкой изменения, если он также значим.
+- #### Верхняя граница точки изменения
+  - Верхняя граница Теста Changepoint может быть любым процентом больше или равным нулю в десятичной форме (например: используйте `0.05` для `5%`).
+Она используется, когда большее значение указывало бы на регрессию производительности.
+  - Например, если бы у вас был Тест Changepoint с Верхней границей `0.05`,
+а точки Линии до скачка имели среднее `100`,
+то скачок вверх к среднему выше `105` мог бы быть точкой изменения, если он также значим.
+
+[changepoint detection]: /ru/docs/explanation/changepoints/
+[bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
+
+[max sample size]: #--threshold-max-sample-size-sample_size
+[min sample size]: #--threshold-min-sample-size-sample_size
+[window]: #--threshold-window-window
+[lower boundary]: #--threshold-lower-boundary-boundary
+[upper boundary]: #--threshold-upper-boundary-boundary
+[significance]: #--threshold-significance-significance
+[confirmations]: #--threshold-confirmations-confirmations

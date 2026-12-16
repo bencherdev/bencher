@@ -30,6 +30,7 @@ Choose your workflow:
 | Run benchmarks on dedicated hardware (Bencher Cloud) | See [bare-metal.md](./bare-metal.md) |
 | Set up CI regression detection | See [ci.md](./ci.md) |
 | Configure statistical thresholds | See [thresholds.md](./thresholds.md) |
+| Find steps on the base branch after the fact (changepoints) | See [thresholds.md](./thresholds.md#changepoint-detection) |
 | Set up a self-hosted Bencher instance | See [self-hosted.md](./self-hosted.md) |
 | Query data via MCP (no CLI required) | See [mcp.md](./mcp.md) |
 | Quick command reference | See [reference.md](./reference.md) |
@@ -130,8 +131,13 @@ bencher project view <project>
 bencher branch list <project>
 bencher report list <project>
 bencher alert list <project>
+bencher changepoint list <project>
 bencher threshold list <project>
 ```
+
+A changepoint is a version at which a line (one benchmark, variant, measure, and metric
+on one branch and testbed) stepped to a new level and held there, found after the fact by a
+threshold's changepoint model (Bencher Plus). Unlike an alert, it never fails the run.
 
 Use `--format json` on any command for machine-readable output.
 

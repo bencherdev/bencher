@@ -10,7 +10,11 @@
 4週間より古いメトリクスがあれば、それらは除外されます。
 逆に、すべてのメトリクスが過去4週間以内であれば、それらはすべて含まれます。
 
+このオプションは、[Changepoint（`changepoint`）テスト][changepoint]とも併用できません。
+そのウィンドウは`--threshold-max-sample-size`でポイント数として数えます。
+
 [metric]: /ja/docs/explanation/benchmarking/#metric
 
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
+[changepoint]: #changepoint

@@ -6,8 +6,12 @@ Opcionalmente, especifique el número mínimo de [Métricas][metric] históricas
 
 Por ejemplo, para usar un Umbral con un tamaño de muestra mínimo de `10`, podría escribir `--threshold-min-sample-size 10`. Si hubiera menos de `10` Métricas, la Prueba no se ejecutaría. Por el contrario, si hubiera `10` o más Métricas, la Prueba se ejecutaría.
 
+Para [la Prueba Changepoint (`changepoint`)][changepoint] es el número de puntos que debe tener una Línea antes de que se escanee,
+y debe ser mayor o igual a `2`.
+
 [metric]: /es/docs/explanation/benchmarking/#metric
 
 [threshold max sample size option]: #--threshold-max-sample-size-sample-size
 [static]: #static
 [percentage]: #percentage
+[changepoint]: #changepoint

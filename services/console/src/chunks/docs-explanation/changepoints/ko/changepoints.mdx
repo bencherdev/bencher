@@ -1,0 +1,166 @@
+changepoint는 라인이 단계적으로 변한 버전입니다.
+즉, 그 메트릭이 새로운 수준으로 옮겨 가서 그 수준에 머문 버전입니다.
+[임계값][threshold]은 새 [메트릭][metric]이 도착할 때마다
+그 메트릭의 이력과 비교해 확인합니다.
+changepoint model은 라인 전체를 사후에 확인합니다.
+그래서 그 당시 어떤 임계값도 보지 못한 단계 변화를 찾습니다.
+예를 들어 러너 이미지 업데이트, pull request 밖에서 한 의존성 업데이트,
+또는 검사를 건너뛴 merge입니다.
+
+changepoint 감지는 Bencher Plus 기능입니다.
+
+## 라인과 포인트
+
+라인은 하나의 [Benchmark][benchmark]와 그 [변형][variant],
+하나의 [측정][measure]과 하나의 메트릭 이름,
+그리고 하나의 [Branch][branch]와 [Testbed][testbed]로 이루어집니다.
+changepoint 감지에서 라인의 각 포인트는 [보고서][report]가 아니라 버전입니다.
+
+- 포인트의 값은 그 버전에서 라인이 가진 모든 메트릭의 중앙값입니다.
+  여러 번의 실행 중 한 번이 중단되어도, 단계 변화처럼 보이기 전에 중앙값이 그것을 제거합니다.
+- 포인트는 보고서 순서가 아니라 Branch의 버전 순서로 놓입니다.
+  날짜를 앞당긴 보고서나 오래된 커밋의 재실행은 그 커밋 자리에 남습니다.
+- 이력은 임계값과 마찬가지로 Testbed의 [Spec][spec]으로 걸러집니다.
+  하드웨어 변경은 코드의 단계 변화가 아닙니다.
+- 라인에 메트릭이 없는 버전은 건너뜁니다.
+- [시작점][start point]이 있는 Branch에서는 그 Branch 자신의 [Head][head]의 버전만 포인트입니다.
+  그래서 기능 Branch가 changepoint에 충분한 포인트를 가지는 경우는 드뭅니다.
+
+## 감지 방식
+
+각 보고서 후에 Bencher는 그 보고서가 기록했고 changepoint model이 감시하는 각 라인을 스캔합니다.
+스캔은 라인 전체를 읽고 [Apache Otava][otava]의 방법을 적용합니다.
+Matteson과 James의 E-divisive 통계량이 라인이 단계적으로 변했을 수 있는 버전을 제안합니다.
+각 버전 앞뒤의 포인트에 대한 스튜던트 t-검정이 그 단계 변화가 유의한지 결정합니다.
+라인은 겹치는 윈도우로 스캔되므로,
+빨리 되돌려진 단계 변화도 평균에 묻히지 않습니다.
+그쪽 경계보다 작은 단계 변화는 버려집니다.
+
+새 changepoint는 바로 표시되지 않습니다.
+라인의 가장 새로운 포인트는 이후 포인트가 유지하지 않는 단계 변화처럼 보일 수 있습니다.
+그래서 Bencher는 새 changepoint를 후보로 보관하며, 어떤 목록, 플롯, 다이제스트에도 표시하지 않습니다.
+새 데이터로 라인을 다시 스캔해 그 단계 변화를 다시 찾을 때마다 확인으로 셉니다.
+후보가 changepoint model이 요구하는 확인 수(기본값 5)에 도달하면
+`active`가 되고, 측정한 값은 고정됩니다.
+후보를 찾지 못한 스캔은 그 후보를 삭제합니다.
+
+새 포인트가 도착하면서 단계 변화는 가까운 버전으로 옮겨 가거나 사라질 수 있습니다.
+활성 changepoint가 옮겨 가면, Bencher는 그것을 철회하고 새 버전에서 새 changepoint를 확인합니다.
+새 changepoint는 옮겨 오기 전의 changepoint를 가리킵니다.
+옮겨 간 단계 변화도 여전히 하나의 changepoint입니다.
+활성 changepoint가 사라지면, Bencher는 그것을 철회합니다.
+Bencher는 changepoint를 절대 다시 쓰지 않으므로, 표시된 내용을 언제든 볼 수 있습니다.
+
+changepoint 감지는 단계 변화를 찾도록 만들어졌습니다.
+작은 변화가 연달아 이어지는 경사는 시작점이 아니라 경사 안의 한 버전에서 하나의 단계 변화로 발견되는 경우가 많습니다.
+메트릭이 하나뿐인 버전의 큰 이상값 하나도 단계 변화로 발견될 수 있습니다.
+
+## changepoint model
+
+임계값은 자신의 Branch, Testbed, 측정, 메트릭, 매개변수 필터에 대해 두 개의 모델을 가집니다.
+Model은 새 메트릭을 하나씩 확인하고, `changepoint` 테스트를 쓰는 changepoint model은 라인을 확인합니다.
+둘 중 어느 쪽이든 비어 있을 수 있습니다.
+changepoint model에는 다음 설정이 있습니다.
+
+- **윈도우** (`max_sample_size`): 스캔의 각 윈도우에 있는 포인트 수로, `2`부터 `1000`까지입니다.
+  윈도우가 크면 단계 변화의 양쪽에 포인트가 더 많아지므로 더 작은 단계 변화를 찾을 수 있습니다.
+  윈도우가 작으면 짧게 지속된 단계 변화가 평균에 묻히지 않습니다.
+- **유의 수준** (`significance`): 제안된 단계 변화 앞뒤의 포인트에 대한 스튜던트 t-검정에서 Bencher가 받아들이는 가장 큰 p 값입니다.
+  유의 수준이 작을수록 잘못된 changepoint가 줄고, 더 크거나 더 안정된 단계 변화가 필요합니다.
+- **경계** (`lower_boundary`와 `upper_boundary`): 인정되는 가장 작은 변화로,
+  단계 변화 전 평균에 대한 비율입니다(예: `5%`라면 `0.05`).
+  경계가 있는 쪽은 감시하고, 경계가 없는 쪽은 감시하지 않습니다.
+  상한 경계만 있으면 증가는 기록하고 감소는 기록하지 않습니다.
+  지연 시간 같은 측정에는 이것이 맞습니다.
+- **확인 수** (`confirmations`): 단계 변화가 changepoint가 되기 전에 그것을 찾아야 하는, 새 데이터로 한 스캔의 수입니다.
+  `1`부터 `20`까지이며 기본값은 `5`입니다.
+  확인 수가 많을수록 잘못된 changepoint는 줄고, 진짜 changepoint는 늦게 표시됩니다.
+- **최소 샘플 크기** (`min_sample_size`): 선택 사항으로, 스캔을 시작하기 전에 라인이 가져야 하는 포인트 수입니다.
+
+changepoint model에는 시간 윈도우가 없습니다.
+`bencher run` 옵션은 [Changepoint 테스트][changepoint test]를 참조하세요.
+
+## 상태
+
+changepoint는 다음 네 가지 상태 중 하나를 가집니다.
+
+- `active`: 확인된 changepoint입니다.
+- `dismissed`: 사용자가 무시했습니다.
+  다시 `active`로 복원할 수 있습니다.
+  Bencher는 무시된 changepoint의 버전에서 같은 쪽의 새 changepoint를 찾지 않습니다.
+- `silenced`: 그 Branch의 Head가 교체되어 더 이상 최신이 아닙니다.
+- `withdrawn`: 단계 변화가 옮겨 가거나 사라져서 Bencher가 철회했습니다.
+
+손으로 바꿀 수 있는 것은 `active`와 `dismissed`뿐입니다.
+이미 `dismissed`, `silenced`, `withdrawn`인 changepoint는 Head가 교체되어도 상태를 유지합니다.
+
+## changepoint를 보는 곳
+
+### Changepoints 탭
+
+콘솔의 Alerts 페이지에는 Boundary Limits와 Changepoints 두 탭이 있습니다.
+Changepoints 탭은 프로젝트의 changepoint를 상태별로 나열하며,
+Branch, Testbed, 측정으로 거를 수 있습니다.
+각 행은 라인, 버전, 변화, changepoint가 확인된 시점을 보여 줍니다.
+행의 Dismiss 또는 Restore로 changepoint를 무시하거나 복원하고,
+Dismiss all로 필터에 맞는 모든 활성 changepoint를 무시할 수 있습니다.
+
+### changepoint 페이지
+
+각 changepoint에는 자신의 페이지가 있습니다.
+그 페이지는 Median 보기로 라인의 플롯을 보여 주고,
+단계 변화 전후의 평균, 변화, p 값, 판정에 쓴 changepoint model을 보여 줍니다.
+이력은 발견, 확인, 무시 또는 복원된 시점과
+옮겨 오거나 옮겨 간 changepoint를 보여 줍니다.
+
+### 성능 플롯
+
+플롯은 각 활성 changepoint를 그 버전에서 라인 위의 계단 글리프로 표시합니다.
+무시된 changepoint의 글리프는 흐리게 표시됩니다.
+글리프를 클릭하면 버전, 전후의 평균, 변화, 상태가 고정되고, 그 페이지로 가는 링크도 표시됩니다.
+
+Points 컨트롤에는 두 가지 보기가 있습니다.
+Reports는 각 보고서의 메트릭을 그립니다.
+Median은 각 버전의 중앙값을 라인으로 그리고, 각 보고서의 포인트를 뒤에 흐리게 보여 줍니다.
+이것이 changepoint 감지가 읽는 포인트입니다.
+
+### 알림 다이제스트
+
+changepoint는 그것을 찾은 보고서가 아니라 지난 버전에 관한 것입니다.
+그래서 changepoint는 <code><a href="/ko/docs/explanation/thresholds/#--error-on-alert">--error-on-alert</a></code>를 실패시키지 않고,
+pull request 댓글에도 나오지 않습니다.
+새 changepoint는 매일의 [알림 다이제스트][alert digest]로 전달됩니다.
+
+### API, CLI, MCP
+
+changepoint의 목록 조회, 보기, 업데이트에는 [REST API][changepoints api]의 `/v0/projects/{project}/changepoints`,
+CLI 하위 명령 `bencher changepoint list`, `bencher changepoint view`, `bencher changepoint update`,
+또는 [Bencher MCP][mcp]의 `list_changepoints`, `view_changepoint`, `update_changepoint` 도구를 사용합니다.
+
+## 선행 연구
+
+Bencher의 changepoint 감지는 [Apache Otava][otava](이전 이름 Hunter)의 기본 경로를 Rust로 충실하게 이식한 것입니다.
+이 이식은 Otava 자체의 테스트와, 같은 계열에서 Otava가 찾는 changepoint로 고정되어 있습니다.
+Otava와 마찬가지로 Apache-2.0 라이선스입니다.
+
+- Matteson, James, _A Nonparametric Approach for Multiple Change Point Analysis of Multivariate Data_ (2014): E-divisive 통계량.
+- Daly, Brown, Ingo, O'Leary, Bradford, _The Use of Change Point Detection to Identify Software Performance Regressions in a Continuous Integration System_ (2020): MongoDB가 성능 테스트에 E-divisive를 사용한 사례로, 유의성에는 순열 검정을 씁니다.
+- Fleming, Kołaczkowski, Kumar, Das, McCarthy, Pattabhiraman, Ingo, _Hunter: Using Change Point Detection to Hunt for Performance Regressions_ (2023): 순열 검정 대신 스튜던트 t-검정을 써서, 각 결과를 빠르게 하고 실행마다 같게 만듭니다.
+
+[otava]: https://github.com/apache/otava
+
+[threshold]: /ko/docs/explanation/thresholds/
+[metric]: /ko/docs/explanation/benchmarking/#metric
+[benchmark]: /ko/docs/explanation/benchmarking/#benchmark
+[variant]: /ko/docs/explanation/benchmarking/#parameters
+[measure]: /ko/docs/explanation/benchmarking/#measure
+[branch]: /ko/docs/explanation/benchmarking/#branch
+[testbed]: /ko/docs/explanation/benchmarking/#testbed
+[report]: /ko/docs/explanation/benchmarking/#report
+[spec]: /ko/docs/explanation/testbeds/#--spec-spec
+[start point]: /ko/docs/explanation/benchmarking/#start-point
+[head]: /ko/docs/explanation/benchmarking/#head
+[changepoint test]: /ko/docs/explanation/thresholds/#changepoint
+[alert digest]: /ko/docs/explanation/alert-digest/
+[changepoints api]: /docs/api/projects/changepoints/
+[mcp]: /ko/docs/how-to/mcp/

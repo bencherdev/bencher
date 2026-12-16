@@ -6,8 +6,12 @@ Opcionalmente, especifique o número máximo de [Métricas][metric] históricas 
 
 Por exemplo, para usar um Limite com um tamanho máximo de amostra de `100`, você poderia escrever `--threshold-max-sample-size 100`. Se houvesse mais de `100` Métricas, apenas as `100` Métricas mais recentes seriam incluídas. Inversamente, se houvesse `100` ou menos Métricas, todas as Métricas seriam incluídas.
 
+Para [o Teste Changepoint (`changepoint`)][changepoint], ela é obrigatória:
+é a janela, o número de pontos de uma Linha em cada janela de uma varredura, de `2` a `1000`.
+
 [metric]: /pt/docs/explanation/benchmarking/#metric
 
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
 [percentage]: #percentage
+[changepoint]: #changepoint

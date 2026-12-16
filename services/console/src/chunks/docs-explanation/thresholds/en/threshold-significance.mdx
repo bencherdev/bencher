@@ -1,0 +1,17 @@
+## `--threshold-significance <SIGNIFICANCE>`
+
+<br />
+
+Specify the significance of a changepoint model.
+It is required by [the Changepoint (`changepoint`) Test][changepoint], and no other Test takes it.
+The significance is the largest p value that Bencher accepts
+from the Student's t-test on the points before and after a proposed step.
+The specified significance must be greater than `0` and less than `1`.
+
+For example, to use a changepoint model with a significance of `0.001`,
+you could write `--threshold-significance 0.001`.
+A smaller significance finds fewer false changepoints,
+and it needs a larger or a steadier step to find a real one.
+When you specify more than one Threshold, use `_` for each Threshold that does not use the Changepoint Test.
+
+[changepoint]: #changepoint

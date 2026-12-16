@@ -1,0 +1,168 @@
+Un changepoint es una versión en la que una Línea dio un salto:
+sus Métricas pasaron a un nuevo nivel y se quedaron allí.
+Un [Umbral][threshold] comprueba cada nueva [Métrica][metric] cuando llega,
+contra el historial de esa Métrica.
+Un modelo de changepoint comprueba una Línea entera a posteriori,
+así que encuentra los saltos que ningún Umbral vio en su momento:
+una actualización de la imagen del runner, una actualización de dependencias fuera de cualquier pull request
+o un merge que se saltó sus comprobaciones.
+
+La detección de changepoints es una función de Bencher Plus.
+
+## Líneas y Puntos
+
+Una Línea es un [Benchmark][benchmark] y su [Variante][variant],
+con una [Medida][measure] y un nombre de Métrica,
+en una [Rama][branch] y un [Testbed][testbed].
+Para la detección de changepoints, cada punto de una Línea es una versión, no un [Informe][report]:
+
+- El valor de un punto es la mediana de todas las Métricas que la Línea tiene en esa versión.
+  Si una de varias ejecuciones se interrumpe, la mediana la elimina antes de que pueda parecer un salto.
+- Los puntos están en el orden de las versiones en la Rama, no en el orden de los Informes.
+  Un Informe con fecha anterior, o una nueva ejecución de un commit antiguo, se queda en su propio commit.
+- El historial se filtra por la [Spec][spec] del Testbed, como para un Umbral.
+  Un cambio de hardware no es un salto en su código.
+- Una versión sin Métrica en la Línea se omite.
+- En una Rama con un [Punto de Inicio][start point], solo las versiones del propio [Head][head] de la Rama son puntos,
+  así que una Rama de funcionalidad rara vez tiene puntos suficientes para un changepoint.
+
+## Cómo Funciona la Detección
+
+Después de cada Informe, Bencher escanea cada Línea que el Informe escribió y que un modelo de changepoint vigila.
+Un escaneo lee la Línea entera y aplica el método de [Apache Otava][otava].
+El estadístico E-divisive de Matteson y James propone las versiones en las que la Línea pudo dar un salto.
+Una prueba t de Student sobre los puntos antes y después de cada una decide si ese salto es significativo.
+La Línea se escanea en ventanas superpuestas,
+para que un salto que se revierte pronto no se pierda en el promedio.
+Un salto menor que el Límite de su lado se descarta.
+
+Un changepoint nuevo no se muestra de inmediato.
+El punto más reciente de una Línea puede parecer un salto que los puntos posteriores no mantienen,
+así que Bencher guarda cada changepoint nuevo como un candidato, que ninguna lista, gráfico ni resumen muestra.
+Cada escaneo posterior de la Línea con datos nuevos que vuelve a encontrar el salto cuenta como una confirmación.
+Cuando un candidato tiene las confirmaciones que pide su modelo de changepoint, 5 por defecto,
+pasa a `active`, y lo que midió queda fijo.
+Un escaneo que no encuentra un candidato lo elimina.
+
+Un salto puede moverse a una versión cercana a medida que llegan puntos nuevos, o puede desaparecer.
+Si un changepoint activo se mueve, Bencher lo retira y confirma un changepoint nuevo en la nueva versión,
+que nombra el changepoint del que se movió.
+Un salto que se mueve sigue siendo un solo changepoint.
+Si un changepoint activo desaparece, Bencher lo retira.
+Bencher nunca reescribe un changepoint, así que siempre puede ver lo que se le mostró.
+
+La detección de changepoints está hecha para encontrar saltos.
+Una rampa, es decir, muchos cambios pequeños seguidos, a menudo se encuentra como un salto en una versión dentro de la rampa, no en su inicio.
+Un único valor atípico grande en una versión con una sola Métrica también puede encontrarse como un salto.
+
+## El Modelo de Changepoint
+
+Un Umbral tiene dos modelos para su Rama, Testbed, Medida, Métrica y filtro de parámetros.
+Su Modelo comprueba cada nueva Métrica, y su modelo de changepoint, con la Prueba `changepoint`, comprueba la Línea.
+Cualquiera de los dos puede estar vacío.
+El modelo de changepoint tiene estos ajustes:
+
+- **Ventana** (`max_sample_size`): El número de puntos en cada ventana de un escaneo, de `2` a `1000`.
+  Una ventana mayor da más puntos a cada lado de un salto, así que puede encontrar un salto menor.
+  Una ventana menor evita que un salto de corta duración se pierda en el promedio.
+- **Significancia** (`significance`): El mayor valor p que Bencher acepta de la prueba t de Student
+  sobre los puntos antes y después de un salto propuesto.
+  Una significancia menor encuentra menos changepoints falsos, y necesita un salto mayor o más estable.
+- **Límites** (`lower_boundary` y `upper_boundary`): El menor cambio que cuenta,
+  relativo a la media antes del salto (ej: `0.05` para `5%`).
+  Un lado con Límite se vigila, y un lado sin Límite no.
+  Un Límite Superior solo registra un aumento y no una disminución,
+  que es lo que usted quiere para una Medida como la Latencia.
+- **Confirmaciones** (`confirmations`): El número de escaneos con datos nuevos que deben encontrar un salto
+  antes de que sea un changepoint, de `1` a `20`, y `5` por defecto.
+  Más confirmaciones muestran menos changepoints falsos, y muestran cada uno real más tarde.
+- **Tamaño mínimo de muestra** (`min_sample_size`): Opcionalmente, el número de puntos que debe tener una Línea
+  antes de que se escanee.
+
+Un modelo de changepoint no tiene ventana de tiempo.
+Vea [la Prueba Changepoint][changepoint test] para sus opciones de `bencher run`.
+
+## Estados
+
+Un changepoint tiene uno de cuatro estados:
+
+- `active`: Un changepoint confirmado.
+- `dismissed`: Usted lo descartó.
+  Puede restaurarlo a `active`.
+  Bencher no encuentra un changepoint nuevo en la versión de un changepoint descartado en el mismo lado.
+- `silenced`: El Head de su Rama fue reemplazado, así que ya no es actual.
+- `withdrawn`: Bencher lo retiró, porque su salto se movió o desapareció.
+
+Solo `active` y `dismissed` se pueden cambiar a mano.
+Un changepoint que ya es `dismissed`, `silenced` o `withdrawn` conserva su estado cuando se reemplaza un Head.
+
+## Dónde Ve los Changepoints
+
+### Pestaña Changepoints
+
+La página Alerts de la Consola tiene dos pestañas, Boundary Limits y Changepoints.
+La pestaña Changepoints lista los changepoints de un Proyecto por estado,
+con filtros de Rama, Testbed y Medida.
+Cada fila muestra la Línea, la versión, el cambio y cuándo se confirmó el changepoint.
+Descarte o restaure un changepoint desde su fila con Dismiss o Restore,
+o descarte cada changepoint activo que coincida con los filtros con Dismiss all.
+
+### Página del Changepoint
+
+Cada changepoint tiene su propia página.
+Muestra el gráfico de su Línea en la vista Median,
+las medias antes y después del salto, el cambio, el valor p y el modelo de changepoint con el que se juzgó.
+Su historial muestra cuándo se encontró, se confirmó y se descartó o restauró,
+y los changepoints desde los que o hacia los que se movió.
+
+### Gráfico de Rendimiento
+
+El gráfico marca cada changepoint activo con un glifo de escalón en su Línea, en su versión.
+Un changepoint descartado tiene un glifo atenuado.
+Haga clic en un glifo para fijar su versión, sus medias antes y después, su cambio y su estado, con un enlace a su página.
+
+El control Points tiene dos vistas.
+Reports dibuja la Métrica de cada Informe.
+Median dibuja la mediana de cada versión como la Línea, con los puntos de cada Informe tenues detrás,
+que son los puntos que lee la detección de changepoints.
+
+### Resumen de Alertas
+
+Un changepoint trata de una versión pasada, no del Informe que lo encontró.
+Así que un changepoint no hace fallar <code><a href="/es/docs/explanation/thresholds/#--error-on-alert">--error-on-alert</a></code>,
+y no aparece en un comentario de pull request.
+Los changepoints nuevos le llegan a través del [resumen de alertas][alert digest] diario.
+
+### API, CLI y MCP
+
+Liste, vea y actualice changepoints con la [API REST][changepoints api] `/v0/projects/{project}/changepoints`,
+con los subcomandos de la CLI `bencher changepoint list`, `bencher changepoint view` y `bencher changepoint update`,
+o con las herramientas `list_changepoints`, `view_changepoint` y `update_changepoint` de [Bencher MCP][mcp].
+
+## Trabajos Previos
+
+La detección de changepoints de Bencher es una adaptación fiel a Rust de la ruta por defecto de [Apache Otava][otava], antes Hunter.
+La adaptación está fijada por las propias pruebas de Otava, y por los changepoints que Otava encuentra en las mismas series.
+Tiene la licencia Apache-2.0, como Otava.
+
+- Matteson y James, _A Nonparametric Approach for Multiple Change Point Analysis of Multivariate Data_ (2014): el estadístico E-divisive.
+- Daly, Brown, Ingo, O'Leary y Bradford, _The Use of Change Point Detection to Identify Software Performance Regressions in a Continuous Integration System_ (2020): el uso de E-divisive por MongoDB en pruebas de rendimiento, con una prueba de permutación para la significancia.
+- Fleming, Kołaczkowski, Kumar, Das, McCarthy, Pattabhiraman e Ingo, _Hunter: Using Change Point Detection to Hunt for Performance Regressions_ (2023): la prueba t de Student en lugar de la prueba de permutación, que hace cada resultado rápido e igual en cada ejecución.
+
+[otava]: https://github.com/apache/otava
+
+[threshold]: /es/docs/explanation/thresholds/
+[metric]: /es/docs/explanation/benchmarking/#metric
+[benchmark]: /es/docs/explanation/benchmarking/#benchmark
+[variant]: /es/docs/explanation/benchmarking/#parameters
+[measure]: /es/docs/explanation/benchmarking/#measure
+[branch]: /es/docs/explanation/benchmarking/#branch
+[testbed]: /es/docs/explanation/benchmarking/#testbed
+[report]: /es/docs/explanation/benchmarking/#report
+[spec]: /es/docs/explanation/testbeds/#--spec-spec
+[start point]: /es/docs/explanation/benchmarking/#start-point
+[head]: /es/docs/explanation/benchmarking/#head
+[changepoint test]: /es/docs/explanation/thresholds/#changepoint
+[alert digest]: /es/docs/explanation/alert-digest/
+[changepoints api]: /docs/api/projects/changepoints/
+[mcp]: /es/docs/how-to/mcp/

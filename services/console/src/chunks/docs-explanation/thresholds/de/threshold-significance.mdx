@@ -1,0 +1,17 @@
+## `--threshold-significance <SIGNIFICANCE>`
+
+<br />
+
+Geben Sie die Signifikanz eines Changepoint-Modells an.
+[Der Changepoint-Test (`changepoint`)][changepoint] verlangt sie, und kein anderer Test nimmt sie an.
+Die Signifikanz ist der größte p-Wert, den Bencher beim Student-t-Test
+auf den Punkten vor und nach einem vorgeschlagenen Sprung annimmt.
+Die angegebene Signifikanz muss größer als `0` und kleiner als `1` sein.
+
+Um zum Beispiel ein Changepoint-Modell mit einer Signifikanz von `0.001` zu verwenden,
+könnten Sie `--threshold-significance 0.001` schreiben.
+Eine kleinere Signifikanz findet weniger falsche Changepoints
+und braucht einen größeren oder stetigeren Sprung, um einen echten zu finden.
+Wenn Sie mehr als einen Schwellenwert angeben, verwenden Sie `_` für jeden Schwellenwert, der nicht den Changepoint-Test verwendet.
+
+[changepoint]: #changepoint

@@ -13,8 +13,12 @@
 如果存在超过 `100` 个度量，则只有最近的 `100` 个度量会被包含。
 相反，如果有 `100` 个或更少的度量，则所有度量都会被包含。
 
+对于 [Changepoint（`changepoint`）测试][changepoint]，此选项是必需的：
+它是窗口，即扫描中每个窗口包含的线的点数，从 `2` 到 `1000`。
+
 [metric]: /zh/docs/explanation/benchmarking/#metric
 
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
 [percentage]: #percentage
+[changepoint]: #changepoint

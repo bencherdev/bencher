@@ -6,8 +6,12 @@ Optional kann die maximale Anzahl der historischen [Metriken][metric] angegeben 
 
 Zum Beispiel, um einen Schwellenwert mit einer maximalen Stichprobengröße von `100` zu verwenden, könnten Sie `--threshold-max-sample-size 100` schreiben. Wenn es mehr als `100` Metriken gäbe, würden nur die aktuellsten `100` Metriken einbezogen. Umgekehrt, wenn es `100` oder weniger Metriken gäbe, würden alle Metriken einbezogen.
 
+Für [den Changepoint-Test (`changepoint`)][changepoint] ist sie erforderlich:
+Sie ist das Fenster, die Anzahl der Punkte einer Linie in jedem Fenster eines Scans, von `2` bis `1000`.
+
 [metric]: /de/docs/explanation/benchmarking/#metric
 
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
 [percentage]: #percentage
+[changepoint]: #changepoint

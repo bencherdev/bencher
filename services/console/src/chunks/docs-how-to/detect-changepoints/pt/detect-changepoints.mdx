@@ -1,0 +1,140 @@
+import RunCode from "../run-code.mdx";
+import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ChangepointCliCode from "../changepoint-cli-code.mdx";
+
+Um [changepoint][changepoint detection] é uma versão na qual uma Linha deu um salto e ficou lá.
+Um modelo de changepoint encontra os saltos no seu Branch base que nenhuma verificação de pull request viu,
+como uma atualização de dependências ou da imagem do runner.
+A detecção de changepoints é um recurso do Bencher Plus.
+Um modelo de changepoint verifica uma Métrica com nome,
+então garanta que seu Projeto está na [versão 1 do BMF][bmf versions] antes de continuar!
+
+## Adicionar um Modelo de Changepoint
+
+Adicione um modelo de changepoint aos Limiares do seu Branch base, onde chega cada merge.
+Dê a ele seu próprio grupo de opções de Limiar no mesmo
+<code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code> que acompanha seu Branch base.
+Neste exemplo, o Branch base é `main`,
+e a Métrica `value` da Medida `latency` tem ao mesmo tempo um Modelo de teste t e um modelo de changepoint:
+
+<RunCode />
+
+1. Use o subcomando da CLI <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>
+   para executar seus benchmarks no seu Branch base.
+   Veja [o subcomando da CLI `bencher run`][bencher run] para uma visão geral completa.
+2. Defina a opção `--project` como o slug do Projeto.
+   Veja [a documentação de `--project`][project option] para mais detalhes.
+   (ex: `--project project-abc4567-wxyz123456789`)
+3. Defina a opção `--branch` como o nome do Branch base.
+   Veja [a documentação de `--branch`][branch option] para mais detalhes.
+   (ex: `--branch main`)
+4. Defina a opção `--testbed` como o nome do Testbed.
+   Veja [a documentação de `--testbed`][testbed option] para mais detalhes.
+   (ex: `--testbed localhost`)
+5. Adicione um grupo de opções de Limiar para o Modelo que verifica cada nova Métrica:
+   1. Defina a opção `--threshold-measure` como a Medida (ex: `--threshold-measure latency`).
+   2. Defina a opção `--threshold-metric` como a Métrica (ex: `--threshold-metric value`).
+   3. Defina a opção `--threshold-test` como um Teste, aqui um teste t de Student (ex: `--threshold-test t_test`).
+   4. Defina a opção `--threshold-max-sample-size` (ex: `--threshold-max-sample-size 64`).
+   5. Defina a opção `--threshold-upper-boundary` (ex: `--threshold-upper-boundary 0.99`).
+   6. Defina a opção `--threshold-significance` como `_`, já que só um modelo de changepoint aceita uma significância.
+      Cada opção de Limiar se junta à `--threshold-measure` na mesma posição,
+      então, assim que um grupo dá uma opção, todo grupo a dá.
+      (ex: `--threshold-significance _`)
+6. Adicione um grupo de opções de Limiar para o modelo de changepoint, com a mesma Medida e Métrica:
+   1. Defina a opção `--threshold-measure` como a mesma Medida (ex: `--threshold-measure latency`).
+   2. Defina a opção `--threshold-metric` como a mesma Métrica (ex: `--threshold-metric value`).
+   3. Defina a opção `--threshold-test` como `changepoint`.
+      Um Limiar coloca um modelo de changepoint no seu próprio slot, ao lado do seu Modelo.
+      (ex: `--threshold-test changepoint`)
+   4. Defina a opção `--threshold-max-sample-size` como a janela, o número de pontos em cada janela de uma varredura.
+      (ex: `--threshold-max-sample-size 64`)
+   5. Defina a opção `--threshold-upper-boundary` como a menor mudança que conta,
+      no lado onde fica uma regressão.
+      Para uma Medida em que um valor menor é uma regressão, como a Vazão,
+      use `--threshold-lower-boundary` no lugar.
+      (ex: `--threshold-upper-boundary 0.05`)
+   6. Defina a opção `--threshold-significance` como o maior valor p de um salto.
+      (ex: `--threshold-significance 0.001`)
+   7. Opcionalmente, defina a opção `--threshold-confirmations` como o número de varreduras com dados novos
+      que devem encontrar um salto antes que ele seja um changepoint.
+      Ela é `5` por padrão.
+      (ex: `--threshold-confirmations 5`)
+7. Defina a flag `--thresholds-reset` para que só os Modelos e modelos de changepoint especificados fiquem ativos.
+   Uma redefinição limpa cada Modelo e modelo de changepoint que a execução não especifica.
+   Veja [a documentação de `--thresholds-reset`][thresholds reset] para mais detalhes.
+   (ex: `--thresholds-reset`)
+8. Defina a flag `--error-on-alert` para fazer o comando falhar se um Alerta for gerado.
+   Um changepoint nunca faz o comando falhar,
+   já que ele trata de uma versão passada e não deste Relatório.
+   Veja [a documentação de `--error-on-alert`][error on alert] para mais detalhes.
+   (ex: `--error-on-alert`)
+9. Defina a opção `--adapter` como o adaptador do harness de benchmark.
+   Veja [adaptadores de harness de benchmark][adapters] para uma visão geral completa.
+   (ex: `--adapter json`)
+10. Especifique os argumentos do comando de benchmark.
+    Veja [comando de benchmark][command argument] para uma visão geral completa.
+    (ex: `bencher mock`)
+
+Na primeira vez que isto é executado, o Limiar é criado com os dois modelos.
+Depois disso, uma execução com os mesmos modelos não muda nada.
+Veja [o Teste Changepoint][changepoint test] para cada opção do modelo de changepoint.
+
+> 🐰 Um modelo de changepoint não é útil em um Branch de pull request.
+> Só as versões do próprio Head de um Branch são varridas, e um Branch de pull request raramente tem o suficiente.
+> Se você clona Limiares para Branches de pull request com `--start-point-clone-thresholds`,
+> o modelo de changepoint também é clonado, e raramente encontra algo lá.
+
+### Com `bencher threshold create`
+
+Você também pode criar o mesmo Limiar com o subcomando da CLI `bencher threshold create`.
+As opções `--changepoint-*` definem o modelo de changepoint:
+
+<ThresholdCreateCode />
+
+`bencher threshold update` aceita as mesmas opções `--changepoint-*` para definir o modelo de changepoint de um Limiar existente,
+e `--changepoint-remove` o remove.
+
+## Ler um Changepoint
+
+Depois de cada Relatório, o Bencher varre cada Linha que o modelo de changepoint observa.
+Um salto é retido até que 5 varreduras com dados novos o encontrem, ou o número de `--threshold-confirmations` que você definir.
+Então ele passa a ser um changepoint `active`.
+
+No Console, abra a página Alerts do seu Projeto e selecione a aba Changepoints.
+Cada linha mostra a Linha, a versão, a mudança e quando o changepoint foi confirmado.
+Abra um changepoint para ver sua página:
+o gráfico da sua Linha na visão Median, com um glifo de degrau na sua versão,
+as médias antes e depois do salto, a mudança, o valor p e o modelo de changepoint.
+Cada gráfico dessa Linha marca o changepoint com o mesmo glifo de degrau.
+
+Os changepoints novos também chegam até você pelo [resumo de alertas][alert digest] diário.
+
+## Descartar um Changepoint
+
+Se um changepoint é esperado, como um salto por uma mudança que você quis fazer, descarte-o.
+Na sua página ou na sua linha da aba Changepoints, selecione Dismiss.
+Para descartar cada changepoint ativo que corresponde aos filtros, selecione Dismiss all.
+Selecione Restore para tornar um changepoint descartado `active` de novo.
+
+Você também pode listar, ver, descartar e restaurar changepoints com o subcomando da CLI `bencher changepoint`:
+
+<ChangepointCliCode />
+
+O Bencher define os outros dois status sozinho:
+um changepoint fica `silenced` quando o Head do seu Branch é substituído,
+e `withdrawn` quando seu salto se move ou desaparece à medida que chegam pontos novos.
+Nenhum dos dois pode ser mudado à mão.
+
+[changepoint detection]: /pt/docs/explanation/changepoints/
+[bmf versions]: /pt/docs/reference/bencher-metric-format/#bmf-versions
+[bencher run]: /pt/docs/explanation/bencher-run/
+[project option]: /pt/docs/explanation/bencher-run/#--project-project
+[branch option]: /pt/docs/explanation/branches/#--branch-branch
+[testbed option]: /pt/docs/explanation/testbeds/#--testbed-testbed
+[thresholds reset]: /pt/docs/explanation/thresholds/#--thresholds-reset
+[error on alert]: /pt/docs/explanation/thresholds/#--error-on-alert
+[adapters]: /pt/docs/explanation/adapters/
+[command argument]: /pt/docs/explanation/bencher-run/#benchmark-command
+[changepoint test]: /pt/docs/explanation/thresholds/#changepoint
+[alert digest]: /pt/docs/explanation/alert-digest/

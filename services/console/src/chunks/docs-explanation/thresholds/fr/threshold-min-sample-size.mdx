@@ -1,4 +1,4 @@
-## `--threshold-min-per-taille-échantillon <TAILLE_ÉCHANTILLON>`
+## `--threshold-min-sample-size <SAMPLE_SIZE>`
 
 <br />
 
@@ -6,8 +6,12 @@ Spécifiez éventuellement le nombre minimum de [Métriques][metric] historiques
 
 Par exemple, pour utiliser un Seuil avec une taille d'échantillon minimale de `10`, vous pouvez écrire `--threshold-min-sample-size 10`. S'il y avait moins de `10` Métriques, le Test ne s'exécuterait pas. Inversement, s'il y avait `10` Métriques ou plus, le Test s'exécuterait.
 
+Pour [le Test Changepoint (`changepoint`)][changepoint], c'est le nombre de points qu'une Ligne doit avoir avant d'être analysée,
+et elle doit être supérieure ou égale à `2`.
+
 [metric]: /fr/docs/explanation/benchmarking/#metric
 
 [threshold max sample size option]: #--threshold-max-sample-size-sample-size
 [static]: #static
 [percentage]: #percentage
+[changepoint]: #changepoint

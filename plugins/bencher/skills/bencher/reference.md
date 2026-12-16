@@ -37,12 +37,14 @@
 | `--threshold-measure <measure>` | Measure for threshold |
 | `--threshold-metric <metric>` | Metric the threshold checks, BMF version 1 only. At version 1, a group without it creates no threshold and the report warns |
 | `--threshold-parameters <json>` | Parameters filter, a JSON object such as `'{"size": 64}'`; the threshold checks only the variants it matches, BMF version 1 only |
-| `--threshold-test <model>` | Statistical test model |
+| `--threshold-test <model>` | Statistical test model; `changepoint` sets the threshold's changepoint model (Bencher Plus) |
 | `--threshold-min-sample-size <n>` | Minimum historical sample size |
 | `--threshold-max-sample-size <n>` | Maximum historical sample size |
 | `--threshold-window <secs>` | Time window in seconds |
 | `--threshold-upper-boundary <val>` | Upper boundary value |
 | `--threshold-lower-boundary <val>` | Lower boundary value |
+| `--threshold-significance <p>` | Largest p value of a changepoint, `changepoint` test only and required there; `_` for other groups |
+| `--threshold-confirmations <n>` | Scans with new data that confirm a changepoint, 1 to 20, default 5, `changepoint` test only |
 | `--thresholds-reset` | Reset all unspecified thresholds |
 | `--error-on-alert` / `--err` | Exit non-zero on alert (conflicts with `--detach`) |
 
@@ -248,6 +250,13 @@ bencher alert view <project> <alert>
 bencher threshold list <project>
 bencher threshold view <project> <threshold>
 bencher threshold create <project> --branch <branch> --testbed <testbed> --measure <measure> --metric <metric> [--parameters '<json>'] --test <model> --upper-boundary <val>
+# A changepoint model beside the model (Bencher Plus); threshold update takes the same flags, and --changepoint-remove
+bencher threshold create <project> --branch <branch> --testbed <testbed> --measure <measure> --metric <metric> --test <model> --upper-boundary <val> --changepoint-test changepoint --changepoint-max-sample-size 64 --changepoint-upper-boundary 0.05 --changepoint-significance 0.001
+
+# Changepoints (Bencher Plus); list shows active ones unless --status names another
+bencher changepoint list <project> [--status active|dismissed|silenced|withdrawn] [--branch <branch>] [--testbed <testbed>] [--benchmark <benchmark>] [--measure <measure>]
+bencher changepoint view <project> <changepoint>
+bencher changepoint update <project> <changepoint> --status dismissed|active
 
 # Metrics (view only, no list)
 bencher metric view <project> <metric>

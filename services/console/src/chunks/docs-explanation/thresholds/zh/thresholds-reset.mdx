@@ -14,6 +14,10 @@
 在 BMF 版本 1 中，因缺少 `--threshold-metric` 而被跳过的 `--threshold-measure` 不会指定任何阈值，
 因此 `--thresholds-reset` 仍会移除运行未通过指标指定的每个阈值的模型。
 
+当报告以带有 `reset` 的 JSON 发送时，Bencher 会跳过它拒绝的变点模型，并给出警告。
+被跳过的条目什么也没有指定，所以重置会移除该阈值已有的变点模型。
+因此，变点模型中的一个拼写错误会删除该阈值原有的变点模型。
+
 [branch]: /zh/docs/explanation/branches/#--branch-branch
 [testbed]: /zh/docs/explanation/testbeds/#--testbed-testbed
 [model]: /zh/docs/explanation/benchmarking/#model

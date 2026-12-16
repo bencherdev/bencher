@@ -1,0 +1,17 @@
+## `--threshold-confirmations <CONFIRMATIONS>`
+
+<br />
+
+Geben Sie optional die Anzahl der Scans einer Linie mit neuen Daten an, die einen Sprung finden müssen,
+bevor er ein Changepoint wird.
+Nur [der Changepoint-Test (`changepoint`)][changepoint] nimmt sie an.
+Die angegebene Anzahl muss zwischen `1` und `20` liegen, und standardmäßig ist sie `5`.
+Mit `1` wird ein Sprung beim ersten Scan, der ihn findet, ein Changepoint.
+
+Um zum Beispiel ein Changepoint-Modell mit `10` Bestätigungen zu verwenden,
+könnten Sie `--threshold-confirmations 10` schreiben.
+Mehr Bestätigungen zeigen weniger falsche Changepoints
+und zeigen jeden echten Changepoint später.
+Wenn Sie mehr als einen Schwellenwert angeben, verwenden Sie `_` für jeden Schwellenwert, der nicht den Changepoint-Test verwendet.
+
+[changepoint]: #changepoint

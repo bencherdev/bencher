@@ -19,6 +19,7 @@ Ensuite, chaque nouvelle Métrique que le seuil vérifie est comparée à chaque
 en utilisant l'historique de cette Métrique pour la même [Variante][variant].
 Une alerte est générée lorsqu'une nouvelle métrique est en dessous d'une Limite Inférieure de Seuil ou au-dessus d'une Limite Supérieure de Seuil.
 Chaque jour, Bencher envoie aussi à chaque membre de l'Organisation un [résumé des alertes](/fr/docs/explanation/alert-digest/) avec les nouvelles Alertes.
+Un Seuil peut aussi avoir un modèle de changepoint, qui vérifie une Ligne entière après coup avec la [détection de changepoints](/fr/docs/explanation/changepoints/).
 
 Lors du [Benchmarking Continu], c'est-à-dire du benchmarking en CI, vous voudrez créer des seuils.
 En utilisant la sous-commande CLI <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code>,

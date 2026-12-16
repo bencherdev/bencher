@@ -29,6 +29,7 @@ const SECURITY_SCHEMES: &str = "securitySchemes";
 mod alerts;
 mod benchmarks;
 mod branches;
+mod changepoints;
 mod jobs;
 mod measures;
 mod perf;
@@ -77,6 +78,9 @@ pub enum McpTool {
     ListAlerts,
     ViewAlert,
     UpdateAlert,
+    ListChangepoints,
+    ViewChangepoint,
+    UpdateChangepoint,
     QueryPerf,
     ListPlots,
     CreatePlot,
@@ -122,6 +126,9 @@ impl McpTool {
             Self::ListAlerts => "list_alerts",
             Self::ViewAlert => "view_alert",
             Self::UpdateAlert => "update_alert",
+            Self::ListChangepoints => "list_changepoints",
+            Self::ViewChangepoint => "view_changepoint",
+            Self::UpdateChangepoint => "update_changepoint",
             Self::QueryPerf => "query_perf",
             Self::ListPlots => "list_plots",
             Self::CreatePlot => "create_plot",
@@ -163,6 +170,9 @@ impl McpTool {
             Self::ListAlerts => "List alerts",
             Self::ViewAlert => "View alert",
             Self::UpdateAlert => "Update alert",
+            Self::ListChangepoints => "List changepoints",
+            Self::ViewChangepoint => "View changepoint",
+            Self::UpdateChangepoint => "Update changepoint",
             Self::QueryPerf => "Query perf",
             Self::ListPlots => "List plots",
             Self::CreatePlot => "Create plot",
@@ -191,6 +201,8 @@ impl McpTool {
             | Self::ViewThreshold
             | Self::ListAlerts
             | Self::ViewAlert
+            | Self::ListChangepoints
+            | Self::ViewChangepoint
             | Self::QueryPerf
             | Self::ListPlots
             | Self::ViewPlot
@@ -210,6 +222,7 @@ impl McpTool {
             | Self::UpdateMeasure
             | Self::UpdateThreshold
             | Self::UpdateAlert
+            | Self::UpdateChangepoint
             | Self::UpdatePlot => ToolKind::Update,
         }
     }
@@ -297,6 +310,9 @@ impl McpTool {
             Self::ListAlerts => alerts::list_tool(self.name()),
             Self::ViewAlert => alerts::view_tool(self.name()),
             Self::UpdateAlert => alerts::update_tool(self.name()),
+            Self::ListChangepoints => changepoints::list_tool(self.name()),
+            Self::ViewChangepoint => changepoints::view_tool(self.name()),
+            Self::UpdateChangepoint => changepoints::update_tool(self.name()),
             Self::QueryPerf => perf::query_tool(self.name()),
             Self::ListPlots => plots::list_tool(self.name()),
             Self::CreatePlot => plots::create_tool(self.name()),
@@ -359,6 +375,11 @@ impl McpTool {
             Self::ListAlerts => Box::pin(alerts::list(context, &api_actor, arguments)),
             Self::ViewAlert => Box::pin(alerts::view(context, &api_actor, arguments)),
             Self::UpdateAlert => Box::pin(alerts::update(context, &api_actor, arguments)),
+            Self::ListChangepoints => Box::pin(changepoints::list(context, &api_actor, arguments)),
+            Self::ViewChangepoint => Box::pin(changepoints::view(context, &api_actor, arguments)),
+            Self::UpdateChangepoint => {
+                Box::pin(changepoints::update(context, &api_actor, arguments))
+            },
             Self::QueryPerf => Box::pin(perf::query(context, &api_actor, arguments)),
             Self::ListPlots => Box::pin(plots::list(context, &api_actor, arguments)),
             Self::CreatePlot => Box::pin(plots::create(context, &api_actor, arguments)),

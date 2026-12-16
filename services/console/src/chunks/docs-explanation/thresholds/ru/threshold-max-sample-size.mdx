@@ -6,8 +6,12 @@
 
 Например, чтобы использовать Порог с максимальным размером выборки `100`, можно написать `--threshold-max-sample-size 100`. Если бы было больше чем `100` Метрик, были бы включены только самые последние `100` Метрик. Наоборот, если бы Метрик было `100` или меньше, все Метрики были бы включены.
 
+Для [Теста Changepoint (`changepoint`)][changepoint] она обязательна:
+это окно, число точек Линии в каждом окне сканирования, от `2` до `1000`.
+
 [metric]: /ru/docs/explanation/benchmarking/#metric
 
 [threshold min sample size option]: #--threshold-min-sample-size-sample-size
 [static]: #static
 [percentage]: #percentage
+[changepoint]: #changepoint

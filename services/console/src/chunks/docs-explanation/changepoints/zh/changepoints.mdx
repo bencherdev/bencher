@@ -1,0 +1,166 @@
+变点是一条线发生阶跃的版本：
+它的指标移到了一个新的水平，并停留在那里。
+[阈值][threshold]会在每个新[指标][metric]到达时，
+根据该指标的历史检查它。
+变点模型会在事后检查整条线，
+所以它能找到当时没有任何阈值看到的阶跃：
+运行器镜像的更新、任何 pull request 之外的依赖更新，
+或者跳过了检查的合并。
+
+变点检测是 Bencher Plus 的功能。
+
+## 线与点
+
+一条线由一个[基准测试][benchmark]及其[变体][variant]、
+一个[度量][measure]和一个指标名称，
+以及一个[分支][branch]和一个[测试平台][testbed]组成。
+在变点检测中，线上的每个点是一个版本，而不是一份[报告][report]：
+
+- 一个点的值是该线在这个版本上所有指标的中位数。
+  如果多次运行中有一次被中断，中位数会在它看起来像阶跃之前把它去掉。
+- 点按分支上的版本顺序排列，而不是按报告顺序。
+  回填日期的报告或旧提交的重新运行，会留在它自己的提交上。
+- 历史按测试平台的 [Spec][spec] 过滤，与阈值相同。
+  硬件的更换不是代码中的阶跃。
+- 线上没有指标的版本会被跳过。
+- 在有[起始点][start point]的分支上，只有该分支自己的 [Head][head] 上的版本才是点，
+  所以功能分支很少有足够的点来产生变点。
+
+## 检测的工作方式
+
+每份报告之后，Bencher 会扫描该报告写入、且被变点模型监视的每一条线。
+一次扫描读取整条线，并对它应用 [Apache Otava][otava] 的方法。
+Matteson 和 James 的 E-divisive 统计量提出线可能发生阶跃的版本。
+对每个版本前后的点做学生 t 检验，决定该阶跃是否显著。
+线按相互重叠的窗口扫描，
+这样很快被撤回的阶跃不会被平均掉。
+小于其所在一侧边界的阶跃会被丢弃。
+
+新的变点不会立即显示。
+一条线最新的点可能看起来像一个阶跃，但后面的点并不保持它，
+所以 Bencher 会把每个新变点作为候选保留，任何列表、图表或摘要都不会显示它。
+之后每一次带有新数据、再次找到该阶跃的扫描，都计为一次确认。
+当候选达到其变点模型要求的确认次数（默认为 5）时，
+它会变为 `active`，其测量值被固定。
+没有找到某个候选的扫描会删除该候选。
+
+随着新点的到来，阶跃可能移到附近的版本，也可能消失。
+如果一个活跃的变点发生移动，Bencher 会撤回它，并在新版本上确认一个新的变点，
+新变点会指明它从哪个变点移动而来。
+发生移动的阶跃仍然只是一个变点。
+如果一个活跃的变点消失，Bencher 会撤回它。
+Bencher 从不改写变点，所以你总能看到当时向你显示的内容。
+
+变点检测是为寻找阶跃而设计的。
+斜坡，也就是一连串的小变化，常常会在斜坡内部的某个版本上被找到为一个阶跃，而不是在它的起点。
+只有一个指标的版本上的单个大离群值，也可能被找到为一个阶跃。
+
+## 变点模型
+
+阈值为它的分支、测试平台、度量、指标和参数过滤器持有两个模型。
+它的模型检查每个新指标，而它使用 `changepoint` 测试的变点模型检查线。
+两者都可以为空。
+变点模型有以下设置：
+
+- **窗口**（`max_sample_size`）：扫描中每个窗口的点数，从 `2` 到 `1000`。
+  较大的窗口让阶跃两侧各有更多的点，因此能找到更小的阶跃。
+  较小的窗口可以避免短暂的阶跃被平均掉。
+- **显著性水平**（`significance`）：Bencher 对所提出阶跃前后的点做学生 t 检验时所接受的最大 p 值。
+  较小的显著性水平会找到更少的误报变点，并需要更大或更稳定的阶跃。
+- **边界**（`lower_boundary` 和 `upper_boundary`）：计入的最小变化，
+  相对于阶跃之前的均值（例如：`0.05` 表示 `5%`）。
+  有边界的一侧会被监视，没有边界的一侧则不会。
+  只有上边界时，会记录上升而不记录下降，
+  这正适合延迟这样的度量。
+- **确认次数**（`confirmations`）：阶跃成为变点之前，必须找到它的带有新数据的扫描次数，
+  从 `1` 到 `20`，默认为 `5`。
+  确认次数越多，误报的变点越少，而每个真实变点也显示得越晚。
+- **最小样本量**（`min_sample_size`）：可选，线在开始被扫描之前必须拥有的点数。
+
+变点模型没有时间窗口。
+其 `bencher run` 选项请参见 [Changepoint 测试][changepoint test]。
+
+## 状态
+
+变点具有以下四种状态之一：
+
+- `active`：已确认的变点。
+- `dismissed`：你忽略了它。
+  你可以把它恢复为 `active`。
+  Bencher 不会在已忽略变点的版本上、同一侧再找到新的变点。
+- `silenced`：其分支的 Head 已被替换，所以它不再是当前的。
+- `withdrawn`：Bencher 撤回了它，因为它的阶跃移动了或消失了。
+
+只有 `active` 和 `dismissed` 可以手动更改。
+已经是 `dismissed`、`silenced` 或 `withdrawn` 的变点，在 Head 被替换时会保持其状态。
+
+## 在哪里看到变点
+
+### Changepoints 标签页
+
+控制台的 Alerts 页面有两个标签页：Boundary Limits 和 Changepoints。
+Changepoints 标签页按状态列出项目的变点，
+并可按分支、测试平台和度量过滤。
+每一行显示线、版本、变化以及变点被确认的时间。
+在变点所在的行用 Dismiss 或 Restore 忽略或恢复它，
+或者用 Dismiss all 忽略所有符合过滤条件的活跃变点。
+
+### 变点页面
+
+每个变点都有自己的页面。
+它以 Median 视图显示其线的图表，
+以及阶跃前后的均值、变化、p 值和用于判定它的变点模型。
+它的历史显示它被找到、被确认、被忽略或恢复的时间，
+以及它从哪个变点移来或移到哪个变点。
+
+### 性能图表
+
+图表在每个活跃变点的版本处，用线上的台阶图标标出它。
+已忽略的变点的图标会变淡。
+点击图标可固定显示它的版本、前后均值、变化和状态，并附有指向其页面的链接。
+
+Points 控件有两种视图。
+Reports 绘制每份报告的指标。
+Median 把每个版本的中位数绘制为线，并在其后淡淡地显示每份报告的点，
+这些正是变点检测读取的点。
+
+### 警报摘要
+
+变点关注的是过去的版本，而不是找到它的那份报告。
+因此，变点不会让 <code><a href="/zh/docs/explanation/thresholds/#--error-on-alert">--error-on-alert</a></code> 失败，
+也不会出现在 pull request 评论中。
+新的变点通过每日的[警报摘要][alert digest]送达。
+
+### API、CLI 和 MCP
+
+使用 [REST API][changepoints api] 的 `/v0/projects/{project}/changepoints`、
+CLI 子命令 `bencher changepoint list`、`bencher changepoint view` 和 `bencher changepoint update`，
+或 [Bencher MCP][mcp] 的 `list_changepoints`、`view_changepoint` 和 `update_changepoint` 工具来列出、查看和更新变点。
+
+## 先前工作
+
+Bencher 的变点检测是把 [Apache Otava][otava]（原名 Hunter）的默认路径忠实地移植到 Rust。
+该移植由 Otava 自己的测试，以及 Otava 在相同序列中找到的变点来固定。
+它与 Otava 一样采用 Apache-2.0 许可证。
+
+- Matteson 和 James，_A Nonparametric Approach for Multiple Change Point Analysis of Multivariate Data_（2014）：E-divisive 统计量。
+- Daly、Brown、Ingo、O'Leary 和 Bradford，_The Use of Change Point Detection to Identify Software Performance Regressions in a Continuous Integration System_（2020）：MongoDB 在性能测试中使用 E-divisive，并用置换检验判断显著性。
+- Fleming、Kołaczkowski、Kumar、Das、McCarthy、Pattabhiraman 和 Ingo，_Hunter: Using Change Point Detection to Hunt for Performance Regressions_（2023）：用学生 t 检验代替置换检验，使每个结果都很快，并且每次运行都相同。
+
+[otava]: https://github.com/apache/otava
+
+[threshold]: /zh/docs/explanation/thresholds/
+[metric]: /zh/docs/explanation/benchmarking/#metric
+[benchmark]: /zh/docs/explanation/benchmarking/#benchmark
+[variant]: /zh/docs/explanation/benchmarking/#parameters
+[measure]: /zh/docs/explanation/benchmarking/#measure
+[branch]: /zh/docs/explanation/benchmarking/#branch
+[testbed]: /zh/docs/explanation/benchmarking/#testbed
+[report]: /zh/docs/explanation/benchmarking/#report
+[spec]: /zh/docs/explanation/testbeds/#--spec-spec
+[start point]: /zh/docs/explanation/benchmarking/#start-point
+[head]: /zh/docs/explanation/benchmarking/#head
+[changepoint test]: /zh/docs/explanation/thresholds/#changepoint
+[alert digest]: /zh/docs/explanation/alert-digest/
+[changepoints api]: /docs/api/projects/changepoints/
+[mcp]: /zh/docs/how-to/mcp/
