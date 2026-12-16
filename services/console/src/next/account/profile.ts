@@ -1,4 +1,4 @@
-import type { JsonUser } from "../../types/bencher";
+import type { AlertDigest, JsonUser } from "../../types/bencher";
 import { type Api, ApiError } from "../api";
 
 /** How many legacy tokens the user has not revoked: the tokens list's total. */
@@ -21,14 +21,28 @@ export interface Draft {
 	name: string;
 	slug: string;
 	email: string;
+	time_zone: string;
+	digest: `${AlertDigest}`;
+	digest_hour: number;
 }
 
-export type Field = keyof Draft;
+/** The fields the reader types. */
+export type Field = "name" | "slug" | "email";
 
-export const draftOf = ({ name, slug, email }: JsonUser): Draft => ({
+export const draftOf = ({
 	name,
 	slug,
 	email,
+	time_zone,
+	digest,
+	digest_hour,
+}: JsonUser): Draft => ({
+	name,
+	slug,
+	email,
+	time_zone: time_zone ?? "UTC",
+	digest: digest ?? "daily",
+	digest_hour: digest_hour ?? 0,
 });
 
 /** What the reader changed, or nothing when the form matches the account. */
@@ -36,19 +50,19 @@ export const patchOf = (
 	saved: Draft,
 	draft: Draft,
 ): Partial<Draft> | undefined => {
-	const patch: Partial<Draft> = {};
-	const name = draft.name.trim();
-	const email = draft.email.trim();
-	if (name !== saved.name) {
-		patch.name = name;
-	}
-	if (draft.slug !== saved.slug) {
-		patch.slug = draft.slug;
-	}
-	if (email !== saved.email) {
-		patch.email = email;
-	}
-	return Object.keys(patch).length > 0 ? patch : undefined;
+	const typed: Draft = {
+		...draft,
+		name: draft.name.trim(),
+		email: draft.email.trim(),
+	};
+	const changed = (Object.keys(typed) as (keyof Draft)[]).filter(
+		(key) => typed[key] !== saved[key],
+	);
+	return changed.length > 0
+		? (Object.fromEntries(
+				changed.map((key) => [key, typed[key]]),
+			) as Partial<Draft>)
+		: undefined;
 };
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

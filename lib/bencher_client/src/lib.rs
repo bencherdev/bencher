@@ -39,6 +39,7 @@ from_client!(
     Confirmations,
     Email,
     GitHash,
+    Hour,
     Index,
     Iteration,
     Jwt,
@@ -48,10 +49,20 @@ from_client!(
     SampleSize,
     Significance,
     Slug,
+    TimeZone,
     Url,
     UserName,
     Window
 );
+
+impl From<bencher_json::AlertDigest> for types::AlertDigest {
+    fn from(digest: bencher_json::AlertDigest) -> Self {
+        match digest {
+            bencher_json::AlertDigest::Daily => Self::Daily,
+            bencher_json::AlertDigest::Never => Self::Never,
+        }
+    }
+}
 
 from_client!(
     OrganizationUuid,

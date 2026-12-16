@@ -3,7 +3,9 @@
 //! a proof in the browser that ran the provider's sign-in pins the provider account.
 
 use bencher_endpoint::{Post, ResponseOk};
-use bencher_json::{DateTime, Email, JsonProviderInbox, JsonProviderSignIn, SignInProvider};
+use bencher_json::{
+    DateTime, Email, JsonProviderInbox, JsonProviderSignIn, SignInProvider, TimeZone,
+};
 use bencher_schema::{
     context::{ApiContext, DbConnection},
     error::issue_error,
@@ -31,9 +33,10 @@ pub(super) async fn link(
     request: &RequestInfo,
     account: ProviderAccount,
     carried: SignInContext,
+    time_zone: Option<TimeZone>,
 ) -> Result<ResponseOk<JsonProviderSignIn>, HttpError> {
     let rule = Rule {
-        presented: Presented::new(context, request),
+        presented: Presented::new(context, request, time_zone),
         account: &account,
         carried: &carried,
         now: context.clock.now(),
@@ -101,8 +104,14 @@ impl Rule<'_> {
         if QueryUser::find_with_email(conn, &account.email)?.is_some() {
             return Ok(Linked::Unproven);
         }
-        let (insert_user, user) =
-            InsertUser::sign_up(conn, account.name.clone(), None, account.email.clone())?;
+        let (insert_user, user) = InsertUser::sign_up(
+            conn,
+            account.name.clone(),
+            None,
+            account.email.clone(),
+            self.presented.time_zone.clone(),
+            *now,
+        )?;
         // Pinned to no one, as this same transaction found above.
         let _pinned = account.pin.pin(conn, user.id, *now)?;
         self.sign_in(conn, user, Some(insert_user))

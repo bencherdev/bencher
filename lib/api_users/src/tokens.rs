@@ -251,7 +251,10 @@ async fn delete_inner(
         query_token.id,
         now
     ))
-    .map_err(resource_conflict_err!(Token, (&query_user, &query_token)))?;
+    .map_err(resource_conflict_err!(
+        Token,
+        (query_user.uuid, &query_token)
+    ))?;
     if rows == 0 {
         return Err(conflict_error("Token has already been revoked"));
     }

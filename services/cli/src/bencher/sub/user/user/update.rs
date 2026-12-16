@@ -1,11 +1,13 @@
 use bencher_client::types::JsonUpdateUser;
-use bencher_json::{Email, JsonUser, UserName, UserResourceId, UserSlug};
+use bencher_json::{
+    AlertDigest, Email, Hour, JsonUser, TimeZone, UserName, UserResourceId, UserSlug,
+};
 
 use crate::{
     CliError,
     bencher::{backend::AuthBackend, sub::SubCmd},
     cli_eprintln,
-    parser::user::CliUserUpdate,
+    parser::user::{CliAlertDigest, CliUserUpdate},
 };
 
 #[derive(Debug, Clone)]
@@ -14,6 +16,9 @@ pub struct Update {
     pub name: Option<UserName>,
     pub slug: Option<UserSlug>,
     pub email: Option<Email>,
+    pub time_zone: Option<TimeZone>,
+    pub digest: Option<AlertDigest>,
+    pub digest_hour: Option<Hour>,
     pub admin: Option<bool>,
     pub locked: Option<bool>,
     pub backend: AuthBackend,
@@ -28,6 +33,9 @@ impl TryFrom<CliUserUpdate> for Update {
             name,
             slug,
             email,
+            time_zone,
+            digest,
+            digest_hour,
             admin,
             locked,
             backend,
@@ -37,6 +45,9 @@ impl TryFrom<CliUserUpdate> for Update {
             name,
             slug,
             email,
+            time_zone,
+            digest: digest.map(Into::into),
+            digest_hour,
             admin,
             locked,
             backend: backend.try_into()?,
@@ -50,6 +61,9 @@ impl From<Update> for JsonUpdateUser {
             name,
             slug,
             email,
+            time_zone,
+            digest,
+            digest_hour,
             admin,
             locked,
             ..
@@ -58,6 +72,9 @@ impl From<Update> for JsonUpdateUser {
             name: name.map(Into::into),
             slug: slug.map(Into::into),
             email: email.map(Into::into),
+            time_zone: time_zone.map(Into::into),
+            digest: digest.map(Into::into),
+            digest_hour: digest_hour.map(Into::into),
             admin,
             locked,
         }
@@ -83,5 +100,14 @@ impl SubCmd for Update {
             cli_eprintln!("A confirm link was sent to {email}.");
         }
         Ok(())
+    }
+}
+
+impl From<CliAlertDigest> for AlertDigest {
+    fn from(digest: CliAlertDigest) -> Self {
+        match digest {
+            CliAlertDigest::Daily => Self::Daily,
+            CliAlertDigest::Never => Self::Never,
+        }
     }
 }

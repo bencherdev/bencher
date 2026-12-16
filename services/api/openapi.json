@@ -12775,6 +12775,24 @@
           "shell_time_posix"
         ]
       },
+      "AlertDigest": {
+        "description": "How often a user gets the alert digest: the email that lists their new alerts.",
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "never"
+            ]
+          },
+          {
+            "description": "Each day at the user's digest hour.",
+            "type": "string",
+            "enum": [
+              "daily"
+            ]
+          }
+        ]
+      },
       "AlertStatus": {
         "oneOf": [
           {
@@ -13058,6 +13076,12 @@
       "HeartbeatTimeout": {
         "type": "integer",
         "format": "uint32",
+        "minimum": 0
+      },
+      "Hour": {
+        "description": "An hour of the day, from 0 to 23.",
+        "type": "integer",
+        "format": "uint8",
         "minimum": 0
       },
       "IfExists": {
@@ -21032,6 +21056,24 @@
             "description": "Update whether the user is an admin. Must be an admin to update this field.",
             "type": "boolean"
           },
+          "digest": {
+            "nullable": true,
+            "description": "How often the user gets the alert digest.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlertDigest"
+              }
+            ]
+          },
+          "digest_hour": {
+            "nullable": true,
+            "description": "The new hour of the day, from 0 to 23 in the user's time zone, for their alert digest.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Hour"
+              }
+            ]
+          },
           "email": {
             "nullable": true,
             "description": "The new email for the user. A user's new email for themselves takes effect once it is confirmed from a link sent to it. A server admin's change to another user's email takes effect at once.",
@@ -21061,6 +21103,15 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/UserSlug"
+              }
+            ]
+          },
+          "time_zone": {
+            "nullable": true,
+            "description": "The new IANA time zone for the user, such as `America/New_York`.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TimeZone"
               }
             ]
           }
@@ -21205,6 +21256,24 @@
               }
             ]
           },
+          "digest": {
+            "nullable": true,
+            "description": "How often the user gets the alert digest. Optional for backwards compatibility with older servers.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AlertDigest"
+              }
+            ]
+          },
+          "digest_hour": {
+            "nullable": true,
+            "description": "The hour of the day, in the user's time zone, that their alert digest goes out. Optional for backwards compatibility with older servers.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Hour"
+              }
+            ]
+          },
           "email": {
             "$ref": "#/components/schemas/Email"
           },
@@ -21216,6 +21285,15 @@
           },
           "slug": {
             "$ref": "#/components/schemas/UserSlug"
+          },
+          "time_zone": {
+            "nullable": true,
+            "description": "The user's IANA time zone, which their alert digest hour is in. Optional for backwards compatibility with older servers.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TimeZone"
+              }
+            ]
           },
           "uuid": {
             "$ref": "#/components/schemas/UserUuid"
@@ -22314,6 +22392,10 @@
             ]
           }
         ]
+      },
+      "TimeZone": {
+        "description": "An IANA time zone, such as `America/New_York`.\n\nThe server knows a name only if its time zone database does, and keeps it as that database spells it. A client passes any name that is not empty and leaves the check to the server.",
+        "type": "string"
       },
       "Timeout": {
         "type": "integer",

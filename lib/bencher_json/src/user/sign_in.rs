@@ -1,9 +1,9 @@
 #[cfg(feature = "plus")]
 use bencher_valid::PlanLevel;
-use bencher_valid::{DateTime, Email, InviteSecret, LinkSecret, NonEmpty, SignInCode};
+use bencher_valid::{DateTime, Email, InviteSecret, LinkSecret, NonEmpty, SignInCode, TimeZone};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{JsonUser, OrganizationUuid};
 #[cfg(feature = "plus")]
@@ -60,6 +60,13 @@ pub struct JsonSignInEmail {
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct JsonSignInCode {
     pub code: SignInCode,
+    /// The browser's IANA time zone, for an account the sign-in makes.
+    #[serde(
+        default,
+        deserialize_with = "browser_time_zone",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub time_zone: Option<TimeZone>,
 }
 
 /// Sign in with the link from the email.
@@ -71,6 +78,22 @@ pub struct JsonSignInLink {
     /// Sign in this browser, though it did not ask for the link.
     #[serde(default)]
     pub confirm: bool,
+    /// The browser's IANA time zone, for an account the sign-in makes.
+    #[serde(
+        default,
+        deserialize_with = "browser_time_zone",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub time_zone: Option<TimeZone>,
+}
+
+/// The browser's time zone, or none for a zone the server does not know, which never refuses the
+/// sign-in that sends it.
+pub(crate) fn browser_time_zone<'de, D>(deserializer: D) -> Result<Option<TimeZone>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.and_then(|time_zone| time_zone.parse().ok()))
 }
 
 /// A finished sign-in, whose session rides in its cookie.

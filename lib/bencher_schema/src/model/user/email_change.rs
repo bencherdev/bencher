@@ -250,10 +250,12 @@ mod tests {
     /// Ada, with a legacy token, and Grace.
     fn seed(conn: &mut DbConnection) -> (UserId, UserId) {
         conn.batch_execute(&format!(
-            "INSERT INTO user (uuid, name, slug, email, admin, locked, created, modified)
-                VALUES ('00000000-0000-4000-8000-000000000001', 'Ada', 'ada', '{ADA}', 0, 0, 0, 0),
-                    ('00000000-0000-4000-8000-000000000002', 'Grace', 'grace', '{GRACE}', 0, 0, 0,
-                    0);
+            "INSERT INTO user (uuid, name, slug, email, time_zone, digest, digest_hour,
+                    digest_through, admin, locked, created, modified)
+                VALUES ('00000000-0000-4000-8000-000000000001', 'Ada', 'ada', '{ADA}', 'UTC', 0, 0,
+                    0, 0, 0, 0, 0),
+                    ('00000000-0000-4000-8000-000000000002', 'Grace', 'grace', '{GRACE}', 'UTC', 0,
+                    0, 0, 0, 0, 0, 0);
             INSERT INTO token (uuid, user_id, name, jwt_hash, creation, expiration)
                 SELECT '00000000-0000-4000-a000-000000000001', id, 'Legacy', '{hash}', 0,
                     4102444800
