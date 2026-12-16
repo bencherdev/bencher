@@ -105,7 +105,8 @@ from_client!(
     ImageReference,
     JobUuid,
     Timeout,
-    ArtifactUuid
+    ArtifactUuid,
+    ArtifactPath
 );
 
 impl From<bencher_json::ModelTest> for types::ModelTest {

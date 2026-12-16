@@ -26,6 +26,8 @@ pub struct RunOutput {
     /// How long the image's command ran, timed by init in a sandbox and by the
     /// runner without one.
     pub duration: Duration,
+    /// Each declared artifact, in the Job's declared order, for the runner to upload.
+    pub artifacts: Vec<crate::artifact::ArtifactFile>,
 }
 
 /// Arguments for the `run` subcommand.

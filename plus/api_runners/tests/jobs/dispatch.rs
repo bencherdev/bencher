@@ -3892,6 +3892,7 @@ fn bmf(value: f64) -> JsonIterationOutput {
         stdout: Some(bmf_text(value)),
         stderr: None,
         output: None,
+        failed_artifacts: None,
     }
 }
 
@@ -3915,6 +3916,7 @@ fn libtest_bench(median: f64) -> JsonIterationOutput {
         stdout: Some(event.to_string()),
         stderr: None,
         output: None,
+        failed_artifacts: None,
     }
 }
 
@@ -3928,6 +3930,7 @@ fn unreadable() -> JsonIterationOutput {
         stdout: Some(UNREADABLE.to_owned()),
         stderr: None,
         output: None,
+        failed_artifacts: None,
     }
 }
 
@@ -3943,6 +3946,7 @@ fn files(files: &[(&str, String)]) -> JsonIterationOutput {
                 .map(|(path, contents)| ((*path).into(), contents.clone()))
                 .collect(),
         ),
+        failed_artifacts: None,
     }
 }
 
@@ -3952,5 +3956,6 @@ fn exit(code: i32) -> JsonIterationOutput {
         stdout: None,
         stderr: None,
         output: None,
+        failed_artifacts: None,
     }
 }

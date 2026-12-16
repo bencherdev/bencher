@@ -7,7 +7,7 @@ use slog::{Logger, info};
 
 use crate::JobDeadline;
 use crate::error::RunnerError;
-use crate::firecracker::{ResultsDrive, refuse_cancelled};
+use crate::firecracker::{ArtifactsDrive, ResultsDrive, refuse_cancelled};
 use crate::jail::{HostPreparation, JailDir, JailPaths, StateDir, VmId, chroot, netns, state};
 use crate::run::{PulledImage, RunOutput};
 
@@ -43,6 +43,7 @@ impl GuestTree {
             &oci_config.working_dir,
             &oci_config.env,
             config.file_paths.as_deref(),
+            &config.artifact_paths,
             config.max_output_size,
         )?;
 
@@ -143,7 +144,7 @@ pub fn vm_execute(
         // Step 8: Run the microVM
         |fc_config| {
             refuse_cancelled(cancel_flag)?;
-            Ok(run_firecracker(log, &fc_config, cancel_flag, deadline)?)
+            Ok(run_firecracker(log, fc_config, cancel_flag, deadline)?)
         },
     )
 }
@@ -227,6 +228,16 @@ fn build_firecracker_config(
         config.jail_user,
         config.max_output_size,
     )?;
+    let artifacts = if config.artifact_paths.is_empty() {
+        None
+    } else {
+        Some(ArtifactsDrive::create(
+            jail.artifacts().host().as_path(),
+            config.jail_user,
+            u64::from(config.disk),
+            config.artifact_paths.clone(),
+        )?)
+    };
 
     Ok(crate::firecracker::FirecrackerJobConfig {
         firecracker_bin,
@@ -244,6 +255,7 @@ fn build_firecracker_config(
         max_file_count: config.max_file_count,
         max_content_size: config.max_content_size,
         results,
+        artifacts,
     })
 }
 
@@ -282,6 +294,7 @@ fn write_init_config(
     workdir: &str,
     env: &[(String, String)],
     file_paths: Option<&[Utf8PathBuf]>,
+    artifact_paths: &[Utf8PathBuf],
     max_output_size: usize,
 ) -> Result<(), RunnerError> {
     use std::fs;
@@ -295,6 +308,7 @@ fn write_init_config(
         "workdir": workdir,
         "env": env,
         "file_paths": file_paths,
+        "artifact_paths": artifact_paths,
         "max_output_size": max_output_size,
     });
 
@@ -433,6 +447,7 @@ mod tests {
             stderr: String::new(),
             output_files: None,
             duration: Duration::ZERO,
+            artifacts: Vec::new(),
         }
     }
 

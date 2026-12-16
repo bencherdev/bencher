@@ -549,6 +549,7 @@ fn files(files: &[(&str, String)]) -> JsonIterationOutput {
                 .map(|(path, contents)| (Utf8PathBuf::from(*path), contents.clone()))
                 .collect(),
         ),
+        failed_artifacts: None,
     }
 }
 
@@ -559,5 +560,6 @@ fn stdout(stdout: &str) -> JsonIterationOutput {
         stdout: Some(stdout.to_owned()),
         stderr: None,
         output: None,
+        failed_artifacts: None,
     }
 }

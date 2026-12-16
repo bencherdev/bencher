@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk, TotalCount};
 use bencher_json::{
-    JobStatus, JobUuid, JsonDirection, JsonJob, JsonPagination, ProjectResourceId, ReportUuid,
+    JobStatus, JobUuid, JsonDirection, JsonJob, JsonPagination, ProjectResourceId, ProjectUuid,
+    ReportUuid,
     runner::{JsonJobOutput, JsonJobs},
 };
 use bencher_schema::{
@@ -12,7 +13,7 @@ use bencher_schema::{
     context::ApiContext,
     error::{resource_not_found_err, with_auth_hint},
     model::{
-        project::QueryProject,
+        project::{QueryProject, artifact},
         runner::{JobId, QueryJob, QueryJobCallbackView, QueryJobGitHubView},
         user::actor::ApiActor,
     },
@@ -298,34 +299,50 @@ pub async fn get_one_inner(
         .first(actor_conn!(context, api_actor))
         .map_err(resource_not_found_err!(Job, (&query_project, job_uuid)))?;
 
-    let status = query_job.status;
-    let has_run = status.has_run();
-    let error = query_job.error.clone();
+    let output = if query_job.status.has_run() && api_actor.is_auth() {
+        job_output(context, api_actor, log, query_project.uuid, &query_job).await?
+    } else {
+        None
+    };
     let mut job = query_job.into_json_with_github(
         actor_conn!(context, api_actor),
         report_uuid,
         callback,
         github,
     )?;
-
-    // Fetch output from blob storage for terminal jobs only when authenticated
-    if has_run && api_actor.is_auth() {
-        let stored = match context
-            .oci_storage()
-            .job_output()
-            .get(query_project.uuid, job_uuid)
-            .await
-        {
-            Ok(output) => output,
-            Err(e) => {
-                slog::warn!(log, "Failed to retrieve job output"; "job_uuid" => %job_uuid, "error" => %e);
-                None
-            },
-        };
-        job.output = with_recorded_error(stored, status, error);
-    }
+    job.output = output;
 
     Ok(job)
+}
+
+/// The output of a job that ran, for an authenticated reader: its stored output with the error
+/// its job recorded, without a listed failure of a file that is stored.
+async fn job_output(
+    context: &ApiContext,
+    api_actor: &ApiActor,
+    log: &slog::Logger,
+    project: ProjectUuid,
+    query_job: &QueryJob,
+) -> Result<Option<JsonJobOutput>, HttpError> {
+    let stored = match context
+        .oci_storage()
+        .job_output()
+        .get(project, query_job.uuid)
+        .await
+    {
+        Ok(output) => output,
+        Err(e) => {
+            slog::warn!(log, "Failed to retrieve job output"; "job_uuid" => %query_job.uuid, "error" => %e);
+            None
+        },
+    };
+    let Some(output) = with_recorded_error(stored, query_job.status, query_job.error.clone())
+    else {
+        return Ok(None);
+    };
+    artifact::without_stored_failures(actor_conn!(context, api_actor), query_job.id, output)
+        .map(Some)
+        .map_err(resource_not_found_err!(Artifact, query_job.uuid))
 }
 
 /// A job's stored output with the error its job recorded when it failed. A job failed before jobs

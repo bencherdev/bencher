@@ -11,6 +11,8 @@
 //!   (non-sandboxed)
 
 #[cfg(feature = "plus")]
+mod artifact;
+#[cfg(feature = "plus")]
 mod config;
 #[cfg(feature = "plus")]
 pub mod cpu;

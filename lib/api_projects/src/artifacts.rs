@@ -22,9 +22,11 @@ use bencher_schema::{
         project::{
             QueryProject,
             artifact::{
-                self, Finish, Ready, artifact_storage_error, artifact_write_error, report_session,
+                self, ExecutionUpload, Finish, Ready, artifact_storage_error, artifact_write_error,
+                report_session,
             },
         },
+        runner::JobExecutionId,
         user::{
             actor::{ApiActor, PubProjectBearerToken},
             public::PublicUser,
@@ -99,14 +101,14 @@ pub async fn proj_artifact_upload_post(
 ) -> Result<ResponseCreated<JsonArtifactUpload>, HttpError> {
     let path_params = path_params.into_inner();
     let context = rqctx.context();
-    let query_project = upload_project(&rqctx, bearer_token, &path_params.project).await?;
-    let json = artifact::start_upload(
-        context,
-        &query_project,
-        path_params.report,
-        body.into_inner(),
-    )
-    .await?;
+    let (query_project, execution) =
+        upload_project(&rqctx, bearer_token, &path_params.project).await?;
+    let new_artifact = body.into_inner();
+    if let Some(execution) = &execution {
+        execution.check_new(path_params.report, &new_artifact)?;
+    }
+    let json =
+        artifact::start_upload(context, &query_project, path_params.report, new_artifact).await?;
     Ok(Post::auth_response_created(json))
 }
 
@@ -159,7 +161,7 @@ pub async fn proj_artifact_upload_get(
     path_params: Path<ProjArtifactUploadParams>,
 ) -> Result<ResponseOk<JsonArtifactUpload>, HttpError> {
     let path_params = path_params.into_inner();
-    let query_project = upload_project(&rqctx, bearer_token, &path_params.project).await?;
+    let query_project = upload_project_of(&rqctx, bearer_token, &path_params).await?;
     let json = artifact::upload_status(
         rqctx.context(),
         &query_project,
@@ -193,7 +195,7 @@ pub async fn proj_artifact_upload_patch(
 ) -> Result<ResponseOk<JsonArtifactUpload>, HttpError> {
     let path_params = path_params.into_inner();
     let context = rqctx.context();
-    let query_project = upload_project(&rqctx, bearer_token, &path_params.project).await?;
+    let query_project = upload_project_of(&rqctx, bearer_token, &path_params).await?;
     let ProjArtifactUploadParams { report, upload, .. } = path_params;
     let offset = query_params.into_inner().offset;
     let session = report_session(context, &query_project, report, upload).await?;
@@ -241,15 +243,32 @@ pub async fn proj_artifact_upload_put(
     path_params: Path<ProjArtifactUploadParams>,
     body: TypedBody<JsonArtifactFinish>,
 ) -> Result<ResponseCreated<JsonArtifact>, HttpError> {
-    let ProjArtifactUploadParams {
-        project,
-        report,
-        upload,
-    } = path_params.into_inner();
+    let path_params = path_params.into_inner();
     let context = rqctx.context();
-    let query_project = upload_project(&rqctx, bearer_token, &project).await?;
+    let (query_project, execution) =
+        upload_project(&rqctx, bearer_token, &path_params.project).await?;
+    let ProjArtifactUploadParams { report, upload, .. } = path_params;
+    let job_execution_id = if let Some(execution) = &execution {
+        execution
+            .check_upload(context, &query_project, report, upload)
+            .await?;
+        Some(execution.execution_id())
+    } else {
+        None
+    };
     let JsonArtifactFinish { digest } = body.into_inner();
-    let finished = finish_upload(&rqctx.log, context, &query_project, report, upload, digest).await;
+    let finished = finish_upload(
+        &rqctx.log,
+        context,
+        &query_project,
+        FinishedUpload {
+            report,
+            upload,
+            job_execution_id,
+        },
+        digest,
+    )
+    .await;
     // A finish of the same upload at the same time may write the row first, and then this finish
     // finds its session gone or its insert refused, and answers with that row.
     let json = match finished {
@@ -265,12 +284,18 @@ async fn finish_upload(
     log: &slog::Logger,
     context: &ApiContext,
     query_project: &QueryProject,
-    report: ReportUuid,
-    upload: ArtifactUuid,
+    upload: FinishedUpload,
     digest: bencher_json::ArtifactDigest,
 ) -> Result<JsonArtifact, HttpError> {
+    let FinishedUpload {
+        report,
+        upload,
+        job_execution_id,
+    } = upload;
     let Ready { session, finishing } =
-        match artifact::begin_finish(context, query_project, report, upload).await? {
+        match artifact::begin_finish(context, query_project, report, upload, job_execution_id)
+            .await?
+        {
             Finish::Written(json) => return Ok(*json),
             Finish::Ready(ready) => *ready,
         };
@@ -290,6 +315,13 @@ async fn finish_upload(
     artifact::end_finish(log, context, query_project, finishing, digest).await
 }
 
+/// An upload of a report to finish, and the execution whose runner sends it, for a remote job.
+struct FinishedUpload {
+    report: ReportUuid,
+    upload: ArtifactUuid,
+    job_execution_id: Option<JobExecutionId>,
+}
+
 /// Cancel an artifact upload
 ///
 /// Cancel an artifact upload, and discard the bytes it holds.
@@ -306,7 +338,7 @@ pub async fn proj_artifact_upload_delete(
     path_params: Path<ProjArtifactUploadParams>,
 ) -> Result<ResponseDeleted, HttpError> {
     let path_params = path_params.into_inner();
-    let query_project = upload_project(&rqctx, bearer_token, &path_params.project).await?;
+    let query_project = upload_project_of(&rqctx, bearer_token, &path_params).await?;
     artifact::cancel_upload(
         rqctx.context(),
         &query_project,
@@ -444,8 +476,31 @@ fn content_disposition(file_name: &str) -> String {
     format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}")
 }
 
+/// The project of a request about an upload that exists, which a runner's token may make only for
+/// an upload of its own execution.
+async fn upload_project_of(
+    rqctx: &RequestContext<ApiContext>,
+    bearer_token: PubProjectBearerToken,
+    path_params: &ProjArtifactUploadParams,
+) -> Result<QueryProject, HttpError> {
+    let (query_project, execution) =
+        upload_project(rqctx, bearer_token, &path_params.project).await?;
+    if let Some(execution) = execution {
+        execution
+            .check_upload(
+                rqctx.context(),
+                &query_project,
+                path_params.report,
+                path_params.upload,
+            )
+            .await?;
+    }
+    Ok(query_project)
+}
+
 /// The project of an upload request, whose organization must be claimed, and which the caller
-/// may create reports in.
+/// may create reports in, or the project of the job of the execution whose runner's token the
+/// request sends, with what that token may upload.
 ///
 /// The claim comes first, so that an upload to an unclaimed project says how to claim it, even
 /// to a caller with no credential.
@@ -453,8 +508,16 @@ async fn upload_project(
     rqctx: &RequestContext<ApiContext>,
     bearer_token: PubProjectBearerToken,
     project: &ProjectResourceId,
-) -> Result<QueryProject, HttpError> {
+) -> Result<(QueryProject, Option<ExecutionUpload>), HttpError> {
     let context = rqctx.context();
+    if let Some(execution) =
+        ExecutionUpload::from_bearer(context, bearer_token.jwt().as_ref()).await?
+    {
+        let query_project = QueryProject::from_resource_id(auth_conn!(context), project)?;
+        execution.check_project(&query_project)?;
+        artifact::check_claimed(auth_conn!(context), context, &query_project)?;
+        return Ok((query_project, Some(execution)));
+    }
     let api_actor =
         ApiActor::from_token(&rqctx.log, context, rqctx.request.headers(), bearer_token).await?;
     let query_project = QueryProject::is_allowed_actor_pub(
@@ -479,5 +542,5 @@ async fn upload_project(
             .auth_state(&api_actor)
             .auth_error(project, Permission::Create)
     })?;
-    Ok(query_project)
+    Ok((query_project, None))
 }

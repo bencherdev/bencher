@@ -12,7 +12,7 @@ use serde::{Serialize, de::DeserializeOwned};
 
 #[cfg(feature = "plus")]
 use bencher_json::{
-    DateTime, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName, ProjectUuid,
+    DateTime, GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName, JobUuid, ProjectUuid,
     RunnerUuid, UserUuid,
 };
 
@@ -26,7 +26,8 @@ use crate::{
 };
 #[cfg(feature = "plus")]
 use crate::{
-    GitHubGrantClaims, GitHubStateClaims, ProjectOciClaims, RunnerOciClaims, UnsubscribeClaims,
+    GitHubGrantClaims, GitHubStateClaims, ProjectOciClaims, RunnerArtifactClaims, RunnerOciClaims,
+    UnsubscribeClaims,
 };
 
 static HEADER: LazyLock<Header> = LazyLock::new(Header::default);
@@ -239,6 +240,24 @@ impl TokenKey {
         })
     }
 
+    /// A token that lets a runner upload the artifacts of `execution` until `ttl` runs out.
+    #[cfg(feature = "plus")]
+    pub fn new_runner_artifact(
+        &self,
+        now: DateTime,
+        ttl: u32,
+        execution: JobUuid,
+    ) -> Result<Jwt, TokenError> {
+        let (iat, exp) = issued_and_expires(now, ttl);
+        self.encode_claims(&RunnerArtifactClaims {
+            aud: Audience::RunnerArtifact.into(),
+            exp,
+            iat,
+            iss: self.issuer.clone(),
+            sub: execution,
+        })
+    }
+
     fn validate(
         &self,
         token: &Jwt,
@@ -289,6 +308,20 @@ impl TokenKey {
             Audience::GitHubGrant,
             now,
             |claims: &GitHubGrantClaims| claims.exp,
+        )
+    }
+
+    #[cfg(feature = "plus")]
+    pub fn validate_runner_artifact(
+        &self,
+        token: &Jwt,
+        now: DateTime,
+    ) -> Result<RunnerArtifactClaims, TokenError> {
+        self.validate_at(
+            token,
+            Audience::RunnerArtifact,
+            now,
+            |claims: &RunnerArtifactClaims| claims.exp,
         )
     }
 
@@ -678,6 +711,65 @@ mod tests {
         let api_key = secret_key.new_api_key(EMAIL.clone(), TTL).unwrap();
         secret_key
             .validate_unsubscribe(&api_key, at(NOW))
+            .unwrap_err();
+    }
+
+    // Kills a token that loses its execution, or that outlives its lifetime.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn jwt_runner_artifact_expires() {
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
+        let execution = bencher_json::JobUuid::new();
+        let ttl = 3600;
+        let token = secret_key
+            .new_runner_artifact(at(NOW), ttl, execution)
+            .unwrap();
+        let expiration = NOW + i64::from(ttl);
+
+        let claims = secret_key
+            .validate_runner_artifact(&token, at(expiration))
+            .unwrap();
+        assert_eq!(claims.sub, execution);
+        secret_key
+            .validate_runner_artifact(&token, at(expiration + 1))
+            .unwrap_err();
+    }
+
+    // Kills a runner's artifact token accepted as any other token, or any other as it.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn jwt_runner_artifact_needs_its_own_audience() {
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
+        let token = secret_key
+            .new_runner_artifact(at(NOW), 3600, bencher_json::JobUuid::new())
+            .unwrap();
+        let mut claims = secret_key
+            .validate_runner_artifact(&token, at(NOW))
+            .unwrap();
+        claims.aud = Audience::OciRunner.to_string();
+        let as_runner_oci = secret_key.encode_claims(&claims).unwrap();
+
+        secret_key
+            .validate_runner_artifact(&as_runner_oci, at(NOW))
+            .unwrap_err();
+        secret_key.validate_oci_runner(&token).unwrap_err();
+        secret_key.validate_oci_auth(&token).unwrap_err();
+        let api_key = secret_key.new_api_key(EMAIL.clone(), TTL).unwrap();
+        secret_key
+            .validate_runner_artifact(&api_key, at(NOW))
+            .unwrap_err();
+        let runner_oci = secret_key
+            .new_oci_runner(
+                bencher_json::RunnerUuid::new(),
+                3600,
+                None,
+                vec![OciAction::Pull],
+            )
+            .unwrap();
+        secret_key
+            .validate_runner_artifact(&runner_oci, at(NOW))
             .unwrap_err();
     }
 

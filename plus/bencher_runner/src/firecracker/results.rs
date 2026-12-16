@@ -94,6 +94,7 @@ impl ResultsDrive {
             stderr: String::from_utf8_lossy(&stderr).into_owned(),
             output_files,
             duration,
+            artifacts: Vec::new(),
         })
     }
 }

@@ -69,6 +69,7 @@ pub struct JailPaths {
     kernel: JailFile,
     rootfs: JailFile,
     results: JailFile,
+    artifacts: JailFile,
 }
 
 impl JailPaths {
@@ -86,6 +87,7 @@ impl JailPaths {
             kernel: file("vmlinux"),
             rootfs: file("rootfs.ext4"),
             results: file("results.img"),
+            artifacts: file("artifacts.img"),
         }
     }
 
@@ -116,6 +118,12 @@ impl JailPaths {
     pub fn results(&self) -> &JailFile {
         &self.results
     }
+
+    /// The drive the guest copies a job's declared artifacts to.
+    #[must_use]
+    pub fn artifacts(&self) -> &JailFile {
+        &self.artifacts
+    }
 }
 
 #[cfg(test)]
@@ -131,6 +139,7 @@ mod tests {
             paths.kernel(),
             paths.rootfs(),
             paths.results(),
+            paths.artifacts(),
         ] {
             let relative = Utf8Path::new(file.chroot().as_str())
                 .strip_prefix("/")

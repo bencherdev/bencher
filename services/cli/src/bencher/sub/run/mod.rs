@@ -210,19 +210,25 @@ impl TryFrom<CliRun> for Run {
     }
 }
 
-/// The output files a local run declares, which a remote job refuses.
+/// The output files a run declares, each once, which a job attached with `--job` refuses, since
+/// it declared its own when it was submitted.
 #[cfg(feature = "plus")]
 fn artifact_paths(
     artifact: Vec<camino::Utf8PathBuf>,
     job: Option<&Job>,
 ) -> Result<Vec<bencher_json::ArtifactPath>, RunError> {
-    if !artifact.is_empty() && job.is_some() {
-        return Err(RunError::RemoteArtifacts);
+    if !artifact.is_empty() && matches!(job, Some(Job::Attach(_))) {
+        return Err(RunError::AttachArtifacts);
     }
-    artifact
-        .into_iter()
-        .map(|path| path.as_str().parse().map_err(RunError::ArtifactPath))
-        .collect()
+    let mut declared = Vec::with_capacity(artifact.len());
+    for path in artifact {
+        let path: bencher_json::ArtifactPath =
+            path.as_str().parse().map_err(RunError::ArtifactPath)?;
+        if !declared.contains(&path) {
+            declared.push(path);
+        }
+    }
+    Ok(declared)
 }
 
 impl SubCmd for Run {
@@ -360,8 +366,16 @@ impl Run {
         #[cfg(feature = "plus")]
         let github = self.job_github()?;
 
+        // A remote job's runner uploads its declared files itself.
         #[cfg(feature = "plus")]
-        let mut artifacts = Artifacts::new(self.artifacts.clone(), self.iter)?;
+        let mut artifacts = Artifacts::new(
+            if self.submit_job().is_some() {
+                Vec::new()
+            } else {
+                self.artifacts.clone()
+            },
+            self.iter,
+        )?;
         let Some(json_new_run) = self
             .generate_report(
                 #[cfg(feature = "plus")]
@@ -665,6 +679,8 @@ impl Run {
                 backdate: self.backdate.map(DateTime::into_inner),
                 callback: None,
                 github: None,
+                artifact_paths: (!self.artifacts.is_empty())
+                    .then(|| self.artifacts.iter().cloned().map(Into::into).collect()),
             }),
         }
     }
@@ -786,6 +802,8 @@ impl Run {
             .until_finished(self.log, || self.get_job(project, job_uuid))
             .await?;
         self.log_job_output(output.as_ref());
+        let failed_artifacts = artifact::failed_in(output.as_ref());
+        let iterations = output.as_ref().map_or(0, |output| output.results.len());
         let error = |default: &str| {
             output
                 .and_then(|output| output.error)
@@ -797,9 +815,16 @@ impl Run {
                     .fetch_report(project, report)
                     .await
                     .map_err(RunError::FetchReport)?;
-                return self
+                let uploaded = artifact::Uploaded::of_job(
+                    &self.artifacts,
+                    iterations,
+                    report.artifacts.clone().unwrap_or_default(),
+                    failed_artifacts,
+                );
+                let result = self
                     .display_and_check_alerts(report, unread_warnings, ci_check)
                     .await;
+                return self.report_artifacts(&uploaded).and(result);
             },
             JobOutcome::Failed => (
                 RunError::JobFailed(error("Unknown error")),

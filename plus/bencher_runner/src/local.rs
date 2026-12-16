@@ -19,6 +19,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use slog::{Logger, info, warn};
 
 use crate::JobDeadline;
+use crate::artifact::{ArtifactFile, FileRegion};
 use crate::error::RunnerError;
 use crate::local_isolation::LocalIsolation;
 use crate::metrics::RunMetrics;
@@ -144,12 +145,20 @@ pub fn local_execute(
         config.max_symlinks,
     );
 
+    // Opened before the tree goes, so each stays readable for its upload.
+    let artifacts = collect_artifacts(
+        &config.artifact_paths,
+        &canonical_unpack_dir,
+        config.max_symlinks,
+    );
+
     Ok(RunOutput {
         exit_code: output.exit_code,
         stdout: output.stdout,
         stderr: output.stderr,
         output_files,
         duration,
+        artifacts,
     })
 }
 
@@ -583,6 +592,32 @@ fn collect_output_files(
     }
 
     if files.is_empty() { None } else { Some(files) }
+}
+
+/// Opens each declared artifact in the unpacked rootfs, resolved as an output
+/// file is, or names why it cannot.
+fn collect_artifacts(
+    artifact_paths: &[Utf8PathBuf],
+    unpack_dir: &Utf8Path,
+    max_symlinks: u32,
+) -> Vec<ArtifactFile> {
+    artifact_paths
+        .iter()
+        .map(|path| {
+            let host_path = unpack_dir.join(path.as_str().trim_start_matches('/'));
+            let contents = canonicalize_within_rootfs(&host_path, unpack_dir, max_symlinks)
+                .map_err(|e| format!("Failed to resolve the file: {e}"))
+                .and_then(|resolved| {
+                    std::fs::File::open(resolved.as_std_path())
+                        .and_then(FileRegion::whole)
+                        .map_err(|e| format!("Failed to open the file: {e}"))
+                });
+            ArtifactFile {
+                path: path.clone(),
+                contents,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

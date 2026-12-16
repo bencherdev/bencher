@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use bencher_output_protocol::artifacts;
 use bencher_output_protocol::results::{self, Record};
 use camino::{Utf8Path, Utf8PathBuf};
 use serde::Deserialize;
@@ -20,6 +21,9 @@ const CONFIG_PATH: &str = "/etc/bencher/config.json";
 
 /// The drive after the root device, which the host reads once the guest is gone.
 const RESULTS_DRIVE: &str = "/dev/vdb";
+
+/// The drive after the results drive, which the host adds only for a job that declares artifacts.
+const ARTIFACTS_DRIVE: &str = "/dev/vdc";
 
 /// Signal flag for graceful shutdown.
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -42,6 +46,9 @@ struct Config {
     env: Vec<(String, String)>,
     /// Optional output file paths to send back.
     file_paths: Option<Vec<Utf8PathBuf>>,
+    /// Artifacts to copy to the artifacts drive, for the host to upload.
+    #[serde(default)]
+    artifact_paths: Vec<Utf8PathBuf>,
     /// Maximum size in bytes for collected stdout, stderr, and output files.
     #[serde(default = "default_max_output_size")]
     max_output_size: usize,
@@ -178,6 +185,14 @@ pub fn run() -> ExitCode {
     ExitCode::FAILURE
 }
 
+fn write_artifacts(paths: &[Utf8PathBuf]) -> io::Result<()> {
+    let mut drive = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(ARTIFACTS_DRIVE)?;
+    artifacts::write(&mut drive, paths)
+}
+
 fn write_record(record: &Record) -> io::Result<File> {
     let mut drive = fs::OpenOptions::new().write(true).open(RESULTS_DRIVE)?;
     results::write(&mut drive, record)?;
@@ -229,6 +244,14 @@ fn run_init() -> Result<Record, InitError> {
         .map_or_default(encode_output_files);
     // Cut at the cap the host sized the drive for, which fails the host's decode.
     output_files.truncate(config.max_output_size);
+
+    // Step 8: Copy the artifacts, which the host finds missing if this fails
+    if !config.artifact_paths.is_empty() {
+        match write_artifacts(&config.artifact_paths) {
+            Ok(()) => console_log("artifacts written"),
+            Err(e) => console_log(&format!("artifacts not written: {e}")),
+        }
+    }
 
     Ok(Record {
         exit_code: result.exit_code,

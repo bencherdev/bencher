@@ -67,9 +67,12 @@ diesel.workspace = true
 futures.workspace = true
 futures-concurrency.workspace = true
 http.workspace = true
+reqwest.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util", "net", "io-util"] }
 tokio-tungstenite.workspace = true
+url.workspace = true
 
 [lints]
 workspace = true

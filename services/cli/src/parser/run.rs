@@ -551,7 +551,8 @@ mod tests {
         ("deprecated", &["--ci-public-links"]),
         // Refused after parsing.
         ("ci_callback_token", &["--ci-callback-token", "token"]),
-        // Refused after parsing, with the reason: a remote job stores no artifacts yet.
+        // Refused after parsing, with the reason: an attached job keeps the artifacts it was
+        // submitted with.
         ("artifact", &["--artifact", "a.bin"]),
         ("ci_id", &["--github-actions", "token", "--ci-id", "suite"]),
         (

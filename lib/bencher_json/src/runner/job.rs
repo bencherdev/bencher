@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bencher_valid::{
-    BenchmarkPrefix, BmfVersion, DateTime, ImageDigest, ImageReference, Jwt, PollTimeout, Timeout,
-    Url,
+    ArtifactPath, BenchmarkPrefix, BmfVersion, DateTime, ImageDigest, ImageReference, Jwt,
+    PollTimeout, Timeout, Url,
 };
 use camino::Utf8PathBuf;
 #[cfg(feature = "schema")]
@@ -77,6 +77,20 @@ pub struct JsonIterationOutput {
     #[typeshare(typescript(type = "Record<string, string> | undefined"))]
     #[cfg_attr(feature = "schema", schemars(with = "Option<HashMap<String, String>>"))]
     pub output: Option<BTreeMap<Utf8PathBuf, String>>,
+    /// Each declared artifact of the run that was not stored, and why
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_artifacts: Option<Vec<JsonFailedArtifact>>,
+}
+
+/// A declared artifact of a run that was not stored.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonFailedArtifact {
+    /// The path of the file, as the job declared it
+    pub path: ArtifactPath,
+    /// Why the file was not stored
+    pub error: String,
 }
 
 /// Job output stored in blob storage after job completion or failure.
@@ -101,6 +115,7 @@ struct JsonUncheckedNewRunJob {
     pub env: Option<HashMap<String, String>>,
     pub timeout: Option<Timeout>,
     pub file_paths: Option<Vec<Utf8PathBuf>>,
+    pub artifact_paths: Option<Vec<ArtifactPath>>,
     pub build_time: Option<bool>,
     pub file_size: Option<bool>,
     pub iter: Option<Iteration>,
@@ -122,6 +137,7 @@ impl TryFrom<JsonUncheckedNewRunJob> for JsonNewRunJob {
             env,
             timeout,
             file_paths,
+            artifact_paths,
             build_time,
             file_size,
             iter,
@@ -139,6 +155,7 @@ impl TryFrom<JsonUncheckedNewRunJob> for JsonNewRunJob {
             file_paths.as_ref(),
             env.as_ref(),
         )?;
+        let artifact_paths = checked_artifact_paths(artifact_paths)?;
         Ok(Self {
             image,
             spec,
@@ -147,6 +164,7 @@ impl TryFrom<JsonUncheckedNewRunJob> for JsonNewRunJob {
             env,
             timeout,
             file_paths,
+            artifact_paths,
             build_time,
             file_size,
             iter,
@@ -189,6 +207,9 @@ pub struct JsonNewRunJob {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<String>>"))]
     pub file_paths: Option<Vec<Utf8PathBuf>>,
+    /// Output files in the VM to store with the report after each iteration
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifact_paths: Option<Vec<ArtifactPath>>,
     /// Track the build time of the benchmark command
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build_time: Option<bool>,
@@ -252,6 +273,27 @@ pub struct JsonClaimedJob {
     pub timeout: Timeout,
     /// Job creation timestamp
     pub created: DateTime,
+    /// Where the runner uploads the artifacts the config declares, present only when it declares
+    /// any
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<JsonClaimedArtifacts>,
+}
+
+/// What a runner needs to upload an execution's artifacts.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonClaimedArtifacts {
+    /// The report the artifacts are stored with
+    pub report: ReportUuid,
+    /// The execution's iteration of its job, from 0
+    pub iteration: Iteration,
+    /// A token that may upload only the declared artifacts of this execution, to its report, until
+    /// its timeout and the grace period end
+    pub token: Jwt,
+    /// The server's grace period past the execution's timeout, in seconds. The runner stops its
+    /// uploads at the timeout and half of the grace period, so its completion arrives in time.
+    pub grace_period: u32,
 }
 
 /// Job configuration validation errors.
@@ -263,6 +305,8 @@ pub enum JobConfigError {
     CmdTooLong(usize),
     #[error("file_paths length {0} exceeds maximum {MAX_FILE_PATHS_LEN}")]
     FilePathsTooLong(usize),
+    #[error("artifact_paths length {0} exceeds maximum {MAX_FILE_PATHS_LEN}")]
+    ArtifactPathsTooLong(usize),
     #[error("env length {0} exceeds maximum {MAX_ENV_LEN}")]
     EnvTooLong(usize),
     #[error("a job reports through its callback or through GitHub, not both")]
@@ -298,6 +342,25 @@ fn validate_collection_sizes(
     Ok(())
 }
 
+/// The declared paths, each once in the order it was first declared, as a path declared twice is
+/// 1 declaration.
+fn checked_artifact_paths(
+    artifact_paths: Option<Vec<ArtifactPath>>,
+) -> Result<Option<Vec<ArtifactPath>>, JobConfigError> {
+    let Some(artifact_paths) = artifact_paths else {
+        return Ok(None);
+    };
+    let mut declared = HashSet::with_capacity(artifact_paths.len());
+    let artifact_paths: Vec<_> = artifact_paths
+        .into_iter()
+        .filter(|path| declared.insert(path.clone()))
+        .collect();
+    if artifact_paths.len() > MAX_FILE_PATHS_LEN {
+        return Err(JobConfigError::ArtifactPathsTooLong(artifact_paths.len()));
+    }
+    Ok(Some(artifact_paths))
+}
+
 #[derive(Deserialize)]
 struct JsonUncheckedJobConfig {
     pub registry: Url,
@@ -309,6 +372,7 @@ struct JsonUncheckedJobConfig {
     pub env: Option<HashMap<String, String>>,
     pub timeout: Timeout,
     pub file_paths: Option<Vec<Utf8PathBuf>>,
+    pub artifact_paths: Option<Vec<ArtifactPath>>,
     pub build_time: Option<bool>,
     pub file_size: Option<bool>,
     pub average: Option<JsonAverage>,
@@ -335,6 +399,7 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             env,
             timeout,
             file_paths,
+            artifact_paths,
             build_time,
             file_size,
             average,
@@ -352,6 +417,7 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             file_paths.as_ref(),
             env.as_ref(),
         )?;
+        let artifact_paths = checked_artifact_paths(artifact_paths)?;
         Ok(Self {
             registry,
             project,
@@ -362,6 +428,7 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             env,
             timeout,
             file_paths,
+            artifact_paths,
             build_time,
             file_size,
             average,
@@ -413,6 +480,9 @@ pub struct JsonJobConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<String>>"))]
     pub file_paths: Option<Vec<Utf8PathBuf>>,
+    /// Output files the runner uploads from the VM after each execution
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifact_paths: Option<Vec<ArtifactPath>>,
     /// Track the build time of the benchmark command
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build_time: Option<bool>,
@@ -498,6 +568,7 @@ mod tests {
                 stdout: Some("hello".into()),
                 stderr: Some("world".into()),
                 output: Some(output_files),
+                failed_artifacts: None,
             }],
             error: Some("oops".into()),
         };
@@ -521,6 +592,7 @@ mod tests {
                 stdout: Some("stdout".into()),
                 stderr: Some("stderr".into()),
                 output: Some(BTreeMap::new()),
+                failed_artifacts: None,
             }],
             error: None,
         };
@@ -543,6 +615,7 @@ mod tests {
                 stdout: Some("stdout".into()),
                 stderr: Some("stderr".into()),
                 output: None,
+                failed_artifacts: None,
             }],
             error: Some("something broke".into()),
         };
@@ -585,6 +658,7 @@ mod tests {
                 stdout: None,
                 stderr: None,
                 output: Some(files),
+                failed_artifacts: None,
             }],
             error: None,
         };
@@ -609,12 +683,14 @@ mod tests {
                     stdout: Some("iter1".into()),
                     stderr: None,
                     output: None,
+                    failed_artifacts: None,
                 },
                 JsonIterationOutput {
                     exit_code: 0,
                     stdout: Some("iter2".into()),
                     stderr: None,
                     output: None,
+                    failed_artifacts: None,
                 },
             ],
             error: None,
@@ -821,6 +897,28 @@ mod tests {
         assert_eq!(job.cmd.as_ref().unwrap().len(), MAX_CMD_LEN);
         assert_eq!(job.file_paths.as_ref().unwrap().len(), MAX_FILE_PATHS_LEN);
         assert_eq!(job.env.as_ref().unwrap().len(), MAX_ENV_LEN);
+    }
+
+    // Fails if a path declared twice is declared twice, if the repeats count toward the cap, or
+    // if the paths lose the order they were first declared in.
+    #[test]
+    fn a_repeated_artifact_path_is_declared_once() {
+        let repeats: Vec<&str> = std::iter::repeat_n("a.bin", MAX_FILE_PATHS_LEN + 1)
+            .chain(["b.bin", "a.bin"])
+            .collect();
+        let paths = serde_json::to_string(&repeats).unwrap();
+        let declared = |paths: Option<Vec<ArtifactPath>>| -> Vec<String> {
+            paths.unwrap().iter().map(ToString::to_string).collect()
+        };
+
+        let job: JsonNewRunJob = serde_json::from_str(&format!(
+            r#"{{"image":"ghcr.io/owner/my-image:latest","artifact_paths":{paths}}}"#
+        ))
+        .unwrap();
+        assert_eq!(declared(job.artifact_paths), ["a.bin", "b.bin"]);
+
+        let config = job_config(&format!(r#", "artifact_paths": {paths}"#));
+        assert_eq!(declared(config.artifact_paths), ["a.bin", "b.bin"]);
     }
 
     #[test]

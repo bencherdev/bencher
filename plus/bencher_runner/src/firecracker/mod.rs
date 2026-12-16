@@ -7,6 +7,7 @@
 //! The VMM always runs under the Firecracker jailer, chrooted as an unprivileged
 //! user with no host network; see [`crate::jail`].
 
+mod artifacts;
 pub mod config;
 pub mod error;
 mod pin;
@@ -26,6 +27,7 @@ use crate::cpu::CpuLayout;
 use crate::jail::{CgroupManager, Cpuset, JailPaths, JailUser, VmId};
 use crate::metrics::{self, RunMetrics};
 
+pub use artifacts::ArtifactsDrive;
 pub use error::FirecrackerError;
 pub use results::ResultsDrive;
 
@@ -74,6 +76,8 @@ pub struct FirecrackerJobConfig {
     pub max_content_size: u64,
     /// Made in the jail before the VMM starts, and read once it is gone.
     pub results: ResultsDrive,
+    /// Made like the results drive, only for a job that declares artifacts.
+    pub artifacts: Option<ArtifactsDrive>,
 }
 
 /// Run a benchmark inside a jailed Firecracker microVM.
@@ -101,10 +105,11 @@ pub struct FirecrackerJobConfig {
 )]
 pub fn run_firecracker(
     log: &Logger,
-    config: &FirecrackerJobConfig,
+    mut config: FirecrackerJobConfig,
     cancel_flag: Option<&AtomicBool>,
     deadline: JobDeadline,
 ) -> Result<RunOutput, FirecrackerError> {
+    let artifacts = config.artifacts.take();
     let vm_id = &config.vm_id;
     let jail = &config.jail;
 
@@ -121,7 +126,7 @@ pub fn run_firecracker(
             kernel_image_path: jail.kernel().chroot().clone(),
             boot_args: config.boot_args.clone(),
         },
-        drives: vec![
+        drives: [
             Drive {
                 drive_id: "rootfs".to_owned(),
                 path_on_host: jail.rootfs().chroot().clone(),
@@ -135,7 +140,16 @@ pub fn run_firecracker(
                 is_root_device: false,
                 is_read_only: false,
             },
-        ],
+        ]
+        .into_iter()
+        // The guest's third drive, `/dev/vdc`.
+        .chain(artifacts.as_ref().map(|_drive| Drive {
+            drive_id: "artifacts".to_owned(),
+            path_on_host: jail.artifacts().chroot().clone(),
+            is_root_device: false,
+            is_read_only: false,
+        }))
+        .collect(),
         machine_config: MachineConfig {
             vcpu_count: config.vcpus,
             mem_size_mib: config.memory_mib,
@@ -245,10 +259,14 @@ pub fn run_firecracker(
     // record still reports that record.
     info!(log, "VMM exited"; "status" => %status);
 
-    // Step 5: Read the results the guest left
-    config
-        .results
-        .read_from_emptied_jail(&cgroup, config.max_file_count, config.max_content_size)
+    // Step 5: Read the results the guest left, then its artifacts
+    let mut output = config.results.read_from_emptied_jail(
+        &cgroup,
+        config.max_file_count,
+        config.max_content_size,
+    )?;
+    output.artifacts = artifacts.map_or_default(ArtifactsDrive::read);
+    Ok(output)
 }
 
 /// Wait for the VM with `wait`, given `deadline` and the shutdown allowance, and
@@ -593,6 +611,7 @@ mod tests {
             stderr: "warnings".to_owned(),
             output_files: Some(files),
             duration: Duration::ZERO,
+            artifacts: Vec::new(),
         };
         assert_eq!(output.exit_code, 42);
         assert_eq!(output.stdout, "hello");

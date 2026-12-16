@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use bencher_json::{ProjectKey, ProjectKeyHash};
+use bencher_json::{Jwt, ProjectKey, ProjectKeyHash};
 use diesel::OptionalExtension as _;
 use dropshot::{
     ApiEndpointBodyContentType, ExtensionMode, ExtractorMetadata, HttpError, RequestContext,
@@ -62,6 +62,15 @@ impl PubProjectBearerToken {
     /// The request's bearer credential alone, never its session cookie.
     pub fn bearer_only(headers: &HeaderMap) -> Self {
         Self(bearer(headers))
+    }
+
+    /// The request's bearer credential, if it is a JSON Web Token.
+    pub fn jwt(&self) -> Option<Jwt> {
+        if let Some(ActorCredential::Bearer(raw)) = &self.0 {
+            raw.parse().ok()
+        } else {
+            None
+        }
     }
 }
 

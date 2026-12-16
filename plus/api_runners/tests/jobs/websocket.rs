@@ -163,6 +163,7 @@ async fn complete_job_for_report(
                 stdout: stdout.map(ToOwned::to_owned),
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -406,6 +407,7 @@ async fn channel_lifecycle_completed() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -557,6 +559,7 @@ async fn channel_completed_records_job_duration() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -603,6 +606,7 @@ async fn channel_lifecycle_failed() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
             error: "segfault".to_owned(),
         },
@@ -899,6 +903,7 @@ async fn channel_lifecycle_with_full_spec() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -1071,6 +1076,7 @@ async fn channel_completed_before_running() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -1101,6 +1107,7 @@ async fn channel_failed_from_claimed() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
             error: "command not found".to_owned(),
         },
@@ -1143,6 +1150,7 @@ async fn channel_completed_ack_no_close() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -1177,6 +1185,7 @@ async fn channel_failed_ack_no_close() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
             error: "test failure".to_owned(),
         },
@@ -1243,6 +1252,7 @@ async fn channel_completed_with_output() {
                 stdout: Some("line of output\n".into()),
                 stderr: None,
                 output: Some(output),
+                failed_artifacts: None,
             }],
         },
     )
@@ -1274,6 +1284,7 @@ async fn channel_completed_during_idle_discarded_for_failed() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -1342,6 +1353,7 @@ async fn channel_completed_during_idle_discarded_for_canceled() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -1383,6 +1395,7 @@ async fn channel_failed_with_output() {
                 stdout: Some("partial output\n".into()),
                 stderr: Some("error output\n".into()),
                 output: None,
+                failed_artifacts: None,
             }],
             error: "benchmark crashed".to_owned(),
         },
@@ -1418,6 +1431,7 @@ async fn channel_completed_with_stderr_only() {
                 stdout: None,
                 stderr: Some("warning: benchmark variance high\n".into()),
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -1453,6 +1467,7 @@ async fn channel_completed_result_processing_failure() {
                 stdout: Some("this is not valid benchmark output".into()),
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -1492,6 +1507,7 @@ async fn channel_job_error_reaches_its_reader() {
                 stdout: Some(stdout.to_owned()),
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         }
     };
@@ -1522,6 +1538,7 @@ async fn channel_job_error_reaches_its_reader() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
             error: "Benchmark exited with code 1".to_owned(),
         }
@@ -1547,6 +1564,7 @@ async fn channel_job_plan_refusal_reaches_its_reader() {
             stdout: Some(r#"{ "bench_a": { "latency": { "value": 42.0 } } }"#.to_owned()),
             stderr: None,
             output: None,
+            failed_artifacts: None,
         }],
     };
     let branch: BranchName = "metrics".parse().expect("Invalid branch name");
@@ -1705,18 +1723,21 @@ async fn channel_completed_multiple_iterations() {
                     stdout: None,
                     stderr: None,
                     output: None,
+                    failed_artifacts: None,
                 },
                 JsonIterationOutput {
                     exit_code: 0,
                     stdout: None,
                     stderr: None,
                     output: None,
+                    failed_artifacts: None,
                 },
                 JsonIterationOutput {
                     exit_code: 0,
                     stdout: None,
                     stderr: None,
                     output: None,
+                    failed_artifacts: None,
                 },
             ],
         },
@@ -1771,12 +1792,14 @@ async fn channel_completed_multiple_iterations_with_file_output() {
                     stdout: None,
                     stderr: None,
                     output: Some(output1),
+                    failed_artifacts: None,
                 },
                 JsonIterationOutput {
                     exit_code: 0,
                     stdout: None,
                     stderr: None,
                     output: Some(output2),
+                    failed_artifacts: None,
                 },
             ],
         },
@@ -1822,12 +1845,14 @@ async fn channel_completed_build_time_with_a_failed_iteration() {
                     stdout: Some("built".into()),
                     stderr: None,
                     output: Some(metrics),
+                    failed_artifacts: None,
                 },
                 JsonIterationOutput {
                     exit_code: 1,
                     stdout: Some("the build failed".into()),
                     stderr: None,
                     output: Some(std::collections::BTreeMap::new()),
+                    failed_artifacts: None,
                 },
             ],
         },
@@ -1909,6 +1934,7 @@ async fn channel_completed_built_parts_at_the_version_the_run_was_accepted_at() 
                         camino::Utf8PathBuf::from("\0bencher"),
                         metrics,
                     )])),
+                    failed_artifacts: None,
                 }],
             },
         )
@@ -2045,6 +2071,7 @@ async fn channel_failed_whole_job_fails_under_allow_failure() {
                 stdout: Some(r#"{"bench":{"latency":{"value":1.0}}}"#.into()),
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
             error: "Benchmark timed out".to_owned(),
         },
@@ -2080,6 +2107,7 @@ async fn channel_completed_whole_job_parses_each_run() {
         stdout: Some(stdout.to_owned()),
         stderr: None,
         output: None,
+        failed_artifacts: None,
     };
     send_msg(
         &mut ws,
@@ -2146,12 +2174,14 @@ async fn channel_failed_multiple_iterations() {
                     stdout: None,
                     stderr: None,
                     output: None,
+                    failed_artifacts: None,
                 },
                 JsonIterationOutput {
                     exit_code: 1,
                     stdout: None,
                     stderr: Some("benchmark crashed on iteration 2\n".into()),
                     output: None,
+                    failed_artifacts: None,
                 },
             ],
             error: "iteration 2 failed".to_owned(),
@@ -2536,6 +2566,7 @@ async fn channel_completed_after_concurrent_cancel() {
                 stdout: Some("benchmark results\n".into()),
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -2580,6 +2611,7 @@ async fn channel_completed_after_concurrent_failure() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -2630,6 +2662,7 @@ async fn channel_completed_idempotent_duplicate() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -2672,6 +2705,7 @@ async fn channel_failed_after_concurrent_cancel() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
             error: "benchmark crashed".to_owned(),
         },
@@ -2716,6 +2750,7 @@ async fn channel_failed_after_concurrent_completion() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
             error: "killed".to_owned(),
         },
@@ -2759,6 +2794,7 @@ async fn channel_failed_idempotent_duplicate() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
             error: "crash".to_owned(),
         },
@@ -2794,6 +2830,7 @@ async fn channel_completed_rejects_non_terminal_unexpected_state() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -3101,6 +3138,7 @@ async fn channel_multi_job_cycle() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -3151,6 +3189,7 @@ async fn channel_multi_job_cycle() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -3210,6 +3249,7 @@ async fn channel_completed_during_idle() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -3245,6 +3285,7 @@ async fn channel_completed_during_idle_idempotent() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -3268,6 +3309,7 @@ async fn channel_completed_during_idle_idempotent() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -3323,6 +3365,7 @@ async fn channel_failed_during_idle() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
             error: "segfault on reconnect".to_owned(),
         },
@@ -3395,6 +3438,7 @@ async fn channel_completed_during_idle_resolves_unknown() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
@@ -3527,6 +3571,7 @@ async fn channel_completed_wrong_job_uuid_during_idle() {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         },
     )
