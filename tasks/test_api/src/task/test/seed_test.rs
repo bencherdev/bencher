@@ -2,6 +2,8 @@ use std::process::Command;
 
 use assert_cmd::{assert::OutputAssertExt as _, cargo::CommandCargoExt as _};
 use bencher_json::Url;
+#[cfg(feature = "plus")]
+use bencher_json::project::changepoint::ChangepointStatus;
 use pretty_assertions::assert_eq;
 
 use crate::{
@@ -39,6 +41,8 @@ const REPO_NAME: &str = "bencher";
 const NO_GIT_NAME: &str = "Project";
 const UNCLAIMED_SLUG: &str = "unclaimed";
 const CLAIMED_SLUG: &str = "claimed";
+#[cfg(feature = "plus")]
+const CHANGEPOINT_PROJECT_SLUG: &str = "changepoints";
 const PROJECT_KEY_NAME: &str = "seed-test-key";
 const PROJECT_KEY_UPDATED_NAME: &str = "seed-test-key-updated";
 const USER_KEY_NAME: &str = "seed-test-user-key";
@@ -2193,6 +2197,8 @@ impl SeedTest {
 
         self.runner_spec_exec(readers)?;
 
+        self.changepoints_exec(readers)?;
+
         Ok(())
     }
 
@@ -2560,6 +2566,316 @@ impl SeedTest {
         );
 
         Ok(())
+    }
+
+    /// The changepoint detector, end to end: 2 benchmarks step at the same version, and a
+    /// changepoint model that takes 1 confirmation confirms a changepoint on each line at the
+    /// first scan after the step. The project is a public one of its own, so no count that the
+    /// rest of the seed checks moves.
+    #[cfg(feature = "plus")]
+    #[expect(
+        clippy::panic_in_result_fn,
+        clippy::too_many_lines,
+        reason = "integration test exercises full changepoint workflow"
+    )]
+    fn changepoints_exec(&self, readers: &Readers) -> anyhow::Result<()> {
+        /// The longest the detector may take to confirm both steps after the report returns.
+        const WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+        const POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
+        let host = self.url.as_ref();
+        let key = readers.user.key.as_ref();
+
+        // cargo run -- project create --host http://localhost:6610 --key $BENCHER_API_KEY --name Changepoints --slug changepoints muriel-bagge
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args([
+            "project",
+            "create",
+            HOST_ARG,
+            host,
+            KEY_ARG,
+            key,
+            "--name",
+            "Changepoints",
+            "--slug",
+            CHANGEPOINT_PROJECT_SLUG,
+            ORG_SLUG,
+        ])
+        .current_dir(CLI_DIR);
+        let assert = cmd.assert().success();
+        let _json: bencher_json::JsonProject =
+            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+
+        // Each mock run with the same seed gives each benchmark the same value at each run, so each
+        // line is flat until the step, and the step multiplies each value by 100.
+        let mut hash = Hash::new();
+        for _ in 0..2 {
+            self.changepoint_run(key, &hash.next(), "1")?;
+        }
+
+        // cargo run -- threshold create --host http://localhost:6610 --key $BENCHER_API_KEY --branch master --testbed base --measure latency --test t_test --upper-boundary 0.99 --changepoint-test changepoint --changepoint-min-sample-size 2 --changepoint-max-sample-size 3 --changepoint-upper-boundary 0.5 --changepoint-significance 0.001 --changepoint-confirmations 1 changepoints
+        // A window of 2 points is valid, but no step is ever found in it.
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args([
+            "threshold",
+            "create",
+            HOST_ARG,
+            host,
+            KEY_ARG,
+            key,
+            BRANCH_ARG,
+            BRANCH_SLUG,
+            TESTBED_ARG,
+            TESTBED_SLUG,
+            MEASURE_ARG,
+            "latency",
+            "--test",
+            "t_test",
+            "--upper-boundary",
+            "0.99",
+            "--changepoint-test",
+            "changepoint",
+            "--changepoint-min-sample-size",
+            "2",
+            "--changepoint-max-sample-size",
+            "3",
+            "--changepoint-upper-boundary",
+            "0.5",
+            "--changepoint-significance",
+            "0.001",
+            "--changepoint-confirmations",
+            "1",
+            CHANGEPOINT_PROJECT_SLUG,
+        ])
+        .current_dir(CLI_DIR);
+        let assert = cmd.assert().success();
+        let threshold: bencher_json::JsonThreshold =
+            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+
+        // Only the changepoint model stays, so the step raises no alert.
+        // cargo run -- threshold update --host http://localhost:6610 --key $BENCHER_API_KEY --remove-model changepoints [threshold.uuid]
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args([
+            "threshold",
+            "update",
+            HOST_ARG,
+            host,
+            KEY_ARG,
+            key,
+            "--remove-model",
+            CHANGEPOINT_PROJECT_SLUG,
+            &threshold.uuid.to_string(),
+        ])
+        .current_dir(CLI_DIR);
+        let assert = cmd.assert().success();
+        let threshold: bencher_json::JsonThreshold =
+            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        assert!(threshold.model.is_none(), "{threshold:?}");
+        let changepoint_model = threshold
+            .changepoint_model
+            .as_ref()
+            .expect("the threshold keeps its changepoint model");
+        assert_eq!(
+            changepoint_model.confirmations.map(u32::from),
+            Some(1),
+            "{threshold:?}"
+        );
+
+        let step = self.changepoint_run(key, &hash.next(), "3")?;
+        let step_version = step
+            .branch
+            .head
+            .version
+            .expect("a report is on a version")
+            .number;
+
+        // The detector scans the lines after the report returns.
+        let started = std::time::Instant::now();
+        let changepoints = loop {
+            let changepoints = self.changepoint_list(None, None)?;
+            anyhow::ensure!(
+                changepoints.0.len() <= 2,
+                "More than 2 changepoints: {changepoints:?}"
+            );
+            if changepoints.0.len() == 2 {
+                break changepoints;
+            }
+            anyhow::ensure!(
+                started.elapsed() < WAIT,
+                "The detector confirmed {} of 2 changepoints in {WAIT:?}",
+                changepoints.0.len()
+            );
+            std::thread::sleep(POLL);
+        };
+        println!(
+            "The detector confirmed 2 changepoints in {:?}",
+            started.elapsed()
+        );
+        let changepoints_with_key = self.changepoint_list(Some(key), None)?;
+        assert_eq!(changepoints_with_key.0.len(), 2);
+
+        let mut benchmarks = changepoints
+            .0
+            .iter()
+            .map(|changepoint| changepoint.benchmark.name.as_ref())
+            .collect::<Vec<_>>();
+        benchmarks.sort_unstable();
+        assert_eq!(benchmarks, ["bencher::mock_0", "bencher::mock_1"]);
+        let dismissed_uuid = changepoints
+            .0
+            .iter()
+            .find(|changepoint| changepoint.benchmark.name.as_ref() == "bencher::mock_0")
+            .expect("a changepoint on bencher::mock_0")
+            .uuid;
+
+        // cargo run -- changepoint view --host http://localhost:6610 --key $BENCHER_API_KEY changepoints [changepoint.uuid]
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args([
+            "changepoint",
+            "view",
+            HOST_ARG,
+            host,
+            KEY_ARG,
+            key,
+            CHANGEPOINT_PROJECT_SLUG,
+            &dismissed_uuid.to_string(),
+        ])
+        .current_dir(CLI_DIR);
+        let assert = cmd.assert().success();
+        let changepoint: bencher_json::JsonChangepoint =
+            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        assert_eq!(changepoint.status, ChangepointStatus::Active);
+        assert_eq!(
+            changepoint
+                .threshold
+                .branch
+                .head
+                .version
+                .as_ref()
+                .map(|version| version.number),
+            Some(step_version)
+        );
+        assert_eq!(changepoint.benchmark.name.as_ref(), "bencher::mock_0");
+        assert!(
+            changepoint.mean_after > changepoint.mean_before,
+            "{changepoint:?}"
+        );
+        assert_eq!(
+            changepoint.scans.as_ref().map(Vec::len),
+            Some(1),
+            "{changepoint:?}"
+        );
+
+        // cargo run -- changepoint update --host http://localhost:6610 --key $BENCHER_API_KEY --status dismissed changepoints [changepoint.uuid]
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args([
+            "changepoint",
+            "update",
+            HOST_ARG,
+            host,
+            KEY_ARG,
+            key,
+            "--status",
+            "dismissed",
+            CHANGEPOINT_PROJECT_SLUG,
+            &dismissed_uuid.to_string(),
+        ])
+        .current_dir(CLI_DIR);
+        let assert = cmd.assert().success();
+        let changepoint: bencher_json::JsonChangepoint =
+            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        assert_eq!(changepoint.status, ChangepointStatus::Dismissed);
+
+        for reader_key in [None, Some(key)] {
+            let active = self.changepoint_list(reader_key, Some("active"))?;
+            assert_eq!(active.0.len(), 1, "{active:?}");
+            assert!(
+                active
+                    .0
+                    .iter()
+                    .all(|changepoint| changepoint.uuid != dismissed_uuid),
+                "{active:?}"
+            );
+            let dismissed = self.changepoint_list(reader_key, Some("dismissed"))?;
+            assert_eq!(dismissed.0.len(), 1, "{dismissed:?}");
+            assert!(
+                dismissed
+                    .0
+                    .iter()
+                    .all(|changepoint| changepoint.uuid == dismissed_uuid),
+                "{dismissed:?}"
+            );
+        }
+
+        Ok(())
+    }
+
+    /// A mock report of 2 benchmarks on the changepoint project, with each value in a band of
+    /// 10^`pow`.
+    #[cfg(feature = "plus")]
+    fn changepoint_run(
+        &self,
+        key: &str,
+        hash: &str,
+        pow: &str,
+    ) -> anyhow::Result<bencher_json::JsonReport> {
+        let bencher_cmd = Command::cargo_bin(BENCHER_CMD)?
+            .get_program()
+            .to_string_lossy()
+            .to_string();
+        // cargo run -- run --host http://localhost:6610 --key $BENCHER_API_KEY --project changepoints --branch master --hash [hash] --testbed base --format json --quiet bencher mock --seed 6 --count 2 --pow [pow]
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args([
+            "run",
+            HOST_ARG,
+            self.url.as_ref(),
+            KEY_ARG,
+            key,
+            PROJECT_ARG,
+            CHANGEPOINT_PROJECT_SLUG,
+            BRANCH_ARG,
+            BRANCH_SLUG,
+            HASH_ARG,
+            hash,
+            TESTBED_ARG,
+            TESTBED_SLUG,
+            "--format",
+            "json",
+            "--quiet",
+            &bencher_cmd,
+            "mock",
+            "--seed",
+            PERFECT_SEED,
+            "--count",
+            "2",
+            "--pow",
+            pow,
+        ])
+        .current_dir(CLI_DIR);
+        let assert = cmd.assert().success();
+        Ok(serde_json::from_slice(&assert.get_output().stdout)?)
+    }
+
+    /// The changepoints of the changepoint project, as a reader with `key` or with none sees them,
+    /// with `status` or the list's default.
+    #[cfg(feature = "plus")]
+    fn changepoint_list(
+        &self,
+        key: Option<&str>,
+        status: Option<&str>,
+    ) -> anyhow::Result<bencher_json::JsonChangepoints> {
+        // cargo run -- changepoint list --host http://localhost:6610 [--key $BENCHER_API_KEY] [--status status] changepoints
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args(["changepoint", "list", HOST_ARG, self.url.as_ref()]);
+        if let Some(key) = key {
+            cmd.args([KEY_ARG, key]);
+        }
+        if let Some(status) = status {
+            cmd.args(["--status", status]);
+        }
+        cmd.arg(CHANGEPOINT_PROJECT_SLUG).current_dir(CLI_DIR);
+        let assert = cmd.assert().success();
+        Ok(serde_json::from_slice(&assert.get_output().stdout)?)
     }
 
     #[cfg(feature = "plus")]
