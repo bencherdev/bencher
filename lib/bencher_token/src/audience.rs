@@ -7,6 +7,7 @@ const AUDIENCE_OCI_PROJECT: &str = "oci_project";
 const AUDIENCE_OCI_RUNNER: &str = "oci_runner";
 const AUDIENCE_GITHUB_STATE: &str = "github_state";
 const AUDIENCE_GITHUB_GRANT: &str = "github_grant";
+const AUDIENCE_UNSUBSCRIBE: &str = "unsubscribe";
 
 #[derive(Debug, Copy, Clone)]
 pub enum Audience {
@@ -17,6 +18,7 @@ pub enum Audience {
     OciRunner,
     GitHubState,
     GitHubGrant,
+    Unsubscribe,
 }
 
 impl Audience {
@@ -29,6 +31,7 @@ impl Audience {
             Self::OciRunner => AUDIENCE_OCI_RUNNER,
             Self::GitHubState => AUDIENCE_GITHUB_STATE,
             Self::GitHubGrant => AUDIENCE_GITHUB_GRANT,
+            Self::Unsubscribe => AUDIENCE_UNSUBSCRIBE,
         }
     }
 }

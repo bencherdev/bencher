@@ -16,6 +16,7 @@ test("auth and console pages refuse every frame, and the embed takes one", async
 		["/auth/login", 200],
 		["/auth/email", 200],
 		["/auth/authorize", 200],
+		["/auth/unsubscribe", 200],
 		["/auth/no-such-page", 404],
 		["/console", 200],
 		["/console/projects", 301],

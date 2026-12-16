@@ -1,9 +1,12 @@
+mod alert_digest;
 mod button;
 mod new_user;
 mod runner_status;
 mod server_stats;
 mod sign_in;
 
+#[cfg(feature = "plus")]
+pub use alert_digest::{AlertDigestBody, list_unsubscribe_url};
 pub use button::{Button, ButtonBody, Clipboard};
 pub use new_user::NewUserBody;
 #[cfg(feature = "plus")]
@@ -38,6 +41,8 @@ pub enum Body {
     ServerStats(ServerStatsBody),
     #[cfg(feature = "plus")]
     RunnerStatus(RunnerStatusBody),
+    #[cfg(feature = "plus")]
+    AlertDigest(AlertDigestBody),
 }
 
 impl FmtBody for Body {
@@ -50,6 +55,8 @@ impl FmtBody for Body {
             Self::ServerStats(body) => body.text(),
             #[cfg(feature = "plus")]
             Self::RunnerStatus(body) => body.text(),
+            #[cfg(feature = "plus")]
+            Self::AlertDigest(body) => body.text(),
         }
     }
 
@@ -62,6 +69,8 @@ impl FmtBody for Body {
             Self::ServerStats(body) => body.html(log),
             #[cfg(feature = "plus")]
             Self::RunnerStatus(body) => body.html(log),
+            #[cfg(feature = "plus")]
+            Self::AlertDigest(body) => body.html(log),
         }
     }
 }

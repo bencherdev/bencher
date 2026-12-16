@@ -38,6 +38,9 @@ export interface Seed {
 	api_log: string;
 	/** The API's database, where the suite sets when a session last proved its reader. */
 	db: string;
+	/** The API's token issuer and key, which sign the unsubscribe links the suite makes. */
+	token_issuer: string;
+	token_key: string;
 	now: string;
 	admin: Reader;
 	member: Reader;

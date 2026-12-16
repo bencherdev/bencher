@@ -25,7 +25,9 @@ use crate::{
     Audience, AuthOciClaims, Claims, OciAction, OciScopeClaims, PublicOciClaims, TokenError,
 };
 #[cfg(feature = "plus")]
-use crate::{GitHubGrantClaims, GitHubStateClaims, ProjectOciClaims, RunnerOciClaims};
+use crate::{
+    GitHubGrantClaims, GitHubStateClaims, ProjectOciClaims, RunnerOciClaims, UnsubscribeClaims,
+};
 
 static HEADER: LazyLock<Header> = LazyLock::new(Header::default);
 const ALGORITHM: Algorithm = Algorithm::HS256;
@@ -219,6 +221,24 @@ impl TokenKey {
         })
     }
 
+    /// A link that turns `user`'s alert digest off.
+    #[cfg(feature = "plus")]
+    pub fn new_unsubscribe(
+        &self,
+        now: DateTime,
+        ttl: u32,
+        user: UserUuid,
+    ) -> Result<Jwt, TokenError> {
+        let (iat, exp) = issued_and_expires(now, ttl);
+        self.encode_claims(&UnsubscribeClaims {
+            aud: Audience::Unsubscribe.into(),
+            exp,
+            iat,
+            iss: self.issuer.clone(),
+            sub: user,
+        })
+    }
+
     fn validate(
         &self,
         token: &Jwt,
@@ -269,6 +289,20 @@ impl TokenKey {
             Audience::GitHubGrant,
             now,
             |claims: &GitHubGrantClaims| claims.exp,
+        )
+    }
+
+    #[cfg(feature = "plus")]
+    pub fn validate_unsubscribe(
+        &self,
+        token: &Jwt,
+        now: DateTime,
+    ) -> Result<UnsubscribeClaims, TokenError> {
+        self.validate_at(
+            token,
+            Audience::Unsubscribe,
+            now,
+            |claims: &UnsubscribeClaims| claims.exp,
         )
     }
 
@@ -577,6 +611,109 @@ mod tests {
         secret_key
             .validate_github_grant(&grant_as_state, at(NOW))
             .unwrap_err();
+    }
+
+    // --- Unsubscribe tokens ---
+
+    #[cfg(feature = "plus")]
+    const UNSUBSCRIBE_TTL: u32 = 365 * 24 * 60 * 60;
+
+    // Kills a token that loses its user, or expires by the system clock.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn jwt_unsubscribe() {
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
+        let user = UserUuid::new();
+
+        let token = secret_key
+            .new_unsubscribe(at(NOW), UNSUBSCRIBE_TTL, user)
+            .unwrap();
+
+        let claims = secret_key.validate_unsubscribe(&token, at(NOW)).unwrap();
+        assert_eq!(claims.aud, Audience::Unsubscribe.to_string());
+        assert_eq!(claims.sub, user);
+    }
+
+    // Kills a token that outlives its lifetime.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn jwt_unsubscribe_expires() {
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
+        let token = secret_key
+            .new_unsubscribe(at(NOW), UNSUBSCRIBE_TTL, UserUuid::new())
+            .unwrap();
+        let expiration = NOW + i64::from(UNSUBSCRIBE_TTL);
+
+        secret_key
+            .validate_unsubscribe(&token, at(expiration))
+            .unwrap();
+        secret_key
+            .validate_unsubscribe(&token, at(expiration + 1))
+            .unwrap_err();
+    }
+
+    // A GitHub state names a user as its subject too, so this kills a token accepted without its
+    // own audience, either way.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn jwt_unsubscribe_needs_its_own_audience() {
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
+        let (state_token, _state) = github_state(&secret_key);
+        let token = secret_key
+            .new_unsubscribe(at(NOW), UNSUBSCRIBE_TTL, UserUuid::new())
+            .unwrap();
+        let mut claims = secret_key.validate_unsubscribe(&token, at(NOW)).unwrap();
+        claims.aud = Audience::GitHubState.to_string();
+        let as_state = secret_key.encode_claims(&claims).unwrap();
+
+        secret_key
+            .validate_unsubscribe(&state_token, at(NOW))
+            .unwrap_err();
+        secret_key
+            .validate_unsubscribe(&as_state, at(NOW))
+            .unwrap_err();
+        let api_key = secret_key.new_api_key(EMAIL.clone(), TTL).unwrap();
+        secret_key
+            .validate_unsubscribe(&api_key, at(NOW))
+            .unwrap_err();
+    }
+
+    // Kills a token accepted under another key's signature, or with its own signature changed.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn jwt_unsubscribe_needs_the_servers_signature() {
+        let secret_key =
+            TokenKey::new(BENCHER_DOT_DEV_ISSUER.to_owned(), &DEFAULT_SECRET_KEY).unwrap();
+        let other_key = TokenKey::new(
+            BENCHER_DOT_DEV_ISSUER.to_owned(),
+            &"ANOTHER_SERVERS_SECRET_KEY".parse().unwrap(),
+        )
+        .unwrap();
+        let user = UserUuid::new();
+        let signed_elsewhere = other_key
+            .new_unsubscribe(at(NOW), UNSUBSCRIBE_TTL, user)
+            .unwrap();
+        let token = secret_key
+            .new_unsubscribe(at(NOW), UNSUBSCRIBE_TTL, user)
+            .unwrap();
+        let (unsigned, signature) = token.as_ref().rsplit_once('.').unwrap();
+        let changed = if signature.starts_with('A') { 'B' } else { 'A' };
+        let tampered = Jwt::from_str(&format!(
+            "{unsigned}.{changed}{}",
+            signature.get(1..).unwrap()
+        ))
+        .unwrap();
+
+        secret_key
+            .validate_unsubscribe(&signed_elsewhere, at(NOW))
+            .unwrap_err();
+        secret_key
+            .validate_unsubscribe(&tampered, at(NOW))
+            .unwrap_err();
+        secret_key.validate_unsubscribe(&token, at(NOW)).unwrap();
     }
 
     // --- OCI Public tokens ---

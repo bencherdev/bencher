@@ -45,6 +45,19 @@ impl Units {
     pub fn format_number(number: f64, trim_decimal: bool) -> String {
         format_number(number, trim_decimal)
     }
+
+    /// `number` to `decimals` places, its whole part grouped by thousands. A negative number
+    /// that rounds to zero prints as zero.
+    pub fn format_decimals(number: f64, decimals: usize) -> String {
+        let formatted = format_decimals(number, decimals, false);
+        if let Some(unsigned) = formatted.strip_prefix('-')
+            && unsigned.bytes().all(|byte| matches!(byte, b'0' | b'.'))
+        {
+            unsigned.to_owned()
+        } else {
+            formatted
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -347,9 +360,18 @@ enum Position {
 }
 
 fn format_number(number: f64, trim_decimal: bool) -> String {
+    format_decimals(number, 2, trim_decimal)
+}
+
+fn format_decimals(number: f64, decimals: usize, trim_decimal: bool) -> String {
     let mut number_str = String::new();
-    let mut position = Position::Decimal;
-    for c in format!("{:.2}", number.abs()).chars().rev() {
+    // With no decimals the first character is the ones digit, as if just past the point.
+    let mut position = if decimals == 0 {
+        Position::Point
+    } else {
+        Position::Decimal
+    };
+    for c in format!("{:.decimals$}", number.abs()).chars().rev() {
         match position {
             Position::Whole(place) => {
                 if place % 3 == 0 {
@@ -381,5 +403,35 @@ fn format_number(number: f64, trim_decimal: bool) -> String {
             .collect()
     } else {
         number_str.chars().rev().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+
+    use super::Units;
+
+    // The whole part groups by thousands at any number of decimals, none included, and a
+    // negative number keeps its sign unless it rounds to zero.
+    #[test]
+    fn format_decimals_groups_the_whole_part() {
+        for (number, decimals, formatted) in [
+            (1_234_567.891, 0, "1,234,568"),
+            (999.6, 0, "1,000"),
+            (12.0, 0, "12"),
+            (1_234.5, 4, "1,234.5000"),
+            (-1_234_567.000_42, 5, "-1,234,567.00042"),
+            (0.004_2, 4, "0.0042"),
+            (-0.004_2, 3, "-0.004"),
+            (-0.004_2, 2, "0.00"),
+            (-0.4, 0, "0"),
+        ] {
+            assert_eq!(
+                Units::format_decimals(number, decimals),
+                formatted,
+                "{number} to {decimals}"
+            );
+        }
     }
 }
