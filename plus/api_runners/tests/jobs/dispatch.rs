@@ -11,8 +11,8 @@ use api_runners::{RunnerMessage, ServerMessage};
 use bencher_api_tests::{TestServer, TestServerOptions, TestUser};
 use bencher_config::spawn_job_recovery;
 use bencher_json::{
-    DateTime, JobStatus, JobUuid, JsonClaimedJob, JsonJob, MeasureUuid, ModelTest, ModelUuid,
-    PollTimeout, Priority, RunnerUuid, ThresholdUuid,
+    AlertDigest, AlertUuid, DateTime, JobStatus, JobUuid, JsonClaimedJob, JsonJob, MeasureUuid,
+    ModelTest, ModelUuid, PollTimeout, Priority, RunnerUuid, ThresholdUuid,
     project::{
         Visibility,
         report::{
@@ -31,15 +31,17 @@ use bencher_schema::{
                 results::{ReportBmfVersion, ReportResults},
                 warning::ReportWarnings,
             },
+            threshold::alert::QueryAlert,
         },
         runner::JobId,
+        user::digest::Digest,
     },
     schema,
 };
 use camino::{Utf8Path, Utf8PathBuf};
 use diesel::{
     ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
-    connection::SimpleConnection as _,
+    SelectableHelper as _, connection::SimpleConnection as _,
 };
 use futures::StreamExt as _;
 use tokio_tungstenite::tungstenite::Message;
@@ -2259,6 +2261,132 @@ async fn a_live_completion_with_an_unreadable_store_fails_the_job() {
     assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
 }
 
+// =============================================================================
+// Part-written results
+// =============================================================================
+
+/// A threshold check of a job's report, while another job on the same line is part written,
+/// reads its history without the other job's points, so the other job's failure after it leaves
+/// the check's boundaries as a first try writes them.
+///
+/// Kills: a history that reads a job's report before it is whole.
+#[tokio::test]
+async fn a_threshold_check_reads_no_part_written_job() {
+    let first = Lab::first_try("history-first", Some(Model::PERCENTAGE)).await;
+    let (lab, part_written) = Lab::stopped_mid_results("history", Some(Model::PERCENTAGE)).await;
+    assert_ne!(lab.stored(part_written), Vec::new(), "a part-written job");
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Second").await;
+
+    for value in RESTART_VALUES {
+        run_restart(&mut runner, value).await;
+    }
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job), first);
+
+    lab.fail_inserts("job_duration_by_report", true);
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, part_written), JobStatus::Failed);
+    assert_eq!(lab.stored(part_written), Vec::new(), "the failure clears");
+    assert_eq!(lab.results(job), first);
+}
+
+/// A job submitted inside its user's digest window whose results are processed after that window
+/// closed has its alerts in the next digest, once.
+///
+/// Kills: a job's alerts dated at its submit, which falls in a window already sent.
+#[tokio::test]
+async fn a_job_processed_after_the_window_reaches_the_next_digest() {
+    let lab = Lab::new("digest-late").await;
+    let job = lab.restart_job(Some(Model::PERCENTAGE));
+    lab.digest_daily();
+    lab.submit_at(job, DIGEST_SUBMIT);
+    let mut runner = lab.runner("Runner").await;
+
+    // The send that closes the window the submit falls in, before the job runs.
+    lab.digest(DIGEST_SENDS[0]);
+    for value in RESTART_VALUES {
+        run_restart(&mut runner, value).await;
+    }
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    let alerts = lab.alerts(job);
+    assert_ne!(alerts, Vec::new(), "the threshold alerts");
+    assert_eq!(lab.digest(DIGEST_SENDS[1]), alerts);
+    assert_eq!(lab.digest(DIGEST_SENDS[2]), Vec::new(), "once");
+    let mut conn = lab.server.db_conn();
+    for alert in alerts {
+        let json = schema::alert::table
+            .filter(schema::alert::uuid.eq(alert))
+            .select(QueryAlert::as_select())
+            .first::<QueryAlert>(&mut conn)
+            .expect("Failed to get the alert")
+            .into_json(&mut conn)
+            .expect("Failed to get the alert's JSON");
+        assert_eq!(json.created, DateTime::TEST, "raised when processed");
+    }
+}
+
+/// The time a job's alerts take commits in the transaction that makes its report whole: when
+/// the alerts cannot take it, the report is not whole.
+///
+/// Kills: the alerts dated in a transaction of their own after the report is whole, which a stop
+/// between the two leaves dated at the submit, in a window already sent.
+#[tokio::test]
+async fn a_jobs_alerts_take_their_time_with_the_whole_marker() {
+    let lab = Lab::new("digest-marker").await;
+    let job = lab.restart_job(Some(Model::PERCENTAGE));
+    let mut runner = lab.runner("Runner").await;
+
+    lab.fail_alert_dates(true);
+    for value in RESTART_VALUES {
+        run_restart(&mut runner, value).await;
+    }
+    lab.fail_alert_dates(false);
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    assert_eq!(lab.job_duration(job), None);
+}
+
+/// A server that stops while a job's results are part written sends none of their alerts, and the
+/// next start, which writes them again, sends each once. A server that stops once the report is
+/// whole sends each once too, and its next start writes nothing again.
+///
+/// Kills: a digest that reads the alerts of a part-written report, and a reprocess whose alerts
+/// a digest never sends.
+#[tokio::test]
+async fn a_restart_sends_each_alert_of_a_job_at_most_once() {
+    for (label, mid_results) in [("digest-mid", true), ("digest-whole", false)] {
+        let lab = Lab::new(label).await;
+        let job = lab.restart_job(Some(Model::PERCENTAGE));
+        lab.digest_daily();
+        lab.submit_at(job, DIGEST_SUBMIT);
+        if mid_results {
+            lab.stop_mid_results(job).await;
+        } else {
+            let mut runner = lab.runner("Runner").await;
+            lab.run_until_stopped(&mut runner, Stop::AfterProcessing)
+                .await;
+        }
+        assert_ne!(
+            lab.alerts(job),
+            Vec::new(),
+            "{label}: alerts before the stop"
+        );
+
+        let mut sent = lab.digest(DIGEST_SENDS[0]);
+        let lab = lab.reboot().await;
+        assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+        for now in &DIGEST_SENDS[1..] {
+            sent.extend(lab.digest(*now));
+        }
+
+        sent.sort();
+        assert_eq!(sent, lab.alerts(job), "{label}: each alert once");
+    }
+}
+
 /// A stored file's mode, and its directory's: the file cannot be read.
 const NO_ACCESS: (u32, u32) = (0o000, 0o755);
 
@@ -2361,6 +2489,17 @@ struct StoredResults {
 // =============================================================================
 // Harness
 // =============================================================================
+
+/// The UTC hour of the lab admin's daily digest.
+const DIGEST_HOUR: u8 = 6;
+
+/// When a digest test submits its job, inside the window the first send covers. The lab's clock
+/// reads 06:23 UTC, past that window's end, 05:00.
+const DIGEST_SUBMIT: i64 = -3 * 3600;
+
+/// When a digest test sends, as seconds from the lab's clock: that day's send at 06:00 UTC, and the
+/// next 2 days'.
+const DIGEST_SENDS: [i64; 3] = [0, 86_400, 2 * 86_400];
 
 /// The server's heartbeat timeout, plus a margin.
 const HEARTBEAT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(7);
@@ -2670,6 +2809,69 @@ impl Lab {
             spec_id,
             report_id,
         }
+    }
+
+    /// Send the lab admin a daily digest at [`DIGEST_HOUR`] UTC, last sent through the window
+    /// before the one that holds the lab's clock.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn digest_daily(&self) {
+        let through = DateTime::try_from(DateTime::TEST.timestamp() - 86_400 - 3600 - 23 * 60)
+            .expect("Invalid timestamp");
+        diesel::update(schema::user::table.filter(schema::user::uuid.eq(self.admin.uuid)))
+            .set((
+                schema::user::time_zone.eq("UTC".parse::<bencher_json::TimeZone>().expect("UTC")),
+                schema::user::digest.eq(AlertDigest::Daily),
+                schema::user::digest_hour
+                    .eq(bencher_json::Hour::try_from(DIGEST_HOUR).expect("Invalid hour")),
+                schema::user::digest_through.eq(through),
+            ))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to set the admin's digest");
+    }
+
+    /// Date the job's report `offset` seconds from the lab's clock, as a submit then dates it.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn submit_at(&self, job: JobUuid, offset: i64) {
+        let created = DateTime::try_from(self.time.load(Ordering::Relaxed) + offset)
+            .expect("Invalid timestamp");
+        diesel::update(schema::report::table.filter(schema::report::id.eq(self.job_report(job))))
+            .set(schema::report::created.eq(created))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to date the job's report");
+    }
+
+    /// Send the digests due `offset` seconds from the lab's clock, and return the alerts the
+    /// admin's lists, in order.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn digest(&self, offset: i64) -> Vec<AlertUuid> {
+        let now = DateTime::try_from(self.time.load(Ordering::Relaxed) + offset)
+            .expect("Invalid timestamp");
+        let mut conn = self.server.db_conn();
+        let mut sent = Vec::new();
+        for digest in Digest::select(&mut conn, now).expect("Failed to select the digests") {
+            if digest.user.uuid == self.admin.uuid {
+                sent.extend(
+                    digest
+                        .projects
+                        .iter()
+                        .flat_map(|project| project.alerts.iter().map(|alert| alert.uuid)),
+                );
+            }
+            digest.mark(&mut conn).expect("Failed to mark the digest");
+        }
+        sent.sort();
+        sent
+    }
+
+    /// The job's report's alerts, in order.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn alerts(&self, job: JobUuid) -> Vec<AlertUuid> {
+        schema::alert::table
+            .filter(schema::alert::report_id.eq(self.job_report(job)))
+            .select(schema::alert::uuid)
+            .order(schema::alert::uuid)
+            .load(&mut self.server.db_conn())
+            .expect("Failed to load the job's alerts")
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
@@ -3090,6 +3292,20 @@ impl Lab {
             )
         } else {
             format!("DROP TRIGGER fail_{table}")
+        };
+        diesel::sql_query(sql)
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to toggle the trigger");
+    }
+
+    /// Make every change to an alert's time fail, or stop that.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn fail_alert_dates(&self, fail: bool) {
+        let sql = if fail {
+            "CREATE TRIGGER fail_alert_dates BEFORE UPDATE OF created ON alert
+                BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
+        } else {
+            "DROP TRIGGER fail_alert_dates"
         };
         diesel::sql_query(sql)
             .execute(&mut self.server.db_conn())

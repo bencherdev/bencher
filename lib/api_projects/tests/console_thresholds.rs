@@ -96,9 +96,9 @@ async fn console_thresholds_list_each_threshold_with_its_dimensions_and_model() 
     );
 }
 
-// GET /v0/console/projects/{project}/thresholds - the window counts the alerts whose report was
-// created inside it, inclusive at both ends and not by the report's start or end time, whatever
-// their status, while the active count ignores the window
+// GET /v0/console/projects/{project}/thresholds - the window counts the alerts raised inside it,
+// inclusive at both ends and not by their report's start or end time, whatever their status, while
+// the active count ignores the window
 #[tokio::test]
 async fn console_thresholds_count_the_alerts_raised_inside_the_window() {
     let server = TestServer::new().await;
@@ -120,6 +120,51 @@ async fn console_thresholds_count_the_alerts_raised_inside_the_window() {
                 (f.cycles.uuid.to_string(), cycles, 1),
                 (f.reset.uuid.to_string(), reset, 0),
             ],
+            "{query}"
+        );
+    }
+}
+
+// GET /v0/console/projects/{project}/thresholds - a job's alert takes the time its results became
+// whole, after its report was submitted, and the list counts it by that time, as the threshold's
+// alerts list it
+#[tokio::test]
+async fn console_thresholds_count_a_jobs_alert_as_its_alerts_list_it() {
+    let server = TestServer::new().await;
+    let f = seed_project(&server, "thraised").await;
+    // `reset`'s report was submitted at 5,000, and its alert raised at 5,060.
+    diesel::update(schema::alert::table.filter(schema::alert::threshold_id.eq(f.reset.id)))
+        .set(schema::alert::created.eq(seconds(5060)))
+        .execute(&mut server.db_conn())
+        .expect("Failed to date the job's alert");
+
+    for (start, end, raised) in [
+        (Some(5001), None, 1),
+        (None, Some(5059), 0),
+        (Some(4000), Some(5000), 0),
+        (Some(5060), None, 1),
+        (Some(5061), None, 0),
+    ] {
+        let query = window(start, end);
+        let (status, body) = get(&server, &f.user.token, &f.slug, &query).await;
+        assert_eq!(status, StatusCode::OK, "{query}");
+        let listed = counts(&body)
+            .into_iter()
+            .find(|(uuid, ..)| *uuid == f.reset.uuid.to_string())
+            .map(|(_, raised, _)| raised);
+        let (status, alerts) = request(
+            &server,
+            Some(&f.user.token),
+            &format!(
+                "/v0/console/projects/{}/alerts{query}&thresholds={}&status=all",
+                f.slug, f.reset.uuid
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{query}");
+        assert_eq!(
+            (listed, alerts["total"].as_u64()),
+            (Some(raised), Some(raised)),
             "{query}"
         );
     }

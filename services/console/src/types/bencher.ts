@@ -1237,7 +1237,10 @@ export interface JsonConsoleAlertDetail {
 	uuid: Uuid;
 	limit: BoundaryLimit;
 	status: AlertStatus;
-	/** When the alert was raised: when its report was created. */
+	/**
+	 * When the alert was raised: when its report was created, or for a job's report, when the
+	 * job's results were complete.
+	 */
 	created: DateTimeMillis;
 	/** When the alert last changed status, or was raised. */
 	modified: DateTimeMillis;

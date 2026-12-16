@@ -11,6 +11,7 @@
 - The pull request comment draws each result's change as a bar against the Threshold's limit, with the result, the bar, and the change in aligned columns
 - A Project's registry can hold many repositories, named `<project>/<name>`, such as `registry.bencher.dev/my-project/client:v1`, each with its own tags; `<project>` stays the Project's own repository, and `bencher run --image` takes either form; the OpenAPI spec no longer lists the registry's routes, whose contract is the OCI distribution spec
 - Server admins can search users by email, in full or in part, on the Console's Users page and with `GET /v0/users?search=`
+- A long Bare Metal Job's alerts now reach the daily digest, each dated when the Job's results are processed, and no threshold reads a Bare Metal Job's results until they are complete
 
 ## `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back
