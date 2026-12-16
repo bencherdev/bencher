@@ -697,6 +697,8 @@ pub struct JsonConsoleChangepointsQueryParams {
     pub testbed: Option<TestbedUuid>,
     /// The measure the changepoints are on.
     pub measure: Option<MeasureUuid>,
+    /// The version the changepoints are at.
+    pub version: Option<VersionUuid>,
     /// The number of changepoints to skip before the page, for a list whose changepoints leave
     /// it as their status changes.
     pub offset: Option<u32>,
@@ -719,6 +721,9 @@ pub struct JsonConsoleChangepoints {
     /// When the API read the changepoints. Dismiss all takes it as the end of its window, so
     /// it changes no changepoint confirmed or changed after the list was read.
     pub read_time: DateTimeMillis,
+    /// The version the list is filtered to, when the filter names one of the project's versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<JsonVersion>,
     pub changepoints: Vec<JsonConsoleChangepoint>,
 }
 
@@ -800,6 +805,9 @@ pub struct JsonChangepointsFilter {
     /// The measure the changepoints are on.
     #[serde(default)]
     pub measure: Option<MeasureUuid>,
+    /// The version the changepoints are at.
+    #[serde(default)]
+    pub version: Option<VersionUuid>,
     /// The latest time a changepoint was confirmed or last changed status, in milliseconds.
     /// Times are kept to the second, so a changepoint of a second that ends after this time is
     /// left out.

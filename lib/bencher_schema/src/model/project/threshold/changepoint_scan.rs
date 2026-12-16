@@ -1474,6 +1474,22 @@ pub(crate) mod tests {
         assert_eq!(line.rows(), [(20, Withdrawn, 5), (20, Candidate, 1)]);
     }
 
+    /// A step confirmed at version 20 that moves to version 21 and returns before the candidate
+    /// there is confirmed, so a changepoint confirmed again at version 20 supersedes the one
+    /// withdrawn there.
+    pub(crate) fn confirmed_again() -> Line {
+        let mut line = confirmed_step();
+        let step = line.versions[20];
+        line.report(step, &[99.9, 100.1]);
+        assert!(line.scan());
+        line.report(step, &[110.1, 109.9]);
+        assert!(line.scan());
+        line.scans_at(110.0, 4);
+        assert_eq!(line.rows(), [(20, Withdrawn, 5), (20, Active, 5)]);
+        assert_eq!(line.links(), [None, Some(0)]);
+        line
+    }
+
     // Kills a confirmation of a moved step that does not name the withdrawn changepoint, whether the
     // withdrawal came at the candidate's first scan or in the same reconcile as the confirmation.
     #[test]

@@ -2,6 +2,8 @@ El resumen de alertas es un correo diario que lista tus nuevas [Alertas][alert]
 de cada Proyecto en cada Organización de la que eres miembro.
 Te informa de las Alertas que nadie estaba vigilando,
 como una Alerta en tu Branch base después de un merge.
+Con Bencher Plus, también lista tus nuevos [changepoints][changepoints],
+los saltos que la detección de changepoints encuentra a posteriori.
 
 ## Qué lista
 
@@ -18,17 +20,50 @@ También cuenta las Alertas de días anteriores que siguen activas.
 Una Alerta es nueva cuando se creó desde tu último resumen de alertas y sigue activa.
 Una Alerta en un Branch, Testbed o Measure archivado queda fuera, como en la Consola.
 
+## Changepoints
+
+Con Bencher Plus, a las Alertas de un Proyecto les sigue una sección Changepoints.
+Lista los changepoints nuevos del Proyecto, agrupados por versión:
+los changepoints de una versión son un elemento.
+Cada elemento muestra:
+
+- El número de la versión y su hash corto.
+- Cuántas Líneas dieron un salto en esa versión, hacia arriba o hacia abajo, y sus Measures.
+- La edad del salto: cuánto hace que un Informe midió esa versión por primera vez.
+  Un changepoint se confirma a posteriori, así que un salto puede tener días o semanas.
+- Los 3 cambios más grandes, cada uno con su Línea,
+  sus medias antes y después en las unidades de la Measure
+  y su cambio en porcentaje.
+- Un enlace a la pestaña Changepoints del Proyecto en la Consola, filtrada a esa versión.
+
+Cada Proyecto lista como máximo 8 versiones,
+la peor primero según el cambio más grande en cada versión, y después según más Líneas.
+Si un Proyecto tiene más, el resumen de alertas cuenta el resto y enlaza a la pestaña Changepoints de ese Proyecto.
+
+Un changepoint es nuevo cuando se confirmó desde tu último resumen de alertas y sigue activo.
+Un salto que se mueve aparece en su nueva versión, marcado con la versión desde la que se movió,
+y un salto que vuelve a su versión se marca como confirmado de nuevo.
+Cuando se define por primera vez un modelo de changepoint en una Línea con historial,
+sus escaneos confirman los saltos pasados de la Línea, así que tu próximo resumen de alertas los incluye.
+Un changepoint en un Branch, Testbed o Measure archivado queda fuera, como en la Consola.
+Para saber cómo se encuentran los changepoints, consulta [Detección de changepoints][changepoints].
+
 ## Quién lo recibe
 
 Cada miembro de una Organización recibe el resumen de alertas de los Proyectos de esa Organización.
-Recibes un correo al día para todas tus Organizaciones y Proyectos,
-y en un día sin Alertas nuevas, no recibes ningún correo.
+Recibes un correo al día para todas tus Organizaciones y Proyectos.
+Un día con una Alerta nueva o un changepoint nuevo envía un correo,
+y en un día sin ninguno de los dos, no recibes ningún correo.
+
+El asunto cuenta los dos tipos, por ejemplo `3 new alerts and 2 changepoints in Bencher`.
+En un día con un solo tipo, cuenta solo ese tipo,
+por ejemplo `2 changepoints in Bencher` en un día con changepoints y sin Alertas nuevas.
 
 ## Cuándo se envía
 
 El resumen de alertas se envía una vez al día a la hora que elijas, en tu zona horaria.
-Lista las Alertas nuevas hasta una hora antes del envío,
-así que una Alerta de esa última hora aparece en el resumen de alertas del día siguiente.
+Lista las Alertas y los changepoints nuevos hasta una hora antes del envío,
+así que uno de esa última hora aparece en el resumen de alertas del día siguiente.
 
 Cuando te registras en la Consola,
 tu zona horaria es la de tu navegador y tu hora del resumen es la hora en que te registraste.
@@ -53,4 +88,5 @@ Cuando vuelves a activar tu resumen de alertas, empieza desde ese momento.
 > 🐰 Bencher Self-Hosted envía el resumen de alertas solo cuando el servidor tiene [SMTP][smtp] configurado.
 
 [alert]: /es/docs/explanation/thresholds/
+[changepoints]: /es/docs/explanation/changepoints/
 [smtp]: /es/docs/reference/server-config/#smtp

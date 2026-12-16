@@ -5,6 +5,7 @@ use std::{collections::HashSet, time::Duration};
 use bencher_endpoint::{CorsResponse, Endpoint, Get, Patch, ResponseOk};
 use bencher_json::{
     BranchUuid, ChangepointUuid, DateTime, MeasureUuid, ProjectResourceId, SpecUuid, TestbedUuid,
+    VersionUuid,
     project::{
         changepoint::ChangepointStatus,
         console::{
@@ -24,9 +25,10 @@ use bencher_schema::{
     model::{
         project::{
             QueryProject,
+            branch::version::QueryVersion,
             threshold::{
                 alert::archived_filter,
-                changepoint::{ChangepointId, ChangepointState, QueryChangepoint},
+                changepoint::{CONFIRMED, ChangepointId, ChangepointState, QueryChangepoint},
             },
         },
         spec::SpecId,
@@ -121,11 +123,6 @@ pub async fn proj_console_changepoints_get(
     Ok(Get::auth_response_ok(json))
 }
 
-/// When a changepoint was confirmed: when its last scan ran, which is the one that confirmed
-/// it, and so its creation for one with no scan.
-const CONFIRMED: &str = "COALESCE((SELECT MAX(changepoint_scan.created) FROM changepoint_scan \
-     WHERE changepoint_scan.changepoint_id = changepoint.id), changepoint.created)";
-
 /// How far a changepoint's page draws its line either side of its version.
 const AROUND_VERSION: Duration = Duration::from_hours(28 * 24);
 
@@ -155,6 +152,7 @@ fn list(
         branch,
         testbed,
         measure,
+        version,
         offset,
         per_page,
     } = query_params;
@@ -168,6 +166,7 @@ fn list(
         branch,
         testbed,
         measure,
+        version,
     };
 
     let mut count = |state: ChangepointState| {
@@ -212,6 +211,19 @@ fn list(
             .load::<(QueryChangepoint, DateTime)>(conn)
             .map_err(resource_not_found_err!(Changepoint, project))?
     };
+    let filtered_version = version
+        .map(|uuid| {
+            schema::version::table
+                .filter(schema::version::uuid.eq(uuid))
+                .filter(schema::version::project_id.eq(project.id))
+                .select(QueryVersion::as_select())
+                .first(conn)
+                .optional()
+        })
+        .transpose()
+        .map_err(resource_not_found_err!(Version, project))?
+        .flatten()
+        .map(QueryVersion::into_json);
     let changepoints = rows
         .into_iter()
         .map(|(changepoint, confirmed)| {
@@ -226,16 +238,18 @@ fn list(
         total,
         counts: json_counts,
         read_time: read_time.into(),
+        version: filtered_version,
         changepoints,
     })
 }
 
-/// The branch, testbed, and measure a list is filtered by.
+/// The branch, testbed, measure, and version a list is filtered by.
 #[derive(Default)]
 struct Filter {
     branch: Option<BranchUuid>,
     testbed: Option<TestbedUuid>,
     measure: Option<MeasureUuid>,
+    version: Option<VersionUuid>,
 }
 
 impl Filter {
@@ -278,6 +292,9 @@ impl Filter {
         }
         if let Some(measure) = self.measure {
             query = query.filter(schema::measure::uuid.eq(measure));
+        }
+        if let Some(version) = self.version {
+            query = query.filter(schema::changepoint::version_id.eq_any(version_ids(version)));
         }
         query
     }
@@ -385,6 +402,7 @@ fn matching(filter: &JsonChangepointsFilter) -> Selection {
         branch,
         testbed,
         measure,
+        version,
         end_time,
     } = filter;
     let mut heads = schema::head::table
@@ -415,6 +433,10 @@ fn matching(filter: &JsonChangepointsFilter) -> Selection {
             .and(schema::changepoint::testbed_id.eq_any(testbeds))
             .and(schema::changepoint::measure_id.eq_any(measures)),
     );
+    if let Some(version) = version {
+        selection =
+            Box::new(selection.and(schema::changepoint::version_id.eq_any(version_ids(version))));
+    }
     if let Some(status) = status {
         selection = Box::new(selection.and(
             schema::changepoint::status.eq(ChangepointState::from(ChangepointStatus::from(status))),
@@ -426,6 +448,21 @@ fn matching(filter: &JsonChangepointsFilter) -> Selection {
     }
     selection
 }
+
+/// The version with this UUID, as a subquery of at most one id.
+fn version_ids(version: VersionUuid) -> VersionIds {
+    schema::version::table
+        .filter(schema::version::uuid.eq(version))
+        .select(schema::version::id)
+}
+
+type VersionIds = diesel::dsl::Select<
+    diesel::dsl::Filter<
+        schema::version::table,
+        diesel::dsl::Eq<schema::version::uuid, VersionUuid>,
+    >,
+    schema::version::id,
+>;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ProjConsoleChangepointParams {

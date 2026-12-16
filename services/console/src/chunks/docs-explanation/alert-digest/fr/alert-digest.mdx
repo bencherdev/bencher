@@ -2,6 +2,8 @@ Le résumé des alertes est un e-mail quotidien qui liste vos nouvelles [Alertes
 de chaque Projet dans chaque Organisation dont vous êtes membre.
 Il vous informe des Alertes que personne ne surveillait,
 comme une Alerte sur votre Branch de base après un merge.
+Avec Bencher Plus, il liste aussi vos nouveaux [changepoints][changepoints],
+les sauts que la détection de changepoints trouve après coup.
 
 ## Ce qu'il liste
 
@@ -18,17 +20,50 @@ Il compte aussi les Alertes des jours précédents qui sont encore actives.
 Une Alerte est nouvelle quand elle a été créée depuis votre dernier résumé des alertes et qu'elle est encore active.
 Une Alerte sur une Branch, un Testbed ou une Measure archivés est omise, comme dans la Console.
 
+## Changepoints
+
+Avec Bencher Plus, les Alertes d'un Projet sont suivies d'une section Changepoints.
+Elle liste les nouveaux changepoints du Projet, regroupés par version :
+les changepoints d'une version forment un élément.
+Chaque élément montre :
+
+- Le numéro de la version et son hash court.
+- Combien de Lignes ont fait un saut à cette version, vers le haut ou vers le bas, et leurs Measures.
+- L'âge du saut : depuis combien de temps un Rapport a mesuré cette version pour la première fois.
+  Un changepoint est confirmé après coup, donc un saut peut dater de plusieurs jours ou semaines.
+- Les 3 plus grands changements, chacun avec sa Ligne,
+  ses moyennes avant et après dans les unités de la Measure,
+  et son changement en pourcentage.
+- Un lien vers l'onglet Changepoints du Projet dans la Console, filtré sur cette version.
+
+Chaque Projet liste au plus 8 versions,
+la pire d'abord selon le plus grand changement à chaque version, puis selon le plus de Lignes.
+Si un Projet en a plus, le résumé des alertes compte le reste et renvoie à l'onglet Changepoints de ce Projet.
+
+Un changepoint est nouveau quand il a été confirmé depuis votre dernier résumé des alertes et qu'il est encore actif.
+Un saut qui se déplace figure à sa nouvelle version, marqué avec la version d'où il s'est déplacé,
+et un saut qui revient à sa version est marqué comme confirmé de nouveau.
+Quand un modèle de changepoint est défini pour la première fois sur une Ligne avec un historique,
+ses analyses confirment les sauts passés de la Ligne, donc votre prochain résumé des alertes les liste.
+Un changepoint sur une Branch, un Testbed ou une Measure archivés est omis, comme dans la Console.
+Pour savoir comment les changepoints sont trouvés, voir [Détection de changepoints][changepoints].
+
 ## Qui le reçoit
 
 Chaque membre d'une Organisation reçoit le résumé des alertes pour les Projets de cette Organisation.
-Vous recevez un e-mail par jour pour toutes vos Organisations et tous vos Projets,
-et un jour sans nouvelle Alerte, vous ne recevez aucun e-mail.
+Vous recevez un e-mail par jour pour toutes vos Organisations et tous vos Projets.
+Un jour avec une nouvelle Alerte ou un nouveau changepoint envoie un e-mail,
+et un jour sans l'un ni l'autre, vous ne recevez aucun e-mail.
+
+L'objet compte les deux types, par exemple `3 new alerts and 2 changepoints in Bencher`.
+Un jour avec un seul type, il ne compte que ce type,
+par exemple `2 changepoints in Bencher` un jour avec des changepoints et sans nouvelle Alerte.
 
 ## Quand il est envoyé
 
 Le résumé des alertes est envoyé une fois par jour à l'heure que vous choisissez, dans votre fuseau horaire.
-Il liste les nouvelles Alertes jusqu'à une heure avant l'envoi,
-donc une Alerte de cette dernière heure figure dans le résumé des alertes du lendemain.
+Il liste les nouvelles Alertes et les nouveaux changepoints jusqu'à une heure avant l'envoi,
+donc un élément de cette dernière heure figure dans le résumé des alertes du lendemain.
 
 Quand vous vous inscrivez dans la Console,
 votre fuseau horaire est celui de votre navigateur et votre heure du résumé est l'heure de votre inscription.
@@ -53,4 +88,5 @@ Quand vous réactivez votre résumé des alertes, il reprend à partir de ce mom
 > 🐰 Bencher Self-Hosted envoie le résumé des alertes seulement quand le serveur a [SMTP][smtp] configuré.
 
 [alert]: /fr/docs/explanation/thresholds/
+[changepoints]: /fr/docs/explanation/changepoints/
 [smtp]: /fr/docs/reference/server-config/#smtp

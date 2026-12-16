@@ -1,4 +1,7 @@
+import Chip from "@bencherdev/ui/Chip";
+import Icon from "@bencherdev/ui/Icon";
 import Segmented from "@bencherdev/ui/Segmented";
+import { Show } from "solid-js";
 import DimensionFilters, {
 	type FilterNames,
 } from "../reports/DimensionFilters";
@@ -16,10 +19,12 @@ const STATUSES: { value: ChangepointsStatus; label: string }[] = [
 	{ value: "withdrawn", label: "Withdrawn" },
 ];
 
-/** The status and the filters of the Changepoints list. */
+/** The status and the filters of the Changepoints list, and the version a link may narrow it to. */
 const Controls = (props: {
 	search: ChangepointsSearch;
 	names: FilterNames;
+	/** The version the link names, as the API read it; undefined until it answers. */
+	version: string | undefined;
 	onSearch: (search: ChangepointsSearch) => void;
 }) => (
 	<div class="toolbar al-controls">
@@ -43,6 +48,24 @@ const Controls = (props: {
 				clearable={filterCount(props.search) > 0}
 				onClear={() => props.onSearch({ status: props.search.status })}
 			/>
+			<Show when={props.search.version}>
+				<Chip
+					label="version"
+					on
+					aria-label={`Remove the version filter ${props.version ?? ""}`.trim()}
+					onClick={(event) => {
+						// The focus moves to the first filter first, so it never falls with the chip.
+						event.currentTarget.parentElement
+							?.querySelector<HTMLElement>(".ui-chip")
+							?.focus();
+						const next = { ...props.search };
+						delete next.version;
+						props.onSearch(next);
+					}}
+				>
+					{props.version ?? "…"} <Icon name="close" />
+				</Chip>
+			</Show>
 		</span>
 	</div>
 );

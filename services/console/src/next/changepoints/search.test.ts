@@ -4,10 +4,12 @@ import {
 	decodeSearch,
 	dismissAllFilter,
 	encodeSearch,
+	filterCount,
 } from "./search";
 
 const BRANCH = "00000000-0000-4000-8000-000000000001";
 const MEASURE = "00000000-0000-4000-8000-000000000002";
+const VERSION = "00000000-0000-4000-8000-000000000003";
 
 describe("the Changepoints list's link", () => {
 	// Kills a status a hand edit makes up read as a filter, a status left out
@@ -77,6 +79,37 @@ test("Dismiss all changes the active changepoints under the filters, up to when 
 		status: "active",
 		branch: BRANCH,
 		measure: MEASURE,
+		end_time: 1_700_000_000_000,
+	});
+});
+
+// Kills a version the link carries that the list does not read, write, send,
+// or count as a filter, or that Dismiss all reaches past.
+test("a version in the link narrows the list, its batches, and Dismiss all", () => {
+	const search = decodeSearch(
+		new URLSearchParams({ version: VERSION, branch: BRANCH }),
+	);
+	expect(search).toEqual({
+		status: "active",
+		branch: BRANCH,
+		version: VERSION,
+	});
+	expect(decodeSearch(new URLSearchParams({ version: "v12" }))).toEqual({
+		status: "active",
+	});
+	expect(decodeSearch(new URLSearchParams(encodeSearch(search)))).toEqual(
+		search,
+	);
+	expect(filterCount({ status: "active", version: VERSION })).toBe(1);
+	expect(
+		new URLSearchParams(
+			changepointsParams(search, { offset: 0, perPage: 8 }),
+		).get("version"),
+	).toBe(VERSION);
+	expect(dismissAllFilter(search, 1_700_000_000_000)).toEqual({
+		status: "active",
+		branch: BRANCH,
+		version: VERSION,
 		end_time: 1_700_000_000_000,
 	});
 });

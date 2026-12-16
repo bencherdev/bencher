@@ -34,6 +34,11 @@ use crate::{
 crate::macros::typed_id::typed_id!(ChangepointId);
 crate::macros::typed_id::typed_id!(ChangepointScanId);
 
+/// When a changepoint was confirmed, in SQL: when its last scan ran, which is the one that
+/// confirmed it, and so its creation for one with no scan.
+pub const CONFIRMED: &str = "COALESCE((SELECT MAX(changepoint_scan.created) FROM changepoint_scan \
+     WHERE changepoint_scan.changepoint_id = changepoint.id), changepoint.created)";
+
 #[derive(Debug, Clone, diesel::Queryable, diesel::Selectable)]
 #[diesel(table_name = changepoint_table)]
 pub struct QueryChangepoint {
