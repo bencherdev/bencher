@@ -1,4 +1,4 @@
-## Pending `v0.6.20`
+## `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back
 - Add `max_upload_memory` to the registry server config, the memory for upload part buffers that all requests share (default 512 MiB), and the S3 `chunk_size` is now the upload part size (default 16 MiB)
 - Fix a registry push failing with 403 when the image shares a layer with an image in another Project
