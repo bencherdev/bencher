@@ -1,3 +1,4 @@
+import type { MeasureBetter } from "../../types/bencher";
 import { familyOf, symbolOf } from "./units";
 
 /** The side or sides of a line that its threshold guards. */
@@ -163,18 +164,23 @@ const changeRatio = (value: number, baseline: number) =>
 // A change under one percent names no direction.
 const NOISE = 0.01;
 
-/** The change from `baseline` to `value`, and whether the side `guard` watches makes it worse. */
+/** The change from `baseline` to `value`, and whether it is worse: toward the direction that is worse when the measure says which is `better`, else toward the side `guard` watches. */
 export const changeOf = (
 	value: number,
 	baseline: number,
 	guard: Guard,
+	better?: MeasureBetter,
 ): Delta => {
 	const text = formatChange(value, baseline);
 	const delta = value === baseline ? 0 : changeRatio(value, baseline);
 	if (!(Math.abs(delta) >= NOISE)) {
 		return { text, arrow: null, tone: null };
 	}
-	const worse = guard === "both" || (guard === "upper" ? delta > 0 : delta < 0);
+	const worse = better
+		? better === ("lower" as MeasureBetter)
+			? delta > 0
+			: delta < 0
+		: guard === "both" || (guard === "upper" ? delta > 0 : delta < 0);
 	return {
 		text,
 		arrow: delta > 0 ? "↑" : "↓",

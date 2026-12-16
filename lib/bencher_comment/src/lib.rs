@@ -4,8 +4,8 @@ use std::{collections::HashSet, fmt, ops::BitOr, time::Duration};
 
 use bencher_json::{
     AlertUuid, BenchmarkSlug, BmfVersion, BranchSlug, JsonAlert, JsonBenchmark, JsonMeasure,
-    JsonPerfQuery, JsonReport, MeasureSlug, MetricName, ModelTest, ParameterSet, ProjectSlug,
-    ReportUuid, ResourceName, TestbedSlug, ThresholdUuid, Units,
+    JsonPerfQuery, JsonReport, MeasureBetter, MeasureSlug, MetricName, ModelTest, ParameterSet,
+    ProjectSlug, ReportUuid, ResourceName, TestbedSlug, ThresholdUuid, Units,
     project::{
         GitHubLinkStatus,
         alert::AlertStatus,
@@ -30,7 +30,7 @@ use bar::{BAR_HEIGHT, BAR_WIDTH};
 use column::{ColumnGroup, DefaultMetrics};
 use group::escape;
 
-pub use bar::{BAR_VERSION, Bar};
+pub use bar::{BAR_VERSION, Bar, better_from_key};
 pub use check::SectionCheck;
 pub use check_run::{
     BENCHER_REPORT, IN_PROGRESS_SUMMARY, MAX_LENGTH, branded_summary, check_run_id, check_run_name,
@@ -688,7 +688,13 @@ impl ReportComment {
         self.html_iteration_table_view_cell(html, result, report_measure, check, alert, named);
         result_cell(html, value, factor, &units_symbol, alert.is_some());
         if group.limits.baseline {
-            self.html_change_cell(html, value, boundary, alert.is_some());
+            self.html_change_cell(
+                html,
+                value,
+                boundary,
+                alert.is_some(),
+                report_measure.measure.better,
+            );
             delta_cell(
                 html,
                 value,
@@ -720,14 +726,16 @@ impl ReportComment {
         }
     }
 
-    /// The change drawn as a bar against the limits, with the change and the limits in its
-    /// alt text for a reader who sees no image.
+    /// The change drawn as a bar against the limits, with the change, whether it is better or
+    /// worse for a measure that says which direction is better, and the limits in its alt text
+    /// for a reader who sees no image.
     fn html_change_cell(
         &self,
         html: &mut String,
         value: OrderedFloat<f64>,
         boundary: Option<JsonBoundary>,
         alert: bool,
+        better: Option<MeasureBetter>,
     ) {
         let Some(JsonBoundary {
             baseline: Some(baseline),
@@ -742,6 +750,7 @@ impl ReportComment {
             html.push_str(EMPTY_CELL);
             return;
         };
+        let bar = bar.toward(better);
         let limits = [("lower", lower_limit), ("upper", upper_limit)]
             .into_iter()
             .filter_map(|(side, limit)| {
@@ -758,10 +767,14 @@ impl ReportComment {
         } else {
             limits.join(", ")
         };
+        let change = percent_difference(value, baseline);
+        let side = better
+            .and_then(|better| better_or_worse(change, better))
+            .map_or_else(String::new, |side| format!(" {side}"));
         html.push_str(&format!(
-            r#"<td><img src="{url}" width="{BAR_WIDTH}" height="{BAR_HEIGHT}" alt="Δ {change}, {limits}" /></td>"#,
+            r#"<td><img src="{url}" width="{BAR_WIDTH}" height="{BAR_HEIGHT}" alt="Δ {change}{side}, {limits}" /></td>"#,
             url = bar.url(&self.api_url),
-            change = signed_percent(percent_difference(value, baseline)),
+            change = signed_percent(change),
         ));
     }
 
@@ -1478,6 +1491,20 @@ fn with_units(value: OrderedFloat<f64>, units_symbol: &str) -> String {
     }
 }
 
+/// Whether a change is `better` or `worse` toward the direction that is better, or `None` for a
+/// change that shows as zero.
+fn better_or_worse(change: OrderedFloat<f64>, better: MeasureBetter) -> Option<&'static str> {
+    let shown = (change.0 * 100.0).round();
+    if shown == 0.0 {
+        return None;
+    }
+    let better = match better {
+        MeasureBetter::Lower => shown < 0.0,
+        MeasureBetter::Higher => shown > 0.0,
+    };
+    Some(if better { "better" } else { "worse" })
+}
+
 /// A percent with its sign, `+` for a rise.
 fn signed_percent(percent: OrderedFloat<f64>) -> String {
     let plus = if percent > 0.0.into() { "+" } else { "" };
@@ -1536,7 +1563,9 @@ fn upper_limit_cell(
     limit_cell(html, limit, percent, factor, units_symbol, bold);
 }
 
-/// The numerator as a percent of the denominator.
+/// The numerator as a percent of the denominator: `100.00%` where they are equal, and under it
+/// where the numerator is lower, measured by the denominator's size as the Δ is, so a value
+/// under a negative upper limit reads as within it.
 ///
 /// Only the denominator has to be non-zero.
 /// A numerator of zero is `0.00%` of a positive denominator.
@@ -1544,7 +1573,12 @@ fn upper_limit_cell(
 /// nor of a non-finite numerator, so fall back to zero.
 fn percent_of(numerator: OrderedFloat<f64>, denominator: OrderedFloat<f64>) -> OrderedFloat<f64> {
     if denominator.is_normal() && numerator.is_finite() {
-        (numerator / denominator) * 100.0
+        numerator / denominator.abs() * 100.0
+            + if denominator.is_sign_negative() {
+                200.0
+            } else {
+                0.0
+            }
     } else {
         0.0.into()
     }

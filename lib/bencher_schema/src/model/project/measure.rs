@@ -1,7 +1,8 @@
 use bencher_json::{
-    DateTime, JsonMeasure, JsonNewMeasure, MeasureNameId, MeasureSlug, NameId, ResourceName,
+    DateTime, JsonMeasure, JsonNewMeasure, MeasureBetter, MeasureNameId, MeasureSlug, NameId,
+    ResourceName,
     project::measure::{
-        JsonUpdateMeasure, MeasureUuid,
+        JsonMeasurePatch, JsonMeasurePatchNull, JsonUpdateMeasure, MeasureUuid,
         built_in::{self, BuiltInMeasure},
     },
 };
@@ -40,6 +41,7 @@ pub struct QueryMeasure {
     pub name: ResourceName,
     pub slug: MeasureSlug,
     pub units: ResourceName,
+    pub better: Option<MeasureBetter>,
     pub created: DateTime,
     pub modified: DateTime,
     pub archived: Option<DateTime>,
@@ -154,6 +156,7 @@ impl QueryMeasure {
             name,
             slug,
             units,
+            better,
             created,
             modified,
             archived,
@@ -171,6 +174,7 @@ impl QueryMeasure {
             name,
             slug,
             units,
+            better,
             created,
             modified,
             archived,
@@ -186,7 +190,7 @@ fn new_measure_with_units(
     measure: &MeasureNameId,
     units: Option<&ResourceName>,
 ) -> Option<JsonNewMeasure> {
-    if let Some(built_in) = built_in_measure(&measure.to_string()) {
+    if let Some(built_in) = built_in::from_measure(&measure.to_string()) {
         return Some(built_in);
     }
     let units = units.cloned().unwrap_or_else(JsonNewMeasure::generic_unit);
@@ -196,260 +200,15 @@ fn new_measure_with_units(
             name: slug.clone().into(),
             slug: Some(slug),
             units,
+            better: None,
         }),
         NameId::Name(name) => Some(JsonNewMeasure {
             name,
             slug: None,
             units,
+            better: None,
         }),
     }
-}
-
-/// The built-in measure a measure name or slug names, if any.
-fn built_in_measure(measure_str: &str) -> Option<JsonNewMeasure> {
-    built_in::default::Latency::from_str(measure_str)
-        .or_else(|| built_in::default::Throughput::from_str(measure_str))
-        .or_else(|| built_in::default::BytesThroughput::from_str(measure_str))
-        .or_else(|| built_in::default::Cycles::from_str(measure_str))
-        .or_else(|| built_in::default::CpuTime::from_str(measure_str))
-        .or_else(|| built_in::default::Allocations::from_str(measure_str))
-        .or_else(|| built_in::default::PageFaults::from_str(measure_str))
-        .or_else(|| built_in::default::UserTime::from_str(measure_str))
-        .or_else(|| built_in::default::SystemTime::from_str(measure_str))
-        .or_else(|| built_in::default::Memory::from_str(measure_str))
-        .or_else(|| built_in::default::PeakMemory::from_str(measure_str))
-        .or_else(|| built_in::default::CacheReferences::from_str(measure_str))
-        .or_else(|| built_in::default::CacheMisses::from_str(measure_str))
-        .or_else(|| built_in::default::BranchMisses::from_str(measure_str))
-        .or_else(|| built_in::dotnet::Gen0CollectsPer1000Ops::from_str(measure_str))
-        .or_else(|| built_in::dotnet::Gen1CollectsPer1000Ops::from_str(measure_str))
-        .or_else(|| built_in::dotnet::Gen2CollectsPer1000Ops::from_str(measure_str))
-        .or_else(|| built_in::divan::CharsThroughput::from_str(measure_str))
-        .or_else(|| built_in::divan::CyclesThroughput::from_str(measure_str))
-        .or_else(|| built_in::divan::Deallocations::from_str(measure_str))
-        .or_else(|| built_in::divan::Deallocated::from_str(measure_str))
-        .or_else(|| built_in::divan::Grows::from_str(measure_str))
-        .or_else(|| built_in::divan::Grown::from_str(measure_str))
-        .or_else(|| built_in::divan::Shrinks::from_str(measure_str))
-        .or_else(|| built_in::divan::Shrunk::from_str(measure_str))
-        .or_else(|| built_in::divan::MaxAllocations::from_str(measure_str))
-        .or_else(|| built_in::divan::MaxAllocated::from_str(measure_str))
-        .or_else(|| built_in::jmh::SampleTime::from_str(measure_str))
-        .or_else(|| built_in::jmh::SingleShotTime::from_str(measure_str))
-        .or_else(|| built_in::mitata::Heap::from_str(measure_str))
-        .or_else(|| built_in::mitata::GcTime::from_str(measure_str))
-        .or_else(|| built_in::mitata::Branches::from_str(measure_str))
-        .or_else(|| built_in::mitata::StallCycles::from_str(measure_str))
-        .or_else(|| built_in::mitata::LoadsAndStores::from_str(measure_str))
-        .or_else(|| built_in::mitata::L1LoadMisses::from_str(measure_str))
-        .or_else(|| built_in::mitata::L1StoreMisses::from_str(measure_str))
-        .or_else(|| built_in::systems::CompletionLatency::from_str(measure_str))
-        .or_else(|| built_in::systems::SubmissionLatency::from_str(measure_str))
-        .or_else(|| built_in::systems::CpuUtilization::from_str(measure_str))
-        .or_else(|| built_in::systems::ContextSwitches::from_str(measure_str))
-        .or_else(|| built_in::systems::MajorPageFaults::from_str(measure_str))
-        .or_else(|| built_in::systems::MinorPageFaults::from_str(measure_str))
-        .or_else(|| built_in::systems::IoErrors::from_str(measure_str))
-        .or_else(|| built_in::systems::BitsThroughput::from_str(measure_str))
-        .or_else(|| built_in::systems::RoundTripTime::from_str(measure_str))
-        .or_else(|| built_in::systems::Retransmits::from_str(measure_str))
-        .or_else(|| built_in::systems::PacketJitter::from_str(measure_str))
-        .or_else(|| built_in::systems::LostPackets::from_str(measure_str))
-        .or_else(|| built_in::systems::PacketLoss::from_str(measure_str))
-        .or_else(|| built_in::systems::OutOfOrderPackets::from_str(measure_str))
-        .or_else(|| built_in::systems::CongestionWindow::from_str(measure_str))
-        .or_else(|| built_in::systems::SendWindow::from_str(measure_str))
-        .or_else(|| built_in::systems::VoluntaryContextSwitches::from_str(measure_str))
-        .or_else(|| built_in::systems::InvoluntaryContextSwitches::from_str(measure_str))
-        .or_else(|| built_in::systems::BlockIo::from_str(measure_str))
-        .or_else(|| built_in::reassure::Renders::from_str(measure_str))
-        .or_else(|| built_in::haskell::GcCopied::from_str(measure_str))
-        .or_else(|| built_in::haskell::GcCollections::from_str(measure_str))
-        .or_else(|| built_in::json::BuildTime::from_str(measure_str))
-        .or_else(|| built_in::json::FileSize::from_str(measure_str))
-        .or_else(|| built_in::iai::Instructions::from_str(measure_str))
-        .or_else(|| built_in::iai::L1Accesses::from_str(measure_str))
-        .or_else(|| built_in::iai::L2Accesses::from_str(measure_str))
-        .or_else(|| built_in::iai::RamAccesses::from_str(measure_str))
-        .or_else(|| built_in::iai::EstimatedCycles::from_str(measure_str))
-        // noise
-        .or_else(|| built_in::noise::ComputeJitter::from_str(measure_str))
-        .or_else(|| built_in::noise::CacheJitter::from_str(measure_str))
-        .or_else(|| built_in::noise::IoJitter::from_str(measure_str))
-        .or_else(|| built_in::noise::CpuSteal::from_str(measure_str))
-        .or_else(|| built_in::noise::NoiseScore::from_str(measure_str))
-        .or_else(|| built_in_http_measure(measure_str))
-        .or_else(|| built_in_grpc_measure(measure_str))
-        .or_else(|| built_in_web_measure(measure_str))
-        .or_else(|| built_in_gungraun_measure(measure_str))
-        .or_else(|| built_in_swift_measure(measure_str))
-}
-
-/// The built-in Swift package-benchmark measure a measure name or slug names, if any.
-fn built_in_swift_measure(measure_str: &str) -> Option<JsonNewMeasure> {
-    built_in::swift::PeakMemoryDelta::from_str(measure_str)
-        .or_else(|| built_in::swift::PeakVirtualMemory::from_str(measure_str))
-        .or_else(|| built_in::swift::SmallAllocations::from_str(measure_str))
-        .or_else(|| built_in::swift::LargeAllocations::from_str(measure_str))
-        .or_else(|| built_in::swift::UnfreedAllocations::from_str(measure_str))
-        .or_else(|| built_in::swift::UnfreedBytes::from_str(measure_str))
-        .or_else(|| built_in::swift::LeakedResidentMemory::from_str(measure_str))
-        .or_else(|| built_in::swift::AllocatedResidentMemory::from_str(measure_str))
-        .or_else(|| built_in::swift::LogicalIo::from_str(measure_str))
-        .or_else(|| built_in::swift::PhysicalIo::from_str(measure_str))
-        .or_else(|| built_in::swift::PeakThreads::from_str(measure_str))
-        .or_else(|| built_in::swift::RunningThreads::from_str(measure_str))
-        .or_else(|| built_in::swift::ObjectAllocations::from_str(measure_str))
-        .or_else(|| built_in::swift::Retains::from_str(measure_str))
-        .or_else(|| built_in::swift::Releases::from_str(measure_str))
-        .or_else(|| built_in::swift::UnreleasedReferences::from_str(measure_str))
-}
-
-/// The built-in HTTP measure a measure name or slug names, if any.
-fn built_in_http_measure(measure_str: &str) -> Option<JsonNewMeasure> {
-    built_in::http::Requests::from_str(measure_str)
-        .or_else(|| built_in::http::FailedRequests::from_str(measure_str))
-        .or_else(|| built_in::http::FailureRatio::from_str(measure_str))
-        .or_else(|| built_in::http::CheckRatio::from_str(measure_str))
-        .or_else(|| built_in::http::CheckPasses::from_str(measure_str))
-        .or_else(|| built_in::http::CheckFailures::from_str(measure_str))
-        .or_else(|| built_in::http::Iterations::from_str(measure_str))
-        .or_else(|| built_in::http::DroppedIterations::from_str(measure_str))
-        .or_else(|| built_in::http::IterationThroughput::from_str(measure_str))
-        .or_else(|| built_in::http::BlockedTime::from_str(measure_str))
-        .or_else(|| built_in::http::ConnectingTime::from_str(measure_str))
-        .or_else(|| built_in::http::TlsHandshakingTime::from_str(measure_str))
-        .or_else(|| built_in::http::SendingTime::from_str(measure_str))
-        .or_else(|| built_in::http::WaitingTime::from_str(measure_str))
-        .or_else(|| built_in::http::ReceivingTime::from_str(measure_str))
-        .or_else(|| built_in::http::IterationTime::from_str(measure_str))
-        .or_else(|| built_in::http::GroupTime::from_str(measure_str))
-        .or_else(|| built_in::http::ConnectErrors::from_str(measure_str))
-        .or_else(|| built_in::http::ReadErrors::from_str(measure_str))
-        .or_else(|| built_in::http::WriteErrors::from_str(measure_str))
-        .or_else(|| built_in::http::Timeouts::from_str(measure_str))
-        .or_else(|| built_in::http::ErrorResponses::from_str(measure_str))
-        .or_else(|| built_in::http::UncorrectedLatency::from_str(measure_str))
-        .or_else(|| built_in::http::SuccessRatio::from_str(measure_str))
-        .or_else(|| built_in::http::TimeToFirstByte::from_str(measure_str))
-        .or_else(|| built_in::http::DnsLookupTime::from_str(measure_str))
-        .or_else(|| built_in::http::DnsDialupTime::from_str(measure_str))
-        .or_else(|| built_in::http::SizePerRequest::from_str(measure_str))
-        .or_else(|| built_in::http::Responses1xx::from_str(measure_str))
-        .or_else(|| built_in::http::Responses2xx::from_str(measure_str))
-        .or_else(|| built_in::http::Responses3xx::from_str(measure_str))
-        .or_else(|| built_in::http::Responses4xx::from_str(measure_str))
-        .or_else(|| built_in::http::Responses5xx::from_str(measure_str))
-        .or_else(|| built_in::http::ConnectionsOpened::from_str(measure_str))
-        .or_else(|| built_in::http::FailedIterations::from_str(measure_str))
-        .or_else(|| built_in::http::RequestTime::from_str(measure_str))
-        .or_else(|| built_in::http::Responses::from_measure(measure_str))
-}
-
-/// The built-in gRPC measure a measure name or slug names, if any.
-fn built_in_grpc_measure(measure_str: &str) -> Option<JsonNewMeasure> {
-    built_in::grpc::StatusOk::from_str(measure_str)
-        .or_else(|| built_in::grpc::StatusCancelled::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusUnknown::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusInvalidArgument::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusDeadlineExceeded::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusNotFound::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusAlreadyExists::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusPermissionDenied::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusResourceExhausted::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusFailedPrecondition::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusAborted::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusOutOfRange::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusUnimplemented::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusInternal::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusUnavailable::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusDataLoss::from_str(measure_str))
-        .or_else(|| built_in::grpc::StatusUnauthenticated::from_str(measure_str))
-}
-
-/// The built-in web measure a measure name or slug names, if any.
-fn built_in_web_measure(measure_str: &str) -> Option<JsonNewMeasure> {
-    built_in::web::FirstContentfulPaint::from_str(measure_str)
-        .or_else(|| built_in::web::LargestContentfulPaint::from_str(measure_str))
-        .or_else(|| built_in::web::TotalBlockingTime::from_str(measure_str))
-        .or_else(|| built_in::web::CumulativeLayoutShift::from_str(measure_str))
-        .or_else(|| built_in::web::SpeedIndex::from_str(measure_str))
-        .or_else(|| built_in::web::TimeToInteractive::from_str(measure_str))
-        .or_else(|| built_in::web::MaxPotentialFirstInputDelay::from_str(measure_str))
-        .or_else(|| built_in::web::ServerResponseTime::from_str(measure_str))
-        .or_else(|| built_in::web::TransferSize::from_str(measure_str))
-        .or_else(|| built_in::web::DomElements::from_str(measure_str))
-        .or_else(|| built_in::web::MainThreadTime::from_str(measure_str))
-        .or_else(|| built_in::web::ScriptExecutionTime::from_str(measure_str))
-        .or_else(|| built_in::web::CategoryScore::from_str(measure_str))
-}
-
-/// The built-in gungraun measure a measure name or slug names, if any.
-fn built_in_gungraun_measure(measure_str: &str) -> Option<JsonNewMeasure> {
-    // callgrind/cachegrind
-    built_in::gungraun::Instructions::from_str(measure_str)
-        .or_else(|| built_in::gungraun::L1Hits::from_str(measure_str))
-        .or_else(|| built_in::gungraun::L2Hits::from_str(measure_str))
-        .or_else(|| built_in::gungraun::LLHits::from_str(measure_str))
-        .or_else(|| built_in::gungraun::RamHits::from_str(measure_str))
-        .or_else(|| built_in::gungraun::TotalReadWrite::from_str(measure_str))
-        .or_else(|| built_in::gungraun::EstimatedCycles::from_str(measure_str))
-        .or_else(|| built_in::gungraun::GlobalBusEvents::from_str(measure_str))
-        .or_else(|| built_in::gungraun::Dr::from_str(measure_str))
-        .or_else(|| built_in::gungraun::Dw::from_str(measure_str))
-        .or_else(|| built_in::gungraun::I1mr::from_str(measure_str))
-        .or_else(|| built_in::gungraun::D1mr::from_str(measure_str))
-        .or_else(|| built_in::gungraun::D1mw::from_str(measure_str))
-        .or_else(|| built_in::gungraun::ILmr::from_str(measure_str))
-        .or_else(|| built_in::gungraun::DLmr::from_str(measure_str))
-        .or_else(|| built_in::gungraun::DLmw::from_str(measure_str))
-        .or_else(|| built_in::gungraun::I1MissRate::from_str(measure_str))
-        .or_else(|| built_in::gungraun::LLiMissRate::from_str(measure_str))
-        .or_else(|| built_in::gungraun::D1MissRate::from_str(measure_str))
-        .or_else(|| built_in::gungraun::LLdMissRate::from_str(measure_str))
-        .or_else(|| built_in::gungraun::LLMissRate::from_str(measure_str))
-        .or_else(|| built_in::gungraun::L1HitRate::from_str(measure_str))
-        .or_else(|| built_in::gungraun::LLHitRate::from_str(measure_str))
-        .or_else(|| built_in::gungraun::RamHitRate::from_str(measure_str))
-        .or_else(|| built_in::gungraun::SysCount::from_str(measure_str))
-        .or_else(|| built_in::gungraun::SysTime::from_str(measure_str))
-        .or_else(|| built_in::gungraun::SysCpuTime::from_str(measure_str))
-        .or_else(|| built_in::gungraun::Bc::from_str(measure_str))
-        .or_else(|| built_in::gungraun::Bcm::from_str(measure_str))
-        .or_else(|| built_in::gungraun::Bi::from_str(measure_str))
-        .or_else(|| built_in::gungraun::Bim::from_str(measure_str))
-        .or_else(|| built_in::gungraun::ILdmr::from_str(measure_str))
-        .or_else(|| built_in::gungraun::DLdmr::from_str(measure_str))
-        .or_else(|| built_in::gungraun::DLdmw::from_str(measure_str))
-        .or_else(|| built_in::gungraun::AcCost1::from_str(measure_str))
-        .or_else(|| built_in::gungraun::AcCost2::from_str(measure_str))
-        .or_else(|| built_in::gungraun::SpLoss1::from_str(measure_str))
-        .or_else(|| built_in::gungraun::SpLoss2::from_str(measure_str))
-        // dhat
-        .or_else(|| built_in::gungraun::TotalBytes::from_str(measure_str))
-        .or_else(|| built_in::gungraun::TotalBlocks::from_str(measure_str))
-        .or_else(|| built_in::gungraun::AtTGmaxBytes::from_str(measure_str))
-        .or_else(|| built_in::gungraun::AtTGmaxBlocks::from_str(measure_str))
-        .or_else(|| built_in::gungraun::AtTEndBytes::from_str(measure_str))
-        .or_else(|| built_in::gungraun::AtTEndBlocks::from_str(measure_str))
-        .or_else(|| built_in::gungraun::ReadsBytes::from_str(measure_str))
-        .or_else(|| built_in::gungraun::WritesBytes::from_str(measure_str))
-        .or_else(|| built_in::gungraun::ProfileTime::from_str(measure_str))
-        // memcheck
-        .or_else(|| built_in::gungraun::MemcheckErrors::from_str(measure_str))
-        .or_else(|| built_in::gungraun::MemcheckContexts::from_str(measure_str))
-        .or_else(|| built_in::gungraun::MemcheckSuppressedErrors::from_str(measure_str))
-        .or_else(|| built_in::gungraun::MemcheckSuppressedContexts::from_str(measure_str))
-        // helgrind
-        .or_else(|| built_in::gungraun::HelgrindErrors::from_str(measure_str))
-        .or_else(|| built_in::gungraun::HelgrindContexts::from_str(measure_str))
-        .or_else(|| built_in::gungraun::HelgrindSuppressedErrors::from_str(measure_str))
-        .or_else(|| built_in::gungraun::HelgrindSuppressedContexts::from_str(measure_str))
-        // drd
-        .or_else(|| built_in::gungraun::DrdErrors::from_str(measure_str))
-        .or_else(|| built_in::gungraun::DrdContexts::from_str(measure_str))
-        .or_else(|| built_in::gungraun::DrdSuppressedErrors::from_str(measure_str))
-        .or_else(|| built_in::gungraun::DrdSuppressedContexts::from_str(measure_str))
 }
 
 #[derive(Debug, diesel::Insertable)]
@@ -460,6 +219,7 @@ pub struct InsertMeasure {
     pub name: ResourceName,
     pub slug: MeasureSlug,
     pub units: ResourceName,
+    pub better: Option<MeasureBetter>,
     pub created: DateTime,
     pub modified: DateTime,
     pub archived: Option<DateTime>,
@@ -476,6 +236,7 @@ impl InsertMeasure {
             name,
             slug,
             units,
+            better,
             created,
             modified,
             archived,
@@ -487,6 +248,7 @@ impl InsertMeasure {
             name,
             slug,
             units,
+            better,
             created,
             modified,
             archived,
@@ -498,7 +260,12 @@ impl InsertMeasure {
     }
 
     fn from_json(conn: &mut DbConnection, project_id: ProjectId, measure: JsonNewMeasure) -> Self {
-        let JsonNewMeasure { name, slug, units } = measure;
+        let JsonNewMeasure {
+            name,
+            slug,
+            units,
+            better,
+        } = measure;
         let slug = ok_slug!(conn, project_id, &name, slug, measure, QueryMeasure);
         let timestamp = DateTime::now();
         Self {
@@ -507,6 +274,7 @@ impl InsertMeasure {
             name,
             slug,
             units,
+            better,
             created: timestamp,
             modified: timestamp,
             archived: None,
@@ -520,24 +288,36 @@ pub struct UpdateMeasure {
     pub name: Option<ResourceName>,
     pub slug: Option<MeasureSlug>,
     pub units: Option<ResourceName>,
+    pub better: Option<Option<MeasureBetter>>,
     pub modified: DateTime,
     pub archived: Option<Option<DateTime>>,
 }
 
 impl From<JsonUpdateMeasure> for UpdateMeasure {
     fn from(update: JsonUpdateMeasure) -> Self {
-        let JsonUpdateMeasure {
-            name,
-            slug,
-            units,
-            archived,
-        } = update;
+        let (name, slug, units, better, archived) = match update {
+            JsonUpdateMeasure::Patch(JsonMeasurePatch {
+                name,
+                slug,
+                units,
+                better,
+                archived,
+            }) => (name, slug, units, better.map(Some), archived),
+            JsonUpdateMeasure::Null(JsonMeasurePatchNull {
+                name,
+                slug,
+                units,
+                better: (),
+                archived,
+            }) => (name, slug, units, Some(None), archived),
+        };
         let modified = DateTime::now();
         let archived = archived.map(|archived| archived.then_some(modified));
         Self {
             name,
             slug,
             units,
+            better,
             modified,
             archived,
         }
@@ -546,22 +326,18 @@ impl From<JsonUpdateMeasure> for UpdateMeasure {
 
 impl UpdateMeasure {
     fn unarchive() -> Self {
-        JsonUpdateMeasure {
-            name: None,
-            slug: None,
-            units: None,
+        JsonUpdateMeasure::Patch(JsonMeasurePatch {
             archived: Some(false),
-        }
+            ..JsonMeasurePatch::default()
+        })
         .into()
     }
 
     fn units(units: ResourceName) -> Self {
-        JsonUpdateMeasure {
-            name: None,
-            slug: None,
+        JsonUpdateMeasure::Patch(JsonMeasurePatch {
             units: Some(units),
-            archived: None,
-        }
+            ..JsonMeasurePatch::default()
+        })
         .into()
     }
 }

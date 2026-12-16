@@ -296,6 +296,7 @@ diesel::table! {
         name -> Text,
         slug -> Text,
         units -> Text,
+        better -> Nullable<Integer>,
         created -> BigInt,
         modified -> BigInt,
         archived -> Nullable<BigInt>,

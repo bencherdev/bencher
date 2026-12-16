@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import type { MeasureBetter } from "../../types/bencher";
 import { onlyIteration, withThrough } from "./iterations";
 import { clicked, fullName, readout, readoutLeft } from "./readout";
 import { DAY, START, testData, testLine } from "./testing";
@@ -81,6 +82,21 @@ describe("readout", () => {
 		});
 		expect(result.rows[1]?.focused).toBe(false);
 		expect(result.rows[1]?.delta).toBeUndefined();
+	});
+
+	// Kills a readout that tones a delta by the guarded side alone, which calls a rise worse on a
+	// measure where higher is better.
+	test("tones the focused line's delta by the direction its measure says is better", () => {
+		const measures = DATA.measures.map((measure) => ({
+			...measure,
+			better: "higher" as MeasureBetter,
+		}));
+		const result = readout({ ...DATA, measures }, 1, [2, 0], 0, "date", "UTC");
+		expect(result.rows[0]?.delta).toEqual({
+			text: "+13.8%",
+			arrow: "↑",
+			tone: "better",
+		});
 	});
 
 	test("says when no threshold checks the focused line", () => {

@@ -2896,7 +2896,7 @@ async fn reports_post_creates_the_cpp_and_go_measures_in_their_units() {
     assert_eq!(
         measures,
         [
-            ("allocated", "allocated", "bytes (B)"),
+            ("allocated", "Allocated", "bytes (B)"),
             ("allocations", "Allocations", "allocations"),
             ("cpu-time", "CPU Time", "nanoseconds (ns)"),
         ]
@@ -2948,7 +2948,7 @@ async fn reports_post_creates_the_jmh_and_dot_net_measures_in_their_units() {
     assert_eq!(
         measures,
         [
-            ("allocated", "allocated", "bytes (B)"),
+            ("allocated", "Allocated", "bytes (B)"),
             ("exceptionfrequency", "ExceptionFrequency", "Count"),
             ("gc-alloc-rate", "gc.alloc.rate", "MB/sec"),
             (

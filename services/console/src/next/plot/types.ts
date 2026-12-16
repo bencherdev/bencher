@@ -1,6 +1,8 @@
 // The plot's input mirrors the console's plot query: columns aligned on one
 // shared x, so uPlot takes them as they arrive.
 
+import type { MeasureBetter } from "../../types/bencher";
+
 export type PlotParameterValue = string | number | boolean;
 
 interface PlotReport {
@@ -14,6 +16,7 @@ interface PlotReport {
 export interface PlotMeasure {
 	name: string;
 	units: string;
+	better?: MeasureBetter;
 }
 
 export interface PlotLine {

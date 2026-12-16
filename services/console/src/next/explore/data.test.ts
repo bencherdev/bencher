@@ -3,6 +3,7 @@ import {
 	AlertStatus,
 	BoundaryLimit,
 	type JsonConsolePerf,
+	type MeasureBetter,
 	ModelTest,
 } from "../../types/bencher";
 import { lineKey } from "../query/line";
@@ -95,6 +96,23 @@ const PERF: JsonConsolePerf = {
 };
 
 describe("plotData", () => {
+	// Kills a plot that drops the direction a measure says is better, which leaves its readout
+	// toned by the guarded side alone, and one that gives a direction to a measure without one.
+	test("keeps the direction a measure says is better", () => {
+		const [latency, throughput] = PERF.measures;
+		if (!(latency && throughput)) {
+			throw new Error("No measures");
+		}
+		const data = plotData({
+			...PERF,
+			measures: [{ ...latency, better: "lower" as MeasureBetter }, throughput],
+		});
+		expect(data.measures).toEqual([
+			{ name: "Latency", units: "ns", better: "lower" },
+			{ name: "Throughput", units: "B/s" },
+		]);
+	});
+
 	// Kills a column, a report, or an axis read from the wrong place.
 	test("keep the points, the reports, and each line's columns", () => {
 		const data = plotData(PERF);

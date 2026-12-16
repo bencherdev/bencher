@@ -685,6 +685,7 @@ fn line_dimensions(
             schema::measure::name,
             schema::measure::slug,
             schema::measure::units,
+            schema::measure::better,
         ))
         .first(conn)
         .map_err(resource_not_found_err!(Measure, changepoint.uuid))?;

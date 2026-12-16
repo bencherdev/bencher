@@ -7,6 +7,7 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { MeasureBetter } from "../../types/bencher";
 import { HEIGHTS } from "./LineTable";
 import LineRow, { RowExplore } from "./LineRow";
 import { linesOf } from "./lines";
@@ -103,6 +104,20 @@ test("an alerting row says so, and its delta names its direction", async () => {
 	await expect
 		.element(row.getByRole("cell").nth(7))
 		.toHaveTextContent("19.90 ns");
+});
+
+// Kills a delta that reads its tone from the threshold's side alone, which calls a rise worse on a
+// measure where higher is better.
+test("a delta takes its tone from the direction its measure says is better", async () => {
+	mount({
+		line: {
+			...checked,
+			measure: { ...checked?.measure, better: MeasureBetter.Higher },
+		} as never,
+	});
+	await expect
+		.element(page.getByRole("row").getByRole("cell").nth(6))
+		.toHaveTextContent("↑ +6.2% better");
 });
 
 // Kills a delta or a limit drawn for a line no threshold checks, and a link that opens nothing.

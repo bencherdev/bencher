@@ -804,6 +804,7 @@ fn measure_rows(
             schema::measure::name,
             schema::measure::slug,
             schema::measure::units,
+            schema::measure::better,
         ))
         .load::<MeasureRow>(conn)?;
     Ok(measures

@@ -31,7 +31,12 @@ export const factsOf = (changepoint: JsonChangepoint) => {
 		version: versionText(version),
 		before: formatMeasure(changepoint.mean_before, units),
 		after: formatMeasure(changepoint.mean_after, units),
-		change: changeOf(changepoint.mean_after, changepoint.mean_before, guard),
+		change: changeOf(
+			changepoint.mean_after,
+			changepoint.mean_before,
+			guard,
+			threshold.measure.better,
+		),
 		pvalue: String(Number(changepoint.pvalue.toPrecision(2))),
 		model,
 		threshold: threshold.uuid,

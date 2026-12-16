@@ -12,6 +12,9 @@
 - A Project's registry can hold many repositories, named `<project>/<name>`, such as `registry.bencher.dev/my-project/client:v1`, each with its own tags; `<project>` stays the Project's own repository, and `bencher run --image` takes either form; the OpenAPI spec no longer lists the registry's routes, whose contract is the OCI distribution spec
 - Server admins can search users by email, in full or in part, on the Console's Users page and with `GET /v0/users?search=`
 - A long Bare Metal Job's alerts now reach the daily digest, each dated when the Job's results are processed, and no threshold reads a Bare Metal Job's results until they are complete
+- A Measure can say whether lower or higher is better: adapters set it on the Measures they create, and the pull request comment and the Console color each change as better or worse with it
+- A report now creates the `allocated`, `gen0-collects`, `gen1-collects`, `gen2-collects`, `total-operations`, `total-units`, `total-events`, `total-lifetimes`, `maximum-bytes`, and `maximum-blocks` Measures with their built-in names and units, as it does every other Measure an adapter writes
+- The pull request comment's limit cells read a negative series the way its change does, so a value within a negative limit no longer shows as past it
 
 ## `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back

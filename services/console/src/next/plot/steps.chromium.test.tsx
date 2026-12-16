@@ -5,6 +5,7 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { page } from "vitest/browser";
+import type { MeasureBetter } from "../../types/bencher";
 import Plot, { type PlotAlerts, type PlotChangepoints } from "./Plot";
 import { middle, near, pixelAt, rowsOf, settle, tokenRgb } from "./pixels";
 import { DAY, START, testData, testLine } from "./testing";
@@ -185,6 +186,38 @@ describe("Plot changepoints", () => {
 		plot.setChangepoints({});
 		await expect.element(link).not.toBeInTheDocument();
 		await expect.element(status).toHaveTextContent("Changepoint");
+	});
+
+	// Kills a pinned changepoint readout that tones its change as a regression whatever the
+	// measure says is better.
+	test("a pinned changepoint readout tones its change by the direction its measure says is better", async () => {
+		for (const [better, tone] of [
+			[undefined, "worse"],
+			["higher" as MeasureBetter, "better"],
+			["lower" as MeasureBetter, "worse"],
+		] as const) {
+			const data = stepped([changepoint()]);
+			mount({
+				data: {
+					...data,
+					measures: data.measures.map((measure) => ({
+						...measure,
+						...(better && { better }),
+					})),
+				},
+			});
+			await settle();
+			const { over, box } = await plotArea();
+			const y = middle(await glyphRows("--color-text-purple")) - box.top;
+			await page
+				.elementLocator(over)
+				.click({ position: { x: box.width / 2, y } });
+			const delta = page.getByRole("status").getByText("+200.0%");
+			await expect.element(delta).toHaveAttribute("data-tone", tone);
+			dispose?.();
+			dispose = undefined;
+			document.body.replaceChildren();
+		}
 	});
 
 	// Kills a readout that names a changepoint at a point that is not its version's.

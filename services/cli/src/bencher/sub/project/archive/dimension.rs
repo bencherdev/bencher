@@ -1,7 +1,8 @@
 use std::fmt;
 
 use bencher_client::types::{
-    JsonTestbedPatch, JsonUpdateBenchmark, JsonUpdateBranch, JsonUpdateMeasure, JsonUpdateTestbed,
+    JsonMeasurePatch, JsonTestbedPatch, JsonUpdateBenchmark, JsonUpdateBranch, JsonUpdateMeasure,
+    JsonUpdateTestbed,
 };
 use bencher_json::{
     BenchmarkName, BenchmarkNameId, BenchmarkResourceId, BranchName, BranchNameId,
@@ -274,10 +275,14 @@ impl Dimension {
             },
         };
         let update = &JsonUpdateMeasure {
-            name: None,
-            slug: None,
-            units: None,
-            archived: Some(action.into()),
+            subtype_0: Some(JsonMeasurePatch {
+                name: None,
+                slug: None,
+                units: None,
+                better: None,
+                archived: Some(action.into()),
+            }),
+            subtype_1: None,
         };
         backend
             .send(|client| async move {

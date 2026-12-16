@@ -3,14 +3,15 @@ import "./dimensions.css";
 import type { QueryClient } from "@tanstack/solid-query";
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import type {
-	JsonBenchmark,
-	JsonBranch,
-	JsonConsoleBranchRow,
-	JsonMeasure,
-	JsonTestbed,
-	JsonThreshold,
-	JsonVariant,
+import {
+	type JsonBenchmark,
+	type JsonBranch,
+	type JsonConsoleBranchRow,
+	type JsonMeasure,
+	type JsonTestbed,
+	type JsonThreshold,
+	type JsonVariant,
+	MeasureBetter,
 } from "../../types/bencher";
 import { type Api, ApiError } from "../api";
 import { runFixture } from "../runs/testing";
@@ -460,6 +461,70 @@ test.each([
 			.toHaveTextContent(new RegExp(`^Record\\s*slug\\s*${entry}\\s*uuid`));
 	},
 );
+
+// Kills a measure page that hides which direction is better, a reader who sees other words than
+// an editor, a reader offered the control, an editor whose choice is sent other than as the API
+// reads it, `unknown` sent as a direction rather than as a clear, and a refusal that leaves the
+// page showing the choice.
+test("a measure's page shows which direction is better and an editor sets or clears it", async () => {
+	let refuse = false;
+	const { api, sent } = fakeApi(
+		(url) =>
+			url.pathname === "/v0/projects/hashbrown/measures/latency"
+				? {
+						data: {
+							uuid: "measure-uuid",
+							name: "Latency",
+							slug: "latency",
+							units: "nanoseconds (ns)",
+							better: MeasureBetter.Lower,
+							created: "2026-09-12T10:00:00Z",
+						} as JsonMeasure,
+					}
+				: url.pathname === "/v0/projects/hashbrown/thresholds"
+					? { data: [], total: 0 }
+					: { data: {} },
+		async () => {
+			if (refuse) {
+				throw new ApiError(403, "forbidden", "{}");
+			}
+			return {};
+		},
+	);
+	const units = page.getByRole("region", { name: "Units" });
+	dispose = (await show(api, "measures", "latency", false)).dispose;
+	await expect.element(units).toHaveTextContent(/better\s*Lower/);
+	expect(page.getByRole("radio").elements()).toEqual([]);
+	dispose();
+
+	dispose = (await show(api, "measures", "latency")).dispose;
+	const radio = (name: string) =>
+		page
+			.getByRole("radiogroup", { name: "Better" })
+			.getByRole("radio", { name });
+	await expect.element(radio("Lower")).toBeChecked();
+	await radio("Higher").click();
+	await radio("Unknown").click();
+	await expect
+		.poll(() => sent.map(({ method, path, body }) => [method, path, body]))
+		.toEqual([
+			[
+				"PATCH",
+				"/v0/projects/hashbrown/measures/measure-uuid",
+				{ better: "higher" },
+			],
+			[
+				"PATCH",
+				"/v0/projects/hashbrown/measures/measure-uuid",
+				{ better: null },
+			],
+		]);
+
+	refuse = true;
+	await radio("Lower").click();
+	await expect.element(units.getByRole("alert")).toBeVisible();
+	await expect.element(radio("Unknown")).toBeChecked();
+});
 
 // Kills a spec that drops its name or slug or moves them below its machine,
 // a testbed's runs read by branch rather than by testbed, a run row that opens

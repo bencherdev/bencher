@@ -107,8 +107,8 @@ pub use project::{
         JsonPubProjectKey, JsonUpdateProjectKey, ProjectKeyUuid,
     },
     measure::{
-        JsonMeasure, JsonMeasures, JsonNewMeasure, MeasureNameId, MeasureResourceId, MeasureSlug,
-        MeasureUuid,
+        JsonMeasure, JsonMeasures, JsonNewMeasure, MeasureBetter, MeasureNameId, MeasureResourceId,
+        MeasureSlug, MeasureUuid,
     },
     metric::{
         JsonMetricTriple, JsonMetricsMap, JsonNewMetric, JsonOneMetric, JsonResultsMap,

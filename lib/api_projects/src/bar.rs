@@ -1,4 +1,4 @@
-use bencher_comment::{BAR_VERSION, Bar};
+use bencher_comment::{BAR_VERSION, Bar, better_from_key};
 use bencher_endpoint::{CorsResponse, Endpoint, Get};
 use bencher_schema::{context::ApiContext, error::bad_request_error};
 use dropshot::{Body, HttpError, Query, RequestContext, endpoint};
@@ -19,6 +19,9 @@ pub struct BarQuery {
     pub l: Option<f64>,
     /// The upper limit, as a percent change from the baseline.
     pub u: Option<f64>,
+    /// The direction of the measure that is better, `l` for lower or `h` for higher,
+    /// which colors the sides of zero.
+    pub d: Option<String>,
     /// `1` when the change has an alert, which draws the bar red past its limit.
     pub a: Option<u8>,
 }
@@ -43,6 +46,8 @@ pub async fn bar_options(
 /// with a lower limit alone, the same zones mirrored;
 /// with both limits, amber between them and red outside;
 /// and with neither, no zones and a blue bar on dotted guides.
+/// With a direction that is better, the side of zero toward it is green and the other side amber,
+/// and a limit still makes the track red past it.
 /// The bar takes the color of the zone its tip ends in, and an alert draws it red past its limit.
 /// The numbers are rounded, so bars that look the same have the same URL.
 /// The bar is drawn from the query alone, so the user does not need to be authenticated.
@@ -55,7 +60,7 @@ pub async fn bar_get(
     _rqctx: RequestContext<ApiContext>,
     query_params: Query<BarQuery>,
 ) -> Result<Response<Body>, HttpError> {
-    let BarQuery { v, c, l, u, a } = query_params.into_inner();
+    let BarQuery { v, c, l, u, d, a } = query_params.into_inner();
     if let Some(v) = v.filter(|v| *v != BAR_VERSION) {
         return Err(bad_request_error(format!("Unknown bar version: {v}")));
     }
@@ -64,8 +69,15 @@ pub async fn bar_get(
         Some(1) => true,
         Some(a) => return Err(bad_request_error(format!("Unknown bar alert: {a}"))),
     };
+    let better = d
+        .map(|d| {
+            better_from_key(&d)
+                .ok_or_else(|| bad_request_error(format!("Unknown bar direction: {d}")))
+        })
+        .transpose()?;
     let bar = Bar::new(c, l, u, alert)
-        .ok_or_else(|| bad_request_error("The change and its limits must be finite numbers"))?;
+        .ok_or_else(|| bad_request_error("The change and its limits must be finite numbers"))?
+        .toward(better);
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "image/svg+xml")

@@ -1085,6 +1085,37 @@ mod tests {
         )]]))
     }
 
+    // Kills a comment that leaves a measure's direction out of its bar, an alt text that does not
+    // say whether the change is better or worse, and one that names a side for no change.
+    #[test]
+    fn a_measure_with_a_direction_colors_its_bar_and_names_its_side() {
+        use bencher_json::MeasureBetter::{Higher, Lower};
+
+        for (better, key, rise, fall) in [
+            (Lower, 'l', " worse", " better"),
+            (Higher, 'h', " better", " worse"),
+        ] {
+            for (value, c, delta, side) in [
+                (102.0, "2", "+2.00%", rise),
+                (98.0, "-2", "-2.00%", fall),
+                (100.0, "0", "0.00%", ""),
+            ] {
+                let mut report = one_result(value, [Some(100.0), None, Some(105.0)]);
+                for result in report.results.iter_mut().flatten().flatten() {
+                    for report_measure in &mut result.measures {
+                        report_measure.measure.better = Some(better);
+                    }
+                }
+                let html = report_comment_for(report).html(false, None);
+                let row = body_rows(benchmark_tables(&html))[0];
+                let img = format!(
+                    r#"<td><img src="{BAR}?v=1&c={c}&u=5&d={key}" width="120" height="20" alt="Δ {delta}{side}, upper limit +5.00%" /></td>"#
+                );
+                assert!(row.contains(&img), "{img}: {row}");
+            }
+        }
+    }
+
     // Kills a bar whose threshold has no limit yet that draws a tick or drops its cell, and an
     // alt text that leaves out that there is no limit.
     #[test]
@@ -1122,6 +1153,41 @@ mod tests {
             row.contains("<details><summary><code>+10.00%</code></summary>"),
             "{row}"
         );
+    }
+
+    // Kills a limit cell that divides one negative value by another, which reads a value within
+    // its limit as past it, and one that reads a positive series other than as before.
+    #[test]
+    fn a_limit_cell_reads_a_negative_series_the_way_the_delta_does() {
+        for (value, limits, lower, upper) in [
+            (
+                -90.0,
+                [Some(-100.0), Some(-95.0), Some(-80.0)],
+                "94.44",
+                "87.50",
+            ),
+            (
+                -96.0,
+                [Some(-100.0), Some(-95.0), Some(-97.0)],
+                "101.04",
+                "101.03",
+            ),
+            (
+                102.0,
+                [Some(100.0), Some(95.0), Some(105.0)],
+                "93.14",
+                "97.14",
+            ),
+        ] {
+            let html = report_comment_for(one_result(value, limits)).html(false, None);
+            let row = body_rows(benchmark_tables(&html))[0];
+            for percent in [lower, upper] {
+                assert!(
+                    row.contains(&format!("<code>({percent}%)</code>")),
+                    "{percent}: {row}"
+                );
+            }
+        }
     }
 
     // Kills a bar that compares the value with its limit again, which draws within the limit a

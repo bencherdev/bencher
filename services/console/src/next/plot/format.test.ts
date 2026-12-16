@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { MeasureBetter } from "../../types/bencher";
 import {
 	axisTier,
 	changeOf,
@@ -186,6 +187,27 @@ describe("changeOf", () => {
 		"%d against %d guarded %s reads %s %s %s",
 		(value, baseline, guard, text, arrow, tone) => {
 			expect(changeOf(value, baseline, guard)).toEqual({ text, arrow, tone });
+		},
+	);
+
+	// Kills a direction the tone ignores, which leaves a rise on a measure where higher is
+	// better worse, or both limits calling every move worse, and a direction that flips the arrow.
+	test.each([
+		[113.8, 100, "upper", MeasureBetter.Higher, "↑", "better"],
+		[86.2, 100, "upper", MeasureBetter.Higher, "↓", "worse"],
+		[86.2, 100, "lower", MeasureBetter.Lower, "↓", "better"],
+		[113.8, 100, "lower", MeasureBetter.Lower, "↑", "worse"],
+		[86.2, 100, "both", MeasureBetter.Lower, "↓", "better"],
+		[113.8, 100, "both", MeasureBetter.Lower, "↑", "worse"],
+		[113.8, 100, "both", MeasureBetter.Higher, "↑", "better"],
+		[-120, -100, "upper", MeasureBetter.Higher, "↓", "worse"],
+	] as const)(
+		"%d against %d guarded %s where %s is better points %s and reads %s",
+		(value, baseline, guard, better, arrow, tone) => {
+			expect(changeOf(value, baseline, guard, better)).toMatchObject({
+				arrow,
+				tone,
+			});
 		},
 	);
 

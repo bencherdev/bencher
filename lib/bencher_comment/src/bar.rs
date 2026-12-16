@@ -4,8 +4,11 @@
 //! zones say what the limits make of it: green on the better side of zero, amber from zero to a
 //! limit, and red past it. An upper limit alone means lower is better and a lower limit alone
 //! means higher is better. With both limits neither side is better, so the track is amber between
-//! them, and without a limit the bar is blue on dotted guides.
+//! them, and without a limit the bar is blue on dotted guides. A measure that says which direction
+//! is better makes that side of zero green and the other amber, and a limit still makes the track
+//! red past it.
 
+use bencher_json::MeasureBetter;
 use ordered_float::OrderedFloat;
 use url::Url;
 
@@ -34,14 +37,15 @@ const CLEAR: f64 = HEAD + 2.0;
 /// about 4.3:1 against either theme's page, so it shows whatever the reader's preference.
 const STYLE: &str = ".zone{fill-opacity:.15}.better{fill:#1a7f37}.worse{fill:#9a6700}.alert{fill:#d1242f}.info{fill:#0969da}.zero,.guide{stroke:#59636e}.guide{stroke-dasharray:1 2}.tick{stroke:#717a85;stroke-width:2}@media (prefers-color-scheme:dark){.better{fill:#3fb950}.worse{fill:#d29922}.alert{fill:#f85149}.info{fill:#4493f8}.zero,.guide{stroke:#9198a1}}";
 
-/// A change and the limits around it, each a percent change from the baseline, and whether the
-/// change has an alert.
+/// A change and the limits around it, each a percent change from the baseline, whether the
+/// change has an alert, and which direction of the measure is better, when it says.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bar {
     change: f64,
     lower: Option<f64>,
     upper: Option<f64>,
     alert: bool,
+    better: Option<MeasureBetter>,
 }
 
 impl Bar {
@@ -91,7 +95,14 @@ impl Bar {
             lower,
             upper,
             alert,
+            better: None,
         })
+    }
+
+    /// The bar of a measure that says which direction is better, which colors the sides of zero.
+    #[must_use]
+    pub fn toward(self, better: Option<MeasureBetter>) -> Self {
+        Self { better, ..self }
     }
 
     /// The bar of a value and its limits around a baseline, each read as a percent change from
@@ -123,6 +134,7 @@ impl Bar {
             lower,
             upper,
             alert,
+            better,
         } = *self;
         let mut query = format!("v={BAR_VERSION}&c={change}");
         if let Some(lower) = lower {
@@ -130,6 +142,9 @@ impl Bar {
         }
         if let Some(upper) = upper {
             query.push_str(&format!("&u={upper}"));
+        }
+        if let Some(better) = better {
+            query.push_str(&format!("&d={}", better_key(better)));
         }
         if alert {
             query.push_str("&a=1");
@@ -154,6 +169,7 @@ impl Bar {
             lower,
             upper,
             alert,
+            better,
         } = *self;
         let end = reach(lower, upper) * PAST_LIMIT;
         let width = f64::from(BAR_WIDTH);
@@ -162,7 +178,19 @@ impl Bar {
         let mut svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="{BAR_WIDTH}" height="{BAR_HEIGHT}" viewBox="0 0 {BAR_WIDTH} {BAR_HEIGHT}"><style>{STYLE}</style>"#
         );
-        for (zone, left, right) in Zone::of(lower, upper) {
+        // Limits with no room between them leave no side of zero to color, so the track is drawn
+        // as it is without a direction.
+        let toward = better.filter(|_| {
+            !lower
+                .zip(upper)
+                .is_some_and(|(lower, upper)| upper <= lower)
+        });
+        let zones = if let Some(better) = toward {
+            Zone::toward(better, lower, upper)
+        } else {
+            Zone::of(lower, upper)
+        };
+        for (zone, left, right) in zones {
             let left = left.map_or(0.0, x);
             let right = right.map_or(width, x);
             if right > left {
@@ -202,6 +230,8 @@ impl Bar {
         if change != 0.0 || crossed.is_some() {
             let zone = if alert {
                 Zone::Alert
+            } else if let Some(better) = toward {
+                Zone::side(change, better)
             } else {
                 Zone::at(change, lower, upper)
             };
@@ -234,7 +264,7 @@ impl Bar {
 }
 
 /// A tinted zone of the track, and the color of a bar whose tip ends in it.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Zone {
     Better,
     Worse,
@@ -276,6 +306,58 @@ impl Zone {
         }
     }
 
+    /// The zones of the track of a measure that says which direction is better, from left to
+    /// right as [`Zone::of`] gives them: red past each limit, and on either side of zero within
+    /// the limits, green toward the better direction and amber away from it.
+    fn toward(
+        better: MeasureBetter,
+        lower: Option<f64>,
+        upper: Option<f64>,
+    ) -> Vec<(Self, Option<f64>, Option<f64>)> {
+        let mut edges = [lower, Some(0.0), upper]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        edges.sort_by(f64::total_cmp);
+        edges.dedup();
+        let lefts = std::iter::once(None).chain(edges.iter().copied().map(Some));
+        let rights = edges.iter().copied().map(Some).chain(std::iter::once(None));
+        let mut zones: Vec<(Self, Option<f64>, Option<f64>)> = Vec::new();
+        for (left, right) in lefts.zip(rights) {
+            let inside = match (left, right) {
+                (Some(left), Some(right)) => f64::midpoint(left, right),
+                (Some(left), None) => left + 1.0,
+                (None, Some(right)) => right - 1.0,
+                (None, None) => 0.0,
+            };
+            let past = lower.is_some_and(|lower| inside < lower)
+                || upper.is_some_and(|upper| inside > upper);
+            let zone = if past {
+                Self::Alert
+            } else {
+                Self::side(inside, better)
+            };
+            if let Some(last) = zones.last_mut()
+                && last.0 == zone
+            {
+                last.2 = right;
+            } else {
+                zones.push((zone, left, right));
+            }
+        }
+        zones
+    }
+
+    /// The side of zero a change within its limits ends on, for a measure that says which
+    /// direction is better.
+    fn side(change: f64, better: MeasureBetter) -> Self {
+        let better = match better {
+            MeasureBetter::Lower => change < 0.0,
+            MeasureBetter::Higher => change > 0.0,
+        };
+        if better { Self::Better } else { Self::Worse }
+    }
+
     /// The zone a change within its limits ends in.
     fn at(change: f64, lower: Option<f64>, upper: Option<f64>) -> Self {
         let better = match (lower, upper) {
@@ -295,6 +377,21 @@ impl Zone {
             Self::Info => "info",
         }
     }
+}
+
+/// The key of a direction in a bar's URL.
+fn better_key(better: MeasureBetter) -> char {
+    match better {
+        MeasureBetter::Lower => 'l',
+        MeasureBetter::Higher => 'h',
+    }
+}
+
+/// The direction a key in a bar's URL names, if any.
+pub fn better_from_key(key: &str) -> Option<MeasureBetter> {
+    [MeasureBetter::Lower, MeasureBetter::Higher]
+        .into_iter()
+        .find(|better| key.len() == 1 && key.starts_with(better_key(*better)))
 }
 
 /// The largest limit, which sits at one place on every bar, or a fixed reach without one.
@@ -344,10 +441,11 @@ fn round_to(n: f64, places: i32) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use bencher_json::MeasureBetter::{self, Higher, Lower};
     use ordered_float::OrderedFloat;
     use url::Url;
 
-    use super::{BAR_HEIGHT, BAR_WIDTH, Bar};
+    use super::{BAR_HEIGHT, BAR_WIDTH, Bar, better_from_key};
 
     /// What a test reads back from a drawn bar.
     #[derive(Debug)]
@@ -480,6 +578,25 @@ mod tests {
     /// Limits 5% on either side of the baseline.
     fn both(change: f64) -> Drawn {
         draw(change, Some(-5.0), Some(5.0))
+    }
+
+    /// The SVG of a bar whose alert the server raised as it does, toward `better` when given.
+    fn svg(
+        change: f64,
+        lower: Option<f64>,
+        upper: Option<f64>,
+        better: Option<MeasureBetter>,
+    ) -> String {
+        let alert =
+            lower.is_some_and(|lower| change < lower) || upper.is_some_and(|upper| change > upper);
+        Bar::new(change, lower, upper, alert)
+            .unwrap()
+            .toward(better)
+            .svg()
+    }
+
+    fn toward(change: f64, lower: Option<f64>, upper: Option<f64>, better: MeasureBetter) -> Drawn {
+        drawn(&svg(change, lower, upper, Some(better)))
     }
 
     fn api_url() -> Url {
@@ -883,4 +1000,208 @@ mod tests {
         let none = latency(0.0);
         assert!(none.bar.is_none(), "{none:?}");
     }
+
+    // Kills a direction the drawing ignores, and one that redraws a track it agrees with.
+    #[test]
+    fn a_direction_with_only_an_upper_limit_colors_the_sides_of_zero() {
+        for change in [-2.0, 2.0, 6.0] {
+            assert_eq!(
+                svg(change, None, Some(5.0), Some(Lower)),
+                svg(change, None, Some(5.0), None)
+            );
+            let drawn = toward(change, None, Some(5.0), Higher);
+            assert_eq!(drawn.ticks.len(), 1, "{drawn:?}");
+            assert_eq!(
+                drawn.zones(&[drawn.zero, drawn.ticks[0]]),
+                ["worse", "better", "alert"]
+            );
+        }
+        assert_eq!(toward(-2.0, None, Some(5.0), Higher).bar().0, "worse");
+        assert_eq!(toward(2.0, None, Some(5.0), Higher).bar().0, "better");
+        assert_eq!(toward(6.0, None, Some(5.0), Higher).bar().0, "alert");
+    }
+
+    // Kills a direction that wins over a limit it disagrees with, which draws green past the
+    // limit, and one that leaves the side away from the limit green.
+    #[test]
+    fn a_direction_with_only_a_lower_limit_keeps_red_past_the_limit() {
+        for change in [-2.0, 2.0, -6.0] {
+            assert_eq!(
+                svg(change, Some(-5.0), None, Some(Higher)),
+                svg(change, Some(-5.0), None, None)
+            );
+            let drawn = toward(change, Some(-5.0), None, Lower);
+            assert_eq!(drawn.ticks.len(), 1, "{drawn:?}");
+            assert_eq!(
+                drawn.zones(&[drawn.ticks[0], drawn.zero]),
+                ["alert", "better", "worse"]
+            );
+        }
+        let better = toward(-2.0, Some(-5.0), None, Lower);
+        let (class, tip, base) = better.bar();
+        assert_eq!(class, "better");
+        assert!(tip < base && base <= better.zero, "{better:?}");
+        let worse = toward(2.0, Some(-5.0), None, Lower);
+        let (class, tip, base) = worse.bar();
+        assert_eq!(class, "worse");
+        assert!(tip > base && base >= worse.zero, "{worse:?}");
+        let alert = toward(-6.0, Some(-5.0), None, Lower);
+        let (class, tip, _) = alert.bar();
+        assert_eq!(class, "alert");
+        assert!(tip < alert.ticks[0], "{alert:?}");
+    }
+
+    // Kills both limits with a direction that stay amber between them, and a direction whose
+    // halves are swapped.
+    #[test]
+    fn a_direction_with_both_limits_splits_the_track_between_them() {
+        for (better, halves) in [(Lower, ["better", "worse"]), (Higher, ["worse", "better"])] {
+            for change in [-2.0, 2.0, -6.0, 6.0] {
+                let drawn = toward(change, Some(-5.0), Some(5.0), better);
+                assert_eq!(drawn.ticks.len(), 2, "{drawn:?}");
+                assert_eq!(
+                    drawn.zones(&[drawn.ticks[0], drawn.zero, drawn.ticks[1]]),
+                    ["alert", halves[0], halves[1], "alert"]
+                );
+            }
+            assert_eq!(
+                toward(-2.0, Some(-5.0), Some(5.0), better).bar().0,
+                halves[0]
+            );
+            assert_eq!(
+                toward(2.0, Some(-5.0), Some(5.0), better).bar().0,
+                halves[1]
+            );
+            assert_eq!(toward(-6.0, Some(-5.0), Some(5.0), better).bar().0, "alert");
+            assert_eq!(toward(6.0, Some(-5.0), Some(5.0), better).bar().0, "alert");
+        }
+    }
+
+    // Kills a bar without a limit that stays blue with a direction, one that drops its guides,
+    // and one that draws a tick or a red zone with no limit to cross.
+    #[test]
+    fn a_direction_without_a_limit_colors_its_side() {
+        for (better, sides) in [(Lower, ["better", "worse"]), (Higher, ["worse", "better"])] {
+            for change in [-5.0, 5.0] {
+                let drawn = toward(change, None, None, better);
+                assert!(drawn.ticks.is_empty(), "{drawn:?}");
+                assert_eq!(drawn.guides.len(), 4, "{drawn:?}");
+                assert_eq!(drawn.zones(&[drawn.zero]), sides);
+            }
+            let (class, tip, base) = toward(-5.0, None, None, better).bar();
+            assert_eq!(class, sides[0]);
+            assert!(tip < base, "points left");
+            let (class, tip, base) = toward(5.0, None, None, better).bar();
+            assert_eq!(class, sides[1]);
+            assert!(tip > base, "points right");
+        }
+    }
+
+    // Kills a direction that recolors an alert, and one that undoes how an alert's tip shows past
+    // its tick and points the way its change moved.
+    #[test]
+    fn an_alert_draws_as_it_did_whatever_the_direction() {
+        for (change, lower, upper) in [
+            (-6.0, Some(-5.0), None),
+            (6.0, None, Some(5.0)),
+            (6.0, Some(-5.0), Some(5.0)),
+            (-1.5, Some(-1.0), Some(50.0)),
+            (7.41, Some(-0.13), Some(7.4)),
+            (-87.001, Some(-87.0), Some(0.095)),
+            (-0.9, Some(50.0), Some(-1.0)),
+            (-0.2, Some(8.1), Some(-1.6)),
+            (0.0, None, Some(-10.0)),
+        ] {
+            let plain = drawn(&Bar::new(change, lower, upper, true).unwrap().svg());
+            for better in [Lower, Higher] {
+                let drawn = drawn(
+                    &Bar::new(change, lower, upper, true)
+                        .unwrap()
+                        .toward(Some(better))
+                        .svg(),
+                );
+                assert_eq!(drawn.bar(), plain.bar(), "{better:?}: {drawn:?}");
+                assert_eq!(drawn.ticks, plain.ticks, "{better:?}: {drawn:?}");
+            }
+        }
+    }
+
+    // Kills a direction that splits a track with no room between its limits, which draws a red
+    // track under a green or amber bar that no alert raised.
+    #[test]
+    fn limits_with_no_room_between_them_draw_as_without_a_direction() {
+        for (change, lower, upper) in [(-28.0, -28.0, -28.0), (2.0, 2.0, 2.0), (-3.0, 4.0, -6.0)] {
+            let plain = svg(change, Some(lower), Some(upper), None);
+            for better in [Lower, Higher] {
+                assert_eq!(
+                    svg(change, Some(lower), Some(upper), Some(better)),
+                    plain,
+                    "{change} {lower} {upper} {better:?}"
+                );
+            }
+        }
+        let url = Bar::new(-28.0, Some(-28.0), Some(-28.0), false)
+            .unwrap()
+            .toward(Some(Lower))
+            .url(&api_url());
+        assert_eq!(
+            url.as_str(),
+            "https://api.bencher.example/v0/bar?v=1&c=-28&l=-28&u=-28&d=l"
+        );
+    }
+
+    // Kills a URL that drops its direction, one that names it so the endpoint cannot read it
+    // back, and a key the endpoint reads that no URL writes.
+    #[test]
+    fn a_direction_rides_in_the_url() {
+        let bar = Bar::new(6.0, None, Some(5.0), true).unwrap();
+        for (better, expected) in [
+            (
+                Lower,
+                "https://api.bencher.example/v0/bar?v=1&c=6&u=5&d=l&a=1",
+            ),
+            (
+                Higher,
+                "https://api.bencher.example/v0/bar?v=1&c=6&u=5&d=h&a=1",
+            ),
+        ] {
+            let url = bar.toward(Some(better)).url(&api_url());
+            assert_eq!(url.as_str(), expected);
+            let key = url
+                .query_pairs()
+                .find(|(key, _)| key == "d")
+                .map(|(_, d)| d.into_owned())
+                .unwrap();
+            assert_eq!(better_from_key(&key), Some(better), "{url}");
+        }
+        for key in ["", "x", "lh", "L", "lower"] {
+            assert_eq!(better_from_key(key), None, "{key}");
+        }
+    }
+
+    // Kills a drawing without a direction that differs from the one before directions, so a
+    // bar already in a comment, or cached under its URL, changes.
+    #[test]
+    fn without_a_direction_a_bar_draws_as_before() {
+        for (change, lower, upper, before) in [
+            (2.0, None, Some(5.0), BEFORE_UPPER),
+            (2.0, Some(-5.0), None, BEFORE_LOWER),
+            (-2.0, Some(-5.0), Some(5.0), BEFORE_BOTH),
+            (-5.0, None, None, BEFORE_NONE),
+            (6.0, None, Some(5.0), BEFORE_ALERT),
+        ] {
+            assert_eq!(
+                svg(change, lower, upper, None),
+                format!("{BEFORE_HEAD}{before}")
+            );
+        }
+    }
+
+    /// The drawing before directions, in front of each body below.
+    const BEFORE_HEAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="20" viewBox="0 0 120 20"><style>.zone{fill-opacity:.15}.better{fill:#1a7f37}.worse{fill:#9a6700}.alert{fill:#d1242f}.info{fill:#0969da}.zero,.guide{stroke:#59636e}.guide{stroke-dasharray:1 2}.tick{stroke:#717a85;stroke-width:2}@media (prefers-color-scheme:dark){.better{fill:#3fb950}.worse{fill:#d29922}.alert{fill:#f85149}.info{fill:#4493f8}.zero,.guide{stroke:#9198a1}}</style>"#;
+    const BEFORE_UPPER: &str = r#"<rect class="zone better" x="0.0" y="0" width="60.0" height="20"/><rect class="zone worse" x="60.0" y="0" width="38.7" height="20"/><rect class="zone alert" x="98.7" y="0" width="21.3" height="20"/><line class="tick" x1="98.7" y1="0" x2="98.7" y2="20"/><line class="zero" x1="60" y1="0" x2="60" y2="20"/><path class="bar worse" d="M60 7H69.5V3L75.5 10L69.5 17V13H60Z"/></svg>"#;
+    const BEFORE_LOWER: &str = r#"<rect class="zone alert" x="0.0" y="0" width="21.3" height="20"/><rect class="zone worse" x="21.3" y="0" width="38.7" height="20"/><rect class="zone better" x="60.0" y="0" width="60.0" height="20"/><line class="tick" x1="21.3" y1="0" x2="21.3" y2="20"/><line class="zero" x1="60" y1="0" x2="60" y2="20"/><path class="bar better" d="M60 7H69.5V3L75.5 10L69.5 17V13H60Z"/></svg>"#;
+    const BEFORE_BOTH: &str = r#"<rect class="zone alert" x="0.0" y="0" width="21.3" height="20"/><rect class="zone worse" x="21.3" y="0" width="77.4" height="20"/><rect class="zone alert" x="98.7" y="0" width="21.3" height="20"/><line class="tick" x1="21.3" y1="0" x2="21.3" y2="20"/><line class="tick" x1="98.7" y1="0" x2="98.7" y2="20"/><line class="zero" x1="60" y1="0" x2="60" y2="20"/><path class="bar worse" d="M60 7H50.5V3L44.5 10L50.5 17V13H60Z"/></svg>"#;
+    const BEFORE_NONE: &str = r#"<line class="guide" x1="21.3" y1="0" x2="21.3" y2="20"/><line class="guide" x1="40.7" y1="0" x2="40.7" y2="20"/><line class="guide" x1="79.3" y1="0" x2="79.3" y2="20"/><line class="guide" x1="98.7" y1="0" x2="98.7" y2="20"/><line class="zero" x1="60" y1="0" x2="60" y2="20"/><path class="bar info" d="M60 7H46.7V3L40.7 10L46.7 17V13H60Z"/></svg>"#;
+    const BEFORE_ALERT: &str = r#"<rect class="zone better" x="0.0" y="0" width="60.0" height="20"/><rect class="zone worse" x="60.0" y="0" width="38.7" height="20"/><rect class="zone alert" x="98.7" y="0" width="21.3" height="20"/><line class="tick" x1="98.7" y1="0" x2="98.7" y2="20"/><line class="zero" x1="60" y1="0" x2="60" y2="20"/><path class="bar alert" d="M60 7H100.7V3L106.7 10L100.7 17V13H60Z"/></svg>"#;
 }

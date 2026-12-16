@@ -645,6 +645,7 @@ const Plot = (props: PlotProps) => {
 			facts: stepFacts(
 				changepoint,
 				aligned.measures[line.measure]?.units ?? "",
+				aligned.measures[line.measure]?.better,
 			),
 		};
 	});
