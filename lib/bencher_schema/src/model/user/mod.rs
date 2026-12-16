@@ -25,6 +25,8 @@ use crate::{
 pub mod actor;
 pub mod admin;
 pub mod auth;
+#[cfg(feature = "plus")]
+pub mod digest;
 pub mod email_change;
 pub mod key;
 #[cfg(feature = "plus")]
