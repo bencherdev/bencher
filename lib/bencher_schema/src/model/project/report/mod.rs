@@ -696,6 +696,12 @@ impl QueryReport {
                 &mut usage,
             )
             .await;
+        // A report whose row committed, even if a later iteration failed, and never waiting on the
+        // scan.
+        #[cfg(feature = "plus")]
+        if report_results.pending {
+            context.changepoints.wake();
+        }
         // The parse is recorded whether or not the rest of processing succeeded,
         // so a report whose results failed to parse says so.
         let parse = report_results.parse;

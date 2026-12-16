@@ -39,6 +39,9 @@ pub enum ApiHistogram {
     OciBlobPullDuration(OciPullOutcome),
     /// Time an upload waited for a part buffer.
     OciUploadBufferWait,
+    /// Time from the hand-over of the oldest report that queued a line to the end of its
+    /// changepoint scan.
+    ChangepointScanLag,
 }
 
 impl ApiHistogram {
@@ -58,6 +61,7 @@ impl ApiHistogram {
             Self::OciBlobPullBytes(_) => "oci.blob.pull.bytes",
             Self::OciBlobPullDuration(_) => "oci.blob.pull.duration",
             Self::OciUploadBufferWait => "oci.upload.buffer.wait",
+            Self::ChangepointScanLag => "changepoint.scan.lag",
         }
     }
 
@@ -93,6 +97,9 @@ impl ApiHistogram {
                 "Time a blob GET took, from its handler's start to its body's end or drop"
             },
             Self::OciUploadBufferWait => "Time an upload waited for a part buffer",
+            Self::ChangepointScanLag => {
+                "Time from the hand-over of the oldest report that queued a line to the end of its changepoint scan"
+            },
         }
     }
 
@@ -108,7 +115,8 @@ impl ApiHistogram {
             | Self::OciStorageRequestDuration(_, _)
             | Self::OciUploadPhaseDuration(_, _)
             | Self::OciBlobPullDuration(_)
-            | Self::OciUploadBufferWait => "s",
+            | Self::OciUploadBufferWait
+            | Self::ChangepointScanLag => "s",
             Self::CallbackFinishAttempts(_) => "{attempt}",
             Self::OciBlobUploadBytes | Self::OciBlobPullBytes(_) => "By",
         }
@@ -123,7 +131,8 @@ impl ApiHistogram {
             | Self::ReportProcessDuration
             | Self::ReportWriteDuration
             | Self::OciBlobUploadBytes
-            | Self::OciUploadBufferWait => Vec::new(),
+            | Self::OciUploadBufferWait
+            | Self::ChangepointScanLag => Vec::new(),
             Self::CallbackFinishDuration(finish) | Self::CallbackFinishAttempts(finish) => {
                 finish_attributes(finish)
             },
@@ -156,6 +165,11 @@ impl ApiHistogram {
             | Self::OciBlobPullDuration(_)
             | Self::OciUploadBufferWait => Some(SECONDS_BOUNDARIES),
             Self::OciBlobUploadBytes | Self::OciBlobPullBytes(_) => Some(BYTES_BOUNDARIES),
+            // A scan takes seconds, and a line waits behind every other line pending.
+            Self::ChangepointScanLag => Some(&[
+                0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1200.0, 1800.0,
+                3600.0,
+            ]),
         }
     }
 }
