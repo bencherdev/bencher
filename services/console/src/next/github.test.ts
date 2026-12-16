@@ -46,6 +46,7 @@ const bootstrapOf = (fields: {
 		manage: fields.manage ?? true,
 	},
 	active_alerts: 0,
+	active_changepoints: 0,
 	plots: 0,
 });
 

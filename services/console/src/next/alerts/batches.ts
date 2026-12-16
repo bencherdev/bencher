@@ -16,6 +16,12 @@ import {
 import type { JsonConsoleAlerts } from "../../types/bencher";
 import { useQueryResult } from "../query";
 
+/** How many rows an answer of alerts holds, and how many the view holds over every batch. */
+export const alertsSize = ({ groups, total }: JsonConsoleAlerts) => ({
+	rows: groups.reduce((sum, group) => sum + group.alerts.length, 0),
+	total,
+});
+
 /** Where a batch starts, and how many of the view's batches started there before it, since alerts that left the list ahead of it, or a change since its offset was counted, make an offset read again. */
 export interface Start {
 	offset: number;
@@ -26,8 +32,8 @@ export interface Start {
 export const FIRST: Start = { offset: 0, round: 0 };
 
 /**
- * A list of alerts a batch at a time, each its own query, for a page whose rows
- * change status in place: the next batch starts after the loaded rows still in
+ * A list of alerts, or of changepoints, a batch at a time, each its own query,
+ * for a page whose rows change status in place: the next batch starts after the loaded rows still in
  * the view, once no change is in flight, and one a change overtook is asked for
  * again from there once that change lands. Later batches never read again on
  * their own, since a change ahead of one moves its offset; a first batch read
@@ -40,7 +46,8 @@ export const useAlertBatches = <T>(list: {
 	query: (
 		start: Start,
 	) => QueryObserverOptions<T, DefaultError, T, T, QueryKey>;
-	alerts: (batch: T) => JsonConsoleAlerts;
+	/** How many rows a batch holds, and how many the view holds over every batch. */
+	size: (batch: T) => { rows: number; total: number };
 	perPage: number;
 	/** The loaded rows still in the view on the server. */
 	inView: () => number;
@@ -161,11 +168,9 @@ export const useAlertBatches = <T>(list: {
 			setWantMore(true);
 			return;
 		}
-		const { groups, total } = list.alerts(last);
+		const { rows, total } = list.size(last);
 		const offset = list.inView();
-		const full =
-			groups.reduce((sum, group) => sum + group.alerts.length, 0) ===
-			list.perPage;
+		const full = rows === list.perPage;
 		const kept = starts().slice(0, loaded().length);
 		if (full && offset < total) {
 			// An overtaken batch keeps its key, so a batch from its offset counts it.

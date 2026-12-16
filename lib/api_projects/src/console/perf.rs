@@ -298,6 +298,56 @@ pub(super) fn draw_line(
     Ok(json)
 }
 
+/// One line over a window already resolved, as `window` echoes it, read under `spec` as a
+/// changepoint's line is, and drawn as Explore draws it.
+#[cfg(feature = "plus")]
+pub(super) fn draw_spec_line(
+    conn: &mut DbConnection,
+    project: &QueryProject,
+    line: LineDimensions,
+    spec: Option<(SpecId, SpecUuid)>,
+    read_window: Window,
+    window: JsonConsoleWindow,
+) -> Result<JsonConsolePerf, HttpError> {
+    let LineDimensions {
+        branch,
+        head_id,
+        head,
+        testbed,
+        benchmark,
+        variant,
+        measure,
+        metric,
+    } = line;
+    let boxes = Boxes {
+        branches: vec![BranchHead {
+            branch,
+            head_id,
+            head,
+        }],
+        testbeds: vec![TestbedSpec {
+            testbed,
+            spec_id: spec.map(|(id, _)| id),
+            spec: spec.map(|(_, uuid)| uuid),
+        }],
+        benchmarks: vec![(benchmark, vec![variant])],
+        measures: vec![measure],
+    };
+    let series = boxes.series();
+    let names = Names::Every(vec![metric]);
+    let rows = plot_rows(conn, &boxes, &series, names.named(), read_window)
+        .map_err(resource_not_found_err!(Metric, project))?;
+    let counterparts = Counterparts::read(conn, checked_thresholds(&rows))
+        .map_err(resource_not_found_err!(Threshold, project))?;
+    let plot = Plot::new(&boxes, &series, &names, rows, &counterparts);
+    let models =
+        plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
+    let mut json = plot.into_json(&boxes, &models, window, 1);
+    fill_titles(conn, project.id, &mut json.reports)
+        .map_err(resource_not_found_err!(Commit, project))?;
+    Ok(json)
+}
+
 /// The dimensions of one line, already read.
 pub(super) struct LineDimensions {
     pub branch: BranchRow,

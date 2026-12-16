@@ -181,9 +181,9 @@ const ProjectTable = (props: { projects: ProjectRow[] }) => {
 							</td>
 							<td data-fold="n1" data-align="end">
 								<Show
-									when={project.active_alerts}
+									when={project.alerts}
 									fallback={
-										<Show when={project.active_alerts === 0}>
+										<Show when={project.alerts === 0}>
 											<span class="muted">No alerts</span>
 										</Show>
 									}

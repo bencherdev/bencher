@@ -725,7 +725,11 @@ export interface JsonAlertsFilter {
 	reports?: Uuid[];
 	/** The earliest time an alert was created, in milliseconds, inclusive. */
 	start_time?: DateTimeMillis;
-	/** The latest time an alert was created, in milliseconds, inclusive. */
+	/**
+	 * The latest time an alert was created, in milliseconds.
+	 * Times are kept to the second, so an alert of a second that ends after this time is left
+	 * out.
+	 */
 	end_time?: DateTimeMillis;
 }
 
@@ -844,6 +848,32 @@ export interface JsonChangepoint {
 	supersedes?: Uuid;
 	created: string;
 	modified: string;
+}
+
+/** The statuses a user may move a changepoint between. */
+export enum UpdateChangepointStatus {
+	/** The changepoint is active. */
+	Active = "active",
+	/** The changepoint has been dismissed by a user. */
+	Dismissed = "dismissed",
+}
+
+/** The changepoints that match every given field. */
+export interface JsonChangepointsFilter {
+	/** The current status of the changepoints. */
+	status?: UpdateChangepointStatus;
+	/** The branch the changepoints are on. */
+	branch?: Uuid;
+	/** The testbed the changepoints are on. */
+	testbed?: Uuid;
+	/** The measure the changepoints are on. */
+	measure?: Uuid;
+	/**
+	 * The latest time a changepoint was confirmed or last changed status, in milliseconds.
+	 * Times are kept to the second, so a changepoint of a second that ends after this time is
+	 * left out.
+	 */
+	end_time?: DateTimeMillis;
 }
 
 export interface JsonCheckout {
@@ -1350,6 +1380,60 @@ export interface JsonConsoleBranches {
 	branches: JsonConsoleBranchRow[];
 }
 
+/** A changepoint, with when the scan that confirmed it ran. */
+export interface JsonConsoleChangepoint {
+	changepoint: JsonChangepoint;
+	confirmed: DateTimeMillis;
+}
+
+/**
+ * One changepoint as the console's changepoint page draws it: the changepoint with its scans,
+ * the changepoints it supersedes, the one that supersedes it, and its line around its version.
+ */
+export interface JsonConsoleChangepointDetail {
+	changepoint: JsonConsoleChangepoint;
+	/**
+	 * The withdrawn changepoints this one supersedes, newest first: the one it names, the one
+	 * that one names, and on, at most 64.
+	 */
+	supersedes: JsonConsoleChangepoint[];
+	/** The changepoint that supersedes this one, once it is withdrawn and its step moved. */
+	superseded_by?: JsonConsoleChangepoint;
+	/**
+	 * The line from four weeks before the version's first report on it to four weeks after,
+	 * or to when the API read it if that is sooner: its one line names the branch, testbed,
+	 * benchmark, variant, and measure.
+	 */
+	perf: JsonConsolePerf;
+}
+
+export interface JsonConsoleChangepointsCounts {
+	active: number;
+	dismissed: number;
+	silenced: number;
+	withdrawn: number;
+}
+
+/**
+ * A page of a project's changepoints, the last confirmed first. A changepoint that a newer
+ * one supersedes is not listed apart: its successor's page shows it.
+ */
+export interface JsonConsoleChangepoints {
+	/** The number of changepoints that match the filters and the status, over every page. */
+	total: number;
+	/**
+	 * The number of changepoints that match the filters, by their status now, whatever
+	 * status the request asked for.
+	 */
+	counts: JsonConsoleChangepointsCounts;
+	/**
+	 * When the API read the changepoints. Dismiss all takes it as the end of its window, so
+	 * it changes no changepoint confirmed or changed after the list was read.
+	 */
+	read_time: DateTimeMillis;
+	changepoints: JsonConsoleChangepoint[];
+}
+
 /**
  * Where a runner job's report stands until its results are in. A report its own
  * CI job posted has no job.
@@ -1555,6 +1639,8 @@ export interface JsonConsoleProject {
 	permissions: JsonConsolePermissions;
 	/** The active alerts the Alerts list shows by default. */
 	active_alerts: number;
+	/** The active changepoints the Changepoints list shows by default. */
+	active_changepoints: number;
 	/** The project's pinned plots, which Plots lists. */
 	plots: number;
 }
@@ -2029,6 +2115,8 @@ export interface JsonConsoleUserProject {
 	last_report?: DateTimeMillis;
 	/** The active alerts its Alerts list shows by default. */
 	active_alerts: number;
+	/** The active changepoints its Changepoints list shows by default. */
+	active_changepoints: number;
 }
 
 export interface JsonConsoleUser {
@@ -3271,17 +3359,22 @@ export interface JsonUpdateAlerts {
 	filter?: JsonAlertsFilter;
 }
 
-/** The statuses a user may move a changepoint between. */
-export enum UpdateChangepointStatus {
-	/** The changepoint is active. */
-	Active = "active",
-	/** The changepoint has been dismissed by a user. */
-	Dismissed = "dismissed",
-}
-
 export interface JsonUpdateChangepoint {
 	/** The new status of the changepoint. */
 	status: UpdateChangepointStatus;
+}
+
+/**
+ * A status change for many changepoints at once, selected by a filter.
+ * 
+ * Only an active or a dismissed changepoint changes, and one already in the new status is
+ * left as it is.
+ */
+export interface JsonUpdateChangepoints {
+	/** The new status of the changepoints. */
+	status: UpdateChangepointStatus;
+	/** Change every changepoint that matches. */
+	filter: JsonChangepointsFilter;
 }
 
 export interface JsonUpdatePlan {
@@ -3371,6 +3464,11 @@ export interface JsonUpdateUserKey {
 
 export interface JsonUpdatedAlerts {
 	/** The number of alerts whose status changed. */
+	changed: number;
+}
+
+export interface JsonUpdatedChangepoints {
+	/** The number of changepoints whose status changed. */
 	changed: number;
 }
 

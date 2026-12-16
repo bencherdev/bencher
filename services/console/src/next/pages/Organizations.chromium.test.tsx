@@ -30,6 +30,7 @@ const project = (slug: string, organization: string) => ({
 	organization,
 	bmf_version: 1 as const,
 	active_alerts: 0,
+	active_changepoints: 0,
 });
 
 const BOOTSTRAP = {

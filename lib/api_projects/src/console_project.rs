@@ -22,6 +22,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::alerts::active_count;
+#[cfg(feature = "plus")]
+use crate::console::changepoints::count_active;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ProjConsoleParams {
@@ -107,6 +109,20 @@ async fn get_inner(
                 e,
             )
         })?;
+        #[cfg(feature = "plus")]
+        let active_changepoints = count_active(conn, &query_project).map_err(|e| {
+            issue_error(
+                "Failed to count active changepoints",
+                &format!(
+                    "Failed to count active changepoints for project ({}).",
+                    query_project.uuid
+                ),
+                e,
+            )
+        })?;
+        // A server without Bencher Plus finds no changepoints.
+        #[cfg(not(feature = "plus"))]
+        let active_changepoints = 0;
         let plots = schema::plot::table
             .filter(schema::plot::project_id.eq(query_project.id))
             .count()
@@ -145,6 +161,7 @@ async fn get_inner(
             organization,
             permissions,
             active_alerts: u32::try_from(active_alerts).unwrap_or(u32::MAX),
+            active_changepoints: u32::try_from(active_changepoints).unwrap_or(u32::MAX),
             plots: u32::try_from(plots).unwrap_or(u32::MAX),
         })
     })

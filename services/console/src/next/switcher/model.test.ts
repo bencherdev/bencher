@@ -24,6 +24,7 @@ const project = (
 	bmf_version: 1,
 	last_report: NOW - HOUR,
 	active_alerts: 0,
+	active_changepoints: 0,
 	...fields,
 });
 
@@ -120,11 +121,16 @@ describe("row", () => {
 		expect(ran).toMatchObject({ age: "2h ago" });
 	});
 
-	// Kills alerts taken from another project, and a current project picked by
-	// anything but the page's slug.
-	test("carries its active alerts and marks the current project", () => {
+	// Kills alerts taken from another project, a count of the alerts or the
+	// changepoints alone, and a current project picked by anything but the
+	// page's slug.
+	test("carries its active alerts and changepoints, and marks the current project", () => {
 		const rows = switcherRows(
-			user([project("Hashbrown", { active_alerts: 5 }), project("Tater Tot")]),
+			user([
+				project("Hashbrown", { active_alerts: 2, active_changepoints: 3 }),
+				project("Tater Tot", { active_changepoints: 4 }),
+				project("Waffle Fries"),
+			]),
 			[],
 			"tater-tot",
 			NOW,
@@ -133,7 +139,8 @@ describe("row", () => {
 			rows.map(({ slug, alerts, current }) => ({ slug, alerts, current })),
 		).toEqual([
 			{ slug: "hashbrown", alerts: 5, current: false },
-			{ slug: "tater-tot", alerts: 0, current: true },
+			{ slug: "tater-tot", alerts: 4, current: true },
+			{ slug: "waffle-fries", alerts: 0, current: false },
 		]);
 	});
 });

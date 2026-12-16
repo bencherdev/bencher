@@ -46,6 +46,7 @@ use bencher_schema::{
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 
 pub mod alerts;
+pub mod changepoints;
 pub mod dimensions;
 pub mod perf;
 pub mod plots;
@@ -72,6 +73,19 @@ fn clamp_start(api_actor: &ApiActor, start_time: DateTime, end_time: DateTime) -
 fn before(time: DateTime, duration: Duration) -> Option<DateTime> {
     let seconds = i64::try_from(duration.as_secs()).ok()?;
     DateTime::try_from(time.timestamp().checked_sub(seconds)?).ok()
+}
+
+/// The last second that lies wholly at or before the time, for an end bound on a stored time.
+///
+/// The database keeps whole seconds, so a row stored in the time's own second may have been
+/// written after the time, unless the time is that second's last millisecond.
+fn last_whole_second(time: DateTimeMillis) -> DateTime {
+    i64::from(time)
+        .checked_add(1)
+        .map(|next| next.div_euclid(1_000))
+        .and_then(|seconds| seconds.checked_sub(1))
+        .and_then(|seconds| DateTime::try_from(seconds).ok())
+        .unwrap_or_else(|| DateTime::from(time))
 }
 
 #[derive(Clone)]

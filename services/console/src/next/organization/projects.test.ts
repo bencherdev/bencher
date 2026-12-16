@@ -14,6 +14,7 @@ const project = (
 	organization: string,
 	last_report?: number,
 	active_alerts = 0,
+	active_changepoints = 0,
 ) => ({
 	uuid,
 	name,
@@ -22,6 +23,7 @@ const project = (
 	bmf_version: 1 as const,
 	...(last_report === undefined ? {} : { last_report }),
 	active_alerts,
+	active_changepoints,
 });
 
 const BOOTSTRAP = {
@@ -33,7 +35,7 @@ const BOOTSTRAP = {
 		{ uuid: "o2", name: "Bagge Diner", slug: "bagge-diner" },
 	],
 	projects: [
-		project("p1", "Windmill", "o1", 1_000, 3),
+		project("p1", "Windmill", "o1", 1_000, 1, 2),
 		project("p2", "Cathode", "o2"),
 		project("p3", "Gizmo", "o1"),
 	],
@@ -55,7 +57,8 @@ const signal = new AbortController().signal;
 
 describe("projectRows", () => {
 	// Kills another organization's project listed, the API's order kept, a
-	// project with no runs given a time, or the alert count dropped.
+	// project with no runs given a time, or the count of its active alerts and
+	// changepoints dropped or cut to either alone.
 	test("lists the organization's own projects by name, with their runs and alerts", () => {
 		expect(projectRows(BOOTSTRAP, "o1")).toEqual([
 			{
@@ -63,14 +66,14 @@ describe("projectRows", () => {
 				name: "Gizmo",
 				slug: "gizmo",
 				last_report: null,
-				active_alerts: 0,
+				alerts: 0,
 			},
 			{
 				uuid: "p1",
 				name: "Windmill",
 				slug: "windmill",
 				last_report: 1_000,
-				active_alerts: 3,
+				alerts: 3,
 			},
 		]);
 	});

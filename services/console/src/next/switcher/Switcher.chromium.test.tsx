@@ -34,6 +34,7 @@ const project = (
 	bmf_version: 1,
 	last_report: NOW - HOUR,
 	active_alerts: 0,
+	active_changepoints: 0,
 	...fields,
 });
 
@@ -43,7 +44,7 @@ const READER: JsonConsoleUser = {
 	slug: "muriel-bagge",
 	organizations: [POMPEII, DINER],
 	projects: [
-		project("Hashbrown", { active_alerts: 5 }),
+		project("Hashbrown", { active_alerts: 2, active_changepoints: 3 }),
 		project("Gizmo", { organization: DINER.uuid, last_report: NOW - 3 * HOUR }),
 		project("Cathode", { bmf_version: 0, last_report: NOW - 4 * HOUR }),
 		project("Cornbread", { last_report: NEVER }),
@@ -177,7 +178,7 @@ test("a click outside closes it", async () => {
 });
 
 // Kills rows that drop the organization of a reader of two, No runs, the
-// alerts, or the current project's mark, and a version 0 row that links
+// alerts, the changepoints, or the current project's mark, and a version 0 row that links
 // anywhere but its project in the console or still wears a Classic tag.
 test("each row names its organization, its last run, and its active alerts", async () => {
 	await open();
@@ -194,11 +195,14 @@ test("each row names its organization, its last run, and its active alerts", asy
 	expect(cornbread?.getAttribute("href")).toBe("/console/projects/cornbread/");
 });
 
-// Kills an alerts pill that grows past two digits.
-test("a row with more than 99 active alerts counts 99+", async () => {
+// Kills an alerts pill that grows past two digits, and one that caps the
+// alerts or the changepoints alone.
+test("a row with more than 99 active alerts and changepoints counts 99+", async () => {
 	await open({
 		...READER,
-		projects: [project("Hashbrown", { active_alerts: 100 })],
+		projects: [
+			project("Hashbrown", { active_alerts: 60, active_changepoints: 50 }),
+		],
 	});
 	expect(options()[0]?.textContent).toContain("99+ active alerts");
 });

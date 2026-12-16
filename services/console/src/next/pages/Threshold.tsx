@@ -26,7 +26,7 @@ import { formatDate, formatWhen } from "../plot/format";
 import { formatCount } from "../plot/count";
 import { useNarrow } from "../plot/narrow";
 import type { PlotAlerts } from "../plot/Plot";
-import { FIRST, useAlertBatches } from "../alerts/batches";
+import { FIRST, alertsSize, useAlertBatches } from "../alerts/batches";
 import { useEntityTitle, useProject, useProjectNavigate } from "../project";
 import { type GitHubLinks, consoleGitHub } from "../github";
 import { consoleProjectQuery } from "../queries";
@@ -92,7 +92,7 @@ const Threshold = () => {
 				}),
 				enabled: valid(),
 			}),
-			alerts: (alerts) => alerts,
+			size: alertsSize,
 			perPage,
 			inView: (): number => rows.inView(listed(), view().status),
 			keysInView: (alerts) =>

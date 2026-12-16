@@ -9,7 +9,7 @@ import type { JsonConsoleProject } from "../types/bencher";
 import type { Reader } from "./reader";
 import { type Api, ApiError } from "./api";
 import Layout from "./Layout";
-import { VERSION_KEY } from "./memory";
+import { VERSION_KEY, readShell } from "./memory";
 import { PROJECTS_PATH } from "./paths";
 import { consoleProjectQuery } from "./queries";
 import { PAGES, ROUTES } from "./routes";
@@ -20,7 +20,7 @@ const reader: Reader = {
 	name: "Muriel Bagge",
 };
 
-const bootstrap = (alerts: number) =>
+const bootstrap = (alerts: number, changepoints = 0) =>
 	({
 		project: { uuid: "project-uuid", name: "Hashbrown", slug: "hashbrown" },
 		organization: { uuid: "org-uuid", name: "Pompeii LLC", slug: "pompeii" },
@@ -32,6 +32,7 @@ const bootstrap = (alerts: number) =>
 			manage: true,
 		},
 		active_alerts: alerts,
+		active_changepoints: changepoints,
 	}) as JsonConsoleProject;
 
 /** An API whose every answer waits until the test gives it. */
@@ -254,6 +255,36 @@ describe("the layout", () => {
 			await expect
 				.poll(() => localStorage.getItem(VERSION_KEY))
 				.toBe(JSON.stringify({ crinkle: 1, hashbrown: version }));
+		},
+	);
+
+	// Kills a badge that counts the active alerts or the active changepoints
+	// alone, a count past 99 shown as itself, and a remembered count that is
+	// not the badge's, which a returning reader's first paint then draws and
+	// the answer moves.
+	test.each([
+		[2, 3, "5"],
+		[60, 50, "99+"],
+	])(
+		"the Alerts badge counts %i active alerts and %i active changepoints as %s",
+		async (alerts, changepoints, shown) => {
+			const { api, answers } = heldApi();
+			mount(new QueryClient(), api);
+			await expect.poll(() => answers.length).toBe(1);
+			answers[0]?.(bootstrap(alerts, changepoints));
+
+			await expect
+				.element(page.getByRole("link", { name: `Alerts ${shown} active` }))
+				.toBeVisible();
+			// The bell draws only on a phone, but names its count on every screen.
+			expect(
+				document
+					.querySelector('[data-shell="bell"]')
+					?.getAttribute("aria-label"),
+			).toBe(`${shown} active alerts`);
+			await expect
+				.poll(() => readShell(localStorage, reader.uuid, "hashbrown")?.alerts)
+				.toBe(alerts + changepoints);
 		},
 	);
 });

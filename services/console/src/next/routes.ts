@@ -46,6 +46,19 @@ export const PAGES: Record<PageName, Page> = {
 		import("./plot/Plot").catch(() => {});
 		return alertPage();
 	}),
+	// Reading only the default export spares the bundler a namespace object.
+	Changepoints: lazy<Component>(() =>
+		import("./pages/Changepoints").then(({ default: page }) => ({
+			default: page,
+		})),
+	),
+	// A changepoint draws its plot at once, so the plot's code starts with the page's.
+	Changepoint: lazy<Component>(() => {
+		import("./plot/Plot").catch(() => {});
+		return import("./pages/Changepoint").then(({ default: page }) => ({
+			default: page,
+		}));
+	}),
 	Metric: lazy(() => import("./pages/Metric")),
 	Thresholds: lazy(() => import("./pages/Thresholds")),
 	Threshold: lazy(() => import("./pages/Threshold")),
@@ -93,6 +106,11 @@ export const ROUTES: RouteDefinition[] = [
 	{ path: "/:project/runs/:run", component: PAGES.Run },
 	{ path: "/:project/reports/:report", component: PAGES.Report },
 	{ path: "/:project/thresholds/:threshold", component: PAGES.Threshold },
+	{ path: "/:project/alerts/changepoints", component: PAGES.Changepoints },
+	{
+		path: "/:project/alerts/changepoints/:changepoint",
+		component: PAGES.Changepoint,
+	},
 	{ path: "/:project/alerts/:alert", component: PAGES.Alert },
 	{ path: "/:project/metrics/:metric", component: PAGES.Metric },
 	...TABS.flatMap(({ segments }) =>

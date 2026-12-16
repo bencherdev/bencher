@@ -5,15 +5,15 @@
     clippy::tests_outside_test_module,
     reason = "integration test file"
 )]
-//! The changepoints of a project: the list, the view, and the status change.
+//! The changepoints of a project: the list, the view, and the status change, and the console's.
 
 use bencher_api_tests::{
     TestServer, TestServerOptions, TestUser,
     helpers::{base_timestamp, get_empty_variant, get_project_id, grant_project_role},
 };
 use bencher_json::{
-    ChangepointUuid, DateTime, HeadIdempotencyKey, JsonChangepoint, JsonChangepoints,
-    JsonProjectKeyCreated, SpecUuid,
+    ChangepointUuid, DateTime, DateTimeMillis, HeadIdempotencyKey, JsonChangepoint,
+    JsonChangepoints, JsonProjectKeyCreated, SpecUuid, project::Visibility,
 };
 use bencher_rbac::project::Role;
 use bencher_schema::{
@@ -2354,4 +2354,675 @@ async fn changepoint_pending_migration_down_and_up_makes_the_queue() {
     let (status, body) = f.send(&server, Method::GET, "changepoints", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     server.close().await;
+}
+
+/// When a changepoint was confirmed, as the console reads it, from an offset in seconds.
+fn millis(offset: i64) -> Value {
+    serde_json::to_value(DateTimeMillis::from(seconds(offset))).expect("a time")
+}
+
+/// The UUID of a dimension of the fixture's project, by its kind and slug.
+async fn dimension_uuid(server: &TestServer, f: &Fixture, kind: &str, slug: &str) -> Value {
+    let (status, body) = f
+        .send(server, Method::GET, &format!("{kind}/{slug}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body.get("uuid").cloned().expect("a UUID")
+}
+
+/// A request to the console's changepoints of the fixture's project.
+async fn console(
+    server: &TestServer,
+    f: &Fixture,
+    method: Method,
+    path: &str,
+    body: Option<&Value>,
+) -> (StatusCode, Value) {
+    send(
+        server,
+        &f.user.token,
+        method,
+        &format!("/v0/console/projects/{}/changepoints{path}", f.slug),
+        body,
+    )
+    .await
+}
+
+/// The UUIDs of the changepoints a console list holds, in order.
+fn console_uuids(body: &Value) -> Vec<String> {
+    body.get("changepoints")
+        .and_then(Value::as_array)
+        .expect("a list")
+        .iter()
+        .map(|row| {
+            row.pointer("/changepoint/uuid")
+                .and_then(Value::as_str)
+                .expect("a UUID")
+                .to_owned()
+        })
+        .collect()
+}
+
+// The console's list holds the active changepoints by default, the last confirmed first, each with
+// when its confirming scan ran, and counts every status a user sees under the filters. A withdrawn
+// changepoint that a newer one supersedes is listed and counted only on its successor's page, and a
+// candidate never is. A page holds at most 64. The console's project counts the active changepoints
+// as the list does.
+#[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one case per filter of the list")]
+async fn console_changepoints_list_the_last_confirmed_first_with_counts() {
+    let server = TestServer::new().await;
+    let f = Fixture::new(&server, "consolelist").await;
+    let main = f.line(&server, MAIN);
+    let other = f.line(
+        &server,
+        Line {
+            branch: "other-branch",
+            ..MAIN
+        },
+    );
+    // Created, confirmed, and modified in 3 different orders, so the list's order is the
+    // confirmation's alone.
+    let early = insert(&server, &main, ChangepointState::Active, STEP, 1, 40);
+    insert_scan(&server, early, 110.0, 40);
+    let late = insert(&server, &main, ChangepointState::Active, STEP, 2, 60);
+    insert_scan(&server, late, 110.0, 20);
+    let on_other = insert(&server, &other, ChangepointState::Active, STEP, 3, 10);
+    insert_scan(&server, on_other, 110.0, 10);
+    let dismissed = insert(&server, &main, ChangepointState::Dismissed, STEP, 4, 70);
+    insert_scan(&server, dismissed, 110.0, 5);
+    let silenced = insert(&server, &main, ChangepointState::Silenced, STEP, 5, 70);
+    insert_scan(&server, silenced, 110.0, 6);
+    let vanished = insert(&server, &main, ChangepointState::Withdrawn, STEP, 6, 70);
+    insert_scan(&server, vanished, 110.0, 7);
+    let moved = insert(&server, &main, ChangepointState::Withdrawn, STEP, 7, 70);
+    insert_scan(&server, moved, 110.0, 8);
+    supersede(&server, early, moved);
+    insert(&server, &main, ChangepointState::Candidate, STEP, 8, 80);
+
+    let main_branch = dimension_uuid(&server, &f, "branches", "main-branch").await;
+    let other_branch = dimension_uuid(&server, &f, "branches", "other-branch").await;
+    let all = json!({ "active": 3, "dismissed": 1, "silenced": 1, "withdrawn": 1 });
+    for (query, expected, total, counts) in [
+        (String::new(), vec![early, late, on_other], 3, all.clone()),
+        (
+            "?status=active".to_owned(),
+            vec![early, late, on_other],
+            3,
+            all.clone(),
+        ),
+        (
+            "?status=dismissed".to_owned(),
+            vec![dismissed],
+            1,
+            all.clone(),
+        ),
+        (
+            "?status=silenced".to_owned(),
+            vec![silenced],
+            1,
+            all.clone(),
+        ),
+        (
+            "?status=withdrawn".to_owned(),
+            vec![vanished],
+            1,
+            all.clone(),
+        ),
+        (
+            "?per_page=1&offset=1".to_owned(),
+            vec![late],
+            3,
+            all.clone(),
+        ),
+        ("?per_page=0".to_owned(), Vec::new(), 3, all.clone()),
+        (
+            format!("?branch={}", other_branch.as_str().expect("a UUID")),
+            vec![on_other],
+            1,
+            json!({ "active": 1, "dismissed": 0, "silenced": 0, "withdrawn": 0 }),
+        ),
+        (
+            format!(
+                "?branch={}&status=withdrawn",
+                main_branch.as_str().expect("a UUID")
+            ),
+            vec![vanished],
+            1,
+            json!({ "active": 2, "dismissed": 1, "silenced": 1, "withdrawn": 1 }),
+        ),
+    ] {
+        let (status, body) = console(&server, &f, Method::GET, &query, None).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {body}");
+        let expected = expected.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(console_uuids(&body), expected, "{query}");
+        assert_eq!(body["total"], total, "{query}");
+        assert_eq!(body["counts"], counts, "{query}");
+    }
+
+    let (_, body) = console(&server, &f, Method::GET, "", None).await;
+    let row = &body["changepoints"][0];
+    assert_eq!(row["confirmed"], millis(40), "the confirming scan's time");
+    assert_eq!(row["changepoint"]["supersedes"], moved.to_string());
+    assert_eq!(
+        row["changepoint"]["threshold"]["branch"]["slug"],
+        "main-branch"
+    );
+    assert_eq!(
+        row["changepoint"]["threshold"]["measure"]["units"],
+        "nanoseconds"
+    );
+    assert_eq!(
+        row["changepoint"].get("scans"),
+        None,
+        "the list serves no scans"
+    );
+
+    let (status, body) = console(&server, &f, Method::GET, "?status=candidate", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    for (per_page, expected) in [(64, StatusCode::OK), (65, StatusCode::BAD_REQUEST)] {
+        let (status, body) = console(
+            &server,
+            &f,
+            Method::GET,
+            &format!("?per_page={per_page}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, expected, "{per_page}: {body}");
+    }
+
+    let (status, project) = send(
+        &server,
+        &f.user.token,
+        Method::GET,
+        &format!("/v0/console/projects/{}", f.slug),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{project}");
+    assert_eq!(project["active_changepoints"], 3);
+}
+
+// The reader's projects count each one's active changepoints as its list counts them: none on an
+// archived branch and none of another status, and another project's none of them. Kills a project
+// switcher or an organization's list that counts only alerts, a count the list does not match, and
+// one that adds another project's changepoints.
+#[tokio::test]
+async fn console_user_counts_each_projects_active_changepoints() {
+    let server = TestServer::new().await;
+    let f = Fixture::new(&server, "consoleuser").await;
+    let main = f.line(&server, MAIN);
+    let other = f.line(
+        &server,
+        Line {
+            branch: "other-branch",
+            ..MAIN
+        },
+    );
+    insert(&server, &main, ChangepointState::Active, STEP, 1, 1);
+    insert(&server, &main, ChangepointState::Active, STEP, 2, 2);
+    insert(&server, &main, ChangepointState::Dismissed, STEP, 3, 3);
+    insert(&server, &main, ChangepointState::Candidate, STEP, 4, 4);
+    insert(&server, &other, ChangepointState::Active, STEP, 5, 5);
+    let (status, body) = f
+        .send(
+            &server,
+            Method::PATCH,
+            "branches/other-branch",
+            Some(&json!({ "archived": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, project) = send(
+        &server,
+        &f.user.token,
+        Method::GET,
+        &format!("/v0/projects/{}", f.slug),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{project}");
+    let (status, empty) = send(
+        &server,
+        &f.user.token,
+        Method::POST,
+        &format!(
+            "/v0/organizations/{}/projects",
+            project["organization"].as_str().expect("a UUID")
+        ),
+        Some(&json!({ "name": "No Changepoints Project" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{empty}");
+
+    let (status, list) = console(&server, &f, Method::GET, "", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["total"], 2);
+    let (status, user) = send(
+        &server,
+        &f.user.token,
+        Method::GET,
+        &format!("/v0/console/users/{}", f.user.uuid),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{user}");
+    let count_of = |slug: &str| {
+        user["projects"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .find(|project| project["slug"] == slug)
+            .map(|project| project["active_changepoints"].clone())
+    };
+    assert_eq!(count_of(&f.slug), Some(json!(2)));
+    assert_eq!(
+        count_of(empty["slug"].as_str().expect("a slug")),
+        Some(json!(0))
+    );
+}
+
+// Dismiss all changes only the changepoints its filter matches that were confirmed or last changed
+// by its end time, and a silenced or a withdrawn changepoint never. A viewer changes none.
+#[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one case per status it changes")]
+async fn console_changepoints_change_by_filter() {
+    let server = TestServer::new().await;
+    let f = Fixture::new(&server, "consolepatch").await;
+    let main = f.line(&server, MAIN);
+    let other = f.line(
+        &server,
+        Line {
+            branch: "other-branch",
+            ..MAIN
+        },
+    );
+    let read = insert(&server, &main, ChangepointState::Active, STEP, 1, 10);
+    let after_read = insert(&server, &main, ChangepointState::Active, STEP, 2, 100);
+    let on_other = insert(&server, &other, ChangepointState::Active, STEP, 3, 10);
+    let silenced = insert(&server, &main, ChangepointState::Silenced, STEP, 4, 10);
+    let withdrawn = insert(&server, &main, ChangepointState::Withdrawn, STEP, 5, 10);
+    let main_branch = dimension_uuid(&server, &f, "branches", "main-branch").await;
+    let status_of = |uuid: ChangepointUuid| {
+        let state: ChangepointState = schema::changepoint::table
+            .filter(schema::changepoint::uuid.eq(uuid))
+            .select(schema::changepoint::status)
+            .first(&mut server.db_conn())
+            .expect("Failed to get the changepoint");
+        state
+    };
+
+    let dismiss_all = json!({
+        "status": "dismissed",
+        "filter": {
+            "status": "active",
+            "branch": main_branch,
+            "end_time": millis(50),
+        },
+    });
+    let viewer = server
+        .signup("Test User", "consolechangepointsviewer@example.com")
+        .await;
+    grant_project_role(&server, &viewer, &f.slug, Role::Viewer);
+    let (status, body) = send(
+        &server,
+        &viewer.token,
+        Method::PATCH,
+        &format!("/v0/console/projects/{}/changepoints", f.slug),
+        Some(&dismiss_all),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(status_of(read), ChangepointState::Active);
+
+    let (status, body) = console(&server, &f, Method::PATCH, "", Some(&dismiss_all)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "changed": 1 }));
+    assert_eq!(
+        [read, after_read, on_other, silenced, withdrawn].map(&status_of),
+        [
+            ChangepointState::Dismissed,
+            ChangepointState::Active,
+            ChangepointState::Active,
+            ChangepointState::Silenced,
+            ChangepointState::Withdrawn,
+        ]
+    );
+
+    // With no status in the filter, every changepoint a user may change takes the new one.
+    for (status, changed, states) in [
+        (
+            "active",
+            1,
+            [ChangepointState::Active, ChangepointState::Active],
+        ),
+        (
+            "dismissed",
+            3,
+            [ChangepointState::Dismissed, ChangepointState::Dismissed],
+        ),
+    ] {
+        let (code, body) = console(
+            &server,
+            &f,
+            Method::PATCH,
+            "",
+            Some(&json!({ "status": status, "filter": {} })),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{status}: {body}");
+        assert_eq!(body, json!({ "changed": changed }), "{status}");
+        assert_eq!([read, on_other].map(&status_of), states, "{status}");
+        assert_eq!(
+            [silenced, withdrawn].map(&status_of),
+            [ChangepointState::Silenced, ChangepointState::Withdrawn],
+            "{status}"
+        );
+    }
+
+    let (code, body) = console(
+        &server,
+        &f,
+        Method::PATCH,
+        "",
+        Some(&json!({ "status": "withdrawn", "filter": {} })),
+    )
+    .await;
+    assert_eq!(
+        code,
+        StatusCode::BAD_REQUEST,
+        "a user cannot withdraw: {body}"
+    );
+}
+
+// A changepoint's console view holds it with its scans and when it was confirmed, the withdrawn
+// changepoints it supersedes newest first, the one that supersedes it, and its line 4 weeks either
+// side of its version. A candidate, and a changepoint of another project, are not found.
+#[tokio::test]
+async fn console_changepoint_view_holds_its_chain_and_its_line() {
+    let server = TestServer::new().await;
+    let f = Fixture::new(&server, "consoleview").await;
+    let main = f.line(&server, MAIN);
+    let first = insert(&server, &main, ChangepointState::Withdrawn, STEP, 1, 3);
+    insert_scan(&server, first, 110.0, 2);
+    let second = insert(&server, &main, ChangepointState::Withdrawn, STEP, 3, 5);
+    insert_scan(&server, second, 110.0, 4);
+    supersede(&server, second, first);
+    let third = insert(&server, &main, ChangepointState::Active, STEP, 5, 6);
+    insert_scan(&server, third, 110.0, 6);
+    supersede(&server, third, second);
+    let candidate = insert(&server, &main, ChangepointState::Candidate, STEP, 7, 7);
+
+    let (status, body) = console(&server, &f, Method::GET, &format!("/{third}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["changepoint"]["changepoint"]["uuid"],
+        third.to_string()
+    );
+    assert_eq!(body["changepoint"]["confirmed"], millis(6));
+    assert_eq!(
+        body["changepoint"]["changepoint"]["scans"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    let chain = body["supersedes"]
+        .as_array()
+        .expect("a chain")
+        .iter()
+        .map(|row| (row["changepoint"]["uuid"].clone(), row["confirmed"].clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        chain,
+        [
+            (json!(second.to_string()), millis(4)),
+            (json!(first.to_string()), millis(2)),
+        ]
+    );
+    assert_eq!(body.get("superseded_by"), None, "{body}");
+    // 4 weeks either side of 2024-01-01, when the first report on the version started.
+    assert_eq!(
+        body["perf"]["window"],
+        json!({
+            "start_time": 1_701_648_000_000i64,
+            "end_time": 1_706_486_400_000i64,
+            "clamped": false,
+        })
+    );
+    assert_eq!(body["perf"]["lines"].as_array().map(Vec::len), Some(1));
+    assert_eq!(body["perf"]["benchmarks"][0]["name"], "bench-one");
+    assert_eq!(body["perf"]["branches"][0]["name"], "main-branch");
+    assert_eq!(body["perf"]["testbeds"][0]["name"], "main-testbed");
+    assert_eq!(body["perf"]["measures"][0]["name"], "latency");
+
+    let (status, body) = console(&server, &f, Method::GET, &format!("/{second}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["supersedes"][0]["changepoint"]["uuid"],
+        first.to_string()
+    );
+    assert_eq!(
+        body["superseded_by"]["changepoint"]["uuid"],
+        third.to_string()
+    );
+
+    let (status, body) = console(&server, &f, Method::GET, &format!("/{candidate}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let elsewhere = Fixture::new(&server, "consoleelsewhere").await;
+    let (status, body) = send(
+        &server,
+        &elsewhere.user.token,
+        Method::GET,
+        &format!(
+            "/v0/console/projects/{}/changepoints/{third}",
+            elsewhere.slug
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
+// A changepoint was confirmed by its last scan, on the list and on its page. A withdrawn
+// changepoint that only a candidate claims stays in Withdrawn, and its page names no successor:
+// no user saw the candidate.
+// Kills: confirmed read from the first scan on the list or on the page, a candidate's claim that
+// hides the withdrawn changepoint, and a candidate named as its successor.
+#[tokio::test]
+async fn console_changepoints_confirm_at_the_last_scan_and_never_show_a_candidate() {
+    let server = TestServer::new().await;
+    let f = Fixture::new(&server, "consolelastscan").await;
+    let main = f.line(&server, MAIN);
+    let active = insert(&server, &main, ChangepointState::Active, STEP, 1, 40);
+    insert_scan(&server, active, 110.0, 30);
+    insert_scan(&server, active, 110.0, 10);
+    let withdrawn = insert(&server, &main, ChangepointState::Withdrawn, STEP, 2, 20);
+    let candidate = insert(&server, &main, ChangepointState::Candidate, STEP, 3, 3);
+    supersede(&server, candidate, withdrawn);
+
+    let (status, body) = console(&server, &f, Method::GET, "", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(console_uuids(&body), [active.to_string()]);
+    assert_eq!(body["changepoints"][0]["confirmed"], millis(30));
+    let (status, body) = console(&server, &f, Method::GET, &format!("/{active}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["changepoint"]["confirmed"], millis(30));
+
+    let (status, body) = console(&server, &f, Method::GET, "?status=withdrawn", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(console_uuids(&body), [withdrawn.to_string()]);
+    assert_eq!(body["counts"]["withdrawn"], 1);
+    let (status, body) = console(&server, &f, Method::GET, &format!("/{withdrawn}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body.get("superseded_by"), None, "{body}");
+}
+
+// Dismiss all that ends at the list's read leaves each changepoint the list did not show: one on
+// an archived branch, and one changed in the read's own second after the read, which the second it
+// is kept to cannot tell apart from one changed before.
+// Kills: a Dismiss all that reaches an archived branch, and an end time compared as the second it
+// falls inside of.
+#[tokio::test]
+async fn console_changepoints_dismiss_all_leaves_what_the_list_did_not_show() {
+    let second = DateTime::now().timestamp();
+    let read = DateTimeMillis::try_from(second * 1_000 + 500).expect("a time");
+    let server = TestServer::new_at(DateTime::from(read)).await;
+    let f = Fixture::new(&server, "consoleunseen").await;
+    let main = f.line(&server, MAIN);
+    let other = f.line(
+        &server,
+        Line {
+            branch: "other-branch",
+            ..MAIN
+        },
+    );
+    let listed = insert(&server, &main, ChangepointState::Active, STEP, 1, 1);
+    let archived = insert(&server, &other, ChangepointState::Active, STEP, 2, 2);
+    let (status, body) = f
+        .send(
+            &server,
+            Method::PATCH,
+            "branches/other-branch",
+            Some(&json!({ "archived": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, list) = console(&server, &f, Method::GET, "", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(console_uuids(&list), [listed.to_string()]);
+    assert_eq!(list["read_time"], json!(read));
+    let offset = second - base_timestamp().timestamp();
+    let late = insert(
+        &server,
+        &main,
+        ChangepointState::Active,
+        STEP,
+        offset,
+        offset,
+    );
+
+    let (status, body) = console(
+        &server,
+        &f,
+        Method::PATCH,
+        "",
+        Some(&json!({
+            "status": "dismissed",
+            "filter": { "status": "active", "end_time": list["read_time"] },
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "changed": 1 }));
+    assert_eq!(
+        [listed, archived, late].map(|uuid| state_of(&server, uuid)),
+        [
+            ChangepointState::Dismissed,
+            ChangepointState::Active,
+            ChangepointState::Active,
+        ]
+    );
+}
+
+// Dismiss all that ends at the last millisecond of a second changes a changepoint last changed in
+// that second, as the whole second has passed by its end.
+// Kills: an end time compared as the second it falls inside of, with a strict bound.
+#[tokio::test]
+async fn console_changepoints_dismiss_all_reaches_the_second_its_end_closes() {
+    let server = TestServer::new().await;
+    let f = Fixture::new(&server, "consolelastms").await;
+    let main = f.line(&server, MAIN);
+    let changed = insert(&server, &main, ChangepointState::Active, STEP, 1, 10);
+    let end = DateTimeMillis::try_from(seconds(10).timestamp() * 1_000 + 999).expect("a time");
+
+    let (status, body) = console(
+        &server,
+        &f,
+        Method::PATCH,
+        "",
+        Some(&json!({
+            "status": "dismissed",
+            "filter": { "status": "active", "end_time": end },
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "changed": 1 }));
+    assert_eq!(state_of(&server, changed), ChangepointState::Dismissed);
+}
+
+fn state_of(server: &TestServer, uuid: ChangepointUuid) -> ChangepointState {
+    schema::changepoint::table
+        .filter(schema::changepoint::uuid.eq(uuid))
+        .select(schema::changepoint::status)
+        .first(&mut server.db_conn())
+        .expect("Failed to get the changepoint")
+}
+
+// Dismiss all changes only its own project's changepoints, and a user who is not a member of a
+// private project can neither read its list or a changepoint's page nor change it: each answers
+// 404, as if the project were not there.
+// Kills: a Dismiss all with no project scope, and a list or a page that skips the read check.
+#[tokio::test]
+async fn console_changepoints_keep_to_their_project_and_its_members() {
+    let server = TestServer::new().await;
+    let f = Fixture::new(&server, "consolemine").await;
+    let mine = insert(
+        &server,
+        &f.line(&server, MAIN),
+        ChangepointState::Active,
+        STEP,
+        1,
+        2,
+    );
+    let g = Fixture::new(&server, "consoletheirs").await;
+    let theirs = insert(
+        &server,
+        &g.line(&server, MAIN),
+        ChangepointState::Active,
+        STEP,
+        1,
+        2,
+    );
+
+    let (status, body) = console(
+        &server,
+        &f,
+        Method::PATCH,
+        "",
+        Some(&json!({ "status": "dismissed", "filter": {} })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "changed": 1 }));
+    assert_eq!(state_of(&server, mine), ChangepointState::Dismissed);
+    assert_eq!(
+        state_of(&server, theirs),
+        ChangepointState::Active,
+        "another project's"
+    );
+
+    diesel::update(schema::project::table.filter(schema::project::slug.eq(&f.slug)))
+        .set(schema::project::visibility.eq(Visibility::Private))
+        .execute(&mut server.db_conn())
+        .expect("Failed to make the project private");
+    let stranger = server
+        .signup("Test User", "consolechangepointsstranger@example.com")
+        .await;
+    let list = format!("/v0/console/projects/{}/changepoints", f.slug);
+    let page = format!("{list}/{mine}");
+    let restore = json!({ "status": "active", "filter": {} });
+    for (method, path, body) in [
+        (Method::GET, &list, None),
+        (Method::GET, &page, None),
+        (Method::PATCH, &list, Some(&restore)),
+    ] {
+        let (status, answer) = send(&server, &stranger.token, method.clone(), path, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {answer}");
+    }
+    assert_eq!(state_of(&server, mine), ChangepointState::Dismissed);
+    let (status, body) = console(&server, &f, Method::GET, "", None).await;
+    assert_eq!(status, StatusCode::OK, "a member reads it: {body}");
 }

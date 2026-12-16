@@ -24,6 +24,8 @@ use crate::{
 #[cfg(feature = "plus")]
 use crate::{SpecSlug, SpecUuid};
 
+#[cfg(feature = "plus")]
+use super::changepoint::{ChangepointStatus, JsonChangepoint, UpdateChangepointStatus};
 use super::{
     alert::AlertStatus,
     boundary::BoundaryLimit,
@@ -532,7 +534,9 @@ pub struct JsonConsoleAlertsQueryParams {
     pub reports: Option<String>,
     /// The earliest time the report that raised an alert was created, in milliseconds, inclusive.
     pub start_time: Option<DateTimeMillis>,
-    /// The latest time the report that raised an alert was created, in milliseconds, inclusive.
+    /// The latest time the report that raised an alert was created, in milliseconds.
+    /// Times are kept to the second, so an alert of a second that ends after this time is
+    /// left out.
     pub end_time: Option<DateTimeMillis>,
     /// Each alert's history window in whole days before its report's start, from 1 to 366.
     /// Defaults to four weeks.
@@ -665,6 +669,146 @@ pub struct JsonConsoleAlertDetail {
     /// following the threshold that raised the alert: its one line names the
     /// branch, testbed, benchmark, variant, measure, and the threshold's model.
     pub perf: JsonConsolePerf,
+}
+
+/// How many changepoints a page of changepoints holds when the request does not say.
+#[cfg(feature = "plus")]
+pub const DEFAULT_CONSOLE_CHANGEPOINTS_PER_PAGE: u8 = 32;
+
+/// The most changepoints a page of changepoints holds.
+#[cfg(feature = "plus")]
+pub const MAX_CONSOLE_CHANGEPOINTS_PER_PAGE: u8 = 64;
+
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonConsoleChangepointsQueryParams {
+    /// The changepoints to list by their status now.
+    /// Defaults to `active`.
+    pub status: Option<ChangepointStatus>,
+    /// The branch the changepoints are on.
+    pub branch: Option<BranchUuid>,
+    /// The testbed the changepoints are on.
+    pub testbed: Option<TestbedUuid>,
+    /// The measure the changepoints are on.
+    pub measure: Option<MeasureUuid>,
+    /// The number of changepoints to skip before the page, for a list whose changepoints leave
+    /// it as their status changes.
+    pub offset: Option<u32>,
+    /// The number of changepoints per page, at most 64. Zero returns only the counts.
+    pub per_page: Option<u8>,
+}
+
+/// A page of a project's changepoints, the last confirmed first. A changepoint that a newer
+/// one supersedes is not listed apart: its successor's page shows it.
+#[cfg(feature = "plus")]
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonConsoleChangepoints {
+    /// The number of changepoints that match the filters and the status, over every page.
+    pub total: u32,
+    /// The number of changepoints that match the filters, by their status now, whatever
+    /// status the request asked for.
+    pub counts: JsonConsoleChangepointsCounts,
+    /// When the API read the changepoints. Dismiss all takes it as the end of its window, so
+    /// it changes no changepoint confirmed or changed after the list was read.
+    pub read_time: DateTimeMillis,
+    pub changepoints: Vec<JsonConsoleChangepoint>,
+}
+
+#[cfg(feature = "plus")]
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonConsoleChangepointsCounts {
+    pub active: u32,
+    pub dismissed: u32,
+    pub silenced: u32,
+    pub withdrawn: u32,
+}
+
+/// A changepoint, with when the scan that confirmed it ran.
+#[cfg(feature = "plus")]
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonConsoleChangepoint {
+    pub changepoint: JsonChangepoint,
+    pub confirmed: DateTimeMillis,
+}
+
+/// One changepoint as the console's changepoint page draws it: the changepoint with its scans,
+/// the changepoints it supersedes, the one that supersedes it, and its line around its version.
+#[cfg(feature = "plus")]
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonConsoleChangepointDetail {
+    pub changepoint: JsonConsoleChangepoint,
+    /// The withdrawn changepoints this one supersedes, newest first: the one it names, the one
+    /// that one names, and on, at most 64.
+    pub supersedes: Vec<JsonConsoleChangepoint>,
+    /// The changepoint that supersedes this one, once it is withdrawn and its step moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_by: Option<JsonConsoleChangepoint>,
+    /// The line from four weeks before the version's first report on it to four weeks after,
+    /// or to when the API read it if that is sooner: its one line names the branch, testbed,
+    /// benchmark, variant, and measure.
+    pub perf: JsonConsolePerf,
+}
+
+/// The most changepoints a changepoint's page lists as the ones it supersedes.
+#[cfg(feature = "plus")]
+pub const MAX_CONSOLE_SUPERSEDED: usize = 64;
+
+/// A status change for many changepoints at once, selected by a filter.
+///
+/// Only an active or a dismissed changepoint changes, and one already in the new status is
+/// left as it is.
+#[cfg(feature = "plus")]
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonUpdateChangepoints {
+    /// The new status of the changepoints.
+    pub status: UpdateChangepointStatus,
+    /// Change every changepoint that matches.
+    pub filter: JsonChangepointsFilter,
+}
+
+/// The changepoints that match every given field.
+#[cfg(feature = "plus")]
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonChangepointsFilter {
+    /// The current status of the changepoints.
+    #[serde(default)]
+    pub status: Option<UpdateChangepointStatus>,
+    /// The branch the changepoints are on.
+    #[serde(default)]
+    pub branch: Option<BranchUuid>,
+    /// The testbed the changepoints are on.
+    #[serde(default)]
+    pub testbed: Option<TestbedUuid>,
+    /// The measure the changepoints are on.
+    #[serde(default)]
+    pub measure: Option<MeasureUuid>,
+    /// The latest time a changepoint was confirmed or last changed status, in milliseconds.
+    /// Times are kept to the second, so a changepoint of a second that ends after this time is
+    /// left out.
+    #[serde(default)]
+    pub end_time: Option<DateTimeMillis>,
+}
+
+#[cfg(feature = "plus")]
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonUpdatedChangepoints {
+    /// The number of changepoints whose status changed.
+    pub changed: u32,
 }
 
 /// The most lines a plot draws.

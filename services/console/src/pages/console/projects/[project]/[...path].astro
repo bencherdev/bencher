@@ -45,6 +45,7 @@ const page = place ? pageName(place.rest) : "NotFound";
 const plot =
 	page === "Plots" ||
 	page === "Alert" ||
+	page === "Changepoint" ||
 	(page === "Explore" && drawsPlot(decodeQuery(Astro.url.search)));
 // Settings loads a section's code of its own only when the link opens it.
 const parts = [

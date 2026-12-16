@@ -11,6 +11,7 @@ import {
 	createSignal,
 	on,
 } from "solid-js";
+import type { JsonConsoleProject } from "../types/bencher";
 import type { Reader } from "./reader";
 import { type Api, ApiError } from "./api";
 import ContentSkeleton from "./ContentSkeleton";
@@ -52,6 +53,10 @@ const Layout = (
 	const remembered = createMemo(() =>
 		readShell(localStorage, reader(), slug()),
 	);
+	const alerts = () => {
+		const project = data();
+		return project && badgeCount(project);
+	};
 
 	createEffect(() => {
 		const project = data();
@@ -65,7 +70,7 @@ const Layout = (
 				organization: project.organization.name,
 				organizationUuid: project.organization.uuid,
 				name: project.project.name,
-				alerts: project.active_alerts,
+				alerts: badgeCount(project),
 			});
 		}
 	});
@@ -99,9 +104,7 @@ const Layout = (
 
 	let tabs: HTMLElement | undefined;
 	// A count arriving widens the Alerts tab and can push the current tab out of view.
-	createEffect(
-		on([tab, () => data()?.active_alerts], () => centerCurrentTab(tabs)),
-	);
+	createEffect(on([tab, alerts], () => centerCurrentTab(tabs)));
 
 	// Data already seen keeps the page up; only a project never loaded shows a failure.
 	const failure = () => {
@@ -136,7 +139,7 @@ const Layout = (
 				tab={tab()}
 				organization={organization()}
 				project={data()?.project.name ?? remembered()?.name}
-				alerts={data()?.active_alerts ?? remembered()?.alerts}
+				alerts={alerts() ?? remembered()?.alerts}
 				reader={reader()}
 				user={props.reader}
 				signOut={props.signOut}
@@ -169,6 +172,10 @@ const Layout = (
 };
 
 export default Layout;
+
+/** The Alerts badge's count: the active alerts and the active changepoints. */
+const badgeCount = (project: JsonConsoleProject) =>
+	project.active_alerts + project.active_changepoints;
 
 const ProjectNotFound = () => (
 	<main class="page">

@@ -1255,7 +1255,8 @@ test("returning to the window or the network after dismissals reads only the fir
 // the offsets they were first asked from, or before the first batch answers:
 // each is asked for again from the offset the batches before it now count.
 test("a reread after a short change asks each later batch again from the offset the first batch's answer counts", async () => {
-	await page.viewport(1280, 400);
+	// Tall enough that the third row's Dismiss is on screen, so no scroll asks for the next batch before it lands.
+	await page.viewport(1280, 440);
 	const total = 60;
 	let holding = false;
 	let release = () => {};
@@ -1804,4 +1805,23 @@ test("a report header keeps its testbed's end beside a long branch", async () =>
 		dispose = undefined;
 		document.body.replaceChildren();
 	}
+});
+
+// Kills an Alerts page without its Changepoints tab, a count that is not each
+// list's own active one, and a current tab that is not Boundary Limits.
+test("the Alerts page shows Boundary Limits beside Changepoints, each with its active count", async () => {
+	const { api } = fakeApi(three);
+	mount(api, { ...bootstrapOf(), active_alerts: 3, active_changepoints: 0 });
+
+	const tabs = page.getByRole("navigation", { name: "Alerts" });
+	const current = tabs.getByRole("link", { name: "Boundary Limits 3" });
+	await expect
+		.element(current)
+		.toHaveAttribute("href", `${PROJECTS_PATH}/hashbrown/alerts`);
+	await expect.element(current).toHaveAttribute("aria-current", "page");
+	const changepoints = tabs.getByRole("link", { name: "Changepoints 0" });
+	await expect
+		.element(changepoints)
+		.toHaveAttribute("href", `${PROJECTS_PATH}/hashbrown/alerts/changepoints`);
+	await expect.element(changepoints).not.toHaveAttribute("aria-current");
 });
