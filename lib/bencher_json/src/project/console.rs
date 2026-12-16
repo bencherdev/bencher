@@ -22,7 +22,7 @@ use crate::{
     urlencoded::{UrlEncodedError, from_urlencoded, from_urlencoded_list},
 };
 #[cfg(feature = "plus")]
-use crate::{ChangepointUuid, SpecSlug, SpecUuid};
+use crate::{ChangepointUuid, JsonArtifact, SpecSlug, SpecUuid};
 
 #[cfg(feature = "plus")]
 use super::changepoint::{ChangepointStatus, JsonChangepoint, UpdateChangepointStatus};
@@ -157,6 +157,11 @@ pub struct JsonConsoleReport {
     /// page only, and absent when it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warnings: Option<Vec<JsonReportWarning>>,
+    /// The output files stored with the report, evicted ones included, on the first page only,
+    /// and absent when it has none.
+    #[cfg(feature = "plus")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<Vec<JsonArtifact>>,
     /// The history window, which ends at this report.
     pub window: JsonConsoleWindow,
     /// The number of lines in the report that match the search and filters.

@@ -170,13 +170,16 @@ impl<'a> Uploads<'a> {
         }
     }
 
+    /// Loads a session of the repository whose destination is an image blob or an
+    /// artifact, as `artifact` says.
     pub(super) async fn session(
         &self,
         upload_id: &UploadId,
         repository: &ProjectUuid,
+        artifact: bool,
     ) -> Result<UploadSession, OciStorageError> {
         let session = self.load(upload_id).await?;
-        if session.state().repository == *repository {
+        if session.state().repository == *repository && session.artifact().is_some() == artifact {
             Ok(session)
         } else {
             Err(OciStorageError::UploadNotFound(upload_id.to_string()))
@@ -361,7 +364,8 @@ impl<'a> Uploads<'a> {
         let received = writer.received;
         let size = writer.offset;
 
-        if size == 0 {
+        // An artifact may be an empty file. An image blob may not.
+        if size == 0 && session.artifact().is_none() {
             self.cancel_open(session.id()).await;
             return Err(OciStorageError::BlobUploadInvalidContent(
                 "Cannot complete upload with no data".to_owned(),
@@ -382,7 +386,7 @@ impl<'a> Uploads<'a> {
         let Some(upload) = writer.upload.clone() else {
             self.put_whole_blob(&session, digest, chunks).await?;
             drop(buffer);
-            self.cleanup_session(session.id()).await;
+            self.finished(&session).await;
             return Ok((Step::Done(size), received));
         };
         if !chunks.is_empty() {
@@ -492,7 +496,7 @@ impl<'a> Uploads<'a> {
             check_completed_e_tag(&staging, meta.e_tag.as_deref(), &finished.parts)?;
         }
 
-        let blob_key = self.storage.blob_key(&session.state().repository, digest);
+        let blob_key = self.storage.destination_key(session.state(), digest);
         let destination = match &self.storage.part_copy {
             Some(part_copy) => Some(part_copy.open(&blob_key).await?),
             None => None,
@@ -524,7 +528,7 @@ impl<'a> Uploads<'a> {
         reopened: &mut bool,
     ) -> Result<Step, OciStorageError> {
         let size = promotion.finished.size;
-        let blob_key = self.storage.blob_key(&session.state().repository, digest);
+        let blob_key = self.storage.destination_key(session.state(), digest);
         if self.holds(&blob_key, size).await? {
             // Abort never touches a completed object, so a destination another
             // request completed stays.
@@ -534,14 +538,14 @@ impl<'a> Uploads<'a> {
                 self.abort_destination(part_copy, &blob_key, destination)
                     .await;
             }
-            self.cleanup_session(session.id()).await;
+            self.finished(&session).await;
             return Ok(Step::Done(size));
         }
         let staging = self.storage.upload_data_key(session.id());
         let Some(part_copy) = &self.storage.part_copy else {
             return match self.storage.store.rename(&staging, &blob_key).await {
                 Ok(()) => {
-                    self.cleanup_session(session.id()).await;
+                    self.finished(&session).await;
                     Ok(Step::Done(size))
                 },
                 Err(e) if is_not_found(&e) => {
@@ -585,7 +589,7 @@ impl<'a> Uploads<'a> {
                 promotion.staging_e_tag.as_deref().unwrap_or_default()
             )));
         }
-        self.cleanup_session(session.id()).await;
+        self.finished(&session).await;
         Ok(Step::Done(size))
     }
 
@@ -600,7 +604,7 @@ impl<'a> Uploads<'a> {
     ) -> Result<Step, OciStorageError> {
         let size = promotion.finished.size;
         if self.holds(blob_key, size).await? {
-            self.cleanup_session(session.id()).await;
+            self.finished(&session).await;
             return Ok(Step::Done(size));
         }
         if *reopened {
@@ -637,9 +641,9 @@ impl<'a> Uploads<'a> {
         finished: &Finished,
         digest: &Digest,
     ) -> Result<Step, OciStorageError> {
-        let blob_key = self.storage.blob_key(&session.state().repository, digest);
+        let blob_key = self.storage.destination_key(session.state(), digest);
         if self.holds(&blob_key, finished.size).await? {
-            self.cleanup_session(session.id()).await;
+            self.finished(session).await;
             Ok(Step::Done(finished.size))
         } else {
             Err(OciStorageError::UploadNotFound(session.id().to_string()))
@@ -661,7 +665,7 @@ impl<'a> Uploads<'a> {
         if sha256_digest(hasher)? != *digest {
             return Err(OciStorageError::UploadNotFound(session.id().to_string()));
         }
-        let blob_key = self.storage.blob_key(&session.state().repository, digest);
+        let blob_key = self.storage.destination_key(session.state(), digest);
         match self
             .put_checked(&blob_key, PutPayload::from_iter(chunks))
             .await
@@ -761,8 +765,17 @@ impl<'a> Uploads<'a> {
         }
     }
 
+    /// Ends a session whose bytes are whole at their key. An image blob's session is deleted at
+    /// once. An artifact's stays until the row that holds its bytes is written, so that a finish
+    /// sent again after a failure in between completes from it and writes the row.
+    async fn finished(&self, session: &UploadSession) {
+        if session.artifact().is_none() {
+            self.cleanup_session(session.id()).await;
+        }
+    }
+
     /// Deletes a finished session's objects, its states last.
-    async fn cleanup_session(&self, upload_id: &UploadId) {
+    pub(super) async fn cleanup_session(&self, upload_id: &UploadId) {
         self.storage
             .sweeper()
             .remove(&self.storage.upload_prefix(upload_id), None)
@@ -812,6 +825,8 @@ struct PartWriter<'a> {
     /// The staging object's key
     key: Path,
     part_size: u64,
+    /// The most bytes the session takes
+    max_size: u64,
     /// The staging multipart upload, opened at the first full part
     upload: Option<MultipartId>,
     /// Whether this request opened the staging upload
@@ -863,6 +878,7 @@ impl<'a> PartWriter<'a> {
             upload_id: session.id().clone(),
             key: uploads.storage.upload_data_key(session.id()),
             part_size,
+            max_size: session.state().max_size(uploads.storage.max_body_size),
             upload: session.state().upload.clone(),
             opened: false,
             kept: false,
@@ -912,10 +928,10 @@ impl<'a> PartWriter<'a> {
             return Err(failure);
         }
         let size = self.offset + frame.len() as u64;
-        if size > self.uploads.storage.max_body_size {
+        if size > self.max_size {
             return Err(OciStorageError::SizeExceeded {
                 size,
-                max: self.uploads.storage.max_body_size,
+                max: self.max_size,
             });
         }
         self.read_tail().await?;

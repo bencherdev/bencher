@@ -104,6 +104,18 @@ pub enum ValidError {
     #[error("Invalid disk size: {0}")]
     Disk(u64),
     #[cfg(feature = "plus")]
+    #[error("Failed to validate artifact path: {0}")]
+    ArtifactPath(String),
+    #[cfg(feature = "plus")]
+    #[error("Failed to validate artifact kind: {0}")]
+    ArtifactKind(String),
+    #[cfg(feature = "plus")]
+    #[error("Failed to validate artifact digest (sha256:<64 lowercase hex digits>): {0}")]
+    ArtifactDigest(String),
+    #[cfg(feature = "plus")]
+    #[error("Invalid artifact size, which must fit a signed 64-bit integer: {0}")]
+    ArtifactSize(u64),
+    #[cfg(feature = "plus")]
     #[error("Invalid timeout: {0}")]
     Timeout(u32),
     #[cfg(feature = "plus")]

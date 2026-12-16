@@ -204,6 +204,7 @@ impl_response_accepted!(Post);
 pub struct Put;
 impl_method!(Put, PUT);
 impl_response_ok!(Put);
+impl_response_created!(Put);
 impl_response_accepted!(Put);
 
 #[derive(Copy, Clone)]

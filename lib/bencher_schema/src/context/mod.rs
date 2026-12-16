@@ -49,6 +49,8 @@ mod runner_update;
 mod stats;
 
 #[cfg(feature = "plus")]
+pub use crate::model::project::artifact::{ArtifactLimit, ArtifactLimits};
+#[cfg(feature = "plus")]
 pub use alert_digests::AlertDigests;
 #[cfg(feature = "plus")]
 pub use bencher_turnstile::Turnstile;
@@ -127,6 +129,9 @@ pub struct ApiContext {
     pub registry_url: Url,
     #[cfg(feature = "plus")]
     pub oci_storage: OciStorage,
+    /// The bytes of artifacts that each plan level may store.
+    #[cfg(feature = "plus")]
+    pub artifact_limits: ArtifactLimits,
     pub clock: bencher_json::Clock,
     #[cfg(feature = "plus")]
     pub heartbeat_timeout: std::time::Duration,

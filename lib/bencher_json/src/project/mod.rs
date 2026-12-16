@@ -14,6 +14,8 @@ use serde::{
 use crate::OrganizationUuid;
 
 pub mod alert;
+#[cfg(feature = "plus")]
+pub mod artifact;
 pub mod benchmark;
 pub mod boundary;
 pub mod branch;

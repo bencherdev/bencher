@@ -1,6 +1,8 @@
 use std::sync::LazyLock;
 
 pub use bencher_context::RunContext;
+#[cfg(feature = "plus")]
+pub use bencher_valid::{ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize};
 pub use bencher_valid::{
     BencherKey, BenchmarkName, BenchmarkPrefix, BindingSecret, BindingSecretHash, BmfVersion,
     Boundary, BranchName, CdfBoundary, CommitTitle, Confirmations, DateTime, DateTimeMillis, Email,
@@ -81,6 +83,10 @@ pub use organization::{
 pub use pagination::{JsonDirection, JsonPagination};
 #[cfg(feature = "plus")]
 pub use priority::Priority;
+#[cfg(feature = "plus")]
+pub use project::artifact::{
+    ArtifactUuid, JsonArtifact, JsonArtifactFinish, JsonArtifactUpload, JsonNewArtifact,
+};
 #[cfg(feature = "plus")]
 pub use project::changepoint::{ChangepointUuid, JsonChangepoint, JsonChangepoints};
 pub use project::{

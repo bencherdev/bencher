@@ -54,6 +54,8 @@ pub use bencher_billing::stripe_stub;
 #[cfg(feature = "plus")]
 pub use bencher_callback::CallbackRequest;
 #[cfg(feature = "plus")]
+pub use bencher_schema::context::{ArtifactLimit, ArtifactLimits};
+#[cfg(feature = "plus")]
 pub use callbacks::RecordingSender;
 pub use context::TestServer;
 #[cfg(feature = "plus")]

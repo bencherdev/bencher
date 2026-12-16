@@ -14,6 +14,8 @@ use uuid as _;
 
 pub mod alerts;
 mod allowed;
+#[cfg(feature = "plus")]
+pub mod artifacts;
 pub mod badge;
 pub mod benchmarks;
 pub mod branches;
@@ -87,6 +89,10 @@ impl bencher_endpoint::Registrar for Api {
         api_description.register(reports::proj_reports_get)?;
         api_description.register(reports::proj_report_get)?;
         api_description.register(reports::proj_report_delete)?;
+
+        // Artifacts
+        #[cfg(feature = "plus")]
+        artifacts::register(api_description, http_options)?;
 
         // Jobs
         #[cfg(feature = "plus")]

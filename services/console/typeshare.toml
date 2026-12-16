@@ -27,6 +27,7 @@
 "UserKeyUuid" = "Uuid"
 "OAuthGrantUuid" = "Uuid"
 "OAuthAuthorizationUuid" = "Uuid"
+"ArtifactUuid" = "Uuid"
 # Typed Slugs
 "Slug" = "string"
 "OrganizationSlug" = "Slug"
@@ -59,6 +60,7 @@
 "TimestampMillis" = "number"
 "Cpu" = "number"
 "Disk" = "number"
+"ArtifactSize" = "number"
 "Memory" = "number"
 "GracePeriod" = "number"
 "HeartbeatTimeout" = "number"

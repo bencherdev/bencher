@@ -143,6 +143,21 @@ pub enum RunError {
     #[error("Timed out waiting for remote job after {0} seconds")]
     JobTimeout(u64),
 
+    #[cfg(feature = "plus")]
+    #[error(
+        "Remote artifacts are not supported yet: `--artifact` stores the output files of a local run, and not of a remote job (`--image` or `--job`)."
+    )]
+    RemoteArtifacts,
+    #[cfg(feature = "plus")]
+    #[error("Invalid `--artifact` path: {0}")]
+    ArtifactPath(bencher_json::ValidError),
+    #[cfg(feature = "plus")]
+    #[error("Failed to make a directory for the copy of each iteration's artifacts: {0}")]
+    ArtifactCopies(std::io::Error),
+    #[cfg(feature = "plus")]
+    #[error("Failed to store {0} artifact(s)")]
+    Artifacts(usize),
+
     #[error("{0}")]
     Ci(#[from] super::ci::CiError),
 }

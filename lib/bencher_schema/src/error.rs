@@ -57,6 +57,8 @@ pub enum BencherResource {
     LinkedRepository,
     #[cfg(feature = "plus")]
     Changepoint,
+    #[cfg(feature = "plus")]
+    Artifact,
 }
 
 impl fmt::Display for BencherResource {
@@ -111,6 +113,8 @@ impl fmt::Display for BencherResource {
                 Self::LinkedRepository => "Linked Repository",
                 #[cfg(feature = "plus")]
                 Self::Changepoint => "Changepoint",
+                #[cfg(feature = "plus")]
+                Self::Artifact => "Artifact",
             }
         )
     }
@@ -195,6 +199,39 @@ where
     cors_headers(HttpError::for_client_error(
         None,
         ClientErrorStatusCode::CONFLICT,
+        error.to_string(),
+    ))
+}
+
+pub fn gone_error<E>(error: E) -> HttpError
+where
+    E: fmt::Display,
+{
+    cors_headers(HttpError::for_client_error(
+        None,
+        ClientErrorStatusCode::GONE,
+        error.to_string(),
+    ))
+}
+
+pub fn payload_too_large_error<E>(error: E) -> HttpError
+where
+    E: fmt::Display,
+{
+    cors_headers(HttpError::for_client_error(
+        None,
+        ClientErrorStatusCode::PAYLOAD_TOO_LARGE,
+        error.to_string(),
+    ))
+}
+
+pub fn range_not_satisfiable_error<E>(error: E) -> HttpError
+where
+    E: fmt::Display,
+{
+    cors_headers(HttpError::for_client_error(
+        None,
+        ClientErrorStatusCode::RANGE_NOT_SATISFIABLE,
         error.to_string(),
     ))
 }

@@ -5,6 +5,8 @@ use bencher_json::{
 use bencher_rbac::project::Permission;
 #[cfg(feature = "plus")]
 use bencher_schema::model::organization::plan::PlanKind;
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::artifact::release_projects;
 use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
@@ -261,6 +263,8 @@ async fn delete_inner(
             .execute(write_conn!(context))
             .map_err(resource_conflict_err!(Project, query_project))?;
 
+        #[cfg(feature = "plus")]
+        release_projects(log, context, &[query_project.uuid]).await;
         #[cfg(feature = "plus")]
         context.delete_index(log, &query_project).await;
     } else {

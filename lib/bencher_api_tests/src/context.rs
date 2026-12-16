@@ -262,6 +262,7 @@ impl TestServer {
             http_options: false,
             changepoints_held: false,
             cloud: None,
+            artifact_limits: None,
         })
         .await
     }
@@ -316,6 +317,7 @@ impl TestServer {
             http_options,
             changepoints_held,
             cloud,
+            artifact_limits,
         } = options;
         // Create logger early so it can be used for OCI storage
         let log = log.unwrap_or_else(stderr_logger);
@@ -371,6 +373,7 @@ impl TestServer {
             clock: clock.clone(),
             registry_url: bencher_json::LOCALHOST_BENCHER_REGISTRY_URL.clone(),
             oci_storage: oci_storage(&log, &db_path, upload_timeout, max_body_size, clock),
+            artifact_limits: artifact_limits.unwrap_or_default(),
             heartbeat_timeout: heartbeat_timeout.unwrap_or(std::time::Duration::from_secs(5)),
             job_timeout_grace_period: std::time::Duration::from_mins(1),
             heartbeat_tasks: bencher_schema::context::HeartbeatTasks::new(),
@@ -930,6 +933,8 @@ pub struct TestServerOptions {
     pub changepoints_held: bool,
     /// With which the server is Bencher Cloud.
     pub cloud: Option<TestCloud>,
+    /// The bytes of artifacts that each plan level may store, in place of the plans' own.
+    pub artifact_limits: Option<bencher_schema::context::ArtifactLimits>,
 }
 
 /// Bencher Cloud's biller, and the licensor that signs its licenses.
