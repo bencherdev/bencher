@@ -16,6 +16,7 @@
 - A report now creates the `allocated`, `gen0-collects`, `gen1-collects`, `gen2-collects`, `total-operations`, `total-units`, `total-events`, `total-lifetimes`, `maximum-bytes`, and `maximum-blocks` Measures with their built-in names and units, as it does every other Measure an adapter writes
 - The pull request comment's limit cells read a negative series the way its change does, so a value within a negative limit no longer shows as past it
 - `bencher run --image` takes `--artifact`, and the Runner uploads each artifact itself
+- Percentage and Delta IQR thresholds keep their limits on the right sides of a negative mean
 
 ## `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back

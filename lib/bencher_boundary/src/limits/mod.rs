@@ -547,6 +547,44 @@ mod tests {
     }
 
     #[test]
+    fn limits_percentage_negative_mean() {
+        let log = bootstrap_logger();
+        let mean = -1.0;
+        let limits =
+            MetricsLimits::new_percentage(&log, mean, Some(*PERCENTAGE), Some(*PERCENTAGE));
+        assert_eq!(limits.lower, Some(MetricsLimit { value: -6.0 }));
+        assert_eq!(limits.upper, Some(MetricsLimit { value: 4.0 }));
+
+        let side = limits.outlier(-7.0);
+        assert_eq!(side, Some(BoundaryLimit::Lower));
+
+        let side = limits.outlier(mean);
+        assert_eq!(side, None);
+
+        let side = limits.outlier(5.0);
+        assert_eq!(side, Some(BoundaryLimit::Upper));
+    }
+
+    #[test]
+    fn limits_percentage_zero_mean() {
+        let log = bootstrap_logger();
+        let mean = 0.0;
+        let limits =
+            MetricsLimits::new_percentage(&log, mean, Some(*PERCENTAGE), Some(*PERCENTAGE));
+        assert_eq!(limits.lower, Some(MetricsLimit { value: 0.0 }));
+        assert_eq!(limits.upper, Some(MetricsLimit { value: 0.0 }));
+
+        let side = limits.outlier(-1.0);
+        assert_eq!(side, Some(BoundaryLimit::Lower));
+
+        let side = limits.outlier(mean);
+        assert_eq!(side, None);
+
+        let side = limits.outlier(1.0);
+        assert_eq!(side, Some(BoundaryLimit::Upper));
+    }
+
+    #[test]
     fn limits_z_none() {
         let log = bootstrap_logger();
         let limits =
@@ -1452,6 +1490,62 @@ mod tests {
         assert_eq!(side, None);
 
         let side = limits.outlier(150.0);
+        assert_eq!(side, Some(BoundaryLimit::Upper));
+    }
+
+    #[test]
+    fn limits_delta_iqr_negative_median() {
+        let log = bootstrap_logger();
+        let quartiles = Quartiles {
+            q1: -3.0,
+            q2: -2.0,
+            q3: -1.0,
+        };
+        let limits = MetricsLimits::new_iqr(
+            &log,
+            quartiles,
+            Some(DELTA_QUARTILES),
+            Some(*IQR_MULTIPLIER),
+            Some(*IQR_MULTIPLIER),
+        );
+        assert_eq!(limits.lower, Some(MetricsLimit { value: -5.0 }));
+        assert_eq!(limits.upper, Some(MetricsLimit { value: 1.0 }));
+
+        let side = limits.outlier(-6.0);
+        assert_eq!(side, Some(BoundaryLimit::Lower));
+
+        let side = limits.outlier(quartiles.q2);
+        assert_eq!(side, None);
+
+        let side = limits.outlier(2.0);
+        assert_eq!(side, Some(BoundaryLimit::Upper));
+    }
+
+    #[test]
+    fn limits_delta_iqr_zero_median() {
+        let log = bootstrap_logger();
+        let quartiles = Quartiles {
+            q1: -1.0,
+            q2: 0.0,
+            q3: 1.0,
+        };
+        let limits = MetricsLimits::new_iqr(
+            &log,
+            quartiles,
+            Some(DELTA_QUARTILES),
+            Some(*IQR_MULTIPLIER),
+            Some(*IQR_MULTIPLIER),
+        );
+        assert_eq!(limits.lower, Some(MetricsLimit { value: 0.0 }));
+        assert_eq!(limits.upper, Some(MetricsLimit { value: 0.0 }));
+
+        let side = limits.outlier(-1.0);
+        assert_eq!(side, Some(BoundaryLimit::Lower));
+
+        let side = limits.outlier(quartiles.q2);
+        assert_eq!(side, None);
+
+        let side = limits.outlier(1.0);
         assert_eq!(side, Some(BoundaryLimit::Upper));
     }
 }
