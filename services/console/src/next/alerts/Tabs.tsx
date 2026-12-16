@@ -31,17 +31,15 @@ export default AlertsTabs;
 
 /** A count, capped as the shell's badge caps it, in a box that holds its widest, so its arrival moves no tab. */
 const Count = (props: { count: number | undefined }) => (
-	<>
-		{" "}
-		<span
-			class="th-quiet"
-			style={{
-				display: "inline-block",
-				"min-width": "3ch",
-				"font-variant-numeric": "tabular-nums",
-			}}
-		>
-			{formatCount(props.count, BADGE_MAX)}
-		</span>
-	</>
+	<span
+		class="th-quiet"
+		style={{
+			display: "inline-block",
+			"min-width": "3ch",
+			"margin-left": "6px",
+			"font-variant-numeric": "tabular-nums",
+		}}
+	>
+		{formatCount(props.count, BADGE_MAX)}
+	</span>
 );

@@ -206,6 +206,40 @@ test("each tab's count stops at 99+", async () => {
 		.toBeVisible();
 });
 
+// Kills a tab count that touches its label, as it does when the space before
+// it is a whitespace node that the tab's flex layout drops.
+test.each([1280, 390])(
+	"at %i px each tab's count starts 6px after its label",
+	async (width) => {
+		const { innerWidth, innerHeight } = window;
+		await page.viewport(width, 800);
+		try {
+			const { api } = fakeApi(answers(() => changepointsOf([])));
+			mount(api);
+			const tabs = page.getByRole("navigation", { name: "Alerts" });
+			await expect
+				.element(tabs.getByRole("link", { name: "Boundary Limits 1" }))
+				.toBeVisible();
+			const links = [
+				...document.querySelectorAll('nav[aria-label="Alerts"] a'),
+			];
+			expect(links).toHaveLength(2);
+			for (const link of links) {
+				const label = document.createRange();
+				label.selectNodeContents(link.firstChild as Node);
+				const count = document.createRange();
+				count.selectNodeContents(link.lastElementChild as Element);
+				expect(
+					count.getBoundingClientRect().left -
+						label.getBoundingClientRect().right,
+				).toBeGreaterThanOrEqual(6);
+			}
+		} finally {
+			await page.viewport(innerWidth, innerHeight);
+		}
+	},
+);
+
 // Kills a status that the list does not ask the API for, or leaves out of its
 // link, and a filter in the link the list does not send.
 test("the status and the filters in the link pick what the list asks for", async () => {
