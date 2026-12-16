@@ -251,6 +251,7 @@
 	.ap-fact dd a {
 		display: inline-flex;
 		align-items: center;
+		gap: 0.25em;
 		min-height: 44px;
 	}
 	.ap-facts .ap-go {

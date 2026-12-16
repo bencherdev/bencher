@@ -419,6 +419,32 @@ test("on a phone the action is a full width 44 px target, and the facts fold int
 	}
 });
 
+// Kills a report link whose hash touches its date on a phone, as it does when
+// the space between them is a whitespace node that the link's flex layout drops.
+test("the report's hash sits as far from its date on a phone as on a desktop", async () => {
+	const spacing = async (width: number) => {
+		await page.viewport(width, 844);
+		mount(fakeApi(answers()).api);
+		const link = page.getByRole("link", { name: /open the report$/ });
+		await expect.element(link).toBeVisible();
+		const date = document.createRange();
+		date.selectNodeContents(link.element().firstChild as Node);
+		const hash = document.createRange();
+		hash.selectNodeContents(link.element().querySelector(".muted") as Element);
+		const gap =
+			hash.getBoundingClientRect().left - date.getBoundingClientRect().right;
+		dispose?.();
+		dispose = undefined;
+		document.body.replaceChildren();
+		return gap;
+	};
+	const desktop = await spacing(1280);
+	const phone = await spacing(390);
+	// The phone's gap, 0.25em of the link's 13.5 px, about a space in Inter at 600.
+	expect(phone).toBeGreaterThanOrEqual(13.5 * 0.25);
+	expect(Math.abs(phone - desktop)).toBeLessThanOrEqual(0.5);
+});
+
 // Kills facts that take the width of the widest one on a phone, which scrolls
 // every alert's page sideways, and a title or sub line whose long names do.
 test("on a phone the page never scrolls sideways, with long names or without", async () => {
