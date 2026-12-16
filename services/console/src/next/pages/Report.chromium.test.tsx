@@ -995,6 +995,47 @@ test("a refused Dismiss from a row's readout puts it back, and says so there", a
 	await expect.element(dismissIn(readout)).toBeVisible();
 });
 
+// Kills a report row's plot that leaves off its line's changepoint, or whose
+// readout on it links nowhere or to another page.
+test("a row's pinned readout on a changepoint links its page", async () => {
+	const { api } = fakeApi((url) =>
+		isReport(url)
+			? {
+					data: reportFixture([
+						lineFixture({
+							changepoints: [
+								{
+									uuid: "changepoint-uuid",
+									version: 24,
+									mean_before: 19.4,
+									mean_after: 20.6,
+									status: "active",
+								},
+							] as never,
+						}),
+					]),
+				}
+			: { data: bootstrapOf() },
+	);
+	mount(api, impatient());
+	await page.getByRole("button", { name: `Expand ${ALONE}` }).click();
+	const region = page.getByRole("region", { name: `${ALONE}, full plot` });
+	const plot = region.getByRole("group", { name: /^1 line/ });
+	await expect.element(plot).toBeVisible();
+	(plot.element() as HTMLElement).focus();
+	await userEvent.keyboard("{End}");
+	await expect
+		.element(
+			region
+				.getByRole("status")
+				.getByRole("link", { name: `Changepoint: ${ALONE}` }),
+		)
+		.toHaveAttribute(
+			"href",
+			`${PROJECTS_PATH}/hashbrown/alerts/changepoints/changepoint-uuid`,
+		);
+});
+
 const crumbs = () => document.querySelector(".crumb-line");
 const subLine = () => document.querySelector(".rp-sub")?.textContent ?? "";
 

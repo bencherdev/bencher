@@ -4,6 +4,7 @@ import {
 	type JsonNewPlot,
 	type JsonPlot,
 	PlotLayout,
+	PlotPoints,
 	XAxis,
 	YAxis,
 } from "../../types/bencher";
@@ -41,6 +42,7 @@ export const queryFromPlot = (plot: JsonPlot): ExploreQuery => ({
 	metrics: plot.metrics ?? [],
 	xAxis: plot.x_axis === XAxis.Version ? "version" : "date",
 	yScale: SCALES[plot.y_axis],
+	points: plot.points === PlotPoints.Median ? "median" : "reports",
 	window: { seconds: plot.window },
 	layout: plot.layout === PlotLayout.Stacked ? "stacked" : "dual",
 	hide: plot.hidden ?? [],
@@ -73,6 +75,7 @@ export const newPlot = (
 const view = (query: ExploreQuery, drawn: readonly string[], now: number) => ({
 	x_axis: query.xAxis === "version" ? XAxis.Version : XAxis.DateTime,
 	y_axis: Y_AXES[query.yScale],
+	points: query.points === "median" ? PlotPoints.Median : PlotPoints.Reports,
 	layout: query.layout === "stacked" ? PlotLayout.Stacked : PlotLayout.Dual,
 	window: pinWindow(query.window, now),
 	branches: query.branches.map(({ uuid }) => uuid),
@@ -123,6 +126,7 @@ const saved = (query: ExploreQuery, drawn: readonly string[]) =>
 		metrics: query.metrics,
 		xAxis: query.xAxis,
 		yScale: query.yScale,
+		points: query.points,
 		window: query.window,
 		layout: query.layout,
 		hide: hiddenAmong(query, drawn).sort(),

@@ -1205,7 +1205,7 @@ for (const [width, ownLine] of [
 	[390, false],
 	[320, false],
 	[350, true],
-	[800, true],
+	[800, false],
 ] as const) {
 	test(`Clear appearing moves nothing at ${width}`, async ({ page }) => {
 		await page.setViewportSize({ width, height: 900 });

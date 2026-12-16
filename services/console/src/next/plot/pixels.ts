@@ -72,6 +72,41 @@ export const middle = (rows: readonly number[]): number =>
 		? Number.NaN
 		: ((rows[0] as number) + (rows[rows.length - 1] as number)) / 2;
 
+/** The client point at the middle of every pixel of `color` at least `alpha` opaque inside `box`, if there is one. */
+export const colorCenter = (
+	canvas: HTMLCanvasElement,
+	box: DOMRect,
+	color: Rgb,
+	alpha = 200,
+): { x: number; y: number } | undefined => {
+	const rect = canvas.getBoundingClientRect();
+	const ratio = canvas.width / rect.width;
+	const left = Math.floor((box.left - rect.left) * ratio);
+	const top = Math.floor((box.top - rect.top) * ratio);
+	const width = Math.floor(box.width * ratio);
+	const height = Math.floor(box.height * ratio);
+	const context = canvas.getContext("2d");
+	if (!context || width <= 0 || height <= 0) {
+		return undefined;
+	}
+	const { data } = context.getImageData(left, top, width, height);
+	const xs: number[] = [];
+	const ys: number[] = [];
+	for (let at = 0; at < data.length; at += 4) {
+		const rgb = [data[at] ?? 0, data[at + 1] ?? 0, data[at + 2] ?? 0] as const;
+		if ((data[at + 3] ?? 0) > alpha && near(rgb, color)) {
+			xs.push((at / 4) % width);
+			ys.push(Math.floor(at / 4 / width));
+		}
+	}
+	if (xs.length === 0) {
+		return undefined;
+	}
+	const center = (values: number[], from: number) =>
+		(from + (Math.min(...values) + Math.max(...values)) / 2) / ratio;
+	return { x: rect.left + center(xs, left), y: rect.top + center(ys, top) };
+};
+
 const nextFrame = (): Promise<void> =>
 	new Promise((resolve) => requestAnimationFrame(() => resolve()));
 

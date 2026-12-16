@@ -2,7 +2,7 @@ import "../plot/plot.css";
 import "./plots.css";
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import type { JsonPlot } from "../../types/bencher";
+import { type JsonPlot, PlotPoints } from "../../types/bencher";
 import { ApiError } from "../api";
 import { PROJECTS_PATH } from "../paths";
 import { fakeApi, mount } from "../settings/testing";
@@ -105,6 +105,14 @@ const windowDays = (url: URL) =>
 test("the saved query shows an empty value as quotes", async () => {
 	const { dialog } = open({ order, pinned: { parameters: [{ env: "" }] } });
 	await expect.element(dialog.getByText(/ · env="" · /)).toBeVisible();
+});
+
+// Kills a pin's view that leaves out its Points.
+test("the view names a Median pin's points", async () => {
+	const { dialog } = open({ order, pinned: { points: PlotPoints.Median } });
+	await expect
+		.element(dialog.getByText("report date, auto y scale, median"))
+		.toBeVisible();
 });
 
 // Kills a custom window of the wrong length, a preview that stays at the saved

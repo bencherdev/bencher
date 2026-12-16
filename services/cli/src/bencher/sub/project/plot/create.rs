@@ -2,7 +2,7 @@ use bencher_client::types::{JsonNewPlot, ParameterFilterInput};
 use bencher_json::{
     BenchmarkUuid, BranchUuid, Index, MeasureUuid, MetricName, ProjectResourceId, ResourceName,
     TestbedUuid, Window,
-    project::plot::{XAxis, YAxis},
+    project::plot::{PlotPoints, XAxis, YAxis},
 };
 
 use super::{PlotError, metric_filter};
@@ -12,7 +12,7 @@ use crate::{
         backend::AuthBackend,
         sub::{SubCmd, project::parameter_filter},
     },
-    parser::project::plot::{CliPlotCreate, CliXAxis, CliYAxis},
+    parser::project::plot::{CliPlotCreate, CliPlotPoints, CliXAxis, CliYAxis},
 };
 
 #[derive(Debug, Clone)]
@@ -30,6 +30,7 @@ pub struct Create {
     pub upper_boundary: bool,
     pub x_axis: XAxis,
     pub y_axis: YAxis,
+    pub points: PlotPoints,
     pub window: Window,
     pub branches: Vec<BranchUuid>,
     pub testbeds: Vec<TestbedUuid>,
@@ -54,6 +55,7 @@ impl TryFrom<CliPlotCreate> for Create {
             upper_boundary,
             x_axis,
             y_axis,
+            points,
             window,
             branches,
             testbeds,
@@ -84,6 +86,10 @@ impl TryFrom<CliPlotCreate> for Create {
                 CliYAxis::Linear => YAxis::Linear,
                 CliYAxis::Log => YAxis::Log,
             },
+            points: match points {
+                CliPlotPoints::Reports => PlotPoints::Reports,
+                CliPlotPoints::Median => PlotPoints::Median,
+            },
             window,
             branches,
             testbeds,
@@ -107,6 +113,7 @@ impl From<Create> for JsonNewPlot {
             upper_boundary,
             x_axis,
             y_axis,
+            points,
             window,
             branches,
             testbeds,
@@ -132,6 +139,10 @@ impl From<Create> for JsonNewPlot {
                 YAxis::Linear => bencher_client::types::YAxis::Linear,
                 YAxis::Log => bencher_client::types::YAxis::Log,
             },
+            points: Some(match points {
+                PlotPoints::Reports => bencher_client::types::PlotPoints::Reports,
+                PlotPoints::Median => bencher_client::types::PlotPoints::Median,
+            }),
             layout: None,
             window: window.into(),
             branches: branches.into_iter().map(Into::into).collect(),
@@ -208,6 +219,14 @@ mod tests {
             body["parameters"],
             serde_json::json!([{ "mode": "fast", "size": 128.0 }, { "size": 64.0 }])
         );
+    }
+
+    /// Kills: a `--points` the conversion drops, or a create without it that sends a view other
+    /// than each report's points.
+    #[test]
+    fn plot_create_sends_its_points() {
+        assert_eq!(body(&[])["points"], "reports");
+        assert_eq!(body(&["--points", "median"])["points"], "median");
     }
 
     fn body(flags: &[&str]) -> serde_json::Value {

@@ -791,6 +791,33 @@ const pinAlert = async () => {
 	return readout;
 };
 
+// Kills a run's alert row plot that leaves off its line's changepoint, or
+// whose readout on it links nowhere or to another page.
+test("an alert row's pinned readout on a changepoint links its page", async () => {
+	const run = alerting();
+	const entry = run.alerting?.groups[0]?.alerts[0];
+	if (entry) {
+		entry.line.changepoints = [
+			{
+				uuid: "changepoint-uuid",
+				version: 24,
+				mean_before: 19.4,
+				mean_after: 20.6,
+				status: "active",
+			},
+		] as never;
+	}
+	const { api } = fakeApi(() => ({ data: run }));
+	mount(api);
+	const readout = await pinAlert();
+	await expect
+		.element(readout.getByRole("link", { name: /^Changepoint: blake3/ }))
+		.toHaveAttribute(
+			"href",
+			"/console/projects/hashbrown/alerts/changepoints/changepoint-uuid",
+		);
+});
+
 // Kills a run's alert row plots whose pinned readout never opens the commit or
 // never asks a Maintainer to link GitHub.
 test("an alert row's pinned readout opens its commit and asks a Maintainer to link GitHub", async () => {

@@ -3,6 +3,7 @@ import {
 	type JsonConsolePerf,
 	type JsonPlot,
 	PlotLayout,
+	PlotPoints,
 	XAxis,
 	YAxis,
 } from "../../types/bencher";
@@ -33,6 +34,7 @@ const PLOT: JsonPlot = {
 	upper_boundary: false,
 	x_axis: XAxis.Version,
 	y_axis: YAxis.Log,
+	points: PlotPoints.Median,
 	layout: PlotLayout.Stacked,
 	window: 7 * DAY,
 	branches: [uuid(1)],
@@ -73,6 +75,7 @@ describe("queryFromPlot", () => {
 			metrics: ["value"],
 			xAxis: "version",
 			yScale: "log",
+			points: "median",
 			window: { seconds: 7 * DAY },
 			layout: "stacked",
 			hide: ["k1"],
@@ -89,6 +92,7 @@ describe("queryFromPlot", () => {
 			hidden: _hidden,
 			focus: _focus,
 			layout: _layout,
+			points: _points,
 			...bare
 		} = PLOT;
 		const query = queryFromPlot({
@@ -103,6 +107,7 @@ describe("queryFromPlot", () => {
 			layout: "dual",
 			xAxis: "date",
 			yScale: "auto",
+			points: "reports",
 		});
 		expect(query.focus).toBeUndefined();
 	});
@@ -126,6 +131,7 @@ describe("newPlot", () => {
 					only: ["k2"],
 					xAxis: "version",
 					yScale: "log",
+					points: "median",
 					layout: "stacked",
 				},
 				"Title",
@@ -140,6 +146,7 @@ describe("newPlot", () => {
 			upper_boundary: false,
 			x_axis: XAxis.Version,
 			y_axis: YAxis.Log,
+			points: PlotPoints.Median,
 			layout: PlotLayout.Stacked,
 			window: 3 * DAY,
 			branches: [uuid(1)],
@@ -161,6 +168,13 @@ describe("newPlot", () => {
 });
 
 describe("plotPatch", () => {
+	// Kills a save that cannot put a Median pin back to Reports.
+	test("save Reports over a Median pin", () => {
+		expect(plotPatch(QUERY, [], NOW)).toMatchObject({
+			points: PlotPoints.Reports,
+		});
+	});
+
 	// Kills a save that cannot clear the filter, the metrics, the hidden lines, or the focus.
 	test("save an empty box or no focus as a clear", () => {
 		const { focus: _focus, ...unfocused } = QUERY;
@@ -200,6 +214,7 @@ describe("unsaved", () => {
 			{ window: { seconds: DAY } },
 			{ xAxis: "date" },
 			{ yScale: "auto" },
+			{ points: "reports" },
 			{ layout: "dual" },
 			{ hide: [] },
 			{ hide: ["k1", "k3"] },

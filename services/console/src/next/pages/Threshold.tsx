@@ -25,8 +25,9 @@ import { alertPath, projectPath, reportPath } from "../paths";
 import { formatDate, formatWhen } from "../plot/format";
 import { formatCount } from "../plot/count";
 import { useNarrow } from "../plot/narrow";
-import type { PlotAlerts } from "../plot/Plot";
+import type { PlotAlerts, PlotChangepoints } from "../plot/Plot";
 import { FIRST, alertsSize, useAlertBatches } from "../alerts/batches";
+import { changepointLinks } from "../changepoints/links";
 import { useEntityTitle, useProject, useProjectNavigate } from "../project";
 import { type GitHubLinks, consoleGitHub } from "../github";
 import { consoleProjectQuery } from "../queries";
@@ -57,6 +58,7 @@ const SKELETON_ROWS = 4;
 /** A threshold: what it applies to, its model and their history, how to change it, and the alerts it raised. */
 const Threshold = () => {
 	const { api, slug, host } = useProject();
+	const changepoints = changepointLinks(slug);
 	const params = useParams<{ threshold: string }>();
 	const location = useLocation();
 	const navigate = useProjectNavigate();
@@ -345,6 +347,7 @@ const Threshold = () => {
 										onChange={canEdit() ? rows.change : undefined}
 										readout={readout}
 										github={consoleGitHub(() => bootstrap().data)}
+										changepoints={changepoints}
 									/>
 								</section>
 							</>
@@ -461,6 +464,8 @@ const Alerts = (props: {
 	/** What a pinned readout on an alert offers. */
 	readout: PlotAlerts;
 	github: GitHubLinks;
+	/** Where a pinned readout on a changepoint links. */
+	changepoints: PlotChangepoints;
 }) => (
 	<Switch>
 		<Match
@@ -525,6 +530,7 @@ const Alerts = (props: {
 						reportHref: (uuid) => reportPath(props.slug, uuid),
 						github: props.github,
 						alerts: props.readout,
+						changepoints: props.changepoints,
 					})}
 					onNearEnd={props.onNearEnd}
 					busy={props.busy}

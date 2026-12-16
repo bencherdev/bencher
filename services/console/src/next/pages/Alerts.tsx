@@ -76,6 +76,7 @@ import { consoleGitHub } from "../github";
 import { consoleProjectQuery } from "../queries";
 import { useQueryResult } from "../query";
 import { FOLD } from "../report/fold";
+import { changepointLinks } from "../changepoints/links";
 import LineTable from "../report/LineTable";
 import { type GroupRow, type ReportLine, plotOf } from "../report/lines";
 import { WINDOWS, windowPhrase } from "../reports/search";
@@ -105,6 +106,7 @@ const Alerts = () => {
 	};
 	const bootstrap = useQueryResult(() => consoleProjectQuery(api, slug()));
 	const github = consoleGitHub(() => bootstrap().data);
+	const changepoints = changepointLinks(slug);
 	const canEdit = () => bootstrap().data?.permissions.edit === true;
 	const names = useNames(search);
 
@@ -709,6 +711,7 @@ const Alerts = () => {
 								reportHref: (uuid) => reportPath(slug(), uuid),
 								github,
 								alerts: readout,
+								changepoints,
 							})}
 							onNearEnd={nearEnd}
 							busy={busy()}

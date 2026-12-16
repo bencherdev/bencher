@@ -842,6 +842,7 @@ pub fn create_plot(
             schema::plot::upper_boundary.eq(false),
             schema::plot::x_axis.eq(XAxis::DateTime),
             schema::plot::y_axis.eq(YAxis::Auto),
+            schema::plot::points.eq(0),
             schema::plot::window.eq(2_592_000i64),
             schema::plot::created.eq(DateTime::TEST),
             schema::plot::modified.eq(DateTime::TEST),

@@ -49,6 +49,11 @@ pub struct JsonNewPlot {
     /// Defaults to `auto` when omitted.
     #[serde(default)]
     pub y_axis: YAxis,
+    /// What the plot draws of each line: `reports` draws each report's point,
+    /// and `median` draws the median of each version's points.
+    /// Defaults to `reports` when omitted.
+    #[serde(default, skip_serializing_if = "PlotPoints::is_reports")]
+    pub points: PlotPoints,
     /// How the plot lays out two or more measures:
     /// `dual` draws them on one chart with a y-axis each, and `stacked` draws each on its own chart.
     /// If not set, the plot uses the default layout.
@@ -118,6 +123,10 @@ pub struct JsonPlot {
     pub upper_boundary: bool,
     pub x_axis: XAxis,
     pub y_axis: YAxis,
+    /// What the plot draws of each line.
+    /// Absent when the plot draws each report's point.
+    #[serde(default, skip_serializing_if = "PlotPoints::is_reports")]
+    pub points: PlotPoints,
     /// The layout of the plot's measures.
     /// Absent when the plot uses the default layout.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -177,6 +186,10 @@ pub struct JsonPlotPatch {
     pub x_axis: Option<XAxis>,
     /// The y-axis scale to use for the plot.
     pub y_axis: Option<YAxis>,
+    /// What the plot draws of each line: `reports` draws each report's point,
+    /// and `median` draws the median of each version's points.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub points: Option<PlotPoints>,
     /// How the plot lays out two or more measures.
     /// Set to `null` to use the default layout.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -242,6 +255,8 @@ pub struct JsonPlotPatchNull {
     pub x_axis: Option<XAxis>,
     pub y_axis: Option<YAxis>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub points: Option<PlotPoints>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<PlotLayout>"))]
     pub layout: Option<Option<PlotLayout>>,
     pub window: Option<Window>,
@@ -278,6 +293,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
         const UPPER_BOUNDARY_FIELD: &str = "upper_boundary";
         const X_AXIS_FIELD: &str = "x_axis";
         const Y_AXIS_FIELD: &str = "y_axis";
+        const POINTS_FIELD: &str = "points";
         const LAYOUT_FIELD: &str = "layout";
         const WINDOW_FIELD: &str = "window";
         const BRANCHES_FIELD: &str = "branches";
@@ -297,6 +313,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
             UPPER_BOUNDARY_FIELD,
             X_AXIS_FIELD,
             Y_AXIS_FIELD,
+            POINTS_FIELD,
             LAYOUT_FIELD,
             WINDOW_FIELD,
             BRANCHES_FIELD,
@@ -320,6 +337,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
             UpperBoundary,
             XAxis,
             YAxis,
+            Points,
             Layout,
             Window,
             Branches,
@@ -354,6 +372,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
                 let mut upper_boundary = None;
                 let mut x_axis = None;
                 let mut y_axis = None;
+                let mut points = None;
                 let mut layout = None;
                 let mut window = None;
                 let mut branches = None;
@@ -414,6 +433,12 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
                                 return Err(de::Error::duplicate_field(Y_AXIS_FIELD));
                             }
                             y_axis = Some(map.next_value()?);
+                        },
+                        Field::Points => {
+                            if points.is_some() {
+                                return Err(de::Error::duplicate_field(POINTS_FIELD));
+                            }
+                            points = Some(map.next_value()?);
                         },
                         Field::Layout => {
                             if layout.is_some() {
@@ -493,6 +518,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
                         upper_boundary,
                         x_axis,
                         y_axis,
+                        points,
                         layout,
                         window,
                         branches,
@@ -513,6 +539,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
                         upper_boundary,
                         x_axis,
                         y_axis,
+                        points,
                         layout,
                         window,
                         branches,
@@ -533,6 +560,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
                         upper_boundary,
                         x_axis,
                         y_axis,
+                        points,
                         layout,
                         window,
                         branches,
@@ -692,6 +720,76 @@ mod plot_y_axis {
                 LINEAR_INT => Ok(Self::Linear),
                 LOG_INT => Ok(Self::Log),
                 value => Err(Box::new(YAxisError::Invalid(value))),
+            }
+        }
+    }
+}
+
+const REPORTS_INT: i32 = 0;
+const MEDIAN_INT: i32 = 1;
+
+/// What a plot draws of each line.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[cfg_attr(feature = "db", derive(diesel::FromSqlRow, diesel::AsExpression))]
+#[cfg_attr(feature = "db", diesel(sql_type = diesel::sql_types::Integer))]
+#[serde(rename_all = "snake_case")]
+#[repr(i32)]
+pub enum PlotPoints {
+    /// Each report's point.
+    #[default]
+    Reports = REPORTS_INT,
+    /// The median of each version's points, at the version's first report.
+    Median = MEDIAN_INT,
+}
+
+impl PlotPoints {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `skip_serializing_if` passes a reference"
+    )]
+    fn is_reports(&self) -> bool {
+        *self == Self::Reports
+    }
+}
+
+#[cfg(feature = "db")]
+mod plot_points {
+    use super::{MEDIAN_INT, PlotPoints, REPORTS_INT};
+
+    #[derive(Debug, thiserror::Error)]
+    pub enum PlotPointsError {
+        #[error("Invalid plot points value: {0}")]
+        Invalid(i32),
+    }
+
+    impl<DB> diesel::serialize::ToSql<diesel::sql_types::Integer, DB> for PlotPoints
+    where
+        DB: diesel::backend::Backend,
+        i32: diesel::serialize::ToSql<diesel::sql_types::Integer, DB>,
+    {
+        fn to_sql<'b>(
+            &'b self,
+            out: &mut diesel::serialize::Output<'b, '_, DB>,
+        ) -> diesel::serialize::Result {
+            match self {
+                Self::Reports => REPORTS_INT.to_sql(out),
+                Self::Median => MEDIAN_INT.to_sql(out),
+            }
+        }
+    }
+
+    impl<DB> diesel::deserialize::FromSql<diesel::sql_types::Integer, DB> for PlotPoints
+    where
+        DB: diesel::backend::Backend,
+        i32: diesel::deserialize::FromSql<diesel::sql_types::Integer, DB>,
+    {
+        fn from_sql(bytes: DB::RawValue<'_>) -> diesel::deserialize::Result<Self> {
+            match i32::from_sql(bytes)? {
+                REPORTS_INT => Ok(Self::Reports),
+                MEDIAN_INT => Ok(Self::Median),
+                value => Err(Box::new(PlotPointsError::Invalid(value))),
             }
         }
     }

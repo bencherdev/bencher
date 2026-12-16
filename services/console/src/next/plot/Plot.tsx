@@ -22,10 +22,11 @@ import {
 	type PanelAxis,
 } from "./chart";
 import { axisTicks, rangeTier } from "./axis";
-import { alignToAxis, extent } from "./columns";
+import { alignToAxis, extent, sameX } from "./columns";
 import { type AxisTier, axisTier, formatTicks } from "./format";
 import { formatCount } from "./count";
 import { onlyIteration, withThrough } from "./iterations";
+import { medianView } from "./median";
 import { keyOrder, type LineName, lineNames } from "./key";
 import { axisFont, axisWidth } from "./labels";
 import type { PlotMark } from "./Mark";
@@ -33,15 +34,18 @@ import { useNarrow } from "./narrow";
 import { NameParts, PlotKey, PlotKeyReserve } from "./PlotKey";
 import { type Cursor, clicked, readout, readoutLeft } from "./readout";
 import { type Layout, layoutOf, lineStyles, measuresOf } from "./series";
+import { stepFacts, stepsOf } from "./steps";
 import { Swatch } from "./Swatch";
 import { returnSyncKey, takeSyncKey } from "./sync";
 import { usePalette } from "./theme";
 import type {
 	PlotAlert,
+	PlotChangepoint,
 	PlotData,
 	PlotLayout,
 	PlotLine,
 	PlotMeasure,
+	PlotPoints,
 	PlotScale,
 	PlotSize,
 	PlotXAxis,
@@ -66,6 +70,8 @@ export interface PlotProps {
 	onFocusChange: (focused: string | null) => void;
 	xAxis?: PlotXAxis;
 	scale?: PlotScale;
+	/** Each report's points, or each version's median with the reports faint behind it. */
+	points?: PlotPoints;
 	/** Two measures share a dual axis unless stacked; three or more always stack. */
 	layout?: PlotLayout;
 	size?: PlotSize;
@@ -84,6 +90,8 @@ export interface PlotProps {
 	failed?: boolean;
 	/** The alerts behind the markers, which a pinned readout on one opens and changes. */
 	alerts?: PlotAlerts | undefined;
+	/** The changepoints behind the glyphs, which a pinned readout on one opens. */
+	changepoints?: PlotChangepoints | undefined;
 	/** A point the readout pins as the plot first draws, an index into `x` on a date axis. */
 	pin?: number | undefined;
 	/** Only this iteration of every report, counting from 1; every iteration when undefined. */
@@ -101,6 +109,13 @@ export interface PlotAlerts {
 	) => ((status: "active" | "dismissed") => void) | undefined;
 	/** The last change of the alert here did not go through. */
 	refused?: (uuid: string) => boolean;
+}
+
+export interface PlotChangepoints {
+	/** The status the page holds for a changepoint, when newer than the data's. */
+	status?: (uuid: string) => PlotChangepoint["status"] | undefined;
+	/** The changepoint's own page; none on that page. */
+	href?: (uuid: string) => string | undefined;
 }
 
 const KEY_MAX = { full: 12, row: 12, tile: 4 } as const;
@@ -152,7 +167,9 @@ const Plot = (props: PlotProps) => {
 	});
 	const data = createMemo(() => {
 		const given = picked().data;
-		return given && withThrough(alignToAxis(given, xAxis()));
+		const viewed =
+			given && props.points === "median" ? medianView(given) : given;
+		return viewed && withThrough(alignToAxis(viewed, xAxis()));
 	});
 	const lines = () => data()?.lines ?? [];
 	const measures = createMemo(() => measuresOf(lines()));
@@ -180,6 +197,8 @@ const Plot = (props: PlotProps) => {
 	});
 	const statusOf = (alert: PlotAlert) =>
 		props.alerts?.status?.(alert.uuid) ?? alert.status;
+	const stepStatus = (changepoint: PlotChangepoint) =>
+		props.changepoints?.status?.(changepoint.uuid) ?? changepoint.status;
 	/** A line with an alert still active, as the page holds its alerts' statuses. */
 	const alerting = (line: PlotLine | undefined) =>
 		line?.raised
@@ -484,6 +503,7 @@ const Plot = (props: PlotProps) => {
 		palette();
 		for (const line of lines()) {
 			line.raised?.forEach(statusOf);
+			line.changepoints?.forEach(stepStatus);
 		}
 		untrack(() => {
 			for (const panel of panels.values()) {
@@ -599,6 +619,35 @@ const Plot = (props: PlotProps) => {
 				}
 			: undefined;
 	});
+	/** The changepoint whose glyph is at the focused line's pinned point, as its readout says it. */
+	const pinnedStep = createMemo(() => {
+		const current = cursor();
+		const row = current?.pinned ? model()?.rows[0] : undefined;
+		const aligned = data();
+		const line = row?.focused ? aligned?.lines[row.line] : undefined;
+		if (!(current && row && aligned && line?.changepoints?.length)) {
+			return undefined;
+		}
+		const [start, end] = sameX(aligned.x, current.index);
+		const step = stepsOf(aligned, line).find(
+			({ index }) => index >= start && index < end,
+		);
+		if (!step) {
+			return undefined;
+		}
+		const changepoint = {
+			...step.changepoint,
+			status: stepStatus(step.changepoint),
+		};
+		return {
+			name: names()[row.line]?.text ?? "",
+			href: props.changepoints?.href?.(changepoint.uuid),
+			facts: stepFacts(
+				changepoint,
+				aligned.measures[line.measure]?.units ?? "",
+			),
+		};
+	});
 	const reservedPanels = () =>
 		layout() === "stacked" ? (props.reserve?.measures ?? 1) : 1;
 
@@ -679,6 +728,7 @@ const Plot = (props: PlotProps) => {
 											pinned: () => cursor()?.pinned ?? false,
 											index: () => cursor()?.index ?? null,
 											status: statusOf,
+											stepStatus,
 											tier: tierOf,
 											view,
 										},
@@ -802,6 +852,7 @@ const Plot = (props: PlotProps) => {
 								href={reportLink(current().report)}
 								commit={commitRow(current().report)}
 								alert={pinnedAlert()}
+								step={pinnedStep()}
 								onClose={closeReadout}
 							/>
 						)}
@@ -956,8 +1007,48 @@ interface ReadoutProps {
 				run: () => void;
 		  }
 		| undefined;
+	/** The pinned point's changepoint: what it measured, and its page. */
+	step:
+		| {
+				name: string;
+				href: string | undefined;
+				facts: ReturnType<typeof stepFacts>;
+		  }
+		| undefined;
 	onClose: () => void;
 }
+
+// A pinned readout's changepoint, styled here, so the console's one stylesheet,
+// which every page loads, does not carry what only a plot's readout draws.
+const STEP_ROW = {
+	display: "flex",
+	"flex-wrap": "wrap",
+	"align-items": "center",
+	gap: "0 8px",
+	// No width of its own, as the commit row: the rows above set the readout's.
+	width: "0",
+	"min-width": "100%",
+	"margin-top": "4px",
+	"padding-top": "4px",
+	"border-top": "var(--border-width) solid var(--color-border)",
+	"font-size": "var(--font-size-xs)",
+} as const;
+const STEP_NAME = {
+	display: "inline-flex",
+	"align-items": "center",
+	gap: "6px",
+	"font-weight": "var(--font-weight-semibold)",
+} as const;
+// Only a pinned readout shows the changepoint, so its link is always a finger's target.
+const STEP_LINK = { ...STEP_NAME, "min-height": "var(--pl-target)" } as const;
+const STEP_GLYPH = {
+	flex: "none",
+	width: "7px",
+	height: "7px",
+	"margin-inline": "1px",
+	transform: "rotate(45deg)",
+	background: "var(--color-text-purple)",
+} as const;
 
 const Readout = (props: ReadoutProps) => {
 	const when = () =>
@@ -1171,6 +1262,46 @@ const Readout = (props: ReadoutProps) => {
 									The alert did not change
 								</span>
 							</Show>
+						</div>
+					)}
+				</Show>
+				<Show when={props.step}>
+					{(step) => (
+						<div style={STEP_ROW}>
+							<Show
+								when={step().href}
+								fallback={
+									<span style={STEP_NAME}>
+										<span style={STEP_GLYPH} aria-hidden="true" />
+										Changepoint
+									</span>
+								}
+							>
+								{(href) => (
+									<a
+										class="lnk"
+										style={STEP_LINK}
+										href={href()}
+										aria-label={`Changepoint: ${step().name}`}
+									>
+										<span style={STEP_GLYPH} aria-hidden="true" />
+										Changepoint
+									</a>
+								)}
+							</Show>
+							<span class="pl-mono">{step().facts.version}</span>
+							<span class="pl-mono">
+								{step().facts.before} → {step().facts.after}
+							</span>
+							<span
+								class="pl-delta"
+								data-tone={step().facts.change.tone ?? undefined}
+							>
+								{step().facts.change.tone
+									? `${step().facts.change.text} ${step().facts.change.tone}`
+									: step().facts.change.text}
+							</span>
+							<span>{step().facts.status}</span>
 						</div>
 					)}
 				</Show>

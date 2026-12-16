@@ -21,7 +21,7 @@ import type { Settable } from "../alerts/status";
 import { NARROW } from "../plot/narrow";
 import { STACK } from "./fold";
 import type { GitHubLinks } from "../github";
-import type { PlotAlerts } from "../plot/Plot";
+import type { PlotAlerts, PlotChangepoints } from "../plot/Plot";
 import type { PlotData } from "../plot/types";
 import type { GroupRow, ReportLine } from "./lines";
 import LineRow, { COLUMNS, RowExplore, WholeName } from "./LineRow";
@@ -94,6 +94,8 @@ interface LineTableProps {
 		/** Otherwise the statuses the row plots set, and whether the reader may change them. */
 		kept?: Map<string, Settable>;
 		canChange?: () => boolean;
+		/** Where a pinned readout on a changepoint links. */
+		changepoints?: PlotChangepoints;
 	};
 	/** The rows drawn below the screen reach the last one loaded. */
 	onNearEnd?: () => void;

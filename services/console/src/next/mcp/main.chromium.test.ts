@@ -211,3 +211,21 @@ test("a pinned point opens its commit from the project's GitHub URL, through the
 		.poll(() => shown.opened)
 		.toEqual([`https://github.com/pompeii-llc/hashbrown/commit/${hash}`]);
 });
+
+// Kills a widget that draws each report's points when the call asked for
+// each version's median, which only its link names.
+test("draws each version's median when the call's link asks for it", async () => {
+	const result = perf();
+	result.url = `${URL_}&points=median`;
+	// The first two reports are on one version, where the second line reads 2 and 6 ns.
+	result.reports = [20, 20, 21].map((version, index) => ({
+		uuid: uuid(20 + index),
+		version,
+	}));
+	await mount(host({ first: success(result) }));
+	const plot = page.getByRole("group", { name: /^2 lines/ });
+	await expect.element(plot).toBeVisible();
+	const box = plot.element().getBoundingClientRect();
+	await plot.hover({ position: { x: 2, y: box.height / 2 } });
+	await expect.element(page.getByRole("status")).toHaveTextContent("4.00 ns");
+});

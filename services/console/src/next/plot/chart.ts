@@ -4,6 +4,7 @@ import { extent, sameX } from "./columns";
 import {
 	drawAlert,
 	drawMark,
+	drawStep,
 	fillAreas,
 	strokeLimits,
 	strokeRanges,
@@ -19,9 +20,11 @@ import { rangeBars } from "./iterations";
 import { axisFont, axisWidth, labelWidth } from "./labels";
 import { transform, type YScale, yRange, yScale, yTicks } from "./scale";
 import { type LineStyle, lineDash } from "./series";
+import { stepsOf } from "./steps";
 import type { Palette } from "./theme";
 import type {
 	PlotAlert,
+	PlotChangepoint,
 	PlotData,
 	PlotLine,
 	PlotScale,
@@ -42,6 +45,10 @@ const HAIRLINE_DOTS: readonly number[] = [1, 3];
 const CROWDED = 16;
 const ALERT_RADIUS = { full: 7, row: 7, tile: 5.5 } as const;
 const NARROW_ALERT_RADIUS = 6.5;
+/** A changepoint's diamond against an alert marker's circle of the same radius. */
+const STEP_SCALE = 1.15;
+/** How strong the median view draws each report's point behind the medians. */
+const FAINT_ALPHA = 0.3;
 const MARK_RADIUS = { full: 2.5, row: 2.5, tile: 2.1 } as const;
 const NARROW_MARK_RADIUS = 2.3;
 /** Points draw their marks only this many CSS pixels apart or more. */
@@ -104,6 +111,8 @@ export interface PanelState {
 	index: () => number | null;
 	/** An alert's status now, which mutes its marker once it is no longer active. */
 	status: (alert: PlotAlert) => PlotAlert["status"];
+	/** A changepoint's status now, which mutes its glyph once it is dismissed. */
+	stepStatus: (changepoint: PlotChangepoint) => PlotChangepoint["status"];
 	/** The tier a measure's axis prints its ticks in, from the lines it shows. */
 	tier: (measure: number) => AxisTier;
 	/** The x range the plot is zoomed to, or null for every point. */
@@ -395,8 +404,10 @@ export const createPanel = (
 		return { width: dotted ? DOTTED_WIDTH : WIDTH[size], dash };
 	}
 
-	const pointOf = (u: uPlot, line: number, index: number) => {
-		const value = data.lines[line]?.y[index];
+	/** A line's point at `index`, or with `raw` its report's value behind a median view's line. */
+	const pointOf = (u: uPlot, line: number, index: number, raw = false) => {
+		const drawn = data.lines[line];
+		const value = ((raw && drawn?.faint) || drawn?.y)?.[index];
 		return value == null
 			? null
 			: {
@@ -419,7 +430,7 @@ export const createPanel = (
 		}
 		const line = data.lines[focus] as PlotLine;
 		const geometry = bandGeometry(
-			line.through ?? line.y,
+			line.faint ?? line.through ?? line.y,
 			line.lower,
 			line.upper,
 		);
@@ -480,6 +491,12 @@ export const createPanel = (
 		const drawn = data.lines[line];
 		return drawn?.through ? rangeBars(drawn.y, data.report) : [];
 	});
+
+	const glyphs = lines.map((line) =>
+		stepsOf(data, data.lines[line] as PlotLine),
+	);
+	const stepRadius = () =>
+		(narrow ? NARROW_ALERT_RADIUS : ALERT_RADIUS[size]) * STEP_SCALE;
 
 	// Under the lines, as the band is: one bar per report from its lowest iteration to its highest.
 	const drawRanges = (u: uPlot) => {
@@ -545,6 +562,32 @@ export const createPanel = (
 		const view = state.view();
 		const [start, end] = within(x, view);
 		for (const line of visible) {
+			const faint = data.lines[line]?.faint;
+			if (!faint || dimmed(line)) {
+				continue;
+			}
+			ctx.save();
+			ctx.globalAlpha = FAINT_ALPHA;
+			for (let index = start; index < Math.min(end, faint.length); index++) {
+				const value = faint[index];
+				if (value != null) {
+					drawMark(
+						ctx,
+						{
+							x: u.valToPos(x[index] ?? 0, "x", true),
+							y: u.valToPos(value, scaleKey(line), true),
+						},
+						"circle",
+						markRadius,
+						strokeColor(line),
+						palette,
+						ratio,
+					);
+				}
+			}
+			ctx.restore();
+		}
+		for (const line of visible) {
 			const count = view
 				? pointCount(line, start, end)
 				: (pointCounts[lines.indexOf(line)] ?? 0);
@@ -575,7 +618,8 @@ export const createPanel = (
 				if (index < start || index >= end) {
 					continue;
 				}
-				const point = pointOf(u, line, index);
+				// A median view's alert stays on its report's point, faint behind the line.
+				const point = pointOf(u, line, index, true);
 				const alert = raised?.find((each) => each.index === index);
 				if (point) {
 					drawAlert(
@@ -588,6 +632,26 @@ export const createPanel = (
 				}
 			}
 		}
+		lines.forEach((line, position) => {
+			if (state.hidden().has(line)) {
+				return;
+			}
+			for (const { index, y, changepoint } of glyphs[position] ?? []) {
+				if (index < start || index >= end) {
+					continue;
+				}
+				drawStep(
+					ctx,
+					{
+						x: u.valToPos(x[index] ?? 0, "x", true),
+						y: u.valToPos(y, scaleKey(line), true),
+					},
+					stepRadius() * ratio,
+					palette,
+					state.stepStatus(changepoint) !== "active",
+				);
+			}
+		});
 	};
 
 	const columns = [
@@ -659,17 +723,73 @@ export const createPanel = (
 		publish: boolean,
 	) => void;
 
+	// The changepoint glyph under the pointer, which sits over the points near it.
+	const stepAt = (
+		left: number,
+		top: number,
+	): { line: number; point: number } | null => {
+		let best: { line: number; point: number } | null = null;
+		let distance = stepRadius();
+		lines.forEach((line, position) => {
+			if (state.hidden().has(line)) {
+				return;
+			}
+			for (const { index, y } of glyphs[position] ?? []) {
+				const gap = Math.hypot(
+					u.valToPos(x[index] ?? 0, "x") - left,
+					u.valToPos(y, scaleKey(line)) - top,
+				);
+				if (gap <= distance) {
+					distance = gap;
+					best = { line, point: index };
+				}
+			}
+		});
+		return best;
+	};
+
+	// A median view's alert marker near the pointer, on its report's point behind the line.
+	const alertAt = (
+		left: number,
+		top: number,
+	): { line: number; point: number } | null => {
+		let best: { line: number; point: number } | null = null;
+		let distance = HOVER_REACH;
+		for (const line of lines) {
+			const faint = data.lines[line]?.faint;
+			if (!faint || state.hidden().has(line)) {
+				continue;
+			}
+			for (const point of data.lines[line]?.alerts ?? []) {
+				const value = faint[point];
+				if (value == null) {
+					continue;
+				}
+				const gap = Math.hypot(
+					u.valToPos(x[point] ?? 0, "x") - left,
+					u.valToPos(value, scaleKey(line)) - top,
+				);
+				if (gap <= distance) {
+					distance = gap;
+					best = { line, point };
+				}
+			}
+		}
+		return best;
+	};
+
 	const cursorAt = (left: number, top: number): CursorEvent | null => {
 		moveCursor({ left, top }, false, true);
 		const index = u.cursor.idx;
 		if (index == null) {
 			return null;
 		}
-		const near = nearest(index, top);
+		const near = stepAt(left, top) ?? alertAt(left, top) ?? nearest(index, top);
+		const point = near?.point ?? index;
 		return {
-			index: near?.point ?? index,
+			index: point,
 			line: near?.line ?? null,
-			x: u.valToPos(x[index] ?? 0, "x"),
+			x: u.valToPos(x[point] ?? 0, "x"),
 		};
 	};
 
@@ -996,7 +1116,8 @@ export const createPanel = (
 		},
 		focus: () => over.focus({ preventScroll: true }),
 		yOf: (line, index) => {
-			const value = data.lines[line]?.y[index];
+			const drawn = data.lines[line];
+			const value = drawn?.y[index] ?? drawn?.faint?.[index];
 			return value == null || !lines.includes(line)
 				? null
 				: u.valToPos(value, scaleKey(line));

@@ -1,4 +1,5 @@
 import type { JsonConsoleAlerts } from "../../types/bencher";
+import { plotChangepoints } from "../plot/changepoints";
 import { lineKey } from "../query/line";
 import { guardOf } from "../report/delta";
 import { type ReportLine, alignSeries } from "../report/lines";
@@ -119,6 +120,9 @@ export const alertLinesOf = (batch: JsonConsoleAlerts): AlertLine[] =>
 				guard: guardOf(model),
 				history: alignSeries(line.history, points.x.length),
 				points,
+				...(line.changepoints && {
+					changepoints: plotChangepoints(line.changepoints),
+				}),
 				report,
 				status: line.alert.status,
 				modified,

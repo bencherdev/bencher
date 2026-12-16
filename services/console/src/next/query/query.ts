@@ -18,6 +18,7 @@ export interface TestbedEntry {
 
 type XAxis = "date" | "version";
 type YScale = "auto" | "linear" | "log";
+type Points = "reports" | "median";
 export type Layout = "dual" | "stacked";
 
 /** A rolling window of `seconds` that ends at `end` or now, or a custom range. */
@@ -39,6 +40,8 @@ export interface ExploreQuery {
 	readonly metrics: readonly string[];
 	readonly xAxis: XAxis;
 	readonly yScale: YScale;
+	/** Each report's points, or the median of each version's. */
+	readonly points: Points;
 	readonly window: QueryWindow;
 	/** The reader's choice; `measuresLayout` decides what is drawn. */
 	readonly layout: Layout;
@@ -89,6 +92,7 @@ const BOUNDS = [PlotKey.LowerValue, PlotKey.UpperValue] as const;
 // Explore's own.
 const WINDOW = "window";
 const LAYOUT = "layout";
+const POINTS = "points";
 const ITERATION = "iteration";
 const HIDE = "hide";
 const ONLY = "only";
@@ -107,6 +111,7 @@ const EXPLORE_KEYS: ReadonlySet<string> = new Set([
 	X_AXIS,
 	Y_AXIS,
 	RANGE,
+	POINTS,
 	LAYOUT,
 	ITERATION,
 	HIDE,
@@ -147,6 +152,7 @@ export const blankQuery = (): ExploreQuery => ({
 	metrics: [],
 	xAxis: "date",
 	yScale: "auto",
+	points: "reports",
 	window: { seconds: DEFAULT_WINDOW },
 	layout: "dual",
 	hide: [],
@@ -228,6 +234,9 @@ export const encodeQuery = (query: ExploreQuery): string => {
 	if (query.yScale !== "auto") {
 		add(Y_AXIS, query.yScale);
 	}
+	if (query.points === "median") {
+		add(POINTS, "median");
+	}
 	if (query.layout === "stacked") {
 		add(LAYOUT, "stacked");
 	}
@@ -301,6 +310,7 @@ export const decodeQuery = (search: string): ExploreQuery => {
 		xAxis:
 			X_AXES.get(params.get(X_AXIS)) ?? X_AXES.get(params.get(RANGE)) ?? "date",
 		yScale: Y_SCALES.find((scale) => scale === params.get(Y_AXIS)) ?? "auto",
+		points: params.get(POINTS) === "median" ? "median" : "reports",
 		window: readWindow(params),
 		layout: params.get(LAYOUT) === "stacked" ? "stacked" : "dual",
 		...(iteration !== null && ITERATION_NUMBER.test(iteration)

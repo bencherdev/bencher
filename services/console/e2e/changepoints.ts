@@ -37,6 +37,8 @@ const startOf = (version: number) => NOW - (REPORTS - version) * DAY;
  * every status a user sees: sha256 active at version 5, blake3 active at
  * version 6 having moved from version 5, xxh3 dismissed at version 4 and
  * withdrawn at version 7 with no successor, and crc32c silenced at version 3.
+ * sha256 runs version 7 three times, at 130, 121, and 120 ns, so its median
+ * there, 121 ns, is neither its first value, its last, nor its mean.
  * No API writes a changepoint, which only the detector confirms, so each is
  * written into the API's database as the detector leaves it, once the reports
  * are in and the threshold holds its changepoint model.
@@ -74,6 +76,25 @@ export const createChangepoints = async (request: APIRequestContext) => {
 			start_time: new Date(start * 1_000).toISOString(),
 			end_time: new Date((start + 60) * 1_000).toISOString(),
 			results: [JSON.stringify(results)],
+			settings: { adapter: "json" },
+		});
+	}
+	for (const [minutes, value] of [
+		[10, 121],
+		[20, 120],
+	] as const) {
+		const start = startOf(7) + minutes * 60;
+		await post("reports", {
+			branch: "main",
+			hash: hashOf(7),
+			testbed: "ubuntu-latest",
+			start_time: new Date(start * 1_000).toISOString(),
+			end_time: new Date((start + 60) * 1_000).toISOString(),
+			results: [
+				JSON.stringify({
+					sha256: [{ parameters: { n: 0 }, measures: { latency: { value } } }],
+				}),
+			],
 			settings: { adapter: "json" },
 		});
 	}

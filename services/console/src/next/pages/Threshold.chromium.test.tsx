@@ -2193,3 +2193,49 @@ test("a viewer's pinned readout links the alert and offers no change", async () 
 		readout.getByRole("button", { name: /the alert on/ }).elements(),
 	).toHaveLength(0);
 });
+
+// Kills a threshold's alert row plot that leaves off its line's changepoint,
+// or whose readout on it links nowhere or to another page.
+test("an alert row's pinned readout on a changepoint links its page", async () => {
+	const alerts = alertsFixture();
+	for (const group of alerts.groups) {
+		for (const entry of group.alerts) {
+			entry.line.changepoints = [
+				{
+					uuid: "changepoint-uuid",
+					version: 24,
+					mean_before: 19.4,
+					mean_after: 20.6,
+					status: "active",
+				},
+			] as never;
+		}
+	}
+	const { api: answered } = fakeApi((url) =>
+		url.pathname.endsWith(
+			`/v0/console/projects/hashbrown/thresholds/${THRESHOLD}`,
+		)
+			? { data: thresholdFixture() }
+			: isAlerts(url)
+				? { data: alerts }
+				: new Promise<never>(() => {}),
+	);
+	mount(answered, client());
+	await expect.poll(() => alertRows().all().length).toBeGreaterThan(0);
+	await alertRows().first().click();
+	const region = page.getByRole("region", { name: /, full plot$/ });
+	const plot = region.getByRole("group", { name: /^1 line/ });
+	await expect.element(plot).toBeVisible();
+	(plot.element() as HTMLElement).focus();
+	await userEvent.keyboard("{End}");
+	await expect
+		.element(
+			region
+				.getByRole("status")
+				.getByRole("link", { name: /^Changepoint: blake3/ }),
+		)
+		.toHaveAttribute(
+			"href",
+			"/console/projects/hashbrown/alerts/changepoints/changepoint-uuid",
+		);
+});

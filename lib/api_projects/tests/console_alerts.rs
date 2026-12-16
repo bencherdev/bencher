@@ -28,6 +28,10 @@ use bencher_json::{
         report::Adapter,
     },
 };
+#[cfg(feature = "plus")]
+use bencher_json::{ChangepointUuid, project::changepoint::ChangepointStatus};
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::threshold::changepoint::ChangepointState;
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
@@ -2073,4 +2077,299 @@ async fn console_alert_needs_a_reader_of_its_project() {
     assert_eq!(status, StatusCode::OK, "{text}");
     let (status, _) = try_console_alert(&server, &mine.slug, mine_alert, Some(&theirs_key)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// Insert a changepoint on `alert`'s line at the version of `report`.
+#[cfg(feature = "plus")]
+fn insert_changepoint(
+    server: &TestServer,
+    report: &JsonReport,
+    alert: &JsonAlert,
+    state: ChangepointState,
+) -> ChangepointUuid {
+    let version_id = schema::report::table
+        .filter(schema::report::uuid.eq(report.uuid))
+        .select(schema::report::version_id)
+        .first::<i32>(&mut server.db_conn())
+        .expect("Failed to read the report's version");
+    insert_changepoint_at(server, report, alert, version_id, state)
+}
+
+/// The version with the commit `hash`.
+#[cfg(feature = "plus")]
+fn version_of(server: &TestServer, hash: &str) -> i32 {
+    schema::version::table
+        .filter(schema::version::hash.eq(hash))
+        .select(schema::version::id)
+        .first::<i32>(&mut server.db_conn())
+        .expect("Failed to read the version")
+}
+
+/// Insert a changepoint on `alert`'s line, on `report`'s head and testbed, at `version_id`.
+#[cfg(feature = "plus")]
+fn insert_changepoint_at(
+    server: &TestServer,
+    report: &JsonReport,
+    alert: &JsonAlert,
+    version_id: i32,
+    state: ChangepointState,
+) -> ChangepointUuid {
+    let mut conn = server.db_conn();
+    let (project_id, head_id, testbed_id) = schema::report::table
+        .filter(schema::report::uuid.eq(report.uuid))
+        .select((
+            schema::report::project_id,
+            schema::report::head_id,
+            schema::report::testbed_id,
+        ))
+        .first::<(i32, i32, i32)>(&mut conn)
+        .expect("Failed to read the report");
+    let (variant_id, benchmark_id) = schema::variant::table
+        .filter(schema::variant::uuid.eq(alert.variant.uuid))
+        .select((schema::variant::id, schema::variant::benchmark_id))
+        .first::<(i32, i32)>(&mut conn)
+        .expect("Failed to read the variant");
+    let measure_id = schema::measure::table
+        .filter(schema::measure::uuid.eq(alert.threshold.measure.uuid))
+        .select(schema::measure::id)
+        .first::<i32>(&mut conn)
+        .expect("Failed to read the measure");
+    let (threshold_id, model_id) = schema::threshold::table
+        .filter(schema::threshold::uuid.eq(alert.threshold.uuid))
+        .select((schema::threshold::id, schema::threshold::model_id))
+        .first::<(i32, Option<i32>)>(&mut conn)
+        .expect("Failed to read the threshold");
+    let changepoint = ChangepointUuid::new();
+    diesel::insert_into(schema::changepoint::table)
+        .values((
+            schema::changepoint::uuid.eq(changepoint),
+            schema::changepoint::project_id.eq(project_id),
+            schema::changepoint::head_id.eq(head_id),
+            schema::changepoint::testbed_id.eq(testbed_id),
+            schema::changepoint::spec_id.eq(None::<i32>),
+            schema::changepoint::benchmark_id.eq(benchmark_id),
+            schema::changepoint::variant_id.eq(variant_id),
+            schema::changepoint::measure_id.eq(measure_id),
+            schema::changepoint::metric.eq("value"),
+            schema::changepoint::version_id.eq(version_id),
+            schema::changepoint::threshold_id.eq(threshold_id),
+            // The read draws no model, so the threshold's own stands in for a changepoint model.
+            schema::changepoint::model_id.eq(model_id.expect("a model")),
+            schema::changepoint::mean_before.eq(10.0),
+            schema::changepoint::mean_after.eq(12.0),
+            schema::changepoint::stddev_before.eq(1.0),
+            schema::changepoint::stddev_after.eq(1.0),
+            schema::changepoint::pvalue.eq(0.000_1),
+            schema::changepoint::tstatistic.eq(Some(-5.0)),
+            schema::changepoint::degrees_of_freedom.eq(10),
+            schema::changepoint::status.eq(state),
+            schema::changepoint::created.eq(at(NOW)),
+            schema::changepoint::modified.eq(at(NOW)),
+        ))
+        .execute(&mut conn)
+        .expect("Failed to insert a changepoint");
+    changepoint
+}
+
+/// The late report's alert on latency with no parameters.
+#[cfg(feature = "plus")]
+fn latency_alert(late: &JsonReport) -> &JsonAlert {
+    late.alerts
+        .as_ref()
+        .expect("the report's alerts")
+        .iter()
+        .find(|alert| {
+            alert.threshold.measure.slug.to_string() == "latency"
+                && alert.threshold.parameters.is_none()
+        })
+        .expect("an alert on latency")
+}
+
+// Kills: an alert's line that leaves off the changepoints on it, as another plot's line marks them.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_alert_marks_the_changepoints_on_its_line() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let Seeded {
+        fixture,
+        early,
+        late,
+        ..
+    } = seeded(&server, "changepoint").await;
+    let alert = latency_alert(&late);
+    let changepoint = insert_changepoint(&server, &early, alert, ChangepointState::Active);
+
+    let detail = console_alert(&server, &fixture, alert.uuid).await;
+    assert_eq!(
+        detail.perf.lines[0]
+            .changepoints
+            .iter()
+            .map(|marked| marked.uuid)
+            .collect::<Vec<_>>(),
+        vec![changepoint]
+    );
+}
+
+// Kills: a row of the alerts list, as a run's alerts draw it, whose history leaves off its line's
+// active or dismissed changepoints, marks a silenced one, or puts them out of version order.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_alerts_rows_mark_the_changepoints_on_their_lines() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let Seeded {
+        fixture,
+        early,
+        late,
+        ..
+    } = seeded(&server, "rowchangepoints").await;
+    let alert = latency_alert(&late);
+    let dismissed = insert_changepoint(&server, &late, alert, ChangepointState::Dismissed);
+    let active = insert_changepoint(&server, &early, alert, ChangepointState::Active);
+    insert_changepoint(&server, &early, alert, ChangepointState::Silenced);
+
+    let alerts = console_alerts(&server, &fixture, "").await;
+    let row = alerts
+        .groups
+        .iter()
+        .flat_map(|group| &group.alerts)
+        .find(|row| row.line.alert.map(|raised| raised.uuid) == Some(alert.uuid))
+        .expect("the alert's row");
+    assert_eq!(
+        row.line
+            .changepoints
+            .iter()
+            .map(|marked| (marked.uuid, marked.status))
+            .collect::<Vec<_>>(),
+        vec![
+            (active, ChangepointStatus::Active),
+            (dismissed, ChangepointStatus::Dismissed)
+        ]
+    );
+}
+
+// Kills: a threshold's alert rows, as its page draws them, whose history leaves off its line's
+// changepoints, or thins away the point a changepoint's glyph sits on.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_threshold_alert_rows_mark_their_changepoints_and_keep_their_points() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let Seeded { fixture, late, .. } = seeded(&server, "thresholdchangepoints").await;
+    let alert = latency_alert(&late);
+    // Thinned to 4, the late report's line keeps neither the second steady point nor its version.
+    let steady = version_of(&server, "1000000000000000000000000000000000000002");
+    let active = insert_changepoint_at(&server, &late, alert, steady, ChangepointState::Active);
+    let dismissed = insert_changepoint(&server, &late, alert, ChangepointState::Dismissed);
+
+    let alerts = console_alerts(
+        &server,
+        &fixture,
+        &format!(
+            "?thresholds={}&status=all&window=60&points=4",
+            alert.threshold.uuid
+        ),
+    )
+    .await;
+    let (group, row) = alerts
+        .groups
+        .iter()
+        .find_map(|group| {
+            group
+                .alerts
+                .iter()
+                .find(|row| row.line.alert.map(|raised| raised.uuid) == Some(alert.uuid))
+                .map(|row| (group, row))
+        })
+        .expect("the alert's row");
+    assert_eq!(
+        row.line
+            .changepoints
+            .iter()
+            .map(|marked| (marked.uuid, marked.status))
+            .collect::<Vec<_>>(),
+        vec![
+            (active, ChangepointStatus::Active),
+            (dismissed, ChangepointStatus::Dismissed)
+        ]
+    );
+    assert!(row.line.history.index.is_some(), "the history is thinned");
+    let history = &row.line.history;
+    let drawn_versions = (0..history.y.len())
+        .filter(|position| history.y[*position].is_some())
+        .map(|position| {
+            let point = history
+                .index
+                .as_ref()
+                .map_or(position, |index| index[position] as usize);
+            group.points.report[point]
+        })
+        .map(|report| alerts.reports[report as usize].version)
+        .collect::<Vec<_>>();
+    for marked in &row.line.changepoints {
+        assert!(
+            drawn_versions.contains(&marked.version),
+            "the point at version {} holds a changepoint's glyph: {drawn_versions:?}",
+            marked.version
+        );
+    }
+}
+
+/// The changepoints marked on the row of `alert` in the alerts list.
+#[cfg(feature = "plus")]
+fn row_changepoints(alerts: &JsonConsoleAlerts, alert: &JsonAlert) -> Vec<ChangepointUuid> {
+    alerts
+        .groups
+        .iter()
+        .flat_map(|group| &group.alerts)
+        .find(|row| row.line.alert.map(|raised| raised.uuid) == Some(alert.uuid))
+        .expect("the alert's row")
+        .line
+        .changepoints
+        .iter()
+        .map(|marked| marked.uuid)
+        .collect()
+}
+
+// Kills: a row on one testbed that marks a changepoint found on another testbed, at a version both
+// testbeds ran.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_alerts_rows_keep_their_testbeds_changepoints() {
+    // The version `arm` ran first, which `localhost` runs too.
+    const SHARED: &str = "2000000000000000000000000000000000000001";
+    let server = TestServer::new_at(at(NOW)).await;
+    let Seeded {
+        fixture,
+        early,
+        arm,
+        ..
+    } = seeded(&server, "testbedchangepoints").await;
+    post(
+        &server,
+        &fixture,
+        Post::main("2024-02-01T12:00:00Z", SHARED, STEADY),
+    )
+    .await;
+    let shared = version_of(&server, SHARED);
+    let on_arm = latency_alert(&arm);
+    let on_localhost = early
+        .alerts
+        .as_ref()
+        .expect("the report's alerts")
+        .iter()
+        .find(|alert| {
+            alert.variant.uuid == on_arm.variant.uuid
+                && alert.threshold.measure.uuid == on_arm.threshold.measure.uuid
+        })
+        .expect("an alert on the same line on localhost");
+    let arm_changepoint =
+        insert_changepoint_at(&server, &arm, on_arm, shared, ChangepointState::Active);
+    let localhost_changepoint =
+        insert_changepoint_at(&server, &early, on_arm, shared, ChangepointState::Active);
+
+    let alerts = console_alerts(&server, &fixture, "").await;
+    assert_eq!(row_changepoints(&alerts, on_arm), vec![arm_changepoint]);
+    assert_eq!(
+        row_changepoints(&alerts, on_localhost),
+        vec![localhost_changepoint]
+    );
 }

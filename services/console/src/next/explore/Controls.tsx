@@ -5,6 +5,7 @@ import CustomRange from "./CustomRange";
 import { LINE_CAP, lineCapWarning, measuresLayout } from "./layout";
 import { PRESETS, type WindowChoice, pickWindow, windowChoice } from "./window";
 import { formatCount } from "../plot/count";
+import PointsControl from "../plot/PointsControl";
 
 const X_AXES = [
 	{ value: "date", label: "Report date" },
@@ -24,7 +25,7 @@ const LAYOUTS = [
 	{ value: "stacked", label: "Stacked" },
 ] as const;
 
-/** The x axis, the y scale, the window, and the layout once two or more measures are chosen. */
+/** The x axis, the y scale, the points, the window, and the layout once two or more measures are chosen. */
 const Controls = (props: {
 	query: ExploreQuery;
 	/** The lines the query names, from the plot's last answer. */
@@ -85,6 +86,10 @@ const Controls = (props: {
 						onChange={(yScale) => set({ yScale })}
 					/>
 				</span>
+				<PointsControl
+					value={props.query.points}
+					onChange={(points) => set({ points })}
+				/>
 				<span class="ex-pair">
 					<span class="eyebrow" aria-hidden="true">
 						Window

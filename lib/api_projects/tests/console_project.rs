@@ -305,6 +305,7 @@ async fn console_project_counts_the_pinned_plots() {
                 schema::plot::upper_boundary.eq(false),
                 schema::plot::x_axis.eq(0),
                 schema::plot::y_axis.eq(0),
+                schema::plot::points.eq(0),
                 schema::plot::window.eq(604_800i64),
                 schema::plot::created.eq(0i64),
                 schema::plot::modified.eq(0i64),

@@ -119,6 +119,7 @@ const Embed = (props: EmbedProps) => {
 										}}
 										xAxis={props.query.xAxis}
 										scale={props.query.yScale}
+										points={props.query.points}
 										layout={layout()}
 										reserve={reserve()}
 										mark={{ wordmarks: props.wordmarks, link: true }}

@@ -40,6 +40,10 @@ export interface PlotLine {
 	alerts: readonly number[];
 	/** The alert behind each marker, where the page can open it. */
 	raised?: readonly PlotAlert[];
+	/** In the median view, the values behind the line's medians, drawn faint. */
+	faint?: readonly (number | null)[];
+	/** Its active and dismissed changepoints, in version order. */
+	changepoints?: readonly PlotChangepoint[];
 }
 
 /** An alert at a point of a line: a marker no longer active draws muted. */
@@ -48,6 +52,16 @@ export interface PlotAlert {
 	index: number;
 	uuid: string;
 	status: "active" | "dismissed" | "silenced";
+}
+
+/** A version at which a line stepped: a glyph on the line, muted once dismissed. */
+export interface PlotChangepoint {
+	uuid: string;
+	version: number;
+	/** The means before and from the changepoint on. */
+	before: number;
+	after: number;
+	status: "active" | "dismissed";
 }
 
 export interface PlotData {
@@ -65,6 +79,9 @@ export interface PlotData {
 export type PlotXAxis = "date" | "version";
 
 export type PlotScale = "auto" | "linear" | "log";
+
+/** Each report's points, or the median of each version's. */
+export type PlotPoints = "reports" | "median";
 
 export type PlotLayout = "dual" | "stacked";
 

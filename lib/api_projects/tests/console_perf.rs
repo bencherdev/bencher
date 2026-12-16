@@ -21,6 +21,10 @@ use bencher_json::{
         console::{JsonConsolePerf, JsonConsolePerfLine, MAX_CONSOLE_PLOT_LINES},
     },
 };
+#[cfg(feature = "plus")]
+use bencher_json::{ChangepointUuid, ParameterSet, project::changepoint::ChangepointStatus};
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::threshold::changepoint::ChangepointState;
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use http::StatusCode;
@@ -1772,5 +1776,498 @@ async fn console_perf_branches_name_the_head_each_line_reads() {
             .map(|line| (line.branch, line.series.y.clone()))
             .collect::<Vec<_>>(),
         vec![(0, vec![Some(1.0)]), (1, vec![None])]
+    );
+}
+
+/// The rows a changepoint on a plotted line points at.
+#[cfg(feature = "plus")]
+struct ChangepointLine {
+    project: i32,
+    head: i32,
+    testbed: i32,
+    benchmark: i32,
+    variant: i32,
+    measure: i32,
+    threshold: i32,
+    model: i32,
+}
+
+/// The rows of the line of `benchmark`'s one variant and latency in `report`, after a threshold
+/// with a changepoint model watches its branch, testbed, and measure.
+#[cfg(feature = "plus")]
+async fn changepoint_line(
+    server: &TestServer,
+    fixture: &Fixture,
+    report: &JsonReport,
+    benchmark_name: &str,
+) -> ChangepointLine {
+    let resp = server
+        .client
+        .post(server.api_url(&format!("/v0/projects/{}/thresholds", fixture.slug)))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(&fixture.token),
+        )
+        .json(&serde_json::json!({
+            "branch": branch(report).to_string(),
+            "testbed": testbed(report).to_string(),
+            "measure": measure(report, "latency").to_string(),
+            "test": "t_test",
+            "upper_boundary": 0.99,
+            "changepoint_model": {
+                "test": "changepoint",
+                "max_sample_size": 50,
+                "upper_boundary": 0.05,
+                "significance": 0.001,
+            },
+        }))
+        .send()
+        .await
+        .expect("Request failed");
+    // A second benchmark on the same branch, testbed, and measure shares the threshold.
+    assert!(
+        matches!(resp.status(), StatusCode::CREATED | StatusCode::CONFLICT),
+        "POST threshold: {}",
+        resp.status()
+    );
+    let mut conn = server.db_conn();
+    let project_id = schema::project::table
+        .filter(schema::project::uuid.eq(fixture.uuid))
+        .select(schema::project::id)
+        .first::<i32>(&mut conn)
+        .expect("Failed to read the project");
+    let head_id = schema::head::table
+        .filter(schema::head::uuid.eq(report.branch.head.uuid))
+        .select(schema::head::id)
+        .first::<i32>(&mut conn)
+        .expect("Failed to read the head");
+    let testbed_id = schema::testbed::table
+        .filter(schema::testbed::uuid.eq(testbed(report)))
+        .select(schema::testbed::id)
+        .first::<i32>(&mut conn)
+        .expect("Failed to read the testbed");
+    let benchmark_id = schema::benchmark::table
+        .filter(schema::benchmark::uuid.eq(benchmark(report, benchmark_name)))
+        .select(schema::benchmark::id)
+        .first::<i32>(&mut conn)
+        .expect("Failed to read the benchmark");
+    let variant_id = schema::variant::table
+        .filter(schema::variant::benchmark_id.eq(benchmark_id))
+        .filter(schema::variant::parameters.ne(ParameterSet::default()))
+        .select(schema::variant::id)
+        .first::<i32>(&mut conn)
+        .expect("Failed to read the variant");
+    let measure_id = schema::measure::table
+        .filter(schema::measure::uuid.eq(measure(report, "latency")))
+        .select(schema::measure::id)
+        .first::<i32>(&mut conn)
+        .expect("Failed to read the measure");
+    let (threshold_id, model_id) = schema::threshold::table
+        .filter(schema::threshold::testbed_id.eq(testbed_id))
+        .filter(schema::threshold::measure_id.eq(measure_id))
+        .select((
+            schema::threshold::id,
+            schema::threshold::changepoint_model_id,
+        ))
+        .first::<(i32, Option<i32>)>(&mut conn)
+        .expect("Failed to read the threshold");
+    ChangepointLine {
+        project: project_id,
+        head: head_id,
+        testbed: testbed_id,
+        benchmark: benchmark_id,
+        variant: variant_id,
+        measure: measure_id,
+        threshold: threshold_id,
+        model: model_id.expect("a changepoint model"),
+    }
+}
+
+/// Insert a changepoint on the line at the version of `report`, read under `spec_id`, and give
+/// its UUID and its version's number.
+#[cfg(feature = "plus")]
+fn insert_changepoint(
+    server: &TestServer,
+    line: &ChangepointLine,
+    report: &JsonReport,
+    spec_id: Option<i32>,
+    state: ChangepointState,
+    mean_before: f64,
+) -> (ChangepointUuid, u32) {
+    let uuid = ChangepointUuid::new();
+    let mut conn = server.db_conn();
+    let (version_id, number) = schema::report::table
+        .inner_join(schema::version::table)
+        .filter(schema::report::uuid.eq(report.uuid))
+        .select((schema::version::id, schema::version::number))
+        .first::<(i32, i32)>(&mut conn)
+        .expect("Failed to read the version");
+    diesel::insert_into(schema::changepoint::table)
+        .values((
+            schema::changepoint::uuid.eq(uuid),
+            schema::changepoint::project_id.eq(line.project),
+            schema::changepoint::head_id.eq(line.head),
+            schema::changepoint::testbed_id.eq(line.testbed),
+            schema::changepoint::spec_id.eq(spec_id),
+            schema::changepoint::benchmark_id.eq(line.benchmark),
+            schema::changepoint::variant_id.eq(line.variant),
+            schema::changepoint::measure_id.eq(line.measure),
+            schema::changepoint::metric.eq("value"),
+            schema::changepoint::version_id.eq(version_id),
+            schema::changepoint::threshold_id.eq(line.threshold),
+            schema::changepoint::model_id.eq(line.model),
+            schema::changepoint::mean_before.eq(mean_before),
+            schema::changepoint::mean_after.eq(mean_before * 1.25),
+            schema::changepoint::stddev_before.eq(2.0),
+            schema::changepoint::stddev_after.eq(2.5),
+            schema::changepoint::pvalue.eq(0.000_1),
+            schema::changepoint::tstatistic.eq(Some(-21.5)),
+            schema::changepoint::degrees_of_freedom.eq(98),
+            schema::changepoint::status.eq(state),
+            schema::changepoint::created.eq(at(NOW)),
+            schema::changepoint::modified.eq(at(NOW)),
+        ))
+        .execute(&mut conn)
+        .expect("Failed to insert a changepoint");
+    (uuid, u32::try_from(number).expect("a version number"))
+}
+
+/// Each line's changepoints as their UUID, version, means, and status.
+/// A changepoint's UUID, version number, means, and status.
+#[cfg(feature = "plus")]
+type Marked = (ChangepointUuid, u32, f64, f64, ChangepointStatus);
+
+#[cfg(feature = "plus")]
+fn changepoints_of(perf: &JsonConsolePerf) -> Vec<Vec<Marked>> {
+    perf.lines
+        .iter()
+        .map(|line| {
+            line.changepoints
+                .iter()
+                .map(|changepoint| {
+                    (
+                        changepoint.uuid,
+                        changepoint.version.0,
+                        changepoint.mean_before,
+                        changepoint.mean_after,
+                        changepoint.status,
+                    )
+                })
+                .collect()
+        })
+        .collect()
+}
+
+// Kills: a changepoint left off its line or put on another line, a silenced, withdrawn, or
+// candidate one drawn, one drawn on a version the line has no point at, inside the window or
+// out of it, and changepoints out of version order.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_perf_lines_carry_their_changepoints() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "changepoints").await;
+    let mut reports = Vec::new();
+    for (time, value, alpha) in [
+        ("2024-01-20T00:00:00Z", 100.0, true),
+        ("2024-02-10T00:00:00Z", 101.0, true),
+        ("2024-02-12T00:00:00Z", 101.5, false),
+        ("2024-02-15T00:00:00Z", 102.0, true),
+        ("2024-02-20T00:00:00Z", 103.0, true),
+    ] {
+        let variants = [
+            variant("alpha", serde_json::json!({ "size": 2 }), latency(value)),
+            variant("beta", serde_json::json!({ "size": 2 }), latency(value)),
+        ];
+        let variants = if alpha { &variants[..] } else { &variants[1..] };
+        reports.push(post(&server, &fixture, Post::main(time, results(variants))).await);
+    }
+    let last = reports.last().expect("a report");
+    let alpha = changepoint_line(&server, &fixture, last, "alpha").await;
+    let beta = changepoint_line(&server, &fixture, last, "beta").await;
+
+    let (outside, second, beta_only, third, fourth) = (
+        &reports[0],
+        &reports[1],
+        &reports[2],
+        &reports[3],
+        &reports[4],
+    );
+    // The first report is outside the window, so its version has no point on the line.
+    insert_changepoint(
+        &server,
+        &alpha,
+        outside,
+        None,
+        ChangepointState::Active,
+        1.0,
+    );
+    // Inside the window, `alpha` has no point on the version only `beta` ran.
+    insert_changepoint(
+        &server,
+        &alpha,
+        beta_only,
+        None,
+        ChangepointState::Active,
+        1.5,
+    );
+    let (active, three) =
+        insert_changepoint(&server, &alpha, third, None, ChangepointState::Active, 3.0);
+    let (dismissed, two) = insert_changepoint(
+        &server,
+        &alpha,
+        second,
+        None,
+        ChangepointState::Dismissed,
+        2.0,
+    );
+    for state in [
+        ChangepointState::Silenced,
+        ChangepointState::Withdrawn,
+        ChangepointState::Candidate,
+    ] {
+        insert_changepoint(&server, &alpha, fourth, None, state, 4.0);
+    }
+    let (on_beta, four) =
+        insert_changepoint(&server, &beta, fourth, None, ChangepointState::Active, 5.0);
+
+    let perf = console_perf(
+        &server,
+        &fixture,
+        &Query {
+            benchmarks: vec![benchmark(last, "alpha"), benchmark(last, "beta")],
+            start_time: Some("2024-02-01T00:00:00Z"),
+            ..alpha_latency(last)
+        },
+    )
+    .await;
+
+    assert_eq!(
+        changepoints_of(&perf),
+        vec![
+            vec![
+                (dismissed, two, 2.0, 2.5, ChangepointStatus::Dismissed),
+                (active, three, 3.0, 3.75, ChangepointStatus::Active),
+            ],
+            vec![(on_beta, four, 5.0, 6.25, ChangepointStatus::Active)],
+        ]
+    );
+}
+
+// Kills: a line read under a spec that draws a changepoint read under another spec or none, and a
+// line read under every spec that draws only the changepoints read under none.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_perf_changepoints_follow_the_spec_a_line_reads() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "changepointspec").await;
+    let mut reports = Vec::new();
+    for (time, value) in [("2024-02-10T00:00:00Z", 1.0), ("2024-02-11T00:00:00Z", 2.0)] {
+        let variants = [variant(
+            "alpha",
+            serde_json::json!({ "size": 2 }),
+            latency(value),
+        )];
+        reports.push(post(&server, &fixture, Post::main(time, results(&variants))).await);
+    }
+    let last = reports.last().expect("a report");
+    let spec = bencher_json::SpecUuid::new();
+    let mut conn = server.db_conn();
+    diesel::insert_into(schema::spec::table)
+        .values((
+            schema::spec::uuid.eq(&spec),
+            schema::spec::name.eq("changepoint-spec"),
+            schema::spec::slug.eq("changepoint-spec"),
+            schema::spec::os.eq("linux"),
+            schema::spec::architecture.eq("x86_64"),
+            schema::spec::cpu.eq(4),
+            schema::spec::memory.eq(0x0002_0000_0000i64),
+            schema::spec::disk.eq(0x0005_0000_0000i64),
+            schema::spec::network.eq(true),
+            schema::spec::created.eq(at(NOW)),
+            schema::spec::modified.eq(at(NOW)),
+        ))
+        .execute(&mut conn)
+        .expect("Failed to insert the spec");
+    let spec_id: i32 = schema::spec::table
+        .filter(schema::spec::uuid.eq(&spec))
+        .select(schema::spec::id)
+        .first(&mut conn)
+        .expect("Failed to read the spec");
+    diesel::update(schema::report::table.filter(schema::report::uuid.eq(last.uuid)))
+        .set(schema::report::spec_id.eq(Some(spec_id)))
+        .execute(&mut conn)
+        .expect("Failed to put the run on the spec");
+    drop(conn);
+    let line = changepoint_line(&server, &fixture, last, "alpha").await;
+    let first = reports.first().expect("a report");
+    let (unspecified, _) =
+        insert_changepoint(&server, &line, first, None, ChangepointState::Active, 1.0);
+    let (on_spec, _) = insert_changepoint(
+        &server,
+        &line,
+        last,
+        Some(spec_id),
+        ChangepointState::Active,
+        2.0,
+    );
+    let (off_spec, _) =
+        insert_changepoint(&server, &line, last, None, ChangepointState::Active, 3.0);
+
+    let uuids = |perf: &JsonConsolePerf| {
+        perf.lines
+            .iter()
+            .map(|line| {
+                line.changepoints
+                    .iter()
+                    .map(|changepoint| changepoint.uuid)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let query = alpha_latency(last);
+    let both = console_perf(
+        &server,
+        &fixture,
+        &Query {
+            testbeds: vec![query.testbeds[0], query.testbeds[0]],
+            specs: Some(format!("{spec},")),
+            start_time: Some("2024-02-01T00:00:00Z"),
+            ..query
+        },
+    )
+    .await;
+    assert_eq!(
+        uuids(&both),
+        vec![vec![on_spec], vec![unspecified, on_spec, off_spec]]
+    );
+}
+
+/// Each line by its name, with the UUIDs of its changepoints.
+#[cfg(feature = "plus")]
+fn changepoints_by_name(perf: &JsonConsolePerf) -> Vec<(String, Vec<ChangepointUuid>)> {
+    perf.lines
+        .iter()
+        .map(|line| {
+            (
+                name(perf, line),
+                line.changepoints
+                    .iter()
+                    .map(|changepoint| changepoint.uuid)
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+// Kills: a pull request branch's line that draws its start point's changepoints, on the versions
+// it inherited from it.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_perf_changepoints_stay_on_their_head() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "changepointhead").await;
+    let payload = |value: f64| {
+        results(&[variant(
+            "alpha",
+            serde_json::json!({ "size": 2 }),
+            latency(value),
+        )])
+    };
+    let mut main = Vec::new();
+    for (time, value) in [("2024-02-10T00:00:00Z", 1.0), ("2024-02-11T00:00:00Z", 2.0)] {
+        main.push(post(&server, &fixture, Post::main(time, payload(value))).await);
+    }
+    let pull_request = post(
+        &server,
+        &fixture,
+        Post {
+            branch: "feature",
+            start_point: Some(serde_json::json!({
+                "branch": "main",
+                "clone_thresholds": true,
+                "reset": true,
+            })),
+            ..Post::main("2024-02-12T00:00:00Z", payload(3.0))
+        },
+    )
+    .await;
+    let last = main.last().expect("a report");
+    let line = changepoint_line(&server, &fixture, last, "alpha").await;
+    let (on_main, _) =
+        insert_changepoint(&server, &line, last, None, ChangepointState::Active, 2.0);
+
+    let perf = console_perf(
+        &server,
+        &fixture,
+        &Query {
+            branches: vec![branch(last), branch(&pull_request)],
+            start_time: Some("2024-02-01T00:00:00Z"),
+            ..alpha_latency(last)
+        },
+    )
+    .await;
+
+    assert_eq!(x(&perf).len(), 3, "the pull request inherits main's runs");
+    assert_eq!(
+        changepoints_by_name(&perf),
+        vec![
+            (
+                r#"main localhost alpha {"size":2} Latency value"#.to_owned(),
+                vec![on_main]
+            ),
+            (
+                r#"feature localhost alpha {"size":2} Latency value"#.to_owned(),
+                Vec::new()
+            ),
+        ]
+    );
+}
+
+// Kills: a changepoint found on one metric of a measure drawn on another metric's line.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_perf_changepoints_stay_on_their_metric() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "changepointmetric").await;
+    let mut reports = Vec::new();
+    for (time, value) in [
+        ("2024-02-10T00:00:00Z", 10.0),
+        ("2024-02-11T00:00:00Z", 20.0),
+    ] {
+        let variants = [variant(
+            "alpha",
+            serde_json::json!({ "size": 2 }),
+            serde_json::json!({ "latency": { "value": value, "lower_value": value - 1.0 } }),
+        )];
+        reports.push(post(&server, &fixture, Post::main(time, results(&variants))).await);
+    }
+    let last = reports.last().expect("a report");
+    let line = changepoint_line(&server, &fixture, last, "alpha").await;
+    let (on_value, _) =
+        insert_changepoint(&server, &line, last, None, ChangepointState::Active, 10.0);
+
+    let perf = console_perf(
+        &server,
+        &fixture,
+        &Query {
+            metrics: Some(vec!["value", "lower_value"]),
+            start_time: Some("2024-02-01T00:00:00Z"),
+            ..alpha_latency(last)
+        },
+    )
+    .await;
+
+    assert_eq!(
+        changepoints_by_name(&perf),
+        vec![
+            (
+                r#"main localhost alpha {"size":2} Latency value"#.to_owned(),
+                vec![on_value]
+            ),
+            (
+                r#"main localhost alpha {"size":2} Latency lower_value"#.to_owned(),
+                Vec::new()
+            ),
+        ]
     );
 }

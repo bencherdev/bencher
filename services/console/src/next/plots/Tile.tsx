@@ -16,7 +16,7 @@ import { measuresLayout } from "../explore/layout";
 import { rollingName } from "../explore/window";
 import { loadPlot, loadedPlot } from "../plot/lazy";
 import type { GitHubLinks } from "../github";
-import type { PlotAlerts } from "../plot/Plot";
+import type { PlotAlerts, PlotChangepoints } from "../plot/Plot";
 import type { PlotData } from "../plot/types";
 import type { Move } from "./order";
 
@@ -69,6 +69,7 @@ const Tile = (props: {
 	class?: string;
 	/** What a pinned readout on an alert offers. */
 	alerts?: PlotAlerts | undefined;
+	changepoints?: PlotChangepoints | undefined;
 	/** Links the readout to the report a point came from. */
 	reportHref?: (uuid: string) => string;
 	github?: GitHubLinks | undefined;
@@ -264,6 +265,7 @@ const Tile = (props: {
 							onFocusChange={setFocused}
 							xAxis={query()?.xAxis ?? "date"}
 							scale={query()?.yScale ?? "auto"}
+							points={query()?.points ?? "reports"}
 							layout={
 								measuresLayout(
 									query()?.measures.length ?? 1,
@@ -273,6 +275,7 @@ const Tile = (props: {
 							reserve={RESERVE}
 							label={label()}
 							alerts={props.alerts}
+							changepoints={props.changepoints}
 							{...(props.reportHref && { reportHref: props.reportHref })}
 							github={props.github}
 							failed={props.failed ?? false}

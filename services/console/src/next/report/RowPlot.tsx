@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { useAlertChange } from "../alerts/change";
 import type { Settable } from "../alerts/status";
 import type { GitHubLinks } from "../github";
-import Plot, { type PlotAlerts } from "../plot/Plot";
+import Plot, { type PlotAlerts, type PlotChangepoints } from "../plot/Plot";
 import type { PlotData } from "../plot/types";
 
 /** A row's full plot, in its own chunk so a report draws its rows before the plot's code arrives. */
@@ -15,6 +15,7 @@ const RowPlot = (props: {
 	kept?: Map<string, Settable> | undefined;
 	canChange?: (() => boolean) | undefined;
 	iteration?: number | undefined;
+	changepoints?: PlotChangepoints | undefined;
 }) => {
 	const [hidden, setHidden] = createSignal<string[]>([]);
 	const [focused, setFocused] = createSignal<string | null>();
@@ -34,6 +35,7 @@ const RowPlot = (props: {
 			reportHref={props.reportHref}
 			github={props.github}
 			alerts={alerts}
+			changepoints={props.changepoints}
 			iteration={props.iteration}
 		/>
 	);

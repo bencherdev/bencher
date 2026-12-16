@@ -32,13 +32,14 @@ const firstPast = (
 	return low;
 };
 
-/** A line's points at the indices `[start, end)`, with its lower and upper bounds at the same indices. */
+/** A line's points at the indices `[start, end)`, with its faint values and its lower and upper bounds at the same indices. */
 export const pointsIn = (
-	{ y, lower, upper }: Pick<PlotLine, "y" | "lower" | "upper">,
+	{ y, faint, lower, upper }: Pick<PlotLine, "y" | "faint" | "lower" | "upper">,
 	start: number,
 	end: number,
-): Pick<PlotLine, "y" | "lower" | "upper"> => ({
+): Pick<PlotLine, "y" | "faint" | "lower" | "upper"> => ({
 	y: y.slice(start, end),
+	...(faint && { faint: faint.slice(start, end) }),
 	...(lower && { lower: lower.slice(start, end) }),
 	...(upper && { upper: upper.slice(start, end) }),
 });
