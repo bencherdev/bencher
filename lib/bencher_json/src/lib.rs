@@ -3,13 +3,13 @@ use std::sync::LazyLock;
 pub use bencher_context::RunContext;
 pub use bencher_valid::{
     BencherKey, BenchmarkName, BenchmarkPrefix, BindingSecret, BindingSecretHash, BmfVersion,
-    Boundary, BranchName, CdfBoundary, CommitTitle, DateTime, DateTimeMillis, Email,
+    Boundary, BranchName, CdfBoundary, CommitTitle, Confirmations, DateTime, DateTimeMillis, Email,
     EmailChangeSecret, EmailChangeSecretHash, EmailHash, GitHash, Index, IntoResourceId,
     InviteSecret, InviteSecretHash, IqrBoundary, Jwt, JwtHash, LinkSecret, LinkSecretHash,
     MetricName, Model, ModelSlot, ModelTest, NameId, NonEmpty, PercentageBoundary, ProjectKey,
     ProjectKeyHash, ResourceId, ResourceName, SampleSize, Sanitize, Search, Secret, SessionToken,
-    SessionTokenHash, SignInCode, SignInCodeHash, Slug, Units, Url, UserKey, UserKeyHash, UserName,
-    ValidError, Window,
+    SessionTokenHash, SignInCode, SignInCodeHash, Significance, Slug, Units, Url, UserKey,
+    UserKeyHash, UserName, ValidError, Window,
 };
 #[cfg(feature = "plus")]
 pub use bencher_valid::{

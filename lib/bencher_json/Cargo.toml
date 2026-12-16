@@ -30,6 +30,7 @@ ryu-js.workspace = true
 schemars = { workspace = true, optional = true, features = ["chrono", "url"] }
 serde.workspace = true
 serde_json.workspace = true
+serde_path_to_error.workspace = true
 serde_urlencoded.workspace = true
 thiserror.workspace = true
 typeshare.workspace = true
