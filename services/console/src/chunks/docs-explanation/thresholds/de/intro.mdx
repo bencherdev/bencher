@@ -18,6 +18,7 @@ Jede Grenze wird verwendet, um ein Grenzwert zu berechnen.
 Dann wird jede neue Metrik, die der Threshold prüft, mit jedem Grenzwert verglichen,
 anhand der Historie dieser Metrik für dieselbe [Variante][variant].
 Ein Alarm wird ausgelöst, wenn eine neue Metrik unterhalb eines unteren Grenzwertes oder oberhalb eines oberen Grenzwertes liegt.
+Jeden Tag sendet Bencher außerdem jedem Mitglied der Organisation einen [Alarm-Digest](/de/docs/explanation/alert-digest/) der neuen Alarme.
 
 Bei der [kontinuierlichen Benchmarking], also dem Benchmarking in CI, sollten Sie Thresholds erstellen.
 Mit dem <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> CLI-Subkommando
