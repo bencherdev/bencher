@@ -8,7 +8,9 @@
 //! Integration tests for user CRUD endpoints.
 
 use bencher_api_tests::{TestServer, TestUser, helpers::seed_token, session_cookie};
-use bencher_json::{DateTime, JsonUser, JsonUserKeyCreated, SessionToken, UserKey};
+use bencher_json::{
+    DateTime, JsonUser, JsonUserKeyCreated, SessionToken, UserKey, UserUuid, user::JsonUsers,
+};
 use diesel::RunQueryDsl as _;
 use http::StatusCode;
 use serde_json::json;
@@ -58,6 +60,46 @@ async fn users_list_forbidden_for_non_admin() {
         .expect("Request failed");
 
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+// GET /v0/users?search= - a full email finds its user
+#[tokio::test]
+async fn users_search_by_full_email() {
+    let (server, admin, ada, _grace) = setup_email_search().await;
+
+    let found = search_users(&server, &admin, "countess@uni.example").await;
+
+    assert_eq!(found, vec![ada.uuid]);
+}
+
+// GET /v0/users?search= - part of an email finds every user whose email holds it
+#[tokio::test]
+async fn users_search_by_email_domain() {
+    let (server, admin, ada, grace) = setup_email_search().await;
+
+    let found = search_users(&server, &admin, "uni.example").await;
+
+    assert_eq!(found, vec![ada.uuid, grace.uuid]);
+}
+
+// GET /v0/users?search= - an email search ignores case
+#[tokio::test]
+async fn users_search_by_email_ignores_case() {
+    let (server, admin, ada, _grace) = setup_email_search().await;
+
+    let found = search_users(&server, &admin, "CountESS@UNI.example").await;
+
+    assert_eq!(found, vec![ada.uuid]);
+}
+
+// GET /v0/users?search= - an email no user has finds no one
+#[tokio::test]
+async fn users_search_by_email_no_match() {
+    let (server, admin, _ada, _grace) = setup_email_search().await;
+
+    let found = search_users(&server, &admin, "nobody@nowhere.org").await;
+
+    assert_eq!(found, Vec::new());
 }
 
 // GET /v0/users/{user} - view own profile
@@ -601,6 +643,40 @@ fn mark_digest(server: &TestServer, user: &TestUser) {
         .bind::<diesel::sql_types::Text, _>(user.uuid.to_string())
         .execute(&mut server.db_conn())
         .expect("Failed to mark the digest");
+}
+
+/// An admin and two users who share an email domain, none of whose names, slugs, or UUIDs hold
+/// any part of an email.
+async fn setup_email_search() -> (TestServer, TestUser, TestUser, TestUser) {
+    let server = TestServer::new().await;
+    let admin = server.signup("Admin User", "root@example.com").await;
+    let ada = server.signup("Ada Lovelace", "countess@uni.example").await;
+    let grace = server.signup("Grace Hopper", "admiral@uni.example").await;
+    (server, admin, ada, grace)
+}
+
+/// The UUIDs of the users `search` finds, in the order listed, checked against the total count.
+async fn search_users(server: &TestServer, admin: &TestUser, search: &str) -> Vec<UserUuid> {
+    let resp = server
+        .client
+        .get(server.api_url("/v0/users"))
+        .query(&[("search", search)])
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(&admin.token),
+        )
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::OK);
+    let total_count = resp
+        .headers()
+        .get("x-total-count")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let users: JsonUsers = resp.json().await.expect("Failed to parse users");
+    assert_eq!(total_count, Some(users.0.len().to_string()));
+    users.0.into_iter().map(|user| user.uuid).collect()
 }
 
 /// The first user to sign up is the server admin; the second is not.

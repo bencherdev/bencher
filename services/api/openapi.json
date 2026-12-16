@@ -11297,7 +11297,7 @@
           {
             "in": "query",
             "name": "search",
-            "description": "Search by user name, slug, or UUID.",
+            "description": "Search by user name, slug, UUID, or email.",
             "schema": {
               "$ref": "#/components/schemas/Search"
             }
