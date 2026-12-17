@@ -57,3 +57,24 @@ pub enum DockerError {
         err: bollard::errors::Error,
     },
 }
+
+impl DockerError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::Daemon(..) | Self::Ping(..) => CliCode::Cli(CliErrorCode::DockerUnavailable),
+            Self::StopContainer { .. }
+            | Self::RemoveContainer { .. }
+            | Self::CreateImage { .. }
+            | Self::CreateContainer { .. }
+            | Self::StartContainer { .. }
+            | Self::CreateNetwork(..)
+            | Self::RemoveNetwork(..)
+            | Self::ConnectNetwork { .. } => CliCode::Cli(CliErrorCode::DockerFailed),
+            Self::ForeignNetwork => CliCode::Cli(CliErrorCode::DockerNetworkForeign),
+        }
+    }
+}

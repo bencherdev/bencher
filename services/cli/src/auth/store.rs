@@ -59,6 +59,30 @@ pub enum StoreError {
     KeychainFailed,
 }
 
+impl StoreError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::NoDir => CliCode::Cli(CliErrorCode::ConfigDirMissing),
+            Self::Read { .. }
+            | Self::Parse { .. }
+            | Self::ParseKeychain(..)
+            | Self::Write { .. }
+            | Self::Lock { .. }
+            | Self::LockTimeout(..) => CliCode::Cli(CliErrorCode::SignInStoreFailed),
+            Self::Serialize(..) | Self::KeychainThread(..) => {
+                CliCode::Cli(CliErrorCode::CliInternalError)
+            },
+            Self::Keychain(..) | Self::KeychainTimeout(..) | Self::KeychainFailed => {
+                CliCode::Cli(CliErrorCode::KeychainFailed)
+            },
+        }
+    }
+}
+
 /// Where a sign-in failed to parse, without serde's message, which quotes the value it read and so
 /// may hold a token.
 #[derive(Debug, Clone, Copy)]

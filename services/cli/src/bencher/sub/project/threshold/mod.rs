@@ -28,6 +28,21 @@ pub enum ThresholdError {
     LineTest(bencher_json::ModelTest),
 }
 
+impl ThresholdError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::{CliErrorCode, ErrorCode};
+
+        use crate::code::CliCode;
+        match self {
+            Self::BadModel(..) | Self::LineTest(..) => {
+                CliCode::Cli(CliErrorCode::Api(ErrorCode::ThresholdModelInvalid))
+            },
+            Self::BadParameters(..) => CliCode::Cli(CliErrorCode::ParametersInvalid),
+        }
+    }
+}
+
 impl TryFrom<CliThreshold> for Threshold {
     type Error = CliError;
 

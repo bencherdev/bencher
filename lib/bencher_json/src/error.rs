@@ -338,6 +338,11 @@ macro_rules! error_codes {
                     .collect()
             }
 
+            /// The code whose value is `code`, if the catalog lists one.
+            pub fn from_code(code: &str) -> Option<Self> {
+                Self::all().into_iter().find(|known| known.code() == code)
+            }
+
             /// The code, as the error body's `error_code` carries it.
             pub fn code(self) -> String {
                 match self {
@@ -459,6 +464,109 @@ error_codes! {
     CloudLicenseLocked = "cloud_license_locked", 423, "On Bencher Cloud, a license comes with the plan, so it cannot be set directly.";
 }
 
+macro_rules! cli_error_codes {
+    ($($variant:ident = $code:literal, $cause:literal;)*) => {
+        /// The stable code of an error the CLI raises on its own, with its cause.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum CliErrorCode {
+            /// A cause the API names too, with the same fix.
+            Api(ErrorCode),
+            $($variant,)*
+        }
+
+        impl CliErrorCode {
+            /// Every code the CLI raises on its own, besides the API codes it shares.
+            pub const CAUSES: &[Self] = &[$(Self::$variant,)*];
+
+            /// The code, as the CLI prints it.
+            pub fn code(self) -> String {
+                match self {
+                    Self::Api(code) => code.code(),
+                    $(Self::$variant => $code.to_owned(),)*
+                }
+            }
+
+            /// Why the error happens.
+            pub fn cause(self) -> String {
+                match self {
+                    Self::Api(code) => code.cause(),
+                    $(Self::$variant => $cause.to_owned(),)*
+                }
+            }
+        }
+    };
+}
+
+cli_error_codes! {
+    CliInternalError = "cli_internal_error", "The CLI failed in a way it did not expect.";
+    ArgumentsInvalid = "arguments_invalid", "The command's arguments are not valid: an unknown flag, a missing value, or flags that conflict.";
+    ApiUnreachable = "api_unreachable", "The CLI could not reach the API server within its attempts.";
+    ApiResponseInvalid = "api_response_invalid", "The API server's answer is not what this CLI expects. The CLI and the server may be different versions.";
+    ApiRefused = "api_refused", "The API server refused the request without a code, such as for a path it does not serve.";
+    HostInvalid = "host_invalid", "The host URL is not valid.";
+    CredentialMissing = "credential_missing", "The endpoint needs a credential, and the CLI found none.";
+    ConsoleUrlInvalid = "console_url_invalid", "The server's Console URL is not valid.";
+    CiOnTheFly = "ci_on_the_fly", "In CI, a run names no project, so it would create one on the fly.";
+    ProjectKeyRequiresProject = "project_key_requires_project", "A project API key reaches one project, so the run must name it.";
+    JobRequiresProject = "job_requires_project", "Attaching to a job with `--job` needs its project.";
+    CallbackInvalid = "callback_invalid", "The detached run's callback is not valid: its URL, a header, or its body.";
+    DetachNeedsNewerServer = "detach_needs_newer_server", "The API server is too old to post a detached run's GitHub Check and pull request comment.";
+    BuildTimeNeedsCommand = "build_time_needs_command", "`--build-time` needs a benchmark command or an image to time.";
+    ShellUnknown = "shell_unknown", "The CLI knows no default shell or shell flag for this platform.";
+    NoCommand = "no_command", "The run has no benchmark command, results file, or results on standard input.";
+    ExecWithShell = "exec_with_shell", "`--exec` runs the command without a shell, so it takes no shell or shell flag.";
+    CommandFailed = "command_failed", "The benchmark command could not start or run.";
+    CommandExitStatus = "command_exit_status", "The benchmark command exited with a non-zero status.";
+    TooManyFiles = "too_many_files", "The run names more files than it may.";
+    OutputFileUnreadable = "output_file_unreadable", "The CLI could not read a results file or the size of a file.";
+    NameInvalid = "name_invalid", "A benchmark, measure, metric, or file name is not valid.";
+    AlertsDetected = "alerts_detected", "The run generated an alert, and `--error-on-alert` was set.";
+    JobFailed = "job_failed", "The bare metal job failed.";
+    JobCanceled = "job_canceled", "The bare metal job was canceled.";
+    JobTimeout = "job_timeout", "The bare metal job did not finish in time.";
+    AttachArtifacts = "attach_artifacts", "A job attached with `--job` keeps the artifacts it was submitted with, so it takes no `--artifact`.";
+    ArtifactPathInvalid = "artifact_path_invalid", "An `--artifact` path is not valid.";
+    ArtifactsNotStored = "artifacts_not_stored", "The CLI could not copy or store the run's artifacts.";
+    CiCallbackTokenRemoved = "ci_callback_token_removed", "`--ci-callback-token` is removed: with `--detach`, the server posts the GitHub Check and pull request comment.";
+    ThresholdTestMissing = "threshold_test_missing", "A threshold names a measure but no model test.";
+    ThresholdMetricMissing = "threshold_metric_missing", "A threshold names no metric, which BMF version 1 or a changepoint model needs.";
+    ThresholdNeedsBmfV1 = "threshold_needs_bmf_v1", "A threshold's metric, parameters, or changepoint model needs BMF version 1, but the report is read at version 0.";
+    ThresholdOptionsMismatch = "threshold_options_mismatch", "There are more threshold options of one kind than thresholds to take them.";
+    ParametersInvalid = "parameters_invalid", "The parameters filter is not valid JSON of parameters.";
+    PlotMetricInvalid = "plot_metric_invalid", "`--metric _` draws every metric, so it takes no metric name beside it.";
+    DimensionMissing = "dimension_missing", "The command names no dimension to archive.";
+    DimensionInvalid = "dimension_invalid", "A dimension's UUID, slug, or name is not valid.";
+    DimensionAmbiguous = "dimension_ambiguous", "More than one dimension has the name, so name it by its slug or UUID.";
+    DimensionNotFound = "dimension_not_found", "No dimension of the project has the name.";
+    MockParametersAtV0 = "mock_parameters_at_v0", "BMF version 0 results have no parameters.";
+    MockFailure = "mock_failure", "`bencher mock --fail` failed, as it was asked to.";
+    NoiseFailed = "noise_failed", "The noise benchmark could not run its I/O test.";
+    DockerUnavailable = "docker_unavailable", "The CLI could not reach the Docker daemon.";
+    DockerFailed = "docker_failed", "Docker could not pull, create, start, stop, or remove a container, an image, or a network.";
+    DockerNetworkForeign = "docker_network_foreign", "A Docker network with the name already exists, and `bencher up` did not create it.";
+    GitHubEventInvalid = "github_event_invalid", "The GitHub Actions event, or a field of it, is missing or not valid.";
+    GitHubPwnRequest = "github_pwn_request", "The workflow runs code from a fork with secrets in reach, so the CLI does not post to it.";
+    GitHubApiFailed = "github_api_failed", "The GitHub API refused or failed a request to post the check or comment.";
+    GitHubPermissionsMissing = "github_permissions_missing", "The workflow's token lacks the permissions to post the check or comment.";
+    GitHubApiEnvInvalid = "github_api_env_invalid", "The GitHub API URL in `GITHUB_API_URL` is not valid.";
+    BrowserSignInFailed = "browser_sign_in_failed", "The browser sign-in did not finish: the CLI could not listen for it, read it, or match it, or it timed out.";
+    SignInDenied = "sign_in_denied", "The sign-in was denied in the browser.";
+    SignInRefused = "sign_in_refused", "The server refused the CLI's sign-in.";
+    CliSignInEnded = "cli_sign_in_ended", "The CLI's sign-in has ended.";
+    SignInCodeInvalid = "sign_in_code_invalid", "The pasted sign-in code is not one the sign-in page shows.";
+    SignInStoreFailed = "sign_in_store_failed", "The CLI could not read, write, or lock its stored sign-in.";
+    ConfigDirMissing = "config_dir_missing", "The CLI found no config directory to keep its sign-in in.";
+    KeychainFailed = "keychain_failed", "The OS keychain failed or did not answer.";
+    ServerCannotSignInCli = "server_cannot_sign_in_cli", "The server has no sign-in for the CLI, or it is too old to say who signed in.";
+    NotABencherServer = "not_a_bencher_server", "The host is not a Bencher API server.";
+    ServerAnswerInvalid = "server_answer_invalid", "The server's answer to the sign-in is not valid.";
+}
+
+impl CliErrorCode {
+    /// The API codes whose cause and fix the CLI shares.
+    pub const SHARED: &[Self] = &[Self::Api(ErrorCode::ThresholdModelInvalid)];
+}
+
 impl fmt::Display for ErrorCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.code())
@@ -496,6 +604,28 @@ mod tests {
         }
     }
 
+    // Kills a CLI code that takes the value of an API code it does not share.
+    #[test]
+    fn cli_codes_are_unique_beside_the_api_codes() {
+        let api = ErrorCode::all()
+            .iter()
+            .map(|code| code.code())
+            .collect::<HashSet<_>>();
+        let cli = super::CliErrorCode::CAUSES
+            .iter()
+            .map(|code| code.code())
+            .collect::<HashSet<_>>();
+        assert_eq!(cli.len(), super::CliErrorCode::CAUSES.len());
+        assert!(
+            api.is_disjoint(&cli),
+            "{:?}",
+            api.intersection(&cli).collect::<Vec<_>>()
+        );
+        for code in super::CliErrorCode::CAUSES {
+            assert!(code.cause().ends_with('.'), "{code:?}");
+        }
+    }
+
     // Kills a sign-in code whose value changed: the console reads these values.
     #[test]
     fn sign_in_codes_keep_their_values() {
@@ -508,6 +638,11 @@ mod tests {
             assert_eq!(ErrorCode::SignIn(refusal).code(), value);
         }
         assert_eq!(ErrorCode::NotAServerAdmin.code(), "not_a_server_admin");
+        assert_eq!(
+            ErrorCode::from_code("fresh_sign_in"),
+            Some(ErrorCode::SignIn(SignInRefusal::FreshSignIn))
+        );
+        assert_eq!(ErrorCode::from_code("Internal"), None);
     }
 
     // Kills a resource code that does not name its resource, and a resource left out of the list.

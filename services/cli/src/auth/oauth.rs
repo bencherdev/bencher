@@ -95,6 +95,33 @@ pub enum OAuthError {
     NoRefreshToken { host: String },
 }
 
+impl OAuthError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::Client(..) | Self::Random(..) | Self::Device(..) => {
+                CliCode::Cli(CliErrorCode::CliInternalError)
+            },
+            Self::Request { .. } => CliCode::Cli(CliErrorCode::ApiUnreachable),
+            Self::OlderServer { .. } | Self::NoCliSignIn { .. } | Self::NoUser { .. } => {
+                CliCode::Cli(CliErrorCode::ServerCannotSignInCli)
+            },
+            Self::NotBencher { .. } => CliCode::Cli(CliErrorCode::NotABencherServer),
+            Self::Metadata { .. }
+            | Self::Issuer { .. }
+            | Self::NotConsole { .. }
+            | Self::Token { .. }
+            | Self::NoRefreshToken { .. } => CliCode::Cli(CliErrorCode::ServerAnswerInvalid),
+            Self::Authorize { .. } | Self::Refused { .. } => {
+                CliCode::Cli(CliErrorCode::SignInRefused)
+            },
+        }
+    }
+}
+
 /// What the CLI reads of the server's authorization server metadata (RFC 8414).
 #[derive(Debug, Clone)]
 pub struct Metadata {

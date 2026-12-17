@@ -25,4 +25,30 @@ pub enum CliError {
     #[cfg(feature = "plus")]
     #[error("{0}")]
     Auth(#[from] crate::auth::AuthError),
+    #[error("{0}")]
+    Arguments(#[from] clap::Error),
+}
+
+impl CliError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::Backend(err) => err.code(),
+            Self::Run(err) => err.code(),
+            Self::Archive(err) => err.code(),
+            Self::Plot(err) => err.code(),
+            Self::Threshold(err) => err.code(),
+            Self::Thresholds(err) => err.code(),
+            Self::BmfVersion(err) => err.code(),
+            Self::Mock(err) => err.code(),
+            Self::Noise(err) => crate::code::noise_code(err),
+            Self::Docker(err) => err.code(),
+            #[cfg(feature = "plus")]
+            Self::Auth(err) => err.code(),
+            Self::Arguments(..) => CliCode::Cli(CliErrorCode::ArgumentsInvalid),
+        }
+    }
 }

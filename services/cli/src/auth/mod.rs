@@ -76,6 +76,24 @@ pub enum AuthError {
     },
 }
 
+impl AuthError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::Ended { .. } => CliCode::Cli(CliErrorCode::CliSignInEnded),
+            Self::Store(err) => err.code(),
+            Self::OAuth(err) => err.code(),
+            Self::Loopback(err) => err.code(),
+            Self::Stdin(..) | Self::BadCode => CliCode::Cli(CliErrorCode::SignInCodeInvalid),
+            Self::Console { err, .. } | Self::User { err, .. } => crate::code::client_code(err),
+            Self::ConsoleUrl { .. } => CliCode::Cli(CliErrorCode::ConsoleUrlInvalid),
+        }
+    }
+}
+
 /// The stored sign-in for one host, in use by a command.
 #[derive(Debug)]
 pub struct HostSignIn {

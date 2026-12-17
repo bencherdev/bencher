@@ -1,7 +1,11 @@
 use std::{io::ErrorKind, process::ExitCode};
 
 use bencher_cli::{CliError, RunError};
+use bencher_json::CliErrorCode;
 use rustls::crypto::aws_lc_rs;
+
+/// The exit code of a usage error, as clap exits with it.
+const USAGE_ERROR: u8 = 2;
 
 #[expect(clippy::print_stderr, reason = "CLI binary reports errors to stderr")]
 #[tokio::main(flavor = "current_thread")]
@@ -21,8 +25,14 @@ async fn main() -> ExitCode {
         {
             ExitCode::SUCCESS
         },
+        Err(CliError::Arguments(err)) => {
+            let _printed = err.print();
+            eprintln!("Error Code: {}", CliErrorCode::ArgumentsInvalid.code());
+            ExitCode::from(USAGE_ERROR)
+        },
         Err(err) => {
             eprintln!("\n{err}");
+            eprintln!("{}", err.code().line());
             ExitCode::FAILURE
         },
     }
