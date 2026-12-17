@@ -210,6 +210,80 @@
         }
       }
     },
+    "/v0/bar": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "View a change bar",
+        "description": "View an SVG bar of a change against its threshold's limits, as a pull request comment shows it. The bar is an arrow from zero that points the way the change moved, over tinted zones: with an upper limit alone, green below zero, amber from zero to the limit, and red past it; with a lower limit alone, the same zones mirrored; with both limits, amber between them and red outside; and with neither, no zones and a blue bar on dotted guides. The bar takes the color of the zone its tip ends in, and an alert draws it red past its limit. The numbers are rounded, so bars that look the same have the same URL. The bar is drawn from the query alone, so the user does not need to be authenticated.",
+        "operationId": "bar_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "a",
+            "description": "`1` when the change has an alert, which draws the bar red past its limit.",
+            "schema": {
+              "nullable": true,
+              "type": "integer",
+              "format": "uint8",
+              "minimum": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "c",
+            "description": "The change from the baseline, as a percent of the baseline.",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "in": "query",
+            "name": "l",
+            "description": "The lower limit, as a percent change from the baseline.",
+            "schema": {
+              "nullable": true,
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "in": "query",
+            "name": "u",
+            "description": "The upper limit, as a percent change from the baseline.",
+            "schema": {
+              "nullable": true,
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "description": "The version of the drawing. Only version 1 is drawn, and a missing version is read as 1.",
+            "schema": {
+              "nullable": true,
+              "type": "integer",
+              "format": "uint8",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/v0/checkout": {
       "post": {
         "tags": [

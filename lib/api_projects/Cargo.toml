@@ -12,6 +12,7 @@ plus = [
     "dep:bencher_github_client",
     "dep:bencher_oci_storage",
     "dep:url",
+    "bencher_comment/plus",
     "bencher_endpoint/plus",
     "bencher_json/plus",
     "bencher_otel?/plus",
@@ -21,6 +22,7 @@ sentry = ["dep:sentry", "bencher_schema/sentry"]
 otel = ["dep:bencher_otel", "bencher_endpoint/otel", "bencher_schema/otel"]
 
 [dependencies]
+bencher_comment.workspace = true
 bencher_endpoint.workspace = true
 bencher_github_client = { workspace = true, optional = true }
 bencher_oci_storage = { workspace = true, optional = true, features = ["plus"] }

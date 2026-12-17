@@ -9,7 +9,7 @@ use bencher_json::{
     project::{
         GitHubLinkStatus,
         alert::AlertStatus,
-        boundary::BoundaryLimit,
+        boundary::{BoundaryLimit, JsonBoundary},
         report::{
             JsonReportBoundary, JsonReportIteration, JsonReportMeasure, JsonReportMetric,
             JsonReportResult, JsonReportWarning, ReportWarningAction, ReportWarningResource,
@@ -19,15 +19,18 @@ use bencher_json::{
 use ordered_float::OrderedFloat;
 use url::Url;
 
+mod bar;
 mod check;
 mod check_run;
 mod column;
 mod group;
 mod tag;
 
+use bar::{BAR_HEIGHT, BAR_WIDTH};
 use column::{ColumnGroup, DefaultMetrics};
 use group::escape;
 
+pub use bar::{BAR_VERSION, Bar};
 pub use check::SectionCheck;
 pub use check_run::{
     BENCHER_REPORT, IN_PROGRESS_SUMMARY, MAX_LENGTH, branded_summary, check_run_id, check_run_name,
@@ -49,6 +52,8 @@ pub const BENCHER_REPORT_TITLE: &str = r#"<img src="https://bencher.dev/favicon.
 
 pub struct ReportComment {
     console_url: Url,
+    /// The API that draws each result's bar.
+    api_url: Url,
     project_slug: ProjectSlug,
     public_links: bool,
     multiple_iterations: bool,
@@ -77,6 +82,7 @@ impl ReportComment {
     ) -> Self {
         let results = json_report.results.as_deref().unwrap_or_default();
         Self {
+            api_url: api_url(&console_url),
             console_url,
             project_slug: json_report.project.slug.clone(),
             public_links: json_report.project.visibility.is_public(),
@@ -567,14 +573,14 @@ impl ReportComment {
             ));
 
             html.push_str("<th>");
-            if limits.has_limit() {
-                html.push_str("Benchmark Result<br />");
+            if limits.has_limit() || limits.baseline {
+                html.push_str("Result<br />");
             }
             html.push_str(units.as_ref());
-            if limits.has_limit() {
-                html.push_str("<br />(Result Δ%)");
-            }
             html.push_str("</th>");
+            if limits.baseline {
+                html.push_str("<th>Change</th><th>Δ</th>");
+            }
 
             if limits.lower {
                 html.push_str(&format!(
@@ -676,35 +682,87 @@ impl ReportComment {
         let alert = check.and_then(|check| self.find_alert(result, check.threshold.uuid));
         let boundary = check.map(|check| check.boundary);
 
+        let value = report_metric.value;
+        let baseline = boundary.and_then(|b| b.baseline);
+
         self.html_iteration_table_view_cell(html, result, report_measure, check, alert, named);
-        value_cell(
-            html,
-            report_metric.value,
-            boundary.and_then(|b| b.baseline),
-            factor,
-            &units_symbol,
-            alert.is_some(),
-        );
-        if group.limits.lower {
-            lower_limit_cell(
+        result_cell(html, value, factor, &units_symbol, alert.is_some());
+        if group.limits.baseline {
+            self.html_change_cell(html, value, boundary, alert.is_some());
+            delta_cell(
                 html,
-                report_metric.value,
-                boundary.and_then(|b| b.lower_limit),
+                value,
+                baseline,
+                factor,
+                &units_symbol,
+                alert.is_some(),
+            );
+        }
+        if group.limits.lower {
+            let lower_limit = boundary.and_then(|b| b.lower_limit);
+            boundary_cell(
+                html,
+                lower_limit.map(|limit| (limit, percent_of(limit, value))),
                 factor,
                 &units_symbol,
                 alert.is_some_and(|a| a.limit == BoundaryLimit::Lower),
             );
         }
         if group.limits.upper {
-            upper_limit_cell(
+            let upper_limit = boundary.and_then(|b| b.upper_limit);
+            boundary_cell(
                 html,
-                report_metric.value,
-                boundary.and_then(|b| b.upper_limit),
+                upper_limit.map(|limit| (limit, percent_of(value, limit))),
                 factor,
                 &units_symbol,
                 alert.is_some_and(|a| a.limit == BoundaryLimit::Upper),
             );
         }
+    }
+
+    /// The change drawn as a bar against the limits, with the change and the limits in its
+    /// alt text for a reader who sees no image.
+    fn html_change_cell(
+        &self,
+        html: &mut String,
+        value: OrderedFloat<f64>,
+        boundary: Option<JsonBoundary>,
+        alert: bool,
+    ) {
+        let Some(JsonBoundary {
+            baseline: Some(baseline),
+            lower_limit,
+            upper_limit,
+        }) = boundary
+        else {
+            html.push_str(EMPTY_CELL);
+            return;
+        };
+        let Some(bar) = Bar::of(value, baseline, lower_limit, upper_limit, alert) else {
+            html.push_str(EMPTY_CELL);
+            return;
+        };
+        let limits = [("lower", lower_limit), ("upper", upper_limit)]
+            .into_iter()
+            .filter_map(|(side, limit)| {
+                limit.map(|limit| {
+                    format!(
+                        "{side} limit {percent}",
+                        percent = signed_percent(percent_difference(limit, baseline))
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        let limits = if limits.is_empty() {
+            "no limit".to_owned()
+        } else {
+            limits.join(", ")
+        };
+        html.push_str(&format!(
+            r#"<td><img src="{url}" width="{BAR_WIDTH}" height="{BAR_HEIGHT}" alt="Δ {change}, {limits}" /></td>"#,
+            url = bar.url(&self.api_url),
+            change = signed_percent(percent_difference(value, baseline)),
+        ));
     }
 
     fn html_iteration_table_view_cell(
@@ -1030,6 +1088,37 @@ impl Resource {
     }
 }
 
+/// The server's own API: Bencher Cloud's, or else the API through the console's relay,
+/// since a self-hosted server knows only its console's URL.
+fn api_url(console_url: &Url) -> Url {
+    #[cfg(feature = "plus")]
+    {
+        let cloud = [
+            (
+                &*bencher_json::PROD_BENCHER_URL,
+                &*bencher_json::PROD_BENCHER_API_URL,
+            ),
+            (
+                &*bencher_json::DEVEL_BENCHER_URL,
+                &*bencher_json::DEV_BENCHER_API_URL,
+            ),
+            (&*bencher_json::BENCHER_URL, &*bencher_json::BENCHER_API_URL),
+        ];
+        if let Some((_, api)) = cloud
+            .into_iter()
+            .find(|(console, _)| *console == console_url)
+        {
+            return api.clone();
+        }
+    }
+    let mut url = console_url.clone();
+    url.set_path(&format!(
+        "{console}/api",
+        console = console_url.path().trim_end_matches('/')
+    ));
+    url
+}
+
 /// The GitHub API that the comment is posted through,
 /// since the Bencher Cloud GitHub App links repositories on github.com alone.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1280,14 +1369,12 @@ fn value_cell(
         }
 
         if let Some(baseline) = baseline {
-            let percent = percent_difference(value, baseline);
-            let plus = if percent > 0.0.into() { "+" } else { "" };
-            let percent = Units::format_float(percent.into());
+            let percent = signed_percent(percent_difference(value, baseline));
             let baseline = Units::format_float((baseline / factor).into());
             cell.push_str("<br />");
             cell.push_str("<details>");
             cell.push_str("<summary>");
-            cell.push_str(&format!("({plus}{percent}%)"));
+            cell.push_str(&format!("({percent})"));
             cell.push_str("</summary>");
             cell.push_str(&format!("Baseline: {baseline}"));
             if !units_symbol.is_empty() {
@@ -1311,7 +1398,94 @@ fn value_cell(
     html.push_str("</td>");
 }
 
-/// The percent difference between a value and its baseline.
+/// A result, aligned right with its digits in a fixed width.
+fn result_cell(
+    html: &mut String,
+    value: OrderedFloat<f64>,
+    factor: OrderedFloat<f64>,
+    units_symbol: &str,
+    bold: bool,
+) {
+    aligned_cell(
+        html,
+        &format!("<code>{}</code>", with_units(value / factor, units_symbol)),
+        bold,
+    );
+}
+
+/// The change from the baseline, which opens to the baseline.
+fn delta_cell(
+    html: &mut String,
+    value: OrderedFloat<f64>,
+    baseline: Option<OrderedFloat<f64>>,
+    factor: OrderedFloat<f64>,
+    units_symbol: &str,
+    bold: bool,
+) {
+    let Some(baseline) = baseline else {
+        html.push_str(EMPTY_CELL);
+        return;
+    };
+    aligned_cell(
+        html,
+        &format!(
+            "<details><summary><code>{percent}</code></summary>Baseline: <code>{baseline}</code></details>",
+            percent = signed_percent(percent_difference(value, baseline)),
+            baseline = with_units(baseline / factor, units_symbol),
+        ),
+        bold,
+    );
+}
+
+/// A limit and the result as a percent of it.
+fn boundary_cell(
+    html: &mut String,
+    limit: Option<(OrderedFloat<f64>, OrderedFloat<f64>)>,
+    factor: OrderedFloat<f64>,
+    units_symbol: &str,
+    bold: bool,
+) {
+    let Some((limit, percent)) = limit else {
+        html.push_str(EMPTY_CELL);
+        return;
+    };
+    aligned_cell(
+        html,
+        &format!(
+            "<code>{limit}</code><br /><code>({percent}%)</code>",
+            limit = with_units(limit / factor, units_symbol),
+            percent = Units::format_float(percent.into()),
+        ),
+        bold,
+    );
+}
+
+/// A cell aligned right, which GitHub keeps.
+fn aligned_cell(html: &mut String, content: &str, bold: bool) {
+    if bold {
+        html.push_str(&format!(r#"<td align="right"><b>{content}</b></td>"#));
+    } else {
+        html.push_str(&format!(r#"<td align="right">{content}</td>"#));
+    }
+}
+
+fn with_units(value: OrderedFloat<f64>, units_symbol: &str) -> String {
+    let value = Units::format_float(value.into());
+    if units_symbol.is_empty() {
+        value
+    } else {
+        format!("{value} {units_symbol}")
+    }
+}
+
+/// A percent with its sign, `+` for a rise.
+fn signed_percent(percent: OrderedFloat<f64>) -> String {
+    let plus = if percent > 0.0.into() { "+" } else { "" };
+    format!("{plus}{}%", Units::format_float(percent.into()))
+}
+
+/// The percent difference between a value and its baseline, as a share of the baseline's size,
+/// so a value above a negative baseline is a rise.
 ///
 /// Only the baseline has to be non-zero.
 /// A value of zero is a `-100.00%` difference from a positive baseline,
@@ -1320,7 +1494,7 @@ fn value_cell(
 /// nor from a non-finite value, so fall back to zero.
 fn percent_difference(value: OrderedFloat<f64>, baseline: OrderedFloat<f64>) -> OrderedFloat<f64> {
     if baseline.is_normal() && value.is_finite() {
-        ((value - baseline) / baseline) * 100.0
+        ((value - baseline) / baseline.abs()) * 100.0
     } else {
         0.0.into()
     }
@@ -1417,6 +1591,7 @@ fn limit_cell(
 #[derive(Clone, Copy)]
 pub struct BoundaryLimits {
     min: OrderedFloat<f64>,
+    baseline: bool,
     lower: bool,
     upper: bool,
 }
@@ -1427,6 +1602,7 @@ impl BitOr for BoundaryLimits {
     fn bitor(self, rhs: Self) -> Self {
         Self {
             min: self.min.min(rhs.min),
+            baseline: self.baseline || rhs.baseline,
             lower: self.lower || rhs.lower,
             upper: self.upper || rhs.upper,
         }
@@ -1435,7 +1611,7 @@ impl BitOr for BoundaryLimits {
 
 impl BoundaryLimits {
     /// The smallest of the metric's value and every limit its thresholds set,
-    /// and whether any of them set a lower or an upper limit.
+    /// and whether any of them set a baseline, a lower limit, or an upper limit.
     fn of(report_metric: &JsonReportMetric) -> Self {
         let limits = report_metric
             .boundaries
@@ -1443,6 +1619,10 @@ impl BoundaryLimits {
             .flat_map(|check| [check.boundary.lower_limit, check.boundary.upper_limit]);
         Self {
             min: limits.flatten().fold(report_metric.value, Ord::min),
+            baseline: report_metric
+                .boundaries
+                .iter()
+                .any(|check| check.boundary.baseline.is_some()),
             lower: report_metric
                 .boundaries
                 .iter()
@@ -1462,6 +1642,10 @@ impl BoundaryLimits {
     fn html_empty_cells(self, html: &mut String) {
         html.push_str(EMPTY_CELL);
         html.push_str(EMPTY_CELL);
+        if self.baseline {
+            html.push_str(EMPTY_CELL);
+            html.push_str(EMPTY_CELL);
+        }
         if self.lower {
             html.push_str(EMPTY_CELL);
         }
@@ -1898,15 +2082,15 @@ mod tests {
             .expect("the comment carries the benchmark table");
 
         assert!(
-            benchmark_table.contains("<td>1.00 ns<br />"),
+            benchmark_table.contains(r#"<td align="right"><code>1.00 ns</code></td>"#),
             "the value cell is drawn plain: {benchmark_table}"
         );
         assert!(
-            !benchmark_table.contains("<b>1.00 ns"),
+            !benchmark_table.contains("<b><code>1.00 ns"),
             "the value the bare threshold accepted is not styled as alerting: {benchmark_table}"
         );
         assert!(
-            !benchmark_table.contains("<b>100.00 ns"),
+            !benchmark_table.contains("<b><code>100.00 ns"),
             "and its upper limit is not flagged as crossed: {benchmark_table}"
         );
         assert!(
@@ -1929,7 +2113,7 @@ mod tests {
             "unexpected table: {html}"
         );
         assert!(
-            html.contains("<td>1.00 ns</td>"),
+            html.contains(r#"<td align="right"><code>1.00 ns</code></td>"#),
             "unexpected table: {html}"
         );
         assert!(
@@ -1937,7 +2121,7 @@ mod tests {
             "the measure that named only `p99` shows it: {html}"
         );
         assert!(
-            html.contains("<td>2.00 ns</td>"),
+            html.contains(r#"<td align="right"><code>2.00 ns</code></td>"#),
             "unexpected table: {html}"
         );
         // It is still a measure of this report, so the threshold warning names it.
