@@ -1,0 +1,233 @@
+/*
+ * The public bar's one stylesheet on a classic page, which keeps Bulma, its
+ * own sheets, and its fonts below the bar: the design system without its
+ * page-wide reset, base, and font, the console's bar, and that reset, base,
+ * and font for the bar alone.
+ */
+@layer ui-reset, ui-tokens, ui-base, ui-components;
+
+@import "@bencherdev/ui/styles/tokens.css";
+@import "@bencherdev/ui/styles/theme.css";
+@import "@bencherdev/ui/styles/components.css";
+@import "./bar.css";
+@import "../styles/field.css";
+@import "../feedback/feedback.css";
+
+/* Inter under a name of its own, so the classic page below keeps its fonts. */
+@font-face {
+	font-family: "Inter Bar";
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+	src: url("@bencherdev/ui/fonts/inter-latin-wght-normal.woff2") format("woff2");
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+		U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+		U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@layer ui-reset {
+	.console,
+	.console *,
+	.console *::before,
+	.console *::after {
+		box-sizing: border-box;
+	}
+
+	.console * {
+		margin: 0;
+	}
+
+	.console :is(img, svg) {
+		display: block;
+		max-width: 100%;
+	}
+
+	.console :is(input, button, textarea, select) {
+		font: inherit;
+		color: inherit;
+	}
+}
+
+@layer ui-base {
+	.console {
+		--font-family-body:
+			"Inter Bar", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+		color: var(--color-text-primary);
+		font-family: var(--font-family-body);
+		font-size: 14px;
+		line-height: 1.45;
+		-webkit-font-smoothing: antialiased;
+	}
+
+	.console a {
+		color: var(--color-text-accent);
+		text-decoration: none;
+	}
+
+	.console :is(code, kbd, pre) {
+		font-family: var(--font-family-code);
+	}
+
+	.console :focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 2px;
+	}
+}
+
+/*
+ * Bulma's element rules are unlayered, so they beat every layer above. Inside
+ * the bar each element Bulma styles takes the layers' styles again: `html`
+ * lifts this over Bulma's single element selectors and leaves it under every
+ * class the bar's own rules name.
+ */
+html
+	:where(.console)
+	:is(
+		a,
+		button,
+		input,
+		select,
+		textarea,
+		img,
+		hr,
+		span,
+		small,
+		strong,
+		code,
+		pre,
+		p,
+		ul,
+		ol,
+		li,
+		h1,
+		h2,
+		h3,
+		h4,
+		h5,
+		h6,
+		fieldset,
+		legend,
+		header,
+		section
+	) {
+	all: revert-layer;
+}
+html :where(.console) svg {
+	width: revert-layer;
+	height: revert-layer;
+}
+/* Bulma spaces its own `.field` below it, more specifically than the bar's. */
+.console .field:not(:last-child) {
+	margin-bottom: 0;
+}
+/* Bulma rings a focused link or button in its own color, as specifically as a class. */
+html :where(.console) :is(a, button):is(:focus-visible, :active) {
+	outline: revert-layer;
+	outline-offset: revert-layer;
+}
+
+/* The classic page keeps the browser's own color scheme; the bar takes the theme's. */
+html {
+	color-scheme: normal;
+}
+.console {
+	color-scheme: dark;
+}
+[data-theme="light"] .console {
+	color-scheme: light;
+}
+
+/* The page's head marks a stored reader before the first paint. */
+.pb-in,
+.pb-out {
+	display: contents;
+}
+:root:not([data-reader]) .pb-in,
+:root[data-reader] .pb-out {
+	display: none;
+}
+
+.sitelinks {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: -8px;
+}
+.sitelinks a {
+	display: inline-flex;
+	align-items: center;
+	height: 36px;
+	padding: 0 10px;
+	border-radius: var(--radius-element);
+	color: var(--color-text-muted);
+	font-weight: var(--font-weight-medium);
+}
+.sitelinks a[aria-current="page"],
+.sitemenu a[aria-current="page"] {
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-semibold);
+}
+.ghostico {
+	display: inline-grid;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	flex: none;
+	border-radius: var(--radius-element);
+	color: var(--color-text-muted);
+	font-size: 18px;
+}
+.signbtns {
+	display: flex;
+	gap: 8px;
+	flex: none;
+}
+
+/* The phone's menu: the site links, GitHub, and the theme toggle. */
+.sitemenu {
+	display: none;
+}
+.sitemenu:popover-open {
+	display: flex;
+	inset: 52px 8px auto auto;
+	width: 240px;
+	margin: 0;
+}
+.sitemenu .end {
+	display: inline-flex;
+	margin-left: auto;
+	color: var(--color-text-muted);
+}
+.sitemenu-theme {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 4px 4px 4px 12px;
+	color: var(--color-text-muted);
+	font-size: 13.5px;
+}
+
+@media (max-width: 767px) {
+	.sitelinks,
+	.ghostico,
+	.sitetheme {
+		display: none;
+	}
+	.sitemenu .ui-menu-item {
+		height: 44px;
+	}
+	.signbtns .ui-button {
+		padding-inline: 12px;
+	}
+}
+
+/* Sign in and Sign up, beside the wordmark and the menu, are wider than this at their own padding. */
+@media (max-width: 359px) {
+	.signbtns {
+		gap: 4px;
+	}
+	.signbtns .ui-button {
+		padding-inline: 8px;
+	}
+}

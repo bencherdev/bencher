@@ -1,0 +1,253 @@
+import type { Locator, Page } from "@playwright/test";
+import { THEME_KEY, expect, seed, signedIn, signedOut, test } from "./fixtures";
+
+const DOCS = "/docs/explanation/branches/";
+const LEARN = "/learn/benchmarking/rust/criterion/";
+const PHONE = { width: 390, height: 844 };
+
+const bar = (page: Page) => page.getByRole("banner");
+
+/** Each control the bar shows, by its name, in order. */
+const held = (bar: Locator) =>
+	bar
+		.locator(".bar a, .bar button")
+		.evaluateAll((controls) =>
+			controls
+				.filter(
+					(control) =>
+						control instanceof HTMLElement &&
+						control.checkVisibility() &&
+						!control.closest("[popover]"),
+				)
+				.map(
+					(control) =>
+						control.getAttribute("aria-label") ??
+						(control.textContent ?? "").trim(),
+				),
+		);
+
+/** How far the bar or a control in it runs past the phone's edge, or past its own box. */
+const overflow = (page: Page) =>
+	bar(page)
+		.locator(".bar")
+		.evaluate((row) =>
+			Math.max(
+				row.scrollWidth - row.clientWidth,
+				row.getBoundingClientRect().right - window.innerWidth,
+				...[...row.querySelectorAll("a, button")]
+					.filter((control) => control.checkVisibility())
+					.map(
+						(control) =>
+							control.getBoundingClientRect().right - window.innerWidth,
+					),
+			),
+		);
+
+test.describe("signed out", () => {
+	test.use({ storageState: signedOut });
+
+	// Kills a public page that keeps the classic navbar, a bar that drops a
+	// site link, GitHub, the theme toggle, or Sign up, a Docs link not marked
+	// current on a docs page, and a bar its own script redraws differently.
+	test("a docs page's bar holds the site links, GitHub, the theme toggle, Sign in, and Sign up", async ({
+		page,
+		request,
+	}) => {
+		const served = await (await request.get(DOCS)).text();
+		expect(served).not.toContain('class="navbar"');
+		await page.goto(DOCS);
+		await page.waitForLoadState("networkidle");
+
+		expect(await held(bar(page))).toEqual([
+			"Bencher, home",
+			"Docs",
+			"Explore",
+			"Pricing",
+			"GitHub",
+			"Switch between light and dark",
+			"Sign in",
+			"Sign up",
+		]);
+		await expect(
+			bar(page).getByRole("navigation", { name: "Site" }).getByRole("link", {
+				name: "Docs",
+			}),
+		).toHaveAttribute("aria-current", "page");
+		await expect(page.locator(".navbar")).toHaveCount(0);
+	});
+
+	// Kills a learn post with a site link marked current, and a page below the
+	// bar that lost its content.
+	test("a learn post marks no site link current and keeps its content", async ({
+		page,
+	}) => {
+		await page.goto(LEARN);
+		await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+		await expect(bar(page).locator('[aria-current="page"]')).toHaveCount(0);
+		await expect(
+			bar(page).getByRole("link", { name: "Sign up" }),
+		).toBeVisible();
+	});
+
+	// Kills a theme the bar and the page below it disagree on, a toggle that
+	// forgets the choice, and a wordmark that keeps the other theme's colors.
+	test("the theme toggle switches the bar and the page, and keeps the choice", async ({
+		page,
+	}) => {
+		await page.emulateMedia({ colorScheme: "dark" });
+		const html = page.locator("html");
+		const wordmark = bar(page).locator(".brand img:visible");
+		await page.goto("/pricing");
+		await expect(html).toHaveAttribute("data-theme", "dark");
+		await expect(wordmark).toHaveAttribute("src", "/wordmark-dark.svg");
+		await page.waitForLoadState("networkidle");
+
+		// The classic page paints its background on the root, under the bar.
+		const background = () =>
+			page.evaluate(
+				() => getComputedStyle(document.documentElement).backgroundColor,
+			);
+		const before = await background();
+		await bar(page)
+			.getByRole("button", { name: "Switch between light and dark" })
+			.click();
+		await expect(html).toHaveAttribute("data-theme", "light");
+		await expect(wordmark).toHaveAttribute("src", "/wordmark-light.svg");
+		expect(
+			await page.evaluate((key) => localStorage.getItem(key), THEME_KEY),
+		).toBe("light");
+		await expect.poll(background).not.toBe(before);
+
+		await page.goto(DOCS);
+		await expect(html).toHaveAttribute("data-theme", "light");
+		await expect(wordmark).toHaveAttribute("src", "/wordmark-light.svg");
+	});
+
+	test.describe("on a phone", () => {
+		test.use({ viewport: PHONE });
+
+		// Kills a phone bar that keeps the site links in the bar, folds Sign up
+		// into the menu, or runs past the phone's edge, and a menu
+		// that leaves out a site link, GitHub, or the theme toggle.
+		test("the bar holds the menu, Sign in, and Sign up, and the menu holds the rest", async ({
+			page,
+		}) => {
+			await page.goto(DOCS);
+			await page.waitForLoadState("networkidle");
+
+			expect(await held(bar(page))).toEqual([
+				"Bencher, home",
+				"Menu",
+				"Sign in",
+				"Sign up",
+			]);
+			expect(await overflow(page)).toBe(0);
+
+			await bar(page).getByRole("button", { name: "Menu" }).click();
+			const menu = bar(page).locator("#site-menu");
+			await expect(menu.getByRole("link", { name: "Docs" })).toBeVisible();
+			await expect(menu.getByRole("link", { name: "Docs" })).toHaveAttribute(
+				"aria-current",
+				"page",
+			);
+			await expect(menu.getByRole("link", { name: "Explore" })).toBeVisible();
+			await expect(menu.getByRole("link", { name: "Pricing" })).toBeVisible();
+			await expect(menu.getByRole("link", { name: "GitHub" })).toBeVisible();
+			const html = page.locator("html");
+			const theme = await html.getAttribute("data-theme");
+			await menu
+				.getByRole("button", { name: "Switch between light and dark" })
+				.click();
+			await expect(html).toHaveAttribute(
+				"data-theme",
+				theme === "light" ? "dark" : "light",
+			);
+		});
+	});
+});
+
+test.describe("signed in", () => {
+	test.use({ storageState: signedIn(seed.member) });
+
+	// Kills a bar that still asks a signed in reader to sign in, or has no
+	// avatar or Feedback for them, before its script runs or after.
+	test("a docs page's bar holds Feedback and the avatar in place of Sign in and Sign up", async ({
+		page,
+	}) => {
+		await page.goto(DOCS);
+		await expect(bar(page).getByRole("link", { name: "Sign in" })).toBeHidden();
+		await page.waitForLoadState("networkidle");
+
+		expect(await held(bar(page))).toEqual([
+			"Bencher, home",
+			"Docs",
+			"Explore",
+			"Pricing",
+			"GitHub",
+			"Switch between light and dark",
+			"Feedback",
+			"Account",
+		]);
+	});
+
+	// Kills an avatar that leads anywhere but the reader's console.
+	test("the avatar opens the console", async ({ page }) => {
+		await page.goto("/pricing");
+		await bar(page).getByRole("link", { name: "Account" }).click();
+		await expect(page).toHaveURL(/\/console\//);
+		await expect(
+			page.getByRole("banner").getByRole("button", { name: "Account" }),
+		).toBeVisible();
+	});
+
+	// Kills a Feedback control that opens nothing over a classic page.
+	test("Feedback opens its dialog over a classic page", async ({ page }) => {
+		await page.goto(LEARN);
+		await bar(page)
+			.getByRole("button", { name: "Feedback", exact: true })
+			.click();
+		const dialog = page.getByRole("dialog", { name: "Send feedback" });
+		await expect(dialog).toBeVisible();
+		await expect(
+			dialog.getByRole("textbox", { name: "Message" }),
+		).toBeVisible();
+	});
+
+	test.describe("on a phone", () => {
+		test.use({ viewport: PHONE });
+
+		// Kills a phone bar that drops Feedback or the avatar, or runs past the
+		// phone's edge.
+		test("the bar holds Feedback, the menu, and the avatar", async ({
+			page,
+		}) => {
+			await page.goto("/pricing");
+			await page.waitForLoadState("networkidle");
+
+			expect(await held(bar(page))).toEqual([
+				"Bencher, home",
+				"Feedback",
+				"Menu",
+				"Account",
+			]);
+			expect(await overflow(page)).toBe(0);
+		});
+	});
+});
+
+// Kills a sign-in page that offers a way off it, and a frame drawn with
+// anything but the wordmark and the theme toggle.
+test.describe("the /auth frame", () => {
+	test.use({ storageState: signedOut });
+
+	for (const viewport of [{ width: 1280, height: 800 }, PHONE]) {
+		test(`at ${viewport.width} px holds the wordmark and the theme toggle alone`, async ({
+			page,
+		}) => {
+			await page.setViewportSize(viewport);
+			await page.goto("/auth/login");
+			await expect(page.getByRole("img", { name: "Bencher" })).toBeVisible();
+			expect(await held(bar(page))).toEqual(["Switch between light and dark"]);
+		});
+	}
+});

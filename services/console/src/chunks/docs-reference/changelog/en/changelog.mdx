@@ -20,6 +20,7 @@
 - The pull request comment's limit cells read a negative series the way its change does, so a value within a negative limit no longer shows as past it
 - `bencher run --image` takes `--artifact`, and the Runner uploads each artifact itself
 - Percentage and Delta IQR thresholds keep their limits on the right sides of a negative mean
+- Every public page outside the Console has the Console's bar: Docs, Explore, and Pricing, then GitHub, the theme toggle, and Sign in and Sign up, or Feedback and the account menu for a signed in reader
 
 ## `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back
