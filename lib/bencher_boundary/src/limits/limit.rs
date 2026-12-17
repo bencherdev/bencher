@@ -21,7 +21,7 @@ impl MetricsLimit {
     }
 
     fn percentage(mean: f64, boundary: PercentageBoundary) -> f64 {
-        mean * f64::from(boundary)
+        mean.abs() * f64::from(boundary)
     }
 
     // Flip the absolute limit to the other side of the mean, creating the actual boundary limit.
@@ -68,7 +68,7 @@ impl MetricsLimit {
     }
 
     fn delta(median: f64, delta_quartiles: Quartiles, boundary: IqrBoundary) -> f64 {
-        median * delta_quartiles.iqr(boundary)
+        median.abs() * delta_quartiles.iqr(boundary)
     }
 }
 
@@ -110,6 +110,16 @@ mod tests {
         let boundary = 0.1.try_into().unwrap();
         let limit = MetricsLimit::percentage_upper(mean, boundary);
         assert_eq!(limit.value, 1.1);
+    }
+
+    #[test]
+    fn limit_percentage_negative_mean() {
+        let mean = -1.0;
+        let boundary = 0.1.try_into().unwrap();
+        let lower = MetricsLimit::percentage_lower(mean, boundary);
+        let upper = MetricsLimit::percentage_upper(mean, boundary);
+        assert_eq!(lower.value, -1.1);
+        assert_eq!(upper.value, -0.9);
     }
 
     #[test]
@@ -183,5 +193,24 @@ mod tests {
         let boundary = 1.5.try_into().unwrap();
         let limit = MetricsLimit::delta_iqr_upper(quartiles, delta_quartiles, boundary);
         assert_eq!(limit.value, 5.0);
+    }
+
+    #[test]
+    fn limit_delta_iqr_negative_median() {
+        let quartiles = Quartiles {
+            q1: -3.0,
+            q2: -2.0,
+            q3: -1.0,
+        };
+        let delta_quartiles = Quartiles {
+            q1: 0.5,
+            q2: 1.0,
+            q3: 1.5,
+        };
+        let boundary = 1.5.try_into().unwrap();
+        let lower = MetricsLimit::delta_iqr_lower(quartiles, delta_quartiles, boundary);
+        let upper = MetricsLimit::delta_iqr_upper(quartiles, delta_quartiles, boundary);
+        assert_eq!(lower.value, -5.0);
+        assert_eq!(upper.value, 1.0);
     }
 }
