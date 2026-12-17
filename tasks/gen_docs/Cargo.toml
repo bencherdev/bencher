@@ -1,0 +1,22 @@
+[package]
+name = "gen_docs"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish = false
+
+[features]
+default = ["plus"]
+plus = ["bencher_cli/plus", "bencher_json/plus"]
+
+[dependencies]
+bencher_cli.workspace = true
+bencher_json.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
