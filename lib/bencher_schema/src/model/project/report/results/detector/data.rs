@@ -15,7 +15,11 @@ use crate::{
     error::not_found_error,
     model::{
         project::{
-            benchmark::BenchmarkId, branch::head::HeadId, measure::MeasureId, testbed::TestbedId,
+            benchmark::BenchmarkId,
+            branch::head::HeadId,
+            measure::MeasureId,
+            report::{ReportId, whole_report},
+            testbed::TestbedId,
             variant::VariantId,
         },
         spec::SpecId,
@@ -44,6 +48,7 @@ pub fn metrics_data(
     });
 
     let data = HistoryQuery {
+        report_id: detector.report_id,
         head_id: detector.head_id,
         testbed_id: detector.testbed_id,
         benchmark_id,
@@ -61,6 +66,7 @@ pub fn metrics_data(
 }
 
 struct HistoryQuery {
+    report_id: ReportId,
     head_id: HeadId,
     testbed_id: TestbedId,
     benchmark_id: BenchmarkId,
@@ -88,6 +94,7 @@ impl<Conn> RunQueryDsl<Conn> for HistoryQuery {}
 impl QueryFragment<Sqlite> for HistoryQuery {
     fn walk_ast<'b>(&'b self, mut pass: AstPass<'_, 'b, Sqlite>) -> QueryResult<()> {
         let Self {
+            report_id,
             head_id,
             testbed_id,
             benchmark_id,
@@ -129,6 +136,13 @@ impl QueryFragment<Sqlite> for HistoryQuery {
             pass.push_sql(" AND report.start_time >= ");
             pass.push_bind_param::<BigInt, _>(start_time)?;
         }
+        // The report under check reads its own earlier iterations, which go where its boundaries
+        // go, whole or not.
+        pass.push_sql(" AND (report.id = ");
+        pass.push_bind_param::<Integer, _>(report_id)?;
+        pass.push_sql(" OR ");
+        pass.push_sql(&whole_report("report.id"));
+        pass.push_sql(")");
         pass.push_sql(
             " ORDER BY head_version.version_id DESC, report.start_time DESC, report_benchmark.iteration DESC",
         );
@@ -183,6 +197,8 @@ mod tests {
 
     struct Fixture {
         conn: SqliteConnection,
+        /// A report with no metric on the line, which each history checks but a job report's own.
+        checked: ReportId,
         main_head: HeadId,
         feature_head: HeadId,
         testbed: TestbedId,
@@ -354,8 +370,11 @@ mod tests {
         let metric_uuid = seed.uuid();
         create_metric(seed.conn, &metric_uuid, rb, measure, 93.0);
 
+        let checked = seed.report(main.head_id, v2_main, testbed, test);
+
         Fixture {
             conn,
+            checked,
             main_head: main.head_id,
             feature_head: feature.head_id,
             testbed,
@@ -373,7 +392,21 @@ mod tests {
         window: Option<u32>,
         max_sample_size: Option<u32>,
     ) -> Vec<f64> {
+        let checked = fixture.checked;
+        history_of(fixture, checked, head_id, spec, window, max_sample_size)
+    }
+
+    /// The history the check of `report_id` reads.
+    fn history_of(
+        fixture: &mut Fixture,
+        report_id: ReportId,
+        head_id: HeadId,
+        spec: bool,
+        window: Option<u32>,
+        max_sample_size: Option<u32>,
+    ) -> Vec<f64> {
         let detector = Detector {
+            report_id,
             head_id,
             testbed_id: fixture.testbed,
             spec_id: spec.then_some(fixture.spec),
@@ -446,5 +479,62 @@ mod tests {
         assert_eq!(history(&mut fixture, feature, true, day, None), [3.0, 1.0]);
         assert_eq!(history(&mut fixture, feature, true, day, Some(1)), [3.0]);
         assert_eq!(history(&mut fixture, main, true, day, Some(8)), [1.0]);
+    }
+
+    // A job's report joins other reports' history once whole, since a job that fails clears what
+    // it wrote. The report under check reads its own earlier iterations either way, as its
+    // boundaries clear with them.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn metrics_data_reads_a_jobs_report_once_whole() {
+        let mut fixture = fixture();
+        let (main, feature) = (fixture.main_head, fixture.feature_head);
+        // Main's version 1 report that starts in the future.
+        let (future, project_id): (ReportId, ProjectId) = schema::report::table
+            .inner_join(schema::report_benchmark::table.inner_join(schema::metric::table))
+            .filter(schema::metric::value.eq(2.5))
+            .select((schema::report::id, schema::report::project_id))
+            .first(&mut fixture.conn)
+            .expect("Failed to get the report at 2.5");
+        let organization_id = schema::project::table
+            .filter(schema::project::id.eq(project_id))
+            .select(schema::project::organization_id)
+            .first(&mut fixture.conn)
+            .expect("Failed to get the organization");
+        crate::test_util::create_job(
+            &mut fixture.conn,
+            crate::test_util::JobFixture {
+                project_id,
+                organization_id,
+                report_id: future,
+                spec_id: fixture.spec,
+            },
+            bencher_json::JobStatus::Completed,
+        );
+
+        assert_eq!(
+            history(&mut fixture, feature, false, None, None),
+            [3.0, 2.2, 2.1, 2.0, 1.0]
+        );
+        assert_eq!(
+            history(&mut fixture, main, false, None, Some(2)),
+            [4.0, 2.2]
+        );
+        assert_eq!(
+            history_of(&mut fixture, future, feature, false, None, None),
+            [3.0, 2.5, 2.2, 2.1, 2.0, 1.0]
+        );
+
+        diesel::insert_into(schema::job_duration_by_report::table)
+            .values((
+                schema::job_duration_by_report::report_id.eq(future),
+                schema::job_duration_by_report::job_duration.eq(60),
+            ))
+            .execute(&mut fixture.conn)
+            .expect("Failed to make the job's report whole");
+        assert_eq!(
+            history(&mut fixture, feature, false, None, None),
+            [3.0, 2.5, 2.2, 2.1, 2.0, 1.0]
+        );
     }
 }

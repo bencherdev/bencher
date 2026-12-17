@@ -13,8 +13,8 @@ use crate::{
     context::DbConnection,
     error::bad_request_error,
     model::project::{
-        benchmark::BenchmarkId, branch::head::HeadId, measure::MeasureId, testbed::TestbedId,
-        variant::VariantId,
+        benchmark::BenchmarkId, branch::head::HeadId, measure::MeasureId, report::ReportId,
+        testbed::TestbedId, variant::VariantId,
     },
 };
 
@@ -29,6 +29,9 @@ pub use threshold::{Threshold, ThresholdModel};
 
 #[derive(Debug, Clone)]
 pub struct Detector {
+    /// The report under check, whose earlier iterations are its history whether or not it is
+    /// whole yet.
+    pub report_id: ReportId,
     pub head_id: HeadId,
     pub testbed_id: TestbedId,
     pub spec_id: Option<SpecId>,

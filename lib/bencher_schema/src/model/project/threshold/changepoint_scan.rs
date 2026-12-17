@@ -33,6 +33,7 @@ use crate::{
     model::project::{
         branch::{BranchId, head::HeadId, version::VersionId},
         measure::MeasureId,
+        report::whole_report,
         testbed::TestbedId,
     },
     schema,
@@ -236,9 +237,9 @@ impl LineQuery<'_> {
             " AND version.id = head_version.version_id \
              AND report.version_id = head_version.version_id \
              AND report_benchmark.report_id = report.id \
-             AND metric.report_benchmark_id = report_benchmark.id",
+             AND metric.report_benchmark_id = report_benchmark.id AND ",
         );
-        pass.push_sql(WHOLE_REPORT);
+        pass.push_sql(&whole_report("report.id"));
         pass.push_sql(" ORDER BY version.number, version.id");
         Ok(())
     }
@@ -295,20 +296,13 @@ impl LineQuery<'_> {
             " AND report.id = report_benchmark.report_id \
              AND version.id = report.version_id \
              AND head_version.version_id = version.id \
-             AND metric.report_benchmark_id = report_benchmark.id",
+             AND metric.report_benchmark_id = report_benchmark.id AND ",
         );
-        pass.push_sql(WHOLE_REPORT);
+        pass.push_sql(&whole_report("report.id"));
         pass.push_sql(" ORDER BY version.number, version.id");
         Ok(())
     }
 }
-
-/// A report a line's read takes: one with no job, or a job's report that is whole, since its job's
-/// duration commits with the last of its results. A job's report that is part written can still
-/// fail, and its failure clears what it wrote.
-const WHOLE_REPORT: &str = " AND (NOT EXISTS (SELECT 1 FROM job WHERE job.report_id = report.id) \
-     OR EXISTS (SELECT 1 FROM job_duration_by_report \
-     WHERE job_duration_by_report.report_id = report.id))";
 
 /// What one scan of a line read and found, for [`Scan::write`] to reconcile.
 #[derive(Debug)]

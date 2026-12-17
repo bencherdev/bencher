@@ -421,7 +421,7 @@ where
     matching
 }
 
-/// When the reports that raised the counted alerts were created, inclusive at both ends.
+/// When the counted alerts were raised, inclusive at both ends.
 #[derive(Clone, Copy)]
 struct AlertWindow {
     start_time: Option<DateTime>,
@@ -457,24 +457,15 @@ fn raised_counts(
         return Ok(HashMap::new());
     }
     let mut query = schema::alert::table
-        .inner_join(schema::boundary::table.on(schema::boundary::id.eq(schema::alert::boundary_id)))
-        .inner_join(schema::metric::table.on(schema::metric::id.eq(schema::boundary::metric_id)))
-        .inner_join(
-            schema::report_benchmark::table
-                .on(schema::report_benchmark::id.eq(schema::metric::report_benchmark_id)),
-        )
-        .inner_join(
-            schema::report::table.on(schema::report::id.eq(schema::report_benchmark::report_id)),
-        )
         .filter(schema::alert::threshold_id.eq_any(threshold_ids))
         .group_by(schema::alert::threshold_id)
         .select((schema::alert::threshold_id, count_star()))
         .into_boxed();
     if let Some(start_time) = window.start_time {
-        query = query.filter(schema::report::created.ge(start_time));
+        query = query.filter(schema::alert::created.ge(start_time));
     }
     if let Some(end_time) = window.end_time {
-        query = query.filter(schema::report::created.le(end_time));
+        query = query.filter(schema::alert::created.le(end_time));
     }
     query
         .load::<(ThresholdId, i64)>(conn)

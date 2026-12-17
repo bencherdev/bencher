@@ -488,6 +488,7 @@ impl ReportResults {
                 };
                 let name = threshold.metric.clone();
                 let detector = Detector {
+                    report_id: self.report_id,
                     head_id: self.head_id,
                     testbed_id: self.testbed_id,
                     spec_id: self.spec_id,

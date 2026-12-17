@@ -542,9 +542,9 @@ pub struct JsonConsoleAlertsQueryParams {
     pub thresholds: Option<String>,
     /// A comma separated list of the report UUIDs that raised the alerts.
     pub reports: Option<String>,
-    /// The earliest time the report that raised an alert was created, in milliseconds, inclusive.
+    /// The earliest time an alert was raised, in milliseconds, inclusive.
     pub start_time: Option<DateTimeMillis>,
-    /// The latest time the report that raised an alert was created, in milliseconds.
+    /// The latest time an alert was raised, in milliseconds.
     /// Times are kept to the second, so an alert of a second that ends after this time is
     /// left out.
     pub end_time: Option<DateTimeMillis>,
@@ -661,7 +661,8 @@ pub struct JsonConsoleAlertDetail {
     pub uuid: AlertUuid,
     pub limit: BoundaryLimit,
     pub status: AlertStatus,
-    /// When the alert was raised: when its report was created.
+    /// When the alert was raised: when its report was created, or for a job's report, when the
+    /// job's results were complete.
     pub created: DateTimeMillis,
     /// When the alert last changed status, or was raised.
     pub modified: DateTimeMillis,

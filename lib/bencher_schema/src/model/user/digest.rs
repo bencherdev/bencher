@@ -13,7 +13,7 @@ use diesel::{
     ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, QueryDsl as _,
     RunQueryDsl as _,
     dsl::{count_star, sql},
-    sql_types::BigInt,
+    sql_types::{BigInt, Bool},
 };
 use url::Url;
 
@@ -24,6 +24,7 @@ use crate::{
     model::project::{
         ProjectId,
         branch::version::VersionId,
+        report::whole_report,
         threshold::{
             alert::{AlertId, archived_filter},
             changepoint::{CONFIRMED, ChangepointId, ChangepointState},
@@ -293,6 +294,7 @@ impl RankedAlert {
             // has, and on the creation index, which reads only the window.
             .filter((schema::alert::status + 0).eq(AlertStatus::Active))
             .filter(archived_filter(None))
+            .filter(sql::<Bool>(&whole_report("alert.report_id")))
             .select((
                 schema::alert::project_id,
                 schema::alert::id,
@@ -417,6 +419,7 @@ fn count_outstanding(
         .filter((schema::alert::created + 0i64).lt(before))
         .filter(schema::alert::boundary_id.is_not_null())
         .filter(archived_filter(None))
+        .filter(sql::<Bool>(&whole_report("alert.report_id")))
         .group_by(schema::alert::project_id)
         .select((schema::alert::project_id, count_star()))
         .load::<(ProjectId, i64)>(conn)
@@ -953,6 +956,78 @@ mod tests {
         assert_eq!(
             summary(&Digest::select(&mut conn, now()).unwrap()),
             vec![(user, window(), vec![(project_uuid, vec![active], 0, 0)])]
+        );
+    }
+
+    // A job's report that is part written can still fail, and its failure clears its alerts, so the
+    // digest neither lists nor counts them until the report is whole.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn a_part_written_jobs_alerts_wait_for_its_report() {
+        let mut conn = setup_test_db();
+        let user = user(&mut conn, "UTC", 14, start());
+        let organization = organization(&mut conn);
+        member(&mut conn, user, organization);
+        let (project, project_uuid) = project(&mut conn, organization, "Project");
+        let dims = dims(&mut conn, project, "main");
+        let listed = alert(&mut conn, &dims, start() + minutes(1), 30.0, upper(10.0));
+        let part = alert(&mut conn, &dims, start() + minutes(2), 20.0, upper(10.0));
+        alert(&mut conn, &dims, start() - minutes(1), 30.0, upper(10.0));
+        let part_before = alert(&mut conn, &dims, start() - minutes(2), 30.0, upper(10.0));
+        let spec = crate::test_util::create_spec(
+            &mut conn,
+            crate::test_util::CreateSpecArgs {
+                uuid: &uuid(),
+                name: "spec",
+                slug: "spec",
+                os: "linux",
+                architecture: "x86_64",
+                cpu: 1,
+                memory: 1,
+                disk: 1,
+                network: false,
+            },
+        );
+        let reports = [part, part_before].map(|alert| {
+            let report_id = schema::alert::table
+                .filter(schema::alert::uuid.eq(alert))
+                .select(schema::alert::report_id)
+                .first(&mut conn)
+                .unwrap();
+            crate::test_util::create_job(
+                &mut conn,
+                crate::test_util::JobFixture {
+                    project_id: project,
+                    organization_id: organization,
+                    report_id,
+                    spec_id: spec,
+                },
+                bencher_json::JobStatus::Completed,
+            );
+            report_id
+        });
+
+        assert_eq!(
+            summary(&Digest::select(&mut conn, now()).unwrap()),
+            vec![(user, window(), vec![(project_uuid, vec![listed], 0, 1)])]
+        );
+
+        for report_id in reports {
+            diesel::insert_into(schema::job_duration_by_report::table)
+                .values((
+                    schema::job_duration_by_report::report_id.eq(report_id),
+                    schema::job_duration_by_report::job_duration.eq(60),
+                ))
+                .execute(&mut conn)
+                .unwrap();
+        }
+        assert_eq!(
+            summary(&Digest::select(&mut conn, now()).unwrap()),
+            vec![(
+                user,
+                window(),
+                vec![(project_uuid, vec![listed, part], 0, 2)]
+            )]
         );
     }
 

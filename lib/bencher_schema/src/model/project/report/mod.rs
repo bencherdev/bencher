@@ -609,7 +609,6 @@ impl QueryReport {
                     &ReportAlertContext {
                         id,
                         uuid,
-                        created,
                         head_id,
                         version_id,
                         spec_id,
@@ -866,6 +865,7 @@ impl QueryReport {
                 }
                 if written_whole && let Some(finish) = finish {
                     finish(conn)?;
+                    QueryAlert::raise(conn, report_id, context.clock.now())?;
                 }
                 #[cfg(feature = "plus")]
                 if queue_whole {
@@ -1436,7 +1436,6 @@ fn get_report_job(
 struct ReportAlertContext {
     id: ReportId,
     uuid: ReportUuid,
-    created: DateTime,
     head_id: HeadId,
     version_id: VersionId,
     spec_id: Option<SpecId>,
@@ -1450,7 +1449,6 @@ fn get_report_alerts(
     let &ReportAlertContext {
         id: report_id,
         uuid: report_uuid,
-        created,
         head_id,
         version_id,
         spec_id,
@@ -1523,7 +1521,6 @@ fn get_report_alerts(
             project,
             AlertContext {
                 report_uuid,
-                created,
                 head_id,
                 version_id,
                 spec_id,
@@ -1718,6 +1715,18 @@ pub enum DeleteResultsError {
 /// writer connection (validated at ~1s per chunk against a production-scale
 /// report).
 pub const DELETE_CHUNK_SIZE: i64 = 1024;
+
+/// SQL that holds for a report whose results others may read, by its `report_id` column: one
+/// with no job, or a job's report that is whole, since its job's duration commits with the last of
+/// its results. A job's report that is part written can still fail, and its failure clears what it
+/// wrote.
+pub(crate) fn whole_report(report_id: &str) -> String {
+    format!(
+        "(NOT EXISTS (SELECT 1 FROM job WHERE job.report_id = {report_id}) \
+         OR EXISTS (SELECT 1 FROM job_duration_by_report \
+         WHERE job_duration_by_report.report_id = {report_id}))"
+    )
+}
 
 #[cfg(test)]
 mod tests {

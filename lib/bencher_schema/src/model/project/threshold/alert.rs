@@ -20,7 +20,10 @@ use super::{
 use crate::{
     context::DbConnection,
     error::resource_not_found_err,
-    macros::fn_get::{fn_get, fn_get_id, fn_get_uuid},
+    macros::{
+        fn_get::{fn_get, fn_get_id, fn_get_uuid},
+        sql::max,
+    },
     model::{
         project::{
             ProjectId, QueryProject,
@@ -70,6 +73,24 @@ impl QueryAlert {
             .map_err(resource_not_found_err!(Alert, (project_id, uuid)))
     }
 
+    /// Date each alert of a report that holds its results whole or not at all at `raised`, when
+    /// the report became whole, in the transaction that makes it whole. The digest skips the
+    /// alerts until then, so a digest window that closed while the report was written misses
+    /// none of them.
+    pub fn raise(
+        conn: &mut DbConnection,
+        report_id: ReportId,
+        raised: DateTime,
+    ) -> diesel::QueryResult<()> {
+        diesel::update(schema::alert::table.filter(schema::alert::report_id.eq(report_id)))
+            .set((
+                schema::alert::created.eq(raised),
+                schema::alert::modified.eq(max(schema::alert::modified, raised)),
+            ))
+            .execute(conn)
+            .map(drop)
+    }
+
     pub fn silence_all(
         conn: &mut DbConnection,
         head_id: HeadId,
@@ -115,7 +136,6 @@ impl QueryAlert {
     fn context(&self, conn: &mut DbConnection) -> Result<AlertContext, HttpError> {
         let (
             report_uuid,
-            created,
             head_id,
             version_id,
             spec_id,
@@ -154,7 +174,6 @@ impl QueryAlert {
             .left_join(bound_join!(metric_upper_value, MetricName::upper_value()))
             .select((
                 schema::report::uuid,
-                schema::report::created,
                 schema::report::head_id,
                 schema::report::version_id,
                 schema::report::spec_id,
@@ -172,7 +191,6 @@ impl QueryAlert {
             ))
             .first::<(
                 ReportUuid,
-                DateTime,
                 HeadId,
                 VersionId,
                 Option<SpecId>,
@@ -187,7 +205,6 @@ impl QueryAlert {
             .map_err(resource_not_found_err!(Alert, self))?;
         Ok(AlertContext {
             report_uuid,
-            created,
             head_id,
             version_id,
             spec_id,
@@ -211,12 +228,12 @@ impl QueryAlert {
             uuid,
             boundary_limit,
             status,
+            created,
             modified,
             ..
         } = self;
         let AlertContext {
             report_uuid,
-            created,
             head_id,
             version_id,
             spec_id,
@@ -281,7 +298,6 @@ impl QueryAlert {
 /// as a dozen positional arguments.
 pub struct AlertContext {
     pub report_uuid: ReportUuid,
-    pub created: DateTime,
     pub head_id: HeadId,
     pub version_id: VersionId,
     pub spec_id: Option<SpecId>,
