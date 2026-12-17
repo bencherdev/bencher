@@ -126,8 +126,10 @@ module a page. `src/middleware.ts` sends `Referrer-Policy: no-referrer` and
 load Turnstile, on a build with `TURNSTILE_SITE_KEY`.
 
 Every public page outside the console (the landing page, Pricing, Explore,
-the docs, and the learn posts) draws the public bar, `src/next/shell/PublicBar.tsx`,
-through `src/next/astro/PublicBar.astro` in `BaseLayout`'s `navbar` slot. The
+the docs, the learn posts, and the public plot) draws the public bar,
+`src/next/shell/PublicBar.tsx`. The public plot draws it in its own app, with
+`src/next/shell/site-bar.css`; a classic page draws it through
+`src/next/astro/PublicBar.astro` in `BaseLayout`'s `navbar` slot. The
 page below it stays classic, with Bulma, so the bar brings its own sheet,
 `src/next/shell/public-bar.css`: the design system without its page-wide reset,
 base, and font, which it applies inside the bar alone, and a rule that hands

@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { THEME_KEY, expect, seed, signedIn, signedOut, test } from "./fixtures";
+import { publicPath, twoLinesDrawn, twoRecentLines } from "./public";
 
 const DOCS = "/docs/explanation/branches/";
 const LEARN = "/learn/benchmarking/rust/criterion/";
@@ -248,6 +249,89 @@ test.describe("the /auth frame", () => {
 			await page.goto("/auth/login");
 			await expect(page.getByRole("img", { name: "Bencher" })).toBeVisible();
 			expect(await held(bar(page))).toEqual(["Switch between light and dark"]);
+		});
+	}
+});
+
+// Kills a public plot that keeps a bar of its own, a bar that asks a signed
+// in reader to sign in or gives a signed out one Feedback, a Sign in that
+// forgets the plot, and a plot whose own controls the bar breaks.
+test.describe("the public plot", () => {
+	// Its lines report near the real time.
+	test.use({ freezeClock: false });
+
+	for (const [who, state, controls] of [
+		[
+			"signed out",
+			signedOut,
+			{ wide: ["Sign in", "Sign up"], phone: ["Menu", "Sign in", "Sign up"] },
+		],
+		[
+			"signed in",
+			signedIn(seed.member),
+			{ wide: ["Feedback", "Account"], phone: ["Feedback", "Menu", "Account"] },
+		],
+	] as const) {
+		test.describe(who, () => {
+			test.use({ storageState: state });
+
+			test("at desktop, holds the public bar over the plot's own controls", async ({
+				page,
+				request,
+			}) => {
+				const { project, search } = await twoRecentLines(request);
+				await page.goto(publicPath(project.slug, search));
+				await twoLinesDrawn(page);
+				await page.waitForLoadState("networkidle");
+				expect(await held(bar(page))).toEqual([
+					"Bencher, home",
+					"Docs",
+					"Explore",
+					"Pricing",
+					"GitHub",
+					"Switch between light and dark",
+					...controls.wide,
+				]);
+				if (who === "signed out") {
+					const here = new URL(page.url());
+					await expect(
+						bar(page).getByRole("link", { name: "Sign in" }),
+					).toHaveAttribute(
+						"href",
+						`/auth/login?${new URLSearchParams({
+							back: Buffer.from(here.pathname + here.search).toString("base64"),
+						})}`,
+					);
+				}
+				await page
+					.getByRole("radiogroup", { name: "X axis" })
+					.getByText("Version")
+					.click();
+				await expect(page).toHaveURL(/x_axis=version/);
+				await twoLinesDrawn(page);
+			});
+
+			test.describe("on a phone", () => {
+				test.use({ viewport: PHONE });
+
+				test("holds the menu and the reader's controls, inside the phone", async ({
+					page,
+				}) => {
+					await page.goto(publicPath(seed.projects.hashbrown.slug));
+					await page.waitForLoadState("networkidle");
+					expect(await held(bar(page))).toEqual([
+						"Bencher, home",
+						...controls.phone,
+					]);
+					expect(await overflow(page)).toBe(0);
+					await bar(page).getByRole("button", { name: "Menu" }).click();
+					await expect(
+						bar(page)
+							.locator("#site-menu")
+							.getByRole("link", { name: "Explore" }),
+					).toBeVisible();
+				});
+			});
 		});
 	}
 });

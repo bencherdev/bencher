@@ -3,9 +3,11 @@ import "../styles/console.css";
 import "../explore/explore.css";
 import "../plot/plot.css";
 import "./public.css";
+import "../shell/site-bar.css";
+import "../feedback/feedback.css";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { JsonConsolePerf } from "../../types/bencher";
 import Plot from "../plot/Plot";
@@ -53,6 +55,7 @@ const QUERY: ExploreQuery = {
 
 let dispose: (() => void) | undefined;
 afterEach(() => {
+	vi.unstubAllEnvs();
 	dispose?.();
 	dispose = undefined;
 	document.body.replaceChildren();
@@ -354,29 +357,48 @@ const held = () =>
 				control.getAttribute("aria-label") ?? control.textContent?.trim(),
 		);
 
-// Kills a bar that names the project (the link's slug may name nothing), a
-// phone bar that drops Sign up or leaves Docs and the theme toggle out of its
-// menu, and a reader who is asked to sign in, or not, by the wrong bar.
-test("the bar holds the wordmark, Docs and the theme or the menu, and Sign in and Sign up or the avatar", async () => {
+// Kills a public plot that keeps a bar of its own rather than the public bar:
+// one that names the project (the link's slug may name nothing), drops a site
+// link, GitHub, or Sign up, gives a signed out reader Feedback, or asks a
+// reader to sign in, or not, by the wrong bar.
+test("the bar is the public bar, for a reader signed in or not", async () => {
+	vi.stubEnv("PUBLIC_SENTRY_DSN", "https://key@sentry.example/1");
 	for (const view of ["plot", "locked"] as const) {
 		show({ view });
-		for (const [width, tools] of [
-			[1280, ["Docs", "Switch between light and dark"]],
-			[390, ["Menu"]],
-			[320, ["Menu"]],
+		for (const [width, out, signedIn] of [
+			[
+				1280,
+				[
+					"Docs",
+					"Explore",
+					"Pricing",
+					"GitHub",
+					"Switch between light and dark",
+				],
+				[
+					"Docs",
+					"Explore",
+					"Pricing",
+					"GitHub",
+					"Switch between light and dark",
+					"Feedback",
+				],
+			],
+			[390, ["Menu"], ["Feedback", "Menu"]],
+			[320, ["Menu"], ["Feedback", "Menu"]],
 		] as const) {
 			await page.viewport(width, 800);
 			document.documentElement.removeAttribute("data-reader");
 			expect(held(), `${view} at ${width}`).toEqual([
 				"Bencher, home",
-				...tools,
+				...out,
 				"Sign in",
 				"Sign up",
 			]);
 			document.documentElement.setAttribute("data-reader", "");
 			expect(held(), `${view} at ${width}, signed in`).toEqual([
 				"Bencher, home",
-				...tools,
+				...signedIn,
 				"Account",
 			]);
 		}
@@ -384,6 +406,18 @@ test("the bar holds the wordmark, Docs and the theme or the menu, and Sign in an
 		document.body.replaceChildren();
 		document.documentElement.removeAttribute("data-reader");
 	}
+});
+
+// Kills a bar whose Sign in forgets the plot it was pressed on.
+test("the bar's Sign in comes back to the plot", async () => {
+	await page.viewport(1280, 800);
+	show();
+	await expect
+		.element(page.getByRole("banner").getByRole("link", { name: "Sign in" }))
+		.toHaveAttribute("href", "/auth/login?back=x");
+	await expect
+		.element(page.getByRole("banner").getByRole("link", { name: "Sign up" }))
+		.toHaveAttribute("data-variant", "muted");
 });
 
 // Kills a public wordmark that follows the reader's system rather than the

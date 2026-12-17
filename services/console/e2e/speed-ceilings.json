@@ -331,10 +331,10 @@
 	},
 	"publicColdLoad": {
 		"cls": 0,
-		"jsBytes": 81478,
+		"jsBytes": 83160,
 		"deferredJsBytes": 112880,
-		"cssBytes": 13223,
-		"htmlBytes": 2826,
+		"cssBytes": 13847,
+		"htmlBytes": 3296,
 		"inlineScriptBytes": 700
 	},
 	"embedColdLoad": {

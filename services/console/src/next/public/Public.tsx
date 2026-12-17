@@ -28,7 +28,7 @@ import { chipSummary } from "../explore/summary";
 import { projectPath } from "../paths";
 import { lineVisible, settleVisibility } from "../query/line";
 import { type ExploreQuery, encodeQuery } from "../query/query";
-import Tools from "../shell/Tools";
+import PublicBar from "../shell/PublicBar";
 import { formatCount } from "../plot/count";
 import Tag, { parameterTag } from "../tag";
 
@@ -71,30 +71,10 @@ const SUMMARY = [
 	["metrics", "metrics"],
 ] as const;
 
-/** A project's plot for anyone who can read it; the page's head marks a stored reader before the first paint, and `pu-in` and `pu-out` show what is theirs. */
+/** A project's plot for anyone who can read it, under the public bar; the page's head marks a stored reader before the first paint, and `pu-in` and `pu-out` show what is theirs. */
 const Public = (props: PublicProps) => (
 	<>
-		<header class="shell">
-			<div class="bar">
-				<a class="brand" href="/" aria-label="Bencher, home">
-					<img src="/wordmark-dark.svg" alt="" />
-					<img src="/wordmark-light.svg" alt="" />
-				</a>
-				<span class="spacer" />
-				<Tools />
-				<a class="avatar pu-in" href="/console">
-					<span class="sr-only">Account</span>
-				</a>
-				<span class="pu-out pu-auth">
-					<ButtonLink size="sm" href={props.signIn}>
-						Sign in
-					</ButtonLink>
-					<ButtonLink size="sm" variant="primary" href="/auth/signup">
-						Sign up
-					</ButtonLink>
-				</span>
-			</div>
-		</header>
+		<PublicBar signIn={props.signIn} />
 		<Switch>
 			<Match when={props.view === "plot"}>
 				<Plotted {...props} />
