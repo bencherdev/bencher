@@ -29,7 +29,7 @@ use bencher_schema::{
     actor_conn,
     context::{ApiContext, DbConnection},
     error::{
-        BencherResource, bad_request_error, resource_not_found_err, resource_not_found_error,
+        BencherResource, ErrorCode, api_error, resource_not_found_err, resource_not_found_error,
         with_auth_hint,
     },
     model::{
@@ -122,7 +122,7 @@ pub async fn proj_perf_get(
     let json_perf_query = query_params
         .into_inner()
         .try_into()
-        .map_err(bad_request_error)?;
+        .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
 
     let api_actor = ApiActor::from_token(
         &rqctx.log,

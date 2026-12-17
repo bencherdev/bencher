@@ -27,7 +27,7 @@ use bencher_schema::model::runner::JobStatus;
 use bencher_schema::{
     actor_conn,
     context::{ApiContext, DbConnection},
-    error::{bad_request_error, resource_not_found_err, with_auth_hint},
+    error::{ErrorCode, api_error, resource_not_found_err, with_auth_hint},
     model::{
         project::{
             ProjectId,
@@ -107,7 +107,7 @@ pub async fn proj_console_runs_get(
     let query = query_params
         .into_inner()
         .try_into()
-        .map_err(bad_request_error)?;
+        .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
     let json = get_ls_inner(rqctx.context(), &api_actor, path_params.into_inner(), query)
         .await
         .map_err(with_auth_hint)?;
@@ -123,9 +123,10 @@ async fn get_ls_inner(
     if let (Some(start_time), Some(end_time)) = (query.start_time, query.end_time)
         && i64::from(start_time) > i64::from(end_time)
     {
-        return Err(bad_request_error(format!(
-            "The window starts ({start_time}) after it ends ({end_time})"
-        )));
+        return Err(api_error(
+            ErrorCode::InvalidQuery,
+            format!("The window starts ({start_time}) after it ends ({end_time})"),
+        ));
     }
     let conn = actor_conn!(context, api_actor);
     let project = readable_project(conn, context, &path_params.project, api_actor)?;

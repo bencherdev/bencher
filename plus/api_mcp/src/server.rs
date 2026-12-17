@@ -6,7 +6,7 @@ use std::{
 
 use bencher_schema::{
     context::ApiContext,
-    error::{BEARER_AUTH_FORMAT, unauthorized_error},
+    error::{BEARER_AUTH_FORMAT, ErrorCode, api_error},
 };
 use dropshot::{Body, ClientErrorStatusCode, HttpError};
 use futures::FutureExt as _;
@@ -187,10 +187,13 @@ impl ServerHandler for BencherMcp {
         // A tool that refuses an anonymous caller never runs for one,
         // even where its REST endpoint would serve the call
         if principal.is_anonymous() && matches!(tool.anonymous(), Anonymous::Refused) {
-            let error = unauthorized_error(format!(
-                "Authentication required to use {tool}. {BEARER_AUTH_FORMAT}",
-                tool = tool.name()
-            ));
+            let error = api_error(
+                ErrorCode::AuthenticationRequired,
+                format!(
+                    "Authentication required to use {tool}. {BEARER_AUTH_FORMAT}",
+                    tool = tool.name()
+                ),
+            );
             return Ok(self
                 .tool_error(tool, principal, error, &context.meta)
                 .into());

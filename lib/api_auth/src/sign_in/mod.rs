@@ -9,7 +9,7 @@ use bencher_json::{
 use bencher_json::{NonEmpty, SignInProvider};
 use bencher_schema::{
     context::{ApiContext, Body, DbConnection, Message, SignInBody},
-    error::{forbidden_error, issue_error, service_unavailable_error, unauthorized_error},
+    error::{ErrorCode, api_error, issue_error, recode, service_unavailable_error},
     model::{
         organization::{
             QueryOrganization,
@@ -87,9 +87,9 @@ async fn admit_email(
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::SignInRefused(
                 bencher_otel::SignInRefusalReason::TurnstileFailed,
             ));
-            return Err(refused(
-                forbidden_error("Turnstile verification failed"),
-                SignInRefusal::TurnstileFailed,
+            return Err(api_error(
+                ErrorCode::SignIn(SignInRefusal::TurnstileFailed),
+                "Turnstile verification failed",
             ));
         }
     }
@@ -105,9 +105,9 @@ pub(crate) fn check_same_origin(
     if passes_same_origin_check(request.method(), request.headers(), &context.console_url) {
         Ok(())
     } else {
-        Err(refused(
-            forbidden_error(CROSS_ORIGIN),
-            SignInRefusal::CrossOrigin,
+        Err(api_error(
+            ErrorCode::SignIn(SignInRefusal::CrossOrigin),
+            CROSS_ORIGIN,
         ))
     }
 }
@@ -127,9 +127,8 @@ fn charge_attempt(
 }
 
 /// The error, with the refusal as its code.
-pub(crate) fn refused(mut error: HttpError, refusal: SignInRefusal) -> HttpError {
-    error.error_code = Some(refusal.as_ref().to_owned());
-    error
+pub(crate) fn refused(error: HttpError, refusal: SignInRefusal) -> HttpError {
+    recode(error, ErrorCode::SignIn(refusal))
 }
 
 /// The binding secret of the request's pending cookie, if the API honors it.
@@ -138,7 +137,7 @@ fn binding(context: &ApiContext, request: &RequestInfo) -> Option<BindingSecret>
 }
 
 pub(crate) fn ended() -> HttpError {
-    refused(unauthorized_error(ENDED), SignInRefusal::SignInEnded)
+    api_error(ErrorCode::SignIn(SignInRefusal::SignInEnded), ENDED)
 }
 
 /// Start a sign-in by email for `email`, carrying `sign_in_context`, under the address's caps,
@@ -379,7 +378,7 @@ impl Start {
             .await
             .map_err(|e| {
                 slog::error!(log, "Failed to send a sign-in email: {e}");
-                refused(service_unavailable_error(e), SignInRefusal::EmailFailed)
+                service_unavailable_error(ErrorCode::SignIn(SignInRefusal::EmailFailed), e)
             })?;
         Ok(Sent { email, binding })
     }
@@ -857,5 +856,5 @@ pub(crate) fn locked_refusal(context: &ApiContext) -> HttpError {
     } else {
         LOCKED_SELF_HOSTED
     };
-    refused(forbidden_error(message), SignInRefusal::Locked)
+    api_error(ErrorCode::SignIn(SignInRefusal::Locked), message)
 }

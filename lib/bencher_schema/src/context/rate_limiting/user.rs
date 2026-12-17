@@ -3,10 +3,7 @@ use bencher_rate_limiter::{RateLimiter, RateLimits};
 
 #[cfg(feature = "otel")]
 use super::interval_kind;
-use crate::{
-    context::{RateLimitingError, rate_limiting::snapshot::UserRateLimiterSnapshot},
-    error::too_many_requests,
-};
+use crate::context::{RateLimitingError, rate_limiting::snapshot::UserRateLimiterSnapshot};
 
 const DEFAULT_REQUESTS_PER_MINUTE_LIMIT: usize = 1 << 11;
 const DEFAULT_REQUESTS_PER_HOUR_LIMIT: usize = 1 << 13;
@@ -257,7 +254,7 @@ impl UserRateLimiter {
                 interval_kind(interval),
                 bencher_otel::AuthorizationKind::User,
             ));
-            Err(too_many_requests(RateLimitingError::UserRequests(interval)))
+            Err(RateLimitingError::UserRequests(interval).into_http_error())
         } else {
             Ok(())
         }
@@ -270,7 +267,7 @@ impl UserRateLimiter {
                 interval_kind(interval),
                 bencher_otel::AuthorizationKind::User,
             ));
-            Err(too_many_requests(RateLimitingError::UserAttempts(interval)))
+            Err(RateLimitingError::UserAttempts(interval).into_http_error())
         } else {
             Ok(())
         }
@@ -282,9 +279,7 @@ impl UserRateLimiter {
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserCredentialMax(
                 interval_kind(interval),
             ));
-            Err(too_many_requests(RateLimitingError::UserCredentials(
-                interval,
-            )))
+            Err(RateLimitingError::UserCredentials(interval).into_http_error())
         } else {
             Ok(())
         }
@@ -296,9 +291,7 @@ impl UserRateLimiter {
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserOrganizationMax(
                 interval_kind(interval),
             ));
-            Err(too_many_requests(RateLimitingError::UserOrganizations(
-                interval,
-            )))
+            Err(RateLimitingError::UserOrganizations(interval).into_http_error())
         } else {
             Ok(())
         }
@@ -310,7 +303,7 @@ impl UserRateLimiter {
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserInviteMax(
                 interval_kind(interval),
             ));
-            Err(too_many_requests(RateLimitingError::UserInvites(interval)))
+            Err(RateLimitingError::UserInvites(interval).into_http_error())
         } else {
             Ok(())
         }
@@ -322,7 +315,7 @@ impl UserRateLimiter {
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunClaimedMax(
                 interval_kind(interval),
             ));
-            Err(too_many_requests(RateLimitingError::UserRuns(interval)))
+            Err(RateLimitingError::UserRuns(interval).into_http_error())
         } else {
             Ok(())
         }

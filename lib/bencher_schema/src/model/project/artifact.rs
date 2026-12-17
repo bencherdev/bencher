@@ -32,9 +32,8 @@ use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
     error::{
-        bad_request_error, conflict_error, forbidden_error, issue_error, not_found_error,
-        payload_too_large_error, request_timeout_error, resource_conflict_err,
-        resource_not_found_err, unauthorized_error,
+        BencherResource, ErrorCode, api_error, issue_error, resource_conflict_err,
+        resource_not_found_err,
     },
     model::{
         organization::{OrganizationId, QueryOrganization, license::OrganizationLicense, plan},
@@ -195,7 +194,8 @@ impl ExecutionUpload {
         {
             Ok(claims) => claims,
             Err(bencher_token::TokenError::Expired { .. }) => {
-                return Err(unauthorized_error(
+                return Err(api_error(
+                    ErrorCode::ExecutionTokenInvalid,
                     "The runner's token for this execution expired with its timeout and the grace period.",
                 ));
             },
@@ -206,14 +206,16 @@ impl ExecutionUpload {
         let query_execution = QueryJobExecution::from_uuid(conn, execution)
             .map_err(resource_not_found_err!(Job, execution))?
             .ok_or_else(|| {
-                unauthorized_error(format!(
-                    "Execution ({execution}) of the token was not found."
-                ))
+                api_error(
+                    ErrorCode::ExecutionTokenInvalid,
+                    format!("Execution ({execution}) of the token was not found."),
+                )
             })?;
         if !query_execution.status.is_in_flight() {
-            return Err(forbidden_error(format!(
-                "Execution ({execution}) has its result, so it uploads no more artifacts."
-            )));
+            return Err(api_error(
+                ErrorCode::ExecutionTokenScope,
+                format!("Execution ({execution}) has its result, so it uploads no more artifacts."),
+            ));
         }
         let query_job = QueryJob::get(conn, query_execution.job_id)?;
         let report = schema::report::table
@@ -240,10 +242,13 @@ impl ExecutionUpload {
         if query_project.id == self.project_id {
             Ok(())
         } else {
-            Err(forbidden_error(format!(
-                "The token of execution ({}) uploads only to the project of its job.",
-                self.execution
-            )))
+            Err(api_error(
+                ErrorCode::ExecutionTokenScope,
+                format!(
+                    "The token of execution ({}) uploads only to the project of its job.",
+                    self.execution
+                ),
+            ))
         }
     }
 
@@ -285,15 +290,19 @@ impl ExecutionUpload {
         self.check_report(report)?;
         let execution = self.execution;
         if iteration != self.iteration {
-            return Err(forbidden_error(format!(
-                "The token of execution ({execution}) uploads only under its iteration ({}), not {iteration}.",
-                self.iteration
-            )));
+            return Err(api_error(
+                ErrorCode::ExecutionTokenScope,
+                format!(
+                    "The token of execution ({execution}) uploads only under its iteration ({}), not {iteration}.",
+                    self.iteration
+                ),
+            ));
         }
         if !self.paths.contains(path) {
-            return Err(forbidden_error(format!(
-                "The job of execution ({execution}) did not declare artifact ({path})."
-            )));
+            return Err(api_error(
+                ErrorCode::ExecutionTokenScope,
+                format!("The job of execution ({execution}) did not declare artifact ({path})."),
+            ));
         }
         Ok(())
     }
@@ -302,10 +311,13 @@ impl ExecutionUpload {
         if report == self.report {
             Ok(())
         } else {
-            Err(forbidden_error(format!(
-                "The token of execution ({}) uploads only to the report of its job ({}).",
-                self.execution, self.report
-            )))
+            Err(api_error(
+                ErrorCode::ExecutionTokenScope,
+                format!(
+                    "The token of execution ({}) uploads only to the report of its job ({}).",
+                    self.execution, self.report
+                ),
+            ))
         }
     }
 }
@@ -491,10 +503,13 @@ pub async fn begin_finish(
     };
     let size = u64::from(artifact.size);
     if session.offset() != size {
-        return Err(bad_request_error(format!(
-            "Upload ({upload}) holds {} of the {size} bytes it declared. Send the rest before it finishes.",
-            session.offset()
-        )));
+        return Err(api_error(
+            ErrorCode::UploadIncomplete,
+            format!(
+                "Upload ({upload}) holds {} of the {size} bytes it declared. Send the rest before it finishes.",
+                session.offset()
+            ),
+        ));
     }
     let query_organization = query_project.organization(auth_conn!(context))?;
     let level = plan_level(context, &query_organization).await?;
@@ -569,9 +584,12 @@ pub async fn end_finish(
         };
         write_row(context, query_project, &query_organization, insert, limit).await
     } else {
-        Err(WriteRow::Refused(conflict_error(format!(
-            "The bytes of upload ({upload}) were deleted before its row was written. Upload the file again."
-        ))))
+        Err(WriteRow::Refused(api_error(
+            ErrorCode::UploadDeleted,
+            format!(
+                "The bytes of upload ({upload}) were deleted before its row was written. Upload the file again."
+            ),
+        )))
     };
     let released = match &written {
         Ok((_row, evicted)) => evicted.clone(),
@@ -633,9 +651,10 @@ async fn write_row(
             .count()
             .get_result::<i64>(conn)?;
         if live == 0 {
-            return Ok(Err(WriteRow::Refused(not_found_error(format!(
-                "The report of upload ({upload}) is gone, so its file is not stored."
-            )))));
+            return Ok(Err(WriteRow::Refused(api_error(
+                ErrorCode::NotFound(BencherResource::Report),
+                format!("The report of upload ({upload}) is gone, so its file is not stored."),
+            ))));
         }
         if let Some(limit) = limit {
             let report_size = report_size(conn, report_id)?;
@@ -875,10 +894,13 @@ pub fn check_claimed(
     let mut claim_url = context.console_url.clone();
     claim_url.set_path("/auth/signup");
     claim_url.set_query(Some(&format!("claim={}", query_organization.uuid)));
-    Err(forbidden_error(format!(
-        "Project ({slug}) is not claimed, so it cannot store artifacts. Claim the project: {claim_url}",
-        slug = query_project.slug
-    )))
+    Err(api_error(
+        ErrorCode::ArtifactsNeedClaim,
+        format!(
+            "Project ({slug}) is not claimed, so it cannot store artifacts. Claim the project: {claim_url}",
+            slug = query_project.slug
+        ),
+    ))
 }
 
 fn per_run_error(
@@ -893,12 +915,15 @@ fn per_run_error(
         PlanLevel::Pro => "Pro",
         PlanLevel::Enterprise => "Enterprise",
     };
-    payload_too_large_error(format!(
-        "A file of {} would take the artifacts of report ({report}) to {}, over the {plan} plan's limit of {} per run.",
-        bytes(size),
-        bytes(report_size.saturating_add(size)),
-        bytes(per_run)
-    ))
+    api_error(
+        ErrorCode::ArtifactLimit,
+        format!(
+            "A file of {} would take the artifacts of report ({report}) to {}, over the {plan} plan's limit of {} per run.",
+            bytes(size),
+            bytes(report_size.saturating_add(size)),
+            bytes(per_run)
+        ),
+    )
 }
 
 /// Bytes in the largest decimal unit that holds them whole.
@@ -960,9 +985,10 @@ pub fn get_artifact(
 ) -> Result<QueryArtifact, HttpError> {
     let report_id = report_id(conn, query_project, report)?;
     row_of_upload(conn, report_id, artifact)?.ok_or_else(|| {
-        not_found_error(format!(
-            "Artifact ({artifact}) of report ({report}) was not found."
-        ))
+        api_error(
+            ErrorCode::NotFound(BencherResource::Artifact),
+            format!("Artifact ({artifact}) of report ({report}) was not found."),
+        )
     })
 }
 
@@ -1052,9 +1078,10 @@ pub async fn report_session(
 }
 
 fn upload_not_found(upload: ArtifactUuid) -> HttpError {
-    not_found_error(format!(
-        "Upload ({upload}) was not found, or it has ended. Start the upload again."
-    ))
+    api_error(
+        ErrorCode::UploadNotFound,
+        format!("Upload ({upload}) was not found, or it has ended. Start the upload again."),
+    )
 }
 
 /// Ends the upload's session. A session left by a failure here goes with the stale upload sweep.
@@ -1083,7 +1110,10 @@ fn artifact_uuid(upload_id: &UploadId) -> Result<ArtifactUuid, HttpError> {
 }
 
 fn storage_digest(digest: &ArtifactDigest) -> Result<Digest, HttpError> {
-    digest.as_ref().parse().map_err(bad_request_error)
+    digest
+        .as_ref()
+        .parse()
+        .map_err(|e| api_error(ErrorCode::UploadInvalid, e))
 }
 
 /// The largest chunk a client sends in one request.
@@ -1094,18 +1124,20 @@ pub fn chunk_size(context: &ApiContext) -> u64 {
 /// The answer to a failed storage request of an artifact upload.
 pub fn artifact_storage_error(error: OciStorageError) -> HttpError {
     match error {
-        OciStorageError::SizeExceeded { size, max } => payload_too_large_error(format!(
-            "The upload would hold {size} bytes, past the {max} bytes it declared."
-        )),
-        OciStorageError::DigestMismatch { expected, actual } => bad_request_error(format!(
-            "The uploaded bytes hash to {actual}, not {expected}. Upload the file again."
-        )),
-        OciStorageError::PartStalled(_) => request_timeout_error(error),
+        OciStorageError::SizeExceeded { size, max } => api_error(
+            ErrorCode::UploadOverSize,
+            format!("The upload would hold {size} bytes, past the {max} bytes it declared."),
+        ),
+        OciStorageError::DigestMismatch { expected, actual } => api_error(
+            ErrorCode::UploadDigestMismatch,
+            format!("The uploaded bytes hash to {actual}, not {expected}. Upload the file again."),
+        ),
+        OciStorageError::PartStalled(_) => api_error(ErrorCode::UploadStalled, error),
         OciStorageError::UploadNotFound(_) | OciStorageError::BlobNotFound(_) => {
-            not_found_error(error)
+            api_error(ErrorCode::UploadNotFound, error)
         },
         OciStorageError::InvalidContent(_) | OciStorageError::BlobUploadInvalidContent(_) => {
-            bad_request_error(error)
+            api_error(ErrorCode::UploadInvalid, error)
         },
         OciStorageError::Storage(_)
         | OciStorageError::ManifestNotFound(_)

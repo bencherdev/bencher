@@ -8,7 +8,7 @@ use bencher_json::{
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{bad_request_error, forbidden_error, issue_error},
+    error::{ErrorCode, api_error, issue_error},
     model::{
         organization::invite::{Accepted, QueryInvite},
         user::{
@@ -20,7 +20,7 @@ use bencher_schema::{
 };
 use dropshot::{HttpError, RequestContext, TypedBody, endpoint};
 
-use crate::sign_in::{admit, refused};
+use crate::sign_in::admit;
 
 /// One message for an invitation that has ended, expired, or never was, so none tells why.
 const INVALID_INVITE: &str = "This invitation is not valid";
@@ -123,7 +123,7 @@ pub async fn auth_invite_accept_post(
     admit(&rqctx.log, context, &rqctx.request)?;
     let auth_user = AuthUser::new(&rqctx).await?;
     if auth_user.session_id().is_none() {
-        return Err(forbidden_error(NOT_A_SESSION));
+        return Err(api_error(ErrorCode::SessionRequired, NOT_A_SESSION));
     }
     let JsonInviteSecret { secret } = body.into_inner();
     let now = context.clock.now();
@@ -161,16 +161,16 @@ pub async fn auth_invite_accept_post(
 
 /// The one refusal of an invitation that has ended, expired, or never was.
 pub(crate) fn invalid_invite() -> HttpError {
-    refused(
-        bad_request_error(INVALID_INVITE),
-        SignInRefusal::InvalidInvite,
+    api_error(
+        ErrorCode::SignIn(SignInRefusal::InvalidInvite),
+        INVALID_INVITE,
     )
 }
 
 /// The refusal of an invitation for an address other than the one it is offered for.
 pub(crate) fn invite_for_another_email() -> HttpError {
-    refused(
-        bad_request_error(INVITE_FOR_ANOTHER_EMAIL),
-        SignInRefusal::InviteForAnotherEmail,
+    api_error(
+        ErrorCode::SignIn(SignInRefusal::InviteForAnotherEmail),
+        INVITE_FOR_ANOTHER_EMAIL,
     )
 }

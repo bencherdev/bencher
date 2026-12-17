@@ -26,7 +26,7 @@ use slog::Logger;
 use crate::{
     auth_conn,
     context::{ApiContext, Callbacks, DbConnection, ProcessingClaim},
-    error::{bad_request_error, conflict_error, issue_error, resource_not_found_err},
+    error::{ErrorCode, api_error, issue_error, resource_not_found_err},
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
         sql::last_insert_rowid,
@@ -594,11 +594,14 @@ impl PendingInsertJob {
         // 1. Validate registry and resolve image digest
         let registry_url = context.registry_url();
         let registry_host = registry_url.host_str().ok_or_else(|| {
-            bad_request_error(format!("Registry URL has no host: {registry_url}"))
+            api_error(
+                ErrorCode::ImageInvalid,
+                format!("Registry URL has no host: {registry_url}"),
+            )
         })?;
         image
             .validate_registry(registry_host, registry_url.port_or_known_default())
-            .map_err(|e| bad_request_error(e.to_string()))?;
+            .map_err(|e| api_error(ErrorCode::ImageInvalid, e.to_string()))?;
         let registry_url: bencher_json::Url = registry_url.clone().into();
         let digest = resolve_digest(&image, &query_project.uuid, context.oci_storage()).await?;
 
@@ -765,7 +768,7 @@ impl PendingCallback {
 /// Bencher no longer mints a token for, before the run creates anything.
 pub fn check_tokenless_dispatch(callback: Option<&JsonNewCallback>) -> Result<(), HttpError> {
     if callback.is_some_and(JsonNewCallback::is_tokenless_dispatch) {
-        Err(bad_request_error(TOKENLESS_DISPATCH))
+        Err(api_error(ErrorCode::TokenlessDispatch, TOKENLESS_DISPATCH))
     } else {
         Ok(())
     }
@@ -785,7 +788,7 @@ pub async fn check_job_github(
         return Ok(());
     };
     let Some(app) = context.github_app.as_deref() else {
-        return Err(bad_request_error(NO_APP_TO_POST));
+        return Err(api_error(ErrorCode::GitHubNotConfigured, NO_APP_TO_POST));
     };
     let host = app.host();
     let api_url = github
@@ -793,39 +796,59 @@ pub async fn check_job_github(
         .clone()
         .map(url::Url::try_from)
         .transpose()
-        .map_err(|e| bad_request_error(format!("Invalid GitHub API URL: {e}")))?
+        .map_err(|e| {
+            api_error(
+                ErrorCode::GitHubApiUrlInvalid,
+                format!("Invalid GitHub API URL: {e}"),
+            )
+        })?
         .unwrap_or_else(|| GitHubHost::default().api());
     if !host.is_api(&api_url) {
-        return Err(conflict_error(format!(
-            "This detached run is on the GitHub API at ({}), but this Bencher server posts only to the GitHub at ({host}), so Bencher cannot post this detached run's check and pull request comment. Run it against a Bencher server for that GitHub, or run without `--detach` to post them from the workflow.",
-            api_url.as_str().trim_end_matches('/')
-        )));
+        return Err(api_error(
+            ErrorCode::DetachedRunCannotPost,
+            format!(
+                "This detached run is on the GitHub API at ({}), but this Bencher server posts only to the GitHub at ({host}), so Bencher cannot post this detached run's check and pull request comment. Run it against a Bencher server for that GitHub, or run without `--detach` to post them from the workflow.",
+                api_url.as_str().trim_end_matches('/')
+            ),
+        ));
     }
     context.check_github_license(host).await?;
     let slug = &query_project.slug;
     if !is_claimed {
-        return Err(conflict_error(format!(
-            "Project ({slug}) is not claimed, so it has no linked GitHub repository for Bencher to post this detached run's check and pull request comment to. Claim the project, then link the repository in its Settings."
-        )));
+        return Err(api_error(
+            ErrorCode::DetachedRunCannotPost,
+            format!(
+                "Project ({slug}) is not claimed, so it has no linked GitHub repository for Bencher to post this detached run's check and pull request comment to. Claim the project, then link the repository in its Settings."
+            ),
+        ));
     }
     let link = QueryLinkedRepository::get(auth_conn!(context), query_project.id)
         .map_err(resource_not_found_err!(LinkedRepository, query_project))?;
     let Some(link) = link else {
-        return Err(conflict_error(format!(
-            "Project ({slug}) has no linked GitHub repository, so Bencher cannot post this detached run's check and pull request comment. Link the repository in the project's Settings."
-        )));
+        return Err(api_error(
+            ErrorCode::DetachedRunCannotPost,
+            format!(
+                "Project ({slug}) has no linked GitHub repository, so Bencher cannot post this detached run's check and pull request comment. Link the repository in the project's Settings."
+            ),
+        ));
     };
     let full_name = &link.full_name;
     if link.status == LinkedRepositoryStatus::Disconnected {
-        return Err(conflict_error(format!(
-            "The GitHub repository ({full_name}) linked to project ({slug}) is disconnected, so Bencher cannot post this detached run's check and pull request comment. Reconnect it in the project's Settings."
-        )));
+        return Err(api_error(
+            ErrorCode::DetachedRunCannotPost,
+            format!(
+                "The GitHub repository ({full_name}) linked to project ({slug}) is disconnected, so Bencher cannot post this detached run's check and pull request comment. Reconnect it in the project's Settings."
+            ),
+        ));
     }
     if link.repository_id != github.repository_id {
-        return Err(conflict_error(format!(
-            "This detached run is in the GitHub repository with ID {repository}, but project ({slug}) is linked to the GitHub repository ({full_name}). Bencher posts a check and pull request comment only to the project's linked repository.",
-            repository = github.repository_id
-        )));
+        return Err(api_error(
+            ErrorCode::DetachedRunCannotPost,
+            format!(
+                "This detached run is in the GitHub repository with ID {repository}, but project ({slug}) is linked to the GitHub repository ({full_name}). Bencher posts a check and pull request comment only to the project's linked repository.",
+                repository = github.repository_id
+            ),
+        ));
     }
     Ok(())
 }
@@ -840,21 +863,28 @@ async fn resolve_digest(
     oci_storage: &bencher_oci_storage::OciStorage,
 ) -> Result<ImageDigest, HttpError> {
     if image.is_digest() {
-        image
-            .reference()
-            .parse()
-            .map_err(|e| bad_request_error(format!("Invalid image digest for `{image}`: {e}")))
+        image.reference().parse().map_err(|e| {
+            api_error(
+                ErrorCode::ImageInvalid,
+                format!("Invalid image digest for `{image}`: {e}"),
+            )
+        })
     } else {
-        let tag: bencher_oci_storage::Tag = image
-            .reference()
-            .parse()
-            .map_err(|e| bad_request_error(format!("Invalid image tag for `{image}`: {e}")))?;
+        let tag: bencher_oci_storage::Tag = image.reference().parse().map_err(|e| {
+            api_error(
+                ErrorCode::ImageInvalid,
+                format!("Invalid image tag for `{image}`: {e}"),
+            )
+        })?;
         let name: Option<bencher_oci_storage::RepositoryName> = image
             .repository_name()
             .map(str::parse)
             .transpose()
             .map_err(|e| {
-                bad_request_error(format!("Invalid image repository for `{image}`: {e}"))
+                api_error(
+                    ErrorCode::ImageInvalid,
+                    format!("Invalid image repository for `{image}`: {e}"),
+                )
             })?;
         let repository = bencher_oci_storage::Repository::new(project_uuid, name.as_ref());
         let oci_digest = oci_storage
@@ -865,13 +895,14 @@ async fn resolve_digest(
                 if e.status_code().is_server_error() {
                     issue_error(&msg, &msg, e)
                 } else {
-                    bad_request_error(msg)
+                    api_error(ErrorCode::ImageInvalid, msg)
                 }
             })?;
         oci_digest.as_str().parse().map_err(|e| {
-            bad_request_error(format!(
-                "Failed to parse resolved digest for `{image}`: {e}"
-            ))
+            api_error(
+                ErrorCode::ImageInvalid,
+                format!("Failed to parse resolved digest for `{image}`: {e}"),
+            )
         })
     }
 }
@@ -918,9 +949,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        error::{
-            BencherResource, payment_required_error, resource_not_found_error, too_many_requests,
-        },
+        error::{BencherResource, resource_not_found_error},
         macros::sql::last_insert_rowid,
         model::organization::{license::OrganizationLicense, plan::MeteredPlan},
         test_util::{
@@ -948,13 +977,16 @@ mod tests {
     #[test]
     fn a_jobs_results_error_is_only_a_client_refusals_message() {
         let refusals = [
-            bad_request_error(
+            api_error(
+                ErrorCode::BmfVersionMismatch,
                 "Results parsed as BMF version 1, but the remote job was accepted at BMF version 0.",
             ),
-            payment_required_error(
+            api_error(
+                ErrorCode::PlanRequired,
                 "No plan (subscription or license) found for organization with private project",
             ),
-            too_many_requests(
+            api_error(
+                ErrorCode::UnclaimedDailyLimit,
                 "Unclaimed organization has exceeded the daily rate limit (4). Please, reduce your daily usage.",
             ),
         ];
@@ -977,7 +1009,10 @@ mod tests {
                 "database is locked",
             ),
             resource_not_found_error(BencherResource::Report, 7, "Record not found"),
-            conflict_error("Report already exists"),
+            api_error(
+                ErrorCode::Conflict(BencherResource::Report),
+                "Report already exists",
+            ),
         ] {
             assert_eq!(results_error(&error), None, "{error}");
         }

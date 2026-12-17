@@ -982,7 +982,7 @@ async fn try_claim_job(
         let conn = write_conn!(context);
 
         if !runner_key.is_current(conn).map_err(|e| {
-            HttpError::for_internal_error(format!("Failed to check the runner's key: {e}"))
+            bencher_schema::error::internal_error(format!("Failed to check the runner's key: {e}"))
         })? {
             return Ok(Claim::Revoked);
         }
@@ -990,7 +990,9 @@ async fn try_claim_job(
         loop {
             let next_job =
                 next_eligible_job(conn, runner_key.runner_id, &out_of_time).map_err(|e| {
-                    HttpError::for_internal_error(format!("Failed to query pending jobs: {e}"))
+                    bencher_schema::error::internal_error(format!(
+                        "Failed to query pending jobs: {e}"
+                    ))
                 })?;
             let Some(job) = next_job else {
                 break None;
@@ -1256,7 +1258,9 @@ fn build_claimed_job(
             vec![OciAction::Pull],
         )
         .map_err(|e| {
-            HttpError::for_internal_error(format!("Failed to generate OCI runner token: {e}"))
+            bencher_schema::error::internal_error(format!(
+                "Failed to generate OCI runner token: {e}"
+            ))
         })?;
 
     let artifacts = report
@@ -1300,7 +1304,9 @@ fn claimed_artifacts(
         .token_key
         .new_runner_artifact(context.clock.now(), ttl, execution.uuid)
         .map_err(|e| {
-            HttpError::for_internal_error(format!("Failed to generate an artifact token: {e}"))
+            bencher_schema::error::internal_error(format!(
+                "Failed to generate an artifact token: {e}"
+            ))
         })?;
     Ok(JsonClaimedArtifacts {
         report,
@@ -1497,7 +1503,7 @@ pub async fn runner_channel(
                 // Send Job to runner
                 let job_msg = ServerMessage::Job(Box::new(message));
                 let text = serde_json::to_string(&job_msg)
-                    .map_err(|e| HttpError::for_internal_error(e.to_string()))?;
+                    .map_err(|e| bencher_schema::error::internal_error(e.to_string()))?;
                 if tx.send(Message::Text(text.into())).await.is_err() {
                     #[cfg(feature = "otel")]
                     bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerDisconnect);
@@ -1569,7 +1575,7 @@ pub async fn runner_channel(
             Ok(PollOutcome::Deadline) => {
                 // No job available, send NoJob and stay in Idle
                 let text = serde_json::to_string(&ServerMessage::NoJob)
-                    .map_err(|e| HttpError::for_internal_error(e.to_string()))?;
+                    .map_err(|e| bencher_schema::error::internal_error(e.to_string()))?;
                 if tx.send(Message::Text(text.into())).await.is_err() {
                     #[cfg(feature = "otel")]
                     bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerDisconnect);

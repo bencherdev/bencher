@@ -9,10 +9,6 @@ use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use dropshot::HttpError;
 
 use super::{ProjectId, QueryProject};
-#[cfg(feature = "plus")]
-use crate::error::bad_request_error;
-#[cfg(feature = "plus")]
-use crate::model::spec::QuerySpec;
 use crate::model::spec::SpecId;
 use crate::{
     auth_conn,
@@ -27,6 +23,11 @@ use crate::{
     },
     schema::{self, testbed as testbed_table},
     write_conn, write_transaction,
+};
+#[cfg(feature = "plus")]
+use crate::{
+    error::{ErrorCode, api_error},
+    model::spec::QuerySpec,
 };
 
 crate::macros::typed_id::typed_id!(TestbedId);
@@ -207,7 +208,8 @@ impl QueryTestbed {
         }
 
         // 4. Error
-        Err(bad_request_error(
+        Err(api_error(
+            ErrorCode::SpecMissing,
             "No spec provided, no spec on testbed, and no fallback spec configured",
         ))
     }

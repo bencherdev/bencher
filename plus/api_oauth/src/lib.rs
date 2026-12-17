@@ -38,7 +38,7 @@ use bencher_endpoint::Registrar;
 use bencher_json::{NonEmpty, OAuthIssuer, OAuthScope, OAuthScopes};
 use bencher_schema::{
     context::{ApiContext, OAuthServer},
-    error::not_found_error,
+    error::{ErrorCode, api_error},
 };
 use bencher_token::OAuthSigningKey;
 use dropshot::{ApiDescription, ApiDescriptionRegisterError, HttpError, RequestContext};
@@ -109,7 +109,12 @@ impl<'c> Authority<'c> {
         let using_tls = rqctx.server.using_tls();
         request_issuer(rqctx.request.headers(), rqctx.request.uri(), using_tls)
             .map(Self::Cli)
-            .ok_or_else(|| not_found_error("No host to issue OAuth tokens as"))
+            .ok_or_else(|| {
+                api_error(
+                    ErrorCode::OAuthNotConfigured,
+                    "No host to issue OAuth tokens as",
+                )
+            })
     }
 
     fn issuer(&self) -> &OAuthIssuer {
@@ -168,18 +173,23 @@ fn cli_scopes(scope: Option<&str>) -> OAuthScopes {
 }
 
 fn oauth_server(context: &ApiContext) -> Result<&OAuthServer, HttpError> {
-    context
-        .oauth
-        .as_ref()
-        .ok_or_else(|| not_found_error("OAuth is not configured on this server"))
+    context.oauth.as_ref().ok_or_else(|| {
+        api_error(
+            ErrorCode::OAuthNotConfigured,
+            "OAuth is not configured on this server",
+        )
+    })
 }
 
 /// The OAuth server and the key it signs ID tokens with, when OIDC is configured.
 fn openid_provider(context: &ApiContext) -> Result<(&OAuthServer, &OAuthSigningKey), HttpError> {
     let oauth = oauth_server(context)?;
-    let signing_key = oauth
-        .signing_key()
-        .ok_or_else(|| not_found_error("OpenID Connect is not configured on this server"))?;
+    let signing_key = oauth.signing_key().ok_or_else(|| {
+        api_error(
+            ErrorCode::OAuthNotConfigured,
+            "OpenID Connect is not configured on this server",
+        )
+    })?;
     Ok((oauth, signing_key))
 }
 

@@ -3,10 +3,7 @@ use bencher_rate_limiter::{RateLimiter, RateLimits};
 
 #[cfg(feature = "otel")]
 use super::interval_kind;
-use crate::{
-    context::{RateLimitingError, rate_limiting::snapshot::RunnerRateLimiterSnapshot},
-    error::too_many_requests,
-};
+use crate::context::{RateLimitingError, rate_limiting::snapshot::RunnerRateLimiterSnapshot};
 
 const DEFAULT_REQUESTS_PER_MINUTE_LIMIT: usize = 1 << 4;
 const DEFAULT_REQUESTS_PER_HOUR_LIMIT: usize = 1 << 8;
@@ -86,9 +83,7 @@ impl RunnerRateLimiter {
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerRequestMax(
                 interval_kind(interval),
             ));
-            Err(too_many_requests(RateLimitingError::RunnerRequests(
-                interval,
-            )))
+            Err(RateLimitingError::RunnerRequests(interval).into_http_error())
         } else {
             Ok(())
         }

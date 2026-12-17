@@ -32,6 +32,7 @@ use serde::{Deserialize, Serialize};
 mod auth;
 pub mod big_int;
 pub mod clock;
+pub mod error;
 #[cfg(feature = "plus")]
 pub mod oauth;
 #[cfg(feature = "plus")]
@@ -57,6 +58,7 @@ pub mod user;
 pub use bencher_valid::{Architecture, OperatingSystem, Sandbox, Sha256, UpdateChannel};
 pub use big_int::BigInt;
 pub use clock::Clock;
+pub use error::{BencherResource, ErrorCode};
 #[cfg(feature = "plus")]
 pub use oauth::{
     authorization::{

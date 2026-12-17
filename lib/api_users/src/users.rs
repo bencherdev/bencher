@@ -6,7 +6,7 @@ use bencher_json::{
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{forbidden_error, resource_conflict_err, resource_not_found_err},
+    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err},
     model::user::{
         QueryUser, UpdateUser, UserId,
         admin::AdminUser,
@@ -244,9 +244,12 @@ async fn patch_inner(
     let admin_only_error = |field: &str| {
         let mut auth_user = auth_user.clone();
         auth_user.sanitize();
-        forbidden_error(format!(
-            "Only admins can update the `{field}` field for a user. User is not an admin: {auth_user:?}",
-        ))
+        api_error(
+            ErrorCode::NotAServerAdmin,
+            format!(
+                "Only admins can update the `{field}` field for a user. User is not an admin: {auth_user:?}",
+            ),
+        )
     };
     if json_user.admin.is_some() && !auth_user.is_admin(&context.rbac) {
         return Err(admin_only_error("admin"));
@@ -265,22 +268,20 @@ async fn patch_inner(
     let locked_changed = json_user
         .locked
         .is_some_and(|new_locked| new_locked != query_user.locked);
-    if !auth_user.is_session() {
-        if email_changed {
-            return Err(forbidden_error(
-                "Only a user session can change a user's email.",
-            ));
-        }
-        if admin_changed {
-            return Err(forbidden_error(
-                "Only a user session can change whether a user is an admin.",
-            ));
-        }
-        if locked_changed {
-            return Err(forbidden_error(
-                "Only a user session can lock or unlock a user.",
-            ));
-        }
+    let session_change = [
+        (email_changed, "change a user's email"),
+        (admin_changed, "change whether a user is an admin"),
+        (locked_changed, "lock or unlock a user"),
+    ]
+    .into_iter()
+    .find_map(|(changed, what)| changed.then_some(what));
+    if let Some(what) = session_change
+        && !auth_user.is_session()
+    {
+        return Err(api_error(
+            ErrorCode::SessionRequired,
+            format!("Only a user session can {what}."),
+        ));
     }
     if email_changed || admin_changed || locked_changed {
         auth_user.check_fresh_sign_in(context)?;

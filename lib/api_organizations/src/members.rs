@@ -11,9 +11,7 @@ use bencher_rbac::organization::Permission;
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{
-        conflict_error, forbidden_error, issue_error, resource_conflict_err, resource_not_found_err,
-    },
+    error::{ErrorCode, api_error, issue_error, resource_conflict_err, resource_not_found_err},
     model::{
         organization::{
             OrganizationId, QueryOrganization, invite::InsertInvite, member::QueryMember,
@@ -261,14 +259,15 @@ async fn post_inner(
     context
         .rbac
         .is_allowed_organization(auth_user, Permission::CreateRole, &query_org)
-        .map_err(forbidden_error)?;
+        .map_err(|e| api_error(ErrorCode::PermissionDenied, e))?;
     // Check the rate limit for sending invites
     #[cfg(feature = "plus")]
     auth_user.rate_limit_invites(context)?;
 
     let JsonNewMember { name, email, role } = json_new_member;
     if is_member(auth_conn!(context), query_org.id, &email)? {
-        return Err(conflict_error(
+        return Err(api_error(
+            ErrorCode::AlreadyAMember,
             "This email already belongs to a member of the organization",
         ));
     }
@@ -397,7 +396,8 @@ pub async fn org_member_patch(
     if json_update.role.is_some() {
         // Checked only after authentication: an invalid credential still gets the opaque `401`.
         if !auth_user.is_session() {
-            return Err(forbidden_error(
+            return Err(api_error(
+                ErrorCode::SessionRequired,
                 "Only a user session can change a member's role.",
             ));
         }
@@ -526,7 +526,7 @@ async fn delete_inner(
     if removed {
         Ok(())
     } else {
-        Err(conflict_error(LAST_LEADER))
+        Err(api_error(ErrorCode::LastLeader, LAST_LEADER))
     }
 }
 

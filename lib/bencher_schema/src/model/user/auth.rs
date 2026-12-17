@@ -23,9 +23,7 @@ use oso::{PolarValue, ToPolar};
 use crate::context::OAuthServer;
 use crate::{
     context::{ApiContext, DbConnection, Rbac},
-    error::{
-        BEARER_TOKEN_FORMAT, forbidden_error, invalid_credential, issue_error, unauthorized_error,
-    },
+    error::{BEARER_TOKEN_FORMAT, ErrorCode, api_error, invalid_credential, issue_error},
     model::{
         organization::OrganizationId,
         project::ProjectId,
@@ -213,7 +211,10 @@ impl AuthUser {
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::SessionAuthFailed(
                 bencher_otel::SessionAuthFailureReason::CrossOrigin,
             ));
-            return Err(forbidden_error(CROSS_ORIGIN_SESSION));
+            return Err(api_error(
+                ErrorCode::SignIn(SignInRefusal::CrossOrigin),
+                CROSS_ORIGIN_SESSION,
+            ));
         }
 
         let Ok(token) = value.parse::<SessionToken>() else {
@@ -488,9 +489,10 @@ impl AuthUser {
         if session.is_fresh(context.clock.now()) {
             Ok(())
         } else {
-            let mut error = forbidden_error(FRESH_SIGN_IN);
-            error.error_code = Some(SignInRefusal::FreshSignIn.as_ref().to_owned());
-            Err(error)
+            Err(api_error(
+                ErrorCode::SignIn(SignInRefusal::FreshSignIn),
+                FRESH_SIGN_IN,
+            ))
         }
     }
 
@@ -666,7 +668,8 @@ impl BearerToken {
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthTokenAuthFailed(
                 bencher_otel::OAuthTokenAuthFailureReason::RestApi,
             ));
-            return Err(unauthorized_error(
+            return Err(api_error(
+                ErrorCode::TokenNotAccepted,
                 "OAuth refresh tokens and authorization codes are not accepted by the REST API. Send the Bencher CLI's access token.",
             ));
         }
@@ -730,9 +733,10 @@ impl SharedExtractor for BearerToken {
 }
 
 fn missing_credential() -> HttpError {
-    unauthorized_error(format!(
-        "Request is missing \"Authorization\" header. {BEARER_TOKEN_FORMAT}"
-    ))
+    api_error(
+        ErrorCode::AuthenticationRequired,
+        format!("Request is missing \"Authorization\" header. {BEARER_TOKEN_FORMAT}"),
+    )
 }
 
 /// The answer to a request whose session has ended: the one refusal of a credential, which clears

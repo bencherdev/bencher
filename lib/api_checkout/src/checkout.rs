@@ -9,7 +9,7 @@ use bencher_rbac::organization::Permission;
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{forbidden_error, issue_error, with_token_hint},
+    error::{ErrorCode, api_error, issue_error, with_token_hint},
     model::{
         organization::QueryOrganization,
         user::auth::{AuthUser, BearerToken},
@@ -65,7 +65,7 @@ async fn checkouts_post_inner(
     context
         .rbac
         .is_allowed_organization(auth_user, Permission::Manage, &query_organization)
-        .map_err(forbidden_error)?;
+        .map_err(|e| api_error(ErrorCode::PermissionDenied, e))?;
     let biller = context.biller()?;
 
     #[cfg(feature = "otel")]

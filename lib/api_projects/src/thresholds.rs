@@ -15,7 +15,7 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        BencherResource, bad_request_error, resource_conflict_err, resource_not_found_err,
+        BencherResource, ErrorCode, api_error, resource_conflict_err, resource_not_found_err,
         resource_not_found_error, with_auth_hint, with_token_hint,
     },
     model::{
@@ -105,7 +105,7 @@ pub async fn proj_thresholds_get(
     let json_threshold_query = query_params
         .into_inner()
         .try_into()
-        .map_err(bad_request_error)?;
+        .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
 
     let api_actor = ApiActor::new(&rqctx).await?;
     let (json, total_count) = get_ls_inner(
@@ -458,7 +458,8 @@ pub async fn get_one_inner(
                     ),
                 ));
             }
-            slot.admit(query_model.test).map_err(bad_request_error)?;
+            slot.admit(query_model.test)
+                .map_err(|e| api_error(ErrorCode::ThresholdModelInvalid, e))?;
             pinned.set(slot, query_model);
         }
         query_threshold.into_json_for_models(conn, pinned, None, ThresholdSpec::Testbed)
@@ -610,6 +611,9 @@ async fn delete_inner(
 
 /// Refuse a model that belongs in the other slot, then a model its own test does not allow.
 fn validate_slot_model(slot: ModelSlot, model: Model) -> Result<(), HttpError> {
-    slot.admit(model.test).map_err(bad_request_error)?;
-    model.validate().map_err(bad_request_error)
+    slot.admit(model.test)
+        .map_err(|e| api_error(ErrorCode::ThresholdModelInvalid, e))?;
+    model
+        .validate()
+        .map_err(|e| api_error(ErrorCode::ThresholdModelInvalid, e))
 }

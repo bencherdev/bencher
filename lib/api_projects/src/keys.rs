@@ -11,10 +11,7 @@ use bencher_rbac::project::Permission;
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{
-        conflict_error, forbidden_error, resource_conflict_err, resource_not_found_err,
-        with_token_hint,
-    },
+    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_token_hint},
     model::{
         project::{
             ProjectId, QueryProject,
@@ -99,7 +96,8 @@ pub async fn proj_keys_get(
 ) -> Result<ResponseOk<JsonProjectKeys>, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     if !auth_user.is_session() {
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can list project API keys.",
         ));
     }
@@ -235,7 +233,8 @@ pub async fn proj_key_post(
 ) -> Result<ResponseCreated<JsonProjectKeyCreated>, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     if !auth_user.is_session() {
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can create a project API key.",
         ));
     }
@@ -321,7 +320,8 @@ pub async fn proj_key_get(
 ) -> Result<ResponseOk<JsonProjectKey>, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     if !auth_user.is_session() {
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can view a project API key.",
         ));
     }
@@ -369,7 +369,8 @@ pub async fn proj_key_patch(
 ) -> Result<ResponseOk<JsonProjectKey>, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     if !auth_user.is_session() {
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can update a project API key.",
         ));
     }
@@ -438,7 +439,8 @@ pub async fn proj_key_delete(
 ) -> Result<ResponseDeleted, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     if !auth_user.is_session() {
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can revoke a project API key.",
         ));
     }
@@ -477,7 +479,10 @@ async fn delete_inner(
         (&query_project, &query_key)
     ))?;
     if rows == 0 {
-        return Err(conflict_error("Project key has already been revoked"));
+        return Err(api_error(
+            ErrorCode::AlreadyRevoked,
+            "Project key has already been revoked",
+        ));
     }
 
     Ok(())

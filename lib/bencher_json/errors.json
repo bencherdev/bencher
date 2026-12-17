@@ -1,0 +1,845 @@
+{
+  "codes": [
+    {
+      "code": "internal_error",
+      "status": 500,
+      "cause": "The server failed in a way it did not expect. The message holds an error ID to quote in a report."
+    },
+    {
+      "code": "server_busy",
+      "status": 503,
+      "cause": "The server could not finish the request right now. A retry is likely to succeed."
+    },
+    {
+      "code": "server_unhealthy",
+      "status": 503,
+      "cause": "The server could not reach its database."
+    },
+    {
+      "code": "billing_unavailable",
+      "status": 503,
+      "cause": "The billing provider did not answer, so the plan could not be read or changed."
+    },
+    {
+      "code": "invalid_credential",
+      "status": 401,
+      "cause": "The credential is not valid: it is unknown, revoked, or expired, or its user is locked."
+    },
+    {
+      "code": "authentication_required",
+      "status": 401,
+      "cause": "The request needs a credential, such as an API key, and it sent none."
+    },
+    {
+      "code": "token_not_accepted",
+      "status": 401,
+      "cause": "The credential is a kind of token that this endpoint does not accept."
+    },
+    {
+      "code": "execution_token_invalid",
+      "status": 401,
+      "cause": "The runner's execution token is not valid: it expired, or its execution is gone."
+    },
+    {
+      "code": "webhook_signature_invalid",
+      "status": 401,
+      "cause": "The GitHub webhook's signature does not match the server's GitHub App secret."
+    },
+    {
+      "code": "permission_denied",
+      "status": 403,
+      "cause": "The credential's user does not have the role that the action needs."
+    },
+    {
+      "code": "not_a_server_admin",
+      "status": 403,
+      "cause": "The action needs a server admin."
+    },
+    {
+      "code": "session_required",
+      "status": 403,
+      "cause": "The action needs a browser session. An API key or token cannot take it."
+    },
+    {
+      "code": "project_key_not_allowed",
+      "status": 403,
+      "cause": "A project API key cannot take this action. Use a user API key or a session."
+    },
+    {
+      "code": "api_token_not_allowed",
+      "status": 403,
+      "cause": "A user API token cannot take this action. Use a user API key or a session."
+    },
+    {
+      "code": "foreign_user_key",
+      "status": 403,
+      "cause": "The user API key is not the key of the user the request is for."
+    },
+    {
+      "code": "github_grant_mismatch",
+      "status": 403,
+      "cause": "The GitHub grant or link was started for another project or by another user."
+    },
+    {
+      "code": "enterprise_plan_locked",
+      "status": 403,
+      "cause": "An Enterprise plan runs under a contract, so it cannot be ended or changed here."
+    },
+    {
+      "code": "stats_cloud_only",
+      "status": 403,
+      "cause": "Only Bencher Cloud receives server stats."
+    },
+    {
+      "code": "execution_token_scope",
+      "status": 403,
+      "cause": "The runner's execution token does not reach this upload: another project, report, iteration, or artifact, or an execution that has its result."
+    },
+    {
+      "code": "artifacts_need_claim",
+      "status": 403,
+      "cause": "The project is not claimed, so it cannot store artifacts."
+    },
+    {
+      "code": "invalid_query",
+      "status": 400,
+      "cause": "A query parameter is not valid, is out of range, or conflicts with another."
+    },
+    {
+      "code": "invalid_body",
+      "status": 400,
+      "cause": "A field of the request body is not valid."
+    },
+    {
+      "code": "changepoint_status_fixed",
+      "status": 400,
+      "cause": "The changepoint's status cannot change: only an active or a dismissed changepoint can be dismissed or made active."
+    },
+    {
+      "code": "github_grant_invalid",
+      "status": 400,
+      "cause": "The GitHub grant or link state is not valid."
+    },
+    {
+      "code": "github_repositories_unreadable",
+      "status": 400,
+      "cause": "GitHub did not return the user's repositories."
+    },
+    {
+      "code": "webhook_payload_invalid",
+      "status": 400,
+      "cause": "The GitHub webhook's payload is not valid JSON of the event it names."
+    },
+    {
+      "code": "no_metered_plan",
+      "status": 400,
+      "cause": "The organization has no metered subscription, so its cancellation cannot change."
+    },
+    {
+      "code": "plan_attach_refused",
+      "status": 400,
+      "cause": "The subscription cannot be attached to the organization."
+    },
+    {
+      "code": "run_project_missing",
+      "status": 400,
+      "cause": "The run names no project, and it has no context to name one from."
+    },
+    {
+      "code": "image_invalid",
+      "status": 400,
+      "cause": "The image reference, its tag, its repository, or its digest is not valid, or it does not resolve."
+    },
+    {
+      "code": "github_api_url_invalid",
+      "status": 400,
+      "cause": "The GitHub API URL of the detached run is not valid."
+    },
+    {
+      "code": "tokenless_dispatch",
+      "status": 400,
+      "cause": "The detached run's callback is the token-free GitHub Actions dispatch that an old CLI sends, which the server no longer sends."
+    },
+    {
+      "code": "bmf_version_mismatch",
+      "status": 400,
+      "cause": "The results are at a BMF version other than the report's, or the adapter reads another BMF version only."
+    },
+    {
+      "code": "upload_incomplete",
+      "status": 400,
+      "cause": "The upload holds fewer bytes than it declared."
+    },
+    {
+      "code": "upload_digest_mismatch",
+      "status": 400,
+      "cause": "The uploaded bytes do not hash to the digest the upload declared."
+    },
+    {
+      "code": "upload_invalid",
+      "status": 400,
+      "cause": "The uploaded content or its digest is not valid."
+    },
+    {
+      "code": "spec_missing",
+      "status": 400,
+      "cause": "No spec was given, the testbed has none, and the server has no fallback spec."
+    },
+    {
+      "code": "threshold_limit",
+      "status": 400,
+      "cause": "The branch, testbed, and measure already have as many thresholds with a model as they can."
+    },
+    {
+      "code": "threshold_models_version",
+      "status": 400,
+      "cause": "The report's thresholds do not fit its BMF version."
+    },
+    {
+      "code": "threshold_model_invalid",
+      "status": 400,
+      "cause": "The threshold model is not valid, or its test does not fit the threshold's slot."
+    },
+    {
+      "code": "key_ttl_invalid",
+      "status": 400,
+      "cause": "The API key's time to live is zero or longer than the server allows."
+    },
+    {
+      "code": "project_url_invalid",
+      "status": 400,
+      "cause": "The project URL does not use http or https."
+    },
+    {
+      "code": "adapter_failed",
+      "status": 400,
+      "cause": "The adapter could not read the benchmark results."
+    },
+    {
+      "code": "plot_invalid",
+      "status": 400,
+      "cause": "The plot has too few or too many entries of a dimension."
+    },
+    {
+      "code": "plot_limit",
+      "status": 400,
+      "cause": "The project already has as many plots as it can."
+    },
+    {
+      "code": "tool_arguments_invalid",
+      "status": 400,
+      "cause": "The arguments of the MCP tool call are not valid."
+    },
+    {
+      "code": "plan_required",
+      "status": 402,
+      "cause": "The action needs a Bencher Plus plan, such as a private project or a bare metal run."
+    },
+    {
+      "code": "enterprise_plan_required",
+      "status": 402,
+      "cause": "The action needs a Bencher Plus Enterprise plan or license."
+    },
+    {
+      "code": "sign_in_provider_unavailable",
+      "status": 402,
+      "cause": "The server cannot sign in with this provider: it is not configured, or no organization holds an Enterprise license."
+    },
+    {
+      "code": "license_invalid",
+      "status": 402,
+      "cause": "The organization's license is not valid."
+    },
+    {
+      "code": "upload_not_found",
+      "status": 404,
+      "cause": "The upload does not exist, or it has ended."
+    },
+    {
+      "code": "github_not_configured",
+      "status": 404,
+      "cause": "The server has no GitHub App, so a project cannot link a GitHub repository, and a detached run's check and pull request comment cannot be posted."
+    },
+    {
+      "code": "challenge_not_configured",
+      "status": 404,
+      "cause": "The server has no apps challenge configured."
+    },
+    {
+      "code": "oauth_not_configured",
+      "status": 404,
+      "cause": "The server has no OAuth or OpenID Connect configured."
+    },
+    {
+      "code": "oauth_request_not_found",
+      "status": 404,
+      "cause": "The request to connect does not exist, or it has expired."
+    },
+    {
+      "code": "subscription_not_found",
+      "status": 404,
+      "cause": "The billing provider has no such subscription."
+    },
+    {
+      "code": "stats_unavailable",
+      "status": 404,
+      "cause": "The server could not open its database to count its stats."
+    },
+    {
+      "code": "stats_interrupted",
+      "status": 408,
+      "cause": "Counting the server's stats was interrupted."
+    },
+    {
+      "code": "threshold_boundary_failed",
+      "status": 400,
+      "cause": "The threshold could not compute a boundary limit from its history."
+    },
+    {
+      "code": "history_unavailable",
+      "status": 404,
+      "cause": "The server could not read the history a threshold checks."
+    },
+    {
+      "code": "already_revoked",
+      "status": 409,
+      "cause": "The API key or token was already revoked."
+    },
+    {
+      "code": "empty_variant",
+      "status": 409,
+      "cause": "A benchmark's empty variant cannot be deleted. Archive it, or delete the benchmark."
+    },
+    {
+      "code": "newer_license_held",
+      "status": 409,
+      "cause": "The organization holds a license whose term ends after this one's."
+    },
+    {
+      "code": "already_a_member",
+      "status": 409,
+      "cause": "The email already belongs to a member of the organization."
+    },
+    {
+      "code": "last_leader",
+      "status": 409,
+      "cause": "The organization's last leader cannot leave or lose the role."
+    },
+    {
+      "code": "already_claimed",
+      "status": 409,
+      "cause": "The organization has already been claimed."
+    },
+    {
+      "code": "upload_deleted",
+      "status": 409,
+      "cause": "The upload's bytes were deleted before it finished. Upload the file again."
+    },
+    {
+      "code": "detached_run_cannot_post",
+      "status": 409,
+      "cause": "The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or is linked to another one."
+    },
+    {
+      "code": "runner_archived",
+      "status": 409,
+      "cause": "The runner is archived, so its key cannot be rotated."
+    },
+    {
+      "code": "oauth_request_answered",
+      "status": 409,
+      "cause": "The request to connect was already answered."
+    },
+    {
+      "code": "rate_limited",
+      "status": 429,
+      "cause": "The request is over a rate limit that a wait clears. The message names the limit."
+    },
+    {
+      "code": "unclaimed_daily_limit",
+      "status": 429,
+      "cause": "An unclaimed organization or project reached its daily limit. Claiming it raises the limit."
+    },
+    {
+      "code": "free_daily_limit",
+      "status": 429,
+      "cause": "A claimed organization with no plan reached its daily limit. A Bencher Plus plan raises the limit."
+    },
+    {
+      "code": "bandwidth_limit",
+      "status": 429,
+      "cause": "The organization reached its daily image bandwidth limit. A wait or a larger plan clears it."
+    },
+    {
+      "code": "upload_stalled",
+      "status": 408,
+      "cause": "A part of the upload stalled. Send it again."
+    },
+    {
+      "code": "artifact_evicted",
+      "status": 410,
+      "cause": "The artifact was evicted to keep its organization under its plan's limit, so its bytes are gone."
+    },
+    {
+      "code": "artifact_limit",
+      "status": 413,
+      "cause": "The file would take the run's artifacts over the plan's limit."
+    },
+    {
+      "code": "upload_over_size",
+      "status": 413,
+      "cause": "The upload would hold more bytes than it declared."
+    },
+    {
+      "code": "upload_offset_mismatch",
+      "status": 416,
+      "cause": "The chunk does not start where the upload ends. Send the chunk that starts there."
+    },
+    {
+      "code": "bencher_cloud_only",
+      "status": 423,
+      "cause": "The route is for Bencher Cloud only."
+    },
+    {
+      "code": "cloud_license_locked",
+      "status": 423,
+      "cause": "On Bencher Cloud, a license comes with the plan, so it cannot be set directly."
+    },
+    {
+      "code": "organization_not_found",
+      "status": 404,
+      "cause": "The Organization does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "organization_role_not_found",
+      "status": 404,
+      "cause": "The Organization Role does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "invite_not_found",
+      "status": 404,
+      "cause": "The Invite does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "project_not_found",
+      "status": 404,
+      "cause": "The Project does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "project_key_not_found",
+      "status": 404,
+      "cause": "The Project Key does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "report_not_found",
+      "status": 404,
+      "cause": "The Report does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "report_benchmark_not_found",
+      "status": 404,
+      "cause": "The Report Benchmark does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "plot_not_found",
+      "status": 404,
+      "cause": "The Plot does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "plot_branch_not_found",
+      "status": 404,
+      "cause": "The Plot Branch does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "plot_testbed_not_found",
+      "status": 404,
+      "cause": "The Plot Testbed does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "plot_benchmark_not_found",
+      "status": 404,
+      "cause": "The Plot Benchmark does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "plot_measure_not_found",
+      "status": 404,
+      "cause": "The Plot Measure does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "branch_not_found",
+      "status": 404,
+      "cause": "The Branch does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "head_not_found",
+      "status": 404,
+      "cause": "The Head does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "version_not_found",
+      "status": 404,
+      "cause": "The Version does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "commit_not_found",
+      "status": 404,
+      "cause": "The Commit does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "head_version_not_found",
+      "status": 404,
+      "cause": "The Head Version does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "testbed_not_found",
+      "status": 404,
+      "cause": "The Testbed does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "benchmark_not_found",
+      "status": 404,
+      "cause": "The Benchmark does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "variant_not_found",
+      "status": 404,
+      "cause": "The Variant does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "measure_not_found",
+      "status": 404,
+      "cause": "The Measure does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "metric_not_found",
+      "status": 404,
+      "cause": "The Metric does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "threshold_not_found",
+      "status": 404,
+      "cause": "The Threshold does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "model_not_found",
+      "status": 404,
+      "cause": "The Model does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "alert_not_found",
+      "status": 404,
+      "cause": "The Alert does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "runner_not_found",
+      "status": 404,
+      "cause": "The Runner does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "runner_spec_not_found",
+      "status": 404,
+      "cause": "The Runner Spec does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "spec_not_found",
+      "status": 404,
+      "cause": "The Spec does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "job_not_found",
+      "status": 404,
+      "cause": "The Job does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "user_not_found",
+      "status": 404,
+      "cause": "The User does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "user_key_not_found",
+      "status": 404,
+      "cause": "The User Key does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "token_not_found",
+      "status": 404,
+      "cause": "The Token does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "oauth_grant_not_found",
+      "status": 404,
+      "cause": "The OAuth Grant does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "plan_not_found",
+      "status": 404,
+      "cause": "The Plan does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "sso_not_found",
+      "status": 404,
+      "cause": "The SSO does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "server_not_found",
+      "status": 404,
+      "cause": "The Server does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "linked_repository_not_found",
+      "status": 404,
+      "cause": "The Linked Repository does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "changepoint_not_found",
+      "status": 404,
+      "cause": "The Changepoint does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "artifact_not_found",
+      "status": 404,
+      "cause": "The Artifact does not exist, or it is private and the request has no credential that can view it."
+    },
+    {
+      "code": "organization_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Organization that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "organization_role_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Organization Role that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "project_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Project that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "project_key_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Project Key that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "report_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Report that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "plot_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Plot that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "branch_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Branch that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "version_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Version that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "testbed_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Testbed that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "benchmark_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Benchmark that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "variant_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Variant that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "measure_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Measure that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "threshold_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Threshold that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "alert_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Alert that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "runner_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Runner that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "runner_spec_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Runner Spec that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "spec_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Spec that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "job_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Job that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "user_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a User that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "user_key_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a User Key that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "token_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Token that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "oauth_grant_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a OAuth Grant that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "plan_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Plan that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "sso_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a SSO that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "server_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Server that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "linked_repository_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Linked Repository that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "changepoint_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Changepoint that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "artifact_conflict",
+      "status": 409,
+      "cause": "The write conflicts with a Artifact that already exists, such as one with the same name or slug."
+    },
+    {
+      "code": "cross_origin",
+      "status": 403,
+      "cause": "The request came from somewhere other than the console's own origin."
+    },
+    {
+      "code": "too_many_attempts",
+      "status": 429,
+      "cause": "The address made too many sign-in attempts."
+    },
+    {
+      "code": "turnstile_failed",
+      "status": 403,
+      "cause": "The bot check refused the request."
+    },
+    {
+      "code": "invalid_invite",
+      "status": 400,
+      "cause": "The invitation is not valid."
+    },
+    {
+      "code": "invite_for_another_email",
+      "status": 400,
+      "cause": "The invitation is for another email address."
+    },
+    {
+      "code": "unknown_organization",
+      "status": 404,
+      "cause": "The organization that the invitation or claim names does not exist."
+    },
+    {
+      "code": "email_failed",
+      "status": 503,
+      "cause": "The email could not be sent."
+    },
+    {
+      "code": "sign_in_ended",
+      "status": 401,
+      "cause": "The pending sign-in has expired, ended, or never was."
+    },
+    {
+      "code": "wrong_code",
+      "status": 403,
+      "cause": "The sign-in code is wrong. Tries are left."
+    },
+    {
+      "code": "no_tries_left",
+      "status": 403,
+      "cause": "The sign-in code is wrong, and it used the last try, which ended the sign-in."
+    },
+    {
+      "code": "codes_paused",
+      "status": 429,
+      "cause": "Too many wrong codes for the address, so its codes are paused. Its link still works."
+    },
+    {
+      "code": "resend_waiting",
+      "status": 429,
+      "cause": "Resend is not open yet."
+    },
+    {
+      "code": "locked",
+      "status": 403,
+      "cause": "The account is locked."
+    },
+    {
+      "code": "provider_refused",
+      "status": 401,
+      "cause": "The sign-in with GitHub or Google failed."
+    },
+    {
+      "code": "fresh_sign_in",
+      "status": 403,
+      "cause": "The action needs a session that signed in within the last 10 minutes."
+    },
+    {
+      "code": "asked_elsewhere",
+      "status": 403,
+      "cause": "The fresh sign-in's link was opened in a browser other than the one that asked."
+    },
+    {
+      "code": "email_change_expired",
+      "status": 400,
+      "cause": "The email change has expired, was replaced by a newer one, or never was."
+    },
+    {
+      "code": "email_change_used",
+      "status": 400,
+      "cause": "The email change was already confirmed."
+    },
+    {
+      "code": "email_change_elsewhere",
+      "status": 403,
+      "cause": "The email change was confirmed from a session other than the one that asked."
+    },
+    {
+      "code": "invalid_unsubscribe",
+      "status": 400,
+      "cause": "The unsubscribe link is not valid."
+    }
+  ],
+  "uncoded": "The API server's framework answers some requests itself, with no code: a request it cannot parse (400), a path it does not serve (404), and a method that the path does not allow (405)."
+}

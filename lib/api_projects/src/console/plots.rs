@@ -12,7 +12,7 @@ use bencher_json::{
 use bencher_schema::{
     actor_conn,
     context::{ApiContext, DbConnection},
-    error::{bad_request_error, resource_not_found_err, with_auth_hint},
+    error::{ErrorCode, api_error, resource_not_found_err, with_auth_hint},
     model::{
         project::{
             QueryProject,
@@ -106,9 +106,10 @@ async fn get_inner(
     if let Some(start_time) = start_time
         && start_time.timestamp() > end_time.timestamp()
     {
-        return Err(bad_request_error(format!(
-            "The start time ({start_time}) is after the end time ({end_time})"
-        )));
+        return Err(api_error(
+            ErrorCode::InvalidQuery,
+            format!("The start time ({start_time}) is after the end time ({end_time})"),
+        ));
     }
     actor_conn!(context, api_actor, |conn| {
         let project = readable_project(conn, context, &path_params.project, api_actor)?;

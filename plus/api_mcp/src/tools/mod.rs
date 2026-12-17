@@ -7,7 +7,7 @@ use bencher_endpoint::TotalCount;
 use bencher_json::{OAuthScope, OAuthScopes};
 use bencher_schema::{
     context::ApiContext,
-    error::{bad_request_error, with_auth_hint},
+    error::{ErrorCode, api_error, with_auth_hint},
     model::user::actor::ApiActor,
 };
 use dropshot::HttpError;
@@ -485,8 +485,12 @@ fn parse_input<T>(arguments: Value) -> Result<T, HttpError>
 where
     T: serde::de::DeserializeOwned,
 {
-    serde_json::from_value(arguments)
-        .map_err(|err| bad_request_error(format!("Invalid tool arguments: {err}")))
+    serde_json::from_value(arguments).map_err(|err| {
+        api_error(
+            ErrorCode::ToolArgumentsInvalid,
+            format!("Invalid tool arguments: {err}"),
+        )
+    })
 }
 
 /// Generate a self-contained JSON Schema for a tool's input or output type.
@@ -537,8 +541,9 @@ fn json_result<T>(json: &T) -> Result<CallToolResult, HttpError>
 where
     T: Serialize,
 {
-    let value = serde_json::to_value(json)
-        .map_err(|e| HttpError::for_internal_error(format!("Failed to serialize result: {e}")))?;
+    let value = serde_json::to_value(json).map_err(|e| {
+        bencher_schema::error::internal_error(format!("Failed to serialize result: {e}"))
+    })?;
     Ok(success_result(value))
 }
 
@@ -578,8 +583,12 @@ struct ListOutput<T> {
 /// user-facing external message (never `internal_message`).
 pub fn error_result(err: HttpError) -> CallToolResult {
     let err = with_auth_hint(err);
+    let code = err
+        .error_code
+        .as_deref()
+        .map_or_else(String::new, |code| format!("\nError Code: {code}"));
     CallToolResult::error(vec![ContentBlock::text(format!(
-        "{status}: {message}",
+        "{status}: {message}{code}",
         status = err.status_code.as_u16(),
         message = err.external_message,
     ))])
@@ -588,6 +597,18 @@ pub fn error_result(err: HttpError) -> CallToolResult {
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+
+    // Kills a tool error that drops the API's error code.
+    #[test]
+    fn error_result_carries_the_code() {
+        let result = super::error_result(bencher_schema::error::api_error(
+            bencher_schema::error::ErrorCode::InvalidQuery,
+            "bad query",
+        ));
+        let text = serde_json::to_string(&result).unwrap();
+        assert!(text.contains("400: bad query"), "{text}");
+        assert!(text.contains("Error Code: invalid_query"), "{text}");
+    }
 
     use serde_json::Value;
     use strum::IntoEnumIterator as _;

@@ -6,7 +6,11 @@ use bencher_json::{
     JsonNewThreshold, JsonThreshold, JsonThresholds,
     project::threshold::{JsonThresholdQuery, JsonThresholdQueryParams, JsonUpdateThreshold},
 };
-use bencher_schema::{context::ApiContext, error::bad_request_error, model::user::actor::ApiActor};
+use bencher_schema::{
+    context::ApiContext,
+    error::{ErrorCode, api_error},
+    model::user::actor::ApiActor,
+};
 use dropshot::HttpError;
 use rmcp::model::{CallToolResult, Tool};
 use schemars::JsonSchema;
@@ -70,7 +74,9 @@ pub async fn list(
         pagination,
         query,
     } = parse_input(arguments)?;
-    let query: JsonThresholdQuery = query.try_into().map_err(bad_request_error)?;
+    let query: JsonThresholdQuery = query
+        .try_into()
+        .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
     let (json, total_count) = get_ls_inner(context, path, pagination, query, api_actor).await?;
     list_result(json, total_count)
 }

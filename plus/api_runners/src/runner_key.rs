@@ -2,7 +2,7 @@ use bencher_json::{RunnerKey, RunnerKeyHash, RunnerResourceId};
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{invalid_credential, resource_not_found_err, unauthorized_error},
+    error::{ErrorCode, api_error, invalid_credential, resource_not_found_err},
     model::runner::{QueryRunner, RunnerId},
     schema,
 };
@@ -25,7 +25,10 @@ impl RunnerAuth {
         expected_runner: &RunnerResourceId,
     ) -> Result<Self, HttpError> {
         let Some(authorization) = rqctx.request.headers().get(bencher_json::AUTHORIZATION) else {
-            return Err(unauthorized_error("Missing Authorization header"));
+            return Err(api_error(
+                ErrorCode::AuthenticationRequired,
+                "Missing Authorization header",
+            ));
         };
         Self::from_header(
             rqctx.context(),
