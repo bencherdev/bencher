@@ -9,7 +9,11 @@ and stores it at the path `{project}/output/v0/jobs/{job}`.
 
 The stored output contains a per-iteration `results` array and, on failure, an `error` string.
 Each iteration records its `exit_code`, `stdout`, `stderr`,
-and a map of any collected output files to their contents.
+a map of any collected output files to their contents,
+and `failed_artifacts`, each declared artifact that was not stored and why.
+An artifact never travels in the output: the Runner uploads it itself,
+and a failed upload is listed there and never fails the execution or the Job.
+A Job read from the API leaves out each listed artifact that was stored after all.
 Under `allow_failure`, an iteration whose run failed keeps only its `exit_code` and `stderr`,
 so it holds its place and no Metrics from it reach the Report.
 Each execution's output is parsed with the [benchmark harness adapter][adapters] as soon as it is stored,

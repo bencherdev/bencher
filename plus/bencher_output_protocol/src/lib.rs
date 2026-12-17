@@ -14,6 +14,7 @@
 //!   [content_len bytes of file content]
 //! ```
 
+pub mod artifacts;
 pub mod results;
 
 use camino::{Utf8Path, Utf8PathBuf};

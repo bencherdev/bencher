@@ -11,6 +11,7 @@ use slog::{Logger, error, info, o, warn};
 use super::UpConfig;
 use super::state_machine::JobFinishResult;
 use super::websocket::JobChannel;
+use crate::artifact::ArtifactFile;
 use crate::run::PreparedImage;
 use crate::{JobDeadline, RunnerError};
 
@@ -74,7 +75,10 @@ pub fn execute_job(
 
     // Passing cancel_flag so the wait for the VM can abort early when the
     // server cancels or the runner stops.
-    let run = run_job(log, job, &job_config, host, deadline, &cancel_flag);
+    let (mut run, artifacts) = run_job(log, job, &job_config, host, deadline, &cancel_flag);
+    // While the heartbeat still runs, since the server takes the execution's
+    // result only after its uploads.
+    run.upload_artifacts(log, config, job, artifacts, &cancel_flag, deadline);
 
     // Stop the heartbeat and stop watcher threads
     stop_flag.store(true, Ordering::SeqCst);
@@ -98,7 +102,8 @@ pub fn execute_job(
 }
 
 /// Pulls the Job's image and runs it once, since the server sends each of a
-/// Job's iterations as a Job of its own.
+/// Job's iterations as a Job of its own, and returns the run with its
+/// artifacts.
 fn run_job(
     log: &Logger,
     job: &JsonClaimedJob,
@@ -106,7 +111,7 @@ fn run_job(
     host: &mut crate::jail::HostPreparation,
     deadline: JobDeadline,
     cancel_flag: &AtomicBool,
-) -> Run {
+) -> (Run, Vec<ArtifactFile>) {
     let allow_failure = job.config.allow_failure.unwrap_or_default();
     // Pinned when the server accepted the run; a config from before the pin is version 0.
     let bmf_version = job.config.bmf_version.unwrap_or_default();
@@ -124,10 +129,12 @@ fn run_job(
 
     let image = match PreparedImage::prepare(log, job_config, host, Some(cancel_flag), deadline) {
         Ok(image) => image,
-        Err(e) => return Run::failed(e.to_string()),
+        Err(e) => return (Run::failed(e.to_string()), Vec::new()),
     };
-    run_once(log, allow_failure, deadline, cancel_flag, |deadline| {
-        let output = image.execute(log, job_config, host, Some(cancel_flag), deadline)?;
+    let mut artifacts = Vec::new();
+    let run = run_once(log, allow_failure, deadline, cancel_flag, |deadline| {
+        let mut output = image.execute(log, job_config, host, Some(cancel_flag), deadline)?;
+        artifacts = std::mem::take(&mut output.artifacts);
         Ok(output_to_iteration(
             log,
             output,
@@ -136,7 +143,8 @@ fn run_job(
             benchmark_name.as_ref(),
             bmf_version,
         ))
-    })
+    });
+    (run, artifacts)
 }
 
 /// Runs the Job with what is left of `deadline`, unless the server has
@@ -212,6 +220,45 @@ impl Run {
         JobFinishResult::Completed { exit_code, results }
     }
 
+    /// Uploads the run's artifacts with the token the Job carries, and lists
+    /// each that failed, and why, with the run's output, which a failed upload
+    /// never fails. A run with no output, or a canceled one, uploads nothing.
+    ///
+    /// The uploads stop at the Job's `deadline` and half the server's grace
+    /// period, which leaves the other half for the completion to arrive.
+    fn upload_artifacts(
+        &mut self,
+        log: &Logger,
+        config: &UpConfig,
+        job: &JsonClaimedJob,
+        artifacts: Vec<ArtifactFile>,
+        cancel_flag: &AtomicBool,
+        deadline: JobDeadline,
+    ) {
+        let (Some(claimed), Some(output)) = (&job.artifacts, &mut self.output) else {
+            return;
+        };
+        if artifacts.is_empty() || cancel_flag.load(Ordering::SeqCst) {
+            return;
+        }
+        let failed = super::artifact::upload_artifacts(
+            log,
+            &config.host,
+            job.config.project,
+            claimed,
+            artifacts,
+            cancel_flag,
+            super::artifact::Uploads {
+                retry: super::artifact::Retry::DEFAULT,
+                cut_off: deadline
+                    .extended_by(Duration::from_secs(u64::from(claimed.grace_period)) / 2),
+            },
+        );
+        if !failed.is_empty() {
+            output.failed_artifacts = Some(failed);
+        }
+    }
+
     /// The runner's stop is why the Job failed, whatever ended its run.
     fn stopped(self) -> JobFinishResult {
         JobFinishResult::Failed {
@@ -276,6 +323,7 @@ fn output_to_iteration(
             Some(output.stderr)
         },
         output: file_output,
+        failed_artifacts: None,
     }
 }
 
@@ -443,6 +491,14 @@ fn build_config_from_job(
 
     // Pass all file paths through for multi-file output extraction
     runner_config = runner_config.with_file_paths_opt(config.file_paths.clone());
+    runner_config = runner_config.with_artifact_paths(
+        config
+            .artifact_paths
+            .iter()
+            .flatten()
+            .map(|path| Utf8PathBuf::from(path.as_ref()))
+            .collect(),
+    );
 
     runner_config = runner_config.with_state_dir(state_dir.clone());
     runner_config = runner_config.with_jail_user(*jail_user);
@@ -1260,6 +1316,7 @@ pub(crate) mod tests {
             stdout: Some("ran".to_owned()),
             stderr: None,
             output: None,
+            failed_artifacts: None,
         }
     }
 
@@ -1416,6 +1473,7 @@ pub(crate) mod tests {
                     .collect()
             }),
             duration: Duration::ZERO,
+            artifacts: Vec::new(),
         }
     }
 
@@ -1803,6 +1861,7 @@ pub(crate) mod tests {
             JobDeadline::start(Duration::from_secs(3)),
             &AtomicBool::new(false),
         )
+        .0
         .finish(false);
 
         registry.stop();
@@ -2001,6 +2060,7 @@ pub(crate) mod tests {
             JobDeadline::start(Duration::from_mins(1)),
             &AtomicBool::new(false),
         )
+        .0
     }
 
     /// Runs `job` on the host, with no CPU isolation.
@@ -2013,6 +2073,135 @@ pub(crate) mod tests {
             JobDeadline::start(Duration::from_mins(1)),
             cancel_flag,
         )
+        .0
+    }
+
+    #[test]
+    fn uploads_that_outlast_the_jobs_time_end_at_the_cut_off_and_keep_the_run() {
+        // Kills uploads with no cut-off, whose completion reaches the server past its deadline,
+        // which cancels the Job and loses its results.
+        let registry = TestRegistry::serve(
+            None,
+            b"#!/bin/sh\necho ran\nprintf slow > out.bin\n",
+            Duration::ZERO,
+        );
+        let uploads = super::super::artifact::tests::TestServer::start(
+            super::super::artifact::tests::Faults::slow(Duration::from_secs(30)),
+        );
+        let mut job = registry.job(false);
+        job.config.artifact_paths = Some(vec!["out.bin".parse().unwrap()]);
+        // A grace period of 2 s, so the uploads stop 1 s past the Job's timeout.
+        job.artifacts = Some(super::super::artifact::tests::TestServer::claimed());
+        let up_config = UpConfig {
+            host: uploads.host().clone(),
+            cpu_layout: None,
+            ..test_up_config()
+        };
+        let cancel_flag = AtomicBool::new(false);
+        let deadline = JobDeadline::start(Duration::from_secs(3));
+
+        let (mut run, artifacts) = run_job(
+            &discard(),
+            &job,
+            &build_config_from_job(&up_config, &job).unwrap(),
+            &mut crate::jail::HostPreparation::new(),
+            deadline,
+            &cancel_flag,
+        );
+        run.upload_artifacts(
+            &discard(),
+            &up_config,
+            &job,
+            artifacts,
+            &cancel_flag,
+            deadline,
+        );
+        let outcome = run.finish(false);
+
+        registry.stop();
+        let ended = deadline.started_at().elapsed();
+        assert!(
+            ended < Duration::from_secs(5),
+            "the uploads ended {ended:?} after the Job started, past its 3 s and the 2 s grace"
+        );
+        let JobFinishResult::Completed { results, .. } = outcome else {
+            panic!("a run out of time for its uploads still completes: {outcome:?}");
+        };
+        assert_eq!(results[0].stdout.as_deref(), Some("ran\n"));
+        let failed: Vec<(String, String)> = results[0]
+            .failed_artifacts
+            .iter()
+            .flatten()
+            .map(|failed| (failed.path.to_string(), failed.error.clone()))
+            .collect();
+        assert_eq!(
+            failed,
+            [(
+                "out.bin".to_owned(),
+                "The execution's time ran out before the file was stored".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_job_uploads_each_declared_artifact_after_its_run_and_names_each_that_failed() {
+        // Kills a runner that sends artifacts in the result, uploads none, or fails the run over
+        // an artifact the run never wrote.
+        let registry = TestRegistry::serve(
+            None,
+            b"#!/bin/sh\necho ran\nprintf hello > out.bin\n",
+            Duration::ZERO,
+        );
+        let uploads = super::super::artifact::tests::TestServer::start(
+            super::super::artifact::tests::Faults::default(),
+        );
+        let mut job = registry.job(false);
+        job.config.artifact_paths = Some(vec![
+            "out.bin".parse().unwrap(),
+            "missing.bin".parse().unwrap(),
+        ]);
+        job.artifacts = Some(super::super::artifact::tests::TestServer::claimed());
+        let up_config = UpConfig {
+            host: uploads.host().clone(),
+            cpu_layout: None,
+            ..test_up_config()
+        };
+        let cancel_flag = AtomicBool::new(false);
+
+        let (mut run, artifacts) = run_job(
+            &discard(),
+            &job,
+            &build_config_from_job(&up_config, &job).unwrap(),
+            &mut crate::jail::HostPreparation::new(),
+            JobDeadline::start(Duration::from_mins(1)),
+            &cancel_flag,
+        );
+        run.upload_artifacts(
+            &discard(),
+            &up_config,
+            &job,
+            artifacts,
+            &cancel_flag,
+            JobDeadline::start(Duration::from_mins(1)),
+        );
+        let outcome = run.finish(false);
+
+        registry.stop();
+        assert_eq!(
+            uploads.stored(),
+            [("out.bin".to_owned(), b"hello".to_vec())]
+        );
+        let JobFinishResult::Completed { results, .. } = outcome else {
+            panic!("a failed upload keeps the run: {outcome:?}");
+        };
+        let failed: Vec<String> = results[0]
+            .failed_artifacts
+            .iter()
+            .flatten()
+            .map(|failed| failed.path.to_string())
+            .collect();
+        assert_eq!(failed, ["missing.bin"]);
+        assert_eq!(results[0].stdout.as_deref(), Some("ran\n"));
     }
 
     fn host_config(job: &JsonClaimedJob) -> crate::Config {

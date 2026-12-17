@@ -447,6 +447,7 @@ async fn job_output(storage: &OciStorage, path: &str, project: &bencher_oci_stor
             stdout: Some("live stdout".into()),
             stderr: None,
             output: None,
+            failed_artifacts: None,
         }],
         error: None,
     };

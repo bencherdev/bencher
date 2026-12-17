@@ -74,6 +74,15 @@ pub enum FirecrackerError {
         source: std::io::Error,
     },
 
+    #[error("An artifacts drive with room for a disk of {disk} bytes is too large to make")]
+    ArtifactsDriveTooLarge { disk: u64 },
+
+    #[error("Failed to create the artifacts drive {path}: {source}")]
+    CreateArtifactsDrive {
+        path: camino::Utf8PathBuf,
+        source: std::io::Error,
+    },
+
     #[error("Failed to wait for the VMM to exit: {0}")]
     WaitVmm(#[source] std::io::Error),
 

@@ -1047,10 +1047,12 @@ dependencies = [
  "bencher_json",
  "bencher_noise",
  "bencher_parser",
+ "bencher_schema",
  "bollard",
  "camino",
  "chrono",
  "clap",
+ "diesel",
  "futures-concurrency",
  "futures-util",
  "gethostname",
@@ -8316,11 +8318,16 @@ name = "test_runner"
 version = "0.6.20"
 dependencies = [
  "anyhow",
+ "bencher_api_tests",
+ "bencher_json",
+ "bencher_schema",
  "camino",
  "clap",
+ "diesel",
  "libc",
  "serde_json",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

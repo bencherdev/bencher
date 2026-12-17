@@ -1,3 +1,5 @@
+#[cfg(feature = "plus")]
+mod remote;
 mod scenarios;
 
 use clap::Parser as _;

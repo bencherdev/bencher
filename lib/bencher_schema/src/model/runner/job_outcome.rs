@@ -2,8 +2,8 @@
 //! each execution's stored output, in iteration order, and processes it once, or fails the job.
 
 use bencher_json::{
-    DateTime, JobStatus,
-    runner::{JsonIterationOutput, JsonJobOutput},
+    ArtifactPath, DateTime, JobStatus,
+    runner::{JsonFailedArtifact, JsonIterationOutput, JsonJobOutput},
 };
 use dropshot::HttpError;
 use slog::Logger;
@@ -315,17 +315,23 @@ pub async fn assemble_results(
     Ok(results)
 }
 
-/// A failed job's results, which are never processed: every run of each execution, as its runner
-/// sent it, as a failed job's output always was.
+/// A failed job's results, which are never processed. Each execution before the last holds its
+/// iteration's place, as it does in a completed job's results, so an execution with no run is a
+/// gap. The last execution, as the job's executions run one at a time, keeps every run as its
+/// runner sent it, as a failed job's output always did.
 async fn failed_job_results(
     context: &ApiContext,
     job_executions: &JobExecutions,
 ) -> Result<Vec<JsonIterationOutput>, AssembleError> {
-    Ok(stored_outputs(context, job_executions)
-        .await?
+    let job = &job_executions.job;
+    let mut outputs = stored_outputs(context, job_executions).await?;
+    let last = outputs.pop();
+    let mut results: Vec<_> = outputs
         .into_iter()
-        .flat_map(|(_, output)| output.results)
-        .collect())
+        .flat_map(|(execution, output)| execution_runs(job, execution, execution.status, output))
+        .collect();
+    results.extend(last.into_iter().flat_map(|(_, output)| output.results));
+    Ok(results)
 }
 
 /// Each execution that ran to a result, with its stored output, in iteration order.
@@ -368,10 +374,11 @@ pub fn execution_runs(
     output: JsonJobOutput,
 ) -> Vec<JsonIterationOutput> {
     if status == ExecutionStatus::Failed && job.config.allow_failure.unwrap_or_default() {
+        let declared = job.config.artifact_paths.as_deref().unwrap_or_default();
         if execution.is_whole_job(job) {
-            whole_job_gaps(output)
+            whole_job_gaps(output, declared)
         } else {
-            vec![gap(output)]
+            vec![gap(output, declared)]
         }
     } else {
         output.results
@@ -380,8 +387,24 @@ pub fn execution_runs(
 
 /// The 1 iteration of a run that failed under `allow_failure`: its non-zero exit code and standard
 /// error, or exit code 1 and the error for a run with no result, with no output to process.
-fn gap(output: JsonJobOutput) -> JsonIterationOutput {
+fn gap(output: JsonJobOutput, declared: &[ArtifactPath]) -> JsonIterationOutput {
     let JsonJobOutput { results, error } = output;
+    // The artifacts that failed to upload are named whether or not the run counts, and an
+    // execution with no run stored none of its declared artifacts.
+    let failed_artifacts: Vec<_> = if results.is_empty() {
+        declared
+            .iter()
+            .map(|path| JsonFailedArtifact {
+                path: path.clone(),
+                error: "The execution left no run, so the file was not stored.".to_owned(),
+            })
+            .collect()
+    } else {
+        results
+            .iter()
+            .flat_map(|run| run.failed_artifacts.iter().flatten().cloned())
+            .collect()
+    };
     let failed = results.into_iter().find(|run| run.exit_code != 0);
     let (exit_code, stderr) = match failed {
         Some(run) => (run.exit_code, run.stderr.or(error)),
@@ -392,15 +415,16 @@ fn gap(output: JsonJobOutput) -> JsonIterationOutput {
         stdout: None,
         stderr,
         output: None,
+        failed_artifacts: (!failed_artifacts.is_empty()).then_some(failed_artifacts),
     }
 }
 
 /// The runs of a whole job an older server sent as 1 execution, which failed under
 /// `allow_failure`: each run that exited non-zero is a gap, and a whole job that reported no
 /// result at all is 1 gap.
-fn whole_job_gaps(output: JsonJobOutput) -> Vec<JsonIterationOutput> {
+fn whole_job_gaps(output: JsonJobOutput, declared: &[ArtifactPath]) -> Vec<JsonIterationOutput> {
     if output.results.is_empty() {
-        return vec![gap(output)];
+        return vec![gap(output, declared)];
     }
     output
         .results
@@ -414,6 +438,7 @@ fn whole_job_gaps(output: JsonJobOutput) -> Vec<JsonIterationOutput> {
                     stdout: None,
                     stderr: run.stderr,
                     output: None,
+                    failed_artifacts: run.failed_artifacts,
                 }
             }
         })

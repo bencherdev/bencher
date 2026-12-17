@@ -44,6 +44,7 @@ fn completed(job: JobUuid, stdout: Option<&str>) -> RunnerMessage {
             stdout: stdout.map(ToOwned::to_owned),
             stderr: None,
             output: None,
+            failed_artifacts: None,
         }],
     }
 }
@@ -411,6 +412,7 @@ async fn setup_completed_job(suffix: &str, stdout: Option<&str>) -> (TestServer,
                 stdout: (!stdout.is_empty()).then(|| stdout.to_owned()),
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
             error: None,
         };

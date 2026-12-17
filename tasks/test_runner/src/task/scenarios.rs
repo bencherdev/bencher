@@ -107,6 +107,9 @@ struct Scenario {
     /// A line the image must print in a plain run first, so a run that prints
     /// nothing cannot pass on a runner that boots no guest.
     control_marker: Option<&'static str>,
+    /// Push the image to an API in this process and run it as a remote job
+    /// under `runner up`, whose uploads the harness checks.
+    remote_job: bool,
     validate: fn(&ScenarioOutput) -> Result<()>,
 }
 
@@ -140,6 +143,7 @@ impl Default for Scenario {
             stopped_at: None,
             clean_at_boot: false,
             control_marker: None,
+            remote_job: false,
             // Most scenarios are sandboxed, so the few that are not opt out.
             sandboxed: true,
             attempts: 1,
@@ -223,7 +227,8 @@ impl Scenarios {
         // Build bencher-init + runner CLI once up front
         let runner_bin = ensure_runner_bin()?;
 
-        let mut scenarios = all_scenarios();
+        let mut scenarios = remote_scenarios();
+        scenarios.extend(all_scenarios());
         scenarios.extend(jail_scenarios());
         scenarios.extend(nosandbox_scenarios());
         // Last, as the only scenario that tunes the machine, so nothing it leaves
@@ -752,7 +757,9 @@ fn run_and_validate(
     }
     args.extend(scenario.extra_args);
 
-    let output = if scenario.unusable_state_dir {
+    let output = if scenario.remote_job {
+        run_remote_job(image_path, runner_bin)
+    } else if scenario.unusable_state_dir {
         run_runner_without_unjailed_vmm(image_path, &args, runner_bin)
     } else if scenario.planted_between_jobs {
         run_runner_planted_between_jobs(image_path, &args, state_dir, runner_bin)
@@ -800,6 +807,45 @@ fn run_and_validate(
     .with_context(|| format!("Failed to run scenario {}", scenario.name))?;
 
     (scenario.validate)(&output).with_context(|| format!("Validation failed for {}", scenario.name))
+}
+
+/// The scenarios that run a remote job against an API in this process.
+#[cfg(feature = "plus")]
+fn remote_scenarios() -> Vec<Scenario> {
+    vec![Scenario {
+        name: "remote_artifacts",
+        description: "A remote job's runner uploads each execution's declared artifacts, which the API stores with the execution and its iteration, and names the one the image never wrote",
+        dockerfile: super::remote::DOCKERFILE,
+        remote_job: true,
+        validate: |output| {
+            anyhow::ensure!(
+                output.stdout.contains("REMOTE ARTIFACTS STORED"),
+                "the remote job's checks did not run"
+            );
+            Ok(())
+        },
+        ..Scenario::default()
+    }]
+}
+
+#[cfg(not(feature = "plus"))]
+fn remote_scenarios() -> Vec<Scenario> {
+    Vec::new()
+}
+
+#[cfg(feature = "plus")]
+fn run_remote_job(image_path: &Utf8Path, runner_bin: &Utf8Path) -> Result<ScenarioOutput> {
+    let (stdout, stderr, exit_code) = super::remote::run_remote_job(image_path, runner_bin)?;
+    Ok(ScenarioOutput {
+        stdout,
+        stderr,
+        exit_code,
+    })
+}
+
+#[cfg(not(feature = "plus"))]
+fn run_remote_job(_image_path: &Utf8Path, _runner_bin: &Utf8Path) -> Result<ScenarioOutput> {
+    bail!("A remote job needs the API, which only the `plus` feature builds")
 }
 
 struct ScenarioTeardown {
@@ -5146,7 +5192,7 @@ fn runner_command(image_path: &Utf8Path, args: &[&str], runner_bin: &Utf8Path) -
 /// it only a waiter misses lines, never the output.
 const UNREAD_LINES: usize = 1024;
 
-struct StreamedOutput {
+pub(super) struct StreamedOutput {
     lines: mpsc::Receiver<String>,
     seen: Vec<String>,
     output: DrainedOutput,
@@ -5154,7 +5200,7 @@ struct StreamedOutput {
 
 impl StreamedOutput {
     /// Streams stderr, where the runner logs, and drains stdout.
-    fn start(child: &mut std::process::Child) -> Self {
+    pub(super) fn start(child: &mut std::process::Child) -> Self {
         let (tx, lines) = mpsc::sync_channel(UNREAD_LINES);
         let stderr = child.stderr.take();
         let stderr = std::thread::spawn(move || {
@@ -5228,7 +5274,7 @@ impl StreamedOutput {
     }
 
     /// Wait for both readers, once the child has exited.
-    fn join(self) -> (String, String) {
+    pub(super) fn join(self) -> (String, String) {
         self.output.join()
     }
 }
@@ -5288,7 +5334,7 @@ fn drain_output(child: &mut std::process::Child) -> DrainedOutput {
     }
 }
 
-fn kill_pid(pid: u32, signal: libc::c_int) {
+pub(super) fn kill_pid(pid: u32, signal: libc::c_int) {
     #[expect(
         unsafe_code,
         clippy::cast_possible_wrap,

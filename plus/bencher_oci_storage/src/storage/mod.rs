@@ -2912,6 +2912,7 @@ mod tests {
                 stdout: Some(stdout.into()),
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
             error: None,
         }

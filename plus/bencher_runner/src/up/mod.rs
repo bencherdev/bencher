@@ -12,6 +12,7 @@ use crate::maintenance::RUN_DIR;
 use crate::tuning::{TuningConfig, preflight};
 
 mod api_client;
+mod artifact;
 mod error;
 mod job;
 mod state_machine;

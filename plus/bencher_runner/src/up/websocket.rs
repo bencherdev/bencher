@@ -271,6 +271,7 @@ mod tests {
                 stdout: Some("stdout output".to_owned()),
                 stderr: Some("stderr output".to_owned()),
                 output: Some(output),
+                failed_artifacts: None,
             }],
         };
         let json: serde_json::Value = serde_json::to_value(&msg).unwrap();
@@ -294,6 +295,7 @@ mod tests {
                 stdout: None,
                 stderr: None,
                 output: None,
+                failed_artifacts: None,
             }],
         };
         let json: serde_json::Value = serde_json::to_value(&msg).unwrap();
@@ -314,6 +316,7 @@ mod tests {
                 stdout: Some("partial stdout".to_owned()),
                 stderr: Some("error details".to_owned()),
                 output: None,
+                failed_artifacts: None,
             }],
             error: "OOM killed".to_owned(),
         };

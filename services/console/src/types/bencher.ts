@@ -168,6 +168,8 @@ export interface JsonJobConfig {
 	timeout: Timeout;
 	/** File paths to read from the VM after job completion */
 	file_paths?: string[];
+	/** Output files the runner uploads from the VM after each execution */
+	artifact_paths?: ArtifactPath[];
 	/** Track the build time of the benchmark command */
 	build_time?: boolean;
 	/** Track the file size of the output files instead of parsing their contents */
@@ -251,6 +253,14 @@ export interface JsonJobGitHub {
 	approval_url?: Url;
 }
 
+/** A declared artifact of a run that was not stored. */
+export interface JsonFailedArtifact {
+	/** The path of the file, as the job declared it */
+	path: ArtifactPath;
+	/** Why the file was not stored */
+	error: string;
+}
+
 /** Output from a single benchmark iteration. */
 export interface JsonIterationOutput {
 	/** Exit code from the benchmark command */
@@ -261,6 +271,8 @@ export interface JsonIterationOutput {
 	stderr?: string;
 	/** File path to contents map */
 	output?: Record<string, string> | undefined;
+	/** Each declared artifact of the run that was not stored, and why */
+	failed_artifacts?: JsonFailedArtifact[];
 }
 
 /** Job output stored in blob storage after job completion or failure. */
@@ -926,6 +938,24 @@ export interface JsonClaimJob {
 	poll_timeout?: PollTimeout;
 }
 
+/** What a runner needs to upload an execution's artifacts. */
+export interface JsonClaimedArtifacts {
+	/** The report the artifacts are stored with */
+	report: Uuid;
+	/** The execution's iteration of its job, from 0 */
+	iteration: Iteration;
+	/**
+	 * A token that may upload only the declared artifacts of this execution, to its report, until
+	 * its timeout and the grace period end
+	 */
+	token: Jwt;
+	/**
+	 * The server's grace period past the execution's timeout, in seconds. The runner stops its
+	 * uploads at the timeout and half of the grace period, so its completion arrives in time.
+	 */
+	grace_period: number;
+}
+
 /**
  * A claimed job returned to the runner agent.
  * 
@@ -945,6 +975,11 @@ export interface JsonClaimedJob {
 	timeout: Timeout;
 	/** Job creation timestamp */
 	created: string;
+	/**
+	 * Where the runner uploads the artifacts the config declares, present only when it declares
+	 * any
+	 */
+	artifacts?: JsonClaimedArtifacts;
 }
 
 export interface JsonConsoleAlert {
@@ -2708,6 +2743,8 @@ export interface JsonNewRunJob {
 	timeout?: Timeout;
 	/** File paths to collect from the VM after job completion */
 	file_paths?: string[];
+	/** Output files in the VM to store with the report after each iteration */
+	artifact_paths?: ArtifactPath[];
 	/** Track the build time of the benchmark command */
 	build_time?: boolean;
 	/** Track the file size of the output files instead of parsing their contents */

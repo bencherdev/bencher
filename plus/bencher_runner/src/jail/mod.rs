@@ -63,6 +63,8 @@
 //! | `run_firecracker`: the VMM exits with an error | logged: the guest's record decides the run, since the guest stops itself however it likes |
 //! | `ResultsDrive::read`: the drive holds no record | fails the job at once: the guest stopped without results |
 //! | `ResultsDrive::read`: a field over its cap, or a drive cut short inside its record | fails the job |
+//! | `ArtifactsDrive::create`: the artifacts drive cannot be sized, made, given to the jail user, or opened | fails the job, as the results drive does |
+//! | `ArtifactsDrive::read`: the drive holds no header, or its entries are malformed | keeps the run: each declared artifact is listed as failed, with why |
 //! | `StateDir::create`: the chroot tree cannot be stat'ed | fails the job: the 0700 chmod follows |
 //! | `StateDir::create`: taking a directory of the tree for root (the chown to 0:0) | fails the job; `EPERM` alone is ignored: it refuses exactly a process that never builds a jail, since root is checked by name before any of this runs |
 //! | `StateDir::new`: the root is a symlink proven the operator's own choice (parent root-only-writable, single hop to an absolute canonical target, that target's whole ancestry root-only-writable) | followed: no unprivileged user influenced or can race it, and the populated check still runs on the target |

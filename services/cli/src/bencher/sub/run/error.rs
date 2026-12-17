@@ -145,9 +145,9 @@ pub enum RunError {
 
     #[cfg(feature = "plus")]
     #[error(
-        "Remote artifacts are not supported yet: `--artifact` stores the output files of a local run, and not of a remote job (`--image` or `--job`)."
+        "`--artifact` declares a job's output files when it is submitted with `--image`, so a job attached with `--job` stores those it was submitted with."
     )]
-    RemoteArtifacts,
+    AttachArtifacts,
     #[cfg(feature = "plus")]
     #[error("Invalid `--artifact` path: {0}")]
     ArtifactPath(bencher_json::ValidError),

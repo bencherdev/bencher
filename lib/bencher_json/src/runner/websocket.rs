@@ -555,6 +555,7 @@ mod tests {
                 stdout: Some("hello".into()),
                 stderr: Some("world".into()),
                 output: None,
+                failed_artifacts: None,
             }],
         };
         let json = serde_json::to_string(&msg).unwrap();
@@ -599,6 +600,7 @@ mod tests {
                 stdout: Some("out".into()),
                 stderr: Some("err".into()),
                 output: None,
+                failed_artifacts: None,
             }],
             error: "something broke".into(),
         };
@@ -734,6 +736,7 @@ mod tests {
                 stdout: None,
                 stderr: None,
                 output: Some(output),
+                failed_artifacts: None,
             }],
         };
         let json = serde_json::to_string(&msg).unwrap();

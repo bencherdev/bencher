@@ -63,6 +63,12 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_paths: Option<Vec<Utf8PathBuf>>,
 
+    /// Paths to artifacts the benchmark will produce, which the runner uploads.
+    ///
+    /// In a VM, the init process copies each to the artifacts drive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifact_paths: Vec<Utf8PathBuf>,
+
     /// Whether to enable network access in the VM.
     #[serde(default)]
     pub network: bool,
@@ -249,6 +255,7 @@ impl Config {
             kernel_cmdline: default_kernel_cmdline(),
             timeout_secs: default_timeout_secs(),
             file_paths: None,
+            artifact_paths: Vec::new(),
             network: false,
             entrypoint: None,
             cmd: None,
@@ -348,6 +355,13 @@ impl Config {
     #[must_use]
     pub fn with_file_paths_opt(mut self, file_paths: Option<Vec<Utf8PathBuf>>) -> Self {
         self.file_paths = file_paths;
+        self
+    }
+
+    /// Set the artifact paths (inside the guest VM).
+    #[must_use]
+    pub fn with_artifact_paths(mut self, artifact_paths: Vec<Utf8PathBuf>) -> Self {
+        self.artifact_paths = artifact_paths;
         self
     }
 
@@ -541,6 +555,7 @@ mod tests {
             .with_vcpus(Cpu::try_from(2).unwrap())
             .with_memory(Memory::from_mib(1024).unwrap())
             .with_file_paths(vec![Utf8PathBuf::from("/output.json")])
+            .with_artifact_paths(vec![Utf8PathBuf::from("/out/latency.hlog")])
             .with_registry_scheme(RegistryScheme::Http)
             .with_cpu_layout(CpuLayout {
                 housekeeping: vec![0],
@@ -566,6 +581,7 @@ mod tests {
             kernel_cmdline,
             timeout_secs,
             file_paths,
+            artifact_paths,
             network,
             entrypoint,
             cmd,
@@ -589,6 +605,7 @@ mod tests {
         assert_eq!(vcpus, Cpu::try_from(2).unwrap());
         assert_eq!(memory, Memory::from_mib(1024).unwrap());
         assert_eq!(file_paths.unwrap(), vec![Utf8PathBuf::from("/output.json")]);
+        assert_eq!(artifact_paths, vec![Utf8PathBuf::from("/out/latency.hlog")]);
         assert_eq!(disk, Disk::from_mib(1024).unwrap());
         assert_eq!(kernel_cmdline, default_kernel_cmdline());
         assert_eq!(timeout_secs, default_timeout_secs());

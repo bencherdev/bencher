@@ -11,7 +11,11 @@ use std::{process::Output, time::Duration};
 use bencher_api_tests::{
     ArtifactLimit, ArtifactLimits, TestProject, TestServer, TestServerOptions, TestUser,
 };
-use bencher_json::{JsonArtifact, JsonReport, JsonReports, ReportUuid};
+use bencher_json::{
+    JobUuid, JsonArtifact, JsonReport, JsonReports, ReportUuid,
+    runner::{JsonFailedArtifact, JsonIterationOutput, JsonJobOutput},
+};
+use diesel::RunQueryDsl as _;
 use sha2::Digest as _;
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
@@ -33,7 +37,7 @@ const LIMITS: ArtifactLimits = ArtifactLimits {
         total: 256 * 1024 * 1024,
     },
 };
-const REMOTE_REFUSED: &str = "Remote artifacts are not supported yet";
+const ATTACH_REFUSED: &str = "a job attached with `--job` stores those it was submitted with";
 
 struct Fixture {
     server: TestServer,
@@ -71,6 +75,14 @@ impl Fixture {
     }
 
     async fn run(&self, host: &str, args: &[&str]) -> Output {
+        tokio::time::timeout(WAIT, self.command(host, args).output())
+            .await
+            .expect("The CLI never finished")
+            .expect("The CLI failed to run")
+    }
+
+    /// `bencher run` as the project's user, with its output piped.
+    fn command(&self, host: &str, args: &[&str]) -> Command {
         let slug: &str = self.project.slug.as_ref();
         let mut command = Command::new(BIN);
         command
@@ -94,11 +106,10 @@ impl Fixture {
                 "--adapter",
                 "json",
             ])
-            .args(args);
-        tokio::time::timeout(WAIT, command.output())
-            .await
-            .expect("The CLI never finished")
-            .expect("The CLI failed to run")
+            .args(args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        command
     }
 
     async fn reports(&self) -> Vec<JsonReport> {
@@ -167,6 +178,191 @@ impl Fixture {
             .expect("Request failed");
         assert!(resp.status().is_success(), "{}", resp.status());
         resp.bytes().await.expect("Failed to read").to_vec()
+    }
+
+    /// A spec of the server's, whose UUID a job submits with.
+    fn spec(&self) -> String {
+        let spec = bencher_json::SpecUuid::new().to_string();
+        diesel::sql_query(
+            "INSERT INTO spec (uuid, name, slug, os, architecture, cpu, memory, disk, network, created, modified)
+                VALUES (?, ?, ?, 'linux', 'x86_64', 1, 1073741824, 1073741824, 0, 0, 0)",
+        )
+        .bind::<diesel::sql_types::Text, _>(&spec)
+        .bind::<diesel::sql_types::Text, _>(format!("spec-{spec}"))
+        .bind::<diesel::sql_types::Text, _>(format!("spec-{spec}"))
+        .execute(&mut self.db_writer())
+        .expect("Failed to insert the spec");
+        spec
+    }
+
+    /// A connection that waits for the server's writes, which a test's own write runs beside.
+    fn db_writer(&self) -> bencher_schema::context::DbConnection {
+        let mut conn = self.server.db_conn();
+        diesel::sql_query("PRAGMA busy_timeout = 10000")
+            .execute(&mut conn)
+            .expect("Failed to set the busy timeout");
+        conn
+    }
+
+    /// An image of the project by digest, which a job submits with and the server never pulls.
+    fn image(&self) -> String {
+        format!("localhost/{}@sha256:{}", self.project.slug, "a".repeat(64))
+    }
+
+    /// The project's newest job, once the CLI has submitted it.
+    async fn pending_job(&self) -> bencher_json::JsonJob {
+        let slug: &str = self.project.slug.as_ref();
+        let started = std::time::Instant::now();
+        loop {
+            let jobs: bencher_json::JsonJobs = self
+                .server
+                .client
+                .get(self.server.api_url(&format!("/v0/projects/{slug}/jobs")))
+                .header(
+                    bencher_json::AUTHORIZATION,
+                    bencher_json::bearer_header(&self.user.token),
+                )
+                .send()
+                .await
+                .expect("Request failed")
+                .json()
+                .await
+                .expect("Failed to parse the jobs");
+            if let Some(job) = jobs
+                .0
+                .into_iter()
+                .find(|job| job.status == bencher_json::JobStatus::Pending)
+            {
+                return job;
+            }
+            assert!(started.elapsed() < WAIT, "The CLI never submitted its job");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
+    /// Ends the job as if its 2 iterations had run: the first stored `a.bin`, and the second
+    /// could not, as its runner reported.
+    async fn process(&self, job: &bencher_json::JsonJob) {
+        self.process_with(
+            job,
+            Some(vec![JsonFailedArtifact {
+                path: "a.bin".parse().expect("Path"),
+                error: "over the limit".to_owned(),
+            }]),
+        )
+        .await;
+    }
+
+    /// Ends the job as if its 2 iterations had run: the first stored `a.bin`, and the second's
+    /// runner listed `failed`.
+    async fn process_with(
+        &self,
+        job: &bencher_json::JsonJob,
+        failed: Option<Vec<JsonFailedArtifact>>,
+    ) {
+        self.end_job(job, vec![None, failed]).await;
+    }
+
+    /// Ends the job as if the first iteration stored `a.bin`, with 1 clean run for each list of
+    /// `failed` artifacts its runner sent.
+    async fn end_job(
+        &self,
+        job: &bencher_json::JsonJob,
+        failed: Vec<Option<Vec<JsonFailedArtifact>>>,
+    ) {
+        self.upload(job.report, "a.bin", b"first!").await;
+        let run = |failed: Option<Vec<JsonFailedArtifact>>| JsonIterationOutput {
+            exit_code: 0,
+            stdout: Some("{\"bench\": {\"latency\": {\"value\": 1.0}}}".to_owned()),
+            stderr: None,
+            output: None,
+            failed_artifacts: failed,
+        };
+        let output = JsonJobOutput {
+            results: failed.into_iter().map(run).collect(),
+            error: None,
+        };
+        self.server
+            .context()
+            .oci_storage()
+            .job_output()
+            .put(self.project.uuid, job.uuid, &output)
+            .await
+            .expect("Failed to store the job's output");
+        diesel::sql_query("UPDATE job SET status = 4 WHERE uuid = ?")
+            .bind::<diesel::sql_types::Text, _>(job.uuid.to_string())
+            .execute(&mut self.db_writer())
+            .expect("Failed to end the job");
+    }
+
+    async fn upload(&self, report: ReportUuid, path: &str, data: &[u8]) {
+        let slug: &str = self.project.slug.as_ref();
+        let uploads = self
+            .server
+            .api_url(&format!("/v0/projects/{slug}/reports/{report}/uploads"));
+        let bearer = bencher_json::bearer_header(&self.user.token);
+        let upload: bencher_json::JsonArtifactUpload = self
+            .server
+            .client
+            .post(&uploads)
+            .header(bencher_json::AUTHORIZATION, &bearer)
+            .json(&serde_json::json!({ "iteration": 0, "path": path, "size": data.len() }))
+            .send()
+            .await
+            .expect("Request failed")
+            .json()
+            .await
+            .expect("Failed to parse the upload");
+        let upload = format!("{uploads}/{}", upload.upload);
+        let resp = self
+            .server
+            .client
+            .patch(format!("{upload}?offset=0"))
+            .header(bencher_json::AUTHORIZATION, &bearer)
+            .body(data.to_vec())
+            .send()
+            .await
+            .expect("Request failed");
+        assert!(resp.status().is_success(), "{}", resp.status());
+        let resp = self
+            .server
+            .client
+            .put(&upload)
+            .header(bencher_json::AUTHORIZATION, &bearer)
+            .json(&serde_json::json!({ "digest": digest(data) }))
+            .send()
+            .await
+            .expect("Request failed");
+        assert!(resp.status().is_success(), "{}", resp.status());
+    }
+
+    /// `bencher run --job`, which waits for the job and reports its results.
+    async fn attach(&self, job: JobUuid) -> Output {
+        let slug: &str = self.project.slug.as_ref();
+        let mut command = Command::new(BIN);
+        command
+            .current_dir(self.dir.path())
+            .env_remove("BENCHER_API_KEY")
+            .env_remove("BENCHER_API_TOKEN")
+            .env_remove("BENCHER_PROJECT")
+            .env("HOME", self.dir.path())
+            .args([
+                "run",
+                "--host",
+                &self.server.url,
+                "--key",
+                &self.user.token,
+                "--project",
+                slug,
+                "--job",
+                &job.to_string(),
+                "--job-poll-interval",
+                "1",
+            ]);
+        tokio::time::timeout(WAIT, command.output())
+            .await
+            .expect("The CLI never finished")
+            .expect("The CLI failed to run")
     }
 }
 
@@ -355,34 +551,249 @@ async fn a_failed_upload_fails_the_command_after_the_report_is_stored() {
     assert_eq!(stored, ["kept.bin"]);
 }
 
-// Fails if a remote job takes `--artifact`, or refuses it without saying why.
+// Fails if a job submitted with `--image` refuses `--artifact`, or its JSON leaves out the paths
+// or declares a repeated path more than once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_submitted_job_declares_its_artifacts() {
+    let fixture = fixture("declares").await;
+    let image = fixture.image();
+    let output = fixture
+        .run(
+            &fixture.server.url,
+            &[
+                "--image",
+                &image,
+                "--artifact",
+                "out/latency.hlog",
+                "--artifact",
+                "/tmp/b.bin",
+                "--artifact",
+                "out/latency.hlog",
+                "--dry-run",
+            ],
+        )
+        .await;
+    assert_success(&output);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let json = stdout
+        .split_once('{')
+        .map(|(_, rest)| format!("{{{rest}"))
+        .expect("No report in the output");
+    let report: serde_json::Value = serde_json::from_str(&json).expect("Failed to parse");
+    assert_eq!(
+        report["job"]["artifact_paths"],
+        serde_json::json!(["out/latency.hlog", "/tmp/b.bin"])
+    );
+}
+
+// Fails if a job attached with `--job` takes `--artifact`, which it declared when it was
+// submitted, or refuses it without saying why.
 #[tokio::test]
-async fn a_remote_job_refuses_artifacts() {
+async fn an_attached_job_refuses_artifacts() {
     let dir = tempfile::tempdir().expect("Failed to make a directory");
-    for remote in [
-        ["--image", "alpine:3.18"],
-        ["--job", "8d2b6c4e-5f3a-4b1c-9e7d-0a1b2c3d4e5f"],
-    ] {
-        let mut command = Command::new(BIN);
-        command
-            .current_dir(dir.path())
-            .env("HOME", dir.path())
-            .args([
-                "run",
-                "--host",
-                "http://localhost:1",
-                "--project",
-                "project",
-            ])
-            .args(remote)
-            .args(["--artifact", "a.bin", "--attempts", "1"]);
-        let output = tokio::time::timeout(WAIT, command.output())
+    let mut command = Command::new(BIN);
+    command
+        .current_dir(dir.path())
+        .env("HOME", dir.path())
+        .args([
+            "run",
+            "--host",
+            "http://localhost:1",
+            "--project",
+            "project",
+            "--job",
+            "8d2b6c4e-5f3a-4b1c-9e7d-0a1b2c3d4e5f",
+            "--artifact",
+            "a.bin",
+            "--attempts",
+            "1",
+        ]);
+    let output = tokio::time::timeout(WAIT, command.output())
+        .await
+        .expect("The CLI never finished")
+        .expect("The CLI failed to run");
+    assert_failure(&output);
+    assert!(all(&output).contains(ATTACH_REFUSED), "{}", all(&output));
+}
+
+// Fails if a remote job's failed upload is not named with its iteration and why, does not fail
+// the command, or fails it under `--allow-failure`, or if its stored artifact is not listed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_jobs_failed_upload_fails_the_command_unless_allow_failure() {
+    let fixture = fixture("remote").await;
+    let spec = fixture.spec();
+    let image = fixture.image();
+    for allow_failure in [false, true] {
+        let mut args = vec![
+            "--image",
+            image.as_str(),
+            "--spec",
+            spec.as_str(),
+            "--iter",
+            "2",
+            "--artifact",
+            "a.bin",
+            "--job-poll-interval",
+            "1",
+        ];
+        if allow_failure {
+            args.push("--allow-failure");
+        }
+        let child = fixture
+            .command(&fixture.server.url, &args)
+            .spawn()
+            .expect("The CLI failed to start");
+        let job = fixture.pending_job().await;
+        fixture.process(&job).await;
+        let output = tokio::time::timeout(WAIT, child.wait_with_output())
             .await
             .expect("The CLI never finished")
             .expect("The CLI failed to run");
-        assert_failure(&output);
-        assert!(all(&output).contains(REMOTE_REFUSED), "{}", all(&output));
+
+        let text = all(&output);
+        assert!(
+            text.contains("Failed to store artifact a.bin of iteration 2: over the limit"),
+            "{text}"
+        );
+        assert!(text.contains("a.bin (6 bytes, iteration 1)"), "{text}");
+        if allow_failure {
+            assert_success(&output);
+        } else {
+            assert_failure(&output);
+        }
     }
+}
+
+// Fails if a server that ignores `artifact_paths`, as one older than remote artifacts does, passes
+// in silence: each declared file of each iteration it neither stored nor named must fail the
+// command, unless `--allow-failure`.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_servers_silence_fails_the_command_unless_allow_failure() {
+    let fixture = fixture("older").await;
+    let spec = fixture.spec();
+    let image = fixture.image();
+    for allow_failure in [false, true] {
+        let mut args = vec![
+            "--image",
+            image.as_str(),
+            "--spec",
+            spec.as_str(),
+            "--iter",
+            "2",
+            "--artifact",
+            "a.bin",
+            "--job-poll-interval",
+            "1",
+        ];
+        if allow_failure {
+            args.push("--allow-failure");
+        }
+        let child = fixture
+            .command(&fixture.server.url, &args)
+            .spawn()
+            .expect("The CLI failed to start");
+        let job = fixture.pending_job().await;
+        fixture.process_with(&job, None).await;
+        let output = tokio::time::timeout(WAIT, child.wait_with_output())
+            .await
+            .expect("The CLI never finished")
+            .expect("The CLI failed to run");
+
+        let text = all(&output);
+        assert!(
+            text.contains(
+                "Failed to store artifact a.bin of iteration 2: The server neither stored"
+            ),
+            "{text}"
+        );
+        if allow_failure {
+            assert_success(&output);
+        } else {
+            assert_failure(&output);
+        }
+    }
+}
+
+// Fails if a file the job stored, which its output also lists as failed, as a runner whose finish
+// the completion overtook lists it, fails the command: the stored file wins.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stored_file_wins_over_its_listed_failure() {
+    let fixture = fixture("stored-wins").await;
+    let spec = fixture.spec();
+    let image = fixture.image();
+    let child = fixture
+        .command(
+            &fixture.server.url,
+            &[
+                "--image",
+                &image,
+                "--spec",
+                &spec,
+                "--artifact",
+                "a.bin",
+                "--job-poll-interval",
+                "1",
+            ],
+        )
+        .spawn()
+        .expect("The CLI failed to start");
+    let job = fixture.pending_job().await;
+    fixture
+        .end_job(
+            &job,
+            vec![Some(vec![JsonFailedArtifact {
+                path: "a.bin".parse().expect("Path"),
+                error: "The execution's time ran out before the file was stored".to_owned(),
+            }])],
+        )
+        .await;
+    let output = tokio::time::timeout(WAIT, child.wait_with_output())
+        .await
+        .expect("The CLI never finished")
+        .expect("The CLI failed to run");
+
+    let text = all(&output);
+    assert!(!text.contains("Failed to store artifact"), "{text}");
+    assert!(text.contains("a.bin (6 bytes)"), "{text}");
+    assert_success(&output);
+}
+
+// Fails if a job attached with `--job` passes over a failed upload.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_attached_jobs_failed_upload_fails_the_command() {
+    let fixture = fixture("attached").await;
+    let spec = fixture.spec();
+    let image = fixture.image();
+    let child = fixture
+        .command(
+            &fixture.server.url,
+            &[
+                "--image",
+                &image,
+                "--spec",
+                &spec,
+                "--artifact",
+                "a.bin",
+                "--detach",
+            ],
+        )
+        .spawn()
+        .expect("The CLI failed to start");
+    let job = fixture.pending_job().await;
+    let output = tokio::time::timeout(WAIT, child.wait_with_output())
+        .await
+        .expect("The CLI never finished")
+        .expect("The CLI failed to run");
+    assert_success(&output);
+    fixture.process(&job).await;
+
+    let output = fixture.attach(job.uuid).await;
+    assert_failure(&output);
+    let text = all(&output);
+    assert!(
+        text.contains("Failed to store artifact a.bin of iteration 2: over the limit"),
+        "{text}"
+    );
 }
 
 /// A proxy to the API that drops the connection part way through the first chunk upload.

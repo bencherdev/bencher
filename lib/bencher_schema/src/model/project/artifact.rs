@@ -10,10 +10,12 @@
 //! its bytes go leaks the bytes, which [`sweep_artifacts`] deletes later. No row ever points at
 //! missing bytes.
 
+use std::collections::{HashMap, HashSet};
+
 use bencher_json::{
-    ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize, ArtifactUuid, DateTime, JsonArtifact,
-    JsonArtifactUpload, JsonNewArtifact, PlanLevel, PlanStatus, ProjectUuid, ReportUuid,
-    project::report::Iteration,
+    ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize, ArtifactUuid, DateTime, JobUuid,
+    JsonArtifact, JsonArtifactUpload, JsonNewArtifact, Jwt, PlanLevel, PlanStatus, ProjectUuid,
+    ReportUuid, project::report::Iteration, runner::JsonJobOutput,
 };
 use bencher_oci_storage::{
     ArtifactUpload, Digest, OciStorageError, UploadId, UploadSession, UploadWriteError,
@@ -32,12 +34,12 @@ use crate::{
     error::{
         bad_request_error, conflict_error, forbidden_error, issue_error, not_found_error,
         payload_too_large_error, request_timeout_error, resource_conflict_err,
-        resource_not_found_err,
+        resource_not_found_err, unauthorized_error,
     },
     model::{
         organization::{OrganizationId, QueryOrganization, license::OrganizationLicense, plan},
         project::{ProjectId, QueryProject, report::ReportId},
-        runner::JobExecutionId,
+        runner::{JobExecutionId, JobId, QueryJob, QueryJobExecution},
     },
     schema::{self, artifact as artifact_table},
     write_transaction,
@@ -162,6 +164,206 @@ pub struct Released {
     pub digest: ArtifactDigest,
 }
 
+/// What a runner's token for one execution may upload: the artifacts its job declared, to its
+/// job's report, under its iteration, while it is in flight.
+///
+/// The token names only the execution, so the execution's own row decides the rest, and an
+/// execution that has its result uploads nothing more.
+#[derive(Debug, Clone)]
+pub struct ExecutionUpload {
+    execution_id: JobExecutionId,
+    execution: JobUuid,
+    project_id: ProjectId,
+    report: ReportUuid,
+    iteration: Iteration,
+    paths: Vec<ArtifactPath>,
+}
+
+impl ExecutionUpload {
+    /// The upload that the request's bearer token allows, or `None` for a credential that is no
+    /// runner's token for an execution.
+    pub async fn from_bearer(
+        context: &ApiContext,
+        jwt: Option<&Jwt>,
+    ) -> Result<Option<Self>, HttpError> {
+        let Some(jwt) = jwt else {
+            return Ok(None);
+        };
+        let claims = match context
+            .token_key
+            .validate_runner_artifact(jwt, context.clock.now())
+        {
+            Ok(claims) => claims,
+            Err(bencher_token::TokenError::Expired { .. }) => {
+                return Err(unauthorized_error(
+                    "The runner's token for this execution expired with its timeout and the grace period.",
+                ));
+            },
+            Err(_not_a_runner_token) => return Ok(None),
+        };
+        let execution = claims.sub;
+        let conn = auth_conn!(context);
+        let query_execution = QueryJobExecution::from_uuid(conn, execution)
+            .map_err(resource_not_found_err!(Job, execution))?
+            .ok_or_else(|| {
+                unauthorized_error(format!(
+                    "Execution ({execution}) of the token was not found."
+                ))
+            })?;
+        if !query_execution.status.is_in_flight() {
+            return Err(forbidden_error(format!(
+                "Execution ({execution}) has its result, so it uploads no more artifacts."
+            )));
+        }
+        let query_job = QueryJob::get(conn, query_execution.job_id)?;
+        let report = schema::report::table
+            .filter(schema::report::id.eq(query_execution.report_id))
+            .select(schema::report::uuid)
+            .first(conn)
+            .map_err(resource_not_found_err!(Report, query_execution.report_id))?;
+        Ok(Some(Self {
+            execution_id: query_execution.id,
+            execution,
+            project_id: query_job.project_id,
+            report,
+            iteration: Iteration(u32::try_from(query_execution.iteration).unwrap_or_default()),
+            paths: query_job.config.artifact_paths.unwrap_or_default(),
+        }))
+    }
+
+    pub fn execution_id(&self) -> JobExecutionId {
+        self.execution_id
+    }
+
+    /// Refuses a project but the execution's own.
+    pub fn check_project(&self, query_project: &QueryProject) -> Result<(), HttpError> {
+        if query_project.id == self.project_id {
+            Ok(())
+        } else {
+            Err(forbidden_error(format!(
+                "The token of execution ({}) uploads only to the project of its job.",
+                self.execution
+            )))
+        }
+    }
+
+    /// Refuses a new upload but of a declared file of the execution, to its report.
+    pub fn check_new(
+        &self,
+        report: ReportUuid,
+        new_artifact: &JsonNewArtifact,
+    ) -> Result<(), HttpError> {
+        self.check(report, new_artifact.iteration, &new_artifact.path)
+    }
+
+    /// Refuses an upload, or its row, but of a declared file of the execution, to its report.
+    pub async fn check_upload(
+        &self,
+        context: &ApiContext,
+        query_project: &QueryProject,
+        report: ReportUuid,
+        upload: ArtifactUuid,
+    ) -> Result<(), HttpError> {
+        self.check_report(report)?;
+        let report_id = report_id(auth_conn!(context), query_project, report)?;
+        if let Some(row) = row_of_upload(auth_conn!(context), report_id, upload)? {
+            return self.check(report, row.iteration, &row.path);
+        }
+        let session = report_session(context, query_project, report, upload).await?;
+        let Some(artifact) = session.artifact() else {
+            return Err(upload_not_found(upload));
+        };
+        self.check(report, artifact.iteration, &artifact.path)
+    }
+
+    fn check(
+        &self,
+        report: ReportUuid,
+        iteration: Iteration,
+        path: &ArtifactPath,
+    ) -> Result<(), HttpError> {
+        self.check_report(report)?;
+        let execution = self.execution;
+        if iteration != self.iteration {
+            return Err(forbidden_error(format!(
+                "The token of execution ({execution}) uploads only under its iteration ({}), not {iteration}.",
+                self.iteration
+            )));
+        }
+        if !self.paths.contains(path) {
+            return Err(forbidden_error(format!(
+                "The job of execution ({execution}) did not declare artifact ({path})."
+            )));
+        }
+        Ok(())
+    }
+
+    fn check_report(&self, report: ReportUuid) -> Result<(), HttpError> {
+        if report == self.report {
+            Ok(())
+        } else {
+            Err(forbidden_error(format!(
+                "The token of execution ({}) uploads only to the report of its job ({}).",
+                self.execution, self.report
+            )))
+        }
+    }
+}
+
+/// The paths of the rows that the execution's runner stored.
+pub fn execution_paths(
+    conn: &mut DbConnection,
+    job_execution_id: JobExecutionId,
+) -> QueryResult<Vec<ArtifactPath>> {
+    schema::artifact::table
+        .filter(schema::artifact::job_execution_id.eq(job_execution_id))
+        .select(schema::artifact::path)
+        .load(conn)
+}
+
+/// The job's output without each failure that a runner listed for a file an execution of the job
+/// stored after all, as a finish that the completion overtook stores it: the stored row wins.
+pub fn without_stored_failures(
+    conn: &mut DbConnection,
+    job_id: JobId,
+    mut output: JsonJobOutput,
+) -> QueryResult<JsonJobOutput> {
+    if output
+        .results
+        .iter()
+        .all(|run| run.failed_artifacts.is_none())
+    {
+        return Ok(output);
+    }
+    let mut stored: HashMap<i32, HashSet<ArtifactPath>> = HashMap::new();
+    for (iteration, path) in schema::artifact::table
+        .inner_join(schema::job_execution::table)
+        .filter(schema::job_execution::job_id.eq(job_id))
+        .select((schema::artifact::iteration, schema::artifact::path))
+        .load::<(i32, ArtifactPath)>(conn)?
+    {
+        stored.entry(iteration).or_default().insert(path);
+    }
+    // Result `i` is iteration `i`: each execution holds its iteration's place, and only a failed
+    // job's last execution, which comes after every other, may hold more or fewer than 1 run.
+    for (iteration, run) in output.results.iter_mut().enumerate() {
+        let Some(paths) = i32::try_from(iteration)
+            .ok()
+            .and_then(|iteration| stored.get(&iteration))
+        else {
+            continue;
+        };
+        if let Some(failed) = run.failed_artifacts.take() {
+            let kept: Vec<_> = failed
+                .into_iter()
+                .filter(|failure| !paths.contains(&failure.path))
+                .collect();
+            run.failed_artifacts = (!kept.is_empty()).then_some(kept);
+        }
+    }
+    Ok(output)
+}
+
 /// Starts the upload of a file of the project's report, which the plan's limit per run must
 /// still have room for.
 pub async fn start_upload(
@@ -262,6 +464,8 @@ pub struct Finishing {
     report: ReportUuid,
     report_id: ReportId,
     upload: ArtifactUuid,
+    /// The execution whose runner uploads the file, for a remote job
+    job_execution_id: Option<JobExecutionId>,
     artifact: ArtifactUpload,
     query_organization: QueryOrganization,
     level: PlanLevel,
@@ -273,6 +477,7 @@ pub async fn begin_finish(
     query_project: &QueryProject,
     report: ReportUuid,
     upload: ArtifactUuid,
+    job_execution_id: Option<JobExecutionId>,
 ) -> Result<Finish, HttpError> {
     let report_id = report_id(auth_conn!(context), query_project, report)?;
     if let Some(row) = row_of_upload(auth_conn!(context), report_id, upload)? {
@@ -299,6 +504,7 @@ pub async fn begin_finish(
             report,
             report_id,
             upload,
+            job_execution_id,
             artifact,
             query_organization,
             level,
@@ -333,6 +539,7 @@ pub async fn end_finish(
         report,
         report_id,
         upload,
+        job_execution_id,
         artifact,
         query_organization,
         level,
@@ -351,7 +558,7 @@ pub async fn end_finish(
         let insert = InsertArtifact {
             uuid: upload,
             report_id,
-            job_execution_id: None,
+            job_execution_id,
             iteration: artifact.iteration,
             kind: artifact.path.kind(),
             path: artifact.path,

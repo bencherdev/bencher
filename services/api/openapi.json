@@ -13927,6 +13927,28 @@
           "id"
         ]
       },
+      "JsonFailedArtifact": {
+        "description": "A declared artifact of a run that was not stored.",
+        "type": "object",
+        "properties": {
+          "error": {
+            "description": "Why the file was not stored",
+            "type": "string"
+          },
+          "path": {
+            "description": "The path of the file, as the job declared it",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactPath"
+              }
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "path"
+        ]
+      },
       "JsonFold": {
         "type": "string",
         "enum": [
@@ -14273,6 +14295,14 @@
             "type": "integer",
             "format": "int32"
           },
+          "failed_artifacts": {
+            "nullable": true,
+            "description": "Each declared artifact of the run that was not stored, and why",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonFailedArtifact"
+            }
+          },
           "output": {
             "nullable": true,
             "description": "File path to contents map",
@@ -14437,6 +14467,14 @@
             "nullable": true,
             "description": "Allow benchmark failure without short-circuiting iterations",
             "type": "boolean"
+          },
+          "artifact_paths": {
+            "nullable": true,
+            "description": "Output files the runner uploads from the VM after each execution",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactPath"
+            }
           },
           "average": {
             "nullable": true,
@@ -16064,6 +16102,14 @@
             "nullable": true,
             "description": "Allow benchmark failure without short-circuiting iterations",
             "type": "boolean"
+          },
+          "artifact_paths": {
+            "nullable": true,
+            "description": "Output files in the VM to store with the report after each iteration",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactPath"
+            }
           },
           "backdate": {
             "nullable": true,

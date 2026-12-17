@@ -24,8 +24,9 @@ pub use health::{
     JsonNvmeHealthLog, JsonRunnerHealth, MAX_HEALTH_ITEMS,
 };
 pub use job::{
-    DEFAULT_POLL_TIMEOUT, JobUuid, JsonClaimJob, JsonClaimedJob, JsonIterationOutput, JsonJob,
-    JsonJobConfig, JsonJobOutput, JsonJobs, JsonNewRunJob, MAX_POLL_TIMEOUT, MIN_POLL_TIMEOUT,
+    DEFAULT_POLL_TIMEOUT, JobUuid, JsonClaimJob, JsonClaimedArtifacts, JsonClaimedJob,
+    JsonFailedArtifact, JsonIterationOutput, JsonJob, JsonJobConfig, JsonJobOutput, JsonJobs,
+    JsonNewRunJob, MAX_POLL_TIMEOUT, MIN_POLL_TIMEOUT,
 };
 pub use job_status::JobStatus;
 pub use status::{JsonRunnerStatus, RunnerAvailability};

@@ -9,8 +9,9 @@ use bencher_billing::CustomerId;
 #[cfg(feature = "otel")]
 use bencher_json::runner::PauseReason;
 use bencher_json::{
-    DEFAULT_POLL_TIMEOUT, Iteration, JobStatus, JobUuid, JsonClaimedJob, JsonSpec, MeteredPlanId,
-    Priority, RunnerResourceId, Timeout,
+    ArtifactPath, DEFAULT_POLL_TIMEOUT, Iteration, JobStatus, JobUuid, JsonClaimedArtifacts,
+    JsonClaimedJob, JsonFailedArtifact, JsonSpec, MeteredPlanId, Priority, ReportUuid,
+    RunnerResourceId, Timeout,
     runner::{
         CloseReason, JsonIterationOutput, JsonJobOutput, JsonPaused, MAX_PAUSE_REASONS,
         RunnerMessage, ServerMessage,
@@ -20,16 +21,17 @@ use bencher_oci_storage::OciStorageError;
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, CancellationToken},
-    error::resource_conflict_err,
+    error::{resource_conflict_err, resource_not_found_err},
     model::{
         organization::OrganizationId,
-        project::report::results::ParseRecord,
+        project::{artifact, report::results::ParseRecord},
         runner::{
             ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions, JobId, JobTimeout,
             QueryJob, QueryJobExecution, QueryRunner, QueryRunnerStatus, RunnerId, RunnerReport,
             StatusChange, UpdateJob, UpdateJobExecution, end_job, end_job_failed, end_job_now,
-            execution_runs, finish_failed_job, job_execution::is_in_progress, settle_job,
-            sync_job_status,
+            execution_runs, finish_failed_job,
+            job_execution::{is_in_progress, timeout_limit},
+            settle_job, sync_job_status,
         },
         spec::QuerySpec,
     },
@@ -705,6 +707,7 @@ async fn handle_result(
         RunResult::Failed { results, error } => (results, Some(error), true),
     };
 
+    let results = with_missing_artifacts(context, job, execution_id, results).await?;
     // Stored before the execution has its outcome, so a restart that finds it finds its output.
     let output = JsonJobOutput {
         results,
@@ -752,6 +755,59 @@ async fn handle_result(
         Recorded::Ended => settle_job(log, context, job.id).await?,
     }
     Ok(())
+}
+
+/// The runs of an execution, with its runner's list of failed artifacts made exact: only the paths
+/// its job declared, each once, none that it stored, and each reason capped. Each declared artifact
+/// its runner neither stored nor listed, as a runner older than the server never does, is listed
+/// as failed too, on its last run. An execution with no run names its artifacts in its gap.
+async fn with_missing_artifacts(
+    context: &ApiContext,
+    job: &QueryJob,
+    execution_id: JobExecutionId,
+    mut results: Vec<JsonIterationOutput>,
+) -> Result<Vec<JsonIterationOutput>, ChannelError> {
+    let declared = job.config.artifact_paths.as_deref().unwrap_or_default();
+    let stored = if declared.is_empty() || results.is_empty() {
+        Vec::new()
+    } else {
+        artifact::execution_paths(auth_conn!(context), execution_id)?
+    };
+    let mut listed: Vec<ArtifactPath> = Vec::new();
+    for run in &mut results {
+        let failed: Vec<JsonFailedArtifact> = run
+            .failed_artifacts
+            .take()
+            .into_iter()
+            .flatten()
+            .filter(|failed| declared.contains(&failed.path) && !stored.contains(&failed.path))
+            .filter_map(|mut failed| {
+                if listed.contains(&failed.path) {
+                    return None;
+                }
+                listed.push(failed.path.clone());
+                failed
+                    .error
+                    .truncate(failed.error.floor_char_boundary(MAX_ARTIFACT_ERROR_LEN));
+                Some(failed)
+            })
+            .collect();
+        run.failed_artifacts = (!failed.is_empty()).then_some(failed);
+    }
+    if let Some(run) = results.last_mut() {
+        let missing: Vec<JsonFailedArtifact> = declared
+            .iter()
+            .filter(|path| !stored.contains(path) && !listed.contains(path))
+            .map(|path| JsonFailedArtifact {
+                path: path.clone(),
+                error: "The runner did not upload the file.".to_owned(),
+            })
+            .collect();
+        if !missing.is_empty() {
+            run.failed_artifacts.get_or_insert_default().extend(missing);
+        }
+    }
+    Ok(results)
 }
 
 /// End an execution with `status`, and fail its job with `job_failure`, if any, or else bring the
@@ -874,6 +930,9 @@ diesel::alias!(schema::job as job_ip: JobIp);
 /// Poll interval for long-polling (1 second)
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
+/// The most bytes the server keeps of why a runner failed to store an artifact.
+const MAX_ARTIFACT_ERROR_LEN: usize = 1024;
+
 /// OCI registry token TTL: 10 minutes (enough for image pull, short enough to limit exposure)
 const OCI_RUNNER_TOKEN_TTL: u32 = 600;
 
@@ -961,7 +1020,19 @@ async fn try_claim_job(
                 })
                 .map_err(resource_conflict_err!(Job, job))?;
             let json_spec = QuerySpec::get(conn, job.spec_id).map(QuerySpec::into_json)?;
-            break Some((job, execution, json_spec));
+            // Only a job that declares artifacts sends its report, for the runner's uploads.
+            let report = if declares_artifacts(&job) {
+                Some(
+                    schema::report::table
+                        .filter(schema::report::id.eq(job.report_id))
+                        .select(schema::report::uuid)
+                        .first(conn)
+                        .map_err(resource_not_found_err!(Report, job.report_id))?,
+                )
+            } else {
+                None
+            };
+            break Some((job, execution, json_spec, report));
         }
     };
 
@@ -971,10 +1042,10 @@ async fn try_claim_job(
         }
     }
 
-    let Some((job, execution, json_spec)) = claimed else {
+    let Some((job, execution, json_spec, report)) = claimed else {
         return Ok(Claim::NoJob);
     };
-    let message = build_claimed_job(context, &job, &execution, runner_key, json_spec)?;
+    let message = build_claimed_job(context, &job, &execution, runner_key, json_spec, report)?;
     Ok(Claim::Execution(Box::new(Claimed {
         job,
         execution,
@@ -1164,6 +1235,7 @@ fn build_claimed_job(
     execution: &QueryJobExecution,
     runner_key: &RunnerAuth,
     json_spec: JsonSpec,
+    report: Option<ReportUuid>,
 ) -> Result<JsonClaimedJob, HttpError> {
     #[cfg(feature = "otel")]
     {
@@ -1190,6 +1262,9 @@ fn build_claimed_job(
             HttpError::for_internal_error(format!("Failed to generate OCI runner token: {e}"))
         })?;
 
+    let artifacts = report
+        .map(|report| claimed_artifacts(context, execution, report))
+        .transpose()?;
     let mut config = job.config.clone();
     config.iter = Some(Iteration(1));
     config.timeout = execution.timeout;
@@ -1200,6 +1275,41 @@ fn build_claimed_job(
         oci_token,
         timeout: execution.timeout,
         created: job.created,
+        artifacts,
+    })
+}
+
+fn declares_artifacts(job: &QueryJob) -> bool {
+    job.config
+        .artifact_paths
+        .as_ref()
+        .is_some_and(|paths| !paths.is_empty())
+}
+
+/// What the execution's runner needs to upload its artifacts: a token that lasts as long as the
+/// server takes the execution's result, its timeout and the grace period, since an artifact
+/// uploaded later would belong to an execution whose result is discarded.
+fn claimed_artifacts(
+    context: &ApiContext,
+    execution: &QueryJobExecution,
+    report: ReportUuid,
+) -> Result<JsonClaimedArtifacts, HttpError> {
+    let ttl = u32::try_from(timeout_limit(
+        execution.timeout,
+        context.job_timeout_grace_period,
+    ))
+    .unwrap_or(u32::MAX);
+    let token = context
+        .token_key
+        .new_runner_artifact(context.clock.now(), ttl, execution.uuid)
+        .map_err(|e| {
+            HttpError::for_internal_error(format!("Failed to generate an artifact token: {e}"))
+        })?;
+    Ok(JsonClaimedArtifacts {
+        report,
+        iteration: Iteration(u32::try_from(execution.iteration).unwrap_or_default()),
+        token,
+        grace_period: u32::try_from(context.job_timeout_grace_period.as_secs()).unwrap_or(u32::MAX),
     })
 }
 

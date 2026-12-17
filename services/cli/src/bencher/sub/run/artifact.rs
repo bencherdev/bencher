@@ -125,7 +125,70 @@ impl Artifacts {
     }
 }
 
+/// Each declared artifact a remote job's runner failed to store, and why, from the job's output,
+/// whose results are in iteration order.
+pub fn failed_in(output: Option<&bencher_json::runner::JsonJobOutput>) -> Vec<ArtifactFailure> {
+    output
+        .into_iter()
+        .flat_map(|output| output.results.iter().enumerate())
+        .flat_map(|(iteration, result)| {
+            let iteration = Iteration(u32::try_from(iteration).unwrap_or(u32::MAX));
+            result
+                .failed_artifacts
+                .iter()
+                .flatten()
+                .map(move |failed| ArtifactFailure {
+                    iteration,
+                    path: failed.path.clone(),
+                    reason: failed.error.clone(),
+                })
+        })
+        .collect()
+}
+
 impl Uploaded {
+    /// A remote job's stored and failed artifacts, with each path it `declared` that, for one of
+    /// its `iterations`, is neither stored nor named as failed, as an older server that ignores the
+    /// declaration leaves it. A file that is stored is not failed, whatever its runner listed.
+    /// Every artifact of the report counts as stored, also one a user token uploaded, where the
+    /// server counts only those its job's executions stored.
+    pub fn of_job(
+        declared: &[ArtifactPath],
+        iterations: usize,
+        stored: Vec<JsonArtifact>,
+        mut failed: Vec<ArtifactFailure>,
+    ) -> Self {
+        failed.retain(|failure| {
+            !stored.iter().any(|artifact| {
+                artifact.path == failure.path && artifact.iteration == failure.iteration
+            })
+        });
+        for iteration in (0..iterations).map(|i| Iteration(u32::try_from(i).unwrap_or(u32::MAX))) {
+            for path in declared {
+                let named = |artifact_path: &ArtifactPath, artifact_iteration: Iteration| {
+                    artifact_path == path && artifact_iteration == iteration
+                };
+                let accounted = stored
+                    .iter()
+                    .any(|artifact| named(&artifact.path, artifact.iteration))
+                    || failed
+                        .iter()
+                        .any(|failure| named(&failure.path, failure.iteration));
+                if !accounted {
+                    failed.push(ArtifactFailure {
+                        iteration,
+                        path: path.clone(),
+                        reason: "The server neither stored the file nor named why, as a server \
+                                 older than remote artifacts does"
+                            .to_owned(),
+                    });
+                }
+            }
+        }
+        failed.sort_by_key(|failure| failure.iteration.0);
+        Self { stored, failed }
+    }
+
     /// A line for each stored artifact, with its size and, for a run of more than one
     /// iteration, its iteration counted from 1, as the Console counts it.
     pub fn stored_lines(&self, iter: Iteration) -> Vec<String> {

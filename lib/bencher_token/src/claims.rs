@@ -1,8 +1,8 @@
 use bencher_json::Email;
 #[cfg(feature = "plus")]
 use bencher_json::{
-    GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName, ProjectUuid, RunnerUuid,
-    UserUuid,
+    GitHubInstallationId, GitHubRepositoryId, GitHubRepositoryName, JobUuid, ProjectUuid,
+    RunnerUuid, UserUuid,
 };
 use chrono::Utc;
 use jsonwebtoken::errors::ErrorKind as JsonWebTokenErrorKind;
@@ -96,6 +96,21 @@ pub struct UnsubscribeClaims {
     pub iat: i64,
     pub iss: String,
     pub sub: UserUuid,
+}
+
+/// Claims that let a runner upload the artifacts of one execution it was sent.
+///
+/// The server reads what the token may upload from the execution itself: its job's report, its
+/// iteration, and the paths its job declared.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunnerArtifactClaims {
+    pub aud: String,
+    pub exp: i64,
+    pub iat: i64,
+    pub iss: String,
+    /// The execution
+    pub sub: JobUuid,
 }
 
 /// Raw JWT claims for public (anonymous) OCI tokens (used for encoding/decoding).

@@ -5,6 +5,7 @@
 //! Since jobs are tied to reports, which require projects and other setup,
 //! some tests may be marked as ignored until full integration is available.
 
+mod artifacts;
 mod callbacks;
 #[path = "../common/mod.rs"]
 mod common;
@@ -2998,6 +2999,7 @@ async fn reprocess_stdout_with(
             stdout: Some(stdout.to_owned()),
             stderr: None,
             output: None,
+            failed_artifacts: None,
         }],
         error: None,
     };
@@ -3062,6 +3064,7 @@ async fn reprocess_completed_job_stores_its_warnings_on_its_report() {
             stdout: Some(results.to_string()),
             stderr: None,
             output: None,
+            failed_artifacts: None,
         }],
         error: None,
     };
@@ -3153,6 +3156,7 @@ async fn reprocess_completed_job_keeps_the_listed_measures_and_ignores_the_avera
             stdout: Some(results.to_string()),
             stderr: None,
             output: None,
+            failed_artifacts: None,
         }],
         error: None,
     };
@@ -3241,6 +3245,7 @@ async fn reprocess_completed_job_prefixes_its_benchmark_names() {
             stdout: Some(results.to_string()),
             stderr: None,
             output: None,
+            failed_artifacts: None,
         }],
         error: None,
     };
@@ -3514,6 +3519,7 @@ async fn reprocess_completed_jobs_malformed_output() {
             stdout: Some("this is not valid benchmark output at all!!!".to_owned()),
             stderr: None,
             output: None,
+            failed_artifacts: None,
         }],
         error: None,
     };
