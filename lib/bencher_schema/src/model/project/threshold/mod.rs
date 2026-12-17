@@ -35,7 +35,7 @@ use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
     error::{
-        BencherResource, assert_parentage, assert_siblings, bad_request_error, past_the_ceiling,
+        BencherResource, ErrorCode, api_error, assert_parentage, assert_siblings, past_the_ceiling,
         resource_conflict_error, resource_not_found_err,
     },
     macros::{
@@ -468,9 +468,12 @@ impl QueryThreshold {
         if usize::try_from(active).is_ok_and(|active| active < MAX_ACTIVE_THRESHOLDS) {
             Ok(())
         } else {
-            Err(bad_request_error(format!(
-                "This branch, testbed, and measure already have {MAX_ACTIVE_THRESHOLDS} thresholds with a model or a changepoint model, which is the most they may have. Remove the models from one of them first."
-            )))
+            Err(api_error(
+                ErrorCode::ThresholdLimit,
+                format!(
+                    "This branch, testbed, and measure already have {MAX_ACTIVE_THRESHOLDS} thresholds with a model or a changepoint model, which is the most they may have. Remove the models from one of them first."
+                ),
+            ))
         }
     }
 
@@ -1454,16 +1457,19 @@ pub fn check_report_thresholds_shape(
     if bmf_version == BmfVersion::V0 {
         match &thresholds.models {
             Some(JsonReportThresholdModels::List(_)) => {
-                return Err(bad_request_error(format!(
-                    "The report is read as BMF version {bmf_version}, so `thresholds.models` must be a map of measure to threshold model, but a list was sent."
-                )));
+                return Err(api_error(
+                    ErrorCode::ThresholdModelsVersion,
+                    format!(
+                        "The report is read as BMF version {bmf_version}, so `thresholds.models` must be a map of measure to threshold model, but a list was sent."
+                    ),
+                ));
             },
             Some(JsonReportThresholdModels::Map(models)) => {
                 models
                     .values()
                     .try_for_each(|model| ModelSlot::Model.admit(model.model.test))
                     .map_err(|e| {
-                        bad_request_error(format!(
+                        api_error(ErrorCode::ThresholdModelsVersion, format!(
                             "The report is read as BMF version {bmf_version}, so `thresholds.models` holds only models that check a metric: {e}"
                         ))
                     })?;

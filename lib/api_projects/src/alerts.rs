@@ -7,7 +7,7 @@ use bencher_rbac::project::Permission;
 use bencher_schema::{
     actor_conn, auth_conn,
     context::{ApiContext, DbConnection},
-    error::{forbidden_error, resource_conflict_err, resource_not_found_err, with_auth_hint},
+    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint},
     model::{
         project::{
             QueryProject,
@@ -493,7 +493,10 @@ pub async fn patch_inner(
     json_alert: JsonUpdateAlert,
 ) -> Result<JsonAlert, HttpError> {
     if matches!(api_actor, ApiActor::ProjectKey(_)) && !json_alert.is_status_only() {
-        return Err(forbidden_error("Project keys can only update alert status"));
+        return Err(api_error(
+            ErrorCode::ProjectKeyNotAllowed,
+            "Project keys can only update alert status",
+        ));
     }
     let query_project = QueryProject::is_allowed_actor_auth(
         auth_conn!(context),

@@ -21,7 +21,7 @@ use bencher_rbac::project::Permission;
 use bencher_schema::{
     actor_conn, auth_conn,
     context::{ApiContext, DbConnection},
-    error::{bad_request_error, resource_conflict_err, resource_not_found_err, with_auth_hint},
+    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint},
     model::{
         project::{
             QueryProject,
@@ -156,9 +156,10 @@ fn list(
     } = query_params;
     let per_page = per_page.unwrap_or(DEFAULT_CONSOLE_CHANGEPOINTS_PER_PAGE);
     if per_page > MAX_CONSOLE_CHANGEPOINTS_PER_PAGE {
-        return Err(bad_request_error(format!(
-            "A page holds at most {MAX_CONSOLE_CHANGEPOINTS_PER_PAGE} changepoints"
-        )));
+        return Err(api_error(
+            ErrorCode::InvalidQuery,
+            format!("A page holds at most {MAX_CONSOLE_CHANGEPOINTS_PER_PAGE} changepoints"),
+        ));
     }
     let filter = Filter {
         branch,

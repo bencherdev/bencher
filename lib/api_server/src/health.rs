@@ -1,4 +1,5 @@
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
+use bencher_schema::error::ErrorCode;
 use bencher_schema::{context::ApiContext, error::service_unavailable_error, public_conn};
 use diesel::RunQueryDsl as _;
 use dropshot::{HttpError, RequestContext, endpoint};
@@ -28,6 +29,6 @@ pub async fn server_health_get(
     let context = rqctx.context();
     diesel::sql_query("SELECT 1 FROM sqlite_schema LIMIT 1")
         .execute(public_conn!(context))
-        .map_err(service_unavailable_error)?;
+        .map_err(|e| service_unavailable_error(ErrorCode::ServerUnhealthy, e))?;
     Ok(Get::pub_response_ok(()))
 }

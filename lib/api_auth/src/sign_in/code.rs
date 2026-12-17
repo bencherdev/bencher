@@ -2,7 +2,7 @@ use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk};
 use bencher_json::{DateTime, JsonSignInCode, JsonSignedIn, SignInCode, SignInRefusal, TRIES_LEFT};
 use bencher_schema::{
     context::{ApiContext, DbConnection},
-    error::{forbidden_error, too_many_requests},
+    error::{ErrorCode, api_error},
     model::user::{
         session::cookie::PendingCookie,
         sign_in::{CodeBudget, QueryPendingSignIn},
@@ -15,7 +15,7 @@ use http::{
     header::{RETRY_AFTER, SET_COOKIE},
 };
 
-use super::{Presented, TxError, admit, binding, ended, finish, prove, refused};
+use super::{Presented, TxError, admit, binding, ended, finish, prove};
 
 #[endpoint {
     method = OPTIONS,
@@ -134,7 +134,7 @@ fn wrong_code(context: &ApiContext, tries_left: i32) -> HttpError {
             SignInRefusal::WrongCode,
         ),
     };
-    let mut error = refused(forbidden_error(message), refusal);
+    let mut error = api_error(ErrorCode::SignIn(refusal), message);
     let headers = error.headers_mut();
     headers.insert(TRIES_LEFT, HeaderValue::from(tries_left));
     if tries_left == 0 {
@@ -149,9 +149,9 @@ fn codes_paused(resumes: DateTime, now: DateTime) -> HttpError {
     bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::SignInRefused(
         bencher_otel::SignInRefusalReason::CodesPaused,
     ));
-    let mut error = refused(
-        too_many_requests("Codes for this address are paused. Sign in with the link in the email."),
-        SignInRefusal::CodesPaused,
+    let mut error = api_error(
+        ErrorCode::SignIn(SignInRefusal::CodesPaused),
+        "Codes for this address are paused. Sign in with the link in the email.",
     );
     error.headers_mut().insert(
         RETRY_AFTER,

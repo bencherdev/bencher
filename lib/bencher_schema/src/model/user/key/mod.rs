@@ -7,7 +7,7 @@ use dropshot::HttpError;
 
 use crate::{
     context::DbConnection,
-    error::{BencherResource, assert_parentage, bad_request_error, resource_not_found_err},
+    error::{BencherResource, ErrorCode, api_error, assert_parentage, resource_not_found_err},
     macros::fn_get::{fn_get, fn_get_id, fn_get_uuid},
     schema,
     schema::user_key as user_key_table,
@@ -129,12 +129,16 @@ impl InsertUserKey {
         let max_ttl = u32::MAX;
         let ttl = if let Some(ttl) = ttl {
             if ttl == 0 {
-                return Err(bad_request_error("TTL must be greater than zero"));
+                return Err(api_error(
+                    ErrorCode::KeyTtlInvalid,
+                    "TTL must be greater than zero",
+                ));
             }
             if ttl > max_ttl {
-                return Err(bad_request_error(format!(
-                    "Requested TTL ({ttl}) is greater than max ({max_ttl})"
-                )));
+                return Err(api_error(
+                    ErrorCode::KeyTtlInvalid,
+                    format!("Requested TTL ({ttl}) is greater than max ({max_ttl})"),
+                ));
             }
             ttl
         } else {

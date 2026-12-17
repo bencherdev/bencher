@@ -2,6 +2,7 @@
 
 mod api;
 mod cli;
+mod errors;
 mod harness;
 
 use std::fs;
@@ -24,6 +25,8 @@ enum TaskSub {
     Harnesses,
     /// The API reference's groups, read from the `OpenAPI` spec
     Api,
+    /// The error codes
+    Errors,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -38,6 +41,9 @@ fn main() -> anyhow::Result<()> {
     }
     if write(TaskSub::Api) {
         write_file(api::API_GROUPS_JSON_PATH, &api::api_groups_json(".")?)?;
+    }
+    if write(TaskSub::Errors) {
+        write_file(errors::ERRORS_JSON_PATH, &errors::errors_json()?)?;
     }
     Ok(())
 }

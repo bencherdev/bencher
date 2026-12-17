@@ -3,7 +3,7 @@ use bencher_json::JsonSession;
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{forbidden_error, issue_error},
+    error::{ErrorCode, api_error, issue_error},
     model::user::{
         auth::{AuthSession, AuthUser, BearerToken, dead_session},
         session::{QuerySession, cookie::SessionCookie},
@@ -75,5 +75,5 @@ pub async fn auth_session_delete(
 fn session_of(auth_user: &AuthUser) -> Result<AuthSession, HttpError> {
     auth_user
         .session()
-        .ok_or_else(|| forbidden_error(NOT_A_SESSION))
+        .ok_or_else(|| api_error(ErrorCode::SessionRequired, NOT_A_SESSION))
 }

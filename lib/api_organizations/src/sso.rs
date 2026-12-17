@@ -11,7 +11,7 @@ use bencher_rbac::organization::Permission;
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{payment_required_error, resource_conflict_err},
+    error::{ErrorCode, api_error, resource_conflict_err},
     model::{
         organization::{
             QueryOrganization,
@@ -180,11 +180,14 @@ async fn post_inner(
         QueryOrganization::from_resource_id(auth_conn!(context), &path_params.organization)?;
 
     if !query_organization.is_enterprise(context).await? {
-        return Err(payment_required_error(if context.is_bencher_cloud {
-            "You must have an active Bencher Cloud Enterprise plan for the organization to add SSO"
-        } else {
-            "You must have a valid Bencher Plus Enterprise license for the organization to add SSO"
-        }));
+        return Err(api_error(
+            ErrorCode::EnterprisePlanRequired,
+            if context.is_bencher_cloud {
+                "You must have an active Bencher Cloud Enterprise plan for the organization to add SSO"
+            } else {
+                "You must have a valid Bencher Plus Enterprise license for the organization to add SSO"
+            },
+        ));
     }
 
     let insert_sso = InsertSso::from_json(query_organization.id, json_new_sso);

@@ -19,9 +19,8 @@ use crate::{
     ApiContext, auth_conn,
     context::{DbConnection, Rbac},
     error::{
-        BencherResource, InsertRefusal, ProjectAuthState, assert_parentage, bad_request_error,
-        forbidden_error, issue_error, resource_conflict_err, resource_conflict_error,
-        resource_not_found_err, unauthorized_error,
+        BencherResource, ErrorCode, InsertRefusal, ProjectAuthState, api_error, assert_parentage,
+        issue_error, resource_conflict_err, resource_conflict_error, resource_not_found_err,
     },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_uuid},
@@ -260,9 +259,12 @@ impl QueryProject {
             GetOrInsertOrganization::Unclaimed(query_organization) => (query_organization, false),
             GetOrInsertOrganization::Inserted(query_organization) => (query_organization, true),
             GetOrInsertOrganization::Claimed => {
-                return Err(InsertRefusal::Refused(unauthorized_error(format!(
-                    "This project ({project_slug}) has already been claimed. Provide a valid API token (`--token`) or project key (`--key`) to authenticate."
-                ))));
+                return Err(InsertRefusal::Refused(api_error(
+                    ErrorCode::AuthenticationRequired,
+                    format!(
+                        "This project ({project_slug}) has already been claimed. Provide a valid API token (`--token`) or project key (`--key`) to authenticate."
+                    ),
+                )));
             },
         };
         #[cfg(feature = "plus")]
@@ -454,7 +456,7 @@ impl QueryProject {
                 bencher_rbac::organization::Permission::Create,
                 query_organization,
             )
-            .map_err(forbidden_error)
+            .map_err(|e| api_error(ErrorCode::PermissionDenied, e))
     }
 
     /// Insert the project, and connect the user to it as a `Maintainer`.
@@ -532,8 +534,9 @@ impl QueryProject {
         visibility
             .is_public()
             .then_some(())
-            .ok_or(crate::error::payment_required_error(
-                "Private projects are only available with the an active Bencher Plus plan. Please upgrade your plan at: https://bencher.dev/pricing".to_owned()
+            .ok_or(api_error(
+                ErrorCode::PlanRequired,
+                "Private projects are only available with the an active Bencher Plus plan. Please upgrade your plan at: https://bencher.dev/pricing".to_owned(),
             ))
     }
 
@@ -541,7 +544,10 @@ impl QueryProject {
         if let Some(url) = url
             && !url.is_web()
         {
-            return Err(bad_request_error("A project URL must use http or https"));
+            return Err(api_error(
+                ErrorCode::ProjectUrlInvalid,
+                "A project URL must use http or https",
+            ));
         }
         Ok(())
     }
@@ -578,7 +584,7 @@ impl QueryProject {
             self.try_allowed(rbac, auth_user, Permission::View)
         } else {
             // Private project + anonymous: outer caller wraps to info-hiding 404
-            Err(unauthorized_error(self.uuid))
+            Err(api_error(ErrorCode::AuthenticationRequired, self.uuid))
         }
     }
 
@@ -652,7 +658,7 @@ impl QueryProject {
         permission: Permission,
     ) -> Result<(), HttpError> {
         rbac.is_allowed_project(auth_user, permission, self)
-            .map_err(forbidden_error)
+            .map_err(|e| api_error(ErrorCode::PermissionDenied, e))
     }
 
     #[cfg(feature = "plus")]

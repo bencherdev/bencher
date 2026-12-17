@@ -1,6 +1,9 @@
 use bencher_comment::{BAR_VERSION, Bar, better_from_key};
 use bencher_endpoint::{CorsResponse, Endpoint, Get};
-use bencher_schema::{context::ApiContext, error::bad_request_error};
+use bencher_schema::{
+    context::ApiContext,
+    error::{ErrorCode, api_error},
+};
 use dropshot::{Body, HttpError, Query, RequestContext, endpoint};
 use http::{Response, StatusCode, header};
 use schemars::JsonSchema;
@@ -62,21 +65,38 @@ pub async fn bar_get(
 ) -> Result<Response<Body>, HttpError> {
     let BarQuery { v, c, l, u, d, a } = query_params.into_inner();
     if let Some(v) = v.filter(|v| *v != BAR_VERSION) {
-        return Err(bad_request_error(format!("Unknown bar version: {v}")));
+        return Err(api_error(
+            ErrorCode::InvalidQuery,
+            format!("Unknown bar version: {v}"),
+        ));
     }
     let alert = match a {
         None => false,
         Some(1) => true,
-        Some(a) => return Err(bad_request_error(format!("Unknown bar alert: {a}"))),
+        Some(a) => {
+            return Err(api_error(
+                ErrorCode::InvalidQuery,
+                format!("Unknown bar alert: {a}"),
+            ));
+        },
     };
     let better = d
         .map(|d| {
-            better_from_key(&d)
-                .ok_or_else(|| bad_request_error(format!("Unknown bar direction: {d}")))
+            better_from_key(&d).ok_or_else(|| {
+                api_error(
+                    ErrorCode::InvalidQuery,
+                    format!("Unknown bar direction: {d}"),
+                )
+            })
         })
         .transpose()?;
     let bar = Bar::new(c, l, u, alert)
-        .ok_or_else(|| bad_request_error("The change and its limits must be finite numbers"))?
+        .ok_or_else(|| {
+            api_error(
+                ErrorCode::InvalidQuery,
+                "The change and its limits must be finite numbers",
+            )
+        })?
         .toward(better);
     Response::builder()
         .status(StatusCode::OK)

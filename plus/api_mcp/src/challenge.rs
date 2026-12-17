@@ -1,5 +1,8 @@
 use bencher_endpoint::{CorsResponse, Endpoint, Get};
-use bencher_schema::{context::ApiContext, error::not_found_error};
+use bencher_schema::{
+    context::ApiContext,
+    error::{ErrorCode, api_error},
+};
 use dropshot::{Body, HttpError, RequestContext, endpoint};
 use http::{Response, StatusCode, header};
 
@@ -15,7 +18,7 @@ pub async fn openai_apps_challenge_options(
     rqctx: RequestContext<ApiContext>,
 ) -> Result<CorsResponse, HttpError> {
     if rqctx.context().openai_apps_challenge.is_none() {
-        return Err(not_found_error(NOT_CONFIGURED));
+        return Err(api_error(ErrorCode::ChallengeNotConfigured, NOT_CONFIGURED));
     }
     Ok(Endpoint::cors(&[Get.into()]))
 }
@@ -29,7 +32,7 @@ pub async fn openai_apps_challenge_get(
     rqctx: RequestContext<ApiContext>,
 ) -> Result<Response<Body>, HttpError> {
     let Some(challenge) = &rqctx.context().openai_apps_challenge else {
-        return Err(not_found_error(NOT_CONFIGURED));
+        return Err(api_error(ErrorCode::ChallengeNotConfigured, NOT_CONFIGURED));
     };
     Response::builder()
         .status(StatusCode::OK)

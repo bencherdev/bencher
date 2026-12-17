@@ -17,7 +17,7 @@ use bencher_rbac::project::Permission;
 use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
-    error::{gone_error, not_found_error, range_not_satisfiable_error, unauthorized_error},
+    error::{BencherResource, ErrorCode, api_error, internal_error},
     model::{
         project::{
             QueryProject,
@@ -200,10 +200,13 @@ pub async fn proj_artifact_upload_patch(
     let offset = query_params.into_inner().offset;
     let session = report_session(context, &query_project, report, upload).await?;
     if session.offset() != offset {
-        return Err(range_not_satisfiable_error(format!(
-            "The chunk starts at byte {offset}, but upload ({upload}) holds {} bytes. Send the chunk that starts there.",
-            session.offset()
-        )));
+        return Err(api_error(
+            ErrorCode::UploadOffsetMismatch,
+            format!(
+                "The chunk starts at byte {offset}, but upload ({upload}) holds {} bytes. Send the chunk that starts there.",
+                session.offset()
+            ),
+        ));
     }
     let appended = context
         .oci_storage
@@ -211,10 +214,13 @@ pub async fn proj_artifact_upload_patch(
         .await
         .map_err(artifact_write_error)?;
     if !appended.committed {
-        return Err(range_not_satisfiable_error(format!(
-            "Another request appended to upload ({upload}) first, which now holds {} bytes. Send the chunk that starts there.",
-            appended.offset
-        )));
+        return Err(api_error(
+            ErrorCode::UploadOffsetMismatch,
+            format!(
+                "Another request appended to upload ({upload}) first, which now holds {} bytes. Send the chunk that starts there.",
+                appended.offset
+            ),
+        ));
     }
     Ok(Patch::auth_response_ok(JsonArtifactUpload {
         upload,
@@ -302,7 +308,7 @@ async fn finish_upload(
     let storage_digest = digest
         .as_ref()
         .parse()
-        .map_err(bencher_schema::error::bad_request_error)?;
+        .map_err(|e| api_error(ErrorCode::UploadInvalid, e))?;
     context
         .oci_storage
         .complete_upload_body(
@@ -394,7 +400,8 @@ pub async fn proj_artifact_get(
     let api_actor =
         ApiActor::from_token(&rqctx.log, context, rqctx.request.headers(), bearer_token).await?;
     if !api_actor.is_auth() {
-        return Err(unauthorized_error(
+        return Err(api_error(
+            ErrorCode::AuthenticationRequired,
             "Sign in or send an API token to download an artifact.",
         ));
     }
@@ -412,26 +419,29 @@ pub async fn proj_artifact_get(
         path_params.artifact,
     )?;
     if let Some(evicted) = row.evicted {
-        return Err(gone_error(format!(
-            "Artifact ({}) was evicted at {evicted} to keep its organization under its plan's limit, and its bytes are gone.",
-            row.uuid
-        )));
+        return Err(api_error(
+            ErrorCode::ArtifactEvicted,
+            format!(
+                "Artifact ({}) was evicted at {evicted} to keep its organization under its plan's limit, and its bytes are gone.",
+                row.uuid
+            ),
+        ));
     }
     let digest = row
         .digest
         .as_ref()
         .parse()
-        .map_err(bencher_schema::error::bad_request_error)?;
+        .map_err(|e| api_error(ErrorCode::UploadInvalid, e))?;
     let (body, size) = context
         .oci_storage
         .get_artifact_stream(&query_project.uuid, &digest)
         .await
         .map_err(|error| {
             if let bencher_oci_storage::OciStorageError::BlobNotFound(_) = error {
-                not_found_error(format!(
-                    "The bytes of artifact ({}) were not found.",
-                    row.uuid
-                ))
+                api_error(
+                    ErrorCode::NotFound(BencherResource::Artifact),
+                    format!("The bytes of artifact ({}) were not found.", row.uuid),
+                )
             } else {
                 artifact_storage_error(error)
             }
@@ -444,7 +454,7 @@ pub async fn proj_artifact_get(
         .header(http::header::CONTENT_DISPOSITION, disposition)
         .header(http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .body(Body::wrap(body))
-        .map_err(|e| HttpError::for_internal_error(format!("Failed to build the response: {e}")))
+        .map_err(|e| internal_error(format!("Failed to build the response: {e}")))
 }
 
 /// An attachment named `file_name`: in ASCII, with `_` in place of any other letter and of a quote

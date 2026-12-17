@@ -11,7 +11,7 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        forbidden_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
+        ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
         with_token_hint,
     },
     model::{
@@ -154,9 +154,12 @@ async fn patch_inner(
     {
         let mut auth_user = auth_user.clone();
         auth_user.sanitize();
-        return Err(forbidden_error(format!(
-            "Only admins can update the `bmf_version` field for a project to {bmf_version}. User is not an admin: {auth_user:?}",
-        )));
+        return Err(api_error(
+            ErrorCode::NotAServerAdmin,
+            format!(
+                "Only admins can update the `bmf_version` field for a project to {bmf_version}. User is not an admin: {auth_user:?}",
+            ),
+        ));
     }
 
     QueryProject::is_web_url(json_project.url())?;
@@ -251,7 +254,10 @@ async fn delete_inner(
     if query_params.hard.unwrap_or_default() {
         // Hard delete requires server admin
         if !auth_user.is_admin(&context.rbac) {
-            return Err(forbidden_error("Hard delete requires server admin"));
+            return Err(api_error(
+                ErrorCode::NotAServerAdmin,
+                "Hard delete requires server admin",
+            ));
         }
         // Server admin check above is stricter than per-resource RBAC.
         // Unfiltered lookup is needed to find soft-deleted entities.

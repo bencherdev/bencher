@@ -11,7 +11,7 @@ use bencher_schema::model::{
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{bad_request_error, unauthorized_error, with_auth_hint},
+    error::{ErrorCode, api_error, with_auth_hint},
     model::{
         project::{
             QueryProject,
@@ -163,10 +163,13 @@ async fn post_inner(
             PublicUser::Public(remote_ip) => {
                 slog::info!(log, "Public user attempted to create a run for a claimed project"; "project" => ?query_project.uuid, "remote_ip" => ?remote_ip);
 
-                return Err(unauthorized_error(format!(
-                    "This project ({slug}) has already been claimed. Provide a valid API token (`--token`) or project key (`--key`) to authenticate.",
-                    slug = query_project.slug
-                )));
+                return Err(api_error(
+                    ErrorCode::AuthenticationRequired,
+                    format!(
+                        "This project ({slug}) has already been claimed. Provide a valid API token (`--token`) or project key (`--key`) to authenticate.",
+                        slug = query_project.slug
+                    ),
+                ));
             },
             PublicUser::Auth(auth_user) => {
                 let auth_user = auth_user.reload(public_conn!(context, public_user))?;
@@ -355,7 +358,7 @@ fn project_name(json_run: &JsonNewRun) -> Result<ResourceName, HttpError> {
         .as_ref()
         .and_then(RunContext::name)
         .ok_or_else(|| {
-            bad_request_error(
+            api_error(ErrorCode::RunProjectMissing,
             "The `project` field was not specified nor was a run `context` provided for the name",
         )
         })
@@ -368,7 +371,7 @@ fn project_slug(json_run: &JsonNewRun) -> Result<ProjectSlug, HttpError> {
         .and_then(RunContext::slug)
         .map(Into::into)
         .ok_or_else(|| {
-            bad_request_error(
+            api_error(ErrorCode::RunProjectMissing,
             "The `project` field was not specified nor was a run `context` provided for the slug",
         )
         })

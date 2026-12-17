@@ -16,7 +16,7 @@ use bencher_rbac::project::Permission;
 use bencher_schema::{
     actor_conn,
     context::{ApiContext, DbConnection},
-    error::{bad_request_error, resource_not_found_err, with_auth_hint},
+    error::{ErrorCode, api_error, resource_not_found_err, with_auth_hint},
     macros::sql::lower,
     model::{
         project::{
@@ -699,7 +699,8 @@ impl Request {
             .unwrap_or(DEFAULT_CONSOLE_DIMENSIONS_PER_PAGE);
         let offset = match (query_params.page, query_params.offset) {
             (Some(_), Some(_)) => {
-                return Err(bad_request_error(
+                return Err(api_error(
+                    ErrorCode::InvalidQuery,
                     "Ask for either a page or an offset, not both",
                 ));
             },

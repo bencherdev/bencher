@@ -149,7 +149,8 @@ async fn a_run_that_could_never_post_is_refused_at_submit() {
     let (user, project) = seed(&server).await;
     let before = created(&server);
     let (status, body) = submit(&server, &user, &project, &github(Some(NUMBER))).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(body.contains("github_not_configured"), "{body}");
     assert_eq!(created(&server), before, "no app");
 
     let setup = Setup::new(Fake::default()).await;

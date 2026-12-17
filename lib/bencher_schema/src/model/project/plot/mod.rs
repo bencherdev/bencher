@@ -24,7 +24,7 @@ use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
     error::{
-        BencherResource, assert_parentage, bad_request_error, resource_conflict_err,
+        BencherResource, ErrorCode, api_error, assert_parentage, resource_conflict_err,
         resource_conflict_error, resource_not_found_err,
     },
     macros::sql::last_insert_rowid,
@@ -61,17 +61,20 @@ macro_rules! resolve_component_ids {
     ) => {{
         let uuids = $uuids;
         if uuids.is_empty() {
-            return Err(bad_request_error(concat!(
-                "A plot must have at least one ",
-                $name
-            )));
+            return Err(api_error(
+                ErrorCode::PlotInvalid,
+                concat!("A plot must have at least one ", $name),
+            ));
         }
         if uuids.len() > MAX_DIMENSION_ENTRIES {
-            return Err(bad_request_error(format!(
-                "A plot may have at most {MAX_DIMENSION_ENTRIES} {field}, found {count}",
-                field = $field,
-                count = uuids.len()
-            )));
+            return Err(api_error(
+                ErrorCode::PlotInvalid,
+                format!(
+                    "A plot may have at most {MAX_DIMENSION_ENTRIES} {field}, found {count}",
+                    field = $field,
+                    count = uuids.len()
+                ),
+            ));
         }
         let mut ids = Vec::with_capacity(uuids.len());
         for uuid in &uuids {
@@ -628,9 +631,12 @@ impl InsertPlot {
             .get_result::<i64>(conn)
             .map_err(resource_not_found_err!(Plot, query_project))?;
         if plots >= i64::from(MAX_PLOTS) {
-            return Err(bad_request_error(format!(
-                "A project may have at most {MAX_PLOTS} plots: delete one before creating another"
-            )));
+            return Err(api_error(
+                ErrorCode::PlotLimit,
+                format!(
+                    "A project may have at most {MAX_PLOTS} plots: delete one before creating another"
+                ),
+            ));
         }
         Ok(())
     }

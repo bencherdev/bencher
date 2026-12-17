@@ -32,7 +32,7 @@ use crate::model::{
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{bad_request_error, is_not_found, issue_error, past_the_ceiling},
+    error::{ErrorCode, api_error, is_not_found, issue_error, past_the_ceiling},
     model::project::{
         ProjectId,
         benchmark::{BenchmarkId, QueryBenchmark},
@@ -726,11 +726,11 @@ pub fn parse_payloads(
         AdapterError::V1Only(adapter) => report_version.v1_only(adapter),
         // The refusal names the adapter that reads these results, or the adapter is right and
         // the harness reports the run failed, so no adapter hint.
-        AdapterError::JmhLookalike(_) | AdapterError::FailedRun { .. } => bad_request_error(
+        AdapterError::JmhLookalike(_) | AdapterError::FailedRun { .. } => api_error(ErrorCode::AdapterFailed,
             format!("Failed to convert results with adapter ({adapter} | {settings:?}): {e}"),
         ),
         AdapterError::Valid(_) | AdapterError::BenchmarkUnits(_) | AdapterError::Convert(_) => {
-            bad_request_error(format!(
+            api_error(ErrorCode::AdapterFailed, format!(
                 "Failed to convert results with adapter ({adapter} | {settings:?}): {e}\n\nAre you sure {adapter} is the right adapter?\nRead more about adapters here: https://bencher.dev/docs/explanation/adapters/"
             ))
         },
@@ -843,22 +843,25 @@ impl ReportBmfVersion {
     /// takes.
     fn refusal(self, parsed: BmfVersion) -> HttpError {
         let Self { version, source } = self;
-        bad_request_error(match source {
-            BmfVersionSource::Declared => format!(
-                "Results parsed as BMF version {parsed}, but the report declared `bmf_version` {version}. Send BMF version {version} results, or declare `bmf_version` {parsed}. {} {}",
-                move_sentence(parsed),
-                cli_sentence(parsed)
-            ),
-            BmfVersionSource::Project => format!(
-                "Results parsed as BMF version {parsed}, but the report declared no `bmf_version`, so it was read at its project's BMF version, {version}. Send BMF version {version} results, or declare `bmf_version` {parsed} through the API. {} {}",
-                move_sentence(parsed),
-                cli_sentence(parsed)
-            ),
-            BmfVersionSource::Job => format!(
-                "Results parsed as BMF version {parsed}, but the remote job was accepted at BMF version {version}. Send BMF version {version} results, or run the job again at BMF version {parsed}: declare `bmf_version` {parsed} through the API, or, for a run that declares none, have {} move the project to BMF version {parsed} with `bencher project update --bmf-version {parsed}`.",
-                mover(parsed)
-            ),
-        })
+        api_error(
+            ErrorCode::BmfVersionMismatch,
+            match source {
+                BmfVersionSource::Declared => format!(
+                    "Results parsed as BMF version {parsed}, but the report declared `bmf_version` {version}. Send BMF version {version} results, or declare `bmf_version` {parsed}. {} {}",
+                    move_sentence(parsed),
+                    cli_sentence(parsed)
+                ),
+                BmfVersionSource::Project => format!(
+                    "Results parsed as BMF version {parsed}, but the report declared no `bmf_version`, so it was read at its project's BMF version, {version}. Send BMF version {version} results, or declare `bmf_version` {parsed} through the API. {} {}",
+                    move_sentence(parsed),
+                    cli_sentence(parsed)
+                ),
+                BmfVersionSource::Job => format!(
+                    "Results parsed as BMF version {parsed}, but the remote job was accepted at BMF version {version}. Send BMF version {version} results, or run the job again at BMF version {parsed}: declare `bmf_version` {parsed} through the API, or, for a run that declares none, have {} move the project to BMF version {parsed} with `bencher project update --bmf-version {parsed}`.",
+                    mover(parsed)
+                ),
+            },
+        )
     }
 
     /// The 400 for an adapter that reads results at version 1 only, on a report read at
@@ -866,19 +869,22 @@ impl ReportBmfVersion {
     fn v1_only(self, adapter: Adapter) -> HttpError {
         let Self { version, source } = self;
         let to = BmfVersion::V1;
-        bad_request_error(match source {
-            BmfVersionSource::Declared => format!(
-                "`{adapter}` reads results at BMF version {to} only, but the report declared `bmf_version` {version}. Declare `bmf_version` {to} to read them. {}",
-                move_sentence(to)
-            ),
-            BmfVersionSource::Project => format!(
-                "`{adapter}` reads results at BMF version {to} only, and this project is at BMF version {version}. A user who can edit the project can move it to BMF version {to} with `bencher project update --bmf-version {to}`."
-            ),
-            BmfVersionSource::Job => format!(
-                "`{adapter}` reads results at BMF version {to} only, and the remote job was accepted at BMF version {version}. Run the job again at BMF version {to}: declare `bmf_version` {to} through the API, or, for a run that declares none, have {} move the project to BMF version {to} with `bencher project update --bmf-version {to}`.",
-                mover(to)
-            ),
-        })
+        api_error(
+            ErrorCode::BmfVersionMismatch,
+            match source {
+                BmfVersionSource::Declared => format!(
+                    "`{adapter}` reads results at BMF version {to} only, but the report declared `bmf_version` {version}. Declare `bmf_version` {to} to read them. {}",
+                    move_sentence(to)
+                ),
+                BmfVersionSource::Project => format!(
+                    "`{adapter}` reads results at BMF version {to} only, and this project is at BMF version {version}. A user who can edit the project can move it to BMF version {to} with `bencher project update --bmf-version {to}`."
+                ),
+                BmfVersionSource::Job => format!(
+                    "`{adapter}` reads results at BMF version {to} only, and the remote job was accepted at BMF version {version}. Run the job again at BMF version {to}: declare `bmf_version` {to} through the API, or, for a run that declares none, have {} move the project to BMF version {to} with `bencher project update --bmf-version {to}`.",
+                    mover(to)
+                ),
+            },
+        )
     }
 }
 

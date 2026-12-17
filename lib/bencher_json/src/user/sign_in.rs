@@ -148,7 +148,7 @@ pub struct JsonProved {
 /// Why a sign-in endpoint, or an action that needs a fresh sign-in, refused a request, as the
 /// `error_code` of its error.
 #[typeshare::typeshare]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SignInRefusal {
     /// The request came from somewhere other than the console's own origin.
@@ -199,6 +199,97 @@ pub enum SignInRefusal {
     /// The alert digest's unsubscribe link is not valid: its token is not one, has expired, or
     /// names a user who no longer exists.
     InvalidUnsubscribe,
+}
+
+impl SignInRefusal {
+    /// Every refusal.
+    pub const ALL: &[Self] = &[
+        Self::CrossOrigin,
+        Self::TooManyAttempts,
+        Self::TurnstileFailed,
+        Self::InvalidInvite,
+        Self::InviteForAnotherEmail,
+        Self::UnknownOrganization,
+        Self::EmailFailed,
+        Self::SignInEnded,
+        Self::WrongCode,
+        Self::NoTriesLeft,
+        Self::CodesPaused,
+        Self::ResendWaiting,
+        Self::Locked,
+        Self::ProviderRefused,
+        Self::FreshSignIn,
+        Self::AskedElsewhere,
+        Self::EmailChangeExpired,
+        Self::EmailChangeUsed,
+        Self::EmailChangeElsewhere,
+        Self::InvalidUnsubscribe,
+    ];
+
+    /// The HTTP status of the refusal.
+    pub fn status(self) -> u16 {
+        match self {
+            Self::InvalidInvite
+            | Self::InviteForAnotherEmail
+            | Self::EmailChangeExpired
+            | Self::EmailChangeUsed
+            | Self::InvalidUnsubscribe => 400,
+            Self::SignInEnded | Self::ProviderRefused => 401,
+            Self::CrossOrigin
+            | Self::TurnstileFailed
+            | Self::WrongCode
+            | Self::NoTriesLeft
+            | Self::Locked
+            | Self::FreshSignIn
+            | Self::AskedElsewhere
+            | Self::EmailChangeElsewhere => 403,
+            Self::UnknownOrganization => 404,
+            Self::TooManyAttempts | Self::CodesPaused | Self::ResendWaiting => 429,
+            Self::EmailFailed => 503,
+        }
+    }
+
+    /// Why the refusal happens.
+    pub fn cause(self) -> &'static str {
+        match self {
+            Self::CrossOrigin => {
+                "The request came from somewhere other than the console's own origin."
+            },
+            Self::TooManyAttempts => "The address made too many sign-in attempts.",
+            Self::TurnstileFailed => "The bot check refused the request.",
+            Self::InvalidInvite => "The invitation is not valid.",
+            Self::InviteForAnotherEmail => "The invitation is for another email address.",
+            Self::UnknownOrganization => {
+                "The organization that the invitation or claim names does not exist."
+            },
+            Self::EmailFailed => "The email could not be sent.",
+            Self::SignInEnded => "The pending sign-in has expired, ended, or never was.",
+            Self::WrongCode => "The sign-in code is wrong. Tries are left.",
+            Self::NoTriesLeft => {
+                "The sign-in code is wrong, and it used the last try, which ended the sign-in."
+            },
+            Self::CodesPaused => {
+                "Too many wrong codes for the address, so its codes are paused. Its link still works."
+            },
+            Self::ResendWaiting => "Resend is not open yet.",
+            Self::Locked => "The account is locked.",
+            Self::ProviderRefused => "The sign-in with GitHub or Google failed.",
+            Self::FreshSignIn => {
+                "The action needs a session that signed in within the last 10 minutes."
+            },
+            Self::AskedElsewhere => {
+                "The fresh sign-in's link was opened in a browser other than the one that asked."
+            },
+            Self::EmailChangeExpired => {
+                "The email change has expired, was replaced by a newer one, or never was."
+            },
+            Self::EmailChangeUsed => "The email change was already confirmed.",
+            Self::EmailChangeElsewhere => {
+                "The email change was confirmed from a session other than the one that asked."
+            },
+            Self::InvalidUnsubscribe => "The unsubscribe link is not valid.",
+        }
+    }
 }
 
 impl AsRef<str> for SignInRefusal {
