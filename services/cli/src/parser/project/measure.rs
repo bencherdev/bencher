@@ -1,7 +1,9 @@
-use bencher_json::{MeasureResourceId, MeasureSlug, ProjectResourceId, ResourceName};
+use bencher_json::{
+    MeasureBetter, MeasureResourceId, MeasureSlug, ProjectResourceId, ResourceName,
+};
 use clap::{Parser, Subcommand, ValueEnum};
 
-use crate::parser::{CliArchived, CliBackend, CliPagination};
+use crate::parser::{CliArchived, CliBackend, CliPagination, ElidedOption};
 
 #[derive(Subcommand, Debug)]
 pub enum CliMeasure {
@@ -70,6 +72,10 @@ pub struct CliMeasureCreate {
     #[clap(long)]
     pub units: ResourceName,
 
+    /// Which direction is better: `lower` or `higher`
+    #[clap(long)]
+    pub better: Option<MeasureBetter>,
+
     #[clap(flatten)]
     pub backend: CliBackend,
 }
@@ -105,6 +111,11 @@ pub struct CliMeasureUpdate {
     /// Units of measure
     #[clap(long)]
     pub units: Option<ResourceName>,
+
+    /// Which direction is better: `lower` or `higher`
+    /// To make the direction unknown, use an underscore (`_`).
+    #[clap(long)]
+    pub better: Option<ElidedOption<MeasureBetter>>,
 
     #[clap(flatten)]
     pub archived: CliArchived,

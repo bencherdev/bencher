@@ -426,6 +426,7 @@ const Inspect = (props: {
 							slug={slug()}
 							measure={detail().data as JsonMeasure | undefined}
 							thresholds={thresholds}
+							edit={props.edit}
 						/>
 					</Match>
 					<Match when={props.dimension === "benchmarks"}>

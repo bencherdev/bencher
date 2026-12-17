@@ -1,3 +1,4 @@
+import type { MeasureBetter } from "../../types/bencher";
 import { sameX } from "./columns";
 import {
 	changeOf,
@@ -126,7 +127,7 @@ export const readout = (
 			focused: lineIndex === focus,
 		};
 		if (row.focused) {
-			row.delta = deltaAt(line, point);
+			row.delta = deltaAt(line, point, data.measures[line.measure]?.better);
 			const limit = limitAt(line, point, units);
 			if (limit) {
 				row.limit = limit;
@@ -209,13 +210,17 @@ const guardAt = (line: PlotLine, point: number): Guard | undefined => {
 	return upper ? "upper" : lower ? "lower" : undefined;
 };
 
-const deltaAt = (line: PlotLine, point: number): Delta | null => {
+const deltaAt = (
+	line: PlotLine,
+	point: number,
+	better: MeasureBetter | undefined,
+): Delta | null => {
 	const value = valueAt(line, point);
 	const baseline = line.baseline?.[point];
 	const guard = guardAt(line, point);
 	return value == null || baseline == null || !guard
 		? null
-		: changeOf(value, baseline, guard);
+		: changeOf(value, baseline, guard, better);
 };
 
 const limitAt = (

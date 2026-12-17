@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { BoundaryLimit, ModelTest } from "../../types/bencher";
+import {
+	BoundaryLimit,
+	type MeasureBetter,
+	ModelTest,
+} from "../../types/bencher";
 import { alertFacts } from "./detail";
 import { exploreLine } from "./explore";
 import { THRESHOLD, alertDetail, uuid } from "./testing";
@@ -31,6 +35,22 @@ describe("alertFacts", () => {
 		expect(alertFacts(detail)).toMatchObject({
 			metric: "p99",
 			name: "blake3 input=64KiB simd=avx2 threads=1 Latency p99",
+		});
+	});
+
+	// Kills an alert page that tones its delta by the crossed side alone, which calls a rise
+	// worse on a measure where higher is better.
+	test("tones the delta by the direction its measure says is better", () => {
+		const detail = alertDetail();
+		const measure = detail.perf.measures[0];
+		if (!measure) {
+			throw new Error("No measure");
+		}
+		detail.perf.measures = [{ ...measure, better: "higher" as MeasureBetter }];
+		expect(alertFacts(detail)?.delta).toEqual({
+			text: "+13.5%",
+			arrow: "↑",
+			tone: "better",
 		});
 	});
 

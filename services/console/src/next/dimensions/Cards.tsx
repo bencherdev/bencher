@@ -13,6 +13,7 @@ import type {
 	JsonTestbed,
 	JsonThreshold,
 	JsonVariant,
+	MeasureBetter,
 } from "../../types/bencher";
 import { PROJECTS_PATH, projectPath, runPath } from "../paths";
 import { useProject } from "../project";
@@ -317,11 +318,19 @@ export const MeasureCards = (props: {
 	slug: string;
 	measure: JsonMeasure | undefined;
 	thresholds: ThresholdsState;
+	edit: boolean;
 }) => (
 	<>
 		<Card id="dm-units" title="Units">
 			<dl class="dm-kvs">
 				<Kv k="units">{props.measure?.units}</Kv>
+				<Show when={props.measure}>
+					{(measure) => (
+						<Kv k="better">
+							<Better measure={measure()} edit={props.edit} />
+						</Kv>
+					)}
+				</Show>
 			</dl>
 		</Card>
 		<ThresholdsCard
@@ -333,6 +342,78 @@ export const MeasureCards = (props: {
 		/>
 	</>
 );
+
+const BETTER = [
+	{ value: "unknown", label: "Unknown" },
+	{ value: "lower" as MeasureBetter, label: "Lower" },
+	{ value: "higher" as MeasureBetter, label: "Higher" },
+] as const;
+
+type BetterChoice = (typeof BETTER)[number]["value"];
+
+/** Which direction of a measure is better, which an editor sets or makes unknown. */
+const Better = (props: { measure: JsonMeasure; edit: boolean }) => {
+	const { api, slug } = useProject();
+	const client = useQueryClient();
+	const [chosen, setChosen] = createSignal<BetterChoice>(
+		props.measure.better ?? "unknown",
+	);
+	const [failure, setFailure] = createSignal("");
+	// Changes reach the API in the order they were made, and a refusal returns
+	// the choice to what the API last confirmed.
+	let queue: Promise<unknown> = Promise.resolve();
+	let confirmed = chosen();
+	const change = (choice: BetterChoice) => {
+		setChosen(choice);
+		setFailure("");
+		const project = slug();
+		const sent: Promise<unknown> = queue
+			.catch(() => {})
+			.then(async () => {
+				try {
+					await api.send(
+						"PATCH",
+						`/v0/projects/${encodeURIComponent(project)}/measures/${props.measure.uuid}`,
+						{ better: choice === "unknown" ? null : choice },
+					);
+					confirmed = choice;
+					// Every page of the project that colors a change reads the measure again.
+					client.invalidateQueries({
+						predicate: ({ queryKey }) =>
+							queryKey[0] === "console" && queryKey[2] === project,
+					});
+				} catch (error) {
+					// A later change is on its way and says what the page shows.
+					if (queue === sent) {
+						setChosen(confirmed);
+					}
+					setFailure(failureOf(error, "Not changed"));
+				}
+			});
+		queue = sent;
+	};
+	return (
+		<>
+			<Show
+				when={props.edit}
+				fallback={BETTER.find(({ value }) => value === chosen())?.label}
+			>
+				<Segmented
+					name="dm-better"
+					aria-label="Better"
+					options={BETTER}
+					value={chosen()}
+					onChange={change}
+				/>
+			</Show>
+			<Show when={failure()}>
+				<p class="ferror" role="alert">
+					<Truncate text={failure()} reveal />
+				</p>
+			</Show>
+		</>
+	);
+};
 
 /** A benchmark's parameters in use and its variants, each of which archives on its own. */
 export const BenchmarkCards = (props: { benchmark: string; edit: boolean }) => {

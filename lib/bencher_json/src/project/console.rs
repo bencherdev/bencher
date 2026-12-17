@@ -17,8 +17,9 @@ use bencher_valid::{Architecture, Cpu, Disk, Memory, OperatingSystem};
 
 use crate::{
     AlertUuid, BenchmarkSlug, BenchmarkUuid, BranchNameId, BranchSlug, BranchUuid, HeadUuid,
-    JsonPerfQuery, MAX_METRIC_NAMES, MeasureSlug, MeasureUuid, ModelUuid, ParameterSet, ReportUuid,
-    TestbedNameId, TestbedSlug, TestbedUuid, ThresholdUuid, VariantUuid, VersionUuid,
+    JsonPerfQuery, MAX_METRIC_NAMES, MeasureBetter, MeasureSlug, MeasureUuid, ModelUuid,
+    ParameterSet, ReportUuid, TestbedNameId, TestbedSlug, TestbedUuid, ThresholdUuid, VariantUuid,
+    VersionUuid,
     urlencoded::{UrlEncodedError, from_urlencoded, from_urlencoded_list},
 };
 #[cfg(feature = "plus")]
@@ -498,6 +499,9 @@ pub struct JsonConsoleMeasure {
     pub name: ResourceName,
     pub slug: MeasureSlug,
     pub units: ResourceName,
+    /// Which direction of the measure's values is better, absent when it is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub better: Option<MeasureBetter>,
 }
 
 /// A threshold model, which the line or series it checked refers to by index.

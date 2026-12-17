@@ -223,7 +223,12 @@ const LineRow = (props: LineRowProps) => {
 			when={
 				props.line.guard &&
 				props.line.baseline != null &&
-				changeOf(props.line.value, props.line.baseline, props.line.guard)
+				changeOf(
+					props.line.value,
+					props.line.baseline,
+					props.line.guard,
+					props.line.measure.better,
+				)
 			}
 		>
 			{(delta) => (

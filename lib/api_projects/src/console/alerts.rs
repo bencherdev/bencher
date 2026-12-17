@@ -441,6 +441,7 @@ fn group_rows(
                 schema::measure::name,
                 schema::measure::slug,
                 schema::measure::units,
+                schema::measure::better,
             ),
             (
                 schema::metric::id,
@@ -1415,6 +1416,7 @@ fn detail_row(
                 schema::measure::name,
                 schema::measure::slug,
                 schema::measure::units,
+                schema::measure::better,
             ),
             (schema::metric::name, schema::metric::value),
             (

@@ -154,7 +154,7 @@
           "reports"
         ],
         "summary": "View a change bar",
-        "description": "View an SVG bar of a change against its threshold's limits, as a pull request comment shows it. The bar is an arrow from zero that points the way the change moved, over tinted zones: with an upper limit alone, green below zero, amber from zero to the limit, and red past it; with a lower limit alone, the same zones mirrored; with both limits, amber between them and red outside; and with neither, no zones and a blue bar on dotted guides. The bar takes the color of the zone its tip ends in, and an alert draws it red past its limit. The numbers are rounded, so bars that look the same have the same URL. The bar is drawn from the query alone, so the user does not need to be authenticated.",
+        "description": "View an SVG bar of a change against its threshold's limits, as a pull request comment shows it. The bar is an arrow from zero that points the way the change moved, over tinted zones: with an upper limit alone, green below zero, amber from zero to the limit, and red past it; with a lower limit alone, the same zones mirrored; with both limits, amber between them and red outside; and with neither, no zones and a blue bar on dotted guides. With a direction that is better, the side of zero toward it is green and the other side amber, and a limit still makes the track red past it. The bar takes the color of the zone its tip ends in, and an alert draws it red past its limit. The numbers are rounded, so bars that look the same have the same URL. The bar is drawn from the query alone, so the user does not need to be authenticated.",
         "operationId": "bar_get",
         "parameters": [
           {
@@ -176,6 +176,15 @@
             "schema": {
               "type": "number",
               "format": "double"
+            }
+          },
+          {
+            "in": "query",
+            "name": "d",
+            "description": "The direction of the measure that is better, `l` for lower or `h` for higher, which colors the sides of zero.",
+            "schema": {
+              "nullable": true,
+              "type": "string"
             }
           },
           {
@@ -14906,6 +14915,16 @@
               }
             ]
           },
+          "better": {
+            "nullable": true,
+            "description": "Which direction of the measure's values is better, or `null` when it is unknown.",
+            "default": null,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MeasureBetter"
+              }
+            ]
+          },
           "created": {
             "$ref": "#/components/schemas/DateTime"
           },
@@ -14936,6 +14955,94 @@
           "slug",
           "units",
           "uuid"
+        ]
+      },
+      "JsonMeasurePatch": {
+        "type": "object",
+        "properties": {
+          "archived": {
+            "nullable": true,
+            "description": "Set whether the measure is archived.",
+            "type": "boolean"
+          },
+          "better": {
+            "nullable": true,
+            "description": "Which direction of the measure's values is better. Set to `null` to make the direction unknown.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MeasureBetter"
+              }
+            ]
+          },
+          "name": {
+            "nullable": true,
+            "description": "The new name of the measure. Maximum length is 64 characters.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          },
+          "slug": {
+            "nullable": true,
+            "description": "The preferred new slug for the measure. Maximum length is 64 characters.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MeasureSlug"
+              }
+            ]
+          },
+          "units": {
+            "nullable": true,
+            "description": "The new units of measure. Maximum length is 64 characters.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          }
+        }
+      },
+      "JsonMeasurePatchNull": {
+        "type": "object",
+        "properties": {
+          "archived": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "better": {
+            "type": "string",
+            "enum": [
+              null
+            ]
+          },
+          "name": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          },
+          "slug": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MeasureSlug"
+              }
+            ]
+          },
+          "units": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceName"
+              }
+            ]
+          }
+        },
+        "required": [
+          "better"
         ]
       },
       "JsonMeasures": {
@@ -15379,6 +15486,15 @@
       "JsonNewMeasure": {
         "type": "object",
         "properties": {
+          "better": {
+            "nullable": true,
+            "description": "Which direction of the measure's values is better. If not provided, the direction is unknown.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MeasureBetter"
+              }
+            ]
+          },
           "name": {
             "description": "The name of the measure. Maximum length is 64 characters.",
             "allOf": [
@@ -20659,41 +20775,14 @@
         ]
       },
       "JsonUpdateMeasure": {
-        "type": "object",
-        "properties": {
-          "archived": {
-            "nullable": true,
-            "description": "Set whether the measure is archived.",
-            "type": "boolean"
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/JsonMeasurePatch"
           },
-          "name": {
-            "nullable": true,
-            "description": "The new name of the measure. Maximum length is 64 characters.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceName"
-              }
-            ]
-          },
-          "slug": {
-            "nullable": true,
-            "description": "The preferred new slug for the measure. Maximum length is 64 characters.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/MeasureSlug"
-              }
-            ]
-          },
-          "units": {
-            "nullable": true,
-            "description": "The new units of measure. Maximum length is 64 characters.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ResourceName"
-              }
-            ]
+          {
+            "$ref": "#/components/schemas/JsonMeasurePatchNull"
           }
-        }
+        ]
       },
       "JsonUpdateMember": {
         "type": "object",
@@ -21619,6 +21708,25 @@
       },
       "MdSyncAction": {
         "type": "string"
+      },
+      "MeasureBetter": {
+        "description": "Which direction of a measure's values is better.",
+        "oneOf": [
+          {
+            "description": "A lower value is better, as for a latency.",
+            "type": "string",
+            "enum": [
+              "lower"
+            ]
+          },
+          {
+            "description": "A higher value is better, as for a throughput.",
+            "type": "string",
+            "enum": [
+              "higher"
+            ]
+          }
+        ]
       },
       "MeasureFilter": {
         "type": "array",

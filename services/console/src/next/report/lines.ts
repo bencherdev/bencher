@@ -227,7 +227,13 @@ export const plotOf = (
 	report: line.points.report,
 	...(line.points.iteration && { iteration: line.points.iteration }),
 	reports: line.points.reports,
-	measures: [{ name: line.measure.name, units: line.measure.units }],
+	measures: [
+		{
+			name: line.measure.name,
+			units: line.measure.units,
+			...(line.measure.better && { better: line.measure.better }),
+		},
+	],
 	lines: [
 		{
 			id: line.key,

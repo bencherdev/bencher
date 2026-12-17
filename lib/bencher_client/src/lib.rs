@@ -64,6 +64,15 @@ impl From<bencher_json::AlertDigest> for types::AlertDigest {
     }
 }
 
+impl From<bencher_json::MeasureBetter> for types::MeasureBetter {
+    fn from(better: bencher_json::MeasureBetter) -> Self {
+        match better {
+            bencher_json::MeasureBetter::Lower => Self::Lower,
+            bencher_json::MeasureBetter::Higher => Self::Higher,
+        }
+    }
+}
+
 from_client!(
     OrganizationUuid,
     ProjectUuid,

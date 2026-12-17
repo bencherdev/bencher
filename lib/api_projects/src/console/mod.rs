@@ -9,8 +9,8 @@ use std::{
 #[cfg(feature = "plus")]
 use bencher_json::project::console::JsonConsoleLineChangepoint;
 use bencher_json::{
-    AlertUuid, BenchmarkName, BenchmarkSlug, Boundary, MeasureSlug, MeasureUuid, MetricName,
-    ParameterFilter, ParameterSet, ResourceName, SampleSize, VariantUuid, Window,
+    AlertUuid, BenchmarkName, BenchmarkSlug, Boundary, MeasureBetter, MeasureSlug, MeasureUuid,
+    MetricName, ParameterFilter, ParameterSet, ResourceName, SampleSize, VariantUuid, Window,
 };
 use bencher_json::{
     BenchmarkUuid, CommitTitle, DateTime, DateTimeMillis, GitHash, ModelTest, ModelUuid,
@@ -532,6 +532,7 @@ type MeasureRow = (
     ResourceName,
     MeasureSlug,
     ResourceName,
+    Option<MeasureBetter>,
 );
 
 /// The dimensions a response refers to, each once, by position.
@@ -573,13 +574,14 @@ impl Tables {
     }
 
     fn measure(&mut self, row: &MeasureRow) -> u32 {
-        let (id, uuid, name, slug, units) = row;
+        let (id, uuid, name, slug, units, better) = row;
         *self.measure_index.entry(*id).or_insert_with(|| {
             self.measures.push(JsonConsoleMeasure {
                 uuid: *uuid,
                 name: name.clone(),
                 slug: slug.clone(),
                 units: units.clone(),
+                better: *better,
             });
             to_index(self.measures.len() - 1)
         })

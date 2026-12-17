@@ -379,12 +379,22 @@ export interface JsonTestbed {
 	archived?: string;
 }
 
+/** Which direction of a measure's values is better. */
+export enum MeasureBetter {
+	/** A lower value is better, as for a latency. */
+	Lower = "lower",
+	/** A higher value is better, as for a throughput. */
+	Higher = "higher",
+}
+
 export interface JsonMeasure {
 	uuid: Uuid;
 	project: Uuid;
 	name: ResourceName;
 	slug: Slug;
 	units: ResourceName;
+	/** Which direction of the measure's values is better, or `null` when it is unknown. */
+	better?: MeasureBetter;
 	created: string;
 	modified: string;
 	archived?: string;
@@ -1190,6 +1200,8 @@ export interface JsonConsoleMeasure {
 	name: ResourceName;
 	slug: Slug;
 	units: ResourceName;
+	/** Which direction of the measure's values is better, absent when it is unknown. */
+	better?: MeasureBetter;
 }
 
 /** A threshold model, which the line or series it checked refers to by index. */

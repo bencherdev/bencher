@@ -1,5 +1,6 @@
 import { changeOf, formatMeasure } from "./format";
 import { versionPoints } from "./median";
+import type { MeasureBetter } from "../../types/bencher";
 import type { PlotChangepoint, PlotData, PlotLine } from "./types";
 
 /** Where a changepoint's glyph sits: on the median of its version, at the version's first report. */
@@ -29,11 +30,15 @@ export const stepsOf = (data: PlotData, line: PlotLine): PlotStep[] => {
 };
 
 /** What a pinned readout says of a changepoint. */
-export const stepFacts = (changepoint: PlotChangepoint, units: string) => ({
+export const stepFacts = (
+	changepoint: PlotChangepoint,
+	units: string,
+	better?: MeasureBetter,
+) => ({
 	version: `v${changepoint.version}`,
 	before: formatMeasure(changepoint.before, units),
 	after: formatMeasure(changepoint.after, units),
-	// Only a side its model guards records a changepoint, so a fall is as much a regression as a rise.
-	change: changeOf(changepoint.after, changepoint.before, "both"),
+	// Only a side its model guards records a changepoint, so without a direction a fall is as much a regression as a rise.
+	change: changeOf(changepoint.after, changepoint.before, "both", better),
 	status: changepoint.status === "active" ? "Active" : "Dismissed",
 });

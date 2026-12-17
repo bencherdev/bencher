@@ -56,8 +56,33 @@ async fn bar_reads_its_version_and_its_alert() {
     assert_ne!(svg(&server, "?v=1&c=4.99&u=5").await, alert);
 }
 
+// Kills a direction in the query that the drawing ignores, and one the endpoint reads other than
+// as the comment writes it.
+#[tokio::test]
+async fn bar_reads_its_direction() {
+    let server = TestServer::new().await;
+
+    for (key, better) in [
+        ("l", bencher_json::MeasureBetter::Lower),
+        ("h", bencher_json::MeasureBetter::Higher),
+    ] {
+        let toward = Bar::new(-2.0, Some(-5.0), Some(5.0), false)
+            .expect("A finite bar")
+            .toward(Some(better))
+            .svg();
+        assert_eq!(
+            svg(&server, &format!("?v=1&c=-2&l=-5&u=5&d={key}")).await,
+            toward
+        );
+    }
+    assert_ne!(
+        svg(&server, "?v=1&c=-2&l=-5&u=5&d=l").await,
+        svg(&server, "?v=1&c=-2&l=-5&u=5").await
+    );
+}
+
 // Kills a bar drawn with no change, from a number that is not finite, by a drawing version it
-// does not know, or with an alert it cannot read.
+// does not know, or with an alert or a direction it cannot read.
 #[tokio::test]
 async fn bar_refuses_a_query_it_cannot_draw() {
     let server = TestServer::new().await;
@@ -73,6 +98,9 @@ async fn bar_refuses_a_query_it_cannot_draw() {
         "?v=2&c=1",
         "?v=x&c=1",
         "?c=6&u=5&a=2",
+        "?c=1&d=x",
+        "?c=1&d=lower",
+        "?c=1&d=",
     ] {
         let resp = bar(&server, query).await;
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{query}");

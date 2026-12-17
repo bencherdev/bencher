@@ -56,6 +56,7 @@ export const alertFacts = (detail: JsonConsoleAlertDetail) => {
 					detail.value,
 					detail.baseline,
 					lower && upper ? "both" : upper ? "upper" : "lower",
+					measure.better,
 				)
 			: null;
 	const format = (value: number | undefined) =>
