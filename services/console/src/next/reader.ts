@@ -17,18 +17,26 @@ export const readReader = (
 	storage: Pick<Storage, "getItem">,
 ): Reader | undefined => {
 	try {
-		const { uuid, slug, name, admin } =
-			JSON.parse(storage.getItem(READER_KEY) ?? "null") ?? {};
-		return typeof uuid === "string" &&
-			uuid &&
-			typeof slug === "string" &&
-			slug &&
-			typeof name === "string"
-			? { uuid, slug, name, ...(admin === true ? { admin } : {}) }
-			: undefined;
+		return readerIn(storage.getItem(READER_KEY));
 	} catch {
 		return undefined;
 	}
+};
+
+/**
+ * The reader a stored hint names, when it names one whole; it throws on a
+ * broken hint. Self-contained, as a page's first script inlines its source to
+ * mark the reader by this rule.
+ */
+export const readerIn = (stored: string | null): Reader | undefined => {
+	const { uuid, slug, name, admin } = JSON.parse(stored ?? "null") ?? {};
+	return typeof uuid === "string" &&
+		uuid &&
+		typeof slug === "string" &&
+		slug &&
+		typeof name === "string"
+		? { uuid, slug, name, ...(admin === true ? { admin } : {}) }
+		: undefined;
 };
 
 /** Keep `user` as the reader. */

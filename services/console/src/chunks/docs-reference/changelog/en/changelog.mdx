@@ -2,7 +2,7 @@
 - A server admin can view any user's Organizations at `/console/users/{user}/organizations`, and `/console/organizations` now opens the reader's own
 - A write that waits out the database's busy timeout behind another writer now fails with a retryable `503 Service Unavailable` where it failed with a `500 Internal Server Error`, such as sending an invitation, starting a sign-in by email, or confirming an email change, and the OAuth authorization and token endpoints answer it with `temporarily_unavailable` instead of `server_error`
 - Fix a z-score, t-test, or log normal Threshold over historical Metrics that are all the same value: any change past a side the Threshold sets now alerts, where before it alerted for some such histories and never for others
-- Every public page outside the Console has the Console's bar: Docs, Explore, and Pricing, then GitHub, the theme toggle, and Sign in and Sign up, or Feedback and the account menu for a signed in reader
+- Every public page outside the Console has the Console's bar: Docs, Explore, and Pricing, then GitHub, the theme toggle, and Sign in and Sign up, or Feedback and the avatar, which opens the Console, for a signed in reader
 
 ## `v0.6.21`
 - A Bare Metal Job that writes more than one output file now stores one iteration per run of the benchmark, not one per file

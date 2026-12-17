@@ -420,6 +420,17 @@ test("the bar's Sign in comes back to the plot", async () => {
 		.toHaveAttribute("data-variant", "muted");
 });
 
+// Kills a public plot whose bar marks no site link current, or one other than
+// Explore, where public projects are listed.
+test("the bar marks Explore current", async () => {
+	await page.viewport(1280, 800);
+	show();
+	const current = [
+		...document.querySelectorAll('.sitelinks [aria-current="page"]'),
+	].map((link) => link.textContent);
+	expect(current).toEqual(["Explore"]);
+});
+
 // Kills a public wordmark that follows the reader's system rather than the
 // page's theme, both drawn at once, or a theme with none.
 test("the wordmark follows the page's theme", async () => {

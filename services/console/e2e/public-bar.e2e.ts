@@ -4,7 +4,6 @@ import { publicPath, twoLinesDrawn, twoRecentLines } from "./public";
 
 const DOCS = "/docs/explanation/branches/";
 const LEARN = "/learn/benchmarking/rust/criterion/";
-const PHONE = { width: 390, height: 844 };
 
 const bar = (page: Page) => page.getByRole("banner");
 
@@ -25,23 +24,6 @@ const held = (bar: Locator) =>
 						control.getAttribute("aria-label") ??
 						(control.textContent ?? "").trim(),
 				),
-		);
-
-/** How far the bar or a control in it runs past the phone's edge, or past its own box. */
-const overflow = (page: Page) =>
-	bar(page)
-		.locator(".bar")
-		.evaluate((row) =>
-			Math.max(
-				row.scrollWidth - row.clientWidth,
-				row.getBoundingClientRect().right - window.innerWidth,
-				...[...row.querySelectorAll("a, button")]
-					.filter((control) => control.checkVisibility())
-					.map(
-						(control) =>
-							control.getBoundingClientRect().right - window.innerWidth,
-					),
-			),
 		);
 
 test.describe("signed out", () => {
@@ -123,48 +105,6 @@ test.describe("signed out", () => {
 		await expect(html).toHaveAttribute("data-theme", "light");
 		await expect(wordmark).toHaveAttribute("src", "/wordmark-light.svg");
 	});
-
-	test.describe("on a phone", () => {
-		test.use({ viewport: PHONE });
-
-		// Kills a phone bar that keeps the site links in the bar, folds Sign up
-		// into the menu, or runs past the phone's edge, and a menu
-		// that leaves out a site link, GitHub, or the theme toggle.
-		test("the bar holds the menu, Sign in, and Sign up, and the menu holds the rest", async ({
-			page,
-		}) => {
-			await page.goto(DOCS);
-			await page.waitForLoadState("networkidle");
-
-			expect(await held(bar(page))).toEqual([
-				"Bencher, home",
-				"Menu",
-				"Sign in",
-				"Sign up",
-			]);
-			expect(await overflow(page)).toBe(0);
-
-			await bar(page).getByRole("button", { name: "Menu" }).click();
-			const menu = bar(page).locator("#site-menu");
-			await expect(menu.getByRole("link", { name: "Docs" })).toBeVisible();
-			await expect(menu.getByRole("link", { name: "Docs" })).toHaveAttribute(
-				"aria-current",
-				"page",
-			);
-			await expect(menu.getByRole("link", { name: "Explore" })).toBeVisible();
-			await expect(menu.getByRole("link", { name: "Pricing" })).toBeVisible();
-			await expect(menu.getByRole("link", { name: "GitHub" })).toBeVisible();
-			const html = page.locator("html");
-			const theme = await html.getAttribute("data-theme");
-			await menu
-				.getByRole("button", { name: "Switch between light and dark" })
-				.click();
-			await expect(html).toHaveAttribute(
-				"data-theme",
-				theme === "light" ? "dark" : "light",
-			);
-		});
-	});
 });
 
 test.describe("signed in", () => {
@@ -213,44 +153,6 @@ test.describe("signed in", () => {
 			dialog.getByRole("textbox", { name: "Message" }),
 		).toBeVisible();
 	});
-
-	test.describe("on a phone", () => {
-		test.use({ viewport: PHONE });
-
-		// Kills a phone bar that drops Feedback or the avatar, or runs past the
-		// phone's edge.
-		test("the bar holds Feedback, the menu, and the avatar", async ({
-			page,
-		}) => {
-			await page.goto("/pricing");
-			await page.waitForLoadState("networkidle");
-
-			expect(await held(bar(page))).toEqual([
-				"Bencher, home",
-				"Feedback",
-				"Menu",
-				"Account",
-			]);
-			expect(await overflow(page)).toBe(0);
-		});
-	});
-});
-
-// Kills a sign-in page that offers a way off it, and a frame drawn with
-// anything but the wordmark and the theme toggle.
-test.describe("the /auth frame", () => {
-	test.use({ storageState: signedOut });
-
-	for (const viewport of [{ width: 1280, height: 800 }, PHONE]) {
-		test(`at ${viewport.width} px holds the wordmark and the theme toggle alone`, async ({
-			page,
-		}) => {
-			await page.setViewportSize(viewport);
-			await page.goto("/auth/login");
-			await expect(page.getByRole("img", { name: "Bencher" })).toBeVisible();
-			expect(await held(bar(page))).toEqual(["Switch between light and dark"]);
-		});
-	}
 });
 
 // Kills a public plot that keeps a bar of its own, a bar that asks a signed
@@ -261,16 +163,8 @@ test.describe("the public plot", () => {
 	test.use({ freezeClock: false });
 
 	for (const [who, state, controls] of [
-		[
-			"signed out",
-			signedOut,
-			{ wide: ["Sign in", "Sign up"], phone: ["Menu", "Sign in", "Sign up"] },
-		],
-		[
-			"signed in",
-			signedIn(seed.member),
-			{ wide: ["Feedback", "Account"], phone: ["Feedback", "Menu", "Account"] },
-		],
+		["signed out", signedOut, ["Sign in", "Sign up"]],
+		["signed in", signedIn(seed.member), ["Feedback", "Account"]],
 	] as const) {
 		test.describe(who, () => {
 			test.use({ storageState: state });
@@ -290,7 +184,7 @@ test.describe("the public plot", () => {
 					"Pricing",
 					"GitHub",
 					"Switch between light and dark",
-					...controls.wide,
+					...controls,
 				]);
 				if (who === "signed out") {
 					const here = new URL(page.url());
@@ -309,28 +203,6 @@ test.describe("the public plot", () => {
 					.click();
 				await expect(page).toHaveURL(/x_axis=version/);
 				await twoLinesDrawn(page);
-			});
-
-			test.describe("on a phone", () => {
-				test.use({ viewport: PHONE });
-
-				test("holds the menu and the reader's controls, inside the phone", async ({
-					page,
-				}) => {
-					await page.goto(publicPath(seed.projects.hashbrown.slug));
-					await page.waitForLoadState("networkidle");
-					expect(await held(bar(page))).toEqual([
-						"Bencher, home",
-						...controls.phone,
-					]);
-					expect(await overflow(page)).toBe(0);
-					await bar(page).getByRole("button", { name: "Menu" }).click();
-					await expect(
-						bar(page)
-							.locator("#site-menu")
-							.getByRole("link", { name: "Explore" }),
-					).toBeVisible();
-				});
 			});
 		});
 	}

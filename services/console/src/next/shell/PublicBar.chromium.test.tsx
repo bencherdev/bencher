@@ -1,10 +1,10 @@
 // A classic page's sheets: Bulma and the page's own, then the public bar's.
 import "../../styles/styles.scss";
 import "./public-bar.css";
-import type { JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
+import { DESKTOP, PHONE, axeInBothThemes } from "../axe/scan";
 import { THEME_KEY } from "../theme";
 import { shownText } from "../ui/testing";
 import PublicBar, { type PublicBarProps } from "./PublicBar";
@@ -175,34 +175,6 @@ describe("wide", () => {
 		},
 	);
 
-	// Kills a search field drawn anywhere but between the site links and GitHub.
-	test("a docs page's search field sits after the site links and before GitHub", async () => {
-		await page.viewport(1280, 800);
-		const search: JSX.Element = (
-			<button type="button" aria-label="Search">
-				Search
-			</button>
-		);
-		const root = mount({ current: "docs", search });
-
-		expect(held(root)).toEqual([
-			"Bencher, home",
-			"Docs",
-			"Explore",
-			"Pricing",
-			"Search",
-			"GitHub",
-			"Switch between light and dark",
-			"Sign in",
-			"Sign up",
-		]);
-		const links = root.querySelector(".sitelinks")?.getBoundingClientRect();
-		const found = page.getByRole("button", { name: "Search" }).element();
-		expect(found.getBoundingClientRect().left).toBeGreaterThan(
-			(links?.right ?? 0) + 20,
-		);
-	});
-
 	// Kills a GitHub link that replaces the page, and one that tells GitHub
 	// where the reader came from.
 	test("GitHub opens the repository in a new tab", async () => {
@@ -311,6 +283,47 @@ describe("Feedback on a classic page", () => {
 	});
 });
 
+// Kills a bar, its phone menu, or its Feedback dialog that axe finds a fault in
+// on a classic page, for a reader signed in or not.
+describe("on a classic page, axe finds no fault", () => {
+	const scan = (
+		props: Parameters<typeof mount>[0],
+		widths: number[],
+		open?: () => Promise<void>,
+	) =>
+		axeInBothThemes(async () => {
+			mount(props);
+			await open?.();
+			return () => {
+				dispose?.();
+				document.body.replaceChildren();
+			};
+		}, widths);
+
+	test.each([false, true])("in the bar (signed in: %s)", async (signedIn) => {
+		await scan({ signedIn, current: "docs" }, [DESKTOP, PHONE]);
+	});
+
+	// The menu folds at 767 px, which both themes are scanned at.
+	test("in the phone's menu", async () => {
+		await scan({ current: "docs" }, [767, PHONE], async () => {
+			await page.getByRole("button", { name: "Menu" }).click();
+			await expect
+				.element(page.getByRole("link", { name: "Explore" }))
+				.toBeVisible();
+		});
+	});
+
+	test("in the Feedback dialog", async () => {
+		await scan({ signedIn: true }, [DESKTOP, PHONE], async () => {
+			await page.getByRole("button", { name: "Feedback", exact: true }).click();
+			await expect
+				.element(page.getByRole("dialog", { name: "Send feedback" }))
+				.toBeVisible();
+		});
+	});
+});
+
 describe("narrow", () => {
 	// Kills a phone bar that keeps the site links, GitHub, or the theme toggle
 	// in the bar, drops the menu, or folds Sign up into the menu.
@@ -365,7 +378,8 @@ describe("narrow", () => {
 	);
 
 	// Kills a menu that leaves out a site link, GitHub, or the theme toggle,
-	// opens off the screen or over the bar, or marks no current page.
+	// opens off the screen or over the bar, or marks no current page, and a
+	// toggle in it that switches nothing.
 	test("the menu holds the site links, GitHub, and the theme toggle, on screen under its button", async () => {
 		await page.viewport(390, 844);
 		const root = mount({ current: "pricing" });
@@ -407,6 +421,11 @@ describe("narrow", () => {
 				name,
 			).toBeGreaterThanOrEqual(44);
 		}
+		html.setAttribute("data-theme", "dark");
+		await page
+			.getByRole("button", { name: "Switch between light and dark" })
+			.click();
+		expect(html.getAttribute("data-theme")).toBe("light");
 	});
 
 	// Kills a menu the keyboard cannot enter, and an Escape that strands the

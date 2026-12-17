@@ -2,7 +2,7 @@ import Button from "@bencherdev/ui/Button";
 import ButtonLink from "@bencherdev/ui/ButtonLink";
 import Icon from "@bencherdev/ui/Icon";
 import ThemeToggle from "@bencherdev/ui/ThemeToggle";
-import { For, type JSX, Show, createSignal } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import type FeedbackDialog from "../feedback/FeedbackDialog";
 import { THEME_KEY } from "../theme";
 import { SITE, type Site } from "./site";
@@ -14,21 +14,19 @@ export interface PublicBarProps {
 	current?: Site | undefined;
 	/** Sign in, which a page that a reader should come back to carries in its link. */
 	signIn?: string | undefined;
-	/** The search field a docs page adds, after the site links. */
-	search?: JSX.Element;
 }
 
 /**
  * The console's bar for every public page: the site links, GitHub, and the
  * theme toggle, then Sign in and Sign up, or Feedback and the avatar. The
- * page's head marks a stored reader before the first paint, and `pb-in` and
- * `pb-out` show what is theirs. On a phone, the site links, GitHub, and the
+ * page's head marks a stored reader before the first paint, and `pu-in` and
+ * `pu-out` show what is theirs. On a phone, the site links, GitHub, and the
  * theme toggle fold into the menu.
  *
  * It reaches none of the modules the console's own pages draw their bar with,
- * so it never splits them out of the console's first load: its avatar opens
- * the console, as the public plot's does, and its Feedback opens the dialog
- * with no console context.
+ * so it never splits them out of the console's first load: its avatar is a
+ * link to the console, and its Feedback opens the dialog with no console
+ * context.
  */
 const PublicBar = (props: PublicBarProps) => (
 	<header class="shell">
@@ -41,7 +39,6 @@ const PublicBar = (props: PublicBarProps) => (
 				<SiteLinks current={props.current} />
 			</nav>
 			<span class="spacer" />
-			{props.search}
 			<a
 				class="ghostico"
 				href={GITHUB}
@@ -52,9 +49,7 @@ const PublicBar = (props: PublicBarProps) => (
 				<Icon name="github" />
 			</a>
 			<ThemeToggle storageKey={THEME_KEY} class="sitetheme" />
-			<span class="pb-in">
-				<Feedback />
-			</span>
+			<Feedback />
 			<Button
 				variant="ghost"
 				iconOnly
@@ -90,19 +85,15 @@ const PublicBar = (props: PublicBarProps) => (
 					<ThemeToggle storageKey={THEME_KEY} />
 				</div>
 			</div>
-			<span class="pb-out">
-				<span class="signbtns">
-					<ButtonLink href={props.signIn ?? "/auth/login"}>Sign in</ButtonLink>
-					<ButtonLink variant="muted" href="/auth/signup">
-						Sign up
-					</ButtonLink>
-				</span>
+			<span class="signbtns pu-out">
+				<ButtonLink href={props.signIn ?? "/auth/login"}>Sign in</ButtonLink>
+				<ButtonLink variant="muted" href="/auth/signup">
+					Sign up
+				</ButtonLink>
 			</span>
-			<span class="pb-in">
-				<a class="avatar" href="/console">
-					<span class="sr-only">Account</span>
-				</a>
-			</span>
+			<a class="avatar pu-in" href="/console">
+				<span class="sr-only">Account</span>
+			</a>
 		</div>
 	</header>
 );
@@ -148,7 +139,7 @@ const Feedback = () => {
 		<Show when={import.meta.env.PUBLIC_SENTRY_DSN}>
 			<button
 				type="button"
-				class="fbbtn"
+				class="fbbtn pu-in"
 				aria-haspopup="dialog"
 				aria-expanded={open()}
 				aria-label="Feedback"
