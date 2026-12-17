@@ -1,6 +1,6 @@
 //! OCI Upload Session Endpoints
 //!
-//! Handles upload session operations at `/v2/{name}/blobs/{ref}/{session_id}`.
+//! Handles upload session operations at `/v2/<name>/blobs/{ref}/{session_id}`.
 //! The `ref` parameter must be "uploads" for these endpoints.
 //!
 //! - GET - Get upload status
@@ -33,37 +33,21 @@ use crate::auth::{
     apply_public_rate_limit, check_oci_bandwidth, record_oci_bandwidth, resolve_project,
 };
 use crate::blobs::UPLOADS_REF;
-use crate::error::{RegistryError, protocol_response, storage_error};
+use crate::error::storage_error;
 use crate::response::{DOCKER_CONTENT_DIGEST, DOCKER_UPLOAD_UUID, oci_cors_headers};
-use bencher_endpoint::{CorsResponse, Delete, Endpoint, Get, Patch, Put};
-use bencher_json::ProjectResourceId;
+use crate::route::RepositoryPath;
 use bencher_json::oci::{OCI_ERROR_BLOB_UPLOAD_INVALID, OCI_ERROR_BLOB_UPLOAD_UNKNOWN};
 use bencher_oci_storage::{
     Digest, OciStorageError, PhaseOutcome, UploadId, UploadPhase, UploadPhaseTimer,
     UploadWriteError,
 };
 use bencher_schema::context::ApiContext;
-use dropshot::{
-    Body, ClientErrorStatusCode, HttpError, Path, Query, RequestContext, StreamingBody, endpoint,
-};
+use dropshot::{Body, ClientErrorStatusCode, HttpError, RequestContext, StreamingBody};
 use http::Response;
-use schemars::JsonSchema;
 use serde::Deserialize;
 
-/// Path parameters for upload session operations
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct UploadSessionPath {
-    /// Project resource ID (UUID or slug)
-    pub name: ProjectResourceId,
-    /// Must be "uploads" for upload operations
-    #[serde(rename = "ref")]
-    pub reference: String,
-    /// Upload session ID
-    pub session_id: String,
-}
-
 /// Query parameters for upload completion
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct UploadCompleteQuery {
     /// Expected digest of the complete blob
     pub digest: String,
@@ -122,46 +106,15 @@ impl From<UploadWriteError<HttpError>> for UploadError {
     }
 }
 
-/// CORS preflight for upload session operations
-#[endpoint {
-    method = OPTIONS,
-    path = "/v2/{name}/blobs/{ref}/{session_id}",
-    tags = ["oci"],
-    unpublished = true,
-}]
-pub async fn oci_upload_session_options(
-    _rqctx: RequestContext<ApiContext>,
-    _path: Path<UploadSessionPath>,
-) -> Result<CorsResponse, RegistryError> {
-    Ok(Endpoint::cors(&[
-        Get.into(),
-        Patch.into(),
-        Put.into(),
-        Delete.into(),
-    ]))
-}
-
 /// Get upload status
-#[endpoint {
-    method = GET,
-    path = "/v2/{name}/blobs/{ref}/{session_id}",
-    tags = ["oci"],
-}]
-pub async fn oci_upload_status(
+pub(crate) async fn upload_status(
     rqctx: RequestContext<ApiContext>,
-    path: Path<UploadSessionPath>,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_upload_status_inner(rqctx, path).await)
-}
-
-async fn oci_upload_status_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<UploadSessionPath>,
+    repository: RepositoryPath,
+    reference: &str,
+    session_id: &str,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let path = path.into_inner();
-    validate_uploads_ref(&path.reference)?;
+    validate_uploads_ref(reference)?;
 
     // No Bearer auth required - session ID serves as authentication
     // (obtained only via authenticated POST to start upload)
@@ -169,19 +122,19 @@ async fn oci_upload_status_inner(
     // Apply public rate limiting based on IP
     apply_public_rate_limit(&rqctx.log, context, &rqctx)?;
 
-    let repository_name = path.name.to_string();
+    let repository_name = repository.to_string();
 
     // Resolve project for stable storage paths
-    let project = resolve_project(context, &path.name).await?;
+    let project = resolve_project(context, &repository.project).await?;
     let project_uuid = project.uuid;
 
     // Parse upload ID
-    let upload_id: UploadId = crate::error::parse_upload_id(&path.session_id)?;
+    let upload_id: UploadId = crate::error::parse_upload_id(session_id)?;
 
     // Get storage
     let storage = context.oci_storage();
 
-    // Load the upload, which must belong to this repository
+    // Load the upload, which must belong to this project
     let size = storage
         .upload_session(&upload_id, &project_uuid)
         .await
@@ -212,41 +165,33 @@ async fn oci_upload_status_inner(
 /// than buffering the entire blob in memory.
 ///
 /// Clients can call this endpoint multiple times to upload a blob in pieces, then
-/// call `PUT /v2/{name}/blobs/uploads/{session_id}?digest=...` to complete the upload.
+/// call `PUT /v2/<name>/blobs/uploads/{session_id}?digest=...` to complete the upload.
 ///
 /// The `Content-Range` header is optional but recommended - if provided, the server
 /// validates that the chunk starts at the expected offset.
-#[endpoint {
-    method = PATCH,
-    path = "/v2/{name}/blobs/{ref}/{session_id}",
-    tags = ["oci"],
-    request_body_max_bytes = crate::OCI_REQUEST_BODY_MAX_BYTES,
-}]
-pub async fn oci_upload_chunk(
+pub(crate) async fn upload_chunk(
     rqctx: RequestContext<ApiContext>,
-    path: Path<UploadSessionPath>,
-    body: StreamingBody,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_upload_chunk_inner(rqctx, path, body).await)
-}
-
-async fn oci_upload_chunk_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<UploadSessionPath>,
+    repository: RepositoryPath,
+    reference: &str,
+    session_id: &str,
     body: StreamingBody,
 ) -> Result<Response<Body>, HttpError> {
     let phase = UploadPhaseTimer::new(UploadPhase::Patch);
-    finish_phase(phase, upload_chunk(&rqctx, path.into_inner(), body).await)
+    finish_phase(
+        phase,
+        append_chunk(&rqctx, &repository, reference, session_id, body).await,
+    )
 }
 
-async fn upload_chunk(
+async fn append_chunk(
     rqctx: &RequestContext<ApiContext>,
-    path: UploadSessionPath,
+    repository: &RepositoryPath,
+    reference: &str,
+    session_id: &str,
     body: StreamingBody,
 ) -> Result<Response<Body>, UploadError> {
     let context = rqctx.context();
-    validate_uploads_ref(&path.reference)?;
+    validate_uploads_ref(reference)?;
 
     // No Bearer auth required - session ID serves as authentication
     // (obtained only via authenticated POST to start upload)
@@ -254,22 +199,22 @@ async fn upload_chunk(
     // Apply public rate limiting based on IP
     apply_public_rate_limit(&rqctx.log, context, rqctx)?;
 
-    let repository_name = path.name.to_string();
+    let repository_name = repository.to_string();
 
     // Resolve project for stable storage paths
-    let project = resolve_project(context, &path.name).await?;
+    let project = resolve_project(context, &repository.project).await?;
     let project_uuid = project.uuid;
 
     // Check bandwidth limit before transfer
     let org_uuid = check_oci_bandwidth(context, &project).await?;
 
     // Parse upload ID
-    let upload_id: UploadId = crate::error::parse_upload_id(&path.session_id)?;
+    let upload_id: UploadId = crate::error::parse_upload_id(session_id)?;
 
     // Get storage
     let storage = context.oci_storage();
 
-    // Load the upload, which must belong to this repository, for its committed size
+    // Load the upload, which must belong to this project, for its committed size
     let session = storage
         .upload_session(&upload_id, &project_uuid)
         .await
@@ -415,46 +360,31 @@ fn range_not_satisfiable(
 }
 
 /// Complete an upload (with digest verification)
-#[endpoint {
-    method = PUT,
-    path = "/v2/{name}/blobs/{ref}/{session_id}",
-    tags = ["oci"],
-    request_body_max_bytes = crate::OCI_REQUEST_BODY_MAX_BYTES,
-}]
-pub async fn oci_upload_complete(
+pub(crate) async fn upload_complete(
     rqctx: RequestContext<ApiContext>,
-    path: Path<UploadSessionPath>,
-    query: Query<UploadCompleteQuery>,
-    body: StreamingBody,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(
-        &log,
-        oci_upload_complete_inner(rqctx, path, query, body).await,
-    )
-}
-
-async fn oci_upload_complete_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<UploadSessionPath>,
-    query: Query<UploadCompleteQuery>,
+    repository: RepositoryPath,
+    reference: &str,
+    session_id: &str,
+    query: UploadCompleteQuery,
     body: StreamingBody,
 ) -> Result<Response<Body>, HttpError> {
     let phase = UploadPhaseTimer::new(UploadPhase::Finalize);
     finish_phase(
         phase,
-        upload_complete(&rqctx, path.into_inner(), query.into_inner(), body).await,
+        complete_upload(&rqctx, &repository, reference, session_id, query, body).await,
     )
 }
 
-async fn upload_complete(
+async fn complete_upload(
     rqctx: &RequestContext<ApiContext>,
-    path: UploadSessionPath,
+    repository: &RepositoryPath,
+    reference: &str,
+    session_id: &str,
     query: UploadCompleteQuery,
     body: StreamingBody,
 ) -> Result<Response<Body>, UploadError> {
     let context = rqctx.context();
-    validate_uploads_ref(&path.reference)?;
+    validate_uploads_ref(reference)?;
 
     // No Bearer auth required - session ID serves as authentication
     // (obtained only via authenticated POST to start upload)
@@ -462,23 +392,23 @@ async fn upload_complete(
     // Apply public rate limiting based on IP
     apply_public_rate_limit(&rqctx.log, context, rqctx)?;
 
-    let repository_name = path.name.to_string();
+    let repository_name = repository.to_string();
 
     // Resolve project for stable storage paths
-    let project = resolve_project(context, &path.name).await?;
+    let project = resolve_project(context, &repository.project).await?;
     let project_uuid = project.uuid;
 
     // Check bandwidth limit before transfer
     let org_uuid = check_oci_bandwidth(context, &project).await?;
 
     // Parse upload ID and expected digest
-    let upload_id: UploadId = crate::error::parse_upload_id(&path.session_id)?;
+    let upload_id: UploadId = crate::error::parse_upload_id(session_id)?;
     let expected_digest: Digest = crate::error::parse_digest(&query.digest)?;
 
     // Get storage
     let storage = context.oci_storage();
 
-    // Load the upload, which must belong to this repository
+    // Load the upload, which must belong to this project
     let session = storage
         .upload_session(&upload_id, &project_uuid)
         .await
@@ -531,26 +461,14 @@ async fn upload_complete(
 }
 
 /// Cancel an upload
-#[endpoint {
-    method = DELETE,
-    path = "/v2/{name}/blobs/{ref}/{session_id}",
-    tags = ["oci"],
-}]
-pub async fn oci_upload_cancel(
+pub(crate) async fn upload_cancel(
     rqctx: RequestContext<ApiContext>,
-    path: Path<UploadSessionPath>,
-) -> Result<Response<Body>, RegistryError> {
-    let log = rqctx.log.clone();
-    protocol_response(&log, oci_upload_cancel_inner(rqctx, path).await)
-}
-
-async fn oci_upload_cancel_inner(
-    rqctx: RequestContext<ApiContext>,
-    path: Path<UploadSessionPath>,
+    repository: RepositoryPath,
+    reference: &str,
+    session_id: &str,
 ) -> Result<Response<Body>, HttpError> {
     let context = rqctx.context();
-    let path = path.into_inner();
-    validate_uploads_ref(&path.reference)?;
+    validate_uploads_ref(reference)?;
 
     // No Bearer auth required - session ID serves as authentication
     // (obtained only via authenticated POST to start upload)
@@ -559,16 +477,16 @@ async fn oci_upload_cancel_inner(
     apply_public_rate_limit(&rqctx.log, context, &rqctx)?;
 
     // Resolve project for stable storage paths
-    let project = resolve_project(context, &path.name).await?;
+    let project = resolve_project(context, &repository.project).await?;
     let project_uuid = project.uuid;
 
     // Parse upload ID
-    let upload_id: UploadId = crate::error::parse_upload_id(&path.session_id)?;
+    let upload_id: UploadId = crate::error::parse_upload_id(session_id)?;
 
     // Get storage
     let storage = context.oci_storage();
 
-    // Validate upload belongs to this repository
+    // Validate upload belongs to this project
     storage
         .validate_upload_repository(&upload_id, &project_uuid)
         .await

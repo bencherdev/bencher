@@ -257,6 +257,7 @@ dependencies = [
  "sentry",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "slog",
  "tokio",
  "urlencoding",

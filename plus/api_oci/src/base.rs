@@ -41,6 +41,7 @@ pub async fn oci_base_options(
     method = GET,
     path = "/v2/",
     tags = ["oci"],
+    unpublished = true,
 }]
 pub async fn oci_base(rqctx: RequestContext<ApiContext>) -> Result<Response<Body>, RegistryError> {
     let log = rqctx.log.clone();

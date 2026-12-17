@@ -191,6 +191,73 @@ impl serde::de::Visitor<'_> for TagVisitor {
     }
 }
 
+/// The name of a repository inside its project, as in `<project>/<name>`:
+/// 1 OCI path component, `[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*`
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub struct RepositoryName(String);
+
+#[derive(Debug, Error)]
+pub enum RepositoryNameError {
+    #[error("Invalid repository name: {0}")]
+    Invalid(String),
+}
+
+impl RepositoryName {
+    /// Longest name, which keeps every storage key well inside an object store's key limit
+    const MAX_LEN: usize = 128;
+
+    /// Returns the name as a string slice
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn is_valid(name: &str) -> bool {
+        if name.len() > Self::MAX_LEN {
+            return false;
+        }
+        let mut chars = name.chars().peekable();
+        loop {
+            let mut component = false;
+            while chars
+                .next_if(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                .is_some()
+            {
+                component = true;
+            }
+            if !component {
+                return false;
+            }
+            match chars.next() {
+                None => return true,
+                Some('.') => {},
+                Some('_') => {
+                    chars.next_if_eq(&'_');
+                },
+                Some('-') => while chars.next_if_eq(&'-').is_some() {},
+                Some(_) => return false,
+            }
+        }
+    }
+}
+
+impl fmt::Display for RepositoryName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for RepositoryName {
+    type Err = RepositoryNameError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if Self::is_valid(s) {
+            Ok(Self(s.to_owned()))
+        } else {
+            Err(RepositoryNameError::Invalid(s.to_owned()))
+        }
+    }
+}
+
 /// A reference to a manifest (either a tag or a digest)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reference {
@@ -346,6 +413,48 @@ mod tests {
             parsed.hex_hash(),
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
+    }
+
+    #[test]
+    fn repository_name_parsing() {
+        for name in [
+            "api",
+            "a",
+            "0",
+            "client2",
+            "my.api",
+            "my_api",
+            "my__api",
+            "my-api",
+            "my---api",
+            "a.b_c__d-e--f",
+            &"a".repeat(128),
+        ] {
+            assert_eq!(
+                name.parse::<RepositoryName>().unwrap().as_str(),
+                name,
+                "{name}"
+            );
+        }
+        for name in [
+            "",
+            "Api",
+            "-api",
+            "api-",
+            ".api",
+            "api.",
+            "_api",
+            "api_",
+            "a..b",
+            "a___b",
+            "a.-b",
+            "a/b",
+            "a:b",
+            "a b",
+            &"a".repeat(129),
+        ] {
+            assert!(name.parse::<RepositoryName>().is_err(), "{name}");
+        }
     }
 
     #[test]
