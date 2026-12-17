@@ -8,9 +8,10 @@ publish = false
 
 [features]
 default = ["plus"]
-plus = ["bencher_cli/plus", "bencher_json/plus"]
+plus = ["bencher_adapter/plus", "bencher_cli/plus", "bencher_json/plus"]
 
 [dependencies]
+bencher_adapter.workspace = true
 bencher_cli.workspace = true
 bencher_json.workspace = true
 anyhow.workspace = true
