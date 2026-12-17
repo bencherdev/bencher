@@ -4,6 +4,7 @@
 - A Bare Metal Job's timeout and its billed minutes now count only the time its own runs take, not the time between them
 - With `--allow-failure`, a Bare Metal run that fails is now skipped, as in a local run, instead of having its results ingested
 - The Runner now writes a Bare Metal Job's files to disk before its benchmark starts, so their writeback no longer runs during a measurement, except for a few MiB the jailer writes at boot, the same for every run
+- A Bare Metal Job whose output cannot be read now fails after that run, not after its last, even with `--allow-failure`
 
 ## `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back
