@@ -56,6 +56,7 @@ RUN cargo init --lib bencher_init
 
 WORKDIR /usr/src/bencher/tasks
 RUN cargo init --bin bin_version
+RUN cargo init --bin gen_docs
 RUN cargo init --bin gen_installer
 RUN cargo init --bin gen_pkg
 RUN cargo init --bin gen_notes

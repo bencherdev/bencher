@@ -79,6 +79,10 @@ jobs:
         run: cargo gen-installer runner
       - name: Check Runner install script for changes
         run: git diff --exit-code
+      - name: Generate docs reference
+        run: cargo gen-docs
+      - name: Check docs reference for changes
+        run: git diff --exit-code
 
   cargo_deny:
     name: Cargo Deny
