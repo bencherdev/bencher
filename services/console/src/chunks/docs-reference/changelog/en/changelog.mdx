@@ -6,6 +6,7 @@
 - The Runner now writes a Bare Metal Job's files to disk before its benchmark starts, so their writeback no longer runs during a measurement, except for a few MiB the jailer writes at boot, the same for every run
 - A Bare Metal Job whose output cannot be read now fails after that run, not after its last, even with `--allow-failure`
 - A Bare Metal Job whose results were being processed when the API server restarted now finishes, and a Bare Metal Job that fails while its results are processed keeps no partial results
+- At BMF version 1, a t-test, z-score, or log-normal boundary covers the whole report, so a report with many lines no longer raises more false alerts
 
 ## `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back

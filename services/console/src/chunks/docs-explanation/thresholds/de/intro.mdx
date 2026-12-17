@@ -21,6 +21,12 @@ Ein Alarm wird ausgelöst, wenn eine neue Metrik unterhalb eines unteren Grenzwe
 Jeden Tag sendet Bencher außerdem jedem Mitglied der Organisation einen [Alarm-Digest](/de/docs/explanation/alert-digest/) der neuen Alarme.
 Ein Schwellenwert kann auch ein Changepoint-Modell halten, das mit der [Changepoint-Erkennung](/de/docs/explanation/changepoints/) im Nachhinein eine ganze Linie prüft.
 
+Für ein Projekt mit BMF-Version 1 deckt eine Grenze eines t-Tests, eines z-scores oder einer Lognormalverteilung eine ganze Familie von Prüfungen ab:
+jede Prüfung, die ihr Modell auf einer Seite eines Berichts macht, auf jeder Linie, in jeder Iteration.
+Ein Bericht mit vielen Linien löst daher nicht mehr falsche Alarme aus als ein Bericht mit einer.
+Eine Prozent-, IQR-, Delta-IQR- oder statische Grenze ist eine Größe, keine Wahrscheinlichkeit, und deckt jede Linie für sich ab.
+Die Signifikanz eines Changepoint-Modells deckt jede Linie für sich ab, und keine Familie ändert sie.
+
 Bei der [kontinuierlichen Benchmarking], also dem Benchmarking in CI, sollten Sie Thresholds erstellen.
 Mit dem <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> CLI-Subkommando
 geben Sie bereits mit [der `--branch` Option][branch option] einen Branch
