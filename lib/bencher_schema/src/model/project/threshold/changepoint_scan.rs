@@ -54,7 +54,7 @@ pub struct LinePoint {
 }
 
 /// Read the points of a line, in version order: one for each version native to the head (above
-/// its start point) that has a metric on the line from a report under the line's spec.
+/// its start point) that has a metric on the line from a whole report under the line's spec.
 pub fn line_points(conn: &mut DbConnection, line: &ChangepointLine) -> QueryResult<Vec<LinePoint>> {
     let start_point = start_point_of(conn, line.head_id)?;
     // A head with a start point, as a pull request's is, holds few rows of its own, so its read
@@ -236,9 +236,10 @@ impl LineQuery<'_> {
             " AND version.id = head_version.version_id \
              AND report.version_id = head_version.version_id \
              AND report_benchmark.report_id = report.id \
-             AND metric.report_benchmark_id = report_benchmark.id \
-             ORDER BY version.number, version.id",
+             AND metric.report_benchmark_id = report_benchmark.id",
         );
+        pass.push_sql(WHOLE_REPORT);
+        pass.push_sql(" ORDER BY version.number, version.id");
         Ok(())
     }
 
@@ -294,12 +295,20 @@ impl LineQuery<'_> {
             " AND report.id = report_benchmark.report_id \
              AND version.id = report.version_id \
              AND head_version.version_id = version.id \
-             AND metric.report_benchmark_id = report_benchmark.id \
-             ORDER BY version.number, version.id",
+             AND metric.report_benchmark_id = report_benchmark.id",
         );
+        pass.push_sql(WHOLE_REPORT);
+        pass.push_sql(" ORDER BY version.number, version.id");
         Ok(())
     }
 }
+
+/// A report a line's read takes: one with no job, or a job's report that is whole, since its job's
+/// duration commits with the last of its results. A job's report that is part written can still
+/// fail, and its failure clears what it wrote.
+const WHOLE_REPORT: &str = " AND (NOT EXISTS (SELECT 1 FROM job WHERE job.report_id = report.id) \
+     OR EXISTS (SELECT 1 FROM job_duration_by_report \
+     WHERE job_duration_by_report.report_id = report.id))";
 
 /// What one scan of a line read and found, for [`Scan::write`] to reconcile.
 #[derive(Debug)]
@@ -854,7 +863,9 @@ pub(crate) mod tests {
     };
 
     use bencher_changepoint::Changepoint;
-    use bencher_json::{DateTime, MetricName, ModelSlot, ModelTest, ParameterFilter, ParameterSet};
+    use bencher_json::{
+        DateTime, JobStatus, MetricName, ModelSlot, ModelTest, ParameterFilter, ParameterSet,
+    };
     use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _};
     use pretty_assertions::assert_eq;
     use slog::{Drain, KV as _, Logger, OwnedKVList, Record};
@@ -867,6 +878,7 @@ pub(crate) mod tests {
         context::DbConnection,
         macros::sql::last_insert_rowid,
         model::{
+            organization::OrganizationId,
             project::{
                 benchmark::BenchmarkId,
                 branch::{head::HeadId, version::VersionId},
@@ -882,12 +894,12 @@ pub(crate) mod tests {
         },
         schema,
         test_util::{
-            BranchIds, ChangepointFixture, CreateSpecArgs, MEASURED_STEP, create_base_entities,
-            create_benchmark, create_branch_with_head, create_changepoint_fixture,
-            create_head_version, create_measure, create_metric, create_named_metric, create_report,
-            create_report_benchmark_for_variant, create_spec, create_testbed,
-            create_threshold_with_dimensions, create_variant, create_version, get_empty_variant,
-            set_report_spec, setup_test_db,
+            BranchIds, ChangepointFixture, CreateSpecArgs, JobFixture, MEASURED_STEP,
+            create_base_entities, create_benchmark, create_branch_with_head,
+            create_changepoint_fixture, create_head_version, create_job, create_measure,
+            create_metric, create_named_metric, create_report, create_report_benchmark_for_variant,
+            create_spec, create_testbed, create_threshold_with_dimensions, create_variant,
+            create_version, get_empty_variant, set_report_spec, setup_test_db,
         },
     };
 
@@ -2241,6 +2253,80 @@ pub(crate) mod tests {
         assert!(lower_only.scan());
         assert_eq!(lower_only.rows(), [(20, Candidate, 1)]);
         assert!(!went_up(&mut lower_only, 20));
+    }
+
+    /// Make each report a job's report. With `whole`, each also holds its job's duration, which
+    /// commits with the last of its results; without, each is part written.
+    fn job_reports(line: &mut Line, reports: &[ReportId], whole: bool) {
+        let spec_id = spec(line, "jobs", 2);
+        let organization_id: OrganizationId = schema::project::table
+            .filter(schema::project::id.eq(line.fixture.line.project_id))
+            .select(schema::project::organization_id)
+            .first(&mut line.conn)
+            .expect("Failed to get the organization");
+        for report_id in reports {
+            create_job(
+                &mut line.conn,
+                JobFixture {
+                    project_id: line.fixture.line.project_id,
+                    organization_id,
+                    report_id: *report_id,
+                    spec_id,
+                },
+                JobStatus::Completed,
+            );
+            if whole {
+                diesel::insert_into(schema::job_duration_by_report::table)
+                    .values((
+                        schema::job_duration_by_report::report_id.eq(report_id),
+                        schema::job_duration_by_report::job_duration.eq(60),
+                    ))
+                    .execute(&mut line.conn)
+                    .expect("Failed to insert the job's duration");
+            }
+        }
+    }
+
+    // Kills a scan that reads a job's report before it is whole: a failure clears the report's
+    // results, so a scan of another report would keep a candidate from points that are gone. Once
+    // the jobs' reports are whole, the same history is a candidate.
+    #[test]
+    fn a_scan_reads_no_job_report_that_is_not_yet_whole() {
+        for whole in [false, true] {
+            let mut line = Line::new();
+            line.level(100.0, 20);
+            line.level(110.0, 10);
+            let jobs = line.reports.get(20..).expect("the jobs' reports").to_vec();
+            job_reports(&mut line, &jobs, whole);
+            line.level(100.0, 1);
+
+            let points = if whole { 31 } else { 21 };
+            for order in [LineOrder::HeadFirst, LineOrder::VariantFirst] {
+                let read = line_points_in_order(&mut line.conn, &line.fixture.line, None, order)
+                    .expect("Failed to read the line");
+                assert_eq!(read.len(), points, "{order:?}, whole: {whole}");
+            }
+            assert!(line.scan());
+            if whole {
+                assert!(
+                    line.rows().contains(&(20, Candidate, 1)),
+                    "{:?}",
+                    line.rows()
+                );
+                continue;
+            }
+            assert_eq!(line.rows(), [], "a scan while the jobs are part written");
+            for report_id in &jobs {
+                diesel::delete(
+                    schema::report_benchmark::table
+                        .filter(schema::report_benchmark::report_id.eq(report_id)),
+                )
+                .execute(&mut line.conn)
+                .expect("Failed to clear the job's results");
+            }
+            assert!(line.scan());
+            assert_eq!(line.rows(), [], "a scan once the jobs failed");
+        }
     }
 
     fn spec(line: &mut Line, label: &str, cpu: i32) -> SpecId {

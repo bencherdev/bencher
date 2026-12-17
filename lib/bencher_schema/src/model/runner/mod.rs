@@ -35,19 +35,20 @@ mod source_ip;
 pub mod status;
 
 pub use job::{
-    InsertJob, JobId, JobTimeout, PendingInsertJob, QueryJob, UpdateJob, check_job_github,
-    check_tokenless_dispatch, record_results_error, reprocess_completed_jobs,
+    InsertJob, JobId, JobTimeout, PendingInsertJob, ProcessResultsError, QueryJob, UpdateJob,
+    check_job_github, check_tokenless_dispatch, finish_processing, reprocess_completed_jobs,
 };
 pub use job_callback::{
     CallbackOutcome, HttpStatus, InsertJobCallback, QueryJobCallback, QueryJobCallbackView,
 };
 pub use job_execution::{
     ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions, QueryJobExecution,
-    UpdateJobExecution, end_job, end_job_now, in_flight_executions, jobs_between_executions,
-    mark_orphaned_sent_executions_unknown, sync_job_status,
+    UpdateJobExecution, end_job, end_job_failed, end_job_failed_now, end_job_now,
+    in_flight_executions, jobs_between_executions, mark_orphaned_sent_executions_unknown,
+    sync_job_status,
 };
 pub use job_github::{InsertJobGitHub, PostOutcome, QueryJobGitHub, QueryJobGitHubView};
-pub use job_outcome::{execution_runs, finish_failed_job, settle_job};
+pub use job_outcome::{execution_runs, finish_failed_job, settle_job, settle_job_at_startup};
 pub use runner_spec::{InsertRunnerSpec, QueryRunnerSpec, RunnerSpecId};
 pub use source_ip::SourceIp;
 pub use status::{PAUSE_NOTICE_HOURS, QueryRunnerStatus, RunnerNotice, RunnerReport, StatusChange};
