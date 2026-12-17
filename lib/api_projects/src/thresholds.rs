@@ -71,7 +71,7 @@ pub enum ProjThresholdsSort {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/thresholds",
-    tags = ["projects", "thresholds"]
+    tags = ["thresholds"]
 }]
 pub async fn proj_thresholds_options(
     _rqctx: RequestContext<ApiContext>,
@@ -93,7 +93,7 @@ pub async fn proj_thresholds_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/thresholds",
-    tags = ["projects", "thresholds"]
+    tags = ["thresholds"]
 }]
 pub async fn proj_thresholds_get(
     rqctx: RequestContext<ApiContext>,
@@ -264,7 +264,7 @@ type BoxedQuery<'q> = diesel::internal::table_macro::BoxedSelectStatement<
 #[endpoint {
     method = POST,
     path =  "/v0/projects/{project}/thresholds",
-    tags = ["projects", "thresholds"]
+    tags = ["thresholds"]
 }]
 pub async fn proj_threshold_post(
     rqctx: RequestContext<ApiContext>,
@@ -373,7 +373,7 @@ pub struct ProjThresholdQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/thresholds/{threshold}",
-    tags = ["projects", "thresholds"]
+    tags = ["thresholds"]
 }]
 pub async fn proj_threshold_options(
     _rqctx: RequestContext<ApiContext>,
@@ -392,7 +392,7 @@ pub async fn proj_threshold_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/thresholds/{threshold}",
-    tags = ["projects", "thresholds"]
+    tags = ["thresholds"]
 }]
 pub async fn proj_threshold_get(
     rqctx: RequestContext<ApiContext>,
@@ -478,7 +478,7 @@ pub async fn get_one_inner(
 #[endpoint {
     method = PUT,
     path =  "/v0/projects/{project}/thresholds/{threshold}",
-    tags = ["projects", "thresholds"]
+    tags = ["thresholds"]
 }]
 pub async fn proj_threshold_put(
     rqctx: RequestContext<ApiContext>,
@@ -560,7 +560,7 @@ pub async fn put_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/projects/{project}/thresholds/{threshold}",
-    tags = ["projects", "thresholds"]
+    tags = ["thresholds"]
 }]
 pub async fn proj_threshold_delete(
     rqctx: RequestContext<ApiContext>,

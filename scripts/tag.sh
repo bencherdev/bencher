@@ -76,6 +76,7 @@ git add ./services/console/src/types/bencher.ts
 cargo gen-docs
 git add ./services/cli/cli.json
 git add ./lib/bencher_adapter/harnesses.json
+git add ./services/api/groups.json
 
 # Generate installer scripts
 cargo gen-installer

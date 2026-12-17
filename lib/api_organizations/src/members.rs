@@ -67,7 +67,7 @@ pub struct OrgMembersQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/members",
-    tags = ["organizations", "members"]
+    tags = ["members"]
 }]
 pub async fn org_members_options(
     _rqctx: RequestContext<ApiContext>,
@@ -87,7 +87,7 @@ pub async fn org_members_options(
 #[endpoint {
     method = GET,
     path =  "/v0/organizations/{organization}/members",
-    tags = ["organizations", "members"]
+    tags = ["members"]
 }]
 pub async fn org_members_get(
     rqctx: RequestContext<ApiContext>,
@@ -225,7 +225,7 @@ type BoxedQuery<'q> = diesel::internal::table_macro::BoxedSelectStatement<
 #[endpoint {
     method = POST,
     path =  "/v0/organizations/{organization}/members",
-    tags = ["organizations", "members"]
+    tags = ["members"]
 }]
 pub async fn org_member_post(
     rqctx: RequestContext<ApiContext>,
@@ -329,7 +329,7 @@ pub struct OrgMemberParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/members/{user}",
-    tags = ["organizations", "members"]
+    tags = ["members"]
 }]
 pub async fn org_member_options(
     _rqctx: RequestContext<ApiContext>,
@@ -345,7 +345,7 @@ pub async fn org_member_options(
 #[endpoint {
     method = GET,
     path =  "/v0/organizations/{organization}/members/{user}",
-    tags = ["organizations", "members"]
+    tags = ["members"]
 }]
 pub async fn org_member_get(
     rqctx: RequestContext<ApiContext>,
@@ -384,7 +384,7 @@ async fn get_one_inner(
 #[endpoint {
     method = PATCH,
     path =  "/v0/organizations/{organization}/members/{user}",
-    tags = ["organizations", "members"]
+    tags = ["members"]
 }]
 pub async fn org_member_patch(
     rqctx: RequestContext<ApiContext>,
@@ -460,7 +460,7 @@ async fn patch_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/organizations/{organization}/members/{user}",
-    tags = ["organizations", "members"]
+    tags = ["members"]
 }]
 pub async fn org_member_delete(
     rqctx: RequestContext<ApiContext>,

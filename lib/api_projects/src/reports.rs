@@ -69,7 +69,7 @@ pub enum ProjReportsSort {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/reports",
-    tags = ["projects", "reports"]
+    tags = ["reports"]
 }]
 pub async fn proj_reports_options(
     _rqctx: RequestContext<ApiContext>,
@@ -93,7 +93,7 @@ pub async fn proj_reports_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/reports",
-    tags = ["projects", "reports"]
+    tags = ["reports"]
 }]
 pub async fn proj_reports_get(
     rqctx: RequestContext<ApiContext>,
@@ -318,7 +318,7 @@ type BoxedQuery<'q> = diesel::internal::table_macro::BoxedSelectStatement<
 #[endpoint {
     method = POST,
     path =  "/v0/projects/{project}/reports",
-    tags = ["projects", "reports"]
+    tags = ["reports"]
 }]
 // For simplicity, this query makes the assumption that all posts are perfectly
 // chronological. That is, a report will never be posted for X after Y has
@@ -395,7 +395,7 @@ pub struct ProjReportParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/reports/{report}",
-    tags = ["projects", "reports"]
+    tags = ["reports"]
 }]
 pub async fn proj_report_options(
     _rqctx: RequestContext<ApiContext>,
@@ -413,7 +413,7 @@ pub async fn proj_report_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/reports/{report}",
-    tags = ["projects", "reports"]
+    tags = ["reports"]
 }]
 pub async fn proj_report_get(
     rqctx: RequestContext<ApiContext>,
@@ -476,7 +476,7 @@ pub async fn get_one_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/projects/{project}/reports/{report}",
-    tags = ["projects", "reports"]
+    tags = ["reports"]
 }]
 pub async fn proj_report_delete(
     rqctx: RequestContext<ApiContext>,

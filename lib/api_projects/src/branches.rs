@@ -67,7 +67,7 @@ pub struct ProjBranchesQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/branches",
-    tags = ["projects", "branches"]
+    tags = ["branches"]
 }]
 pub async fn proj_branches_options(
     _rqctx: RequestContext<ApiContext>,
@@ -89,7 +89,7 @@ pub async fn proj_branches_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/branches",
-    tags = ["projects", "branches"]
+    tags = ["branches"]
 }]
 pub async fn proj_branches_get(
     rqctx: RequestContext<ApiContext>,
@@ -213,7 +213,7 @@ fn get_ls_query<'q>(
 #[endpoint {
     method = POST,
     path =  "/v0/projects/{project}/branches",
-    tags = ["projects", "branches"]
+    tags = ["branches"]
 }]
 pub async fn proj_branch_post(
     rqctx: RequestContext<ApiContext>,
@@ -284,7 +284,7 @@ pub struct ProjBranchQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/branches/{branch}",
-    tags = ["projects", "branches"]
+    tags = ["branches"]
 }]
 pub async fn proj_branch_options(
     _rqctx: RequestContext<ApiContext>,
@@ -303,7 +303,7 @@ pub async fn proj_branch_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/branches/{branch}",
-    tags = ["projects", "branches"]
+    tags = ["branches"]
 }]
 pub async fn proj_branch_get(
     rqctx: RequestContext<ApiContext>,
@@ -381,7 +381,7 @@ pub async fn get_one_inner(
 #[endpoint {
     method = PATCH,
     path =  "/v0/projects/{project}/branches/{branch}",
-    tags = ["projects", "branches"]
+    tags = ["branches"]
 }]
 pub async fn proj_branch_patch(
     rqctx: RequestContext<ApiContext>,
@@ -467,7 +467,7 @@ pub async fn patch_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/projects/{project}/branches/{branch}",
-    tags = ["projects", "branches"]
+    tags = ["branches"]
 }]
 pub async fn proj_branch_delete(
     rqctx: RequestContext<ApiContext>,

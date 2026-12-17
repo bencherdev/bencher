@@ -52,7 +52,7 @@ pub struct OrgPlanParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/plan",
-    tags = ["organizations", "plan"]
+    tags = ["plan"]
 }]
 pub async fn org_plan_options(
     _rqctx: RequestContext<ApiContext>,
@@ -69,7 +69,7 @@ pub async fn org_plan_options(
 #[endpoint {
     method = GET,
     path =  "/v0/organizations/{organization}/plan",
-    tags = ["organizations", "plan"]
+    tags = ["plan"]
 }]
 pub async fn org_plan_get(
     rqctx: RequestContext<ApiContext>,
@@ -134,7 +134,7 @@ async fn get_one_inner(
 #[endpoint {
     method = POST,
     path =  "/v0/organizations/{organization}/plan",
-    tags = ["organizations", "plan"]
+    tags = ["plan"]
 }]
 pub async fn org_plan_post(
     rqctx: RequestContext<ApiContext>,
@@ -173,7 +173,7 @@ pub async fn org_plan_post(
 #[endpoint {
     method = PATCH,
     path =  "/v0/organizations/{organization}/plan",
-    tags = ["organizations", "plan"]
+    tags = ["plan"]
 }]
 pub async fn org_plan_patch(
     rqctx: RequestContext<ApiContext>,
@@ -374,7 +374,7 @@ async fn refuse_attached_subscription(
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/plan/portal",
-    tags = ["organizations", "plan"]
+    tags = ["plan"]
 }]
 pub async fn org_plan_portal_options(
     _rqctx: RequestContext<ApiContext>,
@@ -392,7 +392,7 @@ pub async fn org_plan_portal_options(
 #[endpoint {
     method = POST,
     path =  "/v0/organizations/{organization}/plan/portal",
-    tags = ["organizations", "plan"]
+    tags = ["plan"]
 }]
 pub async fn org_plan_portal_post(
     rqctx: RequestContext<ApiContext>,
@@ -607,7 +607,7 @@ pub struct OrgPlanQuery {
 #[endpoint {
     method = DELETE,
     path =  "/v0/organizations/{organization}/plan",
-    tags = ["organizations", "plan"]
+    tags = ["plan"]
 }]
 pub async fn org_plan_delete(
     rqctx: RequestContext<ApiContext>,

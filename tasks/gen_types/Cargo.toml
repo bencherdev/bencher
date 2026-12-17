@@ -24,7 +24,6 @@ bencher_logger.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 dropshot.workspace = true
-literally.workspace = true
 serde_json.workspace = true
 
 [lints]

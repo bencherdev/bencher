@@ -8,7 +8,7 @@
     "/": {
       "get": {
         "tags": [
-          "server"
+          "stats"
         ],
         "operationId": "server_root_get",
         "responses": {
@@ -73,7 +73,6 @@
       },
       "post": {
         "tags": [
-          "server",
           "stats"
         ],
         "operationId": "root_server_stats_post",
@@ -151,7 +150,7 @@
     "/v0/bar": {
       "get": {
         "tags": [
-          "reports"
+          "bar"
         ],
         "summary": "View a change bar",
         "description": "View an SVG bar of a change against its threshold's limits, as a pull request comment shows it. The bar is an arrow from zero that points the way the change moved, over tinted zones: with an upper limit alone, green below zero, amber from zero to the limit, and red past it; with a lower limit alone, the same zones mirrored; with both limits, amber between them and red outside; and with neither, no zones and a blue bar on dotted guides. With a direction that is better, the side of zero toward it is green and the other side amber, and a limit still makes the track red past it. The bar takes the color of the zone its tip ends in, and an alert draws it red past its limit. The numbers are rounded, so bars that look the same have the same URL. The bar is drawn from the query alone, so the user does not need to be authenticated.",
@@ -307,7 +306,6 @@
     "/v0/github/exchange": {
       "post": {
         "tags": [
-          "projects",
           "github"
         ],
         "summary": "Exchange a GitHub code for repositories to link",
@@ -813,7 +811,6 @@
     "/v0/organizations/{organization}/allowed/{permission}": {
       "get": {
         "tags": [
-          "organizations",
           "allowed"
         ],
         "operationId": "org_allowed_get",
@@ -897,7 +894,7 @@
     "/v0/organizations/{organization}/claim": {
       "post": {
         "tags": [
-          "organizations"
+          "claim"
         ],
         "summary": "Claim an organization",
         "description": "Claim an organization. The user must be authenticated and the organization must be unclaimed.",
@@ -983,7 +980,6 @@
     "/v0/organizations/{organization}/invites": {
       "get": {
         "tags": [
-          "organizations",
           "invites"
         ],
         "summary": "List pending invitations",
@@ -1098,7 +1094,6 @@
     "/v0/organizations/{organization}/invites/{invite}": {
       "delete": {
         "tags": [
-          "organizations",
           "invites"
         ],
         "summary": "Revoke an invitation",
@@ -1177,7 +1172,6 @@
     "/v0/organizations/{organization}/invites/{invite}/resend": {
       "post": {
         "tags": [
-          "organizations",
           "invites"
         ],
         "summary": "Resend an invitation",
@@ -1263,7 +1257,6 @@
     "/v0/organizations/{organization}/members": {
       "get": {
         "tags": [
-          "organizations",
           "members"
         ],
         "summary": "List organization members",
@@ -1392,7 +1385,6 @@
       },
       "post": {
         "tags": [
-          "organizations",
           "members"
         ],
         "summary": "Invite a user to an organization",
@@ -1479,7 +1471,6 @@
     "/v0/organizations/{organization}/members/{user}": {
       "get": {
         "tags": [
-          "organizations",
           "members"
         ],
         "summary": "View an organization member",
@@ -1563,7 +1554,6 @@
       },
       "delete": {
         "tags": [
-          "organizations",
           "members"
         ],
         "summary": "Remove an organization member",
@@ -1640,7 +1630,6 @@
       },
       "patch": {
         "tags": [
-          "organizations",
           "members"
         ],
         "summary": "Update an organization member",
@@ -1736,7 +1725,6 @@
     "/v0/organizations/{organization}/plan": {
       "get": {
         "tags": [
-          "organizations",
           "plan"
         ],
         "operationId": "org_plan_get",
@@ -1809,7 +1797,6 @@
       },
       "post": {
         "tags": [
-          "organizations",
           "plan"
         ],
         "summary": "Create an organization's plan",
@@ -1894,7 +1881,6 @@
       },
       "delete": {
         "tags": [
-          "organizations",
           "plan"
         ],
         "summary": "Delete an organization's subscription plan (admin only).",
@@ -1970,7 +1956,6 @@
       },
       "patch": {
         "tags": [
-          "organizations",
           "plan"
         ],
         "summary": "Update an organization's metered subscription plan.",
@@ -2057,7 +2042,6 @@
     "/v0/organizations/{organization}/plan/portal": {
       "post": {
         "tags": [
-          "organizations",
           "plan"
         ],
         "summary": "Open an organization's billing portal",
@@ -2134,7 +2118,6 @@
     "/v0/organizations/{organization}/projects": {
       "get": {
         "tags": [
-          "organizations",
           "projects"
         ],
         "summary": "List organization projects",
@@ -2263,7 +2246,6 @@
       },
       "post": {
         "tags": [
-          "organizations",
           "projects"
         ],
         "summary": "Create a project for an organization",
@@ -2350,7 +2332,6 @@
     "/v0/organizations/{organization}/sso": {
       "get": {
         "tags": [
-          "organizations",
           "sso"
         ],
         "summary": "List SSO domains for an organization",
@@ -2463,7 +2444,6 @@
       },
       "post": {
         "tags": [
-          "organizations",
           "sso"
         ],
         "summary": "Add an SSO domain to an organization",
@@ -2550,7 +2530,6 @@
     "/v0/organizations/{organization}/sso/{sso}": {
       "get": {
         "tags": [
-          "organizations",
           "sso"
         ],
         "summary": "View an SSO domain for an organization",
@@ -2634,7 +2613,6 @@
       },
       "delete": {
         "tags": [
-          "organizations",
           "sso"
         ],
         "summary": "Remove an SSO domain from an organization",
@@ -2713,8 +2691,7 @@
     "/v0/organizations/{organization}/usage": {
       "get": {
         "tags": [
-          "organizations",
-          "usage"
+          "organizations"
         ],
         "summary": "View organization usage",
         "description": "View the active Benchmark Series, or the metrics on the Free plan, and the bare metal runner minutes usage of an organization. The user must have `manage` permissions for the organization. ➕ Bencher Plus: This endpoint offers an estimate of metered usage on Bencher Cloud. On Bencher Self-Hosted, it offers the active Benchmark Series of the last 30 days against a valid license, and the highest count seen in its term and in the term before it.",
@@ -3026,7 +3003,6 @@
     "/v0/projects/{project}/alerts": {
       "get": {
         "tags": [
-          "projects",
           "alerts"
         ],
         "summary": "List alerts for a project",
@@ -3158,7 +3134,6 @@
     "/v0/projects/{project}/alerts/{alert}": {
       "get": {
         "tags": [
-          "projects",
           "alerts"
         ],
         "summary": "View an alert",
@@ -3242,7 +3217,6 @@
       },
       "patch": {
         "tags": [
-          "projects",
           "alerts"
         ],
         "summary": "Update an alert",
@@ -3338,7 +3312,6 @@
     "/v0/projects/{project}/allowed/{permission}": {
       "get": {
         "tags": [
-          "projects",
           "allowed"
         ],
         "operationId": "proj_allowed_get",
@@ -3422,8 +3395,7 @@
     "/v0/projects/{project}/badge": {
       "get": {
         "tags": [
-          "projects",
-          "alerts"
+          "projects"
         ],
         "summary": "View a status badge for a project",
         "description": "View an SVG status badge for a project. The badge reads `passing` when the project has no active alerts, and `failing` when it has at least one. An alert counts when it is active and its branch, testbed, and measure are not archived. Use the `branch` and `testbed` query parameters to only count the alerts on a branch or testbed. If the project is public, then the user does not need to be authenticated. If the project is private, then the user must be authenticated and have `view` permissions for the project, or provide a valid project key for the project.",
@@ -3472,7 +3444,6 @@
     "/v0/projects/{project}/benchmarks": {
       "get": {
         "tags": [
-          "projects",
           "benchmarks"
         ],
         "summary": "List benchmarks for a project",
@@ -3610,7 +3581,6 @@
       },
       "post": {
         "tags": [
-          "projects",
           "benchmarks"
         ],
         "summary": "Create a benchmark",
@@ -3697,7 +3667,6 @@
     "/v0/projects/{project}/benchmarks/{benchmark}": {
       "get": {
         "tags": [
-          "projects",
           "benchmarks"
         ],
         "summary": "View a benchmark",
@@ -3781,7 +3750,6 @@
       },
       "delete": {
         "tags": [
-          "projects",
           "benchmarks"
         ],
         "summary": "Delete a benchmark",
@@ -3858,7 +3826,6 @@
       },
       "patch": {
         "tags": [
-          "projects",
           "benchmarks"
         ],
         "summary": "Update a benchmark",
@@ -3954,7 +3921,6 @@
     "/v0/projects/{project}/benchmarks/{benchmark}/variants": {
       "get": {
         "tags": [
-          "projects",
           "variants"
         ],
         "summary": "List variants for a benchmark",
@@ -4085,7 +4051,6 @@
       },
       "post": {
         "tags": [
-          "projects",
           "variants"
         ],
         "summary": "Create a variant",
@@ -4181,7 +4146,6 @@
     "/v0/projects/{project}/benchmarks/{benchmark}/variants/{variant}": {
       "get": {
         "tags": [
-          "projects",
           "variants"
         ],
         "summary": "View a variant",
@@ -4274,7 +4238,6 @@
       },
       "delete": {
         "tags": [
-          "projects",
           "variants"
         ],
         "summary": "Delete a variant",
@@ -4360,7 +4323,6 @@
       },
       "patch": {
         "tags": [
-          "projects",
           "variants"
         ],
         "summary": "Update a variant",
@@ -4465,7 +4427,6 @@
     "/v0/projects/{project}/branches": {
       "get": {
         "tags": [
-          "projects",
           "branches"
         ],
         "summary": "List branches for a project",
@@ -4603,7 +4564,6 @@
       },
       "post": {
         "tags": [
-          "projects",
           "branches"
         ],
         "summary": "Create a branch",
@@ -4690,7 +4650,6 @@
     "/v0/projects/{project}/branches/{branch}": {
       "get": {
         "tags": [
-          "projects",
           "branches"
         ],
         "summary": "View a branch",
@@ -4782,7 +4741,6 @@
       },
       "delete": {
         "tags": [
-          "projects",
           "branches"
         ],
         "summary": "Delete a branch",
@@ -4859,7 +4817,6 @@
       },
       "patch": {
         "tags": [
-          "projects",
           "branches"
         ],
         "summary": "Update a branch",
@@ -4955,7 +4912,6 @@
     "/v0/projects/{project}/changepoints": {
       "get": {
         "tags": [
-          "projects",
           "changepoints"
         ],
         "summary": "List changepoints for a project",
@@ -5123,7 +5079,6 @@
     "/v0/projects/{project}/changepoints/{changepoint}": {
       "get": {
         "tags": [
-          "projects",
           "changepoints"
         ],
         "summary": "View a changepoint",
@@ -5207,7 +5162,6 @@
       },
       "patch": {
         "tags": [
-          "projects",
           "changepoints"
         ],
         "summary": "Update a changepoint",
@@ -5303,7 +5257,6 @@
     "/v0/projects/{project}/github": {
       "get": {
         "tags": [
-          "projects",
           "github"
         ],
         "summary": "View a project's linked repository",
@@ -5378,7 +5331,6 @@
       },
       "put": {
         "tags": [
-          "projects",
           "github"
         ],
         "summary": "Link a repository to a project",
@@ -5463,7 +5415,6 @@
       },
       "delete": {
         "tags": [
-          "projects",
           "github"
         ],
         "summary": "Unlink a project's repository",
@@ -5533,7 +5484,6 @@
     "/v0/projects/{project}/github/urls": {
       "get": {
         "tags": [
-          "projects",
           "github"
         ],
         "summary": "Start linking a repository to a project",
@@ -5610,7 +5560,6 @@
     "/v0/projects/{project}/jobs": {
       "get": {
         "tags": [
-          "projects",
           "jobs"
         ],
         "summary": "List jobs for a project",
@@ -5733,7 +5682,6 @@
     "/v0/projects/{project}/jobs/{job}": {
       "get": {
         "tags": [
-          "projects",
           "jobs"
         ],
         "summary": "View a job",
@@ -5819,7 +5767,6 @@
     "/v0/projects/{project}/keys": {
       "get": {
         "tags": [
-          "projects",
           "keys"
         ],
         "summary": "List project keys",
@@ -5957,7 +5904,6 @@
       },
       "post": {
         "tags": [
-          "projects",
           "keys"
         ],
         "summary": "Create a project key",
@@ -6044,7 +5990,6 @@
     "/v0/projects/{project}/keys/{key}": {
       "get": {
         "tags": [
-          "projects",
           "keys"
         ],
         "summary": "View a project key",
@@ -6128,7 +6073,6 @@
       },
       "delete": {
         "tags": [
-          "projects",
           "keys"
         ],
         "summary": "Revoke a project key",
@@ -6205,7 +6149,6 @@
       },
       "patch": {
         "tags": [
-          "projects",
           "keys"
         ],
         "summary": "Update a project key",
@@ -6301,7 +6244,6 @@
     "/v0/projects/{project}/measures": {
       "get": {
         "tags": [
-          "projects",
           "measures"
         ],
         "summary": "List measures for a project",
@@ -6439,7 +6381,6 @@
       },
       "post": {
         "tags": [
-          "projects",
           "measures"
         ],
         "summary": "Create a measure",
@@ -6526,7 +6467,6 @@
     "/v0/projects/{project}/measures/{measure}": {
       "get": {
         "tags": [
-          "projects",
           "measures"
         ],
         "summary": "View a measure",
@@ -6610,7 +6550,6 @@
       },
       "delete": {
         "tags": [
-          "projects",
           "measures"
         ],
         "summary": "Delete a measure",
@@ -6687,7 +6626,6 @@
       },
       "patch": {
         "tags": [
-          "projects",
           "measures"
         ],
         "summary": "Update a measure",
@@ -6783,7 +6721,6 @@
     "/v0/projects/{project}/metrics/{metric}": {
       "get": {
         "tags": [
-          "projects",
           "metrics"
         ],
         "summary": "View a metric",
@@ -6869,8 +6806,7 @@
     "/v0/projects/{project}/perf": {
       "get": {
         "tags": [
-          "projects",
-          "perf"
+          "projects"
         ],
         "summary": "Query project performance metrics",
         "description": "Query the performance metrics for a project. The query results are every permutation of each branch, testbed, benchmark, and measure. Each permutation returns one line per variant of its benchmark, narrowed by the `parameters` filter when one is given. Only the first 8 entries of each dimension list are queried, and only the first 8 entries of the `parameters` filter are read. A `parameters` entry that is not a valid parameter set is dropped, and when every entry is dropped there are no lines. There is a limit of 64 permutations and 64 lines for a single request. A permutation with nothing to plot returns no line, but it still counts against the permutation limit. If there is no `start_time`, then the last four weeks are queried, back from the `end_time` when there is one and from now when there is not. The response always states the window that was queried. If the project is public, then the user does not need to be authenticated. If the project is private, then the user must be authenticated and have `view` permissions for the project, or provide a valid project key for the project.",
@@ -7025,7 +6961,6 @@
     "/v0/projects/{project}/plots": {
       "get": {
         "tags": [
-          "projects",
           "plots"
         ],
         "summary": "List plots for a project",
@@ -7154,7 +7089,6 @@
       },
       "post": {
         "tags": [
-          "projects",
           "plots"
         ],
         "summary": "Create a plot",
@@ -7241,7 +7175,6 @@
     "/v0/projects/{project}/plots/{plot}": {
       "get": {
         "tags": [
-          "projects",
           "plots"
         ],
         "summary": "View a plot",
@@ -7325,7 +7258,6 @@
       },
       "delete": {
         "tags": [
-          "projects",
           "plots"
         ],
         "summary": "Delete a plot",
@@ -7402,7 +7334,6 @@
       },
       "patch": {
         "tags": [
-          "projects",
           "plots"
         ],
         "summary": "Update a plot",
@@ -7498,7 +7429,6 @@
     "/v0/projects/{project}/reports": {
       "get": {
         "tags": [
-          "projects",
           "reports"
         ],
         "summary": "List reports for a project",
@@ -7679,7 +7609,6 @@
       },
       "post": {
         "tags": [
-          "projects",
           "reports"
         ],
         "summary": "Create a report",
@@ -7766,7 +7695,6 @@
     "/v0/projects/{project}/reports/{report}": {
       "get": {
         "tags": [
-          "projects",
           "reports"
         ],
         "summary": "View a report",
@@ -7850,7 +7778,6 @@
       },
       "delete": {
         "tags": [
-          "projects",
           "reports"
         ],
         "summary": "Delete a report",
@@ -7929,8 +7856,7 @@
     "/v0/projects/{project}/reports/{report}/artifacts/{artifact}": {
       "get": {
         "tags": [
-          "projects",
-          "reports"
+          "artifacts"
         ],
         "summary": "Download an artifact",
         "description": "Download the bytes of an artifact of a report, as a file with the name of its path. The caller must be authenticated. If the project is public, then any user or valid token may download. If the project is private, then the user must have `view` permissions for the project, or provide a valid project key for the project. An artifact that was evicted is refused with the status 410.",
@@ -7979,8 +7905,7 @@
     "/v0/projects/{project}/reports/{report}/uploads": {
       "post": {
         "tags": [
-          "projects",
-          "reports"
+          "uploads"
         ],
         "summary": "Start an artifact upload",
         "description": "Start the upload of an output file to store with a report. The user must have `create` permissions for the project, or provide a valid project key for the project. The project's organization must be claimed. The file goes up in chunks, each no larger than the `chunk_size` in the response, and the upload finishes with the file's digest. An upload that would take the run's artifacts over the plan's limit per run is refused.",
@@ -8075,8 +8000,7 @@
     "/v0/projects/{project}/reports/{report}/uploads/{upload}": {
       "get": {
         "tags": [
-          "projects",
-          "reports"
+          "uploads"
         ],
         "summary": "View an artifact upload",
         "description": "View where an artifact upload stands: the offset where its next chunk starts. The user must have `create` permissions for the project, or provide a valid project key for the project.",
@@ -8168,8 +8092,7 @@
       },
       "put": {
         "tags": [
-          "projects",
-          "reports"
+          "uploads"
         ],
         "summary": "Finish an artifact upload",
         "description": "Finish an artifact upload that holds every byte it declared, with the digest of the file, and store the artifact with its report. At the finish, the organization's oldest artifacts are evicted until its artifacts are under the plan's total limit. A finish sent again returns the same artifact. The user must have `create` permissions for the project, or provide a valid project key for the project.",
@@ -8271,8 +8194,7 @@
       },
       "delete": {
         "tags": [
-          "projects",
-          "reports"
+          "uploads"
         ],
         "summary": "Cancel an artifact upload",
         "description": "Cancel an artifact upload, and discard the bytes it holds. The user must have `create` permissions for the project, or provide a valid project key for the project.",
@@ -8357,8 +8279,7 @@
       },
       "patch": {
         "tags": [
-          "projects",
-          "reports"
+          "uploads"
         ],
         "summary": "Upload an artifact chunk",
         "description": "Append a chunk of the file to an artifact upload. The chunk must start at the upload's offset, or it is refused with the status 416. A chunk that fails part way leaves none of its bytes in the upload, so view the upload for its offset and send the chunk that starts there. The user must have `create` permissions for the project, or provide a valid project key for the project.",
@@ -8474,7 +8395,6 @@
     "/v0/projects/{project}/testbeds": {
       "get": {
         "tags": [
-          "projects",
           "testbeds"
         ],
         "summary": "List testbeds for a project",
@@ -8612,7 +8532,6 @@
       },
       "post": {
         "tags": [
-          "projects",
           "testbeds"
         ],
         "summary": "Create a testbed",
@@ -8699,7 +8618,6 @@
     "/v0/projects/{project}/testbeds/{testbed}": {
       "get": {
         "tags": [
-          "projects",
           "testbeds"
         ],
         "summary": "View a testbed",
@@ -8791,7 +8709,6 @@
       },
       "delete": {
         "tags": [
-          "projects",
           "testbeds"
         ],
         "summary": "Delete a testbed",
@@ -8868,7 +8785,6 @@
       },
       "patch": {
         "tags": [
-          "projects",
           "testbeds"
         ],
         "summary": "Update a testbed",
@@ -8964,7 +8880,6 @@
     "/v0/projects/{project}/thresholds": {
       "get": {
         "tags": [
-          "projects",
           "thresholds"
         ],
         "summary": "List thresholds for a project",
@@ -9113,7 +9028,6 @@
       },
       "post": {
         "tags": [
-          "projects",
           "thresholds"
         ],
         "summary": "Create a threshold",
@@ -9200,7 +9114,6 @@
     "/v0/projects/{project}/thresholds/{threshold}": {
       "get": {
         "tags": [
-          "projects",
           "thresholds"
         ],
         "summary": "View a threshold",
@@ -9300,7 +9213,6 @@
       },
       "put": {
         "tags": [
-          "projects",
           "thresholds"
         ],
         "summary": "Update a threshold",
@@ -9394,7 +9306,6 @@
       },
       "delete": {
         "tags": [
-          "projects",
           "thresholds"
         ],
         "summary": "Delete a threshold",
@@ -9473,8 +9384,7 @@
     "/v0/run": {
       "post": {
         "tags": [
-          "run",
-          "reports"
+          "run"
         ],
         "summary": "Create a run",
         "description": "Create a run. The user does not need have an account yet or be authenticated. The project may or may not exist yet. If it does not exist, it will be created at BMF version 1.",
@@ -9911,7 +9821,7 @@
     "/v0/runners/{runner}/channel": {
       "get": {
         "tags": [
-          "runners"
+          "channel"
         ],
         "summary": "Persistent WebSocket channel for runner lifecycle",
         "description": "➕ Bencher Plus: Single persistent WebSocket connection for job assignment and execution. Runner sends `Ready` to request a job, server pushes `Job` or `NoJob`. A runner that sends `Paused` instead gets `NoJob` at the end of its poll and no job. During execution, handles `Running`, `Heartbeat`, `Completed`, `Failed`, and `Canceled` messages. Authentication is via runner key in the Authorization header.",
@@ -10020,7 +9930,7 @@
     "/v0/runners/{runner}/specs": {
       "get": {
         "tags": [
-          "runners"
+          "specs"
         ],
         "summary": "List specs for a runner",
         "description": "➕ Bencher Plus: List all hardware specs associated with a runner. The user must be an admin to use this endpoint.",
@@ -10094,7 +10004,7 @@
       },
       "post": {
         "tags": [
-          "runners"
+          "specs"
         ],
         "summary": "Add a spec to a runner",
         "description": "➕ Bencher Plus: Associate a hardware spec with a runner. The user must be an admin to use this endpoint. Returns the runner with its updated specs.",
@@ -10180,7 +10090,7 @@
     "/v0/runners/{runner}/specs/{spec}": {
       "delete": {
         "tags": [
-          "runners"
+          "specs"
         ],
         "summary": "Remove a spec from a runner",
         "description": "➕ Bencher Plus: Remove the association between a hardware spec and a runner. The user must be an admin to use this endpoint.",
@@ -10522,7 +10432,6 @@
     "/v0/server/stats": {
       "get": {
         "tags": [
-          "server",
           "stats"
         ],
         "summary": "View server stats",
@@ -10586,7 +10495,6 @@
       },
       "post": {
         "tags": [
-          "server",
           "stats"
         ],
         "operationId": "server_stats_post",
@@ -10664,7 +10572,6 @@
     "/v0/server/stats/{server}": {
       "get": {
         "tags": [
-          "server",
           "stats"
         ],
         "operationId": "server_startup_stats_get",
@@ -11532,7 +11439,6 @@
     "/v0/users/{user}/keys": {
       "get": {
         "tags": [
-          "users",
           "keys"
         ],
         "summary": "List user API keys",
@@ -11670,7 +11576,6 @@
       },
       "post": {
         "tags": [
-          "users",
           "keys"
         ],
         "summary": "Create a user API key",
@@ -11757,7 +11662,6 @@
     "/v0/users/{user}/keys/{key}": {
       "get": {
         "tags": [
-          "users",
           "keys"
         ],
         "summary": "View a user API key",
@@ -11841,7 +11745,6 @@
       },
       "delete": {
         "tags": [
-          "users",
           "keys"
         ],
         "summary": "Revoke a user API key",
@@ -11918,7 +11821,6 @@
       },
       "patch": {
         "tags": [
-          "users",
           "keys"
         ],
         "summary": "Update a user API key",
@@ -12014,7 +11916,6 @@
     "/v0/users/{user}/oauth/grants": {
       "get": {
         "tags": [
-          "users",
           "oauth"
         ],
         "summary": "List connected apps",
@@ -12129,7 +12030,6 @@
     "/v0/users/{user}/oauth/grants/{grant}": {
       "get": {
         "tags": [
-          "users",
           "oauth"
         ],
         "summary": "View a connected app",
@@ -12213,7 +12113,6 @@
       },
       "delete": {
         "tags": [
-          "users",
           "oauth"
         ],
         "summary": "Disconnect an app",
@@ -12292,7 +12191,6 @@
     "/v0/users/{user}/tokens": {
       "get": {
         "tags": [
-          "users",
           "tokens"
         ],
         "summary": "List tokens for a user",
@@ -12433,7 +12331,6 @@
     "/v0/users/{user}/tokens/{token}": {
       "delete": {
         "tags": [
-          "users",
           "tokens"
         ],
         "summary": "Revoke a token",
@@ -23162,11 +23059,16 @@
       "description": "Alerts"
     },
     {
-      "name": "allowed"
+      "name": "allowed",
+      "description": "Permission check"
     },
     {
-      "name": "auth",
-      "description": "Auth"
+      "name": "artifacts",
+      "description": "Artifacts"
+    },
+    {
+      "name": "bar",
+      "description": "Change bar"
     },
     {
       "name": "benchmarks",
@@ -23181,14 +23083,24 @@
       "description": "Changepoints"
     },
     {
-      "name": "checkout"
+      "name": "channel",
+      "description": "Runner channel"
+    },
+    {
+      "name": "checkout",
+      "description": "Checkout"
+    },
+    {
+      "name": "claim",
+      "description": "Claim"
     },
     {
       "name": "github",
-      "description": "GitHub"
+      "description": "GitHub link"
     },
     {
-      "name": "invites"
+      "name": "invites",
+      "description": "Invites"
     },
     {
       "name": "jobs",
@@ -23196,39 +23108,31 @@
     },
     {
       "name": "keys",
-      "description": "Project API Keys"
+      "description": "API Keys"
     },
     {
       "name": "measures",
       "description": "Measures"
     },
     {
-      "name": "members"
+      "name": "members",
+      "description": "Members"
     },
     {
       "name": "metrics",
       "description": "Metrics"
     },
     {
-      "name": "models",
-      "description": "Models"
-    },
-    {
-      "name": "oauth"
-    },
-    {
-      "name": "oci"
+      "name": "oauth",
+      "description": "Connected apps"
     },
     {
       "name": "organizations",
       "description": "Organizations"
     },
     {
-      "name": "perf",
-      "description": "Perf Metrics"
-    },
-    {
-      "name": "plan"
+      "name": "plan",
+      "description": "Plan"
     },
     {
       "name": "plots",
@@ -23263,7 +23167,8 @@
       "description": "Single Sign-On (SSO)"
     },
     {
-      "name": "stats"
+      "name": "stats",
+      "description": "Server stats"
     },
     {
       "name": "testbeds",
@@ -23275,10 +23180,11 @@
     },
     {
       "name": "tokens",
-      "description": "API Tokens"
+      "description": "Old user API tokens"
     },
     {
-      "name": "usage"
+      "name": "uploads",
+      "description": "Uploads"
     },
     {
       "name": "users",

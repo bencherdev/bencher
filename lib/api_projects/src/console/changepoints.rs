@@ -77,7 +77,6 @@ pub(crate) fn register(
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/changepoints",
-    tags = ["projects", "changepoints"],
     unpublished = true,
 }]
 pub async fn proj_console_changepoints_options(
@@ -97,7 +96,6 @@ pub async fn proj_console_changepoints_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/changepoints",
-    tags = ["projects", "changepoints"],
     unpublished = true,
 }]
 pub async fn proj_console_changepoints_get(
@@ -324,7 +322,6 @@ type ListQuery<'q> = diesel::dsl::IntoBoxed<
 #[endpoint {
     method = PATCH,
     path =  "/v0/console/projects/{project}/changepoints",
-    tags = ["projects", "changepoints"],
     unpublished = true,
 }]
 pub async fn proj_console_changepoints_patch(
@@ -475,7 +472,6 @@ pub struct ProjConsoleChangepointParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/changepoints/{changepoint}",
-    tags = ["projects", "changepoints"],
     unpublished = true,
 }]
 pub async fn proj_console_changepoint_options(
@@ -495,7 +491,6 @@ pub async fn proj_console_changepoint_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/changepoints/{changepoint}",
-    tags = ["projects", "changepoints"],
     unpublished = true,
 }]
 pub async fn proj_console_changepoint_get(

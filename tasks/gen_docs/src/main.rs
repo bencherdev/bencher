@@ -1,5 +1,6 @@
 //! Write the generated docs reference: JSON files that the docs pages are built from.
 
+mod api;
 mod cli;
 mod harness;
 
@@ -21,6 +22,8 @@ enum TaskSub {
     Cli,
     /// The benchmark harnesses
     Harnesses,
+    /// The API reference's groups, read from the `OpenAPI` spec
+    Api,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -32,6 +35,9 @@ fn main() -> anyhow::Result<()> {
     }
     if write(TaskSub::Harnesses) {
         write_file(harness::HARNESSES_JSON_PATH, &harness::harnesses_json(".")?)?;
+    }
+    if write(TaskSub::Api) {
+        write_file(api::API_GROUPS_JSON_PATH, &api::api_groups_json(".")?)?;
     }
     Ok(())
 }

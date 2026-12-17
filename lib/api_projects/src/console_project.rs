@@ -34,7 +34,6 @@ pub struct ProjConsoleParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}",
-    tags = ["projects"],
     unpublished = true,
 }]
 pub async fn proj_console_options(
@@ -54,7 +53,6 @@ pub async fn proj_console_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}",
-    tags = ["projects"],
     unpublished = true,
 }]
 pub async fn proj_console_get(

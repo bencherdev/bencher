@@ -41,7 +41,7 @@ pub struct ProjMetricParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/metrics/{metric}",
-    tags = ["projects", "metrics"]
+    tags = ["metrics"]
 }]
 pub async fn proj_metric_options(
     _rqctx: RequestContext<ApiContext>,
@@ -59,7 +59,7 @@ pub async fn proj_metric_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/metrics/{metric}",
-    tags = ["projects", "metrics"]
+    tags = ["metrics"]
 }]
 pub async fn proj_metric_get(
     rqctx: RequestContext<ApiContext>,

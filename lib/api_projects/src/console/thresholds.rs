@@ -53,7 +53,6 @@ pub struct ProjConsoleThresholdsParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/thresholds",
-    tags = ["projects", "thresholds"],
     unpublished = true,
 }]
 pub async fn proj_console_thresholds_options(
@@ -73,7 +72,6 @@ pub async fn proj_console_thresholds_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/thresholds",
-    tags = ["projects", "thresholds"],
     unpublished = true,
 }]
 pub async fn proj_console_thresholds_get(
@@ -243,7 +241,6 @@ pub struct ProjConsoleThresholdParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/thresholds/{threshold}",
-    tags = ["projects", "thresholds"],
     unpublished = true,
 }]
 pub async fn proj_console_threshold_options(
@@ -261,7 +258,6 @@ pub async fn proj_console_threshold_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/thresholds/{threshold}",
-    tags = ["projects", "thresholds"],
     unpublished = true,
 }]
 pub async fn proj_console_threshold_get(

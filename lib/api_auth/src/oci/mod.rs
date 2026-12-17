@@ -107,7 +107,6 @@ struct OAuthTokenResponse {
 #[endpoint {
     method = OPTIONS,
     path = "/v0/auth/oci/token",
-    tags = ["auth", "oci"],
     unpublished = true,
 }]
 pub async fn auth_oci_token_options(
@@ -130,7 +129,6 @@ pub async fn auth_oci_token_options(
 #[endpoint {
     method = GET,
     path = "/v0/auth/oci/token",
-    tags = ["auth", "oci"],
     unpublished = true,
 }]
 pub async fn auth_oci_token_get(
@@ -185,7 +183,6 @@ async fn auth_oci_token_get_inner(
 #[endpoint {
     method = POST,
     path = "/v0/auth/oci/token",
-    tags = ["auth", "oci"],
     unpublished = true,
 }]
 pub async fn auth_oci_token_post(

@@ -16,7 +16,7 @@ use slog::Logger;
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/server/config",
-    tags = ["server", "config"]
+    tags = ["server"]
 }]
 pub async fn server_config_options(
     _rqctx: RequestContext<ApiContext>,

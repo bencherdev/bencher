@@ -67,7 +67,7 @@ pub struct ProjKeysQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/keys",
-    tags = ["projects", "keys"]
+    tags = ["keys"]
 }]
 pub async fn proj_keys_options(
     _rqctx: RequestContext<ApiContext>,
@@ -88,7 +88,7 @@ pub async fn proj_keys_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/keys",
-    tags = ["projects", "keys"]
+    tags = ["keys"]
 }]
 pub async fn proj_keys_get(
     rqctx: RequestContext<ApiContext>,
@@ -225,7 +225,7 @@ fn get_ls_query<'q>(
 #[endpoint {
     method = POST,
     path =  "/v0/projects/{project}/keys",
-    tags = ["projects", "keys"]
+    tags = ["keys"]
 }]
 pub async fn proj_key_post(
     rqctx: RequestContext<ApiContext>,
@@ -295,7 +295,7 @@ pub struct ProjKeyParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/keys/{key}",
-    tags = ["projects", "keys"]
+    tags = ["keys"]
 }]
 pub async fn proj_key_options(
     _rqctx: RequestContext<ApiContext>,
@@ -312,7 +312,7 @@ pub async fn proj_key_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/keys/{key}",
-    tags = ["projects", "keys"]
+    tags = ["keys"]
 }]
 pub async fn proj_key_get(
     rqctx: RequestContext<ApiContext>,
@@ -359,7 +359,7 @@ async fn get_one_inner(
 #[endpoint {
     method = PATCH,
     path =  "/v0/projects/{project}/keys/{key}",
-    tags = ["projects", "keys"]
+    tags = ["keys"]
 }]
 pub async fn proj_key_patch(
     rqctx: RequestContext<ApiContext>,
@@ -429,7 +429,7 @@ async fn patch_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/projects/{project}/keys/{key}",
-    tags = ["projects", "keys"]
+    tags = ["keys"]
 }]
 pub async fn proj_key_delete(
     rqctx: RequestContext<ApiContext>,
