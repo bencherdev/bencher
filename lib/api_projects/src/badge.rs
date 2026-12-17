@@ -43,7 +43,7 @@ pub struct ProjBadgeQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/badge",
-    tags = ["projects", "alerts"]
+    tags = ["projects"]
 }]
 pub async fn proj_badge_options(
     _rqctx: RequestContext<ApiContext>,
@@ -66,7 +66,7 @@ pub async fn proj_badge_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/badge",
-    tags = ["projects", "alerts"]
+    tags = ["projects"]
 }]
 pub async fn proj_badge_get(
     rqctx: RequestContext<ApiContext>,

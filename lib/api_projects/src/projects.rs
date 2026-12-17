@@ -57,7 +57,7 @@ pub async fn project_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}",
-    tags = [ "projects"]
+    tags = ["projects"]
 }]
 pub async fn project_get(
     rqctx: RequestContext<ApiContext>,
@@ -213,7 +213,7 @@ async fn patch_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/projects/{project}",
-    tags = [ "projects"]
+    tags = ["projects"]
 }]
 pub async fn project_delete(
     rqctx: RequestContext<ApiContext>,

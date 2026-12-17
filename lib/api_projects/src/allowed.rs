@@ -24,7 +24,7 @@ pub struct ProjAllowedParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/allowed/{permission}",
-    tags = ["projects", "allowed"]
+    tags = ["allowed"]
 }]
 pub async fn proj_allowed_options(
     _rqctx: RequestContext<ApiContext>,
@@ -36,7 +36,7 @@ pub async fn proj_allowed_options(
 #[endpoint {
     method = GET,
     path = "/v0/projects/{project}/allowed/{permission}",
-    tags = ["projects", "allowed"]
+    tags = ["allowed"]
 }]
 pub async fn proj_allowed_get(
     rqctx: RequestContext<ApiContext>,

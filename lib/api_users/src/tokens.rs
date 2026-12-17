@@ -57,7 +57,7 @@ pub struct UserTokensQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/users/{user}/tokens",
-    tags = ["users", "tokens"]
+    tags = ["tokens"]
 }]
 pub async fn user_tokens_options(
     _rqctx: RequestContext<ApiContext>,
@@ -81,7 +81,7 @@ pub async fn user_tokens_options(
 #[endpoint {
     method = GET,
     path =  "/v0/users/{user}/tokens",
-    tags = ["users", "tokens"],
+    tags = ["tokens"],
     deprecated = true,
 }]
 pub async fn user_tokens_get(
@@ -196,7 +196,7 @@ pub struct UserTokenParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/users/{user}/tokens/{token}",
-    tags = ["users", "tokens"]
+    tags = ["tokens"]
 }]
 pub async fn user_token_options(
     _rqctx: RequestContext<ApiContext>,
@@ -218,7 +218,7 @@ pub async fn user_token_options(
 #[endpoint {
     method = DELETE,
     path =  "/v0/users/{user}/tokens/{token}",
-    tags = ["users", "tokens"],
+    tags = ["tokens"],
     deprecated = true,
 }]
 pub async fn user_token_delete(

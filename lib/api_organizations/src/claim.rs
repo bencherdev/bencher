@@ -21,7 +21,7 @@ pub struct OrgClaimParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/claim",
-    tags = ["organizations"]
+    tags = ["claim"]
 }]
 pub async fn org_claim_options(
     _rqctx: RequestContext<ApiContext>,
@@ -37,7 +37,7 @@ pub async fn org_claim_options(
 #[endpoint {
     method = POST,
     path =  "/v0/organizations/{organization}/claim",
-    tags = ["organizations"]
+    tags = ["claim"]
 }]
 pub async fn org_claim_post(
     rqctx: RequestContext<ApiContext>,

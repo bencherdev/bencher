@@ -1,0 +1,1038 @@
+{
+  "groups": [
+    {
+      "tag": "run",
+      "title": "Run",
+      "operations": [
+        {
+          "operation_id": "run_post",
+          "method": "POST",
+          "path": "/v0/run",
+          "summary": "Create a run"
+        }
+      ]
+    },
+    {
+      "tag": "organizations",
+      "title": "Organizations",
+      "operations": [
+        {
+          "operation_id": "organizations_get",
+          "method": "GET",
+          "path": "/v0/organizations",
+          "summary": "List organizations"
+        },
+        {
+          "operation_id": "organization_post",
+          "method": "POST",
+          "path": "/v0/organizations",
+          "summary": "Create an organization"
+        },
+        {
+          "operation_id": "organization_get",
+          "method": "GET",
+          "path": "/v0/organizations/{organization}",
+          "summary": "View an organization"
+        },
+        {
+          "operation_id": "organization_patch",
+          "method": "PATCH",
+          "path": "/v0/organizations/{organization}",
+          "summary": "Update an organization"
+        },
+        {
+          "operation_id": "organization_delete",
+          "method": "DELETE",
+          "path": "/v0/organizations/{organization}",
+          "summary": "Delete an organization"
+        },
+        {
+          "operation_id": "org_usage_get",
+          "method": "GET",
+          "path": "/v0/organizations/{organization}/usage",
+          "summary": "View organization usage"
+        }
+      ]
+    },
+    {
+      "tag": "members",
+      "title": "Members",
+      "operations": [
+        {
+          "operation_id": "org_members_get",
+          "method": "GET",
+          "path": "/v0/organizations/{organization}/members",
+          "summary": "List organization members"
+        },
+        {
+          "operation_id": "org_member_post",
+          "method": "POST",
+          "path": "/v0/organizations/{organization}/members",
+          "summary": "Invite a user to an organization"
+        },
+        {
+          "operation_id": "org_member_get",
+          "method": "GET",
+          "path": "/v0/organizations/{organization}/members/{user}",
+          "summary": "View an organization member"
+        },
+        {
+          "operation_id": "org_member_patch",
+          "method": "PATCH",
+          "path": "/v0/organizations/{organization}/members/{user}",
+          "summary": "Update an organization member"
+        },
+        {
+          "operation_id": "org_member_delete",
+          "method": "DELETE",
+          "path": "/v0/organizations/{organization}/members/{user}",
+          "summary": "Remove an organization member"
+        }
+      ]
+    },
+    {
+      "tag": "invites",
+      "title": "Invites",
+      "operations": [
+        {
+          "operation_id": "org_invites_get",
+          "method": "GET",
+          "path": "/v0/organizations/{organization}/invites",
+          "summary": "List pending invitations"
+        },
+        {
+          "operation_id": "org_invite_delete",
+          "method": "DELETE",
+          "path": "/v0/organizations/{organization}/invites/{invite}",
+          "summary": "Revoke an invitation"
+        },
+        {
+          "operation_id": "org_invite_resend_post",
+          "method": "POST",
+          "path": "/v0/organizations/{organization}/invites/{invite}/resend",
+          "summary": "Resend an invitation"
+        }
+      ]
+    },
+    {
+      "tag": "sso",
+      "title": "Single Sign-On (SSO)",
+      "operations": [
+        {
+          "operation_id": "org_ssos_get",
+          "method": "GET",
+          "path": "/v0/organizations/{organization}/sso",
+          "summary": "List SSO domains for an organization"
+        },
+        {
+          "operation_id": "org_sso_post",
+          "method": "POST",
+          "path": "/v0/organizations/{organization}/sso",
+          "summary": "Add an SSO domain to an organization"
+        },
+        {
+          "operation_id": "org_sso_get",
+          "method": "GET",
+          "path": "/v0/organizations/{organization}/sso/{sso}",
+          "summary": "View an SSO domain for an organization"
+        },
+        {
+          "operation_id": "org_sso_delete",
+          "method": "DELETE",
+          "path": "/v0/organizations/{organization}/sso/{sso}",
+          "summary": "Remove an SSO domain from an organization"
+        }
+      ]
+    },
+    {
+      "tag": "projects",
+      "title": "Projects",
+      "operations": [
+        {
+          "operation_id": "org_projects_get",
+          "method": "GET",
+          "path": "/v0/organizations/{organization}/projects",
+          "summary": "List organization projects"
+        },
+        {
+          "operation_id": "org_project_post",
+          "method": "POST",
+          "path": "/v0/organizations/{organization}/projects",
+          "summary": "Create a project for an organization"
+        },
+        {
+          "operation_id": "project_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}",
+          "summary": "View a project"
+        },
+        {
+          "operation_id": "project_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}",
+          "summary": "Update a project"
+        },
+        {
+          "operation_id": "project_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}",
+          "summary": "Delete a project"
+        },
+        {
+          "operation_id": "proj_badge_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/badge",
+          "summary": "View a status badge for a project"
+        },
+        {
+          "operation_id": "proj_perf_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/perf",
+          "summary": "Query project performance metrics"
+        }
+      ]
+    },
+    {
+      "tag": "alerts",
+      "title": "Alerts",
+      "operations": [
+        {
+          "operation_id": "proj_alerts_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/alerts",
+          "summary": "List alerts for a project"
+        },
+        {
+          "operation_id": "proj_alert_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/alerts/{alert}",
+          "summary": "View an alert"
+        },
+        {
+          "operation_id": "proj_alert_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}/alerts/{alert}",
+          "summary": "Update an alert"
+        }
+      ]
+    },
+    {
+      "tag": "benchmarks",
+      "title": "Benchmarks",
+      "operations": [
+        {
+          "operation_id": "proj_benchmarks_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/benchmarks",
+          "summary": "List benchmarks for a project"
+        },
+        {
+          "operation_id": "proj_benchmark_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/benchmarks",
+          "summary": "Create a benchmark"
+        },
+        {
+          "operation_id": "proj_benchmark_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/benchmarks/{benchmark}",
+          "summary": "View a benchmark"
+        },
+        {
+          "operation_id": "proj_benchmark_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}/benchmarks/{benchmark}",
+          "summary": "Update a benchmark"
+        },
+        {
+          "operation_id": "proj_benchmark_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/benchmarks/{benchmark}",
+          "summary": "Delete a benchmark"
+        }
+      ]
+    },
+    {
+      "tag": "variants",
+      "title": "Variants",
+      "operations": [
+        {
+          "operation_id": "proj_variants_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/benchmarks/{benchmark}/variants",
+          "summary": "List variants for a benchmark"
+        },
+        {
+          "operation_id": "proj_variant_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/benchmarks/{benchmark}/variants",
+          "summary": "Create a variant"
+        },
+        {
+          "operation_id": "proj_variant_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/benchmarks/{benchmark}/variants/{variant}",
+          "summary": "View a variant"
+        },
+        {
+          "operation_id": "proj_variant_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}/benchmarks/{benchmark}/variants/{variant}",
+          "summary": "Update a variant"
+        },
+        {
+          "operation_id": "proj_variant_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/benchmarks/{benchmark}/variants/{variant}",
+          "summary": "Delete a variant"
+        }
+      ]
+    },
+    {
+      "tag": "branches",
+      "title": "Branches",
+      "operations": [
+        {
+          "operation_id": "proj_branches_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/branches",
+          "summary": "List branches for a project"
+        },
+        {
+          "operation_id": "proj_branch_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/branches",
+          "summary": "Create a branch"
+        },
+        {
+          "operation_id": "proj_branch_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/branches/{branch}",
+          "summary": "View a branch"
+        },
+        {
+          "operation_id": "proj_branch_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}/branches/{branch}",
+          "summary": "Update a branch"
+        },
+        {
+          "operation_id": "proj_branch_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/branches/{branch}",
+          "summary": "Delete a branch"
+        }
+      ]
+    },
+    {
+      "tag": "changepoints",
+      "title": "Changepoints",
+      "operations": [
+        {
+          "operation_id": "proj_changepoints_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/changepoints",
+          "summary": "List changepoints for a project"
+        },
+        {
+          "operation_id": "proj_changepoint_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/changepoints/{changepoint}",
+          "summary": "View a changepoint"
+        },
+        {
+          "operation_id": "proj_changepoint_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}/changepoints/{changepoint}",
+          "summary": "Update a changepoint"
+        }
+      ]
+    },
+    {
+      "tag": "jobs",
+      "title": "Jobs",
+      "operations": [
+        {
+          "operation_id": "proj_jobs_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/jobs",
+          "summary": "List jobs for a project"
+        },
+        {
+          "operation_id": "proj_job_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/jobs/{job}",
+          "summary": "View a job"
+        }
+      ]
+    },
+    {
+      "tag": "keys",
+      "title": "API Keys",
+      "operations": [
+        {
+          "operation_id": "proj_keys_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/keys",
+          "summary": "List project keys"
+        },
+        {
+          "operation_id": "proj_key_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/keys",
+          "summary": "Create a project key"
+        },
+        {
+          "operation_id": "proj_key_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/keys/{key}",
+          "summary": "View a project key"
+        },
+        {
+          "operation_id": "proj_key_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}/keys/{key}",
+          "summary": "Update a project key"
+        },
+        {
+          "operation_id": "proj_key_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/keys/{key}",
+          "summary": "Revoke a project key"
+        },
+        {
+          "operation_id": "user_keys_get",
+          "method": "GET",
+          "path": "/v0/users/{user}/keys",
+          "summary": "List user API keys"
+        },
+        {
+          "operation_id": "user_key_post",
+          "method": "POST",
+          "path": "/v0/users/{user}/keys",
+          "summary": "Create a user API key"
+        },
+        {
+          "operation_id": "user_key_get",
+          "method": "GET",
+          "path": "/v0/users/{user}/keys/{key}",
+          "summary": "View a user API key"
+        },
+        {
+          "operation_id": "user_key_patch",
+          "method": "PATCH",
+          "path": "/v0/users/{user}/keys/{key}",
+          "summary": "Update a user API key"
+        },
+        {
+          "operation_id": "user_key_delete",
+          "method": "DELETE",
+          "path": "/v0/users/{user}/keys/{key}",
+          "summary": "Revoke a user API key"
+        }
+      ]
+    },
+    {
+      "tag": "measures",
+      "title": "Measures",
+      "operations": [
+        {
+          "operation_id": "proj_measures_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/measures",
+          "summary": "List measures for a project"
+        },
+        {
+          "operation_id": "proj_measure_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/measures",
+          "summary": "Create a measure"
+        },
+        {
+          "operation_id": "proj_measure_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/measures/{measure}",
+          "summary": "View a measure"
+        },
+        {
+          "operation_id": "proj_measure_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}/measures/{measure}",
+          "summary": "Update a measure"
+        },
+        {
+          "operation_id": "proj_measure_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/measures/{measure}",
+          "summary": "Delete a measure"
+        }
+      ]
+    },
+    {
+      "tag": "metrics",
+      "title": "Metrics",
+      "operations": [
+        {
+          "operation_id": "proj_metric_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/metrics/{metric}",
+          "summary": "View a metric"
+        }
+      ]
+    },
+    {
+      "tag": "plots",
+      "title": "Plots",
+      "operations": [
+        {
+          "operation_id": "proj_plots_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/plots",
+          "summary": "List plots for a project"
+        },
+        {
+          "operation_id": "proj_plot_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/plots",
+          "summary": "Create a plot"
+        },
+        {
+          "operation_id": "proj_plot_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/plots/{plot}",
+          "summary": "View a plot"
+        },
+        {
+          "operation_id": "proj_plot_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}/plots/{plot}",
+          "summary": "Update a plot"
+        },
+        {
+          "operation_id": "proj_plot_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/plots/{plot}",
+          "summary": "Delete a plot"
+        }
+      ]
+    },
+    {
+      "tag": "reports",
+      "title": "Reports",
+      "operations": [
+        {
+          "operation_id": "proj_reports_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/reports",
+          "summary": "List reports for a project"
+        },
+        {
+          "operation_id": "proj_report_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/reports",
+          "summary": "Create a report"
+        },
+        {
+          "operation_id": "proj_report_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/reports/{report}",
+          "summary": "View a report"
+        },
+        {
+          "operation_id": "proj_report_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/reports/{report}",
+          "summary": "Delete a report"
+        }
+      ]
+    },
+    {
+      "tag": "artifacts",
+      "title": "Artifacts",
+      "operations": [
+        {
+          "operation_id": "proj_artifact_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/reports/{report}/artifacts/{artifact}",
+          "summary": "Download an artifact"
+        }
+      ]
+    },
+    {
+      "tag": "uploads",
+      "title": "Uploads",
+      "operations": [
+        {
+          "operation_id": "proj_artifact_upload_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/reports/{report}/uploads",
+          "summary": "Start an artifact upload"
+        },
+        {
+          "operation_id": "proj_artifact_upload_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/reports/{report}/uploads/{upload}",
+          "summary": "View an artifact upload"
+        },
+        {
+          "operation_id": "proj_artifact_upload_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}/reports/{report}/uploads/{upload}",
+          "summary": "Upload an artifact chunk"
+        },
+        {
+          "operation_id": "proj_artifact_upload_put",
+          "method": "PUT",
+          "path": "/v0/projects/{project}/reports/{report}/uploads/{upload}",
+          "summary": "Finish an artifact upload"
+        },
+        {
+          "operation_id": "proj_artifact_upload_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/reports/{report}/uploads/{upload}",
+          "summary": "Cancel an artifact upload"
+        }
+      ]
+    },
+    {
+      "tag": "testbeds",
+      "title": "Testbeds",
+      "operations": [
+        {
+          "operation_id": "proj_testbeds_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/testbeds",
+          "summary": "List testbeds for a project"
+        },
+        {
+          "operation_id": "proj_testbed_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/testbeds",
+          "summary": "Create a testbed"
+        },
+        {
+          "operation_id": "proj_testbed_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/testbeds/{testbed}",
+          "summary": "View a testbed"
+        },
+        {
+          "operation_id": "proj_testbed_patch",
+          "method": "PATCH",
+          "path": "/v0/projects/{project}/testbeds/{testbed}",
+          "summary": "Update a testbed"
+        },
+        {
+          "operation_id": "proj_testbed_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/testbeds/{testbed}",
+          "summary": "Delete a testbed"
+        }
+      ]
+    },
+    {
+      "tag": "thresholds",
+      "title": "Thresholds",
+      "operations": [
+        {
+          "operation_id": "proj_thresholds_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/thresholds",
+          "summary": "List thresholds for a project"
+        },
+        {
+          "operation_id": "proj_threshold_post",
+          "method": "POST",
+          "path": "/v0/projects/{project}/thresholds",
+          "summary": "Create a threshold"
+        },
+        {
+          "operation_id": "proj_threshold_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/thresholds/{threshold}",
+          "summary": "View a threshold"
+        },
+        {
+          "operation_id": "proj_threshold_put",
+          "method": "PUT",
+          "path": "/v0/projects/{project}/thresholds/{threshold}",
+          "summary": "Update a threshold"
+        },
+        {
+          "operation_id": "proj_threshold_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/thresholds/{threshold}",
+          "summary": "Delete a threshold"
+        }
+      ]
+    },
+    {
+      "tag": "users",
+      "title": "Users",
+      "operations": [
+        {
+          "operation_id": "users_get",
+          "method": "GET",
+          "path": "/v0/users",
+          "summary": "List users"
+        },
+        {
+          "operation_id": "user_get",
+          "method": "GET",
+          "path": "/v0/users/{user}",
+          "summary": "View a user"
+        },
+        {
+          "operation_id": "user_patch",
+          "method": "PATCH",
+          "path": "/v0/users/{user}",
+          "summary": "Update a user"
+        }
+      ]
+    },
+    {
+      "tag": "runners",
+      "title": "Runners",
+      "operations": [
+        {
+          "operation_id": "runners_get",
+          "method": "GET",
+          "path": "/v0/runners",
+          "summary": "List runners"
+        },
+        {
+          "operation_id": "runners_post",
+          "method": "POST",
+          "path": "/v0/runners",
+          "summary": "Create a runner"
+        },
+        {
+          "operation_id": "runner_get",
+          "method": "GET",
+          "path": "/v0/runners/{runner}",
+          "summary": "View a runner"
+        },
+        {
+          "operation_id": "runner_patch",
+          "method": "PATCH",
+          "path": "/v0/runners/{runner}",
+          "summary": "Update a runner"
+        },
+        {
+          "operation_id": "runner_key_post",
+          "method": "POST",
+          "path": "/v0/runners/{runner}/key",
+          "summary": "Rotate runner key"
+        }
+      ]
+    },
+    {
+      "tag": "specs",
+      "title": "Specs",
+      "operations": [
+        {
+          "operation_id": "specs_get",
+          "method": "GET",
+          "path": "/v0/specs",
+          "summary": "List specs"
+        },
+        {
+          "operation_id": "specs_post",
+          "method": "POST",
+          "path": "/v0/specs",
+          "summary": "Create a spec"
+        },
+        {
+          "operation_id": "spec_get",
+          "method": "GET",
+          "path": "/v0/specs/{spec}",
+          "summary": "View a spec"
+        },
+        {
+          "operation_id": "spec_patch",
+          "method": "PATCH",
+          "path": "/v0/specs/{spec}",
+          "summary": "Update a spec"
+        },
+        {
+          "operation_id": "spec_delete",
+          "method": "DELETE",
+          "path": "/v0/specs/{spec}",
+          "summary": "Delete a spec"
+        },
+        {
+          "operation_id": "runner_specs_get",
+          "method": "GET",
+          "path": "/v0/runners/{runner}/specs",
+          "summary": "List specs for a runner"
+        },
+        {
+          "operation_id": "runner_specs_post",
+          "method": "POST",
+          "path": "/v0/runners/{runner}/specs",
+          "summary": "Add a spec to a runner"
+        },
+        {
+          "operation_id": "runner_spec_delete",
+          "method": "DELETE",
+          "path": "/v0/runners/{runner}/specs/{spec}",
+          "summary": "Remove a spec from a runner"
+        }
+      ]
+    },
+    {
+      "tag": "server",
+      "title": "Server",
+      "operations": [
+        {
+          "operation_id": "server_config_get",
+          "method": "GET",
+          "path": "/v0/server/config",
+          "summary": "View server configuration"
+        },
+        {
+          "operation_id": "server_config_console_get",
+          "method": "GET",
+          "path": "/v0/server/config/console",
+          "summary": "View console configuration"
+        },
+        {
+          "operation_id": "server_health_get",
+          "method": "GET",
+          "path": "/v0/server/health",
+          "summary": "Check server health"
+        },
+        {
+          "operation_id": "server_spec_get",
+          "method": "GET",
+          "path": "/v0/server/spec",
+          "summary": "View server OpenAPI specification"
+        },
+        {
+          "operation_id": "server_version_get",
+          "method": "GET",
+          "path": "/v0/server/version",
+          "summary": "View server version"
+        }
+      ]
+    }
+  ],
+  "left_out": [
+    {
+      "tag": "github",
+      "reason": "GitHub link",
+      "operations": [
+        {
+          "operation_id": "github_exchange_post",
+          "method": "POST",
+          "path": "/v0/github/exchange",
+          "summary": "Exchange a GitHub code for repositories to link"
+        },
+        {
+          "operation_id": "proj_github_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/github",
+          "summary": "View a project's linked repository"
+        },
+        {
+          "operation_id": "proj_github_put",
+          "method": "PUT",
+          "path": "/v0/projects/{project}/github",
+          "summary": "Link a repository to a project"
+        },
+        {
+          "operation_id": "proj_github_delete",
+          "method": "DELETE",
+          "path": "/v0/projects/{project}/github",
+          "summary": "Unlink a project's repository"
+        },
+        {
+          "operation_id": "proj_github_urls_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/github/urls",
+          "summary": "Start linking a repository to a project"
+        }
+      ]
+    },
+    {
+      "tag": "plan",
+      "reason": "Plan",
+      "operations": [
+        {
+          "operation_id": "org_plan_get",
+          "method": "GET",
+          "path": "/v0/organizations/{organization}/plan",
+          "summary": null
+        },
+        {
+          "operation_id": "org_plan_post",
+          "method": "POST",
+          "path": "/v0/organizations/{organization}/plan",
+          "summary": "Create an organization's plan"
+        },
+        {
+          "operation_id": "org_plan_patch",
+          "method": "PATCH",
+          "path": "/v0/organizations/{organization}/plan",
+          "summary": "Update an organization's metered subscription plan."
+        },
+        {
+          "operation_id": "org_plan_delete",
+          "method": "DELETE",
+          "path": "/v0/organizations/{organization}/plan",
+          "summary": "Delete an organization's subscription plan (admin only)."
+        },
+        {
+          "operation_id": "org_plan_portal_post",
+          "method": "POST",
+          "path": "/v0/organizations/{organization}/plan/portal",
+          "summary": "Open an organization's billing portal"
+        }
+      ]
+    },
+    {
+      "tag": "checkout",
+      "reason": "Checkout",
+      "operations": [
+        {
+          "operation_id": "checkouts_post",
+          "method": "POST",
+          "path": "/v0/checkout",
+          "summary": null
+        }
+      ]
+    },
+    {
+      "tag": "oauth",
+      "reason": "Connected apps",
+      "operations": [
+        {
+          "operation_id": "user_oauth_grants_get",
+          "method": "GET",
+          "path": "/v0/users/{user}/oauth/grants",
+          "summary": "List connected apps"
+        },
+        {
+          "operation_id": "user_oauth_grant_get",
+          "method": "GET",
+          "path": "/v0/users/{user}/oauth/grants/{grant}",
+          "summary": "View a connected app"
+        },
+        {
+          "operation_id": "user_oauth_grant_delete",
+          "method": "DELETE",
+          "path": "/v0/users/{user}/oauth/grants/{grant}",
+          "summary": "Disconnect an app"
+        }
+      ]
+    },
+    {
+      "tag": "claim",
+      "reason": "Claim",
+      "operations": [
+        {
+          "operation_id": "org_claim_post",
+          "method": "POST",
+          "path": "/v0/organizations/{organization}/claim",
+          "summary": "Claim an organization"
+        }
+      ]
+    },
+    {
+      "tag": "allowed",
+      "reason": "Permission check",
+      "operations": [
+        {
+          "operation_id": "org_allowed_get",
+          "method": "GET",
+          "path": "/v0/organizations/{organization}/allowed/{permission}",
+          "summary": null
+        },
+        {
+          "operation_id": "proj_allowed_get",
+          "method": "GET",
+          "path": "/v0/projects/{project}/allowed/{permission}",
+          "summary": null
+        }
+      ]
+    },
+    {
+      "tag": "stats",
+      "reason": "Server stats",
+      "operations": [
+        {
+          "operation_id": "server_root_get",
+          "method": "GET",
+          "path": "/",
+          "summary": null
+        },
+        {
+          "operation_id": "root_server_stats_post",
+          "method": "POST",
+          "path": "/",
+          "summary": null
+        },
+        {
+          "operation_id": "server_stats_get",
+          "method": "GET",
+          "path": "/v0/server/stats",
+          "summary": "View server stats"
+        },
+        {
+          "operation_id": "server_stats_post",
+          "method": "POST",
+          "path": "/v0/server/stats",
+          "summary": null
+        },
+        {
+          "operation_id": "server_startup_stats_get",
+          "method": "GET",
+          "path": "/v0/server/stats/{server}",
+          "summary": null
+        }
+      ]
+    },
+    {
+      "tag": "channel",
+      "reason": "Runner channel",
+      "operations": [
+        {
+          "operation_id": "runner_channel",
+          "method": "GET",
+          "path": "/v0/runners/{runner}/channel",
+          "summary": "Persistent WebSocket channel for runner lifecycle"
+        }
+      ]
+    },
+    {
+      "tag": "bar",
+      "reason": "Change bar",
+      "operations": [
+        {
+          "operation_id": "bar_get",
+          "method": "GET",
+          "path": "/v0/bar",
+          "summary": "View a change bar"
+        }
+      ]
+    },
+    {
+      "tag": "tokens",
+      "reason": "Old user API tokens",
+      "operations": [
+        {
+          "operation_id": "user_tokens_get",
+          "method": "GET",
+          "path": "/v0/users/{user}/tokens",
+          "summary": "List tokens for a user"
+        },
+        {
+          "operation_id": "user_token_delete",
+          "method": "DELETE",
+          "path": "/v0/users/{user}/tokens/{token}",
+          "summary": "Revoke a token"
+        }
+      ]
+    }
+  ]
+}

@@ -64,7 +64,7 @@ pub struct ProjMeasuresQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/measures",
-    tags = ["projects", "measures"]
+    tags = ["measures"]
 }]
 pub async fn proj_measures_options(
     _rqctx: RequestContext<ApiContext>,
@@ -86,7 +86,7 @@ pub async fn proj_measures_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/measures",
-    tags = ["projects", "measures"]
+    tags = ["measures"]
 }]
 pub async fn proj_measures_get(
     rqctx: RequestContext<ApiContext>,
@@ -195,7 +195,7 @@ fn get_ls_query<'q>(
 #[endpoint {
     method = POST,
     path =  "/v0/projects/{project}/measures",
-    tags = ["projects", "measures"]
+    tags = ["measures"]
 }]
 pub async fn proj_measure_post(
     rqctx: RequestContext<ApiContext>,
@@ -255,7 +255,7 @@ pub struct ProjMeasureParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/measures/{measure}",
-    tags = ["projects", "measures"]
+    tags = ["measures"]
 }]
 pub async fn proj_measure_options(
     _rqctx: RequestContext<ApiContext>,
@@ -273,7 +273,7 @@ pub async fn proj_measure_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/measures/{measure}",
-    tags = ["projects", "measures"]
+    tags = ["measures"]
 }]
 pub async fn proj_measure_get(
     rqctx: RequestContext<ApiContext>,
@@ -328,7 +328,7 @@ pub async fn get_one_inner(
 #[endpoint {
     method = PATCH,
     path =  "/v0/projects/{project}/measures/{measure}",
-    tags = ["projects", "measures"]
+    tags = ["measures"]
 }]
 pub async fn proj_measure_patch(
     rqctx: RequestContext<ApiContext>,
@@ -400,7 +400,7 @@ pub async fn patch_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/projects/{project}/measures/{measure}",
-    tags = ["projects", "measures"]
+    tags = ["measures"]
 }]
 pub async fn proj_measure_delete(
     rqctx: RequestContext<ApiContext>,

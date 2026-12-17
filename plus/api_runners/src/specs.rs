@@ -30,7 +30,7 @@ pub struct RunnerSpecsParams {
 #[endpoint {
     method = OPTIONS,
     path = "/v0/runners/{runner}/specs",
-    tags = ["runners"]
+    tags = ["specs"]
 }]
 pub async fn runner_specs_options(
     _rqctx: RequestContext<ApiContext>,
@@ -46,7 +46,7 @@ pub async fn runner_specs_options(
 #[endpoint {
     method = GET,
     path = "/v0/runners/{runner}/specs",
-    tags = ["runners"]
+    tags = ["specs"]
 }]
 pub async fn runner_specs_get(
     rqctx: RequestContext<ApiContext>,
@@ -81,7 +81,7 @@ async fn get_ls_inner(
 #[endpoint {
     method = POST,
     path = "/v0/runners/{runner}/specs",
-    tags = ["runners"]
+    tags = ["specs"]
 }]
 pub async fn runner_specs_post(
     rqctx: RequestContext<ApiContext>,
@@ -136,7 +136,7 @@ pub struct RunnerSpecParams {
 #[endpoint {
     method = OPTIONS,
     path = "/v0/runners/{runner}/specs/{spec}",
-    tags = ["runners"]
+    tags = ["specs"]
 }]
 pub async fn runner_spec_options(
     _rqctx: RequestContext<ApiContext>,
@@ -152,7 +152,7 @@ pub async fn runner_spec_options(
 #[endpoint {
     method = DELETE,
     path = "/v0/runners/{runner}/specs/{spec}",
-    tags = ["runners"]
+    tags = ["specs"]
 }]
 pub async fn runner_spec_delete(
     rqctx: RequestContext<ApiContext>,

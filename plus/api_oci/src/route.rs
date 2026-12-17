@@ -160,7 +160,6 @@ impl fmt::Display for Route {
 #[endpoint {
     method = OPTIONS,
     path = "/v2/{name}/{path:.*}",
-    tags = ["oci"],
     unpublished = true,
 }]
 pub async fn oci_options(
@@ -175,7 +174,6 @@ pub async fn oci_options(
 #[endpoint {
     method = HEAD,
     path = "/v2/{name}/{path:.*}",
-    tags = ["oci"],
     unpublished = true,
 }]
 pub async fn oci_head(
@@ -206,7 +204,6 @@ async fn head(
 #[endpoint {
     method = GET,
     path = "/v2/{name}/{path:.*}",
-    tags = ["oci"],
     unpublished = true,
 }]
 pub async fn oci_get(
@@ -244,7 +241,6 @@ async fn get(
 #[endpoint {
     method = PUT,
     path = "/v2/{name}/{path:.*}",
-    tags = ["oci"],
     unpublished = true,
     request_body_max_bytes = crate::OCI_REQUEST_BODY_MAX_BYTES,
 }]
@@ -288,7 +284,6 @@ async fn put(
 #[endpoint {
     method = POST,
     path = "/v2/{name}/{path:.*}",
-    tags = ["oci"],
     unpublished = true,
 }]
 pub async fn oci_post(
@@ -320,7 +315,6 @@ async fn post(
 #[endpoint {
     method = PATCH,
     path = "/v2/{name}/{path:.*}",
-    tags = ["oci"],
     unpublished = true,
     request_body_max_bytes = crate::OCI_REQUEST_BODY_MAX_BYTES,
 }]
@@ -353,7 +347,6 @@ async fn patch(
 #[endpoint {
     method = DELETE,
     path = "/v2/{name}/{path:.*}",
-    tags = ["oci"],
     unpublished = true,
 }]
 pub async fn oci_delete(

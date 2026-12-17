@@ -78,7 +78,7 @@ pub struct ProjPerfParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/perf",
-    tags = ["projects", "perf"]
+    tags = ["projects"]
 }]
 pub async fn proj_perf_options(
     _rqctx: RequestContext<ApiContext>,
@@ -110,7 +110,7 @@ pub async fn proj_perf_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/perf",
-    tags = ["projects", "perf"]
+    tags = ["projects"]
 }]
 pub async fn proj_perf_get(
     rqctx: RequestContext<ApiContext>,

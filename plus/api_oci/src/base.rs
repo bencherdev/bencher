@@ -23,7 +23,6 @@ use crate::response::{APPLICATION_JSON, EMPTY_JSON_BODY, oci_cors_headers};
 #[endpoint {
     method = OPTIONS,
     path = "/v2/",
-    tags = ["oci"],
     unpublished = true,
 }]
 pub async fn oci_base_options(
@@ -40,7 +39,6 @@ pub async fn oci_base_options(
 #[endpoint {
     method = GET,
     path = "/v2/",
-    tags = ["oci"],
     unpublished = true,
 }]
 pub async fn oci_base(rqctx: RequestContext<ApiContext>) -> Result<Response<Body>, RegistryError> {

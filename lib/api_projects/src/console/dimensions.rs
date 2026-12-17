@@ -169,7 +169,6 @@ pub struct ProjConsoleDimensionsParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/branches",
-    tags = ["projects", "branches"],
     unpublished = true,
 }]
 pub async fn proj_console_branches_options(
@@ -188,7 +187,6 @@ pub async fn proj_console_branches_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/branches",
-    tags = ["projects", "branches"],
     unpublished = true,
 }]
 pub async fn proj_console_branches_get(
@@ -284,7 +282,6 @@ async fn branches_inner(
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/testbeds",
-    tags = ["projects", "testbeds"],
     unpublished = true,
 }]
 pub async fn proj_console_testbeds_options(
@@ -304,7 +301,6 @@ pub async fn proj_console_testbeds_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/testbeds",
-    tags = ["projects", "testbeds"],
     unpublished = true,
 }]
 pub async fn proj_console_testbeds_get(
@@ -405,7 +401,6 @@ async fn testbeds_inner(
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/benchmarks",
-    tags = ["projects", "benchmarks"],
     unpublished = true,
 }]
 pub async fn proj_console_benchmarks_options(
@@ -425,7 +420,6 @@ pub async fn proj_console_benchmarks_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/benchmarks",
-    tags = ["projects", "benchmarks"],
     unpublished = true,
 }]
 pub async fn proj_console_benchmarks_get(
@@ -530,7 +524,6 @@ async fn benchmarks_inner(
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/measures",
-    tags = ["projects", "measures"],
     unpublished = true,
 }]
 pub async fn proj_console_measures_options(
@@ -549,7 +542,6 @@ pub async fn proj_console_measures_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/measures",
-    tags = ["projects", "measures"],
     unpublished = true,
 }]
 pub async fn proj_console_measures_get(
