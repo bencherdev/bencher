@@ -153,6 +153,54 @@ pub enum GitHubError {
     BadApiUrl(ValidError),
 }
 
+impl GitHubError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::NoEventPath
+            | Self::BadEventPath(..)
+            | Self::BadEvent(..)
+            | Self::NoPullRequest(..)
+            | Self::NoHead(..)
+            | Self::NoHeadRepo(..)
+            | Self::NoHeadFullName(..)
+            | Self::BadHeadFullName(..)
+            | Self::NoPRNumber(..)
+            | Self::BadPRNumber(..)
+            | Self::NoRepository(..)
+            | Self::NoFullName(..)
+            | Self::BadFullName(..)
+            | Self::InvalidFullName(..)
+            | Self::NoSha => CliCode::Cli(CliErrorCode::GitHubEventInvalid),
+            Self::PwnRequest { .. } => CliCode::Cli(CliErrorCode::GitHubPwnRequest),
+            Self::BaseUri(..) => CliCode::Cli(CliErrorCode::GitHubApiEnvInvalid),
+            Self::Auth(..)
+            | Self::Comments(..)
+            | Self::CreateComment(..)
+            | Self::UpdateComment(..)
+            | Self::Comment(..)
+            | Self::DeleteComment(..)
+            | Self::PullRequest(..)
+            | Self::CheckRuns(..)
+            | Self::CreateCheck(..)
+            | Self::StartCheck(..)
+            | Self::UpdateCheck(..) => CliCode::Cli(CliErrorCode::GitHubApiFailed),
+            Self::BadCommentPermissions(..) | Self::BadCheckPermissions(..) => {
+                CliCode::Cli(CliErrorCode::GitHubPermissionsMissing)
+            },
+            #[cfg(feature = "plus")]
+            Self::BadSha(..) | Self::BadRepositoryId(..) | Self::BadNumber(..) => {
+                CliCode::Cli(CliErrorCode::GitHubEventInvalid)
+            },
+            #[cfg(feature = "plus")]
+            Self::BadApiUrl(..) => CliCode::Cli(CliErrorCode::GitHubApiEnvInvalid),
+        }
+    }
+}
+
 // https://docs.github.com/en/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
 fn permissions_help(scope: &str, fragment: &str, err: &octocrab::Error) -> String {
     format!(

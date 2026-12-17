@@ -161,3 +161,83 @@ pub enum RunError {
     #[error("{0}")]
     Ci(#[from] super::ci::CiError),
 }
+
+impl RunError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::ApiVersion(err) => err.code(),
+            Self::CiOnTheFly => CliCode::Cli(CliErrorCode::CiOnTheFly),
+            Self::ProjectKeyRequiresProject => {
+                CliCode::Cli(CliErrorCode::ProjectKeyRequiresProject)
+            },
+            #[cfg(feature = "plus")]
+            Self::JobRequiresProject => CliCode::Cli(CliErrorCode::JobRequiresProject),
+            #[cfg(feature = "plus")]
+            Self::CallbackHeader(..) | Self::Callback(..) => {
+                CliCode::Cli(CliErrorCode::CallbackInvalid)
+            },
+            #[cfg(feature = "plus")]
+            Self::ClientCallback | Self::ClientGitHub(..) => {
+                CliCode::Cli(CliErrorCode::CliInternalError)
+            },
+            #[cfg(feature = "plus")]
+            Self::DetachNeedsPostingServer(..) => {
+                CliCode::Cli(CliErrorCode::DetachNeedsNewerServer)
+            },
+            Self::Branch(err) => err.code(),
+            Self::Thresholds(err) => err.code(),
+            Self::BmfVersion(err) => err.code(),
+            Self::BuildTimeNoCommandOrImage => CliCode::Cli(CliErrorCode::BuildTimeNeedsCommand),
+            Self::Shell | Self::Flag => CliCode::Cli(CliErrorCode::ShellUnknown),
+            Self::NoCommand => CliCode::Cli(CliErrorCode::NoCommand),
+            Self::NoRunner
+            | Self::PipeStdout(..)
+            | Self::PipeStderr(..)
+            | Self::StdoutJoinError { .. }
+            | Self::StderrJoinError { .. }
+            | Self::SerializeBuildTime(..)
+            | Self::SerializeFileSize(..)
+            | Self::SerializeReport(..) => CliCode::Cli(CliErrorCode::CliInternalError),
+            Self::ShellWithExec(..) | Self::FlagWithExec(..) => {
+                CliCode::Cli(CliErrorCode::ExecWithShell)
+            },
+            Self::SpawnCommand { .. } | Self::RunCommand { .. } => {
+                CliCode::Cli(CliErrorCode::CommandFailed)
+            },
+            Self::ExitStatus { .. } => CliCode::Cli(CliErrorCode::CommandExitStatus),
+            Self::CommandName(..) | Self::OutputFileName(..) => {
+                CliCode::Cli(CliErrorCode::NameInvalid)
+            },
+            Self::TooManyFilePaths { .. } => CliCode::Cli(CliErrorCode::TooManyFiles),
+            Self::OutputFileRead(..) | Self::OutputFileSize(..) => {
+                CliCode::Cli(CliErrorCode::OutputFileUnreadable)
+            },
+            Self::SendReport(err) => err.code(),
+            Self::ConsoleUrl(err) => err.code(),
+            Self::Alerts(..) => CliCode::Cli(CliErrorCode::AlertsDetected),
+            #[cfg(feature = "plus")]
+            Self::PollJob(err) => err.code(),
+            #[cfg(feature = "plus")]
+            Self::FetchReport(err) => err.code(),
+            #[cfg(feature = "plus")]
+            Self::JobFailed(..) => CliCode::Cli(CliErrorCode::JobFailed),
+            #[cfg(feature = "plus")]
+            Self::JobCanceled(..) => CliCode::Cli(CliErrorCode::JobCanceled),
+            #[cfg(feature = "plus")]
+            Self::JobTimeout(..) => CliCode::Cli(CliErrorCode::JobTimeout),
+            #[cfg(feature = "plus")]
+            Self::AttachArtifacts => CliCode::Cli(CliErrorCode::AttachArtifacts),
+            #[cfg(feature = "plus")]
+            Self::ArtifactPath(..) => CliCode::Cli(CliErrorCode::ArtifactPathInvalid),
+            #[cfg(feature = "plus")]
+            Self::ArtifactCopies(..) | Self::Artifacts(..) => {
+                CliCode::Cli(CliErrorCode::ArtifactsNotStored)
+            },
+            Self::Ci(err) => err.code(),
+        }
+    }
+}

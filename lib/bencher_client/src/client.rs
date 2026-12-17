@@ -193,6 +193,9 @@ impl BencherClient {
         let attempts = self.attempts;
         let max_attempts = attempts.saturating_sub(1);
         let mut retry_after = self.retry_after.min(self.max_retry_after);
+        // The server's answer to the last attempt, when it answered with a server error, which is
+        // returned once the attempts run out, so its code and its error ID reach the caller.
+        let mut server_error = None;
 
         #[expect(
             clippy::print_stderr,
@@ -208,26 +211,23 @@ impl BencherClient {
                     self.log_json(&json_response)?;
                     return Ok((json_response, 0));
                 },
-                Err(codegen::Error::CommunicationError(e)) => e.to_string(),
+                Err(codegen::Error::CommunicationError(e)) => {
+                    server_error = None;
+                    e.to_string()
+                },
                 Err(codegen::Error::ErrorResponse(e)) if e.status().is_server_error() => {
-                    let status = e.status();
-                    let http_error = e.into_inner();
-                    format!("{status}: {}", http_error.message)
+                    let response = ErrorResponse::from_response(e);
+                    let err = format!("{}: {}", response.status, response.message);
+                    server_error = Some(response);
+                    err
                 },
                 Err(codegen::Error::InvalidRequest(e)) => {
                     return Err(ClientError::InvalidRequest(e));
                 },
                 Err(codegen::Error::ErrorResponse(e)) => {
-                    let status = e.status();
-                    let headers = e.headers().clone();
-                    let http_error = e.into_inner();
-                    return Err(ClientError::ErrorResponse(Box::new(ErrorResponse {
-                        status,
-                        headers,
-                        request_id: http_error.request_id,
-                        error_code: http_error.error_code,
-                        message: http_error.message,
-                    })));
+                    return Err(ClientError::ErrorResponse(Box::new(
+                        ErrorResponse::from_response(e),
+                    )));
                 },
                 Err(codegen::Error::InvalidUpgrade(e)) => {
                     return Err(ClientError::InvalidUpgrade(e));
@@ -272,7 +272,11 @@ impl BencherClient {
             }
         }
 
-        Err(ClientError::SendTimeout(attempts))
+        Err(
+            server_error.map_or(ClientError::SendTimeout(attempts), |response| {
+                ClientError::ErrorResponse(Box::new(response))
+            }),
+        )
     }
 
     /// A response the generated client could not decode: strict mode refuses it and the default
@@ -396,15 +400,28 @@ pub struct ErrorResponse {
     pub message: String,
 }
 
+impl ErrorResponse {
+    fn from_response(response: progenitor_client::ResponseValue<codegen::types::Error>) -> Self {
+        let status = response.status();
+        let headers = response.headers().clone();
+        let http_error = response.into_inner();
+        Self {
+            status,
+            headers,
+            request_id: http_error.request_id,
+            error_code: http_error.error_code,
+            message: http_error.message,
+        }
+    }
+}
+
+/// The response, without its error code, which the caller prints where it ends its error.
 impl std::fmt::Display for ErrorResponse {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(f, "Status: {}", self.status)?;
         #[expect(clippy::use_debug, reason = "HeaderMap has no Display impl")]
         writeln!(f, "Headers: {:?}", self.headers)?;
         writeln!(f, "Request ID: {}", self.request_id)?;
-        if let Some(error_code) = &self.error_code {
-            writeln!(f, "Error Code: {error_code}")?;
-        }
         writeln!(f, "Message: {}", self.message)?;
         Ok(())
     }
@@ -631,5 +648,77 @@ mod tests {
             None,
             "nothing to set aside, so the decode error stands"
         );
+    }
+}
+
+#[cfg(test)]
+mod test_send {
+    use tokio::{
+        io::{AsyncReadExt as _, AsyncWriteExt as _},
+        net::TcpListener,
+    };
+
+    use super::{BencherClient, ClientError};
+
+    /// A server that answers every request with `status` and `body`, at the URL it returns.
+    async fn server(status: &'static str, body: &'static str) -> url::Url {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut request = [0; 4096];
+                let _read = stream.read(&mut request).await;
+                let response = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _written = stream.write_all(response.as_bytes()).await;
+            }
+        });
+        format!("http://{addr}").parse().unwrap()
+    }
+
+    fn client(host: url::Url) -> BencherClient {
+        BencherClient::builder()
+            .host(host)
+            .attempts(1)
+            .log(false)
+            .build()
+    }
+
+    // Kills a client that turns the server's last 5xx into a send timeout, which drops the
+    // API's code and the error ID in its message.
+    #[tokio::test]
+    async fn server_errors_keep_the_last_response() {
+        let host = server(
+            "500 Internal Server Error",
+            r#"{"request_id":"request","error_code":"internal_error","message":"Internal Server Error\nError ID: 1234"}"#,
+        )
+        .await;
+        let err = client(host)
+            .send(|client| async move { client.server_version_get().send().await })
+            .await
+            .unwrap_err();
+        let ClientError::ErrorResponse(response) = err else {
+            panic!("{err}");
+        };
+        assert_eq!(response.error_code.as_deref(), Some("internal_error"));
+        assert!(
+            response.to_string().contains("Error ID: 1234"),
+            "{response}"
+        );
+    }
+
+    // Kills a client that reports a server it never reached as anything but a send timeout.
+    #[tokio::test]
+    async fn unreachable_servers_time_out() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let err = client(format!("http://{addr}").parse().unwrap())
+            .send(|client| async move { client.server_version_get().send().await })
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ClientError::SendTimeout(1)), "{err}");
     }
 }

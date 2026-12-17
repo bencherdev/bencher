@@ -1,0 +1,141 @@
+//! The stable code of each error the CLI prints.
+
+use std::fmt;
+
+use bencher_client::ClientError;
+use bencher_json::{CliErrorCode, ErrorCode};
+
+/// The code of an error: the API's, for an error the API answered with, or the CLI's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CliCode {
+    /// The code the API's error body carried, which the catalog lists.
+    Api(String),
+    Cli(CliErrorCode),
+}
+
+impl CliCode {
+    /// The line that names the code, which ends the error.
+    pub fn line(&self) -> String {
+        format!("Error Code: {self}")
+    }
+}
+
+impl fmt::Display for CliCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Api(code) => f.write_str(code),
+            Self::Cli(code) => f.write_str(&code.code()),
+        }
+    }
+}
+
+/// The code of a request to the API that failed: the API's own, when it answered with one.
+pub fn client_code(err: &ClientError) -> CliCode {
+    match err {
+        // A code the catalog does not list, such as the framework's own, is no code to relay.
+        ClientError::ErrorResponse(response) => response
+            .error_code
+            .as_deref()
+            .and_then(ErrorCode::from_code)
+            .map_or(CliCode::Cli(CliErrorCode::ApiRefused), |code| {
+                CliCode::Api(code.code())
+            }),
+        ClientError::SendTimeout(_) => CliCode::Cli(CliErrorCode::ApiUnreachable),
+        ClientError::InvalidRequest(_) => CliCode::Cli(CliErrorCode::ArgumentsInvalid),
+        ClientError::DeserializeResponse(_)
+        | ClientError::InvalidUpgrade(_)
+        | ClientError::ResponseBodyError(_)
+        | ClientError::InvalidResponsePayloadStrict(..)
+        | ClientError::InvalidResponsePayload(_)
+        | ClientError::UnexpectedResponseOkStrict(_)
+        | ClientError::UnexpectedResponseOk(_)
+        | ClientError::UnexpectedResponseErr(_) => CliCode::Cli(CliErrorCode::ApiResponseInvalid),
+        ClientError::NoHost
+        | ClientError::HeaderValue(_)
+        | ClientError::BuildClient(_)
+        | ClientError::SerializeResponse(_)
+        | ClientError::Custom(_) => CliCode::Cli(CliErrorCode::CliInternalError),
+    }
+}
+
+/// The code of a failed noise measurement.
+pub fn noise_code(err: &bencher_noise::NoiseError) -> CliCode {
+    use bencher_noise::NoiseError;
+    CliCode::Cli(match err {
+        NoiseError::Io(_) => CliErrorCode::NoiseFailed,
+        NoiseError::ParseBenchmarkName(_)
+        | NoiseError::ParseMeasureName(_)
+        | NoiseError::ParseMetricName(_) => CliErrorCode::NameInvalid,
+        NoiseError::SerializeResults(_) => CliErrorCode::CliInternalError,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use bencher_client::{ClientError, ErrorResponse};
+    use bencher_json::CliErrorCode;
+    use clap::Parser as _;
+
+    use super::{CliCode, client_code};
+    use crate::{BackendError, CliError, RunError, parser::CliBencher};
+
+    fn response(error_code: Option<&str>) -> ClientError {
+        ClientError::ErrorResponse(Box::new(ErrorResponse {
+            status: reqwest::StatusCode::NOT_FOUND,
+            headers: reqwest::header::HeaderMap::new(),
+            request_id: "request".to_owned(),
+            error_code: error_code.map(ToOwned::to_owned),
+            message: "Project (\"game\") not found".to_owned(),
+        }))
+    }
+
+    // Kills an API error whose code the CLI drops or replaces, and an API error with no code
+    // that the CLI leaves with none.
+    #[test]
+    fn api_errors_relay_the_api_code() {
+        assert_eq!(
+            client_code(&response(Some("project_not_found"))),
+            CliCode::Api("project_not_found".to_owned())
+        );
+        assert_eq!(
+            client_code(&response(None)),
+            CliCode::Cli(CliErrorCode::ApiRefused)
+        );
+        assert_eq!(
+            client_code(&response(Some("Internal"))),
+            CliCode::Cli(CliErrorCode::ApiRefused)
+        );
+        assert_eq!(
+            client_code(&ClientError::SendTimeout(3)),
+            CliCode::Cli(CliErrorCode::ApiUnreachable)
+        );
+    }
+
+    // Kills a wrapping error that loses the code of the error it wraps.
+    #[test]
+    fn nested_errors_keep_their_code() {
+        let err = CliError::Run(RunError::SendReport(BackendError::Client(response(Some(
+            "branch_not_found",
+        )))));
+        assert_eq!(err.code(), CliCode::Api("branch_not_found".to_owned()));
+        assert_eq!(err.code().line(), "Error Code: branch_not_found");
+
+        let err = CliError::Run(RunError::Alerts(2));
+        assert_eq!(err.code(), CliCode::Cli(CliErrorCode::AlertsDetected));
+        assert_eq!(err.code().line(), "Error Code: alerts_detected");
+        assert_eq!(
+            CliError::Backend(BackendError::NoCredential).code(),
+            CliCode::Cli(CliErrorCode::CredentialMissing)
+        );
+    }
+
+    // Kills an argument error with no code.
+    #[test]
+    fn argument_errors_carry_their_code() {
+        let err = CliBencher::try_parse_from(["bencher", "branch", "list", "--no-such-flag"])
+            .map(drop)
+            .map_err(CliError::from)
+            .unwrap_err();
+        assert_eq!(err.code(), CliCode::Cli(CliErrorCode::ArgumentsInvalid));
+    }
+}

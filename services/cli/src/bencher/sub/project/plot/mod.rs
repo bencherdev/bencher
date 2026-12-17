@@ -23,6 +23,19 @@ pub enum PlotError {
     MetricBesideUnderscore,
 }
 
+impl PlotError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::BadParameters(..) => CliCode::Cli(CliErrorCode::ParametersInvalid),
+            Self::MetricBesideUnderscore => CliCode::Cli(CliErrorCode::PlotMetricInvalid),
+        }
+    }
+}
+
 impl TryFrom<CliPlot> for Plot {
     type Error = CliError;
 
