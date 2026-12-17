@@ -427,6 +427,8 @@ interface Traffic {
 	inFlight: Set<Request>;
 	/** The main frame's request for a new document, until the document commits. */
 	navigation?: Request;
+	/** The document the main frame last left, as the referer its requests carry. */
+	left?: string;
 	last: number;
 }
 
@@ -445,6 +447,13 @@ const track = (page: Page) => {
 	page.on("request", (request) => {
 		if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
 			counted.navigation = request;
+		} else if (
+			fromDocument(request, counted.left) &&
+			withoutHash(page.url()) !== counted.left
+		) {
+			// The left document's request can be reported after the new document commits, and
+			// then no event ends it.
+			return;
 		}
 		counted.inFlight.add(request);
 	});
@@ -466,6 +475,11 @@ const track = (page: Page) => {
 			return;
 		}
 		counted.navigation = undefined;
+		const { referer } = navigation.headers();
+		counted.left =
+			referer && withoutHash(referer) !== withoutHash(frame.url())
+				? referer
+				: undefined;
 		for (const request of counted.inFlight) {
 			if (request !== navigation) {
 				end(request);
@@ -474,6 +488,16 @@ const track = (page: Page) => {
 	});
 	return counted;
 };
+
+/**
+ * Whether `request` came from the document at `url`. Only a request to the document's own origin
+ * carries the document's whole URL as its referer, so one off its origin, which carries the
+ * origin alone, never matches.
+ */
+const fromDocument = (request: Request, url: string | undefined) =>
+	url !== undefined &&
+	request.headers().referer === url &&
+	new URL(request.url()).origin === new URL(url).origin;
 
 const withoutHash = (url: string) => url.split("#")[0];
 
