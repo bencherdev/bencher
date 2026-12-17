@@ -8,6 +8,7 @@
 	],
 	"exports": {
 		"./styles.css": "./src/styles.css",
+		"./styles/*": "./src/styles/*",
 		"./fonts/*": "./src/fonts/*",
 		"./tail": "./src/tail.ts",
 		"./resize": "./src/resize.ts",

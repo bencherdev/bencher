@@ -1,7 +1,7 @@
 ---
 import { SEO } from "astro-seo";
 import "../styles/styles.scss";
-import Navbar from "../components/navbar/Navbar.astro";
+import PublicBar from "../next/astro/PublicBar.astro";
 import Footer from "../components/site/Footer.astro";
 import GoogleAnalytics from "../components/site/GoogleAnalytics.astro";
 import { BENCHER_TITLE, BENCHER_DESCRIPTION } from "../util/resource";
@@ -157,7 +157,7 @@ const article = () => {
   </head>
   <body>
     <slot name="navbar">
-      <Navbar />
+      <PublicBar />
     </slot>
     <main>
       <slot />

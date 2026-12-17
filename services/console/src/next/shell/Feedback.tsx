@@ -3,7 +3,7 @@ import { Show, createSignal } from "solid-js";
 import type { FeedbackAbout } from "../feedback/FeedbackDialog";
 import { lazyView } from "./lazy";
 
-const dialog = lazyView(() => import("../feedback/FeedbackDialog"));
+const dialog = lazyView(() => import("../feedback/AccountFeedback"));
 
 /** The bar's Feedback control; the dialog's code loads on first intent. */
 const Feedback = (props: { about: () => FeedbackAbout }) => {

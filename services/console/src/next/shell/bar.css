@@ -1,0 +1,181 @@
+/*
+ * The bar: the console's, the public bar, and the auth frame's. The console's
+ * stylesheet imports it, and so does the public bar's on a classic page.
+ */
+.console a:not(.ui-button):hover {
+	color: var(--color-text-accent-hover);
+}
+.spacer {
+	flex: 1;
+}
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+/* shell */
+.shell {
+	display: flex;
+	flex-direction: column;
+}
+.bar {
+	height: 56px;
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	padding: 0 24px;
+	border-bottom: var(--border-width) solid var(--color-border);
+}
+.console .brand {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+}
+/* Both themes' wordmarks are in the page, so a theme switch draws the other at
+   once; each is sized here, so neither moves the bar as it loads. */
+.brand img {
+	width: 150px;
+	height: 28.25px;
+}
+.brand img + img,
+[data-theme="light"] .brand img,
+.tools-menu {
+	display: none;
+}
+[data-theme="light"] .brand img + img {
+	display: block;
+}
+.tools {
+	display: contents;
+}
+.tools:popover-open {
+	display: flex;
+	inset: 52px 8px auto auto;
+	margin: 0;
+	flex-direction: row;
+	justify-content: space-between;
+}
+.console .avatar {
+	display: inline-block;
+	width: 32px;
+	height: 32px;
+	flex: none;
+	border-radius: var(--radius-full);
+	border: var(--border-width) solid var(--color-border-control);
+	background: linear-gradient(
+		135deg,
+		var(--color-avatar-start),
+		var(--color-avatar-end)
+	);
+}
+/* The avatar opens the account menu under it. */
+.account {
+	position: relative;
+	display: flex;
+	flex: none;
+}
+.console button.avatar {
+	padding: 0;
+	cursor: pointer;
+}
+.console button.avatar[aria-expanded="true"] {
+	box-shadow: 0 0 0 2px var(--color-stroke-accent);
+}
+.account-menu {
+	width: 288px;
+}
+.account-menu .end {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	margin-left: auto;
+	color: var(--color-text-muted);
+	font-size: 12.5px;
+}
+.menu-who {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 8px 10px 10px;
+}
+.menu-who b {
+	font-size: 14px;
+}
+.menu-who span {
+	color: var(--color-text-muted);
+	font-size: 12.5px;
+}
+.account-menu .ui-menu-item > .ui-icon {
+	color: var(--color-text-muted);
+	font-size: 16px;
+}
+
+/* narrow: wordmark, menu, avatar */
+@media (max-width: 767px) {
+	.bar {
+		height: 52px;
+		gap: 6px;
+		padding: 0 8px;
+	}
+	.tools {
+		display: none;
+	}
+	.console .brand {
+		height: 44px;
+	}
+	.brand img {
+		width: 106px;
+		height: 20px;
+	}
+	.tools-menu {
+		display: inline-grid;
+	}
+	.console .avatar {
+		width: 44px;
+		height: 44px;
+		border-color: transparent;
+		background: transparent;
+		display: inline-grid;
+		place-items: center;
+	}
+	.console .avatar::after {
+		content: "";
+		width: 30px;
+		height: 30px;
+		border-radius: var(--radius-full);
+		border: var(--border-width) solid var(--color-border-control);
+		background: linear-gradient(
+			135deg,
+			var(--color-avatar-start),
+			var(--color-avatar-end)
+		);
+	}
+	.console button.avatar[aria-expanded="true"] {
+		box-shadow: none;
+	}
+	.console button.avatar[aria-expanded="true"]::after {
+		box-shadow: 0 0 0 2px var(--color-stroke-accent);
+	}
+	.account-menu {
+		width: calc(100vw - 16px);
+		max-width: none;
+	}
+	.account-menu .ui-menu-list {
+		max-height: none;
+	}
+}
+
+/* The bar's controls and their gaps are wider than this together. */
+@media (max-width: 327px) {
+	.bar {
+		gap: 4px;
+	}
+}

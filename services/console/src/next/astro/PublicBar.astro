@@ -1,0 +1,30 @@
+---
+import Head from "../Head.astro";
+import { READER_KEY } from "../reader";
+import PublicBar from "../shell/PublicBar";
+import sheet from "../shell/public-bar.css?url";
+import { siteOf } from "../shell/site";
+
+// The public bar at the top of a classic page. Its scripts run before the bar
+// paints, as the classic bar's did: the theme, and a mark on a stored reader,
+// which picks Sign in and Sign up or the avatar. Its sheet is linked where it
+// draws, so a page that fills the navbar slot with its own loads none of it.
+const current = siteOf(Astro.url.pathname);
+---
+
+<Head />
+<link rel="stylesheet" href={sheet} />
+<script is:inline define:vars={{ READER_KEY }}>
+	try {
+		var reader = JSON.parse(localStorage.getItem(READER_KEY) || "null");
+		if (reader && reader.uuid) {
+			document.documentElement.setAttribute("data-reader", "");
+		}
+	} catch (_) {}
+</script>
+<div id="public-bar" class="console" data-current={current} data-pagefind-ignore="all">
+	<PublicBar current={current} />
+</div>
+<script>
+	import "../shell/siteBar";
+</script>
