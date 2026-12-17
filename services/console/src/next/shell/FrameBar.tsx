@@ -1,10 +1,7 @@
 import ThemeToggle from "@bencherdev/ui/ThemeToggle";
 import { THEME_KEY } from "../theme";
 
-/**
- * The public bar emptied to its wordmark and theme toggle, for the auth
- * pages' frame, which loads none of the public bar's other controls.
- */
+/** The auth frame's bar: the wordmark and the theme toggle, with none of the public bar's other code. */
 const FrameBar = () => (
 	<header class="shell">
 		<div class="bar">

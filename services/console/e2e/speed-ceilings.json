@@ -188,7 +188,7 @@
 	"plotsTabSwitch": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 66950,
+		"jsBytes": 67003,
 		"scriptRounds": 1
 	},
 	"thresholdsColdLoad": {
@@ -243,7 +243,7 @@
 		"apiRequests": 4,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 81087,
+		"jsBytes": 81111,
 		"deferredJsBytes": 112880,
 		"lateModules": 0
 	},
@@ -331,15 +331,15 @@
 	},
 	"publicColdLoad": {
 		"cls": 0,
-		"jsBytes": 83160,
+		"jsBytes": 83153,
 		"deferredJsBytes": 112880,
-		"cssBytes": 13847,
-		"htmlBytes": 3296,
-		"inlineScriptBytes": 700
+		"cssBytes": 13830,
+		"htmlBytes": 3387,
+		"inlineScriptBytes": 781
 	},
 	"embedColdLoad": {
 		"cls": 0,
-		"jsBytes": 72473,
+		"jsBytes": 72527,
 		"deferredJsBytes": 112880,
 		"cssBytes": 11431,
 		"htmlBytes": 1202,

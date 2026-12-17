@@ -2,8 +2,8 @@ import { type JSX, Show, children } from "solid-js";
 import FrameBar from "../shell/FrameBar";
 
 /**
- * The public bar emptied to its wordmark and theme toggle, over the page's one
- * card; a page with nothing to show yet draws no card.
+ * Every auth page's frame: the public bar emptied, over the page's one card;
+ * a page with nothing to show yet draws no card.
  */
 const Frame = (props: { children?: JSX.Element }) => {
 	const card = children(() => props.children);

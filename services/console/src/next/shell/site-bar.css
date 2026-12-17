@@ -1,12 +1,8 @@
 /* The public bar's own rules, over the console's bar, on a classic page and on the public plot. */
 
-/* The page's head marks a stored reader before the first paint. */
-.pb-in,
-.pb-out {
-	display: contents;
-}
-:root:not([data-reader]) .pb-in,
-:root[data-reader] .pb-out {
+/* The page's head marks a stored reader before the first paint, and these show what is theirs. */
+:root:not([data-reader]) .pu-in,
+:root[data-reader] .pu-out {
 	display: none;
 }
 

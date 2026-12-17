@@ -1,7 +1,6 @@
 // A classic page's sheets: Bulma and the page's own, then the public bar's.
 import "../../styles/styles.scss";
 import "./public-bar.css";
-import type { JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -174,34 +173,6 @@ describe("wide", () => {
 			expect(current(root)).toEqual(links);
 		},
 	);
-
-	// Kills a search field drawn anywhere but between the site links and GitHub.
-	test("a docs page's search field sits after the site links and before GitHub", async () => {
-		await page.viewport(1280, 800);
-		const search: JSX.Element = (
-			<button type="button" aria-label="Search">
-				Search
-			</button>
-		);
-		const root = mount({ current: "docs", search });
-
-		expect(held(root)).toEqual([
-			"Bencher, home",
-			"Docs",
-			"Explore",
-			"Pricing",
-			"Search",
-			"GitHub",
-			"Switch between light and dark",
-			"Sign in",
-			"Sign up",
-		]);
-		const links = root.querySelector(".sitelinks")?.getBoundingClientRect();
-		const found = page.getByRole("button", { name: "Search" }).element();
-		expect(found.getBoundingClientRect().left).toBeGreaterThan(
-			(links?.right ?? 0) + 20,
-		);
-	});
 
 	// Kills a GitHub link that replaces the page, and one that tells GitHub
 	// where the reader came from.

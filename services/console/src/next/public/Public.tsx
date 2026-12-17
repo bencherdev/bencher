@@ -74,7 +74,7 @@ const SUMMARY = [
 /** A project's plot for anyone who can read it, under the public bar; the page's head marks a stored reader before the first paint, and `pu-in` and `pu-out` show what is theirs. */
 const Public = (props: PublicProps) => (
 	<>
-		<PublicBar signIn={props.signIn} />
+		<PublicBar current="explore" signIn={props.signIn} />
 		<Switch>
 			<Match when={props.view === "plot"}>
 				<Plotted {...props} />

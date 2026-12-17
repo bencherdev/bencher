@@ -1,4 +1,6 @@
+import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
+import { AXE_OPTIONS } from "../src/next/axe/checks";
 import { THEME_KEY, expect, seed, signedIn, signedOut, test } from "./fixtures";
 import { publicPath, twoLinesDrawn, twoRecentLines } from "./public";
 
@@ -332,6 +334,112 @@ test.describe("the public plot", () => {
 					).toBeVisible();
 				});
 			});
+		});
+	}
+});
+
+type AxePage = ConstructorParameters<typeof AxeBuilder>[0]["page"];
+
+/** axe's findings in the bar, with whatever it has open, once nothing in it moves. */
+const barViolations = async (page: Page) => {
+	await page.waitForFunction(() =>
+		document
+			.getAnimations()
+			.every(
+				(animation) =>
+					animation.playState !== "running" ||
+					!(animation.timeline instanceof DocumentTimeline),
+			),
+	);
+	// The axe integration types `page` against its own copy of Playwright.
+	const { violations } = await new AxeBuilder({
+		page: page as unknown as AxePage,
+	})
+		.include("header.shell")
+		// A classic page links a stylesheet from another origin, which axe would
+		// fetch to read; the bar's own sheets are all on the console's origin.
+		.options({ ...AXE_OPTIONS, preload: false })
+		.analyze();
+	return violations.map(
+		(violation) =>
+			`${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`,
+	);
+};
+
+// Kills a bar, its phone menu, or its Feedback dialog that axe finds a fault
+// in, in either theme, at either width, for a reader signed in or not.
+test.describe("axe", () => {
+	const pages = [
+		["a docs page", DOCS, true],
+		["the public plot", publicPath(seed.projects.hashbrown.slug), true],
+		["the /auth frame", "/auth/login", false],
+	] as const;
+	for (const [who, state] of [
+		["signed out", signedOut],
+		["signed in", signedIn(seed.member)],
+	] as const) {
+		test.describe(who, () => {
+			test.use({ storageState: state });
+			for (const [name, path, both] of pages) {
+				if (who === "signed in" && !both) {
+					continue;
+				}
+				for (const [size, viewport] of [
+					["desktop", { width: 1280, height: 800 }],
+					["phone", PHONE],
+				] as const) {
+					test(`${name}'s bar at ${size} passes axe in both themes`, async ({
+						page,
+					}) => {
+						await page.setViewportSize(viewport);
+						const found: string[] = [];
+						for (const theme of ["dark", "light"]) {
+							await page.goto(path);
+							await page.evaluate(
+								([key, value]) => localStorage.setItem(key, value),
+								[THEME_KEY, theme] as const,
+							);
+							await page.reload();
+							await page.waitForLoadState("networkidle");
+							await expect(page.locator("html")).toHaveAttribute(
+								"data-theme",
+								theme,
+							);
+							const scan = async (state: string) =>
+								found.push(
+									...(await barViolations(page)).map(
+										(violation) => `${theme} ${state} ${violation}`,
+									),
+								);
+							await scan("closed");
+							if (!both) {
+								continue;
+							}
+							if (size === "phone") {
+								await bar(page).getByRole("button", { name: "Menu" }).click();
+								await expect(
+									bar(page)
+										.locator("#site-menu")
+										.getByRole("link", { name: "Docs" }),
+								).toBeVisible();
+								await scan("menu open");
+								await page.keyboard.press("Escape");
+							}
+							if (who === "signed in") {
+								await bar(page)
+									.getByRole("button", { name: "Feedback", exact: true })
+									.click();
+								await expect(
+									page.getByRole("dialog", { name: "Send feedback" }),
+								).toBeVisible();
+								await scan("Feedback open");
+								await page.keyboard.press("Escape");
+							}
+						}
+						expect(found).toEqual([]);
+					});
+				}
+			}
 		});
 	}
 });
