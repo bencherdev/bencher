@@ -95,7 +95,8 @@ from_client!(
     ExpirationYear,
     ImageReference,
     JobUuid,
-    Timeout
+    Timeout,
+    ArtifactUuid
 );
 
 impl From<bencher_json::ModelTest> for types::ModelTest {
@@ -241,7 +242,9 @@ try_from_client!(
     JsonSpecs,
     JsonSpec,
     JsonJobs,
-    JsonJob
+    JsonJob,
+    JsonArtifactUpload,
+    JsonArtifact
 );
 
 impl From<bencher_json::DateTimeMillis> for types::DateTimeMillis {

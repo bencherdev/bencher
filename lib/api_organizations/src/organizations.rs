@@ -7,6 +7,8 @@ use bencher_json::{
     OrganizationResourceId, ResourceName, Search, organization::JsonUpdateOrganization,
 };
 use bencher_rbac::organization::Permission;
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::artifact::release_projects;
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
@@ -434,11 +436,20 @@ async fn delete_inner(
         #[cfg(feature = "plus")]
         cancel_and_remove_plan(context, &query_organization).await?;
 
+        // The bytes of its projects' artifacts go once the delete takes their rows with it.
+        #[cfg(feature = "plus")]
+        let projects: Vec<bencher_json::ProjectUuid> = schema::project::table
+            .filter(schema::project::organization_id.eq(query_organization.id))
+            .select(schema::project::uuid)
+            .load(auth_conn!(context))
+            .map_err(resource_not_found_err!(Organization, &query_organization))?;
         diesel::delete(
             schema::organization::table.filter(schema::organization::id.eq(query_organization.id)),
         )
         .execute(write_conn!(context))
         .map_err(resource_conflict_err!(Organization, query_organization))?;
+        #[cfg(feature = "plus")]
+        release_projects(log, context, &projects).await;
     } else {
         // Verify that the user is allowed (filtered — excludes soft-deleted)
         let query_organization = QueryOrganization::is_allowed_resource_id(

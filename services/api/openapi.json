@@ -7905,6 +7905,551 @@
         }
       }
     },
+    "/v0/projects/{project}/reports/{report}/artifacts/{artifact}": {
+      "get": {
+        "tags": [
+          "projects",
+          "reports"
+        ],
+        "summary": "Download an artifact",
+        "description": "Download the bytes of an artifact of a report, as a file with the name of its path. The caller must be authenticated. If the project is public, then any user or valid token may download. If the project is private, then the user must have `view` permissions for the project, or provide a valid project key for the project. An artifact that was evicted is refused with the status 410.",
+        "operationId": "proj_artifact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "artifact",
+            "description": "The UUID for an artifact.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ArtifactUuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report",
+            "description": "The UUID for a report.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReportUuid"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "",
+            "content": {
+              "*/*": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v0/projects/{project}/reports/{report}/uploads": {
+      "post": {
+        "tags": [
+          "projects",
+          "reports"
+        ],
+        "summary": "Start an artifact upload",
+        "description": "Start the upload of an output file to store with a report. The user must have `create` permissions for the project, or provide a valid project key for the project. The project's organization must be claimed. The file goes up in chunks, each no larger than the `chunk_size` in the response, and the upload finishes with the file's digest. An upload that would take the run's artifacts over the plan's limit per run is refused.",
+        "operationId": "proj_artifact_upload_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report",
+            "description": "The UUID for a report.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReportUuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonNewArtifact"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "successful creation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonArtifactUpload"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v0/projects/{project}/reports/{report}/uploads/{upload}": {
+      "get": {
+        "tags": [
+          "projects",
+          "reports"
+        ],
+        "summary": "View an artifact upload",
+        "description": "View where an artifact upload stands: the offset where its next chunk starts. The user must have `create` permissions for the project, or provide a valid project key for the project.",
+        "operationId": "proj_artifact_upload_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report",
+            "description": "The UUID for a report.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReportUuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "upload",
+            "description": "The UUID for an upload, which becomes the artifact's UUID.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ArtifactUuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "successful operation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonArtifactUpload"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "projects",
+          "reports"
+        ],
+        "summary": "Finish an artifact upload",
+        "description": "Finish an artifact upload that holds every byte it declared, with the digest of the file, and store the artifact with its report. At the finish, the organization's oldest artifacts are evicted until its artifacts are under the plan's total limit. A finish sent again returns the same artifact. The user must have `create` permissions for the project, or provide a valid project key for the project.",
+        "operationId": "proj_artifact_upload_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report",
+            "description": "The UUID for a report.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReportUuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "upload",
+            "description": "The UUID for an upload, which becomes the artifact's UUID.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ArtifactUuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonArtifactFinish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "successful creation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonArtifact"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "projects",
+          "reports"
+        ],
+        "summary": "Cancel an artifact upload",
+        "description": "Cancel an artifact upload, and discard the bytes it holds. The user must have `create` permissions for the project, or provide a valid project key for the project.",
+        "operationId": "proj_artifact_upload_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report",
+            "description": "The UUID for a report.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReportUuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "upload",
+            "description": "The UUID for an upload, which becomes the artifact's UUID.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ArtifactUuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "successful deletion",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "projects",
+          "reports"
+        ],
+        "summary": "Upload an artifact chunk",
+        "description": "Append a chunk of the file to an artifact upload. The chunk must start at the upload's offset, or it is refused with the status 416. A chunk that fails part way leaves none of its bytes in the upload, so view the upload for its offset and send the chunk that starts there. The user must have `create` permissions for the project, or provide a valid project key for the project.",
+        "operationId": "proj_artifact_upload_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "description": "The slug or UUID for a project.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report",
+            "description": "The UUID for a report.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReportUuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "upload",
+            "description": "The UUID for an upload, which becomes the artifact's UUID.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ArtifactUuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "description": "The byte of the file where the chunk starts, which must be the upload's offset.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "successful operation",
+            "headers": {
+              "access-control-allow-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-methods": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-allow-origin": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "access-control-expose-headers": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-total-count": {
+                "style": "simple",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonArtifactUpload"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v0/projects/{project}/testbeds": {
       "get": {
         "tags": [
@@ -12829,6 +13374,28 @@
           "aarch64"
         ]
       },
+      "ArtifactDigest": {
+        "description": "The SHA-256 digest of an artifact's bytes, as `sha256:` and 64 lowercase hex digits.",
+        "type": "string"
+      },
+      "ArtifactKind": {
+        "description": "The kind of an artifact: the extension of its path, in lowercase.",
+        "type": "string"
+      },
+      "ArtifactPath": {
+        "description": "The path of an output file, as the run declared it.",
+        "type": "string"
+      },
+      "ArtifactSize": {
+        "description": "The size of an artifact in bytes. An artifact may be an empty file.",
+        "type": "integer",
+        "format": "uint64",
+        "minimum": 0
+      },
+      "ArtifactUuid": {
+        "type": "string",
+        "format": "uuid"
+      },
       "BenchmarkName": {
         "type": "string"
       },
@@ -13290,6 +13857,109 @@
         },
         "required": [
           "version"
+        ]
+      },
+      "JsonArtifact": {
+        "description": "An output file stored with a report.",
+        "type": "object",
+        "properties": {
+          "created": {
+            "$ref": "#/components/schemas/DateTime"
+          },
+          "digest": {
+            "$ref": "#/components/schemas/ArtifactDigest"
+          },
+          "evicted": {
+            "nullable": true,
+            "description": "When the artifact was evicted to keep its organization under its limit. An evicted artifact keeps its row, and its bytes are gone.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DateTime"
+              }
+            ]
+          },
+          "iteration": {
+            "description": "The iteration of the run that wrote the file, from 0.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Iteration"
+              }
+            ]
+          },
+          "kind": {
+            "description": "The extension of the path, in lowercase.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactKind"
+              }
+            ]
+          },
+          "path": {
+            "$ref": "#/components/schemas/ArtifactPath"
+          },
+          "size": {
+            "$ref": "#/components/schemas/ArtifactSize"
+          },
+          "uuid": {
+            "$ref": "#/components/schemas/ArtifactUuid"
+          }
+        },
+        "required": [
+          "created",
+          "digest",
+          "iteration",
+          "kind",
+          "path",
+          "size",
+          "uuid"
+        ]
+      },
+      "JsonArtifactFinish": {
+        "description": "The end of an artifact upload.",
+        "type": "object",
+        "properties": {
+          "digest": {
+            "description": "The SHA-256 digest of every byte of the file.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactDigest"
+              }
+            ]
+          }
+        },
+        "required": [
+          "digest"
+        ]
+      },
+      "JsonArtifactUpload": {
+        "description": "An artifact upload in progress.",
+        "type": "object",
+        "properties": {
+          "chunk_size": {
+            "description": "The largest chunk to send in one request, in bytes.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "offset": {
+            "description": "The bytes the upload holds, where the next chunk starts.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "upload": {
+            "description": "The upload, which becomes the artifact's UUID.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactUuid"
+              }
+            ]
+          }
+        },
+        "required": [
+          "chunk_size",
+          "offset",
+          "upload"
         ]
       },
       "JsonAuthAck": {
@@ -15194,6 +15864,41 @@
           "created",
           "test",
           "uuid"
+        ]
+      },
+      "JsonNewArtifact": {
+        "description": "An output file to store with a report.",
+        "type": "object",
+        "properties": {
+          "iteration": {
+            "description": "The iteration of the run that wrote the file, from 0.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Iteration"
+              }
+            ]
+          },
+          "path": {
+            "description": "The path of the file, as the run declared it. Its extension names its kind.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactPath"
+              }
+            ]
+          },
+          "size": {
+            "description": "The size of the file in bytes.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactSize"
+              }
+            ]
+          }
+        },
+        "required": [
+          "iteration",
+          "path",
+          "size"
         ]
       },
       "JsonNewBenchmark": {
@@ -18645,6 +19350,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/JsonAlert"
+            }
+          },
+          "artifacts": {
+            "nullable": true,
+            "description": "The output files stored with the report, omitted from the reports list endpoint.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonArtifact"
             }
           },
           "bmf_version": {

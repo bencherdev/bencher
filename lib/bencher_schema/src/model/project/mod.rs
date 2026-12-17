@@ -34,12 +34,14 @@ use crate::{
         user::{UserId, actor::ApiActor, auth::AuthUser, public::PublicUser},
     },
     schema::{self, project as project_table},
-    write_conn, write_transaction,
+    write_transaction,
 };
 
 use super::organization::OrganizationId;
 use github_link::{GitHubLink, GitHubLinking};
 
+#[cfg(feature = "plus")]
+pub mod artifact;
 pub mod benchmark;
 pub mod branch;
 pub mod commit;
@@ -696,16 +698,24 @@ impl QueryProject {
                 e,
             )
         })?;
-        diesel::update(schema::project::table.filter(schema::project::id.eq(self.id)))
-            .set((
-                schema::project::deleted.eq(now),
-                schema::project::modified.eq(now),
-                schema::project::name.eq(deleted_name),
-                schema::project::slug.eq(deleted_slug),
-            ))
-            .execute(write_conn!(context))
-            .map_err(resource_conflict_err!(Project, self))?;
+        // The project's artifacts are evicted with it, so its rows hold no bytes.
+        write_transaction!(context, |conn| {
+            diesel::update(schema::project::table.filter(schema::project::id.eq(self.id)))
+                .set((
+                    schema::project::deleted.eq(now),
+                    schema::project::modified.eq(now),
+                    schema::project::name.eq(&deleted_name),
+                    schema::project::slug.eq(&deleted_slug),
+                ))
+                .execute(conn)?;
+            #[cfg(feature = "plus")]
+            artifact::evict_project(conn, self.id, now)?;
+            diesel::QueryResult::Ok(())
+        })
+        .map_err(resource_conflict_err!(Project, self))?;
 
+        #[cfg(feature = "plus")]
+        artifact::release_projects(log, context, &[self.uuid]).await;
         #[cfg(feature = "plus")]
         context.delete_index(log, self).await;
 

@@ -20,6 +20,8 @@ use bencher_json::{
     },
 };
 use bencher_rbac::init_rbac;
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::artifact::sweep_artifacts;
 use bencher_schema::{
     context::{ApiContext, Database, DbConnection, Messenger},
     model::user::sign_in::{CodeKey, CodeKeyError},
@@ -267,6 +269,9 @@ impl ConfigTx {
 
         #[cfg(feature = "plus")]
         daily_stats.spawn();
+        // A restart between an artifact row's delete and the delete of its bytes leaks them.
+        #[cfg(feature = "plus")]
+        sweep_artifacts(log, server.app_private()).await;
 
         Ok((server, before))
     }
@@ -553,6 +558,8 @@ async fn into_context(
         registry_url,
         #[cfg(feature = "plus")]
         oci_storage,
+        #[cfg(feature = "plus")]
+        artifact_limits: bencher_schema::context::ArtifactLimits::default(),
         clock,
         #[cfg(feature = "plus")]
         heartbeat_timeout,

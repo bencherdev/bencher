@@ -31,6 +31,8 @@ use bencher_json::{
 };
 use bencher_rbac::project::Permission;
 #[cfg(feature = "plus")]
+use bencher_schema::model::project::artifact::QueryArtifact;
+#[cfg(feature = "plus")]
 use bencher_schema::model::project::{
     branch::head::HeadId, testbed::TestbedId, threshold::changepoint::ChangepointState,
 };
@@ -140,20 +142,7 @@ async fn get_inner(
     query_params: JsonConsoleReportQueryParams,
     api_actor: &ApiActor,
 ) -> Result<JsonConsoleReport, HttpError> {
-    let project = QueryProject::is_allowed_actor_pub(
-        actor_conn!(context, api_actor),
-        &context.rbac,
-        #[cfg(feature = "plus")]
-        &context.rate_limiting,
-        &path_params.project,
-        api_actor,
-    )?;
-    // Only the public plot is served without a login, even for a public project.
-    if !api_actor.is_auth() {
-        return Err(project
-            .auth_state(api_actor)
-            .auth_error(&path_params.project, Permission::View));
-    }
+    let project = console_project(context, &path_params.project, api_actor).await?;
     let conn = actor_conn!(context, api_actor);
 
     let Identity {
@@ -176,6 +165,9 @@ async fn get_inner(
     let (window_reports, window) = history_window(conn, &report, requested)
         .map_err(resource_not_found_err!(Report, (&project, report.uuid)))?;
     let (run, warnings) = first_batch(conn, &report, version_uuid, &query_params)
+        .map_err(resource_not_found_err!(Report, (&project, report.uuid)))?;
+    #[cfg(feature = "plus")]
+    let artifacts = first_batch_artifacts(conn, &report, &query_params)
         .map_err(resource_not_found_err!(Report, (&project, report.uuid)))?;
 
     let rows = line_rows(conn, report.id)
@@ -231,6 +223,8 @@ async fn get_inner(
         spec,
         run,
         warnings,
+        #[cfg(feature = "plus")]
+        artifacts,
         window,
         total,
         groups,
@@ -242,6 +236,29 @@ async fn get_inner(
         measures,
         models,
     })
+}
+
+/// The report's project, which only a caller with a login reads here, even when it is public.
+async fn console_project(
+    context: &ApiContext,
+    project: &ProjectResourceId,
+    api_actor: &ApiActor,
+) -> Result<QueryProject, HttpError> {
+    let query_project = QueryProject::is_allowed_actor_pub(
+        actor_conn!(context, api_actor),
+        &context.rbac,
+        #[cfg(feature = "plus")]
+        &context.rate_limiting,
+        project,
+        api_actor,
+    )?;
+    // Only the public plot is served without a login, even for a public project.
+    if !api_actor.is_auth() {
+        return Err(query_project
+            .auth_state(api_actor)
+            .auth_error(project, Permission::View));
+    }
+    Ok(query_project)
 }
 
 /// The page's lines as their rows draw them, each with its history, and the points and reports
@@ -565,6 +582,25 @@ fn report_job(
             disk,
         }),
     ))
+}
+
+/// The report's artifacts, which the page reads from its first batch alone.
+#[cfg(feature = "plus")]
+fn first_batch_artifacts(
+    conn: &mut DbConnection,
+    report: &QueryReport,
+    query_params: &JsonConsoleReportQueryParams,
+) -> diesel::QueryResult<Option<Vec<bencher_json::JsonArtifact>>> {
+    if query_params.page.unwrap_or(1) > 1 || query_params.per_page == Some(0) {
+        return Ok(None);
+    }
+    let artifacts = QueryArtifact::for_report(conn, report.id)?;
+    Ok((!artifacts.is_empty()).then(|| {
+        artifacts
+            .into_iter()
+            .map(QueryArtifact::into_json)
+            .collect()
+    }))
 }
 
 /// The report's run and its warnings, which the page reads from its first batch alone.

@@ -1,6 +1,7 @@
 #![cfg(feature = "plus")]
 
 mod architecture;
+mod artifact;
 mod brand;
 mod ci_id;
 mod cpu;
@@ -31,6 +32,7 @@ mod update_channel;
 mod year;
 
 pub use architecture::Architecture;
+pub use artifact::{ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize};
 pub use brand::CardBrand;
 pub use ci_id::CiId;
 pub use cpu::Cpu;

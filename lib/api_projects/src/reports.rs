@@ -13,7 +13,7 @@ use bencher_json::{
 };
 use bencher_rbac::project::Permission;
 #[cfg(feature = "plus")]
-use bencher_schema::model::project::testbed::RunTestbed;
+use bencher_schema::model::project::{artifact, testbed::RunTestbed};
 use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
@@ -484,13 +484,20 @@ pub async fn proj_report_delete(
     path_params: Path<ProjReportParams>,
 ) -> Result<ResponseDeleted, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
-    delete_inner(rqctx.context(), path_params.into_inner(), &auth_user)
-        .await
-        .map_err(with_token_hint)?;
+    delete_inner(
+        #[cfg(feature = "plus")]
+        &rqctx.log,
+        rqctx.context(),
+        path_params.into_inner(),
+        &auth_user,
+    )
+    .await
+    .map_err(with_token_hint)?;
     Ok(Delete::auth_response_deleted())
 }
 
 async fn delete_inner(
+    #[cfg(feature = "plus")] log: &Logger,
     context: &ApiContext,
     path_params: ProjReportParams,
     auth_user: &AuthUser,
@@ -516,9 +523,15 @@ async fn delete_inner(
         ))?;
     delete_report_results(context, &query_project, report_id).await?;
 
+    // The bytes the report's artifacts hold go once its rows are gone and no other row holds them.
+    #[cfg(feature = "plus")]
+    let released = artifact::report_holds(auth_conn!(context), report_id)
+        .map_err(resource_not_found_err!(Report, (&query_project, report_id)))?;
     diesel::delete(schema::report::table.filter(schema::report::id.eq(report_id)))
         .execute(write_conn!(context))
         .map_err(resource_conflict_err!(Report, report_id))?;
+    #[cfg(feature = "plus")]
+    artifact::release(log, context, &released).await;
 
     #[cfg(feature = "otel")]
     bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::ReportDelete);

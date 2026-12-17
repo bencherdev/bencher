@@ -4,7 +4,9 @@
 //! requests that commit from one generation, exactly one wins. The newest
 //! generation is the session's state.
 
-use bencher_json::ProjectUuid;
+use bencher_json::{
+    ArtifactPath, ArtifactSize, ProjectUuid, ReportUuid, project::report::Iteration,
+};
 use object_store::MultipartId;
 use object_store::path::Path;
 use serde::{Deserialize, Serialize};
@@ -48,6 +50,14 @@ impl UploadSession {
         &self.state
     }
 
+    /// What an artifact session declared at its start, or `None` for an image blob's session.
+    pub fn artifact(&self) -> Option<&ArtifactUpload> {
+        match &self.state.destination {
+            Destination::Blob => None,
+            Destination::Artifact(artifact) => Some(artifact),
+        }
+    }
+
     /// The bytes the session holds.
     pub fn offset(&self) -> u64 {
         match &self.state.phase {
@@ -66,9 +76,44 @@ pub(super) struct SessionState {
     pub created_at: i64,
     /// Every part but the last holds this many bytes.
     pub part_size: u64,
+    /// Where the finished bytes go. A state written before artifacts is an image blob's.
+    #[serde(default)]
+    pub destination: Destination,
     /// The staging multipart upload, opened at the first full part
     pub upload: Option<MultipartId>,
     pub phase: Phase,
+}
+
+impl SessionState {
+    /// The most bytes the session takes: an artifact's declared size, or the
+    /// storage's largest body for an image blob.
+    pub fn max_size(&self, max_body_size: u64) -> u64 {
+        match &self.destination {
+            Destination::Blob => max_body_size,
+            Destination::Artifact(artifact) => artifact.size.into(),
+        }
+    }
+}
+
+/// Where a session's bytes go once they hash to their digest.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum Destination {
+    /// An image blob, at the repository's blob key
+    #[default]
+    Blob,
+    /// An artifact, at the project's artifact key, apart from every image blob
+    Artifact(ArtifactUpload),
+}
+
+/// What an artifact upload declared at its start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactUpload {
+    pub report: ReportUuid,
+    pub iteration: Iteration,
+    pub path: ArtifactPath,
+    /// The exact size of the file, which the session holds to
+    pub size: ArtifactSize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

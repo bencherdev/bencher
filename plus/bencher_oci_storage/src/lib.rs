@@ -33,7 +33,7 @@ pub use error::OciError;
 pub use job_output::JobOutput;
 pub use metrics::{PhaseOutcome, PullTimer, UploadPhase, UploadPhaseTimer};
 pub use storage::{
-    Appended, BlobBody, Completed, ListTagsResult, MAX_CONCURRENCY, OciStorage, OciStorageError,
-    UploadSession, UploadSweep, UploadWriteError,
+    Appended, ArtifactUpload, BlobBody, Completed, ListTagsResult, MAX_CONCURRENCY, OciStorage,
+    OciStorageError, StoredArtifact, UploadSession, UploadSweep, UploadWriteError,
 };
 pub use types::{Digest, DigestError, Reference, Tag, UploadId};

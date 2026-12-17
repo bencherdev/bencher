@@ -10,6 +10,7 @@ publish = false
 default = []
 plus = [
     "dep:bencher_github_client",
+    "dep:bencher_oci_storage",
     "dep:url",
     "bencher_endpoint/plus",
     "bencher_json/plus",
@@ -22,6 +23,7 @@ otel = ["dep:bencher_otel", "bencher_endpoint/otel", "bencher_schema/otel"]
 [dependencies]
 bencher_endpoint.workspace = true
 bencher_github_client = { workspace = true, optional = true }
+bencher_oci_storage = { workspace = true, optional = true, features = ["plus"] }
 bencher_json = { workspace = true, features = ["server", "schema", "db"] }
 bencher_otel = { workspace = true, optional = true }
 bencher_rbac.workspace = true

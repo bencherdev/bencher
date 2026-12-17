@@ -22,6 +22,8 @@ use crate::{
     parser::run::{CliRun, CliRunOutput},
 };
 
+#[cfg(feature = "plus")]
+mod artifact;
 mod branch;
 mod ci;
 mod error;
@@ -34,6 +36,8 @@ mod project;
 pub mod runner;
 mod sub_adapter;
 
+#[cfg(feature = "plus")]
+use artifact::Artifacts;
 use branch::Branch;
 #[cfg(feature = "plus")]
 use ci::JobFailure;
@@ -86,6 +90,9 @@ pub struct Run {
     dry_run: bool,
     #[cfg(feature = "plus")]
     job: Option<Job>,
+    /// The output files to store with the report
+    #[cfg(feature = "plus")]
+    artifacts: Vec<bencher_json::ArtifactPath>,
     backend: PubBackend,
 }
 
@@ -112,6 +119,8 @@ impl TryFrom<CliRun> for Run {
             output: CliRunOutput { format, quiet },
             ci,
             cmd,
+            #[cfg(feature = "plus")]
+            artifact,
             dry_run,
             #[cfg(feature = "plus")]
             job,
@@ -121,6 +130,8 @@ impl TryFrom<CliRun> for Run {
         let build_time = cmd.build_time;
         #[cfg(feature = "plus")]
         let job = Job::new(job, project.project.as_ref(), build_time)?;
+        #[cfg(feature = "plus")]
+        let artifacts = artifact_paths(artifact, job.as_ref())?;
         #[cfg(feature = "plus")]
         if build_time && job.is_none() && cmd.command.is_none() {
             return Err(RunError::BuildTimeNoCommandOrImage.into());
@@ -192,9 +203,26 @@ impl TryFrom<CliRun> for Run {
             dry_run,
             #[cfg(feature = "plus")]
             job,
+            #[cfg(feature = "plus")]
+            artifacts,
             backend: PubBackend::try_from(backend)?.log(false),
         })
     }
+}
+
+/// The output files a local run declares, which a remote job refuses.
+#[cfg(feature = "plus")]
+fn artifact_paths(
+    artifact: Vec<camino::Utf8PathBuf>,
+    job: Option<&Job>,
+) -> Result<Vec<bencher_json::ArtifactPath>, RunError> {
+    if !artifact.is_empty() && job.is_some() {
+        return Err(RunError::RemoteArtifacts);
+    }
+    artifact
+        .into_iter()
+        .map(|path| path.as_str().parse().map_err(RunError::ArtifactPath))
+        .collect()
 }
 
 impl SubCmd for Run {
@@ -332,7 +360,15 @@ impl Run {
         #[cfg(feature = "plus")]
         let github = self.job_github()?;
 
-        let Some(json_new_run) = self.generate_report().await? else {
+        #[cfg(feature = "plus")]
+        let mut artifacts = Artifacts::new(self.artifacts.clone(), self.iter)?;
+        let Some(json_new_run) = self
+            .generate_report(
+                #[cfg(feature = "plus")]
+                &mut artifacts,
+            )
+            .await?
+        else {
             return Ok(());
         };
         #[cfg(feature = "plus")]
@@ -393,8 +429,44 @@ impl Run {
                 .await;
         }
 
-        self.display_and_check_alerts(json_report, unread_warnings, ci_check)
-            .await
+        // The report is stored first, and then its artifacts.
+        #[cfg(feature = "plus")]
+        let uploaded = artifacts
+            .upload(
+                &self.backend,
+                &ProjectResourceId::Slug(json_report.project.slug.clone()),
+                json_report.uuid,
+            )
+            .await;
+        let result = self
+            .display_and_check_alerts(json_report, unread_warnings, ci_check)
+            .await;
+        #[cfg(feature = "plus")]
+        let result = self.report_artifacts(&uploaded).and(result);
+        result
+    }
+
+    /// Lists each stored artifact, and names each that failed and why. A failure fails the run,
+    /// unless `--allow-failure` is set.
+    #[cfg(feature = "plus")]
+    fn report_artifacts(&self, uploaded: &artifact::Uploaded) -> Result<(), RunError> {
+        let stored = uploaded.stored_lines(self.iter);
+        if !stored.is_empty() {
+            let lines = format!("\nBencher Artifacts:\n{}", stored.join("\n"));
+            if matches!(self.format, Format::Human) {
+                cli_println_quietable!(self.log, "{lines}");
+            } else {
+                cli_eprintln_quietable!(self.log, "{lines}");
+            }
+        }
+        for line in uploaded.failed_lines() {
+            cli_eprintln!("{line}");
+        }
+        if uploaded.failed.is_empty() || self.allow_failure {
+            Ok(())
+        } else {
+            Err(RunError::Artifacts(uploaded.failed.len()))
+        }
     }
 
     /// A detached run posts nothing: it reads the job once to say how its results will be reported.
@@ -417,14 +489,38 @@ impl Run {
             .map(drop)
     }
 
-    async fn generate_report(&self) -> Result<Option<JsonNewRun>, RunError> {
-        self.generate_report_at(self.bmf_version().await?).await
+    async fn generate_report(
+        &self,
+        #[cfg(feature = "plus")] artifacts: &mut Artifacts,
+    ) -> Result<Option<JsonNewRun>, RunError> {
+        self.generate_report_with(
+            self.bmf_version().await?,
+            #[cfg(feature = "plus")]
+            artifacts,
+        )
+        .await
     }
 
     /// The report, with its results and thresholds built at the version it declares.
+    #[cfg(test)]
     async fn generate_report_at(
         &self,
         declared: DeclaredBmfVersion,
+    ) -> Result<Option<JsonNewRun>, RunError> {
+        self.generate_report_with(
+            declared,
+            #[cfg(feature = "plus")]
+            &mut Artifacts::new(Vec::new(), self.iter)?,
+        )
+        .await
+    }
+
+    /// The report, with its results and thresholds built at the version it declares, and each
+    /// iteration's copy of the declared artifacts.
+    async fn generate_report_with(
+        &self,
+        declared: DeclaredBmfVersion,
+        #[cfg(feature = "plus")] artifacts: &mut Artifacts,
     ) -> Result<Option<JsonNewRun>, RunError> {
         let thresholds = self.thresholds.at(declared)?;
         let bmf_version = declared.version();
@@ -437,20 +533,31 @@ impl Run {
             )));
         }
 
-        self.generate_local_report(bmf_version, thresholds).await
+        self.generate_local_report(
+            bmf_version,
+            thresholds,
+            #[cfg(feature = "plus")]
+            artifacts,
+        )
+        .await
     }
 
     async fn generate_local_report(
         &self,
         bmf_version: BmfVersion,
         thresholds: Option<JsonReportThresholds>,
+        #[cfg(feature = "plus")] artifacts: &mut Artifacts,
     ) -> Result<Option<JsonNewRun>, RunError> {
         let runner = self.runner.as_ref().ok_or(RunError::NoRunner)?;
         let start_time = DateTime::now();
         let iter = self.iter.as_usize();
         let mut results = Vec::with_capacity(iter);
-        for _ in 0..iter {
+        for iteration in 0..iter {
             let outputs = runner.run(self.log, bmf_version).await?;
+            #[cfg(feature = "plus")]
+            artifacts.collect(iteration);
+            #[cfg(not(feature = "plus"))]
+            let _iteration = iteration;
             for output in outputs {
                 if output.is_success() {
                     results.push(output.result());

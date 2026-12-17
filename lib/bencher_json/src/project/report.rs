@@ -15,7 +15,9 @@ use crate::{
     urlencoded::{UrlEncodedError, from_urlencoded, to_urlencoded},
 };
 #[cfg(feature = "plus")]
-use crate::{organization::plan::JsonReportLicense, runner::job::JobUuid};
+use crate::{
+    organization::plan::JsonReportLicense, project::artifact::JsonArtifact, runner::job::JobUuid,
+};
 
 use super::{branch::JsonUpdateStartPoint, threshold::JsonThresholdModel};
 
@@ -1311,6 +1313,10 @@ pub struct JsonReport {
     #[cfg(feature = "plus")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub license: Option<JsonReportLicense>,
+    /// The output files stored with the report, omitted from the reports list endpoint.
+    #[cfg(feature = "plus")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<Vec<JsonArtifact>>,
     pub created: DateTime,
 }
 

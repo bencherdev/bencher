@@ -294,6 +294,7 @@ dependencies = [
  "bencher_endpoint",
  "bencher_github_client",
  "bencher_json",
+ "bencher_oci_storage",
  "bencher_otel",
  "bencher_rbac",
  "bencher_schema",

@@ -1245,6 +1245,7 @@ fn fixture(backend: Backend) -> Fixture {
             ..Sweep::default()
         }),
         clock: Clock::Custom(Arc::new(|| DateTime::TEST)),
+        artifact_holds: tokio::sync::Mutex::new(()),
     };
     Fixture {
         storage,

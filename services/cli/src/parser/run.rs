@@ -107,6 +107,12 @@ pub struct CliRun {
     #[clap(flatten)]
     pub cmd: CliRunCommand,
 
+    /// Output file to store with the report, repeatable. Its extension names its kind.
+    /// Each iteration stores its own copy of the file.
+    #[cfg(feature = "plus")]
+    #[clap(long, value_name = "PATH")]
+    pub artifact: Vec<Utf8PathBuf>,
+
     /// Do a dry run (no data is saved)
     #[clap(long)]
     pub dry_run: bool,
@@ -545,6 +551,8 @@ mod tests {
         ("deprecated", &["--ci-public-links"]),
         // Refused after parsing.
         ("ci_callback_token", &["--ci-callback-token", "token"]),
+        // Refused after parsing, with the reason: a remote job stores no artifacts yet.
+        ("artifact", &["--artifact", "a.bin"]),
         ("ci_id", &["--github-actions", "token", "--ci-id", "suite"]),
         (
             "ci_number",

@@ -1554,6 +1554,8 @@ mod tests {
             job: None,
             #[cfg(feature = "plus")]
             license: None,
+            #[cfg(feature = "plus")]
+            artifacts: None,
             created: DateTime::TEST,
         }
     }

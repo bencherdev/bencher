@@ -40,6 +40,7 @@ use crate::model::spec::SpecId;
 use crate::model::{
     organization::plan::PlanKind,
     project::{
+        artifact::QueryArtifact,
         commit,
         series::count_active,
         testbed::{RunJob, RunTestbed},
@@ -625,6 +626,17 @@ impl QueryReport {
         };
         #[cfg(feature = "plus")]
         let job = get_report_job(conn, id)?;
+        #[cfg(feature = "plus")]
+        let artifacts = match mode {
+            ReportMode::Full => Some(
+                QueryArtifact::for_report(conn, id)
+                    .map_err(resource_not_found_err!(Report, uuid))?
+                    .into_iter()
+                    .map(QueryArtifact::into_json)
+                    .collect(),
+            ),
+            ReportMode::Expanded | ReportMode::Collapsed => None,
+        };
 
         let query_organization = query_project.organization(conn)?;
         let project =
@@ -650,6 +662,8 @@ impl QueryReport {
             job,
             #[cfg(feature = "plus")]
             license: None,
+            #[cfg(feature = "plus")]
+            artifacts,
             created,
         })
     }

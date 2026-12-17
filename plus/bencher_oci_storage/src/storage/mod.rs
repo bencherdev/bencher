@@ -48,8 +48,8 @@ mod upload;
 #[cfg(test)]
 mod upload_tests;
 
-pub use session::UploadSession;
-use session::{GENERATION_DIGITS, HashState, Phase, Progress, SessionState};
+pub use session::{ArtifactUpload, UploadSession};
+use session::{Destination, GENERATION_DIGITS, HashState, Phase, Progress, SessionState};
 use upload::Uploads;
 pub use upload::{Appended, Completed, UploadWriteError};
 
@@ -90,6 +90,9 @@ const TAIL: &str = "tail";
 /// The state object of an upload session in the old layout, which only the sweep reads
 const OLD_STATE: &str = "state.json";
 
+/// Key prefix, under a project, for its artifacts
+const ARTIFACTS: &str = "artifacts";
+
 /// Region used when none is configured. S3-compatible stores expect this.
 const DEFAULT_REGION: &str = "auto";
 
@@ -119,6 +122,8 @@ pub struct OciStorage {
     sweep: Mutex<Sweep>,
     /// Clock for getting the current time (injectable for testing)
     clock: Clock,
+    /// Held while the holds on artifact bytes change, see [`OciStorage::lock_artifact_holds`]
+    artifact_holds: tokio::sync::Mutex<()>,
 }
 
 /// Storage errors
@@ -282,6 +287,7 @@ impl OciStorage {
             concurrency,
             sweep: Mutex::default(),
             clock: clock.unwrap_or(Clock::System),
+            artifact_holds: tokio::sync::Mutex::new(()),
         };
         // An idle registry still sweeps once at startup. Built outside a runtime,
         // the storage sweeps first at its first upload instead.
@@ -305,6 +311,11 @@ impl OciStorage {
     /// See [`bencher_json::system::config::DEFAULT_CHUNK_SIZE`].
     pub fn chunk_size(&self) -> usize {
         self.chunk_size
+    }
+
+    /// Returns how long an upload session may go untouched before the sweep removes it, in seconds
+    pub fn upload_timeout(&self) -> u64 {
+        self.upload_timeout
     }
 
     // ==================== Key Generation ====================
@@ -360,6 +371,26 @@ impl OciStorage {
     /// Returns the key for a blob
     fn blob_key(&self, repository: &ProjectUuid, digest: &Digest) -> Path {
         blob_key(&self.root(), repository, digest)
+    }
+
+    /// Returns the key prefix for a project's artifacts
+    fn artifacts_prefix(&self, project: &ProjectUuid) -> Path {
+        self.repository_prefix(project).join(ARTIFACTS)
+    }
+
+    /// Returns the key for an artifact's bytes, content addressed within its project
+    fn artifact_key(&self, project: &ProjectUuid, digest: &Digest) -> Path {
+        self.artifacts_prefix(project)
+            .join(digest.algorithm())
+            .join(digest.hex_hash())
+    }
+
+    /// Returns the key that a session's bytes go to once they hash to `digest`
+    fn destination_key(&self, state: &SessionState, digest: &Digest) -> Path {
+        match state.destination {
+            Destination::Blob => self.blob_key(&state.repository, digest),
+            Destination::Artifact(_) => self.artifact_key(&state.repository, digest),
+        }
     }
 
     /// Returns the key for a manifest by digest
@@ -473,13 +504,37 @@ impl OciStorage {
         &self,
         repository: &ProjectUuid,
     ) -> Result<UploadId, OciStorageError> {
+        self.start_session(repository, Destination::Blob).await
+    }
+
+    /// Starts an upload session for an artifact of the project, which takes
+    /// exactly the declared size and finishes at the project's artifact key.
+    pub async fn start_artifact_upload(
+        &self,
+        project: &ProjectUuid,
+        artifact: ArtifactUpload,
+    ) -> Result<UploadId, OciStorageError> {
+        self.start_session(project, Destination::Artifact(artifact))
+            .await
+    }
+
+    async fn start_session(
+        &self,
+        repository: &ProjectUuid,
+        destination: Destination,
+    ) -> Result<UploadId, OciStorageError> {
         self.spawn_stale_upload_cleanup();
 
         let upload_id = UploadId::new();
+        let max_size = match &destination {
+            Destination::Blob => self.max_body_size,
+            Destination::Artifact(artifact) => artifact.size.into(),
+        };
         let state = SessionState {
             repository: *repository,
             created_at: self.clock.timestamp(),
-            part_size: part_size(self.chunk_size, self.max_body_size) as u64,
+            part_size: part_size(self.chunk_size, max_size) as u64,
+            destination,
             upload: None,
             phase: Phase::Open(Progress {
                 offset: 0,
@@ -551,13 +606,22 @@ impl OciStorage {
             .map(|_session| ())
     }
 
-    /// Loads a session for a request that names `repository`.
+    /// Loads an image blob's session for a request that names `repository`.
     pub async fn upload_session(
         &self,
         upload_id: &UploadId,
         repository: &ProjectUuid,
     ) -> Result<UploadSession, OciStorageError> {
-        self.uploads().session(upload_id, repository).await
+        self.uploads().session(upload_id, repository, false).await
+    }
+
+    /// Loads an artifact's session for a request that names `project`.
+    pub async fn artifact_upload_session(
+        &self,
+        upload_id: &UploadId,
+        project: &ProjectUuid,
+    ) -> Result<UploadSession, OciStorageError> {
+        self.uploads().session(upload_id, project, true).await
     }
 
     /// Appends a request body to a session, and commits it once, at its end.
@@ -646,6 +710,123 @@ impl OciStorage {
             upload_timeout: self.upload_timeout,
             clock: self.clock.clone(),
         }
+    }
+
+    // ==================== Artifact Operations ====================
+
+    /// Holds the lock under which the holds on artifact bytes change.
+    ///
+    /// A row that holds an artifact's bytes is only written once the bytes are
+    /// there, and bytes are only deleted once no row holds them. Both happen
+    /// under this lock, so no row ever points at bytes a delete removed. The lock
+    /// lives in this process, so it holds only while 1 API server process serves
+    /// the database, as it does with SQLite.
+    pub async fn lock_artifact_holds(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.artifact_holds.lock().await
+    }
+
+    /// Deletes an artifact's session once the row that holds its bytes is written.
+    pub async fn end_artifact_upload(&self, upload_id: &UploadId) {
+        self.uploads().cleanup_session(upload_id).await;
+    }
+
+    /// Whether the project's artifact key for `digest` holds `size` bytes
+    pub async fn artifact_exists(
+        &self,
+        project: &ProjectUuid,
+        digest: &Digest,
+        size: u64,
+    ) -> Result<bool, OciStorageError> {
+        match self.store.head(&self.artifact_key(project, digest)).await {
+            Ok(meta) => Ok(meta.size == size),
+            Err(e) if is_not_found(&e) => Ok(false),
+            Err(e) => Err(storage_error(&e)),
+        }
+    }
+
+    /// Gets an artifact's bytes as a streaming body, with its size
+    pub async fn get_artifact_stream(
+        &self,
+        project: &ProjectUuid,
+        digest: &Digest,
+    ) -> Result<(BlobBody, u64), OciStorageError> {
+        let result = self
+            .store
+            .get(&self.artifact_key(project, digest))
+            .await
+            .map_err(|e| map_error(&e, OciStorageError::BlobNotFound(digest.to_string())))?;
+        let size = result.meta.size;
+        Ok((
+            BlobBody {
+                stream: SyncWrapper::new(result.into_stream()),
+                size,
+            },
+            size,
+        ))
+    }
+
+    /// Deletes an artifact's bytes, treating bytes already gone as deleted
+    pub async fn delete_artifact(
+        &self,
+        project: &ProjectUuid,
+        digest: &Digest,
+    ) -> Result<(), OciStorageError> {
+        self.delete_key(&self.artifact_key(project, digest)).await
+    }
+
+    /// Deletes every artifact's bytes of the project
+    pub async fn delete_project_artifacts(
+        &self,
+        project: &ProjectUuid,
+    ) -> Result<(), OciStorageError> {
+        let keys = self
+            .list_prefix(&self.artifacts_prefix(project))
+            .await?
+            .into_iter()
+            .map(|meta| Ok(meta.location));
+        let failures: Vec<object_store::Error> = self
+            .store
+            .delete_stream(stream::iter(keys).boxed())
+            .filter_map(|deleted| async move { deleted.err().filter(|e| !is_not_found(e)) })
+            .collect()
+            .await;
+        failures.first().map_or(Ok(()), |e| Err(storage_error(e)))
+    }
+
+    /// Lists the artifact bytes of every project, for a sweep of the bytes no row holds
+    pub async fn list_artifacts(&self) -> Result<Vec<StoredArtifact>, OciStorageError> {
+        let root = self.root();
+        let projects = self
+            .store
+            .list_with_delimiter(Some(&root))
+            .await
+            .map_err(|e| storage_error(&e))?
+            .common_prefixes;
+        let mut artifacts = Vec::new();
+        for prefix in projects {
+            let Some(project) = prefix
+                .filename()
+                .and_then(|name| name.parse::<ProjectUuid>().ok())
+            else {
+                continue;
+            };
+            for meta in self.list_prefix(&self.artifacts_prefix(&project)).await? {
+                let digest = meta
+                    .location
+                    .filename()
+                    .and_then(|hex| Digest::sha256(hex).ok());
+                if let Some(digest) = digest
+                    && meta.location == self.artifact_key(&project, &digest)
+                {
+                    artifacts.push(StoredArtifact {
+                        project,
+                        digest,
+                        last_modified: meta.last_modified.timestamp(),
+                    });
+                }
+            }
+        }
+        Ok(artifacts)
     }
 
     // ==================== Blob Operations ====================
@@ -1134,6 +1315,15 @@ struct Sweep {
     closed: bool,
 }
 
+/// An artifact's bytes in the store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredArtifact {
+    pub project: ProjectUuid,
+    pub digest: Digest,
+    /// Unix timestamp of the bytes' last write
+    pub last_modified: i64,
+}
+
 /// Result of listing tags with pagination support
 pub struct ListTagsResult {
     /// The tags returned
@@ -1506,10 +1696,12 @@ mod tests {
         BufferPool, Clock, DEFAULT_CHUNK_SIZE, DEFAULT_MAX_BODY_SIZE, DEFAULT_MAX_UPLOAD_MEMORY,
         Digest, ListTagsResult, MAX_CHUNK_SIZE, MAX_PARTS, MIN_CHUNK_SIZE, OciStorage,
         OciStorageError, ProjectUuid, READ_TIMEOUT, RecordingMultipart, RecordingStore,
-        RegistryStorage, Sweep, UploadId, part_size,
+        RegistryStorage, StoredArtifact, Sweep, UploadId, part_size,
     };
+    use crate::ArtifactUpload;
     use crate::mock_s3::{self, Request, Response};
     use crate::part_copy::{Completion, PartCopy};
+    use bencher_json::project::report::Iteration;
 
     /// The clamped default chunk size, as `OciStorage` holds it.
     fn default_chunk_size() -> usize {
@@ -1561,6 +1753,7 @@ mod tests {
                 ..Sweep::default()
             }),
             clock: clock(),
+            artifact_holds: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -3497,5 +3690,304 @@ mod tests {
         );
 
         assert_eq!(mount_requests(&log), ["HEAD"]);
+    }
+
+    fn artifact(size: u64) -> ArtifactUpload {
+        ArtifactUpload {
+            report: "00000000-0000-0000-0000-000000000077".parse().unwrap(),
+            iteration: Iteration(2),
+            path: "out/latency.hlog".parse().unwrap(),
+            size: size.try_into().unwrap(),
+        }
+    }
+
+    async fn store_artifact(storage: &OciStorage, project: &ProjectUuid, data: &[u8]) -> Digest {
+        let upload_id = storage
+            .start_artifact_upload(project, artifact(data.len() as u64))
+            .await
+            .unwrap();
+        let session = storage
+            .artifact_upload_session(&upload_id, project)
+            .await
+            .unwrap();
+        let digest = Digest::from_sha256_bytes(data);
+        storage
+            .complete_upload_body(
+                session,
+                &digest,
+                futures::stream::iter([Ok::<_, std::convert::Infallible>(Bytes::copy_from_slice(
+                    data,
+                ))]),
+            )
+            .await
+            .unwrap();
+        storage.end_artifact_upload(&upload_id).await;
+        digest
+    }
+
+    async fn keys(storage: &OciStorage) -> Vec<Path> {
+        storage
+            .store
+            .list(None)
+            .map_ok(|meta| meta.location)
+            .try_collect()
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_artifact_finishes_at_its_artifact_key_and_never_at_a_blob_key() {
+        let storage = in_memory(Some("prefix"));
+        let digest = store_artifact(&storage, &project(), b"latency").await;
+
+        let key = storage.artifact_key(&project(), &digest);
+        assert_eq!(
+            key.as_ref(),
+            format!("prefix/{PROJECT}/artifacts/sha256/{}", digest.hex_hash())
+        );
+        assert_eq!(keys(&storage).await, [key]);
+        assert!(!storage.blob_exists(&project(), &digest).await.unwrap());
+        assert!(
+            storage
+                .artifact_exists(&project(), &digest, 7)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !storage
+                .artifact_exists(&project(), &digest, 8)
+                .await
+                .unwrap()
+        );
+
+        let (body, size) = storage
+            .get_artifact_stream(&project(), &digest)
+            .await
+            .unwrap();
+        assert_eq!(size, 7);
+        let data = http_body_util::BodyExt::collect(body)
+            .await
+            .unwrap()
+            .to_bytes();
+        assert_eq!(data.as_ref(), b"latency");
+    }
+
+    #[tokio::test]
+    async fn an_artifact_session_takes_no_byte_past_its_declared_size() {
+        let storage = in_memory(None);
+        let upload_id = storage
+            .start_artifact_upload(&project(), artifact(4))
+            .await
+            .unwrap();
+        let session = storage
+            .artifact_upload_session(&upload_id, &project())
+            .await
+            .unwrap();
+        assert_eq!(session.artifact(), Some(&artifact(4)));
+        let error = storage
+            .append_upload_body(
+                session,
+                futures::stream::iter([Ok::<_, std::convert::Infallible>(Bytes::from_static(
+                    b"12345",
+                ))]),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                super::UploadWriteError::Storage(OciStorageError::SizeExceeded { size: 5, max: 4 })
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_session_loads_only_for_its_own_destination() {
+        let storage = in_memory(None);
+        let blob = storage.start_upload(&project()).await.unwrap();
+        let artifact = storage
+            .start_artifact_upload(&project(), artifact(1))
+            .await
+            .unwrap();
+
+        storage.upload_session(&blob, &project()).await.unwrap();
+        storage
+            .artifact_upload_session(&artifact, &project())
+            .await
+            .unwrap();
+        for error in [
+            storage.upload_session(&artifact, &project()).await.err(),
+            storage
+                .artifact_upload_session(&blob, &project())
+                .await
+                .err(),
+            storage
+                .artifact_upload_session(&artifact, &OTHER_PROJECT.parse().unwrap())
+                .await
+                .err(),
+        ] {
+            assert!(
+                matches!(error, Some(OciStorageError::UploadNotFound(_))),
+                "{error:?}"
+            );
+        }
+    }
+
+    /// A session that a server before artifacts started names no destination, and
+    /// it still finishes as an image blob.
+    #[tokio::test]
+    async fn a_session_with_no_destination_finishes_as_a_blob() {
+        let storage = in_memory(None);
+        let upload_id = storage.start_upload(&project()).await.unwrap();
+        let key = storage.upload_state_generation_key(&upload_id, 0);
+        let mut state: serde_json::Value =
+            serde_json::from_slice(&storage.read(&key).await.unwrap()).unwrap();
+        state
+            .as_object_mut()
+            .unwrap()
+            .remove("destination")
+            .unwrap();
+        storage
+            .store
+            .put(&key, serde_json::to_vec(&state).unwrap().into())
+            .await
+            .unwrap();
+
+        storage
+            .append_upload(&upload_id, Bytes::from_static(b"layer"))
+            .await
+            .unwrap();
+        let digest = Digest::from_sha256_bytes(b"layer");
+        storage.complete_upload(&upload_id, &digest).await.unwrap();
+        assert!(storage.blob_exists(&project(), &digest).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn artifacts_are_listed_and_deleted_by_project() {
+        let storage = in_memory(Some("prefix"));
+        let other: ProjectUuid = OTHER_PROJECT.parse().unwrap();
+        let a = store_artifact(&storage, &project(), b"a").await;
+        let b = store_artifact(&storage, &project(), b"b").await;
+        let c = store_artifact(&storage, &other, b"c").await;
+        store_blob(&storage, &project(), b"blob").await;
+
+        let mut listed = storage.list_artifacts().await.unwrap();
+        listed.sort_by(|x, y| (x.project, x.digest.as_str()).cmp(&(y.project, y.digest.as_str())));
+        let mut expected = vec![
+            StoredArtifact {
+                project: project(),
+                digest: a.clone(),
+                last_modified: listed[0].last_modified,
+            },
+            StoredArtifact {
+                project: project(),
+                digest: b.clone(),
+                last_modified: listed[1].last_modified,
+            },
+            StoredArtifact {
+                project: other,
+                digest: c.clone(),
+                last_modified: listed[2].last_modified,
+            },
+        ];
+        expected
+            .sort_by(|x, y| (x.project, x.digest.as_str()).cmp(&(y.project, y.digest.as_str())));
+        assert_eq!(listed, expected);
+
+        storage.delete_artifact(&project(), &a).await.unwrap();
+        storage.delete_artifact(&project(), &a).await.unwrap();
+        assert!(!storage.artifact_exists(&project(), &a, 1).await.unwrap());
+        storage.delete_project_artifacts(&project()).await.unwrap();
+        assert!(!storage.artifact_exists(&project(), &b, 1).await.unwrap());
+        assert!(storage.artifact_exists(&other, &c, 1).await.unwrap());
+        assert_eq!(storage.list_artifacts().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_empty_artifact_is_stored_at_the_empty_digest() {
+        for storage in [in_memory(None), on_disk().1] {
+            let digest = store_artifact(&storage, &project(), b"").await;
+            assert_eq!(digest.hex_hash(), EMPTY_SHA256);
+            assert!(
+                storage
+                    .artifact_exists(&project(), &digest, 0)
+                    .await
+                    .unwrap()
+            );
+            let (body, size) = storage
+                .get_artifact_stream(&project(), &digest)
+                .await
+                .unwrap();
+            assert_eq!(size, 0);
+            let data = http_body_util::BodyExt::collect(body)
+                .await
+                .unwrap()
+                .to_bytes();
+            assert_eq!(data.as_ref(), b"");
+        }
+    }
+
+    /// A finish sent again after a failure between the bytes and the row completes from the
+    /// session, which stays until the row is written. An image blob's session goes at once.
+    #[tokio::test]
+    async fn an_artifact_session_outlives_its_finish_until_it_is_ended() {
+        let storage = in_memory(None);
+        let data = b"kept";
+        let digest = Digest::from_sha256_bytes(data);
+        let upload_id = storage
+            .start_artifact_upload(&project(), artifact(data.len() as u64))
+            .await
+            .unwrap();
+        for _finish in 0..2 {
+            let session = storage
+                .artifact_upload_session(&upload_id, &project())
+                .await
+                .unwrap();
+            let body = if session.offset() == 0 {
+                Bytes::from_static(data)
+            } else {
+                Bytes::new()
+            };
+            storage
+                .complete_upload_body(
+                    session,
+                    &digest,
+                    futures::stream::iter([Ok::<_, std::convert::Infallible>(body)]),
+                )
+                .await
+                .unwrap();
+            assert!(
+                storage
+                    .artifact_exists(&project(), &digest, 4)
+                    .await
+                    .unwrap()
+            );
+        }
+        storage.end_artifact_upload(&upload_id).await;
+        assert!(matches!(
+            storage
+                .artifact_upload_session(&upload_id, &project())
+                .await,
+            Err(OciStorageError::UploadNotFound(_))
+        ));
+        assert_eq!(
+            keys(&storage).await,
+            [storage.artifact_key(&project(), &digest)]
+        );
+
+        let blob = storage.start_upload(&project()).await.unwrap();
+        storage
+            .append_upload(&blob, Bytes::from_static(b"blob"))
+            .await
+            .unwrap();
+        storage
+            .complete_upload(&blob, &Digest::from_sha256_bytes(b"blob"))
+            .await
+            .unwrap();
+        assert!(matches!(
+            storage.upload_session(&blob, &project()).await,
+            Err(OciStorageError::UploadNotFound(_))
+        ));
     }
 }

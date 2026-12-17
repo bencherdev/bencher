@@ -13,11 +13,13 @@ import {
 	For,
 	Match,
 	Show,
+	Suspense,
 	Switch,
 	createComputed,
 	createEffect,
 	createMemo,
 	createSignal,
+	lazy,
 	mapArray,
 	on,
 	onCleanup,
@@ -73,6 +75,9 @@ import PageCommit from "../runs/PageCommit";
 import StatusPill from "../runs/StatusPill";
 import { formatCount } from "../plot/count";
 import { changepointLinks } from "../changepoints/links";
+
+/** Only a report with artifacts draws them, so their code loads with the first such report. */
+const Artifacts = lazy(() => import("../report/Artifacts"));
 
 const SKELETON_ROWS = 8;
 
@@ -536,6 +541,11 @@ const Report = () => {
 							</WarningsTable>
 						</section>
 					)}
+				</Show>
+				<Show when={report()?.artifacts}>
+					<Suspense>
+						<Artifacts report={report()} />
+					</Suspense>
 				</Show>
 				<Show when={report()}>
 					{(report) => (

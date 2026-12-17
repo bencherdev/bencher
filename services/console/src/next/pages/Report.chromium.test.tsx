@@ -11,6 +11,7 @@ import { page, userEvent } from "vitest/browser";
 import {
 	Adapter,
 	GitHubLinkStatus,
+	type JsonArtifact,
 	type JsonConsoleJob,
 	type JsonConsoleProject,
 	type JsonConsoleReport,
@@ -2239,4 +2240,67 @@ test("moving to another report lets go of the warnings hold", async () => {
 		)
 		.toContain("2");
 	window.scrollTo({ top: 0, behavior: "instant" });
+});
+
+const STORED = "00000000-0000-4000-8000-0000000000a1";
+const EVICTED = "00000000-0000-4000-8000-0000000000a2";
+const ARTIFACTS: JsonArtifact[] = [
+	{
+		uuid: STORED,
+		iteration: 0,
+		path: "out/latency.hlog",
+		kind: "hlog",
+		size: 2_500,
+		digest: `sha256:${"a".repeat(64)}`,
+		created: "2026-09-13T21:18:00Z",
+	},
+	{
+		uuid: EVICTED,
+		iteration: 0,
+		path: "out/trace.json",
+		kind: "json",
+		size: 12_000_000,
+		digest: `sha256:${"b".repeat(64)}`,
+		created: "2026-09-13T21:18:00Z",
+		evicted: "2026-10-01T00:00:00Z",
+	},
+];
+const artifactsTable = () =>
+	page.getByRole("table", { name: "Artifacts in this report" });
+
+// Kills an artifact the page leaves out, its kind or size left out, a download that leads
+// anywhere but the artifact's own bytes, and an evicted artifact that keeps a link.
+test("a report lists its artifacts, and an evicted one is marked with no download", async () => {
+	const { api } = fakeApi((url) =>
+		isReport(url)
+			? { data: reportFixture([lineFixture()], { artifacts: ARTIFACTS }) }
+			: { data: bootstrapOf() },
+	);
+	mount(api, impatient());
+	await expect.element(artifactsTable()).toBeVisible();
+	const rows = artifactsTable().getByRole("row").all().slice(1);
+	expect(rows.map((row) => row.element().textContent)).toEqual([
+		"out/latency.hloghlog2.5 KBDownload",
+		"out/trace.jsonjson12.0 MBevicted",
+	]);
+	const links = artifactsTable().getByRole("link").all();
+	expect(links).toHaveLength(1);
+	expect(links[0]?.element().getAttribute("href")).toBe(
+		`/api/v0/projects/hashbrown/reports/${REPORT}/artifacts/${STORED}`,
+	);
+	await expect
+		.element(
+			artifactsTable().getByRole("link", { name: "Download out/latency.hlog" }),
+		)
+		.toBeVisible();
+});
+
+// Kills a table drawn for a report with no artifacts.
+test("a report with no artifacts has no artifacts table", async () => {
+	const { api } = fakeApi((url) =>
+		isReport(url) ? { data: reportFixture() } : { data: bootstrapOf() },
+	);
+	mount(api, impatient());
+	await expect.element(table()).toBeVisible();
+	await expect.element(artifactsTable()).not.toBeInTheDocument();
 });

@@ -16,6 +16,22 @@ diesel::table! {
 }
 
 diesel::table! {
+    artifact (id) {
+        id -> Integer,
+        uuid -> Text,
+        report_id -> Integer,
+        job_execution_id -> Nullable<Integer>,
+        iteration -> Integer,
+        path -> Text,
+        kind -> Text,
+        digest -> Text,
+        size -> BigInt,
+        created -> BigInt,
+        evicted -> Nullable<BigInt>,
+    }
+}
+
+diesel::table! {
     benchmark (id) {
         id -> Integer,
         uuid -> Text,
@@ -813,6 +829,8 @@ diesel::joinable!(alert -> boundary (boundary_id));
 diesel::joinable!(alert -> project (project_id));
 diesel::joinable!(alert -> report (report_id));
 diesel::joinable!(alert -> threshold (threshold_id));
+diesel::joinable!(artifact -> job_execution (job_execution_id));
+diesel::joinable!(artifact -> report (report_id));
 diesel::joinable!(benchmark -> project (project_id));
 diesel::joinable!(boundary -> metric (metric_id));
 diesel::joinable!(boundary -> model (model_id));
@@ -916,6 +934,7 @@ diesel::joinable!(version -> project (project_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     alert,
+    artifact,
     benchmark,
     boundary,
     branch,
