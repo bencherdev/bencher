@@ -5,11 +5,6 @@
 :root[data-reader] .pu-out {
 	display: none;
 }
-.pu-auth {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
 .pu-qhead {
 	display: flex;
 	align-items: center;

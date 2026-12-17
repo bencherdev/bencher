@@ -12,6 +12,8 @@ const GITHUB = "https://github.com/bencherdev/bencher";
 export interface PublicBarProps {
 	/** The site link of the page on screen. */
 	current?: Site | undefined;
+	/** Sign in, which a page that a reader should come back to carries in its link. */
+	signIn?: string | undefined;
 	/** The search field a docs page adds, after the site links. */
 	search?: JSX.Element;
 }
@@ -90,7 +92,7 @@ const PublicBar = (props: PublicBarProps) => (
 			</div>
 			<span class="pb-out">
 				<span class="signbtns">
-					<ButtonLink href="/auth/login">Sign in</ButtonLink>
+					<ButtonLink href={props.signIn ?? "/auth/login"}>Sign in</ButtonLink>
 					<ButtonLink variant="muted" href="/auth/signup">
 						Sign up
 					</ButtonLink>
