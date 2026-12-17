@@ -43,7 +43,7 @@ pub enum UsersSort {
 pub struct UsersQuery {
     /// Filter by user name, exact match.
     pub name: Option<UserName>,
-    /// Search by user name, slug, or UUID.
+    /// Search by user name, slug, UUID, or email.
     pub search: Option<Search>,
 }
 
@@ -123,7 +123,8 @@ fn get_ls_query<'q>(
             schema::user::name
                 .like(search)
                 .or(schema::user::slug.like(search))
-                .or(schema::user::uuid.like(search)),
+                .or(schema::user::uuid.like(search))
+                .or(schema::user::email.like(search)),
         );
     }
 

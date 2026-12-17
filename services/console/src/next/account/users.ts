@@ -5,7 +5,7 @@ import { totalOf } from "../list/pages";
 import { screenBatch } from "../list/rows";
 import { formatCount } from "../plot/count";
 
-/** Every user on the server, or those whose name, slug, or UUID holds `search`, in name order. */
+/** Every user on the server, or those whose name, slug, UUID, or email holds `search`, in name order. */
 export const usersKey = (search: string) => ["server", "users", search];
 
 export const usersPath = (search: string, page: number, perPage: number) => {
