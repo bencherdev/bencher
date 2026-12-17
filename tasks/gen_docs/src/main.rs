@@ -1,6 +1,7 @@
 //! Write the generated docs reference: JSON files that the docs pages are built from.
 
 mod cli;
+mod harness;
 
 use std::fs;
 
@@ -18,6 +19,8 @@ struct TaskDocs {
 enum TaskSub {
     /// The CLI's command tree
     Cli,
+    /// The benchmark harnesses
+    Harnesses,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -26,6 +29,9 @@ fn main() -> anyhow::Result<()> {
     let write = |sub| all || task.sub == Some(sub);
     if write(TaskSub::Cli) {
         write_file(cli::CLI_JSON_PATH, &cli::cli_json()?)?;
+    }
+    if write(TaskSub::Harnesses) {
+        write_file(harness::HARNESSES_JSON_PATH, &harness::harnesses_json(".")?)?;
     }
     Ok(())
 }
