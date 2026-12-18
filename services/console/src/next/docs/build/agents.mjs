@@ -7,6 +7,15 @@ import { fileURLToPath } from "node:url";
 import { loadEnv } from "vite";
 import { agentBlock } from "./block.mjs";
 import {
+	groupPages,
+	indexEntry,
+	llmsFull,
+	llmsIndex,
+	railOf,
+	sectionIndex,
+} from "./llms.mjs";
+import { LOCALES, SECTIONS } from "./search.mjs";
+import {
 	isRedirect,
 	pageTwin,
 	redirectTwin,
@@ -115,6 +124,8 @@ const agentLayer = () => {
 				]);
 				/** @type {Map<string, import("./twins.mjs").TwinMeta>} */
 				const metas = new Map();
+				/** @type {Map<string, string>} */
+				const markdowns = new Map();
 				// English first, so a translation with no date of its own takes its page's.
 				const english = (/** @type {string} */ path) =>
 					path.replace(/^\/[a-z]{2}(?=\/(?:docs|learn)\/)/, "");
@@ -132,6 +143,9 @@ const agentLayer = () => {
 						block: agentBlock({ path, origin }),
 					});
 					metas.set(path, meta);
+					if (english(path) === path) {
+						markdowns.set(path, markdown);
+					}
 					for (const file of twinFiles(path)) {
 						await mkdir(dirname(join(client, file)), { recursive: true });
 						await writeFile(join(client, file), markdown);
@@ -159,9 +173,173 @@ const agentLayer = () => {
 					);
 				}
 				logger.info(`${pages.size} twins, ${redirects.size} pages moved`);
+				await writeIndexes({
+					client,
+					site,
+					origin,
+					pages,
+					metas,
+					markdowns,
+				});
 			},
 		},
 	};
 };
 
 export default agentLayer;
+
+/** Write a file under the client build, with its folders. @param {string} client @param {string} file @param {string | Buffer} body */
+const write = async (client, file, body) => {
+	await mkdir(dirname(join(client, file)), { recursive: true });
+	await writeFile(join(client, file), body);
+};
+
+/**
+ * Write the twins' indexes: each docs section's `llms.txt` in its sidebar's
+ * order, every learn post's, `/llms.txt` over them, and `/llms-full.txt`
+ * with every English twin. Each section's name and its pages' order come from
+ * its built sidebar. The build stops on a section with no pages, and on an
+ * English page with no page in another language, since the indexes link the
+ * English pages alone.
+ *
+ * @param {{
+ *   client: string,
+ *   site: string,
+ *   origin: string,
+ *   pages: ReadonlyMap<string, string>,
+ *   metas: ReadonlyMap<string, import("./twins.mjs").TwinMeta>,
+ *   markdowns: ReadonlyMap<string, string>,
+ * }} build
+ */
+const writeIndexes = async ({
+	client,
+	site,
+	origin,
+	pages,
+	metas,
+	markdowns,
+}) => {
+	const englishPaths = [...markdowns.keys()].sort();
+	const languages = LOCALES.filter((lang) => lang !== "en");
+	const untranslated = englishPaths.filter(
+		(path) => !languages.every((lang) => pages.has(`/${lang}${path}`)),
+	);
+	if (untranslated.length > 0) {
+		throw new Error(
+			`The indexes say that every page is in every language, and these are not: ${untranslated.join(", ")}`,
+		);
+	}
+	const entry = (/** @type {string} */ path, /** @type {number} */ links = 0) =>
+		indexEntry({
+			path,
+			meta: /** @type {import("./twins.mjs").TwinMeta} */ (metas.get(path)),
+			origin,
+			links,
+		});
+	const title = (/** @type {string} */ path) => metas.get(path)?.title ?? "";
+	/** @type {{ label: string, path: string, about: string }[]} */
+	const sections = [];
+	/** @type {string[]} */
+	const full = [];
+	for (const id of SECTIONS) {
+		const own = `/docs/${id}/`;
+		const paths = englishPaths.filter((path) => path.startsWith(own));
+		const rail = paths
+			.map((path) => railOf(pages.get(path) ?? ""))
+			.find((found) => found !== undefined);
+		if (!rail) {
+			throw new Error(`${own}: no page of this section has a sidebar`);
+		}
+		const groups = groupPages(rail.groups, paths);
+		// A page that lists the pages under it stands for them, as the errors' does.
+		const under = (/** @type {string} */ list) =>
+			paths.filter((path) => path !== list && path.startsWith(list));
+		const hidden = new Set(rail.lists.flatMap(under));
+		await write(
+			client,
+			`docs/${id}/llms.txt`,
+			sectionIndex({
+				title: rail.name,
+				languages,
+				groups: groups.map((group) => ({
+					label: group.label,
+					entries: group.paths
+						.filter((path) => !hidden.has(path))
+						.map((path) =>
+							entry(path, rail.lists.includes(path) ? under(path).length : 0),
+						),
+				})),
+			}),
+		);
+		sections.push({
+			label: rail.name,
+			path: `${own}llms.txt`,
+			// Its groups, then its pages of no group at the section's own level.
+			about: [
+				...groups.flatMap((group) => group.label ?? []),
+				...groups
+					.filter((group) => !group.label)
+					.flatMap((group) => group.paths)
+					.filter((path) => /^[^/]+\/$/.test(path.slice(own.length)))
+					.map(title),
+			].join(", "),
+		});
+		full.push(...groups.flatMap((group) => group.paths));
+	}
+	const learn = englishPaths.filter((path) => path.startsWith("/learn/"));
+	if (learn.length > 0) {
+		await write(
+			client,
+			"learn/llms.txt",
+			sectionIndex({
+				title: title("/learn/") || "Learn",
+				languages,
+				groups: [
+					{ label: undefined, entries: learn.map((path) => entry(path)) },
+				],
+			}),
+		);
+		sections.push({
+			label: title("/learn/") || "Learn",
+			path: "/learn/llms.txt",
+			about: learn
+				.filter((path) => path !== "/learn/")
+				.map(title)
+				.join(", "),
+		});
+		full.push(...learn);
+	} else {
+		// A self-hosted server sends the posts' readers to Bencher Cloud.
+		sections.push({
+			label: "Learn",
+			path: `${site}/learn/llms.txt`,
+			about: "",
+		});
+	}
+	const home = englishPaths.includes("/docs/") ? ["/docs/"] : [];
+	const everything = llmsFull({
+		origin,
+		block: agentBlock({ path: "/docs/", origin }),
+		twins: [...home, ...full.filter((path) => path !== "/docs/")].map(
+			(path) => markdowns.get(path) ?? "",
+		),
+	});
+	await write(client, "llms-full.txt", everything);
+	await write(
+		client,
+		"llms.txt",
+		llmsIndex({
+			origin,
+			languages,
+			fullBytes: Buffer.byteLength(everything),
+			sections,
+			discovery: [
+				{
+					label: "Search",
+					path: "/.well-known/search?q=<QUERY>",
+					about: "the best sections for a query, as Markdown, with their URLs",
+				},
+			],
+		}),
+	);
+};
