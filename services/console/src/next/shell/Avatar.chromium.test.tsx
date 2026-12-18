@@ -121,7 +121,9 @@ describe("wide", () => {
 		expect(href("Profile")).toBe("/console/users/muriel-bagge/settings");
 		expect(href("Keys")).toBe("/console/users/muriel-bagge/keys");
 		expect(href("Connected Apps")).toBe("/console/users/muriel-bagge/apps");
-		expect(href("Organizations")).toBe("/console/organizations");
+		expect(href("Organizations")).toBe(
+			"/console/users/muriel-bagge/organizations",
+		);
 		expect(href("Help")).toBe("/help/");
 	});
 

@@ -6,7 +6,8 @@ import { useNavigate } from "@solidjs/router";
 import { useQueryClient } from "@tanstack/solid-query";
 import { Show, createSignal, useContext } from "solid-js";
 import type { JsonConsoleUser, JsonProject } from "../../types/bencher";
-import { AccountContext } from "../account/context";
+import { useAccount } from "../account/context";
+import { accountPath } from "../account/paths";
 import { FlushContext } from "../flush";
 import { rememberedHome } from "../home";
 import { CONSOLE_PATH } from "../paths";
@@ -30,7 +31,7 @@ const DeleteProject = (props: {
 	const client = useQueryClient();
 	const flush = useContext(FlushContext);
 	const navigate = useNavigate();
-	const reader = useContext(AccountContext)?.reader().uuid;
+	const { reader } = useAccount();
 	const [typed, setTyped] = createSignal("");
 	const matches = () => typed().trim().toLowerCase() === props.project.slug;
 	const [deleting, setDeleting] = createSignal(false);
@@ -50,27 +51,25 @@ const DeleteProject = (props: {
 		}
 		const { slug } = props.project;
 		forgetSlug(client, localStorage, slug);
-		const projects = reader ? consoleUserQuery(api, reader) : undefined;
-		if (projects) {
-			client.setQueryData<JsonConsoleUser>(
-				projects.queryKey,
-				(user) =>
-					user && {
-						...user,
-						projects: user.projects.filter((project) => project.slug !== slug),
-					},
-			);
-		}
+		const projects = consoleUserQuery(api, reader().uuid);
+		// A server admin may have another user's list cached, which held it too.
+		client.setQueriesData<JsonConsoleUser>(
+			{ queryKey: ["console", "user"] },
+			(user) =>
+				user && {
+					...user,
+					projects: user.projects.filter((project) => project.slug !== slug),
+				},
+		);
 		// Before any full load, so the browser's store drops the project too.
 		await flush();
 		const to =
 			rememberedHome(localStorage) ??
 			newestHome(
-				(projects &&
-					(await client.fetchQuery(projects).catch(() => undefined))
-						?.projects) ??
+				(await client.fetchQuery(projects).catch(() => undefined))?.projects ??
 					[],
-			);
+			) ??
+			accountPath(reader().slug, "organizations");
 		if (props.leave) {
 			props.leave(to);
 		} else if (to.startsWith(`${CONSOLE_PATH}/`)) {

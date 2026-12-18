@@ -276,4 +276,43 @@ describe("after create", () => {
 			]);
 		},
 	);
+
+	// Kills another user's cached list, which a server admin read, left
+	// without the project its organization now holds, and a list of a user
+	// outside the organization given it.
+	test("the project joins every cached list that holds its organization", async () => {
+		const { client, history } = open();
+		const other = (organizations: JsonConsoleUser["organizations"]) =>
+			({ ...BOOTSTRAP, organizations, projects: [] }) as JsonConsoleUser;
+		client.setQueryData(
+			["console", "user", "courage"],
+			other(BOOTSTRAP.organizations),
+		);
+		client.setQueryData(
+			["console", "user", "eustace"],
+			other([BOOTSTRAP.organizations[1]] as JsonConsoleUser["organizations"]),
+		);
+		await textbox("Name").fill("Hash Brown");
+		await create().click();
+
+		await expect
+			.poll(() => history.get())
+			.toBe("/console/projects/hash-brown-x1/");
+		const slugs = (user: string) =>
+			client
+				.getQueryData<JsonConsoleUser>(["console", "user", user])
+				?.projects.map(({ slug }) => slug);
+		expect(slugs("courage")).toEqual(["hash-brown-x1"]);
+		expect(slugs("eustace")).toEqual([]);
+	});
+});
+
+// Kills a Cancel that leads anywhere but the reader's own Organizations: the
+// shortcut is no page of the app's router.
+test("Cancel goes back to the reader's Organizations", async () => {
+	const { history } = open();
+	await page.getByRole("button", { name: "Cancel" }).click();
+	await expect
+		.poll(() => history.get())
+		.toBe("/users/muriel-bagge/organizations");
 });

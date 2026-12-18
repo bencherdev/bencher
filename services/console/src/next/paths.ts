@@ -9,7 +9,7 @@ export const USERS_PATH = `${CONSOLE_PATH}/users`;
 
 export const profilePath = (user: string) => `${USERS_PATH}/${user}/settings`;
 
-/** The reader's organizations, with each one's pages under its slug or UUID. */
+/** Each organization's pages, under its slug or UUID; alone, the shortcut to the reader's own organizations. */
 export const ORGANIZATIONS_PATH = `${CONSOLE_PATH}/organizations`;
 
 export const organizationPath = (organization: string) =>

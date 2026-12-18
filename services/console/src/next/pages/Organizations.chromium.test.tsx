@@ -57,14 +57,14 @@ interface Sent {
 
 /** The API, answering the bootstrap with `bootstrap` and each change with `answer`. */
 const consoleApi = ({
-	bootstrap = async () => BOOTSTRAP,
+	bootstrap = async (_path: string) => BOOTSTRAP,
 	answer = async () => ({
 		uuid: "new-uuid",
 		name: "Bagge Farm",
 		slug: "bagge-farm-x1",
 	}),
 }: {
-	bootstrap?: () => Promise<JsonConsoleUser>;
+	bootstrap?: (path: string) => Promise<JsonConsoleUser>;
 	answer?: (sent: Sent) => Promise<Partial<JsonOrganization>>;
 } = {}) => {
 	const sent: Sent[] = [];
@@ -72,7 +72,7 @@ const consoleApi = ({
 	const api: Api = {
 		get: async <T,>(path: string) => {
 			asked.push(path);
-			return { data: (await bootstrap()) as T, headers: new Headers() };
+			return { data: (await bootstrap(path)) as T, headers: new Headers() };
 		},
 		send: async <T,>(method: Method, path: string, body?: unknown) => {
 			const change = { method, path, body };
@@ -91,12 +91,15 @@ afterEach(() => {
 	document.body.replaceChildren();
 });
 
+const LIST = `/users/${READER.slug}/organizations`;
+
 const mount = (
 	api: Api,
 	{
-		path = "/organizations",
+		path = LIST,
+		reader = READER,
 		client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-	}: { path?: string; client?: QueryClient } = {},
+	}: { path?: string; reader?: Reader; client?: QueryClient } = {},
 ) => {
 	const history = createMemoryHistory();
 	history.set({ value: path, replace: true });
@@ -121,14 +124,14 @@ const mount = (
 					<AccountContext.Provider
 						value={{
 							api,
-							reader: () => READER,
+							reader: () => reader,
 							keepUser: () => {},
 							signOut: () => {},
 						}}
 					>
 						<MemoryRouter history={history}>
-							<Route path="/organizations" component={view} />
-							<Route path="/organizations/add" component={view} />
+							<Route path="/users/:user/organizations" component={view} />
+							<Route path="/users/:user/organizations/add" component={view} />
 						</MemoryRouter>
 					</AccountContext.Provider>
 				</FlushContext.Provider>
@@ -173,7 +176,7 @@ describe("the list", () => {
 			}),
 		});
 		mount(api);
-		const table = page.getByRole("table", { name: "Your organizations" });
+		const table = page.getByRole("table", { name: "Organizations" });
 		await expect.element(table).toBeVisible();
 		await document.fonts.ready;
 		expectFoldAt(table.element(), "Organization", 404);
@@ -191,7 +194,7 @@ describe("the list", () => {
 		for (const width of FLOOR_WIDTHS) {
 			await page.viewport(width, 720);
 			mount(api);
-			const table = page.getByRole("table", { name: "Your organizations" });
+			const table = page.getByRole("table", { name: "Organizations" });
 			await expect.element(table).toBeVisible();
 			const floor = nameFloor(table.element(), "Organization");
 			const name = table.element().querySelector('td[data-fold="l1"]');
@@ -308,6 +311,99 @@ describe("the list", () => {
 			"/v0/console/users/user-uuid",
 			"/v0/console/users/user-uuid",
 		]);
+	});
+});
+
+describe("a server admin on another user's page", () => {
+	const ADMIN: Reader = { ...READER, admin: true };
+	const OTHER = {
+		uuid: "courage-uuid",
+		name: "Courage",
+		slug: "courage",
+		organizations: [{ uuid: "nw", name: "Nowhere Farm", slug: "nowhere-farm" }],
+		projects: [project("eustace", "nw")],
+	} as JsonConsoleUser;
+	const OTHERS = "/users/courage/organizations";
+	/** The API, answering each user's bootstrap with their own. */
+	const usersApi = () =>
+		consoleApi({
+			bootstrap: async (path) =>
+				path === "/v0/console/users/courage" ? OTHER : BOOTSTRAP,
+		});
+	const rail = () =>
+		page.getByRole("navigation", { name: "Account", exact: true });
+
+	// Kills a list that reads the reader's organizations, or their cached
+	// bootstrap, for another user, and a rail that leads back to the reader's
+	// own pages.
+	test("lists that user's organizations, and the rail stays on them", async () => {
+		await page.viewport(1440, 720);
+		const { api, asked } = usersApi();
+		const client = new QueryClient();
+		client.setQueryData(consoleUserQuery(api, READER.uuid).queryKey, BOOTSTRAP);
+		mount(api, { path: OTHERS, reader: ADMIN, client });
+
+		await expect
+			.element(page.getByRole("link", { name: "Nowhere Farm" }))
+			.toBeVisible();
+		expect(rows()).toEqual([["Nowhere Farm", "1 project", "Settings"]]);
+		await expect.element(page.getByText("1 organization")).toBeVisible();
+		expect(asked).toEqual(["/v0/console/users/courage"]);
+		const link = (name: string) =>
+			rail().getByRole("link", { name, exact: true }).element();
+		expect(link("Profile").getAttribute("href")).toBe(
+			"/console/users/courage/settings",
+		);
+		expect(link("Keys").getAttribute("href")).toBe(
+			"/console/users/courage/keys",
+		);
+		expect(link("Organizations").getAttribute("href")).toBe(
+			"/console/users/courage/organizations",
+		);
+		expect(link("Organizations").getAttribute("aria-current")).toBe("page");
+	});
+
+	// Kills a new organization written into the viewed user's list, where the
+	// API never put it, and the reader's own list left without it.
+	test("New organization makes one for the reader, whose list keeps it", async () => {
+		const { api } = usersApi();
+		const client = new QueryClient();
+		client.setQueryData(consoleUserQuery(api, READER.uuid).queryKey, BOOTSTRAP);
+		const { steps } = mount(api, { path: OTHERS, reader: ADMIN, client });
+		await expect
+			.element(page.getByRole("link", { name: "Nowhere Farm" }))
+			.toBeVisible();
+
+		await newOrganization().click();
+		await page.getByRole("textbox", { name: "Name" }).fill("Bagge Farm");
+		await create().click();
+
+		await expect
+			.poll(() => steps)
+			.toEqual([
+				"flush",
+				"leave /console/organizations/bagge-farm-x1/projects/add",
+			]);
+		const listed = (user: string) =>
+			client
+				.getQueryData<JsonConsoleUser>(consoleUserQuery(api, user).queryKey)
+				?.organizations.map(({ slug }) => slug);
+		expect(listed(READER.uuid)).toContain("bagge-farm-x1");
+		expect(listed("courage")).toEqual(["nowhere-farm"]);
+	});
+
+	// Kills a closed dialog that returns to the reader's own list.
+	test("closing New organization's own path goes back to that user's list", async () => {
+		const { history } = mount(usersApi().api, {
+			path: `${OTHERS}/add`,
+			reader: ADMIN,
+		});
+
+		await expect.element(dialog()).toBeVisible();
+		await page.getByRole("button", { name: "Cancel" }).click();
+
+		await expect.element(dialog()).not.toBeInTheDocument();
+		expect(history.get()).toBe(OTHERS);
 	});
 });
 
@@ -435,20 +531,20 @@ describe("New organization", () => {
 	// that leaves the reader on it, where a reload opens the dialog again.
 	test("its own path opens it, and closing goes back to the list", async () => {
 		const { api } = consoleApi();
-		const { history } = mount(api, { path: "/organizations/add" });
+		const { history } = mount(api, { path: `${LIST}/add` });
 
 		await expect.element(dialog()).toBeVisible();
 		await page.getByRole("button", { name: "Cancel" }).click();
 
 		await expect.element(dialog()).not.toBeInTheDocument();
-		expect(history.get()).toBe("/organizations");
+		expect(history.get()).toBe(LIST);
 	});
 });
 
 // Kills a New organization dialog that fails axe in either theme.
 test("New organization passes axe in both themes", async () => {
 	await axeInBothThemes(async () => {
-		mount(consoleApi().api, { path: "/organizations/add" });
+		mount(consoleApi().api, { path: `${LIST}/add` });
 		await dialog().getByRole("textbox", { name: "Name" }).fill("Bagge Farm");
 		await expect.element(dialog()).toHaveTextContent("bagge-farm");
 		return () => {

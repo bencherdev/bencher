@@ -954,10 +954,10 @@ test("a cold load of Organizations holds the speed ceilings", async ({
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		await route.continue();
 	});
-	await page.goto("/console/organizations");
+	await page.goto(`/console/users/${seed.member.user.slug}/organizations`);
 	await expect(
 		page
-			.getByRole("table", { name: "Your organizations" })
+			.getByRole("table", { name: "Organizations" })
 			.getByRole("link", { name: seed.organization.name }),
 	).toBeVisible();
 	await loadedAndIdle(page);

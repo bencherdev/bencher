@@ -1,12 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { JsonConsoleUser, JsonProject } from "../../types/bencher";
 import type { Api } from "../api";
-import {
-	endpointRows,
-	organizationProjectsQuery,
-	projectRows,
-	projectSource,
-} from "./projects";
+import { organizationProjectsQuery } from "./listed";
+import { endpointRows, projectRows, projectSource } from "./projects";
 
 const project = (
 	uuid: string,

@@ -78,24 +78,28 @@ const NewProject = () => {
 			return;
 		}
 		const { uuid, slug, organization: owner, bmf_version } = project;
-		client.setQueryData<JsonConsoleUser>(
-			consoleUserQuery(api, reader().uuid).queryKey,
+		// Every cached list that holds the organization, a server admin's view of
+		// another user's among them, holds the project too.
+		client.setQueriesData<JsonConsoleUser>(
+			{ queryKey: ["console", "user"] },
 			(user) =>
-				user && {
-					...user,
-					projects: [
-						...user.projects,
-						{
-							uuid,
-							name: project.name,
-							slug,
-							organization: owner,
-							bmf_version,
-							active_alerts: 0,
-							active_changepoints: 0,
-						},
-					],
-				},
+				user?.organizations.some(({ uuid }) => uuid === owner)
+					? {
+							...user,
+							projects: [
+								...user.projects,
+								{
+									uuid,
+									name: project.name,
+									slug,
+									organization: owner,
+									bmf_version,
+									active_alerts: 0,
+									active_changepoints: 0,
+								},
+							],
+						}
+					: user,
 		);
 		// Leaving the app first would keep the bootstrap without it.
 		await flush();
@@ -283,7 +287,11 @@ const NewProject = () => {
 									)}
 								</Show>
 								<span class="spacer" />
-								<Button onClick={() => navigate("/organizations")}>
+								<Button
+									onClick={() =>
+										navigate(`/users/${reader().slug}/organizations`)
+									}
+								>
 									Cancel
 								</Button>
 								<Button

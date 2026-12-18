@@ -2,18 +2,64 @@ import Button from "@bencherdev/ui/Button";
 import Dialog from "@bencherdev/ui/Dialog";
 import Icon from "@bencherdev/ui/Icon";
 import TextInput from "@bencherdev/ui/TextInput";
-import { useQueryClient } from "@tanstack/solid-query";
-import { Show, createSignal, useContext } from "solid-js";
-import type { JsonConsoleUser } from "../../types/bencher";
-import { useAccount } from "../account/context";
+import { type QueryClient, useQueryClient } from "@tanstack/solid-query";
+import { Show, createMemo, createSignal, useContext } from "solid-js";
+import type {
+	JsonConsoleUser,
+	JsonConsoleUserProject,
+} from "../../types/bencher";
+import type { Api } from "../api";
+import { accountPath } from "../account/paths";
 import { FlushContext } from "../flush";
 import { CLASSIC_ORGANIZATION, forgetVersion } from "../memory";
-import { ORGANIZATIONS_PATH } from "../paths";
 import { consoleUserQuery } from "../queries";
 import { useQueryResult } from "../query";
 import { contractQuery } from "./contract";
 import { withOrganization } from "./data";
-import { failureOf, goneWith } from "./general";
+import { useAccount } from "../account/context";
+// The confirmation's wording and the organization's own list, from General's
+// chunk, which loaded this dialog, rather than a shared one.
+import {
+	failureOf,
+	goneWith,
+	organizationProjectsQuery,
+} from "../pages/OrgGeneral";
+
+/**
+ * The organization's projects from every cached user's list that holds it,
+ * each list holding all of them; nothing when no list holds it, as when a
+ * server admin opens another user's organization by its address.
+ */
+const cachedProjects = (client: QueryClient, organization: string) => {
+	const found = new Map<string, JsonConsoleUserProject>();
+	let held = false;
+	for (const [, user] of client.getQueriesData<JsonConsoleUser>({
+		queryKey: ["console", "user"],
+	})) {
+		if (user?.organizations.some(({ uuid }) => uuid === organization)) {
+			held = true;
+			for (const project of user.projects) {
+				if (project.organization === organization) {
+					found.set(project.uuid, project);
+				}
+			}
+		}
+	}
+	return held ? [...found.values()] : undefined;
+};
+
+/**
+ * The organization's own list, fetched as the reader heads for Delete once
+ * their bootstrap is in, if no cached list holds the organization.
+ */
+export const prefetchGone = (
+	client: QueryClient,
+	api: Api,
+	organization: { uuid: string; slug: string },
+) =>
+	cachedProjects(client, organization.uuid)
+		? undefined
+		: client.query(organizationProjectsQuery(api, organization.slug));
 
 /**
  * Deleting cannot be undone, so it waits for the reader to type the slug,
@@ -35,19 +81,35 @@ const DeleteOrganization = (props: {
 	const contract = useQueryResult(() =>
 		contractQuery(api, props.organization.uuid),
 	);
-	const projects = () =>
-		user().data?.projects.filter(
-			({ organization }) => organization === props.organization.uuid,
-		) ?? [];
-	const clause = () => goneWith(projects().map(({ name }) => name));
 	const [typed, setTyped] = createSignal("");
 	const [deleting, setDeleting] = createSignal(false);
 	const [failed, setFailed] = createSignal<{ error: unknown }>();
+	// Read again as the reader's bootstrap arrives.
+	const cached = createMemo(
+		() => user().data && cachedProjects(client, props.organization.uuid),
+	);
+	// Only for an organization no cached list holds, which a server admin may
+	// delete, and never once a delete starts, which empties every list.
+	const listed = useQueryResult(() => ({
+		...organizationProjectsQuery(api, props.organization.slug),
+		enabled: !deleting() && user().isSuccess && cached() === undefined,
+	}));
+	// Held while a delete runs, as it takes the organization out of the cache.
+	const projects = createMemo<readonly { name: string; slug: string }[]>(
+		(held) => (deleting() ? held : (cached() ?? listed().data ?? [])),
+		[],
+	);
+	const clause = () => goneWith(projects().map(({ name }) => name));
 	const remove = async () => {
 		const { uuid, slug } = props.organization;
-		const gone = projects().map((project) => project.slug);
 		setDeleting(true);
 		setFailed(undefined);
+		// With no cached list holding it, the organization's own list, still
+		// loading or failed, must answer before the delete takes it away.
+		const gone = (
+			cached() ??
+			(await client.query(organizationProjectsQuery(api, slug)).catch(() => []))
+		).map((project) => project.slug);
 		try {
 			await api.send("DELETE", `/v0/organizations/${uuid}`);
 		} catch (error) {
@@ -63,14 +125,17 @@ const DeleteOrganization = (props: {
 				(scope === "organization" && (key === uuid || key === slug)) ||
 				(scope === "console" && gone.includes(project as string)),
 		});
-		client.setQueryData<JsonConsoleUser>(
-			consoleUserQuery(api, reader().uuid).queryKey,
+		// A server admin may have another user's list cached, which held it too.
+		client.setQueriesData<JsonConsoleUser>(
+			{ queryKey: ["console", "user"] },
 			(current) => current && withOrganization(current, uuid, undefined),
 		);
 		localStorage.removeItem(CLASSIC_ORGANIZATION);
 		// Leaving the app first would keep the organization in the browser's store.
 		await flush();
-		(props.leave ?? ((href) => location.assign(href)))(ORGANIZATIONS_PATH);
+		(props.leave ?? ((href) => location.assign(href)))(
+			accountPath(reader().slug, "organizations"),
+		);
 	};
 	return (
 		<Dialog

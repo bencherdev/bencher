@@ -414,7 +414,7 @@ const groups = (
 			["User keys", user("keys")],
 			["Connected apps", user("apps")],
 			["Legacy tokens", user("tokens")],
-			["Organizations", "/console/organizations"],
+			["Organizations", user("organizations")],
 			["Organization", organization("settings")],
 			["Members", organization("members")],
 			["Projects", organization("projects")],

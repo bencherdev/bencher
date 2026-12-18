@@ -17,7 +17,11 @@ import {
 	init_valid,
 	validPlanLevel,
 } from "../../../util/valid";
-import { ORGANIZATIONS_PATH, organizationPath } from "../../../next/paths";
+import {
+	ORGANIZATIONS_PATH,
+	USERS_PATH,
+	organizationPath,
+} from "../../../next/paths";
 import { PLAN_PARAM } from "../../auth/auth";
 import { consoleDestination } from "./destination";
 
@@ -85,7 +89,9 @@ const ConsoleRedirect = () => {
 						navigate(orgDestination(destination.slug), { replace: true });
 						break;
 					case "organizations":
-						navigate(ORGANIZATIONS_PATH, { replace: true });
+						navigate(`${USERS_PATH}/${reader.slug}/organizations`, {
+							replace: true,
+						});
 						break;
 					case "onboard":
 						navigate(

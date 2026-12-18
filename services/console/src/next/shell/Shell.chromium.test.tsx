@@ -400,6 +400,22 @@ describe("an account page", () => {
 		return root;
 	};
 
+	// Kills a wordmark that, with no project remembered, leads to the
+	// Organizations shortcut, which the app's router does not draw, or to a
+	// user's Organizations when the reader is not yet known.
+	test("with no project remembered, the wordmark leads to the reader's Organizations", () => {
+		const brand = () => document.querySelector(".brand")?.getAttribute("href");
+		mountAccount();
+		expect(brand()).toBe("/console/users/muriel-bagge/organizations");
+		dispose?.();
+		document.body.replaceChildren();
+
+		const root = document.createElement("div");
+		document.body.append(root);
+		dispose = render(() => <Shell />, root);
+		expect(brand()).toBe("/console/organizations");
+	});
+
 	// Kills an account bar that draws a project's crumbs, bell, or tabs, or
 	// that loses Account, Feedback, or the avatar.
 	test("the bar reads Account in place of the crumbs, with no bell or tabs", async () => {

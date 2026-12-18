@@ -1,4 +1,9 @@
-import { CONSOLE_PATH, USERS_PATH, type PageName } from "../paths";
+import {
+	CONSOLE_PATH,
+	ORGANIZATIONS_PATH,
+	USERS_PATH,
+	type PageName,
+} from "../paths";
 
 /** The account's pages, by their path under the console without the user's slug. */
 const ACCOUNT_PAGES = {
@@ -6,8 +11,8 @@ const ACCOUNT_PAGES = {
 	"users/keys": { page: "UserKeys", title: "Keys" },
 	"users/apps": { page: "ConnectedApps", title: "Connected Apps" },
 	"users/tokens": { page: "LegacyTokens", title: "Legacy tokens" },
-	organizations: { page: "Organizations", title: "Organizations" },
-	"organizations/add": { page: "Organizations", title: "Organizations" },
+	"users/organizations": { page: "Organizations", title: "Organizations" },
+	"users/organizations/add": { page: "Organizations", title: "Organizations" },
 	"server/users": { page: "Users", title: "Users" },
 	// GitHub's return from linking a repository, under the reader's account bar.
 	github: { page: "GitHub", title: "GitHub" },
@@ -25,10 +30,22 @@ export const accountPath = (user: string, segment: UserSegment<AccountPath>) =>
 export const shortcutPage = (
 	pathname: string,
 ): UserSegment<AccountPath> | undefined => {
-	const [root, users, page, form, ...more] = pathname
+	const [root, area, page, form, ...more] = pathname
 		.split("/")
 		.filter((part) => part.length > 0);
-	if (`/${root}/${users}` !== USERS_PATH || more.length > 0) {
+	const base = `/${root}/${area}`;
+	if (more.length > 0) {
+		return undefined;
+	}
+	if (base === ORGANIZATIONS_PATH) {
+		if (page === undefined) {
+			return "organizations";
+		}
+		return page === "add" && form === undefined
+			? "organizations/add"
+			: undefined;
+	}
+	if (base !== USERS_PATH) {
 		return undefined;
 	}
 	if (page === undefined || page === "settings") {
