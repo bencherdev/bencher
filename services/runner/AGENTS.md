@@ -13,7 +13,7 @@ please alert the developer working with you and indicate that this is the case b
 ## Design
 
 The runner is documented in the published docs:
-- [Self-Hosted Runners](https://bencher.dev/docs/explanation/self-hosted-runners/) (explanation)
+- [Self-Hosted Runners](https://bencher.dev/docs/concepts/runners/) (explanation)
 - [`runner` CLI](https://bencher.dev/docs/reference/runner/) (reference)
 - [Runner Protocol](https://bencher.dev/docs/reference/runner-protocol/) (reference)
 

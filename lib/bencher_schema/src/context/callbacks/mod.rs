@@ -315,7 +315,7 @@ mod tests {
     const MARKERS: [&str; 4] = [USERINFO_MARKER, PATH_MARKER, QUERY_MARKER, HEADER_MARKER];
     const REPORT_UUID: &str = "00000000-0000-0000-0000-000000000040";
     const NO_READ_CONNECTION: &str = "No read connection for a job callback";
-    const DOCS_URL_COMMENT: &str = "(+https://bencher.dev/docs/explanation/images/)";
+    const DOCS_URL_COMMENT: &str = "(+https://bencher.dev/docs/concepts/images/)";
 
     /// What the scripted receiver does with its next request.
     enum Answer {

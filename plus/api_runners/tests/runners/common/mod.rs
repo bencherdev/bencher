@@ -902,7 +902,7 @@ async fn one_delivered_callback(server: &TestServer, job_uuid: JobUuid) -> Callb
     assert_eq!(
         header("user-agent"),
         Some(format!(
-            "Bencher/{} (+https://bencher.dev/docs/explanation/images/)",
+            "Bencher/{} (+https://bencher.dev/docs/concepts/images/)",
             bencher_json::BENCHER_API_VERSION
         )),
         "the server's user agent"

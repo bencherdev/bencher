@@ -25,7 +25,7 @@ For a claimed project, log in to the registry before the push (see
 
 ## Available Specs (Bencher Cloud)
 
-See: https://bencher.dev/docs/explanation/testbeds/#--spec-spec
+See: https://bencher.dev/docs/reference/cli/run/#--spec
 
 | Name | Slug | OS | Arch | Sandbox | CPU | Memory | Disk | Network |
 |------|------|----|------|---------|-----|--------|------|---------|
@@ -164,6 +164,6 @@ subcommands). It has two subcommands:
 
 For registration, specs, sandboxing, and the full workflow, see the public docs:
 
-- Bare Metal overview: https://bencher.dev/docs/explanation/bare-metal/
-- Self-Hosted Runners: https://bencher.dev/docs/explanation/self-hosted-runners/
+- Bare Metal overview: https://bencher.dev/docs/concepts/bare-metal/
+- Self-Hosted Runners: https://bencher.dev/docs/concepts/runners/
 - `runner` CLI reference: https://bencher.dev/docs/reference/runner/

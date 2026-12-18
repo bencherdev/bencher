@@ -61,7 +61,7 @@ for a harness that reports only rates (see [thresholds.md](./thresholds.md)).
 
 Another measure of the same adapter, such as a rate, a memory measure, or a
 custom unit, can write other metrics (often `mean` or `value`): the adapter's
-section on the [adapters page](https://bencher.dev/docs/explanation/adapters/)
+section on the [adapters page](https://bencher.dev/docs/concepts/adapters/)
 names the metric to threshold first for each of its measures.
 
 An adapter marked version 1 only refuses a version 0 project with an error that

@@ -3,7 +3,7 @@
 Bencher hosts an MCP (Model Context Protocol) server so AI agents can query
 benchmark data and submit results without the `bencher` CLI installed.
 It is a Bencher Plus feature, served by the API server itself.
-Docs: https://bencher.dev/docs/how-to/mcp/
+Docs: https://bencher.dev/docs/agents/mcp-server/
 
 **The CLI is the recommended route** when it is available, especially for
 running benchmarks (`bencher run` handles adapters, iterations, and CI
@@ -43,7 +43,7 @@ There are three ways to call it:
   server offers this only once its `plus.oauth` config section is set.
 - **API key**: the same `Authorization: Bearer` credentials as the REST API, a
   project API key (`bencher_run_*`) or a user API key (`bencher_user_*`). Set the
-  header in the client's own config; see https://bencher.dev/docs/how-to/mcp/.
+  header in the client's own config; see https://bencher.dev/docs/agents/mcp-server/.
 - **Anonymous**: public projects can be read without any credential. Every
   tool that writes, `submit_run` included, needs OAuth sign-in or an API key.
 
