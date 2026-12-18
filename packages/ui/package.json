@@ -22,7 +22,7 @@
 		"solid-js": "^1.9.14"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.4",
+		"@biomejs/biome": "^2.6.10",
 		"solid-js": "^1.9.17",
 		"typescript": "^6.0.3"
 	}
