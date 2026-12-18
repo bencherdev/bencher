@@ -1,5 +1,5 @@
 Ein Branch ist der `git` Ref (d. h. der Branch-Name oder Tag).
-Beim Verwenden des <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> CLI-Unterbefehls
+Beim Verwenden des <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterbefehls
 wählen Sie einen Branch mit der Option `--branch` oder der Umgebungsvariable `BENCHER_BRANCH`.
 Der aktuelle `git` Hash kann auch mit der Option `--hash` angegeben werden.
 Wenn kein Branch angegeben ist, wird der aktuelle `git` Branch-Name verwendet, wenn er verfügbar ist.
@@ -10,13 +10,13 @@ Beim [Kontinuierlichen Benchmarking][continuous benchmarking], d. h. Benchmarkin
 möchten Sie oft einen `branch` auf einen bereits vorhandenen Branch erstellen oder rebasieren.
 Dies wird als Branch [Startpunkt][start point] bezeichnet.
 Ein Startpunkt ist ein anderer Branch in einer spezifischen Version (und `git` Hash, falls verfügbar).
-Beim Verwenden des <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> CLI-Unterbefehls,
+Beim Verwenden des <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterbefehls,
 wählen Sie einen Startpunkt mit der Option `--start-point`.
 Zusätzlich nutzen Sie die Option `--start-point-hash`, um einen spezifischen `git` Hash für den Startpunkt anzugeben.
 Die Menge der Daten, die vom Startpunkt übernommen wird, wird mit der Option `--start-point-max-versions` gesteuert.
 Ähnlich können [Schwellenwerte][thresholds] mit der `--start-point-clone-thresholds` Flagge vom Startpunkt kopiert werden.
 Um Drift zu verhindern, verwenden Sie die `--start-point-reset` Flagge, um den Branch immer auf den Startpunkt zurückzusetzen.
 
-[continuous benchmarking]: /de/docs/explanation/continuous-benchmarking/
-[start point]: /de/docs/explanation/benchmarking/#start-point
-[thresholds]: /de/docs/explanation/thresholds/
+[continuous benchmarking]: /de/docs/concepts/continuous-benchmarking/
+[start point]: /de/docs/concepts/benchmarking/#start-point
+[thresholds]: /de/docs/concepts/thresholds/

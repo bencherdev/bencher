@@ -4,7 +4,7 @@ import BmfV0Example from "../bmf-v0-example.mdx";
 
 每个项目都有一个 BMF 版本，新项目从版本 1 开始。
 报告按其 `bmf_version` 字段中声明的版本读取，若未声明，则按其项目的版本读取。
-<code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令会读取项目的版本，并在每份报告中声明该版本。
+<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令会读取项目的版本，并在每份报告中声明该版本。
 尚不存在的项目按版本 1 读取，因为运行会以版本 1 创建它。
 
 声明的版本是一份约定。
@@ -32,4 +32,4 @@ BMF 版本 0 是较早的版本，版本 0 的项目仍在使用它。
 
 </details>
 
-[json adapter]: /zh/docs/explanation/adapters/#-json
+[json adapter]: /zh/docs/concepts/adapters/#-json

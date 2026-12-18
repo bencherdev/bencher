@@ -3,7 +3,7 @@ import ShellJsonExample from "../shell-json-example.mdx";
 import ExecExample from "../exec-example.mdx";
 import ExecJsonExample from "../exec-json-example.mdx";
 
-もし、バイナリをビルドするスクリプトが `./my_build_script.sh` にある場合、そのバイナリのビルド時間を<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code>と[`json`アダプター][json adapter]で追跡することができます。`--build-time`フラグは[ベンチマークコマンド][bencher run]を必要とします。
+もし、バイナリをビルドするスクリプトが `./my_build_script.sh` にある場合、そのバイナリのビルド時間を<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code>と[`json`アダプター][json adapter]で追跡することができます。`--build-time`フラグは[ベンチマークコマンド][bencher run]を必要とします。
 
 <ShellExample />
 
@@ -11,7 +11,7 @@ import ExecJsonExample from "../exec-json-example.mdx";
 
 <ShellJsonExample />
 
-このときの[ベンチマーク][benchmark]名は `/bin/sh -c ./my_build_script.sh` です。これは、コマンドが単一の引数のみであるため、<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code>はデフォルトでシェル形式での実行を行うからです。あるいは、exec形式の使用を強制したい場合、複数の引数を提供するか、`--exec` フラグを使用することができます。
+このときの[ベンチマーク][benchmark]名は `/bin/sh -c ./my_build_script.sh` です。これは、コマンドが単一の引数のみであるため、<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code>はデフォルトでシェル形式での実行を行うからです。あるいは、exec形式の使用を強制したい場合、複数の引数を提供するか、`--exec` フラグを使用することができます。
 
 <ExecExample />
 
@@ -23,9 +23,9 @@ import ExecJsonExample from "../exec-json-example.mdx";
 
 ビルド時間は常に小数点以下二桁に丸められます。つまり、`42.666666` のような長い小数になることは*決して*ありません。
 
-[json adapter]: /ja/docs/explanation/adapters/#-json
-[bencher run]: /ja/docs/explanation/bencher-run/#benchmark-command
+[json adapter]: /ja/docs/concepts/adapters/#-json
+[bencher run]: /ja/docs/concepts/bencher-run/#benchmark-command
 
-[benchmark]: /ja/docs/explanation/benchmarking/#benchmark
-[measure]: /ja/docs/explanation/benchmarking/#measure
-[metric]: /ja/docs/explanation/benchmarking/#metric
+[benchmark]: /ja/docs/concepts/benchmarking/#benchmark
+[measure]: /ja/docs/concepts/benchmarking/#measure
+[metric]: /ja/docs/concepts/benchmarking/#metric

@@ -21,14 +21,14 @@ import RunMeasureExample from "../run-measure-example.mdx";
 [`--measure` オプション][measure option]と一緒に使用して、
 複数のメジャーを持つモック BMF データを生成できます。
 これを独自のカスタムベンチマークランナーのプレースホルダーとして使用します。
-<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code>
+<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code>
 と [`json` アダプタ][json adapter]を使用して、
 次のコマンドで複数のメジャーを持つベンチマークを追跡できます:
 
 <RunCmdMultiExample />
 
 ベンチマークハーネスが追跡したいよりも多くのメジャーを報告する場合は、
-<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> の [`--measure` オプション][run measure option]を使用して、
+<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> の [`--measure` オプション][run measure option]を使用して、
 指定したメジャーのみを保持します。
 それ以外のメジャーはすべて、保存される前に破棄されます。
 これは `bencher mock` の `--measure` オプションとは異なります。
@@ -38,10 +38,10 @@ import RunMeasureExample from "../run-measure-example.mdx";
 <RunMeasureExample />
 
 [bmf]: /ja/docs/reference/bencher-metric-format/
-[benchmark]: /ja/docs/explanation/benchmarking/#benchmark
-[measure]: /ja/docs/explanation/benchmarking/#measure
-[metric]: /ja/docs/explanation/benchmarking/#metric
+[benchmark]: /ja/docs/concepts/benchmarking/#benchmark
+[measure]: /ja/docs/concepts/benchmarking/#measure
+[metric]: /ja/docs/concepts/benchmarking/#metric
 [bencher mock]: /ja/docs/reference/bencher-metric-format/#bencher-mock
 [measure option]: /ja/docs/reference/bencher-metric-format/#--measure-measure
-[json adapter]: /ja/docs/explanation/adapters/#-json
-[run measure option]: /ja/docs/explanation/bencher-run/#--measure-measure
+[json adapter]: /ja/docs/concepts/adapters/#-json
+[run measure option]: /ja/docs/concepts/bencher-run/#--measure-measure

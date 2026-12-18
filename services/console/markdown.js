@@ -227,8 +227,9 @@ const callout = (node, ctx) => {
 	ctx.replaceNode(
 		node,
 		element(
-			"aside",
+			"div",
 			{
+				role: "note",
 				className: ["dz-callout"],
 				dataForm: warning ? "warning" : "tip",
 			},
@@ -348,32 +349,37 @@ export const docsBlocks = ({ sample }) =>
 							? KEEP_GOING[localeOfFile(ctx.fileURL)]
 							: before.slice(0, colon).trim();
 					const title = colon === -1 ? before : before.slice(colon + 1).trim();
+					// A page can end with 2 of them, so each names where it leads.
 					ctx.replaceNode(
 						node,
-						element("nav", { className: ["dz-kg"], ariaLabel: label }, [
-							element("a", { className: ["dz-kg-next"], href }, [
-								element("span", { className: ["dz-kg-label"] }, [
-									{ type: "text", value: label },
+						element(
+							"nav",
+							{ className: ["dz-kg"], ariaLabel: `${label}: ${title}` },
+							[
+								element("a", { className: ["dz-kg-next"], href }, [
+									element("span", { className: ["dz-kg-label"] }, [
+										{ type: "text", value: label },
+									]),
+									element("span", { className: ["dz-kg-title"] }, [
+										{ type: "text", value: title },
+									]),
+									element(
+										"svg",
+										{
+											className: ["ui-icon"],
+											viewBox: "0 0 24 24",
+											fill: "none",
+											stroke: "currentColor",
+											strokeWidth: "2",
+											strokeLinecap: "round",
+											strokeLinejoin: "round",
+											ariaHidden: "true",
+										},
+										[element("path", { d: "M9 6l6 6-6 6" })],
+									),
 								]),
-								element("span", { className: ["dz-kg-title"] }, [
-									{ type: "text", value: title },
-								]),
-								element(
-									"svg",
-									{
-										className: ["ui-icon"],
-										viewBox: "0 0 24 24",
-										fill: "none",
-										stroke: "currentColor",
-										strokeWidth: "2",
-										strokeLinecap: "round",
-										strokeLinejoin: "round",
-										ariaHidden: "true",
-									},
-									[element("path", { d: "M9 6l6 6-6 6" })],
-								),
-							]),
-						]),
+							],
+						),
 					);
 				},
 			},

@@ -1,11 +1,11 @@
-### `--start-point <BRANCH>`
+## `--start-point <BRANCH>`
 
 <br />
 
 Utilice el nombre del branch, slug o UUID especificado como el [Punto de Inicio][start point] para [la opción `branch`][branch option].
 Para GitHub, esto suele ser [el branch `base` para una Pull Request][github base],
 y para GitLab, esto suele ser [el branch `target` para una Merge Request][gitlab target].
-El caso de uso principal para `--start-point` es [Benchmarking Continuo Estadístico](/es/docs/how-to/track-benchmarks/#statistical-continuous-benchmarking).
+El caso de uso principal para `--start-point` es [Benchmarking Continuo Estadístico](/es/docs/guides/track-benchmarks/#statistical-continuous-benchmarking).
 
 - Si el Punto de Inicio especificado es una cadena vacía, entonces esta opción se ignora.
 - Si `branch` no existe, será creado usando este Punto de Inicio.
@@ -34,8 +34,8 @@ Entonces usar `--branch feature_branch --start-point main` haría lo siguiente:
 [github base]: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-branches#working-with-branches
 [gitlab target]: https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html#from-the-merge-request-list
 
-[start point]: /es/docs/explanation/benchmarking/#start-point
-[head]: /es/docs/explanation/benchmarking/#head
+[start point]: /es/docs/concepts/benchmarking/#start-point
+[head]: /es/docs/concepts/benchmarking/#head
 
 [branch option]: #--branch-branch
 [start point max version option]: #--start-point-max-versions-count

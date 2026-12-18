@@ -1,9 +1,9 @@
-### `--start-point-hash <HASH>`
+## `--start-point-hash <HASH>`
 
 <br />
 
 지정된 전체 Git 해시를 `branch` 옵션의 [시작 지점][start point]으로 사용합니다.
-이 옵션은 [‘--start-point’ 옵션][start point option]이 설정되어야 합니다.
+이 옵션은 [`--start-point` 옵션][start point option]이 설정되어야 합니다.
 
 - `branch`가 존재하지 않는 경우, 지정된 해시의 `start-point`에서 생성됩니다.
 - `branch`가 존재하고 `start-point`와 지정된 해시가 모두 동일하면,
@@ -29,8 +29,8 @@
 3. 해시 `68b12758509ca5e2b1e3983525625e532eb5f562`에서 `main`의 모든 최신 데이터 복사하여 새로운 `feature_branch` 헤드로 이동
 4. `bencher run`은 새로운 `feature_branch` 헤드를 사용하여 진행
 
-[start point]: /ko/docs/explanation/benchmarking/#start-point
-[head]: /ko/docs/explanation/benchmarking/#head
+[start point]: /ko/docs/concepts/benchmarking/#start-point
+[head]: /ko/docs/concepts/benchmarking/#head
 
 [start point option]: #--branch-start-point-branch
 [start point max version option]: #--start-point-max-versions-count

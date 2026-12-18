@@ -10,12 +10,13 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 давайте добавим Относительное [Непрерывное Бенчмаркинг][continuous benchmarking] в наш проект `claimed`.
 
 > 🐰 Убедитесь, что вы
-> создали ключ API проек��а и установили его в качеств�� переменной окружения `BENCHER_API_KEY`
+> создали [ключ API проекта][project api key] и установили его в качестве переменной окружения `BENCHER_API_KEY`
 > перед продолжением!
 
-[quickstart]: /ru/docs/tutorial/quickstart/
-[docker self-hosted]: /ru/docs/tutorial/self-hosted/
-[continuous benchmarking]: /ru/docs/explanation/continuous-benchmarking/
+[quickstart]: /ru/docs/start/bencher-cloud/
+[docker self-hosted]: /ru/docs/start/bencher-self-hosted/
+[continuous benchmarking]: /ru/docs/concepts/continuous-benchmarking/
+[project api key]: /ru/docs/guides/claim/#project-api-key
 
 Относительное Непрерывное Бенчмаркинг выполняет сравнительный анализ двух версий вашего кода.
 Это может быть полезно при работе с шумными средами CI/CD,
@@ -27,8 +28,8 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 Для более конкретных примеров см. [Непрерывное Бенчмаркинг в GitHub Actions][github actions]
 и [Непрерывное Бенчмаркинг в GitLab CI/CD][gitlab ci/cd].
 
-[github actions]: /ru/docs/how-to/github-actions/
-[gitlab ci/cd]: /ru/docs/how-to/gitlab-ci-cd/
+[github actions]: /ru/docs/guides/github-actions/
+[gitlab ci/cd]: /ru/docs/guides/gitlab-ci-cd/
 
 Сначала нам нужно переключиться на ветку `main` с помощью `git` в CI:
 
@@ -38,7 +39,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 
 <RunMainRelative />
 
-1. Используйте <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code> команду CLI, чтобы запустить ваши бенчмарки для ветки `main`.
+1. Используйте <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code> команду CLI, чтобы запустить ваши бенчмарки для ветки `main`.
    Смотрите [команду `bencher run` CLI][bencher run] для полного обзора.
    (например: `bencher run`)
 2. Установите опцию `--project` на слаг Проекта.
@@ -67,15 +68,15 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 При последующих запусках старая `main` [Head][head] будет заменена,
 а новая `main` [Head][head] будет создана без начальной точки, существующих данных или Порогов.
 
-[bencher run]: /ru/docs/explanation/bencher-run/
-[project option]: /ru/docs/explanation/bencher-run/#--project-project
-[branch option]: /ru/docs/explanation/branches/#--branch-branch
-[start point reset]: /ru/docs/explanation/branches/#--start-point-reset
-[testbed option]: /ru/docs/explanation/testbeds/#--testbed-testbed
+[bencher run]: /ru/docs/concepts/bencher-run/
+[project option]: /ru/docs/concepts/bencher-run/#--project-project
+[branch option]: /ru/docs/concepts/branches/#--branch-branch
+[start point reset]: /ru/docs/concepts/branches/#--start-point-reset
+[testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
 [bmf]: /ru/docs/reference/bencher-metric-format/
-[adapter json]: /ru/docs/explanation/adapters/#-json
-[command argument]: /ru/docs/explanation/bencher-run/#benchmark-command
-[head]: /ru/docs/explanation/benchmarking/#head
+[adapter json]: /ru/docs/concepts/adapters/#-json
+[command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
+[head]: /ru/docs/concepts/benchmarking/#head
 
 Далее, нам нужно переключиться на ветку `feature-branch` с помощью `git` в CI:
 
@@ -85,7 +86,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 
 <RunFeatureRelative />
 
-1. Используйте <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code> команду CLI, чтобы запустить ваши бенчмарки для `feature-branch`.
+1. Используйте <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code> команду CLI, чтобы запустить ваши бенчмарки для `feature-branch`.
    Смотрите [команду `bencher run` CLI][bencher run] для полного обзора.
    (например: `bencher run`)
 2. Установите опцию `--project` на слаг Проекта.
@@ -136,12 +137,12 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 она сравнивает результаты `feature-branch` только с самыми последними результатами `main`.
 Указанный Порог используется для обнаружения регрессий производительности.
 
-[start point]: /ru/docs/explanation/branches/#--start-point-branch
-[start point reset]: /ru/docs/explanation/branches/#--start-point-reset
-[threshold measure option]: /ru/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /ru/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /ru/docs/explanation/adapters/
-[threshold test option]: /ru/docs/explanation/thresholds/#--threshold-test-test
-[threshold upper boundary]: /ru/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ru/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /ru/docs/explanation/thresholds/#--error-on-alert
+[start point]: /ru/docs/concepts/branches/#--start-point-branch
+[start point reset]: /ru/docs/concepts/branches/#--start-point-reset
+[threshold measure option]: /ru/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ru/docs/concepts/adapters/
+[threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
+[threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ru/docs/concepts/thresholds/#--error-on-alert

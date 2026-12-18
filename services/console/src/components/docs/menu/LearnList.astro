@@ -36,8 +36,10 @@ const trackInCiRustCollection = await getLangCollection(
 );
 const caseStudyCollection = await getLangCollection(Collection.case_study);
 const engineeringCollection = await getLangCollection(Collection.engineering);
+const talksCollection = await getLangCollection(Collection.learn_talks);
 
 const { lang } = Astro.props;
+import { talks } from "../../../next/docs/labels";
 ---
 
 {[
@@ -118,3 +120,13 @@ const { lang } = Astro.props;
   ))}
   </div>
 ))}
+<p class="menu-label">{talks(lang)}</p>
+<ul class="menu-list">
+  {
+    talksCollection[lang]?.map((page) => (
+      <li>
+        <a href={`/${langPath(lang)}learn/talks/`}>{page.data.title}</a>
+      </li>
+    ))
+  }
+</ul>

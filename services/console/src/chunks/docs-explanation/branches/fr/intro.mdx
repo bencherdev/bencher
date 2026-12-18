@@ -1,5 +1,5 @@
 Une branche est la référence `git` (c'est-à-dire le nom de la branche ou le tag).
-Lors de l'utilisation de la sous-commande CLI <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code>,
+Lors de l'utilisation de la sous-commande CLI <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code>,
 sélectionnez une branche avec l'option `--branch` ou la variable d'environnement `BENCHER_BRANCH`.
 Le hachage `git` actuel peut aussi être spécifié avec l'option `--hash`.
 Si une branche n'est pas spécifiée, alors le nom de la branche `git` actuel est utilisé si disponible.
@@ -10,13 +10,13 @@ Lors de [l'évaluation continue][continuous benchmarking], c'est-à-dire l'éval
 vous souhaiterez souvent créer ou repositionner une `branche` sur une branche existante.
 Cela s'appelle un [point de départ de branche][start point].
 Un point de départ est une autre branche à une version spécifique (et un hachage `git`, si disponible).
-Lors de l'utilisation de la sous-commande CLI <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code>,
+Lors de l'utilisation de la sous-commande CLI <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code>,
 sélectionnez un point de départ avec l'option `--start-point`.
 En outre, utilisez l'option `--start-point-hash` pour spécifier un hachage `git` spécifique pour le point de départ.
 La quantité de données copiée depuis le point de départ est contrôlée avec l'option `--start-point-max-versions`.
 De même, les [seuils][thresholds] peuvent être copiés depuis le point de départ avec le drapeau `--start-point-clone-thresholds`.
 Pour prévenir les divergences, utilisez le drapeau `--start-point-reset` pour toujours réinitialiser la branche au point de départ.
 
-[continuous benchmarking]: /fr/docs/explanation/continuous-benchmarking/
-[start point]: /fr/docs/explanation/benchmarking/#start-point
-[thresholds]: /fr/docs/explanation/thresholds/
+[continuous benchmarking]: /fr/docs/concepts/continuous-benchmarking/
+[start point]: /fr/docs/concepts/benchmarking/#start-point
+[thresholds]: /fr/docs/concepts/thresholds/

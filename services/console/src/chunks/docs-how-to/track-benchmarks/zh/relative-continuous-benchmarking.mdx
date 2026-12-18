@@ -7,16 +7,17 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 
 在[快速开始][quickstart]和[Docker 自托管][docker self-hosted]教程中到此为止，让我们为我们的`claimed`项目添加相对[持续基准测试][continuous benchmarking]。
 
-> 🐰 确保您已创建项目 API 密钥并将其设置为`BENCHER_API_KEY`环境变量后再继续！
+> 🐰 确保您已创建[项目 API 密钥][project api key]并将其设置为`BENCHER_API_KEY`环境变量后再继续！
 
-[quickstart]: /zh/docs/tutorial/quickstart/
-[docker self-hosted]: /zh/docs/tutorial/self-hosted/
-[continuous benchmarking]: /zh/docs/explanation/continuous-benchmarking/
+[quickstart]: /zh/docs/start/bencher-cloud/
+[docker self-hosted]: /zh/docs/start/bencher-self-hosted/
+[continuous benchmarking]: /zh/docs/concepts/continuous-benchmarking/
+[project api key]: /zh/docs/guides/claim/#project-api-key
 
 相对持续基准测试并排比较两版代码。这在处理噪声很大的 CI/CD 环境时会很有用，在这些环境中，可用资源在每次运行之间可能会有很大差异。在本例中，我们将比较在`main`分支上运行的结果与在特性分支上运行的结果，这个特性分支被贴切地命名为`feature-branch`。由于每个 CI 环境都有所不同，以下示例旨在说明而非实用。如需更具体的示例，请参阅[GitHub Actions 中的持续基准测试][github actions]以及[GitLab CI/CD 中的持续基准测试][gitlab ci/cd]。
 
-[github actions]: /zh/docs/how-to/github-actions/
-[gitlab ci/cd]: /zh/docs/how-to/gitlab-ci-cd/
+[github actions]: /zh/docs/guides/github-actions/
+[gitlab ci/cd]: /zh/docs/guides/gitlab-ci-cd/
 
 首先，我们需要在 CI 中用`git`检出`main`分支：
 
@@ -26,7 +27,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 
 <RunMainRelative />
 
-1. 使用<code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令运行您的`main`分支基准测试。有关完整概述，请参阅[`bencher run` CLI 子命令][bencher run]。（例如：`bencher run`）
+1. 使用<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令运行您的`main`分支基准测试。有关完整概述，请参阅[`bencher run` CLI 子命令][bencher run]。（例如：`bencher run`）
 2. 将`--project`选项设置为项目标识符。有关详细信息，请参阅[`--project`文档][project option]。（例如：`--project project-abc4567-wxyz123456789`）
 3. 将`--branch`选项设置为基础分支名称。有关完整概述，请参阅[`--branch`文档][branch option]。（例如：`--branch main`）
 4. 设置`--start-point-reset`标志以始终重置基础分支。这将确保所有基准数据均来自当前 CI 运行器。有关完整概述，请参阅[`--start-point-reset`文档][start point reset]。（例如：`--start-point-reset`）
@@ -36,15 +37,15 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 
 在 CI 中第一次运行此命令时，将创建`main`分支，因为它尚不存在。新创建的`main`将没有起始点、现有数据或阈值。在后续运行中，旧的`main` [Head][head] 将被替换，并创建新的`main` [Head][head]，不含起始点、现有数据或阈值。
 
-[bencher run]: /zh/docs/explanation/bencher-run/
-[project option]: /zh/docs/explanation/bencher-run/#--project-project
-[branch option]: /zh/docs/explanation/branches/#--branch-branch
-[start point reset]: /zh/docs/explanation/branches/#--start-point-reset
-[testbed option]: /zh/docs/explanation/testbeds/#--testbed-testbed
+[bencher run]: /zh/docs/concepts/bencher-run/
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[branch option]: /zh/docs/concepts/branches/#--branch-branch
+[start point reset]: /zh/docs/concepts/branches/#--start-point-reset
+[testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/explanation/adapters/#-json
-[command argument]: /zh/docs/explanation/bencher-run/#benchmark-command
-[head]: /zh/docs/explanation/benchmarking/#head
+[adapter json]: /zh/docs/concepts/adapters/#-json
+[command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
+[head]: /zh/docs/concepts/benchmarking/#head
 
 接下来，我们需要在 CI 中用`git`检出`feature-branch`分支：
 
@@ -54,7 +55,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 
 <RunFeatureRelative />
 
-1. 使用<code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令运行您的`feature-branch`基准测试。有关完整概述，请参阅[`bencher run` CLI 子命令][bencher run]。（例如：`bencher run`）
+1. 使用<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令运行您的`feature-branch`基准测试。有关完整概述，请参阅[`bencher run` CLI 子命令][bencher run]。（例如：`bencher run`）
 2. 将`--project`选项设置为项目标识符。有关详细信息，请参阅[`--project`文档][project option]。（例如：`--project project-abc4567-wxyz123456789`）
 3. 将`--branch`选项设置为特性分支名称。有关完整概述，请参阅[`--branch`文档][branch option]。（例如：`--branch feature-branch`）
 4. 设置`feature-branch`分支的起始点：
@@ -73,12 +74,12 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 
 每次在 CI 中运行此命令时，它都将`feature-branch`的结果与`main`的最新结果进行比较。然后使用指定的阈值检测性能回归。
 
-[start point]: /zh/docs/explanation/branches/#--start-point-branch
-[start point reset]: /zh/docs/explanation/branches/#--start-point-reset
-[threshold measure option]: /zh/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /zh/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /zh/docs/explanation/adapters/
-[threshold test option]: /zh/docs/explanation/thresholds/#--threshold-test-test
-[threshold upper boundary]: /zh/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /zh/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /zh/docs/explanation/thresholds/#--error-on-alert
+[start point]: /zh/docs/concepts/branches/#--start-point-branch
+[start point reset]: /zh/docs/concepts/branches/#--start-point-reset
+[threshold measure option]: /zh/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /zh/docs/concepts/adapters/
+[threshold test option]: /zh/docs/concepts/thresholds/#--threshold-test-test
+[threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /zh/docs/concepts/thresholds/#--error-on-alert

@@ -1,0 +1,17 @@
+---
+export const prerender = true;
+
+import type { Language } from "../../../../i18n/ui";
+import SectionPage from "../../../../next/docs/SectionPage.astro";
+import type { SectionId } from "../../../../next/docs/sections";
+import { sectionPaths } from "../../../../next/docs/pages";
+
+export function getStaticPaths() {
+	return sectionPaths(false);
+}
+
+const lang = Astro.params.lang as Language;
+const section = Astro.params.section as SectionId;
+---
+
+<SectionPage lang={lang} section={section} />

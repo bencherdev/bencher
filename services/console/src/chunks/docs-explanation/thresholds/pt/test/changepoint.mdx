@@ -10,7 +10,7 @@ Os Testes Changepoint são um recurso do Bencher Plus.
 
 Um Limiar guarda um Teste Changepoint no seu próprio slot, o modelo de changepoint, ao lado do seu Modelo.
 Assim, um Limiar pode ter ao mesmo tempo um Modelo de teste t e um modelo de changepoint.
-No <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>,
+No <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>,
 um grupo de opções de Limiar com `--threshold-test changepoint` define o modelo de changepoint.
 Ele deve nomear uma Métrica com `--threshold-metric`, então precisa da [versão 1 do BMF][bmf versions].
 
@@ -54,7 +54,7 @@ Ele é usado quando um valor maior indicaria uma regressão de desempenho.
 e os pontos de uma Linha tivessem uma média de `100` antes de um salto,
 então um salto para cima até uma média maior que `105` poderia ser um changepoint, se também for significativo.
 
-[changepoint detection]: /pt/docs/explanation/changepoints/
+[changepoint detection]: /pt/docs/concepts/changepoints/
 [bmf versions]: /pt/docs/reference/bencher-metric-format/#bmf-versions
 
 [max sample size]: #--threshold-max-sample-size-sample_size

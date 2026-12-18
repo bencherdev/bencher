@@ -1,0 +1,20 @@
+```yaml title=".buildkite/pipeline.yml"
+steps:
+  - label: "Track pull request benchmarks with Bencher"
+    if: build.pull_request.id != null
+    command: |
+      curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
+      export PATH="$$HOME/.cargo/bin:$$PATH"
+      BENCHER_API_KEY="$$(buildkite-agent secret get BENCHER_API_KEY)"
+      bencher run \
+      --project project-abc4567-wxyz123456789 \
+      --key "$$BENCHER_API_KEY" \
+      --branch "$$BUILDKITE_BRANCH" \
+      --start-point "$$BUILDKITE_PULL_REQUEST_BASE_BRANCH" \
+      --start-point-clone-thresholds \
+      --start-point-reset \
+      --testbed buildkite-agent \
+      --error-on-alert \
+      --adapter json \
+      bencher mock
+```

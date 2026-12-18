@@ -559,7 +559,7 @@ impl Seed {
         ));
         // A guide's actions, with the menu that connects the MCP open.
         signed_out.push(Route::following(
-            "/docs/how-to/github-actions/".to_owned(),
+            "/docs/guides/github-actions/".to_owned(),
             &["More prompt actions"],
             Marker::element("[role=\"menu\"][aria-label=\"Connect the MCP\"]:popover-open"),
         ));
@@ -693,7 +693,7 @@ impl Seed {
             ),
             // A tip, a disclosure, and the closers.
             (
-                "/docs/explanation/thresholds/".to_owned(),
+                "/docs/concepts/thresholds/".to_owned(),
                 Marker::heading("Thresholds & Alerts with bencher run"),
             ),
             (
@@ -702,12 +702,12 @@ impl Seed {
             ),
             // The tabs of each operating system, and the harness picker.
             (
-                "/docs/tutorial/quickstart/".to_owned(),
+                "/docs/start/bencher-cloud/".to_owned(),
                 Marker::heading("Quickstart"),
             ),
             // A warning.
             (
-                "/docs/how-to/claim/".to_owned(),
+                "/docs/guides/claim/".to_owned(),
                 Marker::heading("How to Claim Benchmark Results with Bencher"),
             ),
             // The field tables.

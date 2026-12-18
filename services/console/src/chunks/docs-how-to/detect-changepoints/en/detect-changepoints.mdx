@@ -13,13 +13,13 @@ so make sure your Project is at [BMF version 1][bmf versions] before continuing 
 
 Add a changepoint model to the Thresholds of your base Branch, where every merge lands.
 Give it its own Threshold flag group in the same
-<code><a href="/docs/explanation/bencher-run/">bencher run</a></code> that tracks your base Branch.
+<code><a href="/docs/concepts/bencher-run/">bencher run</a></code> that tracks your base Branch.
 In this example, the base Branch is `main`,
 and the `value` Metric of the `latency` Measure has both a t-test Model and a changepoint model:
 
 <RunCode />
 
-1. Use the <code><a href="/docs/explanation/bencher-run/">bencher run</a></code> CLI subcommand
+1. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
    to run your benchmarks on your base Branch.
    See [the `bencher run` CLI subcommand][bencher run] for a full overview.
 2. Set the `--project` option to the Project slug.
@@ -126,15 +126,15 @@ a changepoint is `silenced` when its Branch's Head is replaced,
 and `withdrawn` when its step moves or vanishes as new points arrive.
 Neither can be changed by hand.
 
-[changepoint detection]: /docs/explanation/changepoints/
+[changepoint detection]: /docs/concepts/changepoints/
 [bmf versions]: /docs/reference/bencher-metric-format/#bmf-versions
-[bencher run]: /docs/explanation/bencher-run/
-[project option]: /docs/explanation/bencher-run/#--project-project
-[branch option]: /docs/explanation/branches/#--branch-branch
-[testbed option]: /docs/explanation/testbeds/#--testbed-testbed
-[thresholds reset]: /docs/explanation/thresholds/#--thresholds-reset
-[error on alert]: /docs/explanation/thresholds/#--error-on-alert
-[adapters]: /docs/explanation/adapters/
-[command argument]: /docs/explanation/bencher-run/#benchmark-command
-[changepoint test]: /docs/explanation/thresholds/#changepoint
-[alert digest]: /docs/explanation/alert-digest/
+[bencher run]: /docs/concepts/bencher-run/
+[project option]: /docs/concepts/bencher-run/#--project-project
+[branch option]: /docs/concepts/branches/#--branch-branch
+[testbed option]: /docs/concepts/testbeds/#--testbed-testbed
+[thresholds reset]: /docs/concepts/thresholds/#--thresholds-reset
+[error on alert]: /docs/concepts/thresholds/#--error-on-alert
+[adapters]: /docs/concepts/adapters/
+[command argument]: /docs/concepts/bencher-run/#benchmark-command
+[changepoint test]: /docs/concepts/thresholds/#changepoint
+[alert digest]: /docs/concepts/alert-digest/

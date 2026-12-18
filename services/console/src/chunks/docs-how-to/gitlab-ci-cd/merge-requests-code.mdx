@@ -5,7 +5,9 @@ benchmark_mr_branch:
       when: always
   image: debian:bullseye
   before_script:
+    - apt-get update && apt-get install -y ca-certificates curl
     - curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
+    - export PATH="$HOME/.cargo/bin:$PATH"
   script:
     - |
       bencher run \

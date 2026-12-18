@@ -18,8 +18,8 @@ Jede Grenze wird verwendet, um ein Grenzwert zu berechnen.
 Dann wird jede neue Metrik, die der Threshold prüft, mit jedem Grenzwert verglichen,
 anhand der Historie dieser Metrik für dieselbe [Variante][variant].
 Ein Alarm wird ausgelöst, wenn eine neue Metrik unterhalb eines unteren Grenzwertes oder oberhalb eines oberen Grenzwertes liegt.
-Jeden Tag sendet Bencher außerdem jedem Mitglied der Organisation einen [Alarm-Digest](/de/docs/explanation/alert-digest/) der neuen Alarme.
-Ein Schwellenwert kann auch ein Changepoint-Modell halten, das mit der [Changepoint-Erkennung](/de/docs/explanation/changepoints/) im Nachhinein eine ganze Linie prüft.
+Jeden Tag sendet Bencher außerdem jedem Mitglied der Organisation einen [Alarm-Digest](/de/docs/concepts/alert-digest/) der neuen Alarme.
+Ein Schwellenwert kann auch ein Changepoint-Modell halten, das mit der [Changepoint-Erkennung](/de/docs/concepts/changepoints/) im Nachhinein eine ganze Linie prüft.
 
 Für ein Projekt mit BMF-Version 1 deckt eine Grenze eines t-Tests, eines z-scores oder einer Lognormalverteilung eine ganze Familie von Prüfungen ab:
 jede Prüfung, die ihr Modell auf einer Seite eines Berichts macht, auf jeder Linie, in jeder Iteration.
@@ -28,7 +28,7 @@ Eine Prozent-, IQR-, Delta-IQR- oder statische Grenze ist eine Größe, keine Wa
 Die Signifikanz eines Changepoint-Modells deckt jede Linie für sich ab, und keine Familie ändert sie.
 
 Bei der [kontinuierlichen Benchmarking], also dem Benchmarking in CI, sollten Sie Thresholds erstellen.
-Mit dem <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> CLI-Subkommando
+Mit dem <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Subkommando
 geben Sie bereits mit [der `--branch` Option][branch option] einen Branch
 und mit [der `--testbed` Option][testbed option] ein Testbed an.
 Die weiteren Dimensionen, die Sie angeben müssen, sind eine Measure, mit der `--threshold-measure` Option,
@@ -68,16 +68,16 @@ der `bencher project update --bmf-version 1` nennt, um das Projekt auf Version 1
 
 </details>
 
-[branch]: /de/docs/explanation/benchmarking/#branch
-[testbed]: /de/docs/explanation/benchmarking/#testbed
-[measure]: /de/docs/explanation/benchmarking/#measure
-[metric]: /de/docs/explanation/benchmarking/#metric
-[variant]: /de/docs/explanation/benchmarking/#parameters
-[continuous benchmarking]: /de/docs/explanation/continuous-benchmarking/
-[branch option]: /de/docs/explanation/branches/#--branch-branch
-[testbed option]: /de/docs/explanation/testbeds/#--testbed-testbed
-[start point]: /de/docs/explanation/benchmarking/#start-point
-[start point clone thresholds flag]: /de/docs/explanation/branches/#--start-point-clone-thresholds
+[branch]: /de/docs/concepts/benchmarking/#branch
+[testbed]: /de/docs/concepts/benchmarking/#testbed
+[measure]: /de/docs/concepts/benchmarking/#measure
+[metric]: /de/docs/concepts/benchmarking/#metric
+[variant]: /de/docs/concepts/benchmarking/#parameters
+[continuous benchmarking]: /de/docs/concepts/continuous-benchmarking/
+[branch option]: /de/docs/concepts/branches/#--branch-branch
+[testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
+[start point]: /de/docs/concepts/benchmarking/#start-point
+[start point clone thresholds flag]: /de/docs/concepts/branches/#--start-point-clone-thresholds
 [bmf versions]: /de/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

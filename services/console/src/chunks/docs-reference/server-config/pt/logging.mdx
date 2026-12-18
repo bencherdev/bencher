@@ -2,10 +2,31 @@
 
 Esta seção é baseada na [configuração de logging do Dropshot](https://github.com/oxidecomputer/dropshot/tree/v0.9.0#logging).
 
-|     Nome      |      Exemplo      |      Padrão       |         Obrigatório         |                                                                                                                                                                                                                                 Descrição                                                                                                                                                                                                                                 |
-| :-----------: | :---------------: | :---------------: | :-------------------------: | :-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: |
-|     name      |   "Bencher API"   |   "Bencher API"   |             Sim             |                                                                                                                                                                                                                     Especifica o nome do registrador.                                                                                                                                                                                                                     |
-|   log.level   |      "info"       |      "info"       |             Sim             |                                                                                  Especifica qual a gravidade das mensagens de log que devem ser incluídas no log. Os valores válidos incluem "trace", "debug", "info", "warn", "error", e "critical", que estão em ordem crescente de gravidade. As mensagens de log no nível especificado e níveis mais graves serão incluídas no log.                                                                                   |
-|   log.path    |        ---        |        ---        | Apenas se log.mode = "file" |                                                                                                                                                                               Se log.mode é "file", esta propriedade determina o caminho para o arquivo de log. Veja também log.if_exists.                                                                                                                                                                                |
-| log.if_exists |        ---        |        ---        | Apenas se log.mode = "file" |                                                              Se log.mode é "file", esta propriedade especifica o que fazer se o arquivo de log de destino já existir. Os valores válidos incluem "append" (que anexa ao arquivo existente), "truncate" (que trunca o arquivo existente e então o utiliza como se ele acabasse de ser criado), e "fail" (que faz o servidor sair imediatamente com um erro).                                                               |
+O objeto `log` contém exatamente um destes dois objetos:
+- `stderr_terminal`: Registra os logs na saída de erro padrão (opção padrão)
+- `file`: Registra os logs em um arquivo
 
+| Nome | Exemplo | Padrão | Obrigatório | Descrição |
+| :---: | :---: | :---: | :---: | :---: |
+| name | `"Bencher API"` | `"Bencher API"` | Sim | Especifica o nome do registrador. |
+| log.stderr_terminal.level | `"info"` | `"info"` | Apenas com log.stderr_terminal | Especifica qual a gravidade das mensagens de log que devem ser incluídas no log. Os valores válidos incluem `"trace"`, `"debug"`, `"info"`, `"warn"`, `"error"` e `"critical"`, que estão em ordem crescente de gravidade. As mensagens de log no nível especificado e níveis mais graves serão incluídas no log. |
+| log.file.level | `"info"` | --- | Apenas com log.file | Igual a log.stderr_terminal.level, para o arquivo de log. |
+| log.file.path | `"/var/log/bencher.log"` | --- | Apenas com log.file | Especifica o caminho para o arquivo de log. Veja também log.file.if_exists. |
+| log.file.if_exists | `"append"` | --- | Apenas com log.file | Especifica o que fazer se o arquivo de log já existir. Os valores válidos incluem `"append"` (que anexa ao arquivo existente), `"truncate"` (que trunca o arquivo existente e então o utiliza como se ele acabasse de ser criado) e `"fail"` (que faz o servidor sair imediatamente com um erro). |
+
+Por exemplo, esta seção `logging` registra os logs em um arquivo:
+
+```json
+{
+  "logging": {
+    "name": "Bencher API",
+    "log": {
+      "file": {
+        "level": "info",
+        "path": "/var/log/bencher.log",
+        "if_exists": "append"
+      }
+    }
+  }
+}
+```

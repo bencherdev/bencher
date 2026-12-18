@@ -183,7 +183,7 @@ const testSelectConfig = (modelTest: ModelTest) => {
 					<p class="level-item">Threshold Model</p>
 					<a
 						class="level-item"
-						href={`https://bencher.dev/docs/explanation/thresholds/#${testFragment(
+						href={`https://bencher.dev/docs/concepts/thresholds/#${testFragment(
 							modelTest,
 						)}`}
 						target="_blank"

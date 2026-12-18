@@ -170,9 +170,9 @@ const Setup = (props: { poll: () => ReturnType<typeof batchQuery> }) => {
 							<p class="pu-docs">
 								<span class="muted">Docs:</span>
 								<a href="/docs/reference/bencher-metric-format/">BMF format</a>
-								<a href="/docs/explanation/bencher-run/">bencher run</a>
-								<a href="/docs/explanation/thresholds/">Thresholds</a>
-								<a href="/docs/how-to/track-benchmarks/">
+								<a href="/docs/concepts/bencher-run/">bencher run</a>
+								<a href="/docs/concepts/thresholds/">Thresholds</a>
+								<a href="/docs/guides/track-benchmarks/">
 									Track benchmarks in CI
 								</a>
 							</p>

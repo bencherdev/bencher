@@ -11,11 +11,11 @@ import {
 	test,
 } from "./fixtures";
 
-const CONCEPT = "/docs/explanation/thresholds/";
-const GUIDE = "/docs/how-to/github-actions/";
-const QUICKSTART = "/docs/tutorial/quickstart/";
-const SELF_HOSTED = "/docs/tutorial/self-hosted/";
-const CLAIM = "/docs/how-to/claim/";
+const CONCEPT = "/docs/concepts/thresholds/";
+const GUIDE = "/docs/guides/github-actions/";
+const QUICKSTART = "/docs/start/bencher-cloud/";
+const SELF_HOSTED = "/docs/start/bencher-self-hosted/";
+const CLAIM = "/docs/guides/claim/";
 const CONFIG = "/docs/reference/server-config/";
 const LEARN = "/learn/benchmarking/rust/criterion/";
 const SAMPLE = "project-abc4567-wxyz123456789";
@@ -186,9 +186,7 @@ test.describe("signed out", () => {
 	// closers without their forms.
 	test("the callouts and the closers", async ({ page }) => {
 		await page.goto(CONCEPT);
-		const tip = prose(page)
-			.locator('aside.dz-callout[data-form="tip"]')
-			.first();
+		const tip = prose(page).locator('.dz-callout[data-form="tip"]').first();
 		await expect(tip.locator("img.dz-bun")).toHaveAttribute(
 			"src",
 			"/favicon.svg",
@@ -200,12 +198,12 @@ test.describe("signed out", () => {
 		const next = prose(page).getByRole("navigation", { name: "Keep Going" });
 		await expect(next.getByRole("link")).toHaveAttribute(
 			"href",
-			"/docs/explanation/alert-digest/",
+			"/docs/concepts/alert-digest/",
 		);
 		await expect(next.locator(".dz-kg-title")).toHaveText("Alert Digest");
 		await page.goto(CLAIM);
 		await expect(
-			prose(page).locator('aside.dz-callout[data-form="warning"]').first(),
+			prose(page).locator('.dz-callout[data-form="warning"]').first(),
 		).toContainText("IMPORTANT:");
 	});
 
@@ -219,18 +217,31 @@ test.describe("signed out", () => {
 			.filter((path) => /^(?:\/[a-z]{2})?\/docs\//.test(path));
 		expect(paths.length).toBeGreaterThan(500);
 		const stray: string[] = [];
+		const changed: string[] = [];
 		for (const path of paths) {
 			const html = await (await request.get(path)).text();
 			const text = html
 				.replace(/<head>[\s\S]*?<\/head>/, "")
 				.replace(/<(script|style|pre|code)\b[\s\S]*?<\/\1>/g, "")
-				.replace(/<aside class="dz-callout"[\s\S]*?<\/aside>/g, "")
+				.replace(
+					/<div role="note" class="dz-callout"[\s\S]*?<\/div><\/div>/g,
+					"",
+				)
 				.replace(/<[^>]*>/g, "");
 			if (text.includes("🐰")) {
 				stray.push(path);
 			}
+			// A flag that typography rewrote does not run once copied.
+			for (const [code] of html
+				.replace(/<pre\b[\s\S]*?<\/pre>/g, "")
+				.matchAll(/<code\b[^>]*>[\s\S]*?<\/code>/g)) {
+				if (/[\u2013\u2014\u2060]/.test(code)) {
+					changed.push(`${path} ${code}`);
+				}
+			}
 		}
 		expect(stray).toEqual([]);
+		expect(changed).toEqual([]);
 	});
 
 	// Kills a page whose tabs and quickstart break when the browser refuses
@@ -312,9 +323,7 @@ test.describe("signed out", () => {
 			await page.goto(`${locale}${CONCEPT}`);
 			await expect(prose(page).locator(".dz-congrats")).toHaveCount(1);
 			await expect(prose(page).locator(".dz-kg")).toHaveCount(1);
-			await expect(
-				prose(page).locator("aside.dz-callout").first(),
-			).toBeVisible();
+			await expect(prose(page).locator(".dz-callout").first()).toBeVisible();
 		}
 	});
 });
@@ -368,7 +377,7 @@ test.describe("a learn post", () => {
 				>[0]["page"],
 			})
 				.include(".dz-code")
-				.include("aside.dz-callout")
+				.include(".dz-callout")
 				// A learn post links a stylesheet on a CDN, which axe would fetch.
 				.options({ ...AXE_OPTIONS, preload: false })
 				.analyze();

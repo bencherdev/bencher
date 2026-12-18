@@ -10,7 +10,7 @@ Las Pruebas Changepoint son una función de Bencher Plus.
 
 Un Umbral tiene una Prueba Changepoint en su propia ranura, el modelo de changepoint, junto a su Modelo.
 Así, un Umbral puede tener a la vez un Modelo de prueba t y un modelo de changepoint.
-En <code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code>,
+En <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code>,
 un grupo de opciones de Umbral con `--threshold-test changepoint` establece el modelo de changepoint.
 Debe nombrar una Métrica con `--threshold-metric`, así que necesita la [versión 1 de BMF][bmf versions].
 
@@ -54,7 +54,7 @@ Se usa cuando un valor mayor indicaría una regresión de rendimiento.
 y los puntos de una Línea tuvieran una media de `100` antes de un salto,
 entonces un salto hacia arriba a una media superior a `105` podría ser un changepoint, si también es significativo.
 
-[changepoint detection]: /es/docs/explanation/changepoints/
+[changepoint detection]: /es/docs/concepts/changepoints/
 [bmf versions]: /es/docs/reference/bencher-metric-format/#bmf-versions
 
 [max sample size]: #--threshold-max-sample-size-sample_size

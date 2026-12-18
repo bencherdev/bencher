@@ -21,14 +21,14 @@ import RunMeasureExample from "../run-measure-example.mdx";
 以及 [`--measure` 选项][measure option]
 来生成具有多个度量的模拟 BMF 数据。
 我们将其用作你自己的自定义基准测试运行器的占位符。
-使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code>
+使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code>
 和 [`json` 适配器][json adapter]，
 我们可以使用以下命令跟踪具有多个度量的基准测试：
 
 <RunCmdMultiExample />
 
 如果你的基准测试工具报告的度量多于你想要跟踪的度量，
-请使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> 的 [`--measure` 选项][run measure option]
+请使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> 的 [`--measure` 选项][run measure option]
 只保留你指定的度量。
 其他所有度量都会在存储之前被丢弃。
 这与 `bencher mock` 的 `--measure` 选项不同，
@@ -38,10 +38,10 @@ import RunMeasureExample from "../run-measure-example.mdx";
 <RunMeasureExample />
 
 [bmf]: /zh/docs/reference/bencher-metric-format/
-[benchmark]: /zh/docs/explanation/benchmarking/#benchmark
-[measure]: /zh/docs/explanation/benchmarking/#measure
-[metric]: /zh/docs/explanation/benchmarking/#metric
+[benchmark]: /zh/docs/concepts/benchmarking/#benchmark
+[measure]: /zh/docs/concepts/benchmarking/#measure
+[metric]: /zh/docs/concepts/benchmarking/#metric
 [bencher mock]: /zh/docs/reference/bencher-metric-format/#bencher-mock
 [measure option]: /zh/docs/reference/bencher-metric-format/#--measure-measure
-[json adapter]: /zh/docs/explanation/adapters/#-json
-[run measure option]: /zh/docs/explanation/bencher-run/#--measure-measure
+[json adapter]: /zh/docs/concepts/adapters/#-json
+[run measure option]: /zh/docs/concepts/bencher-run/#--measure-measure

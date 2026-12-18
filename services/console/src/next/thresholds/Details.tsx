@@ -258,7 +258,7 @@ export const Change = (props: {
 					</fieldset>
 				)}
 			</Show>
-			<a class="lnk" href="/docs/explanation/thresholds/">
+			<a class="lnk" href="/docs/concepts/thresholds/">
 				How thresholds work
 			</a>
 		</Card>

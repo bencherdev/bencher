@@ -10,14 +10,15 @@ import {
 } from "./sections";
 
 describe("the sections", () => {
-	// Kills a tab row that drops one of today's sections, or reorders them.
-	test("are today's sections, in order", () => {
+	// Kills a tab row that drops a section, or reorders them.
+	test("are the docs' sections, in order", () => {
 		expect(servedSections(true).map((section) => section.id)).toEqual([
-			"tutorial",
-			"how-to",
-			"explanation",
+			"start",
+			"guides",
+			"concepts",
 			"reference",
 			"api",
+			"agents",
 		]);
 	});
 
@@ -28,7 +29,9 @@ describe("the sections", () => {
 
 	// Kills an API page that marks no tab current.
 	test("place each collection under its tab", () => {
-		expect(sectionOf(Collection.docs_how_to)).toBe("how-to");
+		expect(sectionOf(Collection.docs_guides)).toBe("guides");
+		expect(sectionOf(Collection.docs_agents)).toBe("agents");
+		expect(sectionOf(Collection.learn_talks)).toBeUndefined();
 		expect(sectionOf(Collection.api_projects)).toBe("api");
 		expect(sectionOf(Collection.engineering)).toBeUndefined();
 	});
@@ -37,16 +40,16 @@ describe("the sections", () => {
 describe("locales", () => {
 	// Kills a path in another locale read as English, or a locale switch that stacks prefixes.
 	test("read and switch a docs path's locale", () => {
-		expect(localeOf("/docs/explanation/branches/")).toBe(Language.en);
-		expect(localeOf("/ja/docs/explanation/branches/")).toBe(Language.ja);
-		expect(inLocale("/docs/explanation/branches/", Language.de)).toBe(
-			"/de/docs/explanation/branches/",
+		expect(localeOf("/docs/concepts/branches/")).toBe(Language.en);
+		expect(localeOf("/ja/docs/concepts/branches/")).toBe(Language.ja);
+		expect(inLocale("/docs/concepts/branches/", Language.de)).toBe(
+			"/de/docs/concepts/branches/",
 		);
-		expect(inLocale("/ja/docs/explanation/branches/", Language.ko)).toBe(
-			"/ko/docs/explanation/branches/",
+		expect(inLocale("/ja/docs/concepts/branches/", Language.ko)).toBe(
+			"/ko/docs/concepts/branches/",
 		);
-		expect(inLocale("/ja/docs/explanation/branches/", Language.en)).toBe(
-			"/docs/explanation/branches/",
+		expect(inLocale("/ja/docs/concepts/branches/", Language.en)).toBe(
+			"/docs/concepts/branches/",
 		);
 	});
 

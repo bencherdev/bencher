@@ -1,5 +1,5 @@
 Ветка — это `git` ссылка (например, имя ветки или тег).
-При использовании подкоманды CLI <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>,
+При использовании подкоманды CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>,
 выберите Ветку с помощью опции `--branch` или переменной окружения `BENCHER_BRANCH`.
 Текущий `git` хеш также может быть указан с помощью опции `--hash`.
 Если Ветка не указана, то используется имя текущей `git` ветки, если оно доступно.
@@ -10,13 +10,13 @@
 вы часто захотите создать или изменить базу `branch` на уже существующей Ветке.
 Это называется Точка старта [Start Point][start point].
 Точка старта — это другая Ветка на определенной версии (и `git` хеш, если доступен).
-При использовании подкоманды CLI <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>,
+При использовании подкоманды CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>,
 выберите Точку старта с помощью опции `--start-point`.
 Кроме того, используйте опцию `--start-point-hash`, чтобы указать конкретный `git` хеш для Точки старта.
 Объем данных, копируемых из Точки старта, контролируется с помощью опции `--start-point-max-versions`.
 Аналогично, [пороги][thresholds] могут быть скопированы из Точки старта с помощью флага `--start-point-clone-thresholds`.
 Чтобы предотвратить расхождение, используйте флаг `--start-point-reset`, чтобы всегда сбрасывать Ветку до Точки старта.
 
-[continuous benchmarking]: /ru/docs/explanation/continuous-benchmarking/
-[start point]: /ru/docs/explanation/benchmarking/#start-point
-[thresholds]: /ru/docs/explanation/thresholds/
+[continuous benchmarking]: /ru/docs/concepts/continuous-benchmarking/
+[start point]: /ru/docs/concepts/benchmarking/#start-point
+[thresholds]: /ru/docs/concepts/thresholds/

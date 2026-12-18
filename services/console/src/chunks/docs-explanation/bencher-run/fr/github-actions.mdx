@@ -19,16 +19,16 @@ les résultats seront également ajoutés à la pull request en tant que comment
 Tous les travaux d'un Projet sur la pull request partagent ce seul commentaire, avec une ligne de Rapport pour chaque travail.
 Cela nécessite que le jeton ait [le scope `pull-requests` avec les permissions `write`][github token permissions].
 Les résultats seront également toujours ajoutés au résumé du travail.
-Avec [le drapeau `--detach`](/fr/docs/explanation/images/#--detach), le workflow ne publie rien, n'écrit aucun résumé du travail et n'a besoin d'aucune permission pour le jeton.
+Avec [le drapeau `--detach`](/fr/docs/concepts/images/#--detach), le workflow ne publie rien, n'écrit aucun résumé du travail et n'a besoin d'aucune permission pour le jeton.
 À la place, `bencher run` envoie la pull request avec le Job,
-et Bencher publie la vérification GitHub et le commentaire dans le [dépôt lié](/fr/docs/how-to/github-actions/#pull-requests-sur-matériel-dédié) du Projet avec sa propre application GitHub.
+et Bencher publie la vérification GitHub et le commentaire dans le [dépôt lié](/fr/docs/guides/github-actions/#pull-requests-sur-matériel-dédié) du Projet avec sa propre application GitHub.
 Les travaux détachés d'un Projet sur une pull request partagent un commentaire de l'application GitHub de Bencher,
 distinct du commentaire des travaux sans `--detach`.
 
 Avec deux lignes ou plus, le commentaire affiche un tableau de résumé de chaque Rapport avec chacun de sa Branche, de son Banc d'essai et de son Adaptateur qui diffère entre les Rapports, et son statut (`Pending`, le nombre d'Alertes, `No Alerts` ou `Failed`).
 Les lignes sont dans l'ordre de démarrage des Rapports, numérotées à partir de 1, comme la Console liste les Rapports d'une exécution.
 Le libellé de chaque ligne est son numéro, suivi de la valeur de [l'option `--ci-id`](#--ci-id-id) entre parenthèses si elle est définie (ex : `2 (microbench)`).
-Le libellé renvoie vers le Rapport, une cellule de Banc d'essai vers sa page dans la Console et une cellule d'Adaptateur vers sa partie de [la documentation des Adaptateurs](/fr/docs/explanation/adapters/).
+Le libellé renvoie vers le Rapport, une cellule de Banc d'essai vers sa page dans la Console et une cellule d'Adaptateur vers sa partie de [la documentation des Adaptateurs](/fr/docs/concepts/adapters/).
 Une Branche, un Banc d'essai ou un Adaptateur que tous les Rapports partagent passe du tableau de résumé au tableau en haut du commentaire, qui le lie de la même façon.
 Ensuite, un tableau contient les Alertes de tous les Rapports, avec une colonne pour le Rapport.
 Puis les résultats de chaque Rapport suivent dans un bloc repliable (ex : `Report 2 (microbench): 14 benchmarks, 2 alerts`),
@@ -39,7 +39,7 @@ ou sinon pour sa Métrique par défaut : `value`, puis `median`, puis `mean`, pu
 un nom d'intervalle de confiance comme `mean_ci_lower` venant après tous les autres noms.
 Si un Rapport a des avertissements, une section repliée `⚠️ Warnings (N)` suit ses résultats, où `N` est leur nombre total.
 Elle liste la Resource, l'Action et le Count de chaque avertissement,
-ainsi qu'un Hint qui nomme [l'option `--threshold-metric`](/fr/docs/explanation/thresholds/#--threshold-metric-metric) pour les Seuils ignorés.
+ainsi qu'un Hint qui nomme [l'option `--threshold-metric`](/fr/docs/concepts/thresholds/#--threshold-metric-metric) pour les Seuils ignorés.
 Chaque travail conserve sa propre vérification GitHub et son propre résumé du travail,
 de sorte que les noms des vérifications GitHub et les vérifications de statut requises ne changent pas.
 Un travail dont le commit n'est plus le commit de tête de la pull request laisse le commentaire tel quel.
@@ -65,7 +65,7 @@ le premier travail qui écrit le commentaire partagé met à jour le plus ancien
 Lorsqu'il écrit le commentaire partagé, un travail ne met à jour ou ne supprime que les commentaires publiés par la GitHub App qui possède sa vérification GitHub,
 c'est-à-dire le bot `github-actions` avec le `GITHUB_TOKEN`.
 
-[variant]: /fr/docs/explanation/benchmarking/#parameters
+[variant]: /fr/docs/concepts/benchmarking/#parameters
 [github token]: https://docs.github.com/fr/actions/security-guides/automatic-token-authentication
 [github token permissions]: https://docs.github.com/fr/actions/security-for-github-actions/security-guides/automatic-token-authentication#permissions-for-the-github_token
 

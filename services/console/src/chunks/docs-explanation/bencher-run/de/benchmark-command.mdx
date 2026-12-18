@@ -36,19 +36,19 @@ Beide Optionen `--file` und `--file-size` können mehrfach angegeben werden, um 
 
 <blockquote>
 <details>
-  <summary>🐰 Tipps zur Verwendung der <code>-&#8288;-file</code> Option</summary>
-  Die <code>-&#8288;-file</code>-Option kann verwendet werden, um Benchmark-Ergebnisse aus einer Datei zu lesen.
-  Sie können die <code>-&#8288;-file</code>-Option mehrfach angeben, um aus mehreren Dateien zu lesen.
-  Wenn Sie die <code>-&#8288;-file</code>-Option mehrfach angeben,
+  <summary>🐰 Tipps zur Verwendung der <code>{"--file"}</code> Option</summary>
+  Die <code>{"--file"}</code>-Option kann verwendet werden, um Benchmark-Ergebnisse aus einer Datei zu lesen.
+  Sie können die <code>{"--file"}</code>-Option mehrfach angeben, um aus mehreren Dateien zu lesen.
+  Wenn Sie die <code>{"--file"}</code>-Option mehrfach angeben,
   wird jede Datei als separate <code>iteration</code> des Benchmark-Befehls betrachtet.
   Beim Anzeigen werden diese Ergebnisse in separaten Tabellen dargestellt.
 
   Wenn Sie in BMF Version 0 diese Ergebnisse zu einer einzigen <code>iteration</code> zusammenfassen möchten,
-  können Sie die Option <code>-&#8288;-iter</code> auf <code>1</code> setzen
-  und die Option <code>-&#8288;-fold</code> auf eine der Aggregatfunktionen <code>min</code>, <code>max</code> oder <code>median</code> setzen.
+  können Sie die Option <code>{"--iter"}</code> auf <code>1</code> setzen
+  und die Option <code>{"--fold"}</code> auf eine der Aggregatfunktionen <code>min</code>, <code>max</code> oder <code>median</code> setzen.
   Dadurch werden die Ergebnisse zu einer einzigen <code>iteration</code> zusammengefasst
   und in einer einzigen Tabelle angezeigt.
-  Setzen Sie die Option <code>-&#8288;-fold</code> <b>nicht</b> auf <code>mean</code>.
+  Setzen Sie die Option <code>{"--fold"}</code> <b>nicht</b> auf <code>mean</code>.
 </details>
 </blockquote>
 
@@ -57,7 +57,7 @@ noch die Option [`--file-size`][file size option] angegeben sind,
 dann liest `bencher run` stattdessen von `stdin`.
 Das ermöglicht es Ihnen, die Ausgabe eines anderen Befehls in eine Datei zu speichern oder sie in `bencher run` zu pipen.
 
-[benchmark harness adapters]: /de/docs/explanation/adapters/
+[benchmark harness adapters]: /de/docs/concepts/adapters/
 
 [shell option]: #--shell-shell
 [flag option]: #--flag-flag

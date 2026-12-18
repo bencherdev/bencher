@@ -4,7 +4,7 @@ import { VERSION_KEY } from "../memory";
 import { READER_KEY } from "../reader";
 import { copies } from "./copy";
 import { ADAPTER_KEY, paintHarness } from "./harness";
-import { TABS_KEY, paint, storageOf } from "./paint";
+import { TABS_KEY, centerSection, paint, storageOf } from "./paint";
 import { currentHeading } from "./reading";
 
 const KEYS = {
@@ -312,6 +312,8 @@ const harnesses = () => {
 };
 
 sheets();
+// The web font can widen the tabs after the first paint, which moves the current one.
+void document.fonts.ready.then(() => centerSection(document));
 followReading();
 harnesses();
 actions();

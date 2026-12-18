@@ -152,19 +152,19 @@ export const reference = (lang: Language) => {
 		case Language.en:
 			return "Reference";
 		case Language.de:
-			return "Verweis";
+			return "Referenz";
 		case Language.es:
 			return "Referencia";
 		case Language.fr:
 			return "Référence";
 		case Language.ja:
-			return "関連項目";
+			return "リファレンス";
 		case Language.ko:
 			return "참조";
 		case Language.pt:
 			return "Referência";
 		case Language.ru:
-			return "Ссылка";
+			return "Справочник";
 		case Language.zh:
 			return "参考";
 	}
@@ -235,7 +235,7 @@ export const benchmarking = (lang: Language) => {
 		case Language.ru:
 			return "Бенчмаркинг";
 		case Language.zh:
-			return "标杆管理";
+			return "基准测试";
 	}
 };
 

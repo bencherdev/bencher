@@ -21,14 +21,14 @@ import RunMeasureExample from "../run-measure-example.mdx";
 [`--measure` 옵션][measure option]과 함께 사용하여
 여러 측정을 포함한 모의 BMF 데이터를 생성할 수 있습니다.
 여기서는 이를 자체 커스텀 벤치마크 실행기의 자리표시자로 사용합니다.
-<code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code>
+<code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>
 및 [`json` 어댑터][json adapter]를 사용하여
 다음 명령어로 여러 측정을 가진 벤치마크를 추적할 수 있습니다:
 
 <RunCmdMultiExample />
 
 벤치마크 하네스가 추적하려는 것보다 많은 측정을 보고하는 경우,
-<code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code>의 [`--measure` 옵션][run measure option]을 사용하여
+<code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>의 [`--measure` 옵션][run measure option]을 사용하여
 지정한 측정만 유지하세요.
 그 외의 모든 측정은 저장되기 전에 버려집니다.
 이는 `bencher mock`의 `--measure` 옵션과 다르며,
@@ -38,10 +38,10 @@ import RunMeasureExample from "../run-measure-example.mdx";
 <RunMeasureExample />
 
 [bmf]: /ko/docs/reference/bencher-metric-format/
-[benchmark]: /ko/docs/explanation/benchmarking/#benchmark
-[measure]: /ko/docs/explanation/benchmarking/#measure
-[metric]: /ko/docs/explanation/benchmarking/#metric
+[benchmark]: /ko/docs/concepts/benchmarking/#benchmark
+[measure]: /ko/docs/concepts/benchmarking/#measure
+[metric]: /ko/docs/concepts/benchmarking/#metric
 [bencher mock]: /ko/docs/reference/bencher-metric-format/#bencher-mock
 [measure option]: /ko/docs/reference/bencher-metric-format/#--measure-measure
-[json adapter]: /ko/docs/explanation/adapters/#-json
-[run measure option]: /ko/docs/explanation/bencher-run/#--measure-measure
+[json adapter]: /ko/docs/concepts/adapters/#-json
+[run measure option]: /ko/docs/concepts/bencher-run/#--measure-measure

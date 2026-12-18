@@ -1,26 +1,25 @@
-import {
-	Language,
-	explanation,
-	howTo,
-	reference,
-	tutorial,
-} from "../../i18n/ui";
+import { Language, reference } from "../../i18n/ui";
 import Collection from "../../util/collection";
 import {
+	agents,
 	apiOrganizations,
 	apiProjects,
 	apiRun,
 	apiServer,
 	apiUsers,
+	concepts,
+	getStarted,
+	guides,
 } from "./labels";
 
 /** A docs section: one tab in the row under the bar, and the sidebar it opens. */
 export type SectionId =
-	| "tutorial"
-	| "how-to"
-	| "explanation"
+	| "start"
+	| "guides"
+	| "concepts"
 	| "reference"
-	| "api";
+	| "api"
+	| "agents";
 
 export interface Section {
 	id: SectionId;
@@ -33,19 +32,19 @@ export interface Section {
 /** The sections in the tab row's order. */
 export const SECTIONS: readonly Section[] = [
 	{
-		id: "tutorial",
-		label: tutorial,
-		collections: [Collection.docs_tutorial],
+		id: "start",
+		label: getStarted,
+		collections: [Collection.docs_start],
 	},
 	{
-		id: "how-to",
-		label: howTo,
-		collections: [Collection.docs_how_to],
+		id: "guides",
+		label: guides,
+		collections: [Collection.docs_guides],
 	},
 	{
-		id: "explanation",
-		label: explanation,
-		collections: [Collection.docs_explanation],
+		id: "concepts",
+		label: concepts,
+		collections: [Collection.docs_concepts],
 	},
 	{
 		id: "reference",
@@ -62,6 +61,11 @@ export const SECTIONS: readonly Section[] = [
 			Collection.api_users,
 			Collection.api_server,
 		],
+	},
+	{
+		id: "agents",
+		label: agents,
+		collections: [Collection.docs_agents],
 	},
 ];
 

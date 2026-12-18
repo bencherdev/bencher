@@ -31,10 +31,10 @@ Beide Replikations-`scheme`s haben die folgenden zusätzlichen Optionen:
 |            Name            | Beispiel  | Standardwert | Erforderlich |                                        Beschreibung                                         |
 | :------------------------: | :-------: | :----------: | :----------: | :-----------------------------------------------------------------------------------------: |
 |          replica           | \{ ... \} |     ---      |      Ja      |                               Gibt ein Replikationsobjekt an.                               |
-|       replica.scheme       |   "s3"    |     ---      |      Ja      | Gibt das Replikationsschema an. Für alle anderen `replica`-Schlüssel siehe die obige Liste. |
-|     snapshot.interval      |   "1h"    |     ---      |     Nein     | Wie oft neue Schnappschüsse erstellt werden. Verkürzt die Wiederherstellungszeit. |
-|     snapshot.retention     |  "24h"    |     24h      |     Nein     | Wie lange Schnappschuss- und WAL-Dateien aufbewahrt werden, bevor sie ersetzt werden. |
-|    validation.interval     |   "6h"    |     ---      |     Nein     | Wie oft Replikdaten wiederhergestellt und gegen die lokale Kopie validiert werden. Standardmäßig deaktiviert. |
-|    checkpoint.interval     |   "1m"    |      1m      |     Nein     | Wie oft ein nicht-blockierender PASSIVE-Checkpoint ausgeführt wird. Wird übersprungen, wenn Leser/Schreiber aktiv sind. |
+|       replica.scheme       |  `"s3"`   |     ---      |      Ja      | Gibt das Replikationsschema an. Für alle anderen `replica`-Schlüssel siehe die obige Liste. |
+|     snapshot.interval      |  `"1h"`   |     ---      |     Nein     | Wie oft neue Schnappschüsse erstellt werden. Verkürzt die Wiederherstellungszeit. |
+|     snapshot.retention     | `"24h"`   |     24h      |     Nein     | Wie lange Schnappschuss- und WAL-Dateien aufbewahrt werden, bevor sie ersetzt werden. |
+|    validation.interval     |  `"6h"`   |     ---      |     Nein     | Wie oft Replikdaten wiederhergestellt und gegen die lokale Kopie validiert werden. Standardmäßig deaktiviert. |
+|    checkpoint.interval     |  `"1m"`   |      1m      |     Nein     | Wie oft ein nicht-blockierender PASSIVE-Checkpoint ausgeführt wird. Wird übersprungen, wenn Leser/Schreiber aktiv sind. |
 | checkpoint.min_page_count  |   1000    |     1000     |     Nein     | Mindestanzahl WAL-Seiten (~4KB pro Seite) vor einem PASSIVE-Checkpoint. Wird übersprungen, wenn Leser/Schreiber aktiv sind. |
 | checkpoint.truncate_page_n |     0     |      0       |     Nein     | Seitenschwellenwert für einen blockierenden TRUNCATE-Checkpoint. **0 deaktiviert.** Werte ungleich Null können `database is locked`-Fehler unter Last verursachen. |

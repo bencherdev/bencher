@@ -21,14 +21,14 @@ import RunMeasureExample from "../run-measure-example.mdx";
 с [опцией `--measure`][measure option]
 для генерации фиктивных данных BMF с несколькими Измерениями.
 Мы будем использовать ее как заполнитель для вашего собственного инструмента запуска бенчмарков.
-Используя <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>
+Используя <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
 и [адаптер `json`][json adapter],
 мы можем отслеживать наши бенчмарки с несколькими Измерениями с помощью следующей команды:
 
 <RunCmdMultiExample />
 
 Если ваша оболочка бенчмаркинга сообщает больше Измерений, чем вы хотите отслеживать,
-используйте [опцию `--measure`][run measure option] команды <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>,
+используйте [опцию `--measure`][run measure option] команды <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>,
 чтобы сохранить только перечисленные Измерения.
 Все остальные Измерения отбрасываются до сохранения.
 Это отличается от опции `--measure` команды `bencher mock`,
@@ -38,10 +38,10 @@ import RunMeasureExample from "../run-measure-example.mdx";
 <RunMeasureExample />
 
 [bmf]: /ru/docs/reference/bencher-metric-format/
-[benchmark]: /ru/docs/explanation/benchmarking/#benchmark
-[measure]: /ru/docs/explanation/benchmarking/#measure
-[metric]: /ru/docs/explanation/benchmarking/#metric
+[benchmark]: /ru/docs/concepts/benchmarking/#benchmark
+[measure]: /ru/docs/concepts/benchmarking/#measure
+[metric]: /ru/docs/concepts/benchmarking/#metric
 [bencher mock]: /ru/docs/reference/bencher-metric-format/#bencher-mock
 [measure option]: /ru/docs/reference/bencher-metric-format/#--measure-measure
-[json adapter]: /ru/docs/explanation/adapters/#-json
-[run measure option]: /ru/docs/explanation/bencher-run/#--measure-measure
+[json adapter]: /ru/docs/concepts/adapters/#-json
+[run measure option]: /ru/docs/concepts/bencher-run/#--measure-measure

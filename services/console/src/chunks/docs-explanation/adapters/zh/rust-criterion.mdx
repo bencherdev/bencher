@@ -34,7 +34,7 @@ Criterion 的文本输出也会被读取：
 对于文本输出，请首先为 `typical` 指标设置阈值，使用 `--threshold-metric typical`。
 速率只有 `typical` 及其边界，因此对于 `bytes-throughput` 和 `throughput` 度量，请为 `typical` 设置阈值。
 
-[Rust Divan](/zh/docs/explanation/adapters/#-rust-divan) 适配器会先于 Criterion 的文本输出被尝试，
+[Rust Divan](/zh/docs/concepts/adapters/#-rust-divan) 适配器会先于 Criterion 的文本输出被尝试，
 因此请每次 `bencher run` 只运行一个基准测试工具。
 
 <details>

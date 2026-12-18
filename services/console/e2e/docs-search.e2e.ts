@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, signedOut, test } from "./fixtures";
 
-const CONCEPT = "/docs/explanation/thresholds/";
+const CONCEPT = "/docs/concepts/thresholds/";
 const LEARN = "/learn/benchmarking/rust/criterion/";
 const PHONE = { width: 390, height: 844 };
 
@@ -22,7 +22,7 @@ test("the search endpoint answers with the best sections as Markdown", async ({
 	const body = await answer.text();
 	expect(body.startsWith("# Search: thresholds\n")).toBe(true);
 	// Root-relative on a self-hosted server, which knows no address of its own.
-	expect(body).toContain("\n- URL: /docs/explanation/thresholds/\n");
+	expect(body).toContain("\n- URL: /docs/concepts/thresholds/\n");
 	expect(body).toMatch(/- Score: 1\.00\n/);
 	expect(body).not.toContain("/de/docs/");
 
@@ -60,7 +60,7 @@ test("search opens from the bar and from /, and a result opens its section", asy
 	await expect(first).toContainText("Multiple Thresholds");
 	await page.keyboard.press("Enter");
 	await expect(page).toHaveURL(
-		/\/docs\/explanation\/thresholds\/#multiple-thresholds$/,
+		/\/docs\/concepts\/thresholds\/#multiple-thresholds$/,
 	);
 });
 
@@ -112,10 +112,10 @@ const ranked = async (
 // over the docs page a query names.
 test("a query finds the docs page it names first", async ({ request }) => {
 	expect((await ranked(request, "threshold"))[0]).toBe(
-		"/docs/explanation/thresholds/",
+		"/docs/concepts/thresholds/",
 	);
 	const run = await ranked(request, "bencher run");
-	expect(run[0]).toBe("/docs/explanation/bencher-run/");
+	expect(run[0]).toBe("/docs/concepts/bencher-run/");
 	const changelog = run.findIndex((path) => path.includes("/changelog/"));
 	const learn = run.findIndex((path) => path.startsWith("/learn/"));
 	for (const later of [changelog, learn]) {
@@ -131,7 +131,7 @@ test("a query finds the docs page it names first", async ({ request }) => {
 test("a German bench finds the Rust bench adapter", async ({ request }) => {
 	for (const query of ["bench", "cargo bench"]) {
 		const hits = await ranked(request, query, "de");
-		expect(hits[0], query).toBe("/de/docs/explanation/adapters/#-rust-bench");
+		expect(hits[0], query).toBe("/de/docs/concepts/adapters/#-rust-bench");
 	}
 	const named = await ranked(request, "bencher", "de");
 	expect(named.length).toBeGreaterThan(0);
@@ -141,10 +141,10 @@ test("a German bench finds the Rust bench adapter", async ({ request }) => {
 // Kills type-ahead that stops at a partial word the index also holds whole.
 test("a partly typed last word still finds the page", async ({ request }) => {
 	expect((await ranked(request, "github act"))[0]).toBe(
-		"/docs/how-to/github-actions/",
+		"/docs/guides/github-actions/",
 	);
 	expect(await ranked(request, "bencher r")).toContain(
-		"/docs/explanation/bencher-run/",
+		"/docs/concepts/bencher-run/",
 	);
 });
 

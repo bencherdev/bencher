@@ -1,0 +1,92 @@
+import BaseBranchCode from "../base-branch-code.mdx";
+
+## 기본 브랜치
+
+[통계적 지속 벤치마킹][statistical continuous benchmarking]의 초석은 기본 브랜치에 대한 역사적 기준선을 보유하는 것입니다.
+이 역사적 기준선은 풀 리퀘스트에서 성능 저하를 감지하는 데 사용될 수 있습니다.
+
+<BaseBranchCode />
+
+1. Buildkite 파이프라인 파일을 생성합니다.
+   (예: `.buildkite/pipeline.yml`)
+2. Buildkite 커맨드 스텝을 생성합니다.
+   전체 개요는 [Buildkite 커맨드 스텝 문서][buildkite command step]를 참조하십시오.
+   (예: `label: "Track base branch benchmarks with Bencher"`)
+3. 빌드가 `main` 브랜치에 있는 경우(`if`)에 스텝을 실행합니다.
+   전체 개요는 [Buildkite 조건문 문서][buildkite conditionals]를 참조하십시오.
+   (예: `if: build.branch == "main"`)
+4. [편리한 스크립트][install bencher cli]를 사용하여 Bencher CLI를 설치하고 `PATH`에 추가합니다.
+   Buildkite는 파이프라인을 업로드할 때 환경 변수를 보간하므로, 스텝 실행 시 셸이 읽어야 하는 각 변수는 `$$`로 이스케이프합니다.
+   전체 개요는 [Buildkite 환경 변수 문서][buildkite variables]를 참조하십시오.
+   (예: `export PATH="$$HOME/.cargo/bin:$$PATH"`)
+5. `BENCHER_API_KEY` [Buildkite 시크릿][buildkite secrets]을 읽습니다.
+   (예: `buildkite-agent secret get BENCHER_API_KEY`)
+6. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용하여 `main` 브랜치 벤치마크를 실행합니다.
+   전체 개요는 [`bencher run` CLI 서브커맨드][bencher run]를 참조하십시오.
+   (예: `bencher run`)
+7. `--project` 옵션을 프로젝트 슬러그에 설정합니다.
+   자세한 내용은 [`--project` 문서][project option]를 참조하십시오.
+   (예: `--project project-abc4567-wxyz123456789`)
+8. `--key` 옵션을 `BENCHER_API_KEY` 시크릿으로 설정합니다.
+   자세한 내용은 [`--key` 문서][key option]를 참조하십시오.
+   (예: `--key "$$BENCHER_API_KEY"`)
+9. `--branch` 옵션을 브랜치 이름으로 설정합니다.
+   전체 개요는 [`--branch` 문서][branch option]를 참조하십시오.
+   (예: `--branch main`)
+10. `--testbed` 옵션을 테스트베드 이름에 설정합니다.
+    이는 스텝이 실행되는 에이전트와 일치해야 합니다.
+    자세한 내용은 [`--testbed` 문서][testbed option]를 참조하십시오.
+    (예: `--testbed buildkite-agent`)
+11. `main` 브랜치, `buildkite-agent` 테스트베드, `latency` 측정 및 `value` 메트릭을 위한 임계값 설정:
+    1. `--threshold-measure` 옵션을 <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>에 의해 생성된 내장 `latency` 측정으로 설정합니다.
+    자세한 내용은 [`--threshold-measure` 문서][threshold measure option]를 참조하십시오.
+    (예: `--threshold-measure latency`)
+    2. `--threshold-metric` 옵션을 <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>에 의해 생성되는 `value` 메트릭으로 설정합니다.
+    자체 벤치마크 하네스를 사용하는 경우, [해당 어댑터][adapters]가 먼저 임계값을 설정하도록 권장하는 메트릭을 사용하세요.
+    자세한 내용은 [`--threshold-metric` 문서][threshold metric option]를 참조하십시오.
+    (예: `--threshold-metric value`)
+    3. `--threshold-test` 옵션을 스튜던트 t-테스트 (`t_test`)로 설정합니다.
+    전체 개요는 [`--threshold-test` 문서][threshold test option]를 참조하십시오.
+    (예: `--threshold-test t_test`)
+    4. `--threshold-max-sample-size` 옵션을 최대 샘플 크기 `64`로 설정합니다.
+    자세한 내용은 [`--threshold-max-sample-size` 문서][threshold max sample size]를 참조하십시오.
+    (예: `--threshold-max-sample-size 64`)
+    5. `--threshold-upper-boundary` 옵션을 상한 `0.99`로 설정합니다.
+    자세한 내용은 [`--threshold-upper-boundary` 문서][threshold upper boundary]를 참조하십시오.
+    (예: `--threshold-upper-boundary 0.99`)
+    6. `--thresholds-reset` 플래그를 설정하여 지정된 임계값만 활성화되도록 합니다.
+    전체 개요는 [`--thresholds-reset` 문서][thresholds reset]를 참조하십시오.
+    (예: `--thresholds-reset`)
+12. 경고가 생성될 경우 명령이 실패하도록 `--error-on-alert` 플래그를 설정합니다.
+    전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하십시오.
+    (예: `--error-on-alert`)
+13. [Bencher Metric Format JSON (`json`)][bmf]이 <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>에 의해 생성된 것으로 `--adapter` 옵션을 설정합니다.
+    전체 개요는 [벤치마크 하네스 어댑터][adapter json]를 참조하십시오.
+    (예: `--adapter json`)
+14. 벤치마크 명령 인수를 지정합니다.
+    전체 개요는 [벤치마크 명령][command argument]를 참조하십시오.
+    (예: `bencher mock`)
+
+[buildkite command step]: https://buildkite.com/docs/pipelines/configure/step-types/command-step
+[buildkite conditionals]: https://buildkite.com/docs/pipelines/configure/conditionals
+[buildkite variables]: https://buildkite.com/docs/pipelines/configure/environment-variables
+[buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
+
+[statistical continuous benchmarking]: /ko/docs/guides/track-benchmarks/#통계적-지속적-벤치마킹
+[install bencher cli]: /ko/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[key option]: /ko/docs/concepts/bencher-run/#--key-key
+[branch option]: /ko/docs/concepts/branches/#--branch-branch
+[testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /ko/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ko/docs/concepts/adapters/
+[threshold test option]: /ko/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /ko/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ko/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /ko/docs/reference/bencher-metric-format/
+[adapter json]: /ko/docs/concepts/adapters/#-json
+[command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

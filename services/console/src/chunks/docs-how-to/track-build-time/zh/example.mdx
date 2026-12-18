@@ -4,7 +4,7 @@ import ExecExample from "../exec-example.mdx";
 import ExecJsonExample from "../exec-json-example.mdx";
 
 如果您有一个位于 `./my_build_script.sh` 的脚本来构建您的二进制文件，
-那么您可以使用<code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code>
+那么您可以使用<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code>
 和[`json` 适配器][json adapter]来跟踪此二进制文件的构建时间。
 `--build-time` 标志需要一个[基准命令][bencher run]。
 
@@ -17,7 +17,7 @@ import ExecJsonExample from "../exec-json-example.mdx";
 
 请注意，[基准][benchmark]名称为 `/bin/sh -c ./my_build_script.sh`。
 这是因为我们的命令只是一个单参数，
-所以<code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code>
+所以<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code>
 默认为 shell 形式执行。
 或者，如果您想强制使用 exec 形式，
 可以提供多个参数或使用 `--exec` 标志。
@@ -43,9 +43,9 @@ Build Time 度量对象包含 `value` [指标][metric]，
 构建时间将始终四舍五入到最接近的两位小数。
 也就是说，它*永远不会*是像 `42.666666` 这样的长小数。
 
-[json adapter]: /zh/docs/explanation/adapters/#-json
-[bencher run]: /zh/docs/explanation/bencher-run/#benchmark-command
+[json adapter]: /zh/docs/concepts/adapters/#-json
+[bencher run]: /zh/docs/concepts/bencher-run/#benchmark-command
 
-[benchmark]: /zh/docs/explanation/benchmarking/#benchmark
-[measure]: /zh/docs/explanation/benchmarking/#measure
-[metric]: /zh/docs/explanation/benchmarking/#metric
+[benchmark]: /zh/docs/concepts/benchmarking/#benchmark
+[measure]: /zh/docs/concepts/benchmarking/#measure
+[metric]: /zh/docs/concepts/benchmarking/#metric

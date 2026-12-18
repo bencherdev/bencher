@@ -1,0 +1,22 @@
+Dependendo do seu caso de uso, você pode configurar o [Benchmarking Contínuo][continuous benchmarking] no CircleCI para:
+
+- [Ramificação Base][base branch]
+- [Pull Requests][pull requests]
+
+Certifique-se de criar uma [chave de API de projeto][project api key] e configurá-la como uma variável de ambiente de projeto chamada `BENCHER_API_KEY` antes de continuar!
+Navegue até `Your Project -> Project Settings -> Environment Variables -> Add Variable`.
+Nomeie a variável como `BENCHER_API_KEY` e defina o valor para a sua chave de API de projeto.
+Veja a [documentação de variáveis de ambiente do CircleCI][circleci environment variables] para uma visão geral completa.
+
+Para compartilhar a chave de API entre projetos, adicione `BENCHER_API_KEY` a um [contexto do CircleCI][circleci contexts] em vez disso.
+Depois, defina `context` com o nome desse contexto em cada job do seu workflow.
+(ex: `context: bencher`)
+
+[circleci environment variables]: https://circleci.com/docs/guides/security/set-environment-variable/
+[circleci contexts]: https://circleci.com/docs/guides/security/contexts/
+
+[continuous benchmarking]: /pt/docs/concepts/continuous-benchmarking/
+[project api key]: /pt/docs/guides/claim/#project-api-key
+
+[base branch]: #ramificação-base
+[pull requests]: #pull-requests

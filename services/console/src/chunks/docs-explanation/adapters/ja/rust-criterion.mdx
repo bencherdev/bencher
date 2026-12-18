@@ -34,7 +34,7 @@ JSON メッセージの場合はまず `median` メトリックにしきい値�
 テキスト出力の場合はまず `typical` メトリックにしきい値を設定してください（`--threshold-metric typical`）。
 レートには `typical` とその境界しかないため、`bytes-throughput` と `throughput` のメジャーでは `typical` にしきい値を設定してください。
 
-[Rust Divan](/ja/docs/explanation/adapters/#-rust-divan) アダプターは Criterion のテキスト出力よりも先に試されるため、
+[Rust Divan](/ja/docs/concepts/adapters/#-rust-divan) アダプターは Criterion のテキスト出力よりも先に試されるため、
 一回の `bencher run` で実行するベンチマークハーネスは一つだけにしてください。
 
 <details>

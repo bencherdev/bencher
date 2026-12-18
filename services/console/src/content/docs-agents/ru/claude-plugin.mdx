@@ -1,0 +1,56 @@
+---
+title: "Плагин Claude"
+description: "Установите плагин Bencher для Claude Code, чтобы добавить вашему агенту MCP-сервер Bencher и навык Bencher"
+heading: "Плагин Bencher для Claude Code"
+published: "2026-12-18T20:00:00Z"
+modified: "2026-12-18T20:00:00Z"
+sortOrder: 2
+---
+
+import PluginSlash from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
+import PluginShell from "../../../chunks/docs-how-to/claude-plugin/plugin-shell.mdx";
+
+Плагин Bencher для [Claude Code](https://docs.anthropic.com/en/docs/claude-code) содержит:
+
+- MCP-сервер Bencher по адресу `https://mcp.bencher.dev/mcp`.
+  Смотрите [Bencher MCP](/ru/docs/agents/mcp-server/), чтобы узнать о его инструментах и входе.
+- Навык `bencher`, который помогает Claude Code работать с CLI `bencher`.
+
+## Установка
+
+В Claude Code выполните:
+
+<PluginSlash />
+
+Или в вашей оболочке выполните:
+
+<PluginShell />
+
+MCP-сервер Bencher выполняет вход с помощью вашей учётной записи Bencher.
+Когда инструменту нужно, чтобы вы вошли, выполните `/mcp` в Claude Code и следуйте шагам в браузере.
+Плагин подключается к Bencher Cloud.
+Для Bencher Self-Hosted добавьте собственный сервер по его URL, как показано в [Bencher MCP](/ru/docs/agents/mcp-server/).
+
+## Навыки
+
+| Навык | Охватывает |
+| :--- | :--- |
+| `bencher` | Запуск бенчмарков локально и на bare metal, обнаружение регрессий в CI, пороги и точки изменения, Bencher Self-Hosted, Bencher MCP и опции CLI `bencher` |
+
+Claude Code использует навык всякий раз, когда задача требует бенчмаркинга.
+
+## Claude и ChatGPT
+
+Bencher есть в [каталоге коннекторов Claude](https://claude.ai/directory/bencher) для claude.ai, Claude Desktop, Claude Mobile и Claude Code.
+Bencher также есть в [каталоге плагинов OpenAI](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e) для ChatGPT и Codex.
+Добавьте Bencher и войдите с помощью своей учётной записи Bencher, когда ваш агент попросит.
+Оба подключаются только к Bencher Cloud.
+
+<br/>
+<br/>
+
+> 🐰 Поздравляем! Вы научились использовать плагин Bencher для Claude Code! 🎉
+
+<br/>
+
+<h2><a href="/ru/docs/agents/mcp-server/">Продолжайте: Bencher MCP ➡</a></h2>

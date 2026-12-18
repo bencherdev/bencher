@@ -24,7 +24,7 @@ import { currentLink, type NavGroup, sidebarOf, tabHref } from "./sidebar";
 import { tocOf } from "./toc";
 import { VERSION_KEY } from "../memory";
 import { READER_KEY } from "../reader";
-import { paint, TABS_KEY } from "./paint";
+import { centerSection, paint, TABS_KEY } from "./paint";
 import sheet from "./docs.css?url";
 
 interface Props {
@@ -82,7 +82,8 @@ const html = await Astro.slots.render("default");
 const toc = layout === "page" ? tocOf(html) : [];
 const headingParts = heading?.split("`") ?? [];
 // A guide's Copy prompt names its task: the guide's own heading.
-const task = section === "how-to" ? heading?.replaceAll("`", "") : undefined;
+const task = section === "guides" ? heading?.replaceAll("`", "") : undefined;
+const centerer = await inlineScript(centerSection, "document");
 // Runs after the page's markup and before its first paint: each tab group at
 // the reader's choice, and a signed in reader's project in the samples.
 const painter = await inlineScript(
@@ -235,6 +236,7 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 				</dialog>
 			)
 		}
+		<script is:inline set:html={centerer} />
 		<script is:inline set:html={painter} />
 		<script>
 			import "./docs";

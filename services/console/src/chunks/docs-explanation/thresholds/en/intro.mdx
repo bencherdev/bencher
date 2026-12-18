@@ -18,9 +18,9 @@ Each Boundary is used to calculate a Boundary Limit.
 Then each new Metric that the Threshold checks is compared against each Boundary Limit,
 using the history of that Metric for the same [Variant][variant].
 An Alert is generated when a new Metric is below a Lower Boundary Limit or above an Upper Boundary Limit.
-Each day, Bencher also emails every member of the Organization an [alert digest](/docs/explanation/alert-digest/) of the new Alerts.
+Each day, Bencher also emails every member of the Organization an [alert digest](/docs/concepts/alert-digest/) of the new Alerts.
 A Threshold can also hold a changepoint model, which checks a whole Line after the fact,
-with [changepoint detection](/docs/explanation/changepoints/).
+with [changepoint detection](/docs/concepts/changepoints/).
 
 For a Project at BMF version 1, a t-test, z-score, or Log Normal Boundary covers a whole family of checks:
 every check that its Model makes on one side of a Report, on each Line, in each iteration.
@@ -29,7 +29,7 @@ A Percentage, IQR, Delta IQR, or Static Boundary is a size, not a chance, and it
 The significance of a changepoint model covers each Line on its own, and no family changes it.
 
 When [Continuous Benchmarking], that is benchmarking in CI you will want to create Thresholds.
-Using the <code><a href="/docs/explanation/bencher-run/">bencher run</a></code> CLI subcommand,
+Using the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand,
 you already specify a Branch with [the `--branch` option][branch option]
 and a Testbed with [the `--testbed` option][testbed option].
 So the other dimensions you need to specify are a Measure, with the `--threshold-measure` option,
@@ -69,16 +69,16 @@ which names `bencher project update --bmf-version 1` to move the Project to vers
 
 </details>
 
-[branch]: /docs/explanation/benchmarking/#branch
-[testbed]: /docs/explanation/benchmarking/#testbed
-[measure]: /docs/explanation/benchmarking/#measure
-[metric]: /docs/explanation/benchmarking/#metric
-[variant]: /docs/explanation/benchmarking/#parameters
-[continuous benchmarking]: /docs/explanation/continuous-benchmarking/
-[branch option]: /docs/explanation/branches/#--branch-branch
-[testbed option]: /docs/explanation/testbeds/#--testbed-testbed
-[start point]: /docs/explanation/benchmarking/#start-point
-[start point clone thresholds flag]: /docs/explanation/branches/#--start-point-clone-thresholds
+[branch]: /docs/concepts/benchmarking/#branch
+[testbed]: /docs/concepts/benchmarking/#testbed
+[measure]: /docs/concepts/benchmarking/#measure
+[metric]: /docs/concepts/benchmarking/#metric
+[variant]: /docs/concepts/benchmarking/#parameters
+[continuous benchmarking]: /docs/concepts/continuous-benchmarking/
+[branch option]: /docs/concepts/branches/#--branch-branch
+[testbed option]: /docs/concepts/testbeds/#--testbed-testbed
+[start point]: /docs/concepts/benchmarking/#start-point
+[start point clone thresholds flag]: /docs/concepts/branches/#--start-point-clone-thresholds
 [bmf versions]: /docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

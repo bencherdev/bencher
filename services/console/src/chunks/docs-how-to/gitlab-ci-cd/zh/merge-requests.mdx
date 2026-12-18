@@ -20,9 +20,10 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
    请参阅 [GitLab CI/CD `image` 文档][gitlab ci cd image]
    了解完整概览。
    (例如：`image: debian:bullseye`)
-5. 使用[便捷脚本][install bencher cli]安装 Bencher CLI。
+5. 安装镜像中未包含的 `curl`。
+   然后使用[便捷脚本][install bencher cli]安装 Bencher CLI，并将其添加到 `PATH` 中。
    (例如：`before_script: ...`)
-6. 使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令
+6. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令
    运行您的合并请求分支的基准测试。
    请参阅[`bencher run` CLI 子命令][bencher run]了解完整概览。
    (例如：`bencher run`)
@@ -54,7 +55,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
     (例如：`--start-point-idempotency-key "$CI_PIPELINE_ID"`)
 11. 设置 `--testbed` 选项为测试平台名称。
    可能应该与在 `image` 中选择的机器匹配。
-   请参阅[`--tested` 文档][testbed option]了解更多细节。
+   请参阅[`--testbed` 文档][testbed option]了解更多细节。
    (例如：`--testbed debian:bullseye`)
 12. 设置 `--error-on-alert` 标志以便在生成警报时使命令失败。
    请参阅[`--error-on-alert` 文档][alert err]了解完整概览。
@@ -72,19 +73,19 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /zh/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /zh/docs/explanation/bencher-run/
-[project option]: /zh/docs/explanation/bencher-run/#--project-project
-[key option]: /zh/docs/explanation/bencher-run/#--key-key
-[branch option]: /zh/docs/explanation/branches/#--branch-branch
-[start point]: /zh/docs/explanation/branches/#--start-point-branch
-[start point hash]: /zh/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /zh/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /zh/docs/explanation/branches/#--start-point-reset
-[start point idempotency key]: /zh/docs/explanation/branches/#--start-point-idempotency-key-key
-[testbed option]: /zh/docs/explanation/testbeds/#--testbed-testbed
-[alert err]: /zh/docs/explanation/thresholds/#--error-on-alert
+[install bencher cli]: /zh/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /zh/docs/concepts/bencher-run/
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[key option]: /zh/docs/concepts/bencher-run/#--key-key
+[branch option]: /zh/docs/concepts/branches/#--branch-branch
+[start point]: /zh/docs/concepts/branches/#--start-point-branch
+[start point hash]: /zh/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /zh/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /zh/docs/concepts/branches/#--start-point-reset
+[start point idempotency key]: /zh/docs/concepts/branches/#--start-point-idempotency-key-key
+[testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/explanation/adapters/#-json
-[github actions option]: /zh/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /zh/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /zh/docs/concepts/adapters/#-json
+[github actions option]: /zh/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

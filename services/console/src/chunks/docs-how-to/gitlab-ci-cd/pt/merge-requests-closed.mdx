@@ -18,7 +18,8 @@ Se o estado for `closed`, este trabalho irá arquivar a ramificação do MR usan
    Consulte a [documentação de `image` do GitLab CI/CD][gitlab ci cd image]
    para uma visão geral completa.
    (ex: `image: debian:bullseye`)
-5. Instale o Bencher CLI usando [o script de conveniência][install bencher cli].
+5. Instale o `curl` e o `jq`, que não estão na imagem.
+   Depois instale o Bencher CLI usando [o script de conveniência][install bencher cli] e adicione-o ao `PATH`.
    (ex: `before_script: curl ...`)
 6. Verifique o estado do MR usando a API do GitLab.
    (ex: `before_script: MR_STATE=$(...)`)
@@ -39,7 +40,7 @@ Se o estado for `closed`, este trabalho irá arquivar a ramificação do MR usan
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /pt/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /pt/docs/explanation/bencher-run/
-[project option]: /pt/docs/explanation/bencher-run/#--project-project
-[key option]: /pt/docs/explanation/bencher-run/#--key-key
+[install bencher cli]: /pt/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /pt/docs/concepts/bencher-run/
+[project option]: /pt/docs/concepts/bencher-run/#--project-project
+[key option]: /pt/docs/concepts/bencher-run/#--key-key

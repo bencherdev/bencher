@@ -18,6 +18,7 @@ interface Props {
 	collection?: undefined | Collection;
 	slug?: undefined | string;
 	author?: Author;
+	canonical?: undefined | string;
 }
 
 const {
@@ -31,6 +32,7 @@ const {
 	collection,
 	slug,
 	author,
+	canonical,
 } = Astro.props;
 ---
 
@@ -46,6 +48,7 @@ const {
   collection={collection}
   slug={slug}
   author={author}
+  canonical={canonical}
 >
   <SelfHostedRedirect client:only="solid-js" isBencherCloud={IS_BENCHER_CLOUD} path="/docs/api" />
   <slot />

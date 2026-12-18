@@ -2,9 +2,31 @@
 
 本节基于 [Dropshot  logging 配置](https://github.com/oxidecomputer/dropshot/tree/v0.9.0#logging)。
 
-|     名称      |       例子        |      默认值       |          必选项          |                                                                                                                                                   说明                                                                                                                                                   |
-| :-----------: | :---------------: | :---------------: | :----------------------: | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: |
-|     name      |   "Bencher API"   |   "Bencher API"   |            是            |                                                                                                                                          指定日志记录器的名称。                                                                                                                                          |
-|   log.level   |      "info"       |      "info"       |            是            |                                                           指定应包含在日志中的日志消息的严重程度。有效值包括 "trace", "debug", "info", "warn", "error", 和 "critical"，它们表示日志严重程度的增序。日志将包含指定级别及更严重级别的日志消息。                                                            |
-|   log.path    |        ---        |        ---        | 仅在 log.mode = "file"时 |                                                                                                                 如果 log.mode 为 "file"，此属性决定日志文件的路径。参见 log.if_exists。                                                                                                                  |
-| log.if_exists |        ---        |        ---        | 仅在 log.mode = "file"时 |                                       如果 log.mode 为 "file"，此属性指定当目标日志文件已存在时应怎么办。有效值包括 "append"（将内容添加到现有文件中），"truncate"（将现有文件截断，然后将其视为刚刚创建的文件使用），以及 "fail"（导致服务器立即退出，并报错）。                                        |
+`log` 对象只能包含以下两个对象之一：
+- `stderr_terminal`：将日志写入标准错误（默认）
+- `file`：将日志写入文件
+
+| 名称 | 例子 | 默认值 | 必选项 | 说明 |
+| :---: | :---: | :---: | :---: | :---: |
+| name | `"Bencher API"` | `"Bencher API"` | 是 | 指定日志记录器的名称。 |
+| log.stderr_terminal.level | `"info"` | `"info"` | 仅在使用 log.stderr_terminal 时 | 指定应包含在日志中的日志消息的严重程度。有效值包括 `"trace"`、`"debug"`、`"info"`、`"warn"`、`"error"` 和 `"critical"`，严重程度依次递增。日志将包含指定级别及更严重级别的日志消息。 |
+| log.file.level | `"info"` | --- | 仅在使用 log.file 时 | 与 log.stderr_terminal.level 相同，但用于日志文件。 |
+| log.file.path | `"/var/log/bencher.log"` | --- | 仅在使用 log.file 时 | 指定日志文件的路径。另请参见 log.file.if_exists。 |
+| log.file.if_exists | `"append"` | --- | 仅在使用 log.file 时 | 指定当日志文件已存在时应怎么办。有效值包括 `"append"`（将内容添加到现有文件中）、`"truncate"`（将现有文件截断，然后将其视为刚刚创建的文件使用）和 `"fail"`（服务器立即报错退出）。 |
+
+例如，以下 `logging` 部分将日志写入文件：
+
+```json
+{
+  "logging": {
+    "name": "Bencher API",
+    "log": {
+      "file": {
+        "level": "info",
+        "path": "/var/log/bencher.log",
+        "if_exists": "append"
+      }
+    }
+  }
+}
+```

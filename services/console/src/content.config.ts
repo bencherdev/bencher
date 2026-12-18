@@ -70,10 +70,11 @@ export const collections = {
 	// legal
 	legal: legal,
 	// docs
-	docs_tutorial: docs("tutorial"),
-	docs_how_to: docs("how-to"),
-	docs_explanation: docs("explanation"),
+	docs_start: docs("start"),
+	docs_guides: docs("guides"),
+	docs_concepts: docs("concepts"),
 	docs_reference: docs("reference"),
+	docs_agents: docs("agents"),
 	// api
 	api_run: api("run"),
 	api_organizations: api("organizations"),
@@ -89,6 +90,7 @@ export const collections = {
 	track_in_ci_rust: track_in_ci(Lang.Rust),
 	case_study: i18n_collection("case-study"),
 	engineering: i18n_collection("engineering"),
+	learn_talks: i18n_collection("learn-talks"),
 	// onboard
 	onboard: i18n_collection("onboard"),
 };

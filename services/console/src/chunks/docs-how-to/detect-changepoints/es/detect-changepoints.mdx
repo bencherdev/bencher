@@ -13,13 +13,13 @@ así que asegúrese de que su Proyecto está en la [versión 1 de BMF][bmf versi
 
 Añada un modelo de changepoint a los Umbrales de su Rama base, donde llega cada merge.
 Dele su propio grupo de opciones de Umbral en el mismo
-<code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code> que sigue su Rama base.
+<code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code> que sigue su Rama base.
 En este ejemplo, la Rama base es `main`,
 y la Métrica `value` de la Medida `latency` tiene a la vez un Modelo de prueba t y un modelo de changepoint:
 
 <RunCode />
 
-1. Use el subcomando de la CLI <code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code>
+1. Use el subcomando de la CLI <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code>
    para ejecutar sus benchmarks en su Rama base.
    Vea [el subcomando de la CLI `bencher run`][bencher run] para una visión completa.
 2. Establezca la opción `--project` al slug del Proyecto.
@@ -126,15 +126,15 @@ un changepoint es `silenced` cuando se reemplaza el Head de su Rama,
 y `withdrawn` cuando su salto se mueve o desaparece a medida que llegan puntos nuevos.
 Ninguno de los dos se puede cambiar a mano.
 
-[changepoint detection]: /es/docs/explanation/changepoints/
+[changepoint detection]: /es/docs/concepts/changepoints/
 [bmf versions]: /es/docs/reference/bencher-metric-format/#bmf-versions
-[bencher run]: /es/docs/explanation/bencher-run/
-[project option]: /es/docs/explanation/bencher-run/#--project-project
-[branch option]: /es/docs/explanation/branches/#--branch-branch
-[testbed option]: /es/docs/explanation/testbeds/#--testbed-testbed
-[thresholds reset]: /es/docs/explanation/thresholds/#--thresholds-reset
-[error on alert]: /es/docs/explanation/thresholds/#--error-on-alert
-[adapters]: /es/docs/explanation/adapters/
-[command argument]: /es/docs/explanation/bencher-run/#benchmark-command
-[changepoint test]: /es/docs/explanation/thresholds/#changepoint
-[alert digest]: /es/docs/explanation/alert-digest/
+[bencher run]: /es/docs/concepts/bencher-run/
+[project option]: /es/docs/concepts/bencher-run/#--project-project
+[branch option]: /es/docs/concepts/branches/#--branch-branch
+[testbed option]: /es/docs/concepts/testbeds/#--testbed-testbed
+[thresholds reset]: /es/docs/concepts/thresholds/#--thresholds-reset
+[error on alert]: /es/docs/concepts/thresholds/#--error-on-alert
+[adapters]: /es/docs/concepts/adapters/
+[command argument]: /es/docs/concepts/bencher-run/#benchmark-command
+[changepoint test]: /es/docs/concepts/thresholds/#changepoint
+[alert digest]: /es/docs/concepts/alert-digest/

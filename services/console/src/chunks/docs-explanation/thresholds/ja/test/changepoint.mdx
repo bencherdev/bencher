@@ -10,7 +10,7 @@ Changepointテストは Bencher Plus の機能です。
 
 しきい値は、Changepointテストを、モデルの隣の専用スロットであるチェンジポイントモデルに持ちます。
 そのため、1つのしきい値がt検定のモデルとチェンジポイントモデルの両方を持てます。
-<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code>では、
+<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code>では、
 `--threshold-test changepoint`を持つしきい値オプションのグループがチェンジポイントモデルを設定します。
 `--threshold-metric`でメトリックを指定する必要があるため、[BMFバージョン1][bmf versions]が必要です。
 
@@ -54,7 +54,7 @@ Changepointテストは Bencher Plus の機能です。
 ステップ前のラインのポイントの平均が`100`の場合、
 平均が`105`を超えて上がるステップは、有意でもあればチェンジポイントになり得ます。
 
-[changepoint detection]: /ja/docs/explanation/changepoints/
+[changepoint detection]: /ja/docs/concepts/changepoints/
 [bmf versions]: /ja/docs/reference/bencher-metric-format/#bmf-versions
 
 [max sample size]: #--threshold-max-sample-size-sample_size

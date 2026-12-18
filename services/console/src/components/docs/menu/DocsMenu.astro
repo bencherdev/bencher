@@ -18,13 +18,12 @@ interface Props {
 }
 
 // Docs
-const docsTutorialCollection = await getLangCollection(
-	Collection.docs_tutorial,
+const docsStartCollection = await getLangCollection(Collection.docs_start);
+const docsGuidesCollection = await getLangCollection(Collection.docs_guides);
+const docsConceptsCollection = await getLangCollection(
+	Collection.docs_concepts,
 );
-const docsHowToCollection = await getLangCollection(Collection.docs_how_to);
-const docsExplanationCollection = await getLangCollection(
-	Collection.docs_explanation,
-);
+const docsAgentsCollection = await getLangCollection(Collection.docs_agents);
 const docsReferenceCollection = await getLangCollection(
 	Collection.docs_reference,
 );
@@ -95,13 +94,15 @@ const displayStyle = (menu: DocsMenuId, tab: DocsTab) => {
 			case DocsMenuId.Docs:
 				return (
 					1 +
-					docsTutorialCollection[lang]?.length +
+					docsStartCollection[lang]?.length +
 					1 +
-					docsHowToCollection[lang]?.length +
+					docsGuidesCollection[lang]?.length +
 					1 +
-					docsExplanationCollection[lang]?.length +
+					docsConceptsCollection[lang]?.length +
 					1 +
-					docsReferenceCollection[lang]?.length
+					docsReferenceCollection[lang]?.length +
+					1 +
+					docsAgentsCollection[lang]?.length
 				);
 			case DocsMenuId.Api:
 				return (

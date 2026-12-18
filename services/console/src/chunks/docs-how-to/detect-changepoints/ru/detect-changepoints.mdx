@@ -13,13 +13,13 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 
 Добавьте модель точек изменения к Порогам вашей базовой Ветки, куда попадает каждый merge.
 Дайте ей свою группу опций Порога в том же
-<code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>, который отслеживает вашу базовую Ветку.
+<code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>, который отслеживает вашу базовую Ветку.
 В этом примере базовая Ветка называется `main`,
 и у Метрики `value` Измерения `latency` есть и Модель t-теста, и модель точек изменения:
 
 <RunCode />
 
-1. Используйте подкоманду CLI <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>,
+1. Используйте подкоманду CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>,
    чтобы запустить бенчмарки на базовой Ветке.
    См. [подкоманду CLI `bencher run`][bencher run] для полного обзора.
 2. Установите опцию `--project` в slug Проекта.
@@ -126,15 +126,15 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 и `withdrawn`, когда её скачок смещается или исчезает с приходом новых точек.
 Ни один из них нельзя изменить вручную.
 
-[changepoint detection]: /ru/docs/explanation/changepoints/
+[changepoint detection]: /ru/docs/concepts/changepoints/
 [bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
-[bencher run]: /ru/docs/explanation/bencher-run/
-[project option]: /ru/docs/explanation/bencher-run/#--project-project
-[branch option]: /ru/docs/explanation/branches/#--branch-branch
-[testbed option]: /ru/docs/explanation/testbeds/#--testbed-testbed
-[thresholds reset]: /ru/docs/explanation/thresholds/#--thresholds-reset
-[error on alert]: /ru/docs/explanation/thresholds/#--error-on-alert
-[adapters]: /ru/docs/explanation/adapters/
-[command argument]: /ru/docs/explanation/bencher-run/#benchmark-command
-[changepoint test]: /ru/docs/explanation/thresholds/#changepoint
-[alert digest]: /ru/docs/explanation/alert-digest/
+[bencher run]: /ru/docs/concepts/bencher-run/
+[project option]: /ru/docs/concepts/bencher-run/#--project-project
+[branch option]: /ru/docs/concepts/branches/#--branch-branch
+[testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
+[thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
+[error on alert]: /ru/docs/concepts/thresholds/#--error-on-alert
+[adapters]: /ru/docs/concepts/adapters/
+[command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
+[changepoint test]: /ru/docs/concepts/thresholds/#changepoint
+[alert digest]: /ru/docs/concepts/alert-digest/

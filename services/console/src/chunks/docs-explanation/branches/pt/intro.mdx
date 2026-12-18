@@ -1,5 +1,5 @@
 Um Branch é a referência `git` (ou seja, nome do branch ou tag).
-Ao usar o subcomando CLI <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>,
+Ao usar o subcomando CLI <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>,
 selecione um Branch com a opção `--branch` ou a variável de ambiente `BENCHER_BRANCH`.
 O hash `git` atual também pode ser especificado com a opção `--hash`.
 Se um Branch não for especificado, então o nome do branch `git` atual é usado, se estiver disponível.
@@ -10,13 +10,13 @@ Ao usar [Benchmarking Contínuo][continuous benchmarking], que é o benchmarking
 você frequentemente irá querer criar ou fazer rebase de um `branch` em cima de um Branch já existente.
 Isso é chamado de [Ponto de Início][start point] de um Branch.
 Um Ponto de Início é outro Branch em uma versão específica (e hash `git`, se disponível).
-Ao usar o subcomando CLI <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>,
+Ao usar o subcomando CLI <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>,
 selecione um Ponto de Início com a opção `--start-point`.
 Além disso, use a opção `--start-point-hash` para especificar um hash `git` específico para o Ponto de Início.
 A quantidade de dados que é copiada do Ponto de Início é controlada com a opção `--start-point-max-versions`.
 Da mesma forma, [Limites][thresholds] podem ser copiados do Ponto de Início com a flag `--start-point-clone-thresholds`.
 Para evitar desvio, use a flag `--start-point-reset` para sempre resetar o Branch ao Ponto de Início.
 
-[continuous benchmarking]: /pt/docs/explanation/continuous-benchmarking/
-[start point]: /pt/docs/explanation/benchmarking/#start-point
-[thresholds]: /pt/docs/explanation/thresholds/
+[continuous benchmarking]: /pt/docs/concepts/continuous-benchmarking/
+[start point]: /pt/docs/concepts/benchmarking/#start-point
+[thresholds]: /pt/docs/concepts/thresholds/

@@ -1,0 +1,94 @@
+import BaseBranchCode from "../base-branch-code.mdx";
+
+## Ramificação Base
+
+Um alicerce do [Benchmarking Estatístico Contínuo][statistical continuous benchmarking]
+é ter uma linha de base histórica para sua ramificação base.
+Essa linha de base histórica pode então ser usada para detectar regressões de desempenho nos Pull Requests.
+
+<BaseBranchCode />
+
+1. Crie um arquivo de configuração do CircleCI.
+   (ex: `.circleci/config.yml`)
+2. Crie um job do CircleCI.
+   (ex: `jobs: benchmark_base_branch`)
+3. Defina a `image` Docker na qual o job será executado.
+   Veja a [referência de configuração do CircleCI][circleci config] para uma visão geral completa.
+   (ex: `docker: - image: cimg/base:stable`)
+4. Faça o checkout do código-fonte da sua ramificação base.
+   (ex: `checkout`)
+5. Instale o Bencher CLI usando [o script de conveniência][install bencher cli],
+   e adicione-o ao `PATH` dos steps seguintes com [`BASH_ENV`][circleci bash env].
+   (ex: `name: Install the Bencher CLI`)
+6. Use o subcomando CLI <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>
+   para executar seus benchmarks da ramificação `main`.
+   Veja [o subcomando CLI `bencher run`][bencher run] para uma visão geral completa.
+   (ex: `bencher run`)
+7. Defina a opção `--project` para o slug do Projeto.
+   Veja [a documentação de `--project`][project option] para mais detalhes.
+   (ex: `--project project-abc4567-wxyz123456789`)
+8. Defina a opção `--key` para a variável de ambiente `BENCHER_API_KEY`.
+   Veja [a documentação de `--key`][key option] para mais detalhes.
+   (ex: `--key "$BENCHER_API_KEY"`)
+9. Defina a opção `--branch` para o nome da Ramificação.
+   Veja [a documentação de `--branch`][branch option] para uma visão geral completa.
+   (ex: `--branch main`)
+10. Defina a opção `--testbed` para o nome do Testbed.
+    Isso provavelmente deve coincidir com a máquina selecionada em `image`.
+    Veja [a documentação de `--testbed`][testbed option] para mais detalhes.
+    (ex: `--testbed cimg/base:stable`)
+11. Defina o Limiar para a Ramificação `main`, Testbed `cimg/base:stable`, Medida `latency` e Métrica `value`:
+    1. Defina a opção `--threshold-measure` para a Medida `latency` incorporada que é gerada por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+    Veja a [documentação de `--threshold-measure`][threshold measure option] para mais detalhes.
+    (ex: `--threshold-measure latency`)
+    2. Defina a opção `--threshold-metric` para a Métrica `value` que é gerada por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+    Com seu próprio harness de benchmark, use a Métrica na qual [o adaptador dele][adapters] recomenda definir um Limiar primeiro.
+    Veja a [documentação de `--threshold-metric`][threshold metric option] para mais detalhes.
+    (ex: `--threshold-metric value`)
+    3. Defina a opção `--threshold-test` para um teste t de Student (`t_test`).
+    Veja a [documentação de `--threshold-test`][threshold test option] para uma visão geral completa.
+    (ex: `--threshold-test t_test`)
+    4. Defina a opção `--threshold-max-sample-size` para o tamanho máximo da amostra de `64`.
+    Veja a [documentação de `--threshold-max-sample-size`][threshold max sample size] para mais detalhes.
+    (ex: `--threshold-max-sample-size 64`)
+    5. Defina a opção `--threshold-upper-boundary` para o Limite Superior de `0.99`.
+    Veja a [documentação de `--threshold-upper-boundary`][threshold upper boundary] para mais detalhes.
+    (ex: `--threshold-upper-boundary 0.99`)
+    6. Defina a flag `--thresholds-reset` para que apenas o Limiar especificado esteja ativo.
+    Veja a [documentação de `--thresholds-reset`][thresholds reset] para uma visão geral completa.
+    (ex: `--thresholds-reset`)
+12. Defina a flag `--error-on-alert` para falhar o comando se um Alerta for gerado.
+   Veja a [documentação de `--error-on-alert`][alert err] para uma visão geral completa.
+   (ex: `--error-on-alert`)
+13. Defina a opção `--adapter` para [Bencher Metric Format JSON (`json`)][bmf] que é gerado por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+   Veja [adapters de benchmark harness][adapter json] para uma visão geral completa.
+   (ex: `--adapter json`)
+14. Especifique os argumentos do comando de benchmark.
+    Veja [comando de benchmark][command argument] para uma visão geral completa.
+    (ex: `bencher mock`)
+15. Adicione o job a um workflow do CircleCI e execute-o apenas na ramificação `main` com um filtro baseado em expressão.
+    Veja a [documentação de workflows do CircleCI][circleci workflows] para uma visão geral completa.
+    (ex: `filters: pipeline.git.branch == "main"`)
+
+[circleci config]: https://circleci.com/docs/reference/configuration-reference/
+[circleci bash env]: https://circleci.com/docs/guides/security/set-environment-variable/
+[circleci workflows]: https://circleci.com/docs/guides/orchestrate/workflows/
+
+[statistical continuous benchmarking]: /pt/docs/guides/track-benchmarks/#benchmarking-contínuo-estatístico
+[install bencher cli]: /pt/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /pt/docs/concepts/bencher-run/
+[project option]: /pt/docs/concepts/bencher-run/#--project-project
+[key option]: /pt/docs/concepts/bencher-run/#--key-key
+[branch option]: /pt/docs/concepts/branches/#--branch-branch
+[testbed option]: /pt/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /pt/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /pt/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /pt/docs/concepts/adapters/
+[threshold test option]: /pt/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /pt/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /pt/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /pt/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /pt/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /pt/docs/reference/bencher-metric-format/
+[adapter json]: /pt/docs/concepts/adapters/#-json
+[command argument]: /pt/docs/concepts/bencher-run/#benchmark-command

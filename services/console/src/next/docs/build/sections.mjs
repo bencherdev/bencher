@@ -26,7 +26,6 @@ const BLOCKS = new Set([
 	"ol",
 	"table",
 	"blockquote",
-	"aside",
 	"details",
 	"hr",
 	"h1",
@@ -101,11 +100,16 @@ const inline = (nodes) =>
 		})
 		.join("");
 
+/** Whether a node is a callout, which reads as a quote. @param {HastNode} node */
+const note = (node) => node.properties?.role === "note";
+
 /** Whether a node, or one inside it, is a block, which inline content cannot hold. @param {HastNode} node @returns {boolean} */
 const block = (node) =>
 	node.type === "element" &&
 	!skipped(node) &&
-	(BLOCKS.has(node.tagName ?? "") || (node.children ?? []).some(block));
+	(note(node) ||
+		BLOCKS.has(node.tagName ?? "") ||
+		(node.children ?? []).some(block));
 
 /** The Markdown of a run of block content; a run of inline content is one paragraph. @param {HastNode[]} nodes @param {string} [indent] @returns {string[]} */
 const blocks = (nodes, indent = "") => {
@@ -127,7 +131,7 @@ const blocks = (nodes, indent = "") => {
 		if (heading) {
 			return [`${"#".repeat(Number(heading[1]))} ${inline(children).trim()}`];
 		}
-		switch (tag) {
+		switch (note(node) ? "blockquote" : tag) {
 			case "p":
 				return [inline(children).trim()].filter(Boolean);
 			case "pre": {
@@ -155,7 +159,6 @@ const blocks = (nodes, indent = "") => {
 						})
 						.join("\n"),
 				];
-			case "aside":
 			case "blockquote":
 				return [
 					blocks(children)

@@ -16,7 +16,8 @@ GitLab API를 사용하여 MR 상태를 조회하는 별도의 작업을 생성�
 4. 작업이 실행될 `image`를 설정합니다.
    전체 개요는 [GitLab CI/CD `image` 문서][gitlab ci cd image]를 참조하세요.
    (예: `image: debian:bullseye`)
-5. [편리한 스크립트를 사용하여 Bencher CLI를 설치합니다][install bencher cli].
+5. 이미지에 포함되어 있지 않은 `curl`과 `jq`를 설치합니다.
+   그런 다음 [편리한 스크립트][install bencher cli]를 사용하여 Bencher CLI를 설치하고 `PATH`에 추가합니다.
    (예: `before_script: curl ...`)
 6. GitLab API를 사용하여 MR 상태를 확인합니다.
    (예: `before_script: MR_STATE=$(...)`)
@@ -35,7 +36,7 @@ GitLab API를 사용하여 MR 상태를 조회하는 별도의 작업을 생성�
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /ko/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /ko/docs/explanation/bencher-run/
-[project option]: /ko/docs/explanation/bencher-run/#--project-project
-[key option]: /ko/docs/explanation/bencher-run/#--key-key
+[install bencher cli]: /ko/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[key option]: /ko/docs/concepts/bencher-run/#--key-key

@@ -18,7 +18,9 @@ If the state is `closed`, this job will archive the MR branch using the `bencher
    See the [GitLab CI/CD `image` documentation][gitlab ci cd image]
    for a full overview.
    (ex: `image: debian:bullseye`)
-5. Install the Bencher CLI using [the convenience script][install bencher cli].
+5. Install `curl` and `jq`, which are not in the image.
+   Then install the Bencher CLI using [the convenience script][install bencher cli],
+   and add it to the `PATH`.
    (ex: `before_script: curl ...`)
 6. Check the MR state using the GitLab API.
    (ex: `before_script: MR_STATE=$(...)`)
@@ -39,7 +41,7 @@ If the state is `closed`, this job will archive the MR branch using the `bencher
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /docs/explanation/bencher-run/
-[project option]: /docs/explanation/bencher-run/#--project-project
-[key option]: /docs/explanation/bencher-run/#--key-key
+[install bencher cli]: /docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /docs/concepts/bencher-run/
+[project option]: /docs/concepts/bencher-run/#--project-project
+[key option]: /docs/concepts/bencher-run/#--key-key

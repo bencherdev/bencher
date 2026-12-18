@@ -1,82 +1,35 @@
 ---
-import {
-	architecture,
-	schema,
-	explanation,
-	howTo,
-	reference,
-	tutorial,
-} from "../../../i18n/ui.ts";
-import { getLangCollection, langPath } from "../../../i18n/utils.ts";
-import Collection, {
-	collectionPath,
-	fmtPageId,
-} from "../../../util/collection.ts";
+import type { Language } from "../../../i18n/ui.ts";
+import { langPath } from "../../../i18n/utils.ts";
+import { SECTIONS } from "../../../next/docs/sections.ts";
+import { sidebarOf } from "../../../next/docs/sidebar.ts";
 
 interface Props {
 	lang: string;
 }
 
-// Docs
-const docsTutorialCollection = await getLangCollection(
-	Collection.docs_tutorial,
+const lang = Astro.props.lang as Language;
+const sections = await Promise.all(
+	SECTIONS.filter((section) => section.id !== "api").map(async (section) => ({
+		label: section.label(lang),
+		links: (await sidebarOf(section.id, lang)).flatMap((group) => group.links),
+	})),
 );
-const docsHowToCollection = await getLangCollection(Collection.docs_how_to);
-const docsExplanationCollection = await getLangCollection(
-	Collection.docs_explanation,
-);
-const docsReferenceCollection = await getLangCollection(
-	Collection.docs_reference,
-);
-
-const { lang } = Astro.props;
 ---
 
-{[
-  {
-    label: tutorial(lang),
-    collection: Collection.docs_tutorial,
-    content: docsTutorialCollection[lang],
-  },
-  {
-    label: howTo(lang),
-    collection: Collection.docs_how_to,
-    content: docsHowToCollection[lang],
-  },
-  {
-    label: explanation(lang),
-    collection: Collection.docs_explanation,
-    content: docsExplanationCollection[lang],
-  },
-  {
-    label: reference(lang),
-    collection: Collection.docs_reference,
-    content: docsReferenceCollection[lang],
-    prefix: (
-      <li>
-        <a href={`/${langPath(lang)}docs/api/`}>REST API</a>
-      </li>
-    ),
-    suffix: (
-      <li>
-        <a href={`/${langPath(lang)}docs/reference/architecture/`}>{architecture(lang)}</a>
-      </li>
-      <li>
-        <a href={`/${langPath(lang)}docs/reference/schema/`}>{schema(lang)}</a>
-      </li>
-    )
-  }
-].map(({ label, collection, content, prefix, suffix }) => (
+{sections.map(({ label, links }) => (
   <p class="menu-label">{label}</p>
   <ul class="menu-list">
-    {prefix}
-    {
-      content?.map((page) => (
-        <li>
-          <a href={`/${langPath(lang)}docs/${collectionPath(collection)}/${fmtPageId(page.id)}/`}>{page.data.title}</a>
-        </li>
-      ))
-    }
-    {suffix}
+    {links.map((link) => (
+      <li>
+        <a href={link.href}>{link.label}</a>
+      </li>
+    ))}
   </ul>
 ))}
+<p class="menu-label">API</p>
+<ul class="menu-list">
+  <li>
+    <a href={`/${langPath(lang)}docs/api/`}>REST API</a>
+  </li>
+</ul>

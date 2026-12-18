@@ -6,11 +6,11 @@ Si no se especifica, todos los mensajes serán enviados a `logging` en su lugar.
 
 |    Nombre     |          Ejemplo           | Predeterminado | Requerido |                                                            Descripción                                                             |
 | :-----------: | :------------------------: | :------------: | :-------: | :--------------------------------------------------------------------------------------------------------------------------------: |
-|   hostname    |      "mailbonobo.com"      |      ---       |    Sí     |                                                  Especifica el hostname del SMTP.                                                  |
+|   hostname    |     `"mailbonobo.com"`     |      ---       |    Sí     |                                                  Especifica el hostname del SMTP.                                                  |
 |     port      |            587             |      587       |    No     |                                                   Especifica el puerto del SMTP.                                                   |
 | insecure_host |            ---             |     false      |    No     |                              Controla si la conexión SMTP puede permitir certificados TLS no válidos.                              |
 |   starttls    |            true            |      true      |    No     |                                    Controla si la conexión SMTP utiliza el protocolo STARTTLS.                                     |
-|   username    |         "bencher"          |      ---       |    Sí     |                                          Especifica el nombre de usuario en el host SMTP.                                          |
-|    secret     | "WM3F2u9cqSNdBPLfy9sJ5kk9" |      ---       |    Sí     | Especifica el secreto para el nombre de usuario en el host SMTP. Cada vez que se registre, aparecerá ofuscado como `************`. |
-|   from_name   |         "Bencher"          |      ---       |    Sí     |                  Especifica el nombre que aparecerá en la sección de remitente de todos los correos electrónicos.                  |
-|  from_email   | "info@bencher.example.com" |      ---       |    Sí     |            Especifica el correo electrónico que aparecerá en la sección de remitente de todos los correos electrónicos.            |
+|   username    |        `"bencher"`         |      ---       |    Sí     |                                          Especifica el nombre de usuario en el host SMTP.                                          |
+|    secret     | `"WM3F2u9cqSNdBPLfy9sJ5kk9"` |      ---       |    Sí     | Especifica el secreto para el nombre de usuario en el host SMTP. Cada vez que se registre, aparecerá ofuscado como `************`. |
+|   from_name   |        `"Bencher"`         |      ---       |    Sí     |                  Especifica el nombre que aparecerá en la sección de remitente de todos los correos electrónicos.                  |
+|  from_email   | `"info@bencher.example.com"` |      ---       |    Sí     |            Especifica el correo electrónico que aparecerá en la sección de remitente de todos los correos electrónicos.            |

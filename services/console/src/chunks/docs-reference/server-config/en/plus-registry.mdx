@@ -31,9 +31,9 @@ If you previously configured a `path` that began or ended with a slash, move the
 
 |      Name      |                Example                 |         Default         | Required |                                    Description                                     |
 | :------------: | :------------------------------------: | :---------------------: | :------: | :--------------------------------------------------------------------------------: |
-|      url       | "https://registry.bencher.example.com" | "http://localhost:6610" |    No    | The externally-reachable URL of the API server for OCI registry access.            |
+|      url       | `"https://registry.bencher.example.com"` | `"http://localhost:6610"` |    No    | The externally-reachable URL of the API server for OCI registry access.            |
 |    storage     |               \{ ... \}                |           ---           |    No    | Specifies the registry storage backend. Local files if omitted.                    |
-| storage.scheme |                  "s3"                  |           ---           |   Yes    | Specifies the storage scheme. For all other `storage` keys, see the list above.    |
+| storage.scheme |                 `"s3"`                 |           ---           |   Yes    | Specifies the storage scheme. For all other `storage` keys, see the list above.    |
 | upload_timeout |                  3600                  |          3600           |    No    | Upload session timeout in seconds. Stale uploads are cleaned up when new uploads start. |
 | max_body_size  |               1073741824               |       1073741824        |    No    | Maximum body size in bytes for blob and manifest uploads. Requests exceeding this limit are rejected with 413 Payload Too Large. Defaults to 1 GiB. |
 | max_upload_memory |               536870912                |  536870912   |    No     | Memory in bytes for upload part buffers, shared by all requests. An upload that finds no free buffer waits for one. A value below one part is raised to one part. A request whose part does not fill within 5 minutes of taking its buffer fails, and its client resends it. Defaults to 512 MiB. |

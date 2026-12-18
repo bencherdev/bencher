@@ -16,8 +16,8 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 然后阈值检查的每个新指标都会与每个边界限制进行比较，
 并使用该指标在同一 [变体（Variant）][variant] 上的历史数据。
 当新的指标低于下界限制或高于上界限制时，会生成警报。
-此外，Bencher 每天会向组织的每位成员发送一封包含新警报的[警报摘要](/zh/docs/explanation/alert-digest/)。
-阈值也可以持有一个变点模型，它通过[变点检测](/zh/docs/explanation/changepoints/)在事后检查整条线。
+此外，Bencher 每天会向组织的每位成员发送一封包含新警报的[警报摘要](/zh/docs/concepts/alert-digest/)。
+阈值也可以持有一个变点模型，它通过[变点检测](/zh/docs/concepts/changepoints/)在事后检查整条线。
 
 对于 BMF 版本 1 的项目，t检验、z-score 或对数正态边界覆盖一整个检查族：
 其模型在报告的一侧、在每条线上、在每次迭代中进行的每一次检查。
@@ -26,7 +26,7 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 变点模型的显著性水平分别覆盖每条线，任何检查族都不会改变它。
 
 当 [持续基准测试]时，即在持续集成（CI）中进行基准测试时，你会想创建阈值。
-使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令，
+使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令，
 你已经用 [`--branch` option][branch option] 指定了一个 Branch，
 并用 [`--testbed` option][testbed option] 指定了一个 Testbed。
 所以你需要指定的其他维度是度量，用 `--threshold-measure` 选项，
@@ -63,16 +63,16 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 
 </details>
 
-[branch]: /zh/docs/explanation/benchmarking/#branch
-[testbed]: /zh/docs/explanation/benchmarking/#testbed
-[measure]: /zh/docs/explanation/benchmarking/#measure
-[metric]: /zh/docs/explanation/benchmarking/#metric
-[variant]: /zh/docs/explanation/benchmarking/#parameters
-[continuous benchmarking]: /zh/docs/explanation/continuous-benchmarking/
-[branch option]: /zh/docs/explanation/branches/#--branch-branch
-[testbed option]: /zh/docs/explanation/testbeds/#--testbed-testbed
-[start point]: /zh/docs/explanation/benchmarking/#start-point
-[start point clone thresholds flag]: /zh/docs/explanation/branches/#--start-point-clone-thresholds
+[branch]: /zh/docs/concepts/benchmarking/#branch
+[testbed]: /zh/docs/concepts/benchmarking/#testbed
+[measure]: /zh/docs/concepts/benchmarking/#measure
+[metric]: /zh/docs/concepts/benchmarking/#metric
+[variant]: /zh/docs/concepts/benchmarking/#parameters
+[continuous benchmarking]: /zh/docs/concepts/continuous-benchmarking/
+[branch option]: /zh/docs/concepts/branches/#--branch-branch
+[testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
+[start point]: /zh/docs/concepts/benchmarking/#start-point
+[start point clone thresholds flag]: /zh/docs/concepts/branches/#--start-point-clone-thresholds
 [bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

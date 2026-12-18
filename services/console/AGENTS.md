@@ -81,7 +81,8 @@ Run from the repository root. It builds the API, the CLI, and the console (Node 
 starts both on free ports against a fresh SQLite database in a temporary
 directory, seeds it (`tasks/test_console/src/task/e2e/seed.rs`), and runs
 Playwright in Chromium over `e2e/*.e2e.ts`. `--skip-console-build` serves the
-`dist` already built; arguments after `--` go to Playwright. It needs the
+build in `dist`, and builds it again when it is missing or was not built with the
+test Sentry DSN; arguments after `--` go to Playwright. It needs the
 console's dependencies (`npm ci`), `wasm-pack`, and Playwright's Chromium
 (`npx playwright install chromium`).
 

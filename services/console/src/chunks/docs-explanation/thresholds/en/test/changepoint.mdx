@@ -10,7 +10,7 @@ Changepoint Tests are a Bencher Plus feature.
 
 A Threshold holds a Changepoint Test in its own slot, the changepoint model, beside its Model.
 So one Threshold can have both a t-test Model and a changepoint model.
-In <code><a href="/docs/explanation/bencher-run/">bencher run</a></code>,
+In <code><a href="/docs/concepts/bencher-run/">bencher run</a></code>,
 a Threshold flag group with `--threshold-test changepoint` sets the changepoint model.
 It must name a Metric with `--threshold-metric`, so it needs [BMF version 1][bmf versions].
 
@@ -54,7 +54,7 @@ It is used when a greater value would indicate a performance regression.
 and the points of a Line had a mean of `100` before a step,
 then a step up to a mean above `105` could be a changepoint, if it is also significant.
 
-[changepoint detection]: /docs/explanation/changepoints/
+[changepoint detection]: /docs/concepts/changepoints/
 [bmf versions]: /docs/reference/bencher-metric-format/#bmf-versions
 
 [max sample size]: #--threshold-max-sample-size-sample_size

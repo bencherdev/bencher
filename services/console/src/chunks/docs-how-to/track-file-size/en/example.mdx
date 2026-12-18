@@ -5,7 +5,7 @@ import JsonExample from "../json-example.mdx";
 If you had a script located at `./my_build_script.sh` that built your binary
 at the path `./path/to/my_binary`,
 then you could track the size of this binary file with
-<code><a href="/docs/explanation/bencher-run/">bencher run</a></code>
+<code><a href="/docs/concepts/bencher-run/">bencher run</a></code>
 and [the `json` adapter][json adapter].
 This would work both with [a benchmark command][bencher run] and without one.
 
@@ -36,9 +36,9 @@ That is, it will _never_ have a decimal like `42.5`.
 However, BMF JSON needs to support a wide range of possible values,
 so it uses floats instead of integers.
 
-[json adapter]: /docs/explanation/adapters/#-json
-[bencher run]: /docs/explanation/bencher-run/#benchmark-command
+[json adapter]: /docs/concepts/adapters/#-json
+[bencher run]: /docs/concepts/bencher-run/#benchmark-command
 
-[benchmark]: /docs/explanation/benchmarking/#benchmark
-[measure]: /docs/explanation/benchmarking/#measure
-[metric]: /docs/explanation/benchmarking/#metric
+[benchmark]: /docs/concepts/benchmarking/#benchmark
+[measure]: /docs/concepts/benchmarking/#measure
+[metric]: /docs/concepts/benchmarking/#metric

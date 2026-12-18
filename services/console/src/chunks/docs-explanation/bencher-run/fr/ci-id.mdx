@@ -7,7 +7,7 @@ Tous les travaux d'un Projet sur une pull request partagent un seul commentaire,
 Avec un ID, le libellé de la ligne est son numéro et l'ID (ex : `2 (microbench)`).  
 Tant que le Rapport du travail n'existe pas, sa ligne n'affiche que l'ID et aucun numéro (ex : `(microbench)`), comme `Pending` tant que le travail s'exécute, et vient après les lignes numérotées.  
 Sans ID, le libellé est le numéro seul, et la ligne apparaît dès que le Rapport du travail existe.  
-Par défaut, des travaux partagent une ligne lorsqu'ils ont la même combinaison de : Branche, Banc d'essai et [Adaptateur](/fr/docs/explanation/adapters/),  
+Par défaut, des travaux partagent une ligne lorsqu'ils ont la même combinaison de : Branche, Banc d'essai et [Adaptateur](/fr/docs/concepts/adapters/),  
 ainsi que [`--build-time`](#--build-time) et [`--file-size`](#--file-size-file) s'ils sont définis.  
 Définir un ID personnalisé est utile lorsque Bencher est exécuté plusieurs fois sur le même commit pour la même combinaison de Projet, Branche, Banc d'essai et Adaptateur,  
 afin que chaque exécution ait sa propre ligne.  

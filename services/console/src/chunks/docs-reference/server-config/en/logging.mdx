@@ -2,9 +2,31 @@
 
 This section is based on the [Dropshot logging configuration](https://github.com/oxidecomputer/dropshot/tree/v0.9.0#logging).
 
-|     Name      |      Example      |      Default      |         Required          |                                                                                                                                                                                                         Description                                                                                                                                                                                                          |
-| :-----------: | :---------------: | :---------------: | :-----------------------: | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: |
-|     name      |   "Bencher API"   |   "Bencher API"   |            Yes            |                                                                                                                                                                                              Specifies the name of the logger.                                                                                                                                                                                               |
-|   log.level   |      "info"       |      "info"       |            Yes            |                                                                    Specifies what severity of log messages should be included in the log. Valid values include "trace", "debug", "info", "warn", "error", and "critical", which are increasing order of severity. Log messages at the specified level and more severe levels will be included in the log.                                                                    |
-|   log.path    |        ---        |        ---        | Only if log.mode = "file" |                                                                                                                                                              If log.mode is "file", this property determines the path to the log file. See also log.if_exists.                                                                                                                                                               |
-| log.if_exists |        ---        |        ---        | Only if log.mode = "file" |                                    If log.mode is "file", this property specifies what to do if the destination log file already exists. Valid values include "append" (which appends to the existing file), "truncate" (which truncates the existing file and then uses it as though it had just been created), and "fail" (which causes the server to exit immediately with an error).                                     |
+The `log` object holds exactly one of two objects:
+- `stderr_terminal`: Log to standard error (default)
+- `file`: Log to a file
+
+| Name | Example | Default | Required | Description |
+| :---: | :---: | :---: | :---: | :---: |
+| name | `"Bencher API"` | `"Bencher API"` | Yes | Specifies the name of the logger. |
+| log.stderr_terminal.level | `"info"` | `"info"` | Only with log.stderr_terminal | Specifies what severity of log messages should be included in the log. Valid values include `"trace"`, `"debug"`, `"info"`, `"warn"`, `"error"`, and `"critical"`, which are in increasing order of severity. Log messages at the specified level and more severe levels will be included in the log. |
+| log.file.level | `"info"` | --- | Only with log.file | The same as log.stderr_terminal.level, for the log file. |
+| log.file.path | `"/var/log/bencher.log"` | --- | Only with log.file | Specifies the path to the log file. See also log.file.if_exists. |
+| log.file.if_exists | `"append"` | --- | Only with log.file | Specifies what to do if the log file already exists. Valid values include `"append"` (which appends to the existing file), `"truncate"` (which truncates the existing file and then uses it as though it had just been created), and `"fail"` (which causes the server to exit immediately with an error). |
+
+For example, this `logging` section logs to a file:
+
+```json
+{
+  "logging": {
+    "name": "Bencher API",
+    "log": {
+      "file": {
+        "level": "info",
+        "path": "/var/log/bencher.log",
+        "if_exists": "append"
+      }
+    }
+  }
+}
+```

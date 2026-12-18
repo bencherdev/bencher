@@ -36,7 +36,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     (ej: `core.exportVariable(...)`)
 11. Instala el CLI de Bencher usando [la acción de GitHub][bencher cli github action].
    (ej: `uses: bencherdev/bencher@main`)
-12. Usa el subcomando CLI <code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code>
+12. Usa el subcomando CLI <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code>
     para llevar un seguimiento de los benchmarks de la rama de pull request del fork.
     Consulta [el subcomando CLI `bencher run`][bencher run] para una visión completa.
     (ej: `bencher run`)
@@ -72,7 +72,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     (ej: `--start-point-reset`)
 18. Establece la opción `--testbed` al nombre del Entorno de Pruebas.
     Es probable que esto coincida con la máquina seleccionada en `runs-on`.
-    Consulta [los documentos de `--tested`][testbed option] para más detalles.
+    Consulta [los documentos de `--testbed`][testbed option] para más detalles.
     (ej: `--testbed ubuntu-latest`)
 19. Establece el flag `--error-on-alert` para que el comando falle si se genera una Alerta.
    Consulta [los documentos de `--error-on-alert`][alert err] para una visión completa.
@@ -103,19 +103,19 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [github action pull_request]: https://docs.github.com/es/webhooks/webhook-events-and-payloads#pull_request
 [github token]: https://docs.github.com/es/actions/security-guides/automatic-token-authentication
 
-[bencher run]: /es/docs/explanation/bencher-run/
-[project option]: /es/docs/explanation/bencher-run/#--project-project
-[key option]: /es/docs/explanation/bencher-run/#--key-key
-[branch option]: /es/docs/explanation/branches/#--branch-branch
-[hash option]: /es/docs/explanation/branches/#--hash-hash
-[start point]: /es/docs/explanation/branches/#--start-point-branch
-[start point hash]: /es/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /es/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /es/docs/explanation/branches/#--start-point-reset
-[testbed option]: /es/docs/explanation/testbeds/#--testbed-testbed
-[alert err]: /es/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /es/docs/concepts/bencher-run/
+[project option]: /es/docs/concepts/bencher-run/#--project-project
+[key option]: /es/docs/concepts/bencher-run/#--key-key
+[branch option]: /es/docs/concepts/branches/#--branch-branch
+[hash option]: /es/docs/concepts/branches/#--hash-hash
+[start point]: /es/docs/concepts/branches/#--start-point-branch
+[start point hash]: /es/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /es/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /es/docs/concepts/branches/#--start-point-reset
+[testbed option]: /es/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /es/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /es/docs/reference/bencher-metric-format/
-[adapter json]: /es/docs/explanation/adapters/#-json
-[github actions option]: /es/docs/explanation/bencher-run/#--github-actions-github_token
-[ci number option]: /es/docs/explanation/bencher-run/#--ci-id-id
-[command argument]: /es/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /es/docs/concepts/adapters/#-json
+[github actions option]: /es/docs/concepts/bencher-run/#--github-actions-github_token
+[ci number option]: /es/docs/concepts/bencher-run/#--ci-number-number
+[command argument]: /es/docs/concepts/bencher-run/#benchmark-command

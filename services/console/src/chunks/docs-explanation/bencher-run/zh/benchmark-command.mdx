@@ -36,19 +36,19 @@ Exec 表单：
 
 <blockquote>
 <details>
-  <summary>🐰 使用 <code>-&#8288;-file</code> 选项的小贴士</summary>
-  <code>-&#8288;-file</code> 选项可用于从文件读取基准结果。
-  你可以多次指定 <code>-&#8288;-file</code> 选项以读取多个文件。
-  如果你确实多次指定了 <code>-&#8288;-file</code> 选项，
+  <summary>🐰 使用 <code>{"--file"}</code> 选项的小贴士</summary>
+  <code>{"--file"}</code> 选项可用于从文件读取基准结果。
+  你可以多次指定 <code>{"--file"}</code> 选项以读取多个文件。
+  如果你确实多次指定了 <code>{"--file"}</code> 选项，
   则每个文件都将被视为基准命令的一个单独 <code>iteration</code>。
   在显示时，这些结果会在不同的表格中展示。
 
   在 BMF 版本 0 中，如果你希望将这些结果合并为单个 <code>iteration</code>，
-  可以将 <code>-&#8288;-iter</code> 选项设置为 <code>1</code>，
-  并将 <code>-&#8288;-fold</code> 选项设置为 <code>min</code>、<code>max</code> 或 <code>median</code> 聚合函数之一。
+  可以将 <code>{"--iter"}</code> 选项设置为 <code>1</code>，
+  并将 <code>{"--fold"}</code> 选项设置为 <code>min</code>、<code>max</code> 或 <code>median</code> 聚合函数之一。
   这会将结果折叠为单个 <code>iteration</code>，
   并在单个表格中显示它们。
-  请 <b>不要</b> 将 <code>-&#8288;-fold</code> 选项设置为 <code>mean</code>。
+  请 <b>不要</b> 将 <code>{"--fold"}</code> 选项设置为 <code>mean</code>。
 </details>
 </blockquote>
 
@@ -57,7 +57,7 @@ Exec 表单：
 那么 `bencher run` 将改为从 `stdin` 读取。
 这允许你将另一个命令的输出保存到文件或通过管道传入 `bencher run`。
 
-[benchmark harness adapters]: /zh/docs/explanation/adapters/
+[benchmark harness adapters]: /zh/docs/concepts/adapters/
 
 [shell option]: #--shell-shell
 [flag option]: #--flag-flag

@@ -15,7 +15,8 @@ MRがクローズされた後にMRブランチをクリーンアップするた�
 4. ジョブが実行される`image`を設定します。
    完全な概要については、[GitLab CI/CD `image`のドキュメント][gitlab ci cd image]を参照してください。
    （例: `image: debian:bullseye`）
-5. [便利なスクリプト][install bencher cli]を使用してBencher CLIをインストールします。
+5. イメージに含まれていない`curl`と`jq`をインストールします。
+   次に、[便利なスクリプト][install bencher cli]を使用してBencher CLIをインストールし、`PATH`に追加します。
    （例: `before_script: curl ...`）
 6. GitLab APIを使用してMRのステートを確認します。
    （例: `before_script: MR_STATE=$(...)`）
@@ -34,7 +35,7 @@ MRがクローズされた後にMRブランチをクリーンアップするた�
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /ja/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /ja/docs/explanation/bencher-run/
-[project option]: /ja/docs/explanation/bencher-run/#--project-project
-[key option]: /ja/docs/explanation/bencher-run/#--key-key
+[install bencher cli]: /ja/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ja/docs/concepts/bencher-run/
+[project option]: /ja/docs/concepts/bencher-run/#--project-project
+[key option]: /ja/docs/concepts/bencher-run/#--key-key

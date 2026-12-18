@@ -1,0 +1,26 @@
+---
+export const prerender = true;
+
+import { getEntry, render } from "astro:content";
+
+import LearnLayout from "../../../layouts/docs/LearnLayout.astro";
+import Collection from "../../../util/collection";
+
+const collection = Collection.learn_talks;
+const page = await getEntry(collection, "en/talks");
+if (!page) {
+	throw new Error("The talks page is missing");
+}
+const { Content } = await render(page);
+---
+
+<LearnLayout
+  title={page.data.title}
+  description={page.data.description}
+  heading={page.data.heading}
+  published={page.data.published}
+  modified={page.data.modified}
+  collection={collection}
+>
+  <Content />
+</LearnLayout>

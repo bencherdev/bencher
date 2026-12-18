@@ -12,14 +12,14 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 ## チェンジポイントモデルを追加する
 
 すべてのマージが届くベースBranchのしきい値に、チェンジポイントモデルを追加します。
-ベースBranchを追跡する同じ<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code>の中で、
+ベースBranchを追跡する同じ<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code>の中で、
 チェンジポイントモデルに専用のしきい値オプションのグループを与えます。
 この例では、ベースBranchは`main`で、
 `latency`メジャーの`value`メトリックは、t検定のモデルとチェンジポイントモデルの両方を持ちます。
 
 <RunCode />
 
-1. <code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> CLIサブコマンドを使って、
+1. <code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使って、
    ベースBranchでベンチマークを実行します。
    全体の概要は[`bencher run` CLIサブコマンド][bencher run]を参照してください。
 2. `--project`オプションをプロジェクトのスラッグに設定します。
@@ -125,15 +125,15 @@ BranchのHeadが置き換えられると、チェンジポイントは`silenced`
 新しいポイントが届いてステップが移るか消えると、`withdrawn`になります。
 どちらも手動では変更できません。
 
-[changepoint detection]: /ja/docs/explanation/changepoints/
+[changepoint detection]: /ja/docs/concepts/changepoints/
 [bmf versions]: /ja/docs/reference/bencher-metric-format/#bmf-versions
-[bencher run]: /ja/docs/explanation/bencher-run/
-[project option]: /ja/docs/explanation/bencher-run/#--project-project
-[branch option]: /ja/docs/explanation/branches/#--branch-branch
-[testbed option]: /ja/docs/explanation/testbeds/#--testbed-testbed
-[thresholds reset]: /ja/docs/explanation/thresholds/#--thresholds-reset
-[error on alert]: /ja/docs/explanation/thresholds/#--error-on-alert
-[adapters]: /ja/docs/explanation/adapters/
-[command argument]: /ja/docs/explanation/bencher-run/#benchmark-command
-[changepoint test]: /ja/docs/explanation/thresholds/#changepoint
-[alert digest]: /ja/docs/explanation/alert-digest/
+[bencher run]: /ja/docs/concepts/bencher-run/
+[project option]: /ja/docs/concepts/bencher-run/#--project-project
+[branch option]: /ja/docs/concepts/branches/#--branch-branch
+[testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
+[thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset
+[error on alert]: /ja/docs/concepts/thresholds/#--error-on-alert
+[adapters]: /ja/docs/concepts/adapters/
+[command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
+[changepoint test]: /ja/docs/concepts/thresholds/#changepoint
+[alert digest]: /ja/docs/concepts/alert-digest/

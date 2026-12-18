@@ -168,7 +168,7 @@
 
 /*
  * On a phone, the search leaves Sign in and Sign up less room than the bar's own rules count on.
- * A scrollbar may take 15 px of these widths.
+ * Beside a 15 px scrollbar, both buttons fit from 374 px.
  */
 @media (max-width: 402px) {
 	.bar:has(.barsearch) {

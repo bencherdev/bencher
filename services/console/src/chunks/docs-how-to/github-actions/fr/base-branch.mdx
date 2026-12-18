@@ -19,8 +19,8 @@ Cette base de référence historique peut alors être utilisée pour détecter l
 4. Créez un `job` GitHub Actions.
    (ex: `jobs: benchmark_base_branch`)
 5. Définissez [les autorisations pour le `GITHUB_TOKEN`][github token permissions]
-   sur `write` pour `checks`.
-   (ex : `permissions: checks: write`)
+   sur `read` pour `contents` et sur `write` pour `checks`.
+   (ex : `permissions: contents: read checks: write`)
 6. Définissez le type de machine sur laquelle le job sera exécuté.
    Consultez la [documentation GitHub Actions `runs-on`][github actions runs-on]
    pour un aperçu complet.
@@ -29,7 +29,7 @@ Cette base de référence historique peut alors être utilisée pour détecter l
    (ex: `uses: actions/checkout@v6`)
 8. Installez le Bencher CLI en utilisant [l'Action GitHub][bencher cli github action].
    (ex: `uses: bencherdev/bencher@main`)
-9. Utilisez la sous-commande CLI <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code>
+9. Utilisez la sous-commande CLI <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code>
    pour exécuter vos benchmarks de la branche `main`.
    Consultez [la sous-commande CLI `bencher run`][bencher run] pour un aperçu complet.
    (ex: `bencher run`)
@@ -87,21 +87,21 @@ Cette base de référence historique peut alors être utilisée pour détecter l
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github token]: https://docs.github.com/fr/actions/security-guides/automatic-token-authentication
 
-[statistical continuous benchmarking]: /fr/docs/how-to/track-benchmarks/#benchmarking-continu-statistique
-[bencher run]: /fr/docs/explanation/bencher-run/
-[project option]: /fr/docs/explanation/bencher-run/#--project-project
-[key option]: /fr/docs/explanation/bencher-run/#--key-key
-[branch option]: /fr/docs/explanation/branches/#--branch-branch
-[testbed option]: /fr/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /fr/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /fr/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /fr/docs/explanation/adapters/
-[threshold test option]: /fr/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /fr/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /fr/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /fr/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /fr/docs/explanation/thresholds/#--error-on-alert
+[statistical continuous benchmarking]: /fr/docs/guides/track-benchmarks/#benchmarking-continu-statistique
+[bencher run]: /fr/docs/concepts/bencher-run/
+[project option]: /fr/docs/concepts/bencher-run/#--project-project
+[key option]: /fr/docs/concepts/bencher-run/#--key-key
+[branch option]: /fr/docs/concepts/branches/#--branch-branch
+[testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /fr/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /fr/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /fr/docs/concepts/adapters/
+[threshold test option]: /fr/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /fr/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /fr/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /fr/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /fr/docs/reference/bencher-metric-format/
-[adapter json]: /fr/docs/explanation/adapters/#-json
-[github actions option]: /fr/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /fr/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /fr/docs/concepts/adapters/#-json
+[github actions option]: /fr/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /fr/docs/concepts/bencher-run/#benchmark-command

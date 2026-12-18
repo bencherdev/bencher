@@ -3,7 +3,7 @@ import NoCmdExample from "../no-cmd-example.mdx";
 import JsonExample from "../json-example.mdx";
 
 `./my_build_script.sh`에 위치한 스크립트로 `./path/to/my_binary` 경로에서 바이너리를 빌드할 경우,
-<code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code>
+<code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>
 및 [`json` 어댑터][json adapter]를 사용하여 이 바이너리 파일의 크기를 추적할 수 있습니다.
 이는 [벤치마크 명령어][bencher run]가 있는 경우와 없는 경우 모두에 작동합니다.
 
@@ -31,9 +31,9 @@ File Size 측정 객체에는 파일 크기를 바이트 단위로 담은 `value
 즉, `42.5`와 같은 소수점 단위는 _절대_ 없습니다.
 하지만, BMF JSON은 광범위한 값 범위를 지원해야 하기 때문에, 정수 대신 부동 소수를 사용합니다.
 
-[json adapter]: /ko/docs/explanation/adapters/#-json
-[bencher run]: /ko/docs/explanation/bencher-run/#benchmark-command
+[json adapter]: /ko/docs/concepts/adapters/#-json
+[bencher run]: /ko/docs/concepts/bencher-run/#benchmark-command
 
-[benchmark]: /ko/docs/explanation/benchmarking/#benchmark
-[measure]: /ko/docs/explanation/benchmarking/#measure
-[metric]: /ko/docs/explanation/benchmarking/#metric
+[benchmark]: /ko/docs/concepts/benchmarking/#benchmark
+[measure]: /ko/docs/concepts/benchmarking/#measure
+[metric]: /ko/docs/concepts/benchmarking/#metric

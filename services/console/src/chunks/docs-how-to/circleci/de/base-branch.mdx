@@ -1,0 +1,94 @@
+import BaseBranchCode from "../base-branch-code.mdx";
+
+## Basis-Branch
+
+Ein Grundpfeiler des [Statistischen Kontinuierlichen Benchmarkings][statistical continuous benchmarking]
+ist, eine historische Basislinie für Ihren Basis-Branch zu haben.
+Diese historische Basislinie kann dann verwendet werden, um Leistungsregressionen in Pull Requests zu erkennen.
+
+<BaseBranchCode />
+
+1. Erstellen Sie eine CircleCI-Konfigurationsdatei.
+   (z.B.: `.circleci/config.yml`)
+2. Erstellen Sie einen CircleCI-Job.
+   (z.B.: `jobs: benchmark_base_branch`)
+3. Legen Sie das Docker-`image` fest, in dem der Job ausgeführt wird.
+   Siehe die [CircleCI-Konfigurationsreferenz][circleci config] für einen vollständigen Überblick.
+   (z.B.: `docker: - image: cimg/base:stable`)
+4. Checken Sie den Quellcode Ihres Basis-Branches aus.
+   (z.B.: `checkout`)
+5. Installieren Sie die Bencher CLI mit dem [Convenience-Skript][install bencher cli]
+   und fügen Sie sie mit [`BASH_ENV`][circleci bash env] dem `PATH` der folgenden Steps hinzu.
+   (z.B.: `name: Install the Bencher CLI`)
+6. Verwenden Sie den <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterbefehl,
+   um Ihre `main`-Branch-Benchmarks auszuführen.
+   Siehe [den `bencher run` CLI-Unterbefehl][bencher run] für eine vollständige Übersicht.
+   (z.B.: `bencher run`)
+7. Setzen Sie die `--project`-Option auf den Project-Slug.
+   Siehe [die `--project`-Dokumentation][project option] für weitere Details.
+   (z.B.: `--project project-abc4567-wxyz123456789`)
+8. Setzen Sie die `--key`-Option auf die `BENCHER_API_KEY` Umgebungsvariable.
+   Siehe [die `--key`-Dokumentation][key option] für weitere Details.
+   (z.B.: `--key "$BENCHER_API_KEY"`)
+9. Setzen Sie die `--branch`-Option auf den Branch-Namen.
+   Siehe [die `--branch`-Dokumentation][branch option] für einen vollständigen Überblick.
+   (z.B.: `--branch main`)
+10. Setzen Sie die `--testbed`-Option auf den Testbed-Namen.
+    Dies sollte wahrscheinlich mit der in `image` ausgewählten Maschine übereinstimmen.
+    Siehe [die `--testbed`-Dokumentation][testbed option] für weitere Details.
+    (z.B.: `--testbed cimg/base:stable`)
+11. Setzen Sie den Schwellenwert für den `main`-Branch, `cimg/base:stable` Testbed, die `latency` Measure und die `value` Metrik:
+    1. Setzen Sie die `--threshold-measure`-Option auf die eingebaute `latency` Measure, die durch den <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> erzeugt wird.
+    Siehe [die `--threshold-measure`-Dokumentation][threshold measure option] für weitere Details.
+    (z.B.: `--threshold-measure latency`)
+    2. Setzen Sie die `--threshold-metric`-Option auf die `value` Metrik, die durch den <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> erzeugt wird.
+    Verwenden Sie mit Ihrem eigenen Benchmark-Harness die Metrik, für die [sein Adapter][adapters] zuerst einen Schwellenwert empfiehlt.
+    Siehe [die `--threshold-metric`-Dokumentation][threshold metric option] für weitere Details.
+    (z.B.: `--threshold-metric value`)
+    3. Setzen Sie die `--threshold-test`-Option auf einen t-Test (`t_test`).
+    Siehe [die `--threshold-test`-Dokumentation][threshold test option] für einen vollständigen Überblick.
+    (z.B.: `--threshold-test t_test`)
+    4. Setzen Sie die `--threshold-max-sample-size`-Option auf die maximale Stichprobengröße von `64`.
+    Siehe [die `--threshold-max-sample-size`-Dokumentation][threshold max sample size] für weitere Details.
+    (z.B.: `--threshold-max-sample-size 64`)
+    5. Setzen Sie die `--threshold-upper-boundary`-Option auf die obere Grenze von `0.99`.
+    Siehe [die `--threshold-upper-boundary`-Dokumentation][threshold upper boundary] für weitere Details.
+    (z.B.: `--threshold-upper-boundary 0.99`)
+    6. Setzen Sie das `--thresholds-reset`-Flag, sodass nur der festgelegte Schwellenwert aktiv ist.
+    Siehe [die `--thresholds-reset`-Dokumentation][thresholds reset] für einen vollständigen Überblick.
+    (z.B.: `--thresholds-reset`)
+12. Setzen Sie das `--error-on-alert`-Flag, um den Befehl zu beenden, wenn ein Alert generiert wird.
+    Siehe [die `--error-on-alert`-Dokumentation][alert err] für einen vollständigen Überblick.
+    (z.B.: `--error-on-alert`)
+13. Setzen Sie die `--adapter`-Option auf [Bencher Metric Format JSON (`json`)][bmf], das durch den <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> erzeugt wird.
+    Siehe [Benchmark-Harness-Adapter][adapter json] für einen vollständigen Überblick.
+    (z.B.: `--adapter json`)
+14. Geben Sie die Argumente des Benchmark-Kommandos an.
+    Siehe [Benchmark-Kommando][command argument] für einen vollständigen Überblick.
+    (z.B.: `bencher mock`)
+15. Fügen Sie den Job einem CircleCI-Workflow hinzu und führen Sie ihn mit einem ausdrucksbasierten Filter nur auf dem `main`-Branch aus.
+    Siehe die [CircleCI-Workflow-Dokumentation][circleci workflows] für einen vollständigen Überblick.
+    (z.B.: `filters: pipeline.git.branch == "main"`)
+
+[circleci config]: https://circleci.com/docs/reference/configuration-reference/
+[circleci bash env]: https://circleci.com/docs/guides/security/set-environment-variable/
+[circleci workflows]: https://circleci.com/docs/guides/orchestrate/workflows/
+
+[statistical continuous benchmarking]: /de/docs/guides/track-benchmarks/#statistisches-kontinuierliches-benchmarking
+[install bencher cli]: /de/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /de/docs/concepts/bencher-run/
+[project option]: /de/docs/concepts/bencher-run/#--project-project
+[key option]: /de/docs/concepts/bencher-run/#--key-key
+[branch option]: /de/docs/concepts/branches/#--branch-branch
+[testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /de/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /de/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /de/docs/concepts/adapters/
+[threshold test option]: /de/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /de/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /de/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /de/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /de/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /de/docs/reference/bencher-metric-format/
+[adapter json]: /de/docs/concepts/adapters/#-json
+[command argument]: /de/docs/concepts/bencher-run/#benchmark-command

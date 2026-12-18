@@ -6,8 +6,8 @@ import { isSite, siteOf } from "./site";
 test.each([
 	["/docs/", "docs"],
 	["/docs", "docs"],
-	["/docs/explanation/thresholds/", "docs"],
-	["/de/docs/how-to/claim/", "docs"],
+	["/docs/concepts/thresholds/", "docs"],
+	["/de/docs/guides/claim/", "docs"],
 	["/zh/docs/", "docs"],
 	["/explore/", "explore"],
 	["/explore", "explore"],

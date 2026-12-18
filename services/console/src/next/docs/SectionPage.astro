@@ -1,0 +1,27 @@
+---
+import type { Language } from "../../i18n/ui";
+import DocsMap from "./DocsMap.astro";
+import DocsShell from "./DocsShell.astro";
+import { docsLabel } from "./labels";
+import { SECTIONS, type SectionId } from "./sections";
+
+interface Props {
+	lang: Language;
+	section: SectionId;
+}
+
+const { lang, section } = Astro.props;
+const label = SECTIONS.find((each) => each.id === section)?.label(lang) ?? "";
+---
+
+<DocsShell
+  title={label}
+  titleFmt={(title) => `📖 ${title}`}
+  description={`Bencher ${docsLabel(lang)}: ${label}`}
+  heading={label}
+  lang={lang}
+  section={section}
+  layout="home"
+>
+  <DocsMap lang={lang} section={section} />
+</DocsShell>

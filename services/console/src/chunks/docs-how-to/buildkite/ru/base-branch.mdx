@@ -1,0 +1,95 @@
+import BaseBranchCode from "../base-branch-code.mdx";
+
+## Основная ветка
+
+Краеугольным камнем [Статистического непрерывного бенчмаркинга][statistical continuous benchmarking]
+является наличие исторического базового уровня для вашей основной ветки.
+Этот исторический базовый уровень затем может быть использован для обнаружения ухудшений производительности в Pull Requests.
+
+<BaseBranchCode />
+
+1. Создайте файл pipeline Buildkite.
+   (например, `.buildkite/pipeline.yml`)
+2. Создайте командный шаг Buildkite.
+   Смотрите [документацию по командному шагу Buildkite][buildkite command step] для полного обзора.
+   (например, `label: "Track base branch benchmarks with Bencher"`)
+3. Запускайте шаг, `if` сборка выполняется в ветке `main`.
+   Смотрите [документацию по условиям Buildkite][buildkite conditionals] для полного обзора.
+   (например, `if: build.branch == "main"`)
+4. Установите Bencher CLI с помощью [скрипта установки][install bencher cli] и добавьте его в `PATH`.
+   Buildkite подставляет переменные окружения при загрузке pipeline,
+   поэтому экранируйте с помощью `$$` каждую переменную, которую оболочка должна прочитать при выполнении шага.
+   Смотрите [документацию по переменным окружения Buildkite][buildkite variables] для полного обзора.
+   (например, `export PATH="$$HOME/.cargo/bin:$$PATH"`)
+5. Прочитайте [секрет Buildkite][buildkite secrets] `BENCHER_API_KEY`.
+   (например, `buildkite-agent secret get BENCHER_API_KEY`)
+6. Используйте подкоманду CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>,
+   чтобы запустить бенчмарки вашей `main` ветки.
+   Ознакомьтесь с подкомандой [ `bencher run` CLI][bencher run] для полного обзора.
+   (например, `bencher run`)
+7. Установите опцию `--project` на слаг проекта.
+   Смотрите [документацию `--project`][project option] для получения подробной информации.
+   (например, `--project project-abc4567-wxyz123456789`)
+8. Установите опцию `--key` на секрет `BENCHER_API_KEY`.
+   Смотрите [документацию `--key`][key option] для получения подробной информации.
+   (например, `--key "$$BENCHER_API_KEY"`)
+9. Установите опцию `--branch` на имя ветки.
+   Смотрите [документацию `--branch`][branch option] для полного обзора.
+   (например, `--branch main`)
+10. Установите опцию `--testbed` на имя тестового стенда.
+    Это, вероятно, должно совпадать с агентом, на котором выполняется шаг.
+    Смотрите [документацию `--testbed`][testbed option] для получения подробной информации.
+    (например, `--testbed buildkite-agent`)
+11. Установите пороговое значение для `main` ветки, тестового стенда `buildkite-agent`, измерения `latency` и метрики `value`:
+    1. Установите опцию `--threshold-measure` на встроенное измерение `latency`, сгенерированное <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+    Смотрите [документацию `--threshold-measure`][threshold measure option] для получения подробной информации.
+    (например, `--threshold-measure latency`)
+    2. Установите опцию `--threshold-metric` на метрику `value`, которая создается <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+    Для собственной оболочки бенчмаркинга используйте метрику, для которой [ее адаптер][adapters] рекомендует задать порог в первую очередь.
+    Смотрите [документацию `--threshold-metric`][threshold metric option] для получения подробной информации.
+    (например, `--threshold-metric value`)
+    3. Установите опцию `--threshold-test` на критерий Стьюдента (`t_test`).
+    Смотрите [документацию `--threshold-test`][threshold test option] для полного обзора.
+    (например, `--threshold-test t_test`)
+    4. Установите опцию `--threshold-max-sample-size` на максимальный размер выборки `64`.
+    Смотрите [документацию `--threshold-max-sample-size`][threshold max sample size] для получения подробной информации.
+    (например, `--threshold-max-sample-size 64`)
+    5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.99`.
+    Смотрите [документацию `--threshold-upper-boundary`][threshold upper boundary] для получения подробной информации.
+    (например, `--threshold-upper-boundary 0.99`)
+    6. Установите флаг `--thresholds-reset`, чтобы был активен только указанный порог.
+    Смотрите [документацию `--thresholds-reset`][thresholds reset] для полного обзора.
+    (например, `--thresholds-reset`)
+12. Установите флаг `--error-on-alert`, чтобы команда завершалась с ошибкой, если создаётся предупреждение.
+   Смотрите [документацию `--error-on-alert`][alert err] для полного обзора.
+   (например, `--error-on-alert`)
+13. Установите опцию `--adapter` на [Bencher Metric Format JSON (`json`)][bmf], который генерируется <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+   Смотрите [адаптеры тестового стенда][adapter json] для полного обзора.
+   (например, `--adapter json`)
+14. Укажите аргументы команды бенчмарка.
+    Смотрите [документацию команды бенчмарк][command argument] для полного обзора.
+    (например, `bencher mock`)
+
+[buildkite command step]: https://buildkite.com/docs/pipelines/configure/step-types/command-step
+[buildkite conditionals]: https://buildkite.com/docs/pipelines/configure/conditionals
+[buildkite variables]: https://buildkite.com/docs/pipelines/configure/environment-variables
+[buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
+
+[statistical continuous benchmarking]: /ru/docs/guides/track-benchmarks/#статистическое-непрерывное-тестирование-производительности
+[install bencher cli]: /ru/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ru/docs/concepts/bencher-run/
+[project option]: /ru/docs/concepts/bencher-run/#--project-project
+[key option]: /ru/docs/concepts/bencher-run/#--key-key
+[branch option]: /ru/docs/concepts/branches/#--branch-branch
+[testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /ru/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ru/docs/concepts/adapters/
+[threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /ru/docs/reference/bencher-metric-format/
+[adapter json]: /ru/docs/concepts/adapters/#-json
+[command argument]: /ru/docs/concepts/bencher-run/#benchmark-command

@@ -1,0 +1,56 @@
+---
+title: "Claude Plugin"
+description: "Install the Bencher plugin for Claude Code to bring the Bencher MCP server and the Bencher skill to your agent"
+heading: "Bencher Plugin for Claude Code"
+published: "2026-12-18T20:00:00Z"
+modified: "2026-12-18T20:00:00Z"
+sortOrder: 2
+---
+
+import PluginSlash from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
+import PluginShell from "../../../chunks/docs-how-to/claude-plugin/plugin-shell.mdx";
+
+The Bencher plugin for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) holds:
+
+- The Bencher MCP server, at `https://mcp.bencher.dev/mcp`.
+  See [Bencher MCP](/docs/agents/mcp-server/) for its tools and how it signs in.
+- The `bencher` skill, which guides Claude Code through the `bencher` CLI.
+
+## Install
+
+In Claude Code, run:
+
+<PluginSlash />
+
+Or from your shell, run:
+
+<PluginShell />
+
+The Bencher MCP server signs in with your Bencher account.
+When a tool needs you to sign in, run `/mcp` in Claude Code and follow the steps in your browser.
+The plugin reaches Bencher Cloud.
+For Bencher Self-Hosted, add your own server by its URL, as shown in [Bencher MCP](/docs/agents/mcp-server/).
+
+## Skills
+
+| Skill | Covers |
+| :--- | :--- |
+| `bencher` | Running benchmarks locally and on bare metal, catching regressions in CI, Thresholds and changepoints, Bencher Self-Hosted, Bencher MCP, and the `bencher` CLI options |
+
+Claude Code uses the skill whenever a task calls for benchmarking.
+
+## Claude and ChatGPT
+
+Bencher is in the [Claude connectors directory](https://claude.ai/directory/bencher), for claude.ai, Claude Desktop, Claude Mobile, and Claude Code.
+Bencher is also in the [OpenAI plugin directory](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e), for ChatGPT and Codex.
+Add Bencher, and sign in with your Bencher account when your agent asks.
+Both reach Bencher Cloud only.
+
+<br/>
+<br/>
+
+> 🐰 Congrats! You have learned how to use the Bencher plugin for Claude Code! 🎉
+
+<br/>
+
+<h2><a href="/docs/agents/mcp-server/">Keep Going: Bencher MCP ➡</a></h2>

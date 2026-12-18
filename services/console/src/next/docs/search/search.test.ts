@@ -8,29 +8,29 @@ const indexOf = (sections: readonly Section[], lang = "en") =>
 
 const SECTIONS: Section[] = [
 	{
-		u: "/docs/explanation/thresholds/",
+		u: "/docs/concepts/thresholds/",
 		t: "Thresholds & Alerts",
-		s: "explanation",
+		s: "concepts",
 		m: "Thresholds are how you catch performance regressions with Bencher.",
 	},
 	{
-		u: "/docs/explanation/thresholds/#multiple-thresholds",
+		u: "/docs/concepts/thresholds/#multiple-thresholds",
 		t: "Thresholds & Alerts",
 		h: "Multiple Thresholds",
-		s: "explanation",
+		s: "concepts",
 		m: "## Multiple Thresholds\n\nIt is possible to create multiple Thresholds with the same `bencher run` invocation.",
 	},
 	{
-		u: "/docs/explanation/branches/#--start-point-clone-thresholds",
+		u: "/docs/concepts/branches/#--start-point-clone-thresholds",
 		t: "Branches",
 		h: "--start-point-clone-thresholds",
-		s: "explanation",
+		s: "concepts",
 		m: "## `--start-point-clone-thresholds`\n\nClone all Thresholds from the Start Point Branch to the new Branch.",
 	},
 	{
-		u: "/docs/how-to/github-actions/",
+		u: "/docs/guides/github-actions/",
 		t: "How to use Bencher in GitHub Actions",
-		s: "how-to",
+		s: "guides",
 		m: "Run `bencher run` in a workflow:\n\n```yaml\non: push\n```",
 	},
 	{
@@ -94,13 +94,13 @@ describe("SearchIndex", () => {
 	test("ranks the sections the query names first, and needs every word", () => {
 		const hits = index.search("thresholds");
 		expect(hits.map((hit) => hit.path).slice(0, 2)).toEqual([
-			"/docs/explanation/thresholds/",
-			"/docs/explanation/thresholds/#multiple-thresholds",
+			"/docs/concepts/thresholds/",
+			"/docs/concepts/thresholds/#multiple-thresholds",
 		]);
 		expect(hits[0]?.score).toBe(1);
 		expect(hits.every((hit) => hit.score > 0 && hit.score <= 1)).toBe(true);
 		expect(index.search("multiple thresholds").map((hit) => hit.path)).toEqual([
-			"/docs/explanation/thresholds/#multiple-thresholds",
+			"/docs/concepts/thresholds/#multiple-thresholds",
 		]);
 		expect(index.search("thresholds criterion")).toEqual([]);
 	});
@@ -125,10 +125,10 @@ describe("SearchIndex", () => {
 	test("ranks a docs page over a learn post that matches as well", () => {
 		const twins = indexOf([
 			{ u: "/learn/a/", t: "Harness", s: "learn", m: "A harness." },
-			{ u: "/docs/how-to/a/", t: "Harness", s: "how-to", m: "A harness." },
+			{ u: "/docs/guides/a/", t: "Harness", s: "guides", m: "A harness." },
 		]);
 		expect(twins.search("harness").map((hit) => hit.path)).toEqual([
-			"/docs/how-to/a/",
+			"/docs/guides/a/",
 			"/learn/a/",
 		]);
 	});
@@ -138,9 +138,9 @@ describe("SearchIndex", () => {
 	test("answers a long query at once", () => {
 		const large = indexOf(
 			Array.from({ length: 4_000 }, (_, page) => ({
-				u: `/docs/explanation/p${page}/`,
+				u: `/docs/concepts/p${page}/`,
 				t: `a${page}`,
-				s: "explanation",
+				s: "concepts",
 				m: Array.from(
 					{ length: 40 },
 					(_, word) => `a${(page * 40 + word) % 9_973}`,
@@ -164,22 +164,22 @@ describe("SearchIndex", () => {
 		const german = indexOf(
 			[
 				{
-					u: "/de/docs/explanation/adapters/#-rust-bench",
+					u: "/de/docs/concepts/adapters/#-rust-bench",
 					t: "Benchmark-Adapter",
 					h: "🦀 Rust Bench",
-					s: "explanation",
+					s: "concepts",
 					m: "## 🦀 Rust Bench\n\nDer Rust Bench Adapter liest die Ausgabe von `cargo bench`.",
 				},
 				{
-					u: "/de/docs/explanation/bencher-self-hosted/",
+					u: "/de/docs/concepts/bencher-self-hosted/",
 					t: "Bencher Selbstgehostet",
-					s: "explanation",
+					s: "concepts",
 					m: "Bencher läuft auf Ihrer eigenen Hardware, mit Cargo gebaut.",
 				},
 				{
-					u: "/de/docs/explanation/thresholds/",
+					u: "/de/docs/concepts/thresholds/",
 					t: "Schwellenwerte mit Bencher",
-					s: "explanation",
+					s: "concepts",
 					m: "Bencher erkennt Regressionen mit Schwellenwerten.",
 				},
 			],
@@ -188,7 +188,7 @@ describe("SearchIndex", () => {
 		for (const query of ["bench", "cargo bench"]) {
 			const [first, ...rest] = german.search(query);
 			expect(first?.path, query).toBe(
-				"/de/docs/explanation/adapters/#-rust-bench",
+				"/de/docs/concepts/adapters/#-rust-bench",
 			);
 			for (const hit of rest) {
 				expect(hit.score, query).toBeLessThan(first?.score ?? 0);
@@ -200,8 +200,8 @@ describe("SearchIndex", () => {
 				.map((hit) => hit.path)
 				.sort(),
 		).toEqual([
-			"/de/docs/explanation/bencher-self-hosted/",
-			"/de/docs/explanation/thresholds/",
+			"/de/docs/concepts/bencher-self-hosted/",
+			"/de/docs/concepts/thresholds/",
 		]);
 		expect(tokenize("Bencher Benchmarks", "de")).toEqual([
 			"bencher",
@@ -213,9 +213,9 @@ describe("SearchIndex", () => {
 	// costs a search's CPU many times over on every locale it loads.
 	test("loads the index the build wrote without building it", () => {
 		const sections = Array.from({ length: 4_000 }, (_, page) => ({
-			u: `/docs/explanation/p${page}/`,
+			u: `/docs/concepts/p${page}/`,
 			t: `Page ${page}`,
-			s: "explanation",
+			s: "concepts",
 			m: Array.from(
 				{ length: 60 },
 				(_, word) => `w${(page * 60 + word) % 9_973}`,
@@ -226,7 +226,7 @@ describe("SearchIndex", () => {
 		const loaded = new SearchIndex(JSON.parse(json));
 		expect(performance.now() - started).toBeLessThan(100);
 		expect(loaded.search("w42").map((hit) => hit.path)[0]).toBe(
-			"/docs/explanation/p0/",
+			"/docs/concepts/p0/",
 		);
 	});
 
@@ -236,9 +236,9 @@ describe("SearchIndex", () => {
 	test("reads the last word by its start even where the index holds it whole", () => {
 		const typed = indexOf([
 			{
-				u: "/docs/how-to/github-actions/",
+				u: "/docs/guides/github-actions/",
 				t: "How to use Bencher in GitHub Actions",
-				s: "how-to",
+				s: "guides",
 				m: "Run bencher run in a GitHub Actions workflow.",
 			},
 			{
@@ -249,27 +249,27 @@ describe("SearchIndex", () => {
 				m: "Act on GitHub pull requests.",
 			},
 			{
-				u: "/docs/explanation/bencher-run/",
+				u: "/docs/concepts/bencher-run/",
 				t: "bencher run CLI Subcommand",
-				s: "explanation",
+				s: "concepts",
 				m: "The bencher run subcommand runs your benchmarks.",
 			},
 			{
-				u: "/docs/explanation/testbeds/",
+				u: "/docs/concepts/testbeds/",
 				t: "Testbeds",
-				s: "explanation",
+				s: "concepts",
 				m: "A testbed with bencher r for short.",
 			},
 		]);
 		expect(typed.search("github act")[0]?.path).toBe(
-			"/docs/how-to/github-actions/",
+			"/docs/guides/github-actions/",
 		);
 		const r = typed.search("bencher r").map((hit) => hit.path);
-		expect(r).toContain("/docs/explanation/bencher-run/");
+		expect(r).toContain("/docs/concepts/bencher-run/");
 		// Where both match alike, the word whole outranks a term it only starts.
 		const alike = indexOf([
-			{ u: "/docs/a/", t: "A", s: "explanation", m: "Bencher runs it." },
-			{ u: "/docs/b/", t: "B", s: "explanation", m: "Bencher r it." },
+			{ u: "/docs/a/", t: "A", s: "concepts", m: "Bencher runs it." },
+			{ u: "/docs/b/", t: "B", s: "concepts", m: "Bencher r it." },
 		]);
 		expect(alike.search("bencher r").map((hit) => hit.path)).toEqual([
 			"/docs/b/",
@@ -283,8 +283,8 @@ describe("SearchIndex", () => {
 	// Kills a section chip that narrows nothing.
 	test("narrows to a section", () => {
 		expect(
-			index.search("bencher run", { section: "how-to" }).map((hit) => hit.path),
-		).toEqual(["/docs/how-to/github-actions/"]);
+			index.search("bencher run", { section: "guides" }).map((hit) => hit.path),
+		).toEqual(["/docs/guides/github-actions/"]);
 	});
 
 	// Kills a result list the limit does not hold to.
@@ -320,7 +320,7 @@ describe("hitsMarkdown", () => {
 	test("lists root-relative URLs where it has no origin", () => {
 		const hits = indexOf(SECTIONS).search("multiple thresholds");
 		expect(hitsMarkdown("multiple thresholds", hits, "")).toContain(
-			"\n- URL: /docs/explanation/thresholds/#multiple-thresholds\n",
+			"\n- URL: /docs/concepts/thresholds/#multiple-thresholds\n",
 		);
 	});
 
@@ -334,7 +334,7 @@ describe("hitsMarkdown", () => {
 				"",
 				"## Multiple Thresholds",
 				"",
-				"- URL: https://bencher.dev/docs/explanation/thresholds/#multiple-thresholds",
+				"- URL: https://bencher.dev/docs/concepts/thresholds/#multiple-thresholds",
 				"- Score: 1.00",
 				"",
 				"It is possible to create multiple Thresholds with the same `bencher run` invocation.",

@@ -31,9 +31,9 @@ Wenn Sie zuvor einen `path` konfiguriert haben, der mit einem Schrägstrich bega
 
 |      Name      |                Beispiel                | Standardwert | Erforderlich |                     Beschreibung                      |
 | :------------: | :------------------------------------: | :----------: | :----------: | :---------------------------------------------------: |
-|      url       | "https://registry.bencher.example.com" | "http://localhost:6610" |     Nein     | Die extern erreichbare URL des API-Servers für OCI-Registry-Zugriff. |
+|      url       | `"https://registry.bencher.example.com"` | `"http://localhost:6610"` |     Nein     | Die extern erreichbare URL des API-Servers für OCI-Registry-Zugriff. |
 |    storage     |               \{ ... \}                |     ---      |     Nein     | Gibt das Registry-Speicher-Backend an. Lokale Dateien wenn weggelassen. |
-| storage.scheme |                 "s3"                   |     ---      |      Ja      | Gibt das Speicher-`scheme` an. Für alle anderen `storage`-Schlüssel siehe die Liste oben. |
+| storage.scheme |                `"s3"`                  |     ---      |      Ja      | Gibt das Speicher-`scheme` an. Für alle anderen `storage`-Schlüssel siehe die Liste oben. |
 | upload_timeout |                  3600                  |     3600     |     Nein     | Upload-Sitzungs-Timeout in Sekunden. Veraltete Uploads werden bei neuen Uploads bereinigt. |
 | max_body_size  |               1073741824               |  1073741824  |     Nein     | Maximale Body-Größe in Bytes für Blob- und Manifest-Uploads. Anfragen, die dieses Limit überschreiten, werden mit 413 Payload Too Large abgelehnt. Standard: 1 GiB. |
 | max_upload_memory |               536870912                |  536870912   |    Nein     | Speicher in Bytes für die Teilpuffer von Uploads, den sich alle Anfragen teilen. Ein Upload, der keinen freien Puffer findet, wartet auf einen. Ein Wert unter einem Teil wird auf einen Teil angehoben. Eine Anfrage, deren Teil sich nicht innerhalb von 5 Minuten nach der Übernahme seines Puffers füllt, schlägt fehl, und ihr Client sendet sie erneut. Standard: 512 MiB. |

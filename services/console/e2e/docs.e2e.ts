@@ -1,16 +1,23 @@
 import type { Page } from "@playwright/test";
 import { THEME_KEY, expect, signedOut, test } from "./fixtures";
 
-// A Concepts page, today under Explanation.
-const CONCEPT = "/docs/explanation/thresholds/";
+// A Concepts page.
+const CONCEPT = "/docs/concepts/thresholds/";
 const API = "/docs/api/projects/thresholds/";
 const HOME = "/docs/";
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
-const SECTIONS = ["Tutorial", "How To", "Explanation", "Reference", "API"];
+const SECTIONS = [
+	"Get started",
+	"Guides",
+	"Concepts",
+	"Reference",
+	"API",
+	"Agents",
+];
 
 const tabs = (page: Page) => page.getByRole("navigation", { name: "Docs" });
-const sidebar = (page: Page, name = "Explanation") =>
+const sidebar = (page: Page, name = "Concepts") =>
 	page.locator(".dz-rail").and(page.getByRole("navigation", { name }));
 const toc = (page: Page) =>
 	page.locator(".dz-side").getByRole("navigation", { name: "On this page" });
@@ -60,7 +67,7 @@ test.describe("desktop", () => {
 		).toEqual([]);
 		await expect(tabs(page).getByRole("link")).toHaveText(SECTIONS);
 		await expect(
-			tabs(page).getByRole("link", { name: "Explanation" }),
+			tabs(page).getByRole("link", { name: "Concepts" }),
 		).toHaveAttribute("aria-current", "page");
 		await expect(
 			sidebar(page).getByRole("link", { name: "Thresholds & Alerts" }),
@@ -160,7 +167,7 @@ test.describe("desktop", () => {
 	// labels drawn dark on dark, now that no Bulma theme paints it.
 	test("a diagram follows the theme", async ({ page }) => {
 		for (const theme of ["dark", "light"]) {
-			await themed(page, "/docs/explanation/bare-metal/", theme);
+			await themed(page, "/docs/concepts/bare-metal/", theme);
 			const colors = await page.evaluate(() => {
 				const resolve = (token: string) => {
 					const probe = document.createElement("span");
@@ -212,8 +219,8 @@ test.describe("desktop", () => {
 		const current = page
 			.getByRole("navigation", { name: "Dokumentation" })
 			.locator('[aria-current="page"]');
-		await expect(current).toHaveText("Erklärung");
-		await expect(current).toHaveAttribute("href", /^\/de\/docs\/explanation\//);
+		await expect(current).toHaveText("Konzepte");
+		await expect(current).toHaveAttribute("href", /^\/de\/docs\/concepts\//);
 		await expect(
 			page.locator(".dz-side").getByRole("navigation", {
 				name: "Auf dieser Seite",
@@ -250,7 +257,7 @@ test.describe("phone", () => {
 		expect(await overflow(page)).toBeLessThanOrEqual(0);
 
 		await page.getByRole("button", { name: "Thresholds & Alerts" }).click();
-		const nav = page.getByRole("dialog", { name: "Explanation" });
+		const nav = page.getByRole("dialog", { name: "Concepts" });
 		await expect(nav).toBeVisible();
 		await expect(
 			nav.getByRole("link", { name: "Thresholds & Alerts" }),
@@ -266,6 +273,23 @@ test.describe("phone", () => {
 		await expect(
 			page.getByRole("heading", { name: "--thresholds-reset" }),
 		).toBeInViewport();
+	});
+
+	// Kills a tab row that opens at its start, with the reader's section off the screen.
+	test("the tab row opens at the current section", async ({ page }) => {
+		await page.goto(HOME);
+		const hrefs = await tabs(page)
+			.getByRole("link")
+			.evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+		expect(hrefs).toHaveLength(SECTIONS.length);
+		for (const href of hrefs) {
+			await page.goto(href ?? "");
+			await expect(
+				tabs(page).locator('[aria-current="page"]'),
+				href ?? "",
+				// The row clips the 1px of the tab's underline below it.
+			).toBeInViewport({ ratio: 0.95 });
+		}
 	});
 
 	// Kills a tab row or an API page wider than the phone.

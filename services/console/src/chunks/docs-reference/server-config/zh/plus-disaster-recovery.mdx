@@ -31,10 +31,10 @@ API 服务器在启动时检查是否有有效许可证，
 |            名称            |   示例    | 默认值 | 是否必需 |                          描述                           |
 | :------------------------: | :-------: | :----: | :------: | :-----------------------------------------------------: |
 |          replica           | \{ ... \} |  ---   |    是    |                     指定副本对象。                      |
-|       replica.scheme       |   "s3"    |  ---   |    是    | 指定复制方案。有关所有其他`replica`键，请参阅上述列表。 |
-|     snapshot.interval      |   "1h"    |  ---   |    否    | 创建新快照的频率。减少恢复时间。 |
-|     snapshot.retention     |  "24h"    |  24h   |    否    | 快照和WAL文件在被替换前保留的时间。 |
-|    validation.interval     |   "6h"    |  ---   |    否    | 恢复并验证副本数据与本地副本一致性的频率。默认禁用。 |
-|    checkpoint.interval     |   "1m"    |   1m   |    否    | 非阻塞PASSIVE检查点的执行频率。如果有活跃的读取器/写入器则跳过。 |
+|       replica.scheme       |  `"s3"`   |  ---   |    是    | 指定复制方案。有关所有其他`replica`键，请参阅上述列表。 |
+|     snapshot.interval      |  `"1h"`   |  ---   |    否    | 创建新快照的频率。减少恢复时间。 |
+|     snapshot.retention     | `"24h"`   |  24h   |    否    | 快照和WAL文件在被替换前保留的时间。 |
+|    validation.interval     |  `"6h"`   |  ---   |    否    | 恢复并验证副本数据与本地副本一致性的频率。默认禁用。 |
+|    checkpoint.interval     |  `"1m"`   |   1m   |    否    | 非阻塞PASSIVE检查点的执行频率。如果有活跃的读取器/写入器则跳过。 |
 | checkpoint.min_page_count  |   1000    |  1000  |    否    | PASSIVE检查点触发前的最小WAL页面数（每页约4KB）。如果有活跃的读取器/写入器则跳过。 |
 | checkpoint.truncate_page_n |     0     |   0    |    否    | 阻塞TRUNCATE检查点的页面阈值。**0为禁用。** 非零值可能在负载下导致`database is locked`。 |

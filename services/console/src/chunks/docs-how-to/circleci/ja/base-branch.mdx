@@ -1,0 +1,92 @@
+import BaseBranchCode from "../base-branch-code.mdx";
+
+## ベースブランチ
+
+[統計的継続的ベンチマーキング][statistical continuous benchmarking]の基礎は、ベースブランチの履歴ベースラインを持つことです。
+この履歴ベースラインを使用して、プルリクエストにおけるパフォーマンスの退行を検出することができます。
+
+<BaseBranchCode />
+
+1. CircleCIの設定ファイルを作成します。
+   (例: `.circleci/config.yml`)
+2. CircleCIジョブを作成します。
+   (例: `jobs: benchmark_base_branch`)
+3. ジョブを実行するDockerの`image`を設定します。
+   詳細については、[CircleCIの設定リファレンス][circleci config]をご覧ください。
+   (例: `docker: - image: cimg/base:stable`)
+4. ベースブランチのソースコードをチェックアウトします。
+   (例: `checkout`)
+5. [利便性のためのスクリプト][install bencher cli]を使用してBencher CLIをインストールし、
+   [`BASH_ENV`][circleci bash env]で後続のステップの`PATH`に追加します。
+   (例: `name: Install the Bencher CLI`)
+6. <code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLI サブコマンドを使用して`main`ブランチのベンチマークを実行します。
+   詳細については、[`bencher run` CLIサブコマンド][bencher run]をご覧ください。
+   (例: `bencher run`)
+7. プロジェクトスラッグに`--project`オプションを設定します。
+   詳細については、[`--project` ドキュメント][project option]をご覧ください。
+   (例: `--project project-abc4567-wxyz123456789`)
+8. `BENCHER_API_KEY`環境変数に`--key`オプションを設定します。
+   詳細については、[`--key` ドキュメント][key option]をご覧ください。
+   (例: `--key "$BENCHER_API_KEY"`)
+9. `--branch`オプションをブランチ名に設定します。
+   詳細については、[`--branch` ドキュメント][branch option]をご覧ください。
+   (例: `--branch main`)
+10. `--testbed`オプションをテストベッド名に設定します。
+    これは、おそらく`image`で選択したマシンと一致させる必要があります。
+    詳細については、[`--testbed` ドキュメント][testbed option]をご覧ください。
+    (例: `--testbed cimg/base:stable`)
+11. `main`ブランチ、`cimg/base:stable`テストベッド、`latency`メジャー、および`value`メトリックのためのしきい値を設定します。
+    1. 組み込みの`latency`メジャー、<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成されるものに`--threshold-measure`オプションを設定します。
+    詳細については、[`--threshold-measure` ドキュメント][threshold measure option]をご覧ください。
+    (例: `--threshold-measure latency`)
+    2. `--threshold-metric`オプションを<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成される`value`メトリックに設定します。
+    独自のベンチマークハーネスでは、[そのアダプタ][adapters]が最初にしきい値を設定するよう推奨しているメトリックを使用してください。
+    詳細については、[`--threshold-metric` ドキュメント][threshold metric option]をご覧ください。
+    (例: `--threshold-metric value`)
+    3. スチューデントのt検定(`t_test`)に`--threshold-test`オプションを設定します。
+    詳細については、[`--threshold-test` ドキュメント][threshold test option]をご覧ください。
+    (例: `--threshold-test t_test`)
+    4. 最大サンプルサイズ`64`に`--threshold-max-sample-size`オプションを設定します。
+    詳細については、[`--threshold-max-sample-size` ドキュメント][threshold max sample size]をご覧ください。
+    (例: `--threshold-max-sample-size 64`)
+    5. 上限境界`0.99`に`--threshold-upper-boundary`オプションを設定します。
+    詳細については、[`--threshold-upper-boundary` ドキュメント][threshold upper boundary]をご覧ください。
+    (例: `--threshold-upper-boundary 0.99`)
+    6. 特定されたしきい値のみがアクティブであるように`--thresholds-reset`フラグを設定します。
+    詳細については、[`--thresholds-reset` ドキュメント][thresholds reset]をご覧ください。
+    (例: `--thresholds-reset`)
+12. アラートが生成された場合にコマンドが失敗するように`--error-on-alert`フラグを設定します。
+   詳細については、[`--error-on-alert` ドキュメント][alert err]をご覧ください。
+   (例: `--error-on-alert`)
+13. <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成される[Bencher Metric Format JSON (`json`)][bmf]に`--adapter`オプションを設定します。
+   詳細については、[ベンチマークハーネスアダプタ][adapter json]をご覧ください。
+   (例: `--adapter json`)
+14. ベンチマークコマンドの引数を指定します。
+    詳細については、[ベンチマークコマンド][command argument]をご覧ください。
+    (例: `bencher mock`)
+15. ジョブをCircleCIワークフローに追加し、式ベースのフィルターで`main`ブランチでのみ実行します。
+    詳細については、[CircleCIのワークフロードキュメンテーション][circleci workflows]をご覧ください。
+    (例: `filters: pipeline.git.branch == "main"`)
+
+[circleci config]: https://circleci.com/docs/reference/configuration-reference/
+[circleci bash env]: https://circleci.com/docs/guides/security/set-environment-variable/
+[circleci workflows]: https://circleci.com/docs/guides/orchestrate/workflows/
+
+[statistical continuous benchmarking]: /ja/docs/guides/track-benchmarks/#統計的連続ベンチマーク
+[install bencher cli]: /ja/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ja/docs/concepts/bencher-run/
+[project option]: /ja/docs/concepts/bencher-run/#--project-project
+[key option]: /ja/docs/concepts/bencher-run/#--key-key
+[branch option]: /ja/docs/concepts/branches/#--branch-branch
+[testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /ja/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ja/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ja/docs/concepts/adapters/
+[threshold test option]: /ja/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ja/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /ja/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /ja/docs/reference/bencher-metric-format/
+[adapter json]: /ja/docs/concepts/adapters/#-json
+[command argument]: /ja/docs/concepts/bencher-run/#benchmark-command

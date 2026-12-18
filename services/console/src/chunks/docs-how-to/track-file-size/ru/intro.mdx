@@ -2,13 +2,13 @@ Bencher поддерживает [самые популярные средств
 Иногда, однако, вы хотите измерить размер ваших результатов, например, размер исполняемого файла.
 К счастью, Bencher также поддерживает отслеживание размера файла.
 Самый простой способ отслеживания размера файла - использовать подкоманду CLI
-<code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>
+<code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
 с опцией `--file-size`.
 Опция `--file-size` ожидает путь к файлу, размер которого будет измерен.
-Под капотом, <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>
+Под капотом, <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
 выводит результаты в формате [Bencher Metric Format (BMF) JSON][bmf].
 Поэтому рекомендуется явно использовать [адаптер `json`][json adapter].
 
-[adapters]: /ru/docs/explanation/adapters/
+[adapters]: /ru/docs/concepts/adapters/
 [bmf]: /ru/docs/reference/bencher-metric-format/
-[json adapter]: /ru/docs/explanation/adapters/#-json
+[json adapter]: /ru/docs/concepts/adapters/#-json

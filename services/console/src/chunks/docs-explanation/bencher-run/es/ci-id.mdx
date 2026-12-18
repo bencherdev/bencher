@@ -7,7 +7,7 @@ Todos los trabajos de un Proyecto en una solicitud de extracción comparten un c
 Con un ID, la etiqueta de la fila es su número y el ID (ej: `2 (microbench)`).  
 Hasta que exista el Informe del trabajo, su fila muestra solo el ID y ningún número (ej: `(microbench)`), como `Pending` mientras el trabajo se ejecuta, y va después de las filas numeradas.  
 Sin un ID, la etiqueta es solo el número, y la fila aparece una vez que existe el Informe del trabajo.  
-Por defecto, los trabajos comparten una fila cuando tienen la misma combinación de: Rama, Banco de pruebas y [Adaptador](/es/docs/explanation/adapters/),  
+Por defecto, los trabajos comparten una fila cuando tienen la misma combinación de: Rama, Banco de pruebas y [Adaptador](/es/docs/concepts/adapters/),  
 junto con [`--build-time`](#--build-time) y [`--file-size`](#--file-size-file) si están configurados.  
 Establecer un ID personalizado es útil cuando Bencher se ejecuta múltiples veces en el mismo commit para la misma combinación de Proyecto, Rama, Banco de pruebas y Adaptador,  
 para que cada ejecución tenga su propia fila.  

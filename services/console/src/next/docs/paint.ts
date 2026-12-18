@@ -17,6 +17,25 @@ export const storageOf = (win: Pick<Window, "localStorage">) => {
 };
 
 /**
+ * Brings the tab row's current section into view on a phone, before the first
+ * paint, so nothing moves. The page inlines its source, so it reads nothing
+ * outside itself.
+ */
+export const centerSection = (doc: Document): void => {
+	const current = doc.querySelector<HTMLElement>(
+		'.tabs > [aria-current="page"]',
+	);
+	const row = current?.parentElement;
+	if (current && row) {
+		const tab = current.getBoundingClientRect();
+		row.scrollLeft +=
+			tab.left -
+			row.getBoundingClientRect().left -
+			(row.clientWidth - tab.width) / 2;
+	}
+};
+
+/**
  * What a docs page shows before its first paint: each tab group at the
  * reader's choice (else the reader's operating system, else its first tab),
  * and, for a signed in reader, their main project's slug in every sample, as

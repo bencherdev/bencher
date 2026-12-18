@@ -1,0 +1,15 @@
+```text title="Prompt"
+Add continuous benchmarking with Bencher to this repository.
+1. Install the Bencher plugin, with the Bencher MCP server and skill.
+   In Claude Code, run:
+     claude plugin marketplace add bencherdev/bencher
+     claude plugin install bencher@bencher
+   If you cannot install plugins, add the Bencher MCP server at
+   https://mcp.bencher.dev/mcp and read https://bencher.dev/llms.txt.
+2. Find the benchmarks in this repository and the harness that runs them.
+   Read that harness's page from https://bencher.dev/docs/harnesses/llms.txt.
+3. Add Bencher to this repository's CI. Track the base branch with a
+   Threshold, and check every pull request against it.
+4. The CI job reads a Bencher API key from the BENCHER_API_KEY secret.
+   Tell me where to add that secret. Never ask me to paste the key here.
+```

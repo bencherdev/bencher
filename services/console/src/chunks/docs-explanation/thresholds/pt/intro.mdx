@@ -18,8 +18,8 @@ Cada Limite é usado para calcular um Limite de Fronteira.
 Então, cada nova Métrica que o Limiar verifica é comparada com cada Limite de Fronteira,
 usando o histórico dessa Métrica para a mesma [Variante][variant].
 Um alerta é gerado quando uma nova Métrica está abaixo de um Limite Inferior de Fronteira ou acima de um Limite Superior de Fronteira.
-Todos os dias, o Bencher também envia a cada membro da Organização um [resumo de alertas](/pt/docs/explanation/alert-digest/) com os Alertas novos.
-Um Limiar também pode ter um modelo de changepoint, que verifica uma Linha inteira depois do fato com a [detecção de changepoints](/pt/docs/explanation/changepoints/).
+Todos os dias, o Bencher também envia a cada membro da Organização um [resumo de alertas](/pt/docs/concepts/alert-digest/) com os Alertas novos.
+Um Limiar também pode ter um modelo de changepoint, que verifica uma Linha inteira depois do fato com a [detecção de changepoints](/pt/docs/concepts/changepoints/).
 
 Para um Projeto na versão 1 do BMF, um Limite t-test, z-score ou Log Normal cobre toda uma família de verificações:
 cada verificação que o seu Modelo faz em um lado de um Relatório, em cada Linha, em cada iteração.
@@ -28,7 +28,7 @@ Um Limite de Porcentagem, IQR, Delta IQR ou Estático é um tamanho, não uma pr
 A significância de um modelo de changepoint cobre cada Linha separadamente, e nenhuma família a altera.
 
 Quando [Benchmarking Contínuo], ou seja, benchmarking em CI, você vai querer criar Limiares.
-Usando o subcomando de CLI <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>,
+Usando o subcomando de CLI <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>,
 você já especifica um Ramo com [a opção `--branch`][branch option]
 e uma bancada de testes com [a opção `--testbed`][testbed option].
 Assim, as outras dimensões que você precisa especificar são uma Medida, com a opção `--threshold-measure`,
@@ -68,16 +68,16 @@ que nomeia `bencher project update --bmf-version 1` para mover o Projeto para a 
 
 </details>
 
-[branch]: /pt/docs/explanation/benchmarking/#branch
-[testbed]: /pt/docs/explanation/benchmarking/#testbed
-[measure]: /pt/docs/explanation/benchmarking/#measure
-[metric]: /pt/docs/explanation/benchmarking/#metric
-[variant]: /pt/docs/explanation/benchmarking/#parameters
-[continuous benchmarking]: /pt/docs/explanation/continuous-benchmarking/
-[branch option]: /pt/docs/explanation/branches/#--branch-branch
-[testbed option]: /pt/docs/explanation/testbeds/#--testbed-testbed
-[start point]: /pt/docs/explanation/benchmarking/#start-point
-[start point clone thresholds flag]: /pt/docs/explanation/branches/#--start-point-clone-thresholds
+[branch]: /pt/docs/concepts/benchmarking/#branch
+[testbed]: /pt/docs/concepts/benchmarking/#testbed
+[measure]: /pt/docs/concepts/benchmarking/#measure
+[metric]: /pt/docs/concepts/benchmarking/#metric
+[variant]: /pt/docs/concepts/benchmarking/#parameters
+[continuous benchmarking]: /pt/docs/concepts/continuous-benchmarking/
+[branch option]: /pt/docs/concepts/branches/#--branch-branch
+[testbed option]: /pt/docs/concepts/testbeds/#--testbed-testbed
+[start point]: /pt/docs/concepts/benchmarking/#start-point
+[start point clone thresholds flag]: /pt/docs/concepts/branches/#--start-point-clone-thresholds
 [bmf versions]: /pt/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

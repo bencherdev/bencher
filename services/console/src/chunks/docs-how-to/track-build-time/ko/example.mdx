@@ -4,7 +4,7 @@ import ExecExample from "../exec-example.mdx";
 import ExecJsonExample from "../exec-json-example.mdx";
 
 당신이 이진 파일을 구축하는 `./my_build_script.sh` 위치에 스크립트를 가지고 있다면,
-<code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code>
+<code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>
 과 [`json` 어댑터][json adapter]를 사용하여 이진 파일의 빌드 시간을 추적할 수 있습니다.
 `--build-time` 플래그는 [벤치마크 명령어][bencher run]가 필요합니다.
 
@@ -16,7 +16,7 @@ import ExecJsonExample from "../exec-json-example.mdx";
 
 [벤치마크][benchmark] 이름은 `/bin/sh -c ./my_build_script.sh`입니다.
 이는 우리의 명령이 단일 인수이기 때문에
-<code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code>
+<code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>
 이 기본적으로 쉘 형식으로 실행되기 때문입니다.
 대안으로 exec 형식의 사용을 강제화하려면,
 여러 인수를 제공하거나 `--exec` 플래그를 사용할 수 있습니다.
@@ -41,9 +41,9 @@ Build Time 측정 객체는
 빌드 시간은 항상 소수점 둘째 자리까지 반올림됩니다.
 즉, `42.666666`과 같은 긴 소수는 _절대_ 되지 않습니다.
 
-[json adapter]: /ko/docs/explanation/adapters/#-json
-[bencher run]: /ko/docs/explanation/bencher-run/#benchmark-command
+[json adapter]: /ko/docs/concepts/adapters/#-json
+[bencher run]: /ko/docs/concepts/bencher-run/#benchmark-command
 
-[benchmark]: /ko/docs/explanation/benchmarking/#benchmark
-[measure]: /ko/docs/explanation/benchmarking/#measure
-[metric]: /ko/docs/explanation/benchmarking/#metric
+[benchmark]: /ko/docs/concepts/benchmarking/#benchmark
+[measure]: /ko/docs/concepts/benchmarking/#measure
+[metric]: /ko/docs/concepts/benchmarking/#metric

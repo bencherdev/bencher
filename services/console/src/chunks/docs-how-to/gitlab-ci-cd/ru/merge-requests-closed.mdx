@@ -18,7 +18,8 @@ import MergeRequestsClosedCode from "../merge-requests-closed-code.mdx";
    Смотрите [документацию по `image` в GitLab CI/CD][gitlab ci cd image]
    для полного обзора.
    (например: `image: debian:bullseye`)
-5. Установите Bencher CLI, используя [удобный скрипт][install bencher cli].
+5. Установите `curl` и `jq`, которых нет в образе.
+   Затем установите Bencher CLI с помощью [удобного скрипта][install bencher cli] и добавьте его в `PATH`.
    (например: `before_script: curl ...`)
 6. Проверьте состояние MR, используя API GitLab.
    (например: `before_script: MR_STATE=$(...)`)
@@ -39,7 +40,7 @@ import MergeRequestsClosedCode from "../merge-requests-closed-code.mdx";
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /ru/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /ru/docs/explanation/bencher-run/
-[project option]: /ru/docs/explanation/bencher-run/#--project-project
-[key option]: /ru/docs/explanation/bencher-run/#--key-key
+[install bencher cli]: /ru/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ru/docs/concepts/bencher-run/
+[project option]: /ru/docs/concepts/bencher-run/#--project-project
+[key option]: /ru/docs/concepts/bencher-run/#--key-key

@@ -1,15 +1,15 @@
 ## `unclaimed` проекты
 
-Bencher позволяет отслеживать результаты тестов производительности без создания учетной записи. Когда вы вызываете подкоманду CLI <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code> без выбора [опции `--key`][key option], Bencher создаст новый `unclaimed` проект [на лету][on the fly projects] для ваших результатов бенчмарков. Если вы следовали инструкциям из руководств [Краткое руководство][quickstart] или [Краткое руководство для самостоятельного размещения][self-hosted quickstart], то вы уже использовали эту функциональность.
+Bencher позволяет отслеживать результаты тестов производительности без создания учетной записи. Когда вы вызываете подкоманду CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code> без выбора [опции `--key`][key option], Bencher создаст новый `unclaimed` проект [на лету][on the fly projects] для ваших результатов бенчмарков. Если вы следовали инструкциям из руководств [Краткое руководство][quickstart] или [Краткое руководство для самостоятельного размещения][self-hosted quickstart], то вы уже использовали эту функциональность.
 
-Любой может просматривать и добавлять результаты тестов производительности в `unclaimed` проект. Чтобы авторизовать `unclaimed` проект, вам нужно создать учетную запись. Если вы перейдете по ссылке `Claim this project` в конце вашего вывода <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>, проект будет автоматически авторизован при создании вашей учетной записи.
+Любой может просматривать и добавлять результаты тестов производительности в `unclaimed` проект. Чтобы авторизовать `unclaimed` проект, вам нужно создать учетную запись. Если вы перейдете по ссылке `Claim this project` в конце вашего вывода <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>, проект будет автоматически авторизован при создании вашей учетной записи.
 
-Если у вас уже есть учетная запись Bencher, войдите в нее и откройте ту же ссылку `Claim this project`: она авторизует проект для вашей учетной записи. Аналогично, если у вас уже есть ключ API пользователя, вы можете использовать его с [опцией `--key`][key option] при следующем вызове <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>, чтобы авторизовать проект.
+Если у вас уже есть учетная запись Bencher, войдите в нее и откройте ту же ссылку `Claim this project`: она авторизует проект для вашей учетной записи. Аналогично, если у вас уже есть ключ API пользователя, вы можете использовать его с [опцией `--key`][key option] при следующем вызове <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>, чтобы авторизовать проект.
 
 > 🐰 ВАЖНО: Как только проект будет `claimed`, в него нельзя будет добавлять информацию анонимно. Вы **должны** войти в CLI с помощью [`bencher auth login`][bencher auth] или использовать ключ API пользователя с [опцией `--key`][key option].
 
-[key option]: /ru/docs/explanation/bencher-run/#--key-key
+[key option]: /ru/docs/concepts/bencher-run/#--key-key
 [bencher auth]: /ru/docs/reference/bencher-auth/
 [on the fly projects]: #on-the-fly-projects
-[quickstart]: /ru/docs/tutorial/quickstart/
-[self-hosted quickstart]: /ru/docs/tutorial/self-hosted/
+[quickstart]: /ru/docs/start/bencher-cloud/
+[self-hosted quickstart]: /ru/docs/start/bencher-self-hosted/

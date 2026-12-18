@@ -1,0 +1,56 @@
+---
+title: "Claudeプラグイン"
+description: "Claude Code用のBencherプラグインをインストールして、Bencher MCPサーバーとBencherスキルをエージェントに追加します"
+heading: "Claude Code用Bencherプラグイン"
+published: "2026-12-18T20:00:00Z"
+modified: "2026-12-18T20:00:00Z"
+sortOrder: 2
+---
+
+import PluginSlash from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
+import PluginShell from "../../../chunks/docs-how-to/claude-plugin/plugin-shell.mdx";
+
+[Claude Code](https://docs.anthropic.com/en/docs/claude-code)用のBencherプラグインには、次のものが含まれています：
+
+- `https://mcp.bencher.dev/mcp`のBencher MCPサーバー。
+  ツールとサインイン方法については、[Bencher MCP](/ja/docs/agents/mcp-server/)をご覧ください。
+- `bencher` CLIの使い方をClaude Codeに案内する`bencher`スキル。
+
+## インストール
+
+Claude Codeで次を実行します：
+
+<PluginSlash />
+
+またはシェルから次を実行します：
+
+<PluginShell />
+
+Bencher MCPサーバーはBencherアカウントでサインインします。
+ツールがサインインを必要とする場合は、Claude Codeで`/mcp`を実行し、ブラウザで手順に従ってください。
+このプラグインはBencher Cloudに接続します。
+Bencher Self-Hostedの場合は、[Bencher MCP](/ja/docs/agents/mcp-server/)に示すように、独自のサーバーをURLで追加してください。
+
+## スキル
+
+| スキル | 内容 |
+| :--- | :--- |
+| `bencher` | ローカルおよびベアメタルでのベンチマーク実行、CIでのリグレッション検出、しきい値と変化点、Bencher Self-Hosted、Bencher MCP、`bencher` CLIのオプション |
+
+Claude Codeは、タスクでベンチマーキングが必要になるとこのスキルを使用します。
+
+## ClaudeとChatGPT
+
+Bencherは、claude.ai、Claude Desktop、Claude Mobile、Claude Codeで使える[Claudeコネクターディレクトリ](https://claude.ai/directory/bencher)に掲載されています。
+Bencherは、ChatGPTとCodexで使える[OpenAIプラグインディレクトリ](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e)にも掲載されています。
+Bencherを追加し、エージェントに求められたらBencherアカウントでサインインします。
+どちらもBencher Cloudにのみ接続します。
+
+<br/>
+<br/>
+
+> 🐰 おめでとうございます！Claude Code用Bencherプラグインの使い方を学びました！ 🎉
+
+<br/>
+
+<h2><a href="/ja/docs/agents/mcp-server/">続けてください：Bencher MCP ➡</a></h2>

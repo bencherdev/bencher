@@ -1,0 +1,56 @@
+---
+title: "Claude 插件"
+description: "安装适用于 Claude Code 的 Bencher 插件，为您的代理带来 Bencher MCP 服务器和 Bencher 技能"
+heading: "适用于 Claude Code 的 Bencher 插件"
+published: "2026-12-18T20:00:00Z"
+modified: "2026-12-18T20:00:00Z"
+sortOrder: 2
+---
+
+import PluginSlash from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
+import PluginShell from "../../../chunks/docs-how-to/claude-plugin/plugin-shell.mdx";
+
+适用于 [Claude Code](https://docs.anthropic.com/en/docs/claude-code) 的 Bencher 插件包含：
+
+- 位于 `https://mcp.bencher.dev/mcp` 的 Bencher MCP 服务器。
+  查看 [Bencher MCP](/zh/docs/agents/mcp-server/) 了解其工具和登录方式。
+- `bencher` 技能，指导 Claude Code 使用 `bencher` CLI。
+
+## 安装
+
+在 Claude Code 中运行：
+
+<PluginSlash />
+
+或者在您的 shell 中运行：
+
+<PluginShell />
+
+Bencher MCP 服务器使用您的 Bencher 账户登录。
+当某个工具需要您登录时，请在 Claude Code 中运行 `/mcp`，并在浏览器中按照步骤操作。
+该插件连接到 Bencher Cloud。
+对于 Bencher Self-Hosted，请按 [Bencher MCP](/zh/docs/agents/mcp-server/) 中所示，通过 URL 添加您自己的服务器。
+
+## 技能
+
+| 技能 | 涵盖内容 |
+| :--- | :--- |
+| `bencher` | 在本地和裸机上运行基准测试、在 CI 中捕捉回归、阈值和变化点、Bencher Self-Hosted、Bencher MCP 以及 `bencher` CLI 选项 |
+
+每当任务需要基准测试时，Claude Code 都会使用该技能。
+
+## Claude 和 ChatGPT
+
+Bencher 已收录在 [Claude 连接器目录](https://claude.ai/directory/bencher) 中，适用于 claude.ai、Claude Desktop、Claude Mobile 和 Claude Code。
+Bencher 也已收录在 [OpenAI 插件目录](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e) 中，适用于 ChatGPT 和 Codex。
+添加 Bencher，并在您的代理提示时使用您的 Bencher 账户登录。
+两者都仅连接到 Bencher Cloud。
+
+<br/>
+<br/>
+
+> 🐰 恭喜！您已学会如何使用适用于 Claude Code 的 Bencher 插件！ 🎉
+
+<br/>
+
+<h2><a href="/zh/docs/agents/mcp-server/">继续前进：Bencher MCP ➡</a></h2>

@@ -1,0 +1,47 @@
+---
+title: "エージェントで始める"
+description: "コーディングエージェントにBencherをリポジトリへ追加してもらい、継続的ベンチマーキングを始めます"
+heading: "エージェントで始める"
+published: "2026-12-18T20:00:00Z"
+modified: "2026-12-18T20:00:00Z"
+sortOrder: 0
+---
+
+import Prompt from "../../../chunks/docs-start/agent/prompt.mdx";
+import ClaudeCodePlugin from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
+
+リポジトリのルートから、このプロンプトをコーディングエージェントにコピーしてください。
+エージェントがBencherをインストールし、ベンチマークを見つけ、CIにBencherを追加します。
+
+<Prompt />
+
+## Claude Code
+
+Claude Code用のBencherプラグインには、Bencher MCPサーバーとBencherスキルが含まれています。
+自分でインストールするには、次を実行します：
+
+<ClaudeCodePlugin />
+
+詳細については、[Claudeプラグイン](/ja/docs/agents/claude-plugin/)をご覧ください。
+
+## ClaudeとChatGPT
+
+Bencherは、claude.ai、Claude Desktop、Claude Mobile、Claude Codeで使える[Claudeコネクターディレクトリ](https://claude.ai/directory/bencher)に掲載されています。
+Bencherは、ChatGPTとCodexで使える[OpenAIプラグインディレクトリ](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e)にも掲載されています。
+Bencherを追加し、エージェントに求められたらBencherアカウントでサインインします。
+どちらもBencher Cloudにのみ接続します。
+
+## その他のエージェント
+
+`https://mcp.bencher.dev/mcp`でBencher MCPサーバーを追加し、
+エージェントに`https://bencher.dev/llms.txt`を参照させます。
+詳細については、[エージェント](/ja/docs/agents/mcp-server/)をご覧ください。
+
+<br/>
+<br/>
+
+> 🐰 おめでとうございます！エージェントで始める方法を学びました！ 🎉
+
+<br/>
+
+<h2><a href="/ja/docs/start/bencher-cloud/">続けてください：Bencher Cloud ➡</a></h2>

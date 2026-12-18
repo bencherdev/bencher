@@ -10,7 +10,7 @@ import ChangepointCode from "../../changepoint-code.mdx";
 
 Порог хранит Тест Changepoint в собственном слоте, модели точек изменения, рядом со своей Моделью.
 Поэтому у одного Порога могут быть и Модель t-теста, и модель точек изменения.
-В <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>
+В <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
 группа опций Порога с `--threshold-test changepoint` задаёт модель точек изменения.
 Она должна назвать Метрику через `--threshold-metric`, поэтому ей нужна [BMF версии 1][bmf versions].
 
@@ -54,7 +54,7 @@ import ChangepointCode from "../../changepoint-code.mdx";
 а точки Линии до скачка имели среднее `100`,
 то скачок вверх к среднему выше `105` мог бы быть точкой изменения, если он также значим.
 
-[changepoint detection]: /ru/docs/explanation/changepoints/
+[changepoint detection]: /ru/docs/concepts/changepoints/
 [bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
 
 [max sample size]: #--threshold-max-sample-size-sample_size

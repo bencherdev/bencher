@@ -1,0 +1,23 @@
+```yaml title=".buildkite/pipeline.yml"
+steps:
+  - label: "Track base branch benchmarks with Bencher"
+    if: build.branch == "main"
+    command: |
+      curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
+      export PATH="$$HOME/.cargo/bin:$$PATH"
+      BENCHER_API_KEY="$$(buildkite-agent secret get BENCHER_API_KEY)"
+      bencher run \
+      --project project-abc4567-wxyz123456789 \
+      --key "$$BENCHER_API_KEY" \
+      --branch main \
+      --testbed buildkite-agent \
+      --threshold-measure latency \
+      --threshold-metric value \
+      --threshold-test t_test \
+      --threshold-max-sample-size 64 \
+      --threshold-upper-boundary 0.99 \
+      --thresholds-reset \
+      --error-on-alert \
+      --adapter json \
+      bencher mock
+```

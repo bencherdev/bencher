@@ -3,7 +3,7 @@ import ShellJsonExample from "../shell-json-example.mdx";
 import ExecExample from "../exec-example.mdx";
 import ExecJsonExample from "../exec-json-example.mdx";
 
-Если у вас есть скрипт, расположенный в `./my_build_script.sh`, который собирает ваш бинарный файл, тогда вы можете отслеживать время сборки этого бинарного файла с помощью <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code> и [адаптера `json`][json adapter]. Флаг `--build-time` требует [команду бенчмарка][bencher run].
+Если у вас есть скрипт, расположенный в `./my_build_script.sh`, который собирает ваш бинарный файл, тогда вы можете отслеживать время сборки этого бинарного файла с помощью <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code> и [адаптера `json`][json adapter]. Флаг `--build-time` требует [команду бенчмарка][bencher run].
 
 <ShellExample />
 
@@ -11,7 +11,7 @@ import ExecJsonExample from "../exec-json-example.mdx";
 
 <ShellJsonExample />
 
-Обратите внимание, что [Бенчмарк][benchmark] называется `/bin/sh -c ./my_build_script.sh`. Это потому что наша команда является только единственным аргументом, поэтому <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code> по умолчанию использует форму shell для выполнения. В качестве альтернативы, если вы хотите принудительно использовать форму exec, вы можете либо предоставить несколько аргументов, либо использовать флаг `--exec`.
+Обратите внимание, что [Бенчмарк][benchmark] называется `/bin/sh -c ./my_build_script.sh`. Это потому что наша команда является только единственным аргументом, поэтому <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code> по умолчанию использует форму shell для выполнения. В качестве альтернативы, если вы хотите принудительно использовать форму exec, вы можете либо предоставить несколько аргументов, либо использовать флаг `--exec`.
 
 <ExecExample />
 
@@ -23,9 +23,9 @@ import ExecJsonExample from "../exec-json-example.mdx";
 
 Время сборки всегда будет округлено до ближайших двух десятичных знаков. То есть, оно _никогда_ не будет длинным десятичным, как `42.666666`.
 
-[json adapter]: /ru/docs/explanation/adapters/#-json
-[bencher run]: /ru/docs/explanation/bencher-run/#benchmark-command
+[json adapter]: /ru/docs/concepts/adapters/#-json
+[bencher run]: /ru/docs/concepts/bencher-run/#benchmark-command
 
-[benchmark]: /ru/docs/explanation/benchmarking/#benchmark
-[measure]: /ru/docs/explanation/benchmarking/#measure
-[metric]: /ru/docs/explanation/benchmarking/#metric
+[benchmark]: /ru/docs/concepts/benchmarking/#benchmark
+[measure]: /ru/docs/concepts/benchmarking/#measure
+[metric]: /ru/docs/concepts/benchmarking/#metric

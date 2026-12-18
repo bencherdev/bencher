@@ -1,8 +1,8 @@
 ### ⏱️ Build Time
 
-<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> CLI サブコマンドは、
+<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLI サブコマンドは、
 `--build-time` フラグを使用して、成果物のビルド時間（つまりコンパイル時間）を追跡するために使用できます。
-内部的には、<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> は、
+内部的には、<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> は、
 結果をプロジェクトの BMF バージョンの [Bencher Metric Format (BMF) JSON][bmf] として出力します。
 そのため、明示的に [`json` アダプター][json]を使用することをお勧めします。
 詳細については、[ビルド時間を追跡する方法][build time]を参照してください。
@@ -14,7 +14,7 @@
 
 {props.children}
 
-[json]: /ja/docs/explanation/adapters/#-json
+[json]: /ja/docs/concepts/adapters/#-json
 
 [bmf]: /ja/docs/reference/bencher-metric-format/
-[build time]: /ja/docs/how-to/track-build-time/
+[build time]: /ja/docs/guides/track-build-time/

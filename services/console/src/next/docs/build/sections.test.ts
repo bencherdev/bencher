@@ -11,7 +11,7 @@ const PAGE = `<!doctype html><html lang="en"><body>
 <span>--project <span data-sample="project">project-abc4567-wxyz123456789</span></span></code></pre></div>
 <h2 id="multiple-thresholds">Multiple Thresholds<a class="anchor" href="#multiple-thresholds"><svg></svg></a></h2>
 <ol><li>Set the <code>--threshold-measure</code> option.</li><li>Set <strong>it</strong>.</li></ol>
-<aside class="dz-callout" data-form="tip"><img src="/favicon.svg" alt=""><div><p>A tip.</p></div></aside>
+<div role="note" class="dz-callout" data-form="tip"><img src="/favicon.svg" alt=""><div><p>A tip.</p></div></div>
 <div data-adapter-group><div data-adapter="" ><p>Shown</p></div><div data-adapter="rust" hidden><p>Hidden</p></div></div>
 <section class="dz-op"><h3 id="get-thresholds">List thresholds</h3><div class="ui-table-scroll"><table class="ui-table"><thead><tr><th>Name</th><th>Type</th></tr></thead><tbody><tr><td><code>project</code></td><td>string</td></tr></tbody></table></div></section>
 <nav class="dz-kg" aria-label="Keep Going"><a href="/next/">Keep Going</a></nav>
@@ -74,10 +74,10 @@ describe("pageSections", () => {
 describe("pageOf", () => {
 	// Kills an index that takes in the docs home or the console, or puts a page in the wrong locale or section.
 	test("places each built page by its path", () => {
-		expect(pageOf("docs/explanation/thresholds/index.html")).toEqual({
-			path: "/docs/explanation/thresholds/",
+		expect(pageOf("docs/concepts/thresholds/index.html")).toEqual({
+			path: "/docs/concepts/thresholds/",
 			lang: "en",
-			section: "explanation",
+			section: "concepts",
 		});
 		expect(pageOf("ja/docs/api/projects/thresholds/index.html")).toEqual({
 			path: "/ja/docs/api/projects/thresholds/",

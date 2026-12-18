@@ -121,7 +121,7 @@ const Snippets = (props: ThresholdSheetProps & { line: ReportLine }) => {
 					code={snippets().simple.code}
 				/>
 			</section>
-			<a class="lnk" href="/docs/explanation/thresholds/">
+			<a class="lnk" href="/docs/concepts/thresholds/">
 				How thresholds work
 			</a>
 		</>

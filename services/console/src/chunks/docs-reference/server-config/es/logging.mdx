@@ -2,9 +2,31 @@
 
 Esta sección se basa en la [configuración de registro de Dropshot](https://github.com/oxidecomputer/dropshot/tree/v0.9.0#logging).
 
-|    Nombre     |      Ejemplo      |      Default      |         Requerido         |                                                                                                                                                                                                                               Descripción                                                                                                                                                                                                                               |
-| :-----------: | :---------------: | :---------------: | :-----------------------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: |
-|     name      |   "Bencher API"   |   "Bencher API"   |            Sí             |                                                                                                                                                                                                               Especifica el nombre del registro (logger).                                                                                                                                                                                                               |
-|   log.level   |      "info"       |      "info"       |            Sí             |                                                                         Especifica qué gravedad de mensajes de registro se deben incluir en el registro. Los valores válidos incluyen "trace", "debug", "info", "warn", "error" y "critical", que están en orden creciente de gravedad. Los mensajes de registro en el nivel especificado y en niveles más severos se incluirán en el registro.                                                                         |
-|   log.path    |        ---        |        ---        | Solo si log.mode = "file" |                                                                                                                                                                              Si log.mode es "file", esta propiedad determina el camino al archivo de registro. Ver también log.if_exists.                                                                                                                                                                               |
-| log.if_exists |        ---        |        ---        | Solo si log.mode = "file" |                                                         Si log.mode es "file", esta propiedad especifica qué hacer si el archivo de registro destino ya existe. Los valores válidos incluyen "append" (que agrega al archivo existente), "truncate" (que trunca el archivo existente y luego lo usa como si acabara de ser creado), y "fail" (que hace que el servidor se cierre inmediatamente con un error).                                                          |
+El objeto `log` contiene exactamente uno de estos dos objetos:
+- `stderr_terminal`: Registra en la salida de error estándar (predeterminado)
+- `file`: Registra en un archivo
+
+| Nombre | Ejemplo | Default | Requerido | Descripción |
+| :---: | :---: | :---: | :---: | :---: |
+| name | `"Bencher API"` | `"Bencher API"` | Sí | Especifica el nombre del registro (logger). |
+| log.stderr_terminal.level | `"info"` | `"info"` | Solo con log.stderr_terminal | Especifica qué gravedad de mensajes de registro se deben incluir en el registro. Los valores válidos incluyen `"trace"`, `"debug"`, `"info"`, `"warn"`, `"error"` y `"critical"`, que están en orden creciente de gravedad. Los mensajes de registro en el nivel especificado y en niveles más severos se incluirán en el registro. |
+| log.file.level | `"info"` | --- | Solo con log.file | Igual que log.stderr_terminal.level, para el archivo de registro. |
+| log.file.path | `"/var/log/bencher.log"` | --- | Solo con log.file | Especifica la ruta al archivo de registro. Ver también log.file.if_exists. |
+| log.file.if_exists | `"append"` | --- | Solo con log.file | Especifica qué hacer si el archivo de registro ya existe. Los valores válidos incluyen `"append"` (que agrega al archivo existente), `"truncate"` (que trunca el archivo existente y luego lo usa como si acabara de ser creado) y `"fail"` (que hace que el servidor se cierre inmediatamente con un error). |
+
+Por ejemplo, esta sección `logging` registra en un archivo:
+
+```json
+{
+  "logging": {
+    "name": "Bencher API",
+    "log": {
+      "file": {
+        "level": "info",
+        "path": "/var/log/bencher.log",
+        "if_exists": "append"
+      }
+    }
+  }
+}
+```

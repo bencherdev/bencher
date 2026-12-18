@@ -31,9 +31,9 @@ Si vous aviez configuré un `path` commençant ou se terminant par une barre obl
 
 |      Nom       |                Exemple                 | Par défaut | Requis |                   Description                    |
 | :------------: | :------------------------------------: | :--------: | :----: | :----------------------------------------------: |
-|      url       | "https://registry.bencher.example.com" | "http://localhost:6610" |  Non   | L'URL accessible de l'extérieur du serveur API pour l'accès au registre OCI. |
+|      url       | `"https://registry.bencher.example.com"` | `"http://localhost:6610"` |  Non   | L'URL accessible de l'extérieur du serveur API pour l'accès au registre OCI. |
 |    storage     |               \{ ... \}                |    ---     |  Non   | Spécifie le backend de stockage du registre. Fichiers locaux si omis. |
-| storage.scheme |                 "s3"                   |    ---     |  Oui   | Spécifie le `scheme` de stockage. Pour toutes les autres clés `storage`, voir la liste ci-dessus. |
+| storage.scheme |                `"s3"`                  |    ---     |  Oui   | Spécifie le `scheme` de stockage. Pour toutes les autres clés `storage`, voir la liste ci-dessus. |
 | upload_timeout |                  3600                  |    3600    |  Non   | Délai d'expiration de la session d'upload en secondes. Les uploads obsolètes sont nettoyés au démarrage de nouveaux uploads. |
 | max_body_size  |               1073741824               | 1073741824 |  Non   | Taille maximale du corps en octets pour les uploads de blobs et manifestes. Les requêtes dépassant cette limite sont rejetées avec 413 Payload Too Large. Par défaut : 1 Gio. |
 | max_upload_memory |               536870912                |  536870912   |    Non     | Mémoire en octets pour les tampons de parties des uploads, partagée par toutes les requêtes. Un upload qui ne trouve pas de tampon libre en attend un. Une valeur inférieure à une partie est relevée à une partie. Une requête dont la partie ne se remplit pas dans les 5 minutes qui suivent la prise de son tampon échoue, et son client la renvoie. Par défaut : 512 Mio. |

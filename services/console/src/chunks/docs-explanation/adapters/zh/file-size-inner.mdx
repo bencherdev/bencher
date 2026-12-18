@@ -1,8 +1,8 @@
 ### ⚖️ File Size
 
-<code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令可以通过 `--file-size` 选项来跟踪交付物的文件大小（即二进制大小）。
+<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令可以通过 `--file-size` 选项来跟踪交付物的文件大小（即二进制大小）。
 `--file-size` 选项需要指定要测量大小的文件的路径。
-在底层，<code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code>
+在底层，<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code>
 会将结果输出为项目 BMF 版本的 [Bencher Metric Format (BMF) JSON][bmf]。
 因此，最好显式使用 [`json` 适配器][json]。
 更多详情请参见[如何跟踪文件大小][file size]。
@@ -15,7 +15,7 @@
 
 {props.children}
 
-[json]: /zh/docs/explanation/adapters/#-json
+[json]: /zh/docs/concepts/adapters/#-json
 
 [bmf]: /zh/docs/reference/bencher-metric-format/
-[file size]: /zh/docs/how-to/track-file-size/
+[file size]: /zh/docs/guides/track-file-size/
