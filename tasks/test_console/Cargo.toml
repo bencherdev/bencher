@@ -16,6 +16,7 @@ plus = [
     "dep:diesel",
     "dep:futures-concurrency",
     "dep:libsqlite3-sys",
+    "dep:regex",
     "dep:tempfile",
     "tokio/process",
     "tokio/signal",
@@ -30,6 +31,7 @@ clap.workspace = true
 diesel = { workspace = true, optional = true, features = ["sqlite"] }
 futures-concurrency = { workspace = true, optional = true }
 libsqlite3-sys = { workspace = true, optional = true }
+regex = { workspace = true, optional = true }
 reqwest = { workspace = true, features = ["json", "rustls-no-provider"] }
 rustls.workspace = true
 serde.workspace = true
