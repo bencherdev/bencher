@@ -18,7 +18,7 @@ const SPECIFICATION: &str = "bombadil/spec.ts";
 /// Where each reader's trace goes, under `services/console`.
 const RESULTS: &str = "bombadil/results";
 /// The pages drawn on the design system, which Bombadil keeps to: not the
-/// classic onboarding and help, the docs, or the marketing pages.
+/// classic onboarding and help, the marketing pages, or a docs page no route names.
 const EXPLORED: [&str; 11] = [
     "console/projects/*",
     "console/organizations*",
@@ -192,6 +192,11 @@ impl Bombadil {
                 EXPLORED
                     .iter()
                     .flat_map(|path| ["--allow-url".to_owned(), format!("{console_url}/{path}")]),
+            )
+            .args(
+                exploration
+                    .docs()
+                    .flat_map(|path| ["--allow-url".to_owned(), format!("{console_url}{path}")]),
             )
             .arg(&start)
             .arg(SPECIFICATION)

@@ -1,242 +1,35 @@
 ---
-import { Code } from "astro-expressive-code/components";
-import BencherRunInner from "./BencherRunInner.tsx";
+import TerminalCommand from "../os/TerminalCommand.astro";
 import { adapterCommand } from "./name";
-import { Adapter } from "../../types/bencher";
+import { HARNESS_ADAPTERS } from "./harnesses";
+import { ADAPTER_KEY, paintHarness } from "../../next/docs/harness";
+import { inlineScript, STORAGE } from "../../next/docs/inline";
 
-const { isConsole } = Astro.props;
+// `bencher run` for the reader's harness, or with `bencher mock` before they
+// choose one (`src/next/docs/paint.ts`).
+interface Props {
+	isConsole?: undefined | boolean;
+}
+
+const isConsole = Astro.props.isConsole === true;
+// After the quickstart's harnesses, its chosen one, and its command: each at
+// the reader's harness before the first paint.
+const painter = await inlineScript(
+	paintHarness,
+	`document,${STORAGE},${JSON.stringify(ADAPTER_KEY)}`,
+);
 ---
 
-<BencherRunInner client:only="solid-js">
-    <Code slot="fallback" frame="terminal" code="⠀" />
-    <Code
-        slot="rust_bench_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.RustBench)}
-    />
-    <Code
-        slot="rust_bench_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.RustBench)}
-    />
-    <Code
-        slot="rust_divan_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.RustDivan)}
-    />
-    <Code
-        slot="rust_divan_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.RustDivan)}
-    />
-    <Code
-        slot="rust_criterion_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.RustCriterion)}
-    />
-    <Code
-        slot="rust_criterion_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.RustCriterion)}
-    />
-    <Code
-        slot="rust_iai_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.RustIai)}
-    />
-    <Code
-        slot="rust_iai_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.RustIai)}
-    />
-    <Code
-        slot="rust_gungraun_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.RustGungraun)}
-    />
-    <Code
-        slot="rust_gungraun_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.RustGungraun)}
-    />
-    <Code
-        slot="cpp_google_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.CppGoogle)}
-    />
-    <Code
-        slot="cpp_google_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.CppGoogle)}
-    />
-    <Code
-        slot="cpp_catch2_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.CppCatch2)}
-    />
-    <Code
-        slot="cpp_catch2_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.CppCatch2)}
-    />
-    <Code
-        slot="dart_benchmark_harness_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.DartBenchmarkHarness)}
-    />
-    <Code
-        slot="dart_benchmark_harness_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.DartBenchmarkHarness)}
-    />
-    <Code
-        slot="go_bench_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.GoBench)}
-    />
-    <Code
-        slot="go_bench_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.GoBench)}
-    />
-    <Code
-        slot="java_jmh_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.JavaJmh)}
-    />
-    <Code
-        slot="java_jmh_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.JavaJmh)}
-    />
-    <Code
-        slot="csharp_dotnet_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.CSharpDotNet)}
-    />
-    <Code
-        slot="csharp_dotnet_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.CSharpDotNet)}
-    />
-    <Code
-        slot="js_benchmark_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.JsBenchmark)}
-    />
-    <Code
-        slot="js_benchmark_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.JsBenchmark)}
-    />
-    <Code
-        slot="js_time_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.JsTime)}
-    />
-    <Code
-        slot="js_time_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.JsTime)}
-    />
-    <Code
-        slot="js_vitest_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.JsVitest)}
-    />
-    <Code
-        slot="js_vitest_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.JsVitest)}
-    />
-    <Code
-        slot="js_deno_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.JsDeno)}
-    />
-    <Code
-        slot="js_deno_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.JsDeno)}
-    />
-    <Code
-        slot="js_mitata_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.JsMitata)}
-    />
-    <Code
-        slot="js_mitata_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.JsMitata)}
-    />
-    <Code
-        slot="js_tinybench_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.JsTinybench)}
-    />
-    <Code
-        slot="js_tinybench_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.JsTinybench)}
-    />
-    <Code
-        slot="python_asv_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.PythonAsv)}
-    />
-    <Code
-        slot="python_asv_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.PythonAsv)}
-    />
-    <Code
-        slot="python_pytest_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.PythonPytest)}
-    />
-    <Code
-        slot="python_pytest_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.PythonPytest)}
-    />
-    <Code
-        slot="ruby_benchmark_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.RubyBenchmark)}
-    />
-    <Code
-        slot="ruby_benchmark_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.RubyBenchmark)}
-    />
-    <Code
-        slot="ruby_benchmark_ips_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.RubyBenchmarkIps)}
-    />
-    <Code
-        slot="ruby_benchmark_ips_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.RubyBenchmarkIps)}
-    />
-    <Code
-        slot="shell_hyperfine_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.ShellHyperfine)}
-    />
-    <Code
-        slot="shell_hyperfine_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.ShellHyperfine)}
-    />
-    <Code
-        slot="json_bash"
-        lang="bash"
-        code={adapterCommand(isConsole, Adapter.Json)}
-    />
-    <Code
-        slot="json_powershell"
-        lang="powershell"
-        code={adapterCommand(isConsole, Adapter.Json)}
-    />
-</BencherRunInner>
+<div data-adapter-group>
+	<div data-adapter="">
+		<TerminalCommand code={adapterCommand(isConsole, null)} />
+	</div>
+	{
+		HARNESS_ADAPTERS.map((adapter) => (
+			<div data-adapter={adapter} hidden>
+				<TerminalCommand code={adapterCommand(isConsole, adapter)} />
+			</div>
+		))
+	}
+</div>
+<script is:inline set:html={painter} />

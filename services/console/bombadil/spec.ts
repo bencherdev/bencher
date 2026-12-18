@@ -74,9 +74,15 @@ type Layout = keyof typeof LAYOUTS;
 /** Widths whose states axe scans, in both themes: the tablet is checked for sideways scroll only. */
 const SCANNED: Layout[] = ["desktop", "phone"];
 
-/** The pages drawn on the design system, which axe scans: not the classic onboarding, help, or docs. */
+/** The pages of the console and its public plots drawn on the design system: not the classic onboarding or help. */
 const DESIGNED =
 	/^\/(console\/(projects|organizations|server|github)(\/|$)|console\/users\/[^/]+\/(settings|keys|tokens|apps|organizations(\/add)?)$|perf\/|auth\/)/;
+/** The docs pages a route names, the only ones the harness lets Bombadil reach. */
+const DOCS = new Set(
+	routes.map(({ path }) => path).filter((path) => path.startsWith("/docs/")),
+);
+/** Whether `path` is a page drawn on the design system that this reader explores, which axe scans. */
+const designed = (path: string) => DESIGNED.test(path) || DOCS.has(path);
 
 /** The pages of plots and filters, whose location must bring them back on a reload. */
 const RELOADED = /^\/(console\/projects\/|perf\/)/;
@@ -380,9 +386,7 @@ const ownProfile = extract(
 );
 
 /** Whether a click left the pages drawn on the design system, which the harness keeps Bombadil to. */
-const outside = extract(
-	(state) => !DESIGNED.test(state.window.location.pathname),
-);
+const outside = extract((state) => !designed(state.window.location.pathname));
 
 /** Whether this page's plots and filters live in its location. */
 const reloadable = extract((state) =>
@@ -395,7 +399,7 @@ const unscanned = extract((state) => {
 	if (
 		!(
 			SCANNED.includes(layoutOf(window.innerWidth)) &&
-			DESIGNED.test(window.location.pathname)
+			designed(window.location.pathname)
 		)
 	) {
 		return false;
@@ -433,7 +437,7 @@ const audit = extract(
 const sideways = extract((state) => {
 	const { scrollWidth, clientWidth } = state.document.documentElement;
 	return scrollWidth > clientWidth &&
-		DESIGNED.test(state.window.location.pathname) &&
+		designed(state.window.location.pathname) &&
 		state.document.querySelector('[role="menu"]') === null
 		? { width: state.window.innerWidth, scrollWidth, clientWidth }
 		: null;

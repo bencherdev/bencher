@@ -1,6 +1,20 @@
 // A docs page's behavior: the page row's sheets, the table of contents that
 // follows the reading, and the sidebar that opens at the page on screen.
+import { VERSION_KEY } from "../memory";
+import { READER_KEY } from "../reader";
+import { copies } from "./copy";
+import { ADAPTER_KEY, paintHarness } from "./harness";
+import { TABS_KEY, paint, storageOf } from "./paint";
 import { currentHeading } from "./reading";
+
+const KEYS = {
+	tabs: TABS_KEY,
+	reader: READER_KEY,
+	versions: VERSION_KEY,
+};
+
+// The browser's storage, or none where it is blocked: a choice still shows, unkept.
+const storage = storageOf(window);
 
 /** The sheets the page row opens: the sidebar and the table of contents. */
 const sheets = () => {
@@ -98,6 +112,104 @@ const openAtPage = () => {
 	}
 };
 
+/**
+ * A tab chooses for its group on every page: the reader's current choice when
+ * the tab covers it, such as macOS under Linux, Mac, & Unix, else its first.
+ */
+const choose = (tab: HTMLElement) => {
+	const group = tab.closest<HTMLElement>("[data-tabs]")?.dataset.tabs;
+	const covers = (tab.dataset.match ?? "").split(" ");
+	if (!group) {
+		return;
+	}
+	let stored: Record<string, string> = {};
+	try {
+		stored = JSON.parse(storage?.getItem(TABS_KEY) ?? "{}") ?? {};
+	} catch {}
+	const shown = document
+		.querySelector(`[data-tabs="${group}"] [role="tabpanel"]:not([hidden])`)
+		?.getAttribute("data-match")
+		?.split(" ");
+	const current =
+		stored[group] ?? shown?.find((value) => covers.includes(value));
+	const value = current && covers.includes(current) ? current : covers[0];
+	const chosen = { ...stored, ...(value ? { [group]: value } : {}) };
+	try {
+		storage?.setItem(TABS_KEY, JSON.stringify(chosen));
+	} catch {}
+	// The choice shows on this page even where the browser cannot keep it.
+	paint(
+		document,
+		{
+			getItem: (key) =>
+				key === TABS_KEY
+					? JSON.stringify(chosen)
+					: (storage?.getItem(key) ?? null),
+		},
+		navigator.userAgent,
+		KEYS,
+	);
+};
+
+const tabs = () => {
+	document.addEventListener("click", (event) => {
+		const tab = (event.target as Element).closest<HTMLElement>(
+			'[data-tabs] [role="tab"]',
+		);
+		if (tab) {
+			choose(tab);
+		}
+	});
+	document.addEventListener("keydown", (event) => {
+		const tab = (event.target as Element).closest<HTMLElement>(
+			'[data-tabs] [role="tab"]',
+		);
+		const list = tab?.closest('[role="tablist"]');
+		const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+		if (!(tab && list && step)) {
+			return;
+		}
+		const all = [...list.querySelectorAll<HTMLElement>('[role="tab"]')];
+		const next = all[(all.indexOf(tab) + step + all.length) % all.length];
+		if (next) {
+			event.preventDefault();
+			choose(next);
+			next.focus();
+		}
+	});
+};
+
+/** A harness chosen, or cleared, on the quickstart: its command follows. */
+const harnesses = () => {
+	document.addEventListener("click", (event) => {
+		const choice = (event.target as Element).closest<HTMLElement>(
+			"[data-adapter-choice]",
+		);
+		const adapter = choice?.dataset.adapterChoice;
+		if (adapter === undefined) {
+			return;
+		}
+		try {
+			if (adapter) {
+				storage?.setItem(ADAPTER_KEY, adapter);
+			} else {
+				storage?.removeItem(ADAPTER_KEY);
+			}
+		} catch {}
+		const url = new URL(location.href);
+		url.searchParams.delete("adapter");
+		history.replaceState(history.state, "", url);
+		paintHarness(
+			document,
+			{ getItem: (key) => (key === ADAPTER_KEY ? adapter : null) },
+			ADAPTER_KEY,
+		);
+	});
+};
+
 sheets();
 followReading();
+harnesses();
 openAtPage();
+tabs();
+copies();
