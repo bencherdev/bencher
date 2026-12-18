@@ -146,10 +146,10 @@ const body = (root: Node): Node | undefined => {
 };
 
 // Kills a page with no twin in either form, a twin served as anything but
-// Markdown, a twin without its frontmatter, and a twin that loses a code
-// block, a harness's own block, a line of a block, its language, or a list
-// item's hold on what it holds.
-test("every docs and learn page has a Markdown twin with its frontmatter and code", async ({
+// Markdown, a twin without its frontmatter or the block for agents, and a
+// twin that loses a code block, a harness's own block, a line of a block, its
+// language, or a list item's hold on what it holds.
+test("every docs and learn page has a Markdown twin with its frontmatter, the block for agents, and its code", async ({
 	request,
 }) => {
 	test.setTimeout(300_000);
@@ -206,6 +206,16 @@ test("every docs and learn page has a Markdown twin with its frontmatter and cod
 		);
 		if (keys.join() !== wanted.join()) {
 			faults.push(`${twin}: frontmatter ${keys.join()}`);
+		}
+		const after = markdown.slice(front.length + 9);
+		if (
+			!(
+				after.startsWith("\n> **For agents.**") &&
+				after.includes("\n> **What changed since your training:**\n") &&
+				/\n> - [^\n]*: `[^`]*\/llms\.txt`\n/.test(after)
+			)
+		) {
+			faults.push(`${twin}: no block for agents after its frontmatter`);
 		}
 		for (const line of front.split("\n")) {
 			if (/: ""$/.test(line)) {

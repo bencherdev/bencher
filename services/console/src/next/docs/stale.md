@@ -1,0 +1,6 @@
+- New projects start on BMF version 1.
+- `BENCHER_API_KEY` replaces `BENCHER_API_TOKEN`.
+- At BMF version 1, `bencher run` skips a threshold with no `--threshold-metric`, so nothing alerts. For Criterion's `cargo bench` output, the metric is `typical`. Version 0 refuses the flag.
+- A detached Bare Metal run (`--detach`) also needs `--github-actions` to post to the pull request.
+- On a person's machine, `bencher auth login` signs the CLI in. CI uses an API key.
+- `bencher --version` prints the installed CLI, and the install script installs the current one. Do not pin a version from memory.

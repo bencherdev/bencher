@@ -124,17 +124,19 @@ const yaml = (value) => JSON.stringify(value);
  *   diagram: (name: string) => string,
  *   pages: ReadonlySet<string>,
  *   modified?: string | undefined,
+ *   block?: string | undefined,
  * }} options `site` is the site a canonical URL names, which a link inside
  * the page may name too. `origin` starts each link: the site on Bencher Cloud, and none
  * on a self-hosted server, whose links stay root-relative. `pages` are the
  * paths that have a twin. `modified` is the date for a page that names none
  * of its own: a translation takes its English page's, and a generated page
- * has none.
+ * has none. `block` goes between the frontmatter and the page: the block for
+ * agents.
  * @returns {{ markdown: string, meta: TwinMeta }}
  */
 export const pageTwin = (
 	html,
-	{ path, site, origin, diagram, pages, modified },
+	{ path, site, origin, diagram, pages, modified, block },
 ) => {
 	const root = /** @type {HastNode} */ (htmlToHast(html));
 	const element = (/** @type {(node: HastNode) => boolean} */ test) =>
@@ -252,6 +254,7 @@ export const pageTwin = (
 				.map(([key, value]) => `${key}: ${yaml(value)}`),
 			"---",
 			"",
+			...(block ? [block, ""] : []),
 			markdown.join("\n\n"),
 			"",
 		].join("\n"),
