@@ -1,12 +1,13 @@
 use super::common::{
     WsStream, assert_ws_closed, associate_runner_spec, claim_via_channel,
-    connect_channel_ws as connect_channel, create_runner, create_test_report,
-    expired_license_project, get_project_id, get_runner_id, insert_test_job,
+    connect_channel_ws as connect_channel, create_runner, create_sibling_report,
+    create_test_report, expired_license_project, get_project_id, get_runner_id, insert_test_job,
     insert_test_job_with_optional_fields, insert_test_job_with_project,
     insert_test_job_with_timeout, insert_test_spec, insert_whole_job_execution, job_of,
     latest_execution, plan_project, post_metrics, recv_server_msg as recv_msg, runner_metadata,
     send_runner_msg as send_msg, set_job_runner_id, set_job_status, ws_url,
 };
+use super::counters::counter;
 use super::report_parse;
 use api_runners::{RunnerMessage, ServerMessage};
 use bencher_api_tests::{LogCapture, TestProject, TestServer, TestServerOptions, TestUser};
@@ -22,7 +23,7 @@ use bencher_json::{
         metric::JsonNewResults,
         report::ParseOutcome,
     },
-    runner::{JsonIterationOutput, JsonPaused, JsonReady, PauseReason},
+    runner::{CounterEvent, CounterRing, JsonIterationOutput, JsonPaused, JsonReady, PauseReason},
 };
 use bencher_schema::schema;
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
@@ -164,6 +165,7 @@ async fn complete_job_for_report(
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -408,6 +410,7 @@ async fn channel_lifecycle_completed() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -560,6 +563,7 @@ async fn channel_completed_records_job_duration() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -607,6 +611,7 @@ async fn channel_lifecycle_failed() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: "segfault".to_owned(),
         },
@@ -806,6 +811,60 @@ async fn channel_heartbeat_timeout() {
     assert_eq!(get_job_status(&server, job_uuid), JobStatus::Unknown);
 }
 
+/// Pings alone keep the channel of a runner between 2 jobs for longer than the heartbeat timeout,
+/// and say neither that it is ready nor that it runs a job: a waiting job stays pending, and the
+/// server records no heartbeat, until `Ready`.
+///
+/// Kills: a server that times out from the last job message rather than the last frame, and one
+/// that reads a ping as `Ready`.
+#[tokio::test]
+async fn channel_pings_between_jobs_outlast_the_heartbeat_timeout() {
+    let server = TestServer::new().await;
+    let (mut ws, runner_uuid, _runner_key, first) = setup_claimed_job(&server, "ping-idle").await;
+    let execution = latest_execution(&server, first);
+    send_msg(&mut ws, &RunnerMessage::Canceled { job: execution }).await;
+    let answer = recv_msg(&mut ws).await;
+    assert!(matches!(answer, ServerMessage::Ack { .. }), "{answer:?}");
+    let (report_id, spec_id): (i32, i32) = schema::job::table
+        .filter(schema::job::uuid.eq(first))
+        .select((schema::job::report_id, schema::job::spec_id))
+        .first(&mut server.db_conn())
+        .expect("Failed to get the first job");
+    let waiting = insert_test_job(&server, create_sibling_report(&server, report_id), spec_id);
+    let last_heartbeat = || {
+        schema::runner::table
+            .filter(schema::runner::uuid.eq(runner_uuid))
+            .select(schema::runner::last_heartbeat)
+            .first::<Option<i64>>(&mut server.db_conn())
+            .expect("Failed to get the runner's last heartbeat")
+    };
+    let heard = last_heartbeat();
+
+    // Each advance is within the 5 s timeout of the test server, and all of them are far past it.
+    for _ in 0..4 {
+        ws.send(Message::Ping(Vec::new().into()))
+            .await
+            .expect("Failed to send a ping");
+        let answer = ws.next().await.expect("Stream ended").expect("WS error");
+        assert!(matches!(answer, Message::Pong(_)), "{answer:?}");
+        tokio::time::pause();
+        tokio::time::advance(std::time::Duration::from_secs(4)).await;
+        tokio::time::resume();
+    }
+    assert_eq!(get_job_status(&server, waiting), JobStatus::Pending);
+    assert_eq!(last_heartbeat(), heard);
+
+    send_msg(
+        &mut ws,
+        &RunnerMessage::Ready(JsonReady::new(None, Some(runner_metadata()))),
+    )
+    .await;
+    let ServerMessage::Job(job) = recv_msg(&mut ws).await else {
+        panic!("the channel sent no job after the pings");
+    };
+    assert_eq!(job_of(&server, &job), waiting);
+}
+
 /// Ping frame receives a Pong response.
 #[tokio::test]
 async fn channel_ping_pong() {
@@ -904,6 +963,7 @@ async fn channel_lifecycle_with_full_spec() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -1077,6 +1137,7 @@ async fn channel_completed_before_running() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -1108,6 +1169,7 @@ async fn channel_failed_from_claimed() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: "command not found".to_owned(),
         },
@@ -1151,6 +1213,7 @@ async fn channel_completed_ack_no_close() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -1186,6 +1249,7 @@ async fn channel_failed_ack_no_close() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: "test failure".to_owned(),
         },
@@ -1253,6 +1317,7 @@ async fn channel_completed_with_output() {
                 stderr: None,
                 output: Some(output),
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -1285,6 +1350,7 @@ async fn channel_completed_during_idle_discarded_for_failed() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -1354,6 +1420,7 @@ async fn channel_completed_during_idle_discarded_for_canceled() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -1396,6 +1463,7 @@ async fn channel_failed_with_output() {
                 stderr: Some("error output\n".into()),
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: "benchmark crashed".to_owned(),
         },
@@ -1432,6 +1500,7 @@ async fn channel_completed_with_stderr_only() {
                 stderr: Some("warning: benchmark variance high\n".into()),
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -1468,6 +1537,7 @@ async fn channel_completed_result_processing_failure() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -1508,6 +1578,7 @@ async fn channel_job_error_reaches_its_reader() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         }
     };
@@ -1539,6 +1610,7 @@ async fn channel_job_error_reaches_its_reader() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: "Benchmark exited with code 1".to_owned(),
         }
@@ -1565,6 +1637,7 @@ async fn channel_job_plan_refusal_reaches_its_reader() {
             stderr: None,
             output: None,
             failed_artifacts: None,
+            counters: None,
         }],
     };
     let branch: BranchName = "metrics".parse().expect("Invalid branch name");
@@ -1724,6 +1797,7 @@ async fn channel_completed_multiple_iterations() {
                     stderr: None,
                     output: None,
                     failed_artifacts: None,
+                    counters: None,
                 },
                 JsonIterationOutput {
                     exit_code: 0,
@@ -1731,6 +1805,7 @@ async fn channel_completed_multiple_iterations() {
                     stderr: None,
                     output: None,
                     failed_artifacts: None,
+                    counters: None,
                 },
                 JsonIterationOutput {
                     exit_code: 0,
@@ -1738,6 +1813,7 @@ async fn channel_completed_multiple_iterations() {
                     stderr: None,
                     output: None,
                     failed_artifacts: None,
+                    counters: None,
                 },
             ],
         },
@@ -1793,6 +1869,7 @@ async fn channel_completed_multiple_iterations_with_file_output() {
                     stderr: None,
                     output: Some(output1),
                     failed_artifacts: None,
+                    counters: None,
                 },
                 JsonIterationOutput {
                     exit_code: 0,
@@ -1800,6 +1877,7 @@ async fn channel_completed_multiple_iterations_with_file_output() {
                     stderr: None,
                     output: Some(output2),
                     failed_artifacts: None,
+                    counters: None,
                 },
             ],
         },
@@ -1815,8 +1893,9 @@ async fn channel_completed_multiple_iterations_with_file_output() {
 }
 
 /// A whole build time Job an older server sent as 1 execution keeps each of its runs under
-/// `allow_failure`: its failed run is a gap, so that run's stdout never reaches the adapter, and
-/// the Job keeps the build time of the run that succeeded.
+/// `allow_failure`: its failed run is a gap, so that run's stdout never reaches the adapter and its
+/// guest's counts are left out, and the Job keeps the build time and the counts of the run that
+/// succeeded.
 #[tokio::test]
 async fn channel_completed_build_time_with_a_failed_iteration() {
     let server = TestServer::new().await;
@@ -1824,7 +1903,9 @@ async fn channel_completed_build_time_with_a_failed_iteration() {
         setup_reconnect_with_job_in(&server, "build-time-failed", JobStatus::Running).await;
     // A runner reports a run that exited non-zero as completed only under `allow_failure`.
     diesel::sql_query(
-        "UPDATE job SET config = json_set(config, '$.allow_failure', json('true'), '$.iter', 2)
+        "UPDATE job SET config = json_set(config, '$.allow_failure', json('true'), '$.iter', 2,
+            '$.profile', json('true'),
+            '$.image', 'registry.bencher.dev/my-project/client:v1')
             WHERE uuid = ?",
     )
     .bind::<diesel::sql_types::Text, _>(job_uuid.to_string())
@@ -1835,6 +1916,14 @@ async fn channel_completed_build_time_with_a_failed_iteration() {
         camino::Utf8PathBuf::from("\0bencher"),
         r#"{"make":{"build-time":{"value":12.5}}}"#.to_owned(),
     )]);
+    let counted = |raw: u64| {
+        Some(vec![counter(
+            CounterEvent::Instructions,
+            CounterRing::User,
+            1_000,
+            1_000 + raw,
+        )])
+    };
     send_msg(
         &mut ws,
         &RunnerMessage::Completed {
@@ -1846,6 +1935,7 @@ async fn channel_completed_build_time_with_a_failed_iteration() {
                     stderr: None,
                     output: Some(metrics),
                     failed_artifacts: None,
+                    counters: counted(10),
                 },
                 JsonIterationOutput {
                     exit_code: 1,
@@ -1853,6 +1943,7 @@ async fn channel_completed_build_time_with_a_failed_iteration() {
                     stderr: None,
                     output: Some(std::collections::BTreeMap::new()),
                     failed_artifacts: None,
+                    counters: counted(20),
                 },
             ],
         },
@@ -1862,13 +1953,15 @@ async fn channel_completed_build_time_with_a_failed_iteration() {
     assert!(matches!(resp, ServerMessage::Ack { .. }));
     assert_eq!(get_job_status(&server, job_uuid), JobStatus::Processed);
 
-    let build_times: Vec<f64> = schema::metric::table
-        .inner_join(schema::measure::table)
-        .filter(schema::measure::slug.eq("build-time"))
-        .select(schema::metric::value)
-        .load(&mut server.db_conn())
-        .expect("Failed to load build times");
-    assert_eq!(build_times, [12.5]);
+    for (measure, expected) in [("build-time", 12.5), ("instructions", 10.0)] {
+        let values: Vec<f64> = schema::metric::table
+            .inner_join(schema::measure::table)
+            .filter(schema::measure::slug.eq(measure))
+            .select(schema::metric::value)
+            .load(&mut server.db_conn())
+            .expect("Failed to load the values");
+        assert_eq!(values, [expected], "{measure}");
+    }
 
     ws.close(None).await.expect("Failed to close WebSocket");
 }
@@ -1935,6 +2028,7 @@ async fn channel_completed_built_parts_at_the_version_the_run_was_accepted_at() 
                         metrics,
                     )])),
                     failed_artifacts: None,
+                    counters: None,
                 }],
             },
         )
@@ -2072,6 +2166,7 @@ async fn channel_failed_whole_job_fails_under_allow_failure() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: "Benchmark timed out".to_owned(),
         },
@@ -2108,6 +2203,7 @@ async fn channel_completed_whole_job_parses_each_run() {
         stderr: None,
         output: None,
         failed_artifacts: None,
+        counters: None,
     };
     send_msg(
         &mut ws,
@@ -2175,6 +2271,7 @@ async fn channel_failed_multiple_iterations() {
                     stderr: None,
                     output: None,
                     failed_artifacts: None,
+                    counters: None,
                 },
                 JsonIterationOutput {
                     exit_code: 1,
@@ -2182,6 +2279,7 @@ async fn channel_failed_multiple_iterations() {
                     stderr: Some("benchmark crashed on iteration 2\n".into()),
                     output: None,
                     failed_artifacts: None,
+                    counters: None,
                 },
             ],
             error: "iteration 2 failed".to_owned(),
@@ -2567,6 +2665,7 @@ async fn channel_completed_after_concurrent_cancel() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -2612,6 +2711,7 @@ async fn channel_completed_after_concurrent_failure() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -2663,6 +2763,7 @@ async fn channel_completed_idempotent_duplicate() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -2706,6 +2807,7 @@ async fn channel_failed_after_concurrent_cancel() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: "benchmark crashed".to_owned(),
         },
@@ -2751,6 +2853,7 @@ async fn channel_failed_after_concurrent_completion() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: "killed".to_owned(),
         },
@@ -2795,6 +2898,7 @@ async fn channel_failed_idempotent_duplicate() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: "crash".to_owned(),
         },
@@ -2831,6 +2935,7 @@ async fn channel_completed_rejects_non_terminal_unexpected_state() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -3139,6 +3244,7 @@ async fn channel_multi_job_cycle() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -3190,6 +3296,7 @@ async fn channel_multi_job_cycle() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -3250,6 +3357,7 @@ async fn channel_completed_during_idle() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -3286,6 +3394,7 @@ async fn channel_completed_during_idle_idempotent() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -3310,6 +3419,7 @@ async fn channel_completed_during_idle_idempotent() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -3366,6 +3476,7 @@ async fn channel_failed_during_idle() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: "segfault on reconnect".to_owned(),
         },
@@ -3439,6 +3550,7 @@ async fn channel_completed_during_idle_resolves_unknown() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )
@@ -3572,6 +3684,7 @@ async fn channel_completed_wrong_job_uuid_during_idle() {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
         },
     )

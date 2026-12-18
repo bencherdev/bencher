@@ -159,6 +159,7 @@ pub fn local_execute(
         output_files,
         duration,
         artifacts,
+        counters: None,
     })
 }
 

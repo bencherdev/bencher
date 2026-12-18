@@ -1,14 +1,17 @@
 use std::collections::HashMap;
 
 use bencher_json::{
-    BenchmarkNameId, JsonNewMetric, MeasureNameId,
+    BenchmarkNameId, JsonNewMetric, MeasureNameId, ParameterSet,
     project::{metric::Mean, report::JsonFold},
 };
 
 use super::{CombinedKind, OrdKind, results_reducer::ResultsReducer};
 
-/// A BMF v0 results payload: one variant per benchmark, with empty
-/// parameters, with every measure spelling out a metric triple.
+/// A BMF v0 results payload, by benchmark and parameters, with every measure
+/// spelling out a metric triple.
+///
+/// A harness writes one variant per benchmark, with empty parameters, and a
+/// runner's counts are a variant for each ring.
 ///
 /// Fold is defined here and nowhere else, so a BMF v1 payload can never be
 /// folded: the mean of per iteration `p99` values is not the `p99` of the pooled
@@ -19,7 +22,7 @@ pub struct FoldableResults {
     pub inner: FoldableMap,
 }
 
-pub type FoldableMap = HashMap<BenchmarkNameId, FoldableMetrics>;
+pub type FoldableMap = HashMap<(BenchmarkNameId, ParameterSet), FoldableMetrics>;
 
 pub type FoldableMetrics = HashMap<MeasureNameId, JsonNewMetric>;
 
@@ -32,14 +35,14 @@ impl From<FoldableMap> for FoldableResults {
 impl FoldableResults {
     fn combined(self, mut other: Self, kind: CombinedKind) -> Self {
         let mut fold_map = FoldableMap::new();
-        for (benchmark_name, metrics) in self.inner {
-            let other_metrics = other.inner.remove(&benchmark_name);
+        for (variant, metrics) in self.inner {
+            let other_metrics = other.inner.remove(&variant);
             let combined_metrics = if let Some(other_metrics) = other_metrics {
                 combine_metrics(metrics, other_metrics, kind)
             } else {
                 metrics
             };
-            fold_map.insert(benchmark_name, combined_metrics);
+            fold_map.insert(variant, combined_metrics);
         }
         fold_map.extend(other.inner);
         fold_map.into()
@@ -97,9 +100,9 @@ impl std::ops::Div<usize> for FoldableResults {
     fn div(self, rhs: usize) -> Self::Output {
         self.inner
             .into_iter()
-            .map(|(benchmark_name, metrics)| {
+            .map(|(variant, metrics)| {
                 (
-                    benchmark_name,
+                    variant,
                     metrics
                         .into_iter()
                         .map(|(measure, metric)| (measure, metric / rhs))
@@ -145,7 +148,7 @@ impl FoldableResultsArray {
         ResultsReducer::from(self)
             .inner
             .into_iter()
-            .map(|(benchmark, measures)| (benchmark, measures.median()))
+            .map(|(variant, measures)| (variant, measures.median()))
             .collect::<FoldableMap>()
             .into()
     }
@@ -167,7 +170,7 @@ impl FoldableResultsArray {
 #[cfg(test)]
 mod test_foldable {
     use bencher_json::{
-        BmfVersion,
+        BmfVersion, ParameterSet,
         project::report::{Adapter, JsonFold},
     };
     use ordered_float::OrderedFloat;
@@ -199,7 +202,10 @@ mod test_foldable {
     fn latency(results: &FoldableResults) -> OrderedFloat<f64> {
         results
             .inner
-            .get(&"bench".parse().expect("Failed to parse benchmark name"))
+            .get(&(
+                "bench".parse().expect("Failed to parse benchmark name"),
+                ParameterSet::default(),
+            ))
             .expect("Missing benchmark")
             .get(&"latency".parse().expect("Failed to parse measure name"))
             .expect("Missing measure")

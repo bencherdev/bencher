@@ -25,6 +25,7 @@ Las [Métricas][metric] y los [Parámetros][parameters] tienen estos límites:
   Por encima de `32`, se conservan `value`, `lower_value` y `upper_value`, luego los demás nombres en orden alfabético, y el resto se omite.
 - Los Parámetros de una Variante contienen como máximo `8` claves.
   Una clave tiene de `1` a `64` caracteres, sin espacios en blanco al principio ni al final.
+  Una clave que se lee como si empezara por `bencher.`, en mayúsculas o minúsculas, está reservada para Bencher.
   Un valor es un booleano, un número o una cadena de como máximo `64` caracteres, que puede estar vacía.
 - Los Parámetros se canonicalizan con [RFC 8785][rfc 8785],
   así que el orden de sus claves no importa, y `16`, `16.0` y `1.6e1` son el mismo valor.
@@ -32,6 +33,7 @@ Las [Métricas][metric] y los [Parámetros][parameters] tienen estos límites:
 Un nombre de Benchmark, Medida o Métrica que incumple sus límites se omite,
 al igual que una Variante cuyos Parámetros incumplen los suyos,
 y el Informe cuenta cada uno en sus advertencias.
+Una Variante que cumple sus límites salvo por una clave reservada no se omite: en ese caso, la API rechaza toda la solicitud.
 Una Métrica cuyo valor no es un número hace fallar toda la carga útil.
 
 [benchmark]: /es/docs/concepts/benchmarking/#benchmark

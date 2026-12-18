@@ -176,6 +176,26 @@ impl CpuLayout {
     }
 }
 
+/// Every online CPU, by its ID.
+#[cfg(target_os = "linux")]
+pub(crate) fn online_cpus() -> io::Result<Vec<usize>> {
+    read_cpu_list(camino::Utf8Path::new(ONLINE_CPUS))
+}
+
+/// The CPU IDs a kernel CPU list file names, which must name at least one.
+#[cfg(target_os = "linux")]
+pub(crate) fn read_cpu_list(path: &camino::Utf8Path) -> io::Result<Vec<usize>> {
+    let list = fs::read_to_string(path)?;
+    parse_cpu_id_list(&list)
+        .filter(|ids| !ids.is_empty())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{path} reads as '{}'", list.trim()),
+            )
+        })
+}
+
 /// Parse a kernel CPU list string like "0-3" or "0,2,4" or "0-3,8-11"
 /// into the expanded list of CPU IDs.
 #[cfg(target_os = "linux")]

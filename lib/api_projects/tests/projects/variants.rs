@@ -4496,3 +4496,242 @@ async fn start_point_clone_carries_what_each_threshold_checks() {
     let source = list_thresholds(&server, &fixture, Some("main")).await;
     assert_eq!(source.len(), 2, "the start point is unchanged: {source:?}");
 }
+
+// A key that only Bencher writes is refused from a report's results, naming the key, and the
+// report stores nothing of them.
+#[tokio::test]
+async fn a_reserved_key_is_refused_from_report_results() {
+    let server = TestServer::new().await;
+    let fixture = fixture(&server, "reserved-report").await;
+
+    let (status, body) = try_report(
+        &server,
+        &fixture,
+        1,
+        vec![v1(
+            "bench",
+            &[entry(
+                &serde_json::json!({ "size_mb": 16, "bencher.source": "runner" }),
+                &serde_json::json!({ "latency": { "value": 1.0 } }),
+            )],
+        )],
+        None,
+        None,
+        Some(1),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "POST report: {body}");
+    assert!(body.contains("`bencher.source`"), "names the key: {body}");
+    assert_eq!(error_field(&body, "error_code"), "parameter_key_reserved");
+    let project_id = get_project_id(&server, &fixture.project_slug);
+    assert_eq!(
+        metric_rows(&mut server.db_conn(), project_id),
+        Vec::new(),
+        "nothing is stored"
+    );
+}
+
+// A key that shows as one only Bencher writes is refused on each input route, and the error
+// names every character of it that does not show.
+//
+// Kills: a refusal of the exact bytes alone, which stores a line that reads as the runner's.
+#[tokio::test]
+async fn a_near_miss_of_a_reserved_key_is_refused() {
+    let server = TestServer::new().await;
+    let fixture = fixture(&server, "reserved-near-miss").await;
+    let benchmark = create_benchmark(&server, &fixture, "bench one").await;
+    for (day, (key, named)) in [
+        ("Bencher.source", "`Bencher.source` is reserved"),
+        ("bencher\u{ff0e}source", "is reserved"),
+        (
+            "\u{200b}bencher.source",
+            r"`\u{200b}bencher.source` is reserved",
+        ),
+        (
+            "\u{200b} bencher.source",
+            r"`\u{200b} bencher.source` is reserved",
+        ),
+        (
+            "bencher\u{fe0f}.source",
+            r"`bencher\u{fe0f}.source` is reserved",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let parameters = serde_json::json!({ key: "runner" });
+        let (status, body) = try_report(
+            &server,
+            &fixture,
+            day + 1,
+            vec![v1(
+                "bench",
+                &[entry(
+                    &parameters,
+                    &serde_json::json!({ "latency": { "value": 1.0 } }),
+                )],
+            )],
+            None,
+            None,
+            Some(1),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "POST report {key:?}: {body}"
+        );
+        assert!(error_field(&body, "message").contains(named), "{body}");
+
+        let (status, body) =
+            post_variant(&server, &fixture, &benchmark, &fixture.token, &parameters).await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "POST variant {key:?}: {body}"
+        );
+        assert!(error_field(&body, "message").contains(named), "{body}");
+    }
+    let project_id = get_project_id(&server, &fixture.project_slug);
+    assert_eq!(
+        metric_rows(&mut server.db_conn(), project_id),
+        Vec::new(),
+        "nothing is stored"
+    );
+}
+
+// A key that holds a character that does not show, and reads as no reserved key, is stored from
+// each input route.
+//
+// Kills: a refusal of every key with such a character, which an emoji or a Persian word needs.
+#[tokio::test]
+async fn a_key_with_a_hidden_character_is_stored() {
+    let server = TestServer::new().await;
+    let fixture = fixture(&server, "hidden-character").await;
+    let benchmark = create_benchmark(&server, &fixture, "bench one").await;
+    for (day, key) in [
+        "\u{1f469}\u{200d}\u{1f4bb}",
+        "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let parameters = serde_json::json!({ key: 16 });
+        let (status, body) = try_report(
+            &server,
+            &fixture,
+            day + 1,
+            vec![v1(
+                "bench",
+                &[entry(
+                    &parameters,
+                    &serde_json::json!({ "latency": { "value": 1.0 } }),
+                )],
+            )],
+            None,
+            None,
+            Some(1),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "POST report {key:?}: {body}");
+
+        let (status, body) =
+            post_variant(&server, &fixture, &benchmark, &fixture.token, &parameters).await;
+        assert_eq!(status, StatusCode::CREATED, "POST variant {key:?}: {body}");
+    }
+    let project_id = get_project_id(&server, &fixture.project_slug);
+    assert_eq!(
+        metric_rows(&mut server.db_conn(), project_id).len(),
+        2,
+        "each report's metric is stored"
+    );
+}
+
+/// The text of `field` in an error response.
+fn error_field(body: &str, field: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|error| Some(error.get(field)?.as_str()?.to_owned()))
+        .expect("the error has the field")
+}
+
+// A key that only Bencher writes is refused from a new variant, naming the key.
+#[tokio::test]
+async fn a_reserved_key_is_refused_from_a_new_variant() {
+    let server = TestServer::new().await;
+    let fixture = fixture(&server, "reserved-variant").await;
+    let benchmark = create_benchmark(&server, &fixture, "bench one").await;
+
+    let (status, body) = post_variant(
+        &server,
+        &fixture,
+        &benchmark,
+        &fixture.token,
+        &serde_json::json!({ "bencher.ring": "user" }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "POST variant: {body}");
+    assert!(body.contains("`bencher.ring`"), "names the key: {body}");
+    assert_eq!(error_field(&body, "error_code"), "parameter_key_reserved");
+}
+
+// A filter reads stored series, so a threshold may filter on a key that only Bencher writes, and
+// a stored variant with one still reads.
+#[tokio::test]
+async fn a_reserved_key_reads_and_filters() {
+    let server = TestServer::new().await;
+    let fixture = fixture(&server, "reserved-read").await;
+    // The branch, testbed, and measure the threshold names.
+    report(
+        &server,
+        &fixture,
+        1,
+        vec![v0("bench", 1.0)],
+        None,
+        None,
+        None,
+    )
+    .await;
+    let benchmark = create_benchmark(&server, &fixture, "bench one").await;
+    let benchmark_id: i32 = schema::benchmark::table
+        .filter(schema::benchmark::slug.eq(&benchmark))
+        .select(schema::benchmark::id)
+        .first(&mut server.db_conn())
+        .expect("Failed to get the benchmark");
+    let stored = [
+        parameters(r#"{"bencher.ring":"user","bencher.source":"runner"}"#),
+        parameters(r#"{"BENCHER.ring":"user"}"#),
+        parameters("{\"bencher\u{200b}.ring\":\"user\"}"),
+    ];
+    let now = base_timestamp();
+    for stored in &stored {
+        diesel::insert_into(schema::variant::table)
+            .values((
+                schema::variant::uuid.eq(VariantUuid::new()),
+                schema::variant::benchmark_id.eq(benchmark_id),
+                schema::variant::parameters.eq(stored),
+                schema::variant::created.eq(now),
+                schema::variant::modified.eq(now),
+            ))
+            .execute(&mut server.db_conn())
+            .expect("Failed to store the variant");
+    }
+
+    let variants = variant_list(&server, &fixture, &benchmark, "").await;
+    for stored in &stored {
+        assert!(
+            variants.iter().any(|variant| variant.parameters == *stored),
+            "the stored variant {stored} reads: {variants:?}"
+        );
+    }
+
+    create_threshold(
+        &server,
+        &fixture,
+        Some(serde_json::json!([{ "bencher.source": "runner" }])),
+        Some("value"),
+    )
+    .await;
+}

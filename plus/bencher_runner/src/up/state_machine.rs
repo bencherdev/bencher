@@ -1111,6 +1111,7 @@ mod tests {
             stderr: stderr.map(ToOwned::to_owned),
             output: None,
             failed_artifacts: None,
+            counters: None,
         };
 
         let effects = sm.step(Input::JobFinished(JobFinishResult::Completed {

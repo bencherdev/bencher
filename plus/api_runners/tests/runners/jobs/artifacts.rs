@@ -392,6 +392,7 @@ impl Runner {
                 stderr: None,
                 output: None,
                 failed_artifacts: failed,
+                counters: None,
             }],
         })
         .await;
@@ -1012,6 +1013,7 @@ async fn a_job_with_unreadable_output_after_a_gap_keeps_its_place() {
                 stderr: None,
                 output: None,
                 failed_artifacts: Some(listed_a_bin()),
+                counters: None,
             }],
         })
         .await;

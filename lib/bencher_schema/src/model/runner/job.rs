@@ -38,7 +38,7 @@ use crate::{
             linked_repository::QueryLinkedRepository,
             report::{
                 QueryReport, ReportId, clear_results,
-                results::{ReportBmfVersion, parse_payloads},
+                results::{ReportBmfVersion, counters::RunnerCounters, parse_payloads},
                 warning::ReportWarnings,
             },
         },
@@ -264,6 +264,8 @@ impl QueryJob {
         // into its iteration, so with fold, the iterations fold and not the files.
         let parser = OutputParser::new(self, &query_report);
         let iterations: Vec<Vec<&str>> = results.iter().map(|run| parser.payloads(run)).collect();
+        let counters =
+            RunnerCounters::new(log, &self.config, parser.report_version.version, results);
 
         // Process results (adapter parsing, metrics, alerts, usage), then update the report's
         // times and record the job's duration in the transaction that makes the report whole.
@@ -282,6 +284,7 @@ impl QueryJob {
                 #[cfg(feature = "otel")]
                 self.priority,
                 &query_project,
+                counters,
                 |conn| {
                     let updated = diesel::update(
                         schema::report::table.filter(schema::report::id.eq(report_id)),
@@ -584,6 +587,7 @@ impl PendingInsertJob {
             artifact_paths,
             build_time,
             file_size,
+            profile,
             iter,
             allow_failure,
             backdate,
@@ -626,6 +630,7 @@ impl PendingInsertJob {
             artifact_paths: artifact_paths.filter(|_paths| is_claimed),
             build_time,
             file_size,
+            profile,
             average: settings.average,
             iter,
             fold: settings.fold,

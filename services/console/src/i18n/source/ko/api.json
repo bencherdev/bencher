@@ -31,6 +31,7 @@
 	"The ID of the repository the workflow runs in, which must be the project's linked repository": "워크플로가 실행되는 저장소의 ID이며, 프로젝트에 연결된 저장소여야 합니다",
 	"OCI image reference (e.g. \"alpine:3.18\", \"ghcr.io/owner/repo:v1\", \"image@sha256:abc...\")": "OCI 이미지 참조 (예: \"alpine:3.18\", \"ghcr.io/owner/repo:v1\", \"image@sha256:abc...\")",
 	"Number of benchmark iterations for the runner to execute": "러너가 실행할 벤치마크 반복 횟수",
+	"Count each measured execution: the runner reads the hardware counts of a sandboxed execution's guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of the same shape yet, reports none": "측정하는 각 실행을 카운트합니다: 러너는 샌드박스에서 실행되는 게스트의 하드웨어 카운트를 VM 밖에서 읽습니다. 카운트할 수 없거나 같은 구성의 빈 VM을 아직 측정하지 않은 러너는 아무것도 보고하지 않습니다",
 	"Hardware spec slug or UUID to run on": "실행할 하드웨어 스펙 슬러그 또는 UUID",
 	"Maximum execution time in seconds": "최대 실행 시간 (초)",
 	"Project UUID or slug. If the project is not provided or does not exist, it will be created at BMF version 1.": "프로젝트 UUID 또는 슬러그입니다. 프로젝트를 제공하지 않거나 프로젝트가 존재하지 않으면 BMF 버전 1로 생성됩니다.",

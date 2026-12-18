@@ -174,6 +174,12 @@ export interface JsonJobConfig {
 	build_time?: boolean;
 	/** Track the file size of the output files instead of parsing their contents */
 	file_size?: boolean;
+	/**
+	 * Count each measured execution: the runner reads the hardware counts of a sandboxed execution's
+	 * guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of
+	 * the same shape yet, reports none
+	 */
+	profile?: boolean;
 	/** Benchmark harness suggested central tendency */
 	average?: JsonAverage;
 	/** Number of benchmark iterations for the runner to execute */
@@ -261,6 +267,42 @@ export interface JsonFailedArtifact {
 	error: string;
 }
 
+/** A hardware event the runner counts. */
+export enum CounterEvent {
+	Instructions = "instructions",
+	Cycles = "cycles",
+	Branches = "branches",
+	BranchMisses = "branch_misses",
+	CacheMisses = "cache_misses",
+	/** An event this server does not know, which it stores nothing for. */
+	Other = "other",
+}
+
+/** A ring of the guest. */
+export enum CounterRing {
+	User = "user",
+	Kernel = "kernel",
+	/** A ring this server does not know, which it stores nothing for. */
+	Other = "other",
+}
+
+/**
+ * One hardware count of an execution's guest, which the runner reads from outside the VM for the
+ * whole VM, in one of the guest's rings.
+ */
+export interface JsonCounter {
+	/** The hardware event */
+	event: CounterEvent;
+	/** The guest's ring the event was counted in */
+	ring: CounterRing;
+	/** The raw count less the baseline, which can be a little negative */
+	value: number;
+	/** The count of the whole VM */
+	raw: number;
+	/** The median count of an empty VM of the same shape, on the same runner */
+	baseline: number;
+}
+
 /** Output from a single benchmark iteration. */
 export interface JsonIterationOutput {
 	/** Exit code from the benchmark command */
@@ -273,6 +315,13 @@ export interface JsonIterationOutput {
 	output?: Record<string, string> | undefined;
 	/** Each declared artifact of the run that was not stored, and why */
 	failed_artifacts?: JsonFailedArtifact[];
+	/**
+	 * The guest's hardware counts, which the runner reads from outside the VM, absent when the job
+	 * did not ask for them with `profile`, when the runner cannot count its guest, when it has not
+	 * measured an empty VM of the same shape yet, or when the execution failed under
+	 * `allow_failure`
+	 */
+	counters?: JsonCounter[];
 }
 
 /** Job output stored in blob storage after job completion or failure. */
@@ -1784,7 +1833,10 @@ export interface JsonConsoleProject {
 	plots: number;
 }
 
-/** How a report's results parsed. */
+/**
+ * How a report's results parsed: for a job, the job's own results, without the counts its runner
+ * read of the guest.
+ */
 export enum ParseOutcome {
 	/** Every iteration parsed, and they hold at least one metric. */
 	Parsed = "parsed",
@@ -2770,6 +2822,12 @@ export interface JsonNewRunJob {
 	build_time?: boolean;
 	/** Track the file size of the output files instead of parsing their contents */
 	file_size?: boolean;
+	/**
+	 * Count each measured execution: the runner reads the hardware counts of a sandboxed execution's
+	 * guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of
+	 * the same shape yet, reports none
+	 */
+	profile?: boolean;
 	/** Number of benchmark iterations for the runner to execute */
 	iter?: Iteration;
 	/** Allow benchmark failure without short-circuiting iterations */

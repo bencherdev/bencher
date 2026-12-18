@@ -70,6 +70,7 @@ nix = { workspace = true, features = [
     "ioctl",
     "mount",
     "poll",
+    "resource",
     "sched",
     "signal",
 ] }

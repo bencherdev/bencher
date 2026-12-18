@@ -12711,6 +12711,52 @@
         "format": "uint32",
         "minimum": 0
       },
+      "CounterEvent": {
+        "description": "A hardware event the runner counts.",
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "instructions",
+              "cycles",
+              "branches",
+              "branch_misses",
+              "cache_misses"
+            ]
+          },
+          {
+            "description": "An event this server does not know, which it stores nothing for.",
+            "type": "string",
+            "enum": [
+              "other"
+            ]
+          }
+        ]
+      },
+      "CounterRing": {
+        "description": "A ring of the guest.",
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "user",
+              "kernel"
+            ]
+          },
+          {
+            "description": "A ring this server does not know, which it stores nothing for.",
+            "type": "string",
+            "enum": [
+              "other"
+            ]
+          }
+        ]
+      },
+      "CounterValue": {
+        "description": "A count, or a difference of counts.",
+        "type": "integer",
+        "format": "int64"
+      },
       "Cpu": {
         "type": "integer",
         "format": "uint32",
@@ -13726,6 +13772,59 @@
           "url"
         ]
       },
+      "JsonCounter": {
+        "description": "One hardware count of an execution's guest, which the runner reads from outside the VM for the whole VM, in one of the guest's rings.",
+        "type": "object",
+        "properties": {
+          "baseline": {
+            "description": "The median count of an empty VM of the same shape, on the same runner",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BigInt"
+              }
+            ]
+          },
+          "event": {
+            "description": "The hardware event",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CounterEvent"
+              }
+            ]
+          },
+          "raw": {
+            "description": "The count of the whole VM",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BigInt"
+              }
+            ]
+          },
+          "ring": {
+            "description": "The guest's ring the event was counted in",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CounterRing"
+              }
+            ]
+          },
+          "value": {
+            "description": "The raw count less the baseline, which can be a little negative",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CounterValue"
+              }
+            ]
+          }
+        },
+        "required": [
+          "baseline",
+          "event",
+          "raw",
+          "ring",
+          "value"
+        ]
+      },
       "JsonCustomer": {
         "type": "object",
         "properties": {
@@ -14187,6 +14286,14 @@
         "description": "Output from a single benchmark iteration.",
         "type": "object",
         "properties": {
+          "counters": {
+            "nullable": true,
+            "description": "The guest's hardware counts, which the runner reads from outside the VM, absent when the job did not ask for them with `profile`, when the runner cannot count its guest, when it has not measured an empty VM of the same shape yet, or when the execution failed under `allow_failure`",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonCounter"
+            }
+          },
           "exit_code": {
             "description": "Exit code from the benchmark command",
             "type": "integer",
@@ -14494,6 +14601,11 @@
                 "$ref": "#/components/schemas/MeasureFilter"
               }
             ]
+          },
+          "profile": {
+            "nullable": true,
+            "description": "Count each measured execution: the runner reads the hardware counts of a sandboxed execution's guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of the same shape yet, reports none",
+            "type": "boolean"
           },
           "project": {
             "description": "Project UUID for OCI authentication scoping",
@@ -16093,6 +16205,11 @@
                 "$ref": "#/components/schemas/Iteration"
               }
             ]
+          },
+          "profile": {
+            "nullable": true,
+            "description": "Count each measured execution: the runner reads the hardware counts of a sandboxed execution's guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of the same shape yet, reports none",
+            "type": "boolean"
           },
           "spec": {
             "nullable": true,
@@ -22023,7 +22140,7 @@
         "maxProperties": 16
       },
       "ParseOutcome": {
-        "description": "How a report's results parsed.",
+        "description": "How a report's results parsed: for a job, the job's own results, without the counts its runner read of the guest.",
         "oneOf": [
           {
             "description": "Every iteration parsed, and they hold at least one metric.",

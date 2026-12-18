@@ -416,6 +416,7 @@ fn gap(output: JsonJobOutput, declared: &[ArtifactPath]) -> JsonIterationOutput 
         stderr,
         output: None,
         failed_artifacts: (!failed_artifacts.is_empty()).then_some(failed_artifacts),
+        counters: None,
     }
 }
 
@@ -439,6 +440,7 @@ fn whole_job_gaps(output: JsonJobOutput, declared: &[ArtifactPath]) -> Vec<JsonI
                     stderr: run.stderr,
                     output: None,
                     failed_artifacts: run.failed_artifacts,
+                    counters: None,
                 }
             }
         })

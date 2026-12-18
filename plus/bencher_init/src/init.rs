@@ -228,6 +228,10 @@ fn run_init() -> Result<Record, InitError> {
     }
 
     // Step 6: Run the benchmark
+    if config.command.is_empty() {
+        console_log("no command to run");
+        return Ok(Record::no_command());
+    }
     console_log(&format!("running benchmark: {}", config.command.join(" ")));
     let result = run_benchmark(&config)?;
     console_log(&format!(
@@ -464,10 +468,6 @@ struct BenchmarkResult {
 
 /// Run the benchmark command.
 fn run_benchmark(config: &Config) -> Result<BenchmarkResult, InitError> {
-    if config.command.is_empty() {
-        return Err(InitError::Config("empty command".into()));
-    }
-
     // Create pipes for stdout/stderr
     let (stdout_read, stdout_write) = pipe()?;
     let (stderr_read, stderr_write) = pipe()?;

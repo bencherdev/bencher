@@ -2953,7 +2953,7 @@ async fn run_post_with_job_priority_free() {
     }
 }
 
-// POST /v0/run with job config fields (entrypoint, cmd, env) — verify round-trip
+// POST /v0/run with job config fields (entrypoint, cmd, env, profile): verify round-trip
 #[cfg(feature = "plus")]
 #[tokio::test]
 async fn run_post_with_job_config_fields() {
@@ -2978,7 +2978,8 @@ async fn run_post_with_job_config_fields() {
             "image": format!("localhost/{project_slug}:v1"),
             "entrypoint": ["/bin/sh", "-c"],
             "cmd": ["echo", "hello"],
-            "env": {"MY_VAR": "my_value", "OTHER": "123"}
+            "env": {"MY_VAR": "my_value", "OTHER": "123"},
+            "profile": true
         }
     });
 
@@ -3020,6 +3021,7 @@ async fn run_post_with_job_config_fields() {
         let env = config.env.as_ref().expect("env should be present");
         assert_eq!(env.get("MY_VAR").map(String::as_str), Some("my_value"));
         assert_eq!(env.get("OTHER").map(String::as_str), Some("123"));
+        assert_eq!(config.profile, Some(true));
     }
 }
 

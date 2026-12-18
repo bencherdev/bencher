@@ -26,6 +26,13 @@ pub enum RunnerError {
     #[error("Execution error: {0}")]
     Execution(#[from] ExecutionError),
 
+    #[error("Checksum error: {0}")]
+    Checksum(#[from] crate::checksum::ChecksumError),
+
+    #[cfg(target_os = "linux")]
+    #[error("Calibration error: {0}")]
+    Calibration(#[from] crate::counter::CalibrationError),
+
     #[error("Benchmark exited with non-zero exit code: {0}")]
     NonZeroExitCode(i32),
 

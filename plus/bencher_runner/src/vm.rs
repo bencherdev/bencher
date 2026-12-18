@@ -2,12 +2,16 @@
 
 use std::sync::atomic::AtomicBool;
 
+use bencher_json::Sha256;
 use camino::{Utf8Path, Utf8PathBuf};
 use slog::{Logger, info};
 
 use crate::JobDeadline;
+use crate::checksum::file_checksum;
+use crate::counter::baseline::{BaselineStore, CacheKey, DiskDigests, HostIdentity, VmShape};
+use crate::counter::{GuestCounts, Lack, NoCounters};
 use crate::error::RunnerError;
-use crate::firecracker::{ArtifactsDrive, ResultsDrive, refuse_cancelled};
+use crate::firecracker::{ArtifactsDrive, ResultsDrive, VmPurpose, refuse_cancelled};
 use crate::jail::{HostPreparation, JailDir, JailPaths, StateDir, VmId, chroot, netns, state};
 use crate::run::{PulledImage, RunOutput};
 
@@ -15,8 +19,42 @@ use crate::run::{PulledImage, RunOutput};
 /// iteration builds a new guest disk from. The guest writes only to its disk,
 /// so the tree stays as it was unpacked.
 pub(crate) struct GuestTree {
-    image: PulledImage,
+    source: TreeSource,
     rootfs: Utf8PathBuf,
+}
+
+/// What a guest tree was built from.
+enum TreeSource {
+    Image(PulledImage),
+    /// Only the guest's init, with no command, which calibrates the counters.
+    Empty {
+        /// Held for RAII: dropping this removes the temporary directory.
+        _temp_dir: tempfile::TempDir,
+        work_dir: Utf8PathBuf,
+    },
+}
+
+impl TreeSource {
+    fn work_dir(&self) -> &Utf8Path {
+        match self {
+            Self::Image(image) => image.work_dir(),
+            Self::Empty { work_dir, .. } => work_dir,
+        }
+    }
+
+    fn purpose(&self, config: &crate::Config) -> VmPurpose {
+        match self {
+            Self::Image(_) => VmPurpose::Benchmark(config.counters),
+            Self::Empty { .. } => VmPurpose::Calibration,
+        }
+    }
+
+    fn store_dir(&self) -> Option<&Utf8Path> {
+        match self {
+            Self::Image(image) => Some(image.store_dir()),
+            Self::Empty { .. } => None,
+        }
+    }
 }
 
 impl GuestTree {
@@ -51,12 +89,153 @@ impl GuestTree {
         install_init_binary(&rootfs)?;
         refuse_cancelled(cancel_flag)?;
 
-        Ok(Self { image, rootfs })
+        Ok(Self {
+            source: TreeSource::Image(image),
+            rootfs,
+        })
+    }
+
+    /// A tree of the guest's init alone, which finds no command, writes its record, and powers
+    /// off: the empty VM a baseline is the count of.
+    fn empty(config: &crate::Config) -> Result<Self, RunnerError> {
+        let temp_dir = tempfile::tempdir().map_err(crate::error::ConfigError::TempDir)?;
+        let work_dir = Utf8Path::from_path(temp_dir.path())
+            .ok_or(crate::error::ConfigError::NonUtf8TempDir)?
+            .to_path_buf();
+        let rootfs = work_dir.join("rootfs");
+        write_init_config(
+            &rootfs,
+            &[],
+            "/",
+            &[],
+            None,
+            &config.artifact_paths,
+            config.max_output_size,
+        )?;
+        install_init_binary(&rootfs)?;
+        Ok(Self {
+            source: TreeSource::Empty {
+                _temp_dir: temp_dir,
+                work_dir,
+            },
+            rootfs,
+        })
+    }
+}
+
+/// How long one empty VM may take to boot, find no command, and power off.
+const CALIBRATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Boot empty VMs of `config`'s shape, and cache the median of their counts as its baseline, in
+/// place of any it has that holds no count the new one lacks.
+pub(crate) fn calibrate(
+    log: &Logger,
+    config: &crate::Config,
+    host: &mut HostPreparation,
+    cancel_flag: Option<&AtomicBool>,
+) -> Result<(), RunnerError> {
+    let key = cache_key(config, host)?;
+    let tree = GuestTree::empty(config)?;
+    let mut run = 0;
+    BaselineStore::new(&config.state_dir).calibrate(log, key, || {
+        run += 1;
+        let log = log.new(slog::o!("calibration" => run));
+        let deadline = JobDeadline::start(CALIBRATION_TIMEOUT);
+        let (output, counted) = boot(&log, config, &tree, host, cancel_flag, deadline)?;
+        Ok((output, counted.unwrap_or(Err(NoCounters::Nothing))))
+    })
+}
+
+/// What the baseline of `config`'s VMs is cached under.
+fn cache_key(config: &crate::Config, host: &mut HostPreparation) -> Result<CacheKey, RunnerError> {
+    Ok(CacheKey {
+        host: host_identity(host)?,
+        shape: VmShape::of(config)?,
+    })
+}
+
+/// This host, with the digests of this runner and of what it boots every VM from on disk.
+pub(crate) fn host_identity(host: &mut HostPreparation) -> Result<HostIdentity, RunnerError> {
+    host.counting().host(|| disk_digests(vm_binaries()))
+}
+
+/// Finds a binary on disk.
+type Find = fn() -> Result<Utf8PathBuf, RunnerError>;
+
+fn vm_binaries() -> Binaries<Find, Find, Find> {
+    Binaries {
+        init: (crate::init::INIT_BUNDLED, find_init_binary),
+        kernel: (crate::kernel::KERNEL_BUNDLED, find_kernel),
+        firecracker: (
+            crate::firecracker_bin::FIRECRACKER_BUNDLED,
+            find_firecracker_binary,
+        ),
+    }
+}
+
+/// Each binary the runner boots every VM from: whether it is bundled, and how to find it on disk.
+struct Binaries<I, K, F> {
+    init: (bool, I),
+    kernel: (bool, K),
+    firecracker: (bool, F),
+}
+
+/// The digest of each of the `binaries` that is found on disk.
+fn disk_digests<I, K, F>(binaries: Binaries<I, K, F>) -> Result<DiskDigests, RunnerError>
+where
+    I: FnOnce() -> Result<Utf8PathBuf, RunnerError>,
+    K: FnOnce() -> Result<Utf8PathBuf, RunnerError>,
+    F: FnOnce() -> Result<Utf8PathBuf, RunnerError>,
+{
+    let Binaries {
+        init,
+        kernel,
+        firecracker,
+    } = binaries;
+    Ok(DiskDigests {
+        init: disk_digest(init)?,
+        kernel: disk_digest(kernel)?,
+        firecracker: disk_digest(firecracker)?,
+    })
+}
+
+/// The digest of the binary that `find` finds on disk, or none of one that is `bundled`, which the
+/// runner's own digest covers.
+fn disk_digest<F>((bundled, find): (bool, F)) -> Result<Option<Sha256>, RunnerError>
+where
+    F: FnOnce() -> Result<Utf8PathBuf, RunnerError>,
+{
+    if bundled {
+        return Ok(None);
+    }
+    Ok(Some(file_checksum(find()?.as_std_path())?))
+}
+
+impl VmShape {
+    /// The shape of the VMs `config` boots.
+    pub(crate) fn of(config: &crate::Config) -> Result<Self, RunnerError> {
+        let kernel = config
+            .kernel
+            .as_ref()
+            .map(|kernel| file_checksum(kernel.as_std_path()))
+            .transpose()?;
+        Ok(Self {
+            vcpus: config.vcpus,
+            memory: config.memory,
+            disk: config.disk,
+            network: config.network,
+            artifacts: !config.artifact_paths.is_empty(),
+            kernel_cmdline: config.kernel_cmdline.clone(),
+            kernel,
+        })
     }
 }
 
 /// Execute a single benchmark run in a jailed Firecracker microVM, booted from
 /// a new disk built from `tree`, which gets only what is left of `deadline`.
+///
+/// A run that is to be counted reports its guest's counts less the empty VM's baseline for its
+/// shape. A shape with no baseline yet reports none, and is noted for `runner up` to calibrate.
 pub fn vm_execute(
     log: &Logger,
     config: &crate::Config,
@@ -65,15 +244,87 @@ pub fn vm_execute(
     cancel_flag: Option<&AtomicBool>,
     deadline: JobDeadline,
 ) -> Result<RunOutput, RunnerError> {
+    let (mut output, counted) = boot(log, config, tree, host, cancel_flag, deadline)?;
+    if let Some(counted) = counted {
+        let (counted, baseline) = with_baseline(log, config, host, counted);
+        output.counters = host.counting().report(log, counted, baseline.as_ref());
+    }
+    Ok(output)
+}
+
+/// Note the shape of the VMs `config` boots for `runner up` to calibrate, if it has no baseline.
+///
+/// This is for every sandboxed job, before its run, so that a later one of its shape that asks for
+/// its counters seldom goes without, even if this one fails or asks for none. Nothing is opened or
+/// logged for it: whatever keeps a baseline from being read is logged as `runner up` calibrates the
+/// shape.
+pub(crate) fn note_new_shape(config: &crate::Config, host: &mut HostPreparation) {
+    let quiet = Logger::root(slog::Discard, slog::o!());
+    if let Ok(key) = cache_key(config, host)
+        && BaselineStore::new(&config.state_dir)
+            .get(&quiet, &key)
+            .is_none()
+    {
+        host.counting().note_uncalibrated(key.shape, Lack::Baseline);
+    }
+}
+
+/// What a run counted, with the baseline cached for its shape. A shape with none, or whose baseline
+/// lacks a count the run holds, is noted for `runner up` to calibrate, unless the host counted
+/// nothing, which no baseline would help. No failure here fails the run.
+fn with_baseline(
+    log: &Logger,
+    config: &crate::Config,
+    host: &mut HostPreparation,
+    counted: Result<GuestCounts, NoCounters>,
+) -> (Result<GuestCounts, NoCounters>, Option<GuestCounts>) {
+    let Ok(counts) = &counted else {
+        return (counted, None);
+    };
+    if counts.is_empty() {
+        return (Err(NoCounters::Nothing), None);
+    }
+    let key = match cache_key(config, host) {
+        Ok(key) => key,
+        Err(e) => return (Err(NoCounters::Key(Box::new(e))), None),
+    };
+    let baseline = BaselineStore::new(&config.state_dir).get(log, &key);
+    let lack = match &baseline {
+        None => Some(Lack::Baseline),
+        Some(baseline) => baseline
+            .lacked_of(counts)
+            .map(|(event, ring)| Lack::Count { event, ring }),
+    };
+    if let Some(lack) = lack {
+        host.counting().note_uncalibrated(key.shape, lack);
+    }
+    (counted, baseline)
+}
+
+/// Boot one VM from `tree` and return its record and its guest's raw counts.
+fn boot(
+    log: &Logger,
+    config: &crate::Config,
+    tree: &GuestTree,
+    host: &mut HostPreparation,
+    cancel_flag: Option<&AtomicBool>,
+    deadline: JobDeadline,
+) -> Result<(RunOutput, Option<Result<GuestCounts, NoCounters>>), RunnerError> {
     use crate::firecracker::run_firecracker;
 
-    info!(log, "Executing benchmark run";
-        "image" => bencher_logger::capped(&config.oci_image),
-        "kernel" => config.kernel.as_ref().map_or("(system)", |p| p.as_str()),
-        "vcpus" => u32::from(config.vcpus),
-        "memory_mib" => config.memory.to_mib(),
-        "timeout_secs" => config.timeout_secs,
-    );
+    match tree.source.purpose(config) {
+        VmPurpose::Benchmark(_) => info!(log, "Executing benchmark run";
+            "image" => bencher_logger::capped(&config.oci_image),
+            "kernel" => config.kernel.as_ref().map_or("(system)", |p| p.as_str()),
+            "vcpus" => u32::from(config.vcpus),
+            "memory_mib" => config.memory.to_mib(),
+            "timeout_secs" => config.timeout_secs,
+        ),
+        VmPurpose::Calibration => info!(log, "Booting an empty VM to calibrate the counters";
+            "vcpus" => u32::from(config.vcpus),
+            "memory_mib" => config.memory.to_mib(),
+        ),
+    }
 
     let state_dir = prepare_state_dir(log, config, host)?;
     refuse_cancelled(cancel_flag)?;
@@ -96,11 +347,14 @@ pub fn vm_execute(
 
     // The tree, with the staged binaries beside it, the jail, with the kernel
     // and both drives in it, and the blobs the pull wrote.
-    let written = [
-        tree.image.work_dir(),
-        jail_dir.root(),
-        tree.image.store_dir(),
-    ];
+    let written: Vec<&Utf8Path> = [
+        Some(tree.source.work_dir()),
+        Some(jail_dir.root()),
+        tree.source.store_dir(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     build_flush_boot(
         || {
             // Everything Firecracker reads has to be inside the chroot, so the
@@ -130,15 +384,7 @@ pub fn vm_execute(
             chroot::grant_jail_read(kernel_dest)?;
 
             // Step 7: Build the Firecracker config
-            build_firecracker_config(
-                log,
-                config,
-                tree.image.work_dir(),
-                vm_id,
-                &state_dir,
-                jail,
-                netns,
-            )
+            build_firecracker_config(log, config, &tree.source, vm_id, &state_dir, jail, netns)
         },
         || Ok(crate::flush::flush_filesystems(log, &written)?),
         // Step 8: Run the microVM
@@ -152,11 +398,11 @@ pub fn vm_execute(
 /// Builds the files a VM boots from, flushes them to disk, and only then
 /// boots it, so no writeback of them runs while the benchmark does. Each step
 /// is a parameter, so a test can stand in for each.
-fn build_flush_boot<C, B, F, R>(build: B, flush: F, boot: R) -> Result<RunOutput, RunnerError>
+fn build_flush_boot<C, B, F, R, T>(build: B, flush: F, boot: R) -> Result<T, RunnerError>
 where
     B: FnOnce() -> Result<C, RunnerError>,
     F: FnOnce() -> Result<(), RunnerError>,
-    R: FnOnce(C) -> Result<RunOutput, RunnerError>,
+    R: FnOnce(C) -> Result<T, RunnerError>,
 {
     let files = build()?;
     flush()?;
@@ -179,12 +425,13 @@ fn prepare_state_dir(
 fn build_firecracker_config(
     log: &Logger,
     config: &crate::Config,
-    work_dir: &Utf8Path,
+    source: &TreeSource,
     vm_id: VmId,
     state_dir: &StateDir,
     jail: JailPaths,
     netns: Utf8PathBuf,
 ) -> Result<crate::firecracker::FirecrackerJobConfig, RunnerError> {
+    let work_dir = source.work_dir();
     // Staged outside the jail under a fixed name: the jailer copies
     // `--exec-file` in itself, rejects a hardlinked one, and derives the chroot
     // layout from its base name.
@@ -240,6 +487,7 @@ fn build_firecracker_config(
     };
 
     Ok(crate::firecracker::FirecrackerJobConfig {
+        purpose: source.purpose(config),
         firecracker_bin,
         jailer_bin,
         vm_id,
@@ -448,7 +696,235 @@ mod tests {
             output_files: None,
             duration: Duration::ZERO,
             artifacts: Vec::new(),
+            counters: None,
         }
+    }
+
+    // Kills a run that asks for a baseline on a host whose PMU counts nothing, which no baseline
+    // helps, one that asks for none where a count needs it, one that leaves a baseline without a
+    // count it holds as it is, which never reports that count, and one that asks again for a whole
+    // baseline.
+    #[test]
+    fn only_a_run_whose_counts_lack_a_baseline_asks_for_one() {
+        use bencher_json::runner::{CounterEvent, CounterRing};
+
+        use crate::counter::tests::{empty_vm, required};
+
+        let dir = tempfile::tempdir().unwrap();
+        let state_dir = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
+        let config = crate::Config::new("image").with_state_dir(state_dir);
+        let shape = VmShape::of(&config).unwrap();
+        let log = crate::log::discard();
+        let mut more = required(500);
+        more.extend([((CounterEvent::Branches, CounterRing::User), 1)]);
+        let run = |counted| {
+            let mut host = HostPreparation::new();
+            host.counting().host(|| Ok(DiskDigests::default())).unwrap();
+            let (_, baseline) = with_baseline(&log, &config, &mut host, counted);
+            (baseline, host.counting().next_uncalibrated())
+        };
+
+        assert_eq!(run(Ok(GuestCounts::default())), (None, None));
+        assert_eq!(run(Err(NoCounters::Uncalibrated)), (None, None));
+        assert_eq!(
+            run(Ok(required(500))),
+            (None, Some((shape.clone(), Lack::Baseline)))
+        );
+
+        let mut host = HostPreparation::new();
+        let key = CacheKey {
+            host: host.counting().host(|| Ok(DiskDigests::default())).unwrap(),
+            shape: shape.clone(),
+        };
+        BaselineStore::new(&config.state_dir)
+            .calibrate(&log, key, || Ok(empty_vm()))
+            .unwrap();
+        let baseline = Some(required(100));
+        assert_eq!(run(Ok(required(500))), (baseline.clone(), None));
+        let lack = Lack::Count {
+            event: CounterEvent::Branches,
+            ring: CounterRing::User,
+        };
+        assert_eq!(run(Ok(more)), (baseline, Some((shape, lack))));
+    }
+
+    // Kills a note that is taken for a shape that has its baseline, and one that is taken again
+    // after every job, which boots empty VMs for good for a shape that never calibrates.
+    #[test]
+    fn a_new_shape_is_noted_until_it_has_a_baseline_or_no_try_left() {
+        use crate::counter::tests::empty_vm;
+
+        let dir = tempfile::tempdir().unwrap();
+        let state_dir = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
+        let config = crate::Config::new("image").with_state_dir(state_dir);
+        let shape = VmShape::of(&config).unwrap();
+        let mut host = HostPreparation::new();
+        let identity = host.counting().host(|| Ok(DiskDigests::default())).unwrap();
+        let noted = |host: &mut HostPreparation| {
+            note_new_shape(&config, host);
+            host.counting().next_uncalibrated()
+        };
+
+        let lack = Some((shape.clone(), Lack::Baseline));
+        assert_eq!(noted(&mut host), lack);
+        assert_eq!(noted(&mut host), lack, "1 more try");
+        assert_eq!(noted(&mut host), None);
+
+        let mut host = HostPreparation::new();
+        host.counting().host(|| Ok(DiskDigests::default())).unwrap();
+        let key = CacheKey {
+            host: identity,
+            shape,
+        };
+        BaselineStore::new(&config.state_dir)
+            .calibrate(&crate::log::discard(), key, || Ok(empty_vm()))
+            .unwrap();
+        assert_eq!(noted(&mut host), None, "the baseline is cached");
+    }
+
+    // Kills a run that notes a missing baseline as a missing count, whose first failed calibration
+    // is then its last, and one that notes a missing count as a missing baseline, which boots the
+    // empty VMs of 2 calibrations for it.
+    #[test]
+    fn a_shape_with_no_baseline_is_noted_twice_and_one_that_lacks_a_count_once() {
+        use bencher_json::runner::{CounterEvent, CounterRing};
+
+        use crate::counter::tests::{empty_vm, required};
+
+        let log = crate::log::discard();
+        let mut more = required(500);
+        more.extend([((CounterEvent::Branches, CounterRing::User), 1)]);
+        for (calibrated, tries) in [(false, 2), (true, 1)] {
+            let dir = tempfile::tempdir().unwrap();
+            let state_dir = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
+            let config = crate::Config::new("image").with_state_dir(state_dir);
+            let mut host = HostPreparation::new();
+            let identity = host.counting().host(|| Ok(DiskDigests::default())).unwrap();
+            if calibrated {
+                let key = CacheKey {
+                    host: identity,
+                    shape: VmShape::of(&config).unwrap(),
+                };
+                BaselineStore::new(&config.state_dir)
+                    .calibrate(&log, key, || Ok(empty_vm()))
+                    .unwrap();
+            }
+
+            let noted = (0..5)
+                .filter(|_run| {
+                    drop(with_baseline(&log, &config, &mut host, Ok(more.clone())));
+                    host.counting().next_uncalibrated().is_some()
+                })
+                .count();
+
+            assert_eq!(noted, tries, "calibrated: {calibrated}");
+        }
+    }
+
+    // Kills a key that hashes a bundled binary again, one that misses a binary found on disk or
+    // puts it in the part of another, and one that names it by anything but its bytes.
+    #[test]
+    fn each_binary_on_disk_has_a_digest_in_its_own_part_of_the_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let find = |name: &'static str| {
+            let path = Utf8PathBuf::try_from(dir.path().join(name)).unwrap();
+            std::fs::write(&path, name).unwrap();
+            move || Ok(path)
+        };
+        let digest = |name: &str| Some(Sha256::compute(name.as_bytes()));
+
+        for bundled in [false, true] {
+            let digests = disk_digests(Binaries {
+                init: (bundled, find("init")),
+                kernel: (bundled, find("kernel")),
+                firecracker: (bundled, find("firecracker")),
+            })
+            .unwrap();
+
+            let expected = if bundled {
+                DiskDigests::default()
+            } else {
+                DiskDigests {
+                    init: digest("init"),
+                    kernel: digest("kernel"),
+                    firecracker: digest("firecracker"),
+                }
+            };
+            assert_eq!(digests, expected, "bundled: {bundled}");
+        }
+    }
+
+    // Kills a part of the key that is filled from another binary, or from none since it always reads
+    // as bundled, either of which keeps an old baseline once its own binary changes.
+    #[test]
+    fn each_part_of_the_key_looks_for_its_own_binary() {
+        /// The name of the binary `find` looks for, whether or not this host has it.
+        fn looked_for(find: Find) -> String {
+            match find() {
+                Ok(path) => path.file_name().unwrap().to_owned(),
+                Err(RunnerError::Config(crate::error::ConfigError::BinaryNotFound {
+                    name,
+                    ..
+                })) => name,
+                Err(e) => panic!("{e}"),
+            }
+        }
+        let Binaries {
+            init,
+            kernel,
+            firecracker,
+        } = vm_binaries();
+
+        assert_eq!(
+            [init, kernel, firecracker].map(|(bundled, find)| (bundled, looked_for(find))),
+            [
+                (crate::init::INIT_BUNDLED, "bencher-init".to_owned()),
+                (crate::kernel::KERNEL_BUNDLED, "vmlinux".to_owned()),
+                (
+                    crate::firecracker_bin::FIRECRACKER_BUNDLED,
+                    "firecracker".to_owned()
+                ),
+            ]
+        );
+    }
+
+    // Kills a shape that leaves out what the VM is made of, so 2 different VMs share a baseline.
+    #[test]
+    fn each_part_of_a_vm_is_in_its_shape() {
+        let base = || crate::Config::new("image");
+        let shape = |config: &crate::Config| VmShape::of(config).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let kernel = Utf8PathBuf::try_from(dir.path().join("vmlinux")).unwrap();
+        std::fs::write(&kernel, "a kernel").unwrap();
+
+        for (part, config) in [
+            ("vcpus", base().with_vcpus(3.try_into().unwrap())),
+            (
+                "memory",
+                base().with_memory(bencher_json::Memory::from_mib(3 * 1024).unwrap()),
+            ),
+            (
+                "disk",
+                base().with_disk(bencher_json::Disk::from_mib(3 * 1024).unwrap()),
+            ),
+            ("network", base().with_network(true)),
+            (
+                "artifacts",
+                base().with_artifact_paths(vec![Utf8PathBuf::from("/out")]),
+            ),
+            (
+                "kernel command line",
+                base().with_kernel_cmdline("console=ttyS1"),
+            ),
+            ("kernel", crate::Config::with_kernel("image", kernel)),
+        ] {
+            assert_ne!(shape(&config), shape(&base()), "{part}");
+        }
+        assert_eq!(
+            shape(&crate::Config::new("another image")),
+            shape(&base()),
+            "the image is no part of an empty VM"
+        );
     }
 
     #[test]

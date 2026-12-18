@@ -31,6 +31,7 @@
 	"The ID of the repository the workflow runs in, which must be the project's linked repository": "O ID do repositório em que o workflow roda, que deve ser o repositório vinculado do projeto",
 	"OCI image reference (e.g. \"alpine:3.18\", \"ghcr.io/owner/repo:v1\", \"image@sha256:abc...\")": "Referência da imagem OCI (ex.: \"alpine:3.18\", \"ghcr.io/owner/repo:v1\", \"image@sha256:abc...\")",
 	"Number of benchmark iterations for the runner to execute": "Número de iterações do benchmark que o runner deve executar",
+	"Count each measured execution: the runner reads the hardware counts of a sandboxed execution's guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of the same shape yet, reports none": "Contar cada execução medida: o runner lê as contagens de hardware do convidado de uma execução em sandbox de fora da sua VM, e um runner que não consegue contar, ou que ainda não mediu uma VM vazia do mesmo formato, não informa nenhuma",
 	"Hardware spec slug or UUID to run on": "Slug ou UUID da spec de hardware em que executar",
 	"Maximum execution time in seconds": "Tempo máximo de execução em segundos",
 	"Project UUID or slug. If the project is not provided or does not exist, it will be created at BMF version 1.": "UUID ou slug do projeto. Se o projeto não for informado ou não existir, ele será criado na versão 1 do BMF.",

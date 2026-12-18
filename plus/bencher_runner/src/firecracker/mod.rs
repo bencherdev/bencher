@@ -22,7 +22,10 @@ use std::time::{Duration, Instant};
 use camino::Utf8PathBuf;
 use slog::{Logger, info, warn};
 
+use crate::GuestCounters;
 use crate::JobDeadline;
+use crate::counter::perf::PerfSession;
+use crate::counter::{self, GuestCounts, NoCounters};
 use crate::cpu::CpuLayout;
 use crate::jail::{CgroupManager, Cpuset, JailPaths, JailUser, VmId};
 use crate::metrics::{self, RunMetrics};
@@ -46,9 +49,20 @@ use config::{BootSource, Drive, MachineConfig, VmConfig};
 use pin::Task;
 use process::{FirecrackerProcess, JailedSpawn, Started};
 
+/// What a VM is booted for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VmPurpose {
+    /// A run of an image, whose guest is counted only with [`GuestCounters::On`], and which goes on
+    /// when the host cannot count it.
+    Benchmark(GuestCounters),
+    /// An empty VM of a counter baseline, which boots only once its counters are open.
+    Calibration,
+}
+
 /// Configuration for a Firecracker-based benchmark run.
 #[derive(Debug)]
 pub struct FirecrackerJobConfig {
+    pub purpose: VmPurpose,
     /// Path to the staged Firecracker binary, outside the jail.
     pub firecracker_bin: Utf8PathBuf,
     pub jailer_bin: Utf8PathBuf,
@@ -103,12 +117,12 @@ pub struct FirecrackerJobConfig {
     clippy::too_many_lines,
     reason = "VM lifecycle steps are sequential and clearer inline"
 )]
-pub fn run_firecracker(
+pub(crate) fn run_firecracker(
     log: &Logger,
     mut config: FirecrackerJobConfig,
     cancel_flag: Option<&AtomicBool>,
     deadline: JobDeadline,
-) -> Result<RunOutput, FirecrackerError> {
+) -> Result<(RunOutput, Option<Result<GuestCounts, NoCounters>>), FirecrackerError> {
     let artifacts = config.artifacts.take();
     let vm_id = &config.vm_id;
     let jail = &config.jail;
@@ -172,20 +186,26 @@ pub fn run_firecracker(
         )));
     }
     refuse_cancelled(cancel_flag)?;
-    info!(log, "Booting VM");
-    let mut fc_process = FirecrackerProcess::start(JailedSpawn {
-        log: log.clone(),
-        jailer_bin: &config.jailer_bin,
-        exec_file: &config.firecracker_bin,
-        vm_id,
-        jail_user: config.jail_user,
-        chroot_base_dir: &config.chroot_base_dir,
-        netns: &config.netns,
-        vm_config: jail.vm_config(),
-        log_level: config.log_level.as_str(),
-        housekeeping_cores,
-        cgroup_procs: Some(cgroup_procs),
-    })?;
+    let (counters, mut fc_process) = count_then_start(
+        config.purpose,
+        || open_counters(&cgroup),
+        || {
+            info!(log, "Booting VM");
+            FirecrackerProcess::start(JailedSpawn {
+                log: log.clone(),
+                jailer_bin: &config.jailer_bin,
+                exec_file: &config.firecracker_bin,
+                vm_id,
+                jail_user: config.jail_user,
+                chroot_base_dir: &config.chroot_base_dir,
+                netns: &config.netns,
+                vm_config: jail.vm_config(),
+                log_level: config.log_level.as_str(),
+                housekeeping_cores,
+                cgroup_procs: Some(cgroup_procs),
+            })
+        },
+    )?;
 
     // Step 2b: Verify the placement landed, which is race free because `spawn`
     // returns only after the exec, and catches a write to the wrong cgroup; a
@@ -244,7 +264,10 @@ pub fn run_firecracker(
         transport: "drive".to_owned(),
         cgroup: metrics::read_cgroup_metrics(cgroup.path()),
     };
-    info!(log, "Run metrics"; &run_metrics);
+    match config.purpose {
+        VmPurpose::Benchmark(_) => info!(log, "Run metrics"; &run_metrics),
+        VmPurpose::Calibration => info!(log, "Calibration metrics"; &run_metrics),
+    }
     let status = match ended {
         Ok(status) => status,
         Err(e) => {
@@ -258,6 +281,7 @@ pub fn run_firecracker(
     // A guest stops itself however it likes, so a failed stop after a whole
     // record still reports that record.
     info!(log, "VMM exited"; "status" => %status);
+    let counted = counters.map(|counters| counters.map(PerfSession::read));
 
     // Step 5: Read the results the guest left, then its artifacts
     let mut output = config.results.read_from_emptied_jail(
@@ -266,7 +290,36 @@ pub fn run_firecracker(
         config.max_content_size,
     )?;
     output.artifacts = artifacts.map_or_default(ArtifactsDrive::read);
-    Ok(output)
+    Ok((output, counted))
+}
+
+/// Open the counters of a VM that is to be counted, then start its VMM, so the count holds the
+/// guest's first instruction. Each step is a parameter, so a test can stand in for each.
+fn count_then_start<C, P, O, S>(
+    purpose: VmPurpose,
+    open: O,
+    start: S,
+) -> Result<(Option<Result<C, NoCounters>>, P), FirecrackerError>
+where
+    O: FnOnce() -> Result<C, NoCounters>,
+    S: FnOnce() -> Result<P, FirecrackerError>,
+{
+    let counters = match purpose {
+        VmPurpose::Benchmark(GuestCounters::Off) => None,
+        VmPurpose::Benchmark(GuestCounters::On) => Some(open()),
+        VmPurpose::Calibration => Some(Ok(open().map_err(FirecrackerError::NotCounted)?)),
+    };
+    Ok((counters, start()?))
+}
+
+/// The guest-only counters of the VM's cgroup on every core its tasks may run on: the cgroup's
+/// effective cpuset, or else every online core.
+fn open_counters(cgroup: &CgroupManager) -> Result<PerfSession, NoCounters> {
+    let cpus = match crate::cpu::read_cpu_list(&cgroup.path().join("cpuset.cpus.effective")) {
+        Ok(cpus) => cpus,
+        Err(_no_cpuset) => crate::cpu::online_cpus().map_err(NoCounters::Cores)?,
+    };
+    counter::perf::open(cgroup.path(), &cpus)
 }
 
 /// Wait for the VM with `wait`, given `deadline` and the shutdown allowance, and
@@ -389,6 +442,48 @@ mod tests {
     use crate::log::discard;
 
     use super::*;
+
+    // Kills counters opened once the VMM has started, which miss the start of the guest's boot,
+    // an empty VM booted on a host that cannot count it, while a benchmark still runs there, and
+    // counters opened for a run that never asked to be counted.
+    #[test]
+    fn the_counters_open_before_the_vm_starts() {
+        let run = |purpose, counts: bool| {
+            let steps = std::cell::RefCell::new(Vec::new());
+            let started = count_then_start(
+                purpose,
+                || {
+                    steps.borrow_mut().push("open");
+                    if counts {
+                        Ok(())
+                    } else {
+                        Err(NoCounters::Uncalibrated)
+                    }
+                },
+                || {
+                    steps.borrow_mut().push("start");
+                    Ok(())
+                },
+            );
+            (steps.into_inner(), started)
+        };
+
+        let profiled = VmPurpose::Benchmark(GuestCounters::On);
+        for purpose in [profiled, VmPurpose::Calibration] {
+            let (steps, started) = run(purpose, true);
+            assert_eq!(steps, ["open", "start"], "{purpose:?}");
+            assert!(matches!(started, Ok((Some(Ok(())), ()))), "{purpose:?}");
+        }
+        let (steps, started) = run(profiled, false);
+        assert_eq!(steps, ["open", "start"]);
+        assert!(matches!(started, Ok((Some(Err(_)), ()))));
+        let (steps, started) = run(VmPurpose::Benchmark(GuestCounters::Off), true);
+        assert_eq!(steps, ["start"]);
+        assert!(matches!(started, Ok((None, ()))));
+        let (steps, started) = run(VmPurpose::Calibration, false);
+        assert_eq!(steps, ["open"]);
+        assert!(matches!(started, Err(FirecrackerError::NotCounted(_))));
+    }
 
     #[test]
     fn a_vm_timeout_names_the_time_the_vm_had_not_the_whole_timeout() {
@@ -612,6 +707,7 @@ mod tests {
             output_files: Some(files),
             duration: Duration::ZERO,
             artifacts: Vec::new(),
+            counters: None,
         };
         assert_eq!(output.exit_code, 42);
         assert_eq!(output.stdout, "hello");

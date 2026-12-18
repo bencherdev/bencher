@@ -88,6 +88,30 @@ impl ParameterSet {
         self.0.is_empty()
     }
 
+    /// The first key of this set that only Bencher writes, if any.
+    pub fn reserved_key(&self) -> Option<&str> {
+        self.0
+            .keys()
+            .find(|key| key.0.is_reserved())
+            .map(AsRef::as_ref)
+    }
+
+    /// A set of string values that only Bencher writes, which may hold reserved keys.
+    #[cfg(feature = "plus")]
+    pub(crate) fn reserved<const N: usize>(entries: [(&str, &str); N]) -> Self {
+        Self(
+            entries
+                .into_iter()
+                .filter_map(|(key, value)| {
+                    Some((
+                        ParameterKey(key.parse().ok()?),
+                        ParameterScalar::String(value.parse().ok()?),
+                    ))
+                })
+                .collect(),
+        )
+    }
+
     /// Whether every key of this set is in `superset` with an identical value.
     ///
     /// This is what a parameters filter element matches on. Values compare
@@ -500,6 +524,29 @@ mod tests {
 
     fn canonical(parameters: &str) -> String {
         parse(parameters).canonical()
+    }
+
+    // Kills a check that reads only the first key, or that reads values, which would let a
+    // reserved key through behind a key that sorts before it.
+    #[test]
+    fn a_reserved_key_is_found_wherever_it_sorts() {
+        assert_eq!(
+            parse(r#"{"a": "bencher.source", "z": 1, "bencher.ring": "user"}"#).reserved_key(),
+            Some("bencher.ring")
+        );
+        assert_eq!(
+            parse(r#"{"a": "bencher.source", "bencher": true}"#).reserved_key(),
+            None
+        );
+    }
+
+    // Kills a refusal in the key type itself, which would fail a stored set as it is read.
+    #[test]
+    fn a_reserved_key_reads() {
+        for key in ["bencher.source", "BENCHER.source", "bencher\u{200b}.source"] {
+            let parameters = parse(&serde_json::json!({ key: "runner" }).to_string());
+            assert_eq!(parameters.reserved_key(), Some(key));
+        }
     }
 
     // A tag reads the way a row shows it: a string without its quotes and a

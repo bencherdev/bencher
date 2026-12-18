@@ -344,6 +344,7 @@ impl Fixture {
             stderr: None,
             output: None,
             failed_artifacts: failed,
+            counters: None,
         };
         let output = JsonJobOutput {
             results: failed.into_iter().map(run).collect(),

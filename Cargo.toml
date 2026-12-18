@@ -124,6 +124,9 @@ hex = "0.4"
 http = "1.4"
 http-body-util = "0.1"
 hyper = "1.8"
+icu_normalizer = { version = "2.4", default-features = false, features = [
+    "compiled_data",
+] }
 icu_properties = "2.4"
 jiff = { version = "1.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
 jsonschema = { version = "0.60", default-features = false }

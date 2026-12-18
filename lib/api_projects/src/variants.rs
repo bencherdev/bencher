@@ -19,6 +19,7 @@ use bencher_schema::{
         project::{
             QueryProject,
             benchmark::QueryBenchmark,
+            report::results::reserved_parameter_key_error,
             variant::{QueryVariant, UpdateVariant},
         },
         user::{
@@ -269,6 +270,9 @@ pub async fn post_inner(
     )?;
 
     let parameters = ParameterSet::from(json_variant.parameters);
+    if let Some(key) = parameters.reserved_key() {
+        return Err(reserved_parameter_key_error(key));
+    }
     QueryVariant::create(context, query_project.id, query_benchmark.id, &parameters)
         .await
         .map(|variant| variant.into_json_for_benchmark(&query_benchmark))

@@ -743,6 +743,8 @@ impl QueryReport {
             priority,
             #[cfg(feature = "plus")]
             query_project,
+            #[cfg(feature = "plus")]
+            results::counters::RunnerCounters::default(),
             None::<fn(&mut DbConnection) -> diesel::QueryResult<()>>,
         )
         .await
@@ -766,6 +768,7 @@ impl QueryReport {
         #[cfg(feature = "plus")] plan_kind: &PlanKind,
         #[cfg(all(feature = "plus", feature = "otel"))] priority: bencher_json::Priority,
         #[cfg(feature = "plus")] query_project: &QueryProject,
+        #[cfg(feature = "plus")] counters: results::counters::RunnerCounters,
         finish: F,
     ) -> Result<(), HttpError>
     where
@@ -786,6 +789,8 @@ impl QueryReport {
             priority,
             #[cfg(feature = "plus")]
             query_project,
+            #[cfg(feature = "plus")]
+            counters,
             Some(finish),
         )
         .await
@@ -809,6 +814,7 @@ impl QueryReport {
         #[cfg(feature = "plus")] plan_kind: &PlanKind,
         #[cfg(all(feature = "plus", feature = "otel"))] priority: bencher_json::Priority,
         #[cfg(feature = "plus")] query_project: &QueryProject,
+        #[cfg(feature = "plus")] counters: results::counters::RunnerCounters,
         finish: Option<F>,
     ) -> Result<(), HttpError>
     where
@@ -829,6 +835,7 @@ impl QueryReport {
         #[cfg(feature = "plus")]
         {
             report_results.queue_each_iteration = finish.is_none();
+            report_results.counters = counters;
         }
         let mut processed = report_results
             .process(

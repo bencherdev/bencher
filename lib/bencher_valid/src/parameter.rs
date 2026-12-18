@@ -1,4 +1,9 @@
 use derive_more::Display;
+use icu_normalizer::ComposingNormalizerBorrowed;
+use icu_properties::{
+    CodePointMapData, CodePointSetData,
+    props::{DefaultIgnorableCodePoint, GeneralCategory},
+};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use std::str::FromStr;
@@ -26,6 +31,14 @@ pub struct ParameterKey(String);
 
 impl ParameterKey {
     pub const MAX_LEN: usize = crate::MAX_LEN;
+    /// Keys that start with this are Bencher's own: a client cannot write one.
+    pub const RESERVED_PREFIX: &'static str = "bencher.";
+
+    /// Whether the key starts with [`Self::RESERVED_PREFIX`], or reads as if it did, so a client
+    /// may not write it. A stored key still reads.
+    pub fn is_reserved(&self) -> bool {
+        is_reserved_parameter_key(&self.0)
+    }
 }
 
 impl TryFrom<String> for ParameterKey {
@@ -63,6 +76,29 @@ impl From<ParameterKey> for String {
 #[cfg_attr(feature = "wasm", wasm_bindgen)]
 pub fn is_valid_parameter_key(parameter_key: &str) -> bool {
     is_valid_len(parameter_key)
+}
+
+/// Whether the key starts with the reserved prefix, in any ASCII case, once NFKC folds its
+/// compatibility forms and every character that does not show is removed, with the whitespace that
+/// only such a character kept from the start of the key.
+fn is_reserved_parameter_key(parameter_key: &str) -> bool {
+    let normalized = ComposingNormalizerBorrowed::new_nfkc().normalize(parameter_key);
+    let mut shown = normalized
+        .chars()
+        .filter(|&character| !is_hidden(character))
+        .skip_while(|character| character.is_whitespace());
+    ParameterKey::RESERVED_PREFIX.chars().all(|reserved| {
+        shown
+            .next()
+            .is_some_and(|character| character.eq_ignore_ascii_case(&reserved))
+    })
+}
+
+/// Whether the character does not show by itself, as a zero width space or a variation selector.
+/// NFKC gives each one only others like it, so removing them before it would find no more keys.
+fn is_hidden(character: char) -> bool {
+    CodePointMapData::<GeneralCategory>::new().get(character) == GeneralCategory::Format
+        || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(character)
 }
 
 /// The string value of one benchmark parameter.
@@ -121,8 +157,102 @@ pub fn is_valid_parameter_value(parameter_value: &str) -> bool {
 mod tests {
     use crate::tests::{LEN_0_STR, LEN_64_STR, LEN_65_STR};
 
-    use super::{ParameterKey, ParameterValue, is_valid_parameter_key, is_valid_parameter_value};
+    use super::{
+        ParameterKey, ParameterValue, is_hidden, is_valid_parameter_key, is_valid_parameter_value,
+    };
+    use icu_properties::{
+        CodePointMapData, CodePointSetData,
+        props::{DefaultIgnorableCodePoint, GeneralCategory},
+    };
     use pretty_assertions::assert_eq;
+
+    fn is_reserved(key: &str) -> bool {
+        key.parse::<ParameterKey>().unwrap().is_reserved()
+    }
+
+    // Kills a match on the exact bytes, which stores a key that reads as Bencher's own, and a
+    // reservation of the bare word or of a key that only contains it, which refuses keys a
+    // client already writes.
+    #[test]
+    fn a_key_that_reads_as_bencher_dot_is_reserved() {
+        for key in [
+            "bencher.source",
+            "bencher.",
+            "bencher.x.y",
+            "Bencher.source",
+            "BENCHER.RING",
+            "bencher\u{2024}source",
+            "bencher\u{ff0e}source",
+            "\u{ff22}encher.source",
+            "bencher\u{2025}source",
+            "\u{200b}\u{ff22}en\u{ad}cher\u{fe0f}\u{ff0e}source",
+            "\u{200b} bencher.source",
+            "\u{200b}\tbencher.source",
+            "\u{feff}\u{a0}bencher.source",
+            "\u{200b} \u{200b} bencher.source",
+        ] {
+            assert!(is_reserved(key), "{key:?}");
+        }
+        for key in [
+            "bencher",
+            "bencher_source",
+            "my.bencher.source",
+            "benchers.source",
+            "b\u{e9}ncher.source",
+            "\u{65e5}\u{672c}\u{8a9e}",
+            "\u{200b} my bencher.source",
+            "ben cher.source",
+        ] {
+            assert!(!is_reserved(key), "{key:?}");
+        }
+    }
+
+    // Kills a rule that knows only some of the characters that do not show, or only some of the
+    // places one can hide in, and one that a character's compatibility form gets past.
+    #[test]
+    fn a_reserved_key_reads_as_one_through_any_character_that_does_not_show() {
+        let categories = CodePointMapData::<GeneralCategory>::new();
+        let ignorable = CodePointSetData::new::<DefaultIgnorableCodePoint>();
+        let hidden =
+            |c: &char| categories.get(*c) == GeneralCategory::Format || ignorable.contains(*c);
+        let key = "bencher.source";
+        for character in ('\0'..=char::MAX).filter(hidden) {
+            for at in 0..key.len() {
+                let mut hiding = key.to_owned();
+                hiding.insert(at, character);
+                assert!(is_reserved(&hiding), "{hiding:?}");
+            }
+        }
+    }
+
+    // Kills a removal after NFKC alone on a Unicode version where a hidden character's compatibility
+    // form shows, which would leave a letter in the key that nobody typed.
+    #[test]
+    fn no_hidden_character_has_a_compatibility_form_that_shows() {
+        let nfkc = icu_normalizer::ComposingNormalizerBorrowed::new_nfkc();
+        for character in ('\0'..=char::MAX).filter(|&character| is_hidden(character)) {
+            let folded = nfkc
+                .normalize(character.encode_utf8(&mut [0; 4]))
+                .into_owned();
+            assert!(folded.chars().all(is_hidden), "{character:?}: {folded:?}");
+        }
+    }
+
+    // Kills a refusal of every key that holds a character that does not show, which some scripts
+    // and emoji need.
+    #[test]
+    fn a_key_that_reads_as_no_reserved_one_keeps_its_hidden_characters() {
+        for key in [
+            "\u{1f469}\u{200d}\u{1f4bb}",
+            "\u{645}\u{6cc}\u{200c}\u{62e}\u{648}\u{627}\u{647}\u{645}",
+            "\u{2764}\u{fe0f}",
+            "size\u{200d}_mb",
+            "my.\u{200b}bencher.source",
+            "bencher\u{200b}_source",
+        ] {
+            assert!(!is_reserved(key), "{key:?}");
+        }
+    }
 
     #[test]
     fn is_valid_parameter_key_true() {

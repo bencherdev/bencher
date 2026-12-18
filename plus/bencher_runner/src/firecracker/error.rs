@@ -39,6 +39,10 @@ pub enum FirecrackerError {
         source: std::io::Error,
     },
 
+    /// An empty VM is booted only to be counted.
+    #[error("The empty VM was not booted: {0}")]
+    NotCounted(crate::counter::NoCounters),
+
     /// Timeout waiting for the VM to power off.
     #[error("Timeout: {0}")]
     Timeout(String),

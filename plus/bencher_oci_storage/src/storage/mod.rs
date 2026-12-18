@@ -2921,6 +2921,7 @@ mod tests {
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: None,
         }

@@ -95,6 +95,7 @@ impl ResultsDrive {
             output_files,
             duration,
             artifacts: Vec::new(),
+            counters: None,
         })
     }
 }

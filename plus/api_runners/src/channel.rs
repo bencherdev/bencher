@@ -707,7 +707,13 @@ async fn handle_result(
         RunResult::Failed { results, error } => (results, Some(error), true),
     };
 
-    let results = with_missing_artifacts(context, job, execution_id, results).await?;
+    let mut results = with_missing_artifacts(context, job, execution_id, results).await?;
+    // Whatever its runner sent, a job that never asked for its counts has none.
+    if !job.config.profile.unwrap_or_default() {
+        for run in &mut results {
+            run.counters = None;
+        }
+    }
     // Stored before the execution has its outcome, so a restart that finds it finds its output.
     let output = JsonJobOutput {
         results,
@@ -1711,7 +1717,8 @@ async fn fetch_runner_checksum(binary_url: url::Url) -> Result<bencher_json::Sha
 /// Also handles terminal messages (Completed/Failed/Canceled) during Idle state,
 /// which occur when a runner reconnects with a pending result that wasn't acknowledged.
 /// Returns an error on Close, disconnect, or if the runner stays silent longer
-/// than `idle_timeout`.
+/// than `idle_timeout`. Any frame breaks the silence, since a runner that measures
+/// its empty VMs before its next `Ready` sends only pings.
 async fn wait_for_ready<S, R>(
     log: &slog::Logger,
     context: &ApiContext,

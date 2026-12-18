@@ -12,8 +12,10 @@ use super::UpConfig;
 use super::state_machine::JobFinishResult;
 use super::websocket::JobChannel;
 use crate::artifact::ArtifactFile;
+#[cfg(target_os = "linux")]
+use crate::counter::baseline::VmShape;
 use crate::run::PreparedImage;
-use crate::{JobDeadline, RunnerError};
+use crate::{GuestCounters, JobDeadline, RunnerError};
 
 // NUL bytes are invalid in file paths on all OSes (POSIX and Windows),
 // so this key can never collide with a real file collected from the VM.
@@ -126,6 +128,11 @@ fn run_job(
     } else {
         None
     };
+
+    #[cfg(target_os = "linux")]
+    if job_config.sandbox.is_some() {
+        crate::vm::note_new_shape(job_config, host);
+    }
 
     let image = match PreparedImage::prepare(log, job_config, host, Some(cancel_flag), deadline) {
         Ok(image) => image,
@@ -324,6 +331,7 @@ fn output_to_iteration(
         },
         output: file_output,
         failed_artifacts: None,
+        counters: output.counters,
     }
 }
 
@@ -418,6 +426,48 @@ fn build_metric_output(
     Some(output)
 }
 
+/// The config of an empty VM of `shape` on this runner, or `None` for a shape with a kernel of
+/// its own, which `runner up` never boots.
+#[cfg(target_os = "linux")]
+pub(super) fn calibration_config(up_config: &UpConfig, shape: &VmShape) -> Option<crate::Config> {
+    let VmShape {
+        vcpus,
+        memory,
+        disk,
+        network,
+        artifacts,
+        kernel_cmdline,
+        kernel,
+    } = shape;
+    if kernel.is_some() {
+        return None;
+    }
+    let mut config = crate::Config::new(String::new())
+        .with_vcpus(*vcpus)
+        .with_memory(*memory)
+        .with_disk(*disk)
+        .with_network(*network)
+        .with_state_dir(up_config.state_dir.clone())
+        .with_jail_user(up_config.jail_user)
+        .with_sandbox(Some(bencher_json::Sandbox::Firecracker));
+    config.kernel_cmdline.clone_from(kernel_cmdline);
+    config.sandbox_log_level = up_config.sandbox_log_level;
+    if *artifacts {
+        config = config.with_artifact_paths(vec![Utf8PathBuf::from("/calibration")]);
+    }
+    if let Some(max_output_size) = up_config.max_output_size {
+        config = config.with_max_output_size(max_output_size);
+    }
+    if let Some(cpu_layout) = up_config
+        .cpu_layout
+        .as_ref()
+        .filter(|layout| layout.has_isolation())
+    {
+        config = config.with_cpu_layout(cpu_layout.clone());
+    }
+    Some(config)
+}
+
 /// Build a runner Config from the claimed job and up config.
 ///
 /// Resource requirements (cpu, memory, disk, network) come from the spec as
@@ -485,6 +535,9 @@ fn build_config_from_job(
         .with_network(spec.network)
         .with_build_time(config.build_time.unwrap_or_default())
         .with_file_size(config.file_size.unwrap_or_default())
+        .with_counters(GuestCounters::from_profile(
+            config.profile.unwrap_or_default(),
+        ))
         .with_entrypoint_opt(config.entrypoint.clone())
         .with_cmd_opt(config.cmd.clone())
         .with_env_opt(config.env.clone());
@@ -637,7 +690,7 @@ fn cancel_on_stop(runner_stop: &AtomicBool, cancel_flag: &AtomicBool, done: &Ato
     }
 }
 
-fn housekeeping_cores(config: &UpConfig) -> Vec<usize> {
+pub(super) fn housekeeping_cores(config: &UpConfig) -> Vec<usize> {
     config
         .cpu_layout
         .as_ref()
@@ -757,6 +810,28 @@ pub(crate) mod tests {
             image_cache_size: None,
             state_dir: Utf8PathBuf::from(crate::jail::DEFAULT_STATE_DIR),
             jail_user: crate::jail::JailUser::default(),
+        }
+    }
+
+    // Kills a calibration of a VM other than the one that had no baseline, whose baseline no
+    // later run of that shape finds.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_calibration_boots_the_shape_that_had_no_baseline() {
+        for artifacts in [false, true] {
+            let shape = VmShape {
+                vcpus: 3.try_into().unwrap(),
+                memory: Memory::from_mib(3 * 1024).unwrap(),
+                disk: Disk::from_mib(5 * 1024).unwrap(),
+                network: true,
+                artifacts,
+                kernel_cmdline: "console=ttyS1".to_owned(),
+                kernel: None,
+            };
+
+            let config = calibration_config(&test_up_config(), &shape).unwrap();
+
+            assert_eq!(VmShape::of(&config).unwrap(), shape);
         }
     }
 
@@ -1317,6 +1392,7 @@ pub(crate) mod tests {
             stderr: None,
             output: None,
             failed_artifacts: None,
+            counters: None,
         }
     }
 
@@ -1385,6 +1461,67 @@ pub(crate) mod tests {
         let job: JsonClaimedJob = serde_json::from_value(json).unwrap();
         let result = build_config_from_job(&up_config, &job).unwrap();
         assert!(result.file_size);
+    }
+
+    // Kills a runner that waits for a job that asks for its counts before it takes a shape's first
+    // baseline, one that forgets the shape of such a job that ends before it has any, and one that
+    // calibrates for a job with no VM.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn every_sandboxed_job_notes_its_shape_at_its_start() {
+        use crate::counter::{Lack, baseline::DiskDigests};
+
+        let dir = tempfile::tempdir().unwrap();
+        let up_config = UpConfig {
+            state_dir: Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap(),
+            ..test_up_config()
+        };
+        let sandbox = Some(bencher_json::Sandbox::Firecracker);
+        for (sandbox, profile, noted) in [
+            (sandbox, false, true),
+            (sandbox, true, true),
+            (None, false, false),
+        ] {
+            let mut job = test_job(2, mib_to_bytes(512), mib_to_bytes(1024), 300, false);
+            job.spec.sandbox = sandbox;
+            job.config.profile = Some(profile);
+            let config = build_config_from_job(&up_config, &job).unwrap();
+            let mut host = crate::jail::HostPreparation::new();
+            host.counting().host(|| Ok(DiskDigests::default())).unwrap();
+
+            // Canceled, so the job ends before it pulls its image.
+            let (run, _artifacts) = run_job(
+                &discard(),
+                &job,
+                &config,
+                &mut host,
+                JobDeadline::start(Duration::from_secs(300)),
+                &AtomicBool::new(true),
+            );
+
+            assert!(run.output.is_none());
+            let shape = noted.then(|| (VmShape::of(&config).unwrap(), Lack::Baseline));
+            assert_eq!(
+                host.counting().next_uncalibrated(),
+                shape,
+                "sandbox: {sandbox:?}, profile: {profile}"
+            );
+        }
+    }
+
+    // Kills a job whose flag never reaches its run, and one that is counted though it never asked.
+    #[test]
+    fn a_run_is_counted_only_if_its_job_asks() {
+        let mut job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), 300, false);
+        for (profile, counters) in [
+            (None, GuestCounters::Off),
+            (Some(false), GuestCounters::Off),
+            (Some(true), GuestCounters::On),
+        ] {
+            job.config.profile = profile;
+            let config = build_config_from_job(&test_up_config(), &job).unwrap();
+            assert_eq!(config.counters, counters, "{profile:?}");
+        }
     }
 
     #[test]
@@ -1474,6 +1611,7 @@ pub(crate) mod tests {
             }),
             duration: Duration::ZERO,
             artifacts: Vec::new(),
+            counters: None,
         }
     }
 

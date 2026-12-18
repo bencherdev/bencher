@@ -25,6 +25,7 @@ A ordem de precedência para identificar uma [Medida][measure] é a seguinte:
   Acima de `32`, `value`, `lower_value` e `upper_value` são mantidos, depois os outros nomes em ordem alfabética, e o restante é ignorado.
 - Os Parâmetros de uma Variante contêm no máximo `8` chaves.
   Uma chave tem de `1` a `64` caracteres, sem espaços em branco no início ou no fim.
+  Uma chave que é lida como se começasse com `bencher.`, em maiúsculas ou minúsculas, é reservada ao Bencher.
   Um valor é um booleano, um número ou uma string de no máximo `64` caracteres, que pode ser vazia.
 - Os Parâmetros são canonicalizados com a [RFC 8785][rfc 8785],
   então a ordem de suas chaves não importa, e `16`, `16.0` e `1.6e1` são o mesmo valor.
@@ -32,6 +33,7 @@ A ordem de precedência para identificar uma [Medida][measure] é a seguinte:
 Um nome de Benchmark, Medida ou Métrica que viola seus limites é ignorado,
 assim como uma Variante cujos Parâmetros violam os deles,
 e o Relatório conta cada um em seus avisos.
+Uma Variante que respeita seus limites, exceto por uma chave reservada, não é ignorada: nesse caso, a API recusa toda a requisição.
 Uma Métrica cujo valor não é um número faz falhar toda a carga útil.
 
 [benchmark]: /pt/docs/concepts/benchmarking/#benchmark

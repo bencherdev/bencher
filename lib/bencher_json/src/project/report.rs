@@ -1602,7 +1602,8 @@ const PARSE_OUTCOME_PARSED_INT: i32 = 0;
 const PARSE_OUTCOME_FAILED_INT: i32 = 1;
 const PARSE_OUTCOME_EMPTY_INT: i32 = 2;
 
-/// How a report's results parsed.
+/// How a report's results parsed: for a job, the job's own results, without the counts its runner
+/// read of the guest.
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]

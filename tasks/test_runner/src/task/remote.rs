@@ -1,19 +1,23 @@
-//! A remote job's artifacts end to end: the API in this process, `runner up` running each
-//! execution in a real VM, and the rows and bytes the runner's uploads leave.
+//! A remote job end to end: the API in this process, `runner up` running each execution in a real
+//! VM, and what the runner leaves: the rows and bytes of its uploads, and its guest's counts.
 
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail, ensure};
-use bencher_api_tests::{LogCapture, TestServer, TestUser};
+use bencher_api_tests::{LogCapture, TestServer, TestServerOptions, TestUser};
 use bencher_json::{
-    JobStatus, JobUuid, JsonJob, JsonReport, JsonRunnerKey, ReportUuid, SpecUuid,
-    runner::JsonFailedArtifact,
+    JobStatus, JobUuid, JsonJob, JsonReport, JsonRunnerKey, ParameterSet, ReportUuid, Sha256,
+    SpecUuid,
+    runner::{CounterEvent, CounterRing, JsonCounter, JsonFailedArtifact, JsonIterationOutput},
 };
 use bencher_schema::schema;
-use camino::Utf8Path;
+use camino::{Utf8Path, Utf8PathBuf};
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 
-use super::scenarios::{StreamedOutput, kill_pid};
+use super::scenarios::{
+    Record, RemoteJob, StreamedOutput, kill_pid, micros_between, records, records_with,
+    text as logged_text, time_of_day_micros,
+};
 
 /// A file of a few bytes.
 const SMALL: &str = "/out/small.txt";
@@ -25,8 +29,34 @@ const ITERATIONS: usize = 2;
 /// Far longer than the job's 2 runs, its pulls, and its uploads take.
 const JOB_WAIT: Duration = Duration::from_mins(5);
 
+/// Far longer than a runner takes to kill 1 empty VM, and far shorter than a calibration.
+const STOP_WAIT: Duration = Duration::from_secs(10);
+
+/// How long the server waits for a sign of life from a runner, less than most calibrations take.
+const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// How many empty VMs a calibration boots.
+const CALIBRATION_RUNS: usize = 5;
+/// How often a runner tries a shape with no baseline, each time with 1 empty VM on a host that
+/// counts nothing.
+const BASELINE_TRIES: usize = 2;
+const CALIBRATING: &str = "Calibrating the empty VM's counters";
+const EMPTY_VM: &str = "Booting an empty VM to calibrate the counters";
+const CALIBRATED: &str = "Calibrated the empty VM's counters";
+const BENCHMARK_RUN: &str = "Executing benchmark run";
+const NO_COUNTERS: &str = "No counters for the guest";
+/// Why a host that opens the events and counts nothing with them has no counters.
+const COUNTED_NOTHING: &str = "the host counted nothing for the whole VM";
+
+/// Printed once a remote job passed its checks.
+pub(super) const CHECKED: &str = "REMOTE JOB CHECKED";
+
+/// Counts in the shell, which is user work an empty VM never does, then prints its results.
+pub(super) const COUNTERS_DOCKERFILE: &str = r#"FROM busybox
+CMD ["sh", "-c", "i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'"]"#;
+
 /// Writes the files the job declares, then prints its results.
-pub(super) const DOCKERFILE: &str = r#"FROM busybox
+pub(super) const ARTIFACTS_DOCKERFILE: &str = r#"FROM busybox
 CMD ["sh", "-c", "mkdir -p /out && printf small > /out/small.txt && yes abc | head -c 3000000 > /out/big.bin && echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'"]"#;
 
 /// The bytes the image writes at each declared path, or `None` for the one it never writes.
@@ -40,18 +70,28 @@ fn expected(path: &str) -> Option<Vec<u8>> {
 
 /// Runs the job, checks what it left, and returns the runner's stdout, stderr, and exit code.
 pub(super) fn run_remote_job(
+    job: RemoteJob,
     image_path: &Utf8Path,
     runner_bin: &Utf8Path,
 ) -> Result<(String, String, i32)> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
-        .block_on(remote_job(image_path, runner_bin))
+        .block_on(remote_job(job, image_path, runner_bin))
 }
 
-async fn remote_job(image_path: &Utf8Path, runner_bin: &Utf8Path) -> Result<(String, String, i32)> {
+async fn remote_job(
+    remote: RemoteJob,
+    image_path: &Utf8Path,
+    runner_bin: &Utf8Path,
+) -> Result<(String, String, i32)> {
     let log = LogCapture::default();
-    let server = TestServer::new_with_log(log.logger()).await;
+    let server = TestServer::new_with_options(TestServerOptions {
+        heartbeat_timeout: Some(HEARTBEAT_TIMEOUT),
+        log: Some(log.logger()),
+        ..TestServerOptions::default()
+    })
+    .await;
     let user = server
         .signup("Remote", "remote-artifacts@example.com")
         .await;
@@ -70,50 +110,415 @@ async fn remote_job(image_path: &Utf8Path, runner_bin: &Utf8Path) -> Result<(Str
     .context("Failed to push the image")?;
     let spec = insert_spec(&server)?;
     let runner = create_runner(&server, &user, &spec).await?;
-    let (job, report) = submit(&server, &user, slug, &digest, &spec).await?;
-
-    let state = super::work_dir().join("remote-state");
-    drop(std::fs::remove_dir_all(&state));
-    let mut up = std::process::Command::new(runner_bin.as_str())
-        .args([
-            "up",
-            "--host",
-            &server.url,
-            "--runner",
-            &runner.uuid.to_string(),
-            "--key",
-            runner.key.as_ref(),
-            "--poll-timeout",
-            "5",
-            "--no-tuning",
-            "--no-auto-update",
-            "--state-dir",
-            state.as_str(),
-        ])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .context("Failed to start `runner up`")?;
-    let streamed = StreamedOutput::start(&mut up);
-    let ended = wait_for_job(&server, &user, slug, job).await;
-    kill_pid(up.id(), libc::SIGTERM);
-    let status = up.wait()?;
-    let (stdout, stderr) = streamed.join();
-    drop(std::fs::remove_dir_all(&state));
-    let checked = match ended {
-        Ok(json_job) => check(&server, &user, slug, report, &json_job).await,
-        Err(e) => Err(e),
+    let lab = Lab {
+        slug: slug.to_owned(),
+        state: super::work_dir().join("remote-state"),
+        runner_bin: runner_bin.to_owned(),
+        server,
+        log,
+        user,
+        digest,
+        spec,
+        runner,
     };
-    checked.with_context(|| format!("`runner up` stdout:\n{stdout}\nstderr:\n{stderr}"))?;
-    Ok((
-        format!("{stdout}\nREMOTE ARTIFACTS STORED"),
-        stderr,
-        status.code().unwrap_or(0),
-    ))
+    drop(std::fs::remove_dir_all(&lab.state));
+    let ran = lab.run(remote).await;
+    drop(std::fs::remove_dir_all(&lab.state));
+    ran
+}
+
+/// A project with an image, and a runner that has never run.
+struct Lab {
+    server: TestServer,
+    /// What the server logs.
+    log: LogCapture,
+    user: TestUser,
+    slug: String,
+    digest: String,
+    spec: SpecUuid,
+    runner: JsonRunnerKey,
+    runner_bin: Utf8PathBuf,
+    /// The runner's state directory, which it keeps across restarts.
+    state: Utf8PathBuf,
+}
+
+/// What a `runner up` that was stopped after 1 job left.
+struct Stopped {
+    job: JsonJob,
+    report: ReportUuid,
+    stdout: String,
+    stderr: String,
+    exit_code: i32,
+    /// How long the runner took to stop.
+    stop: Duration,
+    /// The counter baselines it cached.
+    baseline: Option<String>,
+    /// Whether it held a hardware counter open while its first VM ran, or `None` if that was an
+    /// empty VM.
+    counters_open: Option<bool>,
+}
+
+impl Stopped {
+    fn logged(&self, msg: &str) -> usize {
+        records_with(&self.stderr, msg).count()
+    }
+
+    fn output(&self) -> String {
+        streams(&self.stdout, &self.stderr)
+    }
+}
+
+impl Lab {
+    async fn run(&self, remote: RemoteJob) -> Result<(String, String, i32)> {
+        let up = match remote {
+            RemoteJob::Artifacts => {
+                let up = self.up(remote, false).await?;
+                check_artifacts(&self.server, &self.user, &self.slug, up.report, &up.job)
+                    .await
+                    .with_context(|| up.output())?;
+                up
+            },
+            RemoteJob::Counters { required } => {
+                let up = self.up(remote, true).await?;
+                let counted = self
+                    .check_counters(&up, required)
+                    .with_context(|| up.output())?;
+                if counted {
+                    self.leave_another_runner_s_baseline(&up)?;
+                    let restarted = self.up(remote, true).await?;
+                    check_every_run_counted(
+                        &restarted,
+                        &[&CALIBRATION[..], &[Step::Run; 2]].concat(),
+                    )
+                    .and_then(|()| self.check_kept_alive(&restarted))
+                    .with_context(|| restarted.output())?;
+                }
+                up
+            },
+            RemoteJob::Uncounted { required } => {
+                let up = self.up(remote, false).await?;
+                let calibrated = self.check_uncounted(&up).with_context(|| up.output())?;
+                let next = self.up(remote, true).await?;
+                if calibrated {
+                    check_every_run_counted(&next, &[Step::Run; 2]).and_then(|()| {
+                        ensure!(
+                            next.counters_open == Some(true),
+                            "no counter seen open in a run that was counted, so this scenario cannot tell"
+                        );
+                        Ok(())
+                    })
+                } else {
+                    check_cannot_count(&next, required)
+                        .and_then(|reason| check_silent(&up.stderr, &reason))
+                }
+                .with_context(|| next.output())?;
+                up
+            },
+            RemoteJob::StoppedCalibration { required } => {
+                let up = self.up(remote, true).await?;
+                check_stopped(&up, required).with_context(|| up.output())?;
+                up
+            },
+        };
+        Ok((format!("{}\n{CHECKED}", up.stdout), up.stderr, up.exit_code))
+    }
+
+    /// Submits a job, which asks for its counters with `profile`, runs `runner up` until the job
+    /// ended, or until it calibrates for a [`RemoteJob::StoppedCalibration`], and stops it.
+    async fn up(&self, remote: RemoteJob, profile: bool) -> Result<Stopped> {
+        let Self {
+            server,
+            log: _,
+            user,
+            slug,
+            digest,
+            spec,
+            runner,
+            runner_bin,
+            state,
+        } = self;
+        let artifact_paths: &[&str] = match remote {
+            RemoteJob::Artifacts => &[SMALL, BIG, MISSING],
+            RemoteJob::Counters { .. }
+            | RemoteJob::Uncounted { .. }
+            | RemoteJob::StoppedCalibration { .. } => &[],
+        };
+        let (job, report) =
+            submit(server, user, slug, digest, spec, artifact_paths, profile).await?;
+        let mut up = std::process::Command::new(runner_bin.as_str())
+            .args([
+                "up",
+                "--host",
+                &server.url,
+                "--runner",
+                &runner.uuid.to_string(),
+                "--key",
+                runner.key.as_ref(),
+                "--poll-timeout",
+                "5",
+                "--no-tuning",
+                "--no-auto-update",
+                "--state-dir",
+                state.as_str(),
+            ])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .context("Failed to start `runner up`")?;
+        let mut streamed = StreamedOutput::start(&mut up);
+        let mut counters_open = None;
+        let ended = wait_for_job(server, user, slug, job, || {
+            if let Some(open) = counters_open_in_first_run(up.id(), &mut streamed) {
+                counters_open = Some(open || counters_open == Some(true));
+            }
+            matches!(remote, RemoteJob::StoppedCalibration { .. }) && streamed.has_logged(EMPTY_VM)
+        })
+        .await;
+        kill_pid(up.id(), libc::SIGTERM);
+        let stopped = Instant::now();
+        let status = up.wait()?;
+        let stop = stopped.elapsed();
+        let (stdout, stderr) = streamed.join();
+        let job = ended.with_context(|| streams(&stdout, &stderr))?;
+        Ok(Stopped {
+            job,
+            report,
+            stdout,
+            stderr,
+            exit_code: status.code().unwrap_or(0),
+            stop,
+            baseline: std::fs::read_to_string(self.baseline_path()).ok(),
+            counters_open,
+        })
+    }
+
+    fn baseline_path(&self) -> Utf8PathBuf {
+        self.state.join("counters/baseline.json")
+    }
+
+    /// The first execution finds no baseline for its shape, so the runner takes one before its
+    /// next, which reports its counts less that baseline, and the server stores them on the image's
+    /// benchmark. Returns whether the host counts its guests: unless counting is `required`, one
+    /// that cannot says why once.
+    fn check_counters(&self, up: &Stopped, required: bool) -> Result<bool> {
+        let results = processed(up)?;
+        ensure!(
+            up.logged("Run metrics") == ITERATIONS,
+            "an empty VM logged as a benchmark run"
+        );
+        let [first, second] = results else {
+            bail!("{} results", results.len());
+        };
+        ensure!(
+            first.counters.is_none(),
+            "a count with no baseline: {:?}",
+            first.counters
+        );
+
+        let Some(counters) = &second.counters else {
+            check_cannot_count(up, required)?;
+            return Ok(false);
+        };
+        check_steps(
+            steps(&up.stderr)?,
+            &[&[Step::Run], &CALIBRATION[..], &[Step::Run]].concat(),
+        )?;
+        ensure!(
+            records_with(&up.stderr, "Booting VM")
+                .filter(|record| !record.contains_key("calibration"))
+                .count()
+                == ITERATIONS,
+            "an empty VM's records do not say they calibrate"
+        );
+        self.check_cached_host(up)?;
+
+        check_counts(counters)?;
+        check_stored_counts(&self.server, &self.slug, up.report)?;
+        Ok(true)
+    }
+
+    /// A job that asked for no counters opened none in its first run, stored none, and logged no
+    /// reason for having none. Returns whether its shape has a baseline, which its first run left
+    /// it before the next, as on any host that counts its guests.
+    fn check_uncounted(&self, up: &Stopped) -> Result<bool> {
+        for result in processed(up)? {
+            ensure!(
+                result.counters.is_none(),
+                "a count nobody asked for: {:?}",
+                result.counters
+            );
+        }
+        ensure!(
+            up.counters_open == Some(false),
+            "a counter open in a run that asked for none, or no look at that run: {:?}",
+            up.counters_open
+        );
+        ensure!(
+            up.logged(NO_COUNTERS) == 0,
+            "a reason for no counters, which nobody asked for"
+        );
+        let stored = stored_lines(&self.server, &self.slug, up.report)?;
+        ensure!(stored.is_empty(), "stored lines: {stored:?}");
+        if up.baseline.is_none() {
+            return Ok(false);
+        }
+        ensure!(
+            steps(&up.stderr)? == [&[Step::Run], &CALIBRATION[..], &[Step::Run]].concat(),
+            "expected 1 calibration between the runs: {:?}",
+            steps(&up.stderr)?
+        );
+        Ok(true)
+    }
+
+    /// The server never gave up on the runner while it calibrated, so the runner never had to connect
+    /// again. The time is printed, since a fast host can calibrate within [`HEARTBEAT_TIMEOUT`].
+    fn check_kept_alive(&self, up: &Stopped) -> Result<()> {
+        let calibrated = calibration_time(up)?;
+        let gave_up = self
+            .log
+            .lines()
+            .iter()
+            .filter(|line| line.contains("Idle timeout waiting for Ready message"))
+            .count();
+        ensure!(
+            gave_up == 0 && up.logged("Reconnecting") == 0,
+            "the server gave up on the runner {gave_up} times, with a calibration of {calibrated:?}"
+        );
+        println!(
+            "(the channel held through a calibration of {}ms, with a heartbeat timeout of {}ms) ",
+            calibrated.as_millis(),
+            HEARTBEAT_TIMEOUT.as_millis()
+        );
+        Ok(())
+    }
+
+    /// The baseline is cached under the digest of the runner's own binary, which holds everything
+    /// the empty VMs booted from, and the host's kernel.
+    fn check_cached_host(&self, up: &Stopped) -> Result<()> {
+        let baseline = up
+            .baseline
+            .as_deref()
+            .context("a calibration caches its baseline")?;
+        let cache = serde_json::from_str(baseline)?;
+        let host = cached_host(&cache)?;
+        let runner = Sha256::compute(&std::fs::read(&self.runner_bin)?);
+        let release = std::fs::read_to_string("/proc/sys/kernel/osrelease")?;
+        ensure!(
+            text(host, "runner")? == runner.as_ref()
+                && text(host, "kernel_release")? == release.trim()
+                && field(host, "on_disk")? == &serde_json::json!({}),
+            "cached under {host}, not runner {runner} on {release}"
+        );
+        Ok(())
+    }
+
+    /// Leaves the cached baseline as one that a runner of another build took.
+    fn leave_another_runner_s_baseline(&self, up: &Stopped) -> Result<()> {
+        let baseline = up.baseline.as_deref().context("a baseline is cached")?;
+        let this = text(cached_host(&serde_json::from_str(baseline)?)?, "runner")?.to_owned();
+        let other = Sha256::compute(b"another runner").to_string();
+        Ok(std::fs::write(
+            self.baseline_path(),
+            baseline.replace(&this, &other),
+        )?)
+    }
+}
+
+fn streams(stdout: &str, stderr: &str) -> String {
+    format!("`runner up` stdout:\n{stdout}\nstderr:\n{stderr}")
+}
+
+/// Whether the runner holds a hardware counter open while the first VM it booted runs, or `None`
+/// if no VM runs yet, one has exited, or the first is an empty one, which is always counted.
+///
+/// The runner opens a VM's counters before it logs the boot, and closes them once it has logged the
+/// exit, so a look between the 2 records sees them.
+fn counters_open_in_first_run(runner: u32, streamed: &mut StreamedOutput) -> Option<bool> {
+    if !streamed.has_logged("Booting VM") {
+        return None;
+    }
+    let open = std::fs::read_dir(format!("/proc/{runner}/fd"))
+        .ok()?
+        .flatten()
+        .filter_map(|descriptor| std::fs::read_link(descriptor.path()).ok())
+        .any(|target| target.to_str() == Some("anon_inode:[perf_event]"));
+    (!streamed.has_logged("VMM exited") && !streamed.has_logged(EMPTY_VM)).then_some(open)
+}
+
+/// What the runner did with its VMs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// A run of the job's image.
+    Run,
+    /// The start of a calibration of a shape with no baseline.
+    Calibration,
+    /// The start of a calibration for a count that a run held and the shape's baseline lacks.
+    Refill,
+    EmptyVm,
+}
+
+/// A calibration of a shape with no baseline, from its start to its last empty VM.
+const CALIBRATION: [Step; CALIBRATION_RUNS + 1] = {
+    let mut steps = [Step::EmptyVm; CALIBRATION_RUNS + 1];
+    steps[0] = Step::Calibration;
+    steps
+};
+
+/// Each of the runner's steps, in order.
+fn steps(stderr: &str) -> Result<Vec<Step>> {
+    records(stderr)
+        .filter_map(|record| {
+            let step = match logged_text(&record, "msg")? {
+                BENCHMARK_RUN => Step::Run,
+                EMPTY_VM => Step::EmptyVm,
+                CALIBRATING => match logged_text(&record, "reason").unwrap_or_default() {
+                    "this runner has no baseline of the shape" => Step::Calibration,
+                    reason if reason.starts_with("the shape's baseline lacks the count of ") => {
+                        Step::Refill
+                    },
+                    reason => {
+                        return Some(Err(anyhow::anyhow!("calibrated for no reason: {reason}")));
+                    },
+                },
+                _ => return None,
+            };
+            Some(Ok(step))
+        })
+        .collect()
+}
+
+/// The steps are the `expected` ones, but for 1 refill, which a run asks for when it holds a count
+/// that its shape's baseline lacks: the counters a host has room for can change from VM to VM. The
+/// runner may be stopped in the middle of a refill that follows its last run.
+fn check_steps(mut steps: Vec<Step>, expected: &[Step]) -> Result<()> {
+    let all = steps.clone();
+    if let Some(refill) = steps.iter().position(|step| *step == Step::Refill) {
+        let vms = steps
+            .iter()
+            .skip(refill + 1)
+            .take_while(|step| **step == Step::EmptyVm)
+            .count();
+        let stopped = refill + 1 + vms == steps.len();
+        ensure!(
+            vms == CALIBRATION_RUNS || (stopped && vms < CALIBRATION_RUNS),
+            "a refill of {vms} empty VMs: {all:?}"
+        );
+        ensure!(
+            refill.checked_sub(1).and_then(|before| steps.get(before)) == Some(&Step::Run),
+            "a refill that no run asked for: {all:?}"
+        );
+        steps.drain(refill..=refill + vms);
+        println!("(a run held a count its baseline lacked, so the runner calibrated again) ");
+    }
+    ensure!(
+        steps == expected,
+        "expected {expected:?}, with at most 1 refill after a run, got {all:?}"
+    );
+    Ok(())
 }
 
 /// Every row, its bytes, and every failure the job's 2 executions left.
-async fn check(
+async fn check_artifacts(
     server: &TestServer,
     user: &TestUser,
     slug: &str,
@@ -195,6 +600,235 @@ async fn check(
             downloaded.len()
         );
     }
+    Ok(())
+}
+
+/// The host that the first cached baseline was taken on.
+fn cached_host(cache: &serde_json::Value) -> Result<&serde_json::Value> {
+    field(field(first(field(cache, "entries")?)?, "key")?, "host")
+}
+
+/// The results of the job's executions, which all ran.
+fn processed(up: &Stopped) -> Result<&[JsonIterationOutput]> {
+    ensure!(
+        up.job.status == JobStatus::Processed,
+        "the job ended {}",
+        up.job.status
+    );
+    ensure!(
+        up.logged(BENCHMARK_RUN) == ITERATIONS,
+        "{} runs",
+        up.logged(BENCHMARK_RUN)
+    );
+    Ok(&up
+        .job
+        .output
+        .as_ref()
+        .context("A processed job has its output")?
+        .results)
+}
+
+/// The runner gave 1 reason for no counters, which only a host that cannot count its guests gives
+/// and which is returned, and booted an empty VM only where nothing else shows that reason.
+fn check_cannot_count(up: &Stopped, required: bool) -> Result<String> {
+    let reasons: Vec<String> = records_with(&up.stderr, NO_COUNTERS)
+        .map(|record| {
+            logged_text(&record, "reason")
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
+    let [reason] = reasons.as_slice() else {
+        bail!("expected 1 reason for no counters, got {reasons:?}");
+    };
+    ensure!(
+        cannot_count(reason),
+        "no counters, for a reason a host that cannot count does not give: {reason}"
+    );
+    let empty_vms = if reason == COUNTED_NOTHING {
+        BASELINE_TRIES
+    } else {
+        0
+    };
+    ensure!(
+        up.logged(EMPTY_VM) <= empty_vms,
+        "a host that cannot count booted {} empty VMs: {reason}",
+        up.logged(EMPTY_VM)
+    );
+    ensure!(
+        !required,
+        "counting is required, and this host does not count its guests: {reason}"
+    );
+    println!("(this host does not count its guests: {reason}) ");
+    Ok(reason.clone())
+}
+
+/// The runner logged nothing about counters for a job that asked for none, on a host that gives
+/// `reason` for a job that does. One that opens the events and counts nothing shows it only in an
+/// empty VM, which the runner logs.
+fn check_silent(stderr: &str, reason: &str) -> Result<()> {
+    let logged: Vec<Record> = records(stderr)
+        .filter(|record| {
+            logged_text(record, "msg").is_some_and(|msg| msg.to_lowercase().contains("counter"))
+        })
+        .collect();
+    ensure!(
+        reason == COUNTED_NOTHING || logged.is_empty(),
+        "logged for a job that asked for no counters: {logged:?}"
+    );
+    Ok(())
+}
+
+/// Whether `reason` is one that a host which cannot count its guests gives: the kernel refused to
+/// open an event for lack of support or permission, or it counted nothing.
+fn cannot_count(reason: &str) -> bool {
+    let refusals = [
+        libc::ENOENT,
+        libc::ENODEV,
+        libc::ENOSYS,
+        libc::EOPNOTSUPP,
+        libc::EACCES,
+        libc::EPERM,
+    ];
+    reason == COUNTED_NOTHING
+        || (reason.starts_with("the host cannot count ")
+            && refusals
+                .iter()
+                .any(|errno| reason.ends_with(&format!("(os error {errno})"))))
+}
+
+/// The runner took the `expected` steps, and every execution has counts, the first among them.
+fn check_every_run_counted(up: &Stopped, expected: &[Step]) -> Result<()> {
+    let results = processed(up)?;
+    check_steps(steps(&up.stderr)?, expected)?;
+    for result in results {
+        check_counts(
+            result
+                .counters
+                .as_deref()
+                .context("an execution with no counters")?,
+        )?;
+    }
+    Ok(())
+}
+
+/// How long the runner's first calibration took, from its first empty VM to its baseline.
+fn calibration_time(up: &Stopped) -> Result<Duration> {
+    let at = |msg: &str| {
+        records_with(&up.stderr, msg)
+            .next()
+            .as_ref()
+            .and_then(time_of_day_micros)
+            .with_context(|| format!("no time of `{msg}`"))
+    };
+    let (began, ended) = (at(EMPTY_VM)?, at(CALIBRATED)?);
+    Ok(Duration::from_micros(micros_between(began, ended)))
+}
+
+/// Both rings of instructions and cycles are counted, each less its baseline, and the shell's loop
+/// is mostly user work.
+fn check_counts(counters: &[JsonCounter]) -> Result<()> {
+    for event in [CounterEvent::Instructions, CounterEvent::Cycles] {
+        for ring in [CounterRing::User, CounterRing::Kernel] {
+            ensure!(
+                counters
+                    .iter()
+                    .any(|counter| counter.event == event && counter.ring == ring),
+                "no {event:?} in the {ring} ring: {counters:?}"
+            );
+        }
+    }
+    for counter in counters {
+        let JsonCounter {
+            event,
+            ring,
+            value,
+            raw,
+            baseline,
+        } = counter;
+        let (raw, baseline) = (u64::from(*raw), u64::from(*baseline));
+        println!(
+            "(counted {} {ring}: {} = {raw} less {baseline}) ",
+            serde_json::to_string(event)?,
+            value.0
+        );
+        ensure!(
+            i128::from(value.0) == i128::from(raw) - i128::from(baseline) && raw > 0,
+            "{counter:?}"
+        );
+    }
+    let instructions = |ring| {
+        counters
+            .iter()
+            .find(|counter| (counter.event, counter.ring) == (CounterEvent::Instructions, ring))
+            .map(|counter| counter.value.0)
+    };
+    ensure!(
+        instructions(CounterRing::User) > instructions(CounterRing::Kernel).max(Some(0)),
+        "a loop in the shell ran more instructions in the kernel: {counters:?}"
+    );
+    Ok(())
+}
+
+/// Each line the report stored on the image's benchmark, by its iteration and its parameters.
+fn stored_lines(server: &TestServer, slug: &str, report: ReportUuid) -> Result<Vec<(i32, String)>> {
+    let stored: Vec<(i32, ParameterSet)> = schema::report_benchmark::table
+        .inner_join(schema::report::table)
+        .inner_join(schema::benchmark::table)
+        .inner_join(schema::variant::table)
+        .filter(schema::report::uuid.eq(report.to_string()))
+        .filter(schema::benchmark::name.eq(slug))
+        .select((
+            schema::report_benchmark::iteration,
+            schema::variant::parameters,
+        ))
+        .load(&mut server.db_conn())?;
+    let mut stored: Vec<_> = stored
+        .into_iter()
+        .map(|(iteration, parameters)| (iteration, parameters.canonical()))
+        .collect();
+    stored.sort();
+    Ok(stored)
+}
+
+/// Only the second iteration stored counts, a line for each ring.
+fn check_stored_counts(server: &TestServer, slug: &str, report: ReportUuid) -> Result<()> {
+    let stored = stored_lines(server, slug, report)?;
+    let line = |ring: &str| {
+        (
+            1,
+            format!(
+                r#"{{"bencher.command":"","bencher.ring":"{ring}","bencher.source":"runner"}}"#
+            ),
+        )
+    };
+    ensure!(
+        stored == [line("kernel"), line("user")],
+        "stored lines: {stored:?}"
+    );
+    Ok(())
+}
+
+/// A stop reached the runner between 2 empty VMs of a calibration, or the host refuses to open its
+/// events, so there was none to stop, which passes unless counting is `required`. A host that opens
+/// them and counts nothing calibrates too, so there only `guest_counters` and `uncounted_job` read
+/// `required`.
+fn check_stopped(up: &Stopped, required: bool) -> Result<()> {
+    if up.logged(EMPTY_VM) == 0 {
+        return check_cannot_count(up, required).map(drop);
+    }
+    ensure!(
+        up.logged(EMPTY_VM) < CALIBRATION_RUNS,
+        "the calibration ran on past the stop"
+    );
+    ensure!(
+        up.logged("Counters not calibrated") == 0,
+        "the stop logged as a failure to calibrate"
+    );
+    let Stopped { stop, baseline, .. } = up;
+    ensure!(baseline.is_none(), "a partial baseline: {baseline:?}");
+    ensure!(*stop < STOP_WAIT, "the runner took {stop:?} to stop");
+    println!("(stopped in {}ms) ", stop.as_millis());
     Ok(())
 }
 
@@ -324,14 +958,17 @@ async fn create_runner(
     Ok(runner)
 }
 
-/// Submits a job of 2 iterations that declares 3 artifacts, and points it at this server's
-/// registry, since the test server names a fixed port as its registry, not the one it bound.
+/// Submits a job of 2 iterations that declares `artifact_paths` and asks for its counters with
+/// `profile`. It then points the job at this server's registry, since the test server names a fixed
+/// port as its registry, not the one it bound.
 async fn submit(
     server: &TestServer,
     user: &TestUser,
     slug: &str,
     digest: &str,
     spec: &SpecUuid,
+    artifact_paths: &[&str],
+    profile: bool,
 ) -> Result<(JobUuid, ReportUuid)> {
     let now = bencher_json::DateTime::now();
     let report: JsonReport = server
@@ -353,7 +990,8 @@ async fn submit(
                 "spec": spec,
                 "iter": ITERATIONS,
                 "timeout": 120,
-                "artifact_paths": [SMALL, BIG, MISSING],
+                "artifact_paths": artifact_paths,
+                "profile": profile.then_some(true),
             },
         }))
         .send()
@@ -369,37 +1007,55 @@ async fn submit(
     Ok((job, report.uuid))
 }
 
-async fn wait_for_job(
+/// Wait until the job ends, or until `done` says so, which is asked after each read of the job.
+async fn wait_for_job<F>(
     server: &TestServer,
     user: &TestUser,
     slug: &str,
     job: JobUuid,
-) -> Result<JsonJob> {
+    mut done: F,
+) -> Result<JsonJob>
+where
+    F: FnMut() -> bool,
+{
     let started = Instant::now();
     loop {
-        let json_job: JsonJob = server
-            .client
-            .get(server.api_url(&format!("/v0/projects/{slug}/jobs/{job}")))
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(&user.token),
-            )
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
-        if matches!(
-            json_job.status,
-            JobStatus::Processed | JobStatus::Failed | JobStatus::Canceled
-        ) {
+        let json_job = get_job(server, user, slug, job).await?;
+        if ended(&json_job) || done() {
             return Ok(json_job);
         }
         if started.elapsed() > JOB_WAIT {
             bail!("the job was still {} after {JOB_WAIT:?}", json_job.status);
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
+}
+
+fn ended(json_job: &JsonJob) -> bool {
+    matches!(
+        json_job.status,
+        JobStatus::Processed | JobStatus::Failed | JobStatus::Canceled
+    )
+}
+
+async fn get_job(
+    server: &TestServer,
+    user: &TestUser,
+    slug: &str,
+    job: JobUuid,
+) -> Result<JsonJob> {
+    Ok(server
+        .client
+        .get(server.api_url(&format!("/v0/projects/{slug}/jobs/{job}")))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(&user.token),
+        )
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?)
 }
 
 async fn get_report(
@@ -420,4 +1076,126 @@ async fn get_report(
         .error_for_status()?
         .json()
         .await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        BENCHMARK_RUN, CALIBRATING, CALIBRATION, CALIBRATION_RUNS, COUNTED_NOTHING, EMPTY_VM,
+        NO_COUNTERS, Step, cannot_count, check_silent, check_steps, steps,
+    };
+
+    // Kills a check that fails a runner for a count its host had room for once and not again, and
+    // one that lets any other calibration through: a second refill, one with no run before it, one
+    // cut short though the runner went on, or a missing or repeated baseline.
+    #[test]
+    fn a_runner_may_refill_its_baseline_once_after_a_run() {
+        let [calibration, runs] = [&CALIBRATION[..], &[Step::Run; 2]];
+        let refill = |vms| [vec![Step::Refill], vec![Step::EmptyVm; vms]].concat();
+        let whole = refill(CALIBRATION_RUNS);
+        let run = &[Step::Run][..];
+        let expected = [calibration, runs].concat();
+        for steps in [
+            vec![calibration, runs],
+            vec![calibration, run, &whole, run],
+            vec![calibration, runs, &whole],
+            vec![calibration, runs, &refill(2)],
+            vec![calibration, runs, &refill(0)],
+        ] {
+            check_steps(steps.concat(), &expected).unwrap();
+        }
+        for steps in [
+            vec![runs],
+            vec![calibration, calibration, runs],
+            vec![calibration, run, calibration, run],
+            vec![calibration, &whole, runs],
+            vec![&whole, runs],
+            vec![calibration, run, &refill(2), run],
+            vec![calibration, run, &whole, run, &whole],
+            vec![calibration, runs, &refill(CALIBRATION_RUNS + 1)],
+            vec![calibration, run],
+        ] {
+            let steps = steps.concat();
+            assert!(check_steps(steps.clone(), &expected).is_err(), "{steps:?}");
+        }
+    }
+
+    // Kills a refill read as a first calibration, and a calibration for no reason that passes.
+    #[test]
+    fn a_calibration_is_read_by_its_reason() {
+        let record = |msg: &str, reason: &str| {
+            serde_json::json!({ "level": "INFO", "msg": msg, "reason": reason }).to_string()
+        };
+        let calibrating = "Calibrating the empty VM's counters";
+        let lacks = "the shape's baseline lacks the count of Branches in the guest's kernel ring";
+        let stderr = [
+            record("Executing benchmark run", ""),
+            record(calibrating, "this runner has no baseline of the shape"),
+            record("Booting an empty VM to calibrate the counters", ""),
+            record("Booting VM", ""),
+            record(calibrating, lacks),
+        ];
+        assert_eq!(
+            steps(&stderr.join("\n")).unwrap(),
+            [Step::Run, Step::Calibration, Step::EmptyVm, Step::Refill]
+        );
+        steps(&record(calibrating, "")).unwrap_err();
+    }
+
+    // Kills a check that passes a runner which tries to count, or says why it does not, for a job
+    // that never asked, and one that fails a host whose empty VM has to show that it counts nothing.
+    #[test]
+    fn a_host_that_refuses_the_events_says_nothing_for_a_job_that_never_asked() {
+        let refused = "the host cannot count Instructions in the guest's user ring: No such file or directory (os error 2)";
+        let logged = |msg: &str| {
+            [BENCHMARK_RUN, msg, "Run metrics"]
+                .map(|msg| serde_json::json!({ "level": "INFO", "msg": msg }).to_string())
+                .join("\n")
+        };
+        check_silent(&logged("Booting VM"), refused).unwrap();
+        for msg in [
+            CALIBRATING,
+            EMPTY_VM,
+            "Counters not calibrated",
+            NO_COUNTERS,
+        ] {
+            assert!(check_silent(&logged(msg), refused).is_err(), "{msg}");
+            check_silent(&logged(msg), COUNTED_NOTHING).unwrap();
+        }
+    }
+
+    // Kills a check that takes any reason for no counters, which passes on every host once the
+    // runner asks for its events wrongly or never calibrates, and one that takes none.
+    #[test]
+    fn only_a_host_that_cannot_count_gives_its_reasons() {
+        let refused = |errno: i32| {
+            format!(
+                "the host cannot count Instructions in the guest's user ring: {}",
+                std::io::Error::from_raw_os_error(errno)
+            )
+        };
+        for errno in [
+            libc::ENOENT,
+            libc::ENODEV,
+            libc::ENOSYS,
+            libc::EOPNOTSUPP,
+            libc::EACCES,
+            libc::EPERM,
+        ] {
+            assert!(cannot_count(&refused(errno)), "{}", refused(errno));
+        }
+        assert!(cannot_count(COUNTED_NOTHING));
+
+        for errno in [libc::EINVAL, libc::E2BIG, libc::EMFILE, libc::EBUSY] {
+            assert!(!cannot_count(&refused(errno)), "{}", refused(errno));
+        }
+        for reason in [
+            "",
+            "the empty VM's baseline is not cached for this shape yet",
+            "no event has both a count and a baseline",
+            "the VM's cgroup could not be opened: Permission denied (os error 13)",
+        ] {
+            assert!(!cannot_count(reason), "{reason}");
+        }
+    }
 }

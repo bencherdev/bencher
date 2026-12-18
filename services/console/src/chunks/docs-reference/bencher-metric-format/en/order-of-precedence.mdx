@@ -25,6 +25,7 @@ The order of precedence for identifying a [Measure][measure] is as follows:
   Past `32`, `value`, `lower_value`, and `upper_value` are kept, then the other names in alphabetical order, and the rest are skipped.
 - A Variant's Parameters hold at most `8` keys.
   A key is `1` to `64` characters, with no leading or trailing whitespace.
+  A key that reads as if it starts with `bencher.`, in any case, is reserved for Bencher.
   A value is a boolean, a number, or a string of at most `64` characters, which may be empty.
 - Parameters are canonicalized with [RFC 8785][rfc 8785],
   so the order of their keys does not matter, and `16`, `16.0`, and `1.6e1` are the same value.
@@ -32,6 +33,7 @@ The order of precedence for identifying a [Measure][measure] is as follows:
 A Benchmark, Measure, or Metric name that breaks its limits is skipped,
 as is a Variant whose Parameters break theirs,
 and the Report counts each one in its warnings.
+A Variant that is within its limits except for a reserved key is not skipped: the API then refuses the whole request.
 A Metric whose value is not a number fails the whole payload.
 
 [benchmark]: /docs/concepts/benchmarking/#benchmark

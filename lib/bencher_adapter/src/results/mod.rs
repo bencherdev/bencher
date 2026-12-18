@@ -1,6 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use bencher_json::{BenchmarkPrefix, BmfVersion, MeasureNameId, project::report::Adapter};
+use bencher_json::{
+    BenchmarkPrefix, BmfVersion, MeasureNameId, ParameterSet, project::report::Adapter,
+};
 
 use crate::{
     Adaptable as _, AdapterError, Settings,
@@ -19,7 +21,7 @@ pub mod results_reducer;
 use adapter_results::{AdapterResults, Skipped};
 use foldable::FoldableResultsArray;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AdapterResultsArray {
     pub inner: ResultsArray,
 }
@@ -178,6 +180,18 @@ impl AdapterResultsArray {
         self.inner
             .iter()
             .fold(Skipped::default(), |sum, results| sum + results.skipped)
+    }
+
+    /// The first parameter key in these results that only Bencher writes, if any.
+    pub fn reserved_parameter_key(&self) -> Option<&str> {
+        self.inner.iter().find_map(|results| {
+            results
+                .inner
+                .values()
+                .chain(results.nameless.iter().map(|nameless| &nameless.entries))
+                .flat_map(BTreeMap::keys)
+                .find_map(ParameterSet::reserved_key)
+        })
     }
 
     /// Every result as a foldable BMF v0 payload, or the array back untouched if
@@ -1124,6 +1138,25 @@ mod test_results_array {
             variants[&ParameterSet::default()],
             AdapterMetrics::default()
         );
+    }
+
+    /// A key only Bencher writes is found on a nameless benchmark too, before it is named.
+    ///
+    /// Kills: a check that reads the named benchmarks only, which stores a harness's reserved key.
+    #[test]
+    fn results_array_refuses_a_key_of_a_nameless_benchmark() {
+        let input = std::fs::read_to_string(K6_EXPORT).expect("Failed to read a fixture");
+        let mut array = k6_array(&input);
+        assert_eq!(array.reserved_parameter_key(), None);
+        let nameless = array.inner[0]
+            .nameless
+            .as_mut()
+            .expect("no nameless benchmark");
+        nameless.entries.insert(
+            r#"{"bencher.source":"runner"}"#.parse().unwrap(),
+            AdapterMetrics::default(),
+        );
+        assert_eq!(array.reserved_parameter_key(), Some("bencher.source"));
     }
 
     /// Before the server names it, a nameless benchmark is part of the results: it holds metrics,

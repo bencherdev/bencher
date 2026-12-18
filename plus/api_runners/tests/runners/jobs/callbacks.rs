@@ -45,6 +45,7 @@ fn completed(job: JobUuid, stdout: Option<&str>) -> RunnerMessage {
             stderr: None,
             output: None,
             failed_artifacts: None,
+            counters: None,
         }],
     }
 }
@@ -413,6 +414,7 @@ async fn setup_completed_job(suffix: &str, stdout: Option<&str>) -> (TestServer,
                 stderr: None,
                 output: None,
                 failed_artifacts: None,
+                counters: None,
             }],
             error: None,
         };

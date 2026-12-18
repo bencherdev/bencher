@@ -13,7 +13,11 @@
 #[cfg(feature = "plus")]
 mod artifact;
 #[cfg(feature = "plus")]
+mod checksum;
+#[cfg(feature = "plus")]
 mod config;
+#[cfg(all(feature = "plus", target_os = "linux"))]
+mod counter;
 #[cfg(feature = "plus")]
 pub mod cpu;
 #[cfg(feature = "plus")]
@@ -67,7 +71,7 @@ mod vm;
 #[cfg(feature = "plus")]
 pub use bencher_json::{Cpu, Disk, Memory};
 #[cfg(feature = "plus")]
-pub use config::Config;
+pub use config::{Config, GuestCounters};
 #[cfg(feature = "plus")]
 pub use deadline::JobDeadline;
 #[cfg(all(feature = "plus", target_os = "linux"))]

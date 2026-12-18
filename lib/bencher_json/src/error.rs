@@ -429,6 +429,7 @@ error_codes! {
     KeyTtlInvalid = "key_ttl_invalid", 400, "The API key's time to live is zero or longer than the server allows.";
     ProjectUrlInvalid = "project_url_invalid", 400, "The project URL does not use http or https.";
     AdapterFailed = "adapter_failed", 400, "The adapter could not read the benchmark results.";
+    ParameterKeyReserved = "parameter_key_reserved", 400, "A parameter key reads as if it starts with `bencher.`, and only Bencher writes such a key.";
     PlotInvalid = "plot_invalid", 400, "The plot has too few or too many entries of a dimension.";
     PlotLimit = "plot_limit", 400, "The project already has as many plots as it can.";
     ToolArgumentsInvalid = "tool_arguments_invalid", 400, "The arguments of the MCP tool call are not valid.";
@@ -516,6 +517,7 @@ cli_error_codes! {
     JobRequiresProject = "job_requires_project", "Attaching to a job with `--job` needs its project.";
     CallbackInvalid = "callback_invalid", "The detached run's callback is not valid: its URL, a header, or its body.";
     DetachNeedsNewerServer = "detach_needs_newer_server", "The API server is too old to post a detached run's GitHub Check and pull request comment.";
+    ProfileNeedsNewerServer = "profile_needs_newer_server", "The API server is too old to profile a bare metal job.";
     BuildTimeNeedsCommand = "build_time_needs_command", "`--build-time` needs a benchmark command or an image to time.";
     ShellUnknown = "shell_unknown", "The CLI knows no default shell or shell flag for this platform.";
     NoCommand = "no_command", "The run has no benchmark command, results file, or results on standard input.";

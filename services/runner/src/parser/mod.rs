@@ -128,6 +128,10 @@ pub struct CliRun {
     #[arg(long)]
     pub sandbox: Option<bencher_json::Sandbox>,
 
+    /// Count the hardware events of each iteration's sandbox, such as instructions and cycles; requires --sandbox.
+    #[arg(long, requires = "sandbox", hide = true)]
+    pub profile: bool,
+
     #[command(flatten)]
     pub tuning: CliTuning,
 

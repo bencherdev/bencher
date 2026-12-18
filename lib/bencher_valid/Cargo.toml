@@ -36,6 +36,7 @@ email_address.workspace = true
 gix-hash.workspace = true
 git-validate.workspace = true
 hex = { workspace = true, optional = true }
+icu_normalizer.workspace = true
 icu_properties.workspace = true
 jiff = { workspace = true, optional = true }
 ordered-float = { workspace = true, features = ["serde"] }
