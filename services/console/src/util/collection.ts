@@ -10,11 +10,7 @@ enum Collection {
 	docs_reference = "docs_reference",
 	docs_agents = "docs_agents",
 	// API
-	api_run = "api_run",
-	api_organizations = "api_organizations",
-	api_projects = "api_projects",
-	api_users = "api_users",
-	api_server = "api_server",
+	docs_api = "docs_api",
 	// Learn
 	benchmarking_cpp = "benchmarking_cpp",
 	benchmarking_python = "benchmarking_python",
@@ -29,13 +25,7 @@ enum Collection {
 	onboard = "onboard",
 }
 
-export const ApiCollections = [
-	Collection.api_run,
-	Collection.api_organizations,
-	Collection.api_projects,
-	Collection.api_users,
-	Collection.api_server,
-];
+export const ApiCollections = [Collection.docs_api];
 
 export const collectionPath = (collection: Collection) => {
 	switch (collection) {
@@ -51,16 +41,8 @@ export const collectionPath = (collection: Collection) => {
 			return "reference";
 		case Collection.docs_agents:
 			return "agents";
-		case Collection.api_run:
-			return "run";
-		case Collection.api_organizations:
-			return "organizations";
-		case Collection.api_projects:
-			return "projects";
-		case Collection.api_users:
-			return "users";
-		case Collection.api_server:
-			return "server";
+		case Collection.docs_api:
+			return "api";
 		case Collection.benchmarking_cpp:
 			return "benchmarking/cpp";
 		case Collection.benchmarking_python:

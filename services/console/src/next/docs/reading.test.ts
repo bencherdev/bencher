@@ -8,5 +8,6 @@ describe("currentHeading", () => {
 		expect(currentHeading([400, 900], 900)).toBeUndefined();
 		expect(currentHeading([200, 900], 900)).toBe(0);
 		expect(currentHeading([-800, -100, 250, 2000], 900)).toBe(2);
+		expect(currentHeading([-800, 1200, 250, 2000], 900)).toBe(2);
 	});
 });

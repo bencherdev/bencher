@@ -1,115 +1,152 @@
 ---
-import openapi from "../../../../public/download/openapi.json";
-import slugify from "slugify";
-import { type MethodKind, Method, type HeadersKind } from "./method.ts";
-import PathParameters from "./PathParameters.astro";
-import QueryParameters from "./QueryParameters.astro";
-import BodyParameters from "./BodyParameters.astro";
-import Headers from "./Headers.astro";
-import Endpoint from "./Endpoint.astro";
+import type { Language } from "../../../i18n/ui";
+import { langPath } from "../../../i18n/utils";
 import Glyph from "../../../next/docs/Glyph.astro";
-import { bencherCli, linkToSection } from "../../../next/docs/labels";
-import { defaultLang, Language } from "../../../i18n/ui";
+import {
+	bencherCli,
+	bodyParameters,
+	linkToSection,
+	mcpTool,
+	missingFields,
+	pathParameters,
+	queryParameters,
+	responseLabel,
+	sessionOnly,
+	viewOpenApi,
+} from "../../../next/docs/labels";
+import CodeFrame from "../../../next/docs/reference/CodeFrame.astro";
+import Fields from "../../../next/docs/reference/Fields.astro";
+import Prose from "../../../next/docs/reference/Prose.astro";
+import {
+	type ApiOperation,
+	curlOf,
+	openapiOperation,
+	operationAnchor,
+	operationExtra,
+	requestContent,
+	requestExample,
+	requestShape,
+	responseExample,
+	responseOf,
+	responseShape,
+} from "../../../next/docs/reference/api";
+import { commandHref, commandOf } from "../../../next/docs/reference/cli";
+import { errorHref, statusText } from "../../../next/docs/reference/errors";
+import {
+	type Shape,
+	everyField,
+	parameterFields,
+} from "../../../next/docs/reference/fields";
+import { translate } from "../../../next/docs/reference/source";
+import Endpoint from "./Endpoint.astro";
+import Headers from "./Headers.astro";
+import { Method, type MethodKind } from "./method.ts";
 
+// One operation of the API, generated from the OpenAPI spec: its text, its
+// request, and its response on the left, and its path, CLI command, MCP tool,
+// `curl`, and an example of its body and of its response on the right.
 interface Props {
-	lang?: undefined | string;
-	path: string;
-	method: MethodKind;
-	headers: HeadersKind;
-	cli?: undefined | null | string;
-	index: number;
+	lang: Language;
+	operation: ApiOperation;
 }
 
-const lang: Language = Astro.props.lang ?? defaultLang;
-// The chrome speaks the page's locale; the API's text is in English.
-const locale: Language =
-	(Object.values(Language) as Language[]).find(
-		(each) => each === Astro.currentLocale,
-	) ?? defaultLang;
+const { lang, operation } = Astro.props;
+const t = translate(lang, "api");
+const spec = openapiOperation(operation);
+const extra = operationExtra(operation.operation_id);
+const auth = extra?.auth ?? "key";
+const id = operationAnchor(operation);
+const method = new Method(operation.method.toLowerCase() as MethodKind);
+// A browser session alone can call it, so no command and no `curl` can.
+const cli = auth === "session" ? undefined : extra?.cli;
+const cliCommand = commandOf(
+	(cli?.split(" ") ?? []).filter((word) => /^[a-z][a-z-]*$/.test(word)),
+);
+const curl = curlOf(operation, extra);
 
-const { path, method, headers, cli, index } = Astro.props;
-const operation = openapi?.paths?.[path]?.[method];
-const id = slugify(`${method}-${path}`, { lower: true, strict: true });
-const methodClass = new Method(method);
+const holds = (shape: Shape) => shape.fields.length + shape.forms.length > 0;
 
-// Render an OpenAPI description: split into paragraphs on blank lines, and within
-// each paragraph render markdown links `[text](url)` as real anchors. Everything
-// else renders as plain text, so link-free descriptions are unchanged.
-type InlineSegment =
-	| { kind: "text"; value: string }
-	| { kind: "link"; text: string; href: string };
-
-const parseInline = (paragraph: string): InlineSegment[] => {
-	const segments: InlineSegment[] = [];
-	const linkPattern = /\[([^\]]+)\]\(([^)]+)\)/g;
-	let lastIndex = 0;
-	let match: RegExpExecArray | null = linkPattern.exec(paragraph);
-	while (match !== null) {
-		if (match.index > lastIndex) {
-			segments.push({
-				kind: "text",
-				value: paragraph.slice(lastIndex, match.index),
-			});
-		}
-		segments.push({ kind: "link", text: match[1] ?? "", href: match[2] ?? "" });
-		lastIndex = linkPattern.lastIndex;
-		match = linkPattern.exec(paragraph);
-	}
-	if (lastIndex < paragraph.length) {
-		segments.push({ kind: "text", value: paragraph.slice(lastIndex) });
-	}
-	return segments;
-};
-
-const description: string = operation?.description ?? "";
-const descriptionParagraphs = description
-	.split(/\n\n+/)
-	.map((paragraph) => paragraph.trim())
-	.filter((paragraph) => paragraph.length > 0)
-	.map(parseInline);
+// What the server takes for a parameter that a request leaves out, which the spec does not state.
+const PAGE = { page: "1", per_page: "8" };
+const BODY: Readonly<Record<string, string>> =
+	operation.operation_id === "org_project_post" ? { visibility: "public" } : {};
+const request = [
+	{
+		label: pathParameters(lang),
+		shape: { fields: parameterFields(spec, "path"), forms: [] },
+	},
+	{
+		label: queryParameters(lang),
+		shape: { fields: parameterFields(spec, "query"), forms: [] },
+		fallbacks: PAGE,
+	},
+	{ label: bodyParameters(lang), shape: requestShape(spec), fallbacks: BODY },
+].filter(({ shape }) => holds(shape));
+const status = statusText(responseOf(spec).status);
+const answered = responseShape(spec);
+const body = requestExample(spec);
+const example = responseExample(spec);
 ---
 
 <section class="dz-op" aria-labelledby={id}>
 <h2 id={id}>
-  {operation?.summary}
+  {typeof spec?.summary === "string" ? t(spec.summary) : operation.operation_id}
   <a class="anchor" href={`#${id}`}>
     <Glyph name="link" />
-    <span class="sr-only">{linkToSection(locale)}</span>
+    <span class="sr-only">{linkToSection(lang)}</span>
   </a>
 </h2>
-<blockquote>⚠️ Breaking Changes: The Bencher API is in beta and under active development.
-  We may introduce breaking changes in future releases. We will announce any breaking changes in the <a href="/docs/reference/changelog/">release notes</a>.
-</blockquote>
 <div class="dz-op-cols">
   <div class="dz-op-main">
-    {descriptionParagraphs.map((paragraph) => (
-      <p>{paragraph.map((segment) =>
-        segment.kind === "link" ? (
-          <a href={segment.href}>{segment.text}</a>
-        ) : (
-          segment.value
-        ),
-      )}</p>
+    <Prose text={typeof spec?.description === "string" ? t(spec.description) : ""} />
+    {auth === "session" ? (
+      <div class="dz-callout" role="note" data-form="tip">
+        <img class="dz-bun" src="/favicon.svg" alt="" width="22" height="22" />
+        <div><Prose text={sessionOnly(lang).replace("{href}", errorHref("session_required", lang))} /></div>
+      </div>
+    ) : (
+      <Headers lang={lang} auth={auth} contentType={requestContent(spec)?.type} path={operation.path} />
+    )}
+    {request.map(({ label, shape, fallbacks }) => (
+      <>
+        <h3>{label}</h3>
+        <Fields lang={lang} shape={shape} fallbacks={fallbacks} />
+      </>
     ))}
-    <Headers headers={headers} />
-    <PathParameters parameters={operation?.parameters} />
-    <QueryParameters path={path} parameters={operation?.parameters} />
-    <BodyParameters lang={lang} path={path} method={method} requestBody={operation?.requestBody} />
+    <h3>{responseLabel(lang)}</h3>
+    <p><code>{status}</code></p>
+    {holds(answered) && (
+      <>
+        {everyField(answered).some(({ types }) => types.includes("null")) && <Prose text={missingFields(lang)} />}
+        <Fields lang={lang} shape={answered} response />
+      </>
+    )}
   </div>
   <div class="dz-op-side">
     <p class="dz-op-path">
-      <span class="ui-token" data-tone={methodClass.tone()} data-variant="soft">{methodClass.name()}</span>
-      <code>{path}</code>
-      { operation?.deprecated && <span class="ui-token" data-tone="yellow">Deprecated</span> }
+      <span class="ui-token" data-tone={method.tone()} data-variant="soft">{method.name()}</span>
+      <code>{operation.path}</code>
+      { spec?.deprecated === true && <span class="ui-token" data-tone="yellow">Deprecated</span> }
     </p>
     <Endpoint />
     { cli && (
       <div class="dz-op-cli">
-        <p class="dz-eyebrow">{bencherCli(locale)}</p>
+        <p class="dz-eyebrow">
+          {cliCommand ? <a href={commandHref(cliCommand, lang)}>{bencherCli(lang)}</a> : bencherCli(lang)}
+        </p>
         <pre tabindex="0"><code>bencher {cli}</code></pre>
       </div>
     )}
-    <a class="ui-button" data-variant="secondary" data-full href="/download/openapi.json">View OpenAPI Spec</a>
+    { extra?.mcp && (
+      <div class="dz-op-cli">
+        <p class="dz-eyebrow"><a href={`/${langPath(lang)}docs/agents/mcp-server/`}>{mcpTool(lang)}</a></p>
+        <pre tabindex="0"><code>{extra.mcp}</code></pre>
+      </div>
+    )}
+    { curl && <CodeFrame code={curl} title="curl" /> }
+    { body && <CodeFrame code={body} title="body.json" /> }
+    { example && <CodeFrame code={example} title={status} /> }
+    <a class="ui-button" data-variant="secondary" data-full href="/download/openapi.json">{viewOpenApi(lang)}</a>
   </div>
 </div>
 </section>

@@ -2138,6 +2138,7 @@
             ],
             "usage": "bencher member invite [OPTIONS] --email <EMAIL> --role <ROLE> <ORGANIZATION>",
             "about": "Invite an organization member",
+            "long_about": "Invite an organization member\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
             "args": [
               {
                 "id": "organization",
@@ -2245,6 +2246,7 @@
             ],
             "usage": "bencher member update [OPTIONS] <ORGANIZATION> <USER>",
             "about": "Update an organization member",
+            "long_about": "Update an organization member\n\nThe API changes a role only from a browser session and refuses an API key: use the Bencher Console.",
             "args": [
               {
                 "id": "organization",
@@ -2351,6 +2353,7 @@
             ],
             "usage": "bencher plan create [OPTIONS] <--checkout <CHECKOUT>|--subscription <SUBSCRIPTION>> <ORGANIZATION>",
             "about": "Create a subscription plan",
+            "long_about": "Create a subscription plan\n\nThe API takes `--checkout` only from a browser session and refuses an API key: check out in the Bencher Console.",
             "args": [
               {
                 "id": "organization",
@@ -2456,6 +2459,7 @@
             ],
             "usage": "bencher plan update [OPTIONS] <--cancel|--resume> <ORGANIZATION>",
             "about": "Update a subscription plan",
+            "long_about": "Update a subscription plan\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
             "args": [
               {
                 "id": "organization",
@@ -3192,6 +3196,7 @@
                 ],
                 "usage": "bencher project key list [OPTIONS] <PROJECT>",
                 "about": "List project keys",
+                "long_about": "List project keys\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
                 "args": [
                   {
                     "id": "project",
@@ -3300,6 +3305,7 @@
                 ],
                 "usage": "bencher project key create [OPTIONS] --name <NAME> <PROJECT>",
                 "about": "Create a project key",
+                "long_about": "Create a project key\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
                 "args": [
                   {
                     "id": "project",
@@ -3352,6 +3358,7 @@
                 ],
                 "usage": "bencher project key view [OPTIONS] <PROJECT> <UUID>",
                 "about": "View a project key",
+                "long_about": "View a project key\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
                 "args": [
                   {
                     "id": "project",
@@ -3394,6 +3401,7 @@
                 ],
                 "usage": "bencher project key update [OPTIONS] <PROJECT> <UUID>",
                 "about": "Update a project key",
+                "long_about": "Update a project key\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
                 "args": [
                   {
                     "id": "project",
@@ -3445,6 +3453,7 @@
                 ],
                 "usage": "bencher project key revoke [OPTIONS] <PROJECT> <UUID>",
                 "about": "Revoke a project key",
+                "long_about": "Revoke a project key\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
                 "args": [
                   {
                     "id": "project",
@@ -4946,6 +4955,7 @@
               "update"
             ],
             "usage": "bencher plot update [OPTIONS] <PROJECT> <PLOT>",
+            "about": "Update a plot",
             "args": [
               {
                 "id": "project",
@@ -5491,6 +5501,7 @@
               "update"
             ],
             "usage": "bencher branch update [OPTIONS] <PROJECT> <BRANCH>",
+            "about": "Update a branch",
             "args": [
               {
                 "id": "project",
@@ -5888,6 +5899,7 @@
               "update"
             ],
             "usage": "bencher testbed update [OPTIONS] <PROJECT> <TESTBED>",
+            "about": "Update a testbed",
             "args": [
               {
                 "id": "project",
@@ -6226,6 +6238,7 @@
               "update"
             ],
             "usage": "bencher benchmark update [OPTIONS] <PROJECT> <BENCHMARK>",
+            "about": "Update a benchmark",
             "args": [
               {
                 "id": "project",
@@ -6533,6 +6546,7 @@
               "update"
             ],
             "usage": "bencher measure update [OPTIONS] <PROJECT> <MEASURE>",
+            "about": "Update a measure",
             "args": [
               {
                 "id": "project",
@@ -7181,6 +7195,7 @@
               "update"
             ],
             "usage": "bencher threshold update [OPTIONS] <--test <TEST>|--remove-model> <PROJECT> <THRESHOLD>",
+            "about": "Update a threshold",
             "args": [
               {
                 "id": "project",
@@ -7609,6 +7624,7 @@
               "update"
             ],
             "usage": "bencher alert update [OPTIONS] <PROJECT> <ALERT>",
+            "about": "Update an alert",
             "args": [
               {
                 "id": "project",
@@ -8025,7 +8041,7 @@
               "list"
             ],
             "usage": "bencher user list [OPTIONS]",
-            "about": "List tokens",
+            "about": "List users",
             "args": [
               {
                 "id": "name",
@@ -8150,6 +8166,8 @@
               "update"
             ],
             "usage": "bencher user update [OPTIONS] <USER>",
+            "about": "Update a user",
+            "long_about": "Update a user\n\nThe API changes an email, an admin, or a lock only from a browser session and refuses an API key: use the Bencher Console.",
             "args": [
               {
                 "id": "user",
@@ -8290,6 +8308,7 @@
                 ],
                 "usage": "bencher user key list [OPTIONS] <USER>",
                 "about": "List user API keys",
+                "long_about": "List user API keys\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
                 "args": [
                   {
                     "id": "user",
@@ -8398,6 +8417,7 @@
                 ],
                 "usage": "bencher user key create [OPTIONS] --name <NAME> <USER>",
                 "about": "Create a user API key",
+                "long_about": "Create a user API key\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
                 "args": [
                   {
                     "id": "user",
@@ -8450,6 +8470,7 @@
                 ],
                 "usage": "bencher user key view [OPTIONS] <USER> <UUID>",
                 "about": "View a user API key",
+                "long_about": "View a user API key\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
                 "args": [
                   {
                     "id": "user",
@@ -8492,6 +8513,7 @@
                 ],
                 "usage": "bencher user key update [OPTIONS] <USER> <UUID>",
                 "about": "Update a user API key",
+                "long_about": "Update a user API key\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
                 "args": [
                   {
                     "id": "user",
@@ -8543,6 +8565,7 @@
                 ],
                 "usage": "bencher user key revoke [OPTIONS] <USER> <UUID>",
                 "about": "Revoke a user API key",
+                "long_about": "Revoke a user API key\n\nThe API takes this only from a browser session and refuses an API key: use the Bencher Console.",
                 "args": [
                   {
                     "id": "user",

@@ -1,5 +1,6 @@
 import { ApiError } from "../api";
 import { formatCount } from "../plot/count";
+import { messageOf } from "../apiMessage";
 
 /** General's form as the reader has it. */
 export interface Draft {
@@ -70,13 +71,5 @@ export const failureOf = (error: unknown, failed: string) => {
 	if (!(error instanceof ApiError) || error.status === undefined) {
 		return failed;
 	}
-	try {
-		const message = JSON.parse(error.message)?.message;
-		if (typeof message === "string" && message) {
-			return `${failed}: ${message}`;
-		}
-	} catch {
-		// Not the API's JSON; its status says enough.
-	}
-	return `${failed}: the API answered ${error.status}`;
+	return `${failed}: ${messageOf(error.message) || `the API answered ${error.status}`}`;
 };

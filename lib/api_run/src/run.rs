@@ -39,7 +39,7 @@ pub async fn run_options(_rqctx: RequestContext<ApiContext>) -> Result<CorsRespo
 /// Create a run
 ///
 /// Create a run.
-/// The user does not need have an account yet or be authenticated.
+/// The user does not need to have an account yet or be authenticated.
 /// The project may or may not exist yet.
 /// If it does not exist, it will be created at BMF version 1.
 #[endpoint {
@@ -166,7 +166,7 @@ async fn post_inner(
                 return Err(api_error(
                     ErrorCode::AuthenticationRequired,
                     format!(
-                        "This project ({slug}) has already been claimed. Provide a valid API token (`--token`) or project key (`--key`) to authenticate.",
+                        "This project ({slug}) has already been claimed. Provide an API key with `--key` or `BENCHER_API_KEY`, or sign in with `bencher auth login`.",
                         slug = query_project.slug
                     ),
                 ));

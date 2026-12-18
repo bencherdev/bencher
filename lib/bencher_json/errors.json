@@ -543,7 +543,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or is linked to another one."
+      "cause": "The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or its link is disconnected or names another repository."
     },
     {
       "code": "runner_archived",
@@ -967,7 +967,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Organization that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Organization."
     },
     {
       "code": "organization_role_conflict",
@@ -975,7 +975,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Organization Role that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Organization Role."
     },
     {
       "code": "project_conflict",
@@ -983,7 +983,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Project that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Project."
     },
     {
       "code": "project_key_conflict",
@@ -991,7 +991,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Project Key that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Project Key."
     },
     {
       "code": "report_conflict",
@@ -999,7 +999,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Report that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Report."
     },
     {
       "code": "plot_conflict",
@@ -1007,7 +1007,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Plot that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Plot."
     },
     {
       "code": "branch_conflict",
@@ -1015,7 +1015,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Branch that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Branch."
     },
     {
       "code": "version_conflict",
@@ -1023,7 +1023,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Version that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Version."
     },
     {
       "code": "testbed_conflict",
@@ -1031,7 +1031,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Testbed that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Testbed."
     },
     {
       "code": "benchmark_conflict",
@@ -1039,7 +1039,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Benchmark that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Benchmark."
     },
     {
       "code": "variant_conflict",
@@ -1047,7 +1047,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Variant that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Variant."
     },
     {
       "code": "measure_conflict",
@@ -1055,7 +1055,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Measure that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Measure."
     },
     {
       "code": "threshold_conflict",
@@ -1063,7 +1063,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Threshold that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Threshold."
     },
     {
       "code": "alert_conflict",
@@ -1071,7 +1071,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Alert that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Alert."
     },
     {
       "code": "runner_conflict",
@@ -1079,7 +1079,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Runner that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Runner."
     },
     {
       "code": "runner_spec_conflict",
@@ -1087,7 +1087,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Runner Spec that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Runner Spec."
     },
     {
       "code": "spec_conflict",
@@ -1095,7 +1095,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Spec that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Spec."
     },
     {
       "code": "job_conflict",
@@ -1103,7 +1103,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Job that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Job."
     },
     {
       "code": "user_conflict",
@@ -1111,7 +1111,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a User that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing User."
     },
     {
       "code": "user_key_conflict",
@@ -1119,7 +1119,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a User Key that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing User Key."
     },
     {
       "code": "token_conflict",
@@ -1127,7 +1127,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Token that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Token."
     },
     {
       "code": "oauth_grant_conflict",
@@ -1135,7 +1135,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a OAuth Grant that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing OAuth Grant."
     },
     {
       "code": "plan_conflict",
@@ -1143,7 +1143,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Plan that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Plan."
     },
     {
       "code": "sso_conflict",
@@ -1151,7 +1151,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a SSO that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing SSO."
     },
     {
       "code": "server_conflict",
@@ -1159,7 +1159,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Server that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Server."
     },
     {
       "code": "linked_repository_conflict",
@@ -1167,7 +1167,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Linked Repository that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Linked Repository."
     },
     {
       "code": "changepoint_conflict",
@@ -1175,7 +1175,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Changepoint that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Changepoint."
     },
     {
       "code": "artifact_conflict",
@@ -1183,7 +1183,7 @@
         "api"
       ],
       "status": 409,
-      "cause": "The write conflicts with a Artifact that already exists, such as one with the same name or slug."
+      "cause": "The write conflicts with an existing Artifact."
     },
     {
       "code": "cross_origin",

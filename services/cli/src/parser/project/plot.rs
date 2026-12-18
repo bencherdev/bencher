@@ -17,7 +17,7 @@ pub enum CliPlot {
     /// View a plot
     #[clap(alias = "get")]
     View(CliPlotView),
-    // Update a plot
+    /// Update a plot
     #[clap(alias = "edit")]
     Update(CliPlotUpdate),
     /// Delete a plot

@@ -19,9 +19,10 @@ import {
 	skipToContent,
 } from "./labels";
 import { inlineScript, STORAGE } from "./inline";
-import { type SectionId, SECTIONS, docsHome, servedSections } from "./sections";
+import { docsHome, type SectionId, SECTIONS } from "./sections";
 import { currentLink, type NavGroup, sidebarOf, tabHref } from "./sidebar";
 import { tocOf } from "./toc";
+import { cloudLinks, uniqueHeadings, wholeFlags } from "./html";
 import { VERSION_KEY } from "../memory";
 import { READER_KEY } from "../reader";
 import { centerSection, paint, TABS_KEY } from "./paint";
@@ -45,6 +46,8 @@ interface Props {
 	layout?: undefined | "page" | "wide" | "home";
 	/** The page's source under the console's content, which Edit on GitHub opens. */
 	source?: undefined | string;
+	/** The deepest heading On this page lists: 2 lists a CLI page's flag groups alone. */
+	tocDepth?: undefined | 2 | 3;
 }
 
 const {
@@ -58,13 +61,13 @@ const {
 	section,
 	layout = "page",
 	source,
+	tocDepth = 3,
 } = Astro.props;
 const lang = (Astro.props.lang ?? defaultLang) as Language;
 
-const sections = servedSections(IS_BENCHER_CLOUD);
 const sidebars = new Map<SectionId, NavGroup[]>(
 	await Promise.all(
-		sections.map(
+		SECTIONS.map(
 			async (section) =>
 				[section.id, await sidebarOf(section.id, lang)] as const,
 		),
@@ -72,14 +75,25 @@ const sidebars = new Map<SectionId, NavGroup[]>(
 );
 const groups = section ? (sidebars.get(section) ?? []) : [];
 const here = currentLink(groups, Astro.url.pathname);
+// A link that only stands for the page, such as an error code's kind, would name
+// another page: the row names their group.
+const hereLabel = here?.holds
+	? groups.find((group) => group.links.includes(here))?.label
+	: here?.label;
 const sectionLabel =
 	SECTIONS.find((each) => each.id === section)?.label(lang) ?? docsLabel(lang);
 
 // The page renders once, here, so its headings can fill the table of
 // contents; its markup is Astro's own render of the slot, never a string
 // built from data.
-const html = await Astro.slots.render("default");
-const toc = layout === "page" ? tocOf(html) : [];
+const rendered = uniqueHeadings(
+	wholeFlags(await Astro.slots.render("default")),
+);
+const html = IS_BENCHER_CLOUD ? rendered : cloudLinks(rendered);
+const toc =
+	layout === "page"
+		? tocOf(html).filter((entry) => tocDepth >= entry.depth)
+		: [];
 const headingParts = heading?.split("`") ?? [];
 // A guide's Copy prompt names its task: the guide's own heading.
 const task = section === "guides" ? heading?.replaceAll("`", "") : undefined;
@@ -94,8 +108,6 @@ const painter = await inlineScript(
 		versions: VERSION_KEY,
 	})}`,
 );
-// Bencher Self-Hosted serves the API reference alone.
-const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 ---
 
 <!doctype html>
@@ -114,7 +126,6 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 		<link rel="stylesheet" href={sheet} />
 		{/* The build swaps this for the docs' script and each module it loads (`build/preloads.mjs`). */}
 		<link rel="modulepreload" href="@@BENCHER_DOCS_PRELOADS@@" />
-		{selfHosted && <script is:inline>location.replace("/docs/api/")</script>}
 	</head>
 	<body class="console dz-body" data-layout={layout}>
 		<a class="dz-skip" href="#dz-main">{skipToContent(lang)}</a>
@@ -125,7 +136,7 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 			<BarScript />
 			<nav class="tabs" aria-label={docsLabel(lang)}>
 				{
-					sections.map((each) => (
+					SECTIONS.map((each) => (
 						<a
 							class="tab"
 							href={tabHref(each.id, lang, sidebars.get(each.id) ?? [])}
@@ -145,7 +156,7 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 							aria-haspopup="dialog"
 							data-sheet="dz-nav-sheet"
 						>
-							<b>{here?.label ?? sectionLabel}</b>
+							<b>{hereLabel ?? sectionLabel}</b>
 							<Glyph name="chevron-down" />
 						</button>
 						<aside class="dz-subright">
@@ -170,7 +181,7 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 		<div class="dz" id="docs" data-layout={layout}>
 			{
 				layout !== "home" && (
-					<Sidebar class="dz-nav dz-rail" groups={groups} label={sectionLabel} />
+					<Sidebar lang={lang} class="dz-nav dz-rail" groups={groups} label={sectionLabel} />
 				)
 			}
 			<main class="dz-main" id="dz-main" tabindex="-1">
@@ -216,7 +227,7 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 						</button>
 					</div>
 					<div class="ui-sheet-body">
-						<Sidebar class="dz-nav" groups={groups} label={sectionLabel} />
+						<Sidebar lang={lang} class="dz-nav" groups={groups} label={sectionLabel} />
 					</div>
 				</dialog>
 			)

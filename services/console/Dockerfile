@@ -86,6 +86,9 @@ RUN ./build_wasm.sh
 # https://hub.docker.com/_/node
 FROM node:26.12.0-trixie@sha256:1b84b89ada025e3b14543cbb837ffaa1c1b5273b841c5b94dd1a8f9c1d8cf7fe AS builder
 COPY services/api/openapi.json /usr/src/bencher/services/api/openapi.json
+COPY services/api/groups.json /usr/src/bencher/services/api/groups.json
+COPY services/cli/cli.json /usr/src/bencher/services/cli/cli.json
+COPY lib/bencher_json/errors.json /usr/src/bencher/lib/bencher_json/errors.json
 COPY services/cli/templates/output /usr/src/bencher/services/cli/templates/output
 COPY services/runner/templates/output /usr/src/bencher/services/runner/templates/output
 COPY --from=wasm-builder /usr/src/bencher/lib/bencher_valid/pkg /usr/src/bencher/lib/bencher_valid/pkg

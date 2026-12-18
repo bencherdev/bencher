@@ -1,0 +1,29 @@
+---
+import { type Words, paragraphs, segments } from "./prose";
+
+// A generated description as paragraphs, its inline code and links drawn as
+// elements: the text is never parsed as HTML.
+interface Props {
+	text: string | undefined | null;
+	/** One paragraph inline, with no `<p>` of its own. */
+	inline?: boolean;
+}
+
+const { text, inline = false } = Astro.props;
+const runs = paragraphs(text ?? "").map(segments);
+---
+
+{
+	runs.map((run) => {
+		const draw = ({ kind, text }: Words) =>
+			kind === "code" ? <code>{text}</code> : text;
+		const parts = run.map((segment) =>
+			segment.kind === "link" ? (
+				<a href={segment.href}>{segment.words.map(draw)}</a>
+			) : (
+				draw(segment)
+			),
+		);
+		return inline ? parts : <p>{parts}</p>;
+	})
+}

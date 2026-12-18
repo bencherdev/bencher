@@ -1,0 +1,13 @@
+---
+title: "API Keys"
+description: "The Bencher REST API for project and user API keys"
+modified: "2026-12-22T14:00:00Z"
+---
+
+An API key authenticates a request without a user session.
+A project API key (`bencher_run_*`) works for one project, such as in CI with [`bencher run --key`](/docs/concepts/bencher-run/#--key-key).
+A user API key (`bencher_user_*`) acts as its user.
+
+Bencher shows the plaintext key once, when it is created.
+Revoking a key is final.
+Managing keys requires a user session, not an API key.

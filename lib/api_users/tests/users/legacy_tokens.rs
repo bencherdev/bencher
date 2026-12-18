@@ -21,7 +21,7 @@ use bencher_api_tests::{
     helpers::{seed_token, seed_token_jwt, token_key_issued_by, token_last_used},
 };
 use bencher_json::{Clock, DateTime, JsonUser, Jwt, TokenUuid};
-use bencher_schema::{error::INVALID_CREDENTIAL, schema};
+use bencher_schema::schema;
 use diesel::{
     ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
     sql_types::{BigInt, Nullable, Text},
@@ -90,7 +90,7 @@ async fn dead_legacy_tokens_are_refused() {
     ] {
         let resp = get_user(&server, bearer.as_ref(), owner).await;
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{case}");
-        assert_eq!(message(resp).await, INVALID_CREDENTIAL, "{case}");
+        assert_eq!(message(resp).await, invalid_credential_message(), "{case}");
     }
 
     let live = seed_token(&server, &user, "Live Token");
@@ -160,7 +160,7 @@ async fn migration_revokes_the_tokens_the_server_refused() {
         );
         let resp = get_user(&server, jwt.as_ref(), owner).await;
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{case}");
-        assert_eq!(message(resp).await, INVALID_CREDENTIAL, "{case}");
+        assert_eq!(message(resp).await, invalid_credential_message(), "{case}");
     }
     for (case, token) in [("not a JWT", malformed), ("client audience", client)] {
         let (revoked, _) = token_row(&server, token).expect("The token is gone");
@@ -455,4 +455,9 @@ fn token_row(server: &TestServer, token: TokenUuid) -> Option<(Option<DateTime>,
         .first(&mut server.db_conn())
         .optional()
         .expect("Failed to read the token")
+}
+
+/// The message every refused credential gets: one line, then the code's page.
+fn invalid_credential_message() -> String {
+    bencher_schema::error::invalid_credential().external_message
 }

@@ -1,18 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { Language } from "../../i18n/ui";
 import Collection from "../../util/collection";
-import {
-	docsHome,
-	inLocale,
-	localeOf,
-	sectionOf,
-	servedSections,
-} from "./sections";
+import { docsHome, inLocale, localeOf, SECTIONS, sectionOf } from "./sections";
 
 describe("the sections", () => {
 	// Kills a tab row that drops a section, or reorders them.
 	test("are the docs' sections, in order", () => {
-		expect(servedSections(true).map((section) => section.id)).toEqual([
+		expect(SECTIONS.map((section) => section.id)).toEqual([
 			"start",
 			"guides",
 			"concepts",
@@ -22,17 +16,12 @@ describe("the sections", () => {
 		]);
 	});
 
-	// Kills a self-hosted tab row that offers pages it redirects away from.
-	test("on Bencher Self-Hosted are the API alone", () => {
-		expect(servedSections(false).map((section) => section.id)).toEqual(["api"]);
-	});
-
 	// Kills an API page that marks no tab current.
 	test("place each collection under its tab", () => {
 		expect(sectionOf(Collection.docs_guides)).toBe("guides");
 		expect(sectionOf(Collection.docs_agents)).toBe("agents");
 		expect(sectionOf(Collection.learn_talks)).toBeUndefined();
-		expect(sectionOf(Collection.api_projects)).toBe("api");
+		expect(sectionOf(Collection.docs_api)).toBe("api");
 		expect(sectionOf(Collection.engineering)).toBeUndefined();
 	});
 });
@@ -57,8 +46,8 @@ describe("locales", () => {
 	// gives a page in no other locale a locale of its own.
 	test("name the docs home of a page's locale", () => {
 		expect(docsHome(localeOf("/de/learn/"))).toBe("/de/docs/");
-		expect(docsHome(localeOf("/zh/docs/how-to/claim/"))).toBe("/zh/docs/");
-		expect(docsHome(localeOf("/docs/how-to/claim/"))).toBeUndefined();
+		expect(docsHome(localeOf("/zh/docs/guides/claim/"))).toBe("/zh/docs/");
+		expect(docsHome(localeOf("/docs/guides/claim/"))).toBeUndefined();
 		expect(docsHome(localeOf("/pricing/"))).toBeUndefined();
 	});
 });

@@ -740,7 +740,10 @@ async fn a_list_at_version_0_is_a_bad_request() {
     let refusal = serde_json::from_str::<serde_json::Value>(&body).expect("the refusal is JSON");
     assert_eq!(
         refusal["message"],
-        "The report is read as BMF version 0, so `thresholds.models` must be a map of measure to threshold model, but a list was sent.",
+        format!(
+            "The report is read as BMF version 0, so `thresholds.models` must be a map of measure to threshold model, but a list was sent.\n{}",
+            bencher_json::error::docs_line("threshold_models_version")
+        ),
         "the refusal names the version: {body}"
     );
 

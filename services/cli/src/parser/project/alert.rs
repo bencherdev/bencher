@@ -11,7 +11,7 @@ pub enum CliAlert {
     /// View an alert
     #[clap(alias = "get")]
     View(CliAlertView),
-    // Update an alert
+    /// Update an alert
     #[clap(alias = "edit")]
     Update(CliAlertUpdate),
 }

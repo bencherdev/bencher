@@ -200,7 +200,7 @@ async fn last_leader_stays() {
     for by in [&leader, &admin] {
         let (status, json) = remove(&server, by, &org, &leader).await;
         assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(json["message"], LAST_LEADER);
+        assert_eq!(json["message"], last_leader_message());
     }
     assert_eq!(member_uuids(&server, &admin, &org).await, [leader.uuid]);
     assert_eq!(project_roles(&server, &leader), 1);
@@ -244,7 +244,7 @@ async fn removal_meets_the_leaders_the_writer_sees() {
 
     let (status, json) = remove(&server, &leader, &org, &other).await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(json["message"], LAST_LEADER);
+    assert_eq!(json["message"], last_leader_message());
     let mut members = member_uuids(&server, &admin, &org).await;
     members.sort();
     let mut both = vec![leader.uuid, other.uuid];
@@ -635,4 +635,12 @@ fn removal_with_body(
         let status = resp.status();
         (status, resp.text().await.expect("No body"))
     }
+}
+
+/// The last leader's refusal, then the code's page.
+fn last_leader_message() -> String {
+    format!(
+        "{LAST_LEADER}\n{}",
+        bencher_json::error::docs_line("last_leader")
+    )
 }

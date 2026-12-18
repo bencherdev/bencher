@@ -121,6 +121,60 @@ describe("SearchIndex", () => {
 		);
 	});
 
+	// Kills a generated CLI or error page that ranks over the page that explains the same words.
+	test("ranks a written page over a generated reference page that matches as well", () => {
+		const twins = indexOf([
+			{
+				u: "/docs/reference/cli/threshold/",
+				t: "Thresholds",
+				s: "reference",
+				m: "Thresholds.",
+			},
+			{
+				u: "/docs/concepts/thresholds/",
+				t: "Thresholds",
+				s: "concepts",
+				m: "Thresholds.",
+			},
+		]);
+		expect(twins.search("thresholds").map((hit) => hit.path)).toEqual([
+			"/docs/concepts/thresholds/",
+			"/docs/reference/cli/threshold/",
+		]);
+	});
+
+	// Kills a ranking of the written pages that the many short CLI and error sections move.
+	test("ranks the written pages the same with the generated pages in the index", () => {
+		const written = [
+			{
+				u: "/docs/concepts/thresholds/",
+				t: "Thresholds & Alerts",
+				s: "concepts",
+				m: `Thresholds catch regressions. ${"A threshold has a test and a boundary. ".repeat(20)}`,
+			},
+			{
+				u: "/docs/guides/track-custom-benchmarks/#thresholds",
+				t: "Track Custom Benchmarks",
+				h: "Thresholds",
+				s: "guides",
+				m: "Add thresholds.",
+			},
+		];
+		const generated = Array.from({ length: 200 }, (_, index) => ({
+			u: `/docs/reference/cli/threshold/#--flag-${index}`,
+			t: "bencher threshold",
+			h: `--flag-${index}`,
+			s: "reference",
+			m: "Threshold flag.",
+		}));
+		const order = (sections: typeof written) =>
+			indexOf(sections)
+				.search("threshold")
+				.map((hit) => hit.path)
+				.filter((path) => !path.includes("/reference/cli/"));
+		expect(order([...written, ...generated])).toEqual(order(written));
+	});
+
 	// Kills a learn post that ranks over a docs page that answers as well.
 	test("ranks a docs page over a learn post that matches as well", () => {
 		const twins = indexOf([

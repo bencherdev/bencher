@@ -1,0 +1,43 @@
+---
+import { render } from "astro:content";
+import Operation from "../../../components/docs/api/Operation.astro";
+import type { Language } from "../../../i18n/ui";
+import { langPath } from "../../../i18n/utils";
+import DocsShell from "../DocsShell.astro";
+import { REGISTRY, type ApiGroup } from "./api";
+import { groupEntry } from "./apiPages";
+import { apiBeta, releaseNotes } from "../labels";
+
+// One group of the API: its written intro, then each of its operations,
+// generated from the OpenAPI spec. The registry is a written page alone.
+interface Props {
+	lang: Language;
+	tag: string;
+	group?: ApiGroup | undefined;
+}
+
+const { lang, tag, group } = Astro.props;
+const entry = await groupEntry(tag, lang);
+if (!entry) {
+	throw new Error(`The API group ${tag} has no written page`);
+}
+const { Content } = await render(entry);
+const source =
+	tag === REGISTRY || group ? `docs-api/${lang}/${tag}.mdx` : undefined;
+---
+
+<DocsShell
+  title={`${entry.data.title} API`}
+  titleFmt={(title) => `🧑‍💻 ${title}`}
+  description={entry.data.description}
+  heading={entry.data.title}
+  modified={entry.data.modified}
+  lang={lang}
+  section="api"
+  layout="wide"
+  source={source}
+>
+  <Content />
+  {group && <blockquote>⚠️ {apiBeta(lang)} <a href={`/${langPath(lang)}docs/reference/changelog/`}>{releaseNotes(lang)}</a>.</blockquote>}
+  {group?.operations.map((operation) => <Operation lang={lang} operation={operation} />)}
+</DocsShell>

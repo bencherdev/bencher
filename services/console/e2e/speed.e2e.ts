@@ -2462,8 +2462,14 @@ for (const [who, state] of [
 		for (const [name, path, key] of [
 			["Concepts page", "/docs/concepts/thresholds/", "docsConceptColdLoad"],
 			["guide", "/docs/guides/github-actions/", "docsGuideColdLoad"],
-			["API page", "/docs/api/projects/thresholds/", "docsApiColdLoad"],
+			["API page", "/docs/api/thresholds/", "docsApiColdLoad"],
 			["docs home", "/docs/", "docsHomeColdLoad"],
+			["CLI page", "/docs/reference/cli/run/", "docsCliColdLoad"],
+			[
+				"error page",
+				"/docs/reference/errors/project_not_found/",
+				"docsErrorColdLoad",
+			],
 		] as const) {
 			test(`a cold load of a ${name} holds its speed ceilings`, async ({
 				page,

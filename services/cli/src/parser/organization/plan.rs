@@ -8,12 +8,16 @@ use crate::parser::CliBackend;
 #[derive(Subcommand, Debug)]
 pub enum CliOrganizationPlan {
     /// Create a subscription plan
+    ///
+    /// The API takes `--checkout` only from a browser session and refuses an API key: check out in the Bencher Console.
     #[clap(alias = "add")]
     Create(CliPlanCreate),
     /// View a subscription plan
     #[clap(alias = "get")]
     View(CliPlanView),
     /// Update a subscription plan
+    ///
+    /// The API takes this only from a browser session and refuses an API key: use the Bencher Console.
     #[clap(alias = "edit")]
     Update(CliPlanUpdate),
     /// Delete a subscription plan

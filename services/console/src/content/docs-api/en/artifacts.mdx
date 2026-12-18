@@ -1,0 +1,13 @@
+---
+title: "Artifacts"
+description: "The Bencher REST API for a report's artifacts"
+modified: "2026-12-22T14:00:00Z"
+---
+
+An artifact is an output file from a run, stored with its report.
+[`bencher run --artifact`](/docs/reference/cli/run/) stores them for a local run,
+and a [bare metal runner](/docs/concepts/bare-metal/#runner) uploads them for a job.
+
+Artifacts go up through uploads.
+When an organization's artifacts pass its plan's limit, the oldest are evicted,
+and an evicted artifact can no longer be downloaded.

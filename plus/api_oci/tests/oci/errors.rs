@@ -102,7 +102,7 @@ async fn oci_error_conflict() {
             errors.as_slice(),
             [(code, message)] if code == "DENIED"
                 && message.starts_with("This organization (")
-                && message.ends_with(") has already been claimed.")
+                && message.contains(") has already been claimed.\n")
         ),
         "{errors:?}"
     );

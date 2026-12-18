@@ -1284,7 +1284,14 @@ async fn invalid_invite_is_refused_at_the_start() {
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{email}");
         let (refusal, message) = error(resp).await;
         assert_eq!(refusal, "invalid_invite", "{email}");
-        assert_eq!(message, "This invitation is not valid", "{email}");
+        assert_eq!(
+            message,
+            format!(
+                "This invitation is not valid\n{}",
+                bencher_json::error::docs_line("invalid_invite")
+            ),
+            "{email}"
+        );
     }
     assert_eq!(log.sign_in_emails(), Vec::<String>::new());
     assert_eq!(pending_sign_ins(&server), 0);

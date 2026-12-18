@@ -30,28 +30,16 @@ const i18n_collection = (collection: string) =>
 
 const docs = (section: string) => i18n_collection(`docs-${section}`);
 
-const api = (resource: string) =>
-	defineCollection({
-		loader: glob({ pattern: MDX, base: `${CONTENT}/api-${resource}` }),
-		schema: z.object({
-			title: z.string(),
-			description: z.string(),
-			heading: z.string(),
-			published: z.string().optional(),
-			modified: z.string().optional(),
-			sortOrder: z.number(),
-			draft: z.boolean().optional(),
-			canonicalize: z.boolean().optional(),
-			paths: z.array(
-				z.object({
-					path: z.string(),
-					method: z.string(),
-					headers: z.string(),
-					cli: z.string().optional().nullable(),
-				}),
-			),
-		}),
-	});
+// One written page for each group of the API reference, in each locale: its
+// title and its intro, which the generated operations follow.
+const docs_api = defineCollection({
+	loader: glob({ pattern: I18N_MDX, base: `${CONTENT}/docs-api` }),
+	schema: z.object({
+		title: z.string(),
+		description: z.string(),
+		modified: z.string(),
+	}),
+});
 
 enum Lang {
 	Cpp = "cpp",
@@ -76,11 +64,7 @@ export const collections = {
 	docs_reference: docs("reference"),
 	docs_agents: docs("agents"),
 	// api
-	api_run: api("run"),
-	api_organizations: api("organizations"),
-	api_projects: api("projects"),
-	api_users: api("users"),
-	api_server: api("server"),
+	docs_api: docs_api,
 	// learn
 	benchmarking_cpp: benchmarking(Lang.Cpp),
 	benchmarking_python: benchmarking(Lang.Python),

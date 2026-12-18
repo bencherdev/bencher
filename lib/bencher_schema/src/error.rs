@@ -22,10 +22,26 @@ where
     cors_headers(HttpError {
         status_code: status_of(code),
         error_code: Some(code.code()),
-        external_message: message.clone(),
+        external_message: with_docs(&message, code),
         internal_message: message,
         headers: None,
     })
+}
+
+/// The message with its code's page as its last line, in place of any page it named before.
+fn with_docs(message: &str, code: ErrorCode) -> String {
+    let (message, _) = split_docs(message);
+    format!("{message}\n{}", code.docs_line())
+}
+
+/// A message, and the line that ends it with its code's page, if it has one.
+fn split_docs(message: &str) -> (&str, Option<&str>) {
+    message
+        .rsplit_once('\n')
+        .filter(|(_, last)| {
+            last.starts_with("Docs: ") && last.contains(bencher_json::ERROR_DOCS_URL)
+        })
+        .map_or((message, None), |(rest, docs)| (rest, Some(docs)))
 }
 
 /// The status of `code`, which is always an error status.
@@ -41,6 +57,7 @@ fn status_of(code: ErrorCode) -> ErrorStatusCode {
 pub fn recode(mut error: HttpError, code: ErrorCode) -> HttpError {
     debug_assert_eq!(error.status_code.as_u16(), code.status(), "{code}");
     error.error_code = Some(code.code());
+    error.external_message = with_docs(&error.external_message, code);
     error
 }
 
@@ -114,7 +131,7 @@ where
     let mut http_error = HttpError {
         status_code: status_of(code),
         error_code: Some(code.code()),
-        external_message: "Service temporarily unavailable, please retry.".to_owned(),
+        external_message: with_docs("Service temporarily unavailable, please retry.", code),
         internal_message: error.to_string(),
         headers: None,
     };
@@ -193,18 +210,23 @@ impl ProjectAuthState {
     }
 }
 
-pub fn with_token_hint(mut err: HttpError) -> HttpError {
-    if err.status_code == ClientErrorStatusCode::NOT_FOUND {
-        err.external_message = format!("{}\n{BEARER_TOKEN_FORMAT}", err.external_message);
-        err.internal_message = format!("{}\n{BEARER_TOKEN_FORMAT}", err.internal_message);
-    }
-    err
+pub fn with_token_hint(err: HttpError) -> HttpError {
+    with_hint(err, BEARER_TOKEN_FORMAT)
 }
 
-pub fn with_auth_hint(mut err: HttpError) -> HttpError {
+pub fn with_auth_hint(err: HttpError) -> HttpError {
+    with_hint(err, BEARER_AUTH_FORMAT)
+}
+
+/// Add `hint` to a 404's message, before the line that ends it with its code's page.
+fn with_hint(mut err: HttpError, hint: &str) -> HttpError {
     if err.status_code == ClientErrorStatusCode::NOT_FOUND {
-        err.external_message = format!("{}\n{BEARER_AUTH_FORMAT}", err.external_message);
-        err.internal_message = format!("{}\n{BEARER_AUTH_FORMAT}", err.internal_message);
+        let (message, docs) = split_docs(&err.external_message);
+        err.external_message = match docs {
+            Some(docs) => format!("{message}\n{hint}\n{docs}"),
+            None => format!("{message}\n{hint}"),
+        };
+        err.internal_message = format!("{}\n{hint}", err.internal_message);
     }
     err
 }
@@ -307,8 +329,11 @@ where
     let http_error = HttpError {
         status_code: ErrorStatusCode::INTERNAL_SERVER_ERROR,
         error_code: Some(ErrorCode::InternalError.code()),
-        external_message: format!(
-            "{title}: {error}\nError ID: {error_id}\nPlease report this issue: {issue_url}"
+        external_message: with_docs(
+            &format!(
+                "{title}: {error}\nError ID: {error_id}\nPlease report this issue: {issue_url}"
+            ),
+            ErrorCode::InternalError,
         ),
         internal_message: format!("INTERNAL ERROR ({error_id}): {error}"),
         headers: None,
@@ -336,7 +361,10 @@ where
     let http_error = HttpError {
         status_code: ErrorStatusCode::INTERNAL_SERVER_ERROR,
         error_code: Some(ErrorCode::InternalError.code()),
-        external_message: format!("Internal Server Error\nError ID: {error_id}"),
+        external_message: with_docs(
+            &format!("Internal Server Error\nError ID: {error_id}"),
+            ErrorCode::InternalError,
+        ),
         internal_message: format!("INTERNAL ERROR ({error_id}): {error}"),
         headers: None,
     };
@@ -472,7 +500,34 @@ mod tests {
             let error = api_error(code, "message");
             assert_eq!(error.status_code.as_u16(), code.status(), "{code}");
             assert_eq!(code_of(&error), Some(code.code().as_str()));
-            assert_eq!(error.external_message, "message");
+            assert_eq!(
+                error.external_message,
+                format!("message\n{}", code.docs_line())
+            );
+        }
+    }
+
+    // Kills a hint after the line with the code's page, which the console then shows, and a hint
+    // on an error other than a 404.
+    #[test]
+    fn a_hint_goes_before_the_docs_line() {
+        type Hinter = fn(HttpError) -> HttpError;
+
+        let code = ErrorCode::NotFound(BencherResource::Project);
+        let hints: [(Hinter, &str); 2] = [
+            (with_token_hint, BEARER_TOKEN_FORMAT),
+            (with_auth_hint, BEARER_AUTH_FORMAT),
+        ];
+        for (hinted, hint) in hints {
+            assert_eq!(
+                hinted(api_error(code, "message")).external_message,
+                format!("message\n{hint}\n{}", code.docs_line())
+            );
+            let other = ErrorCode::PermissionDenied;
+            assert_eq!(
+                hinted(api_error(other, "message")).external_message,
+                format!("message\n{}", other.docs_line())
+            );
         }
     }
 
@@ -496,6 +551,13 @@ mod tests {
                 error.external_message
             );
             assert!(error.internal_message.contains(id));
+            assert!(
+                error
+                    .external_message
+                    .ends_with("\nDocs: https://bencher.dev/docs/reference/errors/internal_error/"),
+                "{}",
+                error.external_message
+            );
         }
     }
 
@@ -508,6 +570,11 @@ mod tests {
         );
         assert_eq!(code_of(&error), Some("too_many_attempts"));
         assert_eq!(error.status_code.as_u16(), 429);
+        // Kills a recode that leaves the old code's page in the message.
+        assert_eq!(
+            error.external_message,
+            "slow down\nDocs: https://bencher.dev/docs/reference/errors/too_many_attempts/"
+        );
     }
 
     #[test]
@@ -524,6 +591,11 @@ mod tests {
         assert_eq!(error.status_code, ErrorStatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(code_of(&error), Some("server_busy"));
         assert!(!is_conflict(&error));
+        assert!(
+            error
+                .external_message
+                .ends_with("\nDocs: https://bencher.dev/docs/reference/errors/server_busy/")
+        );
     }
 
     // Kills a locked database answered as a non-retryable 409 or 500, or as a panic in a debug

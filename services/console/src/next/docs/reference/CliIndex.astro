@@ -1,0 +1,37 @@
+---
+import type { Language } from "../../../i18n/ui";
+import DocsShell from "../DocsShell.astro";
+import { cliLabel } from "../labels";
+import Prose from "./Prose.astro";
+import { commandHref, topCommands } from "./cli";
+import { translate } from "./source";
+
+// The CLI reference's own page: every command below `bencher`, generated.
+interface Props {
+	lang: Language;
+}
+
+const { lang } = Astro.props;
+const t = translate(lang, "cli");
+---
+
+<DocsShell
+  title={`Bencher ${cliLabel(lang)}`}
+  titleFmt={(title) => `📖 ${title}`}
+  description={`Bencher ${cliLabel(lang)}`}
+  heading={`\`bencher\` ${cliLabel(lang)}`}
+  lang={lang}
+  section="reference"
+  layout="wide"
+>
+  <div class="dz-fields">
+    {topCommands().map((command) => (
+      <div class="dz-field">
+        <div class="dz-field-head">
+          <a href={commandHref(command, lang)}><code>{command.path.join(" ")}</code></a>
+        </div>
+        {command.about && <Prose text={t(command.about)} />}
+      </div>
+    ))}
+  </div>
+</DocsShell>

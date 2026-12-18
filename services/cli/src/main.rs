@@ -1,6 +1,6 @@
 use std::{io::ErrorKind, process::ExitCode};
 
-use bencher_cli::{CliError, RunError};
+use bencher_cli::{CliCode, CliError, RunError, report};
 use bencher_json::CliErrorCode;
 use rustls::crypto::aws_lc_rs;
 
@@ -27,12 +27,14 @@ async fn main() -> ExitCode {
         },
         Err(CliError::Arguments(err)) => {
             let _printed = err.print();
-            eprintln!("Error Code: {}", CliErrorCode::ArgumentsInvalid.code());
+            eprintln!(
+                "{}",
+                report("", &CliCode::Cli(CliErrorCode::ArgumentsInvalid)).trim_start()
+            );
             ExitCode::from(USAGE_ERROR)
         },
         Err(err) => {
-            eprintln!("\n{err}");
-            eprintln!("{}", err.code().line());
+            eprintln!("\n{}", report(&err.to_string(), &err.code()));
             ExitCode::FAILURE
         },
     }

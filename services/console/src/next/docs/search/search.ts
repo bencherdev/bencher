@@ -39,6 +39,18 @@ const SECTION_WEIGHTS: Readonly<Record<string, number>> = {
 };
 
 /**
+ * The generated reference pages, whose titles name a command or a code: a
+ * page that explains the same words ranks over them.
+ */
+const PAGE_WEIGHTS: readonly (readonly [RegExp, number])[] = [
+	[/\/docs\/reference\/(?:cli|errors)\//, 0.5],
+];
+
+const weightOf = (section: { s: string; u: string }) =>
+	(SECTION_WEIGHTS[section.s] ?? 1) *
+	(PAGE_WEIGHTS.find(([path]) => path.test(section.u))?.[1] ?? 1);
+
+/**
  * The sections of one locale, searched with BM25F over their titles,
  * headings, and text, from the index the build wrote (`terms.mjs`), so a
  * server only parses it.
@@ -215,7 +227,7 @@ export class SearchIndex {
 				return [
 					{
 						section,
-						score: score * (SECTION_WEIGHTS[section.s] ?? 1),
+						score: score * weightOf(section),
 					},
 				];
 			})

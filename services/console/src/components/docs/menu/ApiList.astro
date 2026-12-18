@@ -1,63 +1,26 @@
 ---
-import { getEnOnlyCollection, langPath } from "../../../i18n/utils.ts";
-import Collection, {
-	collectionPath,
-	fmtPageId,
-} from "../../../util/collection.ts";
+import type { Language } from "../../../i18n/ui.ts";
+import { apiGroups, groupHref } from "../../../next/docs/reference/api.ts";
+import { groupTitle } from "../../../next/docs/reference/apiPages.ts";
 
 interface Props {
 	lang: string;
 }
 
-// Api
-const apiRunCollection = await getEnOnlyCollection(Collection.api_run);
-const apiOrganizationsCollection = await getEnOnlyCollection(
-	Collection.api_organizations,
+const lang = Astro.props.lang as Language;
+const groups = await Promise.all(
+	apiGroups().map(async (group) => ({
+		href: groupHref(group.tag, lang),
+		label: await groupTitle(group.tag, lang),
+	})),
 );
-const apiProjectsCollection = await getEnOnlyCollection(
-	Collection.api_projects,
-);
-const apiUsersCollection = await getEnOnlyCollection(Collection.api_users);
-const apiServerCollection = await getEnOnlyCollection(Collection.api_server);
-
-const { lang } = Astro.props;
 ---
 
-{[
-    {
-      label: "Run",
-      collection: Collection.api_run,
-      content: apiRunCollection,
-    },
-    {
-      label: "Organizations",
-      collection: Collection.api_organizations,
-      content: apiOrganizationsCollection,
-    },
-    {
-      label: "Projects",
-      collection: Collection.api_projects,
-      content: apiProjectsCollection,
-    },
-    {
-      label: "Users",
-      collection: Collection.api_users,
-      content: apiUsersCollection,
-    },
-    {
-      label: "Server",
-      collection: Collection.api_server,
-      content: apiServerCollection,
-    }
-].map(({ label, collection, content }) => (
-  <p class="menu-label">{label}</p>
-  <ul class="menu-list">
-    {
-      content?.map((page) => (
-        <li>
-          <a href={`/${langPath(lang)}docs/api/${collectionPath(collection)}/${fmtPageId(page.id)}/`}>{page.data.title}</a>
-        </li>
-      ))
-    }
-  </ul>
-))}
+<p class="menu-label">REST API</p>
+<ul class="menu-list">
+  {groups.map((group) => (
+    <li>
+      <a href={group.href}>{group.label}</a>
+    </li>
+  ))}
+</ul>

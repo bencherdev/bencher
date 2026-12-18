@@ -6,18 +6,28 @@ use crate::parser::{CliBackend, CliPagination};
 #[derive(Subcommand, Debug)]
 pub enum CliUserKey {
     /// List user API keys
+    ///
+    /// The API takes this only from a browser session and refuses an API key: use the Bencher Console.
     #[clap(alias = "ls")]
     List(CliUserKeyList),
     /// Create a user API key
+    ///
+    /// The API takes this only from a browser session and refuses an API key: use the Bencher Console.
     #[clap(alias = "add")]
     Create(CliUserKeyCreate),
     /// View a user API key
+    ///
+    /// The API takes this only from a browser session and refuses an API key: use the Bencher Console.
     #[clap(alias = "get")]
     View(CliUserKeyView),
     /// Update a user API key
+    ///
+    /// The API takes this only from a browser session and refuses an API key: use the Bencher Console.
     #[clap(alias = "edit")]
     Update(CliUserKeyUpdate),
     /// Revoke a user API key
+    ///
+    /// The API takes this only from a browser session and refuses an API key: use the Bencher Console.
     #[clap(alias = "rm")]
     Revoke(CliUserKeyRevoke),
 }

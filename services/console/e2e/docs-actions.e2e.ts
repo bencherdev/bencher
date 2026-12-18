@@ -4,7 +4,7 @@ import { expect, seed, signedOut, test } from "./fixtures";
 
 const CONCEPT = "/docs/concepts/thresholds/";
 const GUIDE = "/docs/guides/github-actions/";
-const API = "/docs/api/projects/thresholds/";
+const API = "/docs/api/thresholds/";
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const MCP = "https://mcp.bencher.dev/mcp";
@@ -185,7 +185,7 @@ test.describe("desktop", () => {
 		await page.goto(API);
 		await expect(
 			page.locator("footer.dz-end").getByRole("link"),
-		).toHaveAttribute("href", `${EDIT}api-projects/thresholds.mdx`);
+		).toHaveAttribute("href", `${EDIT}docs-api/en/thresholds.mdx`);
 	});
 });
 

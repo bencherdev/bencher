@@ -1,4 +1,5 @@
 ---
+import { GOOGLE_ANALYTICS_ID } from "astro:env/client";
 import { SEO } from "astro-seo";
 import { BENCHER_TITLE, BENCHER_DESCRIPTION } from "../util/resource";
 import { BENCHER_OG_IMAGE, BENCHER_SITE_URL } from "../util/ext";
@@ -127,4 +128,4 @@ const article = () => {
     imageAlt: BENCHER_OG_IMAGE_ALT,
   }}
 />
-{analytics && <GoogleAnalytics />}
+{analytics && GOOGLE_ANALYTICS_ID && <GoogleAnalytics />}

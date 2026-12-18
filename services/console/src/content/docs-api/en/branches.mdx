@@ -1,0 +1,12 @@
+---
+title: "Branches"
+description: "The Bencher REST API for a project's branches"
+modified: "2026-12-22T14:00:00Z"
+---
+
+A [branch](/docs/concepts/branches/) is the `git` ref that a report ran on, such as `main`.
+Each report adds a version to its branch,
+and the branch's head holds that history.
+
+A branch can have a start point: another branch at a specific version.
+The new branch copies the start point's historical metrics, and optionally its thresholds.

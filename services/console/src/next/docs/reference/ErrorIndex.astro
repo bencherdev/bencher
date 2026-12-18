@@ -1,0 +1,57 @@
+---
+import type { Language } from "../../../i18n/ui";
+import DocsShell from "../DocsShell.astro";
+import { errorsLabel, filterErrors, noErrors } from "../labels";
+import Prose from "./Prose.astro";
+import { errorHref, errorKinds, statusText } from "./errors";
+import { translate } from "./source";
+
+// The error codes' own page: every code the API or the CLI can answer with, by
+// kind, with a field that narrows them.
+interface Props {
+	lang: Language;
+}
+
+const { lang } = Astro.props;
+const t = translate(lang, "errors");
+---
+
+<DocsShell
+  title={errorsLabel(lang)}
+  titleFmt={(title) => `📖 ${title}`}
+  description={`Bencher ${errorsLabel(lang)}`}
+  heading={errorsLabel(lang)}
+  lang={lang}
+  section="reference"
+  layout="wide"
+>
+  <input
+    type="search"
+    class="ui-input dz-filter"
+    aria-label={filterErrors(lang)}
+    placeholder={filterErrors(lang)}
+    data-filter="dz-errors"
+  />
+  <div id="dz-errors">
+    {errorKinds().map((kind) => (
+      <section class="dz-errors" aria-labelledby={kind.id}>
+        <h2 id={kind.id}>{kind.label(lang)}</h2>
+        <ul class="dz-fields">
+          {kind.codes.map((entry) => (
+            <li class="dz-error">
+              <a href={errorHref(entry.code, lang)}><code>{entry.code}</code></a>
+              <span class="dz-field-type">
+                {[
+                  entry.status === null ? "" : statusText(entry.status),
+                  entry.raised_by.map((by) => by.toUpperCase()).join(", "),
+                ].filter(Boolean).join(" · ")}
+              </span>
+              <span><Prose text={t(entry.cause)} inline /></span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+    <p data-filter-none hidden>{noErrors(lang)}</p>
+  </div>
+</DocsShell>

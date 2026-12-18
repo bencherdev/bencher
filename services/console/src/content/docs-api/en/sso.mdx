@@ -1,0 +1,13 @@
+---
+title: "Single Sign-On (SSO)"
+description: "The Bencher REST API for an organization's single sign-on domains"
+modified: "2026-12-22T14:00:00Z"
+---
+
+A single sign-on (SSO) domain adds users to an organization by the domain of their email.
+When a user proves an email at that domain, or signs in with a Google Workspace account on it,
+Bencher adds them to the organization as a [member](/docs/reference/cli/member/).
+
+SSO is a Bencher Plus Enterprise feature.
+Only a server admin can add or remove an SSO domain,
+and each domain belongs to at most one organization on the server.

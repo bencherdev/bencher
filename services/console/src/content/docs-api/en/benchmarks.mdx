@@ -1,0 +1,12 @@
+---
+title: "Benchmarks"
+description: "The Bencher REST API for a project's benchmarks"
+modified: "2026-12-22T14:00:00Z"
+---
+
+A [benchmark](/docs/concepts/benchmarking/#benchmark) is a named performance regression test.
+A run creates a benchmark the first time it reports one by that name,
+so you seldom need to create one yourself.
+
+Each benchmark has one or more variants, one for each set of [parameters](/docs/concepts/benchmarking/#parameters) it ran with.
+Its metrics belong to its variants.

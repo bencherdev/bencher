@@ -1,5 +1,6 @@
 import type { JsonPlanCheckout } from "../../types/bencher";
 import { type Api, ApiError } from "../api";
+import { messageOf } from "../apiMessage";
 
 /** What Billing shows of Stripe's return, from a checkout that sells only Pro. */
 export interface Enrollment {
@@ -24,11 +25,7 @@ const hasPlan = (error: unknown) => {
 	if (!(error instanceof ApiError && error.status === CONFLICT)) {
 		return false;
 	}
-	try {
-		return JSON.parse(error.message)?.message?.endsWith(HAS_PLAN) === true;
-	} catch {
-		return false;
-	}
+	return messageOf(error.message)?.endsWith(HAS_PLAN) === true;
 };
 
 /** Record the plan the return names, then `reread` the usage, so the outcome shows with the plan it bought. */

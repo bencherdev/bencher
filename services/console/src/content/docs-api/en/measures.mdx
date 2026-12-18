@@ -1,0 +1,12 @@
+---
+title: "Measures"
+description: "The Bencher REST API for a project's measures"
+modified: "2026-12-22T14:00:00Z"
+---
+
+A [measure](/docs/concepts/benchmarking/#measure) is the unit of measurement for a metric.
+Every project starts with a `Latency` measure in nanoseconds (ns)
+and a `Throughput` measure in operations per second (ops/s).
+
+A run creates each new measure that its results name.
+Each threshold checks one measure.

@@ -12,6 +12,7 @@ pub use bencher::{
 use bencher::{Bencher, sub::SubCmd as _};
 #[cfg(test)]
 use bencher_api_tests as _;
+pub use code::{CliCode, report};
 pub use error::CliError;
 pub use parser::CliBencher;
 use rustls as _;

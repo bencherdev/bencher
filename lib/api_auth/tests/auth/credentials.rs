@@ -15,7 +15,7 @@ use bencher_api_tests::{
     session_cookie,
 };
 use bencher_json::{DateTime, Email, Jwt, ProjectKey, UserKey, UserKeyHash};
-use bencher_schema::{error::INVALID_CREDENTIAL, schema};
+use bencher_schema::schema;
 use diesel::{
     ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, connection::SimpleConnection as _,
 };
@@ -41,7 +41,11 @@ async fn failing_credentials_are_one_unauthorized() {
             let body = resp.text().await.expect("Failed to read the body");
             let json: serde_json::Value = serde_json::from_str(&body)
                 .unwrap_or_else(|err| panic!("Failed to parse the body {body}: {err}"));
-            assert_eq!(json["message"], INVALID_CREDENTIAL, "{case} at {path}");
+            assert_eq!(
+                json["message"],
+                invalid_credential_message(),
+                "{case} at {path}"
+            );
         }
 
         let key = bearer(fixture.key.as_ref());
@@ -66,14 +70,18 @@ async fn failing_credentials_are_one_unauthorized() {
         let resp = mcp(&server, &value).await;
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{case} at /mcp");
         let json: serde_json::Value = resp.json().await.expect("Failed to parse the error");
-        assert_eq!(json["message"], INVALID_CREDENTIAL, "{case} at /mcp");
+        assert_eq!(
+            json["message"],
+            invalid_credential_message(),
+            "{case} at /mcp"
+        );
     }
 
     let dead = dead_cookie();
     let resp = with_cookie(&server, &fixture.user_path, &dead).await;
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     let json: serde_json::Value = resp.json().await.expect("Failed to parse the error");
-    assert_eq!(json["message"], INVALID_CREDENTIAL);
+    assert_eq!(json["message"], invalid_credential_message());
     for path in [&fixture.project_path, &fixture.console_path] {
         assert_eq!(request(&server, path, None).await.status(), StatusCode::OK);
         assert_eq!(
@@ -99,7 +107,7 @@ async fn failing_oauth_token_is_the_same_unauthorized() {
     .await;
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     let json: serde_json::Value = resp.json().await.expect("Failed to parse the error");
-    assert_eq!(json["message"], INVALID_CREDENTIAL);
+    assert_eq!(json["message"], invalid_credential_message());
 }
 
 // Kills a presented credential, or any part of a JWT, echoed into a response or a log line,
@@ -363,4 +371,9 @@ fn mint(server: &TestServer, email: &Email, nonce: u32) -> Jwt {
         .token_key()
         .new_api_key(email.clone(), u32::MAX - nonce)
         .expect("Failed to mint a token")
+}
+
+/// The message every refused credential gets: one line, then the code's page.
+fn invalid_credential_message() -> String {
+    bencher_schema::error::invalid_credential().external_message
 }

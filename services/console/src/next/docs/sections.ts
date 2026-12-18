@@ -1,16 +1,6 @@
 import { Language, reference } from "../../i18n/ui";
 import Collection from "../../util/collection";
-import {
-	agents,
-	apiOrganizations,
-	apiProjects,
-	apiRun,
-	apiServer,
-	apiUsers,
-	concepts,
-	getStarted,
-	guides,
-} from "./labels";
+import { agents, concepts, getStarted, guides } from "./labels";
 
 /** A docs section: one tab in the row under the bar, and the sidebar it opens. */
 export type SectionId =
@@ -54,13 +44,7 @@ export const SECTIONS: readonly Section[] = [
 	{
 		id: "api",
 		label: () => "API",
-		collections: [
-			Collection.api_run,
-			Collection.api_organizations,
-			Collection.api_projects,
-			Collection.api_users,
-			Collection.api_server,
-		],
+		collections: [Collection.docs_api],
 	},
 	{
 		id: "agents",
@@ -69,26 +53,9 @@ export const SECTIONS: readonly Section[] = [
 	},
 ];
 
-/** A Bencher Self-Hosted build serves the API reference alone. */
-export const servedSections = (isBencherCloud: boolean) =>
-	isBencherCloud
-		? SECTIONS
-		: SECTIONS.filter((section) => section.id === "api");
-
 /** The section a collection's pages belong to. */
 export const sectionOf = (collection: Collection): SectionId | undefined =>
 	SECTIONS.find((section) => section.collections.includes(collection))?.id;
-
-/** The labels of the API's groups in the sidebar, in the reader's locale. */
-export const API_GROUPS: Readonly<
-	Partial<Record<Collection, (lang: Language) => string>>
-> = {
-	[Collection.api_run]: apiRun,
-	[Collection.api_organizations]: apiOrganizations,
-	[Collection.api_projects]: apiProjects,
-	[Collection.api_users]: apiUsers,
-	[Collection.api_server]: apiServer,
-};
 
 /** The locale of a docs path, from its first segment. */
 export const localeOf = (path: string): Language => {

@@ -1,0 +1,13 @@
+---
+title: "Variants"
+description: "The Bencher REST API for a benchmark's variants"
+modified: "2026-12-22T14:00:00Z"
+---
+
+A variant is a [benchmark](/docs/concepts/benchmarking/#benchmark) with one set of [parameters](/docs/concepts/benchmarking/#parameters),
+such as `{"size": 64}`.
+Bencher tracks the metrics of each variant on its own line.
+
+Every benchmark has an empty variant, with no parameters, which cannot be deleted.
+A run creates a variant the first time it reports one.
+Archive a variant to hide it without losing its history.
