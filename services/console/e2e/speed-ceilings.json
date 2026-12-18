@@ -208,7 +208,7 @@
 		"apiRequests": 3,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 83829,
+		"jsBytes": 83849,
 		"deferredJsBytes": 117931,
 		"stylesheets": 1,
 		"htmlBytes": 2720,
@@ -339,7 +339,7 @@
 	},
 	"embedColdLoad": {
 		"cls": 0,
-		"jsBytes": 72527,
+		"jsBytes": 72473,
 		"deferredJsBytes": 112880,
 		"cssBytes": 11431,
 		"htmlBytes": 1202,

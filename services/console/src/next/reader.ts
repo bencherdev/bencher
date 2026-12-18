@@ -13,30 +13,27 @@ export interface Reader {
 
 export const READER_KEY = "BENCHER_READER";
 
+/**
+ * The reader the stored hint names, when it names one whole. Self-contained,
+ * its key written out as `READER_KEY` holds it, as a page's first script
+ * inlines its source to mark the reader by this rule.
+ */
 export const readReader = (
 	storage: Pick<Storage, "getItem">,
 ): Reader | undefined => {
 	try {
-		return readerIn(storage.getItem(READER_KEY));
+		const { uuid, slug, name, admin } =
+			JSON.parse(storage.getItem("BENCHER_READER") ?? "null") ?? {};
+		return typeof uuid === "string" &&
+			uuid &&
+			typeof slug === "string" &&
+			slug &&
+			typeof name === "string"
+			? { uuid, slug, name, ...(admin === true ? { admin } : {}) }
+			: undefined;
 	} catch {
 		return undefined;
 	}
-};
-
-/**
- * The reader a stored hint names, when it names one whole; it throws on a
- * broken hint. Self-contained, as a page's first script inlines its source to
- * mark the reader by this rule.
- */
-export const readerIn = (stored: string | null): Reader | undefined => {
-	const { uuid, slug, name, admin } = JSON.parse(stored ?? "null") ?? {};
-	return typeof uuid === "string" &&
-		uuid &&
-		typeof slug === "string" &&
-		slug &&
-		typeof name === "string"
-		? { uuid, slug, name, ...(admin === true ? { admin } : {}) }
-		: undefined;
 };
 
 /** Keep `user` as the reader. */
