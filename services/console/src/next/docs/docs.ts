@@ -179,6 +179,110 @@ const tabs = () => {
 	});
 };
 
+/** Says Copied on a control for a moment, in place of its label. */
+const sayCopied = (control: HTMLElement) => {
+	const label =
+		control.querySelector<HTMLElement>(".dz-grow") ??
+		(control.matches(".ui-menu-item") ? control : undefined);
+	const was = label?.textContent;
+	const name = control.getAttribute("aria-label");
+	const copied = control.dataset.copiedLabel ?? "";
+	control.dataset.copied = "";
+	if (label) {
+		label.textContent = copied;
+	} else {
+		control.setAttribute("aria-label", copied);
+	}
+	setTimeout(() => {
+		delete control.dataset.copied;
+		if (label && was !== undefined && was !== null) {
+			label.textContent = was;
+		} else if (name) {
+			control.setAttribute("aria-label", name);
+		}
+	}, 2_000);
+};
+
+const write = async (control: HTMLElement, text: string) => {
+	try {
+		await navigator.clipboard.writeText(text);
+	} catch {
+		return;
+	}
+	sayCopied(control);
+};
+
+/**
+ * The page's actions: a guide's Copy prompt, which names the page and the
+ * guide's task, the MCP command to copy, and the menus that open under their
+ * controls.
+ */
+const actions = () => {
+	document.addEventListener("click", (event) => {
+		const target = event.target as Element;
+		const prompt = target.closest<HTMLElement>("[data-prompt]");
+		if (prompt?.dataset.prompt) {
+			// The sentence is in the page's language; the page's address is the reader's.
+			write(
+				prompt,
+				prompt.dataset.prompt.replace(
+					"{url}",
+					() => `${location.origin}${location.pathname}`,
+				),
+			);
+			return;
+		}
+		const command = target.closest<HTMLElement>("[data-copy-text]");
+		if (command?.dataset.copyText) {
+			write(command, command.dataset.copyText);
+		}
+	});
+	for (const menu of document.querySelectorAll<HTMLElement>(
+		".dz-menu[popover]",
+	)) {
+		const opener = document.querySelector<HTMLElement>(
+			`[popovertarget="${menu.id}"]`,
+		);
+		opener?.setAttribute("aria-expanded", "false");
+		menu.addEventListener("toggle", (event) => {
+			const open = (event as ToggleEvent).newState === "open";
+			opener?.setAttribute("aria-expanded", String(open));
+			if (!(open && opener)) {
+				return;
+			}
+			const anchor = (
+				opener.closest(".dz-split") ?? opener
+			).getBoundingClientRect();
+			const { offsetWidth: width, offsetHeight: height } = menu;
+			menu.style.left = `${Math.max(8, Math.min(anchor.right - width, innerWidth - width - 8))}px`;
+			menu.style.top = `${
+				anchor.bottom + 6 + height > innerHeight
+					? Math.max(8, anchor.top - 6 - height)
+					: anchor.bottom + 6
+			}px`;
+			menu
+				.querySelector<HTMLElement>(
+					'.ui-menu-item[aria-checked="true"], .ui-menu-item',
+				)
+				?.focus();
+		});
+		menu.addEventListener("keydown", (event) => {
+			const items = [...menu.querySelectorAll<HTMLElement>(".ui-menu-item")];
+			const at = items.indexOf(document.activeElement as HTMLElement);
+			const next = {
+				ArrowDown: at + 1,
+				ArrowUp: at - 1,
+				Home: 0,
+				End: items.length - 1,
+			}[event.key];
+			if (next !== undefined && items.length > 0) {
+				event.preventDefault();
+				items[(next + items.length) % items.length]?.focus();
+			}
+		});
+	}
+};
+
 /** A harness chosen, or cleared, on the quickstart: its command follows. */
 const harnesses = () => {
 	document.addEventListener("click", (event) => {
@@ -210,6 +314,7 @@ const harnesses = () => {
 sheets();
 followReading();
 harnesses();
+actions();
 openAtPage();
 tabs();
 copies();

@@ -118,6 +118,9 @@ const KNOWN_NAMES = [
 	/^name-starts-with-text: "[^"]*" is named "[^"]*, open the alert"$/,
 ];
 
+/** A menu on screen: a popover's is in the page while it is closed too. */
+const OPEN_MENU = '[role="menu"]:not([popover]), [role="menu"]:popover-open';
+
 /** How many scans a location gets before its states stop asking for one, for a page that never settles. */
 const SCANS_PER_LOCATION = 4;
 
@@ -438,7 +441,7 @@ const sideways = extract((state) => {
 	const { scrollWidth, clientWidth } = state.document.documentElement;
 	return scrollWidth > clientWidth &&
 		designed(state.window.location.pathname) &&
-		state.document.querySelector('[role="menu"]') === null
+		state.document.querySelector(OPEN_MENU) === null
 		? { width: state.window.innerWidth, scrollWidth, clientWidth }
 		: null;
 });
@@ -809,18 +812,22 @@ const count = (window: Window, at: string) => {
 	}
 };
 
-/** The link or button named `name`, else the one whose name has it, once the page draws one. */
+/** The link or button on screen named `name`, else the one whose name has it, once the page draws one: in the page, or among a docs page's actions beside it. */
 const named = async (document: Document, name: string) => {
 	const deadline = performance.now() + SETTLE_MS;
 	while (performance.now() < deadline) {
 		const controls = [
-			...document.querySelectorAll<HTMLElement>("main a, main button"),
-		].map((element) => ({
-			element,
-			name: (element.getAttribute("aria-label") ?? element.textContent ?? "")
-				.replace(/\s+/g, " ")
-				.trim(),
-		}));
+			...document.querySelectorAll<HTMLElement>(
+				"main a, main button, .dz-acts button",
+			),
+		]
+			.filter((element) => element.checkVisibility())
+			.map((element) => ({
+				element,
+				name: (element.getAttribute("aria-label") ?? element.textContent ?? "")
+					.replace(/\s+/g, " ")
+					.trim(),
+			}));
 		// A control of exactly that name, else the one control whose name holds it.
 		const holding = controls.filter((control) => control.name.includes(name));
 		const control =

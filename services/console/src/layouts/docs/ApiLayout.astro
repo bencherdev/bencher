@@ -42,6 +42,11 @@ const canonical = () => {
 	}
 	return `${BENCHER_SITE_URL}/docs/api/`;
 };
+// The page's MDX, which Edit on GitHub opens: the API's pages are in English alone.
+const source =
+	collection && slug
+		? `${collection.replaceAll("_", "-")}/${slug}.mdx`
+		: undefined;
 ---
 
 <DocsShell
@@ -55,6 +60,7 @@ const canonical = () => {
   canonical={canonical()}
   section="api"
   layout="wide"
+  source={source}
 >
   <slot />
 </DocsShell>

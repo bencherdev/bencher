@@ -1,0 +1,170 @@
+---
+import { IS_BENCHER_CLOUD } from "astro:env/client";
+import { type Language, allLanguages, languageName } from "../../i18n/ui";
+import Glyph from "./Glyph.astro";
+import {
+	connectMcp,
+	copied,
+	copyPrompt,
+	language,
+	promptActions,
+	promptSentence,
+} from "./labels";
+import { MCP_CONNECTIONS } from "./mcp";
+import { inLocale } from "./sections";
+
+// The page's actions: a guide's Copy prompt, Connect the MCP, and the page's
+// locale. In the third column they are labelled buttons, on the title's line
+// on a page with no third column, and icons in the page row below a wide screen.
+interface Props {
+	lang: Language;
+	/** A guide's task, which its prompt names; none on a page that is not a guide. */
+	task?: undefined | string;
+	form: "column" | "title" | "icons";
+}
+
+const { lang, task, form } = Astro.props;
+const id = `dz-acts-${form}`;
+const icons = form === "icons";
+const here = Astro.url.pathname;
+// Bencher Cloud's MCP server; a self-hosted install's is at its own API.
+const mcp = IS_BENCHER_CLOUD;
+---
+
+<div class:list={["dz-acts", `dz-acts-${form}`]} data-search-skip>
+	{
+		task !== undefined && (
+			<span class="dz-split">
+				<button
+					type="button"
+					class="ui-button"
+					data-variant="secondary"
+					data-size="sm"
+					data-icon-only={icons ? "" : undefined}
+					aria-label={icons ? copyPrompt(lang) : undefined}
+					data-prompt={
+						task === undefined
+							? undefined
+							: promptSentence(lang).replace("{task}", () => task)
+					}
+					data-copied-label={copied(lang)}
+				>
+					<Glyph name="copy" />
+					{!icons && <span class="dz-grow">{copyPrompt(lang)}</span>}
+				</button>
+				{mcp && (
+					<button
+						type="button"
+						class="ui-button dz-chev"
+						data-variant="secondary"
+						data-size="sm"
+						data-icon-only
+						aria-label={promptActions(lang)}
+						aria-haspopup="menu"
+						popovertarget={`${id}-prompt`}
+					>
+						<Glyph name="chevron-down" />
+					</button>
+				)}
+			</span>
+		)
+	}
+	{
+		mcp && task === undefined && (
+			<button
+				type="button"
+				class="ui-button"
+				data-variant="secondary"
+				data-size="sm"
+				data-icon-only={icons ? "" : undefined}
+				aria-label={icons ? connectMcp(lang) : undefined}
+				aria-haspopup="menu"
+				popovertarget={`${id}-mcp`}
+			>
+				<Glyph name="plug" />
+				{!icons && <span class="dz-grow">{connectMcp(lang)}</span>}
+				{!icons && <Glyph name="chevron-down" />}
+			</button>
+		)
+	}
+	<button
+		type="button"
+		class="ui-button"
+		data-variant="secondary"
+		data-size="sm"
+		data-icon-only={icons ? "" : undefined}
+		aria-label={icons ? language(lang) : undefined}
+		aria-haspopup="menu"
+		popovertarget={`${id}-lang`}
+	>
+		<Glyph name="globe" />
+		{!icons && <span class="dz-grow">{languageName(lang)}</span>}
+		{!icons && <Glyph name="chevron-down" />}
+	</button>
+	{
+		mcp && (
+			<div
+				id={task === undefined ? `${id}-mcp` : `${id}-prompt`}
+				class="ui-menu dz-menu"
+				popover
+				role="menu"
+				aria-label={connectMcp(lang)}
+			>
+				<div class="ui-menu-group">{connectMcp(lang)}</div>
+				{MCP_CONNECTIONS.map((connection) =>
+					connection.copy ? (
+						<button
+							type="button"
+							class="ui-menu-item"
+							role="menuitem"
+							data-copy-text={connection.copy}
+							data-copied-label={copied(lang)}
+						>
+							{connection.label}
+						</button>
+					) : (
+						<a
+							class="ui-menu-item"
+							role="menuitem"
+							href={connection.href}
+							{...(connection.external
+								? { target: "_blank", rel: "noreferrer" }
+								: {})}
+						>
+							{connection.label}
+							{connection.external && (
+								<span class="end">
+									<Glyph name="external" />
+								</span>
+							)}
+						</a>
+					),
+				)}
+			</div>
+		)
+	}
+	<div
+		id={`${id}-lang`}
+		class="ui-menu dz-menu"
+		popover
+		role="menu"
+		aria-label={language(lang)}
+	>
+		{
+			allLanguages.map((each) => (
+				<a
+					class="ui-menu-item"
+					role="menuitemradio"
+					aria-checked={each === lang ? "true" : "false"}
+					href={inLocale(here, each)}
+					hreflang={each}
+					lang={each}
+				>
+					<Glyph name="check" class="ui-menu-check" />
+					{languageName(each)}
+					<span class="end">{each}</span>
+				</a>
+			))
+		}
+	</div>
+</div>

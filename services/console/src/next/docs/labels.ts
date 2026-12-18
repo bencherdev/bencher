@@ -234,6 +234,78 @@ export const all = label({
 	[Language.zh]: "全部",
 });
 
+export const copyPrompt = label({
+	[Language.en]: "Copy prompt",
+	[Language.de]: "Prompt kopieren",
+	[Language.es]: "Copiar prompt",
+	[Language.fr]: "Copier le prompt",
+	[Language.ja]: "プロンプトをコピー",
+	[Language.ko]: "프롬프트 복사",
+	[Language.pt]: "Copiar prompt",
+	[Language.ru]: "Копировать промпт",
+	[Language.zh]: "复制提示词",
+});
+
+export const promptActions = label({
+	[Language.en]: "More prompt actions",
+	[Language.de]: "Weitere Prompt-Aktionen",
+	[Language.es]: "Más acciones del prompt",
+	[Language.fr]: "Autres actions du prompt",
+	[Language.ja]: "その他のプロンプト操作",
+	[Language.ko]: "프롬프트 작업 더 보기",
+	[Language.pt]: "Mais ações do prompt",
+	[Language.ru]: "Другие действия с промптом",
+	[Language.zh]: "更多提示词操作",
+});
+
+export const connectMcp = label({
+	[Language.en]: "Connect the MCP",
+	[Language.de]: "MCP verbinden",
+	[Language.es]: "Conectar el MCP",
+	[Language.fr]: "Connecter le MCP",
+	[Language.ja]: "MCP を接続",
+	[Language.ko]: "MCP 연결",
+	[Language.pt]: "Conectar o MCP",
+	[Language.ru]: "Подключить MCP",
+	[Language.zh]: "连接 MCP",
+});
+
+export const language = label({
+	[Language.en]: "Language",
+	[Language.de]: "Sprache",
+	[Language.es]: "Idioma",
+	[Language.fr]: "Langue",
+	[Language.ja]: "言語",
+	[Language.ko]: "언어",
+	[Language.pt]: "Idioma",
+	[Language.ru]: "Язык",
+	[Language.zh]: "语言",
+});
+
+export const lastModified = label({
+	[Language.en]: "Last modified",
+	[Language.de]: "Zuletzt geändert",
+	[Language.es]: "Última modificación",
+	[Language.fr]: "Dernière modification",
+	[Language.ja]: "最終更新",
+	[Language.ko]: "마지막 수정",
+	[Language.pt]: "Última modificação",
+	[Language.ru]: "Последнее изменение",
+	[Language.zh]: "最后修改",
+});
+
+export const editOnGitHub = label({
+	[Language.en]: "Edit on GitHub",
+	[Language.de]: "Auf GitHub bearbeiten",
+	[Language.es]: "Editar en GitHub",
+	[Language.fr]: "Modifier sur GitHub",
+	[Language.ja]: "GitHub で編集",
+	[Language.ko]: "GitHub에서 편집",
+	[Language.pt]: "Editar no GitHub",
+	[Language.ru]: "Редактировать на GitHub",
+	[Language.zh]: "在 GitHub 上编辑",
+});
+
 export const searchLabel = label({
 	[Language.en]: "Search",
 	[Language.de]: "Suchen",
@@ -280,4 +352,19 @@ export const results = label({
 	[Language.pt]: "Resultados",
 	[Language.ru]: "Результаты",
 	[Language.zh]: "结果",
+});
+
+/** A guide's prompt for an agent: `{url}` is the page's address, which the browser fills in, and `{task}` the guide's. */
+export const promptSentence = label({
+	[Language.en]: "Read {url} and follow it in this repository: {task}.",
+	[Language.de]: "Lies {url} und setze es in diesem Repository um: {task}.",
+	[Language.es]: "Lee {url} y síguelo en este repositorio: {task}.",
+	[Language.fr]: "Lis {url} et applique-le dans ce dépôt : {task}.",
+	[Language.ja]:
+		"{url} を読み、このリポジトリでその手順に従ってください：{task}。",
+	[Language.ko]:
+		"{url}을(를) 읽고 이 저장소에서 그대로 따라 해 주세요: {task}.",
+	[Language.pt]: "Leia {url} e siga-o neste repositório: {task}.",
+	[Language.ru]: "Прочитай {url} и выполни это в этом репозитории: {task}.",
+	[Language.zh]: "阅读 {url}，并在此仓库中按其操作：{task}。",
 });
