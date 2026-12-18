@@ -8,6 +8,8 @@ import { DocsTab } from "../../components/docs/menu/docs_tab";
 import { Author } from "../../components/docs/author";
 import type Collection from "../../util/collection";
 import { fmtDateTime } from "../../config/util";
+// A learn post draws the docs' code blocks and callouts, on the public bar's tokens.
+import "../../next/docs/blocks.css";
 
 interface Props {
 	title: string;
@@ -114,3 +116,8 @@ const headingParts = heading?.split("`") ?? [];
     </div>
   </section>
 </BaseLayout>
+<script>
+  import { copies } from "../../next/docs/copy";
+
+  copies();
+</script>

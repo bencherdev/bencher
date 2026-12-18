@@ -1,8 +1,11 @@
 ---
-import Wordmark from "./DocsWordmark.tsx";
-import { BENCHER_WORDMARK } from "../../../util/ext.ts";
+// Both themes' wordmarks are in the page, so a theme switch draws the other at once.
 ---
 
-<Wordmark client:only="solid-js">
-	<img slot="fallback" src={BENCHER_WORDMARK} width="90%" aria-label="🐰 Bencher" />
-</Wordmark>
+<img class="dz-wordmark" src="/wordmark-dark.svg" width="300" height="56.5" alt="Bencher" /><img
+	class="dz-wordmark"
+	src="/wordmark-light.svg"
+	width="300"
+	height="56.5"
+	alt="Bencher"
+/>

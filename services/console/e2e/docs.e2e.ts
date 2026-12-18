@@ -38,8 +38,6 @@ const violations = async (page: Page) => {
 	const { violations } = await new AxeBuilder({
 		page: page as unknown as AxePage,
 	})
-		// Expressive Code's frames go with the components' layer.
-		.exclude(".expressive-code")
 		.options(AXE_OPTIONS)
 		.analyze();
 	return violations.map(
