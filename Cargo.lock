@@ -866,6 +866,7 @@ dependencies = [
  "pretty_assertions",
  "quick-xml 0.42.0",
  "rust_decimal",
+ "schemars 0.8.22",
  "serde",
  "serde_json",
  "strip-ansi-escapes",
@@ -3461,6 +3462,7 @@ name = "gen_docs"
 version = "0.6.21"
 dependencies = [
  "anyhow",
+ "bencher_adapter",
  "bencher_cli",
  "bencher_json",
  "clap",

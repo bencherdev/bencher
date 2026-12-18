@@ -1,0 +1,11 @@
+{
+    "cargo build --release": [
+        {
+            "measures": {
+                "build-time": {
+                    "value": 87.36
+                }
+            }
+        }
+    ]
+}
