@@ -139,6 +139,10 @@ export const CONSOLE_ROUTES: RouteDefinition[] = [
 	{ path: "/users/:user?/apps", component: PAGES.ConnectedApps },
 	{ path: "/users/:user/tokens", component: PAGES.LegacyTokens },
 	{
+		path: ["/users/:user/organizations", "/users/:user/organizations/add"],
+		component: PAGES.Organizations,
+	},
+	{
 		path: "/organizations/:organization/settings",
 		component: PAGES.OrgGeneral,
 	},
@@ -157,10 +161,6 @@ export const CONSOLE_ROUTES: RouteDefinition[] = [
 	{
 		path: "/organizations/:organization/projects/add",
 		component: PAGES.NewProject,
-	},
-	{
-		path: ["/organizations", "/organizations/add"],
-		component: PAGES.Organizations,
 	},
 	{ path: "/server/users", component: PAGES.Users },
 ];

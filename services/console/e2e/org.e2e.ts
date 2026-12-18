@@ -120,7 +120,9 @@ test.describe("General", () => {
 			.fill(organization.slug);
 		await confirm.click();
 
-		await expect(page).toHaveURL("/console/organizations");
+		await expect(page).toHaveURL(
+			`/console/users/${seed.member.user.slug}/organizations`,
+		);
 		expect((await readOrganization(request, organization.slug)).status()).toBe(
 			404,
 		);

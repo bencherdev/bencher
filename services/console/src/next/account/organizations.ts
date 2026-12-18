@@ -16,7 +16,7 @@ export interface OrganizationRow extends JsonConsoleOrganization {
 	projects: number;
 }
 
-/** The reader's organizations by name, each with how many projects it holds. */
+/** A user's organizations by name, each with how many projects it holds. */
 export const organizationRows = (user: JsonConsoleUser): OrganizationRow[] =>
 	user.organizations
 		.map((organization) => ({

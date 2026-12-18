@@ -15,8 +15,12 @@ import {
 	type JsonProject,
 	Visibility,
 } from "../../types/bencher";
+import { AccountContext } from "../account/context";
 import type { Api, Method } from "../api";
 import { ProjectContext } from "../project";
+
+/** The signed in reader every Settings part reads. */
+export const READER = { uuid: "u", slug: "muriel-bagge", name: "Muriel Bagge" };
 
 export const PROJECT: JsonProject = {
 	uuid: "p",
@@ -127,22 +131,32 @@ export const mount = (
 	const dispose = render(
 		() => (
 			<QueryClientProvider client={client}>
-				<MemoryRouter history={history}>
-					<Route
-						path="*"
-						component={() => {
-							// The slug follows the path, as the console's layout reads it.
-							const location = useLocation();
-							const slug = () => location.pathname.split("/")[1] ?? "";
-							return (
-								<ProjectContext.Provider value={{ api, slug }}>
-									{/* As the console's layout holds every page. */}
-									<Suspense fallback={<p>Suspended</p>}>{part()}</Suspense>
-								</ProjectContext.Provider>
-							);
-						}}
-					/>
-				</MemoryRouter>
+				{/* As the console's app holds every page, with the signed in reader. */}
+				<AccountContext.Provider
+					value={{
+						api,
+						reader: () => READER,
+						keepUser: () => {},
+						signOut: () => {},
+					}}
+				>
+					<MemoryRouter history={history}>
+						<Route
+							path="*"
+							component={() => {
+								// The slug follows the path, as the console's layout reads it.
+								const location = useLocation();
+								const slug = () => location.pathname.split("/")[1] ?? "";
+								return (
+									<ProjectContext.Provider value={{ api, slug }}>
+										{/* As the console's layout holds every page. */}
+										<Suspense fallback={<p>Suspended</p>}>{part()}</Suspense>
+									</ProjectContext.Provider>
+								);
+							}}
+						/>
+					</MemoryRouter>
+				</AccountContext.Provider>
 			</QueryClientProvider>
 		),
 		root,

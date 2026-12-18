@@ -125,10 +125,12 @@ module a page. `src/middleware.ts` sends `Referrer-Policy: no-referrer` and
 `Cache-Control: no-store` with each, and only the door and Check your inbox
 load Turnstile, on a build with `TURNSTILE_SITE_KEY`.
 
-Every account page under `src/pages/console/users/[user]/` is served by
-`src/next/astro/AccountPage.astro`, Organizations by
-`src/pages/console/organizations/index.astro` and `add.astro`, and an
+Every account page under `src/pages/console/users/[user]/`, Organizations
+(`organizations.astro`) and its New organization form (`organizations/add.astro`)
+among them, is served by `src/next/astro/AccountPage.astro`, and an
 organization's General by `src/pages/console/organizations/[organization]/settings.astro`.
+`/console/organizations` and `/console/organizations/add` are shortcuts to the
+reader's own, as `/console/users/settings` is, served by `src/next/astro/Shortcut.astro`.
 A classic route a page replaced redirects through `classicRedirect`, and
 `src/next/classic-routes.ts` lists every one so a test walks their paths.
 Every page loads the app through `src/next/astro/Main.astro`, so they share one entry,

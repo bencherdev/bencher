@@ -29,7 +29,7 @@ import {
 	refused,
 	withOrganization,
 } from "../organization/data";
-import DeleteOrganization from "../organization/DeleteOrganization";
+import type DeleteOrganization from "../organization/DeleteOrganization";
 import Frame from "../organization/Frame";
 import OrganizationNotFound from "../organization/NotFound";
 import {
@@ -128,7 +128,7 @@ type Shown = JsonOrganization | JsonConsoleOrganization;
 const slugDialog = lazyView(() => import("../SlugDialog"));
 
 const OrganizationForm = (props: { organization: Shown }) => {
-	const { api, reader } = useAccount();
+	const { api } = useAccount();
 	const client = useQueryClient();
 	const navigate = useNavigate();
 	const params = useParams();
@@ -209,8 +209,9 @@ const OrganizationForm = (props: { organization: Shown }) => {
 				allowedQuery(api, to).queryKey,
 				client.getQueryData(allowedQuery(api, from).queryKey),
 			);
-			client.setQueryData<JsonConsoleUser>(
-				consoleUserQuery(api, reader().uuid).queryKey,
+			// A server admin may have another user's list cached, which holds it too.
+			client.setQueriesData<JsonConsoleUser>(
+				{ queryKey: ["console", "user"] },
 				(user) => user && withOrganization(user, uuid, { uuid, name, slug }),
 			);
 			setDraft(draftOf(organization));
@@ -420,13 +421,34 @@ const Facts = (props: { organization: Shown }) => (
 	</section>
 );
 
+// Reading only the named exports spares the bundler a namespace object.
+const deleteDialog = lazyView(() =>
+	import("../organization/DeleteOrganization").then(
+		({ default: View, prefetchGone }) => ({ default: { View, prefetchGone } }),
+	),
+);
+
 const Danger = (props: { organization: Shown }) => {
 	const { api, reader } = useAccount();
 	const client = useQueryClient();
-	const [deleting, setDeleting] = createSignal(false);
-	// The confirmation names the organization's projects from the reader's bootstrap.
+	const [deleting, setDeleting] = createSignal<typeof DeleteOrganization>();
+	// The confirmation's code, the reader's bootstrap, and then the projects it
+	// names load once the reader heads for Delete; the bootstrap waits for no code.
 	const intent = () => {
-		client.prefetchQuery(consoleUserQuery(api, reader().uuid)).catch(() => {});
+		Promise.all([
+			client.prefetchQuery(consoleUserQuery(api, reader().uuid)),
+			deleteDialog.load(),
+		])
+			.then(([, { prefetchGone }]) =>
+				prefetchGone(client, api, props.organization),
+			)
+			.catch(() => {});
+	};
+	const open = () => {
+		deleteDialog
+			.load()
+			.then(({ View }) => setDeleting(() => View))
+			.catch(() => {});
 	};
 	return (
 		<section class="setcard danger" aria-labelledby="sec-danger">
@@ -450,23 +472,29 @@ const Danger = (props: { organization: Shown }) => {
 						aria-describedby="dz-del"
 						onPointerEnter={intent}
 						onFocus={intent}
-						onClick={() => setDeleting(true)}
+						onClick={open}
 					>
 						Delete organization
 					</Button>
 				</div>
 			</div>
 			<Show when={deleting()}>
-				<DeleteOrganization
-					organization={props.organization}
-					onDismiss={() => setDeleting(false)}
-				/>
+				{(view) => {
+					const Delete = view();
+					return (
+						<Delete
+							organization={props.organization}
+							onDismiss={() => setDeleting(undefined)}
+						/>
+					);
+				}}
 			</Show>
 		</section>
 	);
 };
 
-// Members, Projects, and Billing load this chunk rather than split a shared one.
+// Members, Projects, Billing, and the delete dialog load this chunk rather
+// than split a shared one.
 export { default as Frame } from "../organization/Frame";
 export { default as OrganizationNotFound } from "../organization/NotFound";
 export {
@@ -474,4 +502,5 @@ export {
 	organizationQuery,
 	refused,
 } from "../organization/data";
-export { failureOf } from "../organization/general";
+export { failureOf, goneWith } from "../organization/general";
+export { organizationProjectsQuery } from "../organization/listed";

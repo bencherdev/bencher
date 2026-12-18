@@ -5,7 +5,7 @@ import { ApiError } from "../api";
 import { axeInBothThemes } from "../axe/testing";
 import { CLASSIC_ORGANIZATION } from "../memory";
 import { organizationQuery } from "../organization/data";
-import { ORGANIZATION, mount } from "../organization/testing";
+import { BOOTSTRAP, ORGANIZATION, mount } from "../organization/testing";
 import { organizationPath } from "../paths";
 import { consoleUserQuery } from "../queries";
 import { fakeApi } from "../settings/testing";
@@ -39,6 +39,13 @@ const open = (
 	return { ...mounted, api, sent, bootstrap };
 };
 
+/** Pompeii LLC as a user's list names it. */
+const ORGANIZATION_ROW = {
+	uuid: "o1",
+	name: "Pompeii LLC",
+	slug: "pompeii-llc",
+};
+
 const textbox = (name: string) => page.getByRole("textbox", { name });
 const button = (name: string) => page.getByRole("button", { name });
 
@@ -64,6 +71,31 @@ test("a Leader renames the organization, and the switcher follows", async () => 
 	]);
 	expect(bootstrap()?.organizations[0]?.name).toBe("Pompeii Inc");
 	expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+});
+
+// Kills another user's cached list, which a server admin read, left on the
+// old name.
+test("a rename reaches every cached user's list", async () => {
+	const { api, client } = open();
+	const other = consoleUserQuery(api, "courage").queryKey;
+	client.setQueryData(other, {
+		uuid: "courage-uuid",
+		name: "Courage",
+		slug: "courage",
+		organizations: [ORGANIZATION_ROW],
+		projects: [],
+	});
+	await expect.element(textbox("Name")).toHaveValue("Pompeii LLC");
+
+	await textbox("Name").fill("Pompeii Inc");
+	await button("Save changes").click();
+
+	await expect
+		.element(page.getByRole("main").getByRole("status"))
+		.toHaveTextContent("Saved");
+	expect(client.getQueryData<JsonConsoleUser>(other)?.organizations).toEqual([
+		{ ...ORGANIZATION_ROW, name: "Pompeii Inc" },
+	]);
 });
 
 // Kills a slug change sent before the reader confirms, a Cancel that sends it
@@ -165,6 +197,51 @@ test("Delete organization in the Danger box opens its confirmation", async () =>
 	await expect
 		.element(page.getByRole("alertdialog", { name: "Delete pompeii-llc?" }))
 		.toBeVisible();
+});
+
+describe("heading for Delete organization", () => {
+	/** The reads General sends once the reader hovers Delete, as `bootstrap`'s reader. */
+	const hover = async (bootstrap: JsonConsoleUser) => {
+		const reads: string[] = [];
+		open({ bootstrap }, undefined, (path) => {
+			reads.push(path);
+			return new Promise<never>(() => {});
+		});
+		await page
+			.getByRole("region", { name: "Danger" })
+			.getByRole("button", { name: "Delete organization" })
+			.hover();
+		return () => reads.filter((path) => path.includes("/projects"));
+	};
+
+	// Kills a server admin outside the organization whose confirmation waits,
+	// on opening, for the projects it names.
+	test("a reader outside the organization starts reading its projects", async () => {
+		const projects = await hover({
+			...BOOTSTRAP,
+			organizations: [BOOTSTRAP.organizations[1]],
+			projects: [BOOTSTRAP.projects[2]],
+		} as JsonConsoleUser);
+		await expect
+			.poll(projects)
+			.toEqual(["/v0/organizations/pompeii-llc/projects?per_page=255&page=1"]);
+	});
+
+	// Kills a member's hover that reads the projects their bootstrap already
+	// names.
+	test("a member reads no projects", async () => {
+		const projects = await hover(BOOTSTRAP);
+		// Once the confirmation draws, its code, which the hover asked for, is in.
+		await page
+			.getByRole("region", { name: "Danger" })
+			.getByRole("button", { name: "Delete organization" })
+			.click();
+		await expect
+			.element(page.getByRole("alertdialog", { name: "Delete pompeii-llc?" }))
+			.toBeVisible();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(projects()).toEqual([]);
+	});
 });
 
 // Kills a plan read on the page's cold load, which costs every reader a second

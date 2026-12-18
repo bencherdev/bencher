@@ -10,12 +10,15 @@ import { axeInBothThemes } from "./axe";
 import { expect, type Reader, seed, signedIn, test, RELAY } from "./fixtures";
 
 const ORGANIZATIONS = "/console/organizations";
+/** A user's Organizations, the page the shortcut opens for the reader. */
+const organizations = (reader: Reader) =>
+	`/console/users/${reader.user.slug}/organizations`;
 const heading = (page: Page) =>
 	page.getByRole("heading", { level: 1, name: "Organizations" });
 const dialog = (page: Page) =>
 	page.getByRole("dialog", { name: "New organization" });
 const table = (page: Page) =>
-	page.getByRole("table", { name: "Your organizations" });
+	page.getByRole("table", { name: "Organizations" });
 
 /** The API, as `reader`. */
 const send = async <T>(
@@ -52,7 +55,7 @@ test.describe("Organizations", () => {
 	}) => {
 		const reader = await createReader();
 		const page = await readerPage(newContext, reader);
-		await page.goto(ORGANIZATIONS);
+		await page.goto(organizations(reader));
 		// Signing up made the reader an organization of their own.
 		await expect(
 			page.getByText("1 organization", { exact: true }),
@@ -85,7 +88,7 @@ test.describe("Organizations", () => {
 
 		// The bootstrap never answers, so the row can come only from the cache.
 		await page.route(`${RELAY}/v0/console/users/**`, () => {});
-		await page.goto(ORGANIZATIONS);
+		await page.goto(organizations(reader));
 		await expect(
 			table(page).getByRole("row", { name: new RegExp(name) }),
 		).toContainText("1 project");
@@ -119,7 +122,10 @@ test.describe("Organizations", () => {
 		);
 		const page = await readerPage(newContext, reader);
 
-		for (const load of [() => page.goto(ORGANIZATIONS), () => page.reload()]) {
+		for (const load of [
+			() => page.goto(organizations(reader)),
+			() => page.reload(),
+		]) {
 			await load();
 			await expect(page.getByText("3 organizations")).toBeVisible();
 			const emptyRow = table(page).getByRole("row", { name: empty.name });
@@ -147,7 +153,7 @@ test.describe("an organization's row", () => {
 
 	// Kills a row that leads to another organization's settings.
 	test("opens the organization's General", async ({ page }) => {
-		await page.goto(ORGANIZATIONS);
+		await page.goto(organizations(seed.member));
 		await table(page)
 			.getByRole("link", { name: seed.organization.name })
 			.click();
@@ -180,7 +186,7 @@ test.describe("from Profile", () => {
 			.getByRole("link", { name: "Organizations" })
 			.click();
 
-		await expect(page).toHaveURL(ORGANIZATIONS);
+		await expect(page).toHaveURL(organizations(seed.member));
 		await expect(
 			table(page).getByRole("link", { name: seed.organization.name }),
 		).toBeVisible();
@@ -193,21 +199,57 @@ test.describe("from Profile", () => {
 	});
 });
 
+test.describe("a server admin", () => {
+	test.use({ storageState: signedIn(seed.admin) });
+
+	// Kills a server admin's rail that leads from a user's Profile to the
+	// admin's own Organizations, and a list that shows the admin's
+	// organizations, or none, for that user.
+	test("opens another user's Organizations from their Profile", async ({
+		page,
+	}) => {
+		await page.goto(`/console/users/${seed.member.user.slug}/settings`);
+		await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(
+			seed.member.user.name,
+		);
+
+		await page
+			.getByRole("navigation", { name: "Account", exact: true })
+			.getByRole("link", { name: "Organizations" })
+			.click();
+
+		await expect(page).toHaveURL(organizations(seed.member));
+		await expect(
+			table(page).getByRole("link", { name: seed.organization.name }),
+		).toBeVisible();
+		await expect(
+			page
+				.getByRole("navigation", { name: "Account", exact: true })
+				.getByRole("link", { name: "Profile" }),
+		).toHaveAttribute(
+			"href",
+			`/console/users/${seed.member.user.slug}/settings`,
+		);
+	});
+});
+
 test.describe("New organization's own path", () => {
 	test.use({ storageState: signedIn(seed.member) });
 
-	// Kills the classic form's path left with no page, and a closed dialog that
-	// leaves the reader on it, where a reload opens it again.
+	// Kills the classic form's path left with no page or sent anywhere but
+	// the reader's own form, and a closed dialog that leaves the reader on it,
+	// where a reload opens it again.
 	test("opens the dialog, and closing it goes back to the list", async ({
 		page,
 	}) => {
 		await page.goto(`${ORGANIZATIONS}/add`);
 
+		await expect(page).toHaveURL(`${organizations(seed.member)}/add`);
 		await expect(dialog(page)).toBeVisible();
 		await page.keyboard.press("Escape");
 
 		await expect(dialog(page)).toHaveCount(0);
-		await expect(page).toHaveURL(ORGANIZATIONS);
+		await expect(page).toHaveURL(organizations(seed.member));
 		await expect(heading(page)).toBeVisible();
 	});
 });
@@ -218,7 +260,7 @@ test.describe("accessibility", () => {
 	// Kills contrast, names, and roles that fail axe in either theme.
 	test("Organizations passes axe in both themes", async ({ page }) => {
 		// Other tests add the member's organizations, so the seed's may sort past the rows drawn.
-		await axeInBothThemes(page, ORGANIZATIONS, () =>
+		await axeInBothThemes(page, organizations(seed.member), () =>
 			expect(table(page).getByRole("row").nth(1)).toBeVisible(),
 		);
 	});

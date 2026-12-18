@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/solid-query";
 import { afterEach, expect, test } from "vitest";
 import { page } from "vitest/browser";
 import type { JsonConsoleUser } from "../../types/bencher";
@@ -86,7 +87,9 @@ test("Delete organization stays off until the slug is typed, then deletes and le
 	await expect.element(confirm).toBeEnabled();
 
 	await confirm.click();
-	await expect.poll(() => left).toEqual(["/console/organizations"]);
+	await expect
+		.poll(() => left)
+		.toEqual(["/console/users/muriel-bagge/organizations"]);
 	expect(sent).toEqual([
 		{ method: "DELETE", path: "/v0/organizations/o1", body: undefined },
 	]);
@@ -106,6 +109,239 @@ test("Delete organization stays off until the slug is typed, then deletes and le
 	expect(rememberedVersion(localStorage, "windmill")).toBeUndefined();
 	expect(rememberedVersion(localStorage, "cathode")).toBe(1);
 	expect(localStorage.getItem(CLASSIC_ORGANIZATION)).toBeNull();
+});
+
+/** The reader's bootstrap without Pompeii LLC, as a server admin's who is not its member. */
+const OUTSIDER = {
+	...BOOTSTRAP,
+	organizations: [BOOTSTRAP.organizations[1]],
+	projects: [BOOTSTRAP.projects[2]],
+} as JsonConsoleUser;
+
+/** Delete for Pompeii LLC, by default opened by a server admin who is not its member. */
+const openAsAdmin = (
+	cached: [unknown[], unknown][],
+	read?: Parameters<typeof fakeApi>[1],
+	bootstrap: JsonConsoleUser = OUTSIDER,
+	client?: QueryClient,
+) => {
+	const { api, sent } = fakeApi(undefined, read);
+	const left: string[] = [];
+	const mounted = mount(
+		() => (
+			<DeleteOrganization
+				organization={ORGANIZATION}
+				onDismiss={() => {}}
+				leave={(href) => left.push(href)}
+			/>
+		),
+		{ api, bootstrap, cached, client },
+	);
+	dispose = mounted.dispose;
+	const dialog = page.getByRole("alertdialog", { name: "Delete pompeii-llc?" });
+	return { client: mounted.client, sent, left, dialog };
+};
+
+// Kills a server admin's confirmation that names none of another user's
+// organization's projects, and those projects' cache and remembered versions
+// kept once it is gone.
+test("a server admin's delete names and forgets the projects another user's cached list holds", async () => {
+	localStorage.setItem(VERSION_KEY, JSON.stringify({ gizmo: 1, cathode: 1 }));
+	const { client, left, dialog } = openAsAdmin([
+		[["console", "user", "courage"], { ...BOOTSTRAP, uuid: "courage-uuid" }],
+		[["console", "project", "gizmo"], {}],
+	]);
+	await expect
+		.element(dialog)
+		.toHaveAccessibleDescription("Gizmo and Windmill go with it.");
+
+	await dialog
+		.getByRole("textbox", { name: "Type pompeii-llc to confirm" })
+		.fill("pompeii-llc");
+	await dialog.getByRole("button", { name: "Delete organization" }).click();
+
+	await expect.poll(() => left.length).toBe(1);
+	expect(client.getQueryData(["console", "project", "gizmo"])).toBeUndefined();
+	expect(rememberedVersion(localStorage, "gizmo")).toBeUndefined();
+	expect(rememberedVersion(localStorage, "cathode")).toBe(1);
+});
+
+// Kills a server admin's confirmation, for an organization no cached list
+// holds, that names none of its projects rather than read the organization's
+// own list.
+test("with no cached list holding it, the organization's own list names its projects", async () => {
+	const asked: string[] = [];
+	const { dialog } = openAsAdmin([], (path) => {
+		asked.push(path);
+		// The plan never answers, as in every other test here.
+		return path.includes("/projects?")
+			? Promise.resolve({
+					data: [{ ...ORGANIZATION, uuid: "p1", name: "Gizmo", slug: "gizmo" }],
+					headers: new Headers({ "X-Total-Count": "1" }),
+				} as never)
+			: new Promise(() => {});
+	});
+	await expect
+		.element(dialog)
+		.toHaveAccessibleDescription("Gizmo goes with it.");
+	expect(asked.filter((path) => path.includes("/projects"))).toEqual([
+		"/v0/organizations/pompeii-llc/projects?per_page=255&page=1",
+	]);
+});
+
+// Kills a delete, for an organization no cached list holds, that stops with
+// its button held when the organization's own list cannot be read.
+test("a delete goes on when the organization's own list cannot be read", async () => {
+	const { sent, left, dialog } = openAsAdmin([], (path) =>
+		path.includes("/projects?")
+			? Promise.reject(new ApiError(500, "server", "{}"))
+			: new Promise(() => {}),
+	);
+	await dialog
+		.getByRole("textbox", { name: "Type pompeii-llc to confirm" })
+		.fill("pompeii-llc");
+	await dialog.getByRole("button", { name: "Delete organization" }).click();
+
+	await expect.poll(() => left.length).toBe(1);
+	expect(sent).toEqual([
+		{ method: "DELETE", path: "/v0/organizations/o1", body: undefined },
+	]);
+});
+
+// Kills a delete that forgets only the projects a stale list of the
+// organization's held, not the newer answer its own read is waiting on.
+test("a delete waits for a stale list's newer answer before it forgets its projects", async () => {
+	localStorage.setItem(VERSION_KEY, JSON.stringify({ gizmo: 1, windmill: 1 }));
+	const row = (uuid: string, name: string, slug: string) => ({
+		...ORGANIZATION,
+		uuid,
+		name,
+		slug,
+	});
+	let answer: () => void = () => {};
+	const { left, dialog } = openAsAdmin(
+		// Every answer goes stale at once, as a list kept from an earlier visit has.
+		[
+			[
+				["organization", "pompeii-llc", "projects"],
+				[row("p1", "Gizmo", "gizmo")],
+			],
+		],
+		(path) =>
+			path.includes("/projects?")
+				? new Promise((resolve) => {
+						answer = () =>
+							resolve({
+								data: [
+									row("p1", "Gizmo", "gizmo"),
+									row("p2", "Windmill", "windmill"),
+								],
+								headers: new Headers(),
+							} as never);
+					})
+				: new Promise(() => {}),
+		OUTSIDER,
+		new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+	);
+	await dialog
+		.getByRole("textbox", { name: "Type pompeii-llc to confirm" })
+		.fill("pompeii-llc");
+	await dialog.getByRole("button", { name: "Delete organization" }).click();
+	answer();
+
+	await expect.poll(() => left.length).toBe(1);
+	expect(rememberedVersion(localStorage, "windmill")).toBeUndefined();
+	expect(rememberedVersion(localStorage, "gizmo")).toBeUndefined();
+});
+
+// Kills a project named once for each cached list that holds it.
+test("a project two cached lists hold is named once", async () => {
+	const { dialog } = openAsAdmin(
+		[[["console", "user", "courage"], { ...BOOTSTRAP, uuid: "courage-uuid" }]],
+		undefined,
+		BOOTSTRAP,
+	);
+	await expect
+		.element(dialog)
+		.toHaveAccessibleDescription("Gizmo and Windmill go with it.");
+});
+
+// Kills a delete that, once the cache no longer holds the organization, reads
+// the projects of the organization it is deleting, which the API no longer
+// has, and a confirmation that drops their names while it leaves.
+test("a delete reads no projects and keeps its names while it leaves", async () => {
+	const asked: string[] = [];
+	const { sent, dialog, typed, confirm } = open(
+		undefined,
+		// The browser's store never finishes, so the dialog stays as it leaves.
+		() => new Promise(() => {}),
+		(path) => {
+			asked.push(path);
+			return new Promise(() => {});
+		},
+	);
+	await typed.fill("pompeii-llc");
+	await confirm.click();
+
+	await expect.poll(() => sent.length).toBe(1);
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(asked.filter((path) => path.includes("/projects"))).toEqual([]);
+	await expect
+		.element(dialog)
+		.toHaveAccessibleDescription("Gizmo and Windmill go with it.");
+});
+
+// Kills a delete, for an organization no cached list holds, that forgets
+// none of its projects when their list has not answered yet.
+test("a delete waits for the organization's own list before it forgets its projects", async () => {
+	localStorage.setItem(VERSION_KEY, JSON.stringify({ gizmo: 1, cathode: 1 }));
+	let answer: () => void = () => {};
+	const { client, left, dialog } = openAsAdmin(
+		[[["console", "project", "gizmo"], {}]],
+		(path) =>
+			path.includes("/projects?")
+				? new Promise((resolve) => {
+						answer = () =>
+							resolve({
+								data: [
+									{ ...ORGANIZATION, uuid: "p1", name: "Gizmo", slug: "gizmo" },
+								],
+								headers: new Headers(),
+							} as never);
+					})
+				: new Promise(() => {}),
+	);
+	await dialog
+		.getByRole("textbox", { name: "Type pompeii-llc to confirm" })
+		.fill("pompeii-llc");
+	await dialog.getByRole("button", { name: "Delete organization" }).click();
+	answer();
+
+	await expect.poll(() => left.length).toBe(1);
+	expect(client.getQueryData(["console", "project", "gizmo"])).toBeUndefined();
+	expect(rememberedVersion(localStorage, "gizmo")).toBeUndefined();
+	expect(rememberedVersion(localStorage, "cathode")).toBe(1);
+});
+
+// Kills another user's cached list, which a server admin read, that keeps the
+// organization, whose row would lead to a page that is gone.
+test("a delete drops the organization from every cached user's list", async () => {
+	const { api, client, typed, confirm, left } = open();
+	const other = consoleUserQuery(api, "courage").queryKey;
+	client.setQueryData<JsonConsoleUser>(other, {
+		...BOOTSTRAP,
+		uuid: "courage-uuid",
+		slug: "courage",
+		organizations: [BOOTSTRAP.organizations[0]],
+		projects: [BOOTSTRAP.projects[0]],
+	} as JsonConsoleUser);
+	await typed.fill("pompeii-llc");
+	await confirm.click();
+
+	await expect.poll(() => left.length).toBe(1);
+	const kept = client.getQueryData<JsonConsoleUser>(other);
+	expect(kept?.organizations).toEqual([]);
+	expect(kept?.projects).toEqual([]);
 });
 
 // Kills a refused delete that leaves anyway, says nothing, or forgets the
@@ -229,7 +465,9 @@ test("a page reached by UUID forgets the organization under its UUID", async () 
 		.fill("pompeii-llc");
 	await dialog.getByRole("button", { name: "Delete organization" }).click();
 
-	await expect.poll(() => left).toEqual(["/console/organizations"]);
+	await expect
+		.poll(() => left)
+		.toEqual(["/console/users/muriel-bagge/organizations"]);
 	expect(sent).toHaveLength(1);
 	expect(
 		mounted.client.getQueryData(organizationQuery(api, "o1").queryKey),
@@ -259,5 +497,7 @@ test("Delete leaves once the cache has written the removal", async () => {
 	await new Promise((resolve) => setTimeout(resolve, 100));
 	expect(left).toEqual([]);
 	held[0]?.write();
-	await expect.poll(() => left).toEqual(["/console/organizations"]);
+	await expect
+		.poll(() => left)
+		.toEqual(["/console/users/muriel-bagge/organizations"]);
 });

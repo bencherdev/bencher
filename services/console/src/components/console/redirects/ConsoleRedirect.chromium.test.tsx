@@ -72,7 +72,9 @@ const redirect = async (
 	search = "",
 ) => {
 	window.history.replaceState(null, "", `${home}${search}`);
-	httpGet.mockResolvedValue({ data: { uuid: "reader-uuid", ...reader } });
+	httpGet.mockResolvedValue({
+		data: { uuid: "reader-uuid", slug: "reader", ...reader },
+	});
 	const container = document.createElement("div");
 	document.body.append(container);
 	dispose = render(() => <ConsoleRedirect />, container);
@@ -123,14 +125,15 @@ test("a reader with a plan lands on their organization's billing", async () => {
 	).toBe("/console/organizations/acme/billing?plan=pro");
 });
 
-// Kills several organizations sent to one of them.
+// Kills several organizations sent to one of them, or to the list's
+// shortcut, which costs a second hop.
 test("a reader of several organizations with a plan lands on the list", async () => {
 	expect(
 		await redirect(
 			{ organizations: [acme, other], projects: [classic] },
 			"?plan=pro",
 		),
-	).toBe("/console/organizations");
+	).toBe("/console/users/reader/organizations");
 });
 
 // Kills help swapped with onboarding.

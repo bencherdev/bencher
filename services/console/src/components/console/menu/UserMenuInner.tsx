@@ -16,7 +16,15 @@ const UserMenu = (props: { user?: undefined | Reader }) => {
 			<p class="menu-label">User</p>
 			<ul class="menu-list">
 				<li>
-					<a href="/console/organizations">Organizations</a>
+					<a
+						href={
+							props.user
+								? `/console/users/${props.user.slug}/organizations`
+								: "/console/organizations"
+						}
+					>
+						Organizations
+					</a>
 				</li>
 				<li>
 					<a href={path(Section.KEYS)}>API Keys</a>

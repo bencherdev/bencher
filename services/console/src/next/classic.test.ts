@@ -196,7 +196,8 @@ describe("classicRedirect", () => {
 		);
 	});
 
-	// Kills an account's classic page sent anywhere but its replacement, and a
+	// Kills an account's classic page sent anywhere but its replacement, a
+	// user's Organizations or its New organization form sent away, and a
 	// shortcut or a page of its own taken for a user named after it.
 	test("sends each classic account path to the page that replaced it", () => {
 		const user = "/console/users/muriel-bagge";
@@ -205,7 +206,15 @@ describe("classicRedirect", () => {
 		expect(redirect(`${user}/keys/${UUID}`)).toBe(`${user}/keys`);
 		expect(redirect(`${user}/tokens/add`)).toBe(`${user}/tokens`);
 		expect(redirect(`${user}/tokens/${UUID}`)).toBe(`${user}/tokens`);
-		for (const drawn of ["settings", "keys", "tokens", "apps", "help"]) {
+		for (const drawn of [
+			"settings",
+			"keys",
+			"tokens",
+			"apps",
+			"help",
+			"organizations",
+			"organizations/add",
+		]) {
 			expect(redirect(`${user}/${drawn}`), drawn).toBeUndefined();
 		}
 		expect(redirect("/console/users/apps")).toBeUndefined();
@@ -214,6 +223,12 @@ describe("classicRedirect", () => {
 		);
 		for (const shortcut of ["", "/settings", "/keys", "/keys/add", "/tokens"]) {
 			expect(redirect(`/console/users${shortcut}`), shortcut).toBeUndefined();
+		}
+		for (const shortcut of ["", "/add"]) {
+			expect(
+				redirect(`/console/organizations${shortcut}`),
+				shortcut,
+			).toBeUndefined();
 		}
 	});
 

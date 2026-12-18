@@ -6,7 +6,7 @@ import { QueryClientContext } from "@tanstack/solid-query";
 import { type JSX, Show, createSignal, useContext } from "solid-js";
 import { AccountContext } from "../account/context";
 import { accountPath } from "../account/paths";
-import { ORGANIZATIONS_PATH, profilePath } from "../paths";
+import { profilePath } from "../paths";
 import { NARROW } from "../plot/narrow";
 import { ProjectContext } from "../project";
 import { consoleUserQuery, userQuery } from "../queries";
@@ -118,7 +118,10 @@ const AccountMenu = (props: AccountMenuProps) => {
 						<Glyph d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z" />
 						Connected Apps
 					</Link>
-					<Link href={ORGANIZATIONS_PATH} onClick={props.onClose}>
+					<Link
+						href={accountPath(props.user.slug, "organizations")}
+						onClick={props.onClose}
+					>
 						<Glyph d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1" />
 						Organizations
 					</Link>

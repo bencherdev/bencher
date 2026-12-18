@@ -2,7 +2,13 @@ import Icon from "@bencherdev/ui/Icon";
 import { For, Show, createSignal } from "solid-js";
 import { isServer } from "solid-js/web";
 import { rememberedHome } from "../home";
-import { ORGANIZATIONS_PATH, TABS, type Tab, projectPath } from "../paths";
+import {
+	ORGANIZATIONS_PATH,
+	TABS,
+	type Tab,
+	USERS_PATH,
+	projectPath,
+} from "../paths";
 import type { AccountMenuProps } from "./AccountMenu";
 import Avatar from "./Avatar";
 import Crumb from "./Crumb";
@@ -29,9 +35,14 @@ interface ShellProps {
 	tabsRef?: (tabs: HTMLElement) => void;
 }
 
-/** The reader's main project as the browser remembers it, as the site root lands, else Organizations. */
-const home = () =>
-	(!isServer && rememberedHome(localStorage)) || ORGANIZATIONS_PATH;
+/**
+ * The reader's main project as the browser remembers it, as the site root
+ * lands, else their Organizations; the server's render knows no reader, so it
+ * links the shortcut.
+ */
+const home = (reader: string | undefined) =>
+	(!isServer && rememberedHome(localStorage)) ||
+	(reader ? `${USERS_PATH}/${reader}/organizations` : ORGANIZATIONS_PATH);
 
 /**
  * The breadcrumb bar and the tab row. Astro renders it with nothing loaded for
@@ -43,8 +54,8 @@ const home = () =>
  */
 const Shell = (props: ShellProps) => {
 	// Read again as the reader heads for it, since the memory moves as they browse.
-	const [href, setHref] = createSignal(home());
-	const refresh = () => setHref(home());
+	const [href, setHref] = createSignal(home(props.user?.slug));
+	const refresh = () => setHref(home(props.user?.slug));
 	/** The count a badge shows, two digits at most. */
 	const count = () =>
 		props.alerts ? formatCount(props.alerts, BADGE_MAX) : "";

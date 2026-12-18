@@ -11,7 +11,14 @@ const NavbarDropdown = () => {
 				{(user?.name ? user.name : "Account").padStart(12, "\xa0")}
 			</div>
 			<div class="navbar-dropdown">
-				<a class="navbar-item" href="/console/organizations">
+				<a
+					class="navbar-item"
+					href={
+						user
+							? `/console/users/${user.slug}/organizations`
+							: "/console/organizations"
+					}
+				>
 					Organizations
 				</a>
 				<a class="navbar-item" href={`/console/users/${user?.slug}/keys`}>

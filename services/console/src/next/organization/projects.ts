@@ -1,6 +1,4 @@
 import type { JsonConsoleUser, JsonProject } from "../../types/bencher";
-import type { Api } from "../api";
-import { totalOf } from "../list/pages";
 import { organizationIn } from "./data";
 
 /** A project in the organization's list. */
@@ -65,24 +63,3 @@ export const projectSource = (
 		? { from: "bootstrap", rows: projectRows(user, organization.uuid) }
 		: { from: "endpoint" };
 };
-
-// The API's largest page.
-const PAGE = 255;
-
-/** Every project the organization holds, a page at a time. */
-export const organizationProjectsQuery = (api: Api, organization: string) => ({
-	queryKey: ["organization", organization, "projects"],
-	queryFn: async ({ signal }: { signal: AbortSignal }) => {
-		const projects: JsonProject[] = [];
-		for (let page = 1; ; page++) {
-			const { data, headers } = await api.get<JsonProject[]>(
-				`/v0/organizations/${encodeURIComponent(organization)}/projects?per_page=${PAGE}&page=${page}`,
-				signal,
-			);
-			projects.push(...data);
-			if (data.length < PAGE || projects.length >= totalOf(headers, data)) {
-				return projects;
-			}
-		}
-	},
-});

@@ -4,16 +4,21 @@ import type {
 	JsonConsoleUser,
 	JsonConsoleUserProject,
 } from "../../types/bencher";
-import { AccountContext } from "../account/context";
 import { ApiError } from "../api";
 import { FlushContext } from "../flush";
 import { VERSION_KEY, rememberedVersion } from "../memory";
-import { ORGANIZATIONS_PATH, projectPath } from "../paths";
-import { READER_KEY, type Reader } from "../reader";
+import { projectPath } from "../paths";
+import { READER_KEY } from "../reader";
 import DeleteProject from "./DeleteProject";
-import { PROJECT, fakeApi, mount } from "./testing";
+import { PROJECT, READER, fakeApi, mount } from "./testing";
 
-const READER: Reader = { uuid: "u", slug: "muriel-bagge", name: "Muriel" };
+/** The reader's projects once the last is gone. */
+const NO_PROJECTS = {
+	uuid: "u",
+	organizations: [],
+	projects: [],
+} as unknown as JsonConsoleUser;
+const ORGANIZATIONS = "/console/users/muriel-bagge/organizations";
 
 let dispose: (() => void) | undefined;
 
@@ -34,7 +39,7 @@ const open = (answer?: Parameters<typeof fakeApi>[0]) => {
 				leave={(href) => left.push(href)}
 			/>
 		),
-		{ api },
+		{ api, cached: [[["console", "user", "u"], NO_PROJECTS]] },
 	);
 	dispose = mounted.dispose;
 	const dialog = page.getByRole("alertdialog", { name: "Delete hashbrown?" });
@@ -63,7 +68,7 @@ test("Delete project stays off until the slug is typed, then deletes and leaves"
 	await expect.element(confirm).toBeEnabled();
 
 	await confirm.click();
-	await expect.poll(() => left).toEqual([ORGANIZATIONS_PATH]);
+	await expect.poll(() => left).toEqual([ORGANIZATIONS]);
 	expect(sent).toEqual([
 		{ method: "DELETE", path: "/v0/projects/hashbrown", body: undefined },
 	]);
@@ -113,7 +118,7 @@ test("Delete leaves once the cache has written the project's removal", async () 
 				/>
 			</FlushContext.Provider>
 		),
-		{ api },
+		{ api, cached: [[["console", "user", "u"], NO_PROJECTS]] },
 	);
 	dispose = mounted.dispose;
 	const dialog = page.getByRole("alertdialog", { name: "Delete hashbrown?" });
@@ -127,30 +132,22 @@ test("Delete leaves once the cache has written the project's removal", async () 
 	await new Promise((resolve) => setTimeout(resolve, 100));
 	expect(left).toEqual([]);
 	held[0]?.write();
-	await expect.poll(() => left).toEqual([ORGANIZATIONS_PATH]);
+	await expect.poll(() => left).toEqual([ORGANIZATIONS]);
 });
 
-const deleteWith = async (cached?: JsonConsoleUser) => {
+/** Delete hashbrown, with what the cache already holds, by query key. */
+const deleteWith = async (cached: [unknown[], unknown][] = []) => {
 	const { api } = fakeApi();
 	const left: string[] = [];
 	const mounted = mount(
 		() => (
-			<AccountContext.Provider
-				value={{
-					api,
-					reader: () => READER,
-					keepUser: () => {},
-					signOut: () => {},
-				}}
-			>
-				<DeleteProject
-					project={PROJECT}
-					onDismiss={() => {}}
-					leave={(href) => left.push(href)}
-				/>
-			</AccountContext.Provider>
+			<DeleteProject
+				project={PROJECT}
+				onDismiss={() => {}}
+				leave={(href) => left.push(href)}
+			/>
 		),
-		{ api, cached: cached ? [[["console", "user", "u"], cached]] : [] },
+		{ api, cached },
 	);
 	dispose = mounted.dispose;
 	const dialog = page.getByRole("alertdialog", { name: "Delete hashbrown?" });
@@ -189,11 +186,46 @@ test("Delete with nothing remembered lands on the newest project left", async ()
 		organizations: [],
 		projects: [listed("hashbrown", 2), listed("gizmo", 1)],
 	} as unknown as JsonConsoleUser;
-	const { left, client } = await deleteWith(cached);
+	const { left, client } = await deleteWith([
+		[["console", "user", "u"], cached],
+	]);
 	await expect.poll(() => left).toEqual([projectPath("gizmo")]);
 	expect(
 		client
 			.getQueryData<JsonConsoleUser>(["console", "user", "u"])
+			?.projects.map(({ slug }) => slug),
+	).toEqual(["gizmo"]);
+});
+
+// Kills a delete of the reader's last project that lands on the shortcut,
+// which the app's router does not draw, or on another user's Organizations.
+test("Delete of the last project lands on the reader's Organizations", async () => {
+	const cached = {
+		uuid: "u",
+		organizations: [],
+		projects: [listed("hashbrown", 1)],
+	} as unknown as JsonConsoleUser;
+	const { left } = await deleteWith([[["console", "user", "u"], cached]]);
+	await expect.poll(() => left).toEqual([ORGANIZATIONS]);
+});
+
+// Kills another user's cached list, which a server admin read, that keeps
+// the project, so its Organizations row counts it.
+test("Delete drops the project from every cached user's list", async () => {
+	const holding = (uuid: string) =>
+		({
+			uuid,
+			organizations: [],
+			projects: [listed("hashbrown", 2), listed("gizmo", 1)],
+		}) as unknown as JsonConsoleUser;
+	const { left, client } = await deleteWith([
+		[["console", "user", "u"], holding("u")],
+		[["console", "user", "courage"], holding("courage-uuid")],
+	]);
+	await expect.poll(() => left.length).toBe(1);
+	expect(
+		client
+			.getQueryData<JsonConsoleUser>(["console", "user", "courage"])
 			?.projects.map(({ slug }) => slug),
 	).toEqual(["gizmo"]);
 });

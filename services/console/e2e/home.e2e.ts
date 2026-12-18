@@ -11,7 +11,8 @@ import {
 } from "./fixtures";
 
 const { hashbrown } = seed.projects;
-const ORGANIZATIONS = "/console/organizations";
+const organizations = (reader: Reader) =>
+	`/console/users/${reader.user.slug}/organizations`;
 
 const keysPath = (reader: Reader) => `/console/users/${reader.user.slug}/keys`;
 const wordmark = (page: Page) =>
@@ -83,7 +84,7 @@ test("opens Organizations for a reader with nothing remembered", async ({
 	await page.goto(keysPath(seed.member));
 	await wordmark(page).click();
 
-	await expect(page).toHaveURL(ORGANIZATIONS);
+	await expect(page).toHaveURL(organizations(seed.member));
 });
 
 // Kills a delete of a reader's last project that lands on a project page.
@@ -106,5 +107,5 @@ test("deleting the reader's last project lands on Organizations", async ({
 		.fill(project.slug);
 	await dialog.getByRole("button", { name: "Delete project" }).click();
 
-	await expect(page).toHaveURL(ORGANIZATIONS);
+	await expect(page).toHaveURL(organizations(reader));
 });

@@ -17,7 +17,7 @@ import {
 	rememberShell,
 	rememberedVersion,
 } from "../memory";
-import { ORGANIZATIONS_PATH, projectPath } from "../paths";
+import { projectPath } from "../paths";
 import {
 	addKey,
 	applyPatch,
@@ -345,10 +345,10 @@ describe("newestHome", () => {
 
 	// Kills a reader whose projects never ran sent nowhere, or to a project the
 	// switcher does not list first, and one with none sent to a project.
-	test("with no runs is the first by name, and with no project is Organizations", () => {
+	test("with no runs is the first by name, and with no project is nothing", () => {
 		expect(newestHome([listed("zest", 1), listed("apple", 1)])).toBe(
 			projectPath("apple"),
 		);
-		expect(newestHome([])).toBe(ORGANIZATIONS_PATH);
+		expect(newestHome([])).toBeUndefined();
 	});
 });

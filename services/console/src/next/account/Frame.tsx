@@ -1,5 +1,5 @@
 import { For, type JSX } from "solid-js";
-import { ORGANIZATIONS_PATH, SERVER_USERS_PATH, profilePath } from "../paths";
+import { SERVER_USERS_PATH, profilePath } from "../paths";
 import { useAccount } from "./context";
 import { accountPath } from "./paths";
 
@@ -23,7 +23,7 @@ const Frame = (props: {
 		{
 			section: "organizations",
 			label: "Organizations",
-			href: ORGANIZATIONS_PATH,
+			href: accountPath(props.user, "organizations"),
 		},
 		...(reader().admin
 			? [{ section: "users" as const, label: "Users", href: SERVER_USERS_PATH }]

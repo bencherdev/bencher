@@ -7,7 +7,7 @@ import Skeleton from "@bencherdev/ui/Skeleton";
 import Table from "@bencherdev/ui/Table";
 import TextInput from "@bencherdev/ui/TextInput";
 import Truncate from "@bencherdev/ui/Truncate";
-import { useLocation, useNavigate } from "@solidjs/router";
+import { useLocation, useNavigate, useParams } from "@solidjs/router";
 import { useQueryClient } from "@tanstack/solid-query";
 import { For, Show, createMemo, createSignal, useContext } from "solid-js";
 import type { JsonConsoleUser, JsonOrganization } from "../../types/bencher";
@@ -32,7 +32,10 @@ const newProjectHref = (slug: string) =>
 const counted = (count: number, one: string, many: string) =>
 	`${count} ${count === 1 ? one : many}`;
 
-/** The organizations the reader belongs to, each leading to its settings. */
+/**
+ * The organizations a user belongs to, each leading to its settings: the
+ * reader's own, or to a server admin, any user's.
+ */
 const Organizations = (props: {
 	/** Where the browser goes once the new organization is made. */
 	leave?: (href: string) => void;
@@ -40,8 +43,13 @@ const Organizations = (props: {
 	const { api, reader } = useAccount();
 	const navigate = useNavigate();
 	const here = useLocation();
+	const params = useParams();
+	const user = () => params.user ?? "";
 	const adding = () => here.pathname.endsWith("/organizations/add");
-	const bootstrap = useQueryResult(() => consoleUserQuery(api, reader().uuid));
+	// The reader's own list is the bootstrap the switcher and the organization
+	// pages read and New organization writes, which they key by UUID.
+	const key = () => (user() === reader().slug ? reader().uuid : user());
+	const bootstrap = useQueryResult(() => consoleUserQuery(api, key()));
 	const rows = createMemo(() => {
 		const data = bootstrap().data;
 		return data && organizationRows(data);
@@ -50,11 +58,11 @@ const Organizations = (props: {
 	const close = () => {
 		setOpened(false);
 		if (adding()) {
-			navigate("/organizations", { replace: true });
+			navigate(`/users/${user()}/organizations`, { replace: true });
 		}
 	};
 	return (
-		<Frame user={reader().slug} section="organizations">
+		<Frame user={user()} section="organizations">
 			<div class="sethead">
 				<div class="ph-title">
 					<div class="crumb-line">
@@ -103,13 +111,13 @@ const Organizations = (props: {
 
 export default Organizations;
 
-/** The reader's organizations, drawing only the rows on screen. */
+/** A user's organizations, drawing only the rows on screen. */
 const OrganizationTable = (props: { organizations: OrganizationRow[] }) => {
 	const rows = useVirtualRows({ rows: () => props.organizations });
 	return (
 		<Table
 			fold={404}
-			aria-label="Your organizations"
+			aria-label="Organizations"
 			aria-rowcount={props.organizations.length + 1}
 			onLines={rows.onLines}
 		>

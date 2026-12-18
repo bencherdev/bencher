@@ -12,7 +12,6 @@ import { useVirtualRows } from "../list/virtual";
 import {
 	type ProjectRow,
 	endpointRows,
-	organizationProjectsQuery,
 	projectSource,
 } from "../organization/projects";
 import { ORGANIZATIONS_PATH, projectPath } from "../paths";
@@ -24,6 +23,7 @@ import {
 	Frame,
 	OrganizationNotFound,
 	organizationIn,
+	organizationProjectsQuery,
 	organizationQuery,
 	refused,
 } from "./OrgGeneral";
