@@ -17,16 +17,16 @@ Para armazenar apenas algumas dessas Medidas, liste-as com a opção `--measure`
 O servidor da API descarta todas as outras Medidas antes de armazenar o Relatório.
 Apenas as primeiras 64 Medidas listadas são mantidas, e o Relatório avisa sobre o restante.
 
-Cada adaptador abaixo indica a Métrica para a qual definir um Limiar primeiro.
-É a Métrica que a saída da execução e o comentário do pull request mostram para uma Medida que nenhum Limiar verifica ainda.
+A página de cada harness indica a Métrica para a qual definir um Limiar primeiro.
 Indique-a com a opção `--threshold-metric` quando [criar um Limiar][thresholds].
+Para uma Medida que nenhum Limiar verifica ainda, a saída da execução e o comentário do pull request mostram seu `value`
+ou, na falta dele, seu `median`, seu `mean`, seu `window_mean` ou a primeira das outras Métricas em ordem alfabética.
 As opções `--average` e `--fold` são apenas para a versão 0 do BMF.
 Na versão 1 do BMF, ambas são ignoradas com um aviso no Relatório.
 
-Os adaptadores Rust Divan, JavaScript tinybench, JavaScript Deno, JavaScript mitata e Ruby benchmark-ips leem resultados apenas na versão 1 do BMF.
+Os adaptadores C++ nanobench, Haskell criterion, JavaScript Deno, JavaScript mitata, JavaScript Reassure, JavaScript tinybench, Kotlin kotlinx-benchmark, PHP PHPBench, Python pyperf, Ruby benchmark-ips, Rust Divan, Shell time, Swift package-benchmark, HTTP, gRPC, Network, Storage e Web leem resultados apenas na versão 1 do BMF.
 O nome de um Benchmark na versão 1 do BMF pode ser diferente do seu nome na versão 0 do BMF,
 então um Projeto que passa da versão 0 do BMF para a versão 1 do BMF pode recomeçar alguns dos seus Benchmarks do zero.
-Quando um adaptador também lê resultados na versão 0 do BMF, sua seção termina explicando como ele faz isso.
 
 [bmf]: /pt/docs/reference/bencher-metric-format/
 [benchmarking overview]: /pt/docs/concepts/benchmarking/

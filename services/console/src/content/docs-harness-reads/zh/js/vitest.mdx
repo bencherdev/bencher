@@ -1,0 +1,16 @@
+每个基准测试以其文件、`describe` 块、测试和任务命名，例如 `sub/sort.bench.ts > sorting > arrays > normal`。
+具名分组位于任务之前。
+没有参数。
+
+- 在 Vitest 5 的报告中，文件路径相对于所有文件的共同目录。
+  因此只运行部分文件可能会重命名基准测试。
+- 当 2 个 Vitest 项目运行同一个文件时，只保留第一份。
+  请使用 `--project` 只运行一个项目。
+- 在 Vitest 1 至 4 的报告中，`throughput` 没有 `median`。
+  Vitest 1 的 `latency` 也没有。
+
+在没有 `median` 的情况下，请为 `mean` 设置阈值。
+
+BMF 版本 0 只读取 Vitest 2 至 4。
+`latency` 是平均值及其标准差；使用 `--average median` 时，则只有中位数。
+`throughput` 以其误差范围作为边界。

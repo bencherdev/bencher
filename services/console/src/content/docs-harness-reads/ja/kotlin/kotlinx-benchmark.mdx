@@ -1,0 +1,11 @@
+各ベンチマークは、`test.ParamBenchmark.mathBenchmark` のような完全な名前で命名されます。
+
+- 各 `@Param` は文字列としてパラメータになります。
+- モードは `@mode` になり、`thrpt` は `throughput` に、`avgt` は `latency` に書き込みます。
+- パーセンタイルは反復のものであり、個々の呼び出しのものではありません。
+- `mean_ci95_lower` と `mean_ci95_upper` には、1 回を超える反復が必要です。
+
+JVM ターゲットのレポートは JMH 自身の形式です。
+`--adapter java_jmh` で読み取ってください。
+
+このアダプターは BMF バージョン 1 の結果のみを読み取ります。

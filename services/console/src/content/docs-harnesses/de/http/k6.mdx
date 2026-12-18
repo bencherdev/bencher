@@ -1,0 +1,80 @@
+---
+description: "k6-Lasttestergebnisse mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "k6 run --summary-export summary.json script.js"
+file: "summary.json"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: grafana/setup-k6-action@v1
+modified: "2026-12-22T14:00:00Z"
+---
+
+[k6](https://grafana.com/docs/k6/latest/) ist ein Lasttest-Tool von Grafana Labs, das in JavaScript geschriebene Testskripte ausführt.
+Installieren Sie es mit Homebrew, oder lesen Sie für andere Plattformen die k6 Dokumentation:
+
+```sh
+brew install k6
+```
+
+Schreiben Sie einen minimalen Test gegen einen Server auf `http://localhost:8080/`:
+
+```js title="script.js"
+import http from "k6/http";
+import { check } from "k6";
+
+export const options = {
+    vus: 10,
+    duration: "5s",
+};
+
+export default function () {
+    const res = http.get("http://localhost:8080/");
+    check(res, { "status is 200": (r) => r.status === 200 });
+}
+```
+
+Führen Sie ihn aus und exportieren Sie die Zusammenfassung am Testende als JSON nach `summary.json`:
+
+```sh
+k6 run --summary-export summary.json script.js
+```
+
+Sie sollten in `summary.json` etwa Folgendes sehen, hier gekürzt:
+
+```json
+{
+    "root_group": {
+        "checks": {
+            "status is 200": {
+                "passes": 242459,
+                "fails": 0,
+                "name": "status is 200",
+                "path": "::status is 200"
+            }
+        }
+    },
+    "metrics": {
+        "http_reqs": {
+            "count": 242459,
+            "rate": 48490.56790316015
+        },
+        "http_req_duration": {
+            "avg": 0.1569007204599524,
+            "min": 0.017878,
+            "med": 0.085963,
+            "max": 7.269975,
+            "p(90)": 0.3257330000000001,
+            "p(95)": 0.4789588999999998
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 242459,
+            "value": 0
+        },
+        "iterations": {
+            "count": 242459,
+            "rate": 48490.56790316015
+        }
+    }
+}
+```

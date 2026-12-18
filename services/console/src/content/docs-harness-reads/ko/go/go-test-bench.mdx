@@ -1,0 +1,14 @@
+각 벤치마크의 이름은 `example.com/bench/fib.BenchmarkFib`처럼 패키지와 함수로 이루어집니다.
+
+- `-N` 접미사는 `@gomaxprocs` 매개변수이며, Go가 접미사를 출력하지 않으면 `1`입니다.
+  `GOMAXPROCS=1`에서는 이름 자체가 `-N`으로 끝나면 그 부분이 이 접미사로 읽힙니다.
+- 하위 벤치마크 이름의 각 `key=value` 부분은 매개변수입니다.
+  따라서 `BenchmarkFib/n=10-16`에서는 `n`이 `10`으로, `@gomaxprocs`가 `16`으로 설정됩니다.
+- 각 `b.ReportMetric` 단위는 그 단위의 이름을 딴 측정입니다.
+  단위가 `/op`로 끝나면 `mean`이고, 그렇지 않으면 `value`입니다.
+
+어댑터는 `-json` 이벤트를 먼저 읽고, 그다음 텍스트를 읽습니다.
+`-count`를 사용하면 각 변형의 실행이 `mean`, `median`, `min`, `max`, `std_dev`로 합쳐집니다.
+이때는 `mean` 대신 `median`에 임계값을 설정하세요.
+
+BMF 버전 0에서는 텍스트의 `ns/op`만 읽으며, Go가 출력한 이름을 그대로 사용합니다.

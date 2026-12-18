@@ -1,0 +1,9 @@
+Cada Benchmark é nomeado como o Benchmark.js o imprime, como `fib(10)`.
+Não há Parâmetros, e qualquer linha sem uma taxa em `ops/sec` é ignorada.
+
+- `mean` é a taxa que o Benchmark.js imprime.
+- `mean_ci95_lower` e `mean_ci95_upper` vêm da margem de erro `±` ao lado dessa taxa.
+- Um benchmark de uma única execução tem apenas sua `mean`.
+- Uma linha que repete um nome anterior é ignorada, com um aviso no Relatório.
+
+A versão 0 do BMF lê a mesma taxa, com a margem de erro abaixo e acima dela como o `lower_value` e o `upper_value`.

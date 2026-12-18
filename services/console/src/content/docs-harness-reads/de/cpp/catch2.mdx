@@ -1,0 +1,13 @@
+Jeder Benchmark wird nach seinem Testfall, seinen Abschnitten und seinem eigenen Namen benannt, zum Beispiel `Fibonacci / Fibonacci 10`.
+Es gibt keine Parameter.
+
+- Das XML gibt das Konfidenzniveau seiner Intervalle an, wie in `mean_ci95_lower`.
+- Die Konsolenausgabe wird ebenfalls gelesen, nach bestem Bemühen, und gibt kein Niveau an, wie in `mean_ci_lower`.
+  Ein Benchmark wird übersprungen, wenn Ihr Programm innerhalb der Tabelle von Catch2 etwas ausgibt, geben Sie also auf `stderr` aus.
+  Auf einer Konsole, die schmaler als 59 Spalten ist, wird jeder Benchmark übersprungen.
+- Mit `--benchmark-no-analysis` gibt es nur einen `mean`.
+
+Wenn ein Benchmark fehlschlägt, beendet sich Catch2 mit einem Fehler, und dann schlägt auch `bencher run` fehl.
+Mit `--allow-failure` läuft `bencher run` weiter, sendet aber keine Ergebnisse dieser Iteration.
+
+BMF Version 0 liest nur die Konsolenausgabe: den Mittelwert, mit einer Standardabweichung auf jeder Seite.

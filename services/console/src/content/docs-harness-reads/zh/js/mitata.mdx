@@ -1,0 +1,13 @@
+每个基准测试以其分组和名称命名，例如 `parsing > json parse`。
+名称保持您所写的样子，其 `args` 就是参数。
+因此 `bench("fill $size", ...).args("size", [64, 128])` 是具有 2 个变体的基准测试 `fill $size`。
+
+- 不是字符串、数字或布尔值的实参会存储为紧凑的 JSON。
+- 抛出错误的运行会被跳过，并在报告中给出警告。
+- `heap` 是 mitata 对每次迭代堆增长量的估计，`gc-time` 是一次垃圾回收的时间。
+- 硬件计数器需要 `@mitata/counters`，并且按每次迭代计。
+  `stall-cycles`、`loads-and-stores`、`l1-load-misses` 和 `l1-store-misses` 仅存在于 macOS 上。
+
+只有 `latency` 有 `median`：对于其他所有度量，请为 `mean` 设置阈值。
+
+此适配器仅读取 BMF 版本 1 的结果。

@@ -1,0 +1,13 @@
+Toda la prueba es un solo Benchmark.
+`--benchmark-prefix` le da nombre; si no, es `artillery`.
+Con el plugin `metrics-by-endpoint`, cada endpoint también es un Benchmark, como `/fast`.
+
+- Solo se lee el `aggregate` del informe, no sus periodos `intermediate`.
+- La `latency` de una clase de códigos de estado está en una Variante `@responses`, como `@responses: 2xx`.
+- `throughput` es una `window_mean`: Artillery promedia la tasa de solicitudes a lo largo de sus periodos de informe.
+- Los errores de un endpoint necesitan Artillery 2.0.8 o posterior.
+- Cada contador personalizado es una Medida nombrada por el contador.
+
+Ponga también un Umbral a `failed-requests`: `latency` no indica cuántas solicitudes fallaron.
+
+Este adaptador solo lee resultados en la versión 1 de BMF.

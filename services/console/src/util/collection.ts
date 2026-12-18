@@ -9,15 +9,13 @@ enum Collection {
 	docs_concepts = "docs_concepts",
 	docs_reference = "docs_reference",
 	docs_agents = "docs_agents",
+	docs_harnesses = "docs_harnesses",
 	// API
 	docs_api = "docs_api",
 	// Learn
 	benchmarking_cpp = "benchmarking_cpp",
 	benchmarking_python = "benchmarking_python",
 	benchmarking_rust = "benchmarking_rust",
-	track_in_ci_cpp = "track_in_ci_cpp",
-	track_in_ci_python = "track_in_ci_python",
-	track_in_ci_rust = "track_in_ci_rust",
 	case_study = "case_study",
 	engineering = "engineering",
 	learn_talks = "learn_talks",
@@ -41,6 +39,8 @@ export const collectionPath = (collection: Collection) => {
 			return "reference";
 		case Collection.docs_agents:
 			return "agents";
+		case Collection.docs_harnesses:
+			return "harnesses";
 		case Collection.docs_api:
 			return "api";
 		case Collection.benchmarking_cpp:
@@ -49,12 +49,6 @@ export const collectionPath = (collection: Collection) => {
 			return "benchmarking/python";
 		case Collection.benchmarking_rust:
 			return "benchmarking/rust";
-		case Collection.track_in_ci_cpp:
-			return "track-in-ci/cpp";
-		case Collection.track_in_ci_python:
-			return "track-in-ci/python";
-		case Collection.track_in_ci_rust:
-			return "track-in-ci/rust";
 		case Collection.case_study:
 			return "case-study";
 		case Collection.engineering:

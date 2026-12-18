@@ -51,7 +51,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 [start point reset]: /ko/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
 [bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/concepts/adapters/#-json
+[adapter json]: /ko/docs/harnesses/custom/bmf-json/
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
 [head]: /ko/docs/concepts/benchmarking/#head
 
@@ -79,7 +79,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 6. `feature-branch` 브랜치, `ci-runner` 테스트베드, `latency` 측정 및 `value` 메트릭을 위한 임계값을 설정하세요:
    1. 내장된 `latency` 측정을 <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>으로 `--threshold-measure` 옵션에 설정합니다. 자세한 내용은 [`--threshold-measure` 문서][threshold measure option]를 참조하세요.
    (예: `--threshold-measure latency`)
-   2. `--threshold-metric` 옵션을 <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>에 의해 생성되는 `value` 메트릭으로 설정합니다. 자체 벤치마크 하네스를 사용하는 경우, [해당 어댑터][adapters]가 먼저 임계값을 설정하도록 권장하는 메트릭을 사용하세요. 자세한 내용은 [`--threshold-metric` 문서][threshold metric option]를 참조하세요.
+   2. `--threshold-metric` 옵션을 <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>에 의해 생성되는 `value` 메트릭으로 설정합니다. 자체 벤치마크 하네스를 사용하는 경우, [해당 하네스의 페이지][harnesses]가 먼저 임계값을 설정하도록 권장하는 메트릭을 사용하세요. 자세한 내용은 [`--threshold-metric` 문서][threshold metric option]를 참조하세요.
    (예: `--threshold-metric value`)
    3. 기본 비율(`percentage`)로 `--threshold-test` 옵션을 설정합니다. 이에 대한 전체 개요는 [`--threshold-test` 문서][threshold test option]를 참조하세요.
    (예: `--threshold-test percentage`)
@@ -100,7 +100,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 [start point reset]: /ko/docs/concepts/branches/#--start-point-reset
 [threshold measure option]: /ko/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
-[adapters]: /ko/docs/concepts/adapters/
+[harnesses]: /ko/docs/harnesses/
 [threshold test option]: /ko/docs/concepts/thresholds/#--threshold-test-test
 [threshold upper boundary]: /ko/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ko/docs/concepts/thresholds/#--thresholds-reset

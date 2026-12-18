@@ -1,0 +1,10 @@
+각 벤치마크의 이름은 `benchmark_1` 같은 타이머의 레이블입니다.
+매개변수는 없습니다.
+
+- Node.js, Deno, Bun, Firefox의 타이머를 읽습니다.
+  Bun은 타이머를 `stderr`로 출력하므로, 명령에 `2>&1`을 추가하세요.
+- `console.timeLog`처럼 레이블이 두 번 이상 출력되면 마지막 줄만 유지됩니다.
+  그 앞의 각 줄은 건너뛰며, 보고서에 warning이 남습니다.
+- `retry in: 5s` 같은 줄은 모두 타이머로 읽히며, Bun의 `console.timeLog`가 출력하는 추가 데이터도 타이머로 읽힐 수 있습니다.
+
+BMF 버전 0에서는 `label: 5ms - timer ended` 같은 Firefox의 줄만 읽으며, 경계는 없습니다.

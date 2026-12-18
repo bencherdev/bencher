@@ -1,0 +1,13 @@
+각 벤치마크의 이름은 `parsing > json parse`처럼 그룹과 이름으로 이루어집니다.
+이름은 작성한 그대로 유지되며, 그 `args`는 매개변수입니다.
+따라서 `bench("fill $size", ...).args("size", [64, 128])`는 2개의 변형을 가진 벤치마크 `fill $size`입니다.
+
+- 문자열, 숫자, 불리언이 아닌 인수는 압축된 JSON으로 저장됩니다.
+- 오류를 던진 실행은 건너뛰며, 보고서에 warning이 남습니다.
+- `heap`은 mitata가 추정한 반복당 힙 증가량이고, `gc-time`은 가비지 컬렉션 한 번의 시간입니다.
+- 하드웨어 카운터는 `@mitata/counters`가 필요하며, 반복당 값입니다.
+  `stall-cycles`, `loads-and-stores`, `l1-load-misses`, `l1-store-misses`는 macOS에만 있습니다.
+
+`median`은 `latency`에만 있으므로, 그 밖의 모든 측정에는 `mean`에 임계값을 설정하세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

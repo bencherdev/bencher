@@ -1,0 +1,12 @@
+Cada Benchmark é nomeado pelo seu `--title` ou, na falta dele, pela sua URL, como `http://localhost:8080/fast`.
+
+- As configurações são Parâmetros: `@connections`, `@pipelining`, `@workers` e `@sampleInt`.
+  Por isso, uma mudança em qualquer uma delas inicia uma nova Variante.
+- As taxas são por janela de amostragem, então suas Métricas começam com `window_`, como `window_mean`.
+- `bytes-throughput` fica na Variante `@direction: received`.
+- Com um aquecimento (`-W`), apenas a execução principal é lida.
+
+Para definir um Limiar para a taxa de requisições, use `window_mean` em `throughput`.
+Defina um Limiar também para `failed-requests`: `latency` não mostra quantas requisições falharam.
+
+Este adaptador lê resultados apenas na versão 1 do BMF.

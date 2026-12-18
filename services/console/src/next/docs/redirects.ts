@@ -25,11 +25,12 @@ const pageOf = (pathname: string): [string, Form] => {
 	return [pathname.endsWith("/") ? pathname : `${pathname}/`, "html"];
 };
 
-/** The same page in a form. */
-const inForm = (page: string, form: Form) => {
+/** The same page in a form: a Markdown twin has no anchors, so it drops a heading's. */
+const inForm = (to: string, form: Form) => {
+	const page = to.replace(/#.*$/, "");
 	switch (form) {
 		case "html":
-			return page;
+			return to;
 		case "md":
 			return `${page.replace(/\/$/, "")}.md`;
 		case "index":

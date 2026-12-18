@@ -1,0 +1,16 @@
+Jeder Benchmark wird nach seiner Datei, seinen `describe` Blöcken, seinem Test und seiner Aufgabe benannt, zum Beispiel `sub/sort.bench.ts > sorting > arrays > normal`.
+Eine benannte Gruppe steht vor der Aufgabe.
+Es gibt keine Parameter.
+
+- In einem Bericht von Vitest 5 ist die Datei relativ zum gemeinsamen Verzeichnis aller Dateien.
+  Ein Lauf mit nur einigen Dateien kann die Benchmarks also umbenennen.
+- Wenn 2 Vitest-Projekte dieselbe Datei ausführen, wird nur die erste Kopie behalten.
+  Führen Sie mit `--project` ein einzelnes Projekt aus.
+- In einem Bericht von Vitest 1 bis 4 hat `throughput` keinen `median`.
+  Bei Vitest 1 hat auch `latency` keinen.
+
+Wo es keinen `median` gibt, legen Sie für `mean` einen Schwellenwert fest.
+
+BMF Version 0 liest nur Vitest 2 bis 4.
+`latency` ist der Mittelwert mit seiner Standardabweichung oder, mit `--average median`, nur der Median.
+`throughput` hat seine Fehlermarge als Grenzen.

@@ -1,0 +1,93 @@
+---
+description: "kotlinx-benchmark Ergebnisse für Kotlin Native, JS und Wasm mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "rm -rf build/reports/benchmarks && ./gradlew linuxX64Benchmark && cp build/reports/benchmarks/main/*/linuxX64.json results.json"
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[kotlinx-benchmark](https://github.com/Kotlin/kotlinx-benchmark) ist das Benchmarking-Toolkit für Kotlin Multiplatform.
+Wenden Sie sein Gradle-Plugin an, fügen Sie seine Runtime hinzu und registrieren Sie ein Native Target:
+
+```kotlin title="build.gradle.kts"
+plugins {
+    kotlin("multiplatform") version "2.2.0"
+    id("org.jetbrains.kotlinx.benchmark") version "0.5.0"
+}
+
+repositories {
+    mavenCentral()
+}
+
+kotlin {
+    linuxX64()
+    sourceSets {
+        commonMain {
+            dependencies {
+                implementation("org.jetbrains.kotlinx:kotlinx-benchmark-runtime:0.5.0")
+            }
+        }
+    }
+}
+
+benchmark {
+    configurations {
+        named("main") {
+            outputTimeUnit = "ns"
+            mode = "avgt"
+        }
+    }
+    targets {
+        register("linuxX64")
+    }
+}
+```
+
+Schreiben Sie einen minimalen Benchmark:
+
+```kotlin title="src/commonMain/kotlin/FibBenchmark.kt"
+package benchmarks
+
+import kotlinx.benchmark.*
+
+@State(Scope.Benchmark)
+class FibBenchmark {
+    private fun fib(n: Int): Int = if (n < 2) n else fib(n - 1) + fib(n - 2)
+
+    @Benchmark
+    fun fib20(): Int = fib(20)
+}
+```
+
+Führen Sie ihn aus und kopieren Sie den JSON-Bericht nach `results.json`.
+kotlinx-benchmark schreibt jeden Bericht in ein Verzeichnis, das nach dem Zeitpunkt des Laufs benannt ist,
+daher entfernt der Befehl zuerst die Berichte früherer Läufe:
+
+```sh
+rm -rf build/reports/benchmarks && ./gradlew linuxX64Benchmark && cp build/reports/benchmarks/main/*/linuxX64.json results.json
+```
+
+Sie sollten in `results.json` etwa Folgendes sehen, hier gekürzt:
+
+```json
+[
+  {
+    "benchmark" : "benchmarks.FibBenchmark.fib20",
+    "mode" : "avgt",
+    "params" : {},
+    "primaryMetric" : {
+       "score": 39950.32,
+       "scoreError": 180.11,
+       "scoreConfidence" : [ 39770.21, 40130.43 ],
+       "scorePercentiles" : {
+          "0.00" : 39731.05,
+          "50.00" : 39950.32,
+          "100.00" : 40176.88
+       },
+       "scoreUnit" : "ns/op"
+    }
+  }
+]
+```
+
+Führen Sie ein Native, JS oder Wasm Target aus.
+Ein JVM Target schreibt den eigenen Bericht von JMH, verfolgen Sie es daher als JMH-Harness.

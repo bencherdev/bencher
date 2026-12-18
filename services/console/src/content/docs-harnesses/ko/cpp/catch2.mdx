@@ -1,0 +1,57 @@
+---
+description: "Bencher로 CI에서 Catch2 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "./benchmarks -r xml"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y catch2
+  - run: g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp -lCatch2Main -lCatch2
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Catch2](https://github.com/catchorg/Catch2)는 벤치마크 기능이 내장된 C++ 테스트 프레임워크입니다.
+Catch2 3을 설치하세요:
+
+```sh
+sudo apt-get install -y catch2
+```
+
+최소한의 벤치마크를 작성하세요:
+
+```cpp title="benchmarks.cpp"
+#include <catch2/benchmark/catch_benchmark.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+static int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+
+TEST_CASE("Fibonacci") {
+    BENCHMARK("Fibonacci 10") { return fib(10); };
+    BENCHMARK("Fibonacci 20") { return fib(20); };
+}
+```
+
+빌드하세요:
+
+```sh
+g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp -lCatch2Main -lCatch2
+```
+
+XML 리포터로 실행하세요:
+
+```sh
+./benchmarks -r xml
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```xml
+<Catch2TestRun name="benchmarks" rng-seed="2119020161" xml-format-version="3" catch2-version="3.4.0">
+  <TestCase name="Fibonacci" filename="benchmarks.cpp" line="6">
+    <BenchmarkResults name="Fibonacci 10" samples="100" resamples="100000" iterations="750" clockResolution="19.3303" estimatedDuration="375000">
+      <!-- All values in nano seconds -->
+      <mean value="24.4795" lowerBound="24.109" upperBound="26.1772" ci="0.95"/>
+      <standardDeviation value="1.51736" lowerBound="0.211782" upperBound="3.01349" ci="0.95"/>
+      <outliers variance="0.237291" lowMild="0" lowSevere="0" highMild="0" highSevere="1"/>
+    </BenchmarkResults>
+    <OverallResult success="true" skips="0"/>
+  </TestCase>
+</Catch2TestRun>
+```

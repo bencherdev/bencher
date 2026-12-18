@@ -1,0 +1,13 @@
+Каждая метка является Бенчмарком, например `fast`, как и каждый Transaction Controller.
+Строка `Total` относится ко всему тесту: его имя задает `--benchmark-prefix`, а иначе он называется `jmeter`.
+
+- JMeter не записывает, какие перцентили он вычислил, поэтому адаптер читает их как `p90`, `p95` и `p99`.
+  Не меняйте `aggregate_rpt_pct1`, `aggregate_rpt_pct2` и `aggregate_rpt_pct3`.
+- Для `median` нужен JMeter 5.3 или новее.
+- `bytes-throughput` относится к Вариантам `@direction: received` и `@direction: sent`.
+- У Transaction Controller без замеров нет `latency`.
+
+Файл `.jtl` содержит каждый замер и не читается.
+Задайте Порог и для `failure-ratio`: `latency` не показывает, сколько запросов завершилось неудачей.
+
+Этот адаптер читает результаты только в BMF версии 1.

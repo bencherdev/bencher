@@ -1,0 +1,14 @@
+hey 不打印名称，因此整个运行是一个基准测试。
+由 `--benchmark-prefix` 为其命名，否则为 `hey`。
+当您测试多个 URL 时，请设置前缀，否则它们的结果会共用一个基准测试。
+
+- 只读取第一个摘要，因此请为每条 hey 命令使用一次 `bencher run`。
+- `size-per-request` 位于变体 `@direction: received` 上。
+- 每个状态码都是一个度量，例如 `responses-200`，每个类别也是如此，例如 `responses-2xx`。
+- 从 hey 0.1.5 开始，`dns-dialup-time` 才有其 `min` 和 `max`。
+
+hey 不打印任何适配器可以读取的设置。
+请在各次运行之间保持 `-n`、`-c` 和 `-q` 不变。
+也请为 `failed-requests` 设置阈值：`latency` 不会显示有多少请求失败。
+
+此适配器仅读取 BMF 版本 1 的结果。

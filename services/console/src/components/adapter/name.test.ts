@@ -9,38 +9,41 @@ const GROUP_RS = new URL(
 	import.meta.url,
 );
 
-/** Each adapter's heading id as the pull request comment links it. */
-const commentFragments = () => {
+/** Each adapter's docs page as the pull request comment links it. */
+const commentPages = () => {
 	const source = readFileSync(GROUP_RS, "utf8");
 	const body = source.slice(source.indexOf("fn adapter_docs("));
-	const fragments = new Map<string, string>();
-	for (const [, adapters, fragment] of body.matchAll(
-		/((?:\|?\s*Adapter::\w+\s*)+)=>\s*\{?\s*\("[^"]+",\s*"([^"]+)"\)/g,
+	const pages = new Map<string, string>();
+	for (const [, adapters, harness] of body.matchAll(
+		/((?:\|?\s*Adapter::\w+\s*)+)=>\s*\{?\s*\("[^"]+",\s*(?:None|Some\("([^"]+)"\))\)/g,
 	)) {
 		for (const [, name] of (adapters ?? "").matchAll(/Adapter::(\w+)/g)) {
-			fragments.set(name ?? "", fragment ?? "");
+			pages.set(
+				name ?? "",
+				harness ? `harnesses/${harness}/` : "concepts/adapters/",
+			);
 		}
 	}
-	return fragments;
+	return pages;
 };
 
 describe("adapterDocsUrl", () => {
-	// Kills a heading id that drifts from the comment's link, or an adapter
-	// whose link goes to the top of the page or to another harness.
-	test("links the heading the comment links, for every adapter", () => {
-		const fragments = commentFragments();
-		expect([...fragments.keys()].sort()).toEqual(Object.keys(Adapter).sort());
-		for (const [name, fragment] of fragments) {
+	// Kills a page that drifts from the comment's link, or an adapter whose
+	// link goes to another harness.
+	test("links the page the comment links, for every adapter", () => {
+		const pages = commentPages();
+		expect([...pages.keys()].sort()).toEqual(Object.keys(Adapter).sort());
+		for (const [name, page] of pages) {
 			expect(
 				adapterDocsUrl(Language.en, Adapter[name as keyof typeof Adapter]),
-			).toBe(`/docs/concepts/adapters/#${fragment}`);
+			).toBe(`/docs/${page}`);
 		}
 	});
 
 	// Kills a link that sends a reader of a translated page to the English one.
 	test("keeps the reader's language", () => {
 		expect(adapterDocsUrl(Language.de, Adapter.RustDivan)).toBe(
-			"/de/docs/concepts/adapters/#-rust-divan",
+			"/de/docs/harnesses/rust/divan/",
 		);
 	});
 });

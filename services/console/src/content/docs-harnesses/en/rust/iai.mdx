@@ -1,0 +1,68 @@
+---
+description: "Track Iai benchmarks in CI with Bencher, and catch performance regressions before they merge"
+command: "VALGRIND_OPTS=--cache-sim=yes cargo bench"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y valgrind
+learn: "/learn/benchmarking/rust/iai/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Iai](https://github.com/bheisler/iai) is a one-shot benchmarking library for Rust that counts instructions with Valgrind.
+Install Valgrind, then add Iai as a development dependency:
+
+```sh
+sudo apt-get install valgrind
+cargo add --dev iai
+```
+
+Then turn off the default harness for your benchmark target:
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+```
+
+Write a minimal benchmark:
+
+```rust title="benches/fib.rs"
+fn fib(n: u64) -> u64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn bench_fibonacci_short() -> u64 {
+    fib(iai::black_box(10))
+}
+
+fn bench_fibonacci_long() -> u64 {
+    fib(iai::black_box(30))
+}
+
+iai::main!(bench_fibonacci_short, bench_fibonacci_long);
+```
+
+Iai 0.1.1 panics with Valgrind 3.21 and later unless cache simulation is on, so run it with `VALGRIND_OPTS=--cache-sim=yes`:
+
+```sh
+VALGRIND_OPTS=--cache-sim=yes cargo bench
+```
+
+You should see something like:
+
+```text
+bench_fibonacci_short
+  Instructions:                1735
+  L1 Accesses:                 2364
+  L2 Accesses:                    1
+  RAM Accesses:                   1
+  Estimated Cycles:            2404
+
+bench_fibonacci_long
+  Instructions:            26214735
+  L1 Accesses:             35638623
+  L2 Accesses:                    2
+  RAM Accesses:                   1
+  Estimated Cycles:        35638668
+```
+
+Delete `target/iai` before the first run with cache simulation on.

@@ -1,0 +1,63 @@
+---
+description: "Bencher で CI 上の benchmark-ips ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "ruby benchmarks.rb"
+setup: |
+  - uses: ruby/setup-ruby@v1
+    with:
+      ruby-version: "3.4"
+  - run: gem install benchmark-ips
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[benchmark-ips](https://github.com/evanphx/benchmark-ips) は、Ruby のブロックが 1 秒あたり何回反復実行されるかを計測します。
+インストールします:
+
+```sh
+gem install benchmark-ips
+```
+
+`x.json!` で結果を JSON として保存する、最小限のベンチマークを書きます:
+
+```ruby title="benchmarks.rb"
+require "benchmark/ips"
+
+Benchmark.ips do |x|
+  x.report("addition") { 1 + 2 }
+  x.report("multiplication") { 2 * 3 }
+  x.json! "results.json"
+end
+```
+
+実行します:
+
+```sh
+ruby benchmarks.rb
+```
+
+`results.json` には次のような内容が書き込まれます:
+
+```json
+[
+  {
+    "name": "addition",
+    "central_tendency": 57319032.36103609,
+    "ips": 57319032.36103609,
+    "error": 2120663,
+    "stddev": 2120663,
+    "microseconds": 1011285.739000082,
+    "iterations": 57965920,
+    "cycles": 5796592
+  },
+  {
+    "name": "multiplication",
+    "central_tendency": 55120760.41467601,
+    "ips": 55120760.41467601,
+    "error": 1984562,
+    "stddev": 1984562,
+    "microseconds": 1026521.7009990215,
+    "iterations": 56580135,
+    "cycles": 5658013
+  }
+]
+```

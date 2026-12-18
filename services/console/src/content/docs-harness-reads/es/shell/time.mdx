@@ -1,0 +1,15 @@
+El informe `-v` de `time` de GNU o de BusyBox nombra el Benchmark por su comando, como `python3 mem.py`.
+
+- Varios informes en una misma salida son varios Benchmarks.
+  Un comando que falló se omite, y también una repetición.
+- `cpu-utilization` está en la Variante `@cpu: total`.
+- `block-io` está en las Variantes `@direction: read` y `@direction: write`.
+- `context-switches` es la suma de los cambios de contexto voluntarios y los involuntarios.
+
+El adaptador también lee las líneas `real`, `user` y `sys` del `time` propio de un shell, y de `time -p`.
+No contienen ningún comando, así que `--benchmark-prefix` da nombre al Benchmark; si no, es `time`.
+Solo se lee el primer conjunto.
+
+Ponga un Umbral a `peak-memory` además de a `latency` para detectar una regresión de memoria.
+
+Este adaptador solo lee resultados en la versión 1 de BMF.

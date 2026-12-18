@@ -1,0 +1,51 @@
+---
+description: "Beliebige eigene Benchmarks mit Bencher in CI verfolgen, indem Sie Bencher Metric Format JSON ausgeben, und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "python3 benchmark.py"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Ein eigenes Harness ist jedes Programm, das seine Ergebnisse als [Bencher Metric Format (BMF) JSON](/de/docs/reference/bencher-metric-format/) ausgibt.
+Außer der Sprache, in der Sie es schreiben, müssen Sie nichts installieren.
+Dieses Beispiel verwendet Python 3:
+
+```sh
+python3 --version
+```
+
+Schreiben Sie ein Skript, das die Zeit Ihres Codes misst und einen BMF-Eintrag pro Variante ausgibt:
+
+```python title="benchmark.py"
+import json
+import time
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+results = {"fib": []}
+for n in (10, 20):
+    start = time.perf_counter_ns()
+    fib(n)
+    elapsed = time.perf_counter_ns() - start
+    results["fib"].append(
+        {"parameters": {"n": n}, "measures": {"latency": {"value": elapsed}}}
+    )
+
+print(json.dumps(results))
+```
+
+Führen Sie es aus:
+
+```sh
+python3 benchmark.py
+```
+
+Sie sollten etwa Folgendes sehen:
+
+```json
+{"fib": [{"parameters": {"n": 10}, "measures": {"latency": {"value": 9542}}}, {"parameters": {"n": 20}, "measures": {"latency": {"value": 1063417}}}]}
+```
+
+Geben Sie nichts anderes auf `stdout` aus, damit der Adapter nur das JSON liest.
+Benennen Sie jede Statistik mit ihrem kanonischen Namen, zum Beispiel `mean`, `median` oder `p99`, und geben Sie ihr einen einzelnen Zahlenwert `value`.

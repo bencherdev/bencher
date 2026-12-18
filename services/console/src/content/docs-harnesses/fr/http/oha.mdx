@@ -1,0 +1,60 @@
+---
+description: "Suivez les résultats des tests de charge oha en CI avec Bencher, et détectez les régressions de performance avant leur fusion"
+command: "oha -n 5000 --no-tui --output-format json http://localhost:8080/"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: |
+      sudo curl -sSLo /usr/local/bin/oha https://github.com/hatoo/oha/releases/download/v1.17.0/oha-linux-amd64
+      sudo chmod +x /usr/local/bin/oha
+modified: "2026-12-22T14:00:00Z"
+---
+
+[oha](https://github.com/hatoo/oha) est un générateur de charge HTTP écrit en Rust.
+Installez-le avec Cargo ou Homebrew, ou récupérez un binaire sur sa page de versions :
+
+```sh
+cargo install oha
+# or
+brew install oha
+```
+
+Démarrez le serveur que vous voulez tester sur `http://localhost:8080/`.
+Puis envoyez-lui 5 000 requêtes avec l'affichage en direct désactivé, et affichez le résumé en JSON :
+
+```sh
+oha -n 5000 --no-tui --output-format json http://localhost:8080/
+```
+
+Vous devriez voir quelque chose comme ceci, abrégé ici :
+
+```json
+{
+  "summary": {
+    "successRate": 1.0,
+    "total": 0.023327047,
+    "slowest": 0.000385449,
+    "fastest": 0.000012128,
+    "average": 0.00004377036360000001,
+    "requestsPerSec": 214343.46147628545,
+    "totalData": 15000,
+    "sizePerRequest": 3,
+    "sizePerSec": 643030.3844288563
+  },
+  "latencyPercentiles": {
+    "p10": 0.000023877,
+    "p25": 0.000029215,
+    "p50": 0.000036946,
+    "p75": 0.000048834,
+    "p90": 0.000064179,
+    "p95": 0.000077458,
+    "p99": 0.000221437,
+    "p99.9": 0.00032107,
+    "p99.99": 0.000385449
+  },
+  "statusCodeDistribution": {
+    "200": 5000
+  },
+  "errorDistribution": {}
+}
+```

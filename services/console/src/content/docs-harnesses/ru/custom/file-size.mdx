@@ -1,0 +1,40 @@
+---
+description: "Отслеживайте размеры бинарных файлов в CI с помощью Bencher и находите регрессии размера файлов до слияния"
+command: "cargo build --release"
+file: "target/release/example"
+modified: "2026-12-22T14:00:00Z"
+---
+
+`bencher run --file-size <path>` измеряет файл после того, как ваша команда сборки его запишет, поэтому оболочку бенчмаркинга устанавливать не нужно.
+Подойдет любая команда сборки. В этом примере собирается бинарный файл Rust:
+
+```sh
+cargo new example
+cd example
+```
+
+Запустите сборку:
+
+```sh
+cargo build --release
+```
+
+Вы должны увидеть примерно следующее:
+
+```text
+   Compiling example v0.1.0 (/home/runner/work/example/example)
+    Finished `release` profile [optimized] target(s) in 1.02s
+```
+
+Затем передайте путь к собранному файлу, здесь `target/release/example`, в `--file-size`.
+Bencher называет Бенчмарк по файлу и записывает его размер в байтах:
+
+```json
+{
+    "example": [
+        { "measures": { "file-size": { "value": 30171112.0 } } }
+    ]
+}
+```
+
+Укажите `--file-size` несколько раз, чтобы отслеживать больше одного файла.

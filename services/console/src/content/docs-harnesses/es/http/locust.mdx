@@ -1,0 +1,48 @@
+---
+description: "Haga seguimiento de los resultados de las pruebas de carga de Locust en CI con Bencher y detecte las regresiones de rendimiento antes de que se fusionen"
+command: "locust -f locustfile.py --headless -u 10 -r 10 -t 10s -H http://localhost:8080 --only-summary --csv results"
+file: "results_stats.csv"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: actions/setup-python@v7
+    with:
+      python-version: "3.13"
+  - run: pip install locust
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Locust](https://locust.io/) es una herramienta de pruebas de carga que ejecuta el comportamiento de usuarios escrito en Python simple.
+Instálelo con pip:
+
+```sh
+pip install locust
+```
+
+Escriba una prueba mínima.
+Cada usuario simulado solicita la página de inicio del host que usted pasa a Locust:
+
+```python title="locustfile.py"
+from locust import HttpUser, task
+
+
+class WebsiteUser(HttpUser):
+    @task
+    def home(self):
+        self.client.get("/")
+```
+
+Ejecútela sin interfaz gráfica contra un servidor en `http://localhost:8080` con 10 usuarios durante 10 segundos.
+Escriba las estadísticas de las solicitudes como CSV con el prefijo `results`, que Locust guarda en `results_stats.csv`:
+
+```sh
+locust -f locustfile.py --headless -u 10 -r 10 -t 10s -H http://localhost:8080 --only-summary --csv results
+```
+
+Debería ver algo así en `results_stats.csv`:
+
+```text title="results_stats.csv"
+Type,Name,Request Count,Failure Count,Median Response Time,Average Response Time,Min Response Time,Max Response Time,Average Content Size,Requests/s,Failures/s,50%,66%,75%,80%,90%,95%,98%,99%,99.9%,99.99%,100%
+GET,/,4332,0,1,0.7369000997227663,0.18410400002721872,168.5989780000341,3.0,472.24552398292445,0.0,1,1,1,1,1,2,2,2,5,170,170
+,Aggregated,4332,0,1,0.7369000997227663,0.18410400002721872,168.5989780000341,3.0,472.24552398292445,0.0,1,1,1,1,1,2,2,2,5,170,170
+```

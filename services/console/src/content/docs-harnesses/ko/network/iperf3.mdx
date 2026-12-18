@@ -1,0 +1,84 @@
+---
+description: "Bencher로 CI에서 iperf3 네트워크 처리량을 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "iperf3 -c localhost -t 3 -J"
+setup: |
+  - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iperf3
+  - name: Start the iperf3 server
+    run: iperf3 -s -D
+modified: "2026-12-22T14:00:00Z"
+---
+
+[iperf3](https://software.es.net/iperf/)은 iperf3 서버와 iperf3 클라이언트 사이 네트워크 링크의 처리량을 측정합니다.
+Homebrew로 설치하거나, Debian과 Ubuntu에서는 apt로 설치하세요:
+
+```sh
+brew install iperf3
+# or
+sudo apt-get install iperf3
+```
+
+백그라운드에서 서버를 시작하세요:
+
+```sh
+iperf3 -s -D
+```
+
+그 서버를 대상으로 클라이언트를 3초 동안 실행하고, 보고서를 JSON으로 출력하세요:
+
+```sh
+iperf3 -c localhost -t 3 -J
+```
+
+다음과 비슷한 출력을 볼 수 있습니다(여기서는 줄였습니다):
+
+```json
+{
+  "start": {
+    "version": "iperf 3.22",
+    "connecting_to": {
+      "host": "localhost",
+      "port": 5201
+    },
+    "test_start": {
+      "protocol": "TCP",
+      "num_streams": 1,
+      "blksize": 131072,
+      "omit": 0,
+      "duration": 3,
+      "reverse": 0
+    }
+  },
+  "end": {
+    "sum_sent": {
+      "start": 0,
+      "end": 3.001214,
+      "seconds": 3.001214,
+      "bytes": 22966435840,
+      "bits_per_second": 61219055595.50235,
+      "retransmits": 0,
+      "sender": true
+    },
+    "sum_received": {
+      "start": 0,
+      "end": 3.001273,
+      "seconds": 3.001273,
+      "bytes": 22966435840,
+      "bits_per_second": 61217852131.41224,
+      "sender": true
+    },
+    "cpu_utilization_percent": {
+      "host_total": 100.12439157561886,
+      "host_user": 0.8328305812724386,
+      "host_system": 99.2914943678999,
+      "remote_total": 52.0164849279659,
+      "remote_user": 1.577756475805213,
+      "remote_system": 50.43869513312123
+    },
+    "sender_tcp_congestion": "cubic",
+    "receiver_tcp_congestion": "cubic"
+  }
+}
+```
+
+Bencher로는 서버가 아니라 클라이언트를 실행하세요.
+어댑터는 클라이언트의 보고서를 읽습니다.

@@ -1,0 +1,53 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Divan 基准测试，并在合并前发现性能回归"
+command: "cargo bench"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Divan](https://github.com/nvzqz/divan) 是一个快速、简单的 Rust 基准测试库。
+将它添加为开发依赖：
+
+```sh
+cargo add --dev divan
+```
+
+然后为您的基准测试目标关闭默认的基准测试工具：
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+```
+
+编写一个最小基准测试：
+
+```rust title="benches/fib.rs"
+fn main() {
+    divan::main();
+}
+
+#[divan::bench(args = [10, 20])]
+fn fib(n: u64) -> u64 {
+    fn fib(n: u64) -> u64 {
+        if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+    }
+    fib(divan::black_box(n))
+}
+```
+
+运行它：
+
+```sh
+cargo bench
+```
+
+您应该会看到类似以下的内容：
+
+```text
+fib          fastest       │ slowest       │ median        │ mean          │ samples │ iters
+╰─ fib                     │               │               │               │         │
+   ├─ 10     163.2 ns      │ 191.7 ns      │ 164.5 ns      │ 166.1 ns      │ 100     │ 3200
+   ╰─ 20     20.12 µs      │ 23.48 µs      │ 20.31 µs      │ 20.54 µs      │ 100     │ 100
+```
+
+不要在基准测试内部向 `stdout` 打印任何内容，这样适配器读取的就只有 Divan 的树状输出。

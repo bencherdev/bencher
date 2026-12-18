@@ -1,0 +1,14 @@
+Jeder Benchmark wird nach seinem Namen im Bericht von criterion benannt, mit seinen Gruppen, zum Beispiel `fib/10`.
+Es gibt keine Parameter.
+
+- Jedes Intervall wird nach seinem Konfidenzniveau benannt.
+  Der Standard ist `mean_ci95_lower`, und `-I 0.99` ergibt `mean_ci99_lower`.
+- `slope` ist die Regression der Zeit auf die Iterationen, die criterion berechnet.
+  Sie können dafür statt für `mean` einen Schwellenwert festlegen: Die Dokumentation von criterion bezeichnet sie als meist genauer.
+- Mit `--regress` sind auch die Zielgrößen `cpuTime`, `cycles`, `allocated`, `bytesCopied` und `numGcs` Measures, aber nur gegen `iters`.
+
+Die Rohmessungen werden nicht gelesen.
+Ein wiederholter Name wird übersprungen, und eine Datei aus mehreren aneinandergehängten Berichten wird abgelehnt.
+Der Adapter liest die Berichte von criterion 1.1.4.0 und neuer.
+
+Dieser Adapter liest Ergebnisse nur in BMF Version 1.

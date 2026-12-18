@@ -1,0 +1,13 @@
+The whole test is one Benchmark.
+`--benchmark-prefix` names it, or else it is `artillery`.
+With the `metrics-by-endpoint` plugin, each endpoint is a Benchmark too, such as `/fast`.
+
+- Only the report's `aggregate` is read, not its `intermediate` periods.
+- `latency` for one class of status codes is on an `@responses` Variant, such as `@responses: 2xx`.
+- `throughput` is a `window_mean`: Artillery averages the request rate over its reporting periods.
+- An endpoint's errors need Artillery 2.0.8 or later.
+- Each custom counter is a Measure named by the counter.
+
+Threshold `failed-requests` too: `latency` does not show how many requests failed.
+
+This adapter reads results at BMF version 1 only.

@@ -36,7 +36,7 @@ Una piedra angular de [Benchmarking Continuo Estadístico][statistical continuou
 14. Establece el Umbral para la Rama `main`, Testbed `ubuntu-latest`, la Medida `latency` y la Métrica `value`:
     1. Establece la opción `--threshold-measure` a la Medida incorporada `latency` que genera <code><a href="/es/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>. Consulta [la documentación de `--threshold-measure`][threshold measure option] para más detalles.
     (ej: `--threshold-measure latency`)
-    2. Establece la opción `--threshold-metric` a la Métrica `value` que genera <code><a href="/es/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>. Con tu propio arnés de benchmark, usa la Métrica en la que [su adaptador][adapters] recomienda poner un Umbral primero. Consulta [la documentación de `--threshold-metric`][threshold metric option] para más detalles.
+    2. Establece la opción `--threshold-metric` a la Métrica `value` que genera <code><a href="/es/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>. Con tu propio arnés de benchmark, usa la Métrica en la que [la página del arnés][harnesses] recomienda poner un Umbral primero. Consulta [la documentación de `--threshold-metric`][threshold metric option] para más detalles.
     (ej: `--threshold-metric value`)
     3. Establece la opción `--threshold-test` a una prueba t de Student (`t_test`). Consulta [la documentación de `--threshold-test`][threshold test option] para una visión completa.
     (ej: `--threshold-test t_test`)
@@ -73,13 +73,13 @@ Una piedra angular de [Benchmarking Continuo Estadístico][statistical continuou
 [testbed option]: /es/docs/concepts/testbeds/#--testbed-testbed
 [threshold measure option]: /es/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /es/docs/concepts/thresholds/#--threshold-metric-metric
-[adapters]: /es/docs/concepts/adapters/
+[harnesses]: /es/docs/harnesses/
 [threshold test option]: /es/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /es/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [threshold upper boundary]: /es/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /es/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /es/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /es/docs/reference/bencher-metric-format/
-[adapter json]: /es/docs/concepts/adapters/#-json
+[adapter json]: /es/docs/harnesses/custom/bmf-json/
 [github actions option]: /es/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /es/docs/concepts/bencher-run/#benchmark-command

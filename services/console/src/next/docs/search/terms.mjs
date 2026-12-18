@@ -111,14 +111,16 @@ export const plain = (markdown) =>
 		.replace(/```[^\n]*\n([\s\S]*?)```/g, "$1")
 		.replace(/^#+\s*/gm, "")
 		.replace(/^>\s?/gm, "")
+		.replace(/^\|(?: *-{3,} *\|)+$/gm, "")
 		.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
 		.replace(/[*`|]/g, "")
 		.replace(/\s+/g, " ")
 		.trim();
 
 const B = 0.75;
-/** The generated reference pages, whose sections are many and short. */
-const GENERATED = /\/docs\/reference\/(?:cli|errors)\//;
+/** The generated reference pages and harness sections, which are many and short. */
+const GENERATED =
+	/\/docs\/reference\/(?:cli|errors)\/|\/docs\/harnesses\/[^/]+\/[^/]+\/#/;
 
 /**
  * The fields of a section, each weighed against the text: a page's title in

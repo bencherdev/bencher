@@ -1,0 +1,64 @@
+---
+description: "mitata Benchmarks mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "node benchmarks.mjs"
+setup: |
+  - run: npm ci
+modified: "2026-12-22T14:00:00Z"
+---
+
+[mitata](https://github.com/evanwashere/mitata) ist eine Benchmarking-Bibliothek für JavaScript-Runtimes.
+Installieren Sie sie:
+
+```sh
+npm install --save-dev mitata
+```
+
+Schreiben Sie einen minimalen Benchmark, der seine Ergebnisse als JSON ausgibt, ohne die Samples und die Debug-Informationen:
+
+```js title="benchmarks.mjs"
+import { bench, run } from "mitata";
+
+const data = Array.from({ length: 1000 }, () => Math.random());
+
+bench("sort 1000", () => [...data].sort());
+
+await run({ format: { json: { samples: false, debug: false } } });
+```
+
+Führen Sie ihn aus:
+
+```sh
+node benchmarks.mjs
+```
+
+Sie sollten etwa Folgendes sehen:
+
+```json
+{
+  "benchmarks": [
+    {
+      "alias": "sort 1000",
+      "group": 0,
+      "runs": [
+        {
+          "name": "sort 1000",
+          "args": {},
+          "stats": {
+            "min": 73092,
+            "max": 324922,
+            "p25": 74606,
+            "p50": 75196,
+            "p75": 78903,
+            "p99": 129440,
+            "p999": 142340,
+            "avg": 81012.7400462963,
+            "heap": { "min": 1648, "max": 311776, "avg": 26505.26345083488 }
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Geben Sie nichts anderes auf `stdout` aus, damit der Adapter nur das JSON liest.

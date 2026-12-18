@@ -1,0 +1,74 @@
+---
+description: "Bencher로 CI에서 Vitest 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "npx vitest bench --run --reporter=json --outputFile=results.json"
+setup: |
+  - uses: actions/setup-node@v7
+    with:
+      node-version: 24
+  - run: npm ci
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Vitest](https://vitest.dev/guide/benchmarking)는 테스트와 함께 벤치마크를 실행합니다.
+설치하세요:
+
+```sh
+npm install --save-dev vitest
+```
+
+이름이 `.bench.ts`로 끝나는 파일에 최소한의 벤치마크를 작성하세요:
+
+```ts title="math.bench.ts"
+import { describe, test } from "vitest";
+
+function fib(n: number): number {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+describe("math", () => {
+  test("fib(10)", async ({ bench }) => {
+    await bench("recursive", () => {
+      fib(10);
+    }).run();
+  });
+});
+```
+
+결과를 `results.json`에 기록하는 JSON 리포터로 실행하세요:
+
+```sh
+npx vitest bench --run --reporter=json --outputFile=results.json
+```
+
+`results.json`에서 다음과 비슷한 내용을 볼 수 있습니다:
+
+```json
+{
+  "testResults": [
+    {
+      "name": "/home/runner/work/example/example/math.bench.ts",
+      "assertionResults": [
+        {
+          "ancestorTitles": ["math"],
+          "title": "fib(10)",
+          "benchmarks": [
+            {
+              "name": "math > fib(10)",
+              "tasks": [
+                {
+                  "name": "recursive",
+                  "latency": { "mean": 0.0003620163341551075, "p50": 0.00032000000001630724, "p99": 0.0006329999999934444 },
+                  "throughput": { "mean": 2920170.458846045, "p50": 3124999.9998407494, "p99": 3225806.4517719937 }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Vitest 1부터 4까지는 대신 `npx vitest bench --run --outputJson results.json`으로 결과를 기록하세요.

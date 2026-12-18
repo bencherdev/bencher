@@ -1,0 +1,64 @@
+---
+description: "Bencher で CI 上の mitata ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "node benchmarks.mjs"
+setup: |
+  - run: npm ci
+modified: "2026-12-22T14:00:00Z"
+---
+
+[mitata](https://github.com/evanwashere/mitata) は JavaScript ランタイム用のベンチマークライブラリです。
+インストールします:
+
+```sh
+npm install --save-dev mitata
+```
+
+サンプルとデバッグ情報を除いて、結果を JSON として出力する最小限のベンチマークを書きます:
+
+```js title="benchmarks.mjs"
+import { bench, run } from "mitata";
+
+const data = Array.from({ length: 1000 }, () => Math.random());
+
+bench("sort 1000", () => [...data].sort());
+
+await run({ format: { json: { samples: false, debug: false } } });
+```
+
+実行します:
+
+```sh
+node benchmarks.mjs
+```
+
+次のような出力が表示されます:
+
+```json
+{
+  "benchmarks": [
+    {
+      "alias": "sort 1000",
+      "group": 0,
+      "runs": [
+        {
+          "name": "sort 1000",
+          "args": {},
+          "stats": {
+            "min": 73092,
+            "max": 324922,
+            "p25": 74606,
+            "p50": 75196,
+            "p75": 78903,
+            "p99": 129440,
+            "p999": 142340,
+            "avg": 81012.7400462963,
+            "heap": { "min": 1648, "max": 311776, "avg": 26505.26345083488 }
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+アダプターが JSON だけを読み取るように、`stdout` にはほかに何も出力しないでください。

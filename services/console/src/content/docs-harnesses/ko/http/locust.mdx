@@ -1,0 +1,48 @@
+---
+description: "Bencher로 CI에서 Locust 부하 테스트 결과를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "locust -f locustfile.py --headless -u 10 -r 10 -t 10s -H http://localhost:8080 --only-summary --csv results"
+file: "results_stats.csv"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: actions/setup-python@v7
+    with:
+      python-version: "3.13"
+  - run: pip install locust
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Locust](https://locust.io/)는 일반 Python으로 작성한 사용자 행동을 실행하는 부하 테스트 도구입니다.
+pip으로 설치하세요:
+
+```sh
+pip install locust
+```
+
+최소한의 테스트를 작성하세요.
+시뮬레이션된 각 사용자는 Locust에 전달한 호스트의 홈 페이지를 요청합니다:
+
+```python title="locustfile.py"
+from locust import HttpUser, task
+
+
+class WebsiteUser(HttpUser):
+    @task
+    def home(self):
+        self.client.get("/")
+```
+
+`http://localhost:8080`의 서버를 대상으로 사용자 10명으로 10초 동안 헤드리스로 실행하세요.
+접두사 `results`로 요청 통계를 CSV로 기록하세요. Locust는 이를 `results_stats.csv`에 저장합니다:
+
+```sh
+locust -f locustfile.py --headless -u 10 -r 10 -t 10s -H http://localhost:8080 --only-summary --csv results
+```
+
+`results_stats.csv`에서 다음과 비슷한 내용을 볼 수 있습니다:
+
+```text title="results_stats.csv"
+Type,Name,Request Count,Failure Count,Median Response Time,Average Response Time,Min Response Time,Max Response Time,Average Content Size,Requests/s,Failures/s,50%,66%,75%,80%,90%,95%,98%,99%,99.9%,99.99%,100%
+GET,/,4332,0,1,0.7369000997227663,0.18410400002721872,168.5989780000341,3.0,472.24552398292445,0.0,1,1,1,1,1,2,2,2,5,170,170
+,Aggregated,4332,0,1,0.7369000997227663,0.18410400002721872,168.5989780000341,3.0,472.24552398292445,0.0,1,1,1,1,1,2,2,2,5,170,170
+```

@@ -1,0 +1,14 @@
+각 벤치마크의 이름은 `http://localhost:8080/fast` 같은 URL입니다.
+
+- 설정은 매개변수입니다: `@threads`, `@connections`, `@duration`.
+  따라서 하나의 출력에 있는 여러 실행은 여러 변형이며, 앞선 실행을 반복하는 실행은 건너뜁니다.
+- `bytes-throughput`은 `@direction: received` 변형에 수집됩니다.
+- 시간 초과가 나도 wrk는 요청을 끝까지 완료하므로, 시간 초과는 `failed-requests`가 아니라 `timeouts`에 수집됩니다.
+- wrk2는 조정된 누락(coordinated omission)에 대해 시간을 보정합니다.
+  `--u_latency`를 사용하면 `uncorrected-latency`도 나옵니다.
+- 스크립트의 `done()`이 출력하는 내용은 무시됩니다.
+
+`--latency`가 없으면 백분위수도 없습니다.
+이를 사용하면 `mean` 대신 `p99`에 임계값을 설정할 수 있습니다.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

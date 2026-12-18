@@ -1,0 +1,15 @@
+The adapter reads the payload at the Report's BMF version.
+That is the Project's BMF version, unless the Report declares one:
+
+- `--adapter json_v1` declares BMF version 1.
+- `--adapter json_v0` declares BMF version 0.
+
+A payload of the other version is refused.
+With `--adapter json`, the error names both versions.
+With `json_v1` or `json_v0`, it is [`adapter_failed`](/docs/reference/errors/adapter_failed/).
+
+If your Measure has no `value`, threshold the first of these that it has: `median`, `mean`, or `window_mean`.
+With none of these, threshold the first Metric name in alphabetical order that is not an interval bound such as `mean_ci_lower`.
+
+At BMF version 0, each Measure holds a `value`, with an optional `lower_value` and `upper_value`.
+Any other name in a Measure is ignored.

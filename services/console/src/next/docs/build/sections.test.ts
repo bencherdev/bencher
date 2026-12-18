@@ -84,6 +84,11 @@ describe("pageOf", () => {
 			lang: "ja",
 			section: "api",
 		});
+		expect(pageOf("ko/docs/harnesses/rust/criterion/index.html")).toEqual({
+			path: "/ko/docs/harnesses/rust/criterion/",
+			lang: "ko",
+			section: "harnesses",
+		});
 		expect(
 			pageOf("de/learn/benchmarking/rust/criterion/index.html")?.section,
 		).toBe("learn");

@@ -1,0 +1,84 @@
+---
+description: "Suivez le débit réseau iperf3 en CI avec Bencher, et détectez les régressions de performance avant leur fusion"
+command: "iperf3 -c localhost -t 3 -J"
+setup: |
+  - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iperf3
+  - name: Start the iperf3 server
+    run: iperf3 -s -D
+modified: "2026-12-22T14:00:00Z"
+---
+
+[iperf3](https://software.es.net/iperf/) mesure le débit d'un lien réseau entre un serveur iperf3 et un client iperf3.
+Installez-le avec Homebrew, ou avec apt sur Debian et Ubuntu :
+
+```sh
+brew install iperf3
+# or
+sudo apt-get install iperf3
+```
+
+Démarrez un serveur en arrière-plan :
+
+```sh
+iperf3 -s -D
+```
+
+Lancez un client contre lui pendant 3 secondes, et affichez son rapport en JSON :
+
+```sh
+iperf3 -c localhost -t 3 -J
+```
+
+Vous devriez voir quelque chose comme ceci, abrégé ici :
+
+```json
+{
+  "start": {
+    "version": "iperf 3.22",
+    "connecting_to": {
+      "host": "localhost",
+      "port": 5201
+    },
+    "test_start": {
+      "protocol": "TCP",
+      "num_streams": 1,
+      "blksize": 131072,
+      "omit": 0,
+      "duration": 3,
+      "reverse": 0
+    }
+  },
+  "end": {
+    "sum_sent": {
+      "start": 0,
+      "end": 3.001214,
+      "seconds": 3.001214,
+      "bytes": 22966435840,
+      "bits_per_second": 61219055595.50235,
+      "retransmits": 0,
+      "sender": true
+    },
+    "sum_received": {
+      "start": 0,
+      "end": 3.001273,
+      "seconds": 3.001273,
+      "bytes": 22966435840,
+      "bits_per_second": 61217852131.41224,
+      "sender": true
+    },
+    "cpu_utilization_percent": {
+      "host_total": 100.12439157561886,
+      "host_user": 0.8328305812724386,
+      "host_system": 99.2914943678999,
+      "remote_total": 52.0164849279659,
+      "remote_user": 1.577756475805213,
+      "remote_system": 50.43869513312123
+    },
+    "sender_tcp_congestion": "cubic",
+    "receiver_tcp_congestion": "cubic"
+  }
+}
+```
+
+Exécutez le client, et non le serveur, sous Bencher.
+L'adaptateur lit le rapport d'un client.

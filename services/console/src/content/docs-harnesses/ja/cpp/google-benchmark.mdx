@@ -1,0 +1,72 @@
+---
+description: "Bencher で CI 上の Google Benchmark の結果を追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "./benchmarks --benchmark_format=json"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y libbenchmark-dev
+  - run: g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp -lbenchmark -lpthread
+learn: "/learn/benchmarking/cpp/google-benchmark/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Google Benchmark](https://github.com/google/benchmark) は C++ 用のマイクロベンチマークライブラリです。
+インストールします:
+
+```sh
+sudo apt-get install -y libbenchmark-dev
+```
+
+最小限のベンチマークを書きます:
+
+```cpp title="benchmarks.cpp"
+#include <benchmark/benchmark.h>
+
+static int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+
+static void BM_fib(benchmark::State &state) {
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(fib(state.range(0)));
+    }
+}
+
+BENCHMARK(BM_fib)->Arg(20);
+
+BENCHMARK_MAIN();
+```
+
+ビルドします:
+
+```sh
+g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp -lbenchmark -lpthread
+```
+
+JSON 出力で実行します:
+
+```sh
+./benchmarks --benchmark_format=json
+```
+
+次のような出力が表示されます:
+
+```json
+{
+  "context": {
+    "executable": "./benchmarks",
+    "num_cpus": 16,
+    "library_build_type": "release",
+    "json_schema_version": 1
+  },
+  "benchmarks": [
+    {
+      "name": "BM_fib/20",
+      "run_name": "BM_fib/20",
+      "run_type": "iteration",
+      "repetitions": 1,
+      "threads": 1,
+      "iterations": 130774,
+      "real_time": 5.3561706990658600e+00,
+      "cpu_time": 5.3559558780797403e+00,
+      "time_unit": "us"
+    }
+  ]
+}
+```

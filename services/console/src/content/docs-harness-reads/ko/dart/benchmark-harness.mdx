@@ -1,0 +1,11 @@
+각 벤치마크의 이름은 `List.filled(100)`처럼 출력된 그대로의 이름입니다.
+어댑터는 `PrintEmitter`와 `PrintEmitterV2`의 줄을 읽습니다.
+
+- `dart run benchmark_harness:bench`를 사용하면 각 플레이버가 별도의 변형입니다.
+  그 `@flavor` 매개변수는 `jit`, `aot`, `js`, `wasm` 중 하나입니다.
+- `PerfBenchmarkBase`를 사용하면 `cycles`(`CpuCycles`)와 `page-faults`(`MajorPageFaults`)도 나옵니다.
+- 각 값은 벤치마크의 한 번의 실행(exercise)당 `mean`입니다.
+
+다음 줄은 건너뛰며, 보고서에 warning이 남습니다: `us.`가 아닌 단위의 `RunTime`, 그 밖의 지표, 앞선 줄을 반복하는 줄.
+
+BMF 버전 0에서는 `PrintEmitter` 줄만 읽으며, 각각 경계가 없는 하나의 `latency` 값입니다.

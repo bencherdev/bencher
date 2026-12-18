@@ -1,0 +1,15 @@
+oha는 이름을 출력하지 않으므로, 전체 실행이 하나의 벤치마크입니다.
+이름은 `--benchmark-prefix`로 지정하며, 지정하지 않으면 `oha`입니다.
+
+- oha 1.8.0 이상의 JSON을 먼저 읽고, 그다음 텍스트를 읽습니다.
+  oha 1.9.0 이전에는 `-j`로 JSON을 출력하세요.
+- `throughput`은 실행의 처리율을 `mean`으로 가집니다.
+  oha의 10 ms 윈도별 처리율은 `window_`로 시작합니다.
+- `--stats-success-breakdown`을 사용하면 `@responses: successful` 변형과 `@responses: not_successful` 변형이 추가됩니다.
+- `time-to-first-byte`는 JSON에서는 oha 1.13.0 이상, 텍스트에서는 1.17.0 이상이 필요합니다.
+- `-z`의 마감 시점에 아직 열려 있는 요청은 실패가 아닙니다.
+- 두 번째 텍스트 요약은 건너뜁니다.
+
+`latency`는 실패한 요청이 몇 개인지 보여 주지 않으므로, `success-ratio`의 `value`에도 임계값을 설정하세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

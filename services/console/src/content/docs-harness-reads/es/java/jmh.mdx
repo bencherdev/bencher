@@ -1,0 +1,13 @@
+Cada Benchmark se nombra tal como lo nombra JMH, como `org.openjdk.jmh.samples.JMHSample_01_HelloWorld.wellHelloThere`.
+Cada `@Param` es un Parámetro, como cadena, y el modo es `@mode`.
+
+- El modo determina la Medida de la puntuación: `thrpt` es `throughput`, `avgt` es `latency`, `sample` es `sample-time` y `ss` es `single-shot-time`.
+- Un contador de operaciones `@AuxCounters` o un miembro de `@Group` es su propia Variante, con su etiqueta como `@label`.
+- Cualquier otro resultado secundario, como los de `-prof gc`, es una Medida nombrada por su etiqueta.
+  Uno que JMH suma tiene una `sum` en lugar de una `mean`, y uno sin ningún valor finito se descarta.
+- Un informe de una versión de JMH anterior a 1.19 se rechaza.
+
+El modo predeterminado de JMH es `thrpt`, así que una ejecución predeterminada escribe `throughput`.
+Con `-bm avgt`, ponga un Umbral a `latency` en su lugar.
+
+La versión 0 de BMF solo lee `throughput` y `latency`: la media, con su intervalo de confianza como límites.

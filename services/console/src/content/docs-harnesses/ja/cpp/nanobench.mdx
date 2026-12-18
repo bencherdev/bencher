@@ -1,0 +1,76 @@
+---
+description: "Bencher で CI 上の nanobench ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "./benchmarks"
+setup: |
+  - run: curl -LO https://raw.githubusercontent.com/martinus/nanobench/v4.3.11/src/include/nanobench.h
+  - run: g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp
+modified: "2026-12-22T14:00:00Z"
+---
+
+[nanobench](https://github.com/martinus/nanobench) は、C++ 用のシングルヘッダーのマイクロベンチマークライブラリです。
+ヘッダーをダウンロードします:
+
+```sh
+curl -LO https://raw.githubusercontent.com/martinus/nanobench/v4.3.11/src/include/nanobench.h
+```
+
+最小限のベンチマークを書きます。
+nanobench の Markdown テーブルを無効にし、各結果をその JSON テンプレートで一度だけレンダリングします:
+
+```cpp title="benchmarks.cpp"
+#define ANKERL_NANOBENCH_IMPLEMENT
+#include "nanobench.h"
+
+#include <iostream>
+#include <string>
+
+int main() {
+    ankerl::nanobench::Bench bench;
+    bench.title("Strings").output(nullptr);
+    bench.run("std::string append", [] {
+        std::string s;
+        s += "bencher";
+        ankerl::nanobench::doNotOptimizeAway(s);
+    });
+    bench.render(ankerl::nanobench::templates::json(), std::cout);
+}
+```
+
+ビルドします:
+
+```sh
+g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp
+```
+
+実行します:
+
+```sh
+./benchmarks
+```
+
+次のような出力が表示されます（一部省略）:
+
+```json
+{
+    "results": [
+        {
+            "title": "Strings",
+            "name": "std::string append",
+            "unit": "op",
+            "batch": 1,
+            "complexityN": -1,
+            "epochs": 11,
+            "median(elapsed)": 1.1730550046968e-08,
+            "medianAbsolutePercentError(elapsed)": 0.0474183592909773,
+            "median(instructions)": 0,
+            "median(cpucycles)": 0,
+            "totalTime": 0.011861926,
+            "measurements": [
+                { "iterations": 84376, "elapsed": 1.24014648715274e-08 }
+            ]
+        }
+    ]
+}
+```
+
+アダプターが JSON だけを読み取るように、`stdout` にはほかに何も出力しないでください。

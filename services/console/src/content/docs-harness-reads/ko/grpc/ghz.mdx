@@ -1,0 +1,14 @@
+각 벤치마크의 이름은 `--name`으로 지정합니다.
+지정하지 않으면 JSON 보고서에서는 `localhost:50051/helloworld.Greeter.SayHello`처럼 호스트와 메서드가 이름이 됩니다.
+텍스트에는 둘 다 없으므로 벤치마크의 이름은 `--benchmark-prefix`로 지정하며, 지정하지 않으면 `ghz`입니다.
+
+- JSON은 `@concurrency`와 `@total` 같은 설정과 직접 지정한 `--tags`도 매개변수로 담습니다.
+  텍스트에는 매개변수가 없으므로, 한 가지 형식을 계속 사용하세요.
+- 백분위수와 `min`, `max`는 `--count-errors`를 추가하지 않는 한 성공한 호출만 대상으로 합니다.
+  `mean`은 모든 호출을 대상으로 합니다.
+- 각 상태는 `grpc-status-ok` 같은 측정입니다.
+- 각 호출의 `details`는 읽지 않습니다.
+
+`--count-errors`가 없으면 실패한 호출은 `p99`를 바꾸지 않으므로, `failed-requests`에도 임계값을 설정하세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

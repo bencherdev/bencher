@@ -1,0 +1,13 @@
+각 벤치마크의 이름은 `org.openjdk.jmh.samples.JMHSample_01_HelloWorld.wellHelloThere`처럼 JMH가 붙인 이름입니다.
+각 `@Param`은 문자열로 된 매개변수이고, 모드는 `@mode`입니다.
+
+- 점수의 측정은 모드에 따라 정해집니다: `thrpt`는 `throughput`, `avgt`는 `latency`, `sample`은 `sample-time`, `ss`는 `single-shot-time`입니다.
+- `@AuxCounters` 연산 카운터나 `@Group` 멤버는 별도의 변형이며, 그 레이블이 `@label`입니다.
+- `-prof gc`의 결과 같은 그 밖의 보조 결과는 그 레이블의 이름을 딴 측정입니다.
+  JMH가 합산하는 보조 결과는 `mean` 대신 `sum`을 가지며, 유한한 값이 없는 보조 결과는 제외됩니다.
+- JMH 1.19 이전의 보고서는 거부됩니다.
+
+JMH의 기본 모드는 `thrpt`이므로, 기본 실행은 `throughput`에 기록합니다.
+`-bm avgt`를 사용하면 대신 `latency`에 임계값을 설정하세요.
+
+BMF 버전 0에서는 `throughput`과 `latency`만 읽으며, 평균과 그 경계인 신뢰 구간을 읽습니다.

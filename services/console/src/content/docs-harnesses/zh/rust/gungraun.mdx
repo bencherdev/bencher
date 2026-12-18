@@ -1,0 +1,77 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Gungraun 基准测试，并在合并前发现性能回归"
+command: "cargo bench"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y valgrind
+  - run: cargo install --version 0.20.1 gungraun-runner
+learn: "/learn/benchmarking/rust/gungraun/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Gungraun](https://github.com/gungraun/gungraun) 是一个 Rust 基准测试库，使用 Valgrind 统计指令数和缓存命中。
+它是 Iai-Callgrind 更名后的继任者。
+安装 Valgrind 和 `gungraun-runner` 二进制文件，然后以相同版本将 Gungraun 添加为开发依赖：
+
+```sh
+sudo apt-get install valgrind
+cargo install --version 0.20.1 gungraun-runner
+cargo add --dev gungraun@0.20.1
+```
+
+然后为您的基准测试目标关闭默认的基准测试工具：
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+
+[profile.bench]
+debug = true
+```
+
+编写一个最小基准测试：
+
+```rust title="benches/fib.rs"
+use gungraun::prelude::*;
+use std::hint::black_box;
+
+fn fib(n: u64) -> u64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+#[library_benchmark]
+#[bench::short(10)]
+#[bench::long(30)]
+fn bench_fibonacci(n: u64) -> u64 {
+    black_box(fib(n))
+}
+
+library_benchmark_group!(name = bench_fibonacci_group, benchmarks = [bench_fibonacci]);
+
+main!(library_benchmark_groups = bench_fibonacci_group);
+```
+
+运行它：
+
+```sh
+cargo bench
+```
+
+您应该会看到类似以下的内容：
+
+```text
+fib::bench_fibonacci_group::bench_fibonacci short:10
+  Instructions:                1734|N/A             (*********)
+  L1 Hits:                     2359|N/A             (*********)
+  LL Hits:                        0|N/A             (*********)
+  RAM Hits:                       3|N/A             (*********)
+  Total read+write:            2362|N/A             (*********)
+  Estimated Cycles:            2464|N/A             (*********)
+fib::bench_fibonacci_group::bench_fibonacci long:30
+  Instructions:            26214734|N/A             (*********)
+  L1 Hits:                 35638619|N/A             (*********)
+  LL Hits:                        0|N/A             (*********)
+  RAM Hits:                       3|N/A             (*********)
+  Total read+write:        35638622|N/A             (*********)
+  Estimated Cycles:        35638724|N/A             (*********)
+```

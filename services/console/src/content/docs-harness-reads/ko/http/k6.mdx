@@ -1,0 +1,16 @@
+전체 테스트가 하나의 벤치마크입니다.
+이름은 `--benchmark-prefix`로 지정하며, 지정하지 않으면 `k6`입니다.
+
+- `http_req_duration{method:GET}`처럼 k6에서 임계값을 설정한 하위 지표는 변형입니다.
+  k6 자체의 태그에는 `@method`처럼 `@`가 붙고, 직접 지정한 태그는 그 이름을 유지합니다.
+  `status`와 `expected_response`는 `@responses: expected`처럼 `@responses`가 됩니다.
+- 각 체크는 `@check`와 `::checkout::cart` 같은 `@group`을 가진 변형입니다.
+- 사용자 정의 지표는 그 지표의 이름을 딴 측정입니다.
+  `--summary-export` 파일은 Trend가 시간을 담는지 밝히지 않으므로, 사용자 정의 Trend나 Gauge에는 `handleSummary`가 필요합니다.
+- 백분위수는 `summaryTrendStats`에 지정된 것입니다.
+  그 기본값에는 `p99`가 없으므로, `p95` 대신 여기에 임계값을 설정하려면 `p(99)`를 추가하세요.
+- `--new-machine-readable-summary`도 읽지만, 메트릭이 더 적습니다.
+
+`failure-ratio`의 `value`에도 임계값을 설정하세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

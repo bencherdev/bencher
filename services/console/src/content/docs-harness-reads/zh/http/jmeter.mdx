@@ -1,0 +1,13 @@
+每个标签都是一个基准测试，例如 `fast`，每个事务控制器（Transaction Controller）也是如此。
+`Total` 行是整个测试：由 `--benchmark-prefix` 为其命名，否则为 `jmeter`。
+
+- JMeter 不会写明它计算了哪些百分位数，因此适配器将它们读作 `p90`、`p95` 和 `p99`。
+  请勿更改 `aggregate_rpt_pct1`、`aggregate_rpt_pct2` 或 `aggregate_rpt_pct3`。
+- `median` 需要 JMeter 5.3 或更高版本。
+- `bytes-throughput` 位于变体 `@direction: received` 和 `@direction: sent` 上。
+- 没有样本的事务控制器没有 `latency`。
+
+`.jtl` 文件包含每个样本，不会被读取。
+也请为 `failure-ratio` 设置阈值：`latency` 不会显示有多少请求失败。
+
+此适配器仅读取 BMF 版本 1 的结果。

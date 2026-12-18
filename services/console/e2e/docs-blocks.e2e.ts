@@ -182,6 +182,37 @@ test.describe("signed out", () => {
 		);
 	});
 
+	// Kills a picker whose cards another page's rules lay out: a harness's button
+	// drawn over the next card, or a page that scrolls sideways.
+	test("the harness picker keeps each button in its card", async ({ page }) => {
+		for (const path of [QUICKSTART, SELF_HOSTED]) {
+			for (const width of [390, 820, 1280]) {
+				await page.setViewportSize({ width, height: 900 });
+				await page.goto(path);
+				const picker = page.locator(".dz-harness");
+				await expect(picker.first()).toBeVisible();
+				const out = await picker.evaluateAll((cards) =>
+					cards.flatMap((card) => {
+						const box = card.getBoundingClientRect();
+						return [...card.querySelectorAll("button")]
+							.filter((button) => {
+								const at = button.getBoundingClientRect();
+								return at.left < box.left - 1 || at.right > box.right + 1;
+							})
+							.map((button) => button.textContent);
+					}),
+				);
+				expect(out, `${path} ${width}`).toEqual([]);
+				expect(
+					await page.evaluate(
+						() => document.documentElement.scrollWidth - innerWidth,
+					),
+					`${path} ${width}`,
+				).toBeLessThanOrEqual(0);
+			}
+		}
+	});
+
 	// Kills a callout left a quote with its 🐰, a warning drawn as a tip, and
 	// closers without their forms.
 	test("the callouts and the closers", async ({ page }) => {

@@ -1,0 +1,13 @@
+`fast` 같은 각 레이블은 벤치마크이며, 각 Transaction Controller도 벤치마크입니다.
+`Total` 행은 전체 테스트입니다. 이름은 `--benchmark-prefix`로 지정하며, 지정하지 않으면 `jmeter`입니다.
+
+- JMeter는 어떤 백분위수를 계산했는지 기록하지 않으므로, 어댑터는 이를 `p90`, `p95`, `p99`로 읽습니다.
+  `aggregate_rpt_pct1`, `aggregate_rpt_pct2`, `aggregate_rpt_pct3` 설정을 변경하지 마세요.
+- `median`은 JMeter 5.3 이상이 필요합니다.
+- `bytes-throughput`은 `@direction: received` 변형과 `@direction: sent` 변형에 수집됩니다.
+- 샘플이 없는 Transaction Controller에는 `latency`가 없습니다.
+
+`.jtl` 파일은 모든 샘플을 담고 있으며, 읽지 않습니다.
+`latency`는 실패한 요청이 몇 개인지 보여 주지 않으므로, `failure-ratio`에도 임계값을 설정하세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

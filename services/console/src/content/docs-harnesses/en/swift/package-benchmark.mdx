@@ -1,0 +1,77 @@
+---
+description: "Track Swift package-benchmark results in CI with Bencher, and catch performance regressions before they merge"
+command: "swift package benchmark --format influx --path stdout --no-progress"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y libjemalloc-dev
+modified: "2026-12-22T14:00:00Z"
+---
+
+[package-benchmark](https://github.com/ordo-one/package-benchmark) is a Swift benchmarking package that measures time, memory, and many other metrics.
+On Linux, it uses jemalloc to count allocations:
+
+```sh
+sudo apt-get install -y libjemalloc-dev
+```
+
+Add the package and a benchmark target:
+
+```swift title="Package.swift"
+// swift-tools-version: 5.9
+import PackageDescription
+
+let package = Package(
+    name: "Example",
+    dependencies: [
+        .package(url: "https://github.com/ordo-one/benchmark", .upToNextMajor(from: "1.4.0")),
+    ],
+    targets: [
+        .executableTarget(
+            name: "Alpha",
+            dependencies: [
+                .product(name: "Benchmark", package: "benchmark"),
+            ],
+            path: "Benchmarks/Alpha",
+            plugins: [
+                .plugin(name: "BenchmarkPlugin", package: "benchmark"),
+            ]
+        ),
+    ]
+)
+```
+
+Write a minimal benchmark:
+
+```swift title="Benchmarks/Alpha/Alpha.swift"
+import Benchmark
+
+let benchmarks: @Sendable () -> Void = {
+    Benchmark("Sum array") { benchmark in
+        let numbers = Array(0..<1_000)
+        for _ in benchmark.scaledIterations {
+            blackHole(numbers.reduce(0, +))
+        }
+    }
+}
+```
+
+Run it, and print the results in Influx format to `stdout`:
+
+```sh
+swift package benchmark --format influx --path stdout --no-progress
+```
+
+You should see something like:
+
+```text
+#datatype tag,tag,tag,tag,tag,tag,tag,tag,tag,double,double,double,long,long,dateTime
+measurement,hostName,processoryType,processors,memory,kernelVersion,metric,unit,test,percentile,value,test_average,iterations,warmup_iterations,time
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,0.0,670,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,25.0,681,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,50.0,691,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,75.0,701,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,90.0,701,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,99.0,941,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,100.0,8122,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+```
+
+The default text table of `swift package benchmark` is also read, but the Influx export keeps every value in its base unit.

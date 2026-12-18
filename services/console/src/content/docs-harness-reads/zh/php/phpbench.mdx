@@ -1,0 +1,15 @@
+每个基准测试以其类和 subject 命名，例如 `HashBench::benchMd5`。
+
+- 参数集中的每个值都是一个参数，使用您自己的键。
+  值为 `null` 时会省略其键，数组会存储为紧凑的 JSON。
+- 每个时间都按每次循环（revolution）计。
+- `peak-memory` 来自每次迭代的内存峰值。
+- 使用输出模式 `throughput` 时，还有一个 `throughput` 度量。
+- 抛出错误的 subject 会被跳过，并在报告中给出警告。
+
+适配器读取 PHPBench 1.x 的 `--dump-file` XML。
+
+`mode` 优先于 `mean`，因为 PHPBench 的文档称它通常是最好的预测值。
+对于 `peak-memory`，请为 `max` 设置阈值。
+
+此适配器仅读取 BMF 版本 1 的结果。

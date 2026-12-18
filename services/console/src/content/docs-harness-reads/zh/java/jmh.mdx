@@ -1,0 +1,13 @@
+每个基准测试使用 JMH 为其所起的名称，例如 `org.openjdk.jmh.samples.JMHSample_01_HelloWorld.wellHelloThere`。
+每个 `@Param` 都是一个参数，类型为字符串，模式为 `@mode`。
+
+- 模式决定分数对应的度量：`thrpt` 对应 `throughput`，`avgt` 对应 `latency`，`sample` 对应 `sample-time`，`ss` 对应 `single-shot-time`。
+- `@AuxCounters` 操作计数器或 `@Group` 成员是独立的变体，其标签作为 `@label`。
+- 任何其他次要结果（例如 `-prof gc` 的结果）都是以其标签命名的度量。
+  JMH 求和的次要结果有 `sum` 而不是 `mean`，没有有限值的次要结果会被舍弃。
+- JMH 1.19 之前版本的报告会被拒绝。
+
+JMH 的默认模式是 `thrpt`，因此默认运行会写入 `throughput`。
+使用 `-bm avgt` 时，请改为对 `latency` 设置阈值。
+
+BMF 版本 0 只读取 `throughput` 和 `latency`：平均值，并以其置信区间作为边界。

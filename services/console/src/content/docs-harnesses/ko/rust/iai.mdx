@@ -1,0 +1,68 @@
+---
+description: "Bencher로 CI에서 Iai 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "VALGRIND_OPTS=--cache-sim=yes cargo bench"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y valgrind
+learn: "/learn/benchmarking/rust/iai/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Iai](https://github.com/bheisler/iai)는 Valgrind로 명령어 수를 세는 Rust용 원샷 벤치마킹 라이브러리입니다.
+Valgrind를 설치한 다음, Iai를 개발 의존성으로 추가하세요:
+
+```sh
+sudo apt-get install valgrind
+cargo add --dev iai
+```
+
+그런 다음 벤치마크 대상의 기본 하네스를 끄세요:
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+```
+
+최소한의 벤치마크를 작성하세요:
+
+```rust title="benches/fib.rs"
+fn fib(n: u64) -> u64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn bench_fibonacci_short() -> u64 {
+    fib(iai::black_box(10))
+}
+
+fn bench_fibonacci_long() -> u64 {
+    fib(iai::black_box(30))
+}
+
+iai::main!(bench_fibonacci_short, bench_fibonacci_long);
+```
+
+Iai 0.1.1은 캐시 시뮬레이션을 켜지 않으면 Valgrind 3.21 이상에서 패닉을 일으키므로, `VALGRIND_OPTS=--cache-sim=yes`로 실행하세요:
+
+```sh
+VALGRIND_OPTS=--cache-sim=yes cargo bench
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```text
+bench_fibonacci_short
+  Instructions:                1735
+  L1 Accesses:                 2364
+  L2 Accesses:                    1
+  RAM Accesses:                   1
+  Estimated Cycles:            2404
+
+bench_fibonacci_long
+  Instructions:            26214735
+  L1 Accesses:             35638623
+  L2 Accesses:                    2
+  RAM Accesses:                   1
+  Estimated Cycles:        35638668
+```
+
+캐시 시뮬레이션을 켠 첫 실행 전에 `target/iai`를 삭제하세요.

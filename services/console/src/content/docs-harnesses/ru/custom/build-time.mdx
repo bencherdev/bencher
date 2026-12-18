@@ -1,0 +1,37 @@
+---
+description: "Отслеживайте время сборки в CI с помощью Bencher и находите регрессии времени компиляции до слияния"
+command: "cargo build --release"
+modified: "2026-12-22T14:00:00Z"
+---
+
+`bencher run --build-time` сам замеряет время вашей команды сборки, поэтому оболочку бенчмаркинга устанавливать не нужно.
+Подойдет любая команда сборки. В этом примере собирается проект на Rust:
+
+```sh
+cargo new example
+cd example
+```
+
+Запустите сборку:
+
+```sh
+cargo build --release
+```
+
+Вы должны увидеть примерно следующее:
+
+```text
+   Compiling example v0.1.0 (/home/runner/work/example/example)
+    Finished `release` profile [optimized] target(s) in 1m 27s
+```
+
+Команду, переданную одной строкой в кавычках, Bencher запускает через командную оболочку и называет Бенчмарк по полной команде этой оболочки.
+Bencher записывает, сколько секунд заняла команда:
+
+```json
+{
+    "/bin/sh -c cargo build --release": [
+        { "measures": { "build-time": { "value": 87.36 } } }
+    ]
+}
+```

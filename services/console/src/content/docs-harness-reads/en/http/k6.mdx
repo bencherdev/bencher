@@ -1,0 +1,16 @@
+The whole test is one Benchmark.
+`--benchmark-prefix` names it, or else it is `k6`.
+
+- A sub-metric that you threshold in k6, such as `http_req_duration{method:GET}`, is a Variant.
+  k6's own tags get an `@`, as in `@method`, and your tags keep their names.
+  `status` and `expected_response` become `@responses`, such as `@responses: expected`.
+- Each check is a Variant with `@check`, and `@group` such as `::checkout::cart`.
+- A custom metric is a Measure named by the metric.
+  The `--summary-export` file does not say whether a Trend holds times, so a custom Trend or Gauge needs `handleSummary`.
+- The percentiles are those of `summaryTrendStats`.
+  Its default has no `p99`: add `p(99)` to threshold that instead of `p95`.
+- `--new-machine-readable-summary` is read too, with fewer Metrics.
+
+Threshold the `value` of `failure-ratio` too.
+
+This adapter reads results at BMF version 1 only.

@@ -1,0 +1,51 @@
+---
+description: "Bencher Metric Format の JSON を出力して、Bencher で CI 上のあらゆるカスタムベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "python3 benchmark.py"
+modified: "2026-12-22T14:00:00Z"
+---
+
+カスタムハーネスとは、結果を [Bencher Metric Format (BMF) JSON](/ja/docs/reference/bencher-metric-format/) として出力する任意のプログラムです。
+それを書く言語のほかに、インストールするものはありません。
+この例では Python 3 を使います:
+
+```sh
+python3 --version
+```
+
+コードの時間を計測し、バリアントごとに BMF のエントリーを一つ出力するスクリプトを書きます:
+
+```python title="benchmark.py"
+import json
+import time
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+results = {"fib": []}
+for n in (10, 20):
+    start = time.perf_counter_ns()
+    fib(n)
+    elapsed = time.perf_counter_ns() - start
+    results["fib"].append(
+        {"parameters": {"n": n}, "measures": {"latency": {"value": elapsed}}}
+    )
+
+print(json.dumps(results))
+```
+
+実行します:
+
+```sh
+python3 benchmark.py
+```
+
+次のような出力が表示されます:
+
+```json
+{"fib": [{"parameters": {"n": 10}, "measures": {"latency": {"value": 9542}}}, {"parameters": {"n": 20}, "measures": {"latency": {"value": 1063417}}}]}
+```
+
+アダプターが JSON だけを読み取るように、`stdout` にはほかに何も出力しないでください。
+各統計値には `mean`、`median`、`p99` のような正規の名前を付け、単一の数値の `value` を持たせてください。

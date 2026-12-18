@@ -1,0 +1,10 @@
+每个基准测试以其 `--command-name` 命名，否则以其命令命名，例如 `sleep 0.1`。
+
+- `--parameter-scan`、`--parameter-list` 和 `--env` 的值都是参数，类型为字符串。
+  因此 `--command-name sleep --parameter-list n 1,2 'sleep 0.00{n}'` 是具有 2 个变体的基准测试 `sleep`。
+- 没有 `--command-name` 时，`--parameter-scan` 或 `--parameter-list` 的每个值都会产生独立的基准测试，因为它会改变命令。
+- 空变量（例如 `--env 'MODE='`）是空字符串。
+- 硬件计数器需要 Hyperfine 2 和 `--metrics all`。
+- 在 Hyperfine 1 的导出中，`user-time` 和 `system-time` 只有 `mean`，因此请为它设置阈值。
+
+BMF 版本 0 只读取 `latency`：平均值及其两侧各一个标准差；使用 `--average median` 时，则是中位数及 `min` 和 `max`。

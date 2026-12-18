@@ -1,0 +1,13 @@
+`fast` のような各ラベルがベンチマークになり、各 Transaction Controller も同様です。
+`Total` 行はテスト全体を表し、その名前は `--benchmark-prefix` で指定し、指定しない場合は `jmeter` になります。
+
+- JMeter はどのパーセンタイルを計算したかを書き込まないため、アダプターはそれらを `p90`、`p95`、`p99` として読み取ります。
+  `aggregate_rpt_pct1`、`aggregate_rpt_pct2`、`aggregate_rpt_pct3` は変更しないでください。
+- `median` には JMeter 5.3 以降が必要です。
+- `bytes-throughput` はバリアント `@direction: received` と `@direction: sent` に記録されます。
+- サンプルのない Transaction Controller には `latency` がありません。
+
+`.jtl` ファイルはすべてのサンプルを保持しますが、読み取られません。
+`latency` は失敗したリクエストの数を示さないため、`failure-ratio` にもしきい値を設定してください。
+
+このアダプターは BMF バージョン 1 の結果のみを読み取ります。

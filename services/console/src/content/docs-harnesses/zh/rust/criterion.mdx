@@ -1,0 +1,55 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Criterion 基准测试，并在合并前发现性能回归"
+command: "cargo bench"
+learn: "/learn/benchmarking/rust/criterion/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Criterion](https://github.com/bheisler/criterion.rs) 是一个统计驱动的 Rust 基准测试库。
+将它添加为开发依赖：
+
+```sh
+cargo add --dev criterion
+```
+
+然后为您的基准测试目标关闭默认的基准测试工具：
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+```
+
+编写一个最小基准测试：
+
+```rust title="benches/fib.rs"
+use criterion::{criterion_group, criterion_main, Criterion};
+use std::hint::black_box;
+
+fn fib(n: u64) -> u64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn bench_fib(c: &mut Criterion) {
+    c.bench_function("fib 20", |b| b.iter(|| fib(black_box(20))));
+}
+
+criterion_group!(benches, bench_fib);
+criterion_main!(benches);
+```
+
+运行它：
+
+```sh
+cargo bench
+```
+
+您应该会看到类似以下的内容：
+
+```text
+Benchmarking fib 20: Analyzing
+fib 20                  time:   [26.029 µs 26.251 µs 26.505 µs]
+Found 11 outliers among 100 measurements (11.00%)
+  6 (6.00%) high mild
+  5 (5.00%) high severe
+```

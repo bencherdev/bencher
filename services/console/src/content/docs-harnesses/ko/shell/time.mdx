@@ -1,0 +1,59 @@
+---
+description: "Bencher와 GNU time으로 CI에서 모든 명령의 실행 시간과 메모리를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "/usr/bin/time -v python3 benchmark.py 2>&1"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y time
+modified: "2026-12-22T14:00:00Z"
+---
+
+GNU [`time`](https://www.gnu.org/software/time/)은 명령을 실행하고 그 명령이 사용한 시간과 리소스를 보고합니다.
+Ubuntu에 설치하세요:
+
+```sh
+sudo apt-get install -y time
+```
+
+벤치마크는 어떤 명령이든 될 수 있습니다. 이 예제는 짧은 Python 스크립트의 시간을 잽니다:
+
+```python title="benchmark.py"
+total = sum(i * i for i in range(10_000_000))
+print(total)
+```
+
+전체 보고서를 보려면 `-v`로 실행하세요.
+`time`은 보고서를 `stderr`에 출력하므로, `2>&1`로 `stdout`에 보내세요:
+
+```sh
+/usr/bin/time -v python3 benchmark.py 2>&1
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```text
+333333283333335000000
+	Command being timed: "python3 benchmark.py"
+	User time (seconds): 0.51
+	System time (seconds): 0.02
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.53
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 9728
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 1086
+	Voluntary context switches: 1
+	Involuntary context switches: 3
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 0
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+```
+
+시간을 잰 명령이 벤치마크 이름이 되며, 그 명령 자체의 출력은 무시됩니다.

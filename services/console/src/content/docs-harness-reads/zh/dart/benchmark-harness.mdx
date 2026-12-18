@@ -1,0 +1,11 @@
+每个基准测试以打印出的名称命名，例如 `List.filled(100)`。
+适配器读取 `PrintEmitter` 和 `PrintEmitterV2` 的行。
+
+- 使用 `dart run benchmark_harness:bench` 时，每种风格（flavor）都是独立的变体。
+  其 `@flavor` 参数为 `jit`、`aot`、`js` 或 `wasm`。
+- `PerfBenchmarkBase` 还会给出 `cycles`（`CpuCycles`）和 `page-faults`（`MajorPageFaults`）。
+- 每个值都是基准测试每次执行（exercise）的 `mean`。
+
+以下各行会被跳过，并在报告中给出警告：单位不是 `us.` 的 `RunTime`、任何其他指标项，以及重复先前行的行。
+
+BMF 版本 0 只读取 `PrintEmitter` 的行，每行作为一个没有边界的 `latency` 值。

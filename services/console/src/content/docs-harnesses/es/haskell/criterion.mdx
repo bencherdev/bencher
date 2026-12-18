@@ -1,0 +1,70 @@
+---
+description: "Haga seguimiento de los benchmarks de criterion de Haskell en CI con Bencher y detecte las regresiones de rendimiento antes de que se fusionen"
+command: "cabal bench --benchmark-options='--json results.json'"
+setup: |
+  - uses: haskell-actions/setup@v2
+    with:
+      ghc-version: latest
+      cabal-version: latest
+  - run: cabal update
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[criterion](https://hackage.haskell.org/package/criterion) es una biblioteca de benchmarking para Haskell.
+Añada a su archivo Cabal una suite de benchmarks que dependa de ella:
+
+```text title="example.cabal"
+benchmark fib
+  type:             exitcode-stdio-1.0
+  main-is:          Fib.hs
+  hs-source-dirs:   bench
+  build-depends:    base, criterion
+  default-language: Haskell2010
+```
+
+Escriba un benchmark mínimo:
+
+```haskell title="bench/Fib.hs"
+import Criterion.Main
+
+fib :: Int -> Int
+fib n = if n < 2 then n else fib (n - 1) + fib (n - 2)
+
+main :: IO ()
+main = defaultMain
+  [ bgroup "fib"
+      [ bench "10" $ whnf fib 10
+      , bench "20" $ whnf fib 20
+      ]
+  ]
+```
+
+Ejecútela y escriba el informe JSON de criterion en `results.json`:
+
+```sh
+cabal bench --benchmark-options='--json results.json'
+```
+
+Debería ver algo así en `results.json`, aquí abreviado:
+
+```json
+["criterion", "1.6.5.0", [
+  {
+    "reportName": "fib/10",
+    "reportNumber": 0,
+    "reportAnalysis": {
+      "anMean": {
+        "estError": { "confIntCL": 0.05, "confIntLDX": 2.0702936679309627e-09, "confIntUDX": 1.2428140142197313e-09 },
+        "estPoint": 5.850628657108838e-08
+      },
+      "anStdDev": {
+        "estError": { "confIntCL": 0.05, "confIntLDX": 1.2351759956394519e-09, "confIntUDX": 1.6628017429264661e-09 },
+        "estPoint": 4.0690113239413244e-09
+      }
+    }
+  }
+]]
+```
+
+La herramienta de línea de comandos `bench` escribe el mismo informe con su opción `--json`, así que sus resultados también sirven.

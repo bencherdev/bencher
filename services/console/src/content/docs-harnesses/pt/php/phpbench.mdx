@@ -1,0 +1,67 @@
+---
+description: "Acompanhe benchmarks do PHPBench no CI com o Bencher e detecte regressões de desempenho em PHP antes que sejam mescladas"
+command: "vendor/bin/phpbench run tests/Benchmark --dump-file=results.xml"
+setup: |
+  - run: composer install
+file: "results.xml"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[PHPBench](https://github.com/phpbench/phpbench) é um framework de benchmark para PHP.
+Adicione-o como dependência de desenvolvimento com o Composer:
+
+```sh
+composer require --dev phpbench/phpbench
+```
+
+Aponte o PHPBench para o autoloader do Composer:
+
+```json title="phpbench.json"
+{
+    "runner.bootstrap": "vendor/autoload.php"
+}
+```
+
+Escreva um benchmark mínimo:
+
+```php title="tests/Benchmark/HashBench.php"
+<?php
+
+use PhpBench\Attributes as Bench;
+
+class HashBench
+{
+    #[Bench\Revs(1000)]
+    #[Bench\Iterations(5)]
+    public function benchMd5(): void
+    {
+        md5('hello world');
+    }
+}
+```
+
+Execute-o e exporte os resultados como XML em `results.xml`:
+
+```sh
+vendor/bin/phpbench run tests/Benchmark --dump-file=results.xml
+```
+
+Você deve ver algo como isto em `results.xml`:
+
+```xml
+<?xml version="1.0"?>
+<phpbench version="1.7.0">
+  <suite tag="" date="2026-11-15T14:03:34+00:00">
+    <benchmark class="\HashBench">
+      <subject name="benchMd5">
+        <variant output-time-unit="microseconds" output-mode="time" revs="1000" warmup="1">
+          <parameter-set name=""/>
+          <iteration time-net="96" time-revs="1000" time-avg="0.096" mem-peak="661944"/>
+          <iteration time-net="92" time-revs="1000" time-avg="0.092" mem-peak="661944"/>
+          <stats max="0.097" mean="0.0948" min="0.092" mode="0.096090019569471" rstdev="2.0454345389942" stdev="0.0019390719429665"/>
+        </variant>
+      </subject>
+    </benchmark>
+  </suite>
+</phpbench>
+```

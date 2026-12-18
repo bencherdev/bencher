@@ -40,13 +40,13 @@ impl DefaultMetrics {
                 .map(|(measure, (checked, all))| {
                     let mut metrics: Vec<&MetricName> = if checked.is_empty() {
                         all.into_iter()
-                            .min_by_key(|&name| preference(name))
+                            .min_by_key(|&name| metric_preference(name))
                             .into_iter()
                             .collect()
                     } else {
                         checked.into_iter().collect()
                     };
-                    metrics.sort_by_key(|&name| preference(name));
+                    metrics.sort_by_key(|&name| metric_preference(name));
                     (measure, metrics.into_iter().cloned().collect())
                 })
                 .collect(),
@@ -106,9 +106,9 @@ pub(crate) fn report_metric<'r>(
     Some((report_measure, report_metric))
 }
 
-/// `value`, `median`, `mean`, and `window_mean` first, then name order, with every interval bound
-/// last.
-fn preference(name: &MetricName) -> (u8, &MetricName) {
+/// The order of a measure's metrics wherever a report shows only the first: `value`, `median`,
+/// `mean`, and `window_mean`, then name order, with every interval bound last.
+pub fn metric_preference(name: &MetricName) -> (u8, &MetricName) {
     let rank = match name.as_ref() {
         "value" => 0,
         "median" => 1,

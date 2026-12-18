@@ -615,6 +615,311 @@ export const overview = label({
 	[Language.zh]: "概览",
 });
 
+/** The Harnesses tab. */
+export const harnessesTab = label({
+	[Language.en]: "Harnesses",
+	[Language.de]: "Harnesses",
+	[Language.es]: "Harnesses",
+	[Language.fr]: "Harnesses",
+	[Language.ja]: "ハーネス",
+	[Language.ko]: "하니스",
+	[Language.pt]: "Harnesses",
+	[Language.ru]: "Harnesses",
+	[Language.zh]: "测试框架",
+});
+
+/** The harnesses' index: its sidebar entry, its card, and its title. */
+export const benchmarkHarnesses = label({
+	[Language.en]: "Benchmark Harnesses",
+	[Language.de]: "Benchmark-Harnesses",
+	[Language.es]: "Harnesses de benchmarks",
+	[Language.fr]: "Harnesses de benchmark",
+	[Language.ja]: "ベンチマークハーネス",
+	[Language.ko]: "벤치마크 하니스",
+	[Language.pt]: "Harnesses de benchmark",
+	[Language.ru]: "Benchmark-харнессы",
+	[Language.zh]: "基准测试框架",
+});
+
+/** A harness page's first section. */
+export const installAndRun = label({
+	[Language.en]: "Install and Run",
+	[Language.de]: "Installieren und ausführen",
+	[Language.es]: "Instalar y ejecutar",
+	[Language.fr]: "Installer et exécuter",
+	[Language.ja]: "インストールと実行",
+	[Language.ko]: "설치 및 실행",
+	[Language.pt]: "Instalar e executar",
+	[Language.ru]: "Установка и запуск",
+	[Language.zh]: "安装与运行",
+});
+
+/** A harness page's adapter section. */
+export const adapterLabel = label({
+	[Language.en]: "Adapter",
+	[Language.de]: "Adapter",
+	[Language.es]: "Adaptador",
+	[Language.fr]: "Adaptateur",
+	[Language.ja]: "アダプター",
+	[Language.ko]: "어댑터",
+	[Language.pt]: "Adaptador",
+	[Language.ru]: "Адаптер",
+	[Language.zh]: "适配器",
+});
+
+/** The adapter section's sentence: {name} is the harness, {adapter} its adapter. */
+export const adapterReads = label({
+	[Language.en]: "The {name} adapter (`{adapter}`) reads {name} output.",
+	[Language.de]:
+		"Der {name}-Adapter (`{adapter}`) liest die Ausgabe von {name}.",
+	[Language.es]:
+		"El adaptador de {name} (`{adapter}`) lee la salida de {name}.",
+	[Language.fr]: "L'adaptateur {name} (`{adapter}`) lit la sortie de {name}.",
+	[Language.ja]:
+		"{name} アダプター (`{adapter}`) は {name} の出力を読み取ります。",
+	[Language.ko]: "{name} 어댑터(`{adapter}`)는 {name} 출력을 읽습니다.",
+	[Language.pt]: "O adaptador do {name} (`{adapter}`) lê a saída do {name}.",
+	[Language.ru]: "Адаптер {name} (`{adapter}`) читает вывод {name}.",
+	[Language.zh]: "{name} 适配器（`{adapter}`）读取 {name} 的输出。",
+});
+
+/** A harness page's measures section. */
+export const measuresAndMetrics = label({
+	[Language.en]: "Measures and Metrics",
+	[Language.de]: "Measures und Metriken",
+	[Language.es]: "Medidas y métricas",
+	[Language.fr]: "Mesures et métriques",
+	[Language.ja]: "メジャーとメトリック",
+	[Language.ko]: "측정과 메트릭",
+	[Language.pt]: "Medidas e métricas",
+	[Language.ru]: "Измерения и метрики",
+	[Language.zh]: "度量与指标",
+});
+
+/** A table column. */
+export const measureCol = label({
+	[Language.en]: "Measure",
+	[Language.de]: "Measure",
+	[Language.es]: "Medida",
+	[Language.fr]: "Mesure",
+	[Language.ja]: "メジャー",
+	[Language.ko]: "측정",
+	[Language.pt]: "Medida",
+	[Language.ru]: "Измерение",
+	[Language.zh]: "度量",
+});
+
+/** A table column. */
+export const metricsCol = label({
+	[Language.en]: "Metrics",
+	[Language.de]: "Metriken",
+	[Language.es]: "Métricas",
+	[Language.fr]: "Métriques",
+	[Language.ja]: "メトリック",
+	[Language.ko]: "메트릭",
+	[Language.pt]: "Métricas",
+	[Language.ru]: "Метрики",
+	[Language.zh]: "指标",
+});
+
+/** A table column. */
+export const unitsCol = label({
+	[Language.en]: "Units",
+	[Language.de]: "Einheiten",
+	[Language.es]: "Unidades",
+	[Language.fr]: "Unités",
+	[Language.ja]: "単位",
+	[Language.ko]: "단위",
+	[Language.pt]: "Unidades",
+	[Language.ru]: "Единицы",
+	[Language.zh]: "单位",
+});
+
+/** A table column: which way a measure is better. */
+export const betterCol = label({
+	[Language.en]: "Better",
+	[Language.de]: "Besser",
+	[Language.es]: "Mejor",
+	[Language.fr]: "Meilleur",
+	[Language.ja]: "良い方向",
+	[Language.ko]: "더 나은 값",
+	[Language.pt]: "Melhor",
+	[Language.ru]: "Лучше",
+	[Language.zh]: "更优",
+});
+
+/** A measure that is better lower. */
+export const lower = label({
+	[Language.en]: "Lower",
+	[Language.de]: "Niedriger",
+	[Language.es]: "Menor",
+	[Language.fr]: "Plus bas",
+	[Language.ja]: "低いほど良い",
+	[Language.ko]: "낮을수록",
+	[Language.pt]: "Menor",
+	[Language.ru]: "Ниже",
+	[Language.zh]: "越低越好",
+});
+
+/** A measure that is better higher. */
+export const higher = label({
+	[Language.en]: "Higher",
+	[Language.de]: "Höher",
+	[Language.es]: "Mayor",
+	[Language.fr]: "Plus haut",
+	[Language.ja]: "高いほど良い",
+	[Language.ko]: "높을수록",
+	[Language.pt]: "Maior",
+	[Language.ru]: "Выше",
+	[Language.zh]: "越高越好",
+});
+
+/** Before the measure and metric to threshold first: {measure} and {metric}. */
+export const thresholdFirst = label({
+	[Language.en]: "Threshold the `{measure}` measure's `{metric}` metric first:",
+	[Language.de]:
+		"Setzen Sie zuerst einen Schwellenwert auf die Metrik `{metric}` der Measure `{measure}`:",
+	[Language.es]:
+		"Primero, establezca un umbral para la métrica `{metric}` de la medida `{measure}`:",
+	[Language.fr]:
+		"Définissez d'abord un seuil sur la métrique `{metric}` de la mesure `{measure}` :",
+	[Language.ja]:
+		"まず、メジャー `{measure}` のメトリック `{metric}` にしきい値を設定します:",
+	[Language.ko]:
+		"먼저 `{measure}` 측정의 `{metric}` 메트릭에 임계값을 설정합니다:",
+	[Language.pt]:
+		"Primeiro, defina um limiar para a métrica `{metric}` da medida `{measure}`:",
+	[Language.ru]:
+		"Сначала задайте порог для метрики `{metric}` измерения `{measure}`:",
+	[Language.zh]: "首先为度量 `{measure}` 的指标 `{metric}` 设置阈值：",
+});
+
+/** For a harness whose measures the benchmark names itself. */
+export const ownMeasures = label({
+	[Language.en]:
+		"Your benchmark names its own measures and metrics in its Bencher Metric Format JSON.",
+	[Language.de]:
+		"Ihr Benchmark benennt seine eigenen Measures und Metriken in seinem Bencher Metric Format JSON.",
+	[Language.es]:
+		"Su benchmark nombra sus propias medidas y métricas en su JSON en Bencher Metric Format.",
+	[Language.fr]:
+		"Votre benchmark nomme ses propres mesures et métriques dans son JSON au Bencher Metric Format.",
+	[Language.ja]:
+		"ベンチマークは、Bencher Metric Format の JSON で独自のメジャーとメトリックを指定します。",
+	[Language.ko]:
+		"벤치마크가 Bencher Metric Format JSON에서 자체 측정과 메트릭의 이름을 지정합니다.",
+	[Language.pt]:
+		"Seu benchmark nomeia as próprias medidas e métricas no JSON em Bencher Metric Format.",
+	[Language.ru]:
+		"Ваш бенчмарк сам называет свои измерения и метрики в JSON формата Bencher Metric Format.",
+	[Language.zh]:
+		"您的基准测试在其 Bencher Metric Format JSON 中命名自己的度量和指标。",
+});
+
+/** Before a harness's GitHub Actions workflows. */
+export const apiKeyFirst = label({
+	[Language.en]:
+		"Create a [project API key](/docs/guides/claim/#project-api-key) and add it to your repository as a secret named `BENCHER_API_KEY` before you add these workflows.",
+	[Language.de]:
+		"Erstellen Sie einen [Projekt-API-Schlüssel](/docs/guides/claim/#project-api-key) und fügen Sie ihn als Secret namens `BENCHER_API_KEY` zu Ihrem Repository hinzu, bevor Sie diese Workflows hinzufügen.",
+	[Language.es]:
+		"Cree una [clave de API del proyecto](/docs/guides/claim/#project-api-key) y añádala a su repositorio como un secreto llamado `BENCHER_API_KEY` antes de añadir estos workflows.",
+	[Language.fr]:
+		"Créez une [clé API de projet](/docs/guides/claim/#project-api-key) et ajoutez-la à votre dépôt comme secret nommé `BENCHER_API_KEY` avant d'ajouter ces workflows.",
+	[Language.ja]:
+		"これらのワークフローを追加する前に、[プロジェクト API キー](/docs/guides/claim/#project-api-key)を作成し、`BENCHER_API_KEY` という名前のシークレットとしてリポジトリに追加します。",
+	[Language.ko]:
+		"이 워크플로를 추가하기 전에 [프로젝트 API 키](/docs/guides/claim/#project-api-key)를 만들고 `BENCHER_API_KEY`라는 이름의 시크릿으로 저장소에 추가합니다.",
+	[Language.pt]:
+		"Crie uma [chave de API do projeto](/docs/guides/claim/#project-api-key) e adicione-a ao seu repositório como um secret chamado `BENCHER_API_KEY` antes de adicionar estes workflows.",
+	[Language.ru]:
+		"Создайте [ключ API проекта](/docs/guides/claim/#project-api-key) и добавьте его в репозиторий как секрет с именем `BENCHER_API_KEY`, прежде чем добавлять эти workflow.",
+	[Language.zh]:
+		"在添加这些工作流之前，请创建一个 [项目 API 密钥](/docs/guides/claim/#project-api-key)，并将其作为名为 `BENCHER_API_KEY` 的 secret 添加到您的仓库。",
+});
+
+/** After a harness's GitHub Actions workflows. */
+export const actionsGuide = label({
+	[Language.en]:
+		"See [the GitHub Actions guide](/docs/guides/github-actions/) for a full overview.",
+	[Language.de]:
+		"Eine vollständige Übersicht finden Sie im [GitHub Actions-Leitfaden](/docs/guides/github-actions/).",
+	[Language.es]:
+		"Consulte [la guía de GitHub Actions](/docs/guides/github-actions/) para una descripción completa.",
+	[Language.fr]:
+		"Consultez [le guide GitHub Actions](/docs/guides/github-actions/) pour une vue d'ensemble complète.",
+	[Language.ja]:
+		"詳しくは[GitHub Actions ガイド](/docs/guides/github-actions/)をご覧ください。",
+	[Language.ko]:
+		"전체 개요는 [GitHub Actions 가이드](/docs/guides/github-actions/)를 참조하세요.",
+	[Language.pt]:
+		"Veja [o guia do GitHub Actions](/docs/guides/github-actions/) para uma visão completa.",
+	[Language.ru]:
+		"Полный обзор см. в [руководстве по GitHub Actions](/docs/guides/github-actions/).",
+	[Language.zh]:
+		"完整概述请参阅 [GitHub Actions 指南](/docs/guides/github-actions/)。",
+});
+
+/** A harness page's plot section. */
+export const perfPlot = label({
+	[Language.en]: "Perf Plot",
+	[Language.de]: "Perf-Plot",
+	[Language.es]: "Gráfico de rendimiento",
+	[Language.fr]: "Graphique de performance",
+	[Language.ja]: "パフォーマンスプロット",
+	[Language.ko]: "성능 플롯",
+	[Language.pt]: "Gráfico de desempenho",
+	[Language.ru]: "График производительности",
+	[Language.zh]: "性能图",
+});
+
+/** A harness page's learn section, before the post's title. */
+export const learnMore = label({
+	[Language.en]: "Read",
+	[Language.de]: "Lesen Sie",
+	[Language.es]: "Lea",
+	[Language.fr]: "Lisez",
+	[Language.ja]: "読む:",
+	[Language.ko]: "읽기:",
+	[Language.pt]: "Leia",
+	[Language.ru]: "Читайте",
+	[Language.zh]: "阅读",
+});
+
+/** A harness page's closer: {name} is the harness. */
+export const congratsHarness = label({
+	[Language.en]:
+		"Congrats! You have learned how to track {name} benchmarks in CI! 🎉",
+	[Language.de]:
+		"Herzlichen Glückwunsch! Sie haben gelernt, wie Sie {name}-Benchmarks in CI verfolgen! 🎉",
+	[Language.es]:
+		"¡Felicidades! ¡Ha aprendido a hacer seguimiento de los benchmarks de {name} en CI! 🎉",
+	[Language.fr]:
+		"Félicitations ! Vous avez appris à suivre les benchmarks {name} en CI ! 🎉",
+	[Language.ja]:
+		"おめでとうございます！CI で {name} のベンチマークを追跡する方法を学びました！🎉",
+	[Language.ko]:
+		"축하합니다! CI에서 {name} 벤치마크를 추적하는 방법을 배웠습니다! 🎉",
+	[Language.pt]:
+		"Parabéns! Você aprendeu a acompanhar os benchmarks do {name} no CI! 🎉",
+	[Language.ru]:
+		"Поздравляем! Вы узнали, как отслеживать бенчмарки {name} в CI! 🎉",
+	[Language.zh]: "恭喜！您已经学会了如何在 CI 中跟踪 {name} 基准测试！🎉",
+});
+
+/** The Keep Going card's label. */
+export const keepGoing = label({
+	[Language.en]: "Keep Going",
+	[Language.de]: "Weiter",
+	[Language.es]: "Continúa",
+	[Language.fr]: "Continuez",
+	[Language.ja]: "続ける",
+	[Language.ko]: "계속하기",
+	[Language.pt]: "Continue",
+	[Language.ru]: "Продолжайте",
+	[Language.zh]: "继续",
+});
+
 /** The Bencher CLI's command for an API operation; a name, the same in every locale. */
 export const bencherCli = label({
 	[Language.en]: "Bencher CLI",
@@ -997,4 +1302,61 @@ export const serverErrors = label({
 	[Language.pt]: "Servidor",
 	[Language.ru]: "Сервер",
 	[Language.zh]: "服务器",
+});
+
+/** A harness page's part on how its adapter reads the output. */
+export const howItReads = label({
+	[Language.en]: "How it reads",
+	[Language.de]: "So wird die Ausgabe gelesen",
+	[Language.es]: "Cómo se lee la salida",
+	[Language.fr]: "Comment la sortie est lue",
+	[Language.ja]: "出力の読み取り方",
+	[Language.ko]: "출력을 읽는 방식",
+	[Language.pt]: "Como a saída é lida",
+	[Language.ru]: "Как читается вывод",
+	[Language.zh]: "输出的读取方式",
+});
+
+/** After a harness's threshold command: who the 5% boundary suits. */
+export const percentNote = label({
+	[Language.en]:
+		"The `0.05` boundary alerts at 5% worse than the mean of the last 30 results. It suits [Bare Metal](/docs/start/bare-metal/) runners; shared CI runners are noisier and need a wider one.",
+	[Language.de]:
+		"Die Grenze `0.05` löst einen Alert aus, wenn ein Ergebnis 5 % schlechter ist als der Mittelwert der letzten 30 Ergebnisse. Sie passt zu [Bare Metal](/docs/start/bare-metal/) Runnern; geteilte CI-Runner schwanken stärker und brauchen eine weitere Grenze.",
+	[Language.es]:
+		"El límite `0.05` genera una alerta cuando un resultado es un 5 % peor que la media de los últimos 30. Es adecuado para los runners [Bare Metal](/docs/start/bare-metal/); los runners de CI compartidos tienen más ruido y necesitan un límite más amplio.",
+	[Language.fr]:
+		"La limite `0.05` déclenche une alerte quand un résultat est 5 % moins bon que la moyenne des 30 derniers. Elle convient aux runners [Bare Metal](/docs/start/bare-metal/) ; les runners de CI partagés sont plus bruités et demandent une limite plus large.",
+	[Language.ja]:
+		"境界 `0.05` は、直近 30 件の結果の平均より 5% 悪化するとアラートを生成します。これは[ベアメタル](/docs/start/bare-metal/)ランナーに適しています。共有の CI ランナーはノイズが多いため、より広い境界が必要です。",
+	[Language.ko]:
+		"경계 `0.05`는 최근 결과 30개의 평균보다 5% 나빠지면 경고를 생성합니다. 이 값은 [베어 메탈](/docs/start/bare-metal/) 러너에 적합합니다. 공유 CI 러너는 노이즈가 더 크므로 더 넓은 경계가 필요합니다.",
+	[Language.pt]:
+		"O limite `0.05` gera um alerta quando um resultado é 5% pior que a média dos últimos 30. Ele serve para runners [Bare Metal](/docs/start/bare-metal/); runners de CI compartilhados têm mais ruído e precisam de um limite mais amplo.",
+	[Language.ru]:
+		"Граница `0.05` создает оповещение, когда результат на 5% хуже среднего по последним 30 результатам. Она подходит для раннеров [Bare Metal](/docs/start/bare-metal/); общие раннеры CI дают больше шума, и им нужна более широкая граница.",
+	[Language.zh]:
+		"当结果比最近 30 个结果的平均值差 5% 时，边界 `0.05` 会产生警报。它适合[裸机](/docs/start/bare-metal/) Runner；共享的 CI Runner 噪声更大，需要更宽的边界。",
+});
+
+/** The same, where the first metric is a tail percentile: {metric} is it. */
+export const tailNote = label({
+	[Language.en]:
+		"A tail metric such as `{metric}` can vary more: widen the boundary if yours does.",
+	[Language.de]:
+		"Eine Tail-Metrik wie `{metric}` kann stärker schwanken: Erweitern Sie die Grenze, wenn das bei Ihnen so ist.",
+	[Language.es]:
+		"Una métrica de cola como `{metric}` puede variar más: amplíe el límite si la suya lo hace.",
+	[Language.fr]:
+		"Une métrique de queue comme `{metric}` peut varier davantage : élargissez la limite si c'est le cas de la vôtre.",
+	[Language.ja]:
+		"`{metric}` のようなテールメトリックは変動が大きいことがあります。その場合は境界を広げてください。",
+	[Language.ko]:
+		"`{metric}` 같은 꼬리 메트릭은 변동이 더 클 수 있습니다. 그런 경우에는 경계를 넓히세요.",
+	[Language.pt]:
+		"Uma métrica de cauda como `{metric}` pode variar mais: amplie o limite se a sua variar.",
+	[Language.ru]:
+		"Хвостовая метрика, такая как `{metric}`, может колебаться сильнее: расширьте границу, если это ваш случай.",
+	[Language.zh]:
+		"`{metric}` 这样的尾部指标波动可能更大：如果您的指标如此，请放宽边界。",
 });

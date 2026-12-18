@@ -1,0 +1,14 @@
+Jeder Benchmark wird nach seiner URL benannt, zum Beispiel `http://localhost:8080/fast`.
+
+- Die Einstellungen sind Parameter: `@threads`, `@connections` und `@duration`.
+  Mehrere Läufe in einer Ausgabe sind also mehrere Varianten, und ein Lauf, der einen früheren wiederholt, wird übersprungen.
+- `bytes-throughput` steht in der Variante `@direction: received`.
+- Ein Timeout steht in `timeouts`, nicht in `failed-requests`, weil wrk die Anfrage trotzdem abschließt.
+- wrk2 korrigiert in seinen Zeiten die Coordinated Omission.
+  Mit `--u_latency` liefert es auch `uncorrected-latency`.
+- Was das `done()` eines Skripts ausgibt, wird ignoriert.
+
+Ohne `--latency` gibt es keine Perzentile.
+Mit dieser Option können Sie für `p99` statt für `mean` einen Schwellenwert festlegen.
+
+Dieser Adapter liest Ergebnisse nur in BMF Version 1.

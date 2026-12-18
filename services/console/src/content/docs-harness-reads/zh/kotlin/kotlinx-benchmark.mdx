@@ -1,0 +1,11 @@
+每个基准测试以其完整名称命名，例如 `test.ParamBenchmark.mathBenchmark`。
+
+- 每个 `@Param` 都是一个参数，类型为字符串。
+- 模式为 `@mode`：`thrpt` 写入 `throughput`，`avgt` 写入 `latency`。
+- 百分位数是各次迭代的，而不是单次调用的。
+- `mean_ci95_lower` 和 `mean_ci95_upper` 需要多于 1 次迭代。
+
+JVM 目标的报告采用 JMH 自己的格式。
+请使用 `--adapter java_jmh` 读取它。
+
+此适配器仅读取 BMF 版本 1 的结果。

@@ -1,0 +1,13 @@
+Each Benchmark is named as JMH names it, such as `org.openjdk.jmh.samples.JMHSample_01_HelloWorld.wellHelloThere`.
+Each `@Param` is a Parameter, as a string, and the mode is `@mode`.
+
+- The mode picks the Measure of the score: `thrpt` is `throughput`, `avgt` is `latency`, `sample` is `sample-time`, and `ss` is `single-shot-time`.
+- An `@AuxCounters` operations counter or a `@Group` member is its own Variant, with its label as `@label`.
+- Any other secondary result, as from `-prof gc`, is a Measure named by its label.
+  One that JMH sums has a `sum` instead of a `mean`, and one with no finite value is left out.
+- A report from JMH before 1.19 is refused.
+
+JMH's default mode is `thrpt`, so a default run writes `throughput`.
+With `-bm avgt`, threshold `latency` instead.
+
+BMF version 0 reads `throughput` and `latency` only: the mean, with its confidence interval as the bounds.

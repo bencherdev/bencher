@@ -1,0 +1,11 @@
+Chaque Benchmark est nommé d'après son nom complet, comme `test.ParamBenchmark.mathBenchmark`.
+
+- Chaque `@Param` est un Paramètre, sous forme de chaîne.
+- Le mode est `@mode` : `thrpt` écrit `throughput`, et `avgt` écrit `latency`.
+- Les percentiles sont ceux des itérations, et non des appels individuels.
+- `mean_ci95_lower` et `mean_ci95_upper` nécessitent plus de 1 itération.
+
+Le rapport d'une cible JVM est dans le format propre à JMH.
+Lisez-le avec `--adapter java_jmh`.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

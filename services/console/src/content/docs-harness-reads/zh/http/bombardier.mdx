@@ -1,0 +1,14 @@
+每个基准测试以其 URL 命名，例如 `http://localhost:8080/fast`。
+
+- 各项设置都是参数：`@method`、`@connections`、`@timeout`、`@client`、`@stream`，以及 `@duration` 或 `@requests`。
+  `-r` 会添加 `@rate`。
+  因此更改其中一项会开始新的变体。
+- 只有使用 `-l` 时，`latency` 才有百分位数。
+- 请求速率按窗口计，因此其指标以 `window_` 开头。
+- 状态码只按类别读取，例如 `responses-2xx`。
+- 请求的标头、正文和证书不会被读取。
+
+没有 `-l` 时，就没有 `p99`：请为 `mean` 设置阈值。
+也请为 `failed-requests` 设置阈值：`latency` 不会显示有多少请求失败。
+
+此适配器仅读取 BMF 版本 1 的结果。

@@ -1,0 +1,80 @@
+---
+description: "Acompanhe os resultados de testes de carga do k6 no CI com o Bencher e detecte regressões de desempenho antes que sejam mescladas"
+command: "k6 run --summary-export summary.json script.js"
+file: "summary.json"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: grafana/setup-k6-action@v1
+modified: "2026-12-22T14:00:00Z"
+---
+
+[k6](https://grafana.com/docs/k6/latest/) é uma ferramenta de teste de carga da Grafana Labs que executa scripts de teste escritos em JavaScript.
+Instale-o com o Homebrew, ou veja a documentação do k6 para outras plataformas:
+
+```sh
+brew install k6
+```
+
+Escreva um teste mínimo contra um servidor em `http://localhost:8080/`:
+
+```js title="script.js"
+import http from "k6/http";
+import { check } from "k6";
+
+export const options = {
+    vus: 10,
+    duration: "5s",
+};
+
+export default function () {
+    const res = http.get("http://localhost:8080/");
+    check(res, { "status is 200": (r) => r.status === 200 });
+}
+```
+
+Execute-o e exporte o resumo de fim de teste como JSON em `summary.json`:
+
+```sh
+k6 run --summary-export summary.json script.js
+```
+
+Você deve ver algo como isto em `summary.json`, resumido aqui:
+
+```json
+{
+    "root_group": {
+        "checks": {
+            "status is 200": {
+                "passes": 242459,
+                "fails": 0,
+                "name": "status is 200",
+                "path": "::status is 200"
+            }
+        }
+    },
+    "metrics": {
+        "http_reqs": {
+            "count": 242459,
+            "rate": 48490.56790316015
+        },
+        "http_req_duration": {
+            "avg": 0.1569007204599524,
+            "min": 0.017878,
+            "med": 0.085963,
+            "max": 7.269975,
+            "p(90)": 0.3257330000000001,
+            "p(95)": 0.4789588999999998
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 242459,
+            "value": 0
+        },
+        "iterations": {
+            "count": 242459,
+            "rate": 48490.56790316015
+        }
+    }
+}
+```

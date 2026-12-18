@@ -1,0 +1,15 @@
+O adaptador lê a carga na versão do BMF do Relatório.
+Essa é a versão do BMF do Projeto, a menos que o Relatório declare uma:
+
+- `--adapter json_v1` declara a versão 1 do BMF.
+- `--adapter json_v0` declara a versão 0 do BMF.
+
+Uma carga da outra versão é recusada.
+Com `--adapter json`, o erro nomeia as duas versões.
+Com `json_v1` ou `json_v0`, ele é [`adapter_failed`](/pt/docs/reference/errors/adapter_failed/).
+
+Se a sua Medida não tem `value`, defina um Limiar para a primeira destas Métricas que ela tiver: `median`, `mean` ou `window_mean`.
+Se não tiver nenhuma delas, defina um Limiar para o primeiro nome de Métrica em ordem alfabética que não seja um limite de intervalo como `mean_ci_lower`.
+
+Na versão 0 do BMF, cada Medida contém um `value`, com um `lower_value` e um `upper_value` opcionais.
+Qualquer outro nome em uma Medida é ignorado.

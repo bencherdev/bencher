@@ -1,0 +1,14 @@
+Cada Benchmark é nomeado pelo seu alvo e seu nome, como `Alpha:Insert`.
+Suas tags, como `(count: 64, kind: set)`, são Parâmetros.
+Uma métrica com um lado de leitura e um lado de escrita tem o Parâmetro `@direction`.
+
+- Cada Medida tem 7 percentis.
+  Para `throughput`, valores maiores são melhores, então seus percentis baixos, como `p10` e `p1`, são o extremo lento.
+- Uma métrica personalizada é uma Medida nomeada pelo seu rótulo.
+- A tabela de texto é arredondada.
+  Com um fator de escala, seus valores são por iteração interna, mas os da exportação Influx são por iteração externa.
+  Por isso, os 2 formatos podem diferir: escolha um e mantenha-o.
+- A exportação Influx precisa do package-benchmark 1.29.3 ou posterior.
+- Uma saída que contém um segundo relatório é recusada.
+
+Este adaptador lê resultados apenas na versão 1 do BMF.

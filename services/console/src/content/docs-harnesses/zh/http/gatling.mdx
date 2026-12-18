@@ -1,0 +1,92 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Gatling 负载测试结果，并在合并前发现性能回归"
+command: "./mvnw gatling:test"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: actions/setup-java@v6
+    with:
+      distribution: temurin
+      java-version: "21"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Gatling](https://gatling.io/) 是一个负载测试工具，运行用 Java、Kotlin 或 Scala 编写的模拟。
+从 Gatling Maven 演示项目开始，它自带 Maven wrapper。
+您需要安装 JDK：
+
+```sh
+git clone https://github.com/gatling/gatling-maven-plugin-demo-java.git
+cd gatling-maven-plugin-demo-java
+```
+
+将其中的模拟替换为针对 `http://localhost:8080/` 上服务器的最小测试：
+
+```java title="src/test/java/example/BasicSimulation.java"
+package example;
+
+import static io.gatling.javaapi.core.CoreDsl.*;
+import static io.gatling.javaapi.http.HttpDsl.*;
+
+import io.gatling.javaapi.core.*;
+import io.gatling.javaapi.http.*;
+
+public class BasicSimulation extends Simulation {
+
+  HttpProtocolBuilder httpProtocol = http.baseUrl("http://localhost:8080");
+
+  ScenarioBuilder scn = scenario("home").during(10).on(exec(http("home").get("/")));
+
+  {
+    setUp(scn.injectOpen(atOnceUsers(10))).protocols(httpProtocol);
+  }
+}
+```
+
+使用 Maven 插件运行它。
+Gatling 会将结果打印到控制台：
+
+```sh
+./mvnw gatling:test
+```
+
+您应该会在末尾看到类似以下的内容（此处有删节）：
+
+```text
+========================================================================================================================
+2026-11-15 14:03:22 GMT                                                                              10s elapsed
+---- Requests -----------------------------------------------------------------------|---Total---|-----OK----|----KO----
+> Global                                                                             | 1,972,257 | 1,972,257 |         0
+> home                                                                               | 1,972,257 | 1,972,257 |         0
+
+---- home --------------------------------------------------------------------------------------------------------------
+[###############################################################################################################]   100%
+          waiting:         0 / active:         0  / done:        10
+========================================================================================================================
+
+Parsing log file(s)...
+Parsing log file(s) done in 1s.
+Generating reports...
+
+========================================================================================================================
+---- Global Information -------------------------------------------------------------|---Total---|-----OK----|----KO----
+> request count                                                                      | 1,972,257 | 1,972,257 |         -
+> min response time (ms)                                                             |         0 |         0 |         -
+> max response time (ms)                                                             |         8 |         8 |         -
+> mean response time (ms)                                                            |         0 |         0 |         -
+> response time std deviation (ms)                                                   |         0 |         0 |         -
+> response time 50th percentile (ms)                                                 |         0 |         0 |         -
+> response time 75th percentile (ms)                                                 |         0 |         0 |         -
+> response time 95th percentile (ms)                                                 |         0 |         0 |         -
+> response time 99th percentile (ms)                                                 |         1 |         1 |         -
+> mean throughput (rps)                                                              | 179,296.09 | 179,296.09 |         -
+---- Response Time Distribution ----------------------------------------------------------------------------------------
+> OK: t < 800 ms                                                                                      1,972,257   (100%)
+> OK: 800 ms <= t < 1200 ms                                                                                   0     (0%)
+> OK: t >= 1200 ms                                                                                            0     (0%)
+> KO                                                                                                          0     (0%)
+========================================================================================================================
+```
+
+项目中只保留一个模拟。
+在 CI 中，Maven 插件发现多个模拟时会失败，除非您用 `-Dgatling.simulationClass` 指定其中一个。

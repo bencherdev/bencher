@@ -1,0 +1,11 @@
+Each Benchmark is named as it is printed, such as `List.filled(100)`.
+The adapter reads the lines of `PrintEmitter` and `PrintEmitterV2`.
+
+- With `dart run benchmark_harness:bench`, each flavor is its own Variant.
+  Its `@flavor` Parameter is `jit`, `aot`, `js`, or `wasm`.
+- A `PerfBenchmarkBase` also gives `cycles` (`CpuCycles`) and `page-faults` (`MajorPageFaults`).
+- Each value is a `mean` per exercise of the benchmark.
+
+These lines are skipped, with a warning in the Report: a `RunTime` in a unit other than `us.`, any other metric, and a repeat of an earlier line.
+
+BMF version 0 reads only the `PrintEmitter` lines, each as one `latency` value with no bounds.

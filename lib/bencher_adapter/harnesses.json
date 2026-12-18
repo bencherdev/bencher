@@ -150,7 +150,7 @@
     ],
     "threshold": {
       "measure": "latency",
-      "metric": "mean"
+      "metric": "median"
     }
   },
   {
@@ -203,7 +203,7 @@
     "family_name": "C++",
     "language": "C++",
     "flag": null,
-    "sample": "lib/bencher_adapter/tool_output/cpp/google/microseconds.json",
+    "sample": "lib/bencher_adapter/tool_output/cpp/google/threads_argument.json",
     "user_defined_measures": false,
     "measures": [
       {
@@ -768,7 +768,7 @@
     ],
     "threshold": {
       "measure": "throughput",
-      "metric": "mean"
+      "metric": "median"
     }
   },
   {
@@ -964,7 +964,7 @@
     ],
     "threshold": {
       "measure": "latency",
-      "metric": "mean"
+      "metric": "median"
     }
   },
   {
@@ -1064,7 +1064,7 @@
     ],
     "threshold": {
       "measure": "latency",
-      "metric": "mean"
+      "metric": "median"
     }
   },
   {
@@ -1130,7 +1130,7 @@
     ],
     "threshold": {
       "measure": "latency",
-      "metric": "mean"
+      "metric": "median"
     }
   },
   {
@@ -1187,7 +1187,7 @@
     ],
     "threshold": {
       "measure": "latency",
-      "metric": "mean"
+      "metric": "median"
     }
   },
   {
@@ -1348,7 +1348,7 @@
     ],
     "threshold": {
       "measure": "latency",
-      "metric": "mean"
+      "metric": "median"
     }
   },
   {
@@ -1393,7 +1393,7 @@
     ],
     "threshold": {
       "measure": "latency",
-      "metric": "mean"
+      "metric": "median"
     }
   },
   {
@@ -2630,7 +2630,7 @@
     ],
     "threshold": {
       "measure": "latency",
-      "metric": "mean"
+      "metric": "median"
     }
   },
   {

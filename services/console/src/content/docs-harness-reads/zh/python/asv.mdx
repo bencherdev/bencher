@@ -1,0 +1,17 @@
+每个基准测试以其点分名称命名，例如 `benchmarks.TimeSuite.time_keys`。
+其参数的每种组合都是一个变体。
+
+- `asv run` 的文本以名称作为参数的键，并给出 `median` 和 `iqr`。
+- 结果文件以位置作为参数的键，例如 `@param0`，并给出 `median`、`p25`、`p75` 以及中位数的 99% 区间。
+  请使用 `--file` 传递它：它位于 `results/<machine>/` 下，文件名以提交哈希开头。
+  它需要 asv 0.5 或更高版本，`asv update` 可以转换较旧的结果。
+
+这 2 种格式会给出不同的变体，因此请选定一种并坚持使用。
+`track_` 基准测试会被跳过，因为两种格式都不包含其单位。
+
+对于 `memory`（`mem_`）和 `peak-memory`（`peakmem_`），请为 `value` 设置阈值。
+
+当任何基准测试失败时，`asv run` 都会失败。
+使用 `--allow-failure` 时，`bencher run` 会继续，但不会发送失败命令的任何结果。
+
+BMF 版本 0 只读取文本：中位数，并以 asv 的 `±` 范围作为边界。

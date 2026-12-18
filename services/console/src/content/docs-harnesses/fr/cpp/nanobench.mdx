@@ -1,0 +1,76 @@
+---
+description: "Suivez les benchmarks nanobench en CI avec Bencher, et détectez les régressions de performance avant leur fusion"
+command: "./benchmarks"
+setup: |
+  - run: curl -LO https://raw.githubusercontent.com/martinus/nanobench/v4.3.11/src/include/nanobench.h
+  - run: g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp
+modified: "2026-12-22T14:00:00Z"
+---
+
+[nanobench](https://github.com/martinus/nanobench) est une bibliothèque de microbenchmark pour C++ en un seul en-tête.
+Téléchargez l'en-tête :
+
+```sh
+curl -LO https://raw.githubusercontent.com/martinus/nanobench/v4.3.11/src/include/nanobench.h
+```
+
+Écrivez un benchmark minimal.
+Désactivez le tableau markdown de nanobench, puis affichez chaque résultat une fois avec son modèle JSON :
+
+```cpp title="benchmarks.cpp"
+#define ANKERL_NANOBENCH_IMPLEMENT
+#include "nanobench.h"
+
+#include <iostream>
+#include <string>
+
+int main() {
+    ankerl::nanobench::Bench bench;
+    bench.title("Strings").output(nullptr);
+    bench.run("std::string append", [] {
+        std::string s;
+        s += "bencher";
+        ankerl::nanobench::doNotOptimizeAway(s);
+    });
+    bench.render(ankerl::nanobench::templates::json(), std::cout);
+}
+```
+
+Compilez-le :
+
+```sh
+g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp
+```
+
+Exécutez-le :
+
+```sh
+./benchmarks
+```
+
+Vous devriez voir quelque chose comme ceci, abrégé ici :
+
+```json
+{
+    "results": [
+        {
+            "title": "Strings",
+            "name": "std::string append",
+            "unit": "op",
+            "batch": 1,
+            "complexityN": -1,
+            "epochs": 11,
+            "median(elapsed)": 1.1730550046968e-08,
+            "medianAbsolutePercentError(elapsed)": 0.0474183592909773,
+            "median(instructions)": 0,
+            "median(cpucycles)": 0,
+            "totalTime": 0.011861926,
+            "measurements": [
+                { "iterations": 84376, "elapsed": 1.24014648715274e-08 }
+            ]
+        }
+    ]
+}
+```
+
+N'affichez rien d'autre sur `stdout`, pour que le JSON soit tout ce que l'adaptateur lit.

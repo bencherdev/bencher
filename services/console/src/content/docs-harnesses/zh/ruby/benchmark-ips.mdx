@@ -1,0 +1,63 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 benchmark-ips 基准测试，并在合并前发现性能回归"
+command: "ruby benchmarks.rb"
+setup: |
+  - uses: ruby/setup-ruby@v1
+    with:
+      ruby-version: "3.4"
+  - run: gem install benchmark-ips
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[benchmark-ips](https://github.com/evanphx/benchmark-ips) 测量一段 Ruby 代码块每秒运行的迭代次数。
+安装它：
+
+```sh
+gem install benchmark-ips
+```
+
+编写一个最小基准测试，并用 `x.json!` 将结果保存为 JSON：
+
+```ruby title="benchmarks.rb"
+require "benchmark/ips"
+
+Benchmark.ips do |x|
+  x.report("addition") { 1 + 2 }
+  x.report("multiplication") { 2 * 3 }
+  x.json! "results.json"
+end
+```
+
+运行它：
+
+```sh
+ruby benchmarks.rb
+```
+
+您应该会在 `results.json` 中看到类似以下的内容：
+
+```json
+[
+  {
+    "name": "addition",
+    "central_tendency": 57319032.36103609,
+    "ips": 57319032.36103609,
+    "error": 2120663,
+    "stddev": 2120663,
+    "microseconds": 1011285.739000082,
+    "iterations": 57965920,
+    "cycles": 5796592
+  },
+  {
+    "name": "multiplication",
+    "central_tendency": 55120760.41467601,
+    "ips": 55120760.41467601,
+    "error": 1984562,
+    "stddev": 1984562,
+    "microseconds": 1026521.7009990215,
+    "iterations": 56580135,
+    "cycles": 5658013
+  }
+]
+```

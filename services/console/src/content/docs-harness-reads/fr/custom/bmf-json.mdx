@@ -1,0 +1,15 @@
+L'adaptateur lit la charge utile dans la version de BMF du Rapport.
+C'est la version de BMF du Projet, sauf si le Rapport en déclare une :
+
+- `--adapter json_v1` déclare la version 1 de BMF.
+- `--adapter json_v0` déclare la version 0 de BMF.
+
+Une charge utile de l'autre version est refusée.
+Avec `--adapter json`, l'erreur nomme les deux versions.
+Avec `json_v1` ou `json_v0`, c'est [`adapter_failed`](/fr/docs/reference/errors/adapter_failed/).
+
+Si votre Mesure n'a pas de `value`, placez un Seuil sur la première de ces Métriques qu'elle a : `median`, `mean` ou `window_mean`.
+Si elle n'a aucune de ces Métriques, placez un Seuil sur le premier nom de Métrique par ordre alphabétique qui n'est pas une borne d'intervalle comme `mean_ci_lower`.
+
+En version 0 de BMF, chaque Mesure contient une `value`, avec une `lower_value` et une `upper_value` facultatives.
+Tout autre nom dans une Mesure est ignoré.

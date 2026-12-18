@@ -1,0 +1,15 @@
+oha n'affiche aucun nom, donc l'exécution entière est un seul Benchmark.
+`--benchmark-prefix` le nomme, sinon il s'appelle `oha`.
+
+- Le JSON d'oha 1.8.0 et versions ultérieures est lu d'abord, puis le texte.
+  Avant oha 1.9.0, affichez le JSON avec `-j`.
+- `throughput` a le débit de l'exécution comme `mean`.
+  Les débits des fenêtres de 10 ms d'oha commencent par `window_`.
+- `--stats-success-breakdown` ajoute les Variantes `@responses: successful` et `@responses: not_successful`.
+- `time-to-first-byte` nécessite oha 1.13.0 ou une version ultérieure dans le JSON, et 1.17.0 dans le texte.
+- Les requêtes encore ouvertes à l'échéance de `-z` ne sont pas des échecs.
+- Un second résumé texte est ignoré.
+
+Placez aussi un Seuil sur la `value` de `success-ratio` : `latency` ne montre pas combien de requêtes ont échoué.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

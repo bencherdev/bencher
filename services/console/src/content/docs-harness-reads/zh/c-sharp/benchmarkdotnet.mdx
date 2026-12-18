@@ -1,0 +1,15 @@
+每个基准测试以其不含实参的完整名称命名，例如 `BenchmarkDotNet.Samples.Memory.AllocEmptyList`。
+嵌套类型保留其 `+`。
+
+- 每个 `[Params]` 和 `[Arguments]` 值都是一个参数，类型为字符串。
+  包含 `&Name=` 的值会被读作 2 个参数，并且 BenchmarkDotNet 会截断过长的值。
+- 作业为 `@job`，例如 `ShortRun`，其运行时为 `@runtime`。
+  在 BenchmarkDotNet 0.15.2 之前，没有 Id 的作业每次运行都会开始新的变体：请使用 `WithId` 为其设置 Id。
+- 完整导出中的其他指标项都是以其 id 命名的度量，各有一个 `value`。
+- 打印结果与先前用例相同的用例会被跳过。
+
+对于内存度量，请为 `mean` 设置阈值；对于完整导出的其他指标项，则为 `value`。
+
+BMF 版本 0 将基准测试命名为 `Namespace.Method`。
+`latency` 是平均值及其标准差；使用 `--average median` 时，则是中位数及其四分位距。
+每个内存度量都是单个值。

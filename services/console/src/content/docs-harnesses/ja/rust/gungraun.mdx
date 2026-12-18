@@ -1,0 +1,77 @@
+---
+description: "Bencher で CI 上の Gungraun ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "cargo bench"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y valgrind
+  - run: cargo install --version 0.20.1 gungraun-runner
+learn: "/learn/benchmarking/rust/gungraun/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Gungraun](https://github.com/gungraun/gungraun) は、Valgrind で命令数とキャッシュヒットを数える Rust 用のベンチマークライブラリです。
+Iai-Callgrind の名前を変えた後継です。
+Valgrind と `gungraun-runner` バイナリをインストールしてから、同じバージョンの Gungraun を開発依存関係として追加します:
+
+```sh
+sudo apt-get install valgrind
+cargo install --version 0.20.1 gungraun-runner
+cargo add --dev gungraun@0.20.1
+```
+
+次に、ベンチマークターゲットのデフォルトのハーネスを無効にします:
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+
+[profile.bench]
+debug = true
+```
+
+最小限のベンチマークを書きます:
+
+```rust title="benches/fib.rs"
+use gungraun::prelude::*;
+use std::hint::black_box;
+
+fn fib(n: u64) -> u64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+#[library_benchmark]
+#[bench::short(10)]
+#[bench::long(30)]
+fn bench_fibonacci(n: u64) -> u64 {
+    black_box(fib(n))
+}
+
+library_benchmark_group!(name = bench_fibonacci_group, benchmarks = [bench_fibonacci]);
+
+main!(library_benchmark_groups = bench_fibonacci_group);
+```
+
+実行します:
+
+```sh
+cargo bench
+```
+
+次のような出力が表示されます:
+
+```text
+fib::bench_fibonacci_group::bench_fibonacci short:10
+  Instructions:                1734|N/A             (*********)
+  L1 Hits:                     2359|N/A             (*********)
+  LL Hits:                        0|N/A             (*********)
+  RAM Hits:                       3|N/A             (*********)
+  Total read+write:            2362|N/A             (*********)
+  Estimated Cycles:            2464|N/A             (*********)
+fib::bench_fibonacci_group::bench_fibonacci long:30
+  Instructions:            26214734|N/A             (*********)
+  L1 Hits:                 35638619|N/A             (*********)
+  LL Hits:                        0|N/A             (*********)
+  RAM Hits:                       3|N/A             (*********)
+  Total read+write:        35638622|N/A             (*********)
+  Estimated Cycles:        35638724|N/A             (*********)
+```

@@ -1,0 +1,10 @@
+각 벤치마크의 이름은 `--command-name`이며, 없으면 `sleep 0.1` 같은 명령입니다.
+
+- `--parameter-scan`, `--parameter-list`, `--env`의 값은 문자열로 된 매개변수입니다.
+  따라서 `--command-name sleep --parameter-list n 1,2 'sleep 0.00{n}'`은 2개의 변형을 가진 벤치마크 `sleep`입니다.
+- `--command-name`이 없으면 `--parameter-scan`이나 `--parameter-list`의 각 값이 명령을 바꾸므로, 값마다 별도의 벤치마크가 됩니다.
+- `--env 'MODE='`처럼 비어 있는 변수는 빈 문자열입니다.
+- 하드웨어 카운터는 Hyperfine 2와 `--metrics all`이 필요합니다.
+- Hyperfine 1의 내보내기에서는 `user-time`과 `system-time`이 `mean`만 가지므로, 여기에 임계값을 설정하세요.
+
+BMF 버전 0에서는 `latency`만 읽습니다: 평균과 그 아래위로 표준 편차 하나만큼의 범위이며, `--average median`을 사용하면 중앙값과 `min` 및 `max`입니다.

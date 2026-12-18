@@ -1,0 +1,14 @@
+Chaque Benchmark est nommé d'après son `--title`, ou à défaut d'après l'hôte du serveur, comme `localhost`.
+Les réglages sont des Paramètres : `@protocol`, `@parallel`, et la longueur du test, comme `@time`.
+
+- Chaque flux a 2 Variantes : `@side: sender` et `@side: receiver`, chacune avec sa `@direction`.
+  Le débit du récepteur est le débit qui est arrivé.
+- `cpu-utilization` se trouve sur les Variantes `@cpu: user`, `@cpu: system` et `@cpu: total`.
+  `@host: remote` marque celles du serveur.
+- Les `intervals` ne sont pas lus.
+- Une exécution en erreur est refusée, et le rapport d'un serveur aussi.
+
+Pour UDP, l'émetteur vise le débit de `-b`, 1 Mbit/s par défaut, donc son débit ne montre pas de régression.
+Placez aussi un Seuil sur la `value` de `packet-loss` et de `packet-jitter`.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

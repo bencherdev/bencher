@@ -1,0 +1,92 @@
+---
+description: "Acompanhe os resultados de testes de carga do Gatling no CI com o Bencher e detecte regressões de desempenho antes que sejam mescladas"
+command: "./mvnw gatling:test"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: actions/setup-java@v6
+    with:
+      distribution: temurin
+      java-version: "21"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Gatling](https://gatling.io/) é uma ferramenta de teste de carga que executa simulações escritas em Java, Kotlin ou Scala.
+Comece pelo projeto de demonstração Maven do Gatling, que traz o seu próprio Maven wrapper.
+Você precisa de um JDK instalado:
+
+```sh
+git clone https://github.com/gatling/gatling-maven-plugin-demo-java.git
+cd gatling-maven-plugin-demo-java
+```
+
+Substitua a simulação dele por um teste mínimo contra um servidor em `http://localhost:8080/`:
+
+```java title="src/test/java/example/BasicSimulation.java"
+package example;
+
+import static io.gatling.javaapi.core.CoreDsl.*;
+import static io.gatling.javaapi.http.HttpDsl.*;
+
+import io.gatling.javaapi.core.*;
+import io.gatling.javaapi.http.*;
+
+public class BasicSimulation extends Simulation {
+
+  HttpProtocolBuilder httpProtocol = http.baseUrl("http://localhost:8080");
+
+  ScenarioBuilder scn = scenario("home").during(10).on(exec(http("home").get("/")));
+
+  {
+    setUp(scn.injectOpen(atOnceUsers(10))).protocols(httpProtocol);
+  }
+}
+```
+
+Execute-o com o plugin do Maven.
+O Gatling imprime seus resultados no console:
+
+```sh
+./mvnw gatling:test
+```
+
+Você deve ver algo como isto no final, resumido aqui:
+
+```text
+========================================================================================================================
+2026-11-15 14:03:22 GMT                                                                              10s elapsed
+---- Requests -----------------------------------------------------------------------|---Total---|-----OK----|----KO----
+> Global                                                                             | 1,972,257 | 1,972,257 |         0
+> home                                                                               | 1,972,257 | 1,972,257 |         0
+
+---- home --------------------------------------------------------------------------------------------------------------
+[###############################################################################################################]   100%
+          waiting:         0 / active:         0  / done:        10
+========================================================================================================================
+
+Parsing log file(s)...
+Parsing log file(s) done in 1s.
+Generating reports...
+
+========================================================================================================================
+---- Global Information -------------------------------------------------------------|---Total---|-----OK----|----KO----
+> request count                                                                      | 1,972,257 | 1,972,257 |         -
+> min response time (ms)                                                             |         0 |         0 |         -
+> max response time (ms)                                                             |         8 |         8 |         -
+> mean response time (ms)                                                            |         0 |         0 |         -
+> response time std deviation (ms)                                                   |         0 |         0 |         -
+> response time 50th percentile (ms)                                                 |         0 |         0 |         -
+> response time 75th percentile (ms)                                                 |         0 |         0 |         -
+> response time 95th percentile (ms)                                                 |         0 |         0 |         -
+> response time 99th percentile (ms)                                                 |         1 |         1 |         -
+> mean throughput (rps)                                                              | 179,296.09 | 179,296.09 |         -
+---- Response Time Distribution ----------------------------------------------------------------------------------------
+> OK: t < 800 ms                                                                                      1,972,257   (100%)
+> OK: 800 ms <= t < 1200 ms                                                                                   0     (0%)
+> OK: t >= 1200 ms                                                                                            0     (0%)
+> KO                                                                                                          0     (0%)
+========================================================================================================================
+```
+
+Mantenha uma única simulação no projeto.
+No CI, o plugin do Maven falha quando encontra mais de uma, a menos que você escolha uma com `-Dgatling.simulationClass`.

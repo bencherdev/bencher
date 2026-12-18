@@ -1,0 +1,53 @@
+---
+description: "Bencher で CI 上の Divan ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "cargo bench"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Divan](https://github.com/nvzqz/divan) は、高速でシンプルな Rust 用のベンチマークライブラリです。
+開発依存関係として追加します:
+
+```sh
+cargo add --dev divan
+```
+
+次に、ベンチマークターゲットのデフォルトのハーネスを無効にします:
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+```
+
+最小限のベンチマークを書きます:
+
+```rust title="benches/fib.rs"
+fn main() {
+    divan::main();
+}
+
+#[divan::bench(args = [10, 20])]
+fn fib(n: u64) -> u64 {
+    fn fib(n: u64) -> u64 {
+        if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+    }
+    fib(divan::black_box(n))
+}
+```
+
+実行します:
+
+```sh
+cargo bench
+```
+
+次のような出力が表示されます:
+
+```text
+fib          fastest       │ slowest       │ median        │ mean          │ samples │ iters
+╰─ fib                     │               │               │               │         │
+   ├─ 10     163.2 ns      │ 191.7 ns      │ 164.5 ns      │ 166.1 ns      │ 100     │ 3200
+   ╰─ 20     20.12 µs      │ 23.48 µs      │ 20.31 µs      │ 20.54 µs      │ 100     │ 100
+```
+
+アダプターが Divan のツリーだけを読み取るように、ベンチマークの中からは `stdout` に何も出力しないでください。

@@ -1,0 +1,11 @@
+各ベンチマークは、`up to:` のようなラベルで命名されます。
+パラメータはなく、ラベルのない行はスキップされます。
+
+- `Benchmark.bm`、`Benchmark.bmbm`、`Benchmark.benchmark` のレポートが読み取られます。
+  `bmbm` のリハーサルは読み取られません。
+- `latency` は Ruby の `real` 列、`user-time` は `user`、`system-time` は `system`、`cpu-time` は `total` です。
+- Ruby はラベルを出力し、ブロックを実行してから、時間を出力します。
+  そのため、出力を行うブロックは自身の行を分断し、その行はスキップされてレポートに警告が記載されます。
+  ブロック内からは `stderr` に出力してください。
+
+BMF バージョン 0 では、`latency` のみを境界なしで読み取ります。

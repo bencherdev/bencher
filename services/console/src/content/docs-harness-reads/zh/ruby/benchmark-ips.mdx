@@ -1,0 +1,14 @@
+每个基准测试以其标签命名，例如 `sleep 1.5s`。
+不是字符串的标签（例如 Hash）以其紧凑的 JSON 命名。
+
+每个基准测试都有一个参数 `@stats`，即运行的统计模式：
+
+- `sd` 是默认值，给出 `std_dev`。
+- `bootstrap` 来自 `x.config(stats: :bootstrap)`，给出 `mean_ci_lower` 和 `mean_ci_upper`。
+
+因此更改模式会开始新的变体。
+重复先前标签的标签会被跳过，并在报告中给出警告。
+
+`x.compare!` 打印的比较结果不会被读取。
+
+此适配器仅读取 BMF 版本 1 的结果。

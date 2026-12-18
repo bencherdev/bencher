@@ -1,0 +1,10 @@
+Each Benchmark is named by its function, such as `bench_fibonacci_short`.
+There are no Parameters.
+
+- Each counter is an exact count of one run, so there is no spread and no interval.
+- Iai can detect very small changes, so the boundary of a Threshold can be a small percentage.
+  A compiler detail, such as the order of functions in memory, can also change a count.
+- The change since the last run, which Iai prints in parentheses, is not read.
+- `estimated-cycles` is Iai's own estimate from the cache and RAM accesses.
+
+BMF version 0 reads the same 5 Measures, each as one value with no bounds.

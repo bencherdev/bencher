@@ -1,0 +1,14 @@
+每个基准测试以您请求的 URL 命名，例如 `http://localhost/`。
+本地主机会去掉其端口，因为 Lighthouse CI 每次运行都会选择一个新端口。
+
+- 各项设置都是参数，例如 `@formFactor`、`@throttlingMethod` 和屏幕尺寸。
+  因此移动端和桌面端是 2 个变体。
+- `category-score` 是百分比，位于 `@category: performance` 这样的变体上。
+- 一个文件包含一次导航。
+  时间跨度（timespan）或快照（snapshot）不会被读取。
+- 未能加载的页面会被拒绝，并给出 Lighthouse 自己的原因。
+
+Lighthouse 的文档说明其结果在各次运行之间会有波动，并建议多次运行。
+为此请使用 `--iter`：每次迭代都会保留。
+
+此适配器仅读取 BMF 版本 1 的结果。

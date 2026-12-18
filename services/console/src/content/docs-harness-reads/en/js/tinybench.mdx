@@ -1,0 +1,8 @@
+Each Benchmark is named by its task, such as `sort 1000`.
+There are no Parameters.
+
+- The adapter reads the tasks of tinybench 6, each as its `name` beside its `result`.
+- A task that repeats an earlier name is skipped, with a warning in the Report.
+  So is a task with no statistics, such as one that threw an error.
+
+This adapter reads results at BMF version 1 only.

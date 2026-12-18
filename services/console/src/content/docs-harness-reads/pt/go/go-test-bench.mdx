@@ -1,0 +1,14 @@
+Cada Benchmark é nomeado pelo seu pacote e sua função, como `example.com/bench/fib.BenchmarkFib`.
+
+- O sufixo `-N` é o Parâmetro `@gomaxprocs`, ou `1` quando o Go não imprime sufixo.
+  Com `GOMAXPROCS=1`, um nome que já termina em `-N` é lido como se tivesse esse sufixo.
+- Cada parte `key=value` do nome de um sub-benchmark é um Parâmetro.
+  Assim, `BenchmarkFib/n=10-16` tem `n` definido como `10` e `@gomaxprocs` definido como `16`.
+- Cada unidade de `b.ReportMetric` é uma Medida nomeada pela unidade.
+  Ela é uma `mean` quando a unidade termina em `/op`, e um `value` caso contrário.
+
+O adaptador lê primeiro os eventos de `-json` e depois o texto.
+Com `-count`, as execuções de cada Variante são combinadas em `mean`, `median`, `min`, `max` e `std_dev`.
+Nesse caso, defina um Limiar para `median` em vez de `mean`.
+
+A versão 0 do BMF lê apenas `ns/op` do texto, com o nome que o Go imprime.

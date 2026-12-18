@@ -1,0 +1,64 @@
+---
+description: "pyperf Benchmarks mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "python benchmarks.py -o results.json"
+setup: |
+  - uses: actions/setup-python@v7
+    with:
+      python-version: "3.13"
+  - run: pip install pyperf
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[pyperf](https://github.com/psf/pyperf) ist ein Toolkit zum Schreiben und Ausführen zuverlässiger Python-Benchmarks.
+Installieren Sie es:
+
+```sh
+pip install pyperf
+```
+
+Schreiben Sie einen minimalen Benchmark:
+
+```python title="benchmarks.py"
+import pyperf
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+runner = pyperf.Runner()
+runner.bench_func("fib_10", fib, 10)
+```
+
+Führen Sie ihn aus und schreiben Sie die Ergebnisse mit `-o` als JSON:
+
+```sh
+python benchmarks.py -o results.json
+```
+
+pyperf überschreibt keine vorhandene Datei, löschen Sie daher `results.json` vor jedem Lauf.
+Sie sollten in `results.json` etwa Folgendes sehen:
+
+```json
+{
+    "benchmarks": [
+        {
+            "runs": [
+                {
+                    "metadata": { "date": "2026-11-19 15:43:38.419065" },
+                    "values": [3.2217851642091233e-07, 3.4416375355172946e-07],
+                    "warmups": [[524288, 3.428952961015419e-07]]
+                }
+            ]
+        }
+    ],
+    "metadata": {
+        "loops": 524288,
+        "name": "fib_10",
+        "perf_version": "2.11.0",
+        "unit": "second"
+    },
+    "version": "1.0"
+}
+```

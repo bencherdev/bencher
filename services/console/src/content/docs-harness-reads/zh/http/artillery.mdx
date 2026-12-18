@@ -1,0 +1,13 @@
+整个测试是一个基准测试。
+由 `--benchmark-prefix` 为其命名，否则为 `artillery`。
+使用 `metrics-by-endpoint` 插件时，每个端点也是一个基准测试，例如 `/fast`。
+
+- 只读取报告的 `aggregate`，不读取其 `intermediate` 时段。
+- 某一类状态码的 `latency` 位于 `@responses` 变体上，例如 `@responses: 2xx`。
+- `throughput` 是 `window_mean`：Artillery 对其各个报告时段的请求速率取平均值。
+- 端点的错误需要 Artillery 2.0.8 或更高版本。
+- 每个自定义计数器都是以该计数器命名的度量。
+
+也请为 `failed-requests` 设置阈值：`latency` 不会显示有多少请求失败。
+
+此适配器仅读取 BMF 版本 1 的结果。

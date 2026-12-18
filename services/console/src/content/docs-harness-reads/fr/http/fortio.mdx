@@ -1,0 +1,15 @@
+Chaque Benchmark est nommé d'après ses `-labels`, ou à défaut d'après sa cible, comme `http://localhost:8080/mixed`.
+Le libellé par défaut de Fortio contient le nom de l'hôte, donc la cible le remplace.
+
+- Les réglages sont des Paramètres, comme `@runType`, `@qps`, `@threads`, et `@duration` ou `@exactly`.
+  Modifier l'un d'eux démarre donc une nouvelle Variante.
+- Les exécutions HTTP, TCP, UDP, gRPC ping et gRPC health sont lues.
+  Une exécution d'une méthode gRPC personnalisée ne l'est pas.
+- Une erreur de socket compte dans `failed-requests`, et non comme un code d'état.
+- Une exécution interrompue n'est pas lue.
+
+`-qps` fixe un débit cible.
+Tant que le serveur suit, `throughput` montre cette cible et non la limite du serveur.
+Avec `-qps 0`, il n'y a pas de cible : placez aussi un Seuil sur la `mean` de `throughput`.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

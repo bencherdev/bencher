@@ -1,0 +1,14 @@
+Cada Benchmark é nomeado pelo seu caminho na árvore do Divan, como `shapes::generic_args::Vec<u32>::4`.
+O Divan imprime tipos, constantes, argumentos e números de threads da mesma forma que imprime módulos.
+Por isso, todos eles permanecem no nome, e não há Parâmetros.
+O nome de um tipo pode mudar com a toolchain do Rust, e então o nome do Benchmark também muda.
+
+- `latency` tem `min` e `max`.
+  Todas as outras Medidas têm `fastest` e `slowest`: seus valores na amostra mais rápida e na mais lenta, não seus próprios valores mais baixo e mais alto.
+- `allocations` é uma contagem, e `allocated` são seus bytes.
+  As outras Medidas de alocação formam pares da mesma maneira.
+- Uma linha na árvore que o Divan não imprimiu é ignorada, com um aviso no Relatório.
+
+Execute apenas um harness de benchmark por `bencher run`.
+
+Este adaptador lê resultados apenas na versão 1 do BMF.

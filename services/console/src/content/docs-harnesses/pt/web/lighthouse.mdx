@@ -1,0 +1,76 @@
+---
+description: "Acompanhe pontuações e métricas de desempenho web do Lighthouse no CI com o Bencher e detecte regressões de desempenho antes que sejam mescladas"
+command: "lighthouse http://localhost:8080/ --output=json --only-categories=performance --quiet --chrome-flags=--headless"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: actions/setup-node@v7
+    with:
+      node-version: "24"
+  - run: npm install -g lighthouse
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Lighthouse](https://developer.chrome.com/docs/lighthouse) é a ferramenta do Google para auditar o desempenho, a acessibilidade e o SEO de uma página web no Chrome.
+Instale a CLI dele com o npm.
+Ela precisa do Node 22 ou posterior e do Google Chrome:
+
+```sh
+npm install -g lighthouse
+```
+
+Sirva a página que você quer auditar em `http://localhost:8080/`.
+Depois audite o desempenho dela no Chrome headless e imprima o resultado como JSON:
+
+```sh
+lighthouse http://localhost:8080/ --output=json --only-categories=performance --quiet --chrome-flags=--headless
+```
+
+Você deve ver algo como isto, resumido aqui:
+
+```json
+{
+  "lighthouseVersion": "13.6.0",
+  "requestedUrl": "http://localhost:8080/",
+  "finalDisplayedUrl": "http://localhost:8080/",
+  "audits": {
+    "first-contentful-paint": {
+      "id": "first-contentful-paint",
+      "title": "First Contentful Paint",
+      "score": 1,
+      "numericValue": 751.2555,
+      "numericUnit": "millisecond"
+    },
+    "largest-contentful-paint": {
+      "id": "largest-contentful-paint",
+      "title": "Largest Contentful Paint",
+      "score": 0.96,
+      "numericValue": 2101.2555,
+      "numericUnit": "millisecond"
+    },
+    "total-blocking-time": {
+      "id": "total-blocking-time",
+      "title": "Total Blocking Time",
+      "score": 0.29,
+      "numericValue": 953,
+      "numericUnit": "millisecond"
+    },
+    "cumulative-layout-shift": {
+      "id": "cumulative-layout-shift",
+      "title": "Cumulative Layout Shift",
+      "score": 0.83,
+      "numericValue": 0.12513588855952706,
+      "numericUnit": "unitless"
+    }
+  },
+  "categories": {
+    "performance": {
+      "id": "performance",
+      "title": "Performance",
+      "score": 0.73
+    }
+  }
+}
+```
+
+Com `--output=json` e sem `--output-path`, o Lighthouse imprime o resultado no stdout.

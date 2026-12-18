@@ -1,0 +1,14 @@
+各ベンチマークは引数を除いた実行名で命名され、引数はパラメータになります。
+そのため、`BM_fib/20/repeats:3` は、`@arg0` が `20` に設定されたベンチマーク `BM_fib/repeats:3` になります。
+`size:1024` のような名前付きの引数はその名前を保持し、`threads:N` は `@threads` になります。
+
+- 単一の実行では、各時間は `mean`、各レートとカウンターは `value` です。
+- `--benchmark_repetitions` を指定すると、集計値のみが読み取られます: `mean`、`median`、`std_dev`、および `ComputeStatistics` で追加した独自の時間の統計量です。
+  `cv` のようなパーセンテージは読み取られません。
+- 各ユーザーカウンターは、そのカウンターにちなんで名付けられたメジャーになります。
+  メモリマネージャーを使用すると、`max_bytes_used`、`total_allocated_bytes`、`net_heap_growth` が加わります。
+- BigO の行、RMS の行、エラーになった実行はスキップされます。
+
+繰り返しを使用する場合は、`mean` ではなく `median` にしきい値を設定してください。
+
+BMF バージョン 0 では、`latency` の平均のみを、Google Benchmark が出力する名前で読み取ります。

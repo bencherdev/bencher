@@ -1,4 +1,8 @@
 import { type Language, defaultLang } from "../../i18n/ui";
+import {
+	harnessPath,
+	orderedHarnesses,
+} from "../../next/docs/harnesses/harnesses";
 import { Adapter } from "../../types/bencher";
 
 export const adapterName = (adapter: Adapter): string => {
@@ -276,155 +280,29 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 	}
 };
 
-/** The adapter's section on the adapters page, at the heading id the pull request comment links. */
+/** The adapter's harness page, as the pull request comment links it; Magic's is the adapters concept. */
 export const adapterDocsUrl = (lang: Language, adapter: Adapter) => {
 	const prefix = lang === defaultLang ? "" : `/${lang}`;
-	return `${prefix}/docs/concepts/adapters/#${adapterFragment(adapter)}`;
+	return `${prefix}/docs/${adapterPage(adapter)}`;
 };
 
-const adapterFragment = (adapter: Adapter) => {
-	switch (adapter) {
-		case Adapter.Json:
-		case Adapter.JsonV0:
-		case Adapter.JsonV1:
-			return "-json";
-		case Adapter.RustBench:
-		case Adapter.RustBenchJson:
-		case Adapter.RustBenchText:
-			return "-rust-bench";
-		case Adapter.RustCriterion:
-		case Adapter.RustCriterionJson:
-		case Adapter.RustCriterionText:
-			return "-rust-criterion";
-		case Adapter.RustIai:
-			return "-rust-iai";
-		case Adapter.RustGungraun:
-		case Adapter.RustGungraunStdout:
-		case Adapter.RustGungraunJson:
-			return "-rust-gungraun";
-		case Adapter.RustDivan:
-			return "-rust-divan";
-		case Adapter.CppGoogle:
-			return "-c-google";
-		case Adapter.CppCatch2:
-		case Adapter.CppCatch2Xml:
-		case Adapter.CppCatch2Text:
-			return "-c-catch2";
-		case Adapter.CppNanobench:
-		case Adapter.CppNanobenchJson:
-		case Adapter.CppNanobenchText:
-			return "-c-nanobench";
-		case Adapter.GoBench:
-		case Adapter.GoBenchJson:
-		case Adapter.GoBenchText:
-			return "-go-bench";
-		case Adapter.JavaJmh:
-			return "%EF%B8%8F-java-jmh";
-		case Adapter.CSharpDotNet:
-			return "%EF%B8%8F%E2%83%A3-c-dotnet";
-		case Adapter.JsBenchmark:
-			return "-javascript-benchmark";
-		case Adapter.JsTime:
-			return "-javascript-time";
-		case Adapter.JsVitest:
-		case Adapter.JsVitestV1:
-		case Adapter.JsVitestV5:
-			return "-javascript-vitest";
-		case Adapter.JsDeno:
-			return "-javascript-deno";
-		case Adapter.JsMitata:
-			return "-javascript-mitata";
-		case Adapter.JsTinybench:
-			return "-javascript-tinybench";
-		case Adapter.JsReassure:
-			return "-javascript-reassure";
-		case Adapter.PythonAsv:
-		case Adapter.PythonAsvJson:
-		case Adapter.PythonAsvText:
-			return "-python-asv";
-		case Adapter.PythonPytest:
-			return "-python-pytest";
-		case Adapter.PythonPyperf:
-			return "-python-pyperf";
-		case Adapter.RubyBenchmark:
-			return "%EF%B8%8F-ruby-benchmark";
-		case Adapter.RubyBenchmarkIps:
-			return "%EF%B8%8F-ruby-benchmark-ips";
-		case Adapter.ShellHyperfine:
-		case Adapter.ShellHyperfineV1:
-		case Adapter.ShellHyperfineV2:
-			return "_%EF%B8%8F-shell-hyperfine";
-		case Adapter.DartBenchmarkHarness:
-			return "-dart-benchmark_harness";
-		case Adapter.HttpK6:
-		case Adapter.HttpK6Json:
-		case Adapter.HttpK6JsonSummary:
-			return "-http-k6";
-		case Adapter.HttpWrk:
-			return "-http-wrk";
-		case Adapter.HttpOha:
-		case Adapter.HttpOhaJson:
-		case Adapter.HttpOhaText:
-			return "-http-oha";
-		case Adapter.HttpVegeta:
-		case Adapter.HttpVegetaJson:
-		case Adapter.HttpVegetaText:
-			return "-http-vegeta";
-		case Adapter.HttpAutocannon:
-			return "-http-autocannon";
-		case Adapter.HttpFortio:
-			return "-http-fortio";
-		case Adapter.HttpBombardier:
-			return "-http-bombardier";
-		case Adapter.HttpLocust:
-		case Adapter.HttpLocustCsv:
-		case Adapter.HttpLocustJson:
-			return "-http-locust";
-		case Adapter.HttpJmeter:
-			return "-http-jmeter";
-		case Adapter.HttpArtillery:
-			return "-http-artillery";
-		case Adapter.HttpGatling:
-			return "-http-gatling";
-		case Adapter.HttpHey:
-			return "-http-hey";
-		case Adapter.GrpcGhz:
-		case Adapter.GrpcGhzJson:
-		case Adapter.GrpcGhzText:
-			return "-grpc-ghz";
-		case Adapter.StorageFio:
-		case Adapter.StorageFioJson:
-		case Adapter.StorageFioText:
-			return "-storage-fio";
-		case Adapter.NetworkIperf3:
-			return "-network-iperf3";
-		case Adapter.SwiftBenchmark:
-		case Adapter.SwiftBenchmarkInflux:
-		case Adapter.SwiftBenchmarkText:
-			return "-swift-package-benchmark";
-		case Adapter.KotlinKotlinx:
-			return "-kotlin-kotlinx-benchmark";
-		case Adapter.PhpPhpbench:
-			return "-php-phpbench";
-		case Adapter.HaskellCriterion:
-			return "-haskell-criterion";
-		case Adapter.WebLighthouse:
-			return "-web-lighthouse";
-		case Adapter.ShellTime:
-		case Adapter.ShellTimeGnu:
-		case Adapter.ShellTimePosix:
-			return "_%EF%B8%8F-shell-time";
-		case Adapter.Magic:
-		case Adapter.Rust:
-		case Adapter.Cpp:
-		case Adapter.Go:
-		case Adapter.Java:
-		case Adapter.CSharp:
-		case Adapter.Js:
-		case Adapter.Python:
-		case Adapter.Ruby:
-		case Adapter.Shell:
-		case Adapter.Dart:
-			return "-magic-default";
+const adapterPage = (adapter: Adapter) => {
+	if (adapter === Adapter.Magic) {
+		return "concepts/adapters/";
 	}
+	if (
+		adapter === Adapter.Json ||
+		adapter === Adapter.JsonV0 ||
+		adapter === Adapter.JsonV1
+	) {
+		return "harnesses/custom/bmf-json/";
+	}
+	const harness = orderedHarnesses()
+		.filter(
+			(each) =>
+				each.adapter !== "json" &&
+				(adapter === each.adapter || adapter.startsWith(`${each.adapter}_`)),
+		)
+		.sort((a, b) => b.adapter.length - a.adapter.length)[0];
+	return harness ? `harnesses/${harnessPath(harness)}/` : "concepts/adapters/";
 };

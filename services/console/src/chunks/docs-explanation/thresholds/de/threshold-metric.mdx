@@ -6,7 +6,7 @@ Verwenden Sie den angegebenen [Metrik][metric]-Namen für einen Schwellenwert.
 In BMF Version 1 prüft ein Schwellenwert eine Metrik seiner Measure, anhand des Namens, zum Beispiel `median`, `p99` oder `value`.
 Um beispielsweise einen Schwellenwert für den Median der Latency-Measure zu verwenden,
 könnten Sie `--threshold-measure latency --threshold-metric median` schreiben.
-Um zu entscheiden, welche Metrik Sie zuerst prüfen, sehen Sie sich die Metriken an, die [jeder Benchmark-Harness-Adapter][adapters] schreibt.
+Um zu entscheiden, welche Metrik Sie zuerst prüfen, sehen Sie auf [der Seite Ihres Benchmark-Harness][harnesses] nach.
 Die Metriken, die die Schwellenwerte einer Measure prüfen, sind ihre Spalten im [Pull-Request-Kommentar][github actions] und in der Ausgabe von `bencher run`.
 
 Sobald irgendein Schwellenwert eine Metrik oder einen Parameterfilter hat, braucht jeder Schwellenwert eine Metrik,
@@ -16,5 +16,5 @@ Der Lauf wird trotzdem gespeichert, und sein Bericht warnt, dass der Schwellenwe
 In BMF Version 0 stoppt `--threshold-metric` `bencher run` mit einem Fehler, bevor etwas gesendet wird.
 
 [metric]: /de/docs/concepts/benchmarking/#metric
-[adapters]: /de/docs/concepts/adapters/
+[harnesses]: /de/docs/harnesses/
 [github actions]: /de/docs/concepts/bencher-run/#--github-actions-github_token

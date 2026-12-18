@@ -1,0 +1,48 @@
+---
+description: "Bencher で CI 上の Dart の benchmark_harness ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "dart run benchmark/benchmark.dart"
+setup: |
+  - uses: dart-lang/setup-dart@v1
+  - run: dart pub get
+modified: "2026-12-22T14:00:00Z"
+---
+
+[benchmark_harness](https://pub.dev/packages/benchmark_harness) は Dart チームのベンチマークパッケージです。
+開発依存関係として Dart パッケージに追加します:
+
+```sh
+dart pub add dev:benchmark_harness
+```
+
+最小限のベンチマークを書きます:
+
+```dart title="benchmark/benchmark.dart"
+import 'package:benchmark_harness/benchmark_harness.dart';
+
+int fib(int n) => n < 2 ? n : fib(n - 1) + fib(n - 2);
+
+class FibBenchmark extends BenchmarkBase {
+  const FibBenchmark() : super('Fib');
+
+  @override
+  void run() {
+    fib(20);
+  }
+}
+
+void main() {
+  const FibBenchmark().report();
+}
+```
+
+実行します:
+
+```sh
+dart run benchmark/benchmark.dart
+```
+
+次のような出力が表示されます:
+
+```text
+Fib(RunTime): 26.40625 us.
+```

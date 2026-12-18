@@ -1,0 +1,76 @@
+---
+description: "nanobench Benchmarks mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "./benchmarks"
+setup: |
+  - run: curl -LO https://raw.githubusercontent.com/martinus/nanobench/v4.3.11/src/include/nanobench.h
+  - run: g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp
+modified: "2026-12-22T14:00:00Z"
+---
+
+[nanobench](https://github.com/martinus/nanobench) ist eine Microbenchmarking-Bibliothek für C++, die aus einem einzigen Header besteht.
+Laden Sie den Header herunter:
+
+```sh
+curl -LO https://raw.githubusercontent.com/martinus/nanobench/v4.3.11/src/include/nanobench.h
+```
+
+Schreiben Sie einen minimalen Benchmark.
+Schalten Sie die Markdown-Tabelle von nanobench ab und rendern Sie dann jedes Ergebnis einmal mit seiner JSON-Vorlage:
+
+```cpp title="benchmarks.cpp"
+#define ANKERL_NANOBENCH_IMPLEMENT
+#include "nanobench.h"
+
+#include <iostream>
+#include <string>
+
+int main() {
+    ankerl::nanobench::Bench bench;
+    bench.title("Strings").output(nullptr);
+    bench.run("std::string append", [] {
+        std::string s;
+        s += "bencher";
+        ankerl::nanobench::doNotOptimizeAway(s);
+    });
+    bench.render(ankerl::nanobench::templates::json(), std::cout);
+}
+```
+
+Bauen Sie ihn:
+
+```sh
+g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp
+```
+
+Führen Sie ihn aus:
+
+```sh
+./benchmarks
+```
+
+Sie sollten etwa Folgendes sehen, hier gekürzt:
+
+```json
+{
+    "results": [
+        {
+            "title": "Strings",
+            "name": "std::string append",
+            "unit": "op",
+            "batch": 1,
+            "complexityN": -1,
+            "epochs": 11,
+            "median(elapsed)": 1.1730550046968e-08,
+            "medianAbsolutePercentError(elapsed)": 0.0474183592909773,
+            "median(instructions)": 0,
+            "median(cpucycles)": 0,
+            "totalTime": 0.011861926,
+            "measurements": [
+                { "iterations": 84376, "elapsed": 1.24014648715274e-08 }
+            ]
+        }
+    ]
+}
+```
+
+Geben Sie nichts anderes auf `stdout` aus, damit der Adapter nur das JSON liest.

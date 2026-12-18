@@ -1,0 +1,14 @@
+Cada Benchmark se nombra por el nombre de su ejecución sin sus argumentos, que se convierten en Parámetros.
+Así, `BM_fib/20/repeats:3` es el Benchmark `BM_fib/repeats:3` con `@arg0` establecido en `20`.
+Un argumento con nombre, como `size:1024`, conserva su nombre, y `threads:N` es `@threads`.
+
+- En una sola ejecución, cada tiempo es una `mean`, y cada tasa y contador es un `value`.
+- Con `--benchmark_repetitions`, solo se leen los agregados: `mean`, `median`, `std_dev` y las estadísticas de tiempo que usted añada con `ComputeStatistics`.
+  Un porcentaje, como `cv`, no se lee.
+- Cada contador de usuario es una Medida nombrada por el contador.
+  Un gestor de memoria añade `max_bytes_used`, `total_allocated_bytes` y `net_heap_growth`.
+- Las filas BigO, las filas RMS y las ejecuciones con error se omiten.
+
+Con repeticiones, ponga un Umbral a `median` en lugar de a `mean`.
+
+La versión 0 de BMF solo lee la media de `latency`, con el nombre que imprime Google Benchmark.

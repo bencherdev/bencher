@@ -1,0 +1,16 @@
+각 벤치마크의 이름은 `sub/sort.bench.ts > sorting > arrays > normal`처럼 파일, `describe` 블록, 테스트, 태스크로 이루어집니다.
+이름이 있는 그룹은 태스크 앞에 옵니다.
+매개변수는 없습니다.
+
+- Vitest 5 보고서에서 파일은 모든 파일의 공통 디렉터리를 기준으로 한 경로입니다.
+  따라서 파일 중 일부만 실행하면 벤치마크의 이름이 바뀔 수 있습니다.
+- Vitest 프로젝트 2개가 같은 파일을 실행하면 첫 번째 사본만 유지됩니다.
+  `--project`로 하나의 프로젝트만 실행하세요.
+- Vitest 1부터 4까지의 보고서에서는 `throughput`에 `median`이 없습니다.
+  Vitest 1에서는 `latency`에도 없습니다.
+
+`median`이 없는 경우에는 `mean`에 임계값을 설정하세요.
+
+BMF 버전 0에서는 Vitest 2부터 4까지만 읽습니다.
+`latency`는 평균과 그 표준 편차이며, `--average median`을 사용하면 중앙값뿐입니다.
+`throughput`은 오차 범위를 경계로 가집니다.

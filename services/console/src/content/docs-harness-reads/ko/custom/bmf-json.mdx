@@ -1,0 +1,15 @@
+어댑터는 보고서의 BMF 버전으로 페이로드를 읽습니다.
+보고서가 버전을 선언하지 않는 한, 이는 프로젝트의 BMF 버전입니다:
+
+- `--adapter json_v1`은 BMF 버전 1을 선언합니다.
+- `--adapter json_v0`은 BMF 버전 0을 선언합니다.
+
+다른 버전의 페이로드는 거부됩니다.
+`--adapter json`을 사용하면 오류가 두 버전을 모두 밝힙니다.
+`json_v1` 또는 `json_v0`을 사용하면 오류는 [`adapter_failed`](/ko/docs/reference/errors/adapter_failed/)입니다.
+
+측정에 `value`가 없으면 `median`, `mean`, `window_mean` 순서로 보아 측정에 있는 첫 번째 메트릭에 임계값을 설정하세요.
+이 중 아무것도 없으면, `mean_ci_lower` 같은 구간 경계가 아닌 메트릭 이름 중 알파벳순으로 첫 번째에 임계값을 설정하세요.
+
+BMF 버전 0에서는 각 측정이 `value`와 선택 사항인 `lower_value` 및 `upper_value`를 담습니다.
+측정 안의 다른 이름은 무시됩니다.

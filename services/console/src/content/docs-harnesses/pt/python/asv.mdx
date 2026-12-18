@@ -1,0 +1,62 @@
+---
+description: "Acompanhe benchmarks do airspeed velocity (asv) no CI com o Bencher e detecte regressões de desempenho antes que sejam mescladas"
+command: "asv run -E existing"
+setup: |
+  - uses: actions/setup-python@v7
+    with:
+      python-version: "3.13"
+  - run: pip install asv
+  - run: asv machine --yes
+modified: "2026-12-22T14:00:00Z"
+---
+
+[airspeed velocity (asv)](https://github.com/airspeed-velocity/asv) é uma ferramenta para fazer benchmark de pacotes Python ao longo da vida deles.
+Instale-o:
+
+```sh
+pip install asv
+```
+
+Adicione uma configuração mínima na raiz do seu repositório:
+
+```json title="asv.conf.json"
+{
+    "version": 1,
+    "project": "example",
+    "repo": ".",
+    "environment_type": "existing"
+}
+```
+
+Escreva um benchmark mínimo:
+
+```python title="benchmarks/benchmarks.py"
+class TimeSuite:
+    def setup(self):
+        self.data = list(range(10_000, 0, -1))
+
+    def time_sort(self):
+        sorted(self.data)
+```
+
+Registre os detalhes da máquina uma vez, para que `asv run` não faça perguntas:
+
+```sh
+asv machine --yes
+```
+
+Execute os benchmarks com o Python atual:
+
+```sh
+asv run -E existing
+```
+
+Você deve ver algo como:
+
+```text
+· Discovering benchmarks
+· Running 1 total benchmarks (1 commits * 1 environments * 1 benchmarks)
+[ 0.00%] ·· Benchmarking existing-py_usr_bin_python3
+[50.00%] ··· Running (benchmarks.TimeSuite.time_sort--).
+[100.00%] ··· benchmarks.TimeSuite.time_sort                       32.9±0.01μs
+```

@@ -1,0 +1,12 @@
+Chaque Benchmark est nommé d'après son `--title`, ou à défaut d'après son URL, comme `http://localhost:8080/fast`.
+
+- Les réglages sont des Paramètres : `@connections`, `@pipelining`, `@workers` et `@sampleInt`.
+  Modifier l'un d'eux démarre donc une nouvelle Variante.
+- Les débits sont calculés par fenêtre d'échantillonnage, donc leurs Métriques commencent par `window_`, comme `window_mean`.
+- `bytes-throughput` se trouve sur la Variante `@direction: received`.
+- Avec un échauffement (`-W`), seule l'exécution principale est lue.
+
+Pour placer un Seuil sur le débit de requêtes, utilisez `window_mean` pour `throughput`.
+Placez aussi un Seuil sur `failed-requests` : `latency` ne montre pas combien de requêtes ont échoué.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

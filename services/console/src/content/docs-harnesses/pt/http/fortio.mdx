@@ -1,0 +1,61 @@
+---
+description: "Acompanhe os resultados de testes de carga do Fortio no CI com o Bencher e detecte regressões de desempenho antes que sejam mescladas"
+command: "fortio load -qps 500 -c 10 -t 3s -json - http://localhost:8080/"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: curl -sSL https://github.com/fortio/fortio/releases/download/v1.77.0/fortio-linux_amd64-1.77.0.tgz | sudo tar -C / -xzpf -
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Fortio](https://fortio.org/) é uma ferramenta de teste de carga para HTTP, gRPC, TCP e UDP, escrita em Go.
+Instale-o com o Homebrew ou com Go:
+
+```sh
+brew install fortio
+# or
+go install fortio.org/fortio@latest
+```
+
+Inicie o servidor que você quer testar em `http://localhost:8080/`.
+Depois aplique carga a 500 consultas por segundo em 10 conexões por 3 segundos.
+Imprima o resultado como JSON no stdout (`-json -`):
+
+```sh
+fortio load -qps 500 -c 10 -t 3s -json - http://localhost:8080/
+```
+
+Você deve ver algo como isto, resumido aqui:
+
+```json
+{
+  "RunType": "HTTP",
+  "Labels": "localhost:8080/ , localhost",
+  "RequestedQPS": "500",
+  "RequestedDuration": "3s",
+  "ActualQPS": 499.7802647762608,
+  "ActualDuration": 3001318991,
+  "NumThreads": 10,
+  "Version": "1.76.0",
+  "DurationHistogram": {
+    "Count": 1500,
+    "Min": 0.000022454,
+    "Max": 0.000956192,
+    "Avg": 0.000161671538,
+    "StdDev": 0.00013882420929718962,
+    "Percentiles": [
+      { "Percentile": 50, "Value": 0.0004890115463642428 },
+      { "Percentile": 75, "Value": 0.0007226017731821214 },
+      { "Percentile": 90, "Value": 0.0008627559092728486 },
+      { "Percentile": 99, "Value": 0.0009468483909272849 },
+      { "Percentile": 99.9, "Value": 0.0009552576390927285 }
+    ]
+  },
+  "RetCodes": {
+    "200": 1500
+  },
+  "URL": "http://localhost:8080/"
+}
+```
+
+O Fortio grava seus logs no stderr, então o stdout contém apenas o JSON.

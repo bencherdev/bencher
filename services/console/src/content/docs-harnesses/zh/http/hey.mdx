@@ -1,0 +1,67 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 hey 负载测试结果，并在合并前发现性能回归"
+command: "hey -n 2000 -c 50 http://localhost:8080/"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: |
+      sudo curl -sSLo /usr/local/bin/hey https://storage.googleapis.com/hey-releases/hey_linux_amd64
+      sudo chmod +x /usr/local/bin/hey
+modified: "2026-12-22T14:00:00Z"
+---
+
+[hey](https://github.com/rakyll/hey) 是一个用 Go 编写的小型 HTTP 负载生成器。
+使用 Homebrew 安装，或下载 Linux 二进制文件：
+
+```sh
+brew install hey
+# or, on Linux
+sudo curl -sSLo /usr/local/bin/hey https://storage.googleapis.com/hey-releases/hey_linux_amd64
+sudo chmod +x /usr/local/bin/hey
+```
+
+在 `http://localhost:8080/` 上启动要测试的服务器。
+然后由 50 个 worker 向其发送 2,000 个请求：
+
+```sh
+hey -n 2000 -c 50 http://localhost:8080/
+```
+
+您应该会看到类似以下的内容（此处有删节）：
+
+```text
+Summary:
+  Total:	0.0467 secs
+  Slowest:	0.0027 secs
+  Fastest:	0.0000 secs
+  Average:	0.0002 secs
+  Requests/sec:	42834.6727
+  
+  Total data:	6000 bytes
+  Size/request:	3 bytes
+
+Response time histogram:
+  0.000 [1]	|
+  0.000 [1673]	|■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■
+  0.001 [166]	|■■■■
+  ...
+
+Latency distribution:
+  10%% in 0.0001 secs
+  25%% in 0.0001 secs
+  50%% in 0.0001 secs
+  75%% in 0.0002 secs
+  90%% in 0.0005 secs
+  95%% in 0.0008 secs
+  99%% in 0.0015 secs
+
+Details (average, fastest, slowest):
+  DNS+dialup:	0.0000 secs, 0.0000 secs, 0.0007 secs
+  DNS-lookup:	0.0000 secs, 0.0000 secs, 0.0003 secs
+  req write:	0.0000 secs, 0.0000 secs, 0.0022 secs
+  resp wait:	0.0001 secs, 0.0000 secs, 0.0015 secs
+  resp read:	0.0000 secs, 0.0000 secs, 0.0014 secs
+
+Status code distribution:
+  [200]	2000 responses
+```

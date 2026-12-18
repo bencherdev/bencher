@@ -9,7 +9,8 @@ import NotFound from "./404.astro";
 
 const to = redirectOf(Astro.url.pathname);
 if (to) {
-	return Astro.redirect(`${to}${Astro.url.search}`, 301);
+	const { pathname, hash } = new URL(to, Astro.url);
+	return Astro.redirect(`${pathname}${Astro.url.search}${hash}`, 301);
 }
 Astro.response.status = 404;
 Astro.response.statusText = "Not Found";

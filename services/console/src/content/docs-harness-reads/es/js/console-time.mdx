@@ -1,0 +1,10 @@
+Cada Benchmark se nombra por la etiqueta de su temporizador, como `benchmark_1`.
+No hay Parámetros.
+
+- Se leen los temporizadores de Node.js, Deno, Bun y Firefox.
+  Bun imprime sus temporizadores en `stderr`, así que añada `2>&1` a su comando.
+- Cuando una etiqueta se imprime más de una vez, como con `console.timeLog`, solo se conserva su última línea.
+  Cada línea anterior se omite, con una advertencia en el Informe.
+- Cualquier línea como `retry in: 5s` se lee como un temporizador, y también pueden leerse así los datos adicionales que imprime el `console.timeLog` de Bun.
+
+La versión 0 de BMF solo lee las líneas de Firefox, como `label: 5ms - timer ended`, sin límites.

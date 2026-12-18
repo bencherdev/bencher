@@ -1,0 +1,14 @@
+Vegeta n'affiche aucun nom, donc l'attaque entière est un seul Benchmark.
+`--benchmark-prefix` le nomme, sinon il s'appelle `vegeta`.
+
+- Les rapports JSON et texte de Vegeta 12.8.0 et versions ultérieures sont lus.
+- `throughput` compte toutes les requêtes.
+  Sur la Variante `@responses: successful`, il ne compte que celles qui ont réussi.
+- `size-per-request` se trouve sur les Variantes `@direction: received` et `@direction: sent`.
+- Une requête sans réponse, que Vegeta compte comme le code `0`, compte dans `failed-requests`.
+- L'histogramme et l'ensemble des erreurs ne sont pas lus.
+- La sortie de `-every` contient plusieurs rapports et est refusée.
+
+Le débit de requêtes reste très proche de votre `-rate`, placez donc un Seuil sur `latency` et `success-ratio`, et non sur `throughput`.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

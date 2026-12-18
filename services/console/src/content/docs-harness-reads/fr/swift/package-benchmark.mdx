@@ -1,0 +1,14 @@
+Chaque Benchmark est nommé d'après sa cible et son nom, comme `Alpha:Insert`.
+Ses tags, comme `(count: 64, kind: set)`, sont des Paramètres.
+Une métrique avec un côté lecture et un côté écriture a le Paramètre `@direction`.
+
+- Chaque Mesure a 7 percentiles.
+  `throughput` privilégie les valeurs plus grandes, donc ses percentiles bas, comme `p10` et `p1`, sont le côté lent.
+- Une métrique personnalisée est une Mesure nommée d'après son libellé.
+- Le tableau texte est arrondi.
+  Avec un facteur d'échelle, ses valeurs sont par itération interne, alors que celles de l'export Influx sont par itération externe.
+  Les 2 formats peuvent donc différer : tenez-vous-en à un seul.
+- L'export Influx nécessite package-benchmark 1.29.3 ou une version ultérieure.
+- Une sortie qui contient un second rapport est refusée.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

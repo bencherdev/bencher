@@ -1,0 +1,15 @@
+oha prints no name, so the whole run is one Benchmark.
+`--benchmark-prefix` names it, or else it is `oha`.
+
+- The JSON of oha 1.8.0 and later is read first, and then the text.
+  Before oha 1.9.0, print the JSON with `-j`.
+- `throughput` has the rate of the run as `mean`.
+  The rates of oha's 10 ms windows start with `window_`.
+- `--stats-success-breakdown` adds the Variants `@responses: successful` and `@responses: not_successful`.
+- `time-to-first-byte` needs oha 1.13.0 or later in the JSON, and 1.17.0 in the text.
+- Requests still open at the deadline of `-z` are not failures.
+- A second text summary is skipped.
+
+Threshold the `value` of `success-ratio` too: `latency` does not show how many requests failed.
+
+This adapter reads results at BMF version 1 only.

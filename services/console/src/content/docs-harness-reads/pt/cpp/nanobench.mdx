@@ -1,0 +1,13 @@
+Cada Benchmark é nomeado pelo seu nome em `run`, como `std::string append`.
+
+- Um `title` que você define é o Parâmetro `@title`, e um `complexityN` é `@complexityN`.
+- Todo valor é por unidade, então já está dividido pelo seu `batch`.
+- Com a unidade `byte`, a taxa é `bytes-throughput`.
+  Com qualquer outra unidade, é `throughput`.
+
+O adaptador lê primeiro a saída de `ankerl::nanobench::templates::json()` e depois a tabela Markdown padrão do nanobench.
+Apenas a tabela contém as variáveis de `contextColumn()`, que são Parâmetros, então escolha um formato e mantenha-o.
+O adaptador não lê `err%`, `IPC`, `miss%`, `total` nem os intervalos de `compare()`.
+Um benchmark sem medições é ignorado.
+
+Este adaptador lê resultados apenas na versão 1 do BMF.

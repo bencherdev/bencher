@@ -1,0 +1,14 @@
+各リクエストは、`/fast` のような `Name` で命名されたベンチマークになります。
+HTTP リクエストはパラメータ `@type: http` と `@method` を持ち、その他のリクエストはその `@type` を持ちます。
+`Aggregated` 行はテスト全体を表し、その名前は `--benchmark-prefix` で指定し、指定しない場合は `locust` になります。
+
+- 毎秒の失敗数は、バリアント `@responses: failures` の `throughput` になります。
+- `size-per-request` はバリアント `@direction: received` に記録されます。
+- `_stats.csv` ファイルには Locust 1.1 以降が必要です。
+- Locust 2.14.1 以降では、`--json` の出力も読み取られます。
+  この出力にはレートもテスト全体の結果もなく、パーセンタイルがわずかに異なる場合があります。
+  そのため、どちらか一方の形式を使い続けてください。
+
+`latency` は失敗したリクエストの数を示さないため、`failed-requests` にもしきい値を設定してください。
+
+このアダプターは BMF バージョン 1 の結果のみを読み取ります。

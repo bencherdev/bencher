@@ -1,0 +1,14 @@
+Cada solicitud es un Benchmark nombrado por su `Name`, como `/fast`.
+Una solicitud HTTP tiene los Parámetros `@type: http` y `@method`, y cualquier otra solicitud tiene su `@type`.
+La fila `Aggregated` es toda la prueba: `--benchmark-prefix` le da nombre; si no, es `locust`.
+
+- Los fallos por segundo son `throughput` en la Variante `@responses: failures`.
+- `size-per-request` está en la Variante `@direction: received`.
+- El archivo `_stats.csv` necesita Locust 1.1 o posterior.
+- También se lee la salida de `--json`, a partir de Locust 2.14.1.
+  No tiene tasas ni la prueba completa, y sus percentiles pueden diferir un poco.
+  Así que elija un formato y manténgalo.
+
+Ponga también un Umbral a `failed-requests`: `latency` no indica cuántas solicitudes fallaron.
+
+Este adaptador solo lee resultados en la versión 1 de BMF.

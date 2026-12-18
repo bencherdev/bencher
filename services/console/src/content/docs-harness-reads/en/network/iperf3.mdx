@@ -1,0 +1,14 @@
+Each Benchmark is named by its `--title`, or else by the server's host, such as `localhost`.
+The settings are Parameters: `@protocol`, `@parallel`, and the length of the test, such as `@time`.
+
+- Each flow has 2 Variants: `@side: sender` and `@side: receiver`, each with its `@direction`.
+  The receiver's rate is the rate that arrived.
+- `cpu-utilization` is on the Variants `@cpu: user`, `@cpu: system`, and `@cpu: total`.
+  `@host: remote` marks the server's.
+- The `intervals` are not read.
+- A run with an error is refused, and so is a server's report.
+
+For UDP, the sender aims at the rate of `-b`, 1 Mbit/s by default, so its rate does not show a regression.
+Threshold the `value` of `packet-loss` and `packet-jitter` too.
+
+This adapter reads results at BMF version 1 only.

@@ -1,0 +1,57 @@
+---
+description: "Отслеживайте бенчмарки Catch2 в CI с помощью Bencher и находите регрессии производительности до слияния"
+command: "./benchmarks -r xml"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y catch2
+  - run: g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp -lCatch2Main -lCatch2
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Catch2](https://github.com/catchorg/Catch2) является фреймворком тестирования для C++ со встроенными бенчмарками.
+Установите Catch2 3:
+
+```sh
+sudo apt-get install -y catch2
+```
+
+Напишите минимальный бенчмарк:
+
+```cpp title="benchmarks.cpp"
+#include <catch2/benchmark/catch_benchmark.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+static int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+
+TEST_CASE("Fibonacci") {
+    BENCHMARK("Fibonacci 10") { return fib(10); };
+    BENCHMARK("Fibonacci 20") { return fib(20); };
+}
+```
+
+Соберите его:
+
+```sh
+g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp -lCatch2Main -lCatch2
+```
+
+Запустите его с XML-репортером:
+
+```sh
+./benchmarks -r xml
+```
+
+Вы должны увидеть примерно следующее:
+
+```xml
+<Catch2TestRun name="benchmarks" rng-seed="2119020161" xml-format-version="3" catch2-version="3.4.0">
+  <TestCase name="Fibonacci" filename="benchmarks.cpp" line="6">
+    <BenchmarkResults name="Fibonacci 10" samples="100" resamples="100000" iterations="750" clockResolution="19.3303" estimatedDuration="375000">
+      <!-- All values in nano seconds -->
+      <mean value="24.4795" lowerBound="24.109" upperBound="26.1772" ci="0.95"/>
+      <standardDeviation value="1.51736" lowerBound="0.211782" upperBound="3.01349" ci="0.95"/>
+      <outliers variance="0.237291" lowMild="0" lowSevere="0" highMild="0" highSevere="1"/>
+    </BenchmarkResults>
+    <OverallResult success="true" skips="0"/>
+  </TestCase>
+</Catch2TestRun>
+```

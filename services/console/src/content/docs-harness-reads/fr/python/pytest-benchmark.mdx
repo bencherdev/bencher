@@ -1,0 +1,13 @@
+Chaque Benchmark est nommé d'après son nom complet, comme `bench.py::test_fib_10`.
+Un test paramétré perd son suffixe `[param]`, et ses `params` sont des Paramètres.
+Il garde son nom complet, sans Paramètres, lorsqu'une valeur n'est ni une chaîne, ni un nombre, ni un booléen, ou lorsqu'il y a plus de 16 `params`.
+
+- `throughput` est le `ops` de pytest-benchmark.
+- `sum` est le temps total de tous les rounds.
+- Un benchmark d'un seul round n'a pas de `std_dev`.
+
+Le fichier doit tenir dans la limite de taille du corps de requête du serveur API, qui est de 4 MiB par défaut.
+
+Pour `throughput`, placez un Seuil sur `mean`, sa seule Métrique.
+
+En version 0 de BMF, seule `latency` est lue : la moyenne avec un écart type de chaque côté, ou la médiane avec un écart interquartile de chaque côté pour `--average median`.

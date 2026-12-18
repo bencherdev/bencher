@@ -1,12 +1,13 @@
 import { Language, reference } from "../../i18n/ui";
 import Collection from "../../util/collection";
-import { agents, concepts, getStarted, guides } from "./labels";
+import { agents, concepts, getStarted, guides, harnessesTab } from "./labels";
 
 /** A docs section: one tab in the row under the bar, and the sidebar it opens. */
 export type SectionId =
 	| "start"
 	| "guides"
 	| "concepts"
+	| "harnesses"
 	| "reference"
 	| "api"
 	| "agents";
@@ -35,6 +36,11 @@ export const SECTIONS: readonly Section[] = [
 		id: "concepts",
 		label: concepts,
 		collections: [Collection.docs_concepts],
+	},
+	{
+		id: "harnesses",
+		label: harnessesTab,
+		collections: [Collection.docs_harnesses],
 	},
 	{
 		id: "reference",

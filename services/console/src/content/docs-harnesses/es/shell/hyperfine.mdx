@@ -1,0 +1,61 @@
+---
+description: "Haga seguimiento de los benchmarks de línea de comandos de Hyperfine en CI con Bencher y detecte las regresiones de rendimiento antes de que se fusionen"
+command: "hyperfine --export-json results.json 'sleep 0.1'"
+setup: |
+  - run: |
+      wget https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine_2.0.0_amd64.deb
+      sudo dpkg -i hyperfine_2.0.0_amd64.deb
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Hyperfine](https://github.com/sharkdp/hyperfine) es una herramienta de benchmarking de línea de comandos que ejecuta cualquier comando de shell muchas veces.
+Instálelo en Ubuntu desde su página de versiones:
+
+```sh
+wget https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine_2.0.0_amd64.deb
+sudo dpkg -i hyperfine_2.0.0_amd64.deb
+```
+
+El benchmark es el comando que usted le pasa, aquí `sleep 0.1`.
+Ejecútelo y escriba los resultados como JSON en `results.json`:
+
+```sh
+hyperfine --export-json results.json 'sleep 0.1'
+```
+
+Debería ver algo así en `results.json`:
+
+```json
+{
+  "schema_version": 2,
+  "primary_metric": "time_wall_clock",
+  "results": [
+    {
+      "command": "sleep 0.1",
+      "summary": {
+        "time_wall_clock": {
+          "unit": "second",
+          "count": 3,
+          "mean": 0.10104143966666668,
+          "stddev": 0.00019012524662004605,
+          "median": 0.101084345,
+          "min": 0.100833528,
+          "max": 0.101206446
+        },
+        "memory_peak_resident": {
+          "unit": "byte",
+          "count": 3,
+          "mean": 3407872.0,
+          "stddev": 0.0,
+          "median": 3407872.0,
+          "min": 3407872.0,
+          "max": 3407872.0
+        }
+      }
+    }
+  ]
+}
+```
+
+Use `--command-name` para dar a un comando un nombre de Benchmark estable.

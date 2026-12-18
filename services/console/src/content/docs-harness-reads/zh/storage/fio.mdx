@@ -1,0 +1,15 @@
+每个基准测试以其作业命名，例如 `randread`。
+您设置的选项（例如 `@rw`、`@bs` 和 `@iodepth`）都是参数。
+fio 的文本不包含它们，因此请选定一种格式并坚持使用。
+
+- 每个方向都是一个变体，例如 `@direction: read`。
+- `cpu-utilization` 位于 `@cpu: user` 和 `@cpu: system` 上。
+- 使用 `--numjobs` 时，同名的作业会获得一个 `@job` 索引。
+  `--group_reporting` 会将它们合并为一个。
+- 使用 `--status-interval` 时，只读取最后一个报告。
+- 失败的作业会被跳过。
+- fio 客户端/服务器模式的输出不会被读取。
+
+`completion-latency` 是从提交 I/O 到其完成的时间，`latency` 还包含提交它所花费的时间。
+
+此适配器仅读取 BMF 版本 1 的结果。

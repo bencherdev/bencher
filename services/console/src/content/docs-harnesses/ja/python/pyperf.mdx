@@ -1,0 +1,64 @@
+---
+description: "Bencher で CI 上の pyperf ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "python benchmarks.py -o results.json"
+setup: |
+  - uses: actions/setup-python@v7
+    with:
+      python-version: "3.13"
+  - run: pip install pyperf
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[pyperf](https://github.com/psf/pyperf) は、信頼できる Python のベンチマークを書いて実行するためのツールキットです。
+インストールします:
+
+```sh
+pip install pyperf
+```
+
+最小限のベンチマークを書きます:
+
+```python title="benchmarks.py"
+import pyperf
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+runner = pyperf.Runner()
+runner.bench_func("fib_10", fib, 10)
+```
+
+実行し、`-o` で結果を JSON として書き出します:
+
+```sh
+python benchmarks.py -o results.json
+```
+
+pyperf は既存のファイルを上書きしないため、実行のたびに事前に `results.json` を削除してください。
+`results.json` には次のような内容が書き込まれます:
+
+```json
+{
+    "benchmarks": [
+        {
+            "runs": [
+                {
+                    "metadata": { "date": "2026-11-19 15:43:38.419065" },
+                    "values": [3.2217851642091233e-07, 3.4416375355172946e-07],
+                    "warmups": [[524288, 3.428952961015419e-07]]
+                }
+            ]
+        }
+    ],
+    "metadata": {
+        "loops": 524288,
+        "name": "fib_10",
+        "perf_version": "2.11.0",
+        "unit": "second"
+    },
+    "version": "1.0"
+}
+```

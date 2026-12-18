@@ -17,16 +17,16 @@
 API 服务器会在存储报告之前丢弃所有其他度量。
 只保留列出的前 64 个度量，报告会对其余的发出警告。
 
-下面的每个适配器都会指明应首先设置阈值的指标。
-对于尚无任何阈值检查的度量，运行输出和拉取请求评论显示的就是这个指标。
-[创建阈值][thresholds]时，请使用 `--threshold-metric` 选项指定它。
+每个基准测试框架的页面都会指明应首先设置阈值的指标。
+[创建阈值][thresholds]时，请使用 `--threshold-metric` 选项指定该指标。
+对于尚无任何阈值检查的度量，运行输出和拉取请求评论会显示其 `value`；
+如果没有，则依次显示其 `median`、`mean`、`window_mean`，或按字母顺序排在最前的其他指标。
 `--average` 和 `--fold` 选项仅适用于 BMF 版本 0。
 在 BMF 版本 1 中，两者都会被忽略，并在报告中给出警告。
 
-Rust Divan、JavaScript tinybench、JavaScript Deno、JavaScript mitata 和 Ruby benchmark-ips 适配器仅读取 BMF 版本 1 的结果。
+C++ nanobench、Haskell criterion、JavaScript Deno、JavaScript mitata、JavaScript Reassure、JavaScript tinybench、Kotlin kotlinx-benchmark、PHP PHPBench、Python pyperf、Ruby benchmark-ips、Rust Divan、Shell time、Swift package-benchmark、HTTP、gRPC、Network、Storage 和 Web 适配器仅读取 BMF 版本 1 的结果。
 基准测试在 BMF 版本 1 中的名称可能与其在 BMF 版本 0 中的名称不同，
 因此从 BMF 版本 0 迁移到 BMF 版本 1 的项目，其部分基准测试可能会重新开始。
-如果某个适配器也读取 BMF 版本 0 的结果，其章节末尾会说明读取方式。
 
 [bmf]: /zh/docs/reference/bencher-metric-format/
 [benchmarking overview]: /zh/docs/concepts/benchmarking/

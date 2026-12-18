@@ -10,6 +10,7 @@ const read = (path: string) =>
 const CLI = read("../../cli/cli.json");
 const GROUPS = read("../../api/groups.json");
 const ERRORS = read("../../../lib/bencher_json/errors.json");
+const HARNESSES = read("../../../lib/bencher_adapter/harnesses.json");
 const LOCALES = ["", "de/", "es/", "fr/", "ja/", "ko/", "pt/", "ru/", "zh/"];
 
 interface Arg {
@@ -87,6 +88,7 @@ test("every command, operation, and error code has a page in each locale", () =>
 	}
 	expect(missing).toEqual([]);
 });
+
 // Kills 2 headings of a docs page with one id: the second one's link, and its
 // entry in On this page, open the first.
 test("no docs page repeats a heading's id", () => {
@@ -105,6 +107,71 @@ test("no docs page repeats a heading's id", () => {
 			}),
 	);
 	expect(repeated).toEqual([]);
+});
+
+/** The built harness pages of a locale, as each one's path under the index. */
+const harnessPages = (lang: string) =>
+	readdirSync(`${CLIENT}${lang}docs/harnesses/`, { recursive: true })
+		.map(String)
+		.filter((path) => path.endsWith("/index.html"))
+		.map((path) => path.slice(0, -"/index.html".length))
+		.sort();
+
+// Kills a harness with no page in a locale, one with two, a page left over from
+// one that went, and an index that links a harness anywhere but to its page.
+test("every harness has exactly one page in each locale, which the index links", () => {
+	const groups = new Set(
+		HARNESSES.map((harness: { family: string }) =>
+			harness.family.replaceAll("_", "-"),
+		),
+	);
+	for (const lang of LOCALES) {
+		const pages = harnessPages(lang);
+		expect(pages, lang || "en").toHaveLength(HARNESSES.length);
+		for (const path of pages) {
+			const [group, slug, ...rest] = path.split("/");
+			expect(groups.has(group), path).toBe(true);
+			expect(slug, path).toBeTruthy();
+			expect(rest, path).toEqual([]);
+		}
+		const linked = [
+			...(page(`${lang}docs/harnesses/`) ?? "").matchAll(
+				/<a class="dz-hcard" href="([^"]+)"/g,
+			),
+		].map(([, href]) =>
+			(href ?? "").slice(`/${lang}docs/harnesses/`.length).replace(/\/$/, ""),
+		);
+		expect(linked.sort(), lang || "en").toEqual(pages);
+	}
+});
+
+// Kills a shortened harness URL that is not found, or that loses its query or
+// its group, in any locale.
+test("each harness group's own path lands on the group in the index", async ({
+	request,
+}) => {
+	for (const lang of LOCALES) {
+		const anchors = ids(page(`${lang}docs/harnesses/`) ?? "");
+		const groups = new Set(
+			harnessPages(lang).map((path) => path.split("/")[0]),
+		);
+		for (const group of groups) {
+			expect(anchors.has(group), `${lang}${group}`).toBe(true);
+			const response = await request.get(
+				`/${lang}docs/harnesses/${group}/?utm_source=test`,
+				{ maxRedirects: 0 },
+			);
+			expect(response.status(), `${lang}${group}`).toBe(301);
+			expect(response.headers().location).toBe(
+				`/${lang}docs/harnesses/?utm_source=test#${group}`,
+			);
+			const twin = await request.get(`/${lang}docs/harnesses/${group}.md`, {
+				maxRedirects: 0,
+			});
+			expect(twin.status(), `${lang}${group}.md`).toBe(301);
+			expect(twin.headers().location).toBe(`/${lang}docs/harnesses.md`);
+		}
+	}
 });
 
 test.describe("at the page", () => {

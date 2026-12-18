@@ -1,0 +1,77 @@
+---
+description: "Bencher로 CI에서 Swift package-benchmark 결과를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "swift package benchmark --format influx --path stdout --no-progress"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y libjemalloc-dev
+modified: "2026-12-22T14:00:00Z"
+---
+
+[package-benchmark](https://github.com/ordo-one/package-benchmark)는 시간, 메모리를 비롯한 여러 메트릭을 측정하는 Swift 벤치마킹 패키지입니다.
+Linux에서는 할당 횟수를 세기 위해 jemalloc을 사용합니다:
+
+```sh
+sudo apt-get install -y libjemalloc-dev
+```
+
+패키지와 벤치마크 타깃을 추가하세요:
+
+```swift title="Package.swift"
+// swift-tools-version: 5.9
+import PackageDescription
+
+let package = Package(
+    name: "Example",
+    dependencies: [
+        .package(url: "https://github.com/ordo-one/benchmark", .upToNextMajor(from: "1.4.0")),
+    ],
+    targets: [
+        .executableTarget(
+            name: "Alpha",
+            dependencies: [
+                .product(name: "Benchmark", package: "benchmark"),
+            ],
+            path: "Benchmarks/Alpha",
+            plugins: [
+                .plugin(name: "BenchmarkPlugin", package: "benchmark"),
+            ]
+        ),
+    ]
+)
+```
+
+최소한의 벤치마크를 작성하세요:
+
+```swift title="Benchmarks/Alpha/Alpha.swift"
+import Benchmark
+
+let benchmarks: @Sendable () -> Void = {
+    Benchmark("Sum array") { benchmark in
+        let numbers = Array(0..<1_000)
+        for _ in benchmark.scaledIterations {
+            blackHole(numbers.reduce(0, +))
+        }
+    }
+}
+```
+
+실행하고, 결과를 Influx 형식으로 `stdout`에 출력하세요:
+
+```sh
+swift package benchmark --format influx --path stdout --no-progress
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```text
+#datatype tag,tag,tag,tag,tag,tag,tag,tag,tag,double,double,double,long,long,dateTime
+measurement,hostName,processoryType,processors,memory,kernelVersion,metric,unit,test,percentile,value,test_average,iterations,warmup_iterations,time
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,0.0,670,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,25.0,681,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,50.0,691,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,75.0,701,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,90.0,701,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,99.0,941,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+Alpha,localhost,x86_64,16,15,#100-Ubuntu-SMP-PREEMPT_DYNAMIC,Time(wallclock),ns,Sum array,100.0,8122,1786.7142857142858,10000,1,2026-11-15T14:31:58Z
+```
+
+`swift package benchmark`의 기본 텍스트 표도 읽지만, Influx 내보내기는 모든 값을 기본 단위로 유지합니다.

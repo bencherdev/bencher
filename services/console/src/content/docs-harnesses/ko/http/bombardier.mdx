@@ -1,0 +1,67 @@
+---
+description: "Bencher로 CI에서 bombardier 부하 테스트 결과를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "bombardier -c 10 -n 5000 -l -p r -o json http://localhost:8080/"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: |
+      sudo curl -sSLo /usr/local/bin/bombardier https://github.com/codesenberg/bombardier/releases/download/v2.0.2/bombardier-linux-amd64
+      sudo chmod +x /usr/local/bin/bombardier
+modified: "2026-12-22T14:00:00Z"
+---
+
+[bombardier](https://github.com/codesenberg/bombardier)는 Go로 작성된 HTTP 벤치마킹 도구입니다.
+Go로 설치하거나, 릴리스 페이지에서 바이너리를 받으세요:
+
+```sh
+go install github.com/codesenberg/bombardier@latest
+```
+
+테스트할 서버를 `http://localhost:8080/`에서 시작하세요.
+그런 다음 연결 10개로 요청 5,000개를 보내세요.
+결과만(`-p r`) 지연 시간 백분위수(`-l`)와 함께 JSON으로(`-o json`) 출력하세요:
+
+```sh
+bombardier -c 10 -n 5000 -l -p r -o json http://localhost:8080/
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```json
+{
+  "spec": {
+    "numberOfConnections": 10,
+    "testType": "number-of-requests",
+    "numberOfRequests": 5000,
+    "method": "GET",
+    "url": "http://localhost:8080/",
+    "timeoutSeconds": 2,
+    "client": "fasthttp"
+  },
+  "result": {
+    "bytesRead": 595000,
+    "bytesWritten": 330000,
+    "timeTakenSeconds": 0.029814689,
+    "req1xx": 0,
+    "req2xx": 5000,
+    "req3xx": 0,
+    "req4xx": 0,
+    "req5xx": 0,
+    "others": 0,
+    "latency": {
+      "mean": 57.4774,
+      "stddev": 26.958324582881037,
+      "max": 720,
+      "percentiles": { "50": 52, "75": 66, "90": 83, "95": 96, "99": 217 }
+    },
+    "rps": {
+      "mean": 169503.7246029872,
+      "stddev": 0,
+      "max": 174554.290774419
+    }
+  }
+}
+```
+
+`-p r`을 유지하세요.
+이 옵션이 없으면 bombardier는 JSON 앞에 소개 문구와 진행 상황 줄을 출력합니다.

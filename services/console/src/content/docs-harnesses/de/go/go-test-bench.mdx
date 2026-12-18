@@ -1,0 +1,48 @@
+---
+description: "Go Benchmarks mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "go test -json -bench . -benchmem"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[go test -bench](https://pkg.go.dev/testing#hdr-Benchmarks) führt die Benchmarks aus, die in das `testing` Paket von Go eingebaut sind.
+Es wird mit Go ausgeliefert, daher müssen Sie außer einem Modul nichts weiter installieren:
+
+```sh
+go mod init example.com/fib
+```
+
+Schreiben Sie einen minimalen Benchmark neben Ihren Code:
+
+```go title="fib_test.go"
+package fib
+
+import "testing"
+
+func fib(n int) int {
+	if n < 2 {
+		return n
+	}
+	return fib(n-1) + fib(n-2)
+}
+
+func BenchmarkFib(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		fib(20)
+	}
+}
+```
+
+Führen Sie ihn mit JSON-Ausgabe und Speicherstatistiken aus:
+
+```sh
+go test -json -bench . -benchmem
+```
+
+Sie sollten etwa Folgendes sehen, hier gekürzt:
+
+```json
+{"Time":"2026-10-21T22:44:02.338097600Z","Action":"run","Package":"example.com/bench/fib","Test":"BenchmarkFib"}
+{"Time":"2026-10-21T22:44:02.338105202Z","Action":"output","Package":"example.com/bench/fib","Test":"BenchmarkFib","Output":"BenchmarkFib\n"}
+{"Time":"2026-10-21T22:44:02.338793023Z","Action":"output","Package":"example.com/bench/fib","Test":"BenchmarkFib","Output":"BenchmarkFib-16         \t    2000\t       183.8 ns/op\t       0 B/op\t       0 allocs/op\n"}
+{"Time":"2026-10-21T22:44:02.345534251Z","Action":"pass","Package":"example.com/bench/fib","Elapsed":0.009}
+```

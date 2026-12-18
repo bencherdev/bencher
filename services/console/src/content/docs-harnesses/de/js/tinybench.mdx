@@ -1,0 +1,42 @@
+---
+description: "tinybench Benchmarks mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "node benchmarks.mjs"
+setup: |
+  - run: npm ci
+modified: "2026-12-22T14:00:00Z"
+---
+
+[tinybench](https://github.com/tinylibs/tinybench) ist eine kleine Benchmarking-Bibliothek für JavaScript.
+Installieren Sie sie:
+
+```sh
+npm install --save-dev tinybench
+```
+
+tinybench erzeugt keine eigene Ausgabe, geben Sie daher seine Tasks nach dem Lauf als JSON aus:
+
+```js title="benchmarks.mjs"
+import { Bench } from "tinybench";
+
+const data = Array.from({ length: 1000 }, () => Math.random());
+
+const bench = new Bench();
+bench.add("sort 1000", () => [...data].sort());
+await bench.run();
+
+console.log(JSON.stringify(bench.tasks.map((task) => ({ name: task.name, ...task.result }))));
+```
+
+Führen Sie ihn aus:
+
+```sh
+node benchmarks.mjs
+```
+
+Sie sollten etwa Folgendes sehen:
+
+```json
+[{"name":"sort 1000","state":"completed","latency":{"mean":0.08428387205387454,"min":0.08033399999976609,"max":0.16149799999993775,"p50":0.08199100000001636,"p75":0.08389149999982237,"p99":0.1196200400000593,"samplesCount":594},"throughput":{"mean":11931.158530683306,"p50":12196.460632491879,"samplesCount":594},"runtime":"node","runtimeVersion":"24.21.0"}]
+```
+
+Geben Sie nichts anderes auf `stdout` aus, damit der Adapter nur das JSON liest.

@@ -1,0 +1,15 @@
+Each Benchmark is named by its job, such as `randread`.
+The options that you set, such as `@rw`, `@bs`, and `@iodepth`, are Parameters.
+fio's text does not hold them, so keep to one format.
+
+- Each direction is a Variant, such as `@direction: read`.
+- `cpu-utilization` is on `@cpu: user` and `@cpu: system`.
+- With `--numjobs`, jobs that share a name get a `@job` index.
+  `--group_reporting` folds them into one.
+- With `--status-interval`, only the last report is read.
+- A job that failed is skipped.
+- The output of fio's client/server mode is not read.
+
+`completion-latency` is the time from the submission of an I/O to its completion, and `latency` also includes the time to submit it.
+
+This adapter reads results at BMF version 1 only.

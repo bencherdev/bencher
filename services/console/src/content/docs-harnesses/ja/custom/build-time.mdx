@@ -1,0 +1,37 @@
+---
+description: "Bencher で CI 上のビルド時間を追跡し、コンパイル時間のリグレッションをマージ前に検出します"
+command: "cargo build --release"
+modified: "2026-12-22T14:00:00Z"
+---
+
+`bencher run --build-time` はビルドコマンドそのものの時間を計測するため、インストールするハーネスはありません。
+どのビルドコマンドでも使えます。この例では Rust プロジェクトをビルドします:
+
+```sh
+cargo new example
+cd example
+```
+
+ビルドを実行します:
+
+```sh
+cargo build --release
+```
+
+次のような出力が表示されます:
+
+```text
+   Compiling example v0.1.0 (/home/runner/work/example/example)
+    Finished `release` profile [optimized] target(s) in 1m 27s
+```
+
+引用符で囲んだ 1 つの文字列として渡されたコマンドは、シェルを通して実行され、シェルコマンド全体がベンチマークの名前になります。
+Bencher は、コマンドにかかった時間を秒単位で記録します:
+
+```json
+{
+    "/bin/sh -c cargo build --release": [
+        { "measures": { "build-time": { "value": 87.36 } } }
+    ]
+}
+```

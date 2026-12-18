@@ -1,0 +1,11 @@
+Cada Benchmark é nomeado pelo seu rótulo, como `up to:`.
+Não há Parâmetros, e uma linha sem rótulo é ignorada.
+
+- Os relatórios de `Benchmark.bm`, `Benchmark.bmbm` e `Benchmark.benchmark` são lidos.
+  O ensaio do `bmbm` não é.
+- `latency` é a coluna `real` do Ruby, `user-time` é `user`, `system-time` é `system` e `cpu-time` é `total`.
+- O Ruby imprime um rótulo, executa o bloco e depois imprime os tempos.
+  Por isso, um bloco que imprime algo divide sua própria linha, e essa linha é ignorada, com um aviso no Relatório.
+  Imprima em `stderr` de dentro de um bloco.
+
+A versão 0 do BMF lê apenas `latency`, sem limites.

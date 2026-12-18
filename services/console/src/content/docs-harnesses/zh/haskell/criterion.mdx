@@ -1,0 +1,70 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Haskell criterion 基准测试，并在合并前发现性能回归"
+command: "cabal bench --benchmark-options='--json results.json'"
+setup: |
+  - uses: haskell-actions/setup@v2
+    with:
+      ghc-version: latest
+      cabal-version: latest
+  - run: cabal update
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[criterion](https://hackage.haskell.org/package/criterion) 是一个 Haskell 基准测试库。
+在您的 Cabal 文件中添加一个依赖它的基准测试套件：
+
+```text title="example.cabal"
+benchmark fib
+  type:             exitcode-stdio-1.0
+  main-is:          Fib.hs
+  hs-source-dirs:   bench
+  build-depends:    base, criterion
+  default-language: Haskell2010
+```
+
+编写一个最小基准测试：
+
+```haskell title="bench/Fib.hs"
+import Criterion.Main
+
+fib :: Int -> Int
+fib n = if n < 2 then n else fib (n - 1) + fib (n - 2)
+
+main :: IO ()
+main = defaultMain
+  [ bgroup "fib"
+      [ bench "10" $ whnf fib 10
+      , bench "20" $ whnf fib 20
+      ]
+  ]
+```
+
+运行它，并将 criterion 的 JSON 报告写入 `results.json`：
+
+```sh
+cabal bench --benchmark-options='--json results.json'
+```
+
+您应该会在 `results.json` 中看到类似以下的内容（此处有删节）：
+
+```json
+["criterion", "1.6.5.0", [
+  {
+    "reportName": "fib/10",
+    "reportNumber": 0,
+    "reportAnalysis": {
+      "anMean": {
+        "estError": { "confIntCL": 0.05, "confIntLDX": 2.0702936679309627e-09, "confIntUDX": 1.2428140142197313e-09 },
+        "estPoint": 5.850628657108838e-08
+      },
+      "anStdDev": {
+        "estError": { "confIntCL": 0.05, "confIntLDX": 1.2351759956394519e-09, "confIntUDX": 1.6628017429264661e-09 },
+        "estPoint": 4.0690113239413244e-09
+      }
+    }
+  }
+]]
+```
+
+`bench` 命令行工具通过其 `--json` 选项写入相同的报告，因此它的结果同样适用。

@@ -321,6 +321,12 @@
 .dz-prose code.dz-flagname {
 	white-space: nowrap;
 }
+/* A harness's metric to threshold first. */
+.dz-prose code.dz-first {
+	background: var(--color-accent-muted);
+	color: var(--color-text-accent);
+	font-weight: var(--font-weight-semibold);
+}
 .dz-prose :is(h1, h2, h3, h4) code {
 	padding: 0;
 	background: none;
@@ -964,4 +970,35 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
+}
+
+/* The harnesses' index: each harness's name over its adapter. */
+.dz-hindex {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: 8px;
+}
+.console .dz-hcard {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 10px 12px;
+	border: var(--border-width) solid var(--color-border);
+	border-radius: var(--radius-element);
+	color: var(--color-text-primary);
+}
+.console .dz-hcard:hover {
+	background: var(--color-overlay-hover);
+}
+.console .dz-hcard > code {
+	color: var(--color-text-muted);
+	font-size: 12px;
+}
+
+/* A harness's live plot from its example project. */
+.dz-plot {
+	width: 100%;
+	height: 560px;
+	border: var(--border-width) solid var(--color-border);
+	border-radius: 10px;
 }

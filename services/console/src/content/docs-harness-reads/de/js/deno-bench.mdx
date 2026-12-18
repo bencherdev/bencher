@@ -1,0 +1,13 @@
+Jeder Benchmark wird nach seiner Datei, seiner Gruppe und seinem Namen benannt, zum Beispiel `main_bench.ts > parsing > json parse`.
+Es gibt keine Parameter.
+
+- Die Datei ist relativ zum gemeinsamen Verzeichnis aller Dateien in der JSON-Ausgabe.
+  Ein Lauf mit nur einigen Dateien kann die Benchmarks also umbenennen.
+- Wenn 2 Benchmarks denselben Namen haben, meldet Deno beide unter dem ersten.
+  Nur das erste Ergebnis wird behalten.
+- Ein Benchmark, der fehlschlägt, wird mit einer Warnung im Bericht übersprungen.
+- Nur Version 1 des JSON-Formats von Deno wird gelesen.
+
+Deno meldet keinen Median, daher kommt der `mean` zuerst.
+
+Dieser Adapter liest Ergebnisse nur in BMF Version 1.

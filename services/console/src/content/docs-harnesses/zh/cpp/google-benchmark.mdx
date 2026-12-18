@@ -1,0 +1,72 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Google Benchmark 结果，并在合并前发现性能回归"
+command: "./benchmarks --benchmark_format=json"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y libbenchmark-dev
+  - run: g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp -lbenchmark -lpthread
+learn: "/learn/benchmarking/cpp/google-benchmark/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Google Benchmark](https://github.com/google/benchmark) 是一个 C++ 微基准测试库。
+安装它：
+
+```sh
+sudo apt-get install -y libbenchmark-dev
+```
+
+编写一个最小基准测试：
+
+```cpp title="benchmarks.cpp"
+#include <benchmark/benchmark.h>
+
+static int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+
+static void BM_fib(benchmark::State &state) {
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(fib(state.range(0)));
+    }
+}
+
+BENCHMARK(BM_fib)->Arg(20);
+
+BENCHMARK_MAIN();
+```
+
+构建它：
+
+```sh
+g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp -lbenchmark -lpthread
+```
+
+使用 JSON 输出运行它：
+
+```sh
+./benchmarks --benchmark_format=json
+```
+
+您应该会看到类似以下的内容：
+
+```json
+{
+  "context": {
+    "executable": "./benchmarks",
+    "num_cpus": 16,
+    "library_build_type": "release",
+    "json_schema_version": 1
+  },
+  "benchmarks": [
+    {
+      "name": "BM_fib/20",
+      "run_name": "BM_fib/20",
+      "run_type": "iteration",
+      "repetitions": 1,
+      "threads": 1,
+      "iterations": 130774,
+      "real_time": 5.3561706990658600e+00,
+      "cpu_time": 5.3559558780797403e+00,
+      "time_unit": "us"
+    }
+  ]
+}
+```

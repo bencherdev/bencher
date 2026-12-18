@@ -1,0 +1,55 @@
+---
+description: "Bencher로 CI에서 Criterion 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "cargo bench"
+learn: "/learn/benchmarking/rust/criterion/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Criterion](https://github.com/bheisler/criterion.rs)은 통계 기반의 Rust용 벤치마킹 라이브러리입니다.
+개발 의존성으로 추가하세요:
+
+```sh
+cargo add --dev criterion
+```
+
+그런 다음 벤치마크 대상의 기본 하네스를 끄세요:
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+```
+
+최소한의 벤치마크를 작성하세요:
+
+```rust title="benches/fib.rs"
+use criterion::{criterion_group, criterion_main, Criterion};
+use std::hint::black_box;
+
+fn fib(n: u64) -> u64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn bench_fib(c: &mut Criterion) {
+    c.bench_function("fib 20", |b| b.iter(|| fib(black_box(20))));
+}
+
+criterion_group!(benches, bench_fib);
+criterion_main!(benches);
+```
+
+실행하세요:
+
+```sh
+cargo bench
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```text
+Benchmarking fib 20: Analyzing
+fib 20                  time:   [26.029 µs 26.251 µs 26.505 µs]
+Found 11 outliers among 100 measurements (11.00%)
+  6 (6.00%) high mild
+  5 (5.00%) high severe
+```

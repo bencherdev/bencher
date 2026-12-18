@@ -1,0 +1,69 @@
+---
+description: "Haga seguimiento de los benchmarks de almacenamiento de fio en CI con Bencher y detecte las regresiones de rendimiento de E/S antes de que se fusionen"
+command: "fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y fio
+modified: "2026-12-22T14:00:00Z"
+---
+
+[fio](https://fio.readthedocs.io/) es el flexible I/O tester, una herramienta de benchmarking de almacenamiento que ejecuta las cargas de trabajo de E/S que usted describe como trabajos.
+Instálelo con Homebrew, o con apt en Debian y Ubuntu:
+
+```sh
+brew install fio
+# or
+sudo apt-get install fio
+```
+
+Un trabajo puede estar en un archivo de trabajos o en la línea de comandos.
+Este lee un archivo de 32 MiB del directorio actual de forma aleatoria, en bloques de 4 KiB, durante un máximo de 2 segundos.
+Imprima el informe como JSON:
+
+```sh
+fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json
+```
+
+Debería ver algo así, aquí abreviado:
+
+```json
+{
+  "fio version" : "fio-3.36",
+  "jobs" : [
+    {
+      "jobname" : "randread",
+      "groupid" : 0,
+      "error" : 0,
+      "job options" : {
+        "name" : "randread",
+        "rw" : "randread",
+        "bs" : "4k",
+        "size" : "32M",
+        "runtime" : "2",
+        "ioengine" : "psync"
+      },
+      "read" : {
+        "io_bytes" : 342687744,
+        "bw_bytes" : 171258242,
+        "bw" : 167244,
+        "iops" : 41811.094453,
+        "runtime" : 2001,
+        "total_ios" : 83664,
+        "lat_ns" : {
+          "min" : 13371,
+          "max" : 1089109,
+          "mean" : 23564.56544,
+          "stddev" : 7175.738277,
+          "N" : 83664
+        }
+      },
+      "usr_cpu" : 1.65,
+      "sys_cpu" : 21.3,
+      "ctx" : 83673,
+      "majf" : 0,
+      "minf" : 9
+    }
+  ]
+}
+```
+
+El adaptador también lee la salida de texto `normal` predeterminada de fio.

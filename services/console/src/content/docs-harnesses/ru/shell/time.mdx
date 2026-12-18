@@ -1,0 +1,59 @@
+---
+description: "Отслеживайте время выполнения и память любой команды в CI с помощью Bencher и GNU time и находите регрессии производительности до слияния"
+command: "/usr/bin/time -v python3 benchmark.py 2>&1"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y time
+modified: "2026-12-22T14:00:00Z"
+---
+
+GNU [`time`](https://www.gnu.org/software/time/) запускает команду и сообщает, сколько времени и ресурсов она использовала.
+Установите его в Ubuntu:
+
+```sh
+sudo apt-get install -y time
+```
+
+Бенчмарком может быть любая команда. В этом примере замеряется время короткого скрипта на Python:
+
+```python title="benchmark.py"
+total = sum(i * i for i in range(10_000_000))
+print(total)
+```
+
+Запустите его с `-v`, чтобы получить полный отчет.
+`time` печатает свой отчет в `stderr`, поэтому перенаправьте его в `stdout` с помощью `2>&1`:
+
+```sh
+/usr/bin/time -v python3 benchmark.py 2>&1
+```
+
+Вы должны увидеть примерно следующее:
+
+```text
+333333283333335000000
+	Command being timed: "python3 benchmark.py"
+	User time (seconds): 0.51
+	System time (seconds): 0.02
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.53
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 9728
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 1086
+	Voluntary context switches: 1
+	Involuntary context switches: 3
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 0
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+```
+
+Бенчмарк называется по замеряемой команде, а ее собственный вывод игнорируется.

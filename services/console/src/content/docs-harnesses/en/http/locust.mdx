@@ -1,0 +1,48 @@
+---
+description: "Track Locust load test results in CI with Bencher, and catch performance regressions before they merge"
+command: "locust -f locustfile.py --headless -u 10 -r 10 -t 10s -H http://localhost:8080 --only-summary --csv results"
+file: "results_stats.csv"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: actions/setup-python@v7
+    with:
+      python-version: "3.13"
+  - run: pip install locust
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Locust](https://locust.io/) is a load testing tool that runs user behavior written in plain Python.
+Install it with pip:
+
+```sh
+pip install locust
+```
+
+Write a minimal test.
+Each simulated user requests the home page of the host you pass Locust:
+
+```python title="locustfile.py"
+from locust import HttpUser, task
+
+
+class WebsiteUser(HttpUser):
+    @task
+    def home(self):
+        self.client.get("/")
+```
+
+Run it headless against a server on `http://localhost:8080` with 10 users for 10 seconds.
+Write the request statistics as CSV with the prefix `results`, which Locust saves to `results_stats.csv`:
+
+```sh
+locust -f locustfile.py --headless -u 10 -r 10 -t 10s -H http://localhost:8080 --only-summary --csv results
+```
+
+You should see something like this in `results_stats.csv`:
+
+```text title="results_stats.csv"
+Type,Name,Request Count,Failure Count,Median Response Time,Average Response Time,Min Response Time,Max Response Time,Average Content Size,Requests/s,Failures/s,50%,66%,75%,80%,90%,95%,98%,99%,99.9%,99.99%,100%
+GET,/,4332,0,1,0.7369000997227663,0.18410400002721872,168.5989780000341,3.0,472.24552398292445,0.0,1,1,1,1,1,2,2,2,5,170,170
+,Aggregated,4332,0,1,0.7369000997227663,0.18410400002721872,168.5989780000341,3.0,472.24552398292445,0.0,1,1,1,1,1,2,2,2,5,170,170
+```

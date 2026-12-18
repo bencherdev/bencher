@@ -1,0 +1,15 @@
+각 벤치마크의 이름은 `checksum/fold/1024` 같은 Criterion ID입니다.
+매개변수는 없습니다.
+
+- `typical`은 Criterion 자체의 추정값으로, Criterion이 `slope`를 계산하면 그 값이고 그렇지 않으면 `mean`입니다.
+- `cargo criterion --message-format=json`은 가장 많은 메트릭을 주며, 텍스트보다 먼저 읽습니다.
+- 텍스트는 `typical`과 그 구간을 줍니다.
+  `--verbose`를 사용하면 다른 통계의 구간 경계도 줍니다.
+- 바이트 단위의 처리량은 `bytes-throughput`이고, 요소 단위의 처리량은 `throughput`이며, 각각 `typical`로 수집됩니다.
+- 계측 플러그인은 `cycles`에 기록하거나, 그 단위의 이름을 딴 측정에 기록합니다.
+- 저장된 기준선 대비 변화는 읽지 않습니다.
+
+JSON 메시지의 경우 이상값 때문에 `typical`이 달라진다면, `median`에 임계값을 설정하세요.
+Divan의 출력이 Criterion의 텍스트보다 먼저 시도되므로, 하네스를 하나만 실행하세요.
+
+BMF 버전 0에서는 텍스트의 `latency`만 읽으며, 추정값과 그 경계인 구간을 읽습니다.

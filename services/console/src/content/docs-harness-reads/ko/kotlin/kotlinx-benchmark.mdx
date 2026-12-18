@@ -1,0 +1,11 @@
+각 벤치마크의 이름은 `test.ParamBenchmark.mathBenchmark` 같은 전체 이름입니다.
+
+- 각 `@Param`은 문자열로 된 매개변수입니다.
+- 모드는 `@mode`입니다: `thrpt`는 `throughput`에 기록하고, `avgt`는 `latency`에 기록합니다.
+- 백분위수는 개별 호출이 아니라 반복의 백분위수입니다.
+- `mean_ci95_lower`와 `mean_ci95_upper`는 반복이 1회보다 많아야 합니다.
+
+JVM 타깃의 보고서는 JMH 자체의 형식입니다.
+`--adapter java_jmh`로 읽으세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

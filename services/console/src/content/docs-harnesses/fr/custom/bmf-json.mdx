@@ -1,0 +1,51 @@
+---
+description: "Suivez n'importe quel benchmark personnalisé en CI avec Bencher en affichant du JSON au format Bencher Metric Format, et détectez les régressions de performance avant leur fusion"
+command: "python3 benchmark.py"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Un harnais personnalisé est n'importe quel programme qui affiche ses résultats en [Bencher Metric Format (BMF) JSON](/fr/docs/reference/bencher-metric-format/).
+Il n'y a rien à installer au-delà du langage dans lequel vous l'écrivez.
+Cet exemple utilise Python 3 :
+
+```sh
+python3 --version
+```
+
+Écrivez un script qui chronomètre votre code et affiche une entrée BMF par Variante :
+
+```python title="benchmark.py"
+import json
+import time
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+results = {"fib": []}
+for n in (10, 20):
+    start = time.perf_counter_ns()
+    fib(n)
+    elapsed = time.perf_counter_ns() - start
+    results["fib"].append(
+        {"parameters": {"n": n}, "measures": {"latency": {"value": elapsed}}}
+    )
+
+print(json.dumps(results))
+```
+
+Exécutez-le :
+
+```sh
+python3 benchmark.py
+```
+
+Vous devriez voir quelque chose comme :
+
+```json
+{"fib": [{"parameters": {"n": 10}, "measures": {"latency": {"value": 9542}}}, {"parameters": {"n": 20}, "measures": {"latency": {"value": 1063417}}}]}
+```
+
+N'affichez rien d'autre sur `stdout`, pour que le JSON soit tout ce que l'adaptateur lit.
+Nommez chaque statistique avec son nom canonique, comme `mean`, `median` ou `p99`, et une `value` d'un seul nombre.

@@ -1,0 +1,17 @@
+Jeder Benchmark wird nach seinem Namen mit Punkten benannt, zum Beispiel `benchmarks.TimeSuite.time_keys`.
+Jede Kombination seiner Parameter ist eine Variante.
+
+- Der Text von `asv run` benennt die Parameter nach ihrem Namen und liefert `median` und `iqr`.
+- Die Ergebnisdatei benennt sie nach Position, als `@param0`, und liefert `median`, `p25`, `p75` und das 99-%-Intervall des Medians.
+  Übergeben Sie sie mit `--file`: Sie liegt unter `results/<machine>/`, und ihr Name beginnt mit dem Commit-Hash.
+  Sie erfordert asv 0.5 oder neuer, und `asv update` konvertiert ältere Ergebnisse.
+
+Die 2 Formate ergeben unterschiedliche Varianten, bleiben Sie also bei einem.
+Ein `track_` Benchmark wird übersprungen, weil keines der Formate seine Einheit enthält.
+
+Legen Sie bei `memory` (`mem_`) und `peak-memory` (`peakmem_`) für `value` einen Schwellenwert fest.
+
+`asv run` schlägt fehl, wenn irgendein Benchmark fehlschlägt.
+Mit `--allow-failure` läuft `bencher run` weiter, sendet aber keine Ergebnisse des fehlgeschlagenen Befehls.
+
+BMF Version 0 liest nur den Text: den Median, mit dem `±` Bereich von asv als Grenzen.

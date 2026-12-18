@@ -1,0 +1,14 @@
+각 요청은 벤치마크이며, 이름은 `/fast` 같은 `Name`입니다.
+HTTP 요청은 매개변수 `@type: http`와 `@method`를 가지며, 그 밖의 요청은 자체 `@type`을 가집니다.
+`Aggregated` 행은 전체 테스트입니다. 이름은 `--benchmark-prefix`로 지정하며, 지정하지 않으면 `locust`입니다.
+
+- 초당 실패 수는 `@responses: failures` 변형의 `throughput`입니다.
+- `size-per-request`는 `@direction: received` 변형에 수집됩니다.
+- `_stats.csv` 파일은 Locust 1.1 이상이 필요합니다.
+- Locust 2.14.1부터는 `--json`의 출력도 읽습니다.
+  여기에는 처리율과 전체 테스트가 없으며, 백분위수가 조금 다를 수 있습니다.
+  따라서 한 가지 형식을 계속 사용하세요.
+
+`latency`는 실패한 요청이 몇 개인지 보여 주지 않으므로, `failed-requests`에도 임계값을 설정하세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

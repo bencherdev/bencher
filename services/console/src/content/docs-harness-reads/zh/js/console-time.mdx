@@ -1,0 +1,10 @@
+每个基准测试以其计时器的标签命名，例如 `benchmark_1`。
+没有参数。
+
+- 读取 Node.js、Deno、Bun 和 Firefox 的计时器。
+  Bun 将其计时器打印到 `stderr`，因此请在其命令中添加 `2>&1`。
+- 当一个标签被打印多次时（例如使用 `console.timeLog`），只保留其最后一行。
+  之前的每一行都会被跳过，并在报告中给出警告。
+- 任何类似 `retry in: 5s` 的行都会被读作计时器，Bun 的 `console.timeLog` 打印的额外数据也可能如此。
+
+BMF 版本 0 只读取 Firefox 的行，例如 `label: 5ms - timer ended`，没有边界。

@@ -1,0 +1,14 @@
+Chaque Benchmark est nommé d'après le nom de son rapport, avec ses groupes, comme `fib/10`.
+Il n'y a pas de Paramètres.
+
+- Chaque intervalle est nommé d'après son niveau de confiance.
+  La valeur par défaut est `mean_ci95_lower`, et `-I 0.99` donne `mean_ci99_lower`.
+- `slope` est la régression du temps sur les itérations que calcule criterion.
+  Vous pouvez placer un Seuil sur elle plutôt que sur `mean` : la documentation de criterion la dit généralement plus précise.
+- Avec `--regress`, les variables expliquées `cpuTime`, `cycles`, `allocated`, `bytesCopied` et `numGcs` sont aussi des Mesures, mais seulement par rapport à `iters`.
+
+Les mesures brutes ne sont pas lues.
+Un nom répété est ignoré, et un fichier qui réunit plusieurs rapports mis bout à bout est refusé.
+L'adaptateur lit les rapports de criterion 1.1.4.0 et versions ultérieures.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

@@ -1,0 +1,80 @@
+---
+description: "Bencher로 CI에서 k6 부하 테스트 결과를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "k6 run --summary-export summary.json script.js"
+file: "summary.json"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: grafana/setup-k6-action@v1
+modified: "2026-12-22T14:00:00Z"
+---
+
+[k6](https://grafana.com/docs/k6/latest/)는 JavaScript로 작성한 테스트 스크립트를 실행하는 Grafana Labs의 부하 테스트 도구입니다.
+Homebrew로 설치하거나, 다른 플랫폼은 k6 문서를 참고하세요:
+
+```sh
+brew install k6
+```
+
+`http://localhost:8080/`의 서버를 대상으로 최소한의 테스트를 작성하세요:
+
+```js title="script.js"
+import http from "k6/http";
+import { check } from "k6";
+
+export const options = {
+    vus: 10,
+    duration: "5s",
+};
+
+export default function () {
+    const res = http.get("http://localhost:8080/");
+    check(res, { "status is 200": (r) => r.status === 200 });
+}
+```
+
+실행하고, 테스트 종료 요약을 JSON으로 `summary.json`에 내보내세요:
+
+```sh
+k6 run --summary-export summary.json script.js
+```
+
+`summary.json`에서 다음과 비슷한 내용을 볼 수 있습니다(여기서는 줄였습니다):
+
+```json
+{
+    "root_group": {
+        "checks": {
+            "status is 200": {
+                "passes": 242459,
+                "fails": 0,
+                "name": "status is 200",
+                "path": "::status is 200"
+            }
+        }
+    },
+    "metrics": {
+        "http_reqs": {
+            "count": 242459,
+            "rate": 48490.56790316015
+        },
+        "http_req_duration": {
+            "avg": 0.1569007204599524,
+            "min": 0.017878,
+            "med": 0.085963,
+            "max": 7.269975,
+            "p(90)": 0.3257330000000001,
+            "p(95)": 0.4789588999999998
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 242459,
+            "value": 0
+        },
+        "iterations": {
+            "count": 242459,
+            "rate": 48490.56790316015
+        }
+    }
+}
+```

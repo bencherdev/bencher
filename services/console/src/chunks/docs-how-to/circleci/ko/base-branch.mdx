@@ -40,7 +40,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
     자세한 내용은 [`--threshold-measure` 문서][threshold measure option]를 참조하십시오.
     (예: `--threshold-measure latency`)
     2. `--threshold-metric` 옵션을 <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>에 의해 생성되는 `value` 메트릭으로 설정합니다.
-    자체 벤치마크 하네스를 사용하는 경우, [해당 어댑터][adapters]가 먼저 임계값을 설정하도록 권장하는 메트릭을 사용하세요.
+    자체 벤치마크 하네스를 사용하는 경우, [해당 하네스의 페이지][harnesses]가 먼저 임계값을 설정하도록 권장하는 메트릭을 사용하세요.
     자세한 내용은 [`--threshold-metric` 문서][threshold metric option]를 참조하십시오.
     (예: `--threshold-metric value`)
     3. `--threshold-test` 옵션을 스튜던트 t-테스트 (`t_test`)로 설정합니다.
@@ -81,12 +81,12 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
 [threshold measure option]: /ko/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
-[adapters]: /ko/docs/concepts/adapters/
+[harnesses]: /ko/docs/harnesses/
 [threshold test option]: /ko/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [threshold upper boundary]: /ko/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ko/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/concepts/adapters/#-json
+[adapter json]: /ko/docs/harnesses/custom/bmf-json/
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

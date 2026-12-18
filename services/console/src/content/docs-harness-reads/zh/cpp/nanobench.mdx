@@ -1,0 +1,13 @@
+每个基准测试以其 `run` 名称命名，例如 `std::string append`。
+
+- 您设置的 `title` 是 `@title` 参数，`complexityN` 则是 `@complexityN`。
+- 每个值都是按单位计的，因此已经除以您的 `batch`。
+- 单位为 `byte` 时，速率为 `bytes-throughput`。
+  使用任何其他单位时，速率为 `throughput`。
+
+适配器首先读取 `ankerl::nanobench::templates::json()` 的输出，然后读取 nanobench 默认的 Markdown 表格。
+只有表格包含 `contextColumn()` 变量，而这些变量是参数，因此请选定一种格式并坚持使用。
+适配器不读取 `err%`、`IPC`、`miss%`、`total` 或 `compare()` 的区间。
+没有测量结果的基准测试会被跳过。
+
+此适配器仅读取 BMF 版本 1 的结果。

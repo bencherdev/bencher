@@ -17,16 +17,16 @@ Pour ne stocker que certaines de ces Mesures, listez-les avec l'option `--measur
 Le serveur API écarte toutes les autres Mesures avant de stocker le Rapport.
 Seules les 64 premières Mesures listées sont conservées, et le Rapport avertit du reste.
 
-Chaque adaptateur ci-dessous indique la Métrique sur laquelle placer un Seuil en premier.
-C'est la Métrique que la sortie de l'exécution et le commentaire de pull request affichent pour une Mesure qu'aucun Seuil ne vérifie encore.
+La page de chaque harness indique la Métrique sur laquelle placer un Seuil en premier.
 Indiquez-la avec l'option `--threshold-metric` lorsque vous [créez un Seuil][thresholds].
+Pour une Mesure qu'aucun Seuil ne vérifie encore, la sortie de l'exécution et le commentaire de pull request affichent sa `value`
+ou, à défaut, sa `median`, sa `mean`, sa `window_mean` ou la première autre Métrique par ordre alphabétique.
 Les options `--average` et `--fold` ne concernent que la version 0 de BMF.
 En version 1 de BMF, les deux sont ignorées avec un avertissement dans le Rapport.
 
-Les adaptateurs Rust Divan, JavaScript tinybench, JavaScript Deno, JavaScript mitata et Ruby benchmark-ips ne lisent les résultats qu'en version 1 de BMF.
+Les adaptateurs C++ nanobench, Haskell criterion, JavaScript Deno, JavaScript mitata, JavaScript Reassure, JavaScript tinybench, Kotlin kotlinx-benchmark, PHP PHPBench, Python pyperf, Ruby benchmark-ips, Rust Divan, Shell time, Swift package-benchmark, HTTP, gRPC, Network, Storage et Web ne lisent les résultats qu'en version 1 de BMF.
 Le nom d'un Benchmark en version 1 de BMF peut différer de son nom en version 0 de BMF,
 donc un Projet qui passe de la version 0 de BMF à la version 1 de BMF peut recommencer certains de ses Benchmarks à zéro.
-Lorsqu'un adaptateur lit aussi les résultats en version 0 de BMF, sa section se termine par la manière dont il le fait.
 
 [bmf]: /fr/docs/reference/bencher-metric-format/
 [benchmarking overview]: /fr/docs/concepts/benchmarking/

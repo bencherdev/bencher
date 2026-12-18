@@ -1,0 +1,222 @@
+---
+import { getEntry, render } from "astro:content";
+import { IS_BENCHER_CLOUD } from "astro:env/client";
+import type { Language } from "../../../i18n/ui";
+import { langPath } from "../../../i18n/utils";
+import DocsShell from "../DocsShell.astro";
+import {
+	actionsGuide,
+	adapterLabel,
+	adapterReads,
+	apiKeyFirst,
+	betterCol,
+	congratsHarness,
+	higher,
+	howItReads,
+	installAndRun,
+	keepGoing,
+	learn,
+	learnMore,
+	lower,
+	measureCol,
+	measuresAndMetrics,
+	metricsCol,
+	ownMeasures,
+	perfPlot,
+	percentNote,
+	tailNote,
+	thresholdFirst,
+	unitsCol,
+} from "../labels";
+import CodeFrame from "../reference/CodeFrame.astro";
+import Prose from "../reference/Prose.astro";
+import { translate } from "../reference/source";
+import PLOTS from "./harness-plots.json";
+import {
+	type Harness,
+	harnessHref,
+	harnessPath,
+	orderedHarnesses,
+} from "./harnesses";
+import { harnessEntry, learnTitle, readsEntry } from "./entries";
+import { fill } from "./localize";
+import {
+	adapterCommand,
+	baseWorkflow,
+	closedWorkflow,
+	pullWorkflow,
+	thresholdCommand,
+} from "./workflow";
+
+// One harness's page, in its fixed shape: Install and Run, written by hand;
+// the adapter and its measures, generated from the adapter registry; the
+// GitHub Actions workflows, generated from both; the live plot; and its post.
+interface Props {
+	lang: Language;
+	harness: Harness;
+}
+
+const { lang, harness } = Astro.props;
+const t = translate(lang, "harnesses");
+const path = harnessPath(harness);
+const entry = await harnessEntry(path, lang);
+if (!entry) {
+	throw new Error(`The harness ${path} has no written page`);
+}
+const { Content } = await render(entry);
+const reads = await readsEntry(path, lang);
+const { Content: Reads } = reads ? await render(reads) : {};
+const run = {
+	command: entry.data.command,
+	file: entry.data.file,
+	setup: entry.data.setup,
+};
+// The live plots are Bencher Cloud projects, so a self-hosted install has none.
+const plot = IS_BENCHER_CLOUD
+	? (PLOTS as Readonly<Record<string, { project: string; query: string }>>)[
+			path
+		]
+	: undefined;
+const post = entry.data.learn
+	? await learnTitle(entry.data.learn, lang)
+	: undefined;
+// The metric to threshold first leads its measure's row, marked, and that row leads the table.
+const { threshold } = harness;
+const first = (slug: string, metric: string) =>
+	slug === threshold.measure && metric === threshold.metric;
+const measures = [...harness.measures].sort(
+	(a, b) =>
+		Number(b.slug === threshold.measure) - Number(a.slug === threshold.measure),
+);
+const metricsOf = (measure: (typeof measures)[number]) =>
+	[...measure.metrics].sort(
+		(a, b) => Number(first(measure.slug, b)) - Number(first(measure.slug, a)),
+	);
+const better = (measure: (typeof measures)[number]) => {
+	switch (measure.better) {
+		case "higher":
+			return higher(lang);
+		case "lower":
+			return lower(lang);
+		case null:
+			return "";
+	}
+};
+const order = orderedHarnesses();
+const next = order[order.indexOf(harness) + 1];
+const nextHref = next
+	? harnessHref(next, lang)
+	: `/${langPath(lang)}docs/guides/github-actions/`;
+const GITHUB_ACTIONS = "GitHub Actions";
+const nextTitle = next ? next.name : GITHUB_ACTIONS;
+const source = `docs-harnesses/${entry.id}.mdx`;
+---
+
+<DocsShell
+  title={harness.name}
+  titleFmt={(title) => `📖 ${title}`}
+  description={entry.data.description}
+  heading={harness.name}
+  modified={entry.data.modified}
+  lang={lang}
+  section="harnesses"
+  source={source}
+>
+  <p class="dz-chips">
+    <span class="ui-token" data-variant="soft">{t(harness.family_name)}</span>{" "}
+    <span class="ui-token" data-tone="blue" data-variant="soft">{harness.flag ?? harness.adapter}</span>
+  </p>
+  <h2 id="install-and-run">{installAndRun(lang)}</h2>
+  <Content />
+  <h2 id="adapter">{adapterLabel(lang)}</h2>
+  <Prose text={fill(adapterReads(lang), lang, { name: harness.name, adapter: harness.adapter })} />
+  <CodeFrame code={adapterCommand(harness, run)} lang="sh" />
+  <h2 id="measures-and-metrics">{measuresAndMetrics(lang)}</h2>
+  <Prose text={fill(thresholdFirst(lang), lang, threshold)} />
+  <CodeFrame code={thresholdCommand(harness, run)} lang="sh" />
+  <Prose
+    text={[
+      fill(percentNote(lang), lang),
+      ...(/^p\d/.test(threshold.metric) ? [fill(tailNote(lang), lang, threshold)] : []),
+    ].join(lang === "ja" || lang === "zh" ? "" : " ")}
+  />
+  {
+    harness.user_defined_measures ? (
+      <Prose text={fill(ownMeasures(lang), lang)} />
+    ) : (
+      <div class="ui-table-scroll dz-table" tabindex="0">
+        <table class="ui-table">
+          <thead>
+            <tr>
+              <th>{measureCol(lang)}</th>
+              <th>{metricsCol(lang)}</th>
+              <th>{unitsCol(lang)}</th>
+              <th>{betterCol(lang)}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {measures.map((measure) => (
+              <tr>
+                <td><code>{measure.slug}</code> {t(measure.name)}</td>
+                <td>{metricsOf(measure).map((metric, index) => <>{index > 0 && ", "}<code class={first(measure.slug, metric) ? "dz-first" : undefined}>{metric}</code></>)}</td>
+                <td>{t(measure.units)}</td>
+                <td>{better(measure)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+  {
+    Reads && (
+      <>
+        <h2 id="how-it-reads">{howItReads(lang)}</h2>
+        <Reads />
+      </>
+    )
+  }
+  <h2 id="github-actions">{GITHUB_ACTIONS}</h2>
+  <div class="dz-callout" role="note" data-form="tip">
+    <img class="dz-bun" src="/favicon.svg" alt="" width="22" height="22" />
+    <div><Prose text={fill(apiKeyFirst(lang), lang)} /></div>
+  </div>
+  <CodeFrame code={baseWorkflow(harness, run)} title=".github/workflows/base_benchmarks.yml" lang="yaml" />
+  <CodeFrame code={pullWorkflow(harness, run)} title=".github/workflows/pr_benchmarks.yml" lang="yaml" />
+  <CodeFrame code={closedWorkflow()} title=".github/workflows/pr_benchmarks_closed.yml" lang="yaml" />
+  <Prose text={fill(actionsGuide(lang), lang)} />
+  {
+    plot && (
+      <>
+        <h2 id="perf-plot">{perfPlot(lang)}</h2>
+        <iframe
+          class="dz-plot"
+          loading="lazy"
+          title={`${harness.name} ${perfPlot(lang)}`}
+          src={`/perf/${plot.project}/embed?${plot.query}`}
+        />
+      </>
+    )
+  }
+  {
+    post && (
+      <>
+        <h2 id="learn">{learn(lang)}</h2>
+        <p>{learnMore(lang)} <a href={post.href}>{post.title}</a></p>
+      </>
+    )
+  }
+  <p class="dz-congrats">
+    <img class="dz-bun" src="/favicon.svg" alt="" width="22" height="22" />
+    <span>{fill(congratsHarness(lang), lang, { name: harness.name })}</span>
+  </p>
+  <nav class="dz-kg" aria-label={keepGoing(lang)}>
+    <a class="dz-kg-next" href={nextHref}>
+      <span class="dz-kg-label">{keepGoing(lang)}</span>
+      <span class="dz-kg-title">{nextTitle}</span>
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 6l6 6-6 6" />
+      </svg>
+    </a>
+  </nav>
+</DocsShell>

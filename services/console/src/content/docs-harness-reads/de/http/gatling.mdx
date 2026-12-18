@@ -1,0 +1,15 @@
+Der gesamte Lauf ist ein Benchmark.
+`--benchmark-prefix` benennt ihn, andernfalls heißt er `gatling`.
+Auch jede Anfrage ist ein Benchmark, benannt mit ihren Gruppen, zum Beispiel `checkout / create`.
+
+- Die Statistiken des Laufs stammen aus Gatlings `Global Information`.
+  Die Spalten `OK` und `KO` darin sind die Varianten `@responses: ok` und `@responses: ko`.
+- Eine Anfrage hat nur `requests` und `failed-requests`, weil die Konsole für sie keine Latenz ausgibt.
+- Wenn die Berichte von Gatling ausgeschaltet sind, werden nur diese Anzahlen gelesen.
+- Die Zeilen von Maven, Gradle und sbt werden ignoriert.
+- 2 Namen, die Gatling auf denselben Text kürzt, sind ein Benchmark, und der zweite wird übersprungen.
+
+Der Adapter liest die Konsolenausgabe von Gatling 3.13.4 und neuer.
+Er lehnt die Ausgabe von 2 Simulationen ab.
+
+Dieser Adapter liest Ergebnisse nur in BMF Version 1.

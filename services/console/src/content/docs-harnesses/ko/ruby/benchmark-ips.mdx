@@ -1,0 +1,63 @@
+---
+description: "Bencher로 CI에서 benchmark-ips 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "ruby benchmarks.rb"
+setup: |
+  - uses: ruby/setup-ruby@v1
+    with:
+      ruby-version: "3.4"
+  - run: gem install benchmark-ips
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[benchmark-ips](https://github.com/evanphx/benchmark-ips)는 Ruby 블록이 초당 몇 번 반복 실행되는지 측정합니다.
+설치하세요:
+
+```sh
+gem install benchmark-ips
+```
+
+`x.json!`을 사용해 결과를 JSON으로 저장하는 최소한의 벤치마크를 작성하세요:
+
+```ruby title="benchmarks.rb"
+require "benchmark/ips"
+
+Benchmark.ips do |x|
+  x.report("addition") { 1 + 2 }
+  x.report("multiplication") { 2 * 3 }
+  x.json! "results.json"
+end
+```
+
+실행하세요:
+
+```sh
+ruby benchmarks.rb
+```
+
+`results.json`에서 다음과 비슷한 내용을 볼 수 있습니다:
+
+```json
+[
+  {
+    "name": "addition",
+    "central_tendency": 57319032.36103609,
+    "ips": 57319032.36103609,
+    "error": 2120663,
+    "stddev": 2120663,
+    "microseconds": 1011285.739000082,
+    "iterations": 57965920,
+    "cycles": 5796592
+  },
+  {
+    "name": "multiplication",
+    "central_tendency": 55120760.41467601,
+    "ips": 55120760.41467601,
+    "error": 1984562,
+    "stddev": 1984562,
+    "microseconds": 1026521.7009990215,
+    "iterations": 56580135,
+    "cycles": 5658013
+  }
+]
+```

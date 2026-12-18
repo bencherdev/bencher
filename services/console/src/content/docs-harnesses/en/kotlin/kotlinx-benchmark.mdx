@@ -1,0 +1,93 @@
+---
+description: "Track kotlinx-benchmark results for Kotlin Native, JS, and Wasm in CI with Bencher, and catch performance regressions before they merge"
+command: "rm -rf build/reports/benchmarks && ./gradlew linuxX64Benchmark && cp build/reports/benchmarks/main/*/linuxX64.json results.json"
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[kotlinx-benchmark](https://github.com/Kotlin/kotlinx-benchmark) is the benchmarking toolkit for Kotlin Multiplatform.
+Apply its Gradle plugin, add its runtime, and register a Native target:
+
+```kotlin title="build.gradle.kts"
+plugins {
+    kotlin("multiplatform") version "2.2.0"
+    id("org.jetbrains.kotlinx.benchmark") version "0.5.0"
+}
+
+repositories {
+    mavenCentral()
+}
+
+kotlin {
+    linuxX64()
+    sourceSets {
+        commonMain {
+            dependencies {
+                implementation("org.jetbrains.kotlinx:kotlinx-benchmark-runtime:0.5.0")
+            }
+        }
+    }
+}
+
+benchmark {
+    configurations {
+        named("main") {
+            outputTimeUnit = "ns"
+            mode = "avgt"
+        }
+    }
+    targets {
+        register("linuxX64")
+    }
+}
+```
+
+Write a minimal benchmark:
+
+```kotlin title="src/commonMain/kotlin/FibBenchmark.kt"
+package benchmarks
+
+import kotlinx.benchmark.*
+
+@State(Scope.Benchmark)
+class FibBenchmark {
+    private fun fib(n: Int): Int = if (n < 2) n else fib(n - 1) + fib(n - 2)
+
+    @Benchmark
+    fun fib20(): Int = fib(20)
+}
+```
+
+Run it, and copy the JSON report to `results.json`.
+kotlinx-benchmark writes each report under a directory named for the time of the run,
+so the command first removes the reports of earlier runs:
+
+```sh
+rm -rf build/reports/benchmarks && ./gradlew linuxX64Benchmark && cp build/reports/benchmarks/main/*/linuxX64.json results.json
+```
+
+You should see something like this in `results.json`, shortened here:
+
+```json
+[
+  {
+    "benchmark" : "benchmarks.FibBenchmark.fib20",
+    "mode" : "avgt",
+    "params" : {},
+    "primaryMetric" : {
+       "score": 39950.32,
+       "scoreError": 180.11,
+       "scoreConfidence" : [ 39770.21, 40130.43 ],
+       "scorePercentiles" : {
+          "0.00" : 39731.05,
+          "50.00" : 39950.32,
+          "100.00" : 40176.88
+       },
+       "scoreUnit" : "ns/op"
+    }
+  }
+]
+```
+
+Run a Native, JS, or Wasm target.
+A JVM target writes JMH's own report, so track it as a JMH harness.

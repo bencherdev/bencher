@@ -1,0 +1,15 @@
+각 벤치마크의 이름은 `BenchmarkDotNet.Samples.Memory.AllocEmptyList`처럼 인수를 뺀 전체 이름입니다.
+중첩 타입은 `+`를 유지합니다.
+
+- 각 `[Params]`와 `[Arguments]` 값은 문자열로 된 매개변수입니다.
+  `&Name=`을 포함한 값은 2개의 매개변수로 읽히며, 긴 값은 BenchmarkDotNet이 자릅니다.
+- 작업(job)은 `ShortRun` 같은 `@job`이고, 그 런타임은 `@runtime`입니다.
+  BenchmarkDotNet 0.15.2 이전에는 Id가 없는 작업이 실행할 때마다 새로운 변형을 시작하므로, `WithId`로 Id를 지정하세요.
+- 전체 내보내기의 그 밖의 지표는 그 ID의 이름을 딴 측정이며, 각각 `value`를 가집니다.
+- 앞선 케이스와 똑같이 출력되는 케이스는 건너뜁니다.
+
+메모리 측정에는 `mean`에, 전체 내보내기의 그 밖의 지표에는 `value`에 임계값을 설정하세요.
+
+BMF 버전 0에서는 벤치마크 이름이 `Namespace.Method`입니다.
+`latency`는 평균과 그 표준 편차이며, `--average median`을 사용하면 중앙값과 그 사분위 범위입니다.
+각 메모리 측정은 하나의 값입니다.

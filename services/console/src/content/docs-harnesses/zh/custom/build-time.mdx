@@ -1,0 +1,37 @@
+---
+description: "使用 Bencher 在 CI 中跟踪构建时间，并在合并前发现编译时间回归"
+command: "cargo build --release"
+modified: "2026-12-22T14:00:00Z"
+---
+
+`bencher run --build-time` 直接为您的构建命令计时，因此无需安装基准测试工具。
+任何构建命令都可以。本示例构建一个 Rust 项目：
+
+```sh
+cargo new example
+cd example
+```
+
+运行构建：
+
+```sh
+cargo build --release
+```
+
+您应该会看到类似以下的内容：
+
+```text
+   Compiling example v0.1.0 (/home/runner/work/example/example)
+    Finished `release` profile [optimized] target(s) in 1m 27s
+```
+
+对于以 1 个带引号的字符串给出的命令，Bencher 会通过 shell 运行，并以完整的 shell 命令为基准测试命名。
+Bencher 以秒为单位记录该命令的耗时：
+
+```json
+{
+    "/bin/sh -c cargo build --release": [
+        { "measures": { "build-time": { "value": 87.36 } } }
+    ]
+}
+```

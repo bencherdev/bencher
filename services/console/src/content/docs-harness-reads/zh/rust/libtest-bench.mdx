@@ -1,0 +1,12 @@
+每个基准测试以其测试命名，例如 `tests::benchmark`。
+没有参数。
+
+- `range` 是 libtest 的 `+/-` 值，即其最快与最慢样本之间的差距。
+- `bytes-throughput` 需要 `b.bytes`，即一次迭代的字节数。
+- nightly Rust 的 JSON 会先于文本读取。
+  要打印它，请在命令中添加 `-- -Z unstable-options --format json`。
+- Criterion 的 `--output-format bencher` 打印相同的行，因此此适配器也会读取它们。
+  此时其 `range` 是 Criterion 的标准差。
+- 被忽略的测试不是基准测试。
+
+BMF 版本 0 只读取文本的 `latency`：中位数，并以低于和高于它的 `+/-` 值作为边界。

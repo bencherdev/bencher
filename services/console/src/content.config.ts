@@ -41,6 +41,30 @@ const docs_api = defineCollection({
 	}),
 });
 
+// One written page for each benchmark harness, in each locale: its Install
+// and Run part, and what its generated parts need.
+const docs_harnesses = defineCollection({
+	loader: glob({ pattern: I18N_MDX, base: `${CONTENT}/docs-harnesses` }),
+	schema: z.object({
+		description: z.string(),
+		modified: z.string(),
+		/** The command that runs the benchmarks. */
+		command: z.string(),
+		/** A file the harness writes for its adapter, which `bencher run` reads with `--file`. */
+		file: z.string().optional(),
+		/** GitHub Actions steps, as YAML list items, that install the harness. */
+		setup: z.string().optional(),
+		/** The learn post about the harness. */
+		learn: z.string().optional(),
+	}),
+});
+
+/** How each harness's output reads: a part of its page, after its measures. */
+const docs_harness_reads = defineCollection({
+	loader: glob({ pattern: I18N_MDX, base: `${CONTENT}/docs-harness-reads` }),
+	schema: z.object({}),
+});
+
 enum Lang {
 	Cpp = "cpp",
 	Python = "python",
@@ -48,8 +72,6 @@ enum Lang {
 }
 
 const benchmarking = (lang: Lang) => learn("benchmarking", lang);
-
-const track_in_ci = (lang: Lang) => learn("track-in-ci", lang);
 
 const learn = (section: string, lang: Lang) =>
 	i18n_collection(`${section}-${lang}`);
@@ -63,15 +85,14 @@ export const collections = {
 	docs_concepts: docs("concepts"),
 	docs_reference: docs("reference"),
 	docs_agents: docs("agents"),
+	docs_harnesses: docs_harnesses,
+	docs_harness_reads: docs_harness_reads,
 	// api
 	docs_api: docs_api,
 	// learn
 	benchmarking_cpp: benchmarking(Lang.Cpp),
 	benchmarking_python: benchmarking(Lang.Python),
 	benchmarking_rust: benchmarking(Lang.Rust),
-	track_in_ci_cpp: track_in_ci(Lang.Cpp),
-	track_in_ci_python: track_in_ci(Lang.Python),
-	track_in_ci_rust: track_in_ci(Lang.Rust),
 	case_study: i18n_collection("case-study"),
 	engineering: i18n_collection("engineering"),
 	learn_talks: i18n_collection("learn-talks"),

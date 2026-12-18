@@ -1,0 +1,58 @@
+---
+description: "Bencher で CI 上の Vegeta 負荷テストの結果を追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "echo GET http://localhost:8080/ | vegeta attack -duration=3s -rate=1000 | vegeta report -type=json"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: curl -sSL https://github.com/tsenart/vegeta/releases/download/v12.13.0/vegeta_12.13.0_linux_amd64.tar.gz | sudo tar -xz -C /usr/local/bin vegeta
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Vegeta](https://github.com/tsenart/vegeta) は Go で書かれた HTTP 負荷テストツールで、一定のレートでリクエストを送ります。
+Homebrew でインストールするか、リリースページからバイナリをダウンロードします:
+
+```sh
+brew install vegeta
+# or, on Linux
+curl -sSL https://github.com/tsenart/vegeta/releases/download/v12.13.0/vegeta_12.13.0_linux_amd64.tar.gz | sudo tar -xz -C /usr/local/bin vegeta
+```
+
+テストしたいサーバーを `http://localhost:8080/` で起動します。
+次に、毎秒 1,000 リクエストで 3 秒間そのサーバーを攻撃し、結果を JSON として報告します:
+
+```sh
+echo GET http://localhost:8080/ | vegeta attack -duration=3s -rate=1000 | vegeta report -type=json
+```
+
+次のような出力が表示されます:
+
+```json
+{
+  "latencies": {
+    "total": 273848642,
+    "mean": 91282,
+    "50th": 87336,
+    "90th": 136429,
+    "95th": 156196,
+    "99th": 227272,
+    "max": 742304,
+    "min": 24348
+  },
+  "bytes_in": { "total": 9000, "mean": 3 },
+  "bytes_out": { "total": 0, "mean": 0 },
+  "earliest": "2026-11-15T05:11:30.92943543Z",
+  "latest": "2026-11-15T05:11:33.928464159Z",
+  "end": "2026-11-15T05:11:33.928543783Z",
+  "duration": 2999028729,
+  "wait": 79624,
+  "requests": 3000,
+  "rate": 1000.3238618525418,
+  "throughput": 1000.2973040300822,
+  "success": 1,
+  "status_codes": { "200": 3000 },
+  "errors": []
+}
+```
+
+Vegeta はこのレポートを 1 行で出力します。
+アダプターは `vegeta report` のデフォルトのテキストレポートも読み取ります。

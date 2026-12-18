@@ -1,0 +1,14 @@
+Each Benchmark is named by the URL that you requested, such as `http://localhost/`.
+A local host drops its port, because Lighthouse CI picks a new one for each run.
+
+- The settings are Parameters, such as `@formFactor`, `@throttlingMethod`, and the size of the screen.
+  So mobile and desktop are 2 Variants.
+- `category-score` is a percentage, on a Variant such as `@category: performance`.
+- One file holds one navigation.
+  A timespan or a snapshot is not read.
+- A page that did not load is refused, with Lighthouse's own reason.
+
+Lighthouse's docs say that its results vary from run to run, and to run it several times.
+Use `--iter` for that: each iteration is kept.
+
+This adapter reads results at BMF version 1 only.

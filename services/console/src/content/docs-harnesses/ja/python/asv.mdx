@@ -1,0 +1,62 @@
+---
+description: "Bencher で CI 上の airspeed velocity (asv) ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "asv run -E existing"
+setup: |
+  - uses: actions/setup-python@v7
+    with:
+      python-version: "3.13"
+  - run: pip install asv
+  - run: asv machine --yes
+modified: "2026-12-22T14:00:00Z"
+---
+
+[airspeed velocity (asv)](https://github.com/airspeed-velocity/asv) は、Python パッケージをそのライフタイム全体にわたってベンチマークするためのツールです。
+インストールします:
+
+```sh
+pip install asv
+```
+
+リポジトリのルートに最小限の設定を追加します:
+
+```json title="asv.conf.json"
+{
+    "version": 1,
+    "project": "example",
+    "repo": ".",
+    "environment_type": "existing"
+}
+```
+
+最小限のベンチマークを書きます:
+
+```python title="benchmarks/benchmarks.py"
+class TimeSuite:
+    def setup(self):
+        self.data = list(range(10_000, 0, -1))
+
+    def time_sort(self):
+        sorted(self.data)
+```
+
+`asv run` が何も質問しないように、マシンの詳細を一度記録します:
+
+```sh
+asv machine --yes
+```
+
+現在の Python でベンチマークを実行します:
+
+```sh
+asv run -E existing
+```
+
+次のような出力が表示されます:
+
+```text
+· Discovering benchmarks
+· Running 1 total benchmarks (1 commits * 1 environments * 1 benchmarks)
+[ 0.00%] ·· Benchmarking existing-py_usr_bin_python3
+[50.00%] ··· Running (benchmarks.TimeSuite.time_sort--).
+[100.00%] ··· benchmarks.TimeSuite.time_sort                       32.9±0.01μs
+```

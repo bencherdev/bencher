@@ -1,0 +1,68 @@
+---
+description: "Bencher로 CI에서 Deno bench 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "deno bench --json"
+setup: |
+  - uses: denoland/setup-deno@v2
+    with:
+      deno-version: v2.x
+modified: "2026-12-22T14:00:00Z"
+---
+
+[`deno bench`](https://docs.deno.com/runtime/reference/cli/bench/)는 Deno에 내장된 벤치마크 러너입니다.
+Deno를 설치하세요:
+
+```sh
+curl -fsSL https://deno.land/install.sh | sh
+```
+
+이름이 `_bench.ts`로 끝나는 파일에 최소한의 벤치마크를 작성하세요:
+
+```ts title="url_bench.ts"
+Deno.bench("noop", () => {});
+
+Deno.bench({
+  name: "url parse",
+  group: "parsing",
+  fn: () => {
+    new URL("https://deno.land");
+  },
+});
+```
+
+JSON 출력으로 실행하세요:
+
+```sh
+deno bench --json
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```json
+{
+  "version": 1,
+  "runtime": "Deno/2.9.8 x86_64-unknown-linux-gnu",
+  "benches": [
+    {
+      "origin": "file:///home/runner/work/example/example/url_bench.ts",
+      "group": null,
+      "name": "noop",
+      "results": [
+        {
+          "ok": {
+            "n": 15830,
+            "min": 2.617,
+            "max": 12.6925,
+            "avg": 3.160624283006935,
+            "p75": 3.1678,
+            "p99": 4.1884,
+            "p995": 5.0137,
+            "p999": 6.1134
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+어댑터가 JSON만 읽도록 벤치마크 파일의 최상위 수준에서는 아무것도 출력하지 마세요.

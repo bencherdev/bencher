@@ -1,0 +1,74 @@
+---
+description: "Haga seguimiento de los benchmarks de Vitest en CI con Bencher y detecte las regresiones de rendimiento antes de que se fusionen"
+command: "npx vitest bench --run --reporter=json --outputFile=results.json"
+setup: |
+  - uses: actions/setup-node@v7
+    with:
+      node-version: 24
+  - run: npm ci
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Vitest](https://vitest.dev/guide/benchmarking) ejecuta benchmarks junto a sus pruebas.
+Instálelo:
+
+```sh
+npm install --save-dev vitest
+```
+
+Escriba un benchmark mínimo en un archivo que termine en `.bench.ts`:
+
+```ts title="math.bench.ts"
+import { describe, test } from "vitest";
+
+function fib(n: number): number {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+describe("math", () => {
+  test("fib(10)", async ({ bench }) => {
+    await bench("recursive", () => {
+      fib(10);
+    }).run();
+  });
+});
+```
+
+Ejecútelo con el generador de informes JSON, que escribe los resultados en `results.json`:
+
+```sh
+npx vitest bench --run --reporter=json --outputFile=results.json
+```
+
+Debería ver algo así en `results.json`:
+
+```json
+{
+  "testResults": [
+    {
+      "name": "/home/runner/work/example/example/math.bench.ts",
+      "assertionResults": [
+        {
+          "ancestorTitles": ["math"],
+          "title": "fib(10)",
+          "benchmarks": [
+            {
+              "name": "math > fib(10)",
+              "tasks": [
+                {
+                  "name": "recursive",
+                  "latency": { "mean": 0.0003620163341551075, "p50": 0.00032000000001630724, "p99": 0.0006329999999934444 },
+                  "throughput": { "mean": 2920170.458846045, "p50": 3124999.9998407494, "p99": 3225806.4517719937 }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Con Vitest 1 a 4, escriba los resultados con `npx vitest bench --run --outputJson results.json` en su lugar.

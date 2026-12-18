@@ -1,0 +1,48 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Reassure 性能测试，并在合并前发现 React 和 React Native 性能回归"
+command: "npx reassure"
+setup: |
+  - uses: actions/setup-node@v7
+    with:
+      node-version: 24
+  - run: npm ci
+file: ".reassure/current.perf"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Reassure](https://oss.callstack.com/reassure/) 基于 Jest，测量 React 和 React Native 组件的渲染时间以及函数的运行时间。
+在已经使用 React Testing Library 或 React Native Testing Library 运行 Jest 的项目中安装它：
+
+```sh
+npm install --save-dev reassure
+```
+
+在以 `.perf-test.js` 或 `.perf-test.tsx` 结尾的文件中编写一个最小性能测试：
+
+```js title="fib.perf-test.js"
+import { measureFunction } from "reassure";
+
+function fib(n) {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+test("fib function", async () => {
+  await measureFunction(() => fib(20));
+});
+```
+
+运行它：
+
+```sh
+npx reassure
+```
+
+Reassure 将结果写入 `.reassure/current.perf`，每个测试一行 JSON。
+您应该会在该文件中看到类似以下的内容：
+
+```text
+{"metadata":{"creationDate":"2026-11-15T05:13:12.987Z"}}
+{"name":"fib function","type":"function","runs":10,"meanDuration":0.17714410000003228,"stdevDuration":0.05098842485951747,"meanCount":1,"stdevCount":0}
+```
+
+为每个测试指定唯一的名称，因为每个基准测试都以其测试命名。

@@ -1,0 +1,14 @@
+Cada Benchmark é nomeado pelo seu rótulo, como `sleep 1.5s`.
+Um rótulo que não é uma string, como um Hash, é nomeado pelo seu JSON compacto.
+
+Todo Benchmark tem um Parâmetro, `@stats`, o modo de estatísticas da execução:
+
+- `sd` é o padrão e dá um `std_dev`.
+- `bootstrap`, de `x.config(stats: :bootstrap)`, dá `mean_ci_lower` e `mean_ci_upper`.
+
+Por isso, uma mudança de modo inicia novas Variantes.
+Um rótulo que repete um anterior é ignorado, com um aviso no Relatório.
+
+A comparação que `x.compare!` imprime não é lida.
+
+Este adaptador lê resultados apenas na versão 1 do BMF.

@@ -1,0 +1,14 @@
+每个基准测试以 `--name` 命名。
+没有它时，JSON 报告会给出主机和方法，例如 `localhost:50051/helloworld.Greeter.SayHello`。
+文本两者都不给出，因此由 `--benchmark-prefix` 为基准测试命名，否则为 `ghz`。
+
+- JSON 还包含作为参数的各项设置（例如 `@concurrency` 和 `@total`）以及您的 `--tags`。
+  文本没有参数，因此请选定一种格式并坚持使用。
+- 除非您添加 `--count-errors`，否则百分位数、`min` 和 `max` 只涵盖成功的调用。
+  `mean` 涵盖每一次调用。
+- 每个状态都是一个度量，例如 `grpc-status-ok`。
+- 每次调用的 `details` 不会被读取。
+
+也请为 `failed-requests` 设置阈值，因为没有 `--count-errors` 时，失败的调用不会改变 `p99`。
+
+此适配器仅读取 BMF 版本 1 的结果。

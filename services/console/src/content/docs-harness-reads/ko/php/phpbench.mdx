@@ -1,0 +1,15 @@
+각 벤치마크의 이름은 `HashBench::benchMd5`처럼 클래스와 서브젝트(subject)로 이루어집니다.
+
+- 매개변수 집합의 각 값은 직접 지정한 키의 매개변수입니다.
+  값이 `null`이면 그 키가 빠지며, 배열은 압축된 JSON으로 저장됩니다.
+- 모든 시간은 회전(revolution)당 값입니다.
+- `peak-memory`는 각 반복의 메모리 최댓값에서 구합니다.
+- 출력 모드가 `throughput`이면 `throughput` 측정도 있습니다.
+- 오류를 던진 서브젝트는 건너뛰며, 보고서에 warning이 남습니다.
+
+어댑터는 PHPBench 1.x의 `--dump-file` XML을 읽습니다.
+
+PHPBench의 문서가 일반적으로 가장 좋은 예측값이라고 설명하므로, `mode`가 `mean`보다 먼저입니다.
+`peak-memory`에는 `max`에 임계값을 설정하세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

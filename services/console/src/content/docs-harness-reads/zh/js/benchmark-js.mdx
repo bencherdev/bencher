@@ -1,0 +1,9 @@
+每个基准测试以 Benchmark.js 打印的名称命名，例如 `fib(10)`。
+没有参数，任何不含以 `ops/sec` 为单位的速率的行都会被忽略。
+
+- `mean` 是 Benchmark.js 打印的速率。
+- `mean_ci95_lower` 和 `mean_ci95_upper` 来自该速率旁的 `±` 误差范围。
+- 只运行一次的基准测试只有其 `mean`。
+- 重复先前名称的行会被跳过，并在报告中给出警告。
+
+BMF 版本 0 读取相同的速率，并以低于和高于该速率的误差范围作为 `lower_value` 和 `upper_value`。

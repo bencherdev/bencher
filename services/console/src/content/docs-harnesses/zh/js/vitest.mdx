@@ -1,0 +1,74 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Vitest 基准测试，并在合并前发现性能回归"
+command: "npx vitest bench --run --reporter=json --outputFile=results.json"
+setup: |
+  - uses: actions/setup-node@v7
+    with:
+      node-version: 24
+  - run: npm ci
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Vitest](https://vitest.dev/guide/benchmarking) 在运行测试的同时运行基准测试。
+安装它：
+
+```sh
+npm install --save-dev vitest
+```
+
+在以 `.bench.ts` 结尾的文件中编写一个最小基准测试：
+
+```ts title="math.bench.ts"
+import { describe, test } from "vitest";
+
+function fib(n: number): number {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+describe("math", () => {
+  test("fib(10)", async ({ bench }) => {
+    await bench("recursive", () => {
+      fib(10);
+    }).run();
+  });
+});
+```
+
+使用 JSON 报告器运行它，该报告器会将结果写入 `results.json`：
+
+```sh
+npx vitest bench --run --reporter=json --outputFile=results.json
+```
+
+您应该会在 `results.json` 中看到类似以下的内容：
+
+```json
+{
+  "testResults": [
+    {
+      "name": "/home/runner/work/example/example/math.bench.ts",
+      "assertionResults": [
+        {
+          "ancestorTitles": ["math"],
+          "title": "fib(10)",
+          "benchmarks": [
+            {
+              "name": "math > fib(10)",
+              "tasks": [
+                {
+                  "name": "recursive",
+                  "latency": { "mean": 0.0003620163341551075, "p50": 0.00032000000001630724, "p99": 0.0006329999999934444 },
+                  "throughput": { "mean": 2920170.458846045, "p50": 3124999.9998407494, "p99": 3225806.4517719937 }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+对于 Vitest 1 至 4，请改用 `npx vitest bench --run --outputJson results.json` 写入结果。

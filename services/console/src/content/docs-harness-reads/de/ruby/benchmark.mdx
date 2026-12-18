@@ -1,0 +1,11 @@
+Jeder Benchmark wird nach seinem Label benannt, zum Beispiel `up to:`.
+Es gibt keine Parameter, und eine Zeile ohne Label wird übersprungen.
+
+- Die Berichte von `Benchmark.bm`, `Benchmark.bmbm` und `Benchmark.benchmark` werden gelesen.
+  Der Probelauf von `bmbm` wird nicht gelesen.
+- `latency` ist die Spalte `real` von Ruby, `user-time` ist `user`, `system-time` ist `system`, und `cpu-time` ist `total`.
+- Ruby gibt ein Label aus, führt den Block aus und gibt dann die Zeiten aus.
+  Ein Block, der etwas ausgibt, teilt also seine eigene Zeile, und diese Zeile wird mit einer Warnung im Bericht übersprungen.
+  Geben Sie innerhalb eines Blocks auf `stderr` aus.
+
+BMF Version 0 liest nur `latency`, ohne Grenzen.

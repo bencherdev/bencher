@@ -1,0 +1,68 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Iai 基准测试，并在合并前发现性能回归"
+command: "VALGRIND_OPTS=--cache-sim=yes cargo bench"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y valgrind
+learn: "/learn/benchmarking/rust/iai/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Iai](https://github.com/bheisler/iai) 是一个 Rust 单次运行基准测试库，使用 Valgrind 统计指令数。
+安装 Valgrind，然后将 Iai 添加为开发依赖：
+
+```sh
+sudo apt-get install valgrind
+cargo add --dev iai
+```
+
+然后为您的基准测试目标关闭默认的基准测试工具：
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+```
+
+编写一个最小基准测试：
+
+```rust title="benches/fib.rs"
+fn fib(n: u64) -> u64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn bench_fibonacci_short() -> u64 {
+    fib(iai::black_box(10))
+}
+
+fn bench_fibonacci_long() -> u64 {
+    fib(iai::black_box(30))
+}
+
+iai::main!(bench_fibonacci_short, bench_fibonacci_long);
+```
+
+在 Valgrind 3.21 及更高版本中，除非开启缓存模拟，否则 Iai 0.1.1 会 panic，因此请使用 `VALGRIND_OPTS=--cache-sim=yes` 运行它：
+
+```sh
+VALGRIND_OPTS=--cache-sim=yes cargo bench
+```
+
+您应该会看到类似以下的内容：
+
+```text
+bench_fibonacci_short
+  Instructions:                1735
+  L1 Accesses:                 2364
+  L2 Accesses:                    1
+  RAM Accesses:                   1
+  Estimated Cycles:            2404
+
+bench_fibonacci_long
+  Instructions:            26214735
+  L1 Accesses:             35638623
+  L2 Accesses:                    2
+  RAM Accesses:                   1
+  Estimated Cycles:        35638668
+```
+
+在开启缓存模拟的首次运行之前，删除 `target/iai`。

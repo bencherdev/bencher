@@ -1,0 +1,51 @@
+---
+description: "Acompanhe qualquer benchmark personalizado no CI com o Bencher imprimindo JSON no Bencher Metric Format e detecte regressões de desempenho antes que sejam mescladas"
+command: "python3 benchmark.py"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Um harness personalizado é qualquer programa que imprime seus resultados como [JSON no Bencher Metric Format (BMF)](/pt/docs/reference/bencher-metric-format/).
+Não há nada para instalar além da linguagem em que você o escreve.
+Este exemplo usa Python 3:
+
+```sh
+python3 --version
+```
+
+Escreva um script que mede o tempo do seu código e imprime uma entrada BMF por Variante:
+
+```python title="benchmark.py"
+import json
+import time
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+results = {"fib": []}
+for n in (10, 20):
+    start = time.perf_counter_ns()
+    fib(n)
+    elapsed = time.perf_counter_ns() - start
+    results["fib"].append(
+        {"parameters": {"n": n}, "measures": {"latency": {"value": elapsed}}}
+    )
+
+print(json.dumps(results))
+```
+
+Execute-o:
+
+```sh
+python3 benchmark.py
+```
+
+Você deve ver algo como:
+
+```json
+{"fib": [{"parameters": {"n": 10}, "measures": {"latency": {"value": 9542}}}, {"parameters": {"n": 20}, "measures": {"latency": {"value": 1063417}}}]}
+```
+
+Não imprima mais nada em `stdout`, para que o JSON seja tudo o que o adaptador lê.
+Nomeie cada estatística com seu nome canônico, como `mean`, `median` ou `p99`, e um único número `value`.

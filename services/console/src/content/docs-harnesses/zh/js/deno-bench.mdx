@@ -1,0 +1,68 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Deno bench 基准测试，并在合并前发现性能回归"
+command: "deno bench --json"
+setup: |
+  - uses: denoland/setup-deno@v2
+    with:
+      deno-version: v2.x
+modified: "2026-12-22T14:00:00Z"
+---
+
+[`deno bench`](https://docs.deno.com/runtime/reference/cli/bench/) 是 Deno 内置的基准测试运行器。
+安装 Deno：
+
+```sh
+curl -fsSL https://deno.land/install.sh | sh
+```
+
+在以 `_bench.ts` 结尾的文件中编写一个最小基准测试：
+
+```ts title="url_bench.ts"
+Deno.bench("noop", () => {});
+
+Deno.bench({
+  name: "url parse",
+  group: "parsing",
+  fn: () => {
+    new URL("https://deno.land");
+  },
+});
+```
+
+使用 JSON 输出运行它：
+
+```sh
+deno bench --json
+```
+
+您应该会看到类似以下的内容：
+
+```json
+{
+  "version": 1,
+  "runtime": "Deno/2.9.8 x86_64-unknown-linux-gnu",
+  "benches": [
+    {
+      "origin": "file:///home/runner/work/example/example/url_bench.ts",
+      "group": null,
+      "name": "noop",
+      "results": [
+        {
+          "ok": {
+            "n": 15830,
+            "min": 2.617,
+            "max": 12.6925,
+            "avg": 3.160624283006935,
+            "p75": 3.1678,
+            "p99": 4.1884,
+            "p995": 5.0137,
+            "p999": 6.1134
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+不要在基准测试文件的顶层打印任何内容，这样适配器读取的就只有 JSON。

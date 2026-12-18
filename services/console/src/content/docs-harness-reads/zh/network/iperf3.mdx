@@ -1,0 +1,14 @@
+每个基准测试以其 `--title` 命名，否则以服务器的主机命名，例如 `localhost`。
+各项设置都是参数：`@protocol`、`@parallel`，以及测试的长度，例如 `@time`。
+
+- 每个流有 2 个变体：`@side: sender` 和 `@side: receiver`，各自带有其 `@direction`。
+  接收端的速率是实际到达的速率。
+- `cpu-utilization` 位于变体 `@cpu: user`、`@cpu: system` 和 `@cpu: total` 上。
+  `@host: remote` 标记服务器的变体。
+- `intervals` 不会被读取。
+- 出错的运行会被拒绝，服务器的报告也是如此。
+
+对于 UDP，发送端以 `-b` 的速率为目标，默认为 1 Mbit/s，因此其速率不会体现性能回归。
+也请为 `packet-loss` 和 `packet-jitter` 的 `value` 设置阈值。
+
+此适配器仅读取 BMF 版本 1 的结果。

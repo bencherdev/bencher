@@ -1,0 +1,51 @@
+---
+description: "Haga seguimiento de los benchmarks de libtest bench de Rust en CI con Bencher y detecte las regresiones de rendimiento antes de que se fusionen"
+command: "cargo +nightly bench"
+setup: |
+  - run: rustup toolchain install nightly
+learn: "/learn/benchmarking/rust/libtest-bench/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[libtest bench](https://doc.rust-lang.org/rustc/tests/index.html#benchmarks) es el arnés de benchmarks integrado en el ejecutor de pruebas de Rust.
+Necesita el toolchain nightly:
+
+```sh
+rustup toolchain install nightly
+```
+
+Escriba un benchmark mínimo:
+
+```rust title="src/lib.rs"
+#![feature(test)]
+extern crate test;
+
+pub fn fib(n: u64) -> u64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+#[cfg(test)]
+mod benchmarks {
+    use test::Bencher;
+
+    #[bench]
+    fn bench_fib(b: &mut Bencher) {
+        b.iter(|| super::fib(std::hint::black_box(20)));
+    }
+}
+```
+
+Ejecútelo:
+
+```sh
+cargo +nightly bench
+```
+
+Debería ver algo así:
+
+```text
+running 1 test
+test benchmarks::bench_fib ... bench:      26,251 ns/iter (+/- 975)
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 1 measured; 0 filtered out; finished in 0.68s
+```

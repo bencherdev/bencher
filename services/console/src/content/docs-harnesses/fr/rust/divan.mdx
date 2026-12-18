@@ -1,0 +1,53 @@
+---
+description: "Suivez les benchmarks Divan en CI avec Bencher, et détectez les régressions de performance avant leur fusion"
+command: "cargo bench"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Divan](https://github.com/nvzqz/divan) est une bibliothèque de benchmark rapide et simple pour Rust.
+Ajoutez-la comme dépendance de développement :
+
+```sh
+cargo add --dev divan
+```
+
+Puis désactivez le harnais par défaut pour votre cible de benchmark :
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+```
+
+Écrivez un benchmark minimal :
+
+```rust title="benches/fib.rs"
+fn main() {
+    divan::main();
+}
+
+#[divan::bench(args = [10, 20])]
+fn fib(n: u64) -> u64 {
+    fn fib(n: u64) -> u64 {
+        if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+    }
+    fib(divan::black_box(n))
+}
+```
+
+Exécutez-le :
+
+```sh
+cargo bench
+```
+
+Vous devriez voir quelque chose comme :
+
+```text
+fib          fastest       │ slowest       │ median        │ mean          │ samples │ iters
+╰─ fib                     │               │               │               │         │
+   ├─ 10     163.2 ns      │ 191.7 ns      │ 164.5 ns      │ 166.1 ns      │ 100     │ 3200
+   ╰─ 20     20.12 µs      │ 23.48 µs      │ 20.31 µs      │ 20.54 µs      │ 100     │ 100
+```
+
+N'affichez rien sur `stdout` depuis l'intérieur d'un benchmark, pour que l'arbre de Divan soit tout ce que l'adaptateur lit.

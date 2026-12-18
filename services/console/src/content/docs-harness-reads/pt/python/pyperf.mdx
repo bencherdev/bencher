@@ -1,0 +1,12 @@
+Cada Benchmark é nomeado pelo `name` nos seus metadados, como `timeit`.
+Não há Parâmetros, e nenhum outro metadado é lido.
+
+- As Métricas são calculadas sobre os valores de todas as execuções, como faz o `pyperf stats`.
+  Execuções de calibração e aquecimentos são deixados de fora.
+- Um benchmark em segundos escreve `latency`, e um em bytes escreve `peak-memory`.
+  Um benchmark com a unidade `integer` é ignorado.
+- `std_dev` precisa de 2 valores, e `median_abs_dev` precisa de 3.
+
+O adaptador lê os formatos JSON 1.0, 6 e 5 do pyperf.
+
+Este adaptador lê resultados apenas na versão 1 do BMF.

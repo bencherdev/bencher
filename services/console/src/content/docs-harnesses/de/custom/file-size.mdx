@@ -1,0 +1,40 @@
+---
+description: "Binärgrößen mit Bencher in CI verfolgen und Regressionen der Dateigröße erkennen, bevor sie gemergt werden"
+command: "cargo build --release"
+file: "target/release/example"
+modified: "2026-12-22T14:00:00Z"
+---
+
+`bencher run --file-size <path>` misst eine Datei, nachdem Ihr Build-Befehl sie geschrieben hat, daher müssen Sie kein Harness installieren.
+Jeder Build-Befehl funktioniert. Dieses Beispiel baut eine Rust-Binärdatei:
+
+```sh
+cargo new example
+cd example
+```
+
+Führen Sie den Build aus:
+
+```sh
+cargo build --release
+```
+
+Sie sollten etwa Folgendes sehen:
+
+```text
+   Compiling example v0.1.0 (/home/runner/work/example/example)
+    Finished `release` profile [optimized] target(s) in 1.02s
+```
+
+Übergeben Sie dann den Pfad der gebauten Datei, hier `target/release/example`, an `--file-size`.
+Bencher benennt den Benchmark nach der Datei und erfasst ihre Größe in Bytes:
+
+```json
+{
+    "example": [
+        { "measures": { "file-size": { "value": 30171112.0 } } }
+    ]
+}
+```
+
+Verwenden Sie `--file-size` mehrmals, um mehr als eine Datei zu verfolgen.

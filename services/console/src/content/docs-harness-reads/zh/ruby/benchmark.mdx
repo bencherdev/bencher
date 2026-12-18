@@ -1,0 +1,11 @@
+每个基准测试以其标签命名，例如 `up to:`。
+没有参数，没有标签的行会被跳过。
+
+- 读取 `Benchmark.bm`、`Benchmark.bmbm` 和 `Benchmark.benchmark` 的报告。
+  `bmbm` 的预演（rehearsal）不会被读取。
+- `latency` 是 Ruby 的 `real` 列，`user-time` 是 `user`，`system-time` 是 `system`，`cpu-time` 是 `total`。
+- Ruby 先打印标签，再运行代码块，然后打印时间。
+  因此会打印内容的代码块会把自己的行拆开，该行会被跳过，并在报告中给出警告。
+  请在代码块内部打印到 `stderr`。
+
+BMF 版本 0 只读取 `latency`，没有边界。

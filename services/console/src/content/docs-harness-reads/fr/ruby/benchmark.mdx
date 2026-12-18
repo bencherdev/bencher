@@ -1,0 +1,11 @@
+Chaque Benchmark est nommé d'après son libellé, comme `up to:`.
+Il n'y a pas de Paramètres, et une ligne sans libellé est ignorée.
+
+- Les rapports de `Benchmark.bm`, `Benchmark.bmbm` et `Benchmark.benchmark` sont lus.
+  La phase Rehearsal de `bmbm` ne l'est pas.
+- `latency` est la colonne `real` de Ruby, `user-time` est `user`, `system-time` est `system`, et `cpu-time` est `total`.
+- Ruby affiche un libellé, exécute le bloc, puis affiche les temps.
+  Un bloc qui affiche quelque chose coupe donc sa propre ligne, et cette ligne est ignorée, avec un avertissement dans le Rapport.
+  Écrivez sur `stderr` depuis l'intérieur d'un bloc.
+
+En version 0 de BMF, seule `latency` est lue, sans bornes.

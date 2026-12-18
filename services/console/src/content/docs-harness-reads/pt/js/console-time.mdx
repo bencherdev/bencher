@@ -1,0 +1,10 @@
+Cada Benchmark é nomeado pelo rótulo do seu timer, como `benchmark_1`.
+Não há Parâmetros.
+
+- Os timers do Node.js, do Deno, do Bun e do Firefox são lidos.
+  O Bun imprime seus timers em `stderr`, então adicione `2>&1` ao comando dele.
+- Quando um rótulo é impresso mais de uma vez, como com `console.timeLog`, apenas sua última linha é mantida.
+  Cada linha anterior é ignorada, com um aviso no Relatório.
+- Qualquer linha como `retry in: 5s` é lida como um timer, e os dados extras que o `console.timeLog` do Bun imprime também podem ser.
+
+A versão 0 do BMF lê apenas as linhas do Firefox, como `label: 5ms - timer ended`, sem limites.

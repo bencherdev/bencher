@@ -1,0 +1,48 @@
+---
+description: "Bencher で CI 上の Go のベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "go test -json -bench . -benchmem"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[go test -bench](https://pkg.go.dev/testing#hdr-Benchmarks) は、Go の `testing` パッケージに組み込まれたベンチマークを実行します。
+Go に同梱されているため、モジュールのほかにインストールするものはありません:
+
+```sh
+go mod init example.com/fib
+```
+
+コードの隣に最小限のベンチマークを書きます:
+
+```go title="fib_test.go"
+package fib
+
+import "testing"
+
+func fib(n int) int {
+	if n < 2 {
+		return n
+	}
+	return fib(n-1) + fib(n-2)
+}
+
+func BenchmarkFib(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		fib(20)
+	}
+}
+```
+
+JSON 出力とメモリ統計を付けて実行します:
+
+```sh
+go test -json -bench . -benchmem
+```
+
+次のような出力が表示されます（一部省略）:
+
+```json
+{"Time":"2026-10-21T22:44:02.338097600Z","Action":"run","Package":"example.com/bench/fib","Test":"BenchmarkFib"}
+{"Time":"2026-10-21T22:44:02.338105202Z","Action":"output","Package":"example.com/bench/fib","Test":"BenchmarkFib","Output":"BenchmarkFib\n"}
+{"Time":"2026-10-21T22:44:02.338793023Z","Action":"output","Package":"example.com/bench/fib","Test":"BenchmarkFib","Output":"BenchmarkFib-16         \t    2000\t       183.8 ns/op\t       0 B/op\t       0 allocs/op\n"}
+{"Time":"2026-10-21T22:44:02.345534251Z","Action":"pass","Package":"example.com/bench/fib","Elapsed":0.009}
+```
