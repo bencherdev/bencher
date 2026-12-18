@@ -1,6 +1,7 @@
 ---
 import Head from "../Head.astro";
 import PublicBar from "../shell/PublicBar";
+import BarScript from "./BarScript.astro";
 import ReaderMark from "./ReaderMark.astro";
 import sheet from "../shell/public-bar.css?url";
 import { siteOf } from "../shell/site";
@@ -18,6 +19,4 @@ const current = siteOf(Astro.url.pathname);
 <div id="public-bar" class="console" data-current={current} data-pagefind-ignore="all">
 	<PublicBar current={current} />
 </div>
-<script>
-	import "../shell/siteBar";
-</script>
+<BarScript />

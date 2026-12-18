@@ -1,0 +1,16 @@
+---
+import { Language, defaultLang } from "../../i18n/ui";
+import { linkToSection } from "./labels";
+
+// A label the docs' Markdown draws in shared chunks, which know no locale:
+// the page that renders it does (`markdown.js` imports it into each MDX file).
+interface Props {
+	name: "anchor";
+}
+
+const lang =
+	Object.values(Language).find((each) => each === Astro.currentLocale) ??
+	defaultLang;
+---
+
+{Astro.props.name === "anchor" && linkToSection(lang)}

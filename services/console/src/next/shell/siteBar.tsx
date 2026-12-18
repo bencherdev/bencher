@@ -10,11 +10,16 @@ import { isSite } from "./site";
  */
 const boot = (mount: HTMLElement) => {
 	const { current } = mount.dataset;
+	// Reading `localStorage` itself throws where storage is blocked.
+	const signedIn = () => {
+		try {
+			return readReader(localStorage) !== undefined;
+		} catch {
+			return false;
+		}
+	};
 	const mark = () =>
-		document.documentElement.toggleAttribute(
-			"data-reader",
-			readReader(localStorage) !== undefined,
-		);
+		document.documentElement.toggleAttribute("data-reader", signedIn());
 	mark();
 	window.addEventListener("storage", (event) => {
 		if (event.key === READER_KEY || event.key === null) {

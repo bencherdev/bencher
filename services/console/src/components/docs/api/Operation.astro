@@ -7,7 +7,9 @@ import QueryParameters from "./QueryParameters.astro";
 import BodyParameters from "./BodyParameters.astro";
 import Headers from "./Headers.astro";
 import Endpoint from "./Endpoint.astro";
-import { defaultLang, type Language } from "../../../i18n/ui";
+import Glyph from "../../../next/docs/Glyph.astro";
+import { bencherCli, linkToSection } from "../../../next/docs/labels";
+import { defaultLang, Language } from "../../../i18n/ui";
 
 interface Props {
 	lang?: undefined | string;
@@ -19,6 +21,11 @@ interface Props {
 }
 
 const lang: Language = Astro.props.lang ?? defaultLang;
+// The chrome speaks the page's locale; the API's text is in English.
+const locale: Language =
+	(Object.values(Language) as Language[]).find(
+		(each) => each === Astro.currentLocale,
+	) ?? defaultLang;
 
 const { path, method, headers, cli, index } = Astro.props;
 const operation = openapi?.paths?.[path]?.[method];
@@ -62,18 +69,19 @@ const descriptionParagraphs = description
 	.map(parseInline);
 ---
 
-<h2 id={id} class="title is-4" style={index > 0 ? "margin-top: 6rem;" : ""}>
+<section class="dz-op" aria-labelledby={id}>
+<h2 id={id}>
   {operation?.summary}
-  <a href={`#${id}`}>
-    <i class="fas fa-link" style="padding-left: 0.3em; color: #fdb07e;" />
+  <a class="anchor" href={`#${id}`}>
+    <Glyph name="link" />
+    <span class="sr-only">{linkToSection(locale)}</span>
   </a>
 </h2>
-<hr />
 <blockquote>⚠️ Breaking Changes: The Bencher API is in beta and under active development.
   We may introduce breaking changes in future releases. We will announce any breaking changes in the <a href="/docs/reference/changelog/">release notes</a>.
 </blockquote>
-<div class="columns">
-  <div class="column">
+<div class="dz-op-cols">
+  <div class="dz-op-main">
     {descriptionParagraphs.map((paragraph) => (
       <p>{paragraph.map((segment) =>
         segment.kind === "link" ? (
@@ -88,32 +96,20 @@ const descriptionParagraphs = description
     <QueryParameters path={path} parameters={operation?.parameters} />
     <BodyParameters lang={lang} path={path} method={method} requestBody={operation?.requestBody} />
   </div>
-  <div class="column">
-    <div class="level">
-      <div class="level-left">
-          <div class="level-item">
-              <span class={`tag ${methodClass.color()} is-medium is-rounded`}>{methodClass.name()}</span>
-          </div>
-          <div class="level-item">
-              <code>{path}</code>
-          </div>
-          { operation?.deprecated &&
-          <div class="level-item">
-              <span class="tag is-warning is-medium is-rounded">Deprecated</span>
-          </div>
-          }
-      </div>
-    </div>
+  <div class="dz-op-side">
+    <p class="dz-op-path">
+      <span class="ui-token" data-tone={methodClass.tone()} data-variant="soft">{methodClass.name()}</span>
+      <code>{path}</code>
+      { operation?.deprecated && <span class="ui-token" data-tone="yellow">Deprecated</span> }
+    </p>
     <Endpoint />
-    { cli &&
-    <div class="card" style="margin-top: 2rem;">
-      <header class="card-header">
-          <p class="card-header-title">Bencher CLI</p>
-      </header>
-      <pre><code>bencher {cli}</code></pre>
-    </div>
-    }
-    <br />
-    <a class="button is-fullwidth" href="/download/openapi.json">View OpenAPI Spec</a>
+    { cli && (
+      <div class="dz-op-cli">
+        <p class="dz-eyebrow">{bencherCli(locale)}</p>
+        <pre><code>bencher {cli}</code></pre>
+      </div>
+    )}
+    <a class="ui-button" data-variant="secondary" data-full href="/download/openapi.json">View OpenAPI Spec</a>
   </div>
 </div>
+</section>

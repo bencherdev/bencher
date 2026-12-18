@@ -1,0 +1,33 @@
+---
+import type { NavGroup } from "./sidebar";
+
+interface Props {
+	class: string;
+	groups: readonly NavGroup[];
+	/** The section's name, which names the navigation. */
+	label: string;
+}
+
+const { class: className, groups, label } = Astro.props;
+const here = Astro.url.pathname.endsWith("/")
+	? Astro.url.pathname
+	: `${Astro.url.pathname}/`;
+---
+
+<nav class={className} aria-label={label}>
+	{
+		groups.map((group) => (
+			<>
+				{group.label && <div class="dz-group">{group.label}</div>}
+				{group.links.map((link) => (
+					<a
+						href={link.href}
+						aria-current={link.href === here ? "page" : undefined}
+					>
+						{link.label}
+					</a>
+				))}
+			</>
+		))
+	}
+</nav>

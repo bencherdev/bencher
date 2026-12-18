@@ -11,31 +11,19 @@ const params = parameters?.filter((param) => param.in === "path");
 ---
 
 {params?.length > 0 && (
-  <h3 class="title is-5" style="margin-top: 4rem;">Path Parameters</h3>
-  <>
+  <h3>Path Parameters</h3>
+  <div class="dz-fields">
   {params.map((parameter) => {
     const type = getSchema(parameter.schema)?.type;
     return (
-    <hr />
-    <p>
-      <div class="level">
-        <div class="level-left">
-            <div class="level-item">
-              <code>{parameter?.name}</code>
-            </div>
-            {type?.length > 0 &&
-            <div class="level-item">
-                <p>{type}</p>
-            </div>
-            }
-            {parameter?.required === true &&
-            <div class="level-item">
-              <b>Required</b>
-            </div>}
-        </div>
+    <div class="dz-field">
+      <div class="dz-field-head">
+        <code>{parameter?.name}</code>
+        {type?.length > 0 && <span class="dz-field-type">{type}</span>}
+        {parameter?.required === true && <span class="dz-field-req">Required</span>}
       </div>
-    </p>
-    <p>{parameter?.description}</p>
+      <p>{parameter?.description}</p>
+    </div>
   )})}
-  </>
+  </div>
 )}

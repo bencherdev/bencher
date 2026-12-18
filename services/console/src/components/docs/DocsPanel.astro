@@ -1,7 +1,7 @@
 ---
 import DocsLayout from "../../layouts/docs/DocsLayout.astro";
 import { Language, defaultLang } from "../../i18n/ui";
-import DocsList from "./menu/DocsList.astro";
+import DocsMap from "../../next/docs/DocsMap.astro";
 
 interface Props {
 	lang: undefined | string;
@@ -63,7 +63,5 @@ const description = () => {
   modified="2024-04-13T00:35:58Z"
   lang={lang}
 >
-  <nav class="menu">
-    <DocsList lang={lang} />
-  </nav>
+  <DocsMap lang={lang} />
 </DocsLayout>

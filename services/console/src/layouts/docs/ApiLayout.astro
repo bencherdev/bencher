@@ -1,6 +1,5 @@
 ---
-import InnerLayout from "./InnerLayout.astro";
-import { DocsTab } from "../../components/docs/menu/docs_tab";
+import DocsShell from "../../next/docs/DocsShell.astro";
 import type Collection from "../../util/collection";
 import { BENCHER_SITE_URL } from "../../util/ext";
 import { collectionPath } from "../../util/collection";
@@ -45,18 +44,17 @@ const canonical = () => {
 };
 ---
 
-<InnerLayout
+<DocsShell
   title={`${title} API`}
   titleFmt={titleFmt ?? ((title) => `🧑‍💻 ${heading ?? `${title} API`}`)}
   description={description}
   heading={heading}
   published={published}
   modified={modified}
-  tab={DocsTab.Api}
-  collection={collection}
-  slug={slug}
   lang={lang}
   canonical={canonical()}
+  section="api"
+  layout="wide"
 >
   <slot />
-</InnerLayout>
+</DocsShell>
