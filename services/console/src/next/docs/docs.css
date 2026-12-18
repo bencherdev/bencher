@@ -383,6 +383,107 @@
 	padding-left: 16px;
 }
 
+/* The title, with the page's actions on its own line on a page with no third column. */
+.dz-title {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+}
+.dz-title > h1 {
+	min-width: 0;
+}
+
+/* The page's actions: a guide's Copy prompt, Connect the MCP, and the locale. */
+.dz-acts {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.dz-acts-column {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 8px;
+}
+.dz-acts-column > .ui-button,
+.dz-acts-column > .dz-split > .ui-button:first-child {
+	justify-content: flex-start;
+}
+.dz-split {
+	display: inline-flex;
+}
+.dz-split > .ui-button:first-child:not(:last-child) {
+	flex: 1;
+	border-start-end-radius: 0;
+	border-end-end-radius: 0;
+}
+.dz-split > .ui-button + .ui-button {
+	margin-left: calc(-1 * var(--border-width));
+	border-start-start-radius: 0;
+	border-end-start-radius: 0;
+}
+.dz-grow {
+	flex: 1;
+	text-align: start;
+}
+.dz-acts .ui-button[data-copied] {
+	color: var(--color-text-success);
+}
+.dz-title > .dz-acts {
+	flex: none;
+	padding-top: 6px;
+}
+/* A menu of the page's actions, in the top layer under the control that opened it. */
+.ui-menu.dz-menu {
+	position: fixed;
+	inset: auto;
+	margin: 0;
+	width: 248px;
+}
+.ui-menu.dz-menu:not(:popover-open) {
+	display: none;
+}
+.dz-menu .ui-menu-group {
+	padding: 8px 12px 4px;
+	color: var(--color-text-eyebrow);
+	font-size: 11px;
+	font-weight: var(--font-weight-semibold);
+	letter-spacing: 0.15em;
+	text-transform: uppercase;
+}
+.dz-menu .end {
+	display: inline-flex;
+	margin-left: auto;
+	color: var(--color-text-muted);
+}
+.dz-menu .ui-menu-item {
+	text-decoration: none;
+}
+
+/* The page's end: when it last changed, and Edit on GitHub. */
+.dz-end {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+	margin-top: 48px;
+	padding-top: 16px;
+	border-top: var(--border-width) solid var(--color-border);
+	color: var(--color-text-muted);
+	font-size: 13px;
+}
+.dz-date {
+	flex: 1;
+	min-width: max-content;
+}
+.dz-date time {
+	color: var(--color-text-secondary);
+}
+.console .dz-end > .ui-button {
+	margin-right: -10px;
+	color: var(--color-text-secondary);
+}
+
 /* The docs home and the API's contents: a card for each section or group. */
 .dz-map {
 	display: grid;
@@ -454,6 +555,11 @@
 	color: var(--color-text-primary);
 }
 
+/* The page row's icons stand in for the actions where the page has no other place for them. */
+.dz-sub .dz-acts-icons {
+	display: none;
+}
+
 /* Below a wide screen the table of contents folds into the page row. */
 @media (max-width: 1199px) {
 	.dz,
@@ -469,6 +575,9 @@
 	}
 	.dz-navbtn {
 		display: none;
+	}
+	[data-layout="page"] .dz-sub .dz-acts-icons {
+		display: flex;
 	}
 	.dz-map {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -495,6 +604,20 @@
 	}
 	.dz-navbtn {
 		display: inline-flex;
+	}
+	.dz-sub .dz-acts-icons {
+		display: flex;
+	}
+	[data-layout="wide"] .dz-title > .dz-acts {
+		display: none;
+	}
+	.dz-end {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+	.console .dz-end > .ui-button {
+		margin-right: 0;
+		margin-left: -10px;
 	}
 	.dz-prose {
 		font-size: 15.5px;

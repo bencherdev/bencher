@@ -1,63 +1,194 @@
 # Bencher Design Guide
 
-This guide captures the visual design language introduced in the redesigned
-**landing** ([`pages/index.astro`](./src/pages/index.astro), PR #789) and
-**pricing** ([`pages/pricing.astro`](./src/pages/pricing.astro), PR #791) pages.
+The docs, the console, and the public plot share one design system:
+[`@bencherdev/ui`](../../packages/ui/README.md) and its Bencher theme. Its
+tokens are the only colors, sizes, and spaces a page uses, and its components
+are the controls a page draws. The docs add no tokens of their own.
 
-The goal is a single reference so the same look and feel can be rolled out to the
-rest of Bencher: the documentation, the Console app, and the Perf search and
-plot pages. When you build or restyle a surface, match the tokens, layout rhythm,
-and component patterns described here rather than inventing new ones.
+The landing and pricing pages keep the `--landing-*` tokens in
+[`styles/_landing.scss`](./src/styles/_landing.scss) until their own audit; the
+[appendix](#landing-and-pricing) records them.
 
 > Writing rule for this repo: do **not** use em dashes anywhere, including this
 > doc. Use a colon, comma, parentheses, or two sentences.
 
 ## Contents
 
-1. [Design principles](#design-principles)
-2. [Foundations](#foundations) (theming, fonts, breakpoints)
-3. [Design tokens](#design-tokens) (color, type, space, radius, shadow, motion)
-4. [Layout system](#layout-system)
-5. [Component patterns](#component-patterns)
-6. [Applying it across Bencher](#applying-it-across-bencher) (Docs, Console, Perf)
-7. [Known inconsistencies and consolidation](#known-inconsistencies-and-consolidation)
-8. [Checklist](#checklist)
+1. [Principles](#principles)
+2. [The design system](#the-design-system)
+3. [A docs page](#a-docs-page)
+4. [Prose](#prose)
+5. [Blocks](#blocks)
+6. [Page actions and the page end](#page-actions-and-the-page-end)
+7. [Search](#search)
+8. [Where it lives](#where-it-lives)
+9. [Checklist](#checklist)
+10. [Landing and pricing](#landing-and-pricing)
 
 ---
 
-## Design principles
+## Principles
 
-These are the ideas the landing and pricing redesign encode. Carry them forward.
+1. **One system.** Colors, type, spacing, and components come from
+   `@bencherdev/ui`. A docs page and a console page are the same product.
+2. **Tokens only.** Every color is a token in
+   [`packages/ui/src/styles/theme.css`](../../packages/ui/src/styles/theme.css),
+   with its light value under `[data-theme="light"]`; a test fails when a color
+   literal appears in `packages/ui/src` or `src/next`. Code follows the theme
+   through the same tokens.
+3. **No explanatory subtext in the chrome.** The bar, the tabs, the sidebar,
+   the page actions, menus, and empty states carry labels, never sentences.
+   Prose belongs to the pages.
+4. **Labels in the page's language.** The chrome of a page in another locale
+   speaks that locale ([`src/next/docs/labels.ts`](./src/next/docs/labels.ts)).
+5. **A first paint that does not move.** What the reader chose before (a tab,
+   their project in the samples, their harness) is painted before the first
+   frame by an inline script, so nothing shifts when the page's script arrives.
 
-1. **Flat, border-first surfaces.** Cards are a faint tinted background plus a 1px
-   border, not heavy drop shadows. Shadows are reserved for elements that should
-   read as "floating above the page" (the terminal mock, the regression chart).
-2. **A consistent section rhythm.** Almost every section is eyebrow, then title,
-   then a muted subtitle, then content. The repetition is the point: it makes the
-   page feel like one system.
-3. **Orange is an accent, used sparingly.** Brand orange marks the few things that
-   matter: primary calls to action, the "popular" / "recommended" choice, feature
-   checkmarks, inline prose links, and hover states. It is almost never a large
-   fill.
-4. **Monospace signals "technical / measured."** Numbers (stats, step indices),
-   terminal output, and inline code use the monospace stack. This ties the visual
-   language to what Bencher does: measure things precisely.
-5. **Semantic red and green for regressions and improvements.** Red means alert /
-   slower, green means healthy / faster. This maps directly onto the product
-   domain (alerts vs. passing thresholds) and should stay consistent in data viz.
-6. **Muted neutrals for secondary text, full contrast for headings.** Body copy and
-   labels are intentionally low-contrast (`--landing-muted`); strong contrast is
-   reserved for titles and emphasized words.
-7. **Token-driven theming.** Colors come from CSS custom properties that have light
-   and dark values. New components read the tokens so dark mode "just works."
-8. **Generous, viewport-scaled vertical space.** Sections breathe more as the
-   viewport grows. Whitespace is part of the brand.
+## The design system
+
+- **Theme.** Dark by default; `data-theme` on `<html>` is set before the first
+  paint from the reader's choice or the system's, and the bar's theme toggle
+  flips it. Components never name a theme.
+- **Type.** Inter, shipped with the package; code in `--font-family-code`.
+- **Components.** Buttons, menus, dialogs, sheets, chips, tables, and the rest
+  are documented in the package's README. A static Astro template uses the
+  `ui-*` classes directly; an interactive one renders the Solid component.
+- **Icons.** The console's set is `Icon` in the package. The docs draw their
+  own glyphs in static markup with the same `.ui-icon` recipe
+  ([`Glyph.astro`](./src/next/docs/Glyph.astro)), so no page's script carries them.
+
+## A docs page
+
+A docs page is the public bar, a tab row, and three columns
+([`src/next/docs/DocsShell.astro`](./src/next/docs/DocsShell.astro)):
+
+| Part           | What it holds                                                                                                         |
+| -------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Public bar     | The site links, the docs' search field, GitHub, the theme toggle, and Sign in and Sign up or Feedback and the avatar. |
+| Tab row        | One tab for each docs section, in the style of the console's tab row; the current section is marked.                  |
+| Sidebar        | The current section's pages, 256px, with groups where a section has them (the API's).                                 |
+| Reading column | The page, up to 720px.                                                                                                |
+| Third column   | The page actions, then On this page, 224px.                                                                           |
+
+- The sidebar and the third column stay in view as the page scrolls, and each
+  scrolls on its own.
+- A page with no third column (the API, whose operations take the width) runs
+  its reading column to 1080px and puts its actions on the title's line. The
+  docs home is a search box, which opens the bar's search, over a map of the
+  sections and the learn posts, with no sidebar.
+- **Breakpoints.** At 1200px and up, all three columns. From 768px to 1199px,
+  the table of contents and the page actions fold into the page row under the
+  tabs. Below 768px, the phone: the sidebar folds into the page row too, as the
+  current page's name, which opens it in a sheet.
+- The page row holds, left to right: the page's name (on a phone), then the
+  actions as icons, then On this page as an icon with a chevron, whose sheet is
+  titled On this page.
+
+## Prose
+
+- 16px Inter at a 1.7 line height (15.5px on a phone), in
+  `--color-text-secondary`; headings, bold, and inline code in
+  `--color-text-primary`.
+- `h1` is the page's heading, `h2` and `h3` are sections and fill On this
+  page, `h4` is the deepest. A heading's own link shows on hover and on focus.
+- Links in running text are underlined in `--color-text-accent`.
+- Inline code is a chip on `--color-background-tag`; in a heading, it is not.
+
+## Blocks
+
+The Markdown pipeline draws these from the docs' MDX
+([`markdown.js`](./markdown.js), [`src/next/docs/build/code.mjs`](./src/next/docs/build/code.mjs)),
+and the docs' Astro components draw the rest. Their styles are
+[`blocks.css`](./src/next/docs/blocks.css).
+
+- **Code.** A block sits in a frame on `--color-syntax-background`, with its
+  title (from a fence's `title="..."`) and a copy control labelled in the
+  page's language. Its colors are tokens: flags `--color-text-blue`, strings and
+  numbers `--color-text-green`, keys `--color-text-teal`, comments
+  `--color-text-faint`, punctuation `--color-text-muted`, and the rest
+  `--color-text-primary`. The frame draws the background once; nothing inside
+  it draws another, so every token holds its contrast.
+- **Tabs.** A code block with a variant for each operating system draws its
+  tabs in its own head (`CodeTabs`). The browser remembers the reader's choice
+  across pages (`BENCHER_DOCS_TABS`), and the tabs open at the reader's own
+  system until they choose.
+- **Callouts.** A quote that opens with 🐰 is a callout with the Bencher logo in
+  place of the rabbit: a tip, or a warning when it opens with a word in capitals
+  and a colon (`IMPORTANT:`, `DEPRECATED:`, or their translations).
+- **Closers.** `> 🐰 Congrats! ... 🎉` is Congrats, with the logo. A last
+  heading that links on with `➡` is the Keep Going card: a small muted label,
+  the next page's title, and a chevron.
+- **Disclosures.** `<details>` with a chevron, bordered, open in place.
+- **Field tables.** A Markdown table is a design system table that scrolls on
+  its own track on a phone; an API operation's fields are a list of name, type,
+  and Required, over what each is.
+- **Numbered steps.** A page's ordered lists number each step in a circle.
+- **Samples.** Every sample is written with the project slug
+  `project-abc4567-wxyz123456789`. For a signed in reader, each one names their
+  main project, as the console's wordmark link finds it in the browser's
+  memory, with no API call. A sample never shows a key; it names the
+  `BENCHER_API_KEY` secret.
+
+## Page actions and the page end
+
+- **Page actions** ([`PageActions.astro`](./src/next/docs/PageActions.astro)):
+  a guide's Copy prompt, a split button whose menu connects the MCP, and whose
+  prompt is a sentence in the page's language naming the page and the guide's
+  task; Connect the MCP on any other page (Claude Code, Cursor, VS Code, and
+  the Claude connector); and the page's locale, a menu of the same page in each
+  locale, each by its name and its code.
+  They are labelled buttons in the third column, on the title's line where a
+  page has no third column, and icons in the page row below a wide screen.
+- **The page end** ([`PageEnd.astro`](./src/next/docs/PageEnd.astro)): the last
+  modified date, in the page's locale, and Edit on GitHub, which opens the
+  page's MDX.
+
+## Search
+
+The search field in the public bar, the `/` key, and the docs home's search
+box open search over the reader's locale: a field, a chip for each section,
+and the best sections, grouped by section, each with its page, its heading,
+and a line of its text with the query's words marked. It asks the same
+endpoint agents do, `/.well-known/search?q=`, for JSON
+([`src/next/docs/search/`](./src/next/docs/search/)). A docs page ranks above
+a learn post that matches as well, and a word matches its plural and its
+common endings. On a phone it fills the screen.
+
+## Where it lives
+
+| What                                       | Where                                                                                                                                        |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tokens, theme, components                  | [`packages/ui`](../../packages/ui/)                                                                                                          |
+| The docs' layout, actions, end, and script | [`src/next/docs/`](./src/next/docs/)                                                                                                         |
+| The docs' blocks                           | [`markdown.js`](./markdown.js), [`src/next/docs/build/code.mjs`](./src/next/docs/build/code.mjs), [`blocks.css`](./src/next/docs/blocks.css) |
+| The public bar                             | [`src/next/shell/PublicBar.tsx`](./src/next/shell/PublicBar.tsx)                                                                             |
+| The tab row                                | [`src/next/shell/tabs.css`](./src/next/shell/tabs.css)                                                                                       |
+| Search                                     | [`src/next/docs/search/`](./src/next/docs/search/), [`src/pages/.well-known/search.ts`](./src/pages/.well-known/search.ts)                   |
+
+## Checklist
+
+Before shipping a docs surface, confirm:
+
+- [ ] Every color is a design system token; no literal, and no `--landing-*` token.
+- [ ] It reads right in both themes, and axe passes in both, at 1440px and 390px.
+- [ ] The chrome carries labels in the page's language, never sentences.
+- [ ] Nothing moves on load: what the reader chose before is painted before the first frame.
+- [ ] The speed ceilings in `e2e/speed-ceilings.json` still hold.
 
 ---
 
-## Foundations
+## Landing and pricing
 
-### Theming and dark mode
+The landing ([`pages/index.astro`](./src/pages/index.astro)) and pricing
+([`pages/pricing.astro`](./src/pages/pricing.astro)) pages keep the design
+language they were redesigned in, on Bulma and the `--landing-*` tokens, until
+their own audit moves them to `@bencherdev/ui`. Their foundations, tokens, and
+patterns follow, for work on those pages alone.
+
+### Foundations
+
+#### Theming and dark mode
 
 - Theme is controlled by the `data-theme` attribute on `<html>` (set in
   [`layouts/BaseLayout.astro`](./src/layouts/BaseLayout.astro)), using Bulma's
@@ -72,7 +203,7 @@ These are the ideas the landing and pricing redesign encode. Carry them forward.
 - In scoped Astro `<style>` blocks, target dark mode with
   `:global([data-theme="dark"]) .my-class { ... }`.
 
-### Fonts
+#### Fonts
 
 - **Body / UI:** Inter (Bulma's default body font).
 - **Monospace:** always use this exact stack:
@@ -85,7 +216,7 @@ These are the ideas the landing and pricing redesign encode. Carry them forward.
   repeated inline in several components; see
   [consolidation](#known-inconsistencies-and-consolidation).)
 
-### Breakpoints
+#### Breakpoints
 
 The redesign uses Bulma's breakpoints plus two custom ones. Keep to this set:
 
@@ -102,14 +233,14 @@ Note Bulma treats `max-width: 768px` as mobile and `min-width: 769px` as tablet.
 
 ---
 
-## Design tokens
+### Design tokens
 
 Canonical token definitions live in
 [`styles/_landing.scss`](./src/styles/_landing.scss). Despite the `landing-`
 prefix, these are the app-wide tokens; reuse them everywhere (and see the
 [consolidation](#known-inconsistencies-and-consolidation) note about the name).
 
-### Color
+#### Color
 
 **Brand and semantic** (`:root`, same in both themes):
 
@@ -146,7 +277,7 @@ and alert badge `#e26000`, healthy point teal `#6bbfcf`.
 text `#e6edf3`, flags and bench names `#c9a76a`, numbers green `#7bd88f`, labels
 and dim text `#9ba4b0`, alerts `--brand-alert`.
 
-### Typography scale
+#### Typography scale
 
 | Role             | Spec                                                                                                                      | Where                 |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------- |
@@ -164,7 +295,7 @@ and dim text `#9ba4b0`, alerts `--brand-alert`.
 Helper class: `.landing-eyebrow` (in `_landing.scss`) implements the eyebrow.
 Prefer it over re-declaring the styles.
 
-### Spacing and section padding
+#### Spacing and section padding
 
 Section padding scales with the viewport. The canonical helper is
 `.landing-section`:
@@ -185,7 +316,7 @@ top, `8` / `9` / `10rem` bottom). The hero uses `max(6rem, 15vh)` top padding an
 hero / section titles; `720px` for prose ledes; `640px` for the CTA subtitle.
 Center with `margin: 0 auto`.
 
-### Border radius
+#### Border radius
 
 | Radius  | Applies to                                                   |
 | ------- | ------------------------------------------------------------ |
@@ -196,7 +327,7 @@ Center with `margin: 0 auto`.
 | `14px`  | Large cards (pricing, enterprise, stewardship)               |
 | `999px` | Pills / ribbons                                              |
 
-### Borders
+#### Borders
 
 - Default card edge: `1px solid var(--landing-card-border)`.
 - Emphasized card edge: `1px solid var(--landing-card-border-strong)`.
@@ -204,7 +335,7 @@ Center with `margin: 0 auto`.
 - Dashed `1px var(--landing-card-border)` for spec rows; dividers between
   numbered steps use a `1px` `border-left` at >= 769px.
 
-### Shadow
+#### Shadow
 
 Surfaces are mostly flat (border only). Shadows are used only to lift mocks:
 
@@ -215,7 +346,7 @@ Surfaces are mostly flat (border only). Shadows are used only to lift mocks:
 - Recommended deploy card (dark only): orange glow
   `0 0 0 1px rgba(237,103,4,0.15), 0 0 40px rgba(237,103,4,0.1)`.
 
-### Motion
+#### Motion
 
 - Color / background / border transitions: `0.15s ease`.
 - Opacity / transform (logo hover, FAQ icon, alert badge): `0.2s ease`.
@@ -225,7 +356,7 @@ Surfaces are mostly flat (border only). Shadows are used only to lift mocks:
 
 ---
 
-## Layout system
+### Layout system
 
 **Standard section skeleton.** Most marketing sections follow this shape:
 
@@ -248,47 +379,47 @@ Surfaces are mostly flat (border only). Shadows are used only to lift mocks:
 
 ---
 
-## Component patterns
+### Component patterns
 
 Each pattern below points at a reference implementation. Reuse the markup and
 classes; do not reinvent.
 
-### Eyebrow
+#### Eyebrow
 
 Uppercase micro-label above a title. Class `.landing-eyebrow`. The hero variant
 `.hero-eyebrow` is the same recipe at a slightly different margin.
 
-### Standard card
+#### Standard card
 
 Faint fill, 1px border, `1.75rem` padding, `12px` radius. Reference:
 `.problem-card` in [`Problem.astro`](./src/components/landing/Problem.astro).
 
-### Stat card
+#### Stat card
 
 Eyebrow label, a large monospace number colored by tone, then a muted body line.
 Use `--brand-alert` for the "bad" value and `--brand-success` for the "good"
 value. Reference: [`BareMetal.astro`](./src/components/landing/BareMetal.astro).
 
-### Numbered process steps
+#### Numbered process steps
 
 Monospace `01` / `02` / `03` indices, a `.title.is-5` step title, and a muted
 body. Steps are separated by a `1px` `border-left` at >= 769px. Reference:
 [`HowItWorks.astro`](./src/components/landing/HowItWorks.astro).
 
-### Comparison / option cards (with "recommended")
+#### Comparison / option cards (with "recommended")
 
 Two cards side by side; the recommended one gets an orange-tinted border, a glow
 in dark mode, a small badge, and an orange CTA. The other gets a muted badge and
 an outline CTA. Reference:
 [`Hosting.astro`](./src/components/landing/Hosting.astro).
 
-### Badge / pill
+#### Badge / pill
 
 Small uppercase label. Outline style for muted (`1px` border, `--landing-muted`),
 orange-outline style for accented. Radius `4px`. Reference: `.deploy-badge` in
 `Hosting.astro`.
 
-### Pricing card
+#### Pricing card
 
 `14px` radius large card. The popular variant adds `2px` orange border, an orange
 tint fill, and an absolutely-positioned `.pricing-ribbon` pill. Inside: title,
@@ -298,7 +429,7 @@ spec list with dashed dividers. Reference:
 [`styles/_pricing.scss`](./src/styles/_pricing.scss) and
 [`InnerPricingTable.tsx`](./src/components/pricing/InnerPricingTable.tsx).
 
-### Buttons and CTAs
+#### Buttons and CTAs
 
 Two systems coexist; know when to use each.
 
@@ -312,106 +443,55 @@ Two systems coexist; know when to use each.
 > Caveat: these two systems currently use two slightly different oranges. See
 > [consolidation](#known-inconsistencies-and-consolidation).
 
-### FAQ accordion
+#### FAQ accordion
 
 Native `<details>` / `<summary>` with a custom plus/minus icon drawn from
 pseudo-elements, laid out in a 2-up grid, deep-linkable via URL hash. Reference:
 [`FaqItem.astro`](./src/components/pricing/FaqItem.astro) plus the inline script
 in [`pricing.astro`](./src/pages/pricing.astro).
 
-### Testimonial card
+#### Testimonial card
 
 Blockquote, then an avatar (32px circle), name, and `@handle`. Reference:
 [`Customers.astro`](./src/components/landing/Customers.astro).
 
-### Trusted-by logo strip
+#### Trusted-by logo strip
 
 Monochrome logos (color inherits via `currentColor`) at `opacity: 0.5`, going to
 `0.8` on hover, `2.5rem` gap. SVGs are inlined at build time. Reference:
 [`TrustedBy.astro`](./src/components/landing/TrustedBy.astro).
 
-### Definition / metadata grid
+#### Definition / metadata grid
 
 Languages-to-harnesses style grid: an uppercase label per group, then a plain
 list. Responsive 2 to 5 columns. Reference:
 [`Harnesses.astro`](./src/components/landing/Harnesses.astro).
 
-### Callout
+#### Callout
 
 Icon plus a body paragraph in a bordered, faint-fill box. Reference:
 `.pricing-callout` in `_pricing.scss`.
 
-### Terminal mock
+#### Terminal mock
 
 Dark card with a chrome bar (three traffic-light dots and a title), monospace
 body with color-coded tokens (prompt, command, flags, numbers, links, alerts). It
 is scaled to fit its column by a small script (`mockScale`). Reference:
 [`InDevelopment.astro`](./src/components/landing/InDevelopment.astro).
 
-### Animated data chart
+#### Animated data chart
 
 Pure SVG plus CSS keyframes: dark canvas, grid, teal data line that draws in, a
 dashed orange threshold, points, and an alert badge at the regression. Reference:
 [`RegressionChart.astro`](./src/components/landing/RegressionChart.astro).
 
-### Footer
+#### Footer
 
 Full-width brand block (wordmark, tagline, social), a rule, then a responsive
 1 to 4 column link grid using `--landing-muted` text and orange hover. Reference:
 [`Footer.astro`](./src/components/site/Footer.astro).
 
----
-
-## Applying it across Bencher
-
-How to bring this language to the surfaces that have not been redesigned yet.
-
-### Docs (`src/content`, `src/layouts/docs`)
-
-- Lead pages and section intros with the eyebrow + title + muted-lede rhythm.
-- Replace ad hoc bordered boxes / Bulma `.box` notes with the standard card recipe
-  (`--landing-card-bg` + `--landing-card-border`, `12px` radius).
-- Inline code chips: faint bg, `4px` radius, `0.85`-`0.9em` (already used in the
-  landing prose). Keep code blocks in the dark terminal palette so they match the
-  mocks.
-- Prose links use `--brand-orange` with underline, hover `--brand-orange-hover`
-  (see `.pricing-faq-answer a`).
-- Use the FAQ accordion pattern for any expandable Q&A.
-
-### Console app (`src/components/console`)
-
-- Wrap app content in `.landing-section`-equivalent padding and a `1200px` max
-  width so it lines up with marketing pages.
-- Standardize cards and panels on the card recipe and radius scale instead of
-  Bulma `.box` / `.card` defaults.
-- Buttons: prefer the custom CTA classes (orange primary, outline secondary) for
-  primary actions so the app matches the marketing CTAs; keep Bulma buttons for
-  dense / utility actions, but unify the orange (see consolidation).
-- Badges and statuses: reuse the badge / pill recipe. Map states to the semantic
-  palette: alerts in `--brand-alert`, healthy / passing in `--brand-success`.
-- Empty states and tips: use the callout pattern.
-
-### Perf search and plot pages (`src/components/console/perf`)
-
-This is where the data-viz palette matters most.
-
-- Adopt the chart palette as defaults: teal `#6bbfcf` for series lines, dashed
-  orange `#ff7a1a` for thresholds / boundaries, `#e26000` plus an alert badge for
-  points that cross a boundary, muted `#888` axis labels, `#333` grid lines on a
-  dark canvas.
-- Keep the red / green semantic meaning consistent: a regression reads red, an
-  improvement reads green, matching the stat-card tones.
-- Search and result rows: the metadata-grid and card patterns fit project /
-  benchmark / testbed listings (uppercase label, muted secondary text, orange
-  hover on links).
-- Filter and dimension controls: outline buttons and badges from the button /
-  badge recipes, orange for the active selection.
-- The animated regression chart is a marketing illustration, not a live chart, but
-  its color choices are the reference for the real plots.
-
----
-
-## Known inconsistencies and consolidation
+### Known inconsistencies and consolidation
 
 The redesign is internally consistent but left a few rough edges. Fix these as you
 extend the system so the rest of Bencher inherits one source of truth.
@@ -450,24 +530,3 @@ extend the system so the rest of Bencher inherits one source of truth.
 6. **Orange tints are magic numbers.** `rgba(237, 103, 4, 0.04 / 0.08)` appears in
    several places. Promote the popular / highlight tint to a token pair
    (light / dark) so it tracks the chosen brand orange.
-
----
-
-## Checklist
-
-Before shipping a new or restyled surface, confirm:
-
-- [ ] Colors come from tokens (`--brand-*`, `--landing-*`, `--bulma-*`), not new
-  hex literals.
-- [ ] It has a `[data-theme="dark"]` story (tokens used, or explicit dark
-  overrides via `:global([data-theme="dark"])`).
-- [ ] Sections follow eyebrow + title + muted-subtitle, with `.landing-section`
-  padding (or the documented scale).
-- [ ] Cards use the radius scale (`12px` standard, `14px` large) and the
-  border-first (not shadow-heavy) style.
-- [ ] Orange is reserved for primary actions, the recommended choice, marks,
-  links, and hover. It is not a large background fill.
-- [ ] Numbers and code use the monospace stack; regressions read red, improvements
-  read green.
-- [ ] Motion uses the standard durations and honors `prefers-reduced-motion`.
-- [ ] No em dashes in any copy.

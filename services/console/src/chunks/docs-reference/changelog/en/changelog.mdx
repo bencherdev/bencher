@@ -21,6 +21,8 @@
 - `bencher run --image` takes `--artifact`, and the Runner uploads each artifact itself
 - Percentage and Delta IQR thresholds keep their limits on the right sides of a negative mean
 - Every public page outside the Console has the Console's bar: Docs, Explore, and Pricing, then GitHub, the theme toggle, and Sign in and Sign up, or Feedback and the avatar, which opens the Console, for a signed in reader
+- The docs draw the Console's design system, with a tab for each section, the section's pages beside the page, and On this page; code follows the theme with a copy control, the operating system tabs remember the reader's choice, and a signed in reader's samples name their main project
+- `/.well-known/search?q=` searches the docs and the learn posts in one locale and answers the best sections as Markdown, each with its URL and score; the search field in the bar and the `/` key search the same way
 
 ## `v0.6.20`
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back

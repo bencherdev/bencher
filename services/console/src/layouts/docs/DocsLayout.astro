@@ -1,7 +1,7 @@
 ---
 import DocsShell from "../../next/docs/DocsShell.astro";
 import { sectionOf } from "../../next/docs/sections";
-import type Collection from "../../util/collection";
+import Collection from "../../util/collection";
 
 interface Props {
 	title: string;
@@ -25,8 +25,21 @@ const {
 	modified,
 	lang,
 	collection,
+	slug,
 	canonical,
 } = Astro.props;
+
+// The page's MDX, which Edit on GitHub opens; the reference's diagrams are
+// pages of their own, with no MDX to edit.
+const source =
+	collection &&
+	slug &&
+	!(
+		collection === Collection.docs_reference &&
+		["architecture", "schema"].includes(slug)
+	)
+		? `${collection.replaceAll("_", "-")}/${lang ?? "en"}/${slug}.mdx`
+		: undefined;
 ---
 
 <DocsShell
@@ -40,6 +53,7 @@ const {
   canonical={canonical}
   section={collection && sectionOf(collection)}
   layout={collection ? "page" : "home"}
+  source={source}
 >
   <slot />
 </DocsShell>
