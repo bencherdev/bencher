@@ -27,14 +27,16 @@ jobs:
         with:
           name: bench_image.tar
           run_id: ${{ github.event.workflow_run.id }}
+          # A run without the image (a draft, a cancelled run, or no Rust changes) has nothing to track.
+          if_no_artifact_found: ignore
       - name: Download PR Event
-        if: steps.download_bench.outcome == 'success'
+        if: steps.download_bench.outputs.found_artifact == 'true'
         uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
         with:
           name: ${{ env.PR_EVENT }}
           run_id: ${{ github.event.workflow_run.id }}
       - name: Load and push image
-        if: steps.download_bench.outcome == 'success'
+        if: steps.download_bench.outputs.found_artifact == 'true'
         env:
           GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
@@ -43,7 +45,7 @@ jobs:
           echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev -u "$BENCHER_PROJECT" --password-stdin
           docker push registry.bencher.dev/bencher:${GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA}
       - name: Read PR Event Data
-        if: steps.download_bench.outcome == 'success'
+        if: steps.download_bench.outputs.found_artifact == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
@@ -55,9 +57,9 @@ jobs:
             core.exportVariable('PR_BASE_SHA', prEvent.pull_request.base.sha);
             core.exportVariable('PR_NUMBER', prEvent.number);
       - uses: bencherdev/bencher@main # zizmor: ignore[unpinned-uses] first-party action; intentionally tracks @main to exercise the latest released CLI
-        if: steps.download_bench.outcome == 'success'
+        if: steps.download_bench.outputs.found_artifact == 'true'
       - name: Track Benchmarks with Bencher
-        if: steps.download_bench.outcome == 'success'
+        if: steps.download_bench.outputs.found_artifact == 'true'
         env:
           BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
           GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
