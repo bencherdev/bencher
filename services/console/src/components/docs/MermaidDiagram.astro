@@ -47,6 +47,6 @@ const injectA11y = (svg: string) =>
 const processedSvg = injectA11y(stripBackground(rewriteId(svgs[diagram])));
 ---
 
-<figure class="mermaid-diagram">
+<figure class="mermaid-diagram" data-diagram={diagram}>
 	<Fragment set:html={processedSvg} />
 </figure>

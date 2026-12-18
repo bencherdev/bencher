@@ -368,6 +368,27 @@ Worker's assets on Bencher Cloud and from disk on Node
 adapter), and holds it from then on: each is some 2.5 MB of heap. A dev server
 has no index, so its search answers 503; build to search.
 
+### Markdown Twins
+
+Each docs page and learn post, in every locale, has a Markdown twin beside it,
+as `<page>.md` and `<page>/index.md`, written by the build
+(`src/next/docs/build/agents.mjs`) from the built page, so chunks and
+components arrive resolved. Each twin has frontmatter (title, description,
+canonical URL, locale, and last modified, which a generated page has none of)
+and the page's body as Markdown (`src/next/docs/build/markdown.mjs`, which
+search's sections share), with no nav or chrome; its links to other pages lead
+to their twins, a published post's links to old paths included. A twin is a
+static file: Bencher Cloud serves it from the Worker's assets, and Node from
+disk, with no code of its own. A page that only sends the reader on gets a twin
+that links where it goes. Cloudflare applies a redirect before it looks for a
+file, so the build stops on one in `astro.config.mjs` that would hide a twin.
+
+A docs component draws with a `dz-` class, and the build stops on a `dz-` class
+the twins have no Markdown form for: give a new component its form in
+`build/markdown.mjs`, and list each component a page's MDX imports in
+`build/forms.mjs`, which a test checks. The page actions copy, view, or open a
+page's twin in a chat (`src/next/docs/PageActions.astro`).
+
 ### Changelog
 
 The changelog lives at [`services/console/src/chunks/docs-reference/changelog/en/changelog.mdx`](./src/chunks/docs-reference/changelog/en/changelog.mdx).

@@ -557,11 +557,17 @@ impl Seed {
             &["Search…"],
             Marker::element("dialog.dz-search[open]"),
         ));
-        // A guide's actions, with the menu that connects the MCP open.
+        // A guide's actions, with the menu of its prompt open.
         signed_out.push(Route::following(
             "/docs/guides/github-actions/".to_owned(),
             &["More prompt actions"],
-            Marker::element("[role=\"menu\"][aria-label=\"Connect the MCP\"]:popover-open"),
+            Marker::element("[role=\"menu\"][aria-label=\"Copy prompt\"]:popover-open"),
+        ));
+        // A page's actions, with the menu that views it as Markdown open.
+        signed_out.push(Route::following(
+            "/docs/concepts/thresholds/".to_owned(),
+            &["More page actions"],
+            Marker::element("[role=\"menu\"][aria-label=\"Page actions\"]:popover-open"),
         ));
         // A reader goes after every reader whose routes its clicks can break. The
         // outsider and the signed-out reader go first, since neither can break

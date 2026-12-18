@@ -1,21 +1,30 @@
 ---
 import { IS_BENCHER_CLOUD } from "astro:env/client";
 import { type Language, allLanguages, languageName } from "../../i18n/ui";
+import { twinPath } from "./build/paths.mjs";
 import Glyph from "./Glyph.astro";
 import {
+	askSentence,
 	connectMcp,
 	copied,
+	copyMarkdown,
 	copyPrompt,
 	language,
+	morePageActions,
+	openIn,
+	pageActions,
 	promptActions,
 	promptSentence,
+	viewMarkdown,
 } from "./labels";
+import { ASK_TOOLS } from "./ask";
 import { MCP_CONNECTIONS } from "./mcp";
 import { inLocale } from "./sections";
 
-// The page's actions: a guide's Copy prompt, Connect the MCP, and the page's
-// locale. In the third column they are labelled buttons, on the title's line
-// on a page with no third column, and icons in the page row below a wide screen.
+// The page's actions: a guide's Copy prompt, Copy as Markdown, and the page's
+// locale, each split button with a menu of what else it does. In the third
+// column they are labelled buttons, on the title's line on a page with no
+// third column, and icons in the page row below a wide screen.
 interface Props {
 	lang: Language;
 	/** A guide's task, which its prompt names; none on a page that is not a guide. */
@@ -27,13 +36,43 @@ const { lang, task, form } = Astro.props;
 const id = `dz-acts-${form}`;
 const icons = form === "icons";
 const here = Astro.url.pathname;
+// The page's Markdown twin, beside it; the browser makes it absolute.
+const twin = twinPath(here);
 // Bencher Cloud's MCP server; a self-hosted install's is at its own API.
 const mcp = IS_BENCHER_CLOUD;
+const prompt =
+	task === undefined
+		? undefined
+		: promptSentence(lang).replace("{task}", () => task);
+const menus = [
+	...(prompt === undefined
+		? []
+		: [
+				{
+					id: `${id}-prompt`,
+					label: copyPrompt(lang),
+					more: promptActions(lang),
+					glyph: "copy" as const,
+					copy: { "data-prompt": prompt, "data-twin": twin },
+					view: false,
+					ask: prompt,
+				},
+			]),
+	{
+		id: `${id}-page`,
+		label: copyMarkdown(lang),
+		more: morePageActions(lang),
+		glyph: "markdown" as const,
+		copy: { "data-copy-twin": twin },
+		view: true,
+		ask: askSentence(lang),
+	},
+];
 ---
 
 <div class:list={["dz-acts", `dz-acts-${form}`]} data-search-skip>
 	{
-		task !== undefined && (
+		menus.map((menu) => (
 			<span class="dz-split">
 				<button
 					type="button"
@@ -41,51 +80,27 @@ const mcp = IS_BENCHER_CLOUD;
 					data-variant="secondary"
 					data-size="sm"
 					data-icon-only={icons ? "" : undefined}
-					aria-label={icons ? copyPrompt(lang) : undefined}
-					data-prompt={
-						task === undefined
-							? undefined
-							: promptSentence(lang).replace("{task}", () => task)
-					}
+					aria-label={icons ? menu.label : undefined}
 					data-copied-label={copied(lang)}
+					{...menu.copy}
 				>
-					<Glyph name="copy" />
-					{!icons && <span class="dz-grow">{copyPrompt(lang)}</span>}
+					<Glyph name={menu.glyph} />
+					{!icons && <span class="dz-grow">{menu.label}</span>}
 				</button>
-				{mcp && (
-					<button
-						type="button"
-						class="ui-button dz-chev"
-						data-variant="secondary"
-						data-size="sm"
-						data-icon-only
-						aria-label={promptActions(lang)}
-						aria-haspopup="menu"
-						popovertarget={`${id}-prompt`}
-					>
-						<Glyph name="chevron-down" />
-					</button>
-				)}
+				<button
+					type="button"
+					class="ui-button dz-chev"
+					data-variant="secondary"
+					data-size="sm"
+					data-icon-only
+					aria-label={menu.more}
+					aria-haspopup="menu"
+					popovertarget={menu.id}
+				>
+					<Glyph name="chevron-down" />
+				</button>
 			</span>
-		)
-	}
-	{
-		mcp && task === undefined && (
-			<button
-				type="button"
-				class="ui-button"
-				data-variant="secondary"
-				data-size="sm"
-				data-icon-only={icons ? "" : undefined}
-				aria-label={icons ? connectMcp(lang) : undefined}
-				aria-haspopup="menu"
-				popovertarget={`${id}-mcp`}
-			>
-				<Glyph name="plug" />
-				{!icons && <span class="dz-grow">{connectMcp(lang)}</span>}
-				{!icons && <Glyph name="chevron-down" />}
-			</button>
-		)
+		))
 	}
 	<button
 		type="button"
@@ -102,46 +117,72 @@ const mcp = IS_BENCHER_CLOUD;
 		{!icons && <Glyph name="chevron-down" />}
 	</button>
 	{
-		mcp && (
+		menus.map((menu) => (
 			<div
-				id={task === undefined ? `${id}-mcp` : `${id}-prompt`}
+				id={menu.id}
 				class="ui-menu dz-menu"
 				popover
 				role="menu"
-				aria-label={connectMcp(lang)}
+				aria-label={menu.view ? pageActions(lang) : menu.label}
 			>
-				<div class="ui-menu-group">{connectMcp(lang)}</div>
-				{MCP_CONNECTIONS.map((connection) =>
-					connection.copy ? (
-						<button
-							type="button"
-							class="ui-menu-item"
-							role="menuitem"
-							data-copy-text={connection.copy}
-							data-copied-label={copied(lang)}
-						>
-							{connection.label}
-						</button>
-					) : (
-						<a
-							class="ui-menu-item"
-							role="menuitem"
-							href={connection.href}
-							{...(connection.external
-								? { target: "_blank", rel: "noreferrer" }
-								: {})}
-						>
-							{connection.label}
-							{connection.external && (
-								<span class="end">
-									<Glyph name="external" />
-								</span>
-							)}
-						</a>
-					),
+				{menu.view && (
+					<a class="ui-menu-item" role="menuitem" href={twin}>
+						{viewMarkdown(lang)}
+					</a>
+				)}
+				{ASK_TOOLS.map((tool) => (
+					<a
+						class="ui-menu-item"
+						role="menuitem"
+						href={tool.href}
+						target="_blank"
+						rel="noreferrer"
+						data-ask={menu.ask}
+						data-twin={twin}
+					>
+						{openIn(lang).replace("{tool}", () => tool.name)}
+						<span class="end">
+							<Glyph name="external" />
+						</span>
+					</a>
+				))}
+				{mcp && (
+					<>
+						<hr class="dz-menu-sep" />
+						<div class="ui-menu-group">{connectMcp(lang)}</div>
+						{MCP_CONNECTIONS.map((connection) =>
+							connection.copy ? (
+								<button
+									type="button"
+									class="ui-menu-item"
+									role="menuitem"
+									data-copy-text={connection.copy}
+									data-copied-label={copied(lang)}
+								>
+									{connection.label}
+								</button>
+							) : (
+								<a
+									class="ui-menu-item"
+									role="menuitem"
+									href={connection.href}
+									{...(connection.external
+										? { target: "_blank", rel: "noreferrer" }
+										: {})}
+								>
+									{connection.label}
+									{connection.external && (
+										<span class="end">
+											<Glyph name="external" />
+										</span>
+									)}
+								</a>
+							),
+						)}
+					</>
 				)}
 			</div>
-		)
+		))
 	}
 	<div
 		id={`${id}-lang`}

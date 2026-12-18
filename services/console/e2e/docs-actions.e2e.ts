@@ -8,6 +8,7 @@ const API = "/docs/api/thresholds/";
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const MCP = "https://mcp.bencher.dev/mcp";
+const twinOf = (path: string) => `${path.replace(/\/$/, "")}.md`;
 const EDIT =
 	"https://github.com/bencherdev/bencher/edit/devel/services/console/src/content/";
 
@@ -21,21 +22,20 @@ test.describe("desktop", () => {
 	test.use({ viewport: DESKTOP });
 
 	// Kills a page whose actions leave the third column, a non-guide offered
-	// Copy prompt, actions that the twins bring before their step, and a locale
-	// menu that does not lead to the same page.
-	test("a Concepts page offers Connect the MCP and its locale above On this page", async ({
+	// Copy prompt, and a locale menu that does not lead to the same page.
+	test("a Concepts page offers Copy as Markdown and its locale above On this page", async ({
 		page,
 	}) => {
 		await page.goto(CONCEPT);
 		await expect(column(page).getByRole("button")).toHaveText([
-			"Connect the MCP",
+			"Copy as Markdown",
+			"",
 			"English",
 		]);
 		await expect(
-			page.getByText(
-				/Copy prompt|Copy as Markdown|View as Markdown|Open in Claude|Open in ChatGPT|Report a problem/,
-			),
-		).toHaveCount(0);
+			column(page).getByRole("button", { name: "More page actions" }),
+		).toBeVisible();
+		await expect(page.getByText(/Copy prompt|Report a problem/)).toHaveCount(0);
 		const side = await page
 			.locator(".dz-side")
 			.evaluate((side) => [...side.children].map((child) => child.className));
@@ -56,9 +56,61 @@ test.describe("desktop", () => {
 		await expect(page).toHaveURL(new RegExp(`/de${CONCEPT}$`));
 	});
 
-	// Kills a guide's prompt that names another page or no task, a copy that
-	// never says so, and an MCP menu that cannot reach each tool.
-	test("a guide's Copy prompt names the page and its task, and its menu connects the MCP", async ({
+	// Kills a Copy as Markdown that copies anything but the page's twin, a
+	// View as Markdown that opens another file, and a chat that opens without
+	// the page.
+	test("Copy as Markdown copies the page's twin, and its menu views it and opens it in a chat", async ({
+		page,
+		context,
+		request,
+	}) => {
+		await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+		await page.goto(CONCEPT);
+		await column(page)
+			.getByRole("button", { name: "Copy as Markdown" })
+			.click();
+		await expect(
+			column(page).getByRole("button", { name: "Copied" }),
+		).toBeVisible();
+		const twin = await (await request.get(twinOf(CONCEPT))).text();
+		expect(twin).toMatch(/^---\ntitle: "Thresholds & Alerts"\n/);
+		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+			twin,
+		);
+
+		await column(page)
+			.getByRole("button", { name: "More page actions" })
+			.click();
+		const actions = menu(page, "Page actions");
+		await expect(actions.getByRole("menuitem")).toHaveText([
+			"View as Markdown",
+			"Open in Claude",
+			"Open in ChatGPT",
+			"Claude Code",
+			"Cursor",
+			"VS Code",
+			"Claude connector",
+		]);
+		await expect(
+			actions.getByRole("menuitem", { name: "View as Markdown" }),
+		).toHaveAttribute("href", twinOf(CONCEPT));
+		const ask = `Read ${seed.console_url}${twinOf(CONCEPT)} so I can ask questions about it.`;
+		for (const [name, origin] of [
+			["Open in Claude", "https://claude.ai"],
+			["Open in ChatGPT", "https://chatgpt.com"],
+		] as const) {
+			const link = actions.getByRole("menuitem", { name });
+			await expect(link).toHaveAttribute("target", "_blank");
+			const href = new URL((await link.getAttribute("href")) ?? "");
+			expect(href.origin).toBe(origin);
+			expect(href.searchParams.get("q")).toBe(ask);
+		}
+	});
+
+	// Kills a guide's prompt that names another page, the page's HTML, or no
+	// task, a copy that never says so, and a prompt menu that cannot reach
+	// each tool.
+	test("a guide's Copy prompt names the page's twin and its task, and its menu opens it or connects the MCP", async ({
 		page,
 		context,
 	}) => {
@@ -68,14 +120,30 @@ test.describe("desktop", () => {
 		await expect(
 			column(page).getByRole("button", { name: "Copied" }),
 		).toBeVisible();
+		const prompt = `Read ${seed.console_url}${twinOf(GUIDE)} and follow it in this repository: How to use Bencher in GitHub Actions.`;
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-			`Read ${seed.console_url}${GUIDE} and follow it in this repository: How to use Bencher in GitHub Actions.`,
+			prompt,
 		);
 
 		await column(page)
 			.getByRole("button", { name: "More prompt actions" })
 			.click();
-		const tools = menu(page, "Connect the MCP");
+		const tools = menu(page, "Copy prompt");
+		await expect(tools.getByRole("menuitem")).toHaveText([
+			"Open in Claude",
+			"Open in ChatGPT",
+			"Claude Code",
+			"Cursor",
+			"VS Code",
+			"Claude connector",
+		]);
+		expect(
+			new URL(
+				(await tools
+					.getByRole("menuitem", { name: "Open in Claude" })
+					.getAttribute("href")) ?? "",
+			).searchParams.get("q"),
+		).toBe(prompt);
 		await tools.getByRole("menuitem", { name: "Claude Code" }).click();
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
 			`claude mcp add --transport http bencher ${MCP}`,
@@ -117,7 +185,7 @@ test.describe("desktop", () => {
 		const task = (await page.locator("h1").first().textContent())?.trim();
 		await column(page).getByRole("button", { name: "Prompt kopieren" }).click();
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-			`Lies ${seed.console_url}/de${GUIDE} und setze es in diesem Repository um: ${task}.`,
+			`Lies ${seed.console_url}${twinOf(`/de${GUIDE}`)} und setze es in diesem Repository um: ${task}.`,
 		);
 	});
 
@@ -126,7 +194,7 @@ test.describe("desktop", () => {
 		await page.goto(API);
 		const title = page.locator(".dz-title");
 		await expect(
-			title.getByRole("button", { name: "Connect the MCP" }),
+			title.getByRole("button", { name: "Copy as Markdown" }),
 		).toBeVisible();
 		await expect(title.getByRole("button", { name: "English" })).toBeVisible();
 		const [heading, actions] = await Promise.all([
@@ -201,6 +269,12 @@ test.describe("phone", () => {
 		).toBeVisible();
 		await expect(
 			row.getByRole("button", { name: "More prompt actions" }),
+		).toBeVisible();
+		await expect(
+			row.getByRole("button", { name: "Copy as Markdown" }),
+		).toBeVisible();
+		await expect(
+			row.getByRole("button", { name: "More page actions" }),
 		).toBeVisible();
 		await row.getByRole("button", { name: "Language" }).click();
 		const locales = menu(page, "Language");
