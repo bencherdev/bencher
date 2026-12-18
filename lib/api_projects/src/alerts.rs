@@ -56,7 +56,7 @@ pub struct ProjAlertsQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/alerts",
-    tags = ["projects", "alerts"]
+    tags = ["alerts"]
 }]
 pub async fn proj_alerts_options(
     _rqctx: RequestContext<ApiContext>,
@@ -78,7 +78,7 @@ pub async fn proj_alerts_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/alerts",
-    tags = ["projects", "alerts"]
+    tags = ["alerts"]
 }]
 pub async fn proj_alerts_get(
     rqctx: RequestContext<ApiContext>,
@@ -392,7 +392,7 @@ pub struct ProjAlertParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/alerts/{alert}",
-    tags = ["projects", "alerts"]
+    tags = ["alerts"]
 }]
 pub async fn proj_alert_options(
     _rqctx: RequestContext<ApiContext>,
@@ -410,7 +410,7 @@ pub async fn proj_alert_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/alerts/{alert}",
-    tags = ["projects", "alerts"]
+    tags = ["alerts"]
 }]
 pub async fn proj_alert_get(
     rqctx: RequestContext<ApiContext>,
@@ -459,7 +459,7 @@ pub async fn get_one_inner(
 #[endpoint {
     method = PATCH,
     path =  "/v0/projects/{project}/alerts/{alert}",
-    tags = ["projects", "alerts"]
+    tags = ["alerts"]
 }]
 pub async fn proj_alert_patch(
     rqctx: RequestContext<ApiContext>,

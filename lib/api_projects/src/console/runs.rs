@@ -68,7 +68,6 @@ pub struct ProjConsoleRunsParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/runs",
-    tags = ["projects", "reports"],
     unpublished = true,
 }]
 pub async fn proj_console_runs_options(
@@ -89,7 +88,6 @@ pub async fn proj_console_runs_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/runs",
-    tags = ["projects", "reports"],
     unpublished = true,
 }]
 pub async fn proj_console_runs_get(
@@ -810,7 +808,6 @@ pub struct ProjConsoleRunParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/runs/{version}",
-    tags = ["projects", "reports"],
     unpublished = true,
 }]
 pub async fn proj_console_run_options(
@@ -832,7 +829,6 @@ pub async fn proj_console_run_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/runs/{version}",
-    tags = ["projects", "reports"],
     unpublished = true,
 }]
 pub async fn proj_console_run_get(

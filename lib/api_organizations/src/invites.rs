@@ -52,7 +52,7 @@ pub enum OrgInvitesSort {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/invites",
-    tags = ["organizations", "invites"]
+    tags = ["invites"]
 }]
 pub async fn org_invites_options(
     _rqctx: RequestContext<ApiContext>,
@@ -72,7 +72,7 @@ pub async fn org_invites_options(
 #[endpoint {
     method = GET,
     path =  "/v0/organizations/{organization}/invites",
-    tags = ["organizations", "invites"]
+    tags = ["invites"]
 }]
 pub async fn org_invites_get(
     rqctx: RequestContext<ApiContext>,
@@ -160,7 +160,7 @@ pub struct OrgInviteParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/invites/{invite}",
-    tags = ["organizations", "invites"]
+    tags = ["invites"]
 }]
 pub async fn org_invite_options(
     _rqctx: RequestContext<ApiContext>,
@@ -176,7 +176,7 @@ pub async fn org_invite_options(
 #[endpoint {
     method = DELETE,
     path =  "/v0/organizations/{organization}/invites/{invite}",
-    tags = ["organizations", "invites"]
+    tags = ["invites"]
 }]
 pub async fn org_invite_delete(
     rqctx: RequestContext<ApiContext>,
@@ -218,7 +218,7 @@ async fn delete_inner(
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/invites/{invite}/resend",
-    tags = ["organizations", "invites"]
+    tags = ["invites"]
 }]
 pub async fn org_invite_resend_options(
     _rqctx: RequestContext<ApiContext>,
@@ -237,7 +237,7 @@ pub async fn org_invite_resend_options(
 #[endpoint {
     method = POST,
     path =  "/v0/organizations/{organization}/invites/{invite}/resend",
-    tags = ["organizations", "invites"]
+    tags = ["invites"]
 }]
 pub async fn org_invite_resend_post(
     rqctx: RequestContext<ApiContext>,

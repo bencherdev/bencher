@@ -6,11 +6,13 @@ use dropshot::{
 mod endpoint;
 mod headers;
 mod registrar;
+mod tags;
 mod total_count;
 
 pub use endpoint::{Delete, Endpoint, Get, Patch, Post, Put};
 pub use headers::CorsHeaders;
 pub use registrar::Registrar;
+pub use tags::{API_GROUPS, ApiGroup, LEFT_OUT, LeftOut, tag_config};
 pub use total_count::TotalCount;
 
 pub type CorsResponse = HttpResponseHeaders<HttpResponseOk<()>, CorsHeaders>;

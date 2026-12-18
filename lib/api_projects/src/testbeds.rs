@@ -68,7 +68,7 @@ pub struct ProjTestbedsQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/testbeds",
-    tags = ["projects", "testbeds"]
+    tags = ["testbeds"]
 }]
 pub async fn proj_testbeds_options(
     _rqctx: RequestContext<ApiContext>,
@@ -90,7 +90,7 @@ pub async fn proj_testbeds_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/testbeds",
-    tags = ["projects", "testbeds"]
+    tags = ["testbeds"]
 }]
 pub async fn proj_testbeds_get(
     rqctx: RequestContext<ApiContext>,
@@ -201,7 +201,7 @@ fn get_ls_query<'q>(
 #[endpoint {
     method = POST,
     path =  "/v0/projects/{project}/testbeds",
-    tags = ["projects", "testbeds"]
+    tags = ["testbeds"]
 }]
 pub async fn proj_testbed_post(
     rqctx: RequestContext<ApiContext>,
@@ -270,7 +270,7 @@ pub struct ProjTestbedQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/testbeds/{testbed}",
-    tags = ["projects", "testbeds"]
+    tags = ["testbeds"]
 }]
 pub async fn proj_testbed_options(
     _rqctx: RequestContext<ApiContext>,
@@ -289,7 +289,7 @@ pub async fn proj_testbed_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/testbeds/{testbed}",
-    tags = ["projects", "testbeds"]
+    tags = ["testbeds"]
 }]
 pub async fn proj_testbed_get(
     rqctx: RequestContext<ApiContext>,
@@ -360,7 +360,7 @@ pub async fn get_one_inner(
 #[endpoint {
     method = PATCH,
     path =  "/v0/projects/{project}/testbeds/{testbed}",
-    tags = ["projects", "testbeds"]
+    tags = ["testbeds"]
 }]
 pub async fn proj_testbed_patch(
     rqctx: RequestContext<ApiContext>,
@@ -435,7 +435,7 @@ pub async fn patch_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/projects/{project}/testbeds/{testbed}",
-    tags = ["projects", "testbeds"]
+    tags = ["testbeds"]
 }]
 pub async fn proj_testbed_delete(
     rqctx: RequestContext<ApiContext>,

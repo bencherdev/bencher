@@ -62,7 +62,7 @@ pub struct OrgProjectsQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/projects",
-    tags = ["organizations", "projects"]
+    tags = ["projects"]
 }]
 pub async fn org_projects_options(
     _rqctx: RequestContext<ApiContext>,
@@ -82,7 +82,7 @@ pub async fn org_projects_options(
 #[endpoint {
     method = GET,
     path =  "/v0/organizations/{organization}/projects",
-    tags = ["organizations", "projects"]
+    tags = ["projects"]
 }]
 pub async fn org_projects_get(
     rqctx: RequestContext<ApiContext>,
@@ -233,7 +233,7 @@ fn get_ls_query<'q>(
 #[endpoint {
     method = POST,
     path =  "/v0/organizations/{organization}/projects",
-    tags = ["organizations", "projects"]
+    tags = ["projects"]
 }]
 pub async fn org_project_post(
     rqctx: RequestContext<ApiContext>,

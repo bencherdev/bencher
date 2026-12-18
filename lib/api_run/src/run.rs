@@ -30,7 +30,7 @@ use slog::Logger;
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/run",
-    tags = ["run", "reports"]
+    tags = ["run"]
 }]
 pub async fn run_options(_rqctx: RequestContext<ApiContext>) -> Result<CorsResponse, HttpError> {
     Ok(Endpoint::cors(&[Post.into()]))
@@ -45,7 +45,7 @@ pub async fn run_options(_rqctx: RequestContext<ApiContext>) -> Result<CorsRespo
 #[endpoint {
     method = POST,
     path =  "/v0/run",
-    tags = ["run", "reports"]
+    tags = ["run"]
 }]
 pub async fn run_post(
     rqctx: RequestContext<ApiContext>,

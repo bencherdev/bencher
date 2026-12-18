@@ -48,7 +48,7 @@ pub enum OrgSsoSort {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/sso",
-    tags = ["organizations", "sso"]
+    tags = ["sso"]
 }]
 pub async fn org_ssos_options(
     _rqctx: RequestContext<ApiContext>,
@@ -65,7 +65,7 @@ pub async fn org_ssos_options(
 #[endpoint {
     method = GET,
     path =  "/v0/organizations/{organization}/sso",
-    tags = ["organizations", "sso"]
+    tags = ["sso"]
 }]
 pub async fn org_ssos_get(
     rqctx: RequestContext<ApiContext>,
@@ -156,7 +156,7 @@ fn get_ls_query<'q>(
 #[endpoint {
     method = POST,
     path =  "/v0/organizations/{organization}/sso",
-    tags = ["organizations", "sso"]
+    tags = ["sso"]
 }]
 pub async fn org_sso_post(
     rqctx: RequestContext<ApiContext>,
@@ -214,7 +214,7 @@ pub struct OrgSsoParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/sso/{sso}",
-    tags = ["organizations", "sso"]
+    tags = ["sso"]
 }]
 pub async fn org_sso_options(
     _rqctx: RequestContext<ApiContext>,
@@ -230,7 +230,7 @@ pub async fn org_sso_options(
 #[endpoint {
     method = GET,
     path =  "/v0/organizations/{organization}/sso/{sso}",
-    tags = ["organizations", "sso"]
+    tags = ["sso"]
 }]
 pub async fn org_sso_get(
     rqctx: RequestContext<ApiContext>,
@@ -272,7 +272,7 @@ async fn get_one_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/organizations/{organization}/sso/{sso}",
-    tags = ["organizations", "sso"]
+    tags = ["sso"]
 }]
 pub async fn org_sso_delete(
     rqctx: RequestContext<ApiContext>,

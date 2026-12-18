@@ -70,7 +70,7 @@ pub struct ProjArtifactUploadsParams {
 #[endpoint {
     method = OPTIONS,
     path = "/v0/projects/{project}/reports/{report}/uploads",
-    tags = ["projects", "reports"]
+    tags = ["uploads"]
 }]
 pub async fn proj_artifact_uploads_options(
     _rqctx: RequestContext<ApiContext>,
@@ -91,7 +91,7 @@ pub async fn proj_artifact_uploads_options(
 #[endpoint {
     method = POST,
     path = "/v0/projects/{project}/reports/{report}/uploads",
-    tags = ["projects", "reports"]
+    tags = ["uploads"]
 }]
 pub async fn proj_artifact_upload_post(
     rqctx: RequestContext<ApiContext>,
@@ -131,7 +131,7 @@ pub struct ProjArtifactChunkQuery {
 #[endpoint {
     method = OPTIONS,
     path = "/v0/projects/{project}/reports/{report}/uploads/{upload}",
-    tags = ["projects", "reports"]
+    tags = ["uploads"]
 }]
 pub async fn proj_artifact_upload_options(
     _rqctx: RequestContext<ApiContext>,
@@ -153,7 +153,7 @@ pub async fn proj_artifact_upload_options(
 #[endpoint {
     method = GET,
     path = "/v0/projects/{project}/reports/{report}/uploads/{upload}",
-    tags = ["projects", "reports"]
+    tags = ["uploads"]
 }]
 pub async fn proj_artifact_upload_get(
     rqctx: RequestContext<ApiContext>,
@@ -183,7 +183,7 @@ pub async fn proj_artifact_upload_get(
 #[endpoint {
     method = PATCH,
     path = "/v0/projects/{project}/reports/{report}/uploads/{upload}",
-    tags = ["projects", "reports"],
+    tags = ["uploads"],
     request_body_max_bytes = CHUNK_MAX_BYTES,
 }]
 pub async fn proj_artifact_upload_patch(
@@ -235,7 +235,7 @@ pub async fn proj_artifact_upload_patch(
 #[endpoint {
     method = PUT,
     path = "/v0/projects/{project}/reports/{report}/uploads/{upload}",
-    tags = ["projects", "reports"]
+    tags = ["uploads"]
 }]
 pub async fn proj_artifact_upload_put(
     rqctx: RequestContext<ApiContext>,
@@ -330,7 +330,7 @@ struct FinishedUpload {
 #[endpoint {
     method = DELETE,
     path = "/v0/projects/{project}/reports/{report}/uploads/{upload}",
-    tags = ["projects", "reports"]
+    tags = ["uploads"]
 }]
 pub async fn proj_artifact_upload_delete(
     rqctx: RequestContext<ApiContext>,
@@ -362,7 +362,7 @@ pub struct ProjArtifactParams {
 #[endpoint {
     method = OPTIONS,
     path = "/v0/projects/{project}/reports/{report}/artifacts/{artifact}",
-    tags = ["projects", "reports"]
+    tags = ["artifacts"]
 }]
 pub async fn proj_artifact_options(
     _rqctx: RequestContext<ApiContext>,
@@ -382,7 +382,7 @@ pub async fn proj_artifact_options(
 #[endpoint {
     method = GET,
     path = "/v0/projects/{project}/reports/{report}/artifacts/{artifact}",
-    tags = ["projects", "reports"]
+    tags = ["artifacts"]
 }]
 pub async fn proj_artifact_get(
     rqctx: RequestContext<ApiContext>,

@@ -3464,6 +3464,7 @@ dependencies = [
  "anyhow",
  "bencher_adapter",
  "bencher_cli",
+ "bencher_endpoint",
  "bencher_json",
  "clap",
  "serde",
@@ -3513,7 +3514,6 @@ dependencies = [
  "bencher_logger",
  "clap",
  "dropshot",
- "literally",
  "serde_json",
 ]
 

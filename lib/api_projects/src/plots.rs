@@ -61,7 +61,7 @@ pub struct ProjPlotsQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/plots",
-    tags = ["projects", "plots"]
+    tags = ["plots"]
 }]
 pub async fn proj_plots_options(
     _rqctx: RequestContext<ApiContext>,
@@ -83,7 +83,7 @@ pub async fn proj_plots_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/plots",
-    tags = ["projects", "plots"]
+    tags = ["plots"]
 }]
 pub async fn proj_plots_get(
     rqctx: RequestContext<ApiContext>,
@@ -206,7 +206,7 @@ fn get_ls_query<'q>(
 #[endpoint {
     method = POST,
     path =  "/v0/projects/{project}/plots",
-    tags = ["projects", "plots"]
+    tags = ["plots"]
 }]
 pub async fn proj_plot_post(
     rqctx: RequestContext<ApiContext>,
@@ -268,7 +268,7 @@ pub struct ProjPlotParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/plots/{plot}",
-    tags = ["projects", "plots"]
+    tags = ["plots"]
 }]
 pub async fn proj_plot_options(
     _rqctx: RequestContext<ApiContext>,
@@ -286,7 +286,7 @@ pub async fn proj_plot_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/plots/{plot}",
-    tags = ["projects", "plots"]
+    tags = ["plots"]
 }]
 pub async fn proj_plot_get(
     rqctx: RequestContext<ApiContext>,
@@ -335,7 +335,7 @@ pub async fn get_one_inner(
 #[endpoint {
     method = PATCH,
     path =  "/v0/projects/{project}/plots/{plot}",
-    tags = ["projects", "plots"]
+    tags = ["plots"]
 }]
 pub async fn proj_plot_patch(
     rqctx: RequestContext<ApiContext>,
@@ -399,7 +399,7 @@ pub async fn patch_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/projects/{project}/plots/{plot}",
-    tags = ["projects", "plots"]
+    tags = ["plots"]
 }]
 pub async fn proj_plot_delete(
     rqctx: RequestContext<ApiContext>,
