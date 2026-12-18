@@ -428,3 +428,12 @@
 [data-theme="light"] .dz-wordmark + .dz-wordmark {
 	display: block;
 }
+.dz-cta-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+}
+.dz-prose .dz-cta .ui-button[data-variant="secondary"] {
+	color: var(--color-text-primary);
+}

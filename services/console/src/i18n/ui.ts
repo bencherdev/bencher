@@ -1,8 +1,5 @@
 export const showDefaultLang = false;
 
-export const langButtonId = "lang-button";
-export const langBoxId = "lang-box";
-
 export enum Language {
 	de = "de",
 	en = "en",
@@ -77,75 +74,7 @@ export const languageName = (lang: Language) => {
 	}
 };
 
-export const tutorial = (lang: Language) => {
-	switch (lang) {
-		case Language.en:
-			return "Tutorial";
-		case Language.de:
-			return "Lernprogramm";
-		case Language.es:
-			return "Tutorial";
-		case Language.fr:
-			return "Didacticiel";
-		case Language.ja:
-			return "チュートリアル";
-		case Language.ko:
-			return "자습서 작";
-		case Language.pt:
-			return "Tutorial";
-		case Language.ru:
-			return "учебника";
-		case Language.zh:
-			return "教程";
-	}
-};
 export const signupId = "sign-up-bencher-cloud";
-
-export const howTo = (lang: Language) => {
-	switch (lang) {
-		case Language.en:
-			return "How To";
-		case Language.de:
-			return "Wie man";
-		case Language.es:
-			return "Cómo";
-		case Language.fr:
-			return "Comment";
-		case Language.ja:
-			return "方法";
-		case Language.ko:
-			return "어떻게";
-		case Language.pt:
-			return "Como";
-		case Language.ru:
-			return "Как";
-		case Language.zh:
-			return "如何";
-	}
-};
-
-export const explanation = (lang: Language) => {
-	switch (lang) {
-		case Language.en:
-			return "Explanation";
-		case Language.de:
-			return "Erklärung";
-		case Language.es:
-			return "Explicación";
-		case Language.fr:
-			return "Explication";
-		case Language.ja:
-			return "説明";
-		case Language.ko:
-			return "설명";
-		case Language.pt:
-			return "Explicação";
-		case Language.ru:
-			return "Объяснение";
-		case Language.zh:
-			return "解释";
-	}
-};
 
 export const reference = (lang: Language) => {
 	switch (lang) {
@@ -239,29 +168,6 @@ export const benchmarking = (lang: Language) => {
 	}
 };
 
-export const trackInCi = (lang: Language) => {
-	switch (lang) {
-		case Language.en:
-			return "Track in CI";
-		case Language.de:
-			return "Nachverfolgen in CI";
-		case Language.es:
-			return "Seguimiento en CI";
-		case Language.fr:
-			return "Suivi dans l'intégration continue (CI)";
-		case Language.ja:
-			return "CIでのトラック";
-		case Language.ko:
-			return "CI에서 추적하기";
-		case Language.pt:
-			return "Rastrear no CI";
-		case Language.ru:
-			return "Отслеживание в CI";
-		case Language.zh:
-			return "在 CI 中跟踪";
-	}
-};
-
 export const caseStudy = (lang: Language) => {
 	switch (lang) {
 		case Language.en:
@@ -328,29 +234,6 @@ export const search = (lang: Language) => {
 			return "Поиск в документации";
 		case Language.zh:
 			return "搜索文档";
-	}
-};
-
-export const selectLanguage = (lang: Language) => {
-	switch (lang) {
-		case Language.en:
-			return "Select a language";
-		case Language.de:
-			return "Sprache auswählen";
-		case Language.es:
-			return "Seleccionar un idioma";
-		case Language.fr:
-			return "Choisir une langue";
-		case Language.ja:
-			return "言語を選択";
-		case Language.ko:
-			return "언어 선택";
-		case Language.pt:
-			return "Selecionar um idioma";
-		case Language.ru:
-			return "Выберите язык";
-		case Language.zh:
-			return "选择语言";
 	}
 };
 

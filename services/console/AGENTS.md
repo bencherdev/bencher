@@ -185,8 +185,10 @@ paint. Its script's modules are preloaded by the link the build writes over
 its placeholder (`build/preloads.mjs`), since the pages are prerendered. The
 Markdown pipeline draws the blocks: Shiki with the design system's tokens
 (`src/next/docs/build/code.mjs`), and `docsBlocks` in `markdown.js` for the
-code frames, the callouts, the closers, and the tables. A learn post keeps
-`InnerLayout` and Bulma, and draws the same blocks from `blocks.css`.
+code frames, the callouts, the closers, and the tables. A learn post
+goes through `LearnLayout` into the same shell, with no tab row and no sidebar.
+A self-hosted build serves the docs and sends a learn post's reader to
+bencher.dev (`src/next/docs/html.ts`).
 
 Every account page under `src/pages/console/users/[user]/`, Organizations
 (`organizations.astro`) and its New organization form (`organizations/add.astro`)

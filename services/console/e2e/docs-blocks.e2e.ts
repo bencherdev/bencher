@@ -1,6 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
-import { AXE_OPTIONS } from "../src/next/axe/checks";
 import {
 	THEME_KEY,
 	VERSION_KEY,
@@ -17,7 +15,6 @@ const QUICKSTART = "/docs/start/bencher-cloud/";
 const SELF_HOSTED = "/docs/start/bencher-self-hosted/";
 const CLAIM = "/docs/guides/claim/";
 const CONFIG = "/docs/reference/server-config/";
-const LEARN = "/learn/benchmarking/rust/criterion/";
 const SAMPLE = "project-abc4567-wxyz123456789";
 const LOCALES = ["", "/de", "/es", "/fr", "/ja", "/ko", "/pt", "/ru", "/zh"];
 const PHONE = { width: 390, height: 844 };
@@ -389,36 +386,5 @@ test.describe("signed in", () => {
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
 			`--project ${hashbrown.slug}`,
 		);
-	});
-});
-
-test.describe("a learn post", () => {
-	test.use({ storageState: signedOut });
-
-	// Kills a learn post's code blocks or callouts that axe finds a fault in:
-	// a copy control with no name, or a callout's link too faint to read.
-	test("its blocks pass axe in both themes", async ({ page }) => {
-		const found: string[] = [];
-		for (const theme of ["dark", "light"]) {
-			await themed(page, LEARN, theme);
-			await page.waitForLoadState("networkidle");
-			const { violations } = await new AxeBuilder({
-				page: page as unknown as ConstructorParameters<
-					typeof AxeBuilder
-				>[0]["page"],
-			})
-				.include(".dz-code")
-				.include(".dz-callout")
-				// A learn post links a stylesheet on a CDN, which axe would fetch.
-				.options({ ...AXE_OPTIONS, preload: false })
-				.analyze();
-			found.push(
-				...violations.map(
-					(violation) =>
-						`${theme} ${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`,
-				),
-			);
-		}
-		expect(found).toEqual([]);
 	});
 });

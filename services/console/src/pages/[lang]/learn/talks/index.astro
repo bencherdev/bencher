@@ -32,7 +32,6 @@ const { Content } = await render(page);
   published={page.data.published}
   modified={page.data.modified}
   lang={lang}
-  collection={collection}
   canonical={page.data.canonicalize ? `${BENCHER_SITE_URL}/learn/talks/` : undefined}
 >
   <Content />

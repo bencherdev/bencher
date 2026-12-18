@@ -1,0 +1,27 @@
+---
+import { defaultLang } from "../../i18n/ui";
+import { BENCHER_CLOUD } from "./html";
+
+// A learn post on a self-hosted install: it sends its reader to Bencher Cloud,
+// which serves the post.
+interface Props {
+	title: string;
+	lang?: undefined | string;
+}
+
+const { title, lang } = Astro.props;
+const href = `${BENCHER_CLOUD}${Astro.url.pathname}`;
+---
+
+<!doctype html>
+<html lang={lang ?? defaultLang}>
+	<head>
+		<meta charset="utf-8" />
+		<title>{title}</title>
+		<meta http-equiv="refresh" content={`0;url=${href}`} />
+		<link rel="canonical" href={href} />
+	</head>
+	<body>
+		<a href={href}>{title}</a>
+	</body>
+</html>

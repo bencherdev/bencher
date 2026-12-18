@@ -562,65 +562,74 @@
 	},
 	"docsConceptColdLoad": {
 		"cls": 0,
-		"jsBytes": 22407,
+		"jsBytes": 22186,
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
-		"cssBytes": 12345,
-		"htmlBytes": 17768,
+		"cssBytes": 12482,
+		"htmlBytes": 17761,
 		"inlineScriptBytes": 2354
 	},
 	"docsGuideColdLoad": {
 		"cls": 0,
-		"jsBytes": 22407,
+		"jsBytes": 22186,
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
-		"cssBytes": 12345,
-		"htmlBytes": 17704,
+		"cssBytes": 12482,
+		"htmlBytes": 17696,
 		"inlineScriptBytes": 2354
 	},
 	"docsApiColdLoad": {
 		"cls": 0,
-		"jsBytes": 22407,
+		"jsBytes": 22186,
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
-		"cssBytes": 12345,
-		"htmlBytes": 14371,
+		"cssBytes": 12482,
+		"htmlBytes": 14361,
 		"inlineScriptBytes": 2354
 	},
 	"docsHomeColdLoad": {
 		"cls": 0,
-		"jsBytes": 22407,
+		"jsBytes": 22186,
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
-		"cssBytes": 12345,
-		"htmlBytes": 5883,
+		"cssBytes": 12482,
+		"htmlBytes": 5874,
 		"inlineScriptBytes": 2354
 	},
 	"docsCliColdLoad": {
 		"cls": 0,
-		"jsBytes": 22407,
+		"jsBytes": 22186,
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
-		"cssBytes": 12345,
-		"htmlBytes": 13113,
+		"cssBytes": 12482,
+		"htmlBytes": 13102,
 		"inlineScriptBytes": 2354
 	},
 	"docsErrorColdLoad": {
 		"cls": 0,
-		"jsBytes": 22407,
+		"jsBytes": 22186,
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
-		"cssBytes": 12345,
-		"htmlBytes": 5833,
+		"cssBytes": 12482,
+		"htmlBytes": 5821,
 		"inlineScriptBytes": 2354
 	},
 	"docsHarnessColdLoad": {
 		"cls": 0,
-		"jsBytes": 22407,
+		"jsBytes": 22186,
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
-		"cssBytes": 12345,
-		"htmlBytes": 11393,
+		"cssBytes": 12482,
+		"htmlBytes": 11383,
+		"inlineScriptBytes": 2354
+	},
+	"docsLearnColdLoad": {
+		"cls": 0,
+		"jsBytes": 22186,
+		"deferredJsBytes": 97786,
+		"stylesheets": 1,
+		"cssBytes": 12482,
+		"htmlBytes": 17706,
 		"inlineScriptBytes": 2354
 	}
 }

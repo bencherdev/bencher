@@ -728,6 +728,11 @@ impl Seed {
                 "/docs/harnesses/rust/criterion/".to_owned(),
                 Marker::text("main h1", "Criterion"),
             ),
+            // A learn post, with its code blocks, its callouts, and its author.
+            (
+                "/learn/benchmarking/rust/criterion/".to_owned(),
+                Marker::text("main h1", "How to benchmark Rust code with Criterion"),
+            ),
             // The tabs of each operating system, and the harness picker.
             (
                 "/docs/start/bencher-cloud/".to_owned(),
@@ -798,12 +803,12 @@ impl Exploration {
             .collect()
     }
 
-    /// The docs pages the routes name.
+    /// The docs pages and learn posts the routes name.
     pub(super) fn docs(&self) -> impl Iterator<Item = &str> {
         self.routes
             .iter()
             .map(|route| route.path.as_str())
-            .filter(|path| path.starts_with("/docs/"))
+            .filter(|path| path.starts_with("/docs/") || path.starts_with("/learn/"))
     }
 
     /// Where exploration starts: the first route, a page drawn on the design system.

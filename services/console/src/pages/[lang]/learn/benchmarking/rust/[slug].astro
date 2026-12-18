@@ -26,10 +26,10 @@ const { Content } = await render(page);
   titleFmt={(_title) => `🦀 ${page.data.heading}`}
   description={page.data.description}
   heading={page.data.heading}
+  published={page.data.published}
+  modified={page.data.modified}
   author={Author.everett}
   lang={lang}
-  collection={collection}
-  slug={slug}
 >
   <Content />
   <Disclosure collection={collection} slug={slug} lang={lang} />

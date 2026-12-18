@@ -77,9 +77,11 @@ const SCANNED: Layout[] = ["desktop", "phone"];
 /** The pages of the console and its public plots drawn on the design system: not the classic onboarding or help. */
 const DESIGNED =
 	/^\/(console\/(projects|organizations|server|github)(\/|$)|console\/users\/[^/]+\/(settings|keys|tokens|apps|organizations(\/add)?)$|perf\/|auth\/)/;
-/** The docs pages a route names, the only ones the harness lets Bombadil reach. */
+/** The docs pages and learn posts a route names, the only ones the harness lets Bombadil reach. */
 const DOCS = new Set(
-	routes.map(({ path }) => path).filter((path) => path.startsWith("/docs/")),
+	routes
+		.map(({ path }) => path)
+		.filter((path) => /^\/(docs|learn)\//.test(path)),
 );
 /** Whether `path` is a page drawn on the design system that this reader explores, which axe scans. */
 const designed = (path: string) => DESIGNED.test(path) || DOCS.has(path);

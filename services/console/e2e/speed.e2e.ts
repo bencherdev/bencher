@@ -2471,6 +2471,11 @@ for (const [who, state] of [
 				"docsHarnessColdLoad",
 			],
 			[
+				"learn post",
+				"/learn/benchmarking/rust/criterion/",
+				"docsLearnColdLoad",
+			],
+			[
 				"error page",
 				"/docs/reference/errors/project_not_found/",
 				"docsErrorColdLoad",
