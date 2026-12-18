@@ -400,52 +400,6 @@ export const searchNoResults = (lang: Language, query: string) => {
 	}
 };
 
-export const searchLoading = (lang: Language) => {
-	switch (lang) {
-		case Language.en:
-			return "Searching…";
-		case Language.de:
-			return "Suche läuft…";
-		case Language.es:
-			return "Buscando…";
-		case Language.fr:
-			return "Recherche en cours…";
-		case Language.ja:
-			return "検索中…";
-		case Language.ko:
-			return "검색 중…";
-		case Language.pt:
-			return "Pesquisando…";
-		case Language.ru:
-			return "Поиск…";
-		case Language.zh:
-			return "搜索中…";
-	}
-};
-
-export const searchEmpty = (lang: Language) => {
-	switch (lang) {
-		case Language.en:
-			return "Start typing to search the docs.";
-		case Language.de:
-			return "Beginnen Sie mit der Eingabe, um die Dokumentation zu durchsuchen.";
-		case Language.es:
-			return "Empieza a escribir para buscar en la documentación.";
-		case Language.fr:
-			return "Commencez à taper pour rechercher dans la documentation.";
-		case Language.ja:
-			return "入力してドキュメントを検索してください。";
-		case Language.ko:
-			return "문서를 검색하려면 입력을 시작하세요.";
-		case Language.pt:
-			return "Comece a digitar para pesquisar na documentação.";
-		case Language.ru:
-			return "Начните вводить текст для поиска в документации.";
-		case Language.zh:
-			return "开始输入以搜索文档。";
-	}
-};
-
 export const searchError = (lang: Language) => {
 	switch (lang) {
 		case Language.en:
@@ -466,28 +420,5 @@ export const searchError = (lang: Language) => {
 			return "Поиск временно недоступен.";
 		case Language.zh:
 			return "搜索暂时不可用。";
-	}
-};
-
-export const searchDevStub = (lang: Language) => {
-	switch (lang) {
-		case Language.en:
-			return "Search is only available in production builds. Run `IS_BENCHER_CLOUD=true npm run build && npm run pagefind:node && npm run preview`.";
-		case Language.de:
-			return "Die Suche ist nur in Produktions-Builds verfügbar. Führen Sie `IS_BENCHER_CLOUD=true npm run build && npm run pagefind:node && npm run preview` aus.";
-		case Language.es:
-			return "La búsqueda solo está disponible en compilaciones de producción. Ejecuta `IS_BENCHER_CLOUD=true npm run build && npm run pagefind:node && npm run preview`.";
-		case Language.fr:
-			return "La recherche n'est disponible que dans les builds de production. Exécutez `IS_BENCHER_CLOUD=true npm run build && npm run pagefind:node && npm run preview`.";
-		case Language.ja:
-			return "検索は本番ビルドでのみ利用できます。`IS_BENCHER_CLOUD=true npm run build && npm run pagefind:node && npm run preview` を実行してください。";
-		case Language.ko:
-			return "검索은 프로덕션 빌드에서만 사용할 수 있습니다. `IS_BENCHER_CLOUD=true npm run build && npm run pagefind:node && npm run preview`를 실행하세요.";
-		case Language.pt:
-			return "A pesquisa só está disponível em builds de produção. Execute `IS_BENCHER_CLOUD=true npm run build && npm run pagefind:node && npm run preview`.";
-		case Language.ru:
-			return "Поиск доступен только в производственных сборках. Запустите `IS_BENCHER_CLOUD=true npm run build && npm run pagefind:node && npm run preview`.";
-		case Language.zh:
-			return "搜索仅在生产构建中可用。请运行 `IS_BENCHER_CLOUD=true npm run build && npm run pagefind:node && npm run preview`。";
 	}
 };

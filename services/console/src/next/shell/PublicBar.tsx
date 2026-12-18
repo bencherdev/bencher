@@ -2,7 +2,8 @@ import Button from "@bencherdev/ui/Button";
 import ButtonLink from "@bencherdev/ui/ButtonLink";
 import Icon from "@bencherdev/ui/Icon";
 import ThemeToggle from "@bencherdev/ui/ThemeToggle";
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import type SearchDialog from "../docs/search/SearchDialog";
 import type FeedbackDialog from "../feedback/FeedbackDialog";
 import { THEME_KEY } from "../theme";
 import { SITE, type Site } from "./site";
@@ -14,11 +15,14 @@ export interface PublicBarProps {
 	current?: Site | undefined;
 	/** Sign in, which a page that a reader should come back to carries in its link. */
 	signIn?: string | undefined;
+	/** The docs' search, on a docs page and a learn post: its name in the page's locale. */
+	search?: string | undefined;
 }
 
 /**
- * The console's bar for every public page: the site links, GitHub, and the
- * theme toggle, then Sign in and Sign up, or Feedback and the avatar. The
+ * The console's bar for every public page: the site links, the docs' search
+ * on a docs page or a learn post, GitHub, and the theme toggle, then Sign in
+ * and Sign up, or Feedback and the avatar. The
  * page's head marks a stored reader before the first paint, and `pu-in` and
  * `pu-out` show what is theirs. On a phone, the site links, GitHub, and the
  * theme toggle fold into the menu.
@@ -39,6 +43,7 @@ const PublicBar = (props: PublicBarProps) => (
 				<SiteLinks current={props.current} />
 			</nav>
 			<span class="spacer" />
+			<Show when={props.search}>{(label) => <Search label={label()} />}</Show>
 			<a
 				class="ghostico"
 				href={GITHUB}
@@ -164,5 +169,115 @@ const Feedback = () => {
 				}}
 			</Show>
 		</Show>
+	);
+};
+
+type Search = typeof SearchDialog;
+
+/** Whether a key press is typing, which `/` must not interrupt. */
+const typing = (target: EventTarget | null) =>
+	target instanceof HTMLElement &&
+	(target.isContentEditable ||
+		["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+
+/**
+ * The docs' search: a field in the bar, the `/` key, and any search box on the
+ * page (`[data-search-open]`); its dialog's code loads on first intent.
+ */
+const Search = (props: { label: string }) => {
+	let loading: Promise<Search> | undefined;
+	const [view, setView] = createSignal<Search>();
+	const [open, setOpen] = createSignal(false);
+	const load = () => {
+		loading ??= import("../docs/search/SearchDialog").then(
+			({ default: view }) => view,
+			(error: unknown) => {
+				loading = undefined;
+				throw error;
+			},
+		);
+		return loading;
+	};
+	const preload = () => {
+		load().catch(() => {});
+	};
+	const show = () =>
+		load()
+			.then((dialog) => {
+				setView(() => dialog);
+				setOpen(true);
+			})
+			.catch(() => {});
+	onMount(() => {
+		const slash = (event: KeyboardEvent) => {
+			if (
+				event.key === "/" &&
+				!(event.metaKey || event.ctrlKey || event.altKey) &&
+				!event.defaultPrevented &&
+				!open() &&
+				!typing(event.target)
+			) {
+				event.preventDefault();
+				show();
+			}
+		};
+		const box = (event: MouseEvent) => {
+			if ((event.target as Element).closest?.("[data-search-open]")) {
+				event.preventDefault();
+				show();
+			}
+		};
+		const intent = (event: Event) => {
+			if ((event.target as Element).closest?.("[data-search-open]")) {
+				preload();
+			}
+		};
+		document.addEventListener("keydown", slash);
+		document.addEventListener("click", box);
+		document.addEventListener("pointerover", intent);
+		document.addEventListener("focusin", intent);
+		onCleanup(() => {
+			document.removeEventListener("keydown", slash);
+			document.removeEventListener("click", box);
+			document.removeEventListener("pointerover", intent);
+			document.removeEventListener("focusin", intent);
+		});
+	});
+	return (
+		<>
+			<button
+				type="button"
+				class="barsearch"
+				aria-label={props.label}
+				aria-haspopup="dialog"
+				aria-expanded={open()}
+				aria-keyshortcuts="/"
+				onPointerEnter={preload}
+				onFocus={preload}
+				onClick={show}
+			>
+				<svg
+					class="ui-icon"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true"
+				>
+					<circle cx="11" cy="11" r="7" />
+					<path d="M20 20l-3.5-3.5" />
+				</svg>
+				<span class="barsearch-label">{props.label}</span>
+				<kbd class="ui-kbd">/</kbd>
+			</button>
+			<Show when={open() && view()}>
+				{(view) => {
+					const Dialog = view();
+					return <Dialog onClose={() => setOpen(false)} />;
+				}}
+			</Show>
+		</>
 	);
 };

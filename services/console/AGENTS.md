@@ -287,22 +287,30 @@ When updating a content page (`src/content/`) or any chunk it imports (`src/chun
 When adding a new documentation update the chunks in all 9 language directories
 (`en`, `de`, `es`, `fr`, `ja`, `ko`, `pt`, `ru`, `zh`)
 
-### Docs Search (Pagefind)
+### Docs Search
 
-Docs search uses [Pagefind](https://pagefind.app) and is **Bencher Cloud only**.
-Pagefind runs as a post-build step against `dist/` and writes a static index into
-`dist/pagefind/`. It is gated on `IS_BENCHER_CLOUD` so self-hosted builds skip it.
+`/.well-known/search?q=` is a server route (`src/pages/.well-known/search.ts`),
+on the Worker on Bencher Cloud and on Node when self-hosted, as the API relay
+at `/api` is. It searches one locale's docs and learn posts (`lang`, English
+by default), narrowed to a section with `section`, and answers the best
+sections as Markdown, each with its URL and score, or as JSON to a client that
+accepts it (`{ query, lang, hits }`, each hit with its `url` and `path`). Each
+URL is absolute on Bencher Cloud, on the request's own origin, and
+root-relative on a self-hosted server, which reads no header to learn its
+address. A locale whose index is missing or broken answers 503. The bar's
+search field, the `/` key, and the docs home's search box open the same
+search (`src/next/docs/search/SearchDialog.tsx`) over the reader's locale.
 
-- In `npm run dev`, the search button renders but shows a stub message — the
-  dev server does not build the Pagefind index.
-- To exercise real search locally, build and serve:
-
-  ```bash
-  IS_BENCHER_CLOUD=true npm run build && npm run pagefind:node && npm run preview
-  ```
-- Pages are indexed via `data-pagefind-body` on the content column in
-  [`src/layouts/docs/InnerLayout.astro`](./src/layouts/docs/InnerLayout.astro).
-  Any page that does not go through `InnerLayout` is automatically excluded.
+The build writes the index: after the pages render, `src/next/docs/build/search.mjs`
+cuts each docs page's `[data-search-body]` and each learn post's into its
+sections as Markdown, builds each locale's index (`src/next/docs/search/terms.mjs`,
+which also reads a query's terms), and writes it beside the pages as a static
+file (`/_search/<lang>.json`), not into the server bundle, so a server only
+parses it. The server reads a locale's when it first searches it, from the
+Worker's assets on Bencher Cloud and from disk on Node
+(`src/next/docs/search/searchRuntime*.ts`, which the integration picks by
+adapter), and holds it from then on: each is some 2.5 MB of heap. A dev server
+has no index, so its search answers 503; build to search.
 
 ### Changelog
 

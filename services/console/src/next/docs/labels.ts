@@ -221,3 +221,63 @@ export const clear = label({
 	[Language.ru]: "Сбросить",
 	[Language.zh]: "清除",
 });
+
+export const all = label({
+	[Language.en]: "All",
+	[Language.de]: "Alle",
+	[Language.es]: "Todo",
+	[Language.fr]: "Tout",
+	[Language.ja]: "すべて",
+	[Language.ko]: "전체",
+	[Language.pt]: "Tudo",
+	[Language.ru]: "Все",
+	[Language.zh]: "全部",
+});
+
+export const searchLabel = label({
+	[Language.en]: "Search",
+	[Language.de]: "Suchen",
+	[Language.es]: "Buscar",
+	[Language.fr]: "Rechercher",
+	[Language.ja]: "検索",
+	[Language.ko]: "검색",
+	[Language.pt]: "Pesquisar",
+	[Language.ru]: "Поиск",
+	[Language.zh]: "搜索",
+});
+
+export const close = label({
+	[Language.en]: "Close",
+	[Language.de]: "Schließen",
+	[Language.es]: "Cerrar",
+	[Language.fr]: "Fermer",
+	[Language.ja]: "閉じる",
+	[Language.ko]: "닫기",
+	[Language.pt]: "Fechar",
+	[Language.ru]: "Закрыть",
+	[Language.zh]: "关闭",
+});
+
+export const sectionFilter = label({
+	[Language.en]: "Section",
+	[Language.de]: "Bereich",
+	[Language.es]: "Sección",
+	[Language.fr]: "Section",
+	[Language.ja]: "セクション",
+	[Language.ko]: "섹션",
+	[Language.pt]: "Seção",
+	[Language.ru]: "Раздел",
+	[Language.zh]: "分区",
+});
+
+export const results = label({
+	[Language.en]: "Results",
+	[Language.de]: "Ergebnisse",
+	[Language.es]: "Resultados",
+	[Language.fr]: "Résultats",
+	[Language.ja]: "結果",
+	[Language.ko]: "결과",
+	[Language.pt]: "Resultados",
+	[Language.ru]: "Результаты",
+	[Language.zh]: "结果",
+});
