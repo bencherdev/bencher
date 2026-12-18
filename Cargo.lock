@@ -3457,6 +3457,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gen_docs"
+version = "0.6.21"
+dependencies = [
+ "anyhow",
+ "bencher_cli",
+ "bencher_json",
+ "clap",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gen_installer"
 version = "0.6.21"
 dependencies = [
