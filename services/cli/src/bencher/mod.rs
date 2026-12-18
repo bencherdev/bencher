@@ -25,7 +25,15 @@ impl TryFrom<CliBencher> for Bencher {
 
 impl Bencher {
     pub fn new() -> Result<Self, CliError> {
-        CliBencher::parse().try_into()
+        let cli = CliBencher::try_parse().or_else(|err| {
+            if err.use_stderr() {
+                Err(err)
+            } else {
+                // `--help` and `--version` print to standard out and succeed.
+                err.exit()
+            }
+        })?;
+        cli.try_into()
     }
 }
 

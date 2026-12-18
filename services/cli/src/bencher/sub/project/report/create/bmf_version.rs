@@ -23,6 +23,19 @@ pub enum BmfVersionError {
     Parse(serde_json::Error),
 }
 
+impl BmfVersionError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::Read(err) => err.code(),
+            Self::Parse(..) => CliCode::Cli(CliErrorCode::ApiResponseInvalid),
+        }
+    }
+}
+
 impl DeclaredBmfVersion {
     /// The version an explicit `json_v0` or `json_v1` adapter declares, on any project.
     pub fn from_adapter(adapter: Option<Adapter>) -> Option<Self> {

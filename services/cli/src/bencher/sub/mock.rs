@@ -51,6 +51,23 @@ pub enum MockError {
     MockFailure,
 }
 
+impl MockError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::ParametersAtV0 => CliCode::Cli(CliErrorCode::MockParametersAtV0),
+            Self::BadDistribution(..) | Self::SerializeResults(..) => {
+                CliCode::Cli(CliErrorCode::CliInternalError)
+            },
+            Self::ParseBenchmarkName(..) => CliCode::Cli(CliErrorCode::NameInvalid),
+            Self::MockFailure => CliCode::Cli(CliErrorCode::MockFailure),
+        }
+    }
+}
+
 impl TryFrom<CliMock> for Mock {
     type Error = MockError;
 

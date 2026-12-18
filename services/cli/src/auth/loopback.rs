@@ -57,6 +57,25 @@ pub enum LoopbackError {
     NoCode,
 }
 
+impl LoopbackError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::Bind(..)
+            | Self::Accept(..)
+            | Self::Timeout
+            | Self::StateMismatch
+            | Self::Issuer(..)
+            | Self::NoCode => CliCode::Cli(CliErrorCode::BrowserSignInFailed),
+            Self::Denied => CliCode::Cli(CliErrorCode::SignInDenied),
+            Self::Refused(..) => CliCode::Cli(CliErrorCode::SignInRefused),
+        }
+    }
+}
+
 pub struct Loopback {
     listener: TcpListener,
     redirect_uri: String,

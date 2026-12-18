@@ -1,13 +1,13 @@
 //! Every error code and its cause as JSON, for the errors reference.
 
-use bencher_json::ErrorCode;
+use bencher_json::{CliErrorCode, ErrorCode};
 use serde::Serialize;
 
 /// Where the error codes are checked in, from the workspace root.
 pub const ERRORS_JSON_PATH: &str = "lib/bencher_json/errors.json";
 
 /// The errors the server answers before its own code runs, which carry no code.
-pub const UNCODED: &str = "The API server's framework answers some requests itself, with no code: a request it cannot parse (400), a path it does not serve (404), and a method that the path does not allow (405).";
+pub const UNCODED: &str = "The API server's framework answers some requests itself, with no code: a request it cannot parse (400), a path it does not serve (404), and a method that the path does not allow (405). The CLI reports each of them, and any code this catalog does not list, as api_refused.";
 
 #[derive(Debug, Serialize)]
 pub struct JsonErrors {
@@ -19,21 +19,36 @@ pub struct JsonErrors {
 #[derive(Debug, Serialize)]
 pub struct JsonErrorCode {
     pub code: String,
-    pub status: u16,
+    /// Which of the API and the CLI raise the error. The CLI also relays each API code.
+    pub raised_by: Vec<&'static str>,
+    /// The HTTP status of an error the API raises.
+    pub status: Option<u16>,
     pub cause: String,
 }
 
-/// Every error code, with its HTTP status and its cause.
+/// Every error code, with what raises it, its HTTP status, and its cause.
 pub fn errors_reference() -> JsonErrors {
+    let api = ErrorCode::all().into_iter().map(|code| {
+        let shared = CliErrorCode::SHARED.contains(&CliErrorCode::Api(code));
+        JsonErrorCode {
+            code: code.code(),
+            raised_by: if shared {
+                vec!["api", "cli"]
+            } else {
+                vec!["api"]
+            },
+            status: Some(code.status()),
+            cause: code.cause(),
+        }
+    });
+    let cli = CliErrorCode::CAUSES.iter().map(|code| JsonErrorCode {
+        code: code.code(),
+        raised_by: vec!["cli"],
+        status: None,
+        cause: code.cause(),
+    });
     JsonErrors {
-        codes: ErrorCode::all()
-            .into_iter()
-            .map(|code| JsonErrorCode {
-                code: code.code(),
-                status: code.status(),
-                cause: code.cause(),
-            })
-            .collect(),
+        codes: api.chain(cli).collect(),
         uncoded: UNCODED,
     }
 }
@@ -47,7 +62,7 @@ pub fn errors_json() -> anyhow::Result<String> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use bencher_json::{BencherResource, ErrorCode, SignInRefusal};
+    use bencher_json::{BencherResource, CliErrorCode, ErrorCode, SignInRefusal};
     use regex::Regex;
 
     use super::{ERRORS_JSON_PATH, errors_json};
@@ -177,6 +192,15 @@ mod tests {
         }
     }
 
+    /// How the source names a CLI code.
+    fn cli_pattern(code: CliErrorCode) -> String {
+        if let CliErrorCode::Api(code) = code {
+            format!(r"CliErrorCode::Api\(ErrorCode::{code:?}\)|Api\(ErrorCode::{code:?}\)")
+        } else {
+            format!(r"CliErrorCode::{code:?}\b")
+        }
+    }
+
     // Kills a code in the catalog that no error returns, and a resource code that an error
     // returns but the catalog leaves out.
     #[test]
@@ -188,6 +212,13 @@ mod tests {
             .map(ErrorCode::code)
             .collect::<BTreeSet<_>>();
         assert!(unreached.is_empty(), "no error returns: {unreached:?}");
+        let unraised = CliErrorCode::CAUSES
+            .iter()
+            .chain(CliErrorCode::SHARED)
+            .filter(|code| !named(&source, &cli_pattern(**code)))
+            .map(|code| code.code())
+            .collect::<BTreeSet<_>>();
+        assert!(unraised.is_empty(), "the CLI never raises: {unraised:?}");
         // The resource codes run the other way too: each one the source returns is listed.
         for resource in BencherResource::ALL.iter().copied() {
             assert_eq!(
