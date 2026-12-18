@@ -9,7 +9,7 @@ import { isSite } from "./site";
  * marks the reader again, which shows their controls or Sign in and Sign up.
  */
 const boot = (mount: HTMLElement) => {
-	const { current } = mount.dataset;
+	const { current, search } = mount.dataset;
 	// Reading `localStorage` itself throws where storage is blocked.
 	const signedIn = () => {
 		try {
@@ -28,7 +28,12 @@ const boot = (mount: HTMLElement) => {
 	});
 	handOff(mount, () =>
 		render(
-			() => <PublicBar current={isSite(current) ? current : undefined} />,
+			() => (
+				<PublicBar
+					current={isSite(current) ? current : undefined}
+					search={search}
+				/>
+			),
 			mount,
 		),
 	);

@@ -66,6 +66,7 @@ test.describe("signed out", () => {
 			"Docs",
 			"Explore",
 			"Pricing",
+			"Search",
 			"GitHub",
 			"Switch between light and dark",
 			"Sign in",
@@ -140,6 +141,7 @@ test.describe("signed out", () => {
 
 			expect(await held(bar(page))).toEqual([
 				"Bencher, home",
+				"Search",
 				"Menu",
 				"Sign in",
 				"Sign up",
@@ -186,6 +188,7 @@ test.describe("signed in", () => {
 			"Docs",
 			"Explore",
 			"Pricing",
+			"Search",
 			"GitHub",
 			"Switch between light and dark",
 			"Feedback",

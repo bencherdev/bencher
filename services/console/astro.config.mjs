@@ -15,6 +15,7 @@ import {
 	docsCode,
 } from "./src/next/docs/build/code.mjs";
 import nextPreloads from "./src/next/build/preloads.mjs";
+import searchIndex from "./src/next/docs/build/search.mjs";
 import { sentryEnvironment } from "./src/next/build/sentry.mjs";
 
 const CLIENT = "client";
@@ -261,6 +262,7 @@ export default defineConfig({
 		// https://docs.astro.build/en/guides/integrations-guide/mdx
 		mdx(),
 		nextPreloads(),
+		searchIndex(),
 		// https://docs.astro.build/en/guides/integrations-guide/solid-js/
 		solidJs({
 			// https://docs.astro.build/en/guides/integrations-guide/solid-js/#devtools
