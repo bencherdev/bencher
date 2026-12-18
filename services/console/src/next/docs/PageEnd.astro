@@ -1,0 +1,45 @@
+---
+import { BENCHER_GITHUB_URL } from "../../util/ext";
+import type { Language } from "../../i18n/ui";
+import Glyph from "./Glyph.astro";
+import { editOnGitHub, lastModified } from "./labels";
+
+// The end of a page: when it last changed, and where to edit it.
+interface Props {
+	lang: Language;
+	modified?: undefined | string;
+	/** The page's source under the console's content, when it has one to edit. */
+	source?: undefined | string;
+}
+
+const { lang, modified, source } = Astro.props;
+const date = modified
+	? new Intl.DateTimeFormat(lang, {
+			dateStyle: "long",
+			timeZone: "UTC",
+		}).format(new Date(modified))
+	: undefined;
+---
+
+{
+	(date || source) && (
+		<footer class="dz-end">
+			{date && (
+				<span class="dz-date">
+					{lastModified(lang)} <time datetime={modified}>{date}</time>
+				</span>
+			)}
+			{source && (
+				<a
+					class="ui-button"
+					data-variant="ghost"
+					data-size="sm"
+					href={`${BENCHER_GITHUB_URL}/edit/devel/services/console/src/content/${source}`}
+				>
+					<Glyph name="github" />
+					{editOnGitHub(lang)}
+				</a>
+			)}
+		</footer>
+	)
+}
