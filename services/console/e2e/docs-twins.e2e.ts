@@ -125,8 +125,9 @@ const body = (root: Node): Node | undefined => {
 };
 
 // Kills a page with no twin in either form, a twin served as anything but
-// Markdown, a twin without its frontmatter or the block for agents, and a
-// twin that loses a code block, a harness's own block, a line of a block, its
+// Markdown or with no canonical link to its page, which a search engine would
+// then rank beside it, a twin without its frontmatter or the block for agents,
+// and a twin that loses a code block, a harness's own block, a line of a block, its
 // language, or a list item's hold on what it holds.
 test("every docs and learn page has a Markdown twin with its frontmatter, the block for agents, and its code", async ({
 	request,
@@ -173,6 +174,12 @@ test("every docs and learn page has a Markdown twin with its frontmatter, the bl
 		}
 		if (!short.headers()["content-type"]?.startsWith("text/markdown")) {
 			faults.push(`${twin}: ${short.headers()["content-type"]}`);
+		}
+		for (const response of [short, long]) {
+			const { link } = response.headers();
+			if (link !== `<https://bencher.dev${path}>; rel="canonical"`) {
+				faults.push(`${new URL(response.url()).pathname}: Link ${link}`);
+			}
 		}
 		const [, front = ""] = /^---\n([\s\S]*?)\n---\n/.exec(markdown) ?? [];
 		const keys = front.split("\n").map((line) => line.split(":")[0]);

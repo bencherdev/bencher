@@ -11,8 +11,10 @@
 - `bencher up` now prints the command for a first run on the new server, which needs no account and no API key
 - The docs, and the command that the Console shows for a line with no Threshold, now recommend a Percentage Test: a [Boundary](/docs/concepts/thresholds/#choose-a-boundary) of `0.05` on Bare Metal, and `0.20` on a shared runner
 - The API Server Config reference now says that a `plus.disaster_recovery` `checkpoint.truncate_page_n` of `0` uses Litestream's default threshold, and does not turn off the blocking checkpoint
+- Every docs page and learn post has a Markdown twin at its path with `.md` in place of the last `/`, which starts with a block for agents and is served for `Accept: text/markdown` on Bencher Cloud; `/llms.txt`, each section's `llms.txt`, and `/llms-full.txt` index them, and the page actions add Copy as Markdown, View as Markdown, Open in Claude, and Open in ChatGPT
+- The docs publish an index of the Bencher skill, an API catalog, an AI Catalog with the MCP server card, an Atom feed of the changelog, and content signals for agents
 
-## `v0.6.21`
+## `v0.6.21` (2026-12-18)
 - A Bare Metal Job that writes more than one output file now stores one iteration per run of the benchmark, not one per file
 - A Bare Metal Job's iterations can now run on any Runner of its Spec, interleaved with the iterations of other Jobs, so a short Job no longer waits for a long one to finish
 - A Bare Metal Job's timeout and its billed minutes now count only the time its own runs take, not the time between them
@@ -32,7 +34,7 @@
 - `bencher run --image` takes `--artifact`, and the Runner uploads each artifact itself
 - Percentage and Delta IQR thresholds keep their limits on the right sides of a negative mean
 
-## `v0.6.20`
+## `v0.6.20` (2026-12-16)
 - Registry blob pushes are faster: each upload streams into a multipart upload as it arrives, and the finish moves the blob to its digest key with a parallel server-side copy, reading no byte back
 - Add `max_upload_memory` to the registry server config, the memory for upload part buffers that all requests share (default 512 MiB), and the S3 `chunk_size` is now the upload part size (default 16 MiB)
 - Fix a registry push failing with 403 when the image shares a layer with an image in another Project
@@ -48,7 +50,7 @@
 - Add the MCP `list_changepoints`, `view_changepoint`, and `update_changepoint` tools, whose update moves a changepoint between `active` and `dismissed`, teach the Bencher skill changepoint models, and document changepoints with a [Changepoint Detection](/docs/concepts/changepoints/) explanation, a [How to Detect Changepoints](/docs/guides/detect-changepoints/) guide, the Changepoint Test and the `--threshold-significance` and `--threshold-confirmations` options on the [Thresholds](/docs/concepts/thresholds/) page, and the [Project Changepoints](/docs/api/changepoints/) REST API page
 - The daily [alert digest](/docs/concepts/alert-digest/) lists each Project's new changepoints with Bencher Plus, grouped by version, with how many Lines stepped, the 3 largest changes, and the step's age, and links each version to the Changepoints tab filtered to it; its subject counts the new Alerts and changepoints, and a day with only new changepoints sends it too
 
-## `v0.6.19`
+## `v0.6.19` (2026-11-30)
 - **BREAKING CHANGE** Every new Project starts at [BMF version 1](/docs/reference/bencher-metric-format/), whether it is created in the Console, with `POST /v0/organizations/{organization}/projects` or `bencher project create`, by a `bencher run` for a Project that does not exist yet, or by an image push to the registry; an existing Project keeps its version, and version 0 JSON reaches a new Project with `--adapter json_v0`
 - **BREAKING CHANGE** Remove `bencher perf --table`; `bencher perf` prints JSON
 - **BREAKING CHANGE** `GET /v0/projects/{project}/metrics/{metric}` no longer returns a Threshold, Boundary, or Alert; it still resolves a Metric to its line, and a Report shows every check of its Metrics
@@ -76,7 +78,7 @@
 - Fix a `409 Conflict` when a Report creates many Benchmarks whose names share a long prefix; a new slug that is taken, or a name too long for a slug, now ends in a hash of the name
 - The `magic` adapter and the language adapters read large benchmark output faster
 
-## `v0.6.18`
+## `v0.6.18` (2026-11-29)
 - The Console shows the title of each commit from a linked GitHub repository on its own row, linked to the commit, on the Run and Report pages and in a plot point, where a Project not linked yet asks to link GitHub, and Copy right after a hash is now an icon
 - **BREAKING CHANGE** Every reader signs out once: a browser session is now an HttpOnly cookie on the Console's own origin, the Console reaches the API through `/api` on that origin, and the browser keeps no token
 - **BREAKING CHANGE** Remove `POST /v0/auth/signup`, `POST /v0/auth/login`, `POST /v0/auth/confirm`, `POST /v0/auth/accept`, `GET` and `POST /v0/auth/github` and `/v0/auth/google`, and `PUT /v0/users/{user}/email`, and the CLI's `bencher auth signup`, `bencher auth login`, `bencher auth confirm`, and `bencher auth accept`; a session token from the old sign in now answers `401 Unauthorized`
@@ -129,7 +131,7 @@
 - **BREAKING CHANGE** A detached Bare Metal run with `--github-actions` on a linked repository now gets its GitHub Check and pull request comment from Bencher's GitHub App, with [one workflow](/docs/guides/github-actions/#pull-requests-on-bare-metal): approve the app's new Checks and Pull requests write permissions, delete the `repository_dispatch` workflow, set `permissions: contents: read`, and make any required status check name the app as its source. `--ci-callback-token` is removed, `--error-on-alert` conflicts with `--detach`, every callback needs Bencher Plus, and `bencher run` before `v0.6.18` fails such a run. The Bencher Cloud GitHub App no longer has write access to code
 - Bencher Self-Hosted with a Bencher Plus Enterprise license can use [GitHub Enterprise Server](/docs/guides/github-app/#github-enterprise-server) for sign in, linked repositories, commit titles, and detached runs, with `server_url` in `plus.github`, and `bencher run` sends `GITHUB_API_URL` with a detached run on GitHub Actions
 
-## `v0.6.17`
+## `v0.6.17` (2026-11-14)
 - **BREAKING CHANGE** The MCP `query_perf` tool now returns the plot the console draws, at most 64 lines with a `total` of every line the query names, takes an optional `metrics` list of the metric names to draw, and links to the plot in Bencher; MCP Apps hosts, such as Claude and ChatGPT, show it as an interactive plot
 - Add `sort=created` to `GET /v0/projects/{project}/keys`, `GET /v0/users/{user}/keys`, and `GET /v0/users/{user}/tokens`, oldest first unless `direction=desc`
 - The Console now holds long names and extreme values on every screen size
@@ -141,17 +143,17 @@
 - A perf plot's key, in the Console, an embed, or an MCP App, ends with the Bencher wordmark and shows the parameters every line shares as pills in a row that scrolls
 - Zoom a Console plot by dragging across it, or with a pinch on a touch screen, and step back with a double click or a double tap
 
-## `v0.6.16`
+## `v0.6.16` (2026-10-31)
 - Link a GitHub repository to a Project in its Settings, and a detached Bare Metal run on GitHub Actions no longer needs `--ci-callback-token`
 
-## `v0.6.15`
+## `v0.6.15` (2026-10-30)
 - Add Bencher to the [ChatGPT and Codex plugins directory](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e)
 - List exact matches first, then the most recently used, in the Console search menus for Branches, Testbeds, Benchmarks, Measures, Parameters, and Metrics (Thank you [thomaseizinger](https://github.com/thomaseizinger))
 - A project key can now create and update plots with `POST /v0/projects/{project}/plots` and `PATCH /v0/projects/{project}/plots/{plot}`, and Bencher MCP adds the `create_plot` and `update_plot` tools
 - **BREAKING CHANGE** Remove the perf image endpoint (`GET /v0/projects/{project}/perf/img`) and the MCP `perf_image` tool; embed the perf plot from a public project's perf page instead
 - With `--github-actions`, the jobs of a Project on a pull request now share one comment with a numbered Report row per job, and `--ci-id` labels the job's Report
 
-## `v0.6.14`
+## `v0.6.14` (2026-10-28)
 - Add `--start-point-idempotency-key` (or `BENCHER_START_POINT_IDEMPOTENCY_KEY`) to `bencher run`, `bencher report create`, and `bencher branch update`, so parallel jobs that reset a Branch with the same key share one Head; in GitHub Actions, `bencher run` defaults the key to the workflow run attempt
 - Fix concurrent runs on a Branch failing when they create the same Thresholds, such as parallel runs that clone Thresholds from a start point; the first run creates them and the rest use them
 - Add `GET /v0/server/health`, which checks that the API server runs and reaches its database
@@ -193,7 +195,7 @@
 - Add Bencher to the [Claude connectors directory](https://claude.ai/directory/bencher)
 - Every Project, at either BMF version, now opens in the new Console at the Console's own paths: the classic Console's Project, Organization, and account pages are removed and their links redirect, and the public projects list is removed, with `/perf` redirecting to `/explore`
 
-## `v0.6.13`
+## `v0.6.13` (2026-09-28)
 - Fix slow alert lists and perf queries on large projects
 - Alert responses now name the `variant` the alert fired on
 - **BREAKING CHANGE** Mark a Bare Metal job `unknown` instead of `failed` when the server loses contact with its runner
@@ -203,20 +205,20 @@
 - **BREAKING CHANGE** `--detach` with `--github-actions` now requires `--ci-callback-token`, and no longer posts a comment or completes the GitHub Check before the job has run
 - **BREAKING CHANGE** An empty `--github-actions` token is now refused
 
-## `0.6.12`
+## `0.6.12` (2026-08-22)
 - Support Gungraun JSON format (Thank you [gamma0987](https://github.com/gamma0987))
 
-## `v0.6.11`
+## `v0.6.11` (2026-07-25)
 - Fix the percent difference shown in the report table when a metric drops to zero; a value of `0.00` against a positive baseline now shows `-100.00%` instead of `0.00%` in both the Console and the CI comment (Thank you [@OmarTawfik](https://github.com/OmarTawfik))
 - **BREAKING CHANGE** Name the GitHub Check after the Project (ie `Bencher Report (<PROJECT NAME>)`) so runs for different Projects on the same commit no longer overwrite each other; `--ci-id` takes the Project name's place when set, the in-progress Check falls back to `Bencher Report` until the results are posted when `--project` is not set, and the name is truncated to 255 bytes. Update any required status check named `Bencher Report` in branch protection to the new name, and note that renaming a Project changes the Check name too (Thank you [@OmarTawfik](https://github.com/OmarTawfik))
 
-## `v0.6.10`
+## `v0.6.10` (2026-07-18)
 - Add a Y-Axis scale toggle to perf plots with three modes (Auto, Linear, and Log); the Auto default preserves the existing adaptive scaling, Log falls back to Auto when the data includes zero or negative values, and the selection is saved in the plot URL, restored for pinned plots, and can be set with `bencher plot create --y-axis` or changed with `bencher plot update --y-axis`
 - Selecting a pinned plot from the Plots tab in the Perf explorer now applies the plot's saved X-Axis and Y-Axis instead of the defaults
 - Thin the Branch Version Number x-axis tick labels to fit the plot width; previously every version rendered a label, which overlapped into an unreadable smear on plots with many versions
 - Add [Bencher MCP](/docs/agents/mcp-server/), a hosted [Model Context Protocol](https://modelcontextprotocol.io) server at `https://mcp.bencher.dev/mcp` (`/mcp` on Self-Hosted); AI agents and assistants can query benchmark data and submit runs with the same permissions as a project API key (`bencher_run_*`), without needing the `bencher` CLI installed
 
-## `v0.6.9`
+## `v0.6.9` (2026-07-18)
 - Add Vitest adapter (`js_vitest`)
 - Add a `database.cache_size` server config option for the writer connection page cache in KiB (default 64 MiB)
 - Update a pinned plot in place with `PATCH /v0/projects/{project}/plots/{plot}`, the Perf explorer "Update Pin" button, or `bencher plot update`
@@ -227,11 +229,11 @@
 - Runner self-update checksum fetch failures no longer drop the WebSocket channel into a reconnect loop; the server now logs the failure, skips the update offer, and retries at the runner's next `ready` poll
 - **BREAKING CHANGE** The reports list endpoint (`GET /v0/projects/{project}/reports`) now omits the `results` and `alerts` for each report by default, drastically reducing response sizes for projects with large reports; set the new `expand` query param to `true` (`bencher report list --expand`) to restore the previous behavior. A new `counts` field summarizes each report with the number of benchmarks and distinct measures per iteration and the total and active alerts. Note that older CLI versions cannot parse the new default list response, so update the CLI before using `bencher report list`; `bencher run` is unaffected
 
-## `v0.6.8`
+## `v0.6.8` (2026-06-21)
 - **BREAKING CHANGE** Change the default self-hosted API server port from `61016` to the newly [IANA-registered](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml?search=6610) `6610`. Deployments relying on the default now serve the API on `6610`. Update clients, reverse proxies, and `--host`/`BENCHER_HOST` references (Docker Compose, devcontainer, and docs are updated to match). To stay on `61016`, set `server.bind_address` to `0.0.0.0:61016` (or run `bencher up --api-port 61016`).
 - Mark the remaining user API token REST endpoints (list, view, update, and revoke) as deprecated in the OpenAPI spec and API docs; they continue to work for existing tokens
 
-## `v0.6.7`
+## `v0.6.7` (2026-06-15)
 - Fix the OCI registry token endpoint for the Docker 29+ containerd image store, which sends multiple `scope` query parameters and an `OAuth2` POST token exchange (Thank you [@travishathaway](https://github.com/travishathaway))
 - Add user-scoped API keys (`bencher_user_...`) that authenticate as the owning user across every endpoint a JWT can reach, including `docker login`; the one exception is key management: a user API key cannot create more keys and can only see, update, or revoke itself, so a leaked key cannot mint credentials that outlive its own revocation, tamper with the user's other keys, or enumerate them
 - Add `bencher user key {create,list,view,update,revoke}` CLI subcommands and an "API Keys" page in the Console for managing user API keys
@@ -242,21 +244,21 @@
 - Create the GitHub Check on the pull request head commit (`pull_request.head.sha` or `workflow_run.head_sha`) instead of `GITHUB_SHA`, so the check appears on the pull request
 - Append the `--ci-id` ID to the GitHub Check name (ie `Bencher Report (<ID>)`) so multiple `bencher run` invocations on the same commit get distinct, stable check names
 
-## `v0.6.6`
+## `v0.6.6` (2026-05-18)
 - Show context-aware auth hints in API 404 errors: routes that accept project API keys now mention both API tokens and project keys, while token-only routes mention only API tokens
 - **BREAKING CHANGE** Rename `usage` to `metrics` in the organization usage API response and add `runner_minutes` field for bare metal runner minutes usage
 - Add `--max-retry-after` CLI option to cap exponential backoff between retries (default 30s) and increase default `--attempts` from 10 to 35 for ~15 minutes of retry coverage
 
-## `v0.6.5`
+## `v0.6.5` (2026-05-11)
 - Add project scoped API keys
 - Add build time and file size tracking support for bare metal runs
 - Fix `bencher run` hanging on stdin when no command is provided, including for `--image` remote bare metal runs (Thank you [@sophie-h](https://github.com/sophie-h))
 
-## `v0.6.4`
+## `v0.6.4` (2026-05-02)
 - Allow a minimum sample size of `1` for the Percentage (`percentage`) Threshold Test (Thank you [@teofr](https://github.com/teofr))
 - **BREAKING CHANGE** Switch runner key format from hex to alphanumeric encoding, reducing key length from 79 to 45 characters; existing runner keys must be rotated
 
-## `v0.6.3`
+## `v0.6.3` (2026-04-24)
 - Fix sample standard deviation for Z-score, t-test, and Log Normal Thresholds to use Bessel's correction (divide by `n − 1`) (Thank you [@ggirol-rc](https://github.com/ggirol-rc))
 - Fix t-test Threshold to use the prediction interval (scale the standard deviation by `√(1 + 1/n)`) so the boundary tests whether a new Metric is consistent with the historical distribution rather than whether it contains the historical mean (Thank you [@ggirol-rc](https://github.com/ggirol-rc))
 - Existing Thresholds will produce slightly wider (statistically correct) boundaries; no configuration changes required
@@ -266,18 +268,18 @@
 - Self-heal legacy Branches whose `head_id` is still `NULL` from the race condition above so subsequent `bencher run` submissions succeed instead of 500ing (Thank you [@vmelamed](https://github.com/vmelamed))
 - Add API token revocation with `bencher token revoke` and Revoke button in the Console
 
-## `v0.6.2`
+## `v0.6.2` (2026-04-09)
 - Allow unauthenticated `docker push` to unclaimed projects
 - Fix URL fragment placed before query string per RFC 3986 (Thank you [@ricardoboss](https://github.com/ricardoboss))
 - Fix `--start-point-hash` failure on non-existent hash by falling back to the start point branch's latest version (Thank you [@teofr](https://github.com/teofr))
 
-## `v0.6.1`
+## `v0.6.1` (2026-04-04)
 - Buffer OCI upload network frames into configurable S3 chunks (`registry.data_store.chunk_size`, default 5 MB) to reduce S3 operations during Docker push
 - Add `idempotency_key` to `bencher run` to deduplicate retried submissions
 - Rename `--poll-interval` to `--job-poll-interval` for `bencher run` (`--poll-interval` is still supported as a deprecated alias)
 - Add `--detach` flag to `bencher run` to skip waiting for remote job completion
 
-## `v0.6.0`
+## `v0.6.0` (2026-03-28)
 - **BREAKING CHANGE** Update Bencher Metric Format (BMF) to accept UUID, slug, or name for the Benchmark identifier
 - Move to soft deletion for Organizations and Projects with admin-only hard deletion
 - Add an OCI compliant image registry API
@@ -291,62 +293,62 @@
 - Add `[MemoryDiagnoser]` support to [the C# DotNet Adapter](https://bencher.dev/docs/harnesses/c-sharp/benchmarkdotnet/) (Thank you [@ricardoboss](https://github.com/ricardoboss))
 - Add Dart `benchmark_harness` adapter (`dart_benchmark_harness`) (Thank you [@Louisvranderick](https://github.com/Louisvranderick))
 
-## `v0.5.10`
+## `v0.5.10` (2026-01-10)
 - Fix GitHub PR comment exceeding maximum length (Thank you [@alexeyr-ci2](https://github.com/alexeyr-ci2))
 - Improve GitHub API error messages
 - Improve developer onboarding docs (Thank you [@Xenira](https://github.com/Xenira))
 - Update GitHub Actions docs (Thank you [@pgoslatara](https://github.com/pgoslatara))
 
-## `v0.5.9`
+## `v0.5.9` (2025-12-07)
 - Add Single Sign-On (SSO) API (Bencher Plus Enterprise feature)
 
-## `v0.5.8`
+## `v0.5.8` (2025-11-16)
 - Allow the BenchmarkDotNet `namespace` to be optional (Thank you [@ntransw](https://github.com/ntransw))
 - Fix Bencher Console for non-Bencher Plus builds (Thank you [@flokli](https://github.com/flokli))
 
-## `v0.5.7`
+## `v0.5.7` (2025-11-03)
 - Fix workspace level feature unification for non-Bencher Plus builds (Thank you [@flokli](https://github.com/flokli))
 
-## `v0.5.6`
+## `v0.5.6` (2025-10-18)
 - Fix Iai-Callgrind adapter parsing bug (Thank you [@gamma0987](https://github.com/gamma0987))
 - Add alias for Iai-Callgrind to Gungraun rename, (`rust_iai_callgrind` -> `rust_gungraun`)
 
-## `v0.5.5`
+## `v0.5.5` (2025-09-14)
 - Add `Login with Google` as an authentication option
 - Allow the `--file` option to be specified multiple times to track multiple result files
 
-## `v0.5.4`
+## `v0.5.4` (2025-08-17)
 - Fix fork pull request example (Thank you [@ruyadorno](https://github.com/ruyadorno))
 - Improve database backup to run in the background
 - Improve server stats to run in the background
 - Add branch head version to the Console UI
 - **BREAKING CHANGE** Creating an on-the-fly project when the `CI` environment variable is set to `true` will now require the `--ci-on-the-fly` flag (Thank you [@jaqx0r](https://github.com/jaqx0r))
 
-## `v0.5.3`
+## `v0.5.3` (2025-07-14)
 - Improve `iai-callgrind` adapter (Thank you [gamma0987](https://github.com/gamma0987))
 
-## `v0.5.2`
+## `v0.5.2` (2025-06-19)
 - Fix empty slug validation bug
 
-## `v0.5.1`
+## `v0.5.1` (2025-05-01)
 - Fix horizontal wiggle in mobile view of the Console UI
 - Add daily rate limiting to all resource creation
 - Add `plus.rate_limiting` section to the API server configuration
 
-## `v0.5.0`
+## `v0.5.0` (2025-03-30)
 - Allow `bencher run` to create a project if it does not exist for both anonymous and authenticated users
 - Deprecate the `--no-hash` flag for `bencher run`
 - Move to `Linux`, `macOS`, and `Windows` as the default Testbeds for `bencher run`
 - Add log scaling to Perf Images (Thank you [@brianheineman](https://github.com/brianheineman))
 - Add daily rate limiting for Metrics for Organizations without a Bencher Plus plan
 
-## `v0.4.37`
+## `v0.4.37` (2025-02-23)
 - Add dimension search in Threshold creation UI
 - Add Threshold list to Branch, Testbed, and Measure pages in Console UI
 - Add unit abbreviation to Perf Report tables in Console UI and PR comments (Thank you [@BD103](https://github.com/BD103))
 - Add support for GitHub Enterprise Server to `bencher` CLI (Thank you [@btoic](https://github.com/btoic))
 
-## `v0.4.36`
+## `v0.4.36` (2025-02-16)
 - Fix CORS failures when API server returns an error
 - Catch errors when Console WASM fails to load
 - Add `--insecure-host` flag to `bencher` CLI to allow insecure connections to Bencher Self-Hosted API servers
@@ -354,7 +356,7 @@
 - Add `--timeout` option to `bencher` CLI to set the timeout for all API requests
 - Add `smtp.insecure_host` option to Bencher Self-Hosted API server configuration to allow insecure connections to SMTP servers (Thank you [@btoic](https://github.com/btoic))
 
-## `v0.4.35`
+## `v0.4.35` (2025-02-09)
 - Add "Dismiss All" Alerts button to Console UI
 - Fix infinite progress bar when Perf Plot is not initialized
 - Show collapsed key for Pinned Plots
@@ -364,7 +366,7 @@
 - Use exponential scaling for Perf Plot y-axis when there is a > 10x relative difference (Thank you [@brianheineman](https://github.com/brianheineman))
 - Improve new contributor onboarding experience (Thank you [@brianheineman](https://github.com/brianheineman))
 
-## `v0.4.34`
+## `v0.4.34` (2025-02-02)
 - Add `--head` option to `bencher branch view` CLI subcommand
 - Allow selection of up to two Measures in Perf Images
 - Fix the Perf Plot Pinned tab
@@ -372,57 +374,57 @@
 - Omit Threshold warning from PR comment when `--ci-only-thresholds` is used
 - Fix flashing of "No data found" in Perf Plot
 
-## `v0.4.33`
+## `v0.4.33` (2025-01-20)
 - Fix plot image y-axis labels
 - Show correctly scaled units in Perf Plot hover box
 - Factor out common dimensions in Perf Plot key
 - Allow selection of up to two Measures in Perf Plots
 
-## `v0.4.32`
+## `v0.4.32` (2024-12-26)
 - Fix benchmark result units in PR comments (Thank you [@dklassic](https://github.com/dklassic))
 
-## `v0.4.31`
+## `v0.4.31` (2024-12-21)
 - Fix Report measure count bug
 - Auto-scale units in Perf Plots, Perf Images, Reports, and PR comments
 
-## `v0.4.30`
+## `v0.4.30` (2024-12-01)
 - Fix Bencher Self-Hosted Console build bug since `v0.4.24`
 
-## `v0.4.29`
+## `v0.4.29` (2024-11-30)
 - Improve Pinned Plots loading fallback
 - Return 404 Not Found for all resource endpoints when checking for both existence and permissions
 - Update CLI install scripts to be able to set the `BENCHER_VERSION`
 
-## `v0.4.28`
+## `v0.4.28` (2024-11-25)
 - Remove lazy loading of embedded perf plots due to Safari bug
 - Move Pinned Plots out of `iframe` tags
 - Fix custom pinned plot window size bug
 
-## `v0.4.27`
+## `v0.4.27` (2024-11-16)
 - Limit GitHub Action Check to 65,535 characters
 - Fix CLI HTML table output bug for Benchmarks with different Measures
 
-## `v0.4.26`
+## `v0.4.26` (2024-11-12)
 - Fix GitHub Action summary bug (Thank you [@dklassic](https://github.com/dklassic))
 
-## `v0.4.25`
+## `v0.4.25` (2024-11-10)
 - Add GitHub Action summary when using `--github-actions` option
 - Add ability to track build times with the new `--build-time` flag
 
-## `v0.4.24`
+## `v0.4.24` (2024-11-03)
 - Add GitHub Action Check when not running as a pull request (Thank you [@sagudev](https://github.com/sagudev), [@dklassic](https://github.com/dklassic), and [@wusyong](https://github.com/wusyong))
 
-## `v0.4.23`
+## `v0.4.23` (2024-10-19)
 - Fix Console Alert Perf Plot button bug
 - Fix benchmark.js adapter (`js_benchmark`) float parsing bug (Thank you [@arv](https://github.com/arv))
 - Fix Catch2 adapter (`cpp_catch2`) long name parse bug
 - **BREAKING CHANGE** The Catch2 adapter (`cpp_catch2`) now includes the test case name in the benchmark name (ex: `Test Case: Benchmark Name`)
 - Fix Benchmark results table x-overflow bug when there were several Measures
 
-## `v0.4.22`
+## `v0.4.22` (2024-10-14)
 - Remove bloom filter in Perf Query when there is no branch head specified
 
-## `v0.4.21`
+## `v0.4.21` (2024-10-06)
 - **BREAKING CHANGE** Update the Branch JSON to include the concept of a Head which now contains the Start Point
 - Changing a branch's start point will now update the branch head instead of creating a new branch and archiving the old one
 - Deprecate `--branch-start-point`, `--branch-start-point-hash`, and `--branch-reset` in favor of `--start-point`, `--start-point-hash`, and `--start-point-reset` for `bencher run`
@@ -438,7 +440,7 @@
 - Fix broken default version tag for `bencher up` (Thank you [@mwasplund](https://github.com/mwasplund))
 - Add `--api-port` and `--console-port` options to `bencher up` to set the API and Console UI ports
 
-## `v0.4.20`
+## `v0.4.20` (2024-09-14)
 - Add public pages for Reports, Branches, Testbeds, Benchmarks, Measures, and Plots
 - Add links between all dimension pages
 - **BREAKING CHANGE** Change the Report results format to mirror Bencher Metric Format, from measures owning benchmarks to benchmarks owning measures
@@ -449,7 +451,7 @@
 - Remove deprecated server endpoint `/v0/server/endpoint` in favor of `/v0/server/config/console`
 - Track global bus events for `iai-callgrind` adapter (Thank you [@OmarTawfik](https://github.com/OmarTawfik))
 
-## `v0.4.19`
+## `v0.4.19` (2024-08-25)
 - Add the `--format` option to `bencher run`
 - **BREAKING CHANGE** Remove the Report JSON from the default `bencher run` output (now use `--format json`)
 - **BREAKING CHANGE** Remove the `--html` flag from `bencher run` (now use `--format html`)
@@ -457,7 +459,7 @@
 - Allow `--branch-reset` to be used with `--branch-start-point`
 - Update archived branches renaming scheme
 
-## `v0.4.18`
+## `v0.4.18` (2024-07-30)
 - Add the concept of `archived` to Branches, Testbeds, Benchmarks, and Measures
 - Remove Alert stats endpoint
 - Fix `+ Add` API token UI permissions bug
@@ -466,24 +468,24 @@
 - Make Start Points for Branches fallible
 - Parse results for multiple tools for `iai-callgrind` adapter (Thank you [@OmarTawfik](https://github.com/OmarTawfik))
 
-## `v0.4.17`
+## `v0.4.17` (2024-07-05)
 - Revamp UI for looking at resource details
 - Remove cached Organization when logging out
 
-## `v0.4.16`
+## `v0.4.16` (2024-07-05)
 - Track Branches for pinned Plots across changes in their Start Point
 - Update pinned Plots when theme changes
 - Remove 15 second timeout for all CLI commands
 - Show total number of pages for paginated lists in Console UI
 - Add the ability to create and delete Organizations
 
-## `v0.4.15`
+## `v0.4.15` (2024-06-25)
 - Fix 404 error for dedicated Metric pages in Console
 - Create Branch and Testbed, if they do not exist for a Report on the API server
 - Remove Branch and Testbed `soft` creation
 - Add Docker daemon check to CLI commands
 
-## `v0.4.14`
+## `v0.4.14` (2024-06-22)
 - Fix iai-callgrind adapter bug
 - Obfuscate user emails in API error messages
 - Include Metric UUID in Report and Perf results
@@ -492,7 +494,7 @@
 - Enable `busy_timeout` for SQLite connections to prevent `database is locked` errors
 - Add replica settings for disaster recovery
 
-## `v0.4.13`
+## `v0.4.13` (2024-06-15)
 - Add `Required` to required query params in docs (Thank you [eddyashton](https://github.com/eddyashton))
 - Auto-log out in Console UI for expired sessions
 - Fix wordmark color for default theme initialization
@@ -500,31 +502,31 @@
 - Add `--api-env`/`--console-env` and `--api-volume`/`--console-volume` to `bencher up` CLI command (Thank you [ricardaxel](https://github.com/ricardaxel))
 - Add `service` argument to `bencher up` and `bencher down` to only control a single container
 
-## `v0.4.12`
+## `v0.4.12` (2024-06-03)
 - Fix cross-project query bug
 
-## `v0.4.11`
+## `v0.4.11` (2024-06-02)
 - Reduce Console navbar, menu, and panel flickering on page load
 - Fix `Add`, `Edit`, `Delete` button permissions bug (Thank you [eddyashton](https://github.com/eddyashton) for reporting this bug)
 - Add the ability to "pin" Perf Plots to create a dashboard of pinned plots
 - Add a button to clear each dimension separately in the Perf Plot
 
-## `v0.4.10`
+## `v0.4.10` (2024-05-20)
 - Expand `--file-size` option for `bencher run` to be used multiple times to track multiple file sizes
 - Add dark mode to Bencher Console UI
 
-## `v0.4.9`
+## `v0.4.9` (2024-05-15)
 - Automatically find the `git` branch name for `bencher run` if one is not specified
 - Add the `--file-size` option to `bencher run` to track file size (ie binary size)
 - Allow custom Measures in Report results to be created on the fly
 - Fix parsing new libtest bench Metrics as floats instead of integers ([#390](https://github.com/rust-lang/rust/pull/124774))
 
-## `v0.4.8`
+## `v0.4.8` (2024-05-04)
 - Add new user onboarding flow
 - Fix server stats endpoint bug
 - A very special thank you to [hamirmahal](https://github.com/hamirmahal) for their first contribution!
 
-## `v0.4.7`
+## `v0.4.7` (2024-04-23)
 - Redirect to public Perf Page for Bencher Console links if user is not logged in
 - Fix jittering in Perf Plot tabs when loading and changing pages
 - Fix PR comment tags when changing branch start points
@@ -533,12 +535,12 @@
 - Add a warning if no Thresholds are found for HTML comment output
 - Deprecated: `--ci-no-metrics` flag no longer effects HTML comment output
 
-## `v0.4.6`
+## `v0.4.6` (2024-04-17)
 - Add perf plot images as OpenGraph images
 - Add GET `/v0/users` endpoint for server admins
 - Improve perf plot query performance by 120x or more by adding indexes and a materialized view
 
-## `v0.4.5`
+## `v0.4.5` (2024-04-03)
 - Move Bencher Cloud out of BETA
 - Add tab loading progress bar to perf pages
 - Add `--branch-start-point` and `--branch-start-point-hash` options to `bencher run` to track rebasing and other branch changes
@@ -548,7 +550,7 @@
 - **BREAKING CHANGE** `--else-if-branch` will only use the first branch specified as the start point and it must exist, if it is a non-empty string
 - Update branch date time plot to use local time and version plot to be discrete along the x-axis
 
-## `v0.4.4`
+## `v0.4.4` (2024-03-09)
 - Fix resource contention during large Perf queries
 - Remove `public` query param from `/v0/projects` endpoint
 - **BREAKING CHANGE** Move all CLI commands using `--org`, `--project`, and `--user` over to positional arguments, except `bencher run` and `bencher threshold create`
@@ -560,7 +562,7 @@
 - **BREAKING CHANGE** Remove `/v0/server/ping` endpoint
 - Deprecate `/v0/server/endpoint` in favor of `/v0/server/config/console` and **BREAKING CHANGE** remove `bencher server endpoint` CLI command
 
-## `v0.4.3`
+## `v0.4.3` (2024-02-23)
 - **BREAKING CHANGE** Limit branch names to 256 characters and all slug lengths to 64 characters. Any existing values greater than these new limits are set to their respective UUID.
 - Add shortcut URLs for user pages:
   - `/console/users/tokens` -> `/console/users/USER-SLUG/tokens`
@@ -570,7 +572,7 @@
 - Prevent pwn requests when using `bencher run`
 - Add an API version check to all Bencher CLI commands that use the backend
 
-## `v0.4.2`
+## `v0.4.2` (2024-02-09)
 - Fix Perf Plot view reduce bug
 - Add a `View` button to Perf Plot for Reports, Branches, Testbeds, and Benchmarks
 - Add `search` query param to `GET` list endpoints for all named resources
@@ -582,14 +584,14 @@
 - Fix Console server side rendering bug when using local URLs inside of Docker
 - First time contributor [JonasWanke](https://github.com/JonasWanke) added the Iai-Callgrind benchmark harness adapter
 
-## `v0.4.1`
+## `v0.4.1` (2024-01-24)
 - Add a "Show all"/"Hide all" toggle for perf plot results (idea credit to [jerome-benoit](https://github.com/jerome-benoit))
 - Add an `--exec` flag to `bencher run` to run commands as executables (no shell) and by default when there is more than one argument
 - Add new Thresholds: Static, Percentage, Log Normal, Interquartile Range, and Delta Interquartile Range
 - Include Iteration number for Report results
 - Redirect to newly created resources in Console UI
 
-## `v0.4.0`
+## `v0.4.0` (2024-01-16)
 - **BREAKING CHANGES** Remove backwards compatibility for renames:
   - `Metric` (`lower_bound` => `lower_value` and `upper_bound` => `upper_value`)
   - `Measure` (`metric_kind` => `measure` in `Report` and `Threshold`; `metric_kinds` => `measures` in `Perf`)
@@ -597,77 +599,77 @@
 - Add `bencher up`, `bencher down`, and `bencher logs` commands to CLI to easily run Bencher Self-Hosted
 - Branches and Testbeds are now created if they do not exit for `bencher run` if the value passed is a slug or name (UUIDs are still required to already exist)
 
-## `v0.3.26`
+## `v0.3.26` (2024-01-06)
 - Add OAuth2 based login for GitHub
 - Allow users to accept invitations while logged in
 - Run smoke tests on Linux, MacOS, and Windows
 - Release Linux, MacOS, and Windows CLI builds for both x86_64 and ARM64
 - Add convenience script to install `bencher` CLI on Linux, MacOS, and Windows
 
-## `v0.3.25`
+## `v0.3.25` (2023-12-17)
 - Allow custom CI ID to be an unbounded length
 
-## `v0.3.24`
+## `v0.3.24` (2023-12-17)
 - Add URL fragment links to all headings [🔗](#v0324)
 - Fix browser navigation to replace history for automatic query args, like pagination
 - Scroll to top of page when changing paginated pages
 - Allow Branch, Testbed, and Measure _names_ to be used in addition to slugs and UUIDs for Report (`GET` list & `POST`), Threshold (`GET` list & `POST`), and Branch (`POST` start point) endpoints
 - Validate Branch and Testbed exist before running benchmarks with `bencher run`
 
-## `v0.3.23`
+## `v0.3.23` (2023-12-09)
 - Move CLI over to relaxed response parsing and add `--strict` flag to enable strict response parsing
 - Add `--quiet` flag to `bencher run` to enable quite mode and only output the final Report JSON
 
-## `v0.3.22`
+## `v0.3.22` (2023-12-09)
 - The Boundary Limits object is now optional for Perf query results and Reports
 - Update all `POST` API endpoints with creation semantics to return a `201` status code
 - Update all `PUT` and `PATCH` API endpoints with immediate update semantics to return a `200` status code
 - Update all `DELETE` API endpoints to return a `204` status code and an empty body
 
-## `v0.3.21`
+## `v0.3.21` (2023-12-05)
 - Add Hyperfine adapter
 - Rename `Metric Kind` to `Measure`
 
-## `v0.3.20`
+## `v0.3.20` (2023-12-03)
 - Rename `average` to `baseline` for the Boundary Limits
 
-## `v0.3.19`
+## `v0.3.19` (2023-12-03)
 - Include the `average` used for the Boundary Limits
 - Remove `--ci-public-links` for `bencher run` and simply use the project visibility to determine PR links
 - Replace `--ci-with-metrics` with `--ci-no-metrics` for `bencher run` and make showing benchmark metrics and boundary limits on PRs the default
 
-## `v0.3.18`
+## `v0.3.18` (2023-12-02)
 - Add public Alert pages
 - Add a `--ci-public-links` option to `bencher run` to only post public links to PRs
 - Add a `--ci-with-metrics` option to `bencher run` to display benchmark metrics and boundary limits on PRs
 - Update GitHub Actions PR documentation
 
-## `v0.3.17`
+## `v0.3.17` (2023-11-18)
 - Fix word break CSS in console UI
 - Add status bar for perf plot loading
 - Fix perf plot x-axis label
 - Improve embedded perf plot layout
 
-## `v0.3.16`
+## `v0.3.16` (2023-11-12)
 - Improve `bencher_client` ergonomics [for use in `rustls`](https://github.com/aochagavia/rustls-bench-app/pull/6)
 - Fix navbar bug on public pages while logged in
 - Add [Bencher Learn](/learn) section to the site
 - Set max perf query permutations to `255`
 - **BREAKING CHANGE**: Move from single `metric_kind` to array of `metric_kinds` for perf plot query
 
-## `v0.3.15`
+## `v0.3.15` (2023-11-01)
 - Embedded Perf Plots
 - Move default Threshold Boundaries from `0.95` to `0.98`
 - Add [server statistics collection](/docs/reference/server-config/#plusstats) to Bencher Self-Hosted instances
 
-## `v0.3.14`
+## `v0.3.14` (2023-10-25)
 - Move default Threshold Boundaries from `0.9` to `0.95`
 - Redirect to login for an authorized users in Console UI
 - Improve API server error messages
 - Fixed the UI y-axis scale issue... again
 - Add Bencher Plus licenses
 
-## `v0.3.13`
+## `v0.3.13` (2023-10-03)
 - Add ability for `bencher run` to read output from a file without running a command argument
 - Improve Report creation error messages
 - Add filtering Reports by Branch, Testbed, and start/end time
@@ -675,36 +677,36 @@
 - Add endpoint `/v0/server/spec` to view OpenAPI spec JSON
 - Remove old UI source and scripts
 
-## `v0.3.12`
+## `v0.3.12` (2023-09-28)
 - Change Metric `lower_bound` and `upper_bound` to `lower_value` and `upper_value` respectively
 - Add ability to visualize `lower_value` and `upper_value` in Perf Plot
 
-## `v0.3.11`
+## `v0.3.11` (2023-09-20)
 - Add strongly typed IDs for database entities
 - Remove deprecated configuration keys (`endpoint` => `console.url` and `secret_key` => `security.secret_key`)
 
-## `v0.3.10`
+## `v0.3.10` (2023-09-01)
 - Add optional error monitoring with [Sentry](https://sentry.io)
 - Start API error message improvement
 - Fix Threshold dimension selection bug in UI
 - Display benchmark harness results in realtime via `bencher run`
 - A special thank you to [@robertorosmaninho](https://github.com/robertorosmaninho) for bug hunting 👾
 
-## `v0.3.9`
+## `v0.3.9` (2023-08-22)
 - Move UI over to [Astro](https://astro.build) with stronger TypeScript
 - Add check for failing Netlify deployments
 - Move default Threshold Boundaries from `0.95` to `0.9`
 
-## `v0.3.8`
+## `v0.3.8` (2023-08-17)
 - Segment PR comments by the combination of Project, Branch, Testbed, and Adapter
 - Add a custom PR comment ID argument `--ci-id` to `bencher run` for complex scenarios
 - Another special thank you to [@GitGab19](https://github.com/GitGab19) for all the feedback
 
-## `v0.3.7`
+## `v0.3.7` (2023-08-16)
 - Fix slug length validation bug
 - A special thank you to [@GitGab19](https://github.com/GitGab19) for all the feedback
 
-## `v0.3.6`
+## `v0.3.6` (2023-08-05)
 - Fix multi-Metric Kind bug for Perf Plot Report selection
 - Require minimum and maximum sample sizes to be greater than or equal to two
 - Allow system Metric Kinds (ie Latency, Throughput, etc) to be deleted and recreated via a later Report
@@ -715,7 +717,7 @@
 - Add a warning ⚠️ in the Perf Plot UI when a Boundary Limit is not calculated
 - A special thank you to [@untitaker](https://github.com/untitaker) for all the feedback
 
-## `v0.3.5`
+## `v0.3.5` (2023-07-29)
 - Visualize Threshold lower and upper boundaries and Alerts in Perf Plot
 - Add ability to dismiss and reactivate Alerts
 - Add ability to update Thresholds in the UI
@@ -723,7 +725,7 @@
 - Add deletion capabilities to the UI
 - Add help page to public UI
 
-## `v0.3.4`
+## `v0.3.4` (2023-07-23)
 - Revamp Quick Start tutorial
 - Add Docker Self-Hosted tutorial
 - Fix public perf pages bug
@@ -734,7 +736,7 @@
 - Remove redundant Project API endpoints
 - Add ability to update Organizations, Projects, Metric Kinds, Branches, Testbeds, and Benchmarks in UI
 
-## `v0.3.3`
+## `v0.3.3` (2023-07-17)
 - Move API server config key `endpoint` to `console.url`
 - Change API from `/v0/server/config/endpoint` to `/v0/server/endpoint` to get `console.url`
 - Add dedicated `POST` API endpoint for Benchmarks
@@ -745,20 +747,20 @@
 - Add a Go benchmark example
 - Fix Go auxillary data parse error
 
-##  `v0.3.2`
+## `v0.3.2` (2023-07-14)
 - Decrement all proceeding Branch versions after the final Report is deleted for a Branch version
 - Add pagination to all GET list API endpoints, `bencher` CLI, and console UI
 - Move all `bencher` CLI API calls to using client auto-generated from OpenAPI spec
 - Improve `bencher` CLI error messages
 
-## `v0.3.1`
+## `v0.3.1` (2023-07-03)
 - Add `--backdate` argument to `bencher run` for backdating Reports
 - Add `created` and `modified` timestamps as applicable to all entities and their JSON
 - Add ability to delete a Report
 - Add ability to delete a Project
 - A special thank you to [@wuputah](https://github.com/wuputah) and the [Hydra](https://github.com/hydradatabase/hydra) team for all the feedback
 
-## `v0.3.0`
+## `v0.3.0` (2023-06-28)
 - Add demo video to landing page
 - Add `bencher run` documentation
 - Refactor Report, Alert, and Perf JSON to be more powerful
@@ -767,14 +769,14 @@
 - Change `magnitude` to `pow` for `bencher mock`
 - A very special thank you to [@MichaelScofield](https://github.com/MichaelScofield) for being Bencher's second community contributor!
 
-## `v0.2.46`
+## `v0.2.46` (2023-06-10)
 - Update roadmap
 - Add Iai benchmark harness adapter
 - Move from GitPod over to Dev Containers/GitHub Codespaces
 - Fix thresholds with no historical metrics bug
 - A very special thank you to [@osiewicz](https://github.com/osiewicz) for being Bencher's first community contributor!
 
-## `v0.2.45`
+## `v0.2.45` (2023-06-05)
 - Add servers to Swagger API docs
 - Fix perf view refresh bug
 - Add an order of `--magnitude` argument to `bencher mock` command
@@ -784,7 +786,7 @@
 - Autogenerate TypeScript types from Rust type definitions
 - Massive thank you to [@vient](https://github.com/vient) for all the feedback
 
-## `v0.2.44`
+## `v0.2.44` (2023-05-31)
 - Fix UI expired token error
 - Move the CLI linker over to use Zig in order to pin a specific `glibc` version
 - Move linker in CI over to `mold` for increased parallelism
@@ -792,44 +794,44 @@
 - Add project stewardship commitments
 - Massive thank you to [@brainstorm](https://github.com/brainstorm) for all the feedback
 
-## `v0.2.43`
+## `v0.2.43` (2023-03-27)
 - Add a `--table` option to the `bencher perf` command to display query results as a table
 - Add the ability to toggle the perf plot x-axis from report date time to branch version number
 
-## `v0.2.42`
+## `v0.2.42` (2023-03-18)
 - Create and publish Bencher CLI GitHub Action
 - Fix both UI and perf image y-axis sizing once and for all... hopefully
 
-## `v0.2.41`
+## `v0.2.41` (2023-03-13)
 - Move perf plot images from a screenshot to server side rendering
 - Add a share mechanism to perf pages with a perf image preview
 
-## `v0.2.40`
+## `v0.2.40` (2023-03-06)
 - Add an optional `--file` argument to `bencher run` to read file output
 - Move perf query API endpoint from a POST to GET
 - Add an endpoint to GET a screenshot of a public perf plot
 
-## `v0.2.39`
+## `v0.2.39` (2023-02-24)
 - Update readme to add Discord invite
 - Allow certain benchmarks to be ignored by Threshold checks
 - **BREAKING CHANGE**: Make Project names unique within an organization and delete existing duplicates
 - Add paid plans and metered billing for Bencher Cloud
 - Change perf pages to use milliseconds as opposed to date/time stamp
 
-## `v0.2.38`
+## `v0.2.38` (2023-02-17)
 - Fix CLI runtime dependency error over the past five releases
 - **BREAKING CHANGE**: Make Metric Kind, Branch, and Testbed names unique and delete existing duplicates
 - Add a soft branch creation option to eliminate race conditions in CI
 - Add supported languages to landing page
 - Lots of new docs!
 
-## `v0.2.33`
+## `v0.2.33` (2023-02-13)
 - Add new `average` setting for adapters to choose between mean/standard deviation and median/interquartile range when possible
 - Increase CLI default retry to ten attempts three seconds apart (30 second window)
 - Add ability to clone thresholds when creating a new branch from a start point and make this the default behavior for `--else-if-branch` in `bencher run` CLI
 - Moved the plot key to below the plot all the time in preparation for screenshots/embedding
 
-## `v0.2.32`
+## `v0.2.32` (2023-02-06)
 - Add STARTTLS option for SMTP connections
 - Add `throughput` as a new default metric kind with `operations / second (ops/s)` as units
 - Add Java JMH, C# BenchmarkDotNet, JavaScript Benchmark.js, JavaScript console.time/timeEnd, Python airspeed velocity, Python pytest-benchmark, and Ruby Benchmark adapters
@@ -837,7 +839,7 @@
 - Change C++ Catch2 adapter to use standard deviation for `lower_bound` and `upper_bound`
 - Fix table and perf panel formatting for long, single word values
 
-## `v0.2.31`
+## `v0.2.31` (2023-01-30)
 - Prevent leaking secrets by obfuscating them in the server logs (ie `************`)
 - Move run failure detection to the CLI, adapter parsing will no longer attempt error detection
 - New harness specific adapter targets (ie `rust_bench` and `rust_criterion`)
@@ -847,7 +849,7 @@
 - Two new C++ adapters for Google Benchmark and Catch2
 - Add an adapter for `go test -bench`
 
-## `v0.2.30`
+## `v0.2.30` (2023-01-24)
 - Added `--if-else-branch`, `--else-branch`, and `--endif-branch` flags to to `bencher run` CLI
 - Wrote a [branch management](/docs/concepts/branches/) explanation page for using `bencher run`
 - Completely refactored docs UI configuration to make it easier to add new pages, one place instead of three
@@ -855,22 +857,19 @@
 - Fixed bounds bug in `bencher mock`
 - Added a `/v0/server/backup` route and `bencher server backup` CLI command to perform database backups with options to compress, push to a remote data store (currently only AWS S3), and remove the local copy
 
-## `v0.2.29`
-
+## `v0.2.29` (2023-01-16)
 - Fixed and refixed Criterion empty benchmark name bug
 - Type level checking for benchmark names and metric kind resource IDs
 - Added documentation: Quick Start, Prior Art, and GitHub Actions how to
 - Prettier and eslint added to CI/CD
 - Stubbed out UI tests with `vitest` in CI/CD
 
-## `v0.2.28`
-
+## `v0.2.28` (2022-12-18)
 - Centralized all validation logic between frontend and backend via Rust + WASM modules
 - All pages in the UI now have basic functionality
 - Added public project perf pages
 
-## `v0.2.27`
-
+## `v0.2.27` (2022-11-20)
 - Fixed the UI y-axis scale cutoff issue! Note to self: RTFD
 - Fixed the UI documentation + routing bug! It turns out `SwaggerUIBundle` was the solution.
 - Added Metric Kind list, add, and view to UI

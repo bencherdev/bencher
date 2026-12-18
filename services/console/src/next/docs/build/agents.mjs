@@ -7,6 +7,16 @@ import { fileURLToPath } from "node:url";
 import { loadEnv } from "vite";
 import { agentBlock } from "./block.mjs";
 import {
+	AI_CATALOG,
+	aiCatalog,
+	changelogFeed,
+	mcpCard,
+	skillArchive,
+	skillFrontmatter,
+	skillsIndex,
+	withHeaders,
+} from "./discovery.mjs";
+import {
 	groupPages,
 	indexEntry,
 	llmsFull,
@@ -15,6 +25,7 @@ import {
 	sectionIndex,
 } from "./llms.mjs";
 import { LOCALES, SECTIONS } from "./search.mjs";
+import { pageSections } from "./sections.mjs";
 import {
 	isRedirect,
 	pageTwin,
@@ -56,6 +67,23 @@ export const siteOrigin = (site, cloud, cloudflareEnv) => {
 	return url.origin;
 };
 
+/**
+ * Load the twins' canonical link (`canonical.node.ts`) with the Node server,
+ * whose adapter sends a static file with no way to add a header.
+ *
+ * @returns {import("vite").Plugin}
+ */
+const nodeCanonical = () => ({
+	name: "bencher-node-canonical",
+	transform: {
+		filter: { id: /[\\/]@astrojs[\\/]node[\\/]dist[\\/]server\.js$/ },
+		handler: (code) => ({
+			code: `import ${JSON.stringify(fileURLToPath(new URL("../canonical.node.ts", import.meta.url)))};\n${code}`,
+			map: null,
+		}),
+	},
+});
+
 /** @param {string} dir */
 const htmlFiles = async (dir) =>
 	(await readdir(dir, { recursive: true, withFileTypes: true }))
@@ -79,10 +107,12 @@ const agentLayer = () => {
 	let site = "";
 	/** @type {string[]} */
 	let patterns = [];
+	/** @type {URL | undefined} */
+	let root;
 	return {
 		name: "bencher-agent-layer",
 		hooks: {
-			"astro:config:setup": ({ config, command }) => {
+			"astro:config:setup": ({ config, command, updateConfig }) => {
 				const env = loadEnv(
 					command === "build" ? "production" : "development",
 					fileURLToPath(config.root),
@@ -91,7 +121,11 @@ const agentLayer = () => {
 				const cloud =
 					(process.env.IS_BENCHER_CLOUD ?? env.IS_BENCHER_CLOUD) === "true";
 				site = new URL(config.site ?? "").origin;
+				root = config.root;
 				origin = siteOrigin(site, cloud, process.env.CLOUDFLARE_ENV);
+				if (config.adapter?.name === "@astrojs/node") {
+					updateConfig({ vite: { plugins: [nodeCanonical()] } });
+				}
 			},
 			"astro:config:done": ({ config }) => {
 				clientDir = config.build.client;
@@ -173,6 +207,14 @@ const agentLayer = () => {
 					);
 				}
 				logger.info(`${pages.size} twins, ${redirects.size} pages moved`);
+				const discovery = await writeDiscovery({
+					client,
+					root,
+					site,
+					origin,
+					pages,
+					metas,
+				});
 				await writeIndexes({
 					client,
 					site,
@@ -180,6 +222,7 @@ const agentLayer = () => {
 					pages,
 					metas,
 					markdowns,
+					discovery,
 				});
 			},
 		},
@@ -192,6 +235,113 @@ export default agentLayer;
 const write = async (client, file, body) => {
 	await mkdir(dirname(join(client, file)), { recursive: true });
 	await writeFile(join(client, file), body);
+};
+
+/** The Agent Skills index, at its path and at its first version's. */
+const SKILLS_INDEXES = [
+	".well-known/agent-skills/index.json",
+	".well-known/skills/index.json",
+];
+const FEED = "/changelog.atom";
+
+/**
+ * Write the discovery files: the Bencher plugin's skills as archives and
+ * their index, the changelog's Atom feed, and on Bencher Cloud the AI Catalog
+ * with the MCP server card and the headers. Each one's line in `/llms.txt` is
+ * returned, with the API catalog's, which a server route answers.
+ *
+ * @param {{
+ *   client: string,
+ *   root: URL | undefined,
+ *   site: string,
+ *   origin: string,
+ *   pages: ReadonlyMap<string, string>,
+ *   metas: ReadonlyMap<string, import("./twins.mjs").TwinMeta>,
+ * }} build
+ */
+const writeDiscovery = async ({ client, root, site, origin, pages, metas }) => {
+	/** @type {{ label: string, path: string, about: string }[]} */
+	const lines = [];
+	const skillsDir = new URL("../../plugins/bencher/skills/", root);
+	const skills = [];
+	for (const entry of await readdir(skillsDir, { withFileTypes: true })) {
+		if (!entry.isDirectory()) {
+			continue;
+		}
+		const dir = fileURLToPath(new URL(`${entry.name}/`, skillsDir));
+		const files = await Promise.all(
+			(await readdir(dir, { recursive: true, withFileTypes: true }))
+				.filter((file) => file.isFile())
+				.map(async (file) => {
+					const path = join(file.parentPath, file.name);
+					return {
+						name: relative(dir, path).split(sep).join("/"),
+						data: await readFile(path),
+					};
+				}),
+		);
+		const skill = files.find((file) => file.name === "SKILL.md");
+		const { name, description } = skillFrontmatter(String(skill?.data ?? ""));
+		const archive = skillArchive(files);
+		const served = `.well-known/agent-skills/${name}.tar.gz`;
+		await write(client, served, archive);
+		skills.push({ name, description, url: `/${served}`, archive });
+	}
+	const index = `${JSON.stringify(skillsIndex(skills), null, "\t")}\n`;
+	for (const file of SKILLS_INDEXES) {
+		await write(client, file, index);
+	}
+	lines.push(
+		{
+			label: "Skills",
+			path: `/${SKILLS_INDEXES[0]}`,
+			about: "the Bencher plugin's skills",
+		},
+		{
+			label: "API catalog",
+			path: "/.well-known/api-catalog",
+			about: "the REST API and its OpenAPI description (RFC 9727)",
+		},
+	);
+
+	const changelog = [...pages.keys()].find((path) =>
+		/^\/docs\/(?:.*\/)?changelog\/$/.test(path),
+	);
+	if (changelog) {
+		const feedSite = origin || site;
+		await write(
+			client,
+			FEED.slice(1),
+			changelogFeed({
+				sections: pageSections(pages.get(changelog) ?? "", changelog, ""),
+				site: feedSite,
+				feed: `${feedSite}${FEED}`,
+				updated: metas.get(changelog)?.modified ?? "",
+			}),
+		);
+		lines.push({ label: "Changelog feed", path: FEED, about: "Atom" });
+	}
+
+	if (origin) {
+		const { version } = JSON.parse(
+			await readFile(new URL("package.json", root), "utf8"),
+		);
+		const card = mcpCard({ version, site, env: process.env.CLOUDFLARE_ENV });
+		await write(
+			client,
+			AI_CATALOG.slice(1),
+			`${JSON.stringify(aiCatalog({ card, site }), null, "\t")}\n`,
+		);
+		lines.push({
+			label: "AI Catalog",
+			path: AI_CATALOG,
+			about: "the Bencher MCP server's card",
+		});
+		const headers = join(client, "_headers");
+		const existing = await readFile(headers, "utf8").catch(() => "");
+		await writeFile(headers, withHeaders(existing, site));
+	}
+	return lines;
 };
 
 /**
@@ -209,6 +359,7 @@ const write = async (client, file, body) => {
  *   pages: ReadonlyMap<string, string>,
  *   metas: ReadonlyMap<string, import("./twins.mjs").TwinMeta>,
  *   markdowns: ReadonlyMap<string, string>,
+ *   discovery: readonly { label: string, path: string, about: string }[],
  * }} build
  */
 const writeIndexes = async ({
@@ -218,6 +369,7 @@ const writeIndexes = async ({
 	pages,
 	metas,
 	markdowns,
+	discovery,
 }) => {
 	const englishPaths = [...markdowns.keys()].sort();
 	const languages = LOCALES.filter((lang) => lang !== "en");
@@ -339,6 +491,7 @@ const writeIndexes = async ({
 					path: "/.well-known/search?q=<QUERY>",
 					about: "the best sections for a query, as Markdown, with their URLs",
 				},
+				...discovery,
 			],
 		}),
 	);

@@ -1,10 +1,14 @@
-import { createSatteriMarkdownProcessor } from "@astrojs/markdown-satteri";
+import {
+	createSatteriMarkdownProcessor,
+	satteriHeadingIdsPlugin,
+} from "@astrojs/markdown-satteri";
 import { markdownToHtml, mdxToJs } from "satteri";
 import { describe, expect, test } from "vitest";
 import {
 	docsBlocks,
 	headingAutolink,
 	localeOfFile,
+	releaseIds,
 } from "../../../markdown.js";
 import {
 	BENCHER_THEME,
@@ -92,6 +96,19 @@ describe("the callouts", () => {
 		expect(congrats).toContain('<p class="dz-congrats">');
 		expect(congrats).toContain(
 			"<span>Congrats! You have learned all about Thresholds! 🎉</span>",
+		);
+	});
+});
+
+describe("the changelog's headings", () => {
+	// Kills a release whose date breaks the links to it that published posts hold.
+	test("a release's id is its version, and any other heading's is its text", async () => {
+		const { html: page } = await markdownToHtml(
+			"## `v0.6.21` (2026-12-18)\n\n## `0.6.12` (2026-08-22)\n\n## Pending `v0.6.22`\n\n## Since `v0.6.0` (2026)\n",
+			{ hastPlugins: [releaseIds, satteriHeadingIdsPlugin] },
+		);
+		expect([...page.matchAll(/<h2 id="([^"]*)"/g)].map(([, id]) => id)).toEqual(
+			["v0621", "0612", "pending-v0622", "since-v060-2026"],
 		);
 	});
 });

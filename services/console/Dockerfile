@@ -103,6 +103,7 @@ RUN npm ci
 
 COPY services/console/diagrams/output diagrams/output
 COPY services/console/diagrams/*.mmd diagrams/
+COPY plugins/bencher/skills /usr/src/bencher/plugins/bencher/skills
 COPY services/console/public public
 COPY services/console/src src
 COPY services/console/astro.config.mjs astro.config.mjs

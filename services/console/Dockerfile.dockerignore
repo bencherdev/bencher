@@ -12,6 +12,7 @@ packages/ui/node_modules
 !services/cli/cli.json
 !lib/bencher_adapter/harnesses.json
 !lib/bencher_json/errors.json
+!plugins/bencher/skills/
 !services/cli/templates/output
 !services/runner/templates/output
 !services/console/package-lock.json

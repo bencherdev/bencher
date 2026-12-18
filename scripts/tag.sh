@@ -56,7 +56,7 @@ if [ "$(cargo bin-version)" != "$VERSION" ]; then
     fail "cargo bin-version does not print $VERSION"
 fi
 
-sedi "1s/.*/## \`$TAG\`/" "$CHANGELOG"
+sedi "1s/.*/## \`$TAG\` ($(date -u +%F))/" "$CHANGELOG"
 git add "$CHANGELOG"
 
 sedi "s/version: [0-9]*\.[0-9]*\.[0-9]*/version: $VERSION/" ./README.md

@@ -22,7 +22,9 @@
 // Scripts written without spaces between words, searched by their pairs of characters.
 export const UNSPACED =
 	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-export const WORD = /[\p{L}\p{N}_]+/gu;
+/** A word, or a date whole. */
+export const WORD = /\d{4}-\d{2}-\d{2}|[\p{L}\p{N}_]+/gu;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // Names a stem would turn into another word, as German turns Bencher into bench.
 const NAMES = new Set([
@@ -88,6 +90,11 @@ export const tokenize = (text, lang = "en") => {
 	const stem = STEMS[lang];
 	return [...text.normalize("NFKC").toLowerCase().matchAll(WORD)].flatMap(
 		([word]) => {
+			// A date is one term, with a mark that no word starts with, so a
+			// version's numbers match no release's date, whole or begun.
+			if (DATE.test(word)) {
+				return [`=${word}`];
+			}
 			if (!UNSPACED.test(word)) {
 				return [stem && !NAMES.has(word) ? stem(word) : word];
 			}
@@ -116,6 +123,15 @@ export const plain = (markdown) =>
 		.replace(/[*`|]/g, "")
 		.replace(/\s+/g, " ")
 		.trim();
+
+/**
+ * The generated pages, each kind with the words that name it, which a page's
+ * own text leaves out: `bencher run` lists its flags and never says "flags".
+ */
+export const KINDS = [
+	{ path: /\/docs\/reference\/cli\//, words: "flags options" },
+	{ path: /\/docs\/api\//, words: "API" },
+];
 
 const B = 0.75;
 /** The generated reference pages and harness sections, which are many and short. */
@@ -148,7 +164,11 @@ export const buildIndex = (sections, lang = "en") => {
 		for (const term of tokens) {
 			terms.set(term, (terms.get(term) ?? 0) + 1);
 		}
-		return { terms, length: tokens.length };
+		// A date adds no length, so a release that has one ranks as one without.
+		return {
+			terms,
+			length: tokens.filter((term) => !term.startsWith("=")).length,
+		};
 	};
 	// A page's first section is its opening, whether or not it has a heading.
 	/** @param {Section | undefined} section */
@@ -157,7 +177,12 @@ export const buildIndex = (sections, lang = "en") => {
 		const opening = pageOf(sections[index - 1]) !== pageOf(section);
 		return {
 			title: counted(opening ? section.t : ""),
-			heading: counted(section.h ?? ""),
+			// A page's opening has no heading, so its kind takes the place.
+			heading: counted(
+				section.h ??
+					KINDS.find(({ path }) => opening && path.test(section.u))?.words ??
+					"",
+			),
 			page: counted(opening ? "" : section.t),
 			text: counted(plain(section.m)),
 		};
@@ -168,7 +193,11 @@ export const buildIndex = (sections, lang = "en") => {
 	const average = Object.fromEntries(
 		FIELDS.map((field) => {
 			const lengths = fields
-				.filter((_each, index) => !GENERATED.test(sections[index]?.u ?? ""))
+				.filter(
+					(_each, index) =>
+						!GENERATED.test(sections[index]?.u ?? "") &&
+						(field !== "heading" || sections[index]?.h !== undefined),
+				)
 				.map((each) => each[field].length)
 				.filter((length) => length > 0);
 			return [

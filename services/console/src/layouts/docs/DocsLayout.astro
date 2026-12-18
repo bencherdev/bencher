@@ -54,6 +54,7 @@ const source =
   section={collection && sectionOf(collection)}
   layout={collection ? "page" : "home"}
   source={source}
+  feed={collection === Collection.docs_reference && slug === "changelog" ? "/changelog.atom" : undefined}
 >
   <slot />
 </DocsShell>

@@ -8,7 +8,7 @@ import sentry from "@sentry/astro";
 import { defineConfig, envField } from "astro/config";
 import wasmPack from "vite-plugin-wasm-pack";
 
-import { docsBlocks, headingAutolink } from "./markdown.js";
+import { docsBlocks, headingAutolink, releaseIds } from "./markdown.js";
 import {
 	BENCHER_THEME,
 	SAMPLE_PROJECT,
@@ -280,6 +280,7 @@ export default defineConfig({
 			// deduplication counter across every page on the site.
 			// Heading ids must be assigned before the autolink can point at them.
 			hastPlugins: [
+				releaseIds,
 				satteriHeadingIdsPlugin,
 				headingAutolink,
 				() => docsBlocks({ sample: SAMPLE_PROJECT }),

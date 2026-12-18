@@ -116,6 +116,7 @@ jobs:
               - 'lib/**'
               - 'plus/**'
               - 'services/api/**'
+              - 'plugins/bencher/skills/**'
               - 'tasks/test_console/**'
 
   lint:

@@ -143,6 +143,30 @@ test("a German bench finds the harnesses named bench", async ({ request }) => {
 	expect(named[0]).not.toContain("harnesses");
 });
 
+// Kills a ranking that sends an agent with a job to the wrong page: the first
+// hit is the one it reads.
+test("an agent's query for a job finds the job's page first", async ({
+	request,
+}) => {
+	const found: Record<string, string | undefined> = {};
+	const jobs = {
+		"criterion github actions threshold": "/docs/harnesses/rust/criterion/",
+		"pytest-benchmark metric": "/docs/harnesses/python/pytest-benchmark/",
+		"bare metal pull request detach": "/docs/guides/github-actions/",
+		"self-hosted ports": "/docs/concepts/bencher-self-hosted/",
+		"bencher run flags": "/docs/reference/cli/run/",
+		"threshold api metric": "/docs/api/thresholds/",
+		"claim project": "/docs/guides/claim/",
+		"threshold percentage bare metal": "/docs/guides/github-actions/",
+		"gitlab merge request closed": "/docs/guides/gitlab-ci-cd/",
+		"litestream checkpoint": "/docs/reference/server-config/",
+	};
+	for (const query of Object.keys(jobs)) {
+		found[query] = (await ranked(request, query))[0]?.split("#")[0];
+	}
+	expect(found).toEqual(jobs);
+});
+
 // Kills type-ahead that stops at a partial word the index also holds whole.
 test("a partly typed last word still finds the page", async ({ request }) => {
 	expect((await ranked(request, "github act"))[0]).toBe(

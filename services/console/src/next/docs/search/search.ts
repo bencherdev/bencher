@@ -1,5 +1,6 @@
 import {
 	type BuiltIndex,
+	KINDS,
 	plain,
 	type Section,
 	tokenize,
@@ -44,13 +45,36 @@ const SECTION_WEIGHTS: Readonly<Record<string, number>> = {
  */
 const PAGE_WEIGHTS: readonly (readonly [RegExp, number])[] = [
 	[/\/docs\/reference\/(?:cli|errors)\//, 0.5],
-	// A section that every harness's page repeats, such as its GitHub Actions workflows.
-	[/\/docs\/harnesses\/[^/]+\/[^/]+\/#/, 0.9],
+	// Its name is also Rust's Criterion's, which more readers mean.
+	[/\/docs\/harnesses\/haskell\/criterion\//, 0.9],
 ];
 
-const weightOf = (section: { s: string; u: string }) =>
-	(SECTION_WEIGHTS[section.s] ?? 1) *
-	(PAGE_WEIGHTS.find(([path]) => path.test(section.u))?.[1] ?? 1);
+/** The weight of a section that every harness's page repeats, such as its GitHub Actions workflows. */
+const REPEATED: readonly [RegExp, number] = [
+	/\/docs\/harnesses\/[^/]+\/[^/]+\/#/,
+	0.9,
+];
+
+/**
+ * A section's weight, in full where the query's words name its kind of page,
+ * and with no loss for a harness's section where they name the harness.
+ */
+const weightOf = (
+	section: { s: string; t: string; u: string },
+	words: ReadonlySet<string>,
+) =>
+	KINDS.some(
+		(kind) =>
+			kind.path.test(section.u) &&
+			tokenize(kind.words).some((word) => words.has(word)),
+	)
+		? 1
+		: (SECTION_WEIGHTS[section.s] ?? 1) *
+			(PAGE_WEIGHTS.find(([path]) => path.test(section.u))?.[1] ?? 1) *
+			(REPEATED[0].test(section.u) &&
+			!tokenize(section.t).every((word) => words.has(word))
+				? REPEATED[1]
+				: 1);
 
 /**
  * The sections of one locale, searched with BM25F over their titles,
@@ -222,6 +246,7 @@ export class SearchIndex {
 				return [];
 			}
 		}
+		const words = new Set(tokenize(query.slice(0, MAX_QUERY)));
 		const ranked = [...(scores ?? [])]
 			.flatMap(([index, score]) => {
 				const section = this.#sections[index];
@@ -231,7 +256,7 @@ export class SearchIndex {
 				return [
 					{
 						section,
-						score: score * weightOf(section),
+						score: score * weightOf(section, words),
 					},
 				];
 			})

@@ -1,4 +1,24 @@
 User-agent: *
+Content-Signal: /docs/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /learn/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /de/docs/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /de/learn/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /es/docs/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /es/learn/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /fr/docs/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /fr/learn/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /ja/docs/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /ja/learn/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /ko/docs/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /ko/learn/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /pt/docs/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /pt/learn/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /ru/docs/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /ru/learn/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /zh/docs/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /zh/learn/ ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /llms.txt ai-train=yes, search=yes, ai-input=yes
+Content-Signal: /llms-full.txt ai-train=yes, search=yes, ai-input=yes
 Disallow: /console$
 Disallow: /console/
 Disallow: /chat$

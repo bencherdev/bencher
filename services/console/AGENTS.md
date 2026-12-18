@@ -403,6 +403,21 @@ each of them. A page whose sidebar group holds its own headings, as the errors'
 does, stands in its index for the pages under it. The sections are search's (`build/search.mjs`), each named by its
 built sidebar.
 
+The build also writes the discovery files (`build/discovery.mjs`): each of the
+Bencher plugin's skills as an archive (`/.well-known/agent-skills/<name>.tar.gz`)
+and their index (`/.well-known/agent-skills/index.json`, and
+`/.well-known/skills/index.json`), the changelog's Atom feed
+(`/changelog.atom`), and on Bencher Cloud the AI Catalog
+(`/.well-known/ai-catalog.json`) with the MCP server card inline (SEP-2127) and
+the headers (`_headers`). `/.well-known/api-catalog` (RFC 9727) is a server
+route. `robots.txt` has a content signal for each docs, learn, and `llms.txt`
+path, and none for the rest of the site, and `_headers` sends the same signals.
+
+Each twin is served, at both of its paths, with a `Link` header that names its
+page as canonical, so a search engine ranks the page and not its twin:
+`_headers` sends it on Bencher Cloud, and `src/next/docs/canonical.node.ts`,
+loaded with the Node adapter's server, on Node.
+
 ### Changelog
 
 The changelog lives at [`services/console/src/chunks/docs-reference/changelog/en/changelog.mdx`](./src/chunks/docs-reference/changelog/en/changelog.mdx).
@@ -413,3 +428,7 @@ When adding a changelog entry:
 1. If no `## Pending` section exists at the top, add one (e.g. `## Pending \`vX.Y.Z\``) above the latest released version.
 2. Append your entry to the **bottom** of the `Pending` section so entries stay in chronological order.
 3. Do not remove or reorder existing entries.
+
+`scripts/tag.sh` turns the `Pending` heading into the release's, with its date:
+``## `vX.Y.Z` (YYYY-MM-DD)``. The Atom feed reads the date, and the heading's
+link stays its version alone (`releaseIds` in `markdown.js`).
