@@ -9,6 +9,7 @@
 @import "../shell/site-bar.css";
 @import "../styles/field.css";
 @import "../feedback/feedback.css";
+@import "./blocks.css";
 
 /* The skip link, out of sight until the keyboard reaches it. */
 .dz-skip {
@@ -243,12 +244,6 @@
 	font-size: var(--font-size-base);
 	font-weight: var(--font-weight-bold);
 }
-.dz-prose :is(h1, h2, h3, h4) code {
-	padding: 0;
-	background: none;
-	font-size: 0.9em;
-	font-weight: inherit;
-}
 .dz-prose :is(ul, ol) {
 	padding-inline-start: 22px;
 }
@@ -264,6 +259,12 @@
 	background: var(--color-background-tag);
 	color: var(--color-text-primary);
 	font-size: 0.875em;
+}
+.dz-prose :is(h1, h2, h3, h4) code {
+	padding: 0;
+	background: none;
+	font-size: 0.9em;
+	font-weight: inherit;
 }
 .dz-prose a:not([class]) {
 	text-decoration: underline;

@@ -8,11 +8,18 @@ const LABEL = "__DocsLabel";
 const LABEL_SOURCE = fileURLToPath(
 	new URL("./src/next/docs/DocsLabel.astro", import.meta.url),
 );
-// A Markdown file cannot import it, so its labels are English.
-const ANCHOR_LABEL = "Link to this section";
 
-/** A label in the page's locale in MDX, or in English in plain Markdown. */
-export const docsLabel = (ctx, name, english) =>
+// A Markdown file cannot import it, so its labels are English.
+const ENGLISH = {
+	anchor: () => ({ type: "text", value: "Link to this section" }),
+	copy: () =>
+		element("span", { className: ["dz-copy-label"], dataCopied: "Copied" }, [
+			{ type: "text", value: "Copy" },
+		]),
+};
+
+/** A label in the page's locale in MDX, or in English in plain Markdown, as `DocsLabel.astro` draws it. */
+export const docsLabel = (ctx, name) =>
 	ctx.sourceFormat === "mdx"
 		? {
 				type: "mdxJsxTextElement",
@@ -20,7 +27,22 @@ export const docsLabel = (ctx, name, english) =>
 				attributes: [{ type: "mdxJsxAttribute", name: "name", value: name }],
 				children: [],
 			}
-		: { type: "text", value: english };
+		: ENGLISH[name]();
+
+/** Import the label component into an MDX file, once for every plugin that draws a label. */
+const importLabel = (root, ctx) => {
+	if (
+		ctx.sourceFormat === "mdx" &&
+		!root.children.some(
+			(child) => child.type === "mdxjsEsm" && child.value.includes(LABEL),
+		)
+	) {
+		ctx.prependChild(root, {
+			type: "mdxjsEsm",
+			value: `import ${LABEL} from ${JSON.stringify(LABEL_SOURCE)};`,
+		});
+	}
+};
 
 const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
 
@@ -58,15 +80,7 @@ const LINK_GLYPH = () => ({
 export const headingAutolink = () =>
 	defineHastPlugin({
 		name: "heading-autolink",
-		// Each MDX file imports the label component its anchors and code blocks draw.
-		before(root, ctx) {
-			if (ctx.sourceFormat === "mdx") {
-				ctx.prependChild(root, {
-					type: "mdxjsEsm",
-					value: `import ${LABEL} from ${JSON.stringify(LABEL_SOURCE)};`,
-				});
-			}
-		},
+		before: importLabel,
 		element: {
 			filter: HEADINGS,
 			visit(node, ctx) {
@@ -87,10 +101,281 @@ export const headingAutolink = () =>
 							type: "element",
 							tagName: "span",
 							properties: { className: ["sr-only"] },
-							children: [docsLabel(ctx, "anchor", ANCHOR_LABEL)],
+							children: [docsLabel(ctx, "anchor")],
 						},
 					],
 				});
 			},
 		},
+	});
+
+const LOCALES = ["de", "en", "es", "fr", "ja", "ko", "pt", "ru", "zh"];
+
+/** A page's locale, from the directory its source is in; a chunk shared by every locale reads as English. */
+export const localeOfFile = (fileURL) =>
+	LOCALES.find((lang) => fileURL?.pathname?.includes(`/${lang}/`)) ?? "en";
+
+/** The Keep Going closer's label where its link has none of its own. */
+const KEEP_GOING = {
+	de: "Weiter",
+	en: "Keep Going",
+	es: "Continúa",
+	fr: "Continuez",
+	ja: "続ける",
+	ko: "계속하기",
+	pt: "Continue",
+	ru: "Продолжайте",
+	zh: "继续",
+};
+
+const RABBIT = "🐰";
+const CONGRATS_END = "🎉";
+const NEXT = "➡";
+// A callout that warns opens with a word in capitals and a colon, such as
+// `IMPORTANT:` or `DEPRECATED:`, or their translations.
+const WARNING =
+	/^\s*(?:[\p{Lu}][\p{Lu} -]{2,}|重要|非推奨|已弃用|弃用|중요|사용 중단)\s*[:：]/u;
+
+const element = (tagName, properties, children = []) => ({
+	type: "element",
+	tagName,
+	properties,
+	children,
+});
+
+/** The Bencher logo, which a callout and Congrats carry in place of the 🐰. */
+const logo = () =>
+	element("img", {
+		className: ["dz-bun"],
+		src: "/favicon.svg",
+		alt: "",
+		width: "22",
+		height: "22",
+	});
+
+/** The children with the leading 🐰 and the space after it dropped from the first text. */
+const withoutRabbit = (children) => {
+	let dropped = false;
+	const drop = (node) => {
+		if (dropped) {
+			return node;
+		}
+		if (node.type === "text") {
+			const at = node.value.indexOf(RABBIT);
+			if (at === -1) {
+				return node;
+			}
+			dropped = true;
+			return {
+				...node,
+				value: node.value.slice(at + RABBIT.length).replace(/^\s+/, ""),
+			};
+		}
+		return "children" in node
+			? { ...node, children: node.children.map(drop) }
+			: node;
+	};
+	return children.map(drop);
+};
+
+const textOf = (node) =>
+	node.type === "text"
+		? node.value
+		: "children" in node
+			? node.children.map(textOf).join("")
+			: "";
+
+/** Each text in `children` split where the sample project's slug is, the slug marked to be filled in. */
+const markSamples = (children, sample) =>
+	children.flatMap((child) => {
+		if (child.type !== "text" || !child.value.includes(sample)) {
+			return [child];
+		}
+		return child.value
+			.split(sample)
+			.flatMap((part, index) => [
+				...(index === 0
+					? []
+					: [
+							element("span", { dataSample: "project" }, [
+								{ type: "text", value: sample },
+							]),
+						]),
+				...(part ? [{ type: "text", value: part }] : []),
+			]);
+	});
+
+/** A quote that opens with 🐰, as Markdown or as JSX: a callout with the logo, or Congrats. */
+const callout = (node, ctx) => {
+	const text = textOf(node).trim();
+	if (!text.startsWith(RABBIT)) {
+		return;
+	}
+	const paragraphs = node.children.filter((child) => child.type === "element");
+	if (text.endsWith(CONGRATS_END) && paragraphs.length === 1) {
+		ctx.replaceNode(
+			node,
+			element("p", { className: ["dz-congrats"] }, [
+				logo(),
+				element("span", {}, withoutRabbit(paragraphs[0].children)),
+			]),
+		);
+		return;
+	}
+	const body = withoutRabbit(node.children);
+	const warning = WARNING.test(text.slice(RABBIT.length));
+	ctx.replaceNode(
+		node,
+		element(
+			"aside",
+			{
+				className: ["dz-callout"],
+				dataForm: warning ? "warning" : "tip",
+			},
+			[logo(), element("div", {}, body)],
+		),
+	);
+};
+
+/**
+ * The docs' blocks from their Markdown: a code block in its frame with a copy
+ * control, the 🐰 callouts as tips and warnings with the logo, Congrats, the
+ * Keep Going card, and each table as a field table that scrolls on a phone.
+ * The sample project's slug in inline code is marked to be filled in, as it
+ * is in each code block.
+ *
+ * @param {{ sample: string }} options
+ */
+export const docsBlocks = ({ sample }) =>
+	defineHastPlugin({
+		name: "docs-blocks",
+		before: importLabel,
+		element: [
+			{
+				filter: ["pre"],
+				visit(node, ctx) {
+					const lang =
+						node.properties?.dataLang ?? node.properties?.["data-lang"];
+					if (lang === undefined) {
+						return;
+					}
+					const title =
+						node.properties?.dataTitle ?? node.properties?.["data-title"];
+					ctx.replaceNode(
+						node,
+						element("div", { className: ["dz-code"] }, [
+							element("div", { className: ["dz-code-head"] }, [
+								...(title
+									? [
+											element("span", { className: ["dz-code-title"] }, [
+												{ type: "text", value: title },
+											]),
+										]
+									: []),
+								element(
+									"button",
+									{ type: "button", className: ["dz-copy"], dataCopy: "" },
+									[docsLabel(ctx, "copy")],
+								),
+							]),
+							node,
+						]),
+					);
+				},
+			},
+			{
+				filter: ["code"],
+				visit(node, ctx) {
+					if (ctx.parent(node)?.tagName === "pre") {
+						return;
+					}
+					if (textOf(node).includes(sample)) {
+						ctx.setField(node, "children", markSamples(node.children, sample));
+					}
+				},
+			},
+			{
+				filter: ["blockquote"],
+				visit: (node, ctx) => callout(node, ctx),
+			},
+			{
+				filter: ["table"],
+				visit(node, ctx) {
+					ctx.replaceNode(
+						node,
+						// Focusable, so a keyboard can scroll a table wider than its column.
+						element(
+							"div",
+							{ className: ["ui-table-scroll", "dz-table"], tabIndex: "0" },
+							[
+								{
+									...node,
+									properties: { ...node.properties, className: ["ui-table"] },
+								},
+							],
+						),
+					);
+				},
+			},
+		],
+		mdxJsxFlowElement: [
+			{
+				filter: ["blockquote"],
+				visit: (node, ctx) => callout(node, ctx),
+			},
+			{
+				filter: ["h2"],
+				visit(node, ctx) {
+					const [link, ...rest] = node.children.filter(
+						(child) => child.type !== "text" || child.value.trim(),
+					);
+					const href = link?.attributes?.find(
+						(attribute) => attribute.name === "href",
+					)?.value;
+					const text = ctx.textContent(node).trim();
+					if (
+						rest.length > 0 ||
+						link?.name !== "a" ||
+						typeof href !== "string" ||
+						!text.includes(NEXT)
+					) {
+						return;
+					}
+					const before = text.split(NEXT)[0].replace(/\s+/g, " ").trim();
+					const colon = before.search(/[:：]/);
+					const label =
+						colon === -1
+							? KEEP_GOING[localeOfFile(ctx.fileURL)]
+							: before.slice(0, colon).trim();
+					const title = colon === -1 ? before : before.slice(colon + 1).trim();
+					ctx.replaceNode(
+						node,
+						element("nav", { className: ["dz-kg"], ariaLabel: label }, [
+							element("a", { className: ["dz-kg-next"], href }, [
+								element("span", { className: ["dz-kg-label"] }, [
+									{ type: "text", value: label },
+								]),
+								element("span", { className: ["dz-kg-title"] }, [
+									{ type: "text", value: title },
+								]),
+								element(
+									"svg",
+									{
+										className: ["ui-icon"],
+										viewBox: "0 0 24 24",
+										fill: "none",
+										stroke: "currentColor",
+										strokeWidth: "2",
+										strokeLinecap: "round",
+										strokeLinejoin: "round",
+										ariaHidden: "true",
+									},
+									[element("path", { d: "M9 6l6 6-6 6" })],
+								),
+							]),
+						]),
+					);
+				},
+			},
+		],
 	});

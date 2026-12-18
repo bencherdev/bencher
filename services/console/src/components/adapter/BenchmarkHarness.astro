@@ -1,8 +1,29 @@
 ---
-import BenchmarkHarnessInner from "./BenchmarkHarnessInner.tsx";
-import BenchmarkHarnessFallback from "./BenchmarkHarnessFallback.tsx";
+import { adapterName } from "./name";
+import { HARNESSES } from "./harnesses";
+
+// The reader's harness, which the quickstart's `bencher run` command follows.
+// The browser remembers it (`src/next/docs/paint.ts`).
 ---
 
-<BenchmarkHarnessInner client:only="solid-js">
-	<BenchmarkHarnessFallback slot="fallback" />
-</BenchmarkHarnessInner>
+<div class="dz-harnesses">
+	{
+		HARNESSES.map(({ language, adapters }) => (
+			<div class="dz-harness" role="group" aria-label={language}>
+				<span class="dz-harness-language">{language}</span>
+				{adapters.map((adapter) => (
+					<button
+						type="button"
+						class="ui-button"
+						data-variant="secondary"
+						data-size="sm"
+						data-adapter-choice={adapter}
+						aria-pressed="false"
+					>
+						{adapterName(adapter)}
+					</button>
+				))}
+			</div>
+		))
+	}
+</div>

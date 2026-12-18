@@ -1,9 +1,7 @@
 ---
-import WindowsOnlyInner from "./WindowsOnlyInner.tsx";
-
-const { children } = Astro.props;
+// What only a reader on Windows needs, shown when the OS tabs read Windows.
 ---
 
-<WindowsOnlyInner client:only="solid-js">
-    {children}
-</WindowsOnlyInner>
+<div data-os-only="windows" hidden>
+	<slot />
+</div>
