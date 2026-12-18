@@ -16,9 +16,8 @@ use bencher_schema::{
     auth_conn,
     context::ApiContext,
     error::{
-        BencherResource, bad_request_error, forbidden_error, issue_error, not_found_error,
-        resource_conflict_err, resource_conflict_error, resource_not_found_err,
-        service_unavailable_error,
+        BencherResource, ErrorCode, api_error, issue_error, resource_conflict_err,
+        resource_conflict_error, resource_not_found_err, service_unavailable_error,
     },
     model::{
         organization::{
@@ -102,7 +101,7 @@ async fn get_one_inner(
     context
         .rbac
         .is_allowed_organization(auth_user, Permission::Manage, &query_organization)
-        .map_err(forbidden_error)?;
+        .map_err(|e| api_error(ErrorCode::PermissionDenied, e))?;
     // Get the plan for the organization
     let query_plan = QueryPlan::belonging_to(&query_organization)
         .first::<QueryPlan>(auth_conn!(context))
@@ -145,7 +144,8 @@ pub async fn org_plan_post(
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     let json_plan = body.into_inner();
     if matches!(json_plan, JsonNewPlan::Checkout(_)) && !auth_user.is_session() {
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can create a subscription plan.",
         ));
     }
@@ -185,7 +185,8 @@ pub async fn org_plan_patch(
     if !auth_user.is_session() {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OrganizationPlanUpdateBlocked);
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can update a subscription plan.",
         ));
     }
@@ -216,7 +217,7 @@ async fn patch_inner(
     context
         .rbac
         .is_allowed_organization(auth_user, Permission::Manage, &query_organization)
-        .map_err(forbidden_error)?;
+        .map_err(|e| api_error(ErrorCode::PermissionDenied, e))?;
     // Get the plan for the organization
     let query_plan = QueryPlan::belonging_to(&query_organization)
         .first::<QueryPlan>(auth_conn!(context))
@@ -226,7 +227,8 @@ async fn patch_inner(
     // licensed plans are canceled immediately and have no period-end schedule to
     // change.
     let Some(metered_plan_id) = query_plan.metered_plan.as_ref() else {
-        return Err(bad_request_error(
+        return Err(api_error(
+            ErrorCode::NoMeteredPlan,
             "Only a metered plan's cancellation can be updated; this organization has no metered subscription",
         ));
     };
@@ -272,7 +274,8 @@ async fn post_inner(
     // sign-in.
     if matches!(json_plan, JsonNewPlan::Subscription(_)) {
         if !auth_user.is_admin(&context.rbac) {
-            return Err(forbidden_error(
+            return Err(api_error(
+                ErrorCode::NotAServerAdmin,
                 "Only a server admin can attach a subscription",
             ));
         }
@@ -286,7 +289,7 @@ async fn post_inner(
     context
         .rbac
         .is_allowed_organization(auth_user, Permission::Manage, &query_organization)
-        .map_err(forbidden_error)?;
+        .map_err(|e| api_error(ErrorCode::PermissionDenied, e))?;
     if let JsonNewPlan::Subscription(JsonPlanSubscription { subscription, .. }) = &json_plan {
         refuse_attached_subscription(context, subscription).await?;
     }
@@ -325,8 +328,8 @@ async fn post_inner(
 /// issue.
 fn attach_http_error(error: AttachError, organization: OrganizationUuid) -> HttpError {
     match error {
-        AttachError::Refused(refusal) => bad_request_error(refusal),
-        error @ AttachError::NotFound(_) => not_found_error(error),
+        AttachError::Refused(refusal) => api_error(ErrorCode::PlanAttachRefused, refusal),
+        error @ AttachError::NotFound(_) => api_error(ErrorCode::SubscriptionNotFound, error),
         AttachError::Billing(error) => issue_error(
             "Failed to attach subscription",
             &format!("Failed to attach subscription to organization ({organization})."),
@@ -348,10 +351,14 @@ async fn refuse_attached_subscription(
     context: &ApiContext,
     subscription: &NonEmpty,
 ) -> Result<(), HttpError> {
-    let metered_plan_id: MeteredPlanId =
-        subscription.as_ref().parse().map_err(bad_request_error)?;
-    let licensed_plan_id: LicensedPlanId =
-        subscription.as_ref().parse().map_err(bad_request_error)?;
+    let metered_plan_id: MeteredPlanId = subscription
+        .as_ref()
+        .parse()
+        .map_err(|e| api_error(ErrorCode::InvalidBody, e))?;
+    let licensed_plan_id: LicensedPlanId = subscription
+        .as_ref()
+        .parse()
+        .map_err(|e| api_error(ErrorCode::InvalidBody, e))?;
     let attached = schema::plan::table
         .filter(
             schema::plan::metered_plan
@@ -401,7 +408,8 @@ pub async fn org_plan_portal_post(
 ) -> Result<ResponseCreated<JsonPlanPortal>, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     if !auth_user.is_session() {
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can open the billing portal.",
         ));
     }
@@ -419,7 +427,7 @@ async fn portal_inner(
     context
         .rbac
         .is_allowed_organization(auth_user, Permission::Manage, &query_organization)
-        .map_err(forbidden_error)?;
+        .map_err(|e| api_error(ErrorCode::PermissionDenied, e))?;
     let query_plan = QueryPlan::belonging_to(&query_organization)
         .first::<QueryPlan>(auth_conn!(context))
         .map_err(resource_not_found_err!(Plan, query_organization))?;
@@ -500,11 +508,14 @@ pub(crate) async fn refuse_enterprise_delete(
     let plan = biller
         .plan_level_status(plan_id)
         .await
-        .map_err(service_unavailable_error)?;
+        .map_err(|e| service_unavailable_error(ErrorCode::BillingUnavailable, e))?;
     if delete_ends_a_contract(plan) {
-        Err(forbidden_error(format!(
-            "An organization with an Enterprise plan cannot be deleted while its contract runs. To end it, book a call at {BENCHER_CALENDLY_URL}"
-        )))
+        Err(api_error(
+            ErrorCode::EnterprisePlanLocked,
+            format!(
+                "An organization with an Enterprise plan cannot be deleted while its contract runs. To end it, book a call at {BENCHER_CALENDLY_URL}"
+            ),
+        ))
     } else {
         Ok(())
     }
@@ -545,7 +556,7 @@ async fn prune_or_conflict_existing_plan(
         (None, Some(licensed_plan_id)) => biller.licensed_plan_status(licensed_plan_id).await,
         (None, None) => return Err(plan_conflict(query_organization, query_plan.clone())),
     }
-    .map_err(service_unavailable_error)?;
+    .map_err(|e| service_unavailable_error(ErrorCode::BillingUnavailable, e))?;
 
     if subscription_is_live(status) {
         // Still live in Stripe (active, trialing, or dunning): block, so we never orphan a
@@ -721,7 +732,7 @@ async fn delete_plan(
             let status = biller
                 .metered_plan_status(metered_plan_id)
                 .await
-                .map_err(service_unavailable_error)?;
+                .map_err(|e| service_unavailable_error(ErrorCode::BillingUnavailable, e))?;
             if subscription_is_live(status) {
                 biller
                     .cancel_metered_subscription(metered_plan_id)
@@ -737,7 +748,7 @@ async fn delete_plan(
             let status = biller
                 .licensed_plan_status(licensed_plan_id)
                 .await
-                .map_err(service_unavailable_error)?;
+                .map_err(|e| service_unavailable_error(ErrorCode::BillingUnavailable, e))?;
             if subscription_is_live(status) {
                 biller
                     .cancel_licensed_subscription(licensed_plan_id)
@@ -762,9 +773,12 @@ async fn delete_plan(
 /// contract.
 fn refuse_self_serve_cancel(level: PlanLevel) -> Result<(), HttpError> {
     if level == PlanLevel::Enterprise {
-        Err(forbidden_error(format!(
-            "An Enterprise plan cannot be canceled or resumed here. To change it, book a call at {BENCHER_CALENDLY_URL}"
-        )))
+        Err(api_error(
+            ErrorCode::EnterprisePlanLocked,
+            format!(
+                "An Enterprise plan cannot be canceled or resumed here. To change it, book a call at {BENCHER_CALENDLY_URL}"
+            ),
+        ))
     } else {
         Ok(())
     }

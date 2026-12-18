@@ -13,8 +13,8 @@ use dropshot::HttpError;
 use crate::{
     context::{ApiContext, DbConnection, OAuthServer},
     error::{
-        INVALID_CREDENTIAL, invalid_credential, issue_error, resource_not_found_err,
-        unauthorized_error,
+        ErrorCode, INVALID_CREDENTIAL, api_error, invalid_credential, issue_error,
+        resource_not_found_err,
     },
     schema,
 };
@@ -488,7 +488,7 @@ fn oauth_token_refusal(failure: OAuthTokenFailure, message: &str) -> HttpError {
     bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthTokenAuthFailed(
         failure.into(),
     ));
-    let mut error = unauthorized_error(message);
+    let mut error = api_error(ErrorCode::TokenNotAccepted, message);
     error.internal_message = format!("{message} ({failure:?})");
     error
 }

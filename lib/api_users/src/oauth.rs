@@ -7,7 +7,7 @@ use bencher_json::{
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{forbidden_error, resource_conflict_err, resource_not_found_err},
+    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err},
     model::user::{QueryUser, auth::AuthUser, oauth::QueryOAuthGrant, same_user},
     schema, write_transaction,
 };
@@ -231,7 +231,8 @@ async fn grants_user(rqctx: &RequestContext<ApiContext>) -> Result<AuthUser, Htt
     if !auth_user.is_session() {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthGrantBlocked);
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can manage OAuth grants.",
         ));
     }

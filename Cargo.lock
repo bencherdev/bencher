@@ -3467,6 +3467,7 @@ dependencies = [
  "bencher_endpoint",
  "bencher_json",
  "clap",
+ "regex",
  "serde",
  "serde_json",
 ]

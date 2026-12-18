@@ -11,7 +11,7 @@ use slog::Logger;
 use crate::model::spec::SpecId;
 use crate::{
     context::DbConnection,
-    error::bad_request_error,
+    error::{ErrorCode, api_error},
     model::project::{
         benchmark::BenchmarkId, branch::head::HeadId, measure::MeasureId, report::ReportId,
         testbed::TestbedId, variant::VariantId,
@@ -72,7 +72,7 @@ impl Detector {
             lower_level.or(model.lower_boundary),
             upper_level.or(model.upper_boundary),
         )
-        .map_err(bad_request_error)?;
+        .map_err(|e| api_error(ErrorCode::ThresholdBoundaryFailed, e))?;
         let MetricsBoundary { limits, outlier } = boundary;
 
         Ok(PreparedDetection {

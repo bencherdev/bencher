@@ -12,7 +12,7 @@ use bencher_rbac::organization::Permission;
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{forbidden_error, issue_error, resource_not_found_err},
+    error::{ErrorCode, api_error, issue_error, resource_not_found_err},
     model::{
         organization::{
             OrganizationId, QueryOrganization,
@@ -95,7 +95,7 @@ async fn get_inner(
     context
         .rbac
         .is_allowed_organization(auth_user, Permission::Manage, &query_organization)
-        .map_err(forbidden_error)?;
+        .map_err(|e| api_error(ErrorCode::PermissionDenied, e))?;
 
     let now = context.clock.now();
     // Bencher Cloud

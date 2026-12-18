@@ -5,7 +5,7 @@ use bencher_json::{
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{forbidden_error, issue_error, not_found_error},
+    error::{ErrorCode, api_error, issue_error},
     model::{
         server::QueryServer,
         user::{admin::AdminUser, auth::BearerToken},
@@ -50,7 +50,7 @@ pub async fn server_stats_get(
 async fn get_one_inner(log: &Logger, context: &ApiContext) -> Result<JsonServerStats, HttpError> {
     let query_server = QueryServer::get_server(auth_conn!(context))?;
     let conn = DbConnection::establish(context.database.path.to_string_lossy().as_ref())
-        .map_err(not_found_error)?;
+        .map_err(|e| api_error(ErrorCode::StatsUnavailable, e))?;
     query_server
         .get_stats(log.clone(), conn, context.is_bencher_cloud)
         .await
@@ -92,7 +92,8 @@ async fn post_inner(
     json_server_stats: JsonServerStats,
 ) -> Result<(), HttpError> {
     if !context.is_bencher_cloud {
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::StatsCloudOnly,
             "Self-Hosted server stats can only be sent to Bencher Cloud",
         ));
     }

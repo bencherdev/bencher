@@ -14,8 +14,8 @@ use crate::{
     ApiContext, actor_conn, auth_conn,
     context::{DbConnection, RateLimitingError},
     error::{
-        BencherResource, issue_error, not_found_error, payment_required_error,
-        resource_conflict_err, resource_not_found_err,
+        BencherResource, ErrorCode, api_error, issue_error, resource_conflict_err,
+        resource_not_found_err,
     },
     model::{
         organization::{OrganizationId, QueryOrganization, license::OrganizationLicense},
@@ -224,7 +224,7 @@ impl QueryPlan {
         let billing = biller
             .get_metered_plan_billing(&metered_plan_id)
             .await
-            .map_err(not_found_error)?;
+            .map_err(|e| api_error(ErrorCode::SubscriptionNotFound, e))?;
 
         // A canceled/lapsed (inactive) subscription gracefully downgrades to
         // Free: return `None` so the caller falls through to the public/no-plan
@@ -391,13 +391,16 @@ impl PlanKind {
             Ok(Self::None)
         } else {
             let organization = query_organization.clone();
-            Err(payment_required_error(match license {
-                Err(error) => PlanKindError::InvalidLicense {
-                    organization,
-                    error,
+            Err(api_error(
+                ErrorCode::LicenseInvalid,
+                match license {
+                    Err(error) => PlanKindError::InvalidLicense {
+                        organization,
+                        error,
+                    },
+                    Ok(_) => PlanKindError::NoPlan { organization },
                 },
-                Ok(_) => PlanKindError::NoPlan { organization },
-            }))
+            ))
         }
     }
 

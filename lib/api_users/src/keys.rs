@@ -9,7 +9,7 @@ use bencher_json::{
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{conflict_error, forbidden_error, resource_conflict_err, resource_not_found_err},
+    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err},
     model::user::{
         QueryUser, UserId,
         auth::{AuthUser, BearerToken},
@@ -91,7 +91,8 @@ pub async fn user_keys_get(
 ) -> Result<ResponseOk<JsonUserKeys>, HttpError> {
     let auth_user = AuthUser::from_token(rqctx.context(), bearer_token).await?;
     if !auth_user.is_session() {
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can list user API keys.",
         ));
     }
@@ -218,7 +219,8 @@ pub async fn user_key_post(
     if !auth_user.is_session() {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserKeyCreateBlocked);
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can create a user API key.",
         ));
     }
@@ -301,7 +303,8 @@ pub async fn user_key_get(
     if !auth_user.is_session() {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserKeyViewBlocked);
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can view a user API key.",
         ));
     }
@@ -344,7 +347,8 @@ pub async fn user_key_patch(
     if !auth_user.is_session() {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserKeyUpdateBlocked);
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can update a user API key.",
         ));
     }
@@ -409,7 +413,8 @@ pub async fn user_key_delete(
     if !auth_user.is_session() {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::UserKeyRevokeBlocked);
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::SessionRequired,
             "Only a user session can revoke a user API key.",
         ));
     }
@@ -439,7 +444,10 @@ async fn delete_inner(
         (query_user.uuid, &query_key)
     ))?;
     if rows == 0 {
-        return Err(conflict_error("User key has already been revoked"));
+        return Err(api_error(
+            ErrorCode::AlreadyRevoked,
+            "User key has already been revoked",
+        ));
     }
 
     #[cfg(feature = "otel")]

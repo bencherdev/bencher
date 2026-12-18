@@ -25,7 +25,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    error::{BencherResource, too_many_requests},
+    error::{BencherResource, ErrorCode, api_error},
     model::{
         organization::{QueryOrganization, license::any_valid_license},
         project::{QueryProject, branch::QueryBranch, threshold::QueryThreshold},
@@ -169,6 +169,41 @@ pub enum RateLimitingError {
 
     #[error("Too many refused requests for OAuth credential per {0}. Please, try again later.")]
     OAuthRefusals(bencher_rate_limiter::Interval),
+}
+
+impl RateLimitingError {
+    /// The error the API answers with, at the code of the limit.
+    pub fn into_http_error(self) -> HttpError {
+        api_error(self.code(), self)
+    }
+
+    /// The code of the limit, which names how to get past it.
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::UnclaimedOrganization { .. } | Self::UnclaimedProject { .. } => {
+                ErrorCode::UnclaimedDailyLimit
+            },
+            Self::ClaimedOrganization { .. } => ErrorCode::FreeDailyLimit,
+            Self::OciBandwidth { .. } => ErrorCode::BandwidthLimit,
+            Self::Organization { .. }
+            | Self::ClaimedProject { .. }
+            | Self::Branch { .. }
+            | Self::Threshold { .. }
+            | Self::ProjectRequests(_)
+            | Self::ProjectRuns(_)
+            | Self::RunnerRequests(_)
+            | Self::IpAddressRequests(_)
+            | Self::IpAddressAttempts(_)
+            | Self::UnclaimedRun(_)
+            | Self::UserRequests(_)
+            | Self::UserRuns(_)
+            | Self::UserAttempts(_)
+            | Self::UserCredentials(_)
+            | Self::UserOrganizations(_)
+            | Self::UserInvites(_)
+            | Self::OAuthRefusals(_) => ErrorCode::RateLimited,
+        }
+    }
 }
 
 impl Default for RateLimiting {
@@ -453,7 +488,7 @@ impl RateLimiting {
         {
             Ok(())
         } else {
-            Err(too_many_requests(error_fn(limit)))
+            Err(error_fn(limit).into_http_error())
         }
         .inspect(|()| {
             #[cfg(feature = "otel")]
@@ -519,9 +554,7 @@ impl RateLimiting {
     /// so that whoever holds a dead credential cannot spend its user's limits.
     pub fn oauth_refusal(&self, credential: OAuthCredential) -> Result<(), HttpError> {
         if let Some(interval) = self.oauth_refusals.check(credential) {
-            Err(too_many_requests(RateLimitingError::OAuthRefusals(
-                interval,
-            )))
+            Err(RateLimitingError::OAuthRefusals(interval).into_http_error())
         } else {
             Ok(())
         }

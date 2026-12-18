@@ -9,231 +9,43 @@ pub const BEARER_AUTH_FORMAT: &str = "Expected format is `Authorization: Bearer 
 /// The one answer to a presented credential that fails, whatever made it fail.
 pub const INVALID_CREDENTIAL: &str = "Invalid credential";
 
-#[derive(Debug, Clone, Copy)]
-pub enum BencherResource {
-    Organization,
-    OrganizationRole,
-    Invite,
-    Project,
-    ProjectRole,
-    ProjectKey,
-    Report,
-    ReportBenchmark,
-    Plot,
-    PlotBranch,
-    PlotTestbed,
-    PlotBenchmark,
-    PlotMeasure,
-    Branch,
-    Head,
-    Version,
-    Commit,
-    HeadVersion,
-    Testbed,
-    Benchmark,
-    Variant,
-    Measure,
-    Metric,
-    Threshold,
-    Model,
-    Boundary,
-    Alert,
-    Runner,
-    RunnerSpec,
-    Spec,
-    Job,
-    User,
-    UserKey,
-    Token,
-    #[cfg(feature = "plus")]
-    OAuthGrant,
-    #[cfg(feature = "plus")]
-    Plan,
-    #[cfg(feature = "plus")]
-    Sso,
-    #[cfg(feature = "plus")]
-    Server,
-    #[cfg(feature = "plus")]
-    LinkedRepository,
-    #[cfg(feature = "plus")]
-    Changepoint,
-    #[cfg(feature = "plus")]
-    Artifact,
-}
-
-impl fmt::Display for BencherResource {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{}",
-            match self {
-                Self::Organization => "Organization",
-                Self::OrganizationRole => "Organization Role",
-                Self::Invite => "Invite",
-                Self::Project => "Project",
-                Self::ProjectRole => "Project Role",
-                Self::ProjectKey => "Project Key",
-                Self::Report => "Report",
-                Self::ReportBenchmark => "Report Benchmark",
-                Self::Plot => "Plot",
-                Self::PlotBranch => "Plot Branch",
-                Self::PlotTestbed => "Plot Testbed",
-                Self::PlotBenchmark => "Plot Benchmark",
-                Self::PlotMeasure => "Plot Measure",
-                Self::Branch => "Branch",
-                Self::Head => "Head",
-                Self::Commit => "Commit",
-                Self::Version => "Version",
-                Self::HeadVersion => "Head Version",
-                Self::Testbed => "Testbed",
-                Self::Benchmark => "Benchmark",
-                Self::Variant => "Variant",
-                Self::Measure => "Measure",
-                Self::Metric => "Metric",
-                Self::Threshold => "Threshold",
-                Self::Model => "Model",
-                Self::Boundary => "Boundary",
-                Self::Alert => "Alert",
-                Self::Runner => "Runner",
-                Self::RunnerSpec => "Runner Spec",
-                Self::Spec => "Spec",
-                Self::Job => "Job",
-                Self::User => "User",
-                Self::UserKey => "User Key",
-                Self::Token => "Token",
-                #[cfg(feature = "plus")]
-                Self::OAuthGrant => "OAuth Grant",
-                #[cfg(feature = "plus")]
-                Self::Plan => "Plan",
-                #[cfg(feature = "plus")]
-                Self::Sso => "SSO",
-                #[cfg(feature = "plus")]
-                Self::Server => "Server",
-                #[cfg(feature = "plus")]
-                Self::LinkedRepository => "Linked Repository",
-                #[cfg(feature = "plus")]
-                Self::Changepoint => "Changepoint",
-                #[cfg(feature = "plus")]
-                Self::Artifact => "Artifact",
-            }
-        )
-    }
-}
+pub use bencher_json::{BencherResource, ErrorCode};
 
 // https://developer.mozilla.org/en-US/docs/Web/HTTP/Status
 
-pub fn bad_request_error<E>(error: E) -> HttpError
+/// An error with its code, at the status its code has.
+pub fn api_error<E>(code: ErrorCode, error: E) -> HttpError
 where
     E: fmt::Display,
 {
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::BAD_REQUEST,
-        error.to_string(),
-    ))
+    let message = error.to_string();
+    cors_headers(HttpError {
+        status_code: status_of(code),
+        error_code: Some(code.code()),
+        external_message: message.clone(),
+        internal_message: message,
+        headers: None,
+    })
 }
 
-pub fn unauthorized_error<E>(error: E) -> HttpError
-where
-    E: fmt::Display,
-{
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::UNAUTHORIZED,
-        error.to_string(),
-    ))
+/// The status of `code`, which is always an error status.
+fn status_of(code: ErrorCode) -> ErrorStatusCode {
+    ErrorStatusCode::from_u16(code.status()).unwrap_or_else(|err| {
+        debug_assert!(false, "{code}: {err}");
+        ErrorStatusCode::INTERNAL_SERVER_ERROR
+    })
+}
+
+/// The error with another code of the same status, for a refusal that names its cause more
+/// closely than the error it wraps.
+pub fn recode(mut error: HttpError, code: ErrorCode) -> HttpError {
+    debug_assert_eq!(error.status_code.as_u16(), code.status(), "{code}");
+    error.error_code = Some(code.code());
+    error
 }
 
 pub fn invalid_credential() -> HttpError {
-    unauthorized_error(INVALID_CREDENTIAL)
-}
-
-pub fn payment_required_error<E>(error: E) -> HttpError
-where
-    E: fmt::Display,
-{
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::PAYMENT_REQUIRED,
-        error.to_string(),
-    ))
-}
-
-pub fn forbidden_error<E>(error: E) -> HttpError
-where
-    E: fmt::Display,
-{
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::FORBIDDEN,
-        error.to_string(),
-    ))
-}
-
-pub fn not_found_error<E>(error: E) -> HttpError
-where
-    E: fmt::Display,
-{
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::NOT_FOUND,
-        error.to_string(),
-    ))
-}
-
-pub fn request_timeout_error<E>(error: E) -> HttpError
-where
-    E: fmt::Display,
-{
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::REQUEST_TIMEOUT,
-        error.to_string(),
-    ))
-}
-
-pub fn conflict_error<E>(error: E) -> HttpError
-where
-    E: fmt::Display,
-{
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::CONFLICT,
-        error.to_string(),
-    ))
-}
-
-pub fn gone_error<E>(error: E) -> HttpError
-where
-    E: fmt::Display,
-{
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::GONE,
-        error.to_string(),
-    ))
-}
-
-pub fn payload_too_large_error<E>(error: E) -> HttpError
-where
-    E: fmt::Display,
-{
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::PAYLOAD_TOO_LARGE,
-        error.to_string(),
-    ))
-}
-
-pub fn range_not_satisfiable_error<E>(error: E) -> HttpError
-where
-    E: fmt::Display,
-{
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::RANGE_NOT_SATISFIABLE,
-        error.to_string(),
-    ))
+    api_error(ErrorCode::InvalidCredential, INVALID_CREDENTIAL)
 }
 
 pub fn is_not_found(error: &HttpError) -> bool {
@@ -286,28 +98,6 @@ pub fn past_the_ceiling<T>(
     result.map(Some)
 }
 
-pub fn locked_error<E>(error: E) -> HttpError
-where
-    E: fmt::Display,
-{
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::LOCKED,
-        error.to_string(),
-    ))
-}
-
-pub fn too_many_requests<E>(error: E) -> HttpError
-where
-    E: fmt::Display,
-{
-    cors_headers(HttpError::for_client_error(
-        None,
-        ClientErrorStatusCode::TOO_MANY_REQUESTS,
-        error.to_string(),
-    ))
-}
-
 /// A transient, retryable server condition (e.g. `SQLITE_BUSY`, "database is locked"): the request
 /// was well-formed but the server could not service it right now.
 ///
@@ -316,13 +106,14 @@ where
 /// backoff and do not read `Retry-After`; the header is included for HTTP correctness and other
 /// clients. The detailed cause goes to `internal_message` (and Sentry at the call site), not to the
 /// user-facing `external_message`.
-pub fn service_unavailable_error<E>(error: E) -> HttpError
+pub fn service_unavailable_error<E>(code: ErrorCode, error: E) -> HttpError
 where
     E: fmt::Display,
 {
+    debug_assert_eq!(code.status(), 503, "{code}");
     let mut http_error = HttpError {
-        status_code: ErrorStatusCode::SERVICE_UNAVAILABLE,
-        error_code: None,
+        status_code: status_of(code),
+        error_code: Some(code.code()),
         external_message: "Service temporarily unavailable, please retry.".to_owned(),
         internal_message: error.to_string(),
         headers: None,
@@ -340,9 +131,12 @@ where
     V: fmt::Debug,
     E: fmt::Display,
 {
-    not_found_error(format!(
-        "{resource} ({value:?}) not found: {error}\n{resource} may be private and require authentication or it may not exist."
-    ))
+    api_error(
+        ErrorCode::NotFound(resource),
+        format!(
+            "{resource} ({value:?}) not found: {error}\n{resource} may be private and require authentication or it may not exist."
+        ),
+    )
 }
 
 /// Visibility × authentication state for project access denials.
@@ -378,14 +172,20 @@ impl ProjectAuthState {
         E: fmt::Display,
     {
         match self {
-            Self::PublicAnonymous => unauthorized_error(format!(
-                "Authentication required to {error} {resource} ({value:?})",
-                resource = BencherResource::Project,
-            )),
-            Self::PublicAuthenticated => forbidden_error(format!(
-                "{resource} ({value:?}) access denied: {error}. This {resource} is public but you do not have the required permission.",
-                resource = BencherResource::Project,
-            )),
+            Self::PublicAnonymous => api_error(
+                ErrorCode::AuthenticationRequired,
+                format!(
+                    "Authentication required to {error} {resource} ({value:?})",
+                    resource = BencherResource::Project,
+                ),
+            ),
+            Self::PublicAuthenticated => api_error(
+                ErrorCode::PermissionDenied,
+                format!(
+                    "{resource} ({value:?}) access denied: {error}. This {resource} is public but you do not have the required permission.",
+                    resource = BencherResource::Project,
+                ),
+            ),
             Self::PrivateAnonymous | Self::PrivateAuthenticated => {
                 resource_not_found_error(BencherResource::Project, value, error)
             },
@@ -429,9 +229,9 @@ where
         debug_assert!(false, "{err}");
         #[cfg(feature = "sentry")]
         sentry::capture_error(&err);
-        service_unavailable_error(err)
+        service_unavailable_error(ErrorCode::ServerBusy, err)
     } else {
-        conflict_error(err)
+        api_error(ErrorCode::Conflict(resource), err)
     }
 }
 
@@ -492,19 +292,39 @@ pub fn issue_error<E>(title: &str, body: &str, error: E) -> HttpError
 where
     E: fmt::Display,
 {
-    let error_code = uuid::Uuid::new_v4();
+    let error_id = uuid::Uuid::new_v4();
     let issue_url = github_issue_url(
         title,
-        &format!("{body}\nError code: {error_code}\nError: {error}"),
+        &format!("{body}\nError ID: {error_id}\nError: {error}"),
     );
     let http_error = HttpError {
         status_code: ErrorStatusCode::INTERNAL_SERVER_ERROR,
-        error_code: Some(error_code.to_string()),
-        external_message: format!("{title}: {error}\nPlease report this issue: {issue_url}"),
-        internal_message: format!("INTERNAL ERROR ({error_code}): {error}"),
+        error_code: Some(ErrorCode::InternalError.code()),
+        external_message: format!(
+            "{title}: {error}\nError ID: {error_id}\nPlease report this issue: {issue_url}"
+        ),
+        internal_message: format!("INTERNAL ERROR ({error_id}): {error}"),
         headers: None,
     };
     // debug_assert!(false, "Internal Error Found: {http_error}");
+    #[cfg(feature = "sentry")]
+    sentry::capture_error(&http_error);
+    cors_headers(http_error)
+}
+
+/// An internal error whose cause stays out of its message, which names only its error ID.
+pub fn internal_error<E>(error: E) -> HttpError
+where
+    E: fmt::Display,
+{
+    let error_id = uuid::Uuid::new_v4();
+    let http_error = HttpError {
+        status_code: ErrorStatusCode::INTERNAL_SERVER_ERROR,
+        error_code: Some(ErrorCode::InternalError.code()),
+        external_message: format!("Internal Server Error\nError ID: {error_id}"),
+        internal_message: format!("INTERNAL ERROR ({error_id}): {error}"),
+        headers: None,
+    };
     #[cfg(feature = "sentry")]
     sentry::capture_error(&http_error);
     cors_headers(http_error)
@@ -626,9 +446,58 @@ pub fn assert_siblings<Id>(
 mod tests {
     use super::*;
 
+    fn code_of(error: &HttpError) -> Option<&str> {
+        error.error_code.as_deref()
+    }
+
+    // Kills a helper whose status is not its code's, and a code that does not reach the body.
+    #[test]
+    fn api_error_takes_its_status_from_its_code() {
+        for code in ErrorCode::all() {
+            let error = api_error(code, "message");
+            assert_eq!(error.status_code.as_u16(), code.status(), "{code}");
+            assert_eq!(code_of(&error), Some(code.code().as_str()));
+            assert_eq!(error.external_message, "message");
+        }
+    }
+
+    // Kills a 500 that keeps its error ID in `error_code`, or drops it from the message.
+    #[test]
+    fn internal_errors_carry_their_id_in_the_message() {
+        for error in [
+            issue_error("Failed to do a thing", "Failed to do a thing.", "boom"),
+            internal_error("boom"),
+        ] {
+            assert_eq!(error.status_code, ErrorStatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(code_of(&error), Some("internal_error"));
+            let (_, id) = error
+                .external_message
+                .split_once("Error ID: ")
+                .expect("an error ID");
+            let id = id.lines().next().unwrap_or_default();
+            assert!(
+                uuid::Uuid::parse_str(id).is_ok(),
+                "{}",
+                error.external_message
+            );
+            assert!(error.internal_message.contains(id));
+        }
+    }
+
+    // Kills a recode that drops the new code.
+    #[test]
+    fn recode_names_the_closer_cause() {
+        let error = recode(
+            api_error(ErrorCode::RateLimited, "slow down"),
+            ErrorCode::SignIn(bencher_json::SignInRefusal::TooManyAttempts),
+        );
+        assert_eq!(code_of(&error), Some("too_many_attempts"));
+        assert_eq!(error.status_code.as_u16(), 429);
+    }
+
     #[test]
     fn is_conflict_true_for_conflict_error() {
-        let error = conflict_error("duplicate resource");
+        let error = api_error(ErrorCode::AlreadyRevoked, "duplicate resource");
         assert!(is_conflict(&error));
     }
 
@@ -636,20 +505,21 @@ mod tests {
     // not a 409 conflict, so clients retry instead of dropping the request.
     #[test]
     fn service_unavailable_error_is_retryable_503() {
-        let error = service_unavailable_error("database is locked");
+        let error = service_unavailable_error(ErrorCode::ServerBusy, "database is locked");
         assert_eq!(error.status_code, ErrorStatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(code_of(&error), Some("server_busy"));
         assert!(!is_conflict(&error));
     }
 
     #[test]
     fn is_conflict_false_for_not_found_error() {
-        let error = not_found_error("missing");
+        let error = api_error(ErrorCode::UploadNotFound, "missing");
         assert!(!is_conflict(&error));
     }
 
     #[test]
     fn is_conflict_false_for_bad_request_error() {
-        let error = bad_request_error("bad input");
+        let error = api_error(ErrorCode::InvalidBody, "bad input");
         assert!(!is_conflict(&error));
     }
 
@@ -658,12 +528,14 @@ mod tests {
         let error =
             resource_conflict_error(BencherResource::Project, "test-project", "UNIQUE failed");
         assert!(is_conflict(&error));
+        assert_eq!(code_of(&error), Some("project_conflict"));
     }
 
     #[test]
     fn project_auth_state_public_authenticated_returns_forbidden() {
         let error = ProjectAuthState::new(true, true).auth_error("my-project", "view");
         assert_eq!(error.status_code, ClientErrorStatusCode::FORBIDDEN);
+        assert_eq!(code_of(&error), Some("permission_denied"));
         assert!(
             error.external_message.contains("access denied"),
             "expected access denied message, got: {}",
@@ -680,6 +552,7 @@ mod tests {
     fn project_auth_state_public_anonymous_returns_unauthorized() {
         let error = ProjectAuthState::new(true, false).auth_error("my-project", "view");
         assert_eq!(error.status_code, ClientErrorStatusCode::UNAUTHORIZED);
+        assert_eq!(code_of(&error), Some("authentication_required"));
         assert!(
             error.external_message.contains("Authentication required"),
             "expected Authentication required wording, got: {}",
@@ -691,6 +564,7 @@ mod tests {
     fn project_auth_state_private_authenticated_returns_not_found_with_info_hiding() {
         let error = ProjectAuthState::new(false, true).auth_error("my-project", "view");
         assert_eq!(error.status_code, ClientErrorStatusCode::NOT_FOUND);
+        assert_eq!(code_of(&error), Some("project_not_found"));
         assert!(
             error.external_message.contains("may be private"),
             "expected info-hiding wording, got: {}",

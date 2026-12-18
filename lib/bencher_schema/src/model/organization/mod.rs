@@ -25,8 +25,8 @@ use crate::{
     ApiContext, auth_conn,
     context::{DbConnection, Rbac},
     error::{
-        BencherResource, InsertRefusal, conflict_error, forbidden_error, issue_error,
-        resource_conflict_error, resource_not_found_error,
+        BencherResource, ErrorCode, InsertRefusal, api_error, issue_error, resource_conflict_error,
+        resource_not_found_error,
     },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
@@ -304,7 +304,7 @@ impl QueryOrganization {
         permission: Permission,
     ) -> Result<(), HttpError> {
         rbac.is_allowed_organization(auth_user, permission, self)
-            .map_err(forbidden_error)
+            .map_err(|e| api_error(ErrorCode::PermissionDenied, e))
     }
 
     pub fn is_claimed(&self, conn: &mut DbConnection) -> Result<bool, HttpError> {
@@ -413,10 +413,13 @@ impl QueryOrganization {
     }
 
     fn claimed_error(&self) -> HttpError {
-        conflict_error(format!(
-            "This organization ({}) has already been claimed.",
-            self.uuid
-        ))
+        api_error(
+            ErrorCode::AlreadyClaimed,
+            format!(
+                "This organization ({}) has already been claimed.",
+                self.uuid
+            ),
+        )
     }
 
     /// When an organization is claimed, upgrade all of its pending jobs

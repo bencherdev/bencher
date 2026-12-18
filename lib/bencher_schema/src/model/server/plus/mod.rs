@@ -20,7 +20,7 @@ use crate::resource_not_found_err;
 use crate::{
     context::StatsSettings,
     context::{Body, DbConnection, Message, Messenger, ServerStatsBody},
-    error::{request_timeout_error, resource_conflict_err},
+    error::{ErrorCode, api_error, resource_conflict_err},
     macros::fn_get::fn_get,
     model::{
         organization::license::{ServerLicense, any_valid_license, server_license},
@@ -125,7 +125,7 @@ impl QueryServer {
             stats::get_stats(&log, &mut conn, self, is_bencher_cloud)
         })
         .await
-        .map_err(request_timeout_error)?
+        .map_err(|e| api_error(ErrorCode::StatsInterrupted, e))?
     }
 
     async fn get_stats_str(

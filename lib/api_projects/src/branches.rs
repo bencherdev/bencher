@@ -11,7 +11,7 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        BencherResource, forbidden_error, resource_conflict_err, resource_not_found_err,
+        BencherResource, ErrorCode, api_error, resource_conflict_err, resource_not_found_err,
         resource_not_found_error, with_auth_hint, with_token_hint,
     },
     model::{
@@ -417,7 +417,10 @@ pub async fn patch_inner(
     json_branch: JsonUpdateBranch,
 ) -> Result<JsonBranch, HttpError> {
     if matches!(api_actor, ApiActor::ProjectKey(_)) && json_branch.is_rename() {
-        return Err(forbidden_error("Project keys cannot rename branches"));
+        return Err(api_error(
+            ErrorCode::ProjectKeyNotAllowed,
+            "Project keys cannot rename branches",
+        ));
     }
     let query_project = QueryProject::is_allowed_actor_auth(
         auth_conn!(context),

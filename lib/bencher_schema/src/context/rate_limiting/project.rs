@@ -3,10 +3,7 @@ use bencher_rate_limiter::{RateLimiter, RateLimits};
 
 #[cfg(feature = "otel")]
 use super::interval_kind;
-use crate::{
-    context::{RateLimitingError, rate_limiting::snapshot::ProjectRateLimiterSnapshot},
-    error::too_many_requests,
-};
+use crate::context::{RateLimitingError, rate_limiting::snapshot::ProjectRateLimiterSnapshot};
 
 const DEFAULT_REQUESTS_PER_MINUTE_LIMIT: usize = 1 << 11;
 const DEFAULT_REQUESTS_PER_HOUR_LIMIT: usize = 1 << 13;
@@ -113,9 +110,7 @@ impl ProjectRateLimiter {
                 interval_kind(interval),
                 bencher_otel::AuthorizationKind::Project,
             ));
-            Err(too_many_requests(RateLimitingError::ProjectRequests(
-                interval,
-            )))
+            Err(RateLimitingError::ProjectRequests(interval).into_http_error())
         } else {
             Ok(())
         }
@@ -128,7 +123,7 @@ impl ProjectRateLimiter {
                 interval_kind(interval),
                 bencher_otel::AuthorizationKind::Project,
             ));
-            Err(too_many_requests(RateLimitingError::ProjectRuns(interval)))
+            Err(RateLimitingError::ProjectRuns(interval).into_http_error())
         } else {
             Ok(())
         }

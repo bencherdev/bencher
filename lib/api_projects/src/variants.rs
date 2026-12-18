@@ -12,7 +12,7 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        conflict_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
+        ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
         with_token_hint,
     },
     model::{
@@ -475,11 +475,14 @@ async fn delete_inner(
         QueryVariant::from_uuid(auth_conn!(context), query_benchmark.id, path_params.variant)?;
 
     if query_variant.parameters.is_empty() {
-        return Err(conflict_error(format!(
-            "The empty variant ({variant}) for benchmark ({benchmark}) cannot be deleted. Every benchmark must have exactly one empty variant. Archive it or delete the benchmark instead.",
-            variant = query_variant.uuid,
-            benchmark = query_benchmark.uuid,
-        )));
+        return Err(api_error(
+            ErrorCode::EmptyVariant,
+            format!(
+                "The empty variant ({variant}) for benchmark ({benchmark}) cannot be deleted. Every benchmark must have exactly one empty variant. Archive it or delete the benchmark instead.",
+                variant = query_variant.uuid,
+                benchmark = query_benchmark.uuid,
+            ),
+        ));
     }
 
     diesel::delete(schema::variant::table.filter(schema::variant::id.eq(query_variant.id)))
