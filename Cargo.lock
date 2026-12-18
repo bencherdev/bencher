@@ -8408,6 +8408,7 @@ dependencies = [
  "diesel",
  "futures-concurrency",
  "libsqlite3-sys",
+ "regex",
  "reqwest",
  "rustls",
  "serde",
