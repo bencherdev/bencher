@@ -99,29 +99,18 @@ const getTypes = (propertyKey, propertyValue) => {
 };
 ---
 
+<div class="dz-fields">
 {properties && Object.entries(properties)?.map(([propertyKey, propertyValue]) => {
   const [types, defaultParam, extra] = getTypes(propertyKey, propertyValue);
   return (
-  <hr />
-  <p>
-    <div class="level">
-      <div class="level-left">
-        <div class="level-item">
-          <code>{propertyKey}</code>
-        </div>
-        {types?.length > 0 &&
-          <div class="level-item">
-            <p>{types}</p>
-          </div>
-        }
-        {(schema?.required?.includes(propertyKey) || propertyValue?.nullable !== true) &&
-          <div class="level-item">
-            <b>Required</b>
-          </div>
-        }
-      </div>
-    </div>
-  </p>
+  <div class="dz-field">
+  <div class="dz-field-head">
+    <code>{propertyKey}</code>
+    {types?.length > 0 && <span class="dz-field-type">{types}</span>}
+    {(schema?.required?.includes(propertyKey) || propertyValue?.nullable !== true) &&
+      <span class="dz-field-req">Required</span>
+    }
+  </div>
   <p>{propertyValue?.description}</p>
   <>
   {defaultParam && <p>Default: <code>{defaultParam}</code></p>}
@@ -145,4 +134,6 @@ const getTypes = (propertyKey, propertyValue) => {
 	}
   })()}
   </>
+  </div>
 )})}
+</div>

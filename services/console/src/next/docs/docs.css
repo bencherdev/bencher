@@ -1,0 +1,646 @@
+/*
+ * A docs page's one stylesheet: the design system, the console's bar and tab
+ * row with the public bar's rules, and the docs' own layout and prose. Every
+ * color is a token.
+ */
+@import "@bencherdev/ui/styles.css";
+@import "../shell/bar.css";
+@import "../shell/tabs.css";
+@import "../shell/site-bar.css";
+@import "../styles/field.css";
+@import "../feedback/feedback.css";
+
+/* The skip link, out of sight until the keyboard reaches it. */
+.dz-skip {
+	position: absolute;
+	top: 8px;
+	left: 8px;
+	z-index: 50;
+	padding: 8px 12px;
+	border-radius: var(--radius-element);
+	background: var(--color-background-surface);
+	box-shadow: var(--shadow-med);
+	transform: translateY(-200%);
+}
+.dz-skip:focus-visible {
+	transform: none;
+}
+.dz-main:focus {
+	outline: none;
+}
+
+.dz-eyebrow {
+	color: var(--color-text-eyebrow);
+	font-size: 11px;
+	font-weight: var(--font-weight-semibold);
+	letter-spacing: 0.15em;
+	line-height: 1.2;
+	text-transform: uppercase;
+}
+
+/* The page: the section's sidebar, the reading column, and the table of contents. */
+.dz {
+	display: grid;
+	grid-template-columns: 256px minmax(0, 1fr) 224px;
+	gap: 48px;
+	align-items: start;
+	max-width: 1440px;
+	margin: 0 auto;
+	padding: 28px 32px 72px;
+}
+.dz[data-layout="wide"] {
+	grid-template-columns: 256px minmax(0, 1fr);
+}
+.dz[data-layout="home"] {
+	grid-template-columns: minmax(0, 1fr);
+	max-width: 1120px;
+}
+.dz-main {
+	min-width: 0;
+	max-width: 720px;
+}
+.dz:not([data-layout="page"]) .dz-main {
+	max-width: 1080px;
+}
+
+/* The sidebar and the third column stay in view as the page scrolls, and scroll on their own. */
+.dz-rail,
+.dz-side {
+	position: sticky;
+	top: 16px;
+	max-height: calc(100vh - 32px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+.dz-side {
+	display: flex;
+	flex-direction: column;
+	gap: 24px;
+	min-width: 0;
+}
+
+.dz-nav {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.console .dz-nav a {
+	display: flex;
+	align-items: center;
+	min-height: 34px;
+	padding: 6px 12px;
+	border: var(--border-width) solid transparent;
+	border-radius: var(--radius-element);
+	color: var(--color-text-secondary);
+	font-size: 13.5px;
+	font-weight: var(--font-weight-medium);
+	line-height: 1.35;
+}
+.console .dz-nav a:hover {
+	background: var(--color-overlay-hover);
+	color: var(--color-text-primary);
+}
+.console .dz-nav a[aria-current="page"] {
+	background: var(--color-accent-muted);
+	border-color: var(--color-border-accent);
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-semibold);
+	box-shadow: inset 2px 0 0 var(--color-stroke-accent);
+}
+.dz-group {
+	padding: 12px 12px 4px;
+	color: var(--color-text-eyebrow);
+	font-size: 11px;
+	font-weight: var(--font-weight-semibold);
+	letter-spacing: 0.15em;
+	text-transform: uppercase;
+}
+.dz-group:first-child {
+	padding-top: 0;
+}
+
+.dz-toc {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	font-size: 13px;
+}
+.dz-toc .dz-eyebrow {
+	padding: 0 0 8px 12px;
+}
+.console .dz-toc a {
+	padding: 4px 0 4px 12px;
+	border-left: 2px solid var(--color-border);
+	color: var(--color-text-muted);
+	line-height: 1.35;
+	overflow-wrap: anywhere;
+}
+.console .dz-toc a.sub {
+	padding-left: 24px;
+}
+.console .dz-toc a:hover {
+	color: var(--color-text-primary);
+}
+.console .dz-toc a[aria-current="true"] {
+	border-left-color: var(--color-stroke-accent);
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-medium);
+}
+
+/* The page row under the tab row: the sidebar and the table of contents, folded. */
+.dz-sub {
+	display: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	height: 48px;
+	padding: 0 6px;
+	border-bottom: var(--border-width) solid var(--color-border);
+}
+.dz-subbtn {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	height: 44px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: var(--radius-element);
+	background: none;
+	color: var(--color-text-secondary);
+	font-size: 13.5px;
+	font-weight: var(--font-weight-medium);
+	white-space: nowrap;
+	cursor: pointer;
+}
+.dz-subbtn b {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-semibold);
+}
+.dz-subbtn:hover {
+	background: var(--color-overlay-hover);
+}
+.dz-subbtn[aria-expanded="true"] {
+	background: var(--color-overlay-pressed);
+}
+.dz-subbtn > .ui-icon {
+	flex: none;
+}
+.dz-tocbtn {
+	gap: 2px;
+	padding: 0 8px;
+}
+.dz-subright {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	margin-left: auto;
+}
+
+/* The prose of a page. */
+.dz-prose {
+	color: var(--color-text-secondary);
+	font-size: 16px;
+	line-height: 1.7;
+	overflow-wrap: break-word;
+}
+.dz-prose > * + * {
+	margin-top: 16px;
+}
+.dz-prose > br {
+	display: none;
+}
+.dz-prose :is(h1, h2, h3, h4) {
+	color: var(--color-text-primary);
+	scroll-margin-top: 16px;
+}
+.dz-prose h1 {
+	font-size: var(--font-size-2xl);
+	font-weight: var(--font-weight-extrabold);
+	letter-spacing: -0.02em;
+	line-height: 1.2;
+}
+.dz-prose h2 {
+	margin-top: 44px;
+	font-size: var(--font-size-xl);
+	font-weight: var(--font-weight-bold);
+	letter-spacing: -0.01em;
+	line-height: 1.3;
+}
+.dz-prose h3 {
+	margin-top: 32px;
+	font-size: var(--font-size-lg);
+	font-weight: var(--font-weight-bold);
+	line-height: 1.35;
+}
+.dz-prose h4 {
+	margin-top: 24px;
+	font-size: var(--font-size-base);
+	font-weight: var(--font-weight-bold);
+}
+.dz-prose :is(h1, h2, h3, h4) code {
+	padding: 0;
+	background: none;
+	font-size: 0.9em;
+	font-weight: inherit;
+}
+.dz-prose :is(ul, ol) {
+	padding-inline-start: 22px;
+}
+.dz-prose li + li {
+	margin-top: 6px;
+}
+.dz-prose li > :is(ul, ol, p) {
+	margin-top: 6px;
+}
+.dz-prose :not(pre) > code {
+	padding: 0.1em 0.35em;
+	border-radius: 4px;
+	background: var(--color-background-tag);
+	color: var(--color-text-primary);
+	font-size: 0.875em;
+}
+.dz-prose a:not([class]) {
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.dz-prose strong {
+	color: var(--color-text-primary);
+}
+.dz-prose hr {
+	border: 0;
+	border-top: var(--border-width) solid var(--color-border);
+}
+.dz-prose img {
+	max-width: 100%;
+	height: auto;
+}
+
+/* A heading's own link, beside it on hover and when it has the focus. */
+.dz-prose .anchor {
+	display: inline-flex;
+	margin-left: 8px;
+	color: var(--color-text-faint);
+	font-size: 0.8em;
+	text-decoration: none;
+	vertical-align: middle;
+	opacity: 0;
+}
+.dz-prose :is(h2, h3, h4):hover .anchor,
+.dz-prose .anchor:focus-visible {
+	opacity: 1;
+}
+
+/* An API operation: its text and fields, and beside them its method, path, and samples. */
+.dz-op + .dz-op {
+	margin-top: 72px;
+}
+.dz-op > * + * {
+	margin-top: 16px;
+}
+.dz-op-cols {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 400px);
+	gap: 32px;
+	align-items: start;
+}
+.dz-op-main > * + * {
+	margin-top: 16px;
+}
+.dz-op-side {
+	position: sticky;
+	top: 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	min-width: 0;
+}
+.dz-op-path {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.dz-prose .dz-op-path code {
+	overflow-wrap: anywhere;
+}
+.dz-prose pre {
+	overflow-x: auto;
+}
+.dz-op-cli {
+	overflow: hidden;
+	border: var(--border-width) solid var(--color-border);
+	border-radius: 10px;
+	background: var(--color-syntax-background);
+}
+.dz-op-cli > .dz-eyebrow {
+	padding: 10px 14px;
+	border-bottom: var(--border-width) solid var(--color-border);
+}
+.dz-op-cli > pre {
+	margin: 0;
+	padding: 12px 14px;
+	color: var(--color-text-primary);
+	font: 13px / 1.6 var(--font-family-code);
+}
+
+/* A field table: each field's name, type, and whether it is required, over what it is. */
+.dz-fields {
+	display: flex;
+	flex-direction: column;
+	border-top: var(--border-width) solid var(--color-border);
+}
+.dz-field {
+	padding: 12px 0;
+	border-bottom: var(--border-width) solid var(--color-border);
+}
+.dz-field > * + * {
+	margin-top: 6px;
+}
+.dz-field-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+}
+.dz-field-type {
+	color: var(--color-text-muted);
+	font-size: 13px;
+}
+.dz-field-req {
+	color: var(--color-text-accent);
+	font-size: 12px;
+	font-weight: var(--font-weight-semibold);
+}
+.dz-field details {
+	padding-left: 16px;
+}
+
+/* The docs home and the API's contents: a card for each section or group. */
+.dz-map {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 16px;
+}
+.dz-prose .dz-map {
+	margin-top: 28px;
+}
+.dz-mapcard {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 16px 8px 10px;
+	border: var(--border-width) solid var(--color-border-emphasized);
+	border-radius: var(--radius-container);
+	background: var(--color-background-card);
+}
+.dz-prose .dz-mapcard h2 {
+	margin: 0;
+	padding: 0 8px 8px;
+	font-size: var(--font-size-lg);
+}
+.console .dz-mapcard h2 a {
+	color: var(--color-text-primary);
+	text-decoration: none;
+}
+.console .dz-prose a.dz-mappage {
+	display: flex;
+	align-items: center;
+	min-height: 32px;
+	margin: 0;
+	padding: 4px 8px;
+	border-radius: var(--radius-inner);
+	color: var(--color-text-secondary);
+	font-size: 14px;
+	line-height: 1.4;
+}
+.console .dz-prose a.dz-mappage:hover {
+	background: var(--color-overlay-hover);
+	color: var(--color-text-primary);
+}
+
+/* Below a wide screen the table of contents folds into the page row. */
+@media (max-width: 1199px) {
+	.dz,
+	.dz[data-layout="wide"] {
+		grid-template-columns: 256px minmax(0, 1fr);
+		gap: 40px;
+	}
+	.dz-side {
+		display: none;
+	}
+	.dz-sub {
+		display: flex;
+	}
+	.dz-navbtn {
+		display: none;
+	}
+	.dz-map {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.dz-op-cols {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.dz-op-side {
+		position: static;
+	}
+}
+
+/* On a phone the sidebar folds into the page row too. */
+@media (max-width: 767px) {
+	.dz,
+	.dz[data-layout="wide"],
+	.dz[data-layout="home"] {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0;
+		padding: 16px 16px 40px;
+	}
+	.dz-rail {
+		display: none;
+	}
+	.dz-navbtn {
+		display: inline-flex;
+	}
+	.dz-prose {
+		font-size: 15.5px;
+	}
+	.dz-prose h2 {
+		margin-top: 36px;
+	}
+	.dz-map {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* Diagrams: Mermaid bakes its colors into each SVG's own styles, under an id,
+   so each override here is important to win; the labels keep the font Mermaid
+   sized them with. */
+/* biome-ignore-start lint/complexity/noImportantStyles: each override must beat Mermaid's id-prefixed rules */
+.mermaid-diagram svg {
+	background-color: var(--color-background-body);
+	max-width: 100%;
+	height: auto;
+}
+.mermaid-diagram foreignObject p {
+	margin: 0 !important;
+	padding: 0 !important;
+}
+.mermaid-diagram foreignObject,
+.mermaid-diagram foreignObject div,
+.mermaid-diagram foreignObject span,
+.mermaid-diagram foreignObject p,
+.mermaid-diagram .nodeLabel,
+.mermaid-diagram .nodeLabel p,
+.mermaid-diagram .edgeLabel,
+.mermaid-diagram .edgeLabel p,
+.mermaid-diagram .cluster-label,
+.mermaid-diagram .cluster-label p {
+	font-family: "trebuchet ms", verdana, arial, sans-serif !important;
+	font-size: 16px !important;
+	font-weight: 400 !important;
+	line-height: 1.5 !important;
+	letter-spacing: normal !important;
+}
+.mermaid-diagram .actor,
+.mermaid-diagram .actor-top,
+.mermaid-diagram .actor-bottom,
+.mermaid-diagram .actor-man line,
+.mermaid-diagram .actor-man circle,
+.mermaid-diagram .labelBox,
+.mermaid-diagram .activation0,
+.mermaid-diagram .activation1,
+.mermaid-diagram .activation2 {
+	fill: var(--color-background-card) !important;
+	stroke: var(--color-border-emphasized) !important;
+}
+.mermaid-diagram .note {
+	fill: var(--color-background-muted) !important;
+	stroke: var(--color-border-emphasized) !important;
+}
+.mermaid-diagram .actor-line,
+.mermaid-diagram .messageLine0,
+.mermaid-diagram .messageLine1,
+.mermaid-diagram .loopLine {
+	stroke: var(--color-text-secondary) !important;
+}
+.mermaid-diagram .loopText,
+.mermaid-diagram .loopText > tspan,
+.mermaid-diagram .noteText,
+.mermaid-diagram .noteText > tspan {
+	fill: var(--color-text-secondary) !important;
+	stroke: none !important;
+}
+.mermaid-diagram .messageText {
+	fill: var(--color-text-secondary) !important;
+	stroke: var(--color-background-body) !important;
+	stroke-width: 6px !important;
+	stroke-linejoin: round !important;
+	paint-order: stroke fill !important;
+}
+.mermaid-diagram .labelText,
+.mermaid-diagram .labelText > tspan {
+	fill: var(--color-text-primary) !important;
+	stroke: none !important;
+}
+.mermaid-diagram text.actor > tspan {
+	fill: var(--color-text-secondary) !important;
+	stroke: none !important;
+}
+.mermaid-diagram .sequenceNumber {
+	fill: var(--color-on-accent) !important;
+}
+.mermaid-diagram .marker,
+.mermaid-diagram .marker.cross {
+	fill: var(--color-text-secondary) !important;
+	stroke: var(--color-text-secondary) !important;
+}
+.mermaid-diagram .cluster rect,
+.mermaid-diagram .node.default circle,
+.mermaid-diagram .node.default polygon {
+	fill: var(--color-background-card) !important;
+	stroke: var(--color-border-emphasized) !important;
+}
+.mermaid-diagram .cluster-label,
+.mermaid-diagram .nodeLabel,
+.mermaid-diagram .edgeLabel,
+.mermaid-diagram .label {
+	color: var(--color-text-secondary) !important;
+	fill: var(--color-text-secondary) !important;
+}
+.mermaid-diagram .edgeLabel,
+.mermaid-diagram .edgeLabel p,
+.mermaid-diagram .labelBkg {
+	background-color: var(--color-background-body) !important;
+}
+.mermaid-diagram .edgeLabel rect {
+	fill: var(--color-background-body) !important;
+	opacity: 1 !important;
+}
+.mermaid-diagram .node.default rect {
+	fill: var(--color-background-card) !important;
+	stroke: var(--color-border-emphasized) !important;
+}
+.mermaid-diagram .edgePath .path,
+.mermaid-diagram .flowchart-link {
+	stroke: var(--color-text-secondary) !important;
+}
+.mermaid-diagram .arrowMarkerPath,
+.mermaid-diagram .marker.flowchart-v2,
+.mermaid-diagram .marker.cross.flowchart-v2 {
+	fill: var(--color-text-secondary) !important;
+	stroke: var(--color-text-secondary) !important;
+}
+.mermaid-diagram .er.entityBox,
+.mermaid-diagram .er.attributeBoxOdd {
+	fill: var(--color-background-card) !important;
+	stroke: var(--color-border-emphasized) !important;
+}
+.mermaid-diagram .er.attributeBoxEven {
+	fill: var(--color-background-muted) !important;
+	stroke: var(--color-border-emphasized) !important;
+}
+.mermaid-diagram .er.entityLabel {
+	fill: var(--color-text-primary) !important;
+}
+.mermaid-diagram .er.relationshipLabel {
+	fill: var(--color-text-secondary) !important;
+}
+.mermaid-diagram .er.relationshipLabelBox {
+	fill: var(--color-background-body) !important;
+	stroke: none !important;
+}
+.mermaid-diagram .er.relationshipLine {
+	stroke: var(--color-text-secondary) !important;
+}
+.mermaid-diagram .statediagram-state .basic {
+	fill: var(--color-background-card) !important;
+	stroke: var(--color-border-emphasized) !important;
+}
+.mermaid-diagram .statediagram-state .divider {
+	stroke: var(--color-border-emphasized) !important;
+}
+.mermaid-diagram .transition {
+	stroke: var(--color-text-secondary) !important;
+}
+.mermaid-diagram .node.default circle.state-start {
+	fill: var(--color-text-secondary) !important;
+	stroke: var(--color-text-secondary) !important;
+}
+.mermaid-diagram marker[id$="stateDiagram-barbEnd"] path {
+	fill: var(--color-text-secondary) !important;
+	stroke: var(--color-text-secondary) !important;
+}
+.mermaid-diagram .node.default path {
+	fill: var(--color-background-card) !important;
+	stroke: var(--color-border-emphasized) !important;
+}
+.mermaid-diagram #arrowhead path {
+	fill: var(--color-text-secondary) !important;
+	stroke: var(--color-text-secondary) !important;
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: the Mermaid overrides end here */

@@ -1,0 +1,80 @@
+---
+// The docs' glyphs, drawn as the design system's icons are (`.ui-icon`, a
+// stroke on `currentColor`), in static markup, so no page's script carries them.
+export type GlyphName =
+	| "check"
+	| "chevron-down"
+	| "chevron-right"
+	| "contents"
+	| "copy"
+	| "external"
+	| "github"
+	| "globe"
+	| "link"
+	| "plug"
+	| "search";
+
+interface Props {
+	name: GlyphName;
+	class?: string;
+}
+
+const { name, class: className } = Astro.props;
+---
+
+<svg
+	class:list={["ui-icon", className]}
+	data-icon={name}
+	viewBox="0 0 24 24"
+	fill="none"
+	stroke="currentColor"
+	stroke-width="2"
+	stroke-linecap="round"
+	stroke-linejoin="round"
+	aria-hidden="true"
+>
+	{name === "check" && <path d="M5 12.5l4.5 4.5L19 7.5" />}
+	{name === "chevron-down" && <path d="M6 9l6 6 6-6" />}
+	{name === "chevron-right" && <path d="M9 6l6 6-6 6" />}
+	{name === "contents" && <path d="M4 6h16M8 12h12M8 18h12" />}
+	{
+		name === "copy" && (
+			<>
+				<rect x="9" y="9" width="12" height="12" rx="2" />
+				<path d="M15 9V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h4" />
+			</>
+		)
+	}
+	{name === "external" && <path d="M7 17L17 7M8 7h9v9" />}
+	{
+		name === "github" && (
+			<path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.9a3.4 3.4 0 0 0-.9-2.6c3.1-.4 6.4-1.5 6.4-7A5.4 5.4 0 0 0 20 4.8 5.1 5.1 0 0 0 19.9 1S18.7.7 16 2.5a13.4 13.4 0 0 0-7 0C6.3.7 5.1 1 5.1 1A5.1 5.1 0 0 0 5 4.8a5.4 5.4 0 0 0-1.5 3.8c0 5.4 3.3 6.6 6.4 7a3.4 3.4 0 0 0-.9 2.5V22" />
+		)
+	}
+	{
+		name === "globe" && (
+			<>
+				<circle cx="12" cy="12" r="9" />
+				<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+			</>
+		)
+	}
+	{
+		name === "link" && (
+			<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+		)
+	}
+	{
+		name === "plug" && (
+			<path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5" />
+		)
+	}
+	{
+		name === "search" && (
+			<>
+				<circle cx="11" cy="11" r="7" />
+				<path d="M20 20l-3.5-3.5" />
+			</>
+		)
+	}
+</svg>

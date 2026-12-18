@@ -1,23 +1,24 @@
 ---
 import Head from "../Head.astro";
 import PublicBar from "../shell/PublicBar";
+import BarScript from "./BarScript.astro";
 import ReaderMark from "./ReaderMark.astro";
 import sheet from "../shell/public-bar.css?url";
 import { siteOf } from "../shell/site";
+import { docsHome, localeOf } from "../docs/sections";
 
 // The public bar at the top of a classic page. Its scripts run before the bar
 // paints: the theme, and a mark on a stored reader, which picks Sign in and
 // Sign up or the avatar. Its sheet is linked where it draws, so a page that
 // fills the navbar slot with its own loads none of it.
 const current = siteOf(Astro.url.pathname);
+const docs = docsHome(localeOf(Astro.url.pathname));
 ---
 
 <Head />
 <link rel="stylesheet" href={sheet} />
 <ReaderMark />
-<div id="public-bar" class="console" data-current={current} data-pagefind-ignore="all">
-	<PublicBar current={current} />
+<div id="public-bar" class="console" data-current={current} data-docs={docs} data-pagefind-ignore="all">
+	<PublicBar current={current} docs={docs} />
 </div>
-<script>
-	import "../shell/siteBar";
-</script>
+<BarScript />

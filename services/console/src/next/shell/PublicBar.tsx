@@ -12,6 +12,8 @@ const GITHUB = "https://github.com/bencherdev/bencher";
 export interface PublicBarProps {
 	/** The site link of the page on screen. */
 	current?: Site | undefined;
+	/** The docs in the page's language, where the page is not in English. */
+	docs?: string | undefined;
 	/** Sign in, which a page that a reader should come back to carries in its link. */
 	signIn?: string | undefined;
 }
@@ -36,7 +38,7 @@ const PublicBar = (props: PublicBarProps) => (
 				<img src="/wordmark-light.svg" alt="" />
 			</a>
 			<nav class="sitelinks" aria-label="Site">
-				<SiteLinks current={props.current} />
+				<SiteLinks current={props.current} docs={props.docs} />
 			</nav>
 			<span class="spacer" />
 			<a
@@ -60,7 +62,7 @@ const PublicBar = (props: PublicBarProps) => (
 				<Icon name="menu" />
 			</Button>
 			<div id="site-menu" class="ui-menu sitemenu" popover="auto">
-				<SiteLinks current={props.current} item />
+				<SiteLinks current={props.current} docs={props.docs} item />
 				<a class="ui-menu-item" href={GITHUB} target="_blank" rel="noreferrer">
 					<Icon name="github" />
 					GitHub
@@ -100,12 +102,16 @@ const PublicBar = (props: PublicBarProps) => (
 
 export default PublicBar;
 
-const SiteLinks = (props: { current: Site | undefined; item?: boolean }) => (
+const SiteLinks = (props: {
+	current: Site | undefined;
+	docs: string | undefined;
+	item?: boolean;
+}) => (
 	<For each={SITE}>
 		{({ site, label, href }) => (
 			<a
 				class={props.item ? "ui-menu-item" : undefined}
-				href={href}
+				href={(site === "docs" && props.docs) || href}
 				aria-current={site === props.current ? "page" : undefined}
 			>
 				{label}

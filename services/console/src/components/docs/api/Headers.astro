@@ -28,38 +28,22 @@ const authBearerRequired = () => {
 };
 ---
 
-<h3 class="title is-5" style="margin-top: 2rem;">Headers</h3>
-<hr />
-<p>
-<div class="level">
-    <div class="level-left">
-        <div class="level-item">
-            <code>Content-Type</code>
-        </div>
-        <div class="level-item">
-            <p>string</p>
-        </div>
-        <div class="level-item">
-            <b>Required</b>
-        </div>
+<h3>Headers</h3>
+<div class="dz-fields">
+  <div class="dz-field">
+    <div class="dz-field-head">
+      <code>Content-Type</code>
+      <span class="dz-field-type">string</span>
+      <span class="dz-field-req">Required</span>
     </div>
-</div>
-</p>
-<p>Set to <code>{contentType()}</code>.</p>
-<hr />
-<p>
-<div class="level">
-    <div class="level-left">
-        <div class="level-item">
-            <code>Authorization</code>
-        </div>
-        <div class="level-item">
-            <p>string</p>
-        </div>
-        { authBearerRequired() && <div class="level-item">
-            <b>Required</b>
-        </div>}
+    <p>Set to <code>{contentType()}</code>.</p>
+  </div>
+  <div class="dz-field">
+    <div class="dz-field-head">
+      <code>Authorization</code>
+      <span class="dz-field-type">string</span>
+      { authBearerRequired() && <span class="dz-field-req">Required</span>}
     </div>
+    <p>Set to <code>Bearer BENCHER_API_KEY</code>, where <code>BENCHER_API_KEY</code> is a valid Bencher API key (or a deprecated API token).</p>
+  </div>
 </div>
-</p>
-<p>Set to <code>Bearer BENCHER_API_KEY</code>, where <code>BENCHER_API_KEY</code> is a valid Bencher API key (or a deprecated API token).</p>

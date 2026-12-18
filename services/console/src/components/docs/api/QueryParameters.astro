@@ -59,37 +59,21 @@ const getTypes = (parameter) => {
 ---
 
 {params?.length > 0 && (
-  <h3 class="title is-5" style="margin-top: 4rem;">Query Parameters</h3>
-  <>
+  <h3>Query Parameters</h3>
+  <div class="dz-fields">
   {params.map((parameter) => {
     const [types, defaultParam, oneOf] = getTypes(parameter);
     return (
-    <hr />
-    <p>
-      <div class="level">
-        <div class="level-left">
-            <div class="level-item">
-              <code>{parameter.name}</code>
-            </div>
-            {types?.length > 0 &&
-            <div class="level-item">
-                <p>{types}</p>
-            </div>
-            }
-			{parameter?.required === true &&
-            <div class="level-item">
-              <b>Required</b>
-            </div>}
-        </div>
+    <div class="dz-field">
+      <div class="dz-field-head">
+        <code>{parameter.name}</code>
+        {types?.length > 0 && <span class="dz-field-type">{types}</span>}
+        {parameter?.required === true && <span class="dz-field-req">Required</span>}
       </div>
-    </p>
-    <p>{parameter.description}</p>
-    <>
-    {defaultParam && <p>Default: <code>{defaultParam}</code></p>}
-    </>
-    <>
-    {oneOf && <p>One of: {oneOf.map((variant, index) => { return <>{index !== 0 && ", "}<code>{variant}</code></>})}</p>}
-    </>
+      <p>{parameter.description}</p>
+      {defaultParam && <p>Default: <code>{defaultParam}</code></p>}
+      {oneOf && <p>One of: {oneOf.map((variant, index) => <>{index !== 0 && ", "}<code>{variant}</code></>)}</p>}
+    </div>
   )})}
-  </>
+  </div>
 )}

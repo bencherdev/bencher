@@ -72,6 +72,29 @@ test.describe("signed out", () => {
 		).toBeVisible();
 	});
 
+	// Kills a Docs link that leaves a translated page for the English docs, as
+	// served or once the bar's script draws it again, and one that leaves English
+	// on a page in no other language.
+	test("Docs leads to the docs in the page's own language", async ({
+		page,
+	}) => {
+		for (const [path, docs] of [
+			[`/de${DOCS}`, "/de/docs/"],
+			[`/de${LEARN}`, "/de/docs/"],
+			[DOCS, "/docs/"],
+			["/pricing", "/docs/"],
+		] as const) {
+			await page.goto(path);
+			await page.waitForLoadState("networkidle");
+			await expect(
+				bar(page)
+					.getByRole("navigation", { name: "Site" })
+					.getByRole("link", { name: "Docs" }),
+				path,
+			).toHaveAttribute("href", docs);
+		}
+	});
+
 	// Kills a theme the bar and the page below it disagree on, a toggle that
 	// forgets the choice, and a wordmark that keeps the other theme's colors.
 	test("the theme toggle switches the bar and the page, and keeps the choice", async ({

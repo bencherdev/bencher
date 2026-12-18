@@ -9,12 +9,17 @@ import { isSite } from "./site";
  * marks the reader again, which shows their controls or Sign in and Sign up.
  */
 const boot = (mount: HTMLElement) => {
-	const { current } = mount.dataset;
+	const { current, docs } = mount.dataset;
+	// Reading `localStorage` itself throws where storage is blocked.
+	const signedIn = () => {
+		try {
+			return readReader(localStorage) !== undefined;
+		} catch {
+			return false;
+		}
+	};
 	const mark = () =>
-		document.documentElement.toggleAttribute(
-			"data-reader",
-			readReader(localStorage) !== undefined,
-		);
+		document.documentElement.toggleAttribute("data-reader", signedIn());
 	mark();
 	window.addEventListener("storage", (event) => {
 		if (event.key === READER_KEY || event.key === null) {
@@ -23,7 +28,12 @@ const boot = (mount: HTMLElement) => {
 	});
 	handOff(mount, () =>
 		render(
-			() => <PublicBar current={isSite(current) ? current : undefined} />,
+			() => (
+				<PublicBar
+					current={isSite(current) ? current : undefined}
+					docs={docs}
+				/>
+			),
 			mount,
 		),
 	);
