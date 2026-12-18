@@ -1,0 +1,13 @@
+---
+title: "Uploads"
+description: "Die Bencher REST API zum Hochladen der Artefakte eines Berichts"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Ein Upload sendet ein Artefakt in Chunks an einen Bericht.
+Starten Sie den Upload, senden Sie jeden Chunk am Offset des Uploads,
+und schließen Sie ihn dann mit dem Digest der Datei ab.
+Ein fehlgeschlagener Chunk lässt den Upload, wie er war, zeigen Sie also den Upload an, um zu sehen, wo Sie fortsetzen.
+
+[`bencher run --artifact`](/de/docs/reference/cli/run/) erledigt all das für Sie.
+Die Organisation des Projekts muss [beansprucht](/de/docs/guides/claim/) sein, um hochzuladen.

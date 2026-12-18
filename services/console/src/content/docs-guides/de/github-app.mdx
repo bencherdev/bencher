@@ -3,14 +3,14 @@ title: "Selbst gehostete GitHub App"
 description: "Erstellen Sie eine GitHub App, um Bencher Self-Hosted die Authentifizierung mit GitHub zu ermöglichen"
 heading: "So erstellen Sie eine selbst gehostete GitHub App"
 published: "2023-10-27T08:40:00Z"
-modified: "2026-11-29T01:40:44Z"
+modified: "2026-12-22T15:07:00Z"
 sortOrder: 13
 ---
 
 Wenn Sie Bencher Cloud verwenden, können Sie sich einfach [anmelden](/auth/signup) oder [einloggen](/auth/login)
 mit dem `GitHub` Button.
 
-Für die selbstgehostete Bencher-Variante muss mindestens eine Organisation auf dem Server eine gültige [Bencher Plus Enterprise-Lizenz][bencher plus enterprise] haben. Außerdem müssen Sie Ihre eigene GitHub-App erstellen und Ihre [Konsolenkonfiguration][console config] sowie die [API-Server-Konfiguration][server config] aktualisieren.
+Für die selbstgehostete Bencher-Variante muss mindestens eine Organisation auf dem Server eine gültige [Bencher Plus Enterprise-Lizenz][bencher plus enterprise] haben. Außerdem müssen Sie Ihre eigene GitHub-App erstellen und Ihre [Console-Server-Konfiguration][console config] sowie die [API-Server-Konfiguration][server config] aktualisieren.
 
 [bencher plus enterprise]: /pricing/#faq-self-hosted-license
 [console config]: /de/docs/reference/console-config/
@@ -33,23 +33,24 @@ Für die selbstgehostete Bencher-Variante muss mindestens eine Organisation auf 
   - ❌ Aktiv - Entfernen Sie das Häkchen in diesem Kästchen
 - Berechtigungen
   - Kontoberechtigungen
-    - E-Mail-Adressen: `Nur lesen`
+    - E-Mail-Adressen: `Read-only`
 - Wo kann diese GitHub App installiert werden?
   - 🔘 Jedes Konto
-- Klicken Sie auf `GitHub App erstellen`
-- Jetzt unter `Allgemein` für die neu erstellte App
+- Klicken Sie auf `Create GitHub App`
+- Jetzt unter `General` für die neu erstellte App
 - Notieren Sie die `Client ID` (z.B. `Iv1.12864abcd1232048`)
 - Client-Geheimnisse
-  - Klicken Sie auf `Neues client secret generieren`
+  - Klicken Sie auf `Generate a new client secret`
   - Notieren Sie dieses Geheimnis (z.B. `00000abcd12345wxyz123456789abcdefgh0000`)
 - Fügen Sie das [Bencher Logo PNG](/brand/) unter Display-Informationen hinzu
 - Private Schlüssel
-  - Klicken Sie auf `Privaten Schlüssel generieren`
+  - Klicken Sie auf `Generate a private key`
 
 ## GitHub App Konfiguration
 
-### Konsole UI
-Setzen Sie die Umgebungsvariable `GITHUB_CLIENT_ID`, wenn Sie das `bencher-console` Docker-Image ausführen. (z.B. `GITHUB_CLIENT_ID=Iv1.12864abcd1232048`) Wenn die Client-ID fehlt, werden die GitHub-Buttons nicht in der UI angezeigt.
+### Console UI
+Setzen Sie die Umgebungsvariable `OAUTH_GITHUB` auf `true`, wenn Sie das `bencher-console` Docker-Image ausführen. (z.B. `OAUTH_GITHUB=true`)
+Wenn sie nicht auf `true` gesetzt ist, werden die GitHub-Buttons nicht in der UI angezeigt.
 
 ### API-Server
 Fügen Sie die `client_id` und das `client_secret` zu [dem `plus.github` Abschnitt der Serverkonfiguration](/de/docs/reference/server-config/#plusgithub) hinzu. Wenn der GitHub-Abschnitt fehlt, wird der Server alle GitHub-Authentifizierungsanfragen ablehnen.
@@ -76,22 +77,22 @@ setzen Sie zusätzlich diese Einstellungen für die GitHub App:
     - Geben Sie ein zufälliges Geheimnis ein und notieren Sie es (z.B. `0123456789abcdef0123456789abcdef`)
 - Berechtigungen
   - Repository-Berechtigungen
-    - Checks: `Lesen und Schreiben`
-    - Inhalte: `Nur lesen`
-    - Pull Requests: `Lesen und Schreiben`
+    - Checks: `Read and write`
+    - Inhalte: `Read-only`
+    - Pull Requests: `Read and write`
   - Ereignisse abonnieren
     - Lassen Sie jedes Ereignis deaktiviert
 - Notieren Sie den Slug der App, den letzten Teil der URL ihrer öffentlichen Seite (z.B. `my-bencher-app` in `https://github.com/apps/my-bencher-app`)
 
 Fügen Sie den Slug, den privaten Schlüssel und das Webhook-Geheimnis als `app` zu [dem `plus.github` Abschnitt der Serverkonfiguration](/de/docs/reference/server-config/#plusgithub) hinzu.
 
-So aktualisieren Sie eine App, die eine frühere Version mit Inhalte: `Lesen und Schreiben` eingerichtet hat:
+So aktualisieren Sie eine App, die eine frühere Version mit Inhalte: `Read and write` eingerichtet hat:
 
 1. Fügen Sie Checks und Pull Requests vor dem Upgrade hinzu.
    GitHub bittet den Besitzer jeder Installation, sie zu genehmigen.
 2. Aktualisieren Sie den API-Server und die Console auf `v0.6.18` oder neuer.
    Nach dem Upgrade kann ein Repository, dessen Installation die neuen Berechtigungen nicht genehmigt hat, nicht verknüpft werden, und Bencher kann darin nichts veröffentlichen.
-3. Ändern Sie Inhalte auf `Nur lesen`, als separate Änderung.
+3. Ändern Sie Inhalte auf `Read-only`, als separate Änderung.
 
 ## GitHub Enterprise Server
 
@@ -106,7 +107,7 @@ Ohne die Lizenz verweigert Bencher die Anmeldung mit GitHub, das Verknüpfen und
 Bencher veröffentlicht für einen abgekoppelten Lauf nur, wenn dessen Workflow auf demselben GitHub Enterprise Server läuft:
 Einen Lauf, dessen `GITHUB_API_URL` die API eines anderen GitHub ist, verweigert Bencher.
 
-[linked repository]: /de/docs/guides/github-actions/#pull-requests-auf-dedizierter-hardware
+[linked repository]: /de/docs/guides/github-actions/#pull-requests-auf-bare-metal
 
 <br/>
 

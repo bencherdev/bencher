@@ -2,7 +2,7 @@ import ThresholdCode from "../threshold-code.mdx";
 
 Les seuils sont la façon dont vous détectez les régressions de performance avec Bencher.
 Un seuil est attribué à une combinaison unique de :
-[Branch][branch], [Testbed][testbed], filtre de paramètres, [Measure][measure] et [Métrique][metric].
+[Branche][branch], [Banc d'essai][testbed], filtre de paramètres, [Mesure][measure] et [Métrique][metric].
 Un seuil utilise un [Test][tests] spécifique pour détecter les régressions de performance.
 La combinaison d'un test et de ses paramètres est appelée un Modèle.
 Un modèle doit avoir une Limite Inférieure, une Limite Supérieure, ou les deux.
@@ -27,7 +27,7 @@ Un Rapport avec de nombreuses Lignes ne génère donc pas plus de fausses alerte
 Une Limite en Pourcentage, IQR, Delta IQR ou Statique est une taille, pas une probabilité, et couvre chaque Ligne séparément.
 La signification d'un modèle de changepoint couvre chaque Ligne séparément, et aucune famille ne la change.
 
-Lors du [Benchmarking Continu], c'est-à-dire du benchmarking en CI, vous voudrez créer des seuils.
+Lors du [Benchmarking Continu][continuous benchmarking], c'est-à-dire du benchmarking en CI, vous voudrez créer des seuils.
 En utilisant la sous-commande CLI <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code>,
 vous spécifiez déjà une branche avec [l'option `--branch`][branch option]
 et un Testbed avec [l'option `--testbed`][testbed option].

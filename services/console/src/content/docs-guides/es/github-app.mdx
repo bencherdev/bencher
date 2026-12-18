@@ -1,9 +1,9 @@
 ---
 title: "Aplicación GitHub Autoalojada"
-description: "Crea una aplicación GitHub para permitir que Bencher Autoalojado se autentique con GitHub"
+description: "Crea una aplicación GitHub para permitir que Bencher Self-Hosted se autentique con GitHub"
 heading: "Cómo Crear una Aplicación GitHub Autoalojada"
 published: "2023-10-27T08:40:00Z"
-modified: "2026-11-29T01:40:44Z"
+modified: "2026-12-22T15:07:00Z"
 sortOrder: 13
 ---
 
@@ -22,10 +22,10 @@ Para Bencher Self-Hosted, al menos una organización en el servidor debe tener u
 - Nombre de la aplicación GitHub
   - Escoge un nombre único (ej: `Bencher para Mi Empresa`)
 - URL de la página de inicio
-  - Configúralo a tu URL de la Consola Bencher Autoalojada (ej: `https://bencher.example.com`)
+  - Configúralo a tu URL de la Consola de Bencher Self-Hosted (ej: `https://bencher.example.com`)
 - Identificar y autorizar a usuarios
   - URL de devolución de llamada
-    - Configura la URL de devolución de llamada a tu URL de la Consola Bencher Autoalojada con la ruta `/auth/github` (ej: `https://bencher.example.com/auth/github`)
+    - Configura la URL de devolución de llamada a tu URL de la Consola de Bencher Self-Hosted con la ruta `/auth/github` (ej: `https://bencher.example.com/auth/github`)
   - ✅ caducar los tokens de autorización del usuario
   - ✅ solicitar la autorización del usuario (OAuth) durante la instalación
   - ✅ habilitar flujo de dispositivo
@@ -33,37 +33,38 @@ Para Bencher Self-Hosted, al menos una organización en el servidor debe tener u
   - ❌ Activo - Desmarca esta casilla
 - Permisos
   - Permisos de la cuenta
-    - Direcciones de correo electrónico: `Solo lectura`
+    - Direcciones de correo electrónico: `Read-only`
 - ¿Dónde se puede instalar esta aplicación GitHub?
   - 🔘 cualquier cuenta
-- Haz clic en `Crear aplicación GitHub`
+- Haz clic en `Create GitHub App`
 - Ahora debajo de `General` para la nueva aplicación creada
-- Toma nota del `ID del Cliente` (ej: `Iv1.12864abcd1232048`)
+- Toma nota del `Client ID` (ej: `Iv1.12864abcd1232048`)
 - Secretos del cliente
-  - Haz clic en `Generar un nuevo secreto del cliente`
+  - Haz clic en `Generate a new client secret`
   - Toma nota de este secreto (ej: `00000abcd12345wxyz123456789abcdefgh0000`)
 - Añade el [logo PNG de Bencher](/brand/) bajo Información para mostrar
 - Claves privadas
-  - Haz clic en `Generar una clave privada`
+  - Haz clic en `Generate a private key`
 
 ## Configuración de la Aplicación GitHub
 
-### Consola UI
-Configura la variable de entorno `GITHUB_CLIENT_ID` cuando ejecutes la imagen Docker `bencher-console`. (ej: `GITHUB_CLIENT_ID=Iv1.12864abcd1232048`) Si falta el ID del cliente, los botones de GitHub no aparecerán en la interfaz de usuario.
+### UI de la Consola
+Configura la variable de entorno `OAUTH_GITHUB` en `true` cuando ejecutes la imagen Docker `bencher-console`. (ej: `OAUTH_GITHUB=true`)
+Si no está configurada en `true`, los botones de GitHub no aparecerán en la interfaz de usuario.
 
 ### Servidor API
 Añade el `client_id` y el `client_secret` a [la sección `plus.github` de la configuración del servidor](/es/docs/reference/server-config/#plusgithub). Si falta la sección de GitHub, entonces el servidor fallará cualquier petición de autenticación de GitHub.
 
 ## Repositorios vinculados
 
-Estos ajustes requieren el servidor API y la Consola de Bencher Autoalojado en `v0.6.18` o posterior.
+Estos ajustes requieren el servidor API y la Consola de Bencher Self-Hosted en `v0.6.18` o posterior.
 
 Para que un Proyecto pueda [vincular un repositorio de GitHub][linked repository] para sus ejecuciones desacopladas,
 configura también lo siguiente en la aplicación de GitHub:
 
 - Identificar y autorizar a usuarios
   - URL de devolución de llamada
-    - Configura la primera URL de devolución de llamada a tu URL de la Consola Bencher Autoalojada con la ruta `/console/github` (ej: `https://bencher.example.com/console/github`).
+    - Configura la primera URL de devolución de llamada a tu URL de la Consola de Bencher Self-Hosted con la ruta `/console/github` (ej: `https://bencher.example.com/console/github`).
       GitHub envía al usuario a la primera URL de devolución de llamada después de que instala la aplicación.
     - Mantén después la URL de devolución de llamada con la ruta `/auth/github`, para iniciar sesión (ej: `https://bencher.example.com/auth/github`).
       GitHub rechaza un inicio de sesión cuya URL de devolución de llamada no está en la lista.
@@ -71,27 +72,27 @@ configura también lo siguiente en la aplicación de GitHub:
 - Webhook
   - ✅ Activo - Marca esta casilla
   - URL del webhook
-    - Configúrala a tu URL del Servidor API de Bencher Autoalojado con la ruta `/v0/github/webhook` (ej: `https://api.bencher.example.com/v0/github/webhook`)
+    - Configúrala a tu URL del Servidor API de Bencher Self-Hosted con la ruta `/v0/github/webhook` (ej: `https://api.bencher.example.com/v0/github/webhook`)
   - Secreto del webhook
     - Introduce un secreto aleatorio y toma nota de él (ej: `0123456789abcdef0123456789abcdef`)
 - Permisos
   - Permisos del repositorio
-    - Checks: `Lectura y escritura`
-    - Contenido: `Solo lectura`
-    - Pull requests: `Lectura y escritura`
+    - Checks: `Read and write`
+    - Contenido: `Read-only`
+    - Pull requests: `Read and write`
   - Suscribirse a eventos
     - Deja todos los eventos sin marcar
 - Toma nota del slug de la aplicación, la última parte de la URL de su página pública (ej: `my-bencher-app` en `https://github.com/apps/my-bencher-app`)
 
 Añade el slug, la clave privada y el secreto del webhook como `app` a [la sección `plus.github` de la configuración del servidor](/es/docs/reference/server-config/#plusgithub).
 
-Para actualizar una aplicación que una versión anterior configuró con Contenido: `Lectura y escritura`:
+Para actualizar una aplicación que una versión anterior configuró con Contenido: `Read and write`:
 
 1. Añade Checks y Pull requests antes de la actualización.
    GitHub pide al propietario de cada instalación que los apruebe.
 2. Actualiza el servidor API y la Consola a `v0.6.18` o posterior.
    Después de la actualización, un repositorio cuya instalación no haya aprobado los nuevos permisos no se puede vincular, y Bencher no puede publicar en él.
-3. Cambia Contenido a `Solo lectura`, como un cambio aparte.
+3. Cambia Contenido a `Read-only`, como un cambio aparte.
 
 ## GitHub Enterprise Server
 
@@ -106,7 +107,7 @@ Sin la licencia, Bencher rechaza el inicio de sesión con GitHub, la vinculació
 Bencher publica para una ejecución desacoplada solo cuando su workflow se ejecuta en el mismo GitHub Enterprise Server:
 rechaza una ejecución cuyo `GITHUB_API_URL` es la API de cualquier otro GitHub.
 
-[linked repository]: /es/docs/guides/github-actions/#pull-requests-en-hardware-dedicado
+[linked repository]: /es/docs/guides/github-actions/#pull-requests-en-bare-metal
 
 <br/>
 

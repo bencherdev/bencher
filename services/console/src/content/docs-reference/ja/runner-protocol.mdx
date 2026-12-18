@@ -1,9 +1,9 @@
 ---
-title: "Runner プロトコル"
+title: "ランナープロトコル"
 description: "Bencher Bare Metal Runner と API サーバー間の WebSocket プロトコルのリファレンス"
-heading: "Bencher Runner プロトコル"
+heading: "Bencher ランナープロトコル"
 published: "2026-06-19T08:00:00Z"
-modified: "2026-12-22T15:03:00Z"
+modified: "2026-12-22T15:07:00Z"
 sortOrder: 8
 ---
 
@@ -18,7 +18,7 @@ import Output from "../../../chunks/docs-reference/runner-protocol/ja/output.mdx
 [`runner` バイナリ][runner cli] と API サーバーは、単一の WebSocket 接続を通じて
 通信します。このリファレンスでは、そのプロトコル、すなわちやり取りされるメッセージ、それらが
 駆動する Job のライフサイクル、そしてタイムアウトと再接続によって Job が停止しないように
-する仕組みについて説明します。これは [セルフホスト型 Runner][self hosted runners] ガイドの詳細な補足です。
+する仕組みについて説明します。これは [セルフホスト型ランナー][self hosted runners] ガイドの詳細な補足です。
 
 [`runner up`][runner up] で Runner を運用するためにこれらを知る必要はありません。
 これは透明性のため、また API の周辺でツールを構築する人のために提供されています。

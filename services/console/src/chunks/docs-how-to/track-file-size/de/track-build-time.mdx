@@ -1,18 +1,18 @@
 import BuildTime from "../build-time.mdx";
 import BuildTimeJson from "../build-time-json.mdx";
 
-## Buildzeit verfolgen
+## Build-Zeit verfolgen
 
-Sie möchten möglicherweise [die Buildzeit verfolgen][track build time] Ihrer Liefergegenstände,
+Sie möchten möglicherweise [die Build-Zeit][track build time] Ihrer Liefergegenstände verfolgen,
 zusätzlich zur Verfolgung ihrer Dateigröße.
 <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code>
-unterstützt sowohl die Verfolgung von Dateigrößen als auch von Buildzeiten.
+unterstützt sowohl die Verfolgung von Dateigrößen als auch von Build-Zeiten.
 
 Sie könnten sowohl die Binärgröße als auch die Kompilierzeit für `my_binary` mit diesem Befehl verfolgen:
 
 <BuildTime />
 
-Wenn Ihr Build-Skript `87,0` Sekunden benötigte, um abzuschließen,
+Wenn Ihr Build-Skript `87.0` Sekunden benötigte, um abzuschließen,
 würde das generierte BMF JSON so aussehen:
 
 <BuildTimeJson />

@@ -1,0 +1,13 @@
+---
+title: "Chaves de API"
+description: "A REST API do Bencher para chaves de API de projeto e de usuário"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Uma chave de API autentica uma requisição sem uma sessão de usuário.
+Uma chave de API de projeto (`bencher_run_*`) funciona para um projeto, como no CI com [`bencher run --key`](/pt/docs/concepts/bencher-run/#--key-key).
+Uma chave de API de usuário (`bencher_user_*`) age como o seu usuário.
+
+O Bencher mostra a chave em texto puro uma vez, quando ela é criada.
+Revogar uma chave é definitivo.
+Gerenciar chaves exige uma sessão de usuário, não uma chave de API.

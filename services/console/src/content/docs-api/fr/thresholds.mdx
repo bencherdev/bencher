@@ -1,0 +1,13 @@
+---
+title: "Seuils"
+description: "L'API REST de Bencher pour les seuils d'un projet"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Un [seuil](/fr/docs/concepts/thresholds/) détecte les régressions de performance.
+Il vérifie les métriques d'une branche, d'un banc d'essai et d'une mesure,
+et peut les restreindre par paramètres et par nom de métrique.
+Son modèle contient le test statistique et ses limites,
+et chaque métrique qui échoue au test crée une alerte.
+
+Un seuil peut aussi avoir un modèle de changepoint, qui trouve les [changepoints](/fr/docs/concepts/changepoints/) après coup.

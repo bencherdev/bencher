@@ -1,17 +1,11 @@
 ## Job
 
-Um Job rastreia o ciclo de vida de uma solicitação de execução remota de benchmark.
-Um timeout personalizado pode ser solicitado por Job com a opção `--job-timeout`.
-No entanto, os seguintes timeouts de Job são sempre aplicados com os limites de concorrência fornecidos:
+Um Job acompanha o ciclo de vida de uma solicitação de execução remota de benchmarks.
+O Job deve especificar o [comando de benchmark][benchmark command] e qual [Spec][spec] deseja usar.
+Em seguida, o Job é atribuído a um [Runner][runner] que suporta a Spec especificada.
+Veja [Imagens Bare Metal][image] para uma visão completa.
 
-| [Plano][pricing] | Timeout do Job                       | Concorrência de Jobs |
-| ----------------- | ------------------------------------ | -------------------- |
-| Não reivindicado  | 1 minuto                             | 1 por IP de origem   |
-| Free              | 5 minutos                            | 1 por Organização    |
-| Pro               | Ilimitado (padrão: 60 minutos)       | Ilimitada            |
-| Enterprise        | Ilimitado (padrão: 60 minutos)       | Ilimitada            |
-
-Consulte [a documentação do Job][job] para uma visão geral completa.
-
-[pricing]: /pricing
-[job]: /docs/bare-metal/job
+[benchmark command]: /pt/docs/concepts/bencher-run/#benchmark-command
+[spec]: #spec
+[runner]: #runner
+[image]: /pt/docs/concepts/images/

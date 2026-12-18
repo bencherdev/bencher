@@ -1,12 +1,12 @@
-Je nach Anwendungsfall können Sie [Continuous Benchmarking][continuous benchmarking] in GitHub Actions für Ihre:
+Je nach Anwendungsfall können Sie [Continuous Benchmarking][continuous benchmarking] in GitHub Actions für Folgendes einrichten:
 
-- [Hauptzweig][base branch]
+- [Basis-Branch][base branch]
 - [Pull Requests][pull requests]
 - [Pull Requests aus Forks][fork pull requests]
-- [Pull Requests auf dedizierter Hardware][pull requests on bare metal]
+- [Pull Requests auf Bare Metal][pull requests on bare metal]
 
 Stellen Sie sicher, dass Sie einen [Projekt-API-Schlüssel][project api key] erstellt haben und ihn als **Repository**-Geheimnis mit dem Namen `BENCHER_API_KEY` festgelegt haben, bevor Sie fortfahren!
-Navigieren Sie zu `Ihr Repo -> Einstellungen -> Geheimnisse und Variablen -> Aktionen -> Neues Repository-Geheimnis`.
+Navigieren Sie zu `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
 Benennen Sie das Geheimnis `BENCHER_API_KEY` und setzen Sie den Geheimniswert auf Ihren Projekt-API-Schlüssel.
 
 In GitHub Actions werden
@@ -22,7 +22,7 @@ dann wird das `BENCHER_API_KEY`-Geheimnis nicht verfügbar sein.
 [continuous benchmarking]: /de/docs/concepts/continuous-benchmarking/
 [project api key]: /de/docs/guides/claim/#project-api-key
 
-[base branch]: #base-branch
+[base branch]: #basis-branch
 [pull requests]: #pull-requests
-[fork pull requests]: #pull-requests-from-forks
-[pull requests on bare metal]: #pull-requests-auf-dedizierter-hardware
+[fork pull requests]: #pull-requests-aus-forks
+[pull requests on bare metal]: #pull-requests-auf-bare-metal

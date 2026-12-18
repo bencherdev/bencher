@@ -2,7 +2,7 @@
 
 <br />
 
-Используйте указанное имя ветки, сокращенное название или UUID в качестве [начальной точки][start point] для [опции `branch`][branch option]. Для GitHub это обычно [основная ветка для запроса на перенос][github base], а для GitLab это обычно [целевая ветка для запроса слияния][gitlab target]. Основной случай использования `--start-point` - это [Statistical Continuous Benchmarking](/ru/docs/guides/track-benchmarks/#statistical-continuous-benchmarking).
+Используйте указанное имя ветки, сокращенное название или UUID в качестве [начальной точки][start point] для [опции `branch`][branch option]. Для GitHub это обычно [ветка `base` для Pull Request][github base], а для GitLab это обычно [ветка `target` для запроса на слияние][gitlab target]. Основной случай использования `--start-point` - это [Statistical Continuous Benchmarking](/ru/docs/guides/track-benchmarks/#статистическое-непрерывное-тестирование-производительности).
 
 - Если указанная начальная точка — это пустая строка, то эта опция игнорируется.
 - Если `branch` не существует, она будет создана с использованием этой начальной точки.

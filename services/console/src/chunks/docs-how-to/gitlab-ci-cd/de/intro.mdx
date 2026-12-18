@@ -1,15 +1,15 @@
-Depending on your use case, you can set up [Continuous Benchmarking][continuous benchmarking] in GitLab CI/CD for your:
+Je nach Anwendungsfall können Sie [Continuous Benchmarking][continuous benchmarking] in GitLab CI/CD für Folgendes einrichten:
 
-- [Target Branch](#target-branch)
+- [Ziel-Branch](#ziel-branch)
 - [Merge Requests](#merge-requests)
 
 Stellen Sie sicher, dass Sie einen [Projekt-API-Schlüssel][project api key] erstellt haben und ihn als maskierte Variable mit dem Namen `BENCHER_API_KEY` festlegen, bevor Sie fortfahren!
-Navigieren Sie zu `Ihr Repo -> Einstellungen -> CI/CD -> Variablen -> Erweitern -> Variable hinzufügen`.
+Navigieren Sie zu `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`.
 Der Variablen-Schlüssel sollte `BENCHER_API_KEY` und der Variablen-Wert Ihr Projekt-API-Schlüssel sein.
-Aktivieren Sie die Kästchen für `Variable schützen` und `Variable maskieren`.
+Aktivieren Sie die Kästchen für `Protect variable` und `Mask variable`.
 
 [continuous benchmarking]: /de/docs/concepts/continuous-benchmarking/
 [project api key]: /de/docs/guides/claim/#project-api-key
 
-[target branch]: #target-branch
+[target branch]: #ziel-branch
 [merge requests]: #merge-requests

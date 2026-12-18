@@ -1,12 +1,12 @@
 import RunCmdExample from "../run-cmd-example.mdx";
 
-Wenn Sie ein Skript unter `./run/my/benchmarks.sh` hätten, das Ihre Benchmarks ausführt
-und die Ergebnisse als BMF JSON auf Standardausgabe druckt,
-dann könnten Sie diese mit
-<code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code>
+Mit [dem CLI-Unterbefehl `bencher mock`][bencher mock] können Sie simulierte BMF-Daten generieren.
+Wir verwenden ihn als Platzhalter für Ihren eigenen benutzerdefinierten Benchmark-Runner.
+Mit <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code>
 und [dem `json` Adapter][json adapter]
-mit dem folgenden Befehl verfolgen:
+können wir unsere Benchmarks mit dem folgenden Befehl verfolgen:
 
 <RunCmdExample />
 
+[bencher mock]: /de/docs/reference/bencher-metric-format/#bencher-mock
 [json adapter]: /de/docs/harnesses/custom/bmf-json/

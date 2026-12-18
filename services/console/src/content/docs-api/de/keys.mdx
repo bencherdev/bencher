@@ -1,0 +1,13 @@
+---
+title: "API-Schlüssel"
+description: "Die Bencher REST API für Projekt- und Benutzer-API-Schlüssel"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Ein API-Schlüssel authentifiziert eine Anfrage ohne Benutzersitzung.
+Ein Projekt-API-Schlüssel (`bencher_run_*`) gilt für ein Projekt, etwa in CI mit [`bencher run --key`](/de/docs/concepts/bencher-run/#--key-key).
+Ein Benutzer-API-Schlüssel (`bencher_user_*`) handelt als sein Benutzer.
+
+Bencher zeigt den Schlüssel im Klartext einmal an, wenn er erstellt wird.
+Das Widerrufen eines Schlüssels ist endgültig.
+Das Verwalten von Schlüsseln erfordert eine Benutzersitzung, keinen API-Schlüssel.

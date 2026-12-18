@@ -124,12 +124,12 @@ Reports는 각 보고서의 메트릭을 그립니다.
 Median은 각 버전의 중앙값을 라인으로 그리고, 각 보고서의 포인트를 뒤에 흐리게 보여 줍니다.
 이것이 changepoint 감지가 읽는 포인트입니다.
 
-### 알림 다이제스트
+### 경고 다이제스트
 
 changepoint는 그것을 찾은 보고서가 아니라 지난 버전에 관한 것입니다.
 그래서 changepoint는 <code><a href="/ko/docs/concepts/thresholds/#--error-on-alert">{"--error-on-alert"}</a></code>를 실패시키지 않고,
 pull request 댓글에도 나오지 않습니다.
-새 changepoint는 매일의 [알림 다이제스트][alert digest]로 전달됩니다.
+새 changepoint는 매일의 [경고 다이제스트][alert digest]로 전달됩니다.
 
 ### API, CLI, MCP
 
@@ -162,5 +162,5 @@ Otava와 마찬가지로 Apache-2.0 라이선스입니다.
 [head]: /ko/docs/concepts/benchmarking/#head
 [changepoint test]: /ko/docs/concepts/thresholds/#changepoint
 [alert digest]: /ko/docs/concepts/alert-digest/
-[changepoints api]: /docs/api/changepoints/
+[changepoints api]: /ko/docs/api/changepoints/
 [mcp]: /ko/docs/agents/mcp-server/

@@ -1,9 +1,9 @@
 import ThresholdCode from "../threshold-code.mdx";
 
-Thresholds sind, wie Sie mit Bencher Leistungsregressionen erkennen.
-Ein Threshold wird einer eindeutigen Kombination von:
+Mit Schwellenwerten erkennen Sie in Bencher Leistungsregressionen.
+Ein Schwellenwert wird einer eindeutigen Kombination von:
 [Branch][branch], [Testbed][testbed], Parameterfilter, [Measure][measure] und [Metrik][metric] zugewiesen.
-Ein Threshold verwendet einen spezifischen [Test][tests], um Leistungsregressionen zu erkennen.
+Ein Schwellenwert verwendet einen spezifischen [Test][tests], um Leistungsregressionen zu erkennen.
 Die Kombination eines Tests und seiner Parameter wird als Modell bezeichnet.
 Ein Modell muss eine Untergrenze, eine Obergrenze oder beides haben.
 
@@ -14,8 +14,8 @@ Ein Modell muss eine Untergrenze, eine Obergrenze oder beides haben.
   - Eine Obergrenze wird verwendet, wenn ein größerer Wert auf eine Leistungsregression hindeuten würde,
   wie zum Beispiel bei der Latency-Measure.
 
-Jede Grenze wird verwendet, um ein Grenzwert zu berechnen.
-Dann wird jede neue Metrik, die der Threshold prüft, mit jedem Grenzwert verglichen,
+Jede Grenze wird verwendet, um einen Grenzwert zu berechnen.
+Dann wird jede neue Metrik, die der Schwellenwert prüft, mit jedem Grenzwert verglichen,
 anhand der Historie dieser Metrik für dieselbe [Variante][variant].
 Ein Alarm wird ausgelöst, wenn eine neue Metrik unterhalb eines unteren Grenzwertes oder oberhalb eines oberen Grenzwertes liegt.
 Jeden Tag sendet Bencher außerdem jedem Mitglied der Organisation einen [Alarm-Digest](/de/docs/concepts/alert-digest/) der neuen Alarme.
@@ -27,7 +27,7 @@ Ein Bericht mit vielen Linien löst daher nicht mehr falsche Alarme aus als ein 
 Eine Prozent-, IQR-, Delta-IQR- oder statische Grenze ist eine Größe, keine Wahrscheinlichkeit, und deckt jede Linie für sich ab.
 Die Signifikanz eines Changepoint-Modells deckt jede Linie für sich ab, und keine Familie ändert sie.
 
-Bei der [kontinuierlichen Benchmarking], also dem Benchmarking in CI, sollten Sie Thresholds erstellen.
+Beim [kontinuierlichen Benchmarking][continuous benchmarking], also dem Benchmarking in CI, sollten Sie Schwellenwerte erstellen.
 Mit dem <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Subkommando
 geben Sie bereits mit [der `--branch` Option][branch option] einen Branch
 und mit [der `--testbed` Option][testbed option] ein Testbed an.
@@ -42,26 +42,26 @@ die Untergrenze und die Obergrenze festzulegen.
 Wenn Sie alle nicht spezifizierten Modelle entfernen möchten,
 können Sie dies mit dem `--thresholds-reset` Flag tun.
 
-- Wenn der Threshold nicht existiert, wird er für Sie erstellt.
-- Wenn der Threshold existiert und das angegebene Modell dasselbe ist, wird das Modell ignoriert.
-- Wenn der Threshold existiert und das angegebene Modell anders ist, wird ein neues Modell für den Threshold erstellt.
-- Wenn ein Threshold existiert und er zurückgesetzt wird, wird das aktuelle Modell aus dem Threshold entfernt.
+- Wenn der Schwellenwert nicht existiert, wird er für Sie erstellt.
+- Wenn der Schwellenwert existiert und das angegebene Modell dasselbe ist, wird das Modell ignoriert.
+- Wenn der Schwellenwert existiert und das angegebene Modell anders ist, wird ein neues Modell für den Schwellenwert erstellt.
+- Wenn ein Schwellenwert existiert und er zurückgesetzt wird, wird das aktuelle Modell aus dem Schwellenwert entfernt.
 
-Zum Beispiel, um nur einen Threshold für die Metrik `value` der Latency-Measure zu verwenden
+Zum Beispiel, um nur einen Schwellenwert für die Metrik `value` der Latency-Measure zu verwenden
 mit [einem Student's t-test Test][t-test]
 mit einer maximalen Stichprobengröße von `64`
 und einer Obergrenze von `0.99`, könnten Sie so etwas schreiben:
 
 <ThresholdCode />
 
-> 🐰 Wenn Sie mit Feature-Branches arbeiten, möchten Sie möglicherweise die bestehenden Thresholds vom Basis-, [Startpunkt][start point] Branch kopieren.
+> 🐰 Wenn Sie mit Feature-Branches arbeiten, möchten Sie möglicherweise die bestehenden Schwellenwerte vom Basis-, [Startpunkt][start point] Branch kopieren.
 > Dies ist möglich mit [dem `--start-point-clone-thresholds` Flag][start point clone thresholds flag].
-> Beachten Sie, dass das `--thresholds-reset` Flag weiterhin alle geklonten Thresholds entfernt, die nicht explizit angegeben sind.
+> Beachten Sie, dass das `--thresholds-reset` Flag weiterhin alle geklonten Schwellenwerte entfernt, die nicht explizit angegeben sind.
 
 <details>
 <summary>BMF Version 0</summary>
 
-In [BMF Version 0][bmf versions] wird ein Threshold einem Branch, Testbed und einer Measure zugewiesen, und er prüft die Metrik `value` jedes Benchmarks.
+In [BMF Version 0][bmf versions] wird ein Schwellenwert einem Branch, Testbed und einer Measure zugewiesen, und er prüft die Metrik `value` jedes Benchmarks.
 Verwenden Sie `--threshold-measure` ohne `--threshold-metric`:
 `--threshold-metric` und `--threshold-parameters` stoppen `bencher run` mit einem Fehler, bevor etwas gesendet wird,
 der `bencher project update --bmf-version 1` nennt, um das Projekt auf Version 1 umzustellen.

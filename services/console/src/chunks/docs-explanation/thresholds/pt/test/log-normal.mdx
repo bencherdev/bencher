@@ -5,7 +5,7 @@ Um Teste Log Normal (`log_normal`) mede a probabilidade de uma nova Métrica est
 Os Testes Log Normal funcionam melhor quando:
 - As execuções dos benchmarks são totalmente independentes umas das outras
 - O número de iterações de uma única execução de benchmark é menor que 10% das Métricas históricas
-- Todos os dados são positivos (o logaritmo natural de um número negativo é `indefinido`)
+- Todos os dados são positivos (o logaritmo natural de um número negativo é `undefined`)
 
 Para Testes Log Normal, a probabilidade é expressa como uma porcentagem decimal.
 Se uma nova Métrica estiver abaixo de uma certa porcentagem do lado esquerdo (Limite Inferior)
@@ -25,7 +25,7 @@ qualquer valor inferior a `71.20` geraria um Alerta.
 Onde `0.5` representa a localização central e `1.0` representa todos os possíveis valores do lado direito (∞).
 É usado quando um valor maior indicaria uma regressão de desempenho.
   - Por exemplo, se você usasse um Teste Log Normal com um Limite Superior de `0.977`
-e tive `25` Métricas históricas centradas em torno de `100` e um outlier anterior em `200`,
+e tivesse `25` Métricas históricas centradas em torno de `100` e um outlier anterior em `200`,
 o Limite Superior seria `134.18` e
 qualquer valor superior a `134.18` geraria um Alerta.
 - #### Limites Log Normal em todo um Relatório

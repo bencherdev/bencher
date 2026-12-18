@@ -1,29 +1,29 @@
-Depending on your use case, you can set up [Continuous Benchmarking][continuous benchmarking] in GitHub Actions for your:
+В зависимости от вашего сценария использования вы можете настроить [Непрерывный бенчмаркинг][continuous benchmarking] в GitHub Actions для:
 
-- [Base Branch][base branch]
+- [Основная ветка][base branch]
 - [Pull Requests][pull requests]
-- [Pull Requests from Forks][fork pull requests]
+- [Запросы на вытягивание из форков][fork pull requests]
 - [Pull Requests на выделенном оборудовании][pull requests on bare metal]
 
-Make sure you have created a [project API key][project api key]
-and set it as a **Repository** secret named `BENCHER_API_KEY` before continuing on!
-Navigate to `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
-Name the secret `BENCHER_API_KEY` and set the secret value to your project API key.
+Перед тем как продолжить, убедитесь, что вы создали [API-ключ проекта][project api key]
+и задали его как секрет **репозитория** с именем `BENCHER_API_KEY`!
+Перейдите в `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
+Назовите секрет `BENCHER_API_KEY` и задайте в качестве значения ваш API-ключ проекта.
 
-In GitHub Actions,
-[secrets are not passed to the runner when a workflow is triggered from a forked repository][github actions secrets].
-Therefore, you will need to use a branch from the _same_ repository
-when adding any of the workflows below to your repository with a pull request.
-If you try to add Bencher with a pull request from a fork,
-then the `BENCHER_API_KEY` secret will not be available.
-`${{ secrets.BENCHER_API_KEY }}` will be an empty string.
+В GitHub Actions
+[секреты не передаются раннеру, когда workflow запускается из форка репозитория][github actions secrets].
+Поэтому, когда вы добавляете любой из приведенных ниже workflow в свой репозиторий через pull request,
+используйте ветку из _того же_ репозитория.
+Если вы попытаетесь добавить Bencher через pull request из форка,
+то секрет `BENCHER_API_KEY` будет недоступен.
+`${{ secrets.BENCHER_API_KEY }}` будет пустой строкой.
 
 [github actions secrets]: https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions#using-secrets-in-a-workflow
 
 [continuous benchmarking]: /ru/docs/concepts/continuous-benchmarking/
 [project api key]: /ru/docs/guides/claim/#project-api-key
 
-[base branch]: #base-branch
+[base branch]: #основная-ветка
 [pull requests]: #pull-requests
-[fork pull requests]: #pull-requests-from-forks
+[fork pull requests]: #запросы-на-вытягивание-из-форков
 [pull requests on bare metal]: #pull-requests-на-выделенном-оборудовании

@@ -5,7 +5,7 @@ Ein Lognormaltest (`log_normal`) misst, wie wahrscheinlich es ist, dass ein neue
 Lognormaltests funktionieren am besten, wenn:
 - Benchmark-Läufe vollkommen unabhängig voneinander sind
 - Die Anzahl der Iterationen für einen einzelnen Benchmark-Lauf weniger als 10 % der historischen Metriken beträgt
-- Alle Daten positiv sind (der natürliche Logarithmus einer negativen Zahl ist `undefiniert`)
+- Alle Daten positiv sind (der natürliche Logarithmus einer negativen Zahl ist `undefined`)
 
 Für Lognormaltests wird die Wahrscheinlichkeit als dezimaler Prozentsatz ausgedrückt.
 Wenn ein neuer Metrikwert unter einem bestimmten Prozentsatz auf der linken Seite (Untere Grenze)
@@ -13,19 +13,19 @@ oder über einem bestimmten Prozentsatz auf der rechten Seite (Obere Grenze) Ihr
 Entweder muss eine Untere Grenze, eine Obere Grenze oder beide festgelegt werden.
 
 - #### Untere Grenze der Lognormalverteilung
-  - Eine Untere Grenze eines Lognormaltests kann jede positive Dezimalzahl zwischen `0,5` und `1,0` sein.
-Wo `0,5` den zentralen Standort und `1,0` alle möglichen linken Werte (-∞) darstellt.
+  - Eine Untere Grenze eines Lognormaltests kann jede positive Dezimalzahl zwischen `0.5` und `1.0` sein.
+Wo `0.5` den zentralen Standort und `1.0` alle möglichen linken Werte (-∞) darstellt.
 Sie wird verwendet, wenn ein kleinerer Wert eine Leistungsverschlechterung anzeigen würde.
-  - Wenn Sie beispielsweise einen Lognormaltest mit einer Unteren Grenze von `0,977` verwenden und `25` historische Metriken um `100` zentriert sowie einen vorherigen Ausreißer bei `200` haben, wäre die Untere Grenzgrenze `71,20` und jeder Wert unter `71,20` würde einen Alarm auslösen.
+  - Wenn Sie beispielsweise einen Lognormaltest mit einer Unteren Grenze von `0.977` verwenden und `25` historische Metriken um `100` zentriert sowie einen vorherigen Ausreißer bei `200` haben, wäre der untere Grenzwert `71.20` und jeder Wert unter `71.20` würde einen Alarm auslösen.
 - #### Obere Grenze der Lognormalverteilung
-  - Eine Obere Grenze eines Lognormaltests kann jede positive Dezimalzahl zwischen `0,5` und `1,0` sein.
-Wo `0,5` den zentralen Standort und `1,0` alle möglichen rechten Werte (∞) darstellt.
+  - Eine Obere Grenze eines Lognormaltests kann jede positive Dezimalzahl zwischen `0.5` und `1.0` sein.
+Wo `0.5` den zentralen Standort und `1.0` alle möglichen rechten Werte (∞) darstellt.
 Sie wird verwendet, wenn ein größerer Wert eine Leistungsverschlechterung anzeigen würde.
-  - Wenn Sie beispielsweise einen Lognormaltest mit einer Oberen Grenze von `0,977` verwenden und `25` historische Metriken um `100` zentriert sowie einen vorherigen Ausreißer bei `200` haben, wäre die Obere Grenzgrenze `134,18` und jeder Wert über `134,18` würde einen Alarm auslösen.
+  - Wenn Sie beispielsweise einen Lognormaltest mit einer Oberen Grenze von `0.977` verwenden und `25` historische Metriken um `100` zentriert sowie einen vorherigen Ausreißer bei `200` haben, wäre der obere Grenzwert `134.18` und jeder Wert über `134.18` würde einen Alarm auslösen.
 - #### Lognormalverteilung: Grenzen über einen ganzen Bericht
   - Für ein Projekt mit BMF-Version 1 deckt eine Grenze der Lognormalverteilung den ganzen Bericht ab.
 Eine obere Grenze von `0.99` bedeutet, dass ein unveränderter Bericht höchstens 1 von 100 Malen einen Alarm an der oberen Grenze auslöst, egal wie viele Linien er hat.
-Bencher teilt diese Wahrscheinlichkeit gleichmäßig auf jede Prüfung auf dieser Seite des Berichts auf: jeder Threshold, auf jeder Linie, die er prüft, in jeder Iteration.
+Bencher teilt diese Wahrscheinlichkeit gleichmäßig auf jede Prüfung auf dieser Seite des Berichts auf: jeder Schwellenwert, auf jeder Linie, die er prüft, in jeder Iteration.
 Eine Linie mit zu wenigen historischen Metriken für eine Prüfung erhält trotzdem ihren Anteil.
   - Zum Beispiel prüft ein Bericht mit `200` Linien und einer oberen Grenze von `0.99` jede Linie bei `0.99995`.
 Bei einer Normalverteilung verschiebt das den oberen Grenzwert jeder Linie von etwa `2.33` auf etwa `3.89` Standardabweichungen über dem Mittelwert.

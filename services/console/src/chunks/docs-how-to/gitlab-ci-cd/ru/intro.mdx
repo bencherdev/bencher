@@ -1,16 +1,16 @@
-В зависимости от вашего варианта использования, вы можете настроить [Непрерывное Бенчмарк-тестирование][continuous benchmarking] в GitLab CI/CD для:
+В зависимости от вашего варианта использования, вы можете настроить [Непрерывный бенчмаркинг][continuous benchmarking] в GitLab CI/CD для:
 
-- [Целевой ветки](#target-branch)
-- [Запросов на слияние](#merge-requests)
+- [Целевой ветки](#целевая-ветка)
+- [Запросов на слияние](#запросы-на-слияние)
 
 Убедитесь, что вы создали [ключ API проекта][project api key]
 и задали его как переменную с маской под именем `BENCHER_API_KEY` перед тем, как продолжить!
-Перейдите в `Ваш репозиторий -> Настройки -> CI/CD -> Переменные -> Развернуть -> Добавить переменную`.
+Перейдите в `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`.
 Ключ переменной должен быть `BENCHER_API_KEY`, а значение переменной должно быть вашим ключом API проекта.
-Отметьте оба поля `Защитить переменную` и `Скрыть переменную`.
+Отметьте оба поля `Protect variable` и `Mask variable`.
 
 [continuous benchmarking]: /ru/docs/concepts/continuous-benchmarking/
 [project api key]: /ru/docs/guides/claim/#project-api-key
 
-[target branch]: #target-branch
-[merge requests]: #merge-requests
+[target branch]: #целевая-ветка
+[merge requests]: #запросы-на-слияние

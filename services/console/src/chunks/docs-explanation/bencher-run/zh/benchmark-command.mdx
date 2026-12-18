@@ -4,13 +4,13 @@ import ExecForm from "../exec-form.mdx";
 ## Benchmark Command
 
 `bencher run` 的第一个参数是可选的基准命令。
-这就是将被执行以调用你的基准测量工具（benchmark harness）的命令。
+这就是将被执行以调用你的基准测试工具（benchmark harness）的命令。
 也可以通过环境变量 `BENCHER_CMD` 来设置此命令。
 默认情况下，该命令在一个 shell 中执行，
 可以使用 [`--shell`][shell option] 和 [`--flag`][flag option] 选项来配置。
-其输出由一个[基准测量工具适配器][benchmark harness adapters]解析，
+其输出由一个[基准测试工具适配器][benchmark harness adapters]解析，
 可以使用 [`--adapter`][adapter option] 选项来设置。
-但是，如果基准测量工具将输出写入文件，那么还必须使用 [`--file`][file option] 选项来指定输出文件路径。
+但是，如果基准测试工具将输出写入文件，那么还必须使用 [`--file`][file option] 选项来指定输出文件路径。
 如果你想跟踪输出文件的大小（例如二进制大小）而不是其内容，
 可以使用 [`--file-size`][file size option] 选项来指定输出文件路径。
 

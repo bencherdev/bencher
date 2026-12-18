@@ -1,0 +1,14 @@
+---
+title: "Runners"
+description: "A REST API do Bencher para runners bare metal"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Um [runner](/pt/docs/concepts/bare-metal/#runner) é uma máquina bare metal que reivindica jobs e os executa.
+Cada runner tem uma ou mais specs de hardware, e só reivindica os jobs dessas specs.
+Veja [runners self-hosted](/pt/docs/concepts/runners/) para executar o seu próprio,
+e o [protocolo do runner](/pt/docs/reference/runner-protocol/) para saber como um runner se comunica com o servidor.
+
+Só um administrador do servidor pode gerenciar runners.
+O Bencher mostra a chave de um runner uma vez, quando o runner é criado ou a sua chave é rotacionada.
+Runners são um recurso do Bencher Plus.

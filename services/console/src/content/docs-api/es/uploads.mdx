@@ -1,0 +1,13 @@
+---
+title: "Subidas"
+description: "La REST API de Bencher para subir los artefactos de un informe"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Una subida envía un artefacto a un informe en fragmentos.
+Inicie la subida, envíe cada fragmento en el desplazamiento de la subida,
+y luego termínela con el digest del archivo.
+Un fragmento que falla deja la subida como estaba, así que vea la subida para saber dónde reanudar.
+
+[`bencher run --artifact`](/es/docs/reference/cli/run/) hace todo esto por usted.
+La organización del proyecto debe estar [reclamada](/es/docs/guides/claim/) para subir.

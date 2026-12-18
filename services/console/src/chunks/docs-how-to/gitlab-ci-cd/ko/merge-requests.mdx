@@ -31,14 +31,14 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 8. 마스크된 `BENCHER_API_KEY` 환경 변수에 `--key` 옵션 설정.
    자세한 내용은 [`--key` 문서][key option]를 참조하세요.
    (예: `--key "$BENCHER_API_KEY"`)
-9. GitLab CI/CD 사전 정의 변수를 사용하여 MR 브랜치 이름에 `--branch` 옵션 설정.
+9. [GitLab CI/CD 사전 정의 변수][gitlab ci cd redefined variables]를 사용하여 MR 브랜치 이름에 `--branch` 옵션 설정.
    전체 개요는 [`--branch` 문서][branch option]를 참조하세요.
    (예: `--branch "$CI_COMMIT_REF_NAME"`)
 10. MR 브랜치의 시작 포인트 설정:
-    1. GitLab CI/CD 사전 정의 변수를 사용하여 MR 브랜치 시작 포인트에 `--start-point` 옵션 설정.
+    1. [GitLab CI/CD 사전 정의 변수][gitlab ci cd redefined variables]를 사용하여 MR 브랜치 시작 포인트에 `--start-point` 옵션 설정.
     전체 개요는 [`--start-point` 문서][start point]를 참조하세요.
     (예: `--start-point "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"`)
-    2. GitLab CI/CD 사전 정의 변수를 사용하여 MR 브랜치의 시작 포인트 `git` 해시에 `--start-point-hash` 옵션 설정.
+    2. [GitLab CI/CD 사전 정의 변수][gitlab ci cd redefined variables]를 사용하여 MR 브랜치의 시작 포인트 `git` 해시에 `--start-point-hash` 옵션 설정.
     전체 개요는 [`--start-point-hash` 문서][start point hash]를 참조하세요.
     (예: `--start-point-hash "$CI_MERGE_REQUEST_TARGET_BRANCH_SHA"`)
     3. 시작 지점에서 임계값을 복사하도록 `--start-point-clone-thresholds` 플래그 설정.
@@ -48,7 +48,7 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
     이는 벤치마크 데이터 드리프트를 방지합니다.
     전체 개요는 [`--start-point-reset` 문서][start point reset]를 참조하세요.
     (예: `--start-point-reset`)
-    5. 하나의 파이프라인의 모든 작업이 MR 브랜치의 Head 하나를 공유하도록 GitLab CI/CD 사전 정의 변수를 사용하여 파이프라인 ID에 `--start-point-idempotency-key` 옵션 설정.
+    5. 하나의 파이프라인의 모든 작업이 MR 브랜치의 Head 하나를 공유하도록 [GitLab CI/CD 사전 정의 변수][gitlab ci cd redefined variables]를 사용하여 파이프라인 ID에 `--start-point-idempotency-key` 옵션 설정.
     전체 개요는 [`--start-point-idempotency-key` 문서][start point idempotency key]를 참조하세요.
     (예: `--start-point-idempotency-key "$CI_PIPELINE_ID"`)
 11. 테스트베드 이름에 `--testbed` 옵션 설정.

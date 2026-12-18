@@ -1,0 +1,77 @@
+---
+title: "Registry"
+description: "Die Bencher OCI-Registry für die Bare-Metal-Images eines Projekts"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Bencher hat eine eigene OCI-Registry.
+Sie speichert die [Images](/de/docs/concepts/images/), die [Bare-Metal-Runner](/de/docs/concepts/bare-metal/) ausführen, und jedes Projekt hat seine eigenen.
+Pushen Sie ein Image mit `docker push`, und führen Sie es dann mit `bencher run --image` aus.
+Eine vollständige Anleitung finden Sie im [Bare-Metal-Schnellstart](/de/docs/start/bare-metal/).
+
+Auf Bencher Cloud liegt die Registry unter `registry.bencher.dev`.
+Auf [Bencher Self-Hosted](/de/docs/concepts/bencher-self-hosted/) liegt sie unter der URL des API-Servers, etwa `localhost:6610`.
+
+## Repositories
+
+Ein Projekt enthält beliebig viele Repositories:
+
+- `<project>`: das eigene Repository des Projekts, etwa `registry.bencher.dev/my-project:v1`
+- `<project>/<name>`: ein Repository, das innerhalb des Projekts benannt ist, etwa `registry.bencher.dev/my-project/client:v1`
+
+`<project>` ist der Slug oder die UUID des Projekts.
+`<name>` ist eine einzelne Pfadkomponente aus Kleinbuchstaben und Ziffern, verbunden durch `.`, `_`, `__` oder `-`.
+Jedes Repository hat eigene Tags, und `bencher run --image` nimmt beide Formen an.
+
+## Endpunkte
+
+Die Registry folgt der [OCI Distribution Spec](https://github.com/opencontainers/distribution-spec/blob/main/spec.md).
+In jedem Pfad ist `<name>` ein Repository, etwa `my-project` oder `my-project/client`.
+
+| Methode | Pfad | Zweck |
+| :----- | :--- | :------ |
+| `GET` | `/v2/` | Prüfen, ob die Registry erreichbar ist und das Token funktioniert |
+| `HEAD` | `/v2/<name>/blobs/<digest>` | Prüfen, ob ein Blob existiert |
+| `GET` | `/v2/<name>/blobs/<digest>` | Einen Blob herunterladen |
+| `DELETE` | `/v2/<name>/blobs/<digest>` | Einen Blob löschen |
+| `POST` | `/v2/<name>/blobs/uploads/` | Einen Blob-Upload starten |
+| `PUT` | `/v2/<name>/blobs/uploads/?digest=<digest>` | Einen ganzen Blob in einer Anfrage hochladen |
+| `GET` | `/v2/<name>/blobs/uploads/<session>` | Anzeigen, wie viel eines Uploads der Server hat |
+| `PATCH` | `/v2/<name>/blobs/uploads/<session>` | Einen Chunk eines Blobs hochladen |
+| `PUT` | `/v2/<name>/blobs/uploads/<session>?digest=<digest>` | Einen Upload abschließen |
+| `DELETE` | `/v2/<name>/blobs/uploads/<session>` | Einen Upload abbrechen |
+| `HEAD` | `/v2/<name>/manifests/<reference>` | Prüfen, ob ein Manifest existiert, per Tag oder Digest |
+| `GET` | `/v2/<name>/manifests/<reference>` | Ein Manifest herunterladen, per Tag oder Digest |
+| `PUT` | `/v2/<name>/manifests/<reference>` | Ein Manifest hochladen und taggen, wenn die Referenz ein Tag ist |
+| `DELETE` | `/v2/<name>/manifests/<reference>` | Einen Tag löschen, oder ein Manifest per Digest |
+| `GET` | `/v2/<name>/tags/list` | Die Tags des Repositorys auflisten, paginiert mit `n` und `last` |
+| `GET` | `/v2/<name>/referrers/<digest>` | Die Manifeste auflisten, die auf ein Manifest verweisen, gefiltert mit `artifactType` |
+
+## Authentifizierung
+
+Melden Sie sich mit `docker login` und einem Bencher API-Schlüssel als Passwort an.
+Docker tauscht ihn unter `/v0/auth/oci/token` gegen ein kurzlebiges Token und erneuert das Token nach Bedarf.
+
+Mit einem Benutzer-API-Schlüssel (`bencher_user_*`) ist der Benutzername Ihre E-Mail:
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username you@example.com --password-stdin
+```
+
+Mit einem Projekt-API-Schlüssel (`bencher_run_*`) ist der Benutzername der Slug oder die UUID des Projekts:
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username my-project --password-stdin
+```
+
+Erstellen Sie einen [Benutzer-API-Schlüssel](/de/docs/guides/claim/#api-schlüssel-erstellen) oder einen [Projekt-API-Schlüssel](/de/docs/guides/claim/#project-api-key) in der Bencher Console.
+Ein Projekt-API-Schlüssel funktioniert nur für die Repositories seines eigenen Projekts.
+
+Um in ein Projekt in einer beanspruchten Organisation zu pushen, melden Sie sich als Benutzer an, der im Projekt erstellen darf, oder mit dem API-Schlüssel des Projekts.
+Um in ein Projekt in einer nicht beanspruchten Organisation zu pushen, müssen Sie sich nicht anmelden.
+Ein Push zu einem Projekt-Slug, der noch nicht existiert, erstellt das Projekt.
+Ein Push als angemeldeter Benutzer in eine nicht beanspruchte Organisation beansprucht sie für diesen Benutzer.
+
+Bare-Metal-Runner pullen die Images für ihre Jobs mit eigenen Tokens.
+Ein Image für sich allein zu pullen erfordert einen Server-Admin oder ein Projekt in einer nicht beanspruchten Organisation.
+Ein Projekt-API-Schlüssel kann nicht für sich allein pullen.

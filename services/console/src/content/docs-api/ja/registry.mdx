@@ -1,0 +1,77 @@
+---
+title: "レジストリ"
+description: "プロジェクトのベアメタルイメージのためのBencher OCIレジストリ"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Bencherは独自のOCIレジストリを持っています。
+レジストリは[ベアメタルランナー](/ja/docs/concepts/bare-metal/)が実行する[イメージ](/ja/docs/concepts/images/)を保存し、各プロジェクトは独自のイメージを保持します。
+`docker push`でイメージをプッシュしてから、`bencher run --image`で実行します。
+全体の手順については、[ベアメタルのクイックスタート](/ja/docs/start/bare-metal/)を参照してください。
+
+Bencher Cloudでは、レジストリは`registry.bencher.dev`にあります。
+[Bencher Self-Hosted](/ja/docs/concepts/bencher-self-hosted/)では、`localhost:6610`のようなAPIサーバーのURLにあります。
+
+## リポジトリ
+
+プロジェクトは任意の数のリポジトリを保持します:
+
+- `<project>`: プロジェクト自身のリポジトリ。たとえば`registry.bencher.dev/my-project:v1`
+- `<project>/<name>`: プロジェクト内で名前を付けたリポジトリ。たとえば`registry.bencher.dev/my-project/client:v1`
+
+`<project>`は、プロジェクトのスラッグまたはUUIDです。
+`<name>`は、小文字と数字からなる単一のパス要素で、`.`、`_`、`__`、または`-`でつなぎます。
+各リポジトリは独自のタグを持ち、`bencher run --image`はどちらの形式も受け付けます。
+
+## エンドポイント
+
+レジストリは[OCI Distribution spec](https://github.com/opencontainers/distribution-spec/blob/main/spec.md)に従います。
+各パスで、`<name>`は`my-project`や`my-project/client`のようなリポジトリです。
+
+| メソッド | パス | 用途 |
+| :----- | :--- | :------ |
+| `GET` | `/v2/` | レジストリに到達でき、トークンが機能することを確認する |
+| `HEAD` | `/v2/<name>/blobs/<digest>` | blobが存在することを確認する |
+| `GET` | `/v2/<name>/blobs/<digest>` | blobをダウンロードする |
+| `DELETE` | `/v2/<name>/blobs/<digest>` | blobを削除する |
+| `POST` | `/v2/<name>/blobs/uploads/` | blobのアップロードを開始する |
+| `PUT` | `/v2/<name>/blobs/uploads/?digest=<digest>` | blob全体を1回のリクエストでアップロードする |
+| `GET` | `/v2/<name>/blobs/uploads/<session>` | アップロードのうちサーバーが保持している量を表示する |
+| `PATCH` | `/v2/<name>/blobs/uploads/<session>` | blobのチャンクをアップロードする |
+| `PUT` | `/v2/<name>/blobs/uploads/<session>?digest=<digest>` | アップロードを完了する |
+| `DELETE` | `/v2/<name>/blobs/uploads/<session>` | アップロードをキャンセルする |
+| `HEAD` | `/v2/<name>/manifests/<reference>` | マニフェストが存在することを、タグまたはダイジェストで確認する |
+| `GET` | `/v2/<name>/manifests/<reference>` | マニフェストを、タグまたはダイジェストでダウンロードする |
+| `PUT` | `/v2/<name>/manifests/<reference>` | マニフェストをアップロードし、参照がタグの場合はタグを付ける |
+| `DELETE` | `/v2/<name>/manifests/<reference>` | タグ、またはダイジェストで指定したマニフェストを削除する |
+| `GET` | `/v2/<name>/tags/list` | リポジトリのタグを一覧表示する。`n`と`last`でページ分割する |
+| `GET` | `/v2/<name>/referrers/<digest>` | マニフェストを参照するマニフェストを一覧表示する。`artifactType`で絞り込む |
+
+## 認証
+
+`docker login`で、パスワードとしてBencherのAPIキーを使用してログインします。
+Dockerは`/v0/auth/oci/token`でそれを短期間有効なトークンと交換し、必要に応じてトークンを更新します。
+
+ユーザーのAPIキー (`bencher_user_*`) を使う場合、ユーザー名はあなたのメールアドレスです:
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username you@example.com --password-stdin
+```
+
+プロジェクトのAPIキー (`bencher_run_*`) を使う場合、ユーザー名はプロジェクトのスラッグまたはUUIDです:
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username my-project --password-stdin
+```
+
+[ユーザーのAPIキー](/ja/docs/guides/claim/#apiキーを作成する)または[プロジェクトのAPIキー](/ja/docs/guides/claim/#project-api-key)は、Bencher Consoleで作成します。
+プロジェクトのAPIキーは、そのプロジェクト自身のリポジトリに対してのみ機能します。
+
+取得済みの組織のプロジェクトにプッシュするには、プロジェクト内で作成できるユーザーとしてログインするか、プロジェクトのAPIキーでログインします。
+取得されていない組織のプロジェクトにプッシュする場合、ログインは必要ありません。
+まだ存在しないプロジェクトのスラッグにプッシュすると、プロジェクトが作成されます。
+ログインしたユーザーとして取得されていない組織にプッシュすると、そのユーザーがその組織を取得します。
+
+ベアメタルランナーは、ジョブのイメージを独自のトークンでプルします。
+イメージを単独でプルするには、サーバー管理者であるか、取得されていない組織のプロジェクトである必要があります。
+プロジェクトのAPIキーでは、単独でプルすることはできません。

@@ -1,0 +1,13 @@
+---
+title: "API 키"
+description: "프로젝트 및 사용자 API 키를 위한 Bencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+API 키는 사용자 세션 없이 요청을 인증합니다.
+프로젝트 API 키(`bencher_run_*`)는 하나의 프로젝트에서 작동합니다. 예를 들어 CI에서 [`bencher run --key`](/ko/docs/concepts/bencher-run/#--key-key)와 함께 사용합니다.
+사용자 API 키(`bencher_user_*`)는 그 사용자로서 동작합니다.
+
+Bencher는 키를 생성할 때 평문 키를 한 번만 보여 줍니다.
+키 폐기는 되돌릴 수 없습니다.
+키를 관리하려면 API 키가 아닌 사용자 세션이 필요합니다.

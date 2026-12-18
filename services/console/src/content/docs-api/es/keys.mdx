@@ -1,0 +1,13 @@
+---
+title: "Claves de API"
+description: "La REST API de Bencher para las claves de API de proyecto y de usuario"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Una clave de API autentica una solicitud sin una sesión de usuario.
+Una clave de API de proyecto (`bencher_run_*`) funciona para un proyecto, como en CI con [`bencher run --key`](/es/docs/concepts/bencher-run/#--key-key).
+Una clave de API de usuario (`bencher_user_*`) actúa como su usuario.
+
+Bencher muestra la clave en texto plano una sola vez, cuando se crea.
+Revocar una clave es definitivo.
+Gestionar las claves requiere una sesión de usuario, no una clave de API.

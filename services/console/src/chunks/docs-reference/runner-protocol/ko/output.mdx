@@ -9,12 +9,16 @@ Job의 모든 반복의 결과가 정해지면,
 
 저장된 출력은 반복별 `results` 배열을 포함하고, 실패 시에는 `error` 문자열을 포함합니다.
 각 반복은 `exit_code`, `stdout`, `stderr`,
-그리고 수집된 출력 파일과 그 내용의 맵을 기록합니다.
+수집된 출력 파일과 그 내용의 맵,
+그리고 저장되지 않은 선언된 각 아티팩트와 그 이유를 담은 `failed_artifacts`를 기록합니다.
+아티팩트는 출력에 담겨 전달되지 않습니다. Runner가 직접 업로드하며,
+실패한 업로드는 여기에 나열될 뿐 실행이나 Job을 실패시키지 않습니다.
+API에서 읽은 Job에서는 나열된 아티팩트 중 결국 저장된 것이 제외됩니다.
 `allow_failure`에서는 실행이 실패한 반복은 `exit_code`와 `stderr`만 유지하므로,
 자리를 지키면서도 그 반복의 Metric은 Report에 들어가지 않습니다.
-각 실행의 출력은 저장되는 즉시 [벤치마크 하니스 어댑터][adapters]로 파싱되며,
+각 실행의 출력은 저장되는 즉시 [벤치마크 하네스 어댑터][adapters]로 파싱되며,
 읽을 수 없는 출력은 `allow_failure`에서도 Job을 즉시 실패시킵니다.
-Job의 출력이 저장된 후, 서버는 결과에 대해 [벤치마크 하니스 어댑터][adapters]를 실행하여
+Job의 출력이 저장된 후, 서버는 결과에 대해 [벤치마크 하네스 어댑터][adapters]를 실행하여
 Metric과 Alert를 Report로 파싱하고, Job을 `processed`로 전환합니다.
 
 출력은 [`GET /v0/projects/{project}/jobs/{job}` API][job query api]로 Job을 조회할 때 반환됩니다.

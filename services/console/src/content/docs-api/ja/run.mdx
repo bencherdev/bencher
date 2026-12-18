@@ -1,0 +1,17 @@
+---
+title: "実行"
+description: "ベンチマークの実行を送信するためのBencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+実行は、1回のベンチマーク実行の結果を、1回のリクエストでBencherに送信します。
+[`bencher run`](/ja/docs/concepts/bencher-run/) CLIサブコマンドは、このエンドポイントを使用します。
+実行は、その結果が示すブランチ、テストベッド、ベンチマーク、メジャーを見つけるか作成し、
+結果を[レポート](/ja/docs/concepts/benchmarking/#report)として保存します。
+その後、Bencherは新しい各メトリックをプロジェクトの[しきい値](/ja/docs/concepts/thresholds/)と照らし合わせてチェックします。
+
+実行にアカウントは必要ありません。
+プロジェクトがまだ存在しない場合、`bencher run`がプロジェクトを作成し、あなたは後でそれを[取得](/ja/docs/guides/claim/)できます。
+ご自身のリクエストでは`context`も送信する必要があります。その`bencher.dev/v0/repo/name`が新しいプロジェクトの名前になります。
+プロジェクトが取得済みの場合は、`Authorization`ヘッダーでAPIキーも送信してください。
+ジョブを伴う実行は、ローカルではなく[ベアメタルランナー](/ja/docs/concepts/bare-metal/)上で実行されます。

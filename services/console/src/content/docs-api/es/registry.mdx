@@ -1,0 +1,77 @@
+---
+title: "Registro"
+description: "El registro OCI de Bencher para las imágenes de bare metal de un proyecto"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Bencher tiene su propio registro OCI.
+Almacena las [imágenes](/es/docs/concepts/images/) que ejecutan los [runners de bare metal](/es/docs/concepts/bare-metal/), y cada proyecto guarda las suyas.
+Suba una imagen con `docker push` y luego ejecútela con `bencher run --image`.
+Consulte el [inicio rápido de bare metal](/es/docs/start/bare-metal/) para ver un recorrido completo.
+
+En Bencher Cloud, el registro está en `registry.bencher.dev`.
+En [Bencher Self-Hosted](/es/docs/concepts/bencher-self-hosted/), está en la URL del servidor de la API, como `localhost:6610`.
+
+## Repositorios
+
+Un proyecto contiene cualquier número de repositorios:
+
+- `<project>`: el propio repositorio del proyecto, como `registry.bencher.dev/my-project:v1`
+- `<project>/<name>`: un repositorio con nombre dentro del proyecto, como `registry.bencher.dev/my-project/client:v1`
+
+`<project>` es el slug o UUID del proyecto.
+`<name>` es un único componente de ruta de letras minúsculas y dígitos, unidos por `.`, `_`, `__` o `-`.
+Cada repositorio tiene sus propias etiquetas, y `bencher run --image` acepta cualquiera de las dos formas.
+
+## Endpoints
+
+El registro sigue la [especificación OCI Distribution](https://github.com/opencontainers/distribution-spec/blob/main/spec.md).
+En cada ruta, `<name>` es un repositorio, como `my-project` o `my-project/client`.
+
+| Método | Ruta | Propósito |
+| :----- | :--- | :------ |
+| `GET` | `/v2/` | Comprobar que el registro es accesible y que el token funciona |
+| `HEAD` | `/v2/<name>/blobs/<digest>` | Comprobar que un blob existe |
+| `GET` | `/v2/<name>/blobs/<digest>` | Descargar un blob |
+| `DELETE` | `/v2/<name>/blobs/<digest>` | Eliminar un blob |
+| `POST` | `/v2/<name>/blobs/uploads/` | Iniciar la subida de un blob |
+| `PUT` | `/v2/<name>/blobs/uploads/?digest=<digest>` | Subir un blob entero en una sola solicitud |
+| `GET` | `/v2/<name>/blobs/uploads/<session>` | Ver cuánto de una subida tiene el servidor |
+| `PATCH` | `/v2/<name>/blobs/uploads/<session>` | Subir un fragmento de un blob |
+| `PUT` | `/v2/<name>/blobs/uploads/<session>?digest=<digest>` | Terminar una subida |
+| `DELETE` | `/v2/<name>/blobs/uploads/<session>` | Cancelar una subida |
+| `HEAD` | `/v2/<name>/manifests/<reference>` | Comprobar que un manifiesto existe, por etiqueta o digest |
+| `GET` | `/v2/<name>/manifests/<reference>` | Descargar un manifiesto, por etiqueta o digest |
+| `PUT` | `/v2/<name>/manifests/<reference>` | Subir un manifiesto, y etiquetarlo cuando la referencia es una etiqueta |
+| `DELETE` | `/v2/<name>/manifests/<reference>` | Eliminar una etiqueta, o un manifiesto por digest |
+| `GET` | `/v2/<name>/tags/list` | Listar las etiquetas del repositorio, paginadas con `n` y `last` |
+| `GET` | `/v2/<name>/referrers/<digest>` | Listar los manifiestos que hacen referencia a un manifiesto, filtrados con `artifactType` |
+
+## Autenticación
+
+Inicie sesión con `docker login` y una clave de API de Bencher como contraseña.
+Docker la cambia por un token de corta duración en `/v0/auth/oci/token`, y renueva el token según lo necesite.
+
+Con una clave de API de usuario (`bencher_user_*`), el nombre de usuario es su correo electrónico:
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username you@example.com --password-stdin
+```
+
+Con una clave de API de proyecto (`bencher_run_*`), el nombre de usuario es el slug o UUID del proyecto:
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username my-project --password-stdin
+```
+
+Cree una [clave de API de usuario](/es/docs/guides/claim/#crear-una-clave-de-api) o una [clave de API de proyecto](/es/docs/guides/claim/#project-api-key) en la Bencher Console.
+Una clave de API de proyecto solo funciona para los repositorios de su propio proyecto.
+
+Para subir a un proyecto de una organización reclamada, inicie sesión como un usuario que pueda crear en el proyecto, o con la clave de API del proyecto.
+Para subir a un proyecto de una organización sin reclamar, no necesita iniciar sesión.
+Una subida a un slug de proyecto que aún no existe crea el proyecto.
+Una subida como usuario con sesión iniciada a una organización sin reclamar la reclama para ese usuario.
+
+Los runners de bare metal descargan las imágenes para sus jobs con tokens propios.
+Descargar una imagen por sí sola requiere un administrador del servidor, o un proyecto de una organización sin reclamar.
+Una clave de API de proyecto no puede descargar por sí sola.

@@ -1,29 +1,29 @@
-Depending on your use case, you can set up [Continuous Benchmarking][continuous benchmarking] in GitHub Actions for your:
+Dependiendo de tu caso de uso, puedes configurar [Benchmarking Continuo][continuous benchmarking] en GitHub Actions para:
 
-- [Base Branch][base branch]
+- [Rama Base][base branch]
 - [Pull Requests][pull requests]
-- [Pull Requests from Forks][fork pull requests]
-- [Pull Requests en hardware dedicado][pull requests on bare metal]
+- [Pull Requests desde Forks][fork pull requests]
+- [Pull Requests en Bare Metal][pull requests on bare metal]
 
-Make sure you have created a [project API key][project api key]
-and set it as a **Repository** secret named `BENCHER_API_KEY` before continuing on!
-Navigate to `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
-Name the secret `BENCHER_API_KEY` and set the secret value to your project API key.
+¡Asegúrate de haber creado una [clave API de proyecto][project api key]
+y de haberla configurado como un secreto de **Repository** llamado `BENCHER_API_KEY` antes de continuar!
+Navega a `Your Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`.
+Nombra el secreto `BENCHER_API_KEY` y configura su valor con tu clave API de proyecto.
 
-In GitHub Actions,
-[secrets are not passed to the runner when a workflow is triggered from a forked repository][github actions secrets].
-Therefore, you will need to use a branch from the _same_ repository
-when adding any of the workflows below to your repository with a pull request.
-If you try to add Bencher with a pull request from a fork,
-then the `BENCHER_API_KEY` secret will not be available.
-`${{ secrets.BENCHER_API_KEY }}` will be an empty string.
+En GitHub Actions,
+[los secretos no se pasan al runner cuando un workflow se activa desde un repositorio bifurcado (fork)][github actions secrets].
+Por lo tanto, necesitas usar una rama del _mismo_ repositorio
+cuando agregues cualquiera de los workflows de abajo a tu repositorio con un pull request.
+Si intentas agregar Bencher con un pull request desde un fork,
+el secreto `BENCHER_API_KEY` no estará disponible.
+`${{ secrets.BENCHER_API_KEY }}` será una cadena vacía.
 
 [github actions secrets]: https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions#using-secrets-in-a-workflow
 
 [continuous benchmarking]: /es/docs/concepts/continuous-benchmarking/
 [project api key]: /es/docs/guides/claim/#project-api-key
 
-[base branch]: #base-branch
+[base branch]: #rama-base
 [pull requests]: #pull-requests
-[fork pull requests]: #pull-requests-from-forks
-[pull requests on bare metal]: #pull-requests-en-hardware-dedicado
+[fork pull requests]: #pull-requests-desde-forks
+[pull requests on bare metal]: #pull-requests-en-bare-metal

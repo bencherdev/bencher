@@ -10,12 +10,12 @@ Si el estado es `closed`, este trabajo archivará la rama MR utilizando el coman
    (ej: `.gitlab-ci.yml`)
 2. Crea un trabajo de GitLab CI/CD.
    (ej: `archive_mr_branch`)
-3. Ejecútalo `si` el pipeline fue desencadenado por un `merge_request_event`.
-   Consulta la documentación de [reglas de GitLab CI/CD][gitlab ci cd rules]
+3. Ejecútalo solo si (`if`) el pipeline fue desencadenado por un `merge_request_event`.
+   Consulta la documentación de [`rules` de GitLab CI/CD][gitlab ci cd rules]
    y [variables predefinidas de GitLab CI/CD][gitlab ci cd redefined variables] para una visión completa.
    (ej: `rules: if: ...`)
 4. Establece la `image` en la que se ejecutará el trabajo.
-   Consulta la documentación de [imagen de GitLab CI/CD][gitlab ci cd image]
+   Consulta la documentación de [`image` de GitLab CI/CD][gitlab ci cd image]
    para una visión completa.
    (ej: `image: debian:bullseye`)
 5. Instala `curl` y `jq`, que no están en la imagen.

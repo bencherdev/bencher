@@ -2,7 +2,7 @@
 
 <br />
 
-Se desacopla después de enviar el [Job en hardware dedicado][job], sin esperar a su finalización.
+Se desacopla después de enviar el [Job de Bare Metal][job], sin esperar a su finalización.
 Con [la opción `--github-actions`][github actions], Bencher publica la Verificación de GitHub y el comentario en la solicitud de extracción
 en el [repositorio vinculado][linked repository] del Proyecto cuando el Job termina.
 Para enviar cualquier otra petición cuando el Job termine, use [la opción `--callback-url`][callback url].
@@ -14,7 +14,7 @@ y con `--github-actions`, una Alerta hace fallar la Verificación de GitHub.
 
 [job]: /es/docs/concepts/bare-metal/#job
 [github actions]: /es/docs/concepts/bencher-run/#--github-actions-github_token
-[linked repository]: /es/docs/guides/github-actions/#pull-requests-en-hardware-dedicado
+[linked repository]: /es/docs/guides/github-actions/#pull-requests-en-bare-metal
 [callback url]: #--callback-url-url
 [image]: #--image-image
 [job poll interval]: #--job-poll-interval-seconds

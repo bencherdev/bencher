@@ -1,0 +1,13 @@
+---
+title: "Clés API"
+description: "L'API REST de Bencher pour les clés API de projet et d'utilisateur"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Une clé API authentifie une requête sans session utilisateur.
+Une clé API de projet (`bencher_run_*`) fonctionne pour un seul projet, comme en CI avec [`bencher run --key`](/fr/docs/concepts/bencher-run/#--key-key).
+Une clé API d'utilisateur (`bencher_user_*`) agit en tant que son utilisateur.
+
+Bencher affiche la clé en clair une seule fois, à sa création.
+La révocation d'une clé est définitive.
+La gestion des clés nécessite une session utilisateur, pas une clé API.

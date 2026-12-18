@@ -1,9 +1,9 @@
 ---
-title: "Runner Protocol"
+title: "Runner-Protokoll"
 description: "Referenz für das WebSocket-Protokoll zwischen einem Bencher Bare Metal Runner und dem API-Server"
-heading: "Bencher Runner Protocol"
+heading: "Bencher Runner-Protokoll"
 published: "2026-06-19T08:00:00Z"
-modified: "2026-12-22T15:03:00Z"
+modified: "2026-12-22T15:07:00Z"
 sortOrder: 8
 ---
 
@@ -18,7 +18,7 @@ import Output from "../../../chunks/docs-reference/runner-protocol/de/output.mdx
 Das [`runner`-Binary][runner cli] und der API-Server kommunizieren über eine einzige
 WebSocket-Verbindung. Diese Referenz beschreibt dieses Protokoll: die ausgetauschten Nachrichten, den
 Job-Lebenszyklus, den sie antreiben, und wie Timeouts und Wiederverbindung verhindern, dass Jobs hängen bleiben. Sie ist die ausführliche
-Ergänzung zum Leitfaden [Self-Hosted Runners][self hosted runners].
+Ergänzung zum Leitfaden [Self-Hosted Runner][self hosted runners].
 
 Sie müssen nichts davon wissen, um einen Runner mit [`runner up`][runner up] zu betreiben;
 es wird zur Transparenz und für alle bereitgestellt, die Tooling rund um die API entwickeln.

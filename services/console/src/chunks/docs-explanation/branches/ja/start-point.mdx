@@ -2,10 +2,10 @@
 
 <br />
 
-指定されたブランチ名、スラッグ、またはUUIDを[開始ポイント][start point]として[ブランチオプション][branch option]で使用します。
+指定されたブランチ名、スラッグ、またはUUIDを[開始ポイント][start point]として[`branch`オプション][branch option]で使用します。
 GitHubでは通常、[プルリクエストの`base`ブランチ][github base]として使用され、
 GitLabでは通常、[マージリクエストの`target`ブランチ][gitlab target]として使用されます。
-`--start-point`の主な使用ケースは[統計的継続ベンチマーキング](/ja/docs/guides/track-benchmarks/#statistical-continuous-benchmarking)です。
+`--start-point`の主な使用ケースは[統計的継続ベンチマーキング](/ja/docs/guides/track-benchmarks/#統計的連続ベンチマーク)です。
 
 - 指定された開始ポイントが空文字列の場合、このオプションは無視されます。
 - `branch`が存在しない場合、この開始ポイントを使用して作成されます。

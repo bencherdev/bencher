@@ -1,4 +1,4 @@
-A maioria dos resultados de benchmark são efêmeros. Eles desaparecem assim que seu terminal atinge o limite de rolagem. Alguns frameworks de benchmark permitem armazenar em cache os resultados, mas a maioria apenas os faz localmente. O Bencher permite que você acompanhe seus benchmarks tanto de execuções locais quanto de CI e compare os resultados, enquanto ainda utiliza [seu framework de benchmark favorito][adapters].
+A maioria dos resultados de benchmark são efêmeros. Eles desaparecem assim que seu terminal atinge o limite de rolagem. Alguns frameworks de benchmark permitem armazenar em cache os resultados, mas a maioria apenas os faz localmente. O Bencher permite que você acompanhe seus benchmarks tanto de execuções locais quanto de CI e compare os resultados, enquanto ainda utiliza [seu harness de benchmark favorito][adapters].
 
 Existem três maneiras populares de comparar resultados de benchmark quando [Benchmarking Contínuo][continuous benchmarking], ou seja, benchmarking em CI:
 
@@ -12,9 +12,9 @@ Existem três maneiras populares de comparar resultados de benchmark quando [Ben
   3. Use [Limiares Percentuais][percentage thresholds] para criar um limite para o código da linha de base
   4. Execute os benchmarks para a nova versão do código
   5. Compare os resultados da nova versão do código com os da linha de base para detectar regressões de desempenho
-- [Detecção de Mudança de Ponto][change point detection]
+- [Detecção de Ponto de Mudança][change point detection]
   1. Ocasionalmente, execute os benchmarks para novas versões do código
-  2. Use um algoritmo de detecção de mudança de ponto para detectar regressões de desempenho
+  2. Use um algoritmo de detecção de ponto de mudança para detectar regressões de desempenho
   3. Faça bissecção para encontrar o commit que introduziu a regressão de desempenho
 
 [adapters]: /pt/docs/concepts/adapters/
@@ -24,4 +24,4 @@ Existem três maneiras populares de comparar resultados de benchmark quando [Ben
 
 [statistical continuous benchmarking]: #benchmarking-contínuo-estatístico
 [relative continuous benchmarking]: #benchmarking-contínuo-relativo
-[change point detection]: #detecção-de-punto-de-mudança
+[change point detection]: #detecção-de-ponto-de-mudança

@@ -1,17 +1,11 @@
 ## Job
 
 Un Job suit le cycle de vie d'une demande d'exécution de benchmark à distance.
-Un délai d'expiration personnalisé peut être demandé par Job avec l'option `--job-timeout`.
-Cependant, les délais d'expiration de Job suivants sont toujours appliqués avec les limites de concurrence fournies :
+Le Job doit indiquer la [commande de benchmark][benchmark command] et la [Spec][spec] qu'il souhaite utiliser.
+Le Job est ensuite attribué à un [Runner][runner] qui prend en charge la Spec indiquée.
+Consultez [les images Bare Metal][image] pour une vue d'ensemble complète.
 
-| [Niveau][pricing] | Délai d'expiration du Job          | Concurrence des Jobs |
-| ----------------- | ---------------------------------- | -------------------- |
-| Unclaimed         | 1 minute                           | 1 par IP source      |
-| Free              | 5 minutes                          | 1 par Organisation   |
-| Pro               | Illimité (par défaut : 60 minutes) | Illimitée            |
-| Enterprise        | Illimité (par défaut : 60 minutes) | Illimitée            |
-
-Consultez [la documentation du Job][job] pour un aperçu complet.
-
-[pricing]: /pricing
-[job]: /docs/bare-metal/job
+[benchmark command]: /fr/docs/concepts/bencher-run/#benchmark-command
+[spec]: #spec
+[runner]: #runner
+[image]: /fr/docs/concepts/images/

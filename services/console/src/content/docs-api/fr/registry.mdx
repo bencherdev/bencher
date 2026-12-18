@@ -1,0 +1,77 @@
+---
+title: "Registre"
+description: "Le registre OCI de Bencher pour les images bare metal d'un projet"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Bencher a son propre registre OCI.
+Il stocke les [images](/fr/docs/concepts/images/) que les [runners bare metal](/fr/docs/concepts/bare-metal/) exécutent, et chaque projet garde les siennes.
+Poussez une image avec `docker push`, puis exécutez-la avec `bencher run --image`.
+Consultez le [démarrage rapide bare metal](/fr/docs/start/bare-metal/) pour un guide complet.
+
+Sur Bencher Cloud, le registre se trouve à `registry.bencher.dev`.
+Sur [Bencher Self-Hosted](/fr/docs/concepts/bencher-self-hosted/), il se trouve à l'URL du serveur d'API, comme `localhost:6610`.
+
+## Dépôts
+
+Un projet contient un nombre quelconque de dépôts :
+
+- `<project>` : le dépôt propre au projet, comme `registry.bencher.dev/my-project:v1`
+- `<project>/<name>` : un dépôt nommé à l'intérieur du projet, comme `registry.bencher.dev/my-project/client:v1`
+
+`<project>` est le slug ou l'UUID du projet.
+`<name>` est un seul composant de chemin fait de lettres minuscules et de chiffres, reliés par `.`, `_`, `__` ou `-`.
+Chaque dépôt a ses propres tags, et `bencher run --image` accepte l'une ou l'autre forme.
+
+## Endpoints
+
+Le registre suit la [spécification OCI Distribution](https://github.com/opencontainers/distribution-spec/blob/main/spec.md).
+Dans chaque chemin, `<name>` est un dépôt, comme `my-project` ou `my-project/client`.
+
+| Méthode | Chemin | Rôle |
+| :----- | :--- | :------ |
+| `GET` | `/v2/` | Vérifier que le registre est joignable et que le jeton fonctionne |
+| `HEAD` | `/v2/<name>/blobs/<digest>` | Vérifier qu'un blob existe |
+| `GET` | `/v2/<name>/blobs/<digest>` | Télécharger un blob |
+| `DELETE` | `/v2/<name>/blobs/<digest>` | Supprimer un blob |
+| `POST` | `/v2/<name>/blobs/uploads/` | Démarrer le téléversement d'un blob |
+| `PUT` | `/v2/<name>/blobs/uploads/?digest=<digest>` | Téléverser un blob entier en une seule requête |
+| `GET` | `/v2/<name>/blobs/uploads/<session>` | Voir quelle part d'un téléversement le serveur détient |
+| `PATCH` | `/v2/<name>/blobs/uploads/<session>` | Téléverser un morceau d'un blob |
+| `PUT` | `/v2/<name>/blobs/uploads/<session>?digest=<digest>` | Terminer un téléversement |
+| `DELETE` | `/v2/<name>/blobs/uploads/<session>` | Annuler un téléversement |
+| `HEAD` | `/v2/<name>/manifests/<reference>` | Vérifier qu'un manifeste existe, par tag ou digest |
+| `GET` | `/v2/<name>/manifests/<reference>` | Télécharger un manifeste, par tag ou digest |
+| `PUT` | `/v2/<name>/manifests/<reference>` | Téléverser un manifeste, et l'étiqueter quand la référence est un tag |
+| `DELETE` | `/v2/<name>/manifests/<reference>` | Supprimer un tag, ou un manifeste par digest |
+| `GET` | `/v2/<name>/tags/list` | Lister les tags du dépôt, paginés avec `n` et `last` |
+| `GET` | `/v2/<name>/referrers/<digest>` | Lister les manifestes qui font référence à un manifeste, filtrés avec `artifactType` |
+
+## Authentification
+
+Connectez-vous avec `docker login` et une clé API Bencher comme mot de passe.
+Docker l'échange contre un jeton de courte durée à `/v0/auth/oci/token`, et renouvelle le jeton selon ses besoins.
+
+Avec une clé API d'utilisateur (`bencher_user_*`), le nom d'utilisateur est votre e-mail :
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username you@example.com --password-stdin
+```
+
+Avec une clé API de projet (`bencher_run_*`), le nom d'utilisateur est le slug ou l'UUID du projet :
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username my-project --password-stdin
+```
+
+Créez une [clé API d'utilisateur](/fr/docs/guides/claim/#créer-une-clé-api) ou une [clé API de projet](/fr/docs/guides/claim/#project-api-key) dans la Bencher Console.
+Une clé API de projet ne fonctionne que pour les dépôts de son propre projet.
+
+Pour pousser vers un projet dans une organisation réclamée, connectez-vous en tant qu'utilisateur qui peut créer dans le projet, ou avec la clé API du projet.
+Pour pousser vers un projet dans une organisation non réclamée, vous n'avez pas besoin de vous connecter.
+Un push vers un slug de projet qui n'existe pas encore crée le projet.
+Un push en tant qu'utilisateur connecté vers une organisation non réclamée la réclame pour cet utilisateur.
+
+Les runners bare metal tirent les images de leurs jobs avec leurs propres jetons.
+Tirer une image seule nécessite un administrateur du serveur, ou un projet dans une organisation non réclamée.
+Une clé API de projet ne peut pas tirer seule.

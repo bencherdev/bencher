@@ -1,0 +1,13 @@
+---
+title: "变体"
+description: "基准测试变体的 Bencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+变体是带有一组[参数](/zh/docs/concepts/benchmarking/#parameters)的[基准测试](/zh/docs/concepts/benchmarking/#benchmark)，
+例如 `{"size": 64}`。
+Bencher 在每个变体自己的线上跟踪其指标。
+
+每个基准测试都有一个没有参数的空变体，它无法被删除。
+运行第一次报告某个变体时，就会创建该变体。
+归档变体可以隐藏它，而不会丢失其历史数据。

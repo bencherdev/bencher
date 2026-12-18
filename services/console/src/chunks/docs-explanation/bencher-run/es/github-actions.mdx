@@ -8,7 +8,7 @@ La forma más conveniente de hacer esto es la [variable de entorno `GITHUB_TOKEN
 Los resultados se agregarán como una Verificación de GitHub al commit de encabezado, con el nombre:
 
 1. `Bencher Report (<ID>)` si [la opción `--ci-id`](#--ci-id-id) está configurada
-2. `Bencher Report (<NOMBRE DEL PROYECTO>)` para Proyectos existentes
+2. `Bencher Report (<PROJECT NAME>)` para Proyectos existentes
 3. `Bencher Report` para Proyectos [`--ci-on-the-fly`](#--ci-on-the-fly) (mientras está en curso)
 
 Esto requiere que el token tenga [el alcance `checks` con permisos de `write`][github token permissions].
@@ -21,7 +21,7 @@ Esto requiere que el token tenga [el alcance `pull-requests` con permisos de `wr
 Los resultados siempre se agregarán también al resumen del trabajo.
 Con [la bandera `--detach`](/es/docs/concepts/images/#--detach), el workflow no publica nada, no escribe el resumen del trabajo y no necesita permisos para el token.
 En su lugar, `bencher run` envía la solicitud de extracción con el Job,
-y Bencher publica la Verificación de GitHub y el comentario en el [repositorio vinculado](/es/docs/guides/github-actions/#pull-requests-en-hardware-dedicado) del Proyecto con su propia aplicación de GitHub.
+y Bencher publica la Verificación de GitHub y el comentario en el [repositorio vinculado](/es/docs/guides/github-actions/#pull-requests-en-bare-metal) del Proyecto con su propia aplicación de GitHub.
 Los trabajos desacoplados de un Proyecto en una solicitud de extracción comparten un comentario de la aplicación de GitHub de Bencher,
 separado del comentario de los trabajos sin `--detach`.
 
@@ -35,7 +35,7 @@ Luego siguen los resultados de cada Informe en un bloque desplegable (ej: `Repor
 que está abierto cuando el Informe tiene Alertas.
 Cada fila de los resultados es una [Variante][variant]: el Benchmark, seguido de sus Parámetros como pares `key=value`.
 Cada Medida tiene un grupo de columnas por cada Métrica que comprueban sus Umbrales,
-o si no, para su Métrica predeterminada: `value`, luego `median`, luego `mean` y luego el primer nombre en orden alfabético,
+o si no, para su Métrica predeterminada: `value`, luego `median`, luego `mean`, luego `window_mean` y luego el primer nombre en orden alfabético,
 con el nombre de un intervalo de confianza como `mean_ci_lower` después de todos los demás nombres.
 Si un Informe tiene advertencias, una sección contraída `⚠️ Warnings (N)` sigue a sus resultados, donde `N` es su número total.
 Enumera el Resource, la Action y el Count de cada advertencia,

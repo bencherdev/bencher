@@ -1,0 +1,13 @@
+---
+title: "API 密钥"
+description: "项目和用户 API 密钥的 Bencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+API 密钥无需用户会话即可对请求进行身份验证。
+项目 API 密钥（`bencher_run_*`）适用于一个项目，例如在 CI 中配合 [`bencher run --key`](/zh/docs/concepts/bencher-run/#--key-key) 使用。
+用户 API 密钥（`bencher_user_*`）以其用户的身份执行操作。
+
+Bencher 只在创建密钥时显示一次明文密钥。
+撤销密钥是不可逆的。
+管理密钥需要用户会话，而不是 API 密钥。

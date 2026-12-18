@@ -1,0 +1,13 @@
+---
+title: "Téléversements"
+description: "L'API REST de Bencher pour téléverser les artefacts d'un rapport"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Un téléversement envoie un artefact à un rapport par morceaux.
+Démarrez le téléversement, envoyez chaque morceau à l'offset du téléversement,
+puis terminez-le avec le digest du fichier.
+Un morceau qui échoue laisse le téléversement tel quel, consultez donc le téléversement pour savoir où reprendre.
+
+[`bencher run --artifact`](/fr/docs/reference/cli/run/) fait tout cela pour vous.
+L'organisation du projet doit être [réclamée](/fr/docs/guides/claim/) pour téléverser.

@@ -9,4 +9,8 @@
 当设置了 `--image` 时，基准测试命令会在远程裸机 Runner 上运行，
 而不是在本地运行。
 
+> 🐰 [共享裸机 Runner][runner] **没有**网络访问权限。
+> 也就是说，在执行基准测试时，您无法拉取任何依赖项。
+> 您的 Image 必须是完全自包含的。
+
 [runner]: /zh/docs/concepts/bare-metal/#runner

@@ -1,25 +1,25 @@
 ## `unclaimed` 프로젝트
 
-벤처는 계정을 생성하지 않고도 벤치마크 결과를 추적할 수 있게 합니다.
+Bencher는 계정을 생성하지 않고도 벤치마크 결과를 추적할 수 있게 합니다.
 [`--key` 옵션][key option]을 설정하지 않고 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 하위 명령어를 호출하면
-벤처는 벤치마크 결과를 위한 새로운 `unclaimed` [즉석][on the fly projects] 프로젝트를 생성합니다.
-[빠른 시작][quickstart] 또는 [자체 호스팅 빠른 시작][self-hosted quickstart] 튜토리얼을 따랐다면,
+Bencher는 벤치마크 결과를 위한 새로운 `unclaimed` [즉석][on the fly projects] 프로젝트를 생성합니다.
+[빠른 시작][quickstart] 또는 [Self-Hosted 빠른 시작][self-hosted quickstart] 튜토리얼을 따랐다면,
 이 기능을 사용한 것입니다.
 
 누구나 `unclaimed` 프로젝트에 벤치마크 결과를 보고하고 볼 수 있습니다.
-`unclaimed` 프로젝트를 소유하려면 계정을 생성해야 합니다.
-<code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> 출력의 끝에 있는 `Claim this project` 가입 링크를 따라가면 계정이 생성될 때 자동으로 프로젝트를 소유하게 됩니다.
+`unclaimed` 프로젝트를 클레임하려면 계정을 생성해야 합니다.
+<code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> 출력의 끝에 있는 `Claim this project` 가입 링크를 따라가면 계정이 생성될 때 자동으로 프로젝트를 클레임하게 됩니다.
 
-이미 벤처 계정이 있는 경우,
-로그인한 다음 같은 `Claim this project` 링크를 여세요. 그러면 계정으로 프로젝트를 소유하게 됩니다.
+이미 Bencher 계정이 있는 경우,
+로그인한 다음 같은 `Claim this project` 링크를 여세요. 그러면 계정으로 프로젝트를 클레임하게 됩니다.
 비슷하게 이미 사용자 API 키가 있는 경우,
-다음번에 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>을 호출할 때 [`--key` 옵션][key option]과 함께 사용자 API 키를 사용하여 프로젝트를 소유할 수 있습니다.
+다음번에 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>을 호출할 때 [`--key` 옵션][key option]과 함께 사용자 API 키를 사용하여 프로젝트를 클레임할 수 있습니다.
 
 > 🐰 중요: 프로젝트가 `claimed` 상태가 되면 익명으로 게시할 수 없습니다.
 > [`bencher auth login`][bencher auth]으로 CLI에 로그인하거나 사용자 API 키를 [`--key` 옵션][key option]과 함께 **반드시** 사용해야 합니다.
 
 [key option]: /ko/docs/concepts/bencher-run/#--key-key
 [bencher auth]: /ko/docs/reference/bencher-auth/
-[on the fly projects]: #on-the-fly-projects
+[on the fly projects]: #온더플라이-프로젝트
 [quickstart]: /ko/docs/start/bencher-cloud/
 [self-hosted quickstart]: /ko/docs/start/bencher-self-hosted/

@@ -34,7 +34,7 @@ Bencher はすべてのメトリック名を同じ方法で保存しますが、
 カウントやビルド時間のように統計量ではない単一の数値には、`value` という名前を付けてください。
 
 メジャーをチェックする[しきい値][threshold]がない場合、プルリクエストのコメントと `bencher run` の出力には、そのデフォルトのメトリックが表示されます：
-`value`、次に `median`、次に `mean`、次にアルファベット順で最初の名前です。
+`value`、次に `median`、次に `mean`、次に `window_mean`、次にアルファベット順で最初の名前です。
 信頼区間の名前は、他のすべての名前の後になります。
 
 [benchmark]: /ja/docs/concepts/benchmarking/#benchmark

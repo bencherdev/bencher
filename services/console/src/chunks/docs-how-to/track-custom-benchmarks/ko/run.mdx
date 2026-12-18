@@ -1,10 +1,12 @@
 import RunCmdExample from "../run-cmd-example.mdx";
 
-만약 `./run/my/benchmarks.sh`에 위치한 스크립트가 벤치마크를 실행하고 그 결과를 BMF JSON으로 표준 출력에 출력했다면,
-다음 명령어를 이용하여
-<code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>
-및 [the `json` 어댑터][json adapter]을 사용하여 추적할 수 있습니다:
+[`bencher mock` CLI 서브커맨드][bencher mock]를 사용하여 모의 BMF 데이터를 생성할 수 있습니다.
+여기서는 자체 커스텀 벤치마크 러너를 대신하는 용도로 사용합니다.
+<code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>과
+[`json` 어댑터][json adapter]를 사용하면
+다음 명령어로 벤치마크를 추적할 수 있습니다:
 
 <RunCmdExample />
 
+[bencher mock]: /ko/docs/reference/bencher-metric-format/#bencher-mock
 [json adapter]: /ko/docs/harnesses/custom/bmf-json/

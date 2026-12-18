@@ -4,31 +4,31 @@ Bencher를 구축하면서 각 엔지니어링 결정에 따른 트레이드오�
 
 > |            스택            |                     구성 요소                     |    기술    | 결론   |
 > | :-------------------------: | :-----------------------------------------------: | :--------------: | :-----: |
-> |    [프론트엔드](#frontend)    |       [프론트엔드 라이브러리](#frontend-library)       |       Yew        |    ❌    |
+> |    [프론트엔드](#프론트엔드)    |       [프론트엔드 라이브러리](#프론트엔드-라이브러리)       |       Yew        |    ❌    |
 > |                             |                                                   |       Seed       |    ❌    |
 > |                             |                                                   |     Sycamore     |    ❌    |
 > |                             |                                                   |       Elm        |    ❌    |
 > |                             |                                                   |     SolidJS      |    ✅    |
-> |                             |      [프론트엔드 언어](#frontend-language)      |       Rust       |    ❌    |
+> |                             |      [프론트엔드 언어](#프론트엔드-언어)      |       Rust       |    ❌    |
 > |                             |                                                   |    JavaScript    |    ❌    |
 > |                             |                                                   |    TypeScript    |    ✅    |
 > |                             |                                                   |    Typeshare     |    ✅    |
 > |                             |                                                   |       WASM       |    ✅    |
-> |                             |       [프론트엔드 호스팅](#frontend-hosting)       |  Netlify Builds  |    ❌    |
+> |                             |       [프론트엔드 호스팅](#프론트엔드-호스팅)       |  Netlify Builds  |    ❌    |
 > |                             |                                                   | Netlify Deploys  |    ✅    |
-> |     [백엔드](#backend)     |       [백엔드 언어](#backend-language)       |       Rust       |    ✅    |
-> |                             |  [HTTP 서버 프레임워크](#http-server-framework)  |     Dropshot     |    ✅    |
-> |                             |               [데이터베이스](#database)               | URL Query Params |    ❌    |
+> |     [백엔드](#백엔드)     |       [백엔드 언어](#백엔드-언어)       |       Rust       |    ✅    |
+> |                             |  [HTTP 서버 프레임워크](#http-서버-프레임워크)  |     Dropshot     |    ✅    |
+> |                             |               [데이터베이스](#데이터베이스)               | URL Query Params |    ❌    |
 > |                             |                                                   |    git + HTML    |    ❌    |
 > |                             |                                                   |      SQLite      |    ✅    |
 > |                             |                                                   |    Litestream    |    ✅    |
 > |                             |                                                   |      LiteFS      |    ❌    |
-> |                             |        [데이터베이스 드라이버](#database-driver)        |      Diesel      |    ✅    |
-> |                             |        [백엔드 호스팅](#backend-hosting)        |      Fly.io      |    ❌    |
+> |                             |        [데이터베이스 드라이버](#데이터베이스-드라이버)        |      Diesel      |    ✅    |
+> |                             |        [백엔드 호스팅](#백엔드-호스팅)        |      Fly.io      |    ❌    |
 > |                             |                                                   |      AWS S3      |    ✅    |
-> |         [CLI](#cli)         |            [CLI 라이브러리](#cli-library)            |       Clap       |    ✅    |
-> |                             |             [API 클라이언트](#api-client)             |    Progenitor    |    ✅    |
-> | [개발](#development) |  [개발자 환경](#developer-environment)  |      Gitpod      |    ❌    |
+> |         [CLI](#cli)         |            [CLI 라이브러리](#cli-라이브러리)            |       Clap       |    ✅    |
+> |                             |             [API 클라이언트](#api-클라이언트)             |    Progenitor    |    ✅    |
+> | [개발](#개발) |  [개발자 환경](#개발자-환경)  |      Gitpod      |    ❌    |
 > |                             |                                                   |  M1 MacBook Pro  |    ✅    |
-> |                             | [지속적 통합](#continuous-integration) |      Dagger      |    ❌    |
+> |                             | [지속적 통합](#지속적-통합) |      Dagger      |    ❌    |
 > |                             |                                                   |  GitHub Actions  |    ⚠️    |

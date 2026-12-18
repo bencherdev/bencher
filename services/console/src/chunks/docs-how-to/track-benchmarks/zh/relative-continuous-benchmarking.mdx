@@ -32,7 +32,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 3. 将`--branch`选项设置为基础分支名称。有关完整概述，请参阅[`--branch`文档][branch option]。（例如：`--branch main`）
 4. 设置`--start-point-reset`标志以始终重置基础分支。这将确保所有基准数据均来自当前 CI 运行器。有关完整概述，请参阅[`--start-point-reset`文档][start point reset]。（例如：`--start-point-reset`）
 5. 将`--testbed`选项设置为 CI 运行器测试平台名称。有关详细信息，请参阅[`--testbed`文档][testbed option]。（例如：`--testbed ci-runner`）
-6. 将`--adapter`选项设置为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的[Bencher Metric Format JSON（`json`）][bmf]。 有关完整概述，请参阅[基准测试适配器][adapter json]。(例如：`--adapter json`)
+6. 将`--adapter`选项设置为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的[Bencher Metric Format JSON（`json`）][bmf]。 有关完整概述，请参阅[基准测试工具适配器][adapter json]。(例如：`--adapter json`)
 7. 指定基准命令参数。有关完整概述，请参阅[基准命令][command argument]。（例如：`bencher mock`）
 
 在 CI 中第一次运行此命令时，将创建`main`分支，因为它尚不存在。新创建的`main`将没有起始点、现有数据或阈值。在后续运行中，旧的`main` [Head][head] 将被替换，并创建新的`main` [Head][head]，不含起始点、现有数据或阈值。
@@ -69,7 +69,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
    4. 将`--threshold-upper-boundary`选项设置为上限`0.25`。有关详细信息，请参阅[`--threshold-upper-boundary`文档][threshold upper boundary]。（例如：`--threshold-upper-boundary 0.25`）
    5. 设置`--thresholds-reset`标志，以便仅激活指定的阈值。有关完整概述，请参阅[`--thresholds-reset`文档][thresholds reset]。（例如：`--thresholds-reset`）
 7. 设置`--error-on-alert`标志以便在生成警报时命令失败。有关完整概述，请参阅[`--error-on-alert`文档][alert err]。（例如：`--error-on-alert`）
-8. 将`--adapter`选项设置为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的[Bencher Metric Format JSON（`json`）][bmf]。有关完整概述，请参阅[基准测试适配器][adapter json]。（例如：`--adapter json`）
+8. 将`--adapter`选项设置为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的[Bencher Metric Format JSON（`json`）][bmf]。有关完整概述，请参阅[基准测试工具适配器][adapter json]。（例如：`--adapter json`）
 9. 指定基准命令参数。有关完整概述，请参阅[基准命令][command argument]。（例如：`bencher mock`）
 
 每次在 CI 中运行此命令时，它都将`feature-branch`的结果与`main`的最新结果进行比较。然后使用指定的阈值检测性能回归。

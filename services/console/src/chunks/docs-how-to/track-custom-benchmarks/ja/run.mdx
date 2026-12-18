@@ -1,10 +1,12 @@
 import RunCmdExample from "../run-cmd-example.mdx";
 
-もし `./run/my/benchmarks.sh`に位置するスクリプトを持っていて、それがベンチマークを実行し、BMF JSONとして標準出力に結果を出力した場合、
-以下のコマンドを使用して、
-<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code>
-および[the `json` adapter][json adapter]を使用して追跡できます。
+[`bencher mock` CLIサブコマンド][bencher mock]を使用して、モックのBMFデータを生成できます。
+ここでは、独自のカスタムベンチマークランナーの代わりとして使用します。
+<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code>と
+[`json`アダプター][json adapter]を使用すると、
+次のコマンドでベンチマークを追跡できます:
 
 <RunCmdExample />
 
+[bencher mock]: /ja/docs/reference/bencher-metric-format/#bencher-mock
 [json adapter]: /ja/docs/harnesses/custom/bmf-json/

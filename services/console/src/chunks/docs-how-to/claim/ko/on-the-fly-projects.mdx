@@ -2,12 +2,12 @@
 
 Bencher는 `claimed`와 `unclaimed` 프로젝트를 온더플라이로 생성할 수 있습니다.
 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브커맨드를 호출할 때
-[`--project` option][project option]을 설정하지 않았거나 지정한 슬러그가 기존 프로젝트와 일치하지 않으면,
+[`--project` 옵션][project option]을 설정하지 않았거나 지정한 슬러그가 기존 프로젝트와 일치하지 않으면,
 Bencher는 벤치마크 결과를 위한 새로운 온더플라이 프로젝트를 생성합니다.
-[Quickstart][quickstart] 또는 [Self-Hosted Quickstart][self-hosted quickstart] 튜토리얼을 따라했다면,
+[빠른 시작][quickstart] 또는 [Self-Hosted 빠른 시작][self-hosted quickstart] 튜토리얼을 따라했다면,
 이 기능을 이용한 것입니다.
 
-[`--project` option][project option]이 지정되지 않은 경우, 온더플라이 프로젝트 슬러그는 다음을 기반으로 생성됩니다:
+[`--project` 옵션][project option]이 지정되지 않은 경우, 온더플라이 프로젝트 슬러그는 다음을 기반으로 생성됩니다:
 
 1. 가능하면 `git` 저장소의 상위 디렉터리 이름.
 2. 가능하면 `git` 저장소의 초기 커밋에 대한 7자리 16진수 단축 해시.
@@ -16,11 +16,11 @@ Bencher는 벤치마크 결과를 위한 새로운 온더플라이 프로젝트�
 예를 들어, 생성된 온더플라이 프로젝트 슬러그는 다음과 같을 수 있습니다: `project-abc4567-wxyz123456789`
 
 온더플라이 프로젝트 슬러그에 의존하고 있고 서로 다른 머신에서 벤치마크 결과를 추적하려는 경우,
-프로젝트를 지정하기 위해 반드시 **[`--project` option][project option]**을 사용해야 합니다.
+프로젝트를 지정하기 위해 [`--project` 옵션][project option]을 **반드시** 사용해야 합니다.
 그렇지 않으면 머신마다 새로운 온더플라이 프로젝트가 생성될 수 있습니다.
 
 > 🐰 중요: `CI` 환경 변수가 `true`로 설정된 경우,
-> [`--project` 옵션][project 옵션]을 사용하여 프로젝트를 지정하거나
+> [`--project` 옵션][project option]을 사용하여 프로젝트를 지정하거나
 > [`--ci-on-the-fly` 플래그][ci on the fly]를 설정해야 합니다.
 
 [project option]: /ko/docs/concepts/bencher-run/#--project-project

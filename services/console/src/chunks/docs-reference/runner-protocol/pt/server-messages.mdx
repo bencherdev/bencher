@@ -5,7 +5,7 @@ Mensagens enviadas do servidor para o Runner.
 | Event    | Descrição                                         | Payload                                                          |
 | -------- | ------------------------------------------------- | ---------------------------------------------------------------- |
 | `ack`    | Confirma uma mensagem recebida                    | `job` opcional (o UUID da mensagem `job`)                        |
-| `job`    | Atribui uma execução de um Job ao Runner          | O UUID da execução, a Spec do Job, sua configuração do Job como uma iteração com o que resta do timeout do Job e um token de pull OCI de curta duração |
+| `job`    | Atribui uma execução de um Job ao Runner          | O UUID da execução, a Spec do Job, sua configuração do Job como uma iteração com o que resta do timeout do Job, um token de pull OCI de curta duração e, para um Job que declara artefatos, um token de envio de artefatos com o Report, a iteração e o período de carência |
 | `no_job` | O timeout de polling expirou sem nenhum Job disponível | Nenhum                                                      |
 | `cancel` | O Job foi cancelado ou expirou; pare a execução   | Nenhum                                                           |
 | `update` | O Runner deve se auto-atualizar para uma nova versão | `version`, `url` (URL de download) e `checksum` (SHA-256)     |
@@ -13,6 +13,14 @@ Mensagens enviadas do servidor para o Runner.
 O token de pull OCI em uma mensagem `job` é gerado para essa execução e nunca é armazenado.
 Ele é restrito ao único projeto ao qual o Job pertence, é somente para pull e é de curta duração,
 de modo que um Runner comprometido só pode baixar Images do projeto do Job que lhe foi enviado.
+
+O token de envio de artefatos em uma mensagem `job` é gerado para essa execução e nunca é armazenado.
+Ele só pode enviar os artefatos que o Job declarou, para o Report do Job, sob a iteração da execução,
+e somente enquanto a execução está em andamento, até que o timeout da execução e o período de carência se esgotem.
+Ele é aceito pelas rotas de envio de artefatos do Report e em nenhum outro lugar.
+O próprio Runner envia cada artefato, depois que a VM encerra e antes de enviar `completed` ou `failed`.
+Ele interrompe seus envios no timeout da execução mais metade do período de carência, que a mensagem `job` informa,
+e lista como falho cada artefato que não armazenou a tempo, de modo que seu resultado ainda chega antes do prazo do servidor.
 
 No canal de atualização `stable`, um `update` é enviado quando a versão do Runner difere da versão do servidor.
 No canal de atualização `canary`, `version` é `canary`

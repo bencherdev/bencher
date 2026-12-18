@@ -1,0 +1,17 @@
+---
+title: "Ejecución"
+description: "La REST API de Bencher para enviar una ejecución de benchmarks"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Una ejecución envía los resultados de una ejecución de benchmarks a Bencher en una sola solicitud.
+El subcomando de la CLI [`bencher run`](/es/docs/concepts/bencher-run/) usa este endpoint.
+La ejecución encuentra o crea la rama, el banco de pruebas, los benchmarks y las medidas que nombran sus resultados,
+y almacena los resultados como un [informe](/es/docs/concepts/benchmarking/#report).
+Luego Bencher comprueba cada métrica nueva con los [umbrales](/es/docs/concepts/thresholds/) del proyecto.
+
+Una ejecución no necesita cuenta.
+Cuando el proyecto aún no existe, `bencher run` lo crea, y usted puede [reclamarlo](/es/docs/guides/claim/) más tarde.
+Una solicitud propia también debe enviar `context`, cuyo `bencher.dev/v0/repo/name` da nombre al proyecto nuevo.
+Cuando el proyecto está reclamado, envíe también una clave de API en la cabecera `Authorization`.
+Una ejecución con un job se ejecuta en un [runner de bare metal](/es/docs/concepts/bare-metal/) en lugar de en local.

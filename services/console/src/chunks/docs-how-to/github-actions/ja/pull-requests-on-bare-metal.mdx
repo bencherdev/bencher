@@ -100,7 +100,7 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
     (例: `bencher mock`)
 
 Bencherが結果を投稿できない場合、BencherはJobの送信を拒否します。
-つまり、サーバーにGitHub Appがない場合、プロジェクトが未請求の場合、またはワークフローのリポジトリに対して接続済みのリンクされたリポジトリがプロジェクトにない場合です。
+つまり、サーバーにGitHub Appがない場合、プロジェクトが未取得の場合、またはワークフローのリポジトリに対して接続済みのリンクされたリポジトリがプロジェクトにない場合です。
 送信の後、Bencherはヘッドコミットに対してGitHubチェックを開始します。
 Jobが終了すると、Bencherは[`--github-actions`オプション][github actions option]の説明どおりに、GitHubチェックを完了してからプルリクエストのコメントを書き込みます。
 レポートにアラートがある場合、またはJobが失敗した場合、GitHubチェックは失敗として完了します。

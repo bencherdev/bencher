@@ -8,8 +8,12 @@ setzt der Server die Ausgabe des Jobs aus seinen Ausführungen in Iterationsreih
 und speichert sie unter dem Pfad `{project}/output/v0/jobs/{job}`.
 
 Die gespeicherte Ausgabe enthält ein `results`-Array pro Iteration und, im Fehlerfall, einen `error`-String.
-Jede Iteration zeichnet ihren `exit_code`, `stdout`, `stderr`
-und eine Zuordnung aller erfassten Ausgabedateien zu ihren Inhalten auf.
+Jede Iteration zeichnet ihren `exit_code`, `stdout`, `stderr`,
+eine Zuordnung aller erfassten Ausgabedateien zu ihren Inhalten
+und `failed_artifacts` auf: jedes deklarierte Artefakt, das nicht gespeichert wurde, und den Grund dafür.
+Ein Artefakt ist nie Teil der Ausgabe: Der Runner lädt es selbst hoch,
+und ein fehlgeschlagener Upload wird dort aufgeführt und lässt weder die Ausführung noch den Job fehlschlagen.
+Ein Job, der über die API gelesen wird, lässt jedes aufgeführte Artefakt weg, das am Ende doch gespeichert wurde.
 Mit `allow_failure` behält eine Iteration, deren Lauf fehlgeschlagen ist, nur ihren `exit_code` und `stderr`,
 sodass sie ihren Platz hält und keine Metrics daraus in den Report gelangen.
 Die Ausgabe jeder Ausführung wird mit dem [Benchmark-Harness-Adapter][adapters] geparst, sobald sie gespeichert ist,

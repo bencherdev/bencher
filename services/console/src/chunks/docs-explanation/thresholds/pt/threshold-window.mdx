@@ -6,7 +6,7 @@ Opcionalmente, especifique o intervalo de tempo para [Métricas][metric] usado p
 O intervalo especificado deve ser maior que `0`.
 Esta opção não pode ser utilizada com [o Teste Estático (`static`)][static].
 
-Por exemplo, para usar um Limite com um intervalo de quatro semanas ou `2419200` segundos,
+Por exemplo, para usar um Limiar com um intervalo de quatro semanas ou `2419200` segundos,
 você poderia escrever `--threshold-window 2419200`.
 Se houver quaisquer Métricas mais antigas que quatro semanas, elas seriam excluídas.
 Por outro lado, se todas as Métricas forem das últimas quatro semanas, todas seriam incluídas.
@@ -16,6 +16,6 @@ cuja janela é contada em pontos com `--threshold-max-sample-size`.
 
 [metric]: /pt/docs/concepts/benchmarking/#metric
 
-[threshold min sample size option]: #--threshold-min-sample-size-sample-size
-[static]: #static
+[threshold min sample size option]: #--threshold-min-sample-size-sample_size
+[static]: #estático
 [changepoint]: #changepoint

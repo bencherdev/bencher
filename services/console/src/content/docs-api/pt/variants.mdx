@@ -1,0 +1,13 @@
+---
+title: "Variantes"
+description: "A REST API do Bencher para as variantes de um benchmark"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Uma variante é um [benchmark](/pt/docs/concepts/benchmarking/#benchmark) com um conjunto de [parâmetros](/pt/docs/concepts/benchmarking/#parameters),
+como `{"size": 64}`.
+O Bencher acompanha as métricas de cada variante em sua própria linha.
+
+Todo benchmark tem uma variante vazia, sem parâmetros, que não pode ser excluída.
+Uma execução cria uma variante na primeira vez que relata uma.
+Arquive uma variante para ocultá-la sem perder o seu histórico.

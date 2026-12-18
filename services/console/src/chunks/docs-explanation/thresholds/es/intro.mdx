@@ -1,6 +1,6 @@
 import ThresholdCode from "../threshold-code.mdx";
 
-Los Umbrales son cómo detectas regresiones de rendimiento con Bencher. Un Umbral se asigna a una combinación única de: [Branch][branch], [Testbed][testbed], filtro de parámetros, [Measure][measure] y [Métrica][metric]. Un Umbral utiliza un [Test][tests] específico para detectar regresiones de rendimiento. La combinación de un Test y sus parámetros se llama Modelo. Un Modelo debe tener un Límite Inferior, un Límite Superior, o ambos.
+Los Umbrales son cómo detectas regresiones de rendimiento con Bencher. Un Umbral se asigna a una combinación única de: [Rama][branch], [Banco de Pruebas][testbed], filtro de parámetros, [Medida][measure] y [Métrica][metric]. Un Umbral utiliza un [Test][tests] específico para detectar regresiones de rendimiento. La combinación de un Test y sus parámetros se llama Modelo. Un Modelo debe tener un Límite Inferior, un Límite Superior, o ambos.
 
 - Límite Inferior
   - Se utiliza un Límite Inferior cuando un valor más pequeño indicaría una regresión de rendimiento, como con la Medida Throughput.
@@ -13,12 +13,12 @@ Cada día, Bencher también envía a cada miembro de la Organización un [resume
 Un Umbral también puede tener un modelo de changepoint, que comprueba una Línea entera a posteriori con la [detección de changepoints](/es/docs/concepts/changepoints/).
 
 Para un Proyecto con la versión 1 de BMF, un Límite de la prueba t, de la puntuación z o Log Normal cubre toda una familia de comprobaciones:
-cada comprobación que su Modelo hace en un lado de un Reporte, en cada Línea, en cada iteración.
-Así, un Reporte con muchas Líneas no genera más Alertas falsas que un Reporte con una.
+cada comprobación que su Modelo hace en un lado de un Informe, en cada Línea, en cada iteración.
+Así, un Informe con muchas Líneas no genera más Alertas falsas que un Informe con una.
 Un Límite de Porcentaje, IQR, Delta IQR o Estático es un tamaño, no una probabilidad, y cubre cada Línea por separado.
 La significancia de un modelo de changepoint cubre cada Línea por separado, y ninguna familia la cambia.
 
-Al realizar [Benchmarking Continuo], es decir, benchmarking en CI, querrás crear Umbrales. Usando el subcomando <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code> de la CLI, ya especificas una Rama con [la opción `--branch`][branch option] y un Banco de Pruebas con [la opción `--testbed`][testbed option]. Así que las otras dimensiones que necesitas especificar son una Medida, con la opción `--threshold-measure`,
+Al realizar [Benchmarking Continuo][continuous benchmarking], es decir, benchmarking en CI, querrás crear Umbrales. Usando el subcomando <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code> de la CLI, ya especificas una Rama con [la opción `--branch`][branch option] y un Banco de Pruebas con [la opción `--testbed`][testbed option]. Así que las otras dimensiones que necesitas especificar son una Medida, con la opción `--threshold-measure`,
 y la Métrica de esa Medida que se comprobará, con la opción `--threshold-metric`.
 Para comprobar solo algunas Variantes, añade un filtro de parámetros con la opción `--threshold-parameters`.
 Luego puedes usar la opción `--threshold-test` para especificar el Test a usar para esa Métrica. Las opciones `--threshold-min-sample-size`, `--threshold-max-sample-size` y `--threshold-window` te permiten controlar qué datos se utilizan por el Test. Finalmente, las opciones `--threshold-lower-boundary` y `--threshold-upper-boundary` te permiten establecer el Límite Inferior y el Límite Superior. Si deseas eliminar todos los Modelos que no estén especificados, puedes hacerlo con el flag `--thresholds-reset`.

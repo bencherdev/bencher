@@ -2,10 +2,19 @@
 
 <br />
 
-Définit le temps d'exécution maximal du job en secondes.
-Consultez [la documentation du Job][job] pour plus de détails.
+Demande un temps d'exécution maximal du [Job][job] en secondes.
+Cependant, les délais d'attente de Job suivants sont toujours appliqués, avec les limites de concurrence indiquées :
+
+| [Offre][pricing] | Délai d'attente du Job             | Concurrence des Jobs |
+| ---------------- | ---------------------------------- | -------------------- |
+| Unclaimed        | 1 minute                           | 1 par IP source      |
+| Free             | 5 minutes                          | 1 par Organisation   |
+| Pro              | Illimité (par défaut : 60 minutes) | Illimitée            |
+| Enterprise       | Illimité (par défaut : 60 minutes) | Illimitée            |
+
 Cette option nécessite que [l'option `--image`][image] ou [l'option `--job`][job option] soit définie.
 
 [job]: /fr/docs/concepts/bare-metal/#job
+[pricing]: /pricing
 [image]: #--image-image
 [job option]: #--job-uuid

@@ -8,8 +8,12 @@
 并将其存储在路径 `{project}/output/v0/jobs/{job}`。
 
 存储的输出包含一个按迭代划分的 `results` 数组，并在失败时包含一个 `error` 字符串。
-每次迭代都记录其 `exit_code`、`stdout`、`stderr`，
-以及任何收集到的输出文件到其内容的映射。
+每次迭代都记录其 `exit_code`、`stdout`、`stderr`、
+任何收集到的输出文件到其内容的映射，
+以及 `failed_artifacts`，即每个未能存储的已声明工件及其原因。
+工件从不随输出一起传输：Runner 会自行上传工件，
+上传失败会列在其中，但绝不会使该次执行或 Job 失败。
+从 API 读取的 Job 会省略列表中最终仍成功存储的工件。
 在 `allow_failure` 下，运行失败的迭代只保留其 `exit_code` 和 `stderr`，
 因此它保留自己的位置，且其中的 Metric 不会进入 Report。
 每次执行的输出一经存储，就由 [基准测试工具适配器][adapters] 解析，

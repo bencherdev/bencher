@@ -13,7 +13,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 2. GitLab CI/CD ジョブを作成します。
    （例: `benchmark_mr_branch`）
 3. パイプラインが `merge_request_event` によってトリガーされた場合に実行します。
-   [GitLab CI/CD `rules` ドキュメント][gitlab ci cd rules] と [GitLab CI/CD 説明変数ドキュメント][gitlab ci cd redefined variables] を参照して、全体像を確認してください。
+   [GitLab CI/CD `rules` ドキュメント][gitlab ci cd rules] と [GitLab CI/CD 定義済み変数ドキュメント][gitlab ci cd redefined variables] を参照して、全体像を確認してください。
    （例: `rules: if: ...`）
 4. ジョブが実行される `image` を設定します。
    [GitLab CI/CD `image` ドキュメント][gitlab ci cd image] を参照して、全体像を確認してください。
@@ -31,14 +31,14 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 8. `--key` オプションをマスクされた `BENCHER_API_KEY` 環境変数に設定します。
    [`--key` ドキュメント][key option] を参照してください。
    （例: `--key "$BENCHER_API_KEY"`）
-9. [GitLab CI/CD 説明変数][gitlab ci cd redefined variables] を使用して、`--branch` オプションをMRブランチ名に設定します。
+9. [GitLab CI/CD 定義済み変数][gitlab ci cd redefined variables] を使用して、`--branch` オプションをMRブランチ名に設定します。
    [`--branch` ドキュメント][branch option] を参照して、全体像を確認してください。
    （例: `--branch "$CI_COMMIT_REF_NAME"`）
 10. MRブランチの開始ポイントを設定します：
-    1. [GitLab CI/CD 説明変数][gitlab ci cd redefined variables] を使用して、`--start-point` オプションをMRブランチの開始ポイントに設定します。
+    1. [GitLab CI/CD 定義済み変数][gitlab ci cd redefined variables] を使用して、`--start-point` オプションをMRブランチの開始ポイントに設定します。
        [`--start-point` ドキュメント][start point] を参照して、全体像を確認してください。
        （例: `--start-point "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"`）
-    2. [GitLab CI/CD 説明変数][gitlab ci cd redefined variables] を使用して、`--start-point-hash` オプションをMRブランチの開始ポイントの `git` ハッシュに設定します。
+    2. [GitLab CI/CD 定義済み変数][gitlab ci cd redefined variables] を使用して、`--start-point-hash` オプションをMRブランチの開始ポイントの `git` ハッシュに設定します。
        [`--start-point-hash` ドキュメント][start point hash] を参照して、全体像を確認してください。
        （例: `--start-point-hash "$CI_MERGE_REQUEST_TARGET_BRANCH_SHA"`）
     3. 開始ポイントからしきい値をクローンするために `--start-point-clone-thresholds` フラグを設定します。
@@ -47,7 +47,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
     4. ベンチマークデータのドリフトを防ぐため、常にMRブランチを開始ポイントにリセットするために `--start-point-reset` フラグを設定します。
        [`--start-point-reset` ドキュメント][start point reset] を参照して、全体像を確認してください。
        （例: `--start-point-reset`）
-    5. [GitLab CI/CD 説明変数][gitlab ci cd redefined variables] を使用して、`--start-point-idempotency-key` オプションをパイプライン ID に設定します。これにより、1つのパイプラインのすべてのジョブがMRブランチの1つの Head を共有します。
+    5. [GitLab CI/CD 定義済み変数][gitlab ci cd redefined variables] を使用して、`--start-point-idempotency-key` オプションをパイプライン ID に設定します。これにより、1つのパイプラインのすべてのジョブがMRブランチの1つの Head を共有します。
        [`--start-point-idempotency-key` ドキュメント][start point idempotency key] を参照して、全体像を確認してください。
        （例: `--start-point-idempotency-key "$CI_PIPELINE_ID"`）
 11. `--testbed` オプションをテストベッド名に設定します。
@@ -58,10 +58,10 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
     [`--error-on-alert` ドキュメント][alert err] を参照して、全体像を確認してください。
     （例: `--error-on-alert`）
 13. <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> によって生成される [Bencher Metric Format JSON (`json`)][bmf] に `--adapter` オプションを設定します。
-    ベンチマークハーネスアダプター[adapter json] を参照して、全体像を確認してください。
+    [ベンチマークハーネスアダプター][adapter json] を参照して、全体像を確認してください。
     （例: `--adapter json`）
 14. ベンチマークコマンド引数を指定します。
-    ベンチマークコマンド[command argument] を参照して、全体像を確認してください。
+    [ベンチマークコマンド][command argument] を参照して、全体像を確認してください。
     （例: <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>）
 
 <MergeRequestsClosed />

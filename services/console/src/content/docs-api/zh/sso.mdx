@@ -1,0 +1,13 @@
+---
+title: "单点登录（SSO）"
+description: "组织单点登录域名的 Bencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+单点登录（SSO）域名根据用户电子邮件的域名将用户添加到组织。
+当用户证明自己拥有该域名下的电子邮件，或使用该域名下的 Google Workspace 账户登录时，
+Bencher 会将其作为[成员](/zh/docs/reference/cli/member/)添加到该组织。
+
+SSO 是 Bencher Plus Enterprise 的功能。
+只有服务器管理员可以添加或移除 SSO 域名，
+并且在服务器上，每个域名最多属于一个组织。

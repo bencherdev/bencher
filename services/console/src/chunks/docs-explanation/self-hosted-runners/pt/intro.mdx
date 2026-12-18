@@ -1,4 +1,4 @@
-Um Self-Hosted Runner é um [Bare Metal Runner][bare metal] que você executa e gerencia por conta própria,
+Um Runner Self-Hosted é um [Runner Bare Metal][bare metal] que você executa e gerencia por conta própria,
 em vez de usar um Runner On-Demand ou Dedicated gerenciado pela Bencher.
 Você aponta o binário `runner` para um servidor de API Bencher,
 e ele reivindica e executa [Jobs][job] no seu próprio hardware.
@@ -12,7 +12,7 @@ Auto-hospedar um Runner é uma boa escolha quando você quer:
 Este guia mostra como registrar um Runner, descrever seu hardware com uma [Spec][spec],
 vincular os dois e iniciar o binário `runner`.
 Para uma visão conceitual de como Runners, Specs, Sandboxes e Jobs se encaixam,
-consulte a [Visão Geral de Bare Metal][bare metal].
+consulte a [Visão Geral do Bare Metal][bare metal].
 
 > 🐰 O sandboxing com Firecracker requer Linux 5.14 ou posterior com [KVM][kvm] habilitado e uma hierarquia cgroup v2 gravável em `/sys/fs/cgroup`,
 > e o Runner precisa ser executado como `root`.

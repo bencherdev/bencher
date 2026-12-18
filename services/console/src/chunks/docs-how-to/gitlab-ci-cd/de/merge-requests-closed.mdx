@@ -8,7 +8,7 @@ Um den MR-Branch nach dem Schließen seines MRs aufzuräumen, können Sie einen 
    (z.B.: `.gitlab-ci.yml`)
 2. Erstellen Sie einen GitLab CI/CD-Job.
    (z.B.: `archive_mr_branch`)
-3. Führen Sie den Job aus, `wenn` die Pipeline durch ein `merge_request_event` ausgelöst wurde.
+3. Führen Sie den Job nur aus (`if`), wenn die Pipeline durch ein `merge_request_event` ausgelöst wurde.
    Siehe die [GitLab CI/CD `rules` Dokumentation][gitlab ci cd rules]
    und die [GitLab CI/CD vordefinierte Variablen Dokumentation][gitlab ci cd redefined variables] für einen vollständigen Überblick.
    (z.B.: `rules: if: ...`)

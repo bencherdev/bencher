@@ -3,7 +3,7 @@ title: "自托管的GitHub应用"
 description: "创建一个GitHub应用，使Bencher自托管能进行GitHub身份验证"
 heading: "如何创建一个自托管的GitHub应用"
 published: "2023-10-27T08:40:00Z"
-modified: "2026-11-29T01:40:44Z"
+modified: "2026-12-22T15:07:00Z"
 sortOrder: 13
 ---
 
@@ -32,23 +32,24 @@ sortOrder: 13
   - ❌启用 - 取消勾选这个框
 - 权限
   - 账户权限
-    - 邮箱地址：`只读`
+    - 邮箱地址：`Read-only`
 - 这个GitHub应用可以在哪个账户下安装？
   - 🔘任何账户
-- 点击`创建GitHub应用`
-- 在新创建的应用的`常规`选项下
-- 注意`客户端ID` (例如：`Iv1.12864abcd1232048`)
+- 点击`Create GitHub App`
+- 在新创建的应用的`General`选项下
+- 注意`Client ID` (例如：`Iv1.12864abcd1232048`)
 - 客户端密钥
-  - 点击`生成新的客户端密钥`
+  - 点击`Generate a new client secret`
   - 注意这个密钥（例如：`00000abcd12345wxyz123456789abcdefgh0000`）
 - 添加[Bencher的PNG格式logo](/brand/)
 - 私人钥匙
-  - 点击`生成私人钥匙`
+  - 点击`Generate a private key`
 
 ## GitHub应用配置
 
 ### 控制台UI
-在运行`bencher-console` Docker镜像的时候，设定`GITHUB_CLIENT_ID`环境变量（例如：`GITHUB_CLIENT_ID=Iv1.12864abcd1232048`）。如果客户端ID丢失，GitHub的按钮将不会在UI上显示。
+在运行`bencher-console` Docker镜像的时候，将`OAUTH_GITHUB`环境变量设置为`true`（例如：`OAUTH_GITHUB=true`）。
+如果未设置此变量，GitHub的按钮将不会在UI上显示。
 
 ### API服务器
 在服务器配置的[`plus.github`部分](/zh/docs/reference/server-config/#plusgithub)，添加 `client_id` 和 `client_secret`。如果GitHub部分丢失，服务器将无法接受GitHub的认证请求。
@@ -74,22 +75,22 @@ sortOrder: 13
     - 输入一个随机密钥并记下它（例如：`0123456789abcdef0123456789abcdef`）
 - 权限
   - 仓库权限
-    - 检查：`读写`
-    - 内容：`只读`
-    - 拉取请求：`读写`
+    - 检查：`Read and write`
+    - 内容：`Read-only`
+    - 拉取请求：`Read and write`
   - 订阅事件
     - 不勾选任何事件
 - 记下应用的 slug，即其公开页面URL的最后一部分（例如：`https://github.com/apps/my-bencher-app` 中的 `my-bencher-app`）
 
 在服务器配置的[`plus.github`部分](/zh/docs/reference/server-config/#plusgithub)，将 slug、私人钥匙和 webhook 密钥添加为 `app`。
 
-要更新由早期版本设置为 内容：`读写` 的应用：
+要更新由早期版本设置为 内容：`Read and write` 的应用：
 
 1. 在升级之前添加检查和拉取请求权限。
    GitHub 会请求每个安装的所有者批准它们。
 2. 将 API 服务器和控制台升级到 `v0.6.18` 或更高版本。
    升级之后，安装尚未批准新权限的仓库无法关联，Bencher 也无法向其发布。
-3. 将内容更改为 `只读`，作为一次单独的更改。
+3. 将内容更改为 `Read-only`，作为一次单独的更改。
 
 ## GitHub Enterprise Server
 
@@ -112,4 +113,4 @@ sortOrder: 13
 
 <br/>
 
-<h2><a href="/zh/docs/guides/github-actions/">添加Bencher到GitHub行为 ➡</a></h2>
+<h2><a href="/zh/docs/guides/github-actions/">将 Bencher 添加到 GitHub Actions ➡</a></h2>

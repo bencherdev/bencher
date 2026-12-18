@@ -1,0 +1,13 @@
+---
+title: "Artefacts"
+description: "L'API REST de Bencher pour les artefacts d'un rapport"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Un artefact est un fichier de sortie d'une exécution, stocké avec son rapport.
+[`bencher run --artifact`](/fr/docs/reference/cli/run/) les stocke pour une exécution locale,
+et un [runner bare metal](/fr/docs/concepts/bare-metal/#runner) les téléverse pour un job.
+
+Les artefacts passent par les téléversements.
+Quand les artefacts d'une organisation dépassent la limite de son offre, les plus anciens sont évincés,
+et un artefact évincé ne peut plus être téléchargé.

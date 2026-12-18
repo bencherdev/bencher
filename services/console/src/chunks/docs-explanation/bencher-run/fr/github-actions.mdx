@@ -8,7 +8,7 @@ La manière la plus pratique de le faire est d'utiliser la [variable d'environne
 Les résultats seront ajoutés au commit de tête en tant que vérification GitHub, nommée :
 
 1. `Bencher Report (<ID>)` si [l'option `--ci-id`](#--ci-id-id) est définie
-2. `Bencher Report (<NOM DU PROJET>)` pour les projets existants
+2. `Bencher Report (<PROJECT NAME>)` pour les projets existants
 3. `Bencher Report` pour les projets [`--ci-on-the-fly`](#--ci-on-the-fly) (tant qu'elle est en cours)
 
 Cela nécessite que le jeton ait [le scope `checks` avec les permissions `write`][github token permissions].
@@ -21,7 +21,7 @@ Cela nécessite que le jeton ait [le scope `pull-requests` avec les permissions 
 Les résultats seront également toujours ajoutés au résumé du travail.
 Avec [le drapeau `--detach`](/fr/docs/concepts/images/#--detach), le workflow ne publie rien, n'écrit aucun résumé du travail et n'a besoin d'aucune permission pour le jeton.
 À la place, `bencher run` envoie la pull request avec le Job,
-et Bencher publie la vérification GitHub et le commentaire dans le [dépôt lié](/fr/docs/guides/github-actions/#pull-requests-sur-matériel-dédié) du Projet avec sa propre application GitHub.
+et Bencher publie la vérification GitHub et le commentaire dans le [dépôt lié](/fr/docs/guides/github-actions/#pull-requests-sur-bare-metal) du Projet avec sa propre application GitHub.
 Les travaux détachés d'un Projet sur une pull request partagent un commentaire de l'application GitHub de Bencher,
 distinct du commentaire des travaux sans `--detach`.
 
@@ -35,7 +35,7 @@ Puis les résultats de chaque Rapport suivent dans un bloc repliable (ex : `Repo
 qui est ouvert lorsque le Rapport a des Alertes.
 Chaque ligne des résultats est une [Variante][variant] : le Benchmark, suivi de ses Paramètres sous forme de paires `key=value`.
 Chaque Mesure a un groupe de colonnes pour chaque Métrique que ses Seuils vérifient,
-ou sinon pour sa Métrique par défaut : `value`, puis `median`, puis `mean`, puis le premier nom dans l'ordre alphabétique,
+ou sinon pour sa Métrique par défaut : `value`, puis `median`, puis `mean`, puis `window_mean`, puis le premier nom dans l'ordre alphabétique,
 un nom d'intervalle de confiance comme `mean_ci_lower` venant après tous les autres noms.
 Si un Rapport a des avertissements, une section repliée `⚠️ Warnings (N)` suit ses résultats, où `N` est leur nombre total.
 Elle liste la Resource, l'Action et le Count de chaque avertissement,

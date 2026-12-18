@@ -3,7 +3,7 @@ title: "Aplicativo GitHub Self-Hosted"
 description: "Crie um aplicativo GitHub para permitir que o Bencher Self-Hosted autentique-se com o GitHub"
 heading: "Como Criar um Aplicativo GitHub Self-Hosted"
 published: "2023-10-27T08:40:00Z"
-modified: "2026-11-29T01:40:44Z"
+modified: "2026-12-22T15:07:00Z"
 sortOrder: 13
 ---
 
@@ -16,7 +16,7 @@ Para o Bencher Self-Hosted, pelo menos uma organização no servidor deve ter um
 [console config]: /pt/docs/reference/console-config/
 [server config]: /pt/docs/reference/server-config/
 
-## Criar um apllicativo GitHub
+## Criar um aplicativo GitHub
 
 - Crie um [aplicativo GitHub](https://docs.github.com/pt/apps/creating-github-apps/registering-a-github-app/registering-a-github-app#registering-a-github-app)
 - Nome do aplicativo GitHub
@@ -49,7 +49,8 @@ Para o Bencher Self-Hosted, pelo menos uma organização no servidor deve ter um
 ## Configuração do aplicativo GitHub
 
 ### Interface do usuário do console
-Defina a variável de ambiente `GITHUB_CLIENT_ID` quando você executar a imagem Docker do `bencher-console`. (ex: `GITHUB_CLIENT_ID=Iv1.12864abcd1232048`) Se o ID do cliente estiver faltando, então os botões do GitHub não aparecerão na UI.
+Defina a variável de ambiente `OAUTH_GITHUB` como `true` quando você executar a imagem Docker do `bencher-console`. (ex: `OAUTH_GITHUB=true`)
+Se ela não estiver definida como `true`, então os botões do GitHub não aparecerão na UI.
 
 ### Servidor API
 Adicione o `client_id` e o `client_secret` à [seção `plus.github` da configuração do servidor](/pt/docs/reference/server-config/#plusgithub). Se a seção GitHub estiver faltando, então o servidor falhará em qualquer solicitação de autenticação do GitHub.
@@ -106,7 +107,7 @@ Sem a licença, o Bencher recusa o login com GitHub, a vinculação e as execuç
 O Bencher publica para uma execução desanexada somente quando seu workflow roda no mesmo GitHub Enterprise Server:
 ele recusa uma execução cujo `GITHUB_API_URL` é a API de qualquer outro GitHub.
 
-[linked repository]: /pt/docs/guides/github-actions/#pull-requests-em-hardware-dedicado
+[linked repository]: /pt/docs/guides/github-actions/#pull-requests-em-bare-metal
 
 <br/>
 

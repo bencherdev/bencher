@@ -1,32 +1,10 @@
 ## Spec
 
-Um Spec é uma especificação de hardware que descreve os recursos disponíveis para um [Runner][runner]:
-
-1. Sistema Operacional (SO)
-   1. Linux
-   2. macOS
-   3. Windows
-2. Arquitetura de CPU
-   1. x86_64
-   2. ARM64
-3. Sandbox
-   1. Firecracker microVM
-   2. Sem Sandbox
-4. Quantidade de CPUs
-5. Tamanho da memória (RAM)
-6. Tamanho do disco
-7. Acesso à rede
-
-Os Specs têm escopo de servidor ou de organização,
-de modo que o mesmo Spec pode ser compartilhado entre múltiplos [Testbeds][testbed] no mesmo servidor ou dentro da mesma organização, respectivamente.
-
-A ordem de precedência para selecionar o Spec ao usar <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code> é a seguinte:
-1. A opção `--spec`
-2. O Spec atribuído ao Testbed
-3. O Spec padrão com escopo de organização
-4. O Spec padrão com escopo de servidor
-
-O Spec selecionado será então atribuído ao [Testbed][testbed] atual.
+Uma Spec é uma especificação de hardware que descreve os recursos disponíveis para um [Runner][runner].
+Um [Job][job] deve especificar qual Spec deseja usar.
+Em seguida, o Job é atribuído a um Runner que suporta a Spec especificada.
+Veja [Testbeds & Specs][testbeds] para uma visão geral completa.
 
 [runner]: #runner
-[testbed]: /pt/docs/concepts/benchmarking/#testbed
+[job]: #job
+[testbeds]: /pt/docs/concepts/testbeds/

@@ -3,7 +3,7 @@ import ShellJsonExample from "../shell-json-example.mdx";
 import ExecExample from "../exec-example.mdx";
 import ExecJsonExample from "../exec-json-example.mdx";
 
-Si tuvieras un script ubicado en `./my_build_script.sh` que construyera tu binario, entonces podrías rastrear el tiempo de construcción de este binario con <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code> y [el adaptador `json`][json adapter]. La opción `--build-time` requiere [un comando de benchmark][bencher run].
+Si tuvieras un script ubicado en `./my_build_script.sh` que construyera tu binario, entonces podrías rastrear el tiempo de compilación de este binario con <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code> y [el adaptador `json`][json adapter]. La opción `--build-time` requiere [un comando de benchmark][bencher run].
 
 <ShellExample />
 
@@ -19,9 +19,9 @@ Si esta construcción en forma exec tomó `86.98` segundos, entonces el JSON BMF
 
 <ExecJsonExample />
 
-Ahora, el nombre del [benchmark][benchmark] es simplemente `./my_build_script.sh`. La clave `./my_build_script.sh` apunta a una lista con una entrada, y el objeto `measures` de esa entrada contiene la clave `build-time`. `build-time` es el identificador para la [Medida][measure] Build Time incorporada. La Medida Build Time no se crea por defecto para todos los Proyectos. Sin embargo, cuando usas la Medida Build Time, será creada automáticamente para tu Proyecto. El objeto de la Medida Build Time contiene la [Métrica][metric] `value` con el tiempo de construcción en segundos, `87.0` y `86.98` en nuestros ejemplos.
+Ahora, el nombre del [benchmark][benchmark] es simplemente `./my_build_script.sh`. La clave `./my_build_script.sh` apunta a una lista con una entrada, y el objeto `measures` de esa entrada contiene la clave `build-time`. `build-time` es el identificador para la [Medida][measure] Build Time incorporada. La Medida Build Time no se crea por defecto para todos los Proyectos. Sin embargo, cuando usas la Medida Build Time, será creada automáticamente para tu Proyecto. El objeto de la Medida Build Time contiene la [Métrica][metric] `value` con el tiempo de compilación en segundos, `87.0` y `86.98` en nuestros ejemplos.
 
-El tiempo de construcción siempre se redondeará a los dos decimales más cercanos. Es decir, _nunca_ será un decimal largo como `42.666666`.
+El tiempo de compilación siempre se redondeará a los dos decimales más cercanos. Es decir, _nunca_ será un decimal largo como `42.666666`.
 
 [json adapter]: /es/docs/harnesses/custom/bmf-json/
 [bencher run]: /es/docs/concepts/bencher-run/#benchmark-command
