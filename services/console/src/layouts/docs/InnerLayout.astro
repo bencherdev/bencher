@@ -58,7 +58,7 @@ const headingParts = heading?.split("`") ?? [];
   <!-- https://bulma.io/documentation/helpers/spacing-helpers/ -->
   <section class="section p-3">
     <div class="columns is-reverse-mobile">
-      <div class="column is-narrow" data-pagefind-ignore="all">
+      <div class="column is-narrow">
         <DocsMenu
           tab={tab ?? DocsTab.Docs}
           lang={lang}
@@ -68,7 +68,7 @@ const headingParts = heading?.split("`") ?? [];
       </div>
       <div
         class="column is-two-thirds"
-        data-pagefind-body
+        data-search-body
       >
         <section class="section">
           <div class="continer">
@@ -102,7 +102,7 @@ const headingParts = heading?.split("`") ?? [];
               )
             }
             {published &&
-              <div data-pagefind-ignore="all">
+              <div>
                 <br />
                 <hr />
                 <p>Published: {fmtDateTime(published)}

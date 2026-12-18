@@ -7,6 +7,5 @@ Disallow: /repo$
 Allow: /perf/*/embed$
 Allow: /perf/*/embed?
 Disallow: /perf/*/*
-Disallow: /pagefind/
 
 Sitemap: https://bencher.dev/sitemap-index.xml

@@ -5,8 +5,10 @@ import {
 	benchmarking,
 	caseStudy,
 	engineering,
+	searchPlaceholder,
 	trackInCi,
 } from "../../i18n/ui";
+import Glyph from "./Glyph.astro";
 import { langPath } from "../../i18n/utils";
 import { learn } from "./labels";
 import { type SectionId, servedSections } from "./sections";
@@ -56,7 +58,16 @@ const map =
 			];
 ---
 
-<div class="dz-map">
+{
+	!section && (
+		<button type="button" class="dz-mapsearch" data-search-open>
+			<Glyph name="search" />
+			<span>{searchPlaceholder(lang)}</span>
+			<kbd class="ui-kbd">/</kbd>
+		</button>
+	)
+}
+<div class="dz-map" data-search-skip>
 	{
 		map.map((card) => (
 			<section class="dz-mapcard">

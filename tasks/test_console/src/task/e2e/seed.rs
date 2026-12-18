@@ -545,11 +545,18 @@ impl Seed {
             outsider,
             ..
         } = self;
-        let routes = |list: Vec<(String, Marker)>| {
+        let routes = |list: Vec<(String, Marker)>| -> Vec<Route> {
             list.into_iter()
                 .map(|(path, marker)| Route::new(path, marker))
                 .collect()
         };
+        let mut signed_out = routes(self.signed_out_routes());
+        // The docs home's search box opens the bar's search.
+        signed_out.push(Route::following(
+            "/docs/".to_owned(),
+            &["Search…"],
+            Marker::element("dialog.dz-search[open]"),
+        ));
         // A reader goes after every reader whose routes its clicks can break. The
         // outsider and the signed-out reader go first, since neither can break
         // another's. The member follows them: it can make hashbrown private, which
@@ -563,7 +570,7 @@ impl Seed {
                 exploration: Exploration {
                     now: *now,
                     reader: None,
-                    routes: routes(self.signed_out_routes()),
+                    routes: signed_out,
                 },
             },
             Explorer::signed_in("member", member, *now, self.member_routes()),
