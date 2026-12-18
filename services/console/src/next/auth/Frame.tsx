@@ -1,25 +1,15 @@
-import ThemeToggle from "@bencherdev/ui/ThemeToggle";
 import { type JSX, Show, children } from "solid-js";
-import { THEME_KEY } from "../theme";
+import FrameBar from "../shell/FrameBar";
 
 /**
- * The public bar emptied to its wordmark and theme toggle, over the page's one
- * card; a page with nothing to show yet draws no card.
+ * Every auth page's frame: the public bar emptied, over the page's one card;
+ * a page with nothing to show yet draws no card.
  */
 const Frame = (props: { children?: JSX.Element }) => {
 	const card = children(() => props.children);
 	return (
 		<>
-			<header class="shell">
-				<div class="bar">
-					<span class="brand">
-						<img src="/wordmark-dark.svg" alt="Bencher" />
-						<img src="/wordmark-light.svg" alt="Bencher" />
-					</span>
-					<span class="spacer" />
-					<ThemeToggle storageKey={THEME_KEY} />
-				</div>
-			</header>
+			<FrameBar />
 			<main class="au-main">
 				<Show when={card.toArray().length > 0}>
 					<section class="au-card">{card()}</section>

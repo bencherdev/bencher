@@ -125,6 +125,23 @@ module a page. `src/middleware.ts` sends `Referrer-Policy: no-referrer` and
 `Cache-Control: no-store` with each, and only the door and Check your inbox
 load Turnstile, on a build with `TURNSTILE_SITE_KEY`.
 
+Every public page outside the console (the landing page, Pricing, Explore,
+the docs, the learn posts, and the public plot) draws the public bar,
+`src/next/shell/PublicBar.tsx`. The public plot draws it in its own app, with
+`src/next/shell/site-bar.css`; a classic page draws it through
+`src/next/astro/PublicBar.astro` in `BaseLayout`'s `navbar` slot. The
+page below it stays classic, with Bulma, so the bar brings its own sheet,
+`src/next/shell/public-bar.css`: the design system without its page-wide reset,
+base, and font, which it applies inside the bar alone, and a rule that hands
+the bar's elements back from Bulma's element rules. Its rules and the
+console's share `src/next/shell/bar.css`, and the `/auth` frame draws the
+same bar emptied, `FrameBar`. The public bar imports nothing the console's
+entry holds (the console bar's avatar and Feedback, the queries, the
+contexts): a module both reach leaves the console's first load for a file of
+its own, and the speed ceilings fail. So its avatar opens the console, and its
+Feedback opens `FeedbackDialog`, which reads no console context; the console's
+opens `AccountFeedback`, which offers the reader's email.
+
 Every account page under `src/pages/console/users/[user]/`, Organizations
 (`organizations.astro`) and its New organization form (`organizations/add.astro`)
 among them, is served by `src/next/astro/AccountPage.astro`, and an

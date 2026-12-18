@@ -208,7 +208,7 @@
 		"apiRequests": 3,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 83829,
+		"jsBytes": 83849,
 		"deferredJsBytes": 117931,
 		"stylesheets": 1,
 		"htmlBytes": 2720,
@@ -220,7 +220,7 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 122498,
+		"jsBytes": 122522,
 		"deferredJsBytes": 112880,
 		"htmlBytes": 2783,
 		"inlineScriptBytes": 2560,
@@ -243,7 +243,7 @@
 		"apiRequests": 4,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 81087,
+		"jsBytes": 81111,
 		"deferredJsBytes": 112880,
 		"lateModules": 0
 	},
@@ -267,7 +267,7 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 99964,
+		"jsBytes": 99983,
 		"deferredJsBytes": 115690,
 		"stylesheets": 1,
 		"htmlBytes": 2675,
@@ -331,11 +331,11 @@
 	},
 	"publicColdLoad": {
 		"cls": 0,
-		"jsBytes": 81478,
+		"jsBytes": 83153,
 		"deferredJsBytes": 112880,
-		"cssBytes": 13223,
-		"htmlBytes": 2826,
-		"inlineScriptBytes": 700
+		"cssBytes": 13830,
+		"htmlBytes": 3387,
+		"inlineScriptBytes": 781
 	},
 	"embedColdLoad": {
 		"cls": 0,
@@ -391,7 +391,7 @@
 	},
 	"feedbackOpen": {
 		"apiRequests": 1,
-		"jsBytes": 4139,
+		"jsBytes": 4337,
 		"scriptRounds": 1
 	},
 	"switcherOpen": {
@@ -557,7 +557,7 @@
 	"metricLanding": {
 		"apiRounds": 2,
 		"apiRequests": 3,
-		"jsBytes": 123274,
+		"jsBytes": 123298,
 		"lateModules": 2
 	}
 }

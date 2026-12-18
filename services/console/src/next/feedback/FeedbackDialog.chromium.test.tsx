@@ -8,7 +8,8 @@ import { page, userEvent } from "vitest/browser";
 import type { Api } from "../api";
 import { axeInBothThemes } from "../axe/testing";
 import { ProjectContext } from "../project";
-import FeedbackDialog, { type FeedbackAbout } from "./FeedbackDialog";
+import AccountFeedback from "./AccountFeedback";
+import type { FeedbackAbout } from "./FeedbackDialog";
 import type { Form } from "./report";
 import { send } from "./send";
 
@@ -48,7 +49,7 @@ const mount = (about: FeedbackAbout, asked?: string[]) => {
 		() => (
 			<QueryClientProvider client={client}>
 				<ProjectContext.Provider value={{ api, slug: () => "hashbrown" }}>
-					<FeedbackDialog
+					<AccountFeedback
 						about={about}
 						onClose={() => {
 							closed += 1;
