@@ -250,7 +250,7 @@ mod tests {
             },
             runner::{InsertJobCallback, JobId, QueryJob, QueryJobCallback},
         },
-        run_migrations, schema,
+        run_migrations, schema, test_db,
         test_util::{JobFixture, create_job, create_job_fixture},
     };
 
@@ -380,10 +380,12 @@ mod tests {
             // A file, so the delivery's read pool sees what the writer commits.
             let dir = tempfile::TempDir::new().unwrap();
             let path = dir.path().join("callbacks.db").to_str().unwrap().to_owned();
+            test_db::copy_template_to(&path).unwrap();
             let mut conn = DbConnection::establish(&path).unwrap();
             conn.batch_execute("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")
                 .unwrap();
             conn.batch_execute("PRAGMA journal_mode = WAL").unwrap();
+            test_db::no_sync(&mut conn).unwrap();
             run_migrations(&mut conn).unwrap();
             let fixture = create_job_fixture(&mut conn);
             // A short wait for a connection, so a test that holds both waits out the pool quickly.
