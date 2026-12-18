@@ -1,5 +1,6 @@
 /* The shell and the page frame. Colors come from the design system's tokens. */
 @import "../shell/bar.css";
+@import "../shell/tabs.css";
 @import "./field.css";
 
 .console {
@@ -112,40 +113,6 @@
 	height: 16px;
 	padding: 0 4px;
 	font-size: 10px;
-}
-.tabs {
-	display: flex;
-	align-items: flex-end;
-	gap: 4px;
-	padding: 0 24px;
-	border-bottom: var(--border-width) solid var(--color-border);
-	overflow-x: auto;
-	scrollbar-width: none;
-	scroll-padding: 0 16px;
-}
-.tabs::-webkit-scrollbar {
-	display: none;
-}
-.console .tab {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	height: 44px;
-	padding: 0 12px;
-	flex: none;
-	color: var(--color-text-muted);
-	font-size: 13.5px;
-	font-weight: var(--font-weight-medium);
-	border-bottom: 2px solid transparent;
-	margin-bottom: -1px;
-}
-.console .tab:hover {
-	color: var(--color-text-primary);
-}
-.console .tab[aria-current="page"] {
-	color: var(--color-text-primary);
-	font-weight: var(--font-weight-semibold);
-	border-bottom-color: var(--color-stroke-accent);
 }
 .tabspacer {
 	flex: 1;
@@ -879,14 +846,6 @@
 		display: inline-flex;
 		align-items: center;
 		padding: 0 8px;
-	}
-	.tabs {
-		gap: 0;
-		padding: 0 6px;
-	}
-	.console .tab {
-		padding: 0 10px;
-		font-size: 13px;
 	}
 	.tab .badge {
 		min-width: 16px;

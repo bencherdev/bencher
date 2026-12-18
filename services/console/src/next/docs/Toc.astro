@@ -1,0 +1,22 @@
+---
+import type { TocEntry } from "./toc";
+
+interface Props {
+	class: string;
+	entries: readonly TocEntry[];
+	label: string;
+}
+
+const { class: className, entries, label } = Astro.props;
+---
+
+<nav class={className} aria-label={label}>
+	<div class="dz-eyebrow">{label}</div>
+	{
+		entries.map((entry) => (
+			<a href={`#${entry.id}`} class={entry.depth === 3 ? "sub" : undefined}>
+				{entry.text}
+			</a>
+		))
+	}
+</nav>

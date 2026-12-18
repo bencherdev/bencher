@@ -1,0 +1,49 @@
+/*
+ * The tab row under the bar: a project's tabs in the console, and the docs'
+ * sections on a docs page.
+ */
+.tabs {
+	display: flex;
+	align-items: flex-end;
+	gap: 4px;
+	padding: 0 24px;
+	border-bottom: var(--border-width) solid var(--color-border);
+	overflow-x: auto;
+	scrollbar-width: none;
+	scroll-padding: 0 16px;
+}
+.tabs::-webkit-scrollbar {
+	display: none;
+}
+.console .tab {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	height: 44px;
+	padding: 0 12px;
+	flex: none;
+	color: var(--color-text-muted);
+	font-size: 13.5px;
+	font-weight: var(--font-weight-medium);
+	border-bottom: 2px solid transparent;
+	margin-bottom: -1px;
+}
+.console .tab:hover {
+	color: var(--color-text-primary);
+}
+.console .tab[aria-current="page"] {
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-semibold);
+	border-bottom-color: var(--color-stroke-accent);
+}
+
+@media (max-width: 767px) {
+	.tabs {
+		gap: 0;
+		padding: 0 6px;
+	}
+	.console .tab {
+		padding: 0 10px;
+		font-size: 13px;
+	}
+}

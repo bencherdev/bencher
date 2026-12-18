@@ -1,10 +1,7 @@
 ---
-import { IS_BENCHER_CLOUD } from "astro:env/client";
-
-import InnerLayout from "./InnerLayout.astro";
-import { DocsTab } from "../../components/docs/menu/docs_tab";
+import DocsShell from "../../next/docs/DocsShell.astro";
+import { sectionOf } from "../../next/docs/sections";
 import type Collection from "../../util/collection";
-import SelfHostedRedirect from "../../components/site/SelfHostedRedirct";
 
 interface Props {
 	title: string;
@@ -28,24 +25,21 @@ const {
 	modified,
 	lang,
 	collection,
-	slug,
 	canonical,
 } = Astro.props;
 ---
 
-<InnerLayout
+<DocsShell
   title={title}
   titleFmt={titleFmt ?? ((title) => `📖 ${heading ?? title}`)}
   description={description}
   heading={heading}
   published={published}
   modified={modified}
-  tab={DocsTab.Docs}
   lang={lang}
-  collection={collection}
-  slug={slug}
   canonical={canonical}
+  section={collection && sectionOf(collection)}
+  layout={collection ? "page" : "home"}
 >
-  <SelfHostedRedirect client:only="solid-js" isBencherCloud={IS_BENCHER_CLOUD} path="/docs/api" />
   <slot />
-</InnerLayout>
+</DocsShell>

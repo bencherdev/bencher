@@ -1,0 +1,205 @@
+---
+import { IS_BENCHER_CLOUD } from "astro:env/client";
+import SiteHead from "../../layouts/SiteHead.astro";
+import { type Language, defaultLang } from "../../i18n/ui";
+import Head from "../Head.astro";
+import BarScript from "../astro/BarScript.astro";
+import ReaderMark from "../astro/ReaderMark.astro";
+import PublicBar from "../shell/PublicBar";
+import Glyph from "./Glyph.astro";
+import Sidebar from "./Sidebar.astro";
+import Toc from "./Toc.astro";
+import { docsLabel, done, onThisPage, skipToContent } from "./labels";
+import { type SectionId, SECTIONS, servedSections } from "./sections";
+import { currentLink, type NavGroup, sidebarOf, tabHref } from "./sidebar";
+import { tocOf } from "./toc";
+import sheet from "./docs.css?url";
+
+interface Props {
+	title: string;
+	titleFmt?: undefined | ((title: string) => string);
+	description: string;
+	heading?: undefined | string;
+	published?: undefined | string;
+	modified?: undefined | string;
+	lang?: undefined | string;
+	canonical?: undefined | string;
+	/** The section whose tab is current and whose sidebar shows; none on the docs home. */
+	section?: undefined | SectionId;
+	/**
+	 * A page with no third column: the API, whose operations take the width,
+	 * and the docs home, which has no sidebar either.
+	 */
+	layout?: undefined | "page" | "wide" | "home";
+}
+
+const {
+	title,
+	titleFmt,
+	description,
+	heading,
+	published,
+	modified,
+	canonical,
+	section,
+	layout = "page",
+} = Astro.props;
+const lang = (Astro.props.lang ?? defaultLang) as Language;
+
+const sections = servedSections(IS_BENCHER_CLOUD);
+const sidebars = new Map<SectionId, NavGroup[]>(
+	await Promise.all(
+		sections.map(
+			async (section) =>
+				[section.id, await sidebarOf(section.id, lang)] as const,
+		),
+	),
+);
+const groups = section ? (sidebars.get(section) ?? []) : [];
+const here = currentLink(groups, Astro.url.pathname);
+const sectionLabel =
+	SECTIONS.find((each) => each.id === section)?.label(lang) ?? docsLabel(lang);
+
+// The page renders once, here, so its headings can fill the table of
+// contents; its markup is Astro's own render of the slot, never a string
+// built from data.
+const html = await Astro.slots.render("default");
+const toc = layout === "page" ? tocOf(html) : [];
+const headingParts = heading?.split("`") ?? [];
+// Bencher Self-Hosted serves the API reference alone.
+const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
+---
+
+<!doctype html>
+<html lang={lang}>
+	<head>
+		<SiteHead
+			title={heading?.replaceAll("`", "") ?? title}
+			titleFmt={titleFmt}
+			description={description}
+			published={published}
+			modified={modified}
+			canonical={canonical}
+		/>
+		<Head />
+		<ReaderMark />
+		<link rel="stylesheet" href={sheet} />
+		{/* The build swaps this for the docs' script and each module it loads (`build/preloads.mjs`). */}
+		<link rel="modulepreload" href="@@BENCHER_DOCS_PRELOADS@@" />
+		{selfHosted && <script is:inline>location.replace("/docs/api/")</script>}
+	</head>
+	<body class="console dz-body">
+		<a class="dz-skip" href="#dz-main">{skipToContent(lang)}</a>
+		<div class="dz-head">
+			<div id="public-bar" data-current="docs">
+				<PublicBar current="docs" />
+			</div>
+			<BarScript />
+			<nav class="tabs" aria-label={docsLabel(lang)}>
+				{
+					sections.map((each) => (
+						<a
+							class="tab"
+							href={tabHref(each.id, lang, sidebars.get(each.id) ?? [])}
+							aria-current={each.id === section ? "page" : undefined}
+						>
+							{each.label(lang)}
+						</a>
+					))
+				}
+			</nav>
+			{
+				layout !== "home" && (
+					<div class="dz-sub">
+						<button
+							type="button"
+							class="dz-subbtn dz-navbtn"
+							aria-haspopup="dialog"
+							data-sheet="dz-nav-sheet"
+						>
+							<b>{here?.label ?? sectionLabel}</b>
+							<Glyph name="chevron-down" />
+						</button>
+						<span class="dz-subright">
+							{toc.length > 0 && (
+								<button
+									type="button"
+									class="dz-subbtn dz-tocbtn"
+									aria-label={onThisPage(lang)}
+									aria-haspopup="dialog"
+									data-sheet="dz-toc-sheet"
+								>
+									<Glyph name="contents" />
+									<Glyph name="chevron-down" />
+								</button>
+							)}
+						</span>
+					</div>
+				)
+			}
+		</div>
+		<div class="dz" id="docs" data-layout={layout}>
+			{
+				layout !== "home" && (
+					<Sidebar class="dz-nav dz-rail" groups={groups} label={sectionLabel} />
+				)
+			}
+			<main class="dz-main" id="dz-main" tabindex="-1">
+				<article class="dz-prose">
+					{
+						heading && (
+							<h1>
+								{headingParts.map((part, index) =>
+									index % 2 === 0 ? part : <code>{part}</code>,
+								)}
+							</h1>
+						)
+					}
+					<Fragment set:html={html} />
+				</article>
+			</main>
+			{
+				layout === "page" && (
+					<aside class="dz-side">
+						{toc.length > 0 && (
+							<Toc class="dz-toc" entries={toc} label={onThisPage(lang)} />
+						)}
+					</aside>
+				)
+			}
+		</div>
+		{
+			layout !== "home" && (
+				<dialog class="ui-sheet dz-sheet" id="dz-nav-sheet" aria-labelledby="dz-nav-sheet-title">
+					<div class="ui-sheet-head">
+						<h2 id="dz-nav-sheet-title" class="ui-sheet-title">{sectionLabel}</h2>
+						<button type="button" class="ui-button" data-variant="secondary" data-close>
+							{done(lang)}
+						</button>
+					</div>
+					<div class="ui-sheet-body">
+						<Sidebar class="dz-nav" groups={groups} label={sectionLabel} />
+					</div>
+				</dialog>
+			)
+		}
+		{
+			toc.length > 0 && (
+				<dialog class="ui-sheet dz-sheet" id="dz-toc-sheet" aria-labelledby="dz-toc-sheet-title">
+					<div class="ui-sheet-head">
+						<h2 id="dz-toc-sheet-title" class="ui-sheet-title">{onThisPage(lang)}</h2>
+						<button type="button" class="ui-button" data-variant="secondary" data-close>
+							{done(lang)}
+						</button>
+					</div>
+					<div class="ui-sheet-body">
+						<Toc class="dz-toc" entries={toc} label={onThisPage(lang)} />
+					</div>
+				</dialog>
+			)
+		}
+		<script>
+			import "./docs";
+		</script>
+	</body>
+</html>
