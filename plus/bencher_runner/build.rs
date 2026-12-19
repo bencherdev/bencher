@@ -44,31 +44,31 @@ use rustls::crypto::aws_lc_rs;
 use sha2::{Digest as _, Sha256};
 
 /// Default Firecracker version to download.
-const DEFAULT_FIRECRACKER_VERSION: &str = "v1.18.0";
+const DEFAULT_FIRECRACKER_VERSION: &str = "v1.19.0";
 
 /// Default kernel URL to download (per-architecture).
 ///
 /// Uses versioned CI build artifacts from the Firecracker project.
-const DEFAULT_KERNEL_URL_X86_64: &str = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261105-6ea6634994fa-0/x86_64/vmlinux-6.1.188";
-const DEFAULT_KERNEL_URL_AARCH64: &str = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261105-6ea6634994fa-0/aarch64/vmlinux-6.1.188";
+const DEFAULT_KERNEL_URL_X86_64: &str = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261216-389b9d58e0cc-0/x86_64/vmlinux-6.1.188";
+const DEFAULT_KERNEL_URL_AARCH64: &str = "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261216-389b9d58e0cc-0/aarch64/vmlinux-6.1.188";
 
 /// Expected SHA256 hashes for Firecracker `.tgz` archives.
 ///
 /// These MUST be updated whenever `DEFAULT_FIRECRACKER_VERSION` changes.
 /// Source: `firecracker-{version}-{arch}.tgz.sha256.txt` from the GitHub release.
 const FIRECRACKER_TGZ_SHA256_X86_64: &str =
-    "1ac8eec866dd5eea14efecf6323e22b23eea24054545338a5b34bc5bca6623cd";
+    "400ed33374acad0ab938d0462bfcc4b86a972ea0ae36c8caaab2cf9dc9df5d4a";
 const FIRECRACKER_TGZ_SHA256_AARCH64: &str =
-    "2a6130ff0338901ff9d7fbd73ce046c6b1c6123889dc84a34d678aa53bd0c0c2";
+    "73ff6d342a3a318c8c233325dbcbc422ee40713ea174d53c190bf76cd2f6d19d";
 
 /// Expected SHA256 hashes for vmlinux kernel binaries.
 ///
 /// These MUST be updated whenever `DEFAULT_KERNEL_URL_*` changes.
 /// Compute with: `curl -sL <url> | sha256sum`
 const KERNEL_SHA256_X86_64: &str =
-    "31fe88d6c72b93d5c9c63cca599ccadec49fd35673bbfd04850d6c00ff27f032";
+    "008430db18218583a9aea5293711a92a1b0242754e8590c6afaed11bfe77f5d4";
 const KERNEL_SHA256_AARCH64: &str =
-    "f395ce9859add07c6ccf0e86be2f99a9ad4e3f9ca6f3d34729f4ed7677d6dc96";
+    "644cde7d4b9f1fb63a44ff06a100b511cfad4d840b3238cf670c62936b97dbb3";
 
 fn main() {
     let crypto_provider = aws_lc_rs::default_provider();
