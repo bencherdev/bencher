@@ -122,61 +122,6 @@ async fn tags_list_with_manifests() {
     }
 }
 
-// GET /v2/{name}/tags/list - Pagination with n parameter
-#[tokio::test]
-async fn tags_list_pagination_n() {
-    let server = TestServer::new().await;
-    let user = server.signup("TagsPage User", "tagspage@example.com").await;
-    let org = server.create_org(&user, "TagsPage Org").await;
-    let project = server.create_project(&user, &org, "TagsPage Project").await;
-
-    let push_token = server.oci_push_token(&user, &project);
-    let project_slug: &str = project.slug.as_ref();
-
-    // Upload 5 manifests
-    for i in 0..5 {
-        let manifest = upload_blob_and_create_manifest(
-            &server,
-            project_slug,
-            &push_token,
-            &format!("page{i}"),
-        )
-        .await;
-        let resp = server
-            .client
-            .put(server.api_url(&format!("/v2/{}/manifests/tag{}", project_slug, i)))
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(&push_token),
-            )
-            .header("Content-Type", "application/vnd.oci.image.manifest.v1+json")
-            .body(manifest)
-            .send()
-            .await
-            .expect("Upload failed");
-        assert_eq!(resp.status(), StatusCode::CREATED);
-    }
-
-    // List with n=2
-    let pull_token = server.oci_pull_token(&user, &project);
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v2/{}/tags/list?n=2", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&pull_token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-
-    let body: serde_json::Value = resp.json().await.expect("Failed to parse response");
-    let tags_array = body["tags"].as_array().expect("tags should be array");
-    assert_eq!(tags_array.len(), 2);
-}
-
 // GET /v2/{name}/tags/list - Pagination with last parameter
 #[tokio::test]
 async fn tags_list_pagination_last() {

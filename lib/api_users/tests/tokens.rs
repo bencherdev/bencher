@@ -267,12 +267,8 @@ async fn tokens_revoke_other_user_forbidden() {
         .send()
         .await
         .expect("Request failed");
-    // `same_user!` returns 4xx when a non-admin user acts on another user's resource.
-    assert!(
-        revoke_resp.status().is_client_error(),
-        "non-admin attacker must not be able to revoke another user's token, got: {}",
-        revoke_resp.status()
-    );
+    // `same_user!` refuses a non-admin user who acts on another user's resource.
+    assert_eq!(revoke_resp.status(), StatusCode::FORBIDDEN);
 }
 
 // DELETE /v0/users/{user}/tokens/{token} - admin can revoke another user's token

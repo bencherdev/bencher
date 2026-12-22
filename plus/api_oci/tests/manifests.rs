@@ -188,7 +188,8 @@ async fn manifest_exists() {
     assert!(resp.headers().contains_key("content-type"));
 }
 
-// HEAD /v2/{name}/manifests/{reference} - Manifest not found
+// HEAD /v2/{name}/manifests/{reference} - Manifest not found, for a well-formed tag that was never
+// pushed (the conformance suite only asks for a malformed one)
 #[tokio::test]
 async fn manifest_not_found() {
     let server = TestServer::new().await;
@@ -275,65 +276,6 @@ async fn manifest_get_by_tag() {
     let uploaded: serde_json::Value = serde_json::from_str(&manifest).unwrap();
     let downloaded: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(uploaded, downloaded);
-}
-
-// GET /v2/{name}/manifests/{reference} - Download manifest by digest
-#[tokio::test]
-async fn manifest_get_by_digest() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("DigestGet User", "manifestdigestget@example.com")
-        .await;
-    let org = server.create_org(&user, "DigestGet Org").await;
-    let project = server
-        .create_project(&user, &org, "DigestGet Project")
-        .await;
-
-    let push_token = server.oci_push_token(&user, &project);
-    let project_slug: &str = project.slug.as_ref();
-
-    // Upload blobs and manifest
-    let (config_digest, layer_digest) = upload_test_blobs(
-        &server,
-        project_slug,
-        Some(&push_token),
-        b"config for get by digest",
-        b"layer for get by digest",
-    )
-    .await;
-    let manifest = create_oci_manifest(&config_digest, &layer_digest);
-    let manifest_digest = compute_digest(manifest.as_bytes());
-
-    server
-        .client
-        .put(server.api_url(&format!("/v2/{}/manifests/test", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&push_token),
-        )
-        .header("Content-Type", "application/vnd.oci.image.manifest.v1+json")
-        .body(manifest.clone())
-        .send()
-        .await
-        .expect("Upload failed");
-
-    // Download by digest
-    let pull_token = server.oci_pull_token(&user, &project);
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v2/{}/manifests/{}",
-            project_slug, manifest_digest
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&pull_token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
 }
 
 // DELETE /v2/{name}/manifests/{reference} - Delete manifest by tag

@@ -141,7 +141,23 @@ impl AsRef<str> for SignInCodeHash {
 
 #[cfg(test)]
 mod tests {
-    use super::SignInCode;
+    use super::{BindingSecret, LinkSecret, SignInCode};
+
+    // Kills a Debug of a sign-in's code, its link secret, or its binding secret that prints the
+    // secret, so a logged value never carries it.
+    #[test]
+    fn debug_never_prints_a_sign_in_secret() {
+        let code: SignInCode = "123456".parse().unwrap();
+        let debug = format!("{code:?}");
+        assert!(!debug.contains(code.as_ref()), "{debug}");
+
+        let secret = format!("{}Q", "A".repeat(42));
+        let link: LinkSecret = secret.parse().unwrap();
+        let binding: BindingSecret = secret.parse().unwrap();
+        for debug in [format!("{link:?}"), format!("{binding:?}")] {
+            assert!(!debug.contains(&secret), "{debug}");
+        }
+    }
 
     #[test]
     fn code_is_six_digits() {

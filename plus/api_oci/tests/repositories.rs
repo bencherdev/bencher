@@ -415,115 +415,73 @@ async fn repositories_unclaimed_project_open_to_a_user() {
     );
 }
 
-// A repository deeper than 1 name inside its project is refused with an OCI error
+// Requests under a project that the registry refuses, each with an OCI error, on one server:
+// - a repository deeper than 1 name inside its project: 400 NAME_INVALID
+// - a name outside the OCI path component grammar: 400 NAME_INVALID
+// - a path that names no registry endpoint: 404 NAME_UNKNOWN
+// - a method that the endpoint does not serve: 405 UNSUPPORTED
 #[tokio::test]
-async fn repositories_deeper_path_refused() {
+async fn repositories_refused_paths() {
     let server = TestServer::new().await;
-    let (user, project) = seed_project(&server, "deeper").await;
+    let (user, project) = seed_project(&server, "refused").await;
     let token = server.oci_pull_push_token(&user, &project);
-    let slug: &str = project.slug.as_ref();
 
-    for path in [
-        format!("/v2/{slug}/a/b/manifests/v1"),
-        format!("/v2/{slug}/a/b/tags/list"),
-        format!("/v2/{slug}/a/b/blobs/uploads"),
+    for (method, paths, status, code) in [
+        (
+            Method::GET,
+            &[
+                "/a/b/manifests/v1",
+                "/a/b/tags/list",
+                "/a/b/blobs/uploads",
+                "/Api/tags/list",
+                "/-api/tags/list",
+                "/api-/tags/list",
+                "/a..b/tags/list",
+                "/_api/tags/list",
+            ][..],
+            StatusCode::BAD_REQUEST,
+            "NAME_INVALID",
+        ),
+        (
+            Method::PUT,
+            &["/a/b/manifests/v1"],
+            StatusCode::BAD_REQUEST,
+            "NAME_INVALID",
+        ),
+        (
+            Method::GET,
+            &["", "/api", "/api/nothing/here", "/tags"],
+            StatusCode::NOT_FOUND,
+            "NAME_UNKNOWN",
+        ),
+        (
+            Method::POST,
+            &["/api/manifests/v1"],
+            StatusCode::METHOD_NOT_ALLOWED,
+            "UNSUPPORTED",
+        ),
     ] {
-        let resp = server
-            .client
-            .get(server.api_url(&path))
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(&token),
-            )
-            .send()
-            .await
-            .expect("Request failed");
-        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{path}");
-        assert_eq!(oci_error_codes(resp).await, ["NAME_INVALID"], "{path}");
+        for path in paths {
+            let mut request = server
+                .client
+                .request(
+                    method.clone(),
+                    server.api_url(&format!("/v2/{}{path}", project.slug)),
+                )
+                .header(
+                    bencher_json::AUTHORIZATION,
+                    bencher_json::bearer_header(&token),
+                );
+            if method == Method::PUT {
+                request = request
+                    .header("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+                    .body("{}");
+            }
+            let resp = request.send().await.expect("Request failed");
+            assert_eq!(resp.status(), status, "{method} {path}");
+            assert_eq!(oci_error_codes(resp).await, [code], "{method} {path}");
+        }
     }
-
-    let resp = server
-        .client
-        .put(server.api_url(&format!("/v2/{slug}/a/b/manifests/v1")))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .header("Content-Type", "application/vnd.oci.image.manifest.v1+json")
-        .body("{}")
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(oci_error_codes(resp).await, ["NAME_INVALID"]);
-}
-
-// A name outside the OCI path component grammar is refused with an OCI error
-#[tokio::test]
-async fn repositories_invalid_name_refused() {
-    let server = TestServer::new().await;
-    let (user, project) = seed_project(&server, "invalid").await;
-    let token = server.oci_pull_push_token(&user, &project);
-    let slug: &str = project.slug.as_ref();
-
-    for name in ["Api", "-api", "api-", "a..b", "_api"] {
-        let path = format!("/v2/{slug}/{name}/tags/list");
-        let resp = server
-            .client
-            .get(server.api_url(&path))
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(&token),
-            )
-            .send()
-            .await
-            .expect("Request failed");
-        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{path}");
-        assert_eq!(oci_error_codes(resp).await, ["NAME_INVALID"], "{path}");
-    }
-}
-
-// A path that names no registry endpoint gets an OCI error
-#[tokio::test]
-async fn repositories_no_endpoint() {
-    let server = TestServer::new().await;
-    let (user, project) = seed_project(&server, "noendpoint").await;
-    let token = server.oci_pull_push_token(&user, &project);
-    let slug: &str = project.slug.as_ref();
-
-    for path in [
-        format!("/v2/{slug}"),
-        format!("/v2/{slug}/api"),
-        format!("/v2/{slug}/api/nothing/here"),
-        format!("/v2/{slug}/tags"),
-    ] {
-        let resp = server
-            .client
-            .get(server.api_url(&path))
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(&token),
-            )
-            .send()
-            .await
-            .expect("Request failed");
-        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{path}");
-        assert_eq!(oci_error_codes(resp).await, ["NAME_UNKNOWN"], "{path}");
-    }
-
-    // A method that the endpoint does not serve
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v2/{slug}/api/manifests/v1")))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(oci_error_codes(resp).await, ["UNSUPPORTED"]);
 }
 
 // A repository named like a storage key segment or a path keyword works,

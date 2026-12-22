@@ -1565,115 +1565,91 @@ async fn specs_unarchive_former_fallback() {
     );
 }
 
-// POST /v0/specs - create with sandbox: firecracker
+// POST /v0/specs - the sandbox and the operating system a spec is created with, on one server:
+// firecracker, null (the same as omitting it), macos, and windows are created and read back, and
+// an invalid sandbox or os is rejected
 #[tokio::test]
-async fn specs_create_with_sandbox_firecracker() {
+async fn specs_create_with_sandbox_and_os() {
     let server = TestServer::new().await;
-    let admin = server.signup("Admin", "specsandbox1@example.com").await;
+    let admin = server.signup("Admin", "specsandboxos@example.com").await;
+    let spec = |name: &str, os: &str, architecture: &str, sandbox: Option<serde_json::Value>| {
+        let mut body = serde_json::json!({
+            "name": name,
+            "os": os,
+            "architecture": architecture,
+            "cpu": 2,
+            "memory": 4_294_967_296i64,
+            "disk": 10_737_418_240i64,
+            "network": false
+        });
+        if let Some(sandbox) = sandbox {
+            body["sandbox"] = sandbox;
+        }
+        body
+    };
+    let create = |body: serde_json::Value| {
+        server
+            .client
+            .post(server.api_url("/v0/specs"))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&admin.token),
+            )
+            .json(&body)
+            .send()
+    };
 
-    let body = serde_json::json!({
-        "name": "Sandboxed Spec",
-        "os": "linux",
-        "architecture": "x86_64",
-        "sandbox": "firecracker",
-        "cpu": 2,
-        "memory": 4_294_967_296i64,
-        "disk": 10_737_418_240i64,
-        "network": false
-    });
+    for (body, sandbox) in [
+        (
+            spec(
+                "Sandboxed Spec",
+                "linux",
+                "x86_64",
+                Some(serde_json::json!("firecracker")),
+            ),
+            Some(bencher_json::Sandbox::Firecracker),
+        ),
+        (
+            spec(
+                "Null Sandbox Spec",
+                "linux",
+                "x86_64",
+                Some(serde_json::Value::Null),
+            ),
+            None,
+        ),
+    ] {
+        let resp = create(body).await.expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let created: JsonSpec = resp.json().await.expect("Failed to parse response");
+        assert_eq!(created.sandbox, sandbox);
+    }
 
-    let resp = server
-        .client
-        .post(server.api_url("/v0/specs"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
+    for (name, os, architecture) in [
+        ("macOS Spec", "macos", "aarch64"),
+        ("Windows Spec", "windows", "x86_64"),
+    ] {
+        let resp = create(spec(name, os, architecture, None))
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let created: JsonSpec = resp.json().await.expect("Failed to parse response");
+        let value = serde_json::to_value(&created).expect("Failed to serialize");
+        assert_eq!(value["os"], os);
+    }
 
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let spec: JsonSpec = resp.json().await.expect("Failed to parse response");
-    assert_eq!(
-        spec.sandbox,
-        Some(bencher_json::Sandbox::Firecracker),
-        "sandbox should be Firecracker"
-    );
-}
-
-// POST /v0/specs - create with invalid sandbox value
-#[tokio::test]
-async fn specs_create_with_invalid_sandbox() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "specsandbox2@example.com").await;
-
-    let body = serde_json::json!({
-        "name": "Bad Sandbox Spec",
-        "os": "linux",
-        "architecture": "x86_64",
-        "sandbox": "invalid_sandbox",
-        "cpu": 2,
-        "memory": 4_294_967_296i64,
-        "disk": 10_737_418_240i64,
-        "network": false
-    });
-
-    let resp = server
-        .client
-        .post(server.api_url("/v0/specs"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(
-        resp.status(),
-        StatusCode::BAD_REQUEST,
-        "Invalid sandbox value should be rejected"
-    );
-}
-
-// POST /v0/specs - sandbox null is the same as omitting it
-#[tokio::test]
-async fn specs_create_with_sandbox_null() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "specsandbox3@example.com").await;
-
-    let body = serde_json::json!({
-        "name": "Null Sandbox Spec",
-        "os": "linux",
-        "architecture": "x86_64",
-        "sandbox": null,
-        "cpu": 2,
-        "memory": 4_294_967_296i64,
-        "disk": 10_737_418_240i64,
-        "network": false
-    });
-
-    let resp = server
-        .client
-        .post(server.api_url("/v0/specs"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let spec: JsonSpec = resp.json().await.expect("Failed to parse response");
-    assert!(
-        spec.sandbox.is_none(),
-        "sandbox should be None when set to null"
-    );
+    for body in [
+        spec(
+            "Bad Sandbox Spec",
+            "linux",
+            "x86_64",
+            Some(serde_json::json!("invalid_sandbox")),
+        ),
+        spec("Bad OS Spec", "plan9", "x86_64", None),
+    ] {
+        let resp = create(body.clone()).await.expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{body}");
+    }
 }
 
 // GET /v0/specs/{uuid} - sandbox field round-trips through view
@@ -1816,109 +1792,6 @@ async fn specs_list_includes_sandbox_field() {
     assert!(
         no_sb.sandbox.is_none(),
         "non-sandboxed spec should have sandbox unset in list"
-    );
-}
-
-// POST /v0/specs - create with os: macos
-#[tokio::test]
-async fn specs_create_with_os_macos() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "specos1@example.com").await;
-
-    let body = serde_json::json!({
-        "name": "macOS Spec",
-        "os": "macos",
-        "architecture": "aarch64",
-        "cpu": 2,
-        "memory": 4_294_967_296i64,
-        "disk": 10_737_418_240i64,
-        "network": false
-    });
-
-    let resp = server
-        .client
-        .post(server.api_url("/v0/specs"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let spec: JsonSpec = resp.json().await.expect("Failed to parse response");
-    let value = serde_json::to_value(&spec).expect("Failed to serialize");
-    assert_eq!(value["os"], "macos");
-}
-
-// POST /v0/specs - create with os: windows
-#[tokio::test]
-async fn specs_create_with_os_windows() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "specos2@example.com").await;
-
-    let body = serde_json::json!({
-        "name": "Windows Spec",
-        "os": "windows",
-        "architecture": "x86_64",
-        "cpu": 2,
-        "memory": 4_294_967_296i64,
-        "disk": 10_737_418_240i64,
-        "network": false
-    });
-
-    let resp = server
-        .client
-        .post(server.api_url("/v0/specs"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let spec: JsonSpec = resp.json().await.expect("Failed to parse response");
-    let value = serde_json::to_value(&spec).expect("Failed to serialize");
-    assert_eq!(value["os"], "windows");
-}
-
-// POST /v0/specs - create with invalid os value
-#[tokio::test]
-async fn specs_create_with_invalid_os() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "specos3@example.com").await;
-
-    let body = serde_json::json!({
-        "name": "Bad OS Spec",
-        "os": "plan9",
-        "architecture": "x86_64",
-        "cpu": 2,
-        "memory": 4_294_967_296i64,
-        "disk": 10_737_418_240i64,
-        "network": false
-    });
-
-    let resp = server
-        .client
-        .post(server.api_url("/v0/specs"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(
-        resp.status(),
-        StatusCode::BAD_REQUEST,
-        "Invalid os value should be rejected"
     );
 }
 

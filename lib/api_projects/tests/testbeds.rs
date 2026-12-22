@@ -15,157 +15,58 @@ use bencher_json::{JsonSpec, SpecUuid};
 use bencher_json::{JsonTestbed, JsonTestbeds};
 use http::StatusCode;
 
-// GET /v0/projects/{project}/testbeds - list testbeds
+// GET, POST, and DELETE /v0/projects/{project}/testbeds - list, create, create a duplicate slug,
+// and delete, on one project
 #[tokio::test]
-async fn testbeds_list() {
+async fn testbeds_crud() {
     let server = TestServer::new().await;
-    let user = server.signup("Test User", "testbedlist@example.com").await;
+    let user = server.signup("Test User", "testbedcrud@example.com").await;
     let org = server.create_org(&user, "Testbed Org").await;
     let project = server.create_project(&user, &org, "Testbed Project").await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/testbeds", project_slug)))
-        .header(
+    let path = format!("/v0/projects/{}/testbeds", project.slug);
+    let send = |method: http::Method, path: String, body: Option<serde_json::Value>| {
+        let mut request = server.client.request(method, server.api_url(&path)).header(
             bencher_json::AUTHORIZATION,
             bencher_json::bearer_header(&user.token),
-        )
-        .send()
+        );
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        request.send()
+    };
+
+    let resp = send(http::Method::GET, path.clone(), None)
         .await
         .expect("Request failed");
-
     assert_eq!(resp.status(), StatusCode::OK);
     let _testbeds: JsonTestbeds = resp.json().await.expect("Failed to parse response");
-}
-
-// POST /v0/projects/{project}/testbeds - create testbed
-#[tokio::test]
-async fn testbeds_create() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("Test User", "testbedcreate@example.com")
-        .await;
-    let org = server.create_org(&user, "Testbed Create Org").await;
-    let project = server
-        .create_project(&user, &org, "Testbed Create Project")
-        .await;
 
     let body = serde_json::json!({
         "name": "linux-server",
         "slug": "linux-server"
     });
-
-    let project_slug: &str = project.slug.as_ref();
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/testbeds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
+    let resp = send(http::Method::POST, path.clone(), Some(body.clone()))
         .await
         .expect("Request failed");
-
     assert_eq!(resp.status(), StatusCode::CREATED);
     let testbed: JsonTestbed = resp.json().await.expect("Failed to parse response");
     assert_eq!(testbed.name.as_ref(), "linux-server");
-}
-
-// POST /v0/projects/{project}/testbeds - duplicate slug fails
-#[tokio::test]
-async fn testbeds_create_duplicate() {
-    let server = TestServer::new().await;
-    let user = server.signup("Test User", "testbeddup@example.com").await;
-    let org = server.create_org(&user, "Testbed Dup Org").await;
-    let project = server
-        .create_project(&user, &org, "Testbed Dup Project")
-        .await;
-
-    let body = serde_json::json!({
-        "name": "dup-testbed",
-        "slug": "dup-testbed"
-    });
-
-    let project_slug: &str = project.slug.as_ref();
-
-    // First creation
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/testbeds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::CREATED);
 
     // Second creation should fail
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/testbeds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
+    let resp = send(http::Method::POST, path.clone(), Some(body))
         .await
         .expect("Request failed");
     assert_eq!(resp.status(), StatusCode::CONFLICT);
-}
 
-// DELETE /v0/projects/{project}/testbeds/{testbed} - delete testbed
-#[tokio::test]
-async fn testbeds_delete() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("Test User", "testbeddelete@example.com")
-        .await;
-    let org = server.create_org(&user, "Testbed Delete Org").await;
-    let project = server
-        .create_project(&user, &org, "Testbed Delete Project")
-        .await;
-
-    let body = serde_json::json!({
-        "name": "delete-testbed",
-        "slug": "delete-testbed"
-    });
-
-    let project_slug: &str = project.slug.as_ref();
-    let create_resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/testbeds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
+    let testbed = format!("{path}/linux-server");
+    let resp = send(http::Method::DELETE, testbed.clone(), None)
         .await
         .expect("Request failed");
-    assert_eq!(create_resp.status(), StatusCode::CREATED);
-
-    let resp = server
-        .client
-        .delete(server.api_url(&format!(
-            "/v0/projects/{}/testbeds/delete-testbed",
-            project_slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    let resp = send(http::Method::GET, testbed, None)
+        .await
+        .expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
 // GET /v0/projects/{project}/testbeds/{testbed}?spec= - view testbed with specific spec
@@ -571,167 +472,84 @@ async fn testbeds_patch_spec_null() {
     assert!(testbed.spec.is_none());
 }
 
-// POST testbeds with no auth on a public project: honest 401 (auth required).
-// Exercises `is_allowed_actor_auth` anonymous + public-project path.
+// POST testbeds by someone who may not create one, on one server: a public project answers an
+// anonymous request with an honest 401 (auth required) and a non-member with a 403 "access
+// denied", while a private project answers both with the info-hiding 404 (it must not distinguish
+// "private exists" from "nonexistent"). Exercises every arm of `is_allowed_actor_auth`.
 #[tokio::test]
-async fn anonymous_create_testbed_on_public_project_returns_401() {
+async fn create_testbed_refusals_by_visibility_and_actor() {
     let server = TestServer::new().await;
-    let owner = server.signup("Owner", "tbanonpubowner@example.com").await;
-    let org = server.create_org(&owner, "Testbed Anon Pub Org").await;
-    let project = server
-        .create_project(&owner, &org, "Testbed Anon Pub Project")
-        .await;
-
-    let project_slug: &str = project.slug.as_ref();
-    let body = serde_json::json!({ "name": "linux-server", "slug": "linux-server" });
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{project_slug}/testbeds")))
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
-    let resp_body = resp.text().await.expect("Failed to read response body");
-    assert!(
-        resp_body.contains("Authentication required"),
-        "Expected 'Authentication required' in body, got: {}",
-        resp_body
-    );
-}
-
-// POST testbeds with no auth on a private project: info-hiding 404
-// (must not distinguish "private exists" from "nonexistent").
-// Exercises `is_allowed_actor_auth` anonymous + private-project path.
-#[cfg(feature = "plus")]
-#[tokio::test]
-async fn anonymous_create_testbed_on_private_project_returns_404() {
-    use bencher_json::project::Visibility;
-    use bencher_schema::schema;
-    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-
-    let server = TestServer::new().await;
-    let owner = server.signup("Owner", "tbanonprivowner@example.com").await;
-    let org = server.create_org(&owner, "Testbed Anon Priv Org").await;
-    let project = server
-        .create_project(&owner, &org, "Testbed Anon Priv Project")
-        .await;
-
-    {
-        let mut conn = server.db_conn();
-        diesel::update(schema::project::table.filter(schema::project::uuid.eq(project.uuid)))
-            .set(schema::project::visibility.eq(Visibility::Private))
-            .execute(&mut conn)
-            .expect("Failed to update project visibility");
-    }
-
-    let project_slug: &str = project.slug.as_ref();
-    let body = serde_json::json!({ "name": "linux-server", "slug": "linux-server" });
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{project_slug}/testbeds")))
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    let resp_body = resp.text().await.expect("Failed to read response body");
-    assert!(
-        resp_body.contains("may be private"),
-        "Expected info-hiding wording in body, got: {}",
-        resp_body
-    );
-}
-
-// POST testbeds as an authenticated non-member on a public project: 403 "access denied".
-// Exercises `is_allowed_actor_auth` Public(Auth) arm + RBAC failure on a public project.
-#[tokio::test]
-async fn non_member_create_testbed_on_public_project_returns_403() {
-    let server = TestServer::new().await;
-    let owner = server.signup("Owner", "tbnonmempubowner@example.com").await;
+    let owner = server.signup("Owner", "tbrefusalowner@example.com").await;
     let outsider = server
-        .signup("Outsider", "tbnonmempubother@example.com")
+        .signup("Outsider", "tbrefusalother@example.com")
         .await;
-    let org = server.create_org(&owner, "Testbed NonMem Pub Org").await;
-    let project = server
-        .create_project(&owner, &org, "Testbed NonMem Pub Project")
+    let org = server.create_org(&owner, "Testbed Refusal Org").await;
+    let public = server
+        .create_project(&owner, &org, "Testbed Refusal Public")
         .await;
+    let cases = vec![
+        (
+            &public,
+            None,
+            StatusCode::UNAUTHORIZED,
+            "Authentication required",
+        ),
+        (
+            &public,
+            Some(&outsider),
+            StatusCode::FORBIDDEN,
+            "access denied",
+        ),
+    ];
+    #[cfg(feature = "plus")]
+    let private = server
+        .create_project(&owner, &org, "Testbed Refusal Private")
+        .await;
+    #[cfg(feature = "plus")]
+    let cases = {
+        bencher_api_tests::helpers::set_visibility(
+            &server,
+            &private,
+            bencher_json::project::Visibility::Private,
+        );
+        let mut cases = cases;
+        cases.push((&private, None, StatusCode::NOT_FOUND, "may be private"));
+        cases.push((
+            &private,
+            Some(&outsider),
+            StatusCode::NOT_FOUND,
+            "may be private",
+        ));
+        cases
+    };
 
-    let project_slug: &str = project.slug.as_ref();
     let body = serde_json::json!({ "name": "linux-server", "slug": "linux-server" });
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{project_slug}/testbeds")))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&outsider.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
+    for (project, actor, status, wording) in cases {
+        let project_slug: &str = project.slug.as_ref();
+        let mut request = server
+            .client
+            .post(server.api_url(&format!("/v0/projects/{project_slug}/testbeds")))
+            .json(&body);
+        if let Some(actor) = actor {
+            request = request.header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&actor.token),
+            );
+        }
+        let resp = request.send().await.expect("Request failed");
 
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    let resp_body = resp.text().await.expect("Failed to read response body");
-    assert!(
-        resp_body.contains("access denied"),
-        "Expected 'access denied' in body, got: {}",
-        resp_body
-    );
-}
-
-// POST testbeds as an authenticated non-member on a private project: info-hiding 404.
-// Exercises `is_allowed_actor_auth` Public(Auth) arm + RBAC failure on a private project.
-#[cfg(feature = "plus")]
-#[tokio::test]
-async fn non_member_create_testbed_on_private_project_returns_404() {
-    use bencher_json::project::Visibility;
-    use bencher_schema::schema;
-    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
-
-    let server = TestServer::new().await;
-    let owner = server
-        .signup("Owner", "tbnonmemprivowner@example.com")
-        .await;
-    let outsider = server
-        .signup("Outsider", "tbnonmemprivother@example.com")
-        .await;
-    let org = server.create_org(&owner, "Testbed NonMem Priv Org").await;
-    let project = server
-        .create_project(&owner, &org, "Testbed NonMem Priv Project")
-        .await;
-
-    {
-        let mut conn = server.db_conn();
-        diesel::update(schema::project::table.filter(schema::project::uuid.eq(project.uuid)))
-            .set(schema::project::visibility.eq(Visibility::Private))
-            .execute(&mut conn)
-            .expect("Failed to update project visibility");
+        assert_eq!(
+            resp.status(),
+            status,
+            "{project_slug} signed in: {}",
+            actor.is_some()
+        );
+        let resp_body = resp.text().await.expect("Failed to read response body");
+        assert!(
+            resp_body.contains(wording),
+            "Expected {wording:?} in body, got: {resp_body}"
+        );
     }
-
-    let project_slug: &str = project.slug.as_ref();
-    let body = serde_json::json!({ "name": "linux-server", "slug": "linux-server" });
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{project_slug}/testbeds")))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&outsider.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    let resp_body = resp.text().await.expect("Failed to read response body");
-    assert!(
-        resp_body.contains("may be private"),
-        "Expected info-hiding wording in body, got: {}",
-        resp_body
-    );
 }
 
 // GET /v0/projects/{project}/testbeds/{testbed} - a path is a UUID or a slug, never a name, even
