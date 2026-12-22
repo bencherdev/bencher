@@ -1,0 +1,31 @@
+```json title="bencher.json"
+{
+  "console": {
+    "url": "http://localhost:3001"
+  },
+  "security": {
+    "issuer": "http://localhost:3001",
+    "secret_key": "UJu7Cpxb-zFaJYqXD-3mDDSDyj-ZvfxZFZs-X58xjxPy"
+  },
+  "server": {
+    "bind_address": "0.0.0.0:6610",
+    "request_body_max_bytes": 4194304
+  },
+  "logging": {
+    "name": "Bencher API",
+    "log": {
+      "stderr_terminal": {
+        "level": "info"
+      }
+    }
+  },
+  "database": {
+    "file": "/var/lib/bencher/data/bencher.db"
+  },
+  "plus": {
+    "registry": {
+      "url": "http://localhost:6611"
+    }
+  }
+}
+```

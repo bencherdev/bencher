@@ -31,6 +31,7 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 并用 [`--testbed` option][testbed option] 指定了一个 Testbed。
 所以你需要指定的其他维度是度量，用 `--threshold-measure` 选项，
 以及要检查的该度量的指标，用 `--threshold-metric` 选项。
+没有 `--threshold-metric` 的阈值会被跳过并给出警告，因此它不检查任何内容，也永远不会生成警报。
 若只想检查部分变体，可以用 `--threshold-parameters` 选项添加参数过滤器。
 然后你可以使用 `--threshold-test` 选项来指定该指标使用的测试。
 `--threshold-min-sample-size`，`--threshold-max-sample-size`，和 `--threshold-window` 选项

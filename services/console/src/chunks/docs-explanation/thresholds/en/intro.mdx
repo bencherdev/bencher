@@ -34,6 +34,7 @@ you already specify a Branch with [the `--branch` option][branch option]
 and a Testbed with [the `--testbed` option][testbed option].
 So the other dimensions you need to specify are a Measure, with the `--threshold-measure` option,
 and the Metric of that Measure to check, with the `--threshold-metric` option.
+A Threshold without a `--threshold-metric` is skipped with a warning, so it checks nothing and never generates an Alert.
 To check only some Variants, add a parameters filter with the `--threshold-parameters` option.
 Then you can use the `--threshold-test` option to specify the Test to use for that Metric.
 The `--threshold-min-sample-size`, `--threshold-max-sample-size`, and `--threshold-window` options

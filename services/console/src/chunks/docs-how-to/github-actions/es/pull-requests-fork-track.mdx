@@ -77,9 +77,9 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 19. Establece el flag `--error-on-alert` para que el comando falle si se genera una Alerta.
    Consulta [los documentos de `--error-on-alert`][alert err] para una visión completa.
    (ej: `--error-on-alert`)
-20. Establece la opción `--adapter` al [Formato de Métrica Bencher JSON (`json`)][bmf] que es generado por <code><a href="/es/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-   Consulta [los adaptadores de harness de benchmark][adapter json] para una visión completa.
-   (ej: `--adapter json`)
+20. Establece la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].
+   Consulta [la página de tu arnés][harnesses] para el adaptador de otro arnés de benchmark.
+   (ej: `--adapter rust_criterion`)
 21. Establece la opción `--github-actions` al token de autenticación de la API de GitHub para publicar resultados como una Verificación de GitHub y un comentario en la Pull Request usando
     [la variable de entorno `GITHUB_TOKEN` de GitHub Actions][github token].
     Consulta [los documentos de `--github-actions`][github actions option] para más detalles.
@@ -114,8 +114,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [start point reset]: /es/docs/concepts/branches/#--start-point-reset
 [testbed option]: /es/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /es/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /es/docs/reference/bencher-metric-format/
-[adapter json]: /es/docs/harnesses/custom/bmf-json/
+[criterion]: /es/docs/harnesses/rust/criterion/
+[harnesses]: /es/docs/harnesses/
 [github actions option]: /es/docs/concepts/bencher-run/#--github-actions-github_token
 [ci number option]: /es/docs/concepts/bencher-run/#--ci-number-number
 [command argument]: /es/docs/concepts/bencher-run/#benchmark-command

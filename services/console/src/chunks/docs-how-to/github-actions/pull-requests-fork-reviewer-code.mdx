@@ -34,7 +34,7 @@ jobs:
           --branch-reset \
           --testbed ubuntu-latest \
           --error-on-alert \
-          --adapter json \
+          --adapter rust_criterion \
           --github-actions '${{ secrets.GITHUB_TOKEN }}' \
-          bencher mock
+          "cargo bench"
 ```

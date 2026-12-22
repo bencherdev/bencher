@@ -5,6 +5,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 プルリクエストでパフォーマンスのリグレッションをキャッチするためには、PR上でベンチマークを実行する必要があります。
 以下の例は、**同じ** リポジトリ内のブランチにのみ使用してください。
 
+このパイプラインは[Criterion][criterion]でベンチマークを実行します。
+別のベンチマークハーネスを使用する場合は、`--adapter`とベンチマークコマンドを[そのハーネスのページ][harnesses]のものに置き換えてください。
+
 <PullRequestsCode />
 
 1. Buildkiteのパイプラインファイルを更新します。
@@ -53,12 +56,12 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 12. アラートが生成された場合にコマンドが失敗するように`--error-on-alert`フラグを設定します。
    詳細については、[`--error-on-alert` ドキュメント][alert err]をご覧ください。
    (例: `--error-on-alert`)
-13. <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成される[Bencher Metric Format JSON (`json`)][bmf]に`--adapter`オプションを設定します。
-   詳細については、[ベンチマークハーネスアダプタ][adapter json]をご覧ください。
-   (例: `--adapter json`)
+13. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+   別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]をご覧ください。
+   (例: `--adapter rust_criterion`)
 14. ベンチマークコマンドの引数を指定します。
     詳細については、[ベンチマークコマンド][command argument]をご覧ください。
-    (例: `bencher mock`)
+    (例: `"cargo bench"`)
 
 [buildkite command step]: https://buildkite.com/docs/pipelines/configure/step-types/command-step
 [buildkite conditionals]: https://buildkite.com/docs/pipelines/configure/conditionals
@@ -76,6 +79,6 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 [start point reset]: /ja/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/harnesses/custom/bmf-json/
+[criterion]: /ja/docs/harnesses/rust/criterion/
+[harnesses]: /ja/docs/harnesses/
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command

@@ -80,13 +80,7 @@ impl SubCmd for Up {
         self.pull_images(&docker).await?;
         self.start_containers(&docker).await?;
 
-        cli_println!("🐰 Bencher Self-Hosted is up and running!");
-        if let CliService::All | CliService::Console = self.service {
-            cli_println!("Console Server: {}", Container::url(self.console_port));
-        }
-        if let CliService::All | CliService::Api = self.service {
-            cli_println!("API Server: {}", Container::url(self.api_port));
-        }
+        cli_println!("{}", self.ready());
         cli_println!("");
 
         if self.detach {
@@ -104,6 +98,26 @@ impl SubCmd for Up {
 }
 
 impl Up {
+    /// Where the servers are, and the first run to send the API server, which takes it with no
+    /// account and no API key.
+    fn ready(&self) -> String {
+        let mut lines = vec!["🐰 Bencher Self-Hosted is up and running!".to_owned()];
+        if let CliService::All | CliService::Console = self.service {
+            let host = Container::url(self.console_port);
+            lines.push(format!("Console Server: {host}"));
+        }
+        if let CliService::All | CliService::Api = self.service {
+            let host = Container::url(self.api_port);
+            lines.extend([
+                format!("API Server: {host}"),
+                String::new(),
+                "Your first run needs no account and no API key:".to_owned(),
+                format!("bencher run --host {host} \"bencher mock\""),
+            ]);
+        }
+        lines.join("\n")
+    }
+
     async fn pull_images(&self, docker: &Docker) -> Result<(), DockerError> {
         if let CliService::All | CliService::Console = self.service {
             pull_image(docker, Container::Console, self.pull, &self.tag).await?;
@@ -296,10 +310,50 @@ mod tests {
         models::{ContainerInspectResponse, ContainerState, EndpointSettings, NetworkSettings},
     };
 
-    use super::{Container, already_connected, container_config, needs_network};
+    use clap::Parser as _;
+
+    use super::{CliUp, Container, Up, already_connected, container_config, needs_network};
 
     const RELAY_TO_API: &str = "INTERNAL_API_URL=http://bencher_api:6610";
     const USER_RELAY: &str = "INTERNAL_API_URL=https://api.example.com";
+
+    fn ready(args: &[&str]) -> String {
+        let args = std::iter::once("up").chain(args.iter().copied());
+        Up::from(CliUp::try_parse_from(args).unwrap()).ready()
+    }
+
+    // Kills a `bencher up` that leaves its user to look for an account before a first run, and one
+    // that sends that run to a port the API server is not on.
+    #[test]
+    fn ready_gives_a_first_run_at_the_api_servers_own_port() {
+        assert_eq!(
+            ready(&["--console-port", "3001", "--api-port", "6611"]),
+            "🐰 Bencher Self-Hosted is up and running!
+Console Server: http://localhost:3001
+API Server: http://localhost:6611
+
+Your first run needs no account and no API key:
+bencher run --host http://localhost:6611 \"bencher mock\""
+        );
+        assert_eq!(
+            ready(&["api"]),
+            "🐰 Bencher Self-Hosted is up and running!
+API Server: http://localhost:6610
+
+Your first run needs no account and no API key:
+bencher run --host http://localhost:6610 \"bencher mock\""
+        );
+    }
+
+    // Kills a first run offered by a `bencher up` that started no API server to take it.
+    #[test]
+    fn ready_gives_no_first_run_without_an_api_server() {
+        assert_eq!(
+            ready(&["console"]),
+            "🐰 Bencher Self-Hosted is up and running!
+Console Server: http://localhost:3000"
+        );
+    }
 
     fn env(container: Container, env: &[&str]) -> Option<Vec<String>> {
         container_config(

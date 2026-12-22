@@ -25,7 +25,7 @@ import PullRequestsForkRunCode from "../pull-requests-fork-run-code.mdx";
 6. Récupérez le code source de la branche fork PR.
    (ex : `uses: actions/checkout@v6`)
 7. Exécutez vos benchmarks et enregistrez les résultats dans un fichier.
-   (ex : `/bin/echo '{ ... }' > benchmark_results.json`)
+   (ex : `cargo bench > benchmark_results.txt`)
 8. Téléchargez le fichier de résultats des benchmarks en tant qu'artifact.
    (ex : `uses: actions/upload-artifact@v4`)
 9. Téléchargez l'objet d'événement `pull_request` en tant qu'artifact.

@@ -4,6 +4,7 @@
 
 지정된 [메트릭][metric] 이름을 임계값에 사용하십시오.
 BMF 버전 1에서 임계값은 `median`, `p99` 또는 `value`처럼 이름으로 해당 측정의 메트릭 하나를 검사합니다.
+이것은 벤치마크의 이름이 아닙니다. 임계값은 해당 메트릭이 있는 모든 벤치마크를 검사합니다.
 예를 들어, Latency 측정의 중앙값에 대한 임계값을 사용하려면,
 `--threshold-measure latency --threshold-metric median`이라고 작성할 수 있습니다.
 어떤 메트릭을 먼저 검사할지 고르려면 [사용 중인 벤치마크 하네스의 페이지][harnesses]를 확인하세요.
@@ -13,8 +14,13 @@ BMF 버전 1에서 임계값은 `median`, `p99` 또는 `value`처럼 이름으�
 `bencher run`은 메트릭이 빠진 임계값을 알려주는 오류와 함께 중지됩니다.
 `--threshold-metric`이 전혀 없는 `--threshold-measure`는 임계값을 설정하지 않습니다.
 실행은 그대로 기록되며, 해당 보고서는 임계값을 건너뛰었다는 warning을 남기고 `--threshold-metric`을 사용하라는 힌트를 제공합니다.
+결과에 없는 메트릭의 임계값은 아무것도 검사하지 않으며, 실행은 같은 warning을 남깁니다.
+예를 들어, Criterion이 출력하는 텍스트에는 `typical`이 있고 `value`나 `median`은 없습니다.
+[API][api thresholds]에서는 같은 옵션이 임계값의 `metric` 필드입니다.
+기본값은 `value`이므로, `metric` 없이 API로 생성한 임계값은 `value` 메트릭을 검사합니다.
 BMF 버전 0에서는 `--threshold-metric`이 무언가를 전송하기 전에 오류와 함께 `bencher run`을 중지시킵니다.
 
 [metric]: /ko/docs/concepts/benchmarking/#metric
 [harnesses]: /ko/docs/harnesses/
+[api thresholds]: /ko/docs/api/thresholds/
 [github actions]: /ko/docs/concepts/bencher-run/#--github-actions-github_token

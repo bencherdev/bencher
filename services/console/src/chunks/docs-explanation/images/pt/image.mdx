@@ -9,8 +9,13 @@ Apenas o registry OCI do servidor da API do Bencher é suportado.
 Quando `--image` é definido, o comando de benchmark é executado em um Runner Bare Metal remoto
 em vez de localmente.
 
+Um comando de benchmark depois de `--image` vai para o entrypoint da Image como seus argumentos, como em `docker run`.
+Se o entrypoint já executa seus benchmarks, omita o comando.
+Para enviar a Image, primeiro [faça login no registry][registry].
+
 > 🐰 Os [Runners Bare Metal compartilhados][runner] **não** têm acesso à rede.
 > Ou seja, você não pode baixar nenhuma dependência durante a execução dos seus benchmarks.
 > Sua Image deve ser totalmente autossuficiente.
 
 [runner]: /pt/docs/concepts/bare-metal/#runner
+[registry]: /pt/docs/api/registry/#autenticação

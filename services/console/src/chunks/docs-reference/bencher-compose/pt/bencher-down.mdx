@@ -1,4 +1,5 @@
 import BencherDownCmd from "../bencher-down-cmd.mdx";
+import KeepDataCode from "../keep-data-code.mdx";
 import DownService from "./cli/down-service.mdx";
 import Help from "./cli/help.mdx";
 
@@ -10,14 +11,31 @@ Isso é semelhante a executar [`docker compose down`][docker compose down].
 
 Quando nenhum contêiner resta na rede `bencher`, ele também remove essa rede.
 
+O próximo `bencher up` começa com um banco de dados vazio, a menos que você [mantenha seus dados][keep your data].
+
 <BencherDownCmd />
 
 [docker compose down]: https://docs.docker.com/reference/cli/docker/compose/down/
 
 [detach flag]: #--detach
+[keep your data]: #manter-seus-dados
+[api volume]: #--api-volume-host_container
 
 <DownService />
 
 ### Opções
 
 <Help />
+
+### Manter seus dados
+
+O banco de dados fica no contêiner do servidor da API, em `/var/lib/bencher/data`.
+A menos que você monte esse diretório, o `bencher down` deixa o banco de dados em um volume do Docker sem nome,
+e o próximo `bencher up` começa com um vazio.
+Para manter seus Projetos, contas e chaves de API, monte um diretório do host com [a opção `--api-volume`][api volume],
+e use a mesma opção cada vez que executar o `bencher up`:
+
+<KeepDataCode />
+
+O `bencher down` nunca exclui um diretório montado nem um volume.
+O `docker volume prune` exclui os volumes sem nome que nenhum contêiner usa.

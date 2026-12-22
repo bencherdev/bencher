@@ -3,6 +3,8 @@
 In CI, set `BENCHER_API_KEY` to a **project** API key (`bencher_run_*`) for least
 privilege. Create one in the Console, store it as a CI secret, and have the job set
 `BENCHER_API_KEY` from that secret in its environment rather than passing `--key`.
+Every job below needs `BENCHER_API_KEY` in its environment. An API key never goes in
+`--token`, which takes a deprecated token and refuses an API key.
 In the GitHub Actions examples, `<token>` stands for the workflow's `GITHUB_TOKEN`,
 which the step passes to `--github-actions` through its `env:`.
 See https://bencher.dev/docs/guides/github-actions/ for the full workflow.
@@ -86,6 +88,49 @@ token needs no write access. A user with the Maintainer role on the project, whi
 Leaders and server admins hold, and push access to the repository links it once in the project's
 Settings, under Connections.
 
+Write 2 workflows. The pull request clones the thresholds of its base branch for the same testbed,
+and a bare metal run with no `--testbed` uses its spec's name as the testbed. So the base branch
+needs a bare metal run of its own: with only an `ubuntu-latest` run on `main`, the pull request has
+no threshold and its check cannot fail. Leave `--testbed` out of both.
+
+Each workflow builds the image from its own checkout and tags it with the commit, so a pull request
+never benchmarks an old image. See [Writing a Dockerfile](./bare-metal.md#writing-a-dockerfile) for
+the image, whose entrypoint runs the benchmarks here. Before the push, log in to
+`registry.bencher.dev`: the username is the project slug, and the password is the
+project's API key. With a user API key, the username is the user's email. The command is in
+[Build and Push](./bare-metal.md#build-and-push), and its step needs `BENCHER_API_KEY` in its `env:`.
+
+```yaml
+# on: push, to main
+submit_base_benchmarks:
+  permissions:
+    contents: read
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v6
+    - uses: bencherdev/bencher@main
+    # Log in to registry.bencher.dev here.
+    - run: |
+        docker build --tag "registry.bencher.dev/my-project:$HEAD_SHA" .
+        docker push "registry.bencher.dev/my-project:$HEAD_SHA"
+        bencher run \
+          --project my-project \
+          --branch main \
+          --hash "$HEAD_SHA" \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test percentage \
+          --threshold-max-sample-size 30 \
+          --threshold-upper-boundary 0.05 \
+          --thresholds-reset \
+          --adapter rust_criterion \
+          --image "my-project:$HEAD_SHA" \
+          --detach \
+          --github-actions <token>
+      env:
+        HEAD_SHA: ${{ github.sha }}
+```
+
 ```yaml
 # on: pull_request
 submit_pr_benchmarks:
@@ -96,15 +141,24 @@ submit_pr_benchmarks:
   steps:
     - uses: actions/checkout@v6
     - uses: bencherdev/bencher@main
+    # Log in to registry.bencher.dev here.
     - run: |
+        docker build --tag "registry.bencher.dev/my-project:$HEAD_SHA" .
+        docker push "registry.bencher.dev/my-project:$HEAD_SHA"
         bencher run \
           --project my-project \
           --branch "$GITHUB_HEAD_REF" \
           --hash "$HEAD_SHA" \
-          --image my-project:latest \
+          --start-point "$GITHUB_BASE_REF" \
+          --start-point-hash "$BASE_SHA" \
+          --start-point-clone-thresholds \
+          --start-point-reset \
+          --adapter rust_criterion \
+          --image "my-project:$HEAD_SHA" \
           --detach \
           --github-actions <token>
       env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 ```
 
@@ -202,7 +256,9 @@ carrying `GITLAB_ACCESS_TOKEN`, and fails the job on an HTTP error.
 masked CI/CD variable scoped to the `mr-report` environment, so the job that runs
 MR code does not receive it. The built-in `CI_JOB_TOKEN` cannot post MR notes.
 
-`--threshold-metric` names the metric each threshold checks; take it from the
+`--threshold-metric` names the metric each threshold checks. Give it with every
+`--threshold-measure`: without it, the server skips the threshold with a warning, and
+nothing ever alerts. Take it from the
 adapter's threshold first metric in [local-runs.md](./local-runs.md#adapters)
 (`typical` for criterion's terminal output).
 

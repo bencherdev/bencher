@@ -189,7 +189,7 @@
               "START_POINT_HASH"
             ],
             "takes_value": true,
-            "help": "Use the specified full `git` hash as the start point for `branch` (requires: `--branch-start-point`). If `branch` already exists and the start point hash is different, a new branch will be created"
+            "help": "Use the specified full `git` hash as the start point for `branch` (requires: `--start-point`). If `branch` already exists and the start point hash is different, a new branch will be created"
           },
           {
             "id": "start_point_max_versions",
@@ -202,19 +202,19 @@
             "default_values": [
               "64"
             ],
-            "help": "The maximum number of historical branch versions to include (requires: `--branch-start-point`). Versions beyond this number will be omitted"
+            "help": "The maximum number of historical branch versions to include (requires: `--start-point`). Versions beyond this number will be omitted"
           },
           {
             "id": "start_point_clone_thresholds",
             "long": "start-point-clone-thresholds",
             "heading": "Branch",
-            "help": "Clone thresholds from the start point branch (requires: `--branch-start-point`)"
+            "help": "Clone thresholds from the start point branch (requires: `--start-point`)"
           },
           {
             "id": "start_point_reset",
             "long": "start-point-reset",
             "heading": "Branch",
-            "help": "Reset the branch head to an empty state. If `start_point` is specified, the new branch head will begin at that start point. Otherwise, the branch head will be reset to an empty state"
+            "help": "Reset the branch head to an empty state. If `--start-point` is specified, the new branch head will begin at that start point. Otherwise, the branch head will be reset to an empty state"
           },
           {
             "id": "start_point_idempotency_key",
@@ -557,7 +557,7 @@
               "SECONDS"
             ],
             "takes_value": true,
-            "help": "Backdate the report (seconds since epoch) NOTE: This will NOT effect the ordering of past reports"
+            "help": "Backdate the report (seconds since epoch) NOTE: This will NOT affect the ordering of past reports"
           },
           {
             "id": "allow_failure",
@@ -586,8 +586,8 @@
             ],
             "takes_value": true,
             "repeatable": true,
-            "help": "Threshold metric name (BMF version 1)",
-            "long_help": "Threshold metric name (BMF version 1)\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
+            "help": "Threshold metric name, such as `median`, not a benchmark name (BMF version 1)",
+            "long_help": "Threshold metric name, such as `median`, not a benchmark name (BMF version 1)\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
           },
           {
             "id": "threshold_parameters",
@@ -856,7 +856,7 @@
             "long": "quiet",
             "short": "q",
             "heading": "Output",
-            "help": "Quite mode, only output the final Report to standard out"
+            "help": "Quiet mode, only output the final Report to standard out"
           },
           {
             "id": "dry_run",
@@ -872,7 +872,7 @@
               "GITHUB_ACTIONS"
             ],
             "takes_value": true,
-            "help": "GitHub API authentication token for GitHub Actions to create a GitHub Check and comment on PRs (ie `--github-actions ${{ secrets.GITHUB_TOKEN }}`)"
+            "help": "GitHub API authentication token for GitHub Actions to create a GitHub Check and comment on PRs (ie `--github-actions ${{ secrets.GITHUB_TOKEN }}`). A detached run (`--detach`) needs it too: Bencher then posts the Check and the comment with its own GitHub App when the job finishes"
           },
           {
             "id": "ci_only_thresholds",
@@ -914,7 +914,7 @@
               "IMAGE"
             ],
             "takes_value": true,
-            "help": "OCI image reference for remote runner execution (e.g. \"alpine:3.18\", \"ghcr.io/owner/repo:v1\")"
+            "help": "OCI image reference for remote runner execution (e.g. \"my-project:v1\", \"registry.bencher.dev/my-project/client:v1\")"
           },
           {
             "id": "job",
@@ -1032,7 +1032,7 @@
               "job_poll_interval",
               "error_on_alert"
             ],
-            "help": "Detach after submitting the remote job, without waiting for completion (requires: --image; conflicts with: --error-on-alert)"
+            "help": "Detach after submitting the remote job, without waiting for completion (requires: --image; conflicts with: --error-on-alert). To get its results on the pull request, also set `--github-actions`: without it, a detached run posts nothing to GitHub"
           },
           {
             "id": "callback_url",
@@ -1492,7 +1492,7 @@
             "default_values": [
               "3000"
             ],
-            "help": "Specify a port number for the Console container. Similar to the `--expose` option for `docker run`"
+            "help": "Specify a port number for the Console container. Similar to the `--expose` option for `docker run`. The API server's `console.url` must name the same port"
           },
           {
             "id": "api_port",
@@ -1504,7 +1504,7 @@
             "default_values": [
               "6610"
             ],
-            "help": "Specify a port number for the API container. Similar to the `--expose` option for `docker run`"
+            "help": "Specify a port number for the API container. Similar to the `--expose` option for `docker run`. The Console's `BENCHER_API_URL` must name the same port"
           },
           {
             "id": "console_env",
@@ -1555,6 +1555,7 @@
         ],
         "usage": "bencher logs [SERVICE]",
         "about": "View output from Bencher Self-Hosted containers",
+        "long_about": "View output from Bencher Self-Hosted containers\n\nPrints the whole log, then follows it until Ctrl+C. To print it and return, use `docker logs bencher_api` or `docker logs bencher_console`.",
         "args": [
           {
             "id": "service",
@@ -1587,6 +1588,7 @@
         ],
         "usage": "bencher down [SERVICE]",
         "about": "Stop and remove Bencher Self-Hosted containers",
+        "long_about": "Stop and remove Bencher Self-Hosted containers\n\nThe next `bencher up` starts with an empty database, unless `--api-volume` mounts a directory at `/var/lib/bencher/data`.",
         "args": [
           {
             "id": "service",
@@ -3747,8 +3749,8 @@
                 ],
                 "takes_value": true,
                 "repeatable": true,
-                "help": "Threshold metric name (BMF version 1)",
-                "long_help": "Threshold metric name (BMF version 1)\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
+                "help": "Threshold metric name, such as `median`, not a benchmark name (BMF version 1)",
+                "long_help": "Threshold metric name, such as `median`, not a benchmark name (BMF version 1)\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
               },
               {
                 "id": "threshold_parameters",

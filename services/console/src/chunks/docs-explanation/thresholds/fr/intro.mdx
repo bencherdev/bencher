@@ -33,6 +33,7 @@ vous spécifiez déjà une branche avec [l'option `--branch`][branch option]
 et un Testbed avec [l'option `--testbed`][testbed option].
 Donc les autres dimensions que vous devez spécifier sont une Mesure, avec l'option `--threshold-measure`,
 et la Métrique de cette Mesure à vérifier, avec l'option `--threshold-metric`.
+Un Seuil sans `--threshold-metric` est ignoré avec un avertissement : il ne vérifie donc rien et ne génère jamais d'Alerte.
 Pour ne vérifier que certaines Variantes, ajoutez un filtre de paramètres avec l'option `--threshold-parameters`.
 Ensuite, vous pouvez utiliser l'option `--threshold-test` pour spécifier le Test à utiliser pour cette Métrique.
 Les options `--threshold-min-sample-size`, `--threshold-max-sample-size`, et `--threshold-window`

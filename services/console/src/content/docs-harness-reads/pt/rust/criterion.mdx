@@ -3,8 +3,9 @@ Não há Parâmetros.
 
 - `typical` é a própria estimativa do Criterion: a `slope` quando ele calcula uma, e a `mean` caso contrário.
 - `cargo criterion --message-format=json` dá o maior número de Métricas e é lido antes do texto.
-- O texto dá `typical` e seu intervalo.
-  Com `--verbose`, ele também dá os limites de intervalo das outras estatísticas.
+- O texto que o `cargo bench` imprime dá `typical` e seu intervalo, mas não dá `median` nem `value`.
+  Um Limiar em uma dessas duas Métricas não verifica nada.
+  Com `--verbose`, o texto também dá os limites de intervalo das outras estatísticas.
 - Uma vazão em bytes é `bytes-throughput`, e uma em elementos é `throughput`, cada uma como `typical`.
 - Um plugin de medição escreve `cycles`, ou uma Medida nomeada pela sua unidade.
 - As mudanças em relação a uma baseline salva não são lidas.

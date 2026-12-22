@@ -4,8 +4,11 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 ## Rastrear tus Benchmarks
 
 ¡Ahora estás listo para rastrear los resultados de tus benchmarks!
+Deja `bencher up` en ejecución y abre una segunda terminal.
 Para hacerlo, utilizarás [el subcomando CLI `bencher run`][bencher run]
 para ejecutar tus benchmarks y recoger los resultados.
+Tu primer `bencher run` no necesita cuenta, clave de API ni token:
+el servidor crea un Proyecto `unclaimed` para tus resultados.
 Ejecuta:
 
 <BencherRun isConsole={false} />
@@ -18,8 +21,13 @@ Si todo funciona como se espera, el final de la salida debería verse algo así:
 
 Ahora puedes ver los resultados de cada uno de tus benchmarks en el navegador.
 Haz clic o copia y pega los enlaces de `View results`.
-Para [reclamar el proyecto][claim project], haz clic o copia y pega el enlace `Claim this project` en tu navegador.
+Para [reclamar el proyecto][claim project], haz clic o copia y pega el enlace `Claim this project` en tu navegador
+y crea una cuenta en tu servidor.
+Sin [un servidor SMTP][smtp], tu servidor no envía correos electrónicos: el código de inicio de sesión está en los registros del servidor de la API, así que ejecuta `docker logs bencher_api`.
+Una vez reclamado el Proyecto, cada ejecución necesita [un inicio de sesión o una clave de API][bencher auth].
 
 [bencher run]: /es/docs/concepts/bencher-run/
 [bencher mock]: /es/docs/reference/bencher-metric-format/#bencher-mock
 [claim project]: /es/docs/guides/claim/
+[smtp]: /es/docs/reference/server-config/#smtp
+[bencher auth]: /es/docs/reference/bencher-auth/

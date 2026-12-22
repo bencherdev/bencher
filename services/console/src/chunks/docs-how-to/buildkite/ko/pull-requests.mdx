@@ -5,6 +5,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실행해야 합니다.
 아래 예제는 **같은** 저장소 내의 브랜치에만 사용해야 합니다.
 
+이 파이프라인은 [Criterion][criterion]으로 벤치마크를 실행합니다.
+다른 벤치마크 하네스를 사용하는 경우, `--adapter`와 벤치마크 명령을 [해당 하네스의 페이지][harnesses]에서 가져오세요.
+
 <PullRequestsCode />
 
 1. Buildkite 파이프라인 파일을 업데이트합니다.
@@ -54,12 +57,12 @@ Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실�
 12. 경고가 생성될 경우 명령이 실패하도록 `--error-on-alert` 플래그를 설정합니다.
     전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하십시오.
     (예: `--error-on-alert`)
-13. [Bencher Metric Format JSON (`json`)][bmf]이 <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>에 의해 생성된 것으로 `--adapter` 옵션을 설정합니다.
-    전체 개요는 [벤치마크 하네스 어댑터][adapter json]를 참조하십시오.
-    (예: `--adapter json`)
+13. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
+    다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하십시오.
+    (예: `--adapter rust_criterion`)
 14. 벤치마크 명령 인수를 지정합니다.
     전체 개요는 [벤치마크 명령][command argument]를 참조하십시오.
-    (예: `bencher mock`)
+    (예: `"cargo bench"`)
 
 [buildkite command step]: https://buildkite.com/docs/pipelines/configure/step-types/command-step
 [buildkite conditionals]: https://buildkite.com/docs/pipelines/configure/conditionals
@@ -77,6 +80,6 @@ Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실�
 [start point reset]: /ko/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/harnesses/custom/bmf-json/
+[criterion]: /ko/docs/harnesses/rust/criterion/
+[harnesses]: /ko/docs/harnesses/
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

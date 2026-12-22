@@ -1,3 +1,5 @@
+import BareMetalDockerfile from "../bare-metal-dockerfile.mdx";
+import BaseBranchOnBareMetalCode from "../base-branch-on-bare-metal-code.mdx";
 import PullRequestsOnBareMetalSubmitCode from "../pull-requests-on-bare-metal-submit-code.mdx";
 
 ## 베어 메탈에서의 Pull Requests
@@ -40,6 +42,43 @@ Bencher Plus Enterprise 라이선스가 있으면 Bencher Self-Hosted 서버는 
 > Bencher가 GitHub Check나 pull request 댓글을 게시하게 할 수 있습니다.
 > `BENCHER_API_KEY`는 다른 시크릿과 마찬가지로 비밀로 유지하세요.
 
+분리된 실행에도 `--github-actions`가 필요합니다. 이 옵션이 없으면 Bencher는 GitHub Check도 댓글도 게시하지 않습니다.
+이 옵션은 결과를 게시할 커밋과 pull request를 Bencher에 알려줍니다.
+
+### 베어 메탈의 기본 브랜치
+
+Pull request는 같은 [테스트베드][testbed]에 대한 기본 브랜치의 임계값을 가져옵니다.
+`--testbed` 옵션이 없으면 베어 메탈 실행은 Spec의 이름을 테스트베드로 사용합니다. 따라서 위의 [기본 브랜치][base branch]의 `ubuntu-latest` 실행은 여기에 해당하지 않습니다.
+기본 브랜치도 베어 메탈에서 실행하세요. 그러지 않으면 pull request에 복제할 임계값이 없어서 GitHub Check가 실패할 수 없습니다.
+
+두 워크플로는 같은 이미지를 빌드합니다. 이 `Dockerfile`은 [Criterion][criterion]용입니다.
+공유 베어 메탈 러너는 네트워크에 접근할 수 없으므로, 이미지를 빌드할 때 의존성을 다운로드하고 벤치마크를 빌드합니다.
+
+<BareMetalDockerfile />
+
+<BaseBranchOnBareMetalCode />
+
+1. GitHub Actions `workflow` 파일을 생성합니다.
+   (예: `.github/workflows/base_bare_metal_benchmarks.yml`)
+2. `main` 브랜치에 대한 `push` 이벤트에서 실행합니다.
+   (예: `on: push: branches: main`)
+3. 아래의 pull request 워크플로처럼, 푸시된 커밋의 이미지를 빌드하여 [Bencher 레지스트리][registry]에 푸시합니다.
+   (예: `docker build --tag "$IMAGE" .`)
+4. `--branch` 옵션을 기본 브랜치로, `--hash` 옵션을 푸시된 커밋으로 설정합니다.
+   Pull request는 자신의 기준 커밋 시점의 이 브랜치에서 시작합니다.
+   (예: `--branch main`)
+5. 각 pull request가 복제할 임계값을 설정합니다. 평균에 대한 퍼센트이며, 상한 경계는 `0.05`입니다.
+   베어 메탈 결과는 실행마다 거의 변하지 않으므로, 평균보다 5% 나빠지는 지점부터 경고를 생성할 수 있습니다.
+   (예: `--threshold-upper-boundary 0.05`)
+6. `--image` 옵션을 푸시한 이미지로 설정합니다.
+   두 워크플로 모두에서 `--testbed` 옵션을 생략하여 둘 다 Spec의 이름을 사용하게 하세요.
+   (예: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
+7. `--detach` 플래그와 `--github-actions` 옵션을 설정합니다.
+   `push` 이벤트에는 pull request가 없으므로, Bencher는 커밋에 GitHub Check를 게시하고 댓글은 게시하지 않습니다.
+   (예: `--detach`)
+
+### 베어 메탈의 Pull Request
+
 <PullRequestsOnBareMetalSubmitCode />
 
 1. GitHub Actions `workflow` 파일을 생성합니다.
@@ -64,41 +103,47 @@ Bencher Plus Enterprise 라이선스가 있으면 Bencher Self-Hosted 서버는 
    (예: `uses: actions/checkout@v6`)
 9. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치합니다.
    (예: `uses: bencherdev/bencher@main`)
-10. PR 브랜치 벤치마크를 제출하기 위해 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용합니다.
+10. pull request의 벤치마크 Image를 빌드하고 [Bencher 레지스트리][registry]에 푸시합니다.
+    프로젝트 슬러그를 사용자 이름으로, 프로젝트의 API 키를 비밀번호로 사용하여 로그인합니다.
+    태그는 PR 브랜치의 `git` 해시이므로, 각 실행은 자신의 코드로 만든 Image를 사용합니다.
+    Image에 필요한 것은 [베어 메탈 이미지][images]를 참조하세요.
+    (예: `docker build --tag "$IMAGE" .`)
+11. PR 브랜치 벤치마크를 제출하기 위해 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용합니다.
     전체 개요는 [`bencher run` CLI 서브커맨드][bencher run]를 참조하세요.
     (예: `bencher run`)
-11. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
+12. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
     더 많은 세부 사항은 [`--project` 문서][project option]를 참조하세요.
     (예: `--project project-abc4567-wxyz123456789`)
-12. `--key` 옵션을 `BENCHER_API_KEY` **레포지토리** 시크릿으로 설정합니다.
+13. `--key` 옵션을 `BENCHER_API_KEY` **레포지토리** 시크릿으로 설정합니다.
     더 많은 세부 사항은 [`--key` 문서][key option]를 참조하세요.
     (예: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-13. [GitHub Actions `GITHUB_HEAD_REF` 기본 환경 변수][github default environment variables]를 사용하여 PR 브랜치 이름을 `--branch` 옵션으로 설정합니다.
+14. [GitHub Actions `GITHUB_HEAD_REF` 기본 환경 변수][github default environment variables]를 사용하여 PR 브랜치 이름을 `--branch` 옵션으로 설정합니다.
     전체 개요는 [`--branch` 문서][branch option]를 참조하세요.
     (예: `--branch "$GITHUB_HEAD_REF"`)
-14. 위의 [Pull Requests][pull requests]처럼 `--hash` 옵션을 PR 브랜치의 `git` 해시로 설정합니다.
+15. 위의 [Pull Requests][pull requests]처럼 `--hash` 옵션을 PR 브랜치의 `git` 해시로 설정합니다.
     전체 개요는 [`--hash` 문서][hash option]를 참조하세요.
     (예: `--hash '${{ github.event.pull_request.head.sha }}'`)
-15. 위의 [Pull Requests][pull requests]처럼 PR 브랜치의 시작점을 설정합니다.
+16. 위의 [Pull Requests][pull requests]처럼 PR 브랜치의 시작점을 설정합니다.
     전체 개요는 [`--start-point` 문서][start point]를 참조하세요.
     (예: `--start-point "$GITHUB_BASE_REF"`)
-16. `--adapter` 옵션을 <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>이 생성하는 [Bencher Metric Format JSON (`json`)][bmf]으로 설정합니다.
-    전체 개요는 [벤치마크 하네스 어댑터][adapter json]를 참조하세요.
-    (예: `--adapter json`)
-17. `--image` 옵션을 베어 메탈 이미지로 설정합니다.
+17. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
+    다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하세요.
+    (예: `--adapter rust_criterion`)
+18. `--image` 옵션을 푸시한 Image로 설정합니다.
     전체 개요는 [`--image` 문서][image option]를 참조하세요.
-    (예: `--image project-abc4567-wxyz123456789:latest`)
-18. Job을 제출하자마자 종료하도록 `--detach` 플래그를 설정합니다.
+    (예: `--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`)
+19. Job을 제출하자마자 종료하도록 `--detach` 플래그를 설정합니다.
+    분리된 실행에도 `--github-actions`가 필요합니다. 이 옵션이 없으면 Bencher는 GitHub Check도 댓글도 게시하지 않습니다.
     더 많은 세부 사항은 [`--detach` 문서][detach option]를 참조하세요.
     (예: `--detach`)
-19. `--github-actions` 옵션을 [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]로 설정합니다.
+20. `--github-actions` 옵션을 [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]로 설정합니다.
     `--detach`를 사용하면 `bencher run`은 GitHub Actions 이벤트의 저장소, 헤드 커밋, pull request 번호를 Job과 함께 보내며, 토큰으로 GitHub에 요청하지 않습니다.
     더 많은 세부 사항은 [`--github-actions` 문서][github actions option]를 참조하세요.
     (예: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-20. 이미지 안에서 실행할 벤치마크 명령을 지정합니다.
-    이미지에 엔트리포인트가 있으면 명령은 그 엔트리포인트에 전달됩니다([`--entrypoint` 옵션][entrypoint option] 참조).
+21. Image의 엔트리포인트가 벤치마크를 실행하므로 벤치마크 명령은 생략합니다.
+    옵션 뒤의 명령은 엔트리포인트에 인수로 전달되므로,
+    Image에 필요한 경우에만 추가하세요([`--entrypoint` 옵션][entrypoint option] 참조).
     전체 개요는 [벤치마크 명령][command argument]을 참조하세요.
-    (예: `bencher mock`)
 
 Bencher가 결과를 게시할 수 없으면 Bencher는 Job 제출을 거부합니다.
 즉, 서버에 GitHub 앱이 없거나, 프로젝트가 클레임되지 않았거나, 프로젝트에 워크플로의 저장소에 대한 연결된 저장소가 연결 상태로 없는 경우입니다.
@@ -130,6 +175,9 @@ pull request에 `--detach` 없이 실행한 프로젝트의 실행도 있다면,
 [github token]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication
 
 [bare metal]: /ko/docs/concepts/bare-metal/
+[testbed]: /ko/docs/concepts/testbeds/
+[images]: /ko/docs/concepts/images/
+[registry]: /ko/docs/api/registry/#인증
 [github app]: /ko/docs/guides/github-app/
 [github enterprise server]: /ko/docs/guides/github-app/#github-enterprise-server
 [pricing]: /pricing
@@ -139,8 +187,8 @@ pull request에 `--detach` 없이 실행한 프로젝트의 실행도 있다면,
 [branch option]: /ko/docs/concepts/branches/#--branch-branch
 [hash option]: /ko/docs/concepts/branches/#--hash-hash
 [start point]: /ko/docs/concepts/branches/#--start-point-branch
-[bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/harnesses/custom/bmf-json/
+[criterion]: /ko/docs/harnesses/rust/criterion/
+[harnesses]: /ko/docs/harnesses/
 [image option]: /ko/docs/concepts/images/#--image-image
 [entrypoint option]: /ko/docs/concepts/images/#--entrypoint-entrypoint
 [detach option]: /ko/docs/concepts/images/#--detach
@@ -148,5 +196,6 @@ pull request에 `--detach` 없이 실행한 프로젝트의 실행도 있다면,
 [alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
 
+[base branch]: #기본-브랜치
 [pull requests]: #pull-requests
 [pull requests from forks]: #포크로부터의-풀-리퀘스트

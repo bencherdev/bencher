@@ -1,7 +1,7 @@
 ---
 title: "Thresholds"
 description: "The Bencher REST API for a project's thresholds"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-22T17:41:00Z"
 ---
 
 A [threshold](/docs/concepts/thresholds/) catches performance regressions.
@@ -9,5 +9,9 @@ It checks the metrics for a branch, testbed, and measure,
 and can narrow them by parameters and metric name.
 Its model holds the statistical test and its boundaries,
 and each metric that fails the test creates an alert.
+
+The `metric` field is the name of the metric to check, such as `p99`, not a UUID.
+Without it, the threshold checks `value`, and most benchmark harnesses write no `value`:
+see [your harness page](/docs/harnesses/) for the metric to check.
 
 A threshold can also have a changepoint model, which finds [changepoints](/docs/concepts/changepoints/) after the fact.

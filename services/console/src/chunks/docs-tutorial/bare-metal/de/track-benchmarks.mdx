@@ -12,6 +12,8 @@ Ersetzen Sie `YOUR_PROJECT_SLUG` durch den Projekt-Slug aus den vorherigen Schri
 
 Wir verwenden [den `bencher noise`-Unterbefehl][bencher noise] als unseren Benchmark-Befehl, um einige Beispieldaten zu generieren.
 Er misst, wie verrauscht Ihre Benchmark-Umgebung ist.
+Der Entrypoint dieses Images ist die `bencher` CLI, daher ist der Befehl nach den Optionen nur `noise --format json`.
+Bei einem Image, dessen Entrypoint Ihre Benchmarks ausführt, lassen Sie den Befehl weg.
 Wenn wir [die Option `--format json`][format option] verwenden, werden die Ergebnisse im [Bencher Metric Format (BMF)][bmf] ausgegeben.
 Wenn alles wie erwartet funktioniert, sollte das Ende der Ausgabe etwa so aussehen:
 
@@ -21,8 +23,12 @@ Sie können nun die Ergebnisse für jeden Ihrer Benchmarks im Browser ansehen.
 Klicken Sie auf die Links unter `View results` oder kopieren Sie sie.
 Um [diese Ergebnisse zu beanspruchen][claim], klicken Sie auf den `Claim this project`-Link oder kopieren Sie ihn in Ihren Browser.
 
+Für Läufe auf Bare Metal aus CI siehe [Pull Requests auf Bare Metal][pull requests on bare metal].
+Ein abgelöster Lauf braucht trotzdem die Option `--github-actions`. Ohne sie veröffentlicht Bencher keine GitHub-Prüfung und keinen Kommentar.
+
 [bencher run]: /de/docs/concepts/bencher-run/
 [bencher noise]: /de/docs/reference/bencher-noise/
 [format option]: /de/docs/reference/bencher-noise/#--format-format
 [bmf]: /de/docs/reference/bencher-metric-format/
 [claim]: /de/docs/guides/claim/
+[pull requests on bare metal]: /de/docs/guides/github-actions/#pull-requests-auf-bare-metal

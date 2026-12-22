@@ -4,6 +4,9 @@ import TargetBranchCode from "../target-branch-code.mdx";
 
 [统计连续基准测试][statistical continuous benchmarking] 的基石是为目标分支建立历史基线。这个历史基线可以用于检测合并请求中的性能回归。
 
+此流水线使用 [Criterion][criterion] 进行基准测试。
+如果使用其他基准测试工具，请从[该工具的页面][harnesses]获取 `--adapter`、`--threshold-metric` 和基准测试命令。
+
 <TargetBranchCode />
 
 1. 创建一个 GitLab CI/CD 文件。
@@ -17,9 +20,8 @@ import TargetBranchCode from "../target-branch-code.mdx";
 4. 设置作业运行的 `image`。
    查看 [GitLab CI/CD `image` 文档][gitlab ci cd image]
    以获取完整概述。
-   （例如：`image: debian:bullseye`）
-5. 安装镜像中未包含的 `curl`。
-   然后使用[便捷脚本][install bencher cli]安装 Bencher CLI，并将其添加到 `PATH` 中。
+   （例如：`image: rust:1-bookworm`）
+5. 使用[便捷脚本][install bencher cli]安装 Bencher CLI，并将其添加到 `PATH` 中。
    （例如：`before_script: ...`）
 6. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令运行您的 `main` 分支基准测试。
    查看 [`bencher run` CLI 子命令][bencher run] 以获取完整概述。
@@ -36,15 +38,17 @@ import TargetBranchCode from "../target-branch-code.mdx";
 10. 将 `--testbed` 选项设置为测试平台名称。
     这可能应与在 `image` 中选择的机器匹配。
     查看 [`--testbed` 文档][testbed option] 以获取更多详情。
-    （例如：`--testbed debian:bullseye`）
-11. 为 `main` 分支、`debian:bullseye` 测试平台、`latency` 度量和 `value` 指标设置阈值：
-    1. 将 `--threshold-measure` 选项设置为 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成的内置 `latency` 度量。
+    （例如：`--testbed rust:1-bookworm`）
+11. 为 `main` 分支、`rust:1-bookworm` 测试平台、`latency` 度量和 `typical` 指标设置阈值：
+    1. 将 `--threshold-measure` 选项设置为 Criterion 所测量的内置 `latency` 度量。
     查看 [`--threshold-measure` 文档][threshold measure option] 以获取更多详情。
     （例如：`--threshold-measure latency`）
-    2. 将 `--threshold-metric` 选项设置为由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成的 `value` 指标。
-    对于你自己的基准测试工具，请使用[该工具的页面][harnesses]建议首先设置阈值的指标。
+    2. 将 `--threshold-metric` 选项设置为 `typical` 指标，即 Criterion 自己的估计值。
+    `cargo bench` 打印的文本包含 `typical`，但不包含 `median` 或 `value`，因此针对后两者之一的阈值不检查任何内容。
+    如果没有此选项，阈值会被跳过并给出警告，因此它同样不检查任何内容。
+    对于其他基准测试工具，请使用[该工具的页面][harnesses]建议首先设置阈值的指标。
     查看 [`--threshold-metric` 文档][threshold metric option] 以获取更多详情。
-    （例如：`--threshold-metric value`）
+    （例如：`--threshold-metric typical`）
     3. 将 `--threshold-test` 选项设置为学生 t 检验（`t_test`）。
     查看 [`--threshold-test` 文档][threshold test option] 以获取完整概述。
     （例如：`--threshold-test t_test`）
@@ -60,12 +64,12 @@ import TargetBranchCode from "../target-branch-code.mdx";
 12. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
     查看 [`--error-on-alert` 文档][alert err] 以获取完整概述。
     （例如：`--error-on-alert`）
-13. 将 `--adapter` 选项设置为 [Bencher Metric Format JSON (`json`)][bmf]，由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成。
-    查看 [基准测试工具适配器][adapter json] 以获取完整概述。
-    （例如：`--adapter json`）
+13. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+    有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
+    （例如：`--adapter rust_criterion`）
 14. 指定基准测试命令参数。
     查看 [基准测试命令][command argument] 以获取完整概述。
-    （例如：`bencher mock`）
+    （例如：`"cargo bench"`）
 
 [gitlab ci cd rules]: https://docs.gitlab.com/ee/ci/jobs/job_control.html#common-if-clauses-for-rules
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
@@ -86,6 +90,5 @@ import TargetBranchCode from "../target-branch-code.mdx";
 [threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/harnesses/custom/bmf-json/
+[criterion]: /zh/docs/harnesses/rust/criterion/
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

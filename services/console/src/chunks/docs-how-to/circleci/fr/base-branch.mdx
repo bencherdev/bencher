@@ -6,6 +6,9 @@ Un pilier du [Benchmarking Statistique Continu][statistical continuous benchmark
 est d'avoir une base de référence historique pour votre branche de base.
 Cette base de référence historique peut alors être utilisée pour détecter les régressions de performance dans les Pull Requests.
 
+Ce workflow exécute des benchmarks avec [Criterion][criterion].
+Avec un autre harnais de benchmark, reprenez `--adapter`, `--threshold-metric` et la commande de benchmark de [la page de ce harnais][harnesses].
+
 <BaseBranchCode />
 
 1. Créez un fichier de configuration CircleCI.
@@ -14,7 +17,7 @@ Cette base de référence historique peut alors être utilisée pour détecter l
    (ex : `jobs: benchmark_base_branch`)
 3. Définissez l'`image` Docker dans laquelle le job s'exécutera.
    Consultez la [référence de configuration CircleCI][circleci config] pour un aperçu complet.
-   (ex : `docker: - image: cimg/base:stable`)
+   (ex : `docker: - image: cimg/rust:1.100`)
 4. Récupérez le code source de votre branche de base.
    (ex : `checkout`)
 5. Installez le Bencher CLI à l'aide du [script pratique][install bencher cli],
@@ -36,15 +39,17 @@ Cette base de référence historique peut alors être utilisée pour détecter l
 10. Définissez l'option `--testbed` sur le nom du banc d'essai.
     Cela doit probablement correspondre à la machine sélectionnée dans `image`.
     Consultez [la documentation `--testbed`][testbed option] pour plus de détails.
-    (ex : `--testbed cimg/base:stable`)
-11. Définissez le seuil pour la branche `main`, le banc d'essai `cimg/base:stable`, la Mesure `latency` et la Métrique `value` :
-    1. Définissez l'option `--threshold-measure` sur la Mesure intégrée `latency` qui est générée par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+    (ex : `--testbed cimg/rust:1.100`)
+11. Définissez le seuil pour la branche `main`, le banc d'essai `cimg/rust:1.100`, la Mesure `latency` et la Métrique `typical` :
+    1. Définissez l'option `--threshold-measure` sur la Mesure intégrée `latency`, que Criterion mesure.
     Consultez [la documentation `--threshold-measure`][threshold measure option] pour plus de détails.
     (ex : `--threshold-measure latency`)
-    2. Définissez l'option `--threshold-metric` sur la Métrique `value` qui est générée par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    Avec votre propre harnais de benchmark, utilisez la Métrique sur laquelle [la page du harnais][harnesses] recommande de placer un seuil en premier.
+    2. Définissez l'option `--threshold-metric` sur la Métrique `typical`, qui est l'estimation propre à Criterion.
+    Le texte qu'affiche `cargo bench` contient `typical`, mais ni `median` ni `value` : un seuil sur l'une de ces deux Métriques ne vérifie donc rien.
+    Sans cette option, le seuil est ignoré avec un avertissement : il ne vérifie donc rien non plus.
+    Avec un autre harnais de benchmark, utilisez la Métrique sur laquelle [la page du harnais][harnesses] recommande de placer un seuil en premier.
     Consultez [la documentation `--threshold-metric`][threshold metric option] pour plus de détails.
-    (ex : `--threshold-metric value`)
+    (ex : `--threshold-metric typical`)
     3. Définissez l'option `--threshold-test` sur un test t de Student (`t_test`).
     Consultez [la documentation `--threshold-test`][threshold test option] pour un aperçu complet.
     (ex : `--threshold-test t_test`)
@@ -60,12 +65,12 @@ Cette base de référence historique peut alors être utilisée pour détecter l
 12. Définissez le flag `--error-on-alert` pour que la commande échoue si une alerte est générée.
     Consultez [la documentation `--error-on-alert`][alert err] pour un aperçu complet.
     (ex : `--error-on-alert`)
-13. Définissez l'option `--adapter` sur [Bencher Metric Format JSON (`json`)][bmf] qui est généré par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    Consultez [les adaptateurs de harnais de benchmark][adapter json] pour un aperçu complet.
-    (ex : `--adapter json`)
+13. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
+    Consultez [la page de votre harnais][harnesses] pour l'adaptateur d'un autre harnais de benchmark.
+    (ex : `--adapter rust_criterion`)
 14. Spécifiez les arguments de commande du benchmark.
     Consultez [la commande du benchmark][command argument] pour un aperçu complet.
-    (ex : `bencher mock`)
+    (ex : `"cargo bench"`)
 15. Ajoutez le job à un workflow CircleCI, et exécutez-le uniquement sur la branche `main` avec un filtre basé sur une expression.
     Consultez la [documentation des workflows CircleCI][circleci workflows] pour un aperçu complet.
     (ex : `filters: pipeline.git.branch == "main"`)
@@ -89,6 +94,5 @@ Cette base de référence historique peut alors être utilisée pour détecter l
 [threshold upper boundary]: /fr/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /fr/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /fr/docs/reference/bencher-metric-format/
-[adapter json]: /fr/docs/harnesses/custom/bmf-json/
+[criterion]: /fr/docs/harnesses/rust/criterion/
 [command argument]: /fr/docs/concepts/bencher-run/#benchmark-command

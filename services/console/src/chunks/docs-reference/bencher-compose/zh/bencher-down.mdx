@@ -1,4 +1,5 @@
 import BencherDownCmd from "../bencher-down-cmd.mdx";
+import KeepDataCode from "../keep-data-code.mdx";
 import DownService from "./cli/down-service.mdx";
 import Help from "./cli/help.mdx";
 
@@ -10,14 +11,29 @@ import Help from "./cli/help.mdx";
 
 当 `bencher` 网络上不再有容器时，也会移除该网络。
 
+除非你[保留数据][keep your data]，否则下一次 `bencher up` 会以空数据库启动。
+
 <BencherDownCmd />
 
 [docker compose down]: https://docs.docker.com/reference/cli/docker/compose/down/
 
 [detach flag]: #--detach
+[keep your data]: #保留数据
+[api volume]: #--api-volume-host_container
 
 <DownService />
 
 ### 选项
 
 <Help />
+
+### 保留数据
+
+数据库位于 API 服务器容器中的 `/var/lib/bencher/data`。
+除非你挂载该目录，否则 `bencher down` 会将数据库留在一个没有名称的 Docker 卷中，而下一次 `bencher up` 会以空数据库启动。
+要保留你的项目、账户和 API 密钥，请使用 [`--api-volume` 选项][api volume]挂载一个主机目录，并在每次运行 `bencher up` 时使用相同的选项：
+
+<KeepDataCode />
+
+`bencher down` 绝不会删除已挂载的目录或卷。
+`docker volume prune` 会删除没有任何容器使用的无名称卷。

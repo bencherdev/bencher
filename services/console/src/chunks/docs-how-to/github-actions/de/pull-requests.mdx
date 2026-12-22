@@ -8,6 +8,9 @@ Um Performance-Regressionen in Pull Requests zu erfassen, müssen Sie Ihre Bench
 > ⚠️ Diese Lösung funktioniert nur, wenn alle PRs aus demselben Repository stammen!
 > Siehe unten [Pull Requests aus Forks][pull requests from forks].
 
+Dieser Workflow führt Benchmarks mit [Criterion][criterion] aus.
+Übernehmen Sie mit einem anderen Benchmark-Harness `--adapter` und den Benchmark-Befehl von [der Seite des Harness][harnesses].
+
 <PullRequestsCode />
 
 1. Erstellen Sie eine GitHub Actions `workflow`-Datei.
@@ -74,15 +77,15 @@ Um Performance-Regressionen in Pull Requests zu erfassen, müssen Sie Ihre Bench
 17. Setzen Sie das `--error-on-alert` Flag, um den Befehl zu beenden, wenn ein Alarm generiert wird.
    Siehe [die `--error-on-alert` Dokumentation][alert err] für einen vollständigen Überblick.
    (z.B.: `--error-on-alert`)
-18. Setzen Sie die `--adapter`-Option auf [Bencher Metric Format JSON (`json`)][bmf], das von <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> generiert wird.
-   Siehe [Benchmark-Harness-Adapter][adapter json] für einen vollständigen Überblick.
-   (z.B.: `--adapter json`)
+18. Setzen Sie die `--adapter`-Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
+   Siehe [die Seite Ihres Harness][harnesses] für den Adapter eines anderen Benchmark-Harness.
+   (z.B.: `--adapter rust_criterion`)
 19. Setzen Sie die `--github-actions`-Option auf das GitHub API-Authentifizierungstoken, um Ergebnisse als GitHub-Prüfung und als Kommentar im Pull Request zu posten, unter Verwendung der [GitHub Actions `GITHUB_TOKEN` Umgebungsvariable][github token].
     Siehe [die `--github-actions` Dokumentation][github actions option] für mehr Details.
     (z.B.: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
 20. Geben Sie die Argumente für den Benchmark-Befehl an.
     Siehe [Benchmark Befehl][command argument] für einen vollständigen Überblick.
-    (z.B.: `bencher mock`)
+    (z.B.: `"cargo bench"`)
 
 <PullRequestsClosed />
 
@@ -107,8 +110,8 @@ Um Performance-Regressionen in Pull Requests zu erfassen, müssen Sie Ihre Bench
 [start point reset]: /de/docs/concepts/branches/#--start-point-reset
 [testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /de/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /de/docs/reference/bencher-metric-format/
-[adapter json]: /de/docs/harnesses/custom/bmf-json/
+[criterion]: /de/docs/harnesses/rust/criterion/
+[harnesses]: /de/docs/harnesses/
 [github actions option]: /de/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /de/docs/concepts/bencher-run/#benchmark-command
 

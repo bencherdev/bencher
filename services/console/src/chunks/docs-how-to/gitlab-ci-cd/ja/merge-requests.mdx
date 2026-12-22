@@ -6,6 +6,9 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 マージリクエストでパフォーマンスのリグレッションをキャッチするためには、MR上でベンチマークを実行する必要があります。
 以下の例は、**同じ** リポジトリ内のブランチにのみ使用してください。
 
+このパイプラインは[Criterion][criterion]でベンチマークを実行します。
+別のベンチマークハーネスを使用する場合は、`--adapter`とベンチマークコマンドを[そのハーネスのページ][harnesses]のものに置き換えてください。
+
 <MergeRequestsCode />
 
 1. GitLab CI/CD ファイルを更新します。
@@ -17,9 +20,8 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
    （例: `rules: if: ...`）
 4. ジョブが実行される `image` を設定します。
    [GitLab CI/CD `image` ドキュメント][gitlab ci cd image] を参照して、全体像を確認してください。
-   （例: `image: debian:bullseye`）
-5. イメージに含まれていない`curl`をインストールします。
-   次に、[便利なスクリプト][install bencher cli]を使用してBencher CLIをインストールし、`PATH`に追加します。
+   （例: `image: rust:1-bookworm`）
+5. [便利なスクリプト][install bencher cli]を使用してBencher CLIをインストールし、`PATH`に追加します。
    （例: `before_script: ...`）
 6. <code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンド
    を使用してマージリクエストブランチのベンチマークを実行します。
@@ -53,16 +55,16 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 11. `--testbed` オプションをテストベッド名に設定します。
     これは、おそらく `image` で選択したマシンと一致する必要があります。
     [`--testbed` ドキュメント][testbed option] を参照してください。
-    （例: `--testbed debian:bullseye`）
+    （例: `--testbed rust:1-bookworm`）
 12. アラートが発生した場合にコマンドを失敗させるために `--error-on-alert` フラグを設定します。
     [`--error-on-alert` ドキュメント][alert err] を参照して、全体像を確認してください。
     （例: `--error-on-alert`）
-13. <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> によって生成される [Bencher Metric Format JSON (`json`)][bmf] に `--adapter` オプションを設定します。
-    [ベンチマークハーネスアダプター][adapter json] を参照して、全体像を確認してください。
-    （例: `--adapter json`）
+13. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+    別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
+    （例: `--adapter rust_criterion`）
 14. ベンチマークコマンド引数を指定します。
     [ベンチマークコマンド][command argument] を参照して、全体像を確認してください。
-    （例: <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>）
+    （例: `"cargo bench"`）
 
 <MergeRequestsClosed />
 
@@ -82,7 +84,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [start point idempotency key]: /ja/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/harnesses/custom/bmf-json/
+[criterion]: /ja/docs/harnesses/rust/criterion/
+[harnesses]: /ja/docs/harnesses/
 [github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command

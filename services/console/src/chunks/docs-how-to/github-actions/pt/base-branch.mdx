@@ -6,6 +6,9 @@ Um alicerce do [Benchmarking Estatístico Contínuo][statistical continuous benc
 é ter uma linha de base histórica para sua ramificação base.
 Essa linha de base histórica pode então ser usada para detectar regressões de desempenho nos Pull Requests.
 
+Este workflow executa benchmarks com o [Criterion][criterion].
+Com outro harness de benchmark, copie o `--adapter`, a `--threshold-metric` e o comando de benchmark da [página desse harness][harnesses].
+
 <BaseBranchCode />
 
 1. Crie um arquivo `workflow` do GitHub Actions.
@@ -46,14 +49,16 @@ Essa linha de base histórica pode então ser usada para detectar regressões de
     Isso deve provavelmente coincidir com a máquina selecionada em `runs-on`.
     Veja [os documentos de `--testbed`][testbed option] para mais detalhes.
     (ex: `--testbed ubuntu-latest`)
-14. Configure o Limiar para a Ramificação `main`, Testbed `ubuntu-latest`, Medida `latency` e Métrica `value`:
-    1. Configure a opção `--threshold-measure` para a medida `latency` embutida que é gerada por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+14. Configure o Limiar para a Ramificação `main`, Testbed `ubuntu-latest`, Medida `latency` e Métrica `typical`:
+    1. Configure a opção `--threshold-measure` para a medida `latency` embutida, que o Criterion mede.
        Veja [os documentos de `--threshold-measure`][threshold measure option] para mais detalhes.
        (ex: `--threshold-measure latency`)
-    2. Configure a opção `--threshold-metric` para a Métrica `value` que é gerada por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-       Com seu próprio harness de benchmark, use a Métrica na qual [a página do harness][harnesses] recomenda definir um Limiar primeiro.
+    2. Configure a opção `--threshold-metric` para a Métrica `typical`, que é a própria estimativa do Criterion.
+       O texto que o `cargo bench` imprime contém `typical`, mas não contém `median` nem `value`, então um Limiar em uma dessas duas Métricas não verifica nada.
+       Sem essa opção, o Limiar é ignorado com um aviso, então ele também não verifica nada.
+       Com outro harness de benchmark, use a Métrica na qual [a página do harness][harnesses] recomenda definir um Limiar primeiro.
        Veja [os documentos de `--threshold-metric`][threshold metric option] para mais detalhes.
-       (ex: `--threshold-metric value`)
+       (ex: `--threshold-metric typical`)
     3. Configure a opção `--threshold-test` para um teste-t de Student (`t_test`).
        Veja [os documentos de `--threshold-test`][threshold test option] para uma visão geral completa.
        (ex: `--threshold-test t_test`)
@@ -69,16 +74,16 @@ Essa linha de base histórica pode então ser usada para detectar regressões de
 15. Defina a flag `--error-on-alert` para falhar o comando se um Alerta for gerado.
     Veja [os documentos de `--error-on-alert`][alert err] para uma visão geral completa.
     (ex: `--error-on-alert`)
-16. Configure a opção `--adapter` para o [Bencher Metric Format JSON (`json`)][bmf] que é gerado por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    Veja [adapters do harness de benchmark][adapter json] para uma visão geral completa.
-    (ex: `--adapter json`)
+16. Configure a opção `--adapter` para `rust_criterion`, o adaptador do [Criterion][criterion].
+    Veja [a página do seu harness][harnesses] para o adaptador de outro harness de benchmark.
+    (ex: `--adapter rust_criterion`)
 17. Configure a opção `--github-actions` para o token de autenticação da API do GitHub para publicar resultados como um comentário de Checks do GitHub usando
     [a variável de ambiente `GITHUB_TOKEN` do GitHub Actions][github token].
     Veja [os documentos de `--github-actions`][github actions option] para mais detalhes.
     (ex: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
 18. Especifique os argumentos do comando de benchmark.
     Veja [comando de benchmark][command argument] para uma visão geral completa.
-    (ex: `bencher mock`)
+    (ex: `"cargo bench"`)
 
 [github actions on]: https://docs.github.com/pt/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github actions push]: https://docs.github.com/pt/webhooks/webhook-events-and-payloads#push
@@ -101,7 +106,6 @@ Essa linha de base histórica pode então ser usada para detectar regressões de
 [threshold upper boundary]: /pt/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /pt/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /pt/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /pt/docs/reference/bencher-metric-format/
-[adapter json]: /pt/docs/harnesses/custom/bmf-json/
+[criterion]: /pt/docs/harnesses/rust/criterion/
 [github actions option]: /pt/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /pt/docs/concepts/bencher-run/#benchmark-command

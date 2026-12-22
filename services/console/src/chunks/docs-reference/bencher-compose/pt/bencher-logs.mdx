@@ -8,6 +8,10 @@ Visualize a saída dos contêineres do Bencher Self-Hosted,
 se `bencher up` foi executado com [a flag `--detach`][detach flag].
 Isso é semelhante a executar [`docker compose logs`][docker compose logs].
 
+`bencher logs` imprime o log inteiro e depois o acompanha até você pressionar Ctrl+C, então um script que o executa fica esperando.
+Os contêineres continuam em execução.
+Para imprimir o log e retornar, execute `docker logs bencher_api` ou `docker logs bencher_console` em vez disso.
+
 <BencherLogsCmd />
 
 [docker compose logs]: https://docs.docker.com/reference/cli/docker/compose/logs/

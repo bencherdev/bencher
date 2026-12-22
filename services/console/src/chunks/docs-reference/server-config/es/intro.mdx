@@ -7,6 +7,9 @@ La configuración se puede proporcionar de tres maneras:
 - Archivo `/etc/bencher/bencher.json`: Un archivo en esta ubicación que contenga la configuración JSON
 
 Si no se encuentra ninguna configuración, se cargará una configuración predeterminada.
+Una configuración que usted proporcione reemplaza toda la configuración predeterminada.
+Si falta un campo obligatorio, el servidor se detiene al iniciar con un error que nombra el campo.
+Para mover los puertos, copie [el ejemplo completo](/es/docs/concepts/bencher-self-hosted/#otros-puertos).
 
 Ejemplo de configuración JSON:
 

@@ -5,6 +5,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 Para capturar regressões de desempenho em Pull Requests, você precisará executar seus benchmarks nos PRs.
 O exemplo abaixo deve ser usado apenas para ramificações dentro do **mesmo** repositório.
 
+Este pipeline executa benchmarks com o [Criterion][criterion].
+Com outro harness de benchmark, copie o `--adapter` e o comando de benchmark da [página desse harness][harnesses].
+
 <PullRequestsCode />
 
 1. Atualize o arquivo de pipeline do Buildkite.
@@ -59,12 +62,12 @@ O exemplo abaixo deve ser usado apenas para ramificações dentro do **mesmo** r
 12. Defina a flag `--error-on-alert` para falhar o comando se um Alerta for gerado.
    Veja a [documentação de `--error-on-alert`][alert err] para uma visão geral completa.
    (ex: `--error-on-alert`)
-13. Defina a opção `--adapter` para [Bencher Metric Format JSON (`json`)][bmf] que é gerado por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-   Veja [adaptadores de harness de benchmark][adapter json] para uma visão geral completa.
-   (ex: `--adapter json`)
+13. Defina a opção `--adapter` para `rust_criterion`, o adaptador do [Criterion][criterion].
+   Veja [a página do seu harness][harnesses] para o adaptador de outro harness de benchmark.
+   (ex: `--adapter rust_criterion`)
 14. Especifique os argumentos do comando de benchmark.
     Veja [comando de benchmark][command argument] para uma visão geral completa.
-    (ex: `bencher mock`)
+    (ex: `"cargo bench"`)
 
 [buildkite command step]: https://buildkite.com/docs/pipelines/configure/step-types/command-step
 [buildkite conditionals]: https://buildkite.com/docs/pipelines/configure/conditionals
@@ -82,6 +85,6 @@ O exemplo abaixo deve ser usado apenas para ramificações dentro do **mesmo** r
 [start point reset]: /pt/docs/concepts/branches/#--start-point-reset
 [testbed option]: /pt/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /pt/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /pt/docs/reference/bencher-metric-format/
-[adapter json]: /pt/docs/harnesses/custom/bmf-json/
+[criterion]: /pt/docs/harnesses/rust/criterion/
+[harnesses]: /pt/docs/harnesses/
 [command argument]: /pt/docs/concepts/bencher-run/#benchmark-command

@@ -1,3 +1,5 @@
+import BareMetalDockerfile from "../bare-metal-dockerfile.mdx";
+import BaseBranchOnBareMetalCode from "../base-branch-on-bare-metal-code.mdx";
 import PullRequestsOnBareMetalSubmitCode from "../pull-requests-on-bare-metal-submit-code.mdx";
 
 ## Pull Requests on Bare Metal
@@ -44,6 +46,43 @@ With a Bencher Plus Enterprise license, a Bencher Self-Hosted server can use [Gi
 > to the linked repository, on any commit or pull request in it.
 > Keep the `BENCHER_API_KEY` secret like any other.
 
+A detached run still needs `--github-actions`. Without it, Bencher posts no GitHub Check and no comment.
+The option tells Bencher which commit and pull request to post to.
+
+### Bare Metal Base Branch
+
+The pull request takes its Thresholds from its base Branch, for the same [Testbed][testbed].
+Without the `--testbed` option, a Bare Metal run uses the name of its Spec as the Testbed, so the `ubuntu-latest` runs of [the Base Branch][base branch] above do not count here.
+Run the base Branch on Bare Metal too. If you do not, the pull request has no Threshold to clone, and its GitHub Check cannot fail.
+
+Both workflows build the same Image. This `Dockerfile` is for [Criterion][criterion].
+Shared Bare Metal Runners have no network access, so it downloads the dependencies and builds the benchmarks when you build the Image.
+
+<BareMetalDockerfile />
+
+<BaseBranchOnBareMetalCode />
+
+1. Create a GitHub Actions `workflow` file.
+   (ex: `.github/workflows/base_bare_metal_benchmarks.yml`)
+2. Run on `push` events to the `main` branch.
+   (ex: `on: push: branches: main`)
+3. Build the Image of the pushed commit, and push it to [the Bencher registry][registry], as in the pull request workflow below.
+   (ex: `docker build --tag "$IMAGE" .`)
+4. Set the `--branch` option to the base Branch, and the `--hash` option to the pushed commit.
+   The pull request starts from this Branch at its own base commit.
+   (ex: `--branch main`)
+5. Set the Threshold that each pull request clones: a percentage of the mean, with an Upper Boundary of `0.05`.
+   Bare Metal results move little from run to run, so an Alert can start at 5% worse than the mean.
+   (ex: `--threshold-upper-boundary 0.05`)
+6. Set the `--image` option to the Image that you pushed.
+   Leave out the `--testbed` option in both workflows, so that both use the name of the Spec.
+   (ex: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
+7. Set the `--detach` flag and the `--github-actions` option.
+   A `push` event has no pull request, so Bencher posts a GitHub Check on the commit and no comment.
+   (ex: `--detach`)
+
+### Bare Metal Pull Request
+
 <PullRequestsOnBareMetalSubmitCode />
 
 1. Create a GitHub Actions `workflow` file.
@@ -69,44 +108,50 @@ With a Bencher Plus Enterprise license, a Bencher Self-Hosted server can use [Gi
    (ex: `uses: actions/checkout@v6`)
 9. Install the Bencher CLI using [the GitHub Action][bencher cli github action].
    (ex: `uses: bencherdev/bencher@main`)
-10. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
+10. Build the pull request's benchmark Image, and push it to [the Bencher registry][registry].
+    Log in with the Project slug as the username and the Project's API key as the password.
+    The tag is the PR branch `git` hash, so each run gets the Image of its own code.
+    See [Bare Metal Images][images] for what an Image needs.
+    (ex: `docker build --tag "$IMAGE" .`)
+11. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
     to submit your pull request branch benchmarks.
     See [the `bencher run` CLI subcommand][bencher run] for a full overview.
     (ex: `bencher run`)
-11. Set the `--project` option to the Project slug.
+12. Set the `--project` option to the Project slug.
     See [the `--project` docs][project option] for more details.
     (ex: `--project project-abc4567-wxyz123456789`)
-12. Set the `--key` option to the `BENCHER_API_KEY` **Repository** secret.
+13. Set the `--key` option to the `BENCHER_API_KEY` **Repository** secret.
     See [the `--key` docs][key option] for more details.
     (ex: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-13. Set the `--branch` option to the PR branch name
+14. Set the `--branch` option to the PR branch name
     using [the GitHub Actions `GITHUB_HEAD_REF` default environment variable][github default environment variables].
     See [the `--branch` docs][branch option] for a full overview.
     (ex: `--branch "$GITHUB_HEAD_REF"`)
-14. Set the `--hash` option to the PR branch `git` hash, as in [Pull Requests][pull requests] above.
+15. Set the `--hash` option to the PR branch `git` hash, as in [Pull Requests][pull requests] above.
     See [the `--hash` docs][hash option] for a full overview.
     (ex: `--hash '${{ github.event.pull_request.head.sha }}'`)
-15. Set the Start Point for the PR Branch, as in [Pull Requests][pull requests] above.
+16. Set the Start Point for the PR Branch, as in [Pull Requests][pull requests] above.
     See [the `--start-point` docs][start point] for a full overview.
     (ex: `--start-point "$GITHUB_BASE_REF"`)
-16. Set the `--adapter` option to [Bencher Metric Format JSON (`json`)][bmf] that is generated by <code><a href="/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    See [benchmark harness adapters][adapter json] for a full overview.
-    (ex: `--adapter json`)
-17. Set the `--image` option to your Bare Metal Image.
+17. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
+    See [your harness page][harnesses] for the adapter of another benchmark harness.
+    (ex: `--adapter rust_criterion`)
+18. Set the `--image` option to the Image that you pushed.
     See [the `--image` docs][image option] for a full overview.
-    (ex: `--image project-abc4567-wxyz123456789:latest`)
-18. Set the `--detach` flag to exit as soon as the Job is submitted.
+    (ex: `--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`)
+19. Set the `--detach` flag to exit as soon as the Job is submitted.
+    A detached run still needs `--github-actions`. Without it, Bencher posts no GitHub Check and no comment.
     See [the `--detach` docs][detach option] for more details.
     (ex: `--detach`)
-19. Set the `--github-actions` option to [the GitHub Actions `GITHUB_TOKEN` environment variable][github token].
+20. Set the `--github-actions` option to [the GitHub Actions `GITHUB_TOKEN` environment variable][github token].
     With `--detach`, `bencher run` sends the repository, the head commit, and the pull request number
     from the GitHub Actions event with the Job, and makes no GitHub request with the token.
     See [the `--github-actions` docs][github actions option] for more details.
     (ex: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-20. Specify the benchmark command to run in the Image.
-    The command is passed to the Image's entrypoint, if it has one (see [the `--entrypoint` option][entrypoint option]).
+21. Leave out the benchmark command, because the Image's entrypoint runs the benchmarks.
+    A command after the options goes to the entrypoint as its arguments,
+    so add one only if your Image needs it (see [the `--entrypoint` option][entrypoint option]).
     See [benchmark command][command argument] for a full overview.
-    (ex: `bencher mock`)
 
 Bencher refuses to submit the Job if it cannot post the results:
 the server has no GitHub App, the Project is unclaimed,
@@ -144,6 +189,9 @@ it gets a second comment for them, from the GitHub Actions bot.
 [github token]: https://docs.github.com/en/actions/security-guides/automatic-token-authentication
 
 [bare metal]: /docs/concepts/bare-metal/
+[testbed]: /docs/concepts/testbeds/
+[images]: /docs/concepts/images/
+[registry]: /docs/api/registry/#authentication
 [github app]: /docs/guides/github-app/
 [github enterprise server]: /docs/guides/github-app/#github-enterprise-server
 [pricing]: /pricing
@@ -153,8 +201,8 @@ it gets a second comment for them, from the GitHub Actions bot.
 [branch option]: /docs/concepts/branches/#--branch-branch
 [hash option]: /docs/concepts/branches/#--hash-hash
 [start point]: /docs/concepts/branches/#--start-point-branch
-[bmf]: /docs/reference/bencher-metric-format/
-[adapter json]: /docs/harnesses/custom/bmf-json/
+[criterion]: /docs/harnesses/rust/criterion/
+[harnesses]: /docs/harnesses/
 [image option]: /docs/concepts/images/#--image-image
 [entrypoint option]: /docs/concepts/images/#--entrypoint-entrypoint
 [detach option]: /docs/concepts/images/#--detach
@@ -162,5 +210,6 @@ it gets a second comment for them, from the GitHub Actions bot.
 [alert err]: /docs/concepts/thresholds/#--error-on-alert
 [command argument]: /docs/concepts/bencher-run/#benchmark-command
 
+[base branch]: #base-branch
 [pull requests]: #pull-requests
 [pull requests from forks]: #pull-requests-from-forks

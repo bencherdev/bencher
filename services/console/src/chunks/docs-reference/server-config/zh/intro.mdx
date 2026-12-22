@@ -7,6 +7,9 @@ Bencher API 服务器在启动时需要一个 JSON 配置。
 - `/etc/bencher/bencher.json` 文件：此位置的文件包含 JSON 配置
 
 如果没有找到配置，则加载默认配置。
+您提供的配置会替换整个默认配置。
+如果缺少必填字段，服务器会在启动时停止，并给出指明该字段的错误。
+要更改端口，请复制[完整示例](/zh/docs/concepts/bencher-self-hosted/#其他端口)。
 
 示例 JSON 配置：
 

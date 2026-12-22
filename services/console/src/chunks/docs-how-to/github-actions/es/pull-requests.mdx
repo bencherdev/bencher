@@ -10,6 +10,9 @@ entonces simplemente puedes crear otro flujo de trabajo para ejecutar `on` event
 > ⚠️ ¡Esta solución solo funciona si todas las PRs son del **mismo** repositorio!
 > Consulta [Pull Requests desde Forks][pull requests from forks] a continuación.
 
+Este flujo de trabajo ejecuta los benchmarks con [Criterion][criterion].
+Con otro arnés de benchmark, toma de [la página del arnés][harnesses] `--adapter` y el comando de benchmark.
+
 <PullRequestsCode />
 
 1. Crea un archivo de `workflow` de GitHub Actions.
@@ -91,16 +94,16 @@ entonces simplemente puedes crear otro flujo de trabajo para ejecutar `on` event
 17. Establece la bandera `--error-on-alert` para fallar el comando si se genera una Alerta.
    Consulta [los documentos de `--error-on-alert`][alert err] para una visión completa.
    (ej: `--error-on-alert`)
-18. Establece la opción `--adapter` al [Formato de Métrica Bencher JSON (`json`)][bmf] que es generado por <code><a href="/es/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-   Consulta [adaptadores de harness de benchmark][adapter json] para una visión completa.
-   (ej: `--adapter json`)
+18. Establece la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].
+   Consulta [la página de tu arnés][harnesses] para el adaptador de otro arnés de benchmark.
+   (ej: `--adapter rust_criterion`)
 19. Establece la opción `--github-actions` al token de autenticación de la API de GitHub para publicar resultados como una Verificación de GitHub y un comentario en la Pull Request usando
     [la variable de entorno `GITHUB_TOKEN` de GitHub Actions][github token].
     Consulta [los documentos de `--github-actions`][github actions option] para más detalles.
     (ej: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
 20. Especifica los argumentos del comando de benchmark.
     Consulta [comando de benchmark][command argument] para una visión completa.
-    (ej: `bencher mock`)
+    (ej: `"cargo bench"`)
 
 <PullRequestsClosed />
 
@@ -125,8 +128,8 @@ entonces simplemente puedes crear otro flujo de trabajo para ejecutar `on` event
 [start point reset]: /es/docs/concepts/branches/#--start-point-reset
 [testbed option]: /es/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /es/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /es/docs/reference/bencher-metric-format/
-[adapter json]: /es/docs/harnesses/custom/bmf-json/
+[criterion]: /es/docs/harnesses/rust/criterion/
+[harnesses]: /es/docs/harnesses/
 [github actions option]: /es/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /es/docs/concepts/bencher-run/#benchmark-command
 

@@ -4,8 +4,11 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 ## Отслеживание ваших бенчмарков
 
 Теперь вы готовы отслеживать результаты ваших бенчмарков!
-Для этого вы будете использовать подкоманду CLI [`bencher run`][bencher run],
+Оставьте `bencher up` работать и откройте второй терминал.
+Для отслеживания вы будете использовать подкоманду CLI [`bencher run`][bencher run],
 чтобы запускать ваши бенчмарки и собирать результаты.
+Для вашего первого `bencher run` не нужны ни учетная запись, ни ключ API, ни токен:
+сервер создает `unclaimed` Проект для ваших результатов.
 Запустите:
 
 <BencherRun isConsole={false} />
@@ -18,8 +21,13 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 
 Теперь вы можете просмотреть результаты для каждого из ваших бенчмарков в браузере.
 Нажмите или скопируйте и вставьте ссылки из `View results`.
-Чтобы [заявить права на эти результаты][claim project], нажмите или скопируйте и вставьте ссылку `Claim this project` в ваш браузер.
+Чтобы [заявить права на проект][claim project], нажмите или скопируйте и вставьте ссылку `Claim this project` в ваш браузер
+и создайте учетную запись на вашем сервере.
+Без [SMTP-сервера][smtp] ваш сервер не отправляет электронные письма: код входа находится в логах сервера API, поэтому выполните `docker logs bencher_api`.
+Когда права на Проект заявлены, для каждого запуска нужен [вход или ключ API][bencher auth].
 
 [bencher run]: /ru/docs/concepts/bencher-run/
 [bencher mock]: /ru/docs/reference/bencher-metric-format/#bencher-mock
 [claim project]: /ru/docs/guides/claim/
+[smtp]: /ru/docs/reference/server-config/#smtp
+[bencher auth]: /ru/docs/reference/bencher-auth/

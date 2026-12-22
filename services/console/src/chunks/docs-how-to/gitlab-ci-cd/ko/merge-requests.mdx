@@ -6,6 +6,9 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤치마크를 실행해야 합니다.
 아래 예제는 **같은** 저장소 내의 브랜치에만 사용해야 합니다.
 
+이 파이프라인은 [Criterion][criterion]으로 벤치마크를 실행합니다.
+다른 벤치마크 하네스를 사용하는 경우, `--adapter`와 벤치마크 명령을 [해당 하네스의 페이지][harnesses]에서 가져오세요.
+
 <MergeRequestsCode />
 
 1. GitLab CI/CD 파일 업데이트.
@@ -17,9 +20,8 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
    (예: `rules: if: ...`)
 4. 작업이 실행될 `image` 설정.
    전체 개요는 [GitLab CI/CD `image` 문서][gitlab ci cd image]를 참조하세요.
-   (예: `image: debian:bullseye`)
-5. 이미지에 포함되어 있지 않은 `curl`을 설치합니다.
-   그런 다음 [편리한 스크립트][install bencher cli]를 사용하여 Bencher CLI를 설치하고 `PATH`에 추가합니다.
+   (예: `image: rust:1-bookworm`)
+5. [편리한 스크립트][install bencher cli]를 사용하여 Bencher CLI를 설치하고 `PATH`에 추가합니다.
    (예: `before_script: ...`)
 6. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 하위 명령어를 사용하여
    병합 요청 브랜치 벤치마크를 실행합니다.
@@ -54,16 +56,16 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 11. 테스트베드 이름에 `--testbed` 옵션 설정.
    이는 `image`에서 선택한 머신과 일치해야 할 것입니다.
    자세한 내용은 [`--testbed` 문서][testbed option]를 참조하세요.
-   (예: `--testbed debian:bullseye`)
+   (예: `--testbed rust:1-bookworm`)
 12. 경고가 생성될 경우 명령을 실패하게 하는 `--error-on-alert` 플래그 설정.
    전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
    (예: `--error-on-alert`)
-13. <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>이 생성한 [Bencher Metric Format JSON (`json`)][bmf]에 `--adapter` 옵션 설정.
-   전체 개요는 [벤치마크 하네스 어댑터][adapter json]를 참조하세요.
-   (예: `--adapter json`)
+13. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
+   다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하세요.
+   (예: `--adapter rust_criterion`)
 14. 벤치마크 명령 인수 지정.
     전체 개요는 [벤치마크 명령][command argument]을 참조하세요.
-    (예: <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>)
+    (예: `"cargo bench"`)
 
 <MergeRequestsClosed />
 
@@ -83,7 +85,7 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 [start point idempotency key]: /ko/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/harnesses/custom/bmf-json/
+[criterion]: /ko/docs/harnesses/rust/criterion/
+[harnesses]: /ko/docs/harnesses/
 [github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

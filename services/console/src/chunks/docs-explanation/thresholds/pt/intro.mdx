@@ -33,6 +33,7 @@ você já especifica um Branch com [a opção `--branch`][branch option]
 e um Testbed com [a opção `--testbed`][testbed option].
 Assim, as outras dimensões que você precisa especificar são uma Medida, com a opção `--threshold-measure`,
 e a Métrica dessa Medida a ser verificada, com a opção `--threshold-metric`.
+Um Limiar sem um `--threshold-metric` é ignorado com um aviso, então ele não verifica nada e nunca gera um Alerta.
 Para verificar apenas algumas Variantes, adicione um filtro de parâmetros com a opção `--threshold-parameters`.
 Então, você pode usar a opção `--threshold-test` para especificar o Teste a ser usado para essa Métrica.
 As opções `--threshold-min-sample-size`, `--threshold-max-sample-size` e `--threshold-window`

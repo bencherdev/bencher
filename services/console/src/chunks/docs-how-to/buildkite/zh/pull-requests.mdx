@@ -5,6 +5,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 为了捕捉 Pull Request 中的性能回归，您需要在 PR 上运行您的基准测试。
 下面的例子应该仅用于**相同**仓库内的分支。
 
+此流水线使用 [Criterion][criterion] 进行基准测试。
+如果使用其他基准测试工具，请从[该工具的页面][harnesses]获取 `--adapter` 和基准测试命令。
+
 <PullRequestsCode />
 
 1. 更新 Buildkite 流水线文件。
@@ -54,12 +57,12 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 12. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
     查看 [`--error-on-alert` 文档][alert err] 以获取完整概述。
     （例如：`--error-on-alert`）
-13. 将 `--adapter` 选项设置为 [Bencher Metric Format JSON (`json`)][bmf]，由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成。
-    查看 [基准测试工具适配器][adapter json] 以获取完整概述。
-    （例如：`--adapter json`）
+13. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+    有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
+    （例如：`--adapter rust_criterion`）
 14. 指定基准测试命令参数。
     查看 [基准测试命令][command argument] 以获取完整概述。
-    （例如：`bencher mock`）
+    （例如：`"cargo bench"`）
 
 [buildkite command step]: https://buildkite.com/docs/pipelines/configure/step-types/command-step
 [buildkite conditionals]: https://buildkite.com/docs/pipelines/configure/conditionals
@@ -77,6 +80,6 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 [start point reset]: /zh/docs/concepts/branches/#--start-point-reset
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/harnesses/custom/bmf-json/
+[criterion]: /zh/docs/harnesses/rust/criterion/
+[harnesses]: /zh/docs/harnesses/
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

@@ -1,0 +1,31 @@
+import OtherPortsConfig from "../other-ports-config.mdx";
+import OtherPortsUp from "../other-ports-up.mdx";
+import OtherPortsRun from "../other-ports-run.mdx";
+
+## 他のポート
+
+デフォルトでは、Consoleサーバーはポート`3000`を、APIサーバーはポート`6610`を使用します。
+これらを変更するには、5つの値を一緒に変更します。2つのポート、Consoleサーバーに設定するAPIサーバーのURL、
+そしてAPIサーバーに設定するConsoleサーバーのURLと[レジストリのURL][registry config]です。
+
+まず、[APIサーバーの設定全体][server config]をファイルに書き込み、
+`console.url`にConsoleサーバーの新しいポートを指定します。
+`BENCHER_CONFIG`はデフォルトの設定全体を置き換え、デフォルトの設定とはマージされません。そのため、以下のフィールドはすべて残してください。
+`server.bind_address`のポートは`6610`のままにします。これはコンテナ内のポートです。
+`secret_key`は独自の長いランダムなシークレットに置き換え、保管してください。新しいシークレットに変えると、全員がサインアウトされます。
+
+<OtherPortsConfig />
+
+次に、両方のサーバーを起動します。
+
+<OtherPortsUp />
+
+その後、各`bencher`コマンドにAPIサーバーの新しいURLを指定します。
+
+<OtherPortsRun />
+
+上記のフィールドのいずれかが欠けている場合、APIサーバーは起動時に停止し、`docker logs bencher_api`がそのフィールドを示します。
+ただし、レジストリのURLは例外です。これがなくてもAPIサーバーは起動しますが、`docker login`と`docker push`は引き続きポート`6610`に接続します。
+
+[server config]: /ja/docs/reference/server-config/
+[registry config]: /ja/docs/reference/server-config/#plusregistry

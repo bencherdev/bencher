@@ -20,6 +20,7 @@ La significancia de un modelo de changepoint cubre cada Línea por separado, y n
 
 Al realizar [Benchmarking Continuo][continuous benchmarking], es decir, benchmarking en CI, querrás crear Umbrales. Usando el subcomando <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code> de la CLI, ya especificas una Rama con [la opción `--branch`][branch option] y un Banco de Pruebas con [la opción `--testbed`][testbed option]. Así que las otras dimensiones que necesitas especificar son una Medida, con la opción `--threshold-measure`,
 y la Métrica de esa Medida que se comprobará, con la opción `--threshold-metric`.
+Un Umbral sin `--threshold-metric` se omite con una advertencia, así que no comprueba nada y nunca genera una Alerta.
 Para comprobar solo algunas Variantes, añade un filtro de parámetros con la opción `--threshold-parameters`.
 Luego puedes usar la opción `--threshold-test` para especificar el Test a usar para esa Métrica. Las opciones `--threshold-min-sample-size`, `--threshold-max-sample-size` y `--threshold-window` te permiten controlar qué datos se utilizan por el Test. Finalmente, las opciones `--threshold-lower-boundary` y `--threshold-upper-boundary` te permiten establecer el Límite Inferior y el Límite Superior. Si deseas eliminar todos los Modelos que no estén especificados, puedes hacerlo con el flag `--thresholds-reset`.
 

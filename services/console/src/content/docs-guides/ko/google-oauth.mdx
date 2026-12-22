@@ -3,7 +3,7 @@ title: "셀프 호스팅 Google OAuth"
 description: "Bencher Self-Hosted가 Google로 인증할 수 있도록 Google OAuth 2.0 클라이언트를 생성하는 방법"
 heading: "셀프 호스팅 Google OAuth 2.0 클라이언트 생성 방법"
 published: "2025-09-07T12:36:00Z"
-modified: "2026-12-22T15:07:00Z"
+modified: "2026-12-22T15:08:00Z"
 sortOrder: 14
 ---
 
@@ -64,7 +64,7 @@ Bencher Self-Hosted의 경우 서버에 있는 조직 중 최소 하나가 유�
 
 ### 콘솔 UI
 `bencher-console` Docker 이미지를 실행할 때 `OAUTH_GOOGLE` 환경 변수를 `true`로 설정하세요. (예: `OAUTH_GOOGLE=true`)
-Client ID가 없으면 UI에 Google 버튼이 표시되지 않습니다.
+이 변수가 `true`가 아니면 UI에 Google 버튼이 표시되지 않습니다.
 
 ### API 서버
 `client_id`와 `client_secret`를 [server config의 `plus.google` 섹션][server-plusgoogle]에 추가하세요.

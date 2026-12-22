@@ -1,3 +1,5 @@
+import BareMetalDockerfile from "../bare-metal-dockerfile.mdx";
+import BaseBranchOnBareMetalCode from "../base-branch-on-bare-metal-code.mdx";
 import PullRequestsOnBareMetalSubmitCode from "../pull-requests-on-bare-metal-submit-code.mdx";
 
 ## Pull Requests на выделенном оборудовании
@@ -44,6 +46,43 @@ Bencher создает токен для связанного репозитор
 > в связанном репозитории, на любом коммите или Pull Request в нем.
 > Храните `BENCHER_API_KEY` в секрете, как любой другой секрет.
 
+Отсоединенному запуску все равно нужна опция `--github-actions`. Без нее Bencher не публикует ни проверку GitHub, ни комментарий.
+Эта опция сообщает Bencher, для какого коммита и Pull Request публиковать результаты.
+
+### Базовая ветка на Bare Metal
+
+Pull Request берет пороги своей базовой ветки для того же [тестового стенда][testbed].
+Без опции `--testbed` запуск на Bare Metal использует имя своей Spec как тестовый стенд, поэтому запуски [основной ветки][base branch] на `ubuntu-latest` выше здесь не учитываются.
+Запускайте на Bare Metal и базовую ветку. Иначе у Pull Request не будет порога для клонирования, и его проверка GitHub не сможет завершиться неудачей.
+
+Оба рабочих процесса собирают один и тот же образ. Этот `Dockerfile` предназначен для [Criterion][criterion].
+У общих раннеров Bare Metal нет доступа к сети, поэтому он загружает зависимости и собирает бенчмарки при сборке образа.
+
+<BareMetalDockerfile />
+
+<BaseBranchOnBareMetalCode />
+
+1. Создайте файл `workflow` GitHub Actions.
+   (пример: `.github/workflows/base_bare_metal_benchmarks.yml`)
+2. Запускайте при событиях `push` в ветку `main`.
+   (пример: `on: push: branches: main`)
+3. Соберите образ отправленного коммита и отправьте его в [реестр Bencher][registry], как в рабочем процессе для Pull Request ниже.
+   (пример: `docker build --tag "$IMAGE" .`)
+4. Установите опцию `--branch` на базовую ветку, а опцию `--hash` на отправленный коммит.
+   Pull Request начинается с этой ветки на своем собственном базовом коммите.
+   (пример: `--branch main`)
+5. Задайте порог, который клонирует каждый Pull Request: процент от среднего с верхней границей `0.05`.
+   Результаты на Bare Metal мало меняются от запуска к запуску, поэтому оповещение может появляться уже при ухудшении на 5% относительно среднего.
+   (пример: `--threshold-upper-boundary 0.05`)
+6. Установите опцию `--image` на отправленный образ.
+   Не указывайте опцию `--testbed` в обоих рабочих процессах, чтобы оба использовали имя Spec.
+   (пример: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
+7. Установите флаг `--detach` и опцию `--github-actions`.
+   У события `push` нет Pull Request, поэтому Bencher публикует проверку GitHub для коммита и не публикует комментарий.
+   (пример: `--detach`)
+
+### Pull Request на Bare Metal
+
 <PullRequestsOnBareMetalSubmitCode />
 
 1. Создайте файл `workflow` GitHub Actions.
@@ -69,44 +108,50 @@ Bencher создает токен для связанного репозитор
    (пример: `uses: actions/checkout@v6`)
 9. Установите Bencher CLI с использованием [GitHub Action][bencher cli github action].
    (пример: `uses: bencherdev/bencher@main`)
-10. Используйте <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code> CLI подкоманду
+10. Соберите образ бенчмарков pull request и отправьте его в [реестр Bencher][registry].
+    Для входа используйте slug Проекта как имя пользователя и API-ключ Проекта как пароль.
+    Тегом служит `git` hash ветки PR, поэтому каждый запуск получает образ своего кода.
+    Что нужно образу, описано в [Образах Bare Metal][images].
+    (пример: `docker build --tag "$IMAGE" .`)
+11. Используйте <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code> CLI подкоманду
     для отправки бенчмарков ветки pull request.
     См. [подкоманду `bencher run` CLI][bencher run] для полного обзора.
     (пример: `bencher run`)
-11. Установите опцию `--project` на идентификатор проекта.
+12. Установите опцию `--project` на идентификатор проекта.
     См. [документацию `--project`][project option] для подробностей.
     (пример: `--project project-abc4567-wxyz123456789`)
-12. Установите опцию `--key` на **секрет** репозитория `BENCHER_API_KEY`.
+13. Установите опцию `--key` на **секрет** репозитория `BENCHER_API_KEY`.
     См. [документацию `--key`][key option] для подробностей.
     (пример: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-13. Установите опцию `--branch` на имя ветки PR
+14. Установите опцию `--branch` на имя ветки PR
     используя [переменную окружения `GITHUB_HEAD_REF` по умолчанию GitHub Actions][github default environment variables].
     См. [документацию `--branch`][branch option] для полного обзора.
     (пример: `--branch "$GITHUB_HEAD_REF"`)
-14. Установите опцию `--hash` на `git` hash ветки PR, как в разделе [Pull Requests][pull requests] выше.
+15. Установите опцию `--hash` на `git` hash ветки PR, как в разделе [Pull Requests][pull requests] выше.
     См. [документацию `--hash`][hash option] для полного обзора.
     (пример: `--hash '${{ github.event.pull_request.head.sha }}'`)
-15. Установите начальную точку для ветки PR, как в разделе [Pull Requests][pull requests] выше.
+16. Установите начальную точку для ветки PR, как в разделе [Pull Requests][pull requests] выше.
     См. [документацию `--start-point`][start point] для полного обзора.
     (пример: `--start-point "$GITHUB_BASE_REF"`)
-16. Установите опцию `--adapter` на [Bencher Metric Format JSON (`json`)][bmf], который генерирует <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    См. [адаптеры оболочек бенчмаркинга][adapter json] для полного обзора.
-    (пример: `--adapter json`)
-17. Установите опцию `--image` на ваш образ для выделенного оборудования.
+17. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
+    Адаптер для другой оболочки бенчмаркинга указан на [ее странице][harnesses].
+    (пример: `--adapter rust_criterion`)
+18. Установите опцию `--image` на образ, который вы отправили.
     См. [документацию `--image`][image option] для полного обзора.
-    (пример: `--image project-abc4567-wxyz123456789:latest`)
-18. Установите флаг `--detach`, чтобы завершиться сразу после отправки Job.
+    (пример: `--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`)
+19. Установите флаг `--detach`, чтобы завершиться сразу после отправки Job.
+    Отсоединенному запуску все равно нужна опция `--github-actions`. Без нее Bencher не публикует ни проверку GitHub, ни комментарий.
     См. [документацию `--detach`][detach option] для подробностей.
     (пример: `--detach`)
-19. Установите опцию `--github-actions` на [переменную окружения `GITHUB_TOKEN` GitHub Actions][github token].
+20. Установите опцию `--github-actions` на [переменную окружения `GITHUB_TOKEN` GitHub Actions][github token].
     С `--detach` команда `bencher run` отправляет вместе с Job репозиторий, head-коммит и номер Pull Request
     из события GitHub Actions и не делает запросов к GitHub с этим токеном.
     См. [документацию `--github-actions`][github actions option] для подробностей.
     (пример: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-20. Укажите команду бенчмарка, которая выполняется в образе.
-    Команда передается точке входа образа, если она есть (см. [опцию `--entrypoint`][entrypoint option]).
+21. Не указывайте команду бенчмарка, потому что бенчмарки запускает точка входа образа.
+    Команда после опций передается точке входа как ее аргументы,
+    поэтому добавляйте ее, только если она нужна вашему образу (см. [опцию `--entrypoint`][entrypoint option]).
     См. [команду бенчмарка][command argument] для полного обзора.
-    (пример: `bencher mock`)
 
 Bencher отказывается принять Job, если не может опубликовать результаты:
 у сервера нет приложения GitHub, Проект невостребован,
@@ -144,6 +189,9 @@ Job без Pull Request, например от события `push`, получ
 [github token]: https://docs.github.com/ru/actions/security-guides/automatic-token-authentication
 
 [bare metal]: /ru/docs/concepts/bare-metal/
+[testbed]: /ru/docs/concepts/testbeds/
+[images]: /ru/docs/concepts/images/
+[registry]: /ru/docs/api/registry/#аутентификация
 [github app]: /ru/docs/guides/github-app/
 [github enterprise server]: /ru/docs/guides/github-app/#github-enterprise-server
 [pricing]: /pricing
@@ -153,8 +201,8 @@ Job без Pull Request, например от события `push`, получ
 [branch option]: /ru/docs/concepts/branches/#--branch-branch
 [hash option]: /ru/docs/concepts/branches/#--hash-hash
 [start point]: /ru/docs/concepts/branches/#--start-point-branch
-[bmf]: /ru/docs/reference/bencher-metric-format/
-[adapter json]: /ru/docs/harnesses/custom/bmf-json/
+[criterion]: /ru/docs/harnesses/rust/criterion/
+[harnesses]: /ru/docs/harnesses/
 [image option]: /ru/docs/concepts/images/#--image-image
 [entrypoint option]: /ru/docs/concepts/images/#--entrypoint-entrypoint
 [detach option]: /ru/docs/concepts/images/#--detach
@@ -162,5 +210,6 @@ Job без Pull Request, например от события `push`, получ
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
 
+[base branch]: #основная-ветка
 [pull requests]: #pull-requests
 [pull requests from forks]: #запросы-на-вытягивание-из-форков

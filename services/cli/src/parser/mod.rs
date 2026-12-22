@@ -63,8 +63,12 @@ pub enum CliSub {
     /// Create and start Bencher Self-Hosted containers
     Up(CliUp),
     /// View output from Bencher Self-Hosted containers
+    ///
+    /// Prints the whole log, then follows it until Ctrl+C. To print it and return, use `docker logs bencher_api` or `docker logs bencher_console`.
     Logs(CliLogs),
     /// Stop and remove Bencher Self-Hosted containers
+    ///
+    /// The next `bencher up` starts with an empty database, unless `--api-volume` mounts a directory at `/var/lib/bencher/data`.
     Down(CliDown),
 
     /// Manage organization

@@ -4,6 +4,7 @@
 
 指定された[メトリック][metric]の名前をしきい値に使用します。
 BMF バージョン 1 では、しきい値は `median`、`p99`、`value` のように、名前でそのメジャーの1つのメトリックをチェックします。
+これはベンチマークの名前ではありません。しきい値は、そのメトリックを持つすべてのベンチマークをチェックします。
 たとえば、Latency メジャーの中央値にしきい値を使用するには、
 `--threshold-measure latency --threshold-metric median` と書くことができます。
 最初にどのメトリックをチェックするかを選ぶには、[使用しているベンチマークハーネスのページ][harnesses]を参照してください。
@@ -13,8 +14,13 @@ BMF バージョン 1 では、しきい値は `median`、`p99`、`value` のよ
 `bencher run` はメトリックが欠けているしきい値を示すエラーで停止します。
 `--threshold-metric` がまったくない `--threshold-measure` はしきい値を設定しません。
 その実行は引き続き記録され、そのレポートはしきい値がスキップされたことを `--threshold-metric` を使うようにというヒントとともに警告します。
+結果に含まれていないメトリックのしきい値は何もチェックせず、実行は同じ警告を出します。
+たとえば、Criterionが出力するテキストには `typical` があり、`value` や `median` はありません。
+[API][api thresholds]では、同じオプションはしきい値の `metric` フィールドです。
+そのデフォルトは `value` なので、`metric` を指定せずにAPIで作成したしきい値は `value` メトリックをチェックします。
 BMF バージョン 0 では、`--threshold-metric` は何かを送信する前にエラーで `bencher run` を停止させます。
 
 [metric]: /ja/docs/concepts/benchmarking/#metric
 [harnesses]: /ja/docs/harnesses/
+[api thresholds]: /ja/docs/api/thresholds/
 [github actions]: /ja/docs/concepts/bencher-run/#--github-actions-github_token

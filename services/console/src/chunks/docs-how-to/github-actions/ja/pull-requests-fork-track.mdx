@@ -66,9 +66,9 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 19. アラートが生成された場合にコマンドを失敗させる `--error-on-alert` フラグを設定します。
    完全な概要については、[`--error-on-alert` ドキュメント][alert err]を参照してください。
    (例: `--error-on-alert`)
-20. <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成された[Bencher Metric Format JSON (`json`)][bmf] に `--adapter` オプションを設定します。
-   完全な概要については、[ベンチマークハーネスアダプタ][adapter json]を参照してください。
-   (例: `--adapter json`)
+20. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+   別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
+   (例: `--adapter rust_criterion`)
 21. [GitHub Actions `GITHUB_TOKEN` 環境変数][github token]を使用して GitHub チェックおよびプルリクエストへのコメントとして結果を投稿するために、GitHub API 認証トークンに `--github-actions` オプションを設定します。
     詳細は、[`--github-actions` ドキュメント][github actions option]をご覧ください。
     (例: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
@@ -101,8 +101,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [start point reset]: /ja/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/harnesses/custom/bmf-json/
+[criterion]: /ja/docs/harnesses/rust/criterion/
+[harnesses]: /ja/docs/harnesses/
 [github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
 [ci number option]: /ja/docs/concepts/bencher-run/#--ci-number-number
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command

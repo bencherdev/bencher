@@ -4,7 +4,7 @@ version: 2.1
 jobs:
   benchmark_pr_branch:
     docker:
-      - image: cimg/base:stable
+      - image: cimg/rust:1.100
     steps:
       - run:
           name: Skip branches without a pull request
@@ -28,10 +28,10 @@ jobs:
             --start-point main \
             --start-point-clone-thresholds \
             --start-point-reset \
-            --testbed cimg/base:stable \
+            --testbed cimg/rust:1.100 \
             --error-on-alert \
-            --adapter json \
-            bencher mock
+            --adapter rust_criterion \
+            "cargo bench"
 
 workflows:
   benchmarks:

@@ -3,7 +3,8 @@
 
 - `typical` 是 Criterion 自己的估计值：如果计算了 `slope` 就是它，否则为 `mean`。
 - `cargo criterion --message-format=json` 给出的指标最多，并且会先于文本读取。
-- 文本给出 `typical` 及其区间。
+- `cargo bench` 打印的文本给出 `typical` 及其区间，但不给出 `median` 或 `value`。
+  针对后两者之一的阈值不检查任何内容。
   使用 `--verbose` 时，它还会给出其他统计量的区间边界。
 - 以字节为单位的吞吐量是 `bytes-throughput`，以元素为单位的吞吐量是 `throughput`，各自作为 `typical`。
 - 测量插件会写入 `cycles`，或写入以其单位命名的度量。

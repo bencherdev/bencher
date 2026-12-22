@@ -5,6 +5,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 プルリクエストでパフォーマンスのリグレッションをキャッチするためには、PR上でベンチマークを実行する必要があります。
 以下の例は、**同じ** リポジトリ内のブランチにのみ使用してください。
 
+このワークフローは[Criterion][criterion]でベンチマークを実行します。
+別のベンチマークハーネスを使用する場合は、`--adapter`とベンチマークコマンドを[そのハーネスのページ][harnesses]のものに置き換えてください。
+
 <PullRequestsCode />
 
 1. CircleCIの設定ファイルを更新します。
@@ -13,7 +16,7 @@ import PullRequestsCode from "../pull-requests-code.mdx";
    (例: `jobs: benchmark_pr_branch`)
 3. ジョブを実行するDockerの`image`を設定します。
    詳細については、[CircleCIの設定リファレンス][circleci config]をご覧ください。
-   (例: `docker: - image: cimg/base:stable`)
+   (例: `docker: - image: cimg/rust:1.100`)
 4. ブランチにプルリクエストがない場合は、ジョブを停止します。
    CircleCIは[組み込み環境変数][circleci variables]`CIRCLE_PULL_REQUEST`にプルリクエストのURLを設定し、
    `circleci-agent step halt`はジョブを失敗させずに終了します。
@@ -52,16 +55,16 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 12. `--testbed`オプションをテストベッド名に設定します。
     これは、おそらく`image`で選択したマシンと一致させる必要があります。
     詳細については、[`--testbed` ドキュメント][testbed option]をご覧ください。
-    (例: `--testbed cimg/base:stable`)
+    (例: `--testbed cimg/rust:1.100`)
 13. アラートが生成された場合にコマンドが失敗するように`--error-on-alert`フラグを設定します。
    詳細については、[`--error-on-alert` ドキュメント][alert err]をご覧ください。
    (例: `--error-on-alert`)
-14. <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成される[Bencher Metric Format JSON (`json`)][bmf]に`--adapter`オプションを設定します。
-   詳細については、[ベンチマークハーネスアダプタ][adapter json]をご覧ください。
-   (例: `--adapter json`)
+14. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+   別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]をご覧ください。
+   (例: `--adapter rust_criterion`)
 15. ベンチマークコマンドの引数を指定します。
     詳細については、[ベンチマークコマンド][command argument]をご覧ください。
-    (例: `bencher mock`)
+    (例: `"cargo bench"`)
 16. ジョブをCircleCIワークフローに追加し、式ベースのフィルターで`main`以外のすべてのブランチで実行します。
     詳細については、[CircleCIのワークフロードキュメンテーション][circleci workflows]をご覧ください。
     (例: `filters: pipeline.git.branch != "main"`)
@@ -82,6 +85,6 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 [start point reset]: /ja/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/harnesses/custom/bmf-json/
+[criterion]: /ja/docs/harnesses/rust/criterion/
+[harnesses]: /ja/docs/harnesses/
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command

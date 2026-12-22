@@ -7,6 +7,9 @@ La configuration peut être fournie de trois manières :
 - Fichier `/etc/bencher/bencher.json` : Un fichier à cet emplacement contenant la configuration JSON
 
 Si aucune configuration n'est trouvée, une configuration par défaut est chargée.
+Une configuration que vous fournissez remplace toute la configuration par défaut.
+Si un champ requis manque, le serveur s'arrête au démarrage avec une erreur qui nomme le champ.
+Pour changer les ports, copiez [l'exemple complet](/fr/docs/concepts/bencher-self-hosted/#autres-ports).
 
 Exemple de configuration JSON :
 

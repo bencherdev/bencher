@@ -3,7 +3,7 @@ title: "Google OAuth Self-Hosted"
 description: "Crie um cliente Google OAuth 2.0 para permitir que o Bencher Self-Hosted autentique com o Google"
 heading: "Como criar um cliente Google OAuth 2.0 para Bencher Self-Hosted"
 published: "2025-09-07T12:36:00Z"
-modified: "2026-12-22T15:07:00Z"
+modified: "2026-12-22T15:08:00Z"
 sortOrder: 14
 ---
 
@@ -62,7 +62,7 @@ Para o Bencher Self-Hosted, pelo menos uma organização no servidor deve ter um
 
 ### Interface do Console
 Defina a variável de ambiente `OAUTH_GOOGLE` como `true` quando executar a imagem Docker `bencher-console`. (ex: `OAUTH_GOOGLE=true`)
-Se o Client ID estiver ausente, os botões do Google não aparecerão na interface.
+Se ela não estiver definida como `true`, os botões do Google não aparecerão na interface.
 
 ### Servidor da API
 Adicione o `client_id` e o `client_secret` à [seção `plus.google` da configuração do servidor](/pt/docs/reference/server-config/#plusgoogle).

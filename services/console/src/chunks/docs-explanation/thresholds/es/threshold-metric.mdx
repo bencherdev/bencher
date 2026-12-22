@@ -4,6 +4,7 @@
 
 Utilice el nombre de la [Métrica][metric] especificada para un Umbral.
 En la versión 1 de BMF, un Umbral comprueba una Métrica de su Medida, por nombre, como `median`, `p99` o `value`.
+No es el nombre de un Benchmark: un Umbral comprueba cada Benchmark que tiene la Métrica.
 Por ejemplo, para usar un Umbral para la mediana de la Medida Latency,
 podría escribir `--threshold-measure latency --threshold-metric median`.
 Para elegir qué Métrica comprobar primero, consulte [la página de su arnés de benchmark][harnesses].
@@ -13,8 +14,13 @@ En cuanto un Umbral tiene una Métrica o un filtro de parámetros, todos los Umb
 y `bencher run` se detiene con un error que nombra el Umbral al que le falta su Métrica.
 Un `--threshold-measure` sin ningún `--threshold-metric` no establece ningún Umbral:
 la ejecución se registra igualmente, y su Informe advierte que el Umbral se omitió, con una sugerencia para usar `--threshold-metric`.
+Un Umbral sobre una Métrica que los resultados no contienen no comprueba nada, y la ejecución da la misma advertencia.
+Por ejemplo, el texto que imprime Criterion tiene `typical`, y no tiene `value` ni `median`.
+En [la API][api thresholds], la misma opción es el campo `metric` de un Umbral.
+Su valor por defecto es `value`, así que un Umbral que cree a través de la API sin un `metric` comprueba la Métrica `value`.
 En la versión 0 de BMF, `--threshold-metric` detiene `bencher run` con un error antes de enviar nada.
 
 [metric]: /es/docs/concepts/benchmarking/#metric
 [harnesses]: /es/docs/harnesses/
+[api thresholds]: /es/docs/api/thresholds/
 [github actions]: /es/docs/concepts/bencher-run/#--github-actions-github_token

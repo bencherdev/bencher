@@ -3,7 +3,8 @@ No hay Parámetros.
 
 - `typical` es la propia estimación de Criterion: la `slope` cuando calcula una y la `mean` en caso contrario.
 - `cargo criterion --message-format=json` da el mayor número de Métricas, y se lee antes que el texto.
-- El texto da `typical` y su intervalo.
+- El texto que imprime `cargo bench` da `typical` y su intervalo, pero no `median` ni `value`.
+  Un Umbral en una de esas Métricas no comprueba nada.
   Con `--verbose`, también da los límites de los intervalos de las otras estadísticas.
 - Un rendimiento en bytes es `bytes-throughput`, y uno en elementos es `throughput`, cada uno como `typical`.
 - Un plugin de medición escribe `cycles`, o una Medida nombrada por su unidad.

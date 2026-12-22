@@ -8,6 +8,10 @@ Afficher la sortie des conteneurs Bencher en auto-hébergement,
 si `bencher up` a été exécuté avec [le drapeau `--detach`][detach flag].
 Ceci est similaire à l'exécution de [`docker compose logs`][docker compose logs].
 
+`bencher logs` affiche tout le journal, puis le suit jusqu'à ce que vous appuyiez sur Ctrl+C, donc un script qui l'exécute attend.
+Les conteneurs continuent de tourner.
+Pour afficher le journal et rendre la main, exécutez plutôt `docker logs bencher_api` ou `docker logs bencher_console`.
+
 <BencherLogsCmd />
 
 [docker compose logs]: https://docs.docker.com/reference/cli/docker/compose/logs/

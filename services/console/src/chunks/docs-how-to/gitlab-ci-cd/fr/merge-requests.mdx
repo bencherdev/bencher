@@ -6,6 +6,9 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 Pour détecter une régression de performance dans les Demandes de Fusion, vous devrez exécuter vos benchmarks sur les MRs.
 L'exemple ci-dessous ne doit être utilisé que pour les branches au sein du **même** dépôt.
 
+Ce pipeline exécute des benchmarks avec [Criterion][criterion].
+Avec un autre harnais de benchmark, reprenez `--adapter` et la commande de benchmark de [la page de ce harnais][harnesses].
+
 <MergeRequestsCode />
 
 1. Mettez à jour le fichier GitLab CI/CD.
@@ -19,9 +22,8 @@ L'exemple ci-dessous ne doit être utilisé que pour les branches au sein du **m
 4. Définissez l'`image` dans laquelle le travail sera exécuté.
    Consultez la [documentation de `image` GitLab CI/CD][gitlab ci cd image]
    pour un aperçu complet.
-   (ex : `image: debian:bullseye`)
-5. Installez `curl`, qui n'est pas dans l'image.
-   Installez ensuite le Bencher CLI en utilisant [le script pratique][install bencher cli], et ajoutez-le au `PATH`.
+   (ex : `image: rust:1-bookworm`)
+5. Installez le Bencher CLI en utilisant [le script pratique][install bencher cli], et ajoutez-le au `PATH`.
    (ex : `before_script: ...`)
 6. Utilisez la sous-commande CLI <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code>
    pour exécuter vos benchmarks de branche de demande de fusion.
@@ -61,16 +63,16 @@ L'exemple ci-dessous ne doit être utilisé que pour les branches au sein du **m
 11. Définissez l'option `--testbed` sur le nom du banc d'essai.
    Cela devrait probablement correspondre à la machine sélectionnée dans `image`.
    Consultez [la documentation `--testbed`][testbed option] pour plus de détails.
-   (ex : `--testbed debian:bullseye`)
+   (ex : `--testbed rust:1-bookworm`)
 12. Activez le drapeau `--error-on-alert` pour échouer à la commande si une alerte est générée.
    Consultez [la documentation `--error-on-alert`][alert err] pour un aperçu complet.
    (ex : `--error-on-alert`)
-13. Définissez l'option `--adapter` sur [Bencher Metric Format JSON (`json`)][bmf] qui est généré par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-   Consultez [les adaptateurs de harnais de benchmark][adapter json] pour un aperçu complet.
-   (ex : `--adapter json`)
+13. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
+   Consultez [la page de votre harnais][harnesses] pour l'adaptateur d'un autre harnais de benchmark.
+   (ex : `--adapter rust_criterion`)
 14. Spécifiez les arguments de la commande benchmark.
     Consultez [la commande benchmark][command argument] pour un aperçu complet.
-    (ex : <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>)
+    (ex : `"cargo bench"`)
 
 <MergeRequestsClosed />
 
@@ -90,7 +92,7 @@ L'exemple ci-dessous ne doit être utilisé que pour les branches au sein du **m
 [start point idempotency key]: /fr/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /fr/docs/reference/bencher-metric-format/
-[adapter json]: /fr/docs/harnesses/custom/bmf-json/
+[criterion]: /fr/docs/harnesses/rust/criterion/
+[harnesses]: /fr/docs/harnesses/
 [github actions option]: /fr/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /fr/docs/concepts/bencher-run/#benchmark-command

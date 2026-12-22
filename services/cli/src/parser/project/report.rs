@@ -147,7 +147,7 @@ pub struct CliReportThresholds {
     #[clap(long)]
     pub threshold_measure: Vec<MeasureNameId>,
 
-    /// Threshold metric name (BMF version 1)
+    /// Threshold metric name, such as `median`, not a benchmark name (BMF version 1)
     ///
     /// Once any Threshold has a metric or parameters, every Threshold needs a metric.
     /// Refused at BMF version 0.

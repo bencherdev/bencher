@@ -1,7 +1,7 @@
 ---
 title: "阈值"
 description: "项目阈值的 Bencher REST API"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-22T17:41:00Z"
 ---
 
 [阈值](/zh/docs/concepts/thresholds/)用于捕捉性能回归。
@@ -9,5 +9,9 @@ modified: "2026-12-22T14:00:00Z"
 并可以按参数和指标名称缩小检查范围。
 它的模型包含统计测试及其边界，
 每个未通过测试的指标都会创建一个警报。
+
+`metric` 字段是要检查的指标的名称，例如 `p99`，而不是 UUID。
+如果没有该字段，阈值会检查 `value`，而大多数基准测试工具不会写入 `value`：
+要检查哪个指标，请参见[您的基准测试工具的页面](/zh/docs/harnesses/)。
 
 阈值还可以有一个变点模型，用于在事后找出[变点](/zh/docs/concepts/changepoints/)。

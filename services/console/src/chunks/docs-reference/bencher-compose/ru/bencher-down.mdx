@@ -1,4 +1,5 @@
 import BencherDownCmd from "../bencher-down-cmd.mdx";
+import KeepDataCode from "../keep-data-code.mdx";
 import DownService from "./cli/down-service.mdx";
 import Help from "./cli/help.mdx";
 
@@ -10,14 +11,31 @@ import Help from "./cli/help.mdx";
 
 Когда в сети `bencher` не остаётся контейнеров, она тоже удаляется.
 
+Следующий `bencher up` начнёт с пустой базы данных, если вы не [сохраните данные][keep your data].
+
 <BencherDownCmd />
 
 [docker compose down]: https://docs.docker.com/reference/cli/docker/compose/down/
 
 [detach flag]: #--detach
+[keep your data]: #сохранение-данных
+[api volume]: #--api-volume-host_container
 
 <DownService />
 
 ### Опции
 
 <Help />
+
+### Сохранение данных
+
+База данных находится в контейнере сервера API, в каталоге `/var/lib/bencher/data`.
+Если вы не смонтируете этот каталог, `bencher down` оставит базу данных в томе Docker без имени,
+а следующий `bencher up` начнёт с пустой.
+Чтобы сохранить ваши Проекты, учётные записи и ключи API, смонтируйте каталог хоста с помощью [опции `--api-volume`][api volume]
+и используйте ту же опцию при каждом запуске `bencher up`:
+
+<KeepDataCode />
+
+`bencher down` никогда не удаляет смонтированный каталог или том.
+`docker volume prune` удаляет тома без имени, которые не использует ни один контейнер.

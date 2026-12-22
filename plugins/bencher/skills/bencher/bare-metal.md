@@ -20,6 +20,8 @@ bencher run --project my-project --image my-project:latest noise --format json
 
 This submits a job that runs `bencher noise --format json` (the image's entrypoint
 is `bencher`) on dedicated hardware and reports back environment noise metrics.
+A command after `--image` goes to the image's entrypoint as its arguments. When the
+entrypoint already runs the benchmarks, leave the command out.
 For a claimed project, log in to the registry before the push (see
 [Build and Push](#build-and-push)).
 
@@ -33,7 +35,7 @@ See: https://bencher.dev/docs/reference/cli/run/#--spec
 
 Specify with `--spec`:
 ```bash
-bencher run --project my-project --image my-project:latest --spec intel-v1 "cargo bench"
+bencher run --project my-project --image my-project:latest --spec intel-v1
 ```
 
 ## Workflow
@@ -51,11 +53,14 @@ The command passed to `bencher run` executes inside the container.
 
 Example for Rust (Criterion):
 ```dockerfile
-FROM rust:1.87-slim
+FROM rust:1-bookworm
 WORKDIR /app
 COPY . .
-RUN cargo build --release --benches
+RUN cargo bench --no-run
+ENTRYPOINT ["cargo", "bench", "--offline"]
 ```
+Shared runners have no network access, so the build downloads the dependencies.
+With this entrypoint, leave the command out of `bencher run`.
 
 Example for Go:
 ```dockerfile
@@ -75,8 +80,10 @@ RUN pip install -e ".[bench]"
 
 ### Build and Push
 
-A claimed project's repository needs a login first: the username is the project
-slug and the password is an API key, read from `BENCHER_API_KEY`.
+A claimed project's repository needs a login first. With a project API key
+(`bencher_run_*`), the username is the project slug. With a user API key
+(`bencher_user_*`), it is the user's email. The password is the key, read here from
+`BENCHER_API_KEY`.
 ```bash
 docker login registry.bencher.dev -u my-project --password-stdin <<< "$BENCHER_API_KEY"
 docker build -t registry.bencher.dev/my-project:latest .
@@ -91,9 +98,10 @@ bencher run \
   --branch main \
   --image my-project:latest \
   --spec intel-v1 \
-  --adapter rust_criterion \
-  "cargo bench"
+  --adapter rust_criterion
 ```
+This image's entrypoint runs the benchmarks. For an image with none, such as the Go and
+Python examples, add the benchmark command, such as `"go test -bench ."`.
 
 Pass `--project` with `--image`, so the run reads the project's BMF version;
 without it, the run declares version 1 (see `local-runs.md`).
@@ -117,7 +125,7 @@ without it, the run declares version 1 (see `local-runs.md`).
 
 ## Build Time and File Size Tracking
 
-Build time and file size tracking work with bare metal runs:
+Build time and file size tracking work with bare metal runs, in an image with no entrypoint of its own:
 ```bash
 bencher run --project my-project --image my-project:latest --build-time "cargo build --release"
 bencher run --project my-project --image my-project:latest --file-size /app/target/release/my-binary
@@ -127,8 +135,11 @@ bencher run --project my-project --image my-project:latest --file-size /app/targ
 
 Submit the job and exit immediately (useful in CI where you check results later):
 ```bash
-bencher run --project my-project --image my-project:latest --detach "cargo bench"
+bencher run --project my-project --image my-project:latest --detach
 ```
+
+In a workflow, a detached run still needs `--github-actions`. Without it, Bencher posts no
+GitHub Check and no comment.
 
 On GitHub Actions, `--detach` with `--github-actions` sends the pull request with the job, and when
 the job finishes, Bencher posts the GitHub Check and the PR comment to the project's linked

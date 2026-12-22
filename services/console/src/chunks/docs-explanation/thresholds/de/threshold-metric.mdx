@@ -4,6 +4,7 @@
 
 Verwenden Sie den angegebenen [Metrik][metric]-Namen für einen Schwellenwert.
 In BMF Version 1 prüft ein Schwellenwert eine Metrik seiner Measure, anhand des Namens, zum Beispiel `median`, `p99` oder `value`.
+Es ist nicht der Name eines Benchmarks: Ein Schwellenwert prüft jeden Benchmark, der die Metrik hat.
 Um beispielsweise einen Schwellenwert für den Median der Latency-Measure zu verwenden,
 könnten Sie `--threshold-measure latency --threshold-metric median` schreiben.
 Um zu entscheiden, welche Metrik Sie zuerst prüfen, sehen Sie auf [der Seite Ihres Benchmark-Harness][harnesses] nach.
@@ -13,8 +14,13 @@ Sobald irgendein Schwellenwert eine Metrik oder einen Parameterfilter hat, brauc
 und `bencher run` stoppt mit einem Fehler, der den Schwellenwert nennt, dem seine Metrik fehlt.
 Ein `--threshold-measure` ganz ohne `--threshold-metric` legt keinen Schwellenwert fest:
 Der Lauf wird trotzdem gespeichert, und sein Bericht warnt, dass der Schwellenwert übersprungen wurde, mit dem Hinweis, `--threshold-metric` zu verwenden.
+Ein Schwellenwert für eine Metrik, die die Ergebnisse nicht enthalten, prüft nichts, und der Lauf gibt dieselbe Warnung aus.
+Zum Beispiel enthält der Text, den Criterion ausgibt, `typical` und weder `value` noch `median`.
+In [der API][api thresholds] ist dieselbe Option das Feld `metric` eines Schwellenwerts.
+Sein Standardwert ist `value`, daher prüft ein Schwellenwert, den Sie über die API ohne `metric` erstellen, die Metrik `value`.
 In BMF Version 0 stoppt `--threshold-metric` `bencher run` mit einem Fehler, bevor etwas gesendet wird.
 
 [metric]: /de/docs/concepts/benchmarking/#metric
 [harnesses]: /de/docs/harnesses/
+[api thresholds]: /de/docs/api/thresholds/
 [github actions]: /de/docs/concepts/bencher-run/#--github-actions-github_token

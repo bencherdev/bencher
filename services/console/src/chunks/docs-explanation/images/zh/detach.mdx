@@ -4,6 +4,7 @@
 
 在提交裸机 [Job][job] 后分离，而不等待其完成。
 使用 [`--github-actions` 选项][github actions]时，Job 完成后，Bencher 会将 GitHub 检查和拉取请求评论发布到项目的[关联仓库][linked repository]。
+分离的运行仍然需要该选项。没有它，Bencher 不会发布 GitHub 检查，也不会发布评论。
 要在 Job 完成时发送任何其他请求，请使用 [`--callback-url` 选项][callback url]。
 此选项要求设置 [`--image` 选项][image]。
 此选项与 [`--job-poll-interval` 选项][job poll interval]和 [`--error-on-alert` 标志][error on alert]冲突。

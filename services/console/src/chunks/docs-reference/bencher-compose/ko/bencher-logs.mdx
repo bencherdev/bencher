@@ -6,6 +6,10 @@ import Help from "./cli/help.mdx";
 
 `bencher up`이 [`--detach` flag][detach flag]으로 실행된 경우, Bencher Self-Hosted 컨테이너의 출력을 봅니다. 이는 [`docker compose logs`][docker compose logs]를 실행하는 것과 유사합니다.
 
+`bencher logs`는 로그 전체를 출력한 다음 Ctrl+C를 누를 때까지 로그를 계속 따라가므로, 이를 실행하는 스크립트는 계속 기다립니다.
+컨테이너는 계속 실행됩니다.
+로그를 출력하고 바로 끝내려면 대신 `docker logs bencher_api` 또는 `docker logs bencher_console`을 실행하세요.
+
 <BencherLogsCmd />
 
 [docker compose logs]: https://docs.docker.com/reference/cli/docker/compose/logs/

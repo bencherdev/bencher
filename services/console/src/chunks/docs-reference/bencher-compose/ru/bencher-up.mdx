@@ -9,12 +9,22 @@ import ConsoleEnv from "./cli/console-env.mdx";
 import ApiEnv from "./cli/api-env.mdx";
 import ConsoleVolume from "./cli/console-volume.mdx";
 import ApiVolume from "./cli/api-volume.mdx";
+import FirstRunCode from "../first-run-code.mdx";
 import Help from "./cli/help.mdx";
 
 ## `bencher up`
 
 Создание и запуск контейнеров Bencher с самостоятелной хостингом.
 Это похоже на выполнение команды [`docker compose up`][docker compose up].
+
+Для вашего первого `bencher run` на новом сервере не нужны ни учётная запись, ни ключ API, ни токен:
+
+<FirstRunCode />
+
+Чтобы сохранить созданный им Проект, [заявите права на него][claim] с помощью учётной записи на вашем сервере.
+
+Новый `bencher up` заменяет контейнеры предыдущего.
+Чтобы сохранить данные, [смонтируйте каталог базы данных][keep your data].
 
 Оба контейнера подключаются к сети Docker с именем `bencher`, которую `bencher up` создаёт или использует повторно, если она осталась от прошлого запуска.
 На сети `bencher`, которую он не создавал, он останавливается с ошибкой,
@@ -26,6 +36,8 @@ import Help from "./cli/help.mdx";
 <BencherUpCmd />
 
 [docker compose up]: https://docs.docker.com/reference/cli/docker/compose/up/
+[claim]: /ru/docs/guides/claim/
+[keep your data]: #сохранение-данных
 [console env]: #--console-env-key_value
 
 <UpService />

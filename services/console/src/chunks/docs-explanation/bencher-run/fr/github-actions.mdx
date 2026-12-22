@@ -20,7 +20,8 @@ Tous les travaux d'un Projet sur la pull request partagent ce seul commentaire, 
 Cela nécessite que le jeton ait [le scope `pull-requests` avec les permissions `write`][github token permissions].
 Les résultats seront également toujours ajoutés au résumé du travail.
 Avec [le drapeau `--detach`](/fr/docs/concepts/images/#--detach), le workflow ne publie rien, n'écrit aucun résumé du travail et n'a besoin d'aucune permission pour le jeton.
-À la place, `bencher run` envoie la pull request avec le Job,
+Une exécution détachée nécessite quand même l'option `--github-actions`. Sans elle, Bencher ne publie ni vérification GitHub ni commentaire.
+Avec elle, `bencher run` envoie la pull request avec le Job,
 et Bencher publie la vérification GitHub et le commentaire dans le [dépôt lié](/fr/docs/guides/github-actions/#pull-requests-sur-bare-metal) du Projet avec sa propre application GitHub.
 Les travaux détachés d'un Projet sur une pull request partagent un commentaire de l'application GitHub de Bencher,
 distinct du commentaire des travaux sans `--detach`.

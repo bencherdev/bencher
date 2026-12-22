@@ -1,0 +1,31 @@
+import OtherPortsConfig from "../other-ports-config.mdx";
+import OtherPortsUp from "../other-ports-up.mdx";
+import OtherPortsRun from "../other-ports-run.mdx";
+
+## Andere Ports
+
+Standardmäßig verwendet der Console-Server Port `3000` und der API-Server Port `6610`.
+Um sie zu ändern, passen Sie 5 Werte gemeinsam an: jeden der 2 Ports, die URL des API-Servers im Console-Server
+sowie die URL des Console-Servers und [die URL der Registry][registry config] im API-Server.
+
+Schreiben Sie zuerst [die gesamte Konfiguration des API-Servers][server config] in eine Datei,
+mit `console.url` auf dem neuen Port des Console-Servers.
+`BENCHER_CONFIG` ersetzt die gesamte Standardkonfiguration und wird nicht mit ihr zusammengeführt, behalten Sie also jedes Feld unten bei.
+`server.bind_address` behält Port `6610`, denn das ist der Port im Container.
+Ersetzen Sie `secret_key` durch ein eigenes langes, zufälliges Secret, und behalten Sie es bei: Ein neues meldet alle ab.
+
+<OtherPortsConfig />
+
+Starten Sie dann beide Server:
+
+<OtherPortsUp />
+
+Geben Sie dann jedem `bencher` Befehl die neue URL des API-Servers:
+
+<OtherPortsRun />
+
+Wenn eines der obigen Felder fehlt, stoppt der API-Server beim Start, und `docker logs bencher_api` nennt das Feld.
+Die URL der Registry ist die Ausnahme: Ohne sie startet der API-Server, aber `docker login` und `docker push` gehen weiterhin an Port `6610`.
+
+[server config]: /de/docs/reference/server-config/
+[registry config]: /de/docs/reference/server-config/#plusregistry
