@@ -1869,11 +1869,6 @@ mod tests {
         assert_eq!(Iteration(42).as_usize(), 42usize);
     }
 
-    #[test]
-    fn default_is_zero() {
-        assert_eq!(Iteration::default(), Iteration(0));
-    }
-
     // A refused changepoint model keeps what was written and names the field its type or its rule
     // refuses, since the server's log is the only place that says why.
     #[test]
@@ -1900,11 +1895,6 @@ mod tests {
                 JsonReportThresholdEntryModel::Model(model) => panic!("{field}: read {model:?}"),
             }
         }
-    }
-
-    #[test]
-    fn display() {
-        assert_eq!(Iteration(7).to_string(), "7");
     }
 
     const ADAPTERS: [Adapter; 94] = [

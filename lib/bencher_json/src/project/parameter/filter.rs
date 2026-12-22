@@ -271,61 +271,16 @@ mod db {
 
 #[cfg(test)]
 mod tests {
+    use hegel::{TestCase, generators as gs};
+
     use super::{MAX_FILTER_SETS, ParameterFilter, ParameterFilterInput};
-    use crate::{MAX_PARAMETER_KEYS, ParameterSet};
+    use crate::{
+        MAX_PARAMETER_KEYS, ParameterSet,
+        project::parameter::tests::{small_set, spell},
+    };
 
     fn filter(filter: &str) -> ParameterFilter {
         filter.parse().expect("Invalid parameters filter")
-    }
-
-    fn variant(variant: &str) -> ParameterSet {
-        variant.parse().expect("Invalid parameter set")
-    }
-
-    /// One filter has one canonical spelling: the sets sort by their canonical bytes
-    /// and duplicates collapse, so a number written two ways is one set.
-    #[test]
-    fn filter_is_canonicalized() {
-        let one_way = filter(r#"[{"a": 1}, {"a": 1.0}]"#);
-        assert_eq!(one_way.sets().len(), 1);
-        assert_eq!(one_way.canonical(), r#"[{"a":1}]"#);
-
-        let sorted = filter(r#"[{"b": 2}, {"a": 1}]"#);
-        assert_eq!(sorted.canonical(), r#"[{"a":1},{"b":2}]"#);
-        assert_eq!(sorted, filter(r#"[{"a": 1}, {"b": 2}]"#));
-    }
-
-    /// A set another set covers is dropped, whichever order the two arrive in.
-    #[test]
-    fn covered_set_is_dropped() {
-        let expected = filter(r#"[{"a": 1}]"#);
-        for spelling in [
-            r#"[{"a": 1}, {"a": 1, "b": 2}]"#,
-            r#"[{"a": 1, "b": 2}, {"a": 1}]"#,
-        ] {
-            let parsed = filter(spelling);
-            assert_eq!(
-                parsed, expected,
-                "{spelling} canonicalizes to the smaller set"
-            );
-            assert_eq!(parsed.canonical(), r#"[{"a":1}]"#);
-        }
-    }
-
-    /// A chain of covers collapses to the one set that covers the rest.
-    #[test]
-    fn covered_chain_keeps_only_the_smallest() {
-        let chain = filter(r#"[{"a": 1, "b": 2, "c": 3}, {"a": 1}, {"a": 1, "b": 2}]"#);
-        assert_eq!(chain.sets().len(), 1);
-        assert_eq!(chain.canonical(), r#"[{"a":1}]"#);
-    }
-
-    /// Two sets that cover neither way both stay.
-    #[test]
-    fn incomparable_sets_both_stay() {
-        let both = filter(r#"[{"b": 2}, {"a": 1}]"#);
-        assert_eq!(both.sets().len(), 2);
-        assert_eq!(both.canonical(), r#"[{"a":1},{"b":2}]"#);
     }
 
     /// Covering uses the same value equality the subset match does, so a number
@@ -335,95 +290,6 @@ mod tests {
         let parsed = filter(r#"[{"a": 1}, {"a": 1.0, "b": 2}]"#);
         assert_eq!(parsed.sets().len(), 1);
         assert_eq!(parsed.canonical(), r#"[{"a":1}]"#);
-    }
-
-    /// Dropping a covered set changes no verdict, because the set that covers it
-    /// matches every variant it matched.
-    #[test]
-    fn dropping_a_covered_set_changes_no_verdict() {
-        let dropped = filter(r#"[{"a": 1}, {"a": 1, "b": 2}]"#);
-        let kept = ParameterFilter(vec![variant(r#"{"a": 1}"#), variant(r#"{"a": 1, "b": 2}"#)]);
-        for spelling in [
-            "{}",
-            r#"{"a": 1}"#,
-            r#"{"a": 2}"#,
-            r#"{"b": 2}"#,
-            r#"{"a": 1, "b": 2}"#,
-            r#"{"a": 1, "b": 3}"#,
-            r#"{"a": 1, "b": 2, "c": 3}"#,
-            r#"{"a": 2, "b": 2}"#,
-        ] {
-            let variant = variant(spelling);
-            assert_eq!(
-                dropped.matches(&variant),
-                kept.matches(&variant),
-                "{spelling} is matched the same either way"
-            );
-        }
-    }
-
-    /// A set matches a variant that pins at least its keys, so a filter narrows on
-    /// the keys it names and ignores the rest.
-    #[test]
-    fn matches_is_subset_within_a_set() {
-        let one = filter(r#"[{"size": 512}]"#);
-        assert!(one.matches(&variant(r#"{"size": 512}"#)));
-        assert!(one.matches(&variant(r#"{"size": 512, "threads": 4}"#)));
-        assert!(!one.matches(&variant(r#"{"size": 1024}"#)));
-        assert!(!one.matches(&variant(r#"{"threads": 4}"#)));
-        assert!(!one.matches(&ParameterSet::default()));
-    }
-
-    /// The list is an OR: a variant matches when any one set does.
-    #[test]
-    fn matches_is_or_across_sets() {
-        let either = filter(r#"[{"size": 512}, {"threads": 4}]"#);
-        assert!(either.matches(&variant(r#"{"size": 512}"#)));
-        assert!(either.matches(&variant(r#"{"threads": 4}"#)));
-        assert!(either.matches(&variant(r#"{"size": 512, "threads": 4}"#)));
-        assert!(!either.matches(&variant(r#"{"size": 1024, "threads": 8}"#)));
-    }
-
-    /// Both spellings of match all match every variant and report themselves as such.
-    #[test]
-    fn matches_everything_when_match_all() {
-        for spelling in ["[]", "[{}]", r#"[{"size": 512}, {}]"#] {
-            let all = filter(spelling);
-            assert!(all.is_match_all(), "{spelling} is match all");
-            assert!(all.sets().is_empty(), "{spelling} canonicalizes to no sets");
-            assert!(all.matches(&ParameterSet::default()));
-            assert!(all.matches(&variant(r#"{"size": 1024}"#)));
-        }
-        assert!(!filter(r#"[{"size": 512}]"#).is_match_all());
-    }
-
-    /// `Display` writes the canonical form and `FromStr` reads it back.
-    #[test]
-    fn display_and_from_str_round_trip() {
-        for spelling in [
-            "[]",
-            r#"[{"size":512}]"#,
-            r#"[{"size":1024,"threads":4},{"size":512}]"#,
-        ] {
-            let parsed = filter(spelling);
-            assert_eq!(parsed.to_string(), spelling);
-            assert_eq!(filter(&parsed.to_string()), parsed);
-        }
-        // A non canonical spelling still lands on the canonical one.
-        assert_eq!(
-            filter(r#"[{"b": 2}, {"a": 1.0}]"#).to_string(),
-            r#"[{"a":1},{"b":2}]"#
-        );
-    }
-
-    /// Serializing emits the canonical order, not the order the wire gave.
-    #[test]
-    fn serialize_emits_canonical_order() {
-        let parsed = filter(r#"[{"size": 512}, {"a": 1}]"#);
-        assert_eq!(
-            serde_json::to_string(&parsed).expect("Failed to serialize"),
-            r#"[{"a":1},{"size":512}]"#
-        );
     }
 
     /// Kills a read that enforces either cap, which breaks every client compiled
@@ -451,6 +317,79 @@ mod tests {
         let collapsed = input(&format!("[{restated}]")).expect("Failed to parse restated sets");
         assert_eq!(collapsed.sets().len(), 1);
         assert_eq!(collapsed.canonical(), r#"[{"size":512}]"#);
+    }
+
+    /// Sorting, dropping duplicates, and dropping covered sets never change a verdict.
+    #[hegel::test]
+    fn property_matches_as_the_sets_it_was_given(tc: TestCase) {
+        let sets = tc.draw(gs::vecs(small_set()).max_size(MAX_FILTER_SETS));
+        let filter = ParameterFilter::new(sets.clone());
+        let variant = tc.draw(small_set());
+        assert_eq!(
+            filter.matches(&variant),
+            sets.is_empty() || sets.iter().any(|set| set.is_subset_of(&variant)),
+            "{filter} over {variant}"
+        );
+        assert_eq!(
+            filter.is_match_all(),
+            sets.is_empty() || sets.iter().any(ParameterSet::is_empty),
+            "{filter}"
+        );
+
+        // Every set given is covered by a set that is left.
+        for set in &sets {
+            assert!(
+                filter.is_match_all() || filter.sets().iter().any(|kept| kept.is_subset_of(set)),
+                "{set} is covered by {filter}"
+            );
+        }
+
+        // What is left is some of the sets given, in canonical order, none covering another.
+        for (index, set) in filter.sets().iter().enumerate() {
+            assert!(sets.contains(set), "{set} was given");
+            for (other_index, other) in filter.sets().iter().enumerate() {
+                assert!(
+                    index == other_index || !other.is_subset_of(set),
+                    "{other} covers {set}"
+                );
+            }
+        }
+        for pair in filter.sets().windows(2) {
+            if let [first, second] = pair {
+                assert!(first.canonical() < second.canonical(), "{filter}");
+            }
+        }
+    }
+
+    /// Any order, any repeat, and any spelling of the sets is one filter.
+    #[hegel::test]
+    fn property_canonical_is_one_spelling_of_many(tc: TestCase) {
+        let sets = tc.draw(gs::vecs(small_set()).max_size(MAX_FILTER_SETS));
+        let expected = ParameterFilter::new(sets.clone());
+
+        let respelled = tc
+            .draw(gs::permutations(sets))
+            .into_iter()
+            .flat_map(|set| {
+                let repeats = tc.draw(gs::integers::<usize>().min_value(1).max_value(2));
+                std::iter::repeat_n(set, repeats)
+            })
+            .map(|set| spell(&tc, &set))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(filter(&format!("[{respelled}]")), expected);
+
+        assert_eq!(expected.to_string(), expected.canonical());
+        assert_eq!(filter(&expected.to_string()), expected);
+        #[cfg(feature = "db")]
+        assert_eq!(
+            super::jsonb::to_json(&expected.to_jsonb().unwrap()).unwrap(),
+            expected.canonical()
+        );
+        assert_eq!(
+            serde_json::to_value(&expected).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&expected.canonical()).unwrap()
+        );
     }
 
     fn input(filter: &str) -> Result<ParameterFilter, serde_json::Error> {

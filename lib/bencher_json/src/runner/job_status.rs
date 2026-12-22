@@ -116,19 +116,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn processed_has_run() {
-        assert!(JobStatus::Processed.has_run());
-    }
-
-    #[test]
-    fn processed_serde_roundtrip() {
-        let json = serde_json::to_string(&JobStatus::Processed).unwrap();
-        assert_eq!(json, r#""processed""#);
-        let deserialized: JobStatus = serde_json::from_str(&json).unwrap();
-        assert_eq!(deserialized, JobStatus::Processed);
-    }
-
-    #[test]
     fn all_has_run_states() {
         assert!(!JobStatus::Pending.has_run());
         assert!(!JobStatus::Claimed.has_run());

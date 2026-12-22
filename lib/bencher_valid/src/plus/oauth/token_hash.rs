@@ -18,12 +18,7 @@ impl From<&crate::OAuthRefreshToken> for OAuthTokenHash {
     }
 }
 
-crate::keys::api_key_hash_tests!(
-    OAuthTokenHash,
-    OAuthAccessToken,
-    key_sample = "bencher_oauth_aB3xY9mN2pQ7rS4tU8vW1zK5jL0fGh",
-    other_sample = "bencher_oauth_xY9mN2pQ7rS4tU8vW1zK5jL0fGhaB3",
-);
+crate::keys::api_key_hash_tests!(OAuthTokenHash, OAuthAccessToken);
 
 #[cfg(all(test, feature = "server"))]
 mod kind_tests {
