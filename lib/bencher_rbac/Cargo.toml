@@ -10,9 +10,5 @@ publish = false
 bencher_json.workspace = true
 oso.workspace = true
 
-[dev-dependencies]
-literally.workspace = true
-uuid = { workspace = true, features = ["v4"] }
-
 [lints]
 workspace = true

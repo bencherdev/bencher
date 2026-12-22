@@ -54,10 +54,58 @@ impl DigestHasher {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use hegel::{Generator as _, TestCase, generators as gs};
     use pretty_assertions::assert_eq;
+    use sha2::{Digest as _, Sha256, Sha512};
 
     use super::DigestHasher;
+
+    /// The digest of `data` under `algorithm`, written as a registry writes it.
+    pub(crate) fn expected(algorithm: &str, data: &[u8]) -> String {
+        match algorithm {
+            "sha256" => format!("sha256:{}", hex::encode(Sha256::digest(data))),
+            _ => format!("sha512:{}", hex::encode(Sha512::digest(data))),
+        }
+    }
+
+    pub(crate) fn algorithms() -> impl gs::PrintableGenerator<&'static str> {
+        gs::sampled_from(vec!["sha256", "sha512"])
+    }
+
+    /// `len` bytes that vary with `seed`.
+    pub(crate) fn bytes(len: usize, seed: u8) -> Vec<u8> {
+        (0..len)
+            .zip((0..=250u8).cycle())
+            .map(|(_, step)| seed.wrapping_add(step))
+            .collect()
+    }
+
+    // Any data, split anywhere into any number of chunks, several hash blocks long or not.
+    #[hegel::test]
+    #[hegel::explicit_test_case(algorithm = "sha256", len = 0_usize, seed = 0_u8, cuts = Vec::<usize>::new())]
+    #[hegel::explicit_test_case(algorithm = "sha512", len = 0_usize, seed = 0_u8, cuts = Vec::<usize>::new())]
+    #[hegel::explicit_test_case(algorithm = "sha256", len = 300_usize, seed = 0_u8, cuts = Vec::<usize>::from([1, 65, 200]))]
+    #[hegel::explicit_test_case(algorithm = "sha512", len = 300_usize, seed = 0_u8, cuts = Vec::<usize>::from([129]))]
+    fn property_streaming_any_split_equals_one_shot(tc: TestCase) {
+        let algorithm = tc.draw(algorithms());
+        let len = tc.draw(gs::integers::<usize>().max_value(1024));
+        let seed = tc.draw(gs::integers::<u8>());
+        let cuts = tc.draw(gs::vecs(gs::integers::<usize>().max_value(len)).max_size(8));
+        let data = bytes(len, seed);
+        let mut cuts = cuts;
+        cuts.sort_unstable();
+
+        let mut hasher = DigestHasher::from_algorithm(algorithm).unwrap();
+        let mut start = 0;
+        for cut in cuts.into_iter().chain(std::iter::once(data.len())) {
+            hasher.update(&data[start..cut]);
+            start = cut;
+        }
+        let expected = expected(algorithm, &data);
+        assert_eq!(hasher.finalize(), expected);
+        assert_eq!(DigestHasher::digest(algorithm, &data).unwrap(), expected);
+    }
 
     #[test]
     fn digest_hasher_sha256_empty() {
@@ -77,32 +125,14 @@ mod tests {
         );
     }
 
-    #[test]
-    fn digest_hasher_sha256_streaming() {
-        let mut hasher = DigestHasher::from_algorithm("sha256").unwrap();
-        hasher.update(b"hello");
-        hasher.update(b" world");
-        let streaming = hasher.finalize();
-
-        let oneshot = DigestHasher::digest("sha256", b"hello world").unwrap();
-        assert_eq!(streaming, oneshot);
-    }
-
-    #[test]
-    fn digest_hasher_sha512_streaming() {
-        let mut hasher = DigestHasher::from_algorithm("sha512").unwrap();
-        hasher.update(b"hello");
-        hasher.update(b" world");
-        let streaming = hasher.finalize();
-
-        let oneshot = DigestHasher::digest("sha512", b"hello world").unwrap();
-        assert_eq!(streaming, oneshot);
-    }
-
-    #[test]
-    fn digest_hasher_unsupported() {
-        let Err(_) = DigestHasher::from_algorithm("md5") else {
-            panic!("expected Err for unsupported algorithm");
+    #[hegel::test]
+    #[hegel::explicit_test_case(algorithm = "md5".to_owned())]
+    #[hegel::explicit_test_case(algorithm = "SHA256".to_owned())]
+    #[hegel::explicit_test_case(algorithm = String::new())]
+    fn property_refuses_any_other_algorithm(tc: TestCase) {
+        let algorithm = tc.draw(gs::text().filter(|a: &String| a != "sha256" && a != "sha512"));
+        let Err(_) = DigestHasher::from_algorithm(&algorithm) else {
+            panic!("{algorithm} hashed");
         };
     }
 }

@@ -304,6 +304,7 @@ dependencies = [
  "diesel_migrations",
  "dropshot",
  "futures",
+ "hegeltest",
  "http",
  "reqwest",
  "schemars 0.8.22",
@@ -1323,6 +1324,7 @@ dependencies = [
  "bencher_valid",
  "camino",
  "flate2",
+ "hegeltest",
  "hex",
  "oci-spec",
  "pretty_assertions",
@@ -1345,6 +1347,7 @@ dependencies = [
  "bencher_otel",
  "bytes",
  "futures",
+ "hegeltest",
  "hex",
  "http",
  "http-body-util",
@@ -1424,9 +1427,7 @@ name = "bencher_rbac"
 version = "0.6.21"
 dependencies = [
  "bencher_json",
- "literally",
  "oso",
- "uuid",
 ]
 
 [[package]]
@@ -1526,6 +1527,7 @@ dependencies = [
  "diesel_migrations",
  "dropshot",
  "futures-concurrency",
+ "hegeltest",
  "hex",
  "http",
  "jsonwebtoken",

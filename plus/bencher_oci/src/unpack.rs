@@ -104,8 +104,10 @@ pub fn verify_digest(blob_path: &Utf8Path, expected_digest: &str) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use camino::Utf8Path;
+    use hegel::{TestCase, generators as gs};
 
     use super::verify_digest;
+    use crate::digest::tests::{algorithms, bytes, expected};
     use crate::error::OciError;
 
     #[test]
@@ -165,52 +167,39 @@ mod tests {
         assert!(!target.exists());
     }
 
-    #[test]
-    fn verify_digest_sha256_valid() {
+    #[hegel::test]
+    #[hegel::explicit_test_case(algorithm = "sha256", len = 0_usize, seed = 0_u8, at = 0_usize)]
+    #[hegel::explicit_test_case(algorithm = "sha512", len = 0_usize, seed = 0_u8, at = 0_usize)]
+    #[hegel::explicit_test_case(
+        algorithm = "sha256",
+        len = 8193_usize,
+        seed = 0_u8,
+        at = 8192_usize
+    )]
+    fn property_verifies_a_blob_by_its_digest_alone(tc: TestCase) {
+        let algorithm = tc.draw(algorithms());
+        let len = tc.draw(gs::integers::<usize>().max_value(3 * 8192));
+        let seed = tc.draw(gs::integers::<u8>());
+        let at = tc.draw(gs::integers::<usize>().max_value(len));
+        let data = bytes(len, seed);
         let dir = tempfile::tempdir().unwrap();
-        let file_path = dir.path().join("blob");
-        std::fs::write(&file_path, b"").unwrap();
-        let path = Utf8Path::from_path(&file_path).unwrap();
+        let path = dir.path().join("blob");
+        std::fs::write(&path, &data).unwrap();
+        let path = Utf8Path::from_path(&path).unwrap();
 
-        // SHA-256 of empty bytes
-        verify_digest(
-            path,
-            "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        )
-        .unwrap();
-    }
+        verify_digest(path, &expected(algorithm, &data)).unwrap();
 
-    #[test]
-    fn verify_digest_sha256_mismatch() {
-        let dir = tempfile::tempdir().unwrap();
-        let file_path = dir.path().join("blob");
-        std::fs::write(&file_path, b"data").unwrap();
-        let path = Utf8Path::from_path(&file_path).unwrap();
-
-        let err = verify_digest(
-            path,
-            "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        )
-        .unwrap_err();
+        // The blob with one byte changed, or one more when it has none there.
+        let mut other = data.clone();
+        match other.get_mut(at) {
+            Some(byte) => *byte = byte.wrapping_add(1),
+            None => other.push(seed),
+        }
+        let err = verify_digest(path, &expected(algorithm, &other)).unwrap_err();
         assert!(
-            matches!(err, OciError::DigestMismatch { .. }),
-            "expected DigestMismatch, got {err:?}"
+            matches!(&err, OciError::DigestMismatch { actual, .. } if *actual == expected(algorithm, &data)),
+            "{err:?}"
         );
-    }
-
-    #[test]
-    fn verify_digest_sha512_valid() {
-        let dir = tempfile::tempdir().unwrap();
-        let file_path = dir.path().join("blob");
-        std::fs::write(&file_path, b"").unwrap();
-        let path = Utf8Path::from_path(&file_path).unwrap();
-
-        // SHA-512 of empty bytes
-        verify_digest(
-            path,
-            "sha512:cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
-        )
-        .unwrap();
     }
 
     #[test]

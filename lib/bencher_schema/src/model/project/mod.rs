@@ -1136,4 +1136,408 @@ mod tests {
             .expect("Failed to get first project id");
         assert_ne!(rowid, first_id);
     }
+
+    /// Who may reach a project, and the status of each refusal, against the documented rules.
+    #[cfg(feature = "plus")]
+    mod access {
+        use bencher_json::{DateTime, ProjectUuid, ResourceId, project::Visibility};
+        use bencher_rbac::{
+            init_rbac,
+            organization::Role as OrgRole,
+            project::{Permission, Role as ProjRole},
+        };
+        use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+        use dropshot::{ClientErrorStatusCode, ErrorStatusCode, HttpError};
+        use hegel::{TestCase, generators as gs};
+
+        use crate::{
+            context::{DbConnection, RateLimiting, Rbac},
+            macros::sql::last_insert_rowid,
+            model::{
+                organization::OrganizationId,
+                project::{ProjectId, QueryProject, key::ProjectKeyId},
+                user::{
+                    QueryUser, UserId,
+                    actor::{ApiActor, ProjectKeyActor},
+                    auth::AuthUser,
+                    public::PublicUser,
+                },
+            },
+            schema,
+            test_util::setup_test_db,
+        };
+
+        const PERMISSIONS: [Permission; 9] = [
+            Permission::View,
+            Permission::Create,
+            Permission::Edit,
+            Permission::Delete,
+            Permission::Manage,
+            Permission::ViewRole,
+            Permission::CreateRole,
+            Permission::EditRole,
+            Permission::DeleteRole,
+        ];
+
+        /// Organization `A` owns a public and a private project; organization `B` owns one
+        /// more, whose key is the key of another project.
+        struct World {
+            rbac: Rbac,
+            rate_limiting: RateLimiting,
+            organizations: [OrganizationId; 2],
+            /// The public and the private project of `A`, then `B`'s.
+            projects: [(ProjectId, ProjectUuid); 3],
+            users: u32,
+        }
+
+        #[derive(Debug, Clone)]
+        enum Actor {
+            Anonymous,
+            User(Standing),
+            /// A project key, for the project asked about or for another.
+            Key {
+                own: bool,
+            },
+        }
+
+        /// A user's roles: in `A`, in each of `A`'s projects, and the leader of `B` or not.
+        #[derive(Debug, Clone)]
+        struct Standing {
+            admin: bool,
+            organization: Option<OrgRole>,
+            projects: [Option<ProjRole>; 2],
+            leads_b: bool,
+        }
+
+        /// How a project is reached: by any actor for a permission, by any actor to view it
+        /// as the public may, or by a signed-in user for a permission.
+        #[derive(Debug, Clone, Copy)]
+        enum Entry {
+            Actor(Permission),
+            Public,
+            User(Permission),
+        }
+
+        #[derive(Debug, PartialEq, Eq)]
+        enum Outcome {
+            Allowed,
+            Refused(ErrorStatusCode),
+        }
+
+        impl Standing {
+            /// A user with no role anywhere.
+            const NONE: Self = Self {
+                admin: false,
+                organization: None,
+                projects: [None, None],
+                leads_b: false,
+            };
+
+            /// The project rules, restated from `bencher.polar`, which is their spec (the
+            /// Viewer and Developer roles cannot be assigned through the API yet): an admin or
+            /// the leader of the owning organization may do anything; otherwise a viewer views
+            /// the project and its roles, a developer also creates, edits, and deletes, and a
+            /// maintainer also manages the project and its roles.
+            fn may(&self, project: usize, permission: Permission) -> bool {
+                let rank = |role: ProjRole| match role {
+                    ProjRole::Viewer => 1,
+                    ProjRole::Developer => 2,
+                    ProjRole::Maintainer => 3,
+                };
+                let needed = match permission {
+                    Permission::View | Permission::ViewRole => 1,
+                    Permission::Create | Permission::Edit | Permission::Delete => 2,
+                    Permission::Manage
+                    | Permission::CreateRole
+                    | Permission::EditRole
+                    | Permission::DeleteRole => 3,
+                };
+                self.admin
+                    || matches!(self.organization, Some(OrgRole::Leader))
+                    || self.projects[project].is_some_and(|role| rank(role) >= needed)
+            }
+        }
+
+        /// What the rules answer: a user may do what `Standing::may` allows; a project key
+        /// passes any permission on its own project and none on another (the endpoints that need
+        /// Manage take a signed-in user, so a key never reaches them); the public may only view
+        /// a public project. A refusal is 404 for a private project, so its existence stays
+        /// hidden, 401 for a public one asked anonymously, and 403 otherwise.
+        fn expected(actor: &Actor, entry: Entry, project: usize) -> Outcome {
+            let public = project == 0;
+            let allowed = match (actor, entry) {
+                (Actor::Anonymous, Entry::Actor(_) | Entry::User(_)) => false,
+                (Actor::Anonymous, Entry::Public) => public,
+                (Actor::User(standing), Entry::Actor(permission) | Entry::User(permission)) => {
+                    standing.may(project, permission)
+                },
+                (Actor::User(standing), Entry::Public) => {
+                    public || standing.may(project, Permission::View)
+                },
+                (Actor::Key { own }, _) => *own,
+            };
+            if allowed {
+                Outcome::Allowed
+            } else if !public {
+                Outcome::Refused(ClientErrorStatusCode::NOT_FOUND.into())
+            } else if matches!(actor, Actor::Anonymous) {
+                Outcome::Refused(ClientErrorStatusCode::UNAUTHORIZED.into())
+            } else {
+                Outcome::Refused(ClientErrorStatusCode::FORBIDDEN.into())
+            }
+        }
+
+        impl World {
+            fn new(conn: &mut DbConnection) -> Self {
+                let organizations = ["a", "b"].map(|slug| {
+                    diesel::insert_into(schema::organization::table)
+                        .values((
+                            schema::organization::uuid.eq(uuid()),
+                            schema::organization::name.eq(slug),
+                            schema::organization::slug.eq(slug),
+                            schema::organization::created.eq(DateTime::TEST),
+                            schema::organization::modified.eq(DateTime::TEST),
+                        ))
+                        .execute(conn)
+                        .unwrap();
+                    diesel::select(last_insert_rowid())
+                        .get_result::<OrganizationId>(conn)
+                        .unwrap()
+                });
+                let projects = [
+                    ("a-public", organizations[0], Visibility::Public),
+                    ("a-private", organizations[0], Visibility::Private),
+                    ("b-public", organizations[1], Visibility::Public),
+                ]
+                .map(|(slug, organization_id, visibility)| {
+                    let project_uuid = uuid();
+                    diesel::insert_into(schema::project::table)
+                        .values((
+                            schema::project::uuid.eq(&project_uuid),
+                            schema::project::organization_id.eq(organization_id),
+                            schema::project::name.eq(slug),
+                            schema::project::slug.eq(slug),
+                            schema::project::visibility.eq(visibility),
+                            schema::project::created.eq(DateTime::TEST),
+                            schema::project::modified.eq(DateTime::TEST),
+                        ))
+                        .execute(conn)
+                        .unwrap();
+                    let id = diesel::select(last_insert_rowid())
+                        .get_result::<ProjectId>(conn)
+                        .unwrap();
+                    (id, project_uuid.parse().unwrap())
+                });
+                Self {
+                    rbac: init_rbac().unwrap().into(),
+                    rate_limiting: RateLimiting::max(),
+                    organizations,
+                    projects,
+                    users: 0,
+                }
+            }
+
+            /// A signed-in user with `standing`, loaded as a request would load them.
+            fn user(&mut self, conn: &mut DbConnection, standing: &Standing) -> AuthUser {
+                self.users += 1;
+                let n = self.users;
+                diesel::insert_into(schema::user::table)
+                    .values((
+                        schema::user::uuid.eq(uuid()),
+                        schema::user::name.eq(format!("User {n}")),
+                        schema::user::slug.eq(format!("user-{n}")),
+                        schema::user::email.eq(format!("user-{n}@example.com")),
+                        schema::user::time_zone.eq("UTC"),
+                        schema::user::digest.eq(0),
+                        schema::user::digest_hour.eq(0),
+                        schema::user::digest_through.eq(0i64),
+                        schema::user::admin.eq(standing.admin),
+                        schema::user::locked.eq(false),
+                        schema::user::created.eq(DateTime::TEST),
+                        schema::user::modified.eq(DateTime::TEST),
+                    ))
+                    .execute(conn)
+                    .unwrap();
+                let user_id = diesel::select(last_insert_rowid())
+                    .get_result::<UserId>(conn)
+                    .unwrap();
+                let organization_roles = [
+                    (self.organizations[0], standing.organization),
+                    (
+                        self.organizations[1],
+                        standing.leads_b.then_some(OrgRole::Leader),
+                    ),
+                ];
+                for (organization_id, role) in organization_roles {
+                    if let Some(role) = role {
+                        diesel::insert_into(schema::organization_role::table)
+                            .values((
+                                schema::organization_role::user_id.eq(user_id),
+                                schema::organization_role::organization_id.eq(organization_id),
+                                schema::organization_role::role.eq(role.to_string()),
+                                schema::organization_role::created.eq(DateTime::TEST),
+                                schema::organization_role::modified.eq(DateTime::TEST),
+                            ))
+                            .execute(conn)
+                            .unwrap();
+                    }
+                }
+                for ((project_id, _), role) in self.projects.iter().zip(standing.projects) {
+                    if let Some(role) = role {
+                        diesel::insert_into(schema::project_role::table)
+                            .values((
+                                schema::project_role::user_id.eq(user_id),
+                                schema::project_role::project_id.eq(project_id),
+                                schema::project_role::role.eq(role.to_string()),
+                                schema::project_role::created.eq(DateTime::TEST),
+                                schema::project_role::modified.eq(DateTime::TEST),
+                            ))
+                            .execute(conn)
+                            .unwrap();
+                    }
+                }
+                let query_user = schema::user::table
+                    .filter(schema::user::id.eq(user_id))
+                    .first::<QueryUser>(conn)
+                    .unwrap();
+                AuthUser::load(conn, query_user).unwrap()
+            }
+
+            /// What `entry` to `project` answers `actor`.
+            fn reach(
+                &mut self,
+                conn: &mut DbConnection,
+                actor: &Actor,
+                entry: Entry,
+                project: usize,
+            ) -> Outcome {
+                let (project_id, project_uuid) = self.projects[project];
+                let auth_user = match actor {
+                    Actor::User(standing) => Some(self.user(conn, standing)),
+                    Actor::Anonymous | Actor::Key { .. } => None,
+                };
+                let api_actor = match (actor, &auth_user) {
+                    (Actor::User(_), Some(auth_user)) => {
+                        ApiActor::Public(PublicUser::Auth(Box::new(auth_user.clone())))
+                    },
+                    (Actor::Key { own }, _) => ApiActor::ProjectKey(ProjectKeyActor {
+                        key_id: ProjectKeyId::default(),
+                        project_id: if *own { project_id } else { self.projects[2].0 },
+                    }),
+                    _ => ApiActor::Public(PublicUser::Public(None)),
+                };
+                let resource = ResourceId::Uuid(project_uuid);
+                let found = match entry {
+                    Entry::Actor(permission) => QueryProject::is_allowed_actor_auth(
+                        conn,
+                        &self.rbac,
+                        &self.rate_limiting,
+                        &resource,
+                        &api_actor,
+                        permission,
+                    ),
+                    Entry::Public => QueryProject::is_allowed_actor_pub(
+                        conn,
+                        &self.rbac,
+                        &self.rate_limiting,
+                        &resource,
+                        &api_actor,
+                    ),
+                    Entry::User(permission) => QueryProject::is_allowed(
+                        conn,
+                        &self.rbac,
+                        &self.rate_limiting,
+                        &resource,
+                        auth_user.as_ref().unwrap(),
+                        permission,
+                    ),
+                };
+                match found {
+                    Ok(query_project) => {
+                        assert_eq!(query_project.id, project_id);
+                        Outcome::Allowed
+                    },
+                    Err(HttpError { status_code, .. }) => Outcome::Refused(status_code),
+                }
+            }
+        }
+
+        fn uuid() -> String {
+            uuid::Uuid::new_v4().to_string()
+        }
+
+        #[hegel::composite]
+        fn actors(tc: &TestCase) -> Actor {
+            let org_role = gs::optional(gs::sampled_from(vec![OrgRole::Member, OrgRole::Leader]));
+            let proj_role = || {
+                gs::optional(gs::sampled_from(vec![
+                    ProjRole::Viewer,
+                    ProjRole::Developer,
+                    ProjRole::Maintainer,
+                ]))
+            };
+            match tc.draw_named("kind", gs::integers::<u8>().max_value(2)) {
+                0 => Actor::Anonymous,
+                1 => Actor::User(Standing {
+                    admin: tc.draw_named("admin", gs::booleans()),
+                    organization: tc.draw_named("organization", org_role),
+                    projects: [
+                        tc.draw_named("public_role", proj_role()),
+                        tc.draw_named("private_role", proj_role()),
+                    ],
+                    leads_b: tc.draw_named("leads_b", gs::booleans()),
+                }),
+                _ => Actor::Key {
+                    own: tc.draw_named("own", gs::booleans()),
+                },
+            }
+        }
+
+        #[hegel::composite]
+        fn entries(tc: &TestCase, actor: Actor) -> Entry {
+            let permission = tc.draw_named("permission", gs::sampled_from(PERMISSIONS.to_vec()));
+            let signed_in = matches!(actor, Actor::User(_));
+            match tc.draw_named("entry", gs::integers::<u8>().max_value(2)) {
+                0 => Entry::Actor(permission),
+                1 => Entry::Public,
+                _ if signed_in => Entry::User(permission),
+                _ => Entry::Actor(permission),
+            }
+        }
+
+        // The cells HTTP tests pinned: another project's key, or a user with no role, reading,
+        // creating, or editing in a public project is forbidden, and in a private one finds
+        // nothing; the public reads a public project and is asked to sign in for more; a user
+        // with no role reads a public project as the public does and finds no private one.
+        #[hegel::standalone_function]
+        #[hegel::explicit_test_case(actor = Actor::Key { own: false }, entry = Entry::Public, project = 0_usize)]
+        #[hegel::explicit_test_case(actor = Actor::Key { own: false }, entry = Entry::Public, project = 1_usize)]
+        #[hegel::explicit_test_case(actor = Actor::Key { own: false }, entry = Entry::Actor(Permission::Create), project = 0_usize)]
+        #[hegel::explicit_test_case(actor = Actor::Key { own: false }, entry = Entry::Actor(Permission::Create), project = 1_usize)]
+        #[hegel::explicit_test_case(actor = Actor::Anonymous, entry = Entry::Actor(Permission::View), project = 0_usize)]
+        #[hegel::explicit_test_case(actor = Actor::Anonymous, entry = Entry::Public, project = 1_usize)]
+        #[hegel::explicit_test_case(actor = Actor::User(Standing::NONE), entry = Entry::User(Permission::Edit), project = 0_usize)]
+        #[hegel::explicit_test_case(actor = Actor::User(Standing::NONE), entry = Entry::User(Permission::Edit), project = 1_usize)]
+        #[hegel::explicit_test_case(actor = Actor::User(Standing::NONE), entry = Entry::Actor(Permission::Create), project = 0_usize)]
+        #[hegel::explicit_test_case(actor = Actor::User(Standing::NONE), entry = Entry::Actor(Permission::Create), project = 1_usize)]
+        #[hegel::explicit_test_case(actor = Actor::User(Standing::NONE), entry = Entry::Public, project = 0_usize)]
+        #[hegel::explicit_test_case(actor = Actor::User(Standing::NONE), entry = Entry::Public, project = 1_usize)]
+        fn reaches_as_documented(tc: TestCase, conn: &mut DbConnection, world: &mut World) {
+            let actor = tc.draw(actors());
+            let entry = tc.draw(entries(actor.clone()));
+            let project = tc.draw(gs::integers::<usize>().max_value(1));
+            assert_eq!(
+                world.reach(conn, &actor, entry, project),
+                expected(&actor, entry, project),
+                "{entry:?} to project {project} as {actor:?}"
+            );
+        }
+
+        #[test]
+        fn property_project_access_answers_as_documented() {
+            let mut conn = setup_test_db();
+            let mut world = World::new(&mut conn);
+            reaches_as_documented(&mut conn, &mut world);
+        }
+    }
 }

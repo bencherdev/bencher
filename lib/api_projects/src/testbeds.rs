@@ -132,9 +132,7 @@ pub async fn get_ls_inner(
     )?;
 
     actor_conn!(context, api_actor, |conn| {
-        let testbeds = get_ls_query(&query_project, &pagination_params, &query_params)
-            .offset(pagination_params.offset())
-            .limit(pagination_params.limit())
+        let testbeds = get_ls_page(&query_project, &pagination_params, &query_params)
             .load::<QueryTestbed>(conn)
             .map_err(resource_not_found_err!(
                 Testbed,
@@ -158,6 +156,17 @@ pub async fn get_ls_inner(
 
         Ok((json_testbeds, total_count))
     })
+}
+
+/// The page of the testbeds list that `pagination_params` asks for.
+fn get_ls_page<'q>(
+    query_project: &'q QueryProject,
+    pagination_params: &ProjTestbedsPagination,
+    query_params: &'q ProjTestbedsQuery,
+) -> schema::testbed::BoxedQuery<'q, diesel::sqlite::Sqlite> {
+    get_ls_query(query_project, pagination_params, query_params)
+        .offset(pagination_params.offset())
+        .limit(pagination_params.limit())
 }
 
 fn get_ls_query<'q>(
@@ -476,4 +485,120 @@ async fn delete_inner(
         .map_err(resource_conflict_err!(Testbed, query_testbed))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use bencher_json::{JsonDirection, JsonPagination};
+    use bencher_schema::{
+        context::DbConnection,
+        model::project::{QueryProject, testbed::QueryTestbed},
+        schema,
+    };
+    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+    use hegel::{TestCase, generators as gs};
+
+    use super::{ProjTestbedsQuery, get_ls_page, get_ls_query};
+    use crate::test_db::{self, Projects};
+
+    #[hegel::standalone_function]
+    #[hegel::explicit_test_case(names = BTreeSet::<String>::new(), archived = Vec::<bool>::new(), per_page = 1_u8, direction = None::<JsonDirection>, listing_archived = false)]
+    #[hegel::explicit_test_case(names = (0..9).map(|n| format!("t{n}")).collect::<BTreeSet<_>>(), archived = vec![false; 9], per_page = 8_u8, direction = None::<JsonDirection>, listing_archived = false)]
+    fn pages_as_documented(tc: TestCase, conn: &mut DbConnection, projects: &mut Projects) {
+        let names = tc.draw(
+            gs::btree_sets(gs::text().alphabet("abAB9-").min_size(1).max_size(4)).max_size(24),
+        );
+        let archived = tc.draw(
+            gs::vecs(gs::booleans())
+                .min_size(names.len())
+                .max_size(names.len()),
+        );
+        let per_page = tc.draw(gs::integers::<u8>().min_value(1).max_value(10));
+        let direction = tc.draw(gs::optional(gs::sampled_from(vec![
+            JsonDirection::Asc,
+            JsonDirection::Desc,
+        ])));
+        let listing_archived = tc.draw(gs::booleans());
+
+        let project_id = projects.project(conn);
+        let other_id = projects.project(conn);
+        for (n, (name, archived)) in names.iter().zip(&archived).enumerate() {
+            let slug = format!("testbed-{n}");
+            for project in [project_id, other_id] {
+                test_db::testbed(
+                    conn,
+                    project,
+                    &uuid::Uuid::new_v4().to_string(),
+                    name,
+                    &slug,
+                    *archived,
+                );
+            }
+        }
+        let query_project = schema::project::table
+            .filter(schema::project::id.eq(project_id))
+            .first::<QueryProject>(conn)
+            .unwrap();
+        let query_params = ProjTestbedsQuery {
+            name: None,
+            search: None,
+            archived: Some(listing_archived),
+        };
+
+        let mut expected = names
+            .iter()
+            .zip(&archived)
+            .filter(|(_, archived)| **archived == listing_archived)
+            .map(|(name, _)| name.clone())
+            .collect::<Vec<_>>();
+        if matches!(direction, Some(JsonDirection::Desc)) {
+            expected.reverse();
+        }
+
+        let mut listed = Vec::new();
+        for page in 1.. {
+            let pagination = JsonPagination {
+                sort: None,
+                direction,
+                per_page: Some(per_page),
+                page: Some(page),
+            };
+            let rows = get_ls_page(&query_project, &pagination, &query_params)
+                .load::<QueryTestbed>(conn)
+                .unwrap();
+            assert!(rows.iter().all(|row| row.project_id == project_id));
+            if rows.is_empty() {
+                break;
+            }
+            assert!(rows.len() <= usize::from(per_page));
+            listed.extend(rows.into_iter().map(|row| row.name.to_string()));
+            assert!(
+                listed.len() <= names.len(),
+                "page {page} goes past the list"
+            );
+        }
+        assert_eq!(listed, expected);
+
+        let pagination = JsonPagination {
+            sort: None,
+            direction,
+            per_page: Some(per_page),
+            page: None,
+        };
+        let total = get_ls_query(&query_project, &pagination, &query_params)
+            .count()
+            .get_result::<i64>(conn)
+            .unwrap();
+        assert_eq!(usize::try_from(total).unwrap(), expected.len());
+    }
+
+    // A list read page by page from the first holds every testbed the filter keeps, each once,
+    // in name order, and its total count is how many there are.
+    #[test]
+    fn property_pages_hold_every_testbed_once_in_name_order() {
+        let (mut conn, mut projects) = Projects::new();
+        pages_as_documented(&mut conn, &mut projects);
+    }
 }

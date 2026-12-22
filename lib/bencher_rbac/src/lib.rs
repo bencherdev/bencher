@@ -40,313 +40,241 @@ pub fn init_rbac() -> Result<Oso, Box<oso::OsoError>> {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-    use std::sync::LazyLock;
 
-    use super::*;
-    use crate::organization::Permission as OrgPerm;
-    use crate::organization::Role as OrgRole;
-    use crate::project::Permission as ProjPerm;
-    use crate::project::Role as ProjRole;
+    use oso::Oso;
+
+    use super::{Organization, Project, Server, User, init_rbac};
+    use crate::organization::{Permission as OrgPerm, Role as OrgRole};
+    use crate::project::{Permission as ProjPerm, Role as ProjRole};
     use crate::server::Permission as SvrPerm;
-    use uuid::Uuid;
 
-    const OSO_ERROR: &str = "Failed to initialize RBAC";
+    /// The organizations and their projects a user may hold roles in: `A`, which owns `a`,
+    /// and `B`, which owns `b`.
+    const ORGANIZATIONS: [&str; 2] = ["A", "B"];
+    const PROJECTS: [(&str, &str); 2] = [("a", "A"), ("b", "B")];
 
-    static OSO: LazyLock<Oso> = LazyLock::new(|| init_rbac().expect(OSO_ERROR));
+    const ORG_PERMISSIONS: [OrgPerm; 9] = [
+        OrgPerm::View,
+        OrgPerm::Create,
+        OrgPerm::Edit,
+        OrgPerm::Delete,
+        OrgPerm::Manage,
+        OrgPerm::ViewRole,
+        OrgPerm::CreateRole,
+        OrgPerm::EditRole,
+        OrgPerm::DeleteRole,
+    ];
+    const PROJ_PERMISSIONS: [ProjPerm; 9] = [
+        ProjPerm::View,
+        ProjPerm::Create,
+        ProjPerm::Edit,
+        ProjPerm::Delete,
+        ProjPerm::Manage,
+        ProjPerm::ViewRole,
+        ProjPerm::CreateRole,
+        ProjPerm::EditRole,
+        ProjPerm::DeleteRole,
+    ];
 
+    /// A user's standing, kept apart from the `User` the policy reads so the expected answers
+    /// come from this alone. The rules below restate `bencher.polar`, which is their spec: the
+    /// Viewer and Developer project roles cannot be assigned through the API yet, so no other
+    /// document states them.
+    #[derive(Debug, Clone)]
+    struct Standing {
+        admin: bool,
+        locked: bool,
+        organizations: [Option<OrgRole>; 2],
+        projects: [Option<ProjRole>; 2],
+    }
+
+    impl Standing {
+        fn user(&self) -> User {
+            User {
+                admin: self.admin,
+                locked: self.locked,
+                organizations: ORGANIZATIONS
+                    .iter()
+                    .zip(self.organizations)
+                    .filter_map(|(id, role)| role.map(|role| ((*id).to_owned(), role)))
+                    .collect::<HashMap<_, _>>(),
+                projects: PROJECTS
+                    .iter()
+                    .zip(self.projects)
+                    .filter_map(|((id, _), role)| role.map(|role| ((*id).to_owned(), role)))
+                    .collect::<HashMap<_, _>>(),
+            }
+        }
+
+        /// An unlocked admin holds every permission on every organization and project.
+        fn is_admin(&self) -> bool {
+            self.admin && !self.locked
+        }
+
+        /// The organization rules: a member views the organization and its
+        /// roles, and a leader may do anything in it.
+        fn may_in_organization(&self, org: usize, permission: OrgPerm) -> bool {
+            self.is_admin()
+                || match self.organizations[org] {
+                    Some(OrgRole::Leader) => true,
+                    Some(OrgRole::Member) => {
+                        matches!(permission, OrgPerm::View | OrgPerm::ViewRole)
+                    },
+                    None => false,
+                }
+        }
+
+        /// The project rules: the leader of the organization that owns the project
+        /// may do anything in it; otherwise a viewer views it and its roles, a developer also
+        /// creates, edits, and deletes, and a maintainer also manages it and its roles. An
+        /// organization member holds nothing in its projects by that alone.
+        fn may_in_project(&self, project: usize, permission: ProjPerm) -> bool {
+            let rank = |role: ProjRole| match role {
+                ProjRole::Viewer => 1,
+                ProjRole::Developer => 2,
+                ProjRole::Maintainer => 3,
+            };
+            let needed = match permission {
+                ProjPerm::View | ProjPerm::ViewRole => 1,
+                ProjPerm::Create | ProjPerm::Edit | ProjPerm::Delete => 2,
+                ProjPerm::Manage
+                | ProjPerm::CreateRole
+                | ProjPerm::EditRole
+                | ProjPerm::DeleteRole => 3,
+            };
+            self.is_admin()
+                || matches!(self.organizations[project], Some(OrgRole::Leader))
+                || self.projects[project].is_some_and(|role| rank(role) >= needed)
+        }
+
+        /// A user may start a session unless locked, and only an unlocked admin administers
+        /// the server. The lock is its own rule: the policy denies a locked user only these
+        /// and admin power, and keeps a locked user's roles, while authentication (`auth.rs`
+        /// in `bencher_schema`) refuses a locked user's sessions, keys, and tokens before any check.
+        fn may_on_server(&self, permission: SvrPerm) -> bool {
+            match permission {
+                SvrPerm::Session => !self.locked,
+                SvrPerm::Administer => self.is_admin(),
+            }
+        }
+    }
+
+    /// Every pair of roles in one organization and its project.
+    fn role_pairs() -> impl Iterator<Item = (Option<OrgRole>, Option<ProjRole>)> {
+        [None, Some(OrgRole::Member), Some(OrgRole::Leader)]
+            .into_iter()
+            .flat_map(|org_role| {
+                [
+                    None,
+                    Some(ProjRole::Viewer),
+                    Some(ProjRole::Developer),
+                    Some(ProjRole::Maintainer),
+                ]
+                .map(|proj_role| (org_role, proj_role))
+            })
+    }
+
+    /// Every admin, lock, and pair of roles in `A` and `a`, with no role in `B` and `b` and
+    /// with the highest ones, then every other pair of roles in `B` and `b` alone.
+    fn standings() -> Vec<Standing> {
+        let mut standings = Vec::new();
+        for (admin, locked) in [(false, false), (false, true), (true, false), (true, true)] {
+            for (org_a, project_a) in role_pairs() {
+                for (org_b, project_b) in [
+                    (None, None),
+                    (Some(OrgRole::Leader), Some(ProjRole::Maintainer)),
+                ] {
+                    standings.push(Standing {
+                        admin,
+                        locked,
+                        organizations: [org_a, org_b],
+                        projects: [project_a, project_b],
+                    });
+                }
+            }
+        }
+        for (org_b, project_b) in role_pairs() {
+            if !matches!(
+                (org_b, project_b),
+                (None, None) | (Some(OrgRole::Leader), Some(ProjRole::Maintainer))
+            ) {
+                standings.push(Standing {
+                    admin: false,
+                    locked: false,
+                    organizations: [None, org_b],
+                    projects: [None, project_b],
+                });
+            }
+        }
+        standings
+    }
+
+    // Every permission on organization `A`, project `a`, and the server. A role in `B` is a role
+    // in another organization, and the policy treats `A` and `B` alike.
     #[test]
-    #[expect(
-        clippy::cognitive_complexity,
-        clippy::too_many_lines,
-        reason = "exhaustive RBAC permission matrix test"
-    )]
-    fn rbac() {
-        let oso = &*OSO;
+    fn policy_allows_exactly_the_documented_roles() {
+        let oso = init_rbac().expect("Failed to initialize RBAC");
+        for standing in standings() {
+            let user = standing.user();
+            let (project, organization) = PROJECTS[0];
+            for permission in ORG_PERMISSIONS {
+                assert_allowed(
+                    &oso,
+                    &user,
+                    permission,
+                    Organization {
+                        id: organization.to_owned(),
+                    },
+                    standing.may_in_organization(0, permission),
+                );
+            }
+            for permission in PROJ_PERMISSIONS {
+                assert_allowed(
+                    &oso,
+                    &user,
+                    permission,
+                    Project {
+                        id: project.to_owned(),
+                        organization_id: organization.to_owned(),
+                    },
+                    standing.may_in_project(0, permission),
+                );
+            }
+            for permission in [SvrPerm::Session, SvrPerm::Administer] {
+                assert_allowed(
+                    &oso,
+                    &user,
+                    permission,
+                    Server,
+                    standing.may_on_server(permission),
+                );
+            }
+        }
+    }
 
-        let server = Server;
+    fn assert_allowed<P, R>(oso: &Oso, user: &User, permission: P, resource: R, expected: bool)
+    where
+        P: oso::ToPolar + Copy + std::fmt::Display,
+        R: oso::ToPolar + std::fmt::Debug,
+    {
+        let described = format!("{permission} on {resource:?} for {user:?}");
+        assert_eq!(
+            oso.is_allowed(user.clone(), permission, resource).unwrap(),
+            expected,
+            "{described}"
+        );
+    }
 
-        let admin = User {
-            admin: true,
-            locked: false,
-            organizations: HashMap::new(),
-            projects: HashMap::new(),
-        };
-
-        assert!(
-            oso.is_allowed(admin.clone(), SvrPerm::Administer, server)
-                .unwrap()
-        );
-        assert!(
-            oso.is_allowed(admin.clone(), SvrPerm::Session, server)
-                .unwrap()
-        );
-
-        let user = User {
-            admin: false,
-            locked: false,
-            organizations: HashMap::new(),
-            projects: HashMap::new(),
-        };
-
-        assert!(
-            !oso.is_allowed(user.clone(), SvrPerm::Administer, server)
-                .unwrap()
-        );
-        assert!(
-            oso.is_allowed(user.clone(), SvrPerm::Session, server)
-                .unwrap()
-        );
-
-        let locked_admin = User {
-            admin: true,
-            locked: true,
-            organizations: HashMap::new(),
-            projects: HashMap::new(),
-        };
-
-        assert!(
-            !oso.is_allowed(locked_admin.clone(), SvrPerm::Administer, server)
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(locked_admin, SvrPerm::Session, server)
-                .unwrap()
-        );
-
-        let locked_user = User {
-            admin: false,
-            locked: true,
-            organizations: HashMap::new(),
-            projects: HashMap::new(),
-        };
-
-        assert!(
-            !oso.is_allowed(locked_user.clone(), SvrPerm::Administer, server)
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(locked_user, SvrPerm::Session, server)
-                .unwrap()
-        );
-
-        let org_id = Uuid::new_v4();
-        let proj_id = Uuid::new_v4();
-
-        let org_leader = User {
-            admin: false,
-            locked: false,
-            organizations: literally::hmap! {
-                org_id.to_string() => OrgRole::Leader
-            },
-            projects: HashMap::new(),
-        };
-
-        let org_member = User {
-            admin: false,
-            locked: false,
-            organizations: literally::hmap! {
-                org_id.to_string() => OrgRole::Member
-            },
-            projects: HashMap::new(),
-        };
-
-        let proj_member = User {
-            admin: false,
-            locked: false,
-            organizations: literally::hmap! {
-                org_id.to_string() => OrgRole::Member
-            },
-            projects: literally::hmap! {
-                proj_id.to_string() => ProjRole::Developer
-            },
-        };
-
-        let org = Organization {
-            id: org_id.to_string(),
-        };
-        let proj = Project {
-            id: proj_id.to_string(),
-            organization_id: org_id.to_string(),
-        };
-
-        assert!(
-            oso.is_allowed(admin.clone(), OrgPerm::View, org.clone())
-                .unwrap()
-        );
-        assert!(
-            oso.is_allowed(admin.clone(), OrgPerm::Create, org.clone())
-                .unwrap()
-        );
-
-        assert!(
-            !oso.is_allowed(user.clone(), OrgPerm::View, org.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(user.clone(), OrgPerm::Create, org.clone())
-                .unwrap()
-        );
-
-        assert!(
-            oso.is_allowed(org_leader.clone(), OrgPerm::View, org.clone())
-                .unwrap()
-        );
-        assert!(
-            oso.is_allowed(org_leader.clone(), OrgPerm::Create, org.clone())
-                .unwrap()
-        );
-
-        assert!(
-            oso.is_allowed(org_member.clone(), OrgPerm::View, org.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(org_member.clone(), OrgPerm::Create, org.clone())
-                .unwrap()
-        );
-
-        assert!(
-            oso.is_allowed(proj_member.clone(), OrgPerm::View, org.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(proj_member.clone(), OrgPerm::Create, org)
-                .unwrap()
-        );
-
-        assert!(
-            oso.is_allowed(admin.clone(), ProjPerm::Create, proj.clone())
-                .unwrap()
-        );
-        assert!(
-            oso.is_allowed(admin.clone(), ProjPerm::Manage, proj.clone())
-                .unwrap()
-        );
-
-        assert!(
-            !oso.is_allowed(user.clone(), ProjPerm::Create, proj.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(user.clone(), ProjPerm::Manage, proj.clone())
-                .unwrap()
-        );
-
-        assert!(
-            oso.is_allowed(org_leader.clone(), ProjPerm::Create, proj.clone())
-                .unwrap()
-        );
-        assert!(
-            oso.is_allowed(org_leader.clone(), ProjPerm::Manage, proj.clone())
-                .unwrap()
-        );
-
-        assert!(
-            !oso.is_allowed(org_member.clone(), ProjPerm::Create, proj.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(org_member.clone(), ProjPerm::Manage, proj.clone())
-                .unwrap()
-        );
-
-        assert!(
-            oso.is_allowed(proj_member.clone(), ProjPerm::Create, proj.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(proj_member.clone(), ProjPerm::Manage, proj)
-                .unwrap()
-        );
-
-        let other_org_id = Uuid::new_v4();
-        let other_org = Organization {
-            id: other_org_id.to_string(),
-        };
-        let other_proj = Project {
-            id: Uuid::new_v4().to_string(),
-            organization_id: other_org_id.to_string(),
-        };
-
-        assert!(
-            oso.is_allowed(admin.clone(), OrgPerm::View, other_org.clone())
-                .unwrap()
-        );
-        assert!(
-            oso.is_allowed(admin.clone(), OrgPerm::Create, other_org.clone())
-                .unwrap()
-        );
-
-        assert!(
-            !oso.is_allowed(user.clone(), OrgPerm::View, other_org.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(user.clone(), OrgPerm::Create, other_org.clone())
-                .unwrap()
-        );
-
-        assert!(
-            !oso.is_allowed(org_leader.clone(), OrgPerm::View, other_org.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(org_leader.clone(), OrgPerm::Create, other_org.clone())
-                .unwrap()
-        );
-
-        assert!(
-            !oso.is_allowed(org_member.clone(), OrgPerm::View, other_org.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(org_member.clone(), OrgPerm::Create, other_org)
-                .unwrap()
-        );
-
-        assert!(
-            oso.is_allowed(admin.clone(), ProjPerm::Create, other_proj.clone())
-                .unwrap()
-        );
-        assert!(
-            oso.is_allowed(admin, ProjPerm::Manage, other_proj.clone())
-                .unwrap()
-        );
-
-        assert!(
-            !oso.is_allowed(user.clone(), ProjPerm::Create, other_proj.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(user, ProjPerm::Manage, other_proj.clone())
-                .unwrap()
-        );
-
-        assert!(
-            !oso.is_allowed(org_leader.clone(), ProjPerm::Create, other_proj.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(org_leader, ProjPerm::Manage, other_proj.clone())
-                .unwrap()
-        );
-
-        assert!(
-            !oso.is_allowed(org_member.clone(), ProjPerm::Create, other_proj.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(org_member, ProjPerm::Manage, other_proj.clone())
-                .unwrap()
-        );
-
-        assert!(
-            !oso.is_allowed(proj_member.clone(), ProjPerm::Create, other_proj.clone())
-                .unwrap()
-        );
-        assert!(
-            !oso.is_allowed(proj_member, ProjPerm::Manage, other_proj)
-                .unwrap()
-        );
+    // The names roles are stored under.
+    #[test]
+    fn roles_parse_from_their_stored_names() {
+        for name in ["member", "leader"] {
+            assert_eq!(name.parse::<OrgRole>().unwrap().to_string(), name);
+        }
+        for name in ["viewer", "developer", "maintainer"] {
+            assert_eq!(name.parse::<ProjRole>().unwrap().to_string(), name);
+        }
+        "owner".parse::<OrgRole>().unwrap_err();
+        "owner".parse::<ProjRole>().unwrap_err();
     }
 }
