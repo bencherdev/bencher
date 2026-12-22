@@ -9,6 +9,7 @@ use std::{
 use anyhow::Context as _;
 use camino::{Utf8Path, Utf8PathBuf};
 use futures_concurrency::future::Race as _;
+use regex::bytes::Regex;
 
 use crate::parser::TaskE2e;
 
@@ -76,14 +77,12 @@ impl From<TaskE2e> for E2e {
 
 impl E2e {
     pub async fn exec(&self) -> anyhow::Result<()> {
-        let root = workspace_root();
+        let root = workspace_root().canonicalize_utf8()?;
         let console_dir = root.join("services/console");
 
         let api_bin = build_bin(&root, "bencher_api", "api")?;
         let cli_bin = build_bin(&root, "bencher_cli", "bencher")?;
-        if !self.skip_console_build {
-            build_console(&console_dir)?;
-        }
+        prepare_console(self.skip_console_build, &console_dir, build_console)?;
 
         let temp_dir = tempfile::tempdir()?;
         let dir = Utf8Path::from_path(temp_dir.path())
@@ -173,6 +172,29 @@ impl E2e {
             .context("Failed to run Playwright")?;
         anyhow::ensure!(status.success(), "Playwright failed: {status}");
         Ok(())
+    }
+}
+
+/// Why a console build cannot serve the suite.
+#[derive(Debug, PartialEq, Eq)]
+enum Unfit {
+    Missing,
+    NoTestDsn,
+    OtherDsn(Utf8PathBuf),
+}
+
+impl std::fmt::Display for Unfit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing => write!(f, "holds no build"),
+            Self::NoTestDsn => write!(f, "reports to no test Sentry DSN"),
+            Self::OtherDsn(file) => {
+                write!(
+                    f,
+                    "reports to a Sentry DSN other than the test one in {file}"
+                )
+            },
+        }
     }
 }
 
@@ -271,6 +293,26 @@ fn build_bin(root: &Utf8Path, package: &str, bin: &str) -> anyhow::Result<Utf8Pa
     executable.with_context(|| format!("Cargo did not report the {bin} binary"))
 }
 
+/// Build the console with `build`, unless `skip_console_build` and its build can serve the suite.
+fn prepare_console(
+    skip_console_build: bool,
+    console_dir: &Utf8Path,
+    build: impl FnOnce(&Utf8Path) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let dist = console_dir.join("dist");
+    if skip_console_build {
+        let Some(unfit) = unfit_build(&dist)? else {
+            return Ok(());
+        };
+        println!("Rebuilding the console with the test environment: {dist} {unfit}");
+    }
+    build(console_dir)?;
+    match unfit_build(&dist)? {
+        Some(unfit) => anyhow::bail!("The console build in {dist} {unfit}"),
+        None => Ok(()),
+    }
+}
+
 /// Build the console with the Node adapter, leaving `astro.config.mjs` as it was.
 fn build_console(console_dir: &Utf8Path) -> anyhow::Result<()> {
     println!("Building the console");
@@ -281,6 +323,39 @@ fn build_console(console_dir: &Utf8Path) -> anyhow::Result<()> {
         .and_then(|()| npm(console_dir, &["run", "build"]));
     fs::write(&config_path, config)?;
     built
+}
+
+/// Why the console build in `dist` cannot serve the suite, or `None` when it can.
+/// Astro inlines `PUBLIC_SENTRY_DSN` at build time, so a build the suite did not make
+/// reports to the Sentry DSN in `.env.production`.
+fn unfit_build(dist: &Utf8Path) -> anyhow::Result<Option<Unfit>> {
+    if !dist.is_dir() {
+        return Ok(Some(Unfit::Missing));
+    }
+    let dsn = Regex::new(r"[a-z]+://\w+@[\w.:-]+/\d+")?;
+    let mut test = false;
+    let mut dirs = vec![dist.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        let entries = dir
+            .read_dir_utf8()
+            .with_context(|| format!("Failed to read {dir}"))?;
+        for entry in entries {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                dirs.push(entry.into_path());
+                continue;
+            }
+            let path = entry.into_path();
+            let file = fs::read(&path).with_context(|| format!("Failed to read {path}"))?;
+            for found in dsn.find_iter(&file) {
+                if found.as_bytes() != TEST_SENTRY_DSN.as_bytes() {
+                    return Ok(Some(Unfit::OtherDsn(path)));
+                }
+                test = true;
+            }
+        }
+    }
+    Ok((!test).then_some(Unfit::NoTestDsn))
 }
 
 fn npm(dir: &Utf8Path, args: &[&str]) -> anyhow::Result<()> {
@@ -458,13 +533,14 @@ fn stop_signal() -> anyhow::Result<impl Future<Output = anyhow::Result<()>>> {
 
 #[cfg(test)]
 mod tests {
-    use std::{ffi::OsStr, process::Command};
+    use std::{cell::Cell, ffi::OsStr, fs, process::Command};
 
     use camino::Utf8Path;
 
     use super::{
         MAX_HTTP_HEADER_SIZE, NODE_OPTIONS, SENTRY_DSN, SENTRY_NO_REPLAY, TEST_SENTRY_DSN,
-        TEST_TURNSTILE_SITE_KEY, TURNSTILE_SITE_KEY, console_command, node_options, npm_command,
+        TEST_TURNSTILE_SITE_KEY, TURNSTILE_SITE_KEY, Unfit, console_command, node_options,
+        npm_command, prepare_console, unfit_build, workspace_root,
     };
 
     fn env<'c>(command: &'c Command, name: &str) -> Option<&'c OsStr> {
@@ -510,6 +586,105 @@ mod tests {
             env(&npm_command(dir, &["run", "build"]), TURNSTILE_SITE_KEY),
             Some(OsStr::new(TEST_TURNSTILE_SITE_KEY))
         );
+    }
+
+    // Kills a suite that rebuilds a console build it made, or serves one that is missing or
+    // that reports to no test Sentry.
+    #[test]
+    fn console_build_reused_only_with_the_test_sentry_dsn() {
+        let dir = tempfile::tempdir().unwrap();
+        let dist = Utf8Path::from_path(dir.path()).unwrap().join("dist");
+        assert_eq!(unfit_build(&dist).unwrap(), Some(Unfit::Missing));
+
+        write(&dist.join("server/entry.mjs"), "export {};");
+        assert_eq!(unfit_build(&dist).unwrap(), Some(Unfit::NoTestDsn));
+
+        write(
+            &dist.join("client/assets/sentry.js"),
+            &init(TEST_SENTRY_DSN),
+        );
+        write(
+            &dist.join("server/chunks/sentry.mjs"),
+            &init(TEST_SENTRY_DSN),
+        );
+        assert_eq!(unfit_build(&dist).unwrap(), None);
+    }
+
+    // Kills a suite that serves a console built with `.env.production`, whose Sentry DSN the
+    // Node and the Cloudflare builds both inline in the client and the server bundle.
+    #[test]
+    fn console_build_with_the_production_sentry_dsn_is_rebuilt() {
+        let env =
+            fs::read_to_string(workspace_root().join("services/console/.env.production")).unwrap();
+        let production = env
+            .lines()
+            .find_map(|line| line.strip_prefix("PUBLIC_SENTRY_DSN="))
+            .unwrap()
+            .trim()
+            .trim_matches(['"', '\'']);
+        assert_ne!(production, TEST_SENTRY_DSN);
+
+        for script in ["client/assets/sentry.js", "server/chunks/sentry.mjs"] {
+            let dir = tempfile::tempdir().unwrap();
+            let dist = Utf8Path::from_path(dir.path()).unwrap().join("dist");
+            write(&dist.join(script), &init(production));
+            let unfit = Some(Unfit::OtherDsn(dist.join(script)));
+            assert_eq!(unfit_build(&dist).unwrap(), unfit);
+
+            write(&dist.join("client/assets/test.js"), &init(TEST_SENTRY_DSN));
+            assert_eq!(unfit_build(&dist).unwrap(), unfit);
+        }
+    }
+
+    // Kills a suite that serves a reused build it should rebuild, rebuilds one it should serve,
+    // skips no build without the flag, or serves a build of its own that is not clean.
+    #[test]
+    fn console_built_unless_a_reused_build_is_clean() {
+        let dir = tempfile::tempdir().unwrap();
+        let console_dir = Utf8Path::from_path(dir.path()).unwrap();
+        let script = console_dir.join("dist/client/assets/sentry.js");
+        let builds = Cell::new(0);
+
+        prepare_console(true, console_dir, build(&script, &builds, TEST_SENTRY_DSN)).unwrap();
+        assert_eq!(builds.get(), 1);
+        prepare_console(true, console_dir, build(&script, &builds, TEST_SENTRY_DSN)).unwrap();
+        assert_eq!(builds.get(), 1);
+        prepare_console(false, console_dir, build(&script, &builds, TEST_SENTRY_DSN)).unwrap();
+        assert_eq!(builds.get(), 2);
+
+        write(&script, &init("https://key@sentry.example/1"));
+        prepare_console(true, console_dir, build(&script, &builds, TEST_SENTRY_DSN)).unwrap();
+        assert_eq!(builds.get(), 3);
+
+        prepare_console(
+            false,
+            console_dir,
+            build(&script, &builds, "https://key@sentry.example/1"),
+        )
+        .unwrap_err();
+    }
+
+    /// A console build that counts itself in `builds` and writes `script` reporting to `dsn`.
+    fn build<'a>(
+        script: &'a Utf8Path,
+        builds: &'a Cell<u32>,
+        dsn: &'a str,
+    ) -> impl FnOnce(&Utf8Path) -> anyhow::Result<()> + 'a {
+        move |_| {
+            builds.set(builds.get() + 1);
+            write(script, &init(dsn));
+            Ok(())
+        }
+    }
+
+    fn write(path: &Utf8Path, contents: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+
+    /// A script as the console's build writes it, with its Sentry DSN inlined.
+    fn init(dsn: &str) -> String {
+        format!("e.init({{dsn:`{dsn}`,environment:`production`}});")
     }
 
     // Kills a test build that records a Sentry Replay.

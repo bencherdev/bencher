@@ -5,8 +5,8 @@ use camino::Utf8Path;
 use futures_concurrency::future::Race as _;
 
 use super::{
-    RELAY_SECRET, Servers, build_bin, build_console, free_port, seed, spawn_api, spawn_console,
-    stop_signal, wait_until_up, workspace_root,
+    RELAY_SECRET, Servers, build_bin, build_console, free_port, prepare_console, seed, spawn_api,
+    spawn_console, stop_signal, wait_until_up, workspace_root,
 };
 use crate::parser::TaskBombadil;
 
@@ -66,13 +66,11 @@ impl From<TaskBombadil> for Bombadil {
 
 impl Bombadil {
     pub async fn exec(&self) -> anyhow::Result<()> {
-        let root = workspace_root();
+        let root = workspace_root().canonicalize_utf8()?;
         let console_dir = root.join("services/console");
 
         let api_bin = build_bin(&root, "bencher_api", "api")?;
-        if !self.skip_console_build {
-            build_console(&console_dir)?;
-        }
+        prepare_console(self.skip_console_build, &console_dir, build_console)?;
 
         let temp_dir = tempfile::tempdir()?;
         let dir = Utf8Path::from_path(temp_dir.path())
