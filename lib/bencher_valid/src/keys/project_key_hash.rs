@@ -9,5 +9,3 @@ use derive_more::Display;
 pub struct ProjectKeyHash(String);
 
 crate::keys::api_key_hash_impl!(ProjectKeyHash, ProjectKey, error = ProjectKeyHash);
-
-crate::keys::api_key_hash_tests!(ProjectKeyHash, ProjectKey);

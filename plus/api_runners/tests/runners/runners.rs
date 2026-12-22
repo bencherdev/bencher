@@ -102,45 +102,6 @@ async fn runners_create_with_slug() {
     assert_eq!(runner.name.as_ref(), "My Test Runner");
 }
 
-// GET /v0/runners - admin can list runners
-#[tokio::test]
-async fn runners_list_as_admin() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "runneradmin3@example.com").await;
-
-    // Create a runner first
-    let body = serde_json::json!({
-        "name": "List Test Runner"
-    });
-    server
-        .client
-        .post(server.api_url("/v0/runners"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    // List runners
-    let resp = server
-        .client
-        .get(server.api_url("/v0/runners"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let runners: JsonRunners = resp.json().await.expect("Failed to parse response");
-    assert!(!runners.0.is_empty());
-}
-
 // GET /v0/runners/{runner} - get by UUID
 #[tokio::test]
 async fn runners_get_by_uuid() {
@@ -228,7 +189,7 @@ async fn runners_update_name() {
     assert_eq!(runner.name.as_ref(), "Updated Name");
 }
 
-// PATCH /v0/runners/{runner} - archive runner
+// PATCH /v0/runners/{runner} - an archived runner is listed only with `archived=true`
 #[tokio::test]
 async fn runners_archive() {
     let server = TestServer::new().await;
@@ -287,48 +248,7 @@ async fn runners_archive() {
     let runners: JsonRunners = resp.json().await.expect("Failed to parse response");
     let found = runners.0.iter().any(|r| r.uuid == runner_key.uuid);
     assert!(!found, "Archived runner should not appear in list");
-}
 
-// GET /v0/runners?archived=true - list includes archived
-#[tokio::test]
-async fn runners_list_with_archived() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "runneradmin8@example.com").await;
-
-    // Create and archive a runner
-    let body = serde_json::json!({
-        "name": "Archived Runner"
-    });
-    let resp = server
-        .client
-        .post(server.api_url("/v0/runners"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    let runner_key: JsonRunnerKey = resp.json().await.expect("Failed to parse response");
-
-    let body = serde_json::json!({
-        "archived": true
-    });
-    server
-        .client
-        .patch(server.api_url(&format!("/v0/runners/{}", runner_key.uuid)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-
-    // List with archived=true
     let resp = server
         .client
         .get(server.api_url("/v0/runners?archived=true"))
@@ -487,9 +407,9 @@ async fn duplicate_runner_name() {
     );
 }
 
-// GET /v0/runners - sorting by name ascending
+// GET /v0/runners - sorting by name in both directions
 #[tokio::test]
-async fn runners_list_sort_name_asc() {
+async fn runners_list_sort_name() {
     let server = TestServer::new().await;
     let admin = server.signup("Admin", "rsortasc@example.com").await;
 
@@ -510,78 +430,28 @@ async fn runners_list_sort_name_asc() {
         assert_eq!(resp.status(), StatusCode::CREATED);
     }
 
-    // List with sort=name and direction=asc
-    let resp = server
-        .client
-        .get(server.api_url("/v0/runners?sort=name&direction=asc"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let runners: JsonRunners = resp.json().await.expect("Failed to parse response");
-    assert!(runners.0.len() >= 3);
-
-    // Verify ascending name order
-    let names: Vec<&str> = runners.0.iter().map(|r| r.name.as_ref()).collect();
-    for i in 1..names.len() {
-        assert!(
-            names[i - 1] <= names[i],
-            "Expected ascending order, but {:?} > {:?}",
-            names[i - 1],
-            names[i]
-        );
-    }
-}
-
-// GET /v0/runners - sorting by name descending
-#[tokio::test]
-async fn runners_list_sort_name_desc() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "rsortdesc@example.com").await;
-
-    for name in ["Alpha Runner", "Beta Runner", "Gamma Runner"] {
-        let body = serde_json::json!({ "name": name });
+    for direction in ["asc", "desc"] {
         let resp = server
             .client
-            .post(server.api_url("/v0/runners"))
+            .get(server.api_url(&format!("/v0/runners?sort=name&direction={direction}")))
             .header(
                 bencher_json::AUTHORIZATION,
                 bencher_json::bearer_header(&admin.token),
             )
-            .json(&body)
             .send()
             .await
             .expect("Request failed");
-        assert_eq!(resp.status(), StatusCode::CREATED);
-    }
 
-    let resp = server
-        .client
-        .get(server.api_url("/v0/runners?sort=name&direction=desc"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&admin.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let runners: JsonRunners = resp.json().await.expect("Failed to parse response");
-    assert!(runners.0.len() >= 3);
-
-    let names: Vec<&str> = runners.0.iter().map(|r| r.name.as_ref()).collect();
-    for i in 1..names.len() {
-        assert!(
-            names[i - 1] >= names[i],
-            "Expected descending order, but {:?} < {:?}",
-            names[i - 1],
-            names[i]
+        assert_eq!(resp.status(), StatusCode::OK, "{direction}");
+        let runners: JsonRunners = resp.json().await.expect("Failed to parse response");
+        let mut names: Vec<&str> = runners.0.iter().map(|r| r.name.as_ref()).collect();
+        if direction == "desc" {
+            names.reverse();
+        }
+        assert_eq!(
+            names,
+            ["Alpha Runner", "Beta Runner", "Gamma Runner"],
+            "{direction}"
         );
     }
 }

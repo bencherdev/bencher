@@ -42,44 +42,20 @@ mod tests {
     }
 
     #[test]
-    fn strip_bearer_token_valid() {
-        assert_eq!(strip_bearer_token("Bearer my_token"), Some("my_token"));
-    }
-
-    #[test]
-    fn strip_bearer_token_case_insensitive() {
-        assert_eq!(strip_bearer_token("bearer my_token"), Some("my_token"));
-        assert_eq!(strip_bearer_token("BEARER my_token"), Some("my_token"));
-        assert_eq!(strip_bearer_token("bEaReR my_token"), Some("my_token"));
-    }
-
-    #[test]
-    fn strip_bearer_token_trims() {
-        assert_eq!(strip_bearer_token("Bearer  my_token "), Some("my_token"));
-    }
-
-    #[test]
-    fn strip_bearer_token_not_bearer() {
-        assert_eq!(strip_bearer_token("Basic abc123"), None);
-    }
-
-    #[test]
-    fn strip_bearer_token_no_space() {
-        assert_eq!(strip_bearer_token("Bearertoken"), None);
-    }
-
-    #[test]
-    fn strip_bearer_token_empty() {
-        assert_eq!(strip_bearer_token(""), None);
-    }
-
-    #[test]
-    fn strip_bearer_token_empty_token() {
-        assert_eq!(strip_bearer_token("Bearer "), None);
-    }
-
-    #[test]
-    fn strip_bearer_token_whitespace_only() {
-        assert_eq!(strip_bearer_token("Bearer   "), None);
+    fn strip_bearer_token_reads_only_a_bearer_token() {
+        for (header, token) in [
+            ("Bearer my_token", Some("my_token")),
+            ("bearer my_token", Some("my_token")),
+            ("BEARER my_token", Some("my_token")),
+            ("bEaReR my_token", Some("my_token")),
+            ("Bearer  my_token ", Some("my_token")),
+            ("Basic abc123", None),
+            ("Bearertoken", None),
+            ("", None),
+            ("Bearer ", None),
+            ("Bearer   ", None),
+        ] {
+            assert_eq!(strip_bearer_token(header), token, "{header:?}");
+        }
     }
 }

@@ -194,66 +194,49 @@ fn read_u64(data: &[u8], cursor: &mut usize, field: &'static str) -> Result<u64,
     reason = "test code"
 )]
 mod tests {
+    use hegel::{TestCase, generators as gs};
+
     use super::*;
 
     const TEST_MAX_FILE_COUNT: u32 = 255;
     const TEST_MAX_CONTENT_SIZE: u64 = 25 * 1024 * 1024;
 
-    // --- Existing roundtrip tests ---
+    #[hegel::test]
+    #[hegel::explicit_test_case(files = vec![(String::new(), b"content".to_vec())])]
+    #[hegel::explicit_test_case(files = vec![("empty.txt".to_owned(), Vec::<u8>::new())])]
+    #[hegel::explicit_test_case(files = vec![
+        ("dup.txt".to_owned(), b"first".to_vec()),
+        ("dup.txt".to_owned(), b"second".to_vec()),
+    ])]
+    #[hegel::explicit_test_case(files = vec![
+        ("a".repeat(MAX_PATH_LENGTH as usize), b"longest path".to_vec()),
+    ])]
+    #[hegel::explicit_test_case(files = vec![
+        ("./foo/bar.txt".to_owned(), b"relative".to_vec()),
+        ("/tmp/foo/bar.txt".to_owned(), b"absolute".to_vec()),
+    ])]
+    #[hegel::explicit_test_case(files = vec![("large.bin".to_owned(), vec![0xABu8; 1 << 20])])]
+    fn property_decode_reads_back_every_encoded_file(tc: TestCase) {
+        let files: Vec<(String, Vec<u8>)> = tc.draw(
+            gs::vecs(hegel::tuples!(
+                gs::text().max_size(32),
+                gs::binary().max_size(64)
+            ))
+            .max_size(8),
+        );
+        let borrowed: Vec<(&Utf8Path, &[u8])> = files
+            .iter()
+            .map(|(path, content)| (Utf8Path::new(path), content.as_slice()))
+            .collect();
 
-    #[test]
-    fn roundtrip_empty() {
-        let encoded = encode(&[]).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert!(decoded.is_empty(), "expected empty vec, got {decoded:?}");
-    }
-
-    #[test]
-    fn roundtrip_single_file() {
-        let path = Utf8Path::new("/tmp/results.json");
-        let content = b"benchmark data";
-        let encoded = encode(&[(path, content.as_slice())]).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].0, path);
-        assert_eq!(decoded[0].1, content);
-    }
-
-    #[test]
-    fn roundtrip_multiple_files() {
-        let files: Vec<(&Utf8Path, &[u8])> = vec![
-            (Utf8Path::new("/output/a.json"), b"file a content"),
-            (Utf8Path::new("/output/b.txt"), b"file b content"),
-        ];
-        let encoded = encode(&files).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 2);
-        assert_eq!(decoded[0].0, "/output/a.json");
-        assert_eq!(decoded[0].1, b"file a content");
-        assert_eq!(decoded[1].0, "/output/b.txt");
-        assert_eq!(decoded[1].1, b"file b content");
-    }
-
-    #[test]
-    fn roundtrip_empty_content() {
-        let path = Utf8Path::new("empty.txt");
-        let content: &[u8] = b"";
-        let encoded = encode(&[(path, content)]).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].0, "empty.txt");
-        assert_eq!(decoded[0].1, Vec::<u8>::new());
-    }
-
-    #[test]
-    fn roundtrip_binary_content() {
-        let path = Utf8Path::new("binary.bin");
-        let content: &[u8] = &[0xFF, 0xFE, 0x00, 0x01, 0x80];
-        let encoded = encode(&[(path, content)]).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].0, "binary.bin");
-        assert_eq!(decoded[0].1, content);
+        let encoded = encode(&borrowed).unwrap();
+        let decoded: Vec<(String, Vec<u8>)> =
+            decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE)
+                .unwrap()
+                .into_iter()
+                .map(|(path, content)| (path.into_string(), content))
+                .collect();
+        assert_eq!(decoded, files);
     }
 
     #[test]
@@ -264,60 +247,27 @@ mod tests {
         assert_eq!(decoded, Vec::new());
     }
 
-    // --- Existing error tests ---
+    // --- Decode errors ---
 
     #[test]
-    fn decode_error_truncated_file_count() {
-        // Only 2 bytes instead of 4 for file_count
-        let data = &[0x01, 0x00];
-        let err = decode(data, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap_err();
-        assert!(
-            err.to_string().contains("file count"),
-            "expected 'file count' in error, got: {err}"
-        );
-    }
-
-    #[test]
-    fn decode_error_truncated_path_length() {
-        // file_count = 1, then only 2 bytes for path_len
-        let mut data = Vec::new();
-        data.extend_from_slice(&1u32.to_le_bytes());
-        data.extend_from_slice(&[0x05, 0x00]); // incomplete u32
-        let err = decode(&data, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap_err();
-        assert!(
-            err.to_string().contains("path length"),
-            "expected 'path length' in error, got: {err}"
-        );
-    }
-
-    #[test]
-    fn decode_error_truncated_path() {
-        // file_count = 1, path_len = 10, but only 3 bytes of path
-        let mut data = Vec::new();
-        data.extend_from_slice(&1u32.to_le_bytes());
-        data.extend_from_slice(&10u32.to_le_bytes());
-        data.extend_from_slice(b"abc");
-        let err = decode(&data, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap_err();
-        assert!(
-            err.to_string().contains("path"),
-            "expected 'path' in error, got: {err}"
-        );
-    }
-
-    #[test]
-    fn decode_error_truncated_content_length() {
-        // file_count = 1, valid path, then only 4 bytes for content_len (needs 8)
-        let mut data = Vec::new();
-        data.extend_from_slice(&1u32.to_le_bytes());
-        let path = b"a.txt";
-        data.extend_from_slice(&(path.len() as u32).to_le_bytes());
-        data.extend_from_slice(path);
-        data.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]); // incomplete u64
-        let err = decode(&data, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap_err();
-        assert!(
-            err.to_string().contains("content length"),
-            "expected 'content length' in error, got: {err}"
-        );
+    fn decode_names_the_field_a_truncated_message_ends_in() {
+        let encoded = encode(&[(Utf8Path::new("a.txt"), &b"hello"[..])]).unwrap();
+        assert_eq!(encoded.len(), 26);
+        for len in 0..encoded.len() {
+            let field = match len {
+                0..4 => "file count",
+                4..8 => "path length",
+                8..13 => "path",
+                13..21 => "content length",
+                _ => "content",
+            };
+            let err =
+                decode(&encoded[..len], TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap_err();
+            assert!(
+                matches!(err, DecodeError::UnexpectedEof(eof) if eof == field),
+                "{len} bytes: expected the end while reading {field}, got: {err}"
+            );
+        }
     }
 
     #[test]
@@ -336,24 +286,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn decode_error_truncated_content() {
-        // file_count = 1, valid path, content_len = 100 but only 5 bytes
-        let mut data = Vec::new();
-        data.extend_from_slice(&1u32.to_le_bytes());
-        let path = b"a.txt";
-        data.extend_from_slice(&(path.len() as u32).to_le_bytes());
-        data.extend_from_slice(path);
-        data.extend_from_slice(&100u64.to_le_bytes());
-        data.extend_from_slice(b"hello");
-        let err = decode(&data, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap_err();
-        assert!(
-            err.to_string().contains("content"),
-            "expected 'content' in error, got: {err}"
-        );
-    }
-
-    // --- New limit tests ---
+    // --- Limits ---
 
     #[test]
     fn decode_error_file_count_exceeds_max() {
@@ -381,20 +314,6 @@ mod tests {
     }
 
     #[test]
-    fn decode_at_max_file_count_boundary() {
-        // Encode exactly max_file_count files, should succeed
-        let max = 3u32;
-        let files: Vec<(&Utf8Path, &[u8])> = vec![
-            (Utf8Path::new("a"), b"1"),
-            (Utf8Path::new("b"), b"2"),
-            (Utf8Path::new("c"), b"3"),
-        ];
-        let encoded = encode(&files).unwrap();
-        let decoded = decode(&encoded, max, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 3);
-    }
-
-    #[test]
     fn decode_default_max_file_count() {
         // Verify 255 files can be decoded with max_file_count = 255
         let files: Vec<(&Utf8Path, &[u8])> = (0..255u32)
@@ -407,111 +326,6 @@ mod tests {
         let encoded = encode(&files).unwrap();
         let decoded = decode(&encoded, 255, TEST_MAX_CONTENT_SIZE).unwrap();
         assert_eq!(decoded.len(), 255);
-    }
-
-    // --- New roundtrip edge cases ---
-
-    #[test]
-    fn roundtrip_many_files() {
-        let files: Vec<(&Utf8Path, &[u8])> = (0..100u32)
-            .map(|i| {
-                let s: &'static str = Box::leak(format!("file_{i}.txt").into_boxed_str());
-                (Utf8Path::new(s), &b"data"[..])
-            })
-            .collect();
-        let encoded = encode(&files).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 100);
-        for (i, (path, content)) in decoded.iter().enumerate() {
-            assert_eq!(path.as_str(), format!("file_{i}.txt"));
-            assert_eq!(content, b"data");
-        }
-    }
-
-    #[test]
-    fn roundtrip_empty_path() {
-        let path = Utf8Path::new("");
-        let content = b"content";
-        let encoded = encode(&[(path, content.as_slice())]).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].0, "");
-        assert_eq!(decoded[0].1, b"content");
-    }
-
-    #[test]
-    fn roundtrip_unicode_path() {
-        let path = Utf8Path::new("/tmp/résults_日本語.json");
-        let content = b"unicode path test";
-        let encoded = encode(&[(path, content.as_slice())]).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].0, "/tmp/résults_日本語.json");
-        assert_eq!(decoded[0].1, b"unicode path test");
-    }
-
-    #[test]
-    fn roundtrip_deeply_nested_path() {
-        let path_str = (0..50)
-            .map(|i| format!("d{i}"))
-            .collect::<Vec<_>>()
-            .join("/");
-        let path = Utf8Path::new(&path_str);
-        let content = b"deep";
-        let encoded = encode(&[(path, content.as_slice())]).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].0.as_str(), path_str);
-        assert_eq!(decoded[0].1, b"deep");
-    }
-
-    #[test]
-    fn roundtrip_large_content() {
-        let path = Utf8Path::new("large.bin");
-        let content = vec![0xABu8; 1024 * 1024]; // 1 MiB
-        let encoded = encode(&[(path, content.as_slice())]).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].1.len(), 1024 * 1024);
-        assert!(decoded[0].1.iter().all(|&b| b == 0xAB));
-    }
-
-    #[test]
-    fn roundtrip_single_byte_content() {
-        let path = Utf8Path::new("tiny.bin");
-        let content: &[u8] = &[0x42];
-        let encoded = encode(&[(path, content)]).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].1, &[0x42]);
-    }
-
-    #[test]
-    fn roundtrip_duplicate_paths() {
-        let files: Vec<(&Utf8Path, &[u8])> = vec![
-            (Utf8Path::new("dup.txt"), b"first"),
-            (Utf8Path::new("dup.txt"), b"second"),
-        ];
-        let encoded = encode(&files).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 2);
-        assert_eq!(decoded[0].0, "dup.txt");
-        assert_eq!(decoded[0].1, b"first");
-        assert_eq!(decoded[1].0, "dup.txt");
-        assert_eq!(decoded[1].1, b"second");
-    }
-
-    #[test]
-    fn roundtrip_relative_and_absolute_paths() {
-        let files: Vec<(&Utf8Path, &[u8])> = vec![
-            (Utf8Path::new("./foo/bar.txt"), b"relative"),
-            (Utf8Path::new("/tmp/foo/bar.txt"), b"absolute"),
-        ];
-        let encoded = encode(&files).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 2);
-        assert_eq!(decoded[0].0, "./foo/bar.txt");
-        assert_eq!(decoded[1].0, "/tmp/foo/bar.txt");
     }
 
     // --- Wire format verification ---
@@ -557,17 +371,6 @@ mod tests {
         assert_eq!(decoded[1].1, b"C");
     }
 
-    // --- Boundary/edge cases ---
-
-    #[test]
-    fn decode_completely_empty_buffer() {
-        let err = decode(&[], TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap_err();
-        assert!(
-            err.to_string().contains("file count"),
-            "expected 'file count' in error, got: {err}"
-        );
-    }
-
     #[test]
     fn decode_trailing_bytes_after_valid_data() {
         let encoded = encode(&[(Utf8Path::new("f"), &b"d"[..])]).unwrap();
@@ -581,25 +384,6 @@ mod tests {
     }
 
     #[test]
-    fn decode_file_count_zero_with_extra_data() {
-        let mut data = Vec::new();
-        data.extend_from_slice(&0u32.to_le_bytes());
-        data.extend_from_slice(b"extra bytes");
-        let decoded = decode(&data, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded, Vec::new());
-    }
-
-    #[test]
-    fn roundtrip_all_zero_content() {
-        let path = Utf8Path::new("zeros.bin");
-        let content = vec![0u8; 256];
-        let encoded = encode(&[(path, content.as_slice())]).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].1, content);
-    }
-
-    #[test]
     fn encode_error_path_too_long() {
         let long_path = "a".repeat((MAX_PATH_LENGTH + 1) as usize);
         let path = Utf8Path::new(&long_path);
@@ -610,21 +394,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn roundtrip_content_with_embedded_nulls() {
-        let path = Utf8Path::new("mixed.bin");
-        let content: &[u8] = b"hello\x00world\x00\x00end";
-        let encoded = encode(&[(path, content)]).unwrap();
-        let decoded = decode(&encoded, TEST_MAX_FILE_COUNT, TEST_MAX_CONTENT_SIZE).unwrap();
-        assert_eq!(decoded.len(), 1);
-        assert_eq!(decoded[0].1, content);
-    }
-
-    // --- Content size limit tests (Fix 2 + 13) ---
-
+    // The cap refuses the length, and without a cap the cursor plus the length overflows.
     #[test]
     fn decode_content_len_overflow() {
-        // content_len = u64::MAX should trigger overflow protection, not panic
         let mut data = Vec::new();
         data.extend_from_slice(&1u32.to_le_bytes()); // file_count = 1
         let path = b"a.txt";
@@ -635,6 +407,12 @@ mod tests {
         assert!(
             matches!(err, DecodeError::ContentTooLarge(..)),
             "expected ContentTooLarge, got: {err}"
+        );
+
+        let err = decode(&data, TEST_MAX_FILE_COUNT, u64::MAX).unwrap_err();
+        assert!(
+            matches!(err, DecodeError::UnexpectedEof("content")),
+            "expected UnexpectedEof, got: {err}"
         );
     }
 

@@ -14,16 +14,14 @@
 //! leaked key cannot outlive its own revocation or tamper with the user's keys.
 
 use bencher_api_tests::{
-    TEST_USER_KEY_NAME, TestServer, TestUser,
-    helpers::{TestToken, seed_token},
-    session_cookie,
+    TEST_USER_KEY_NAME, TestServer, TestUser, helpers::seed_token, session_cookie,
 };
 use bencher_json::{
     JsonOrganization, JsonOrganizations, JsonProject, JsonUser, JsonUserKey, JsonUserKeyCreated,
     JsonUserKeys, UserKey, UserKeyUuid,
 };
 use bencher_schema::error::INVALID_CREDENTIAL;
-use http::{HeaderMap, StatusCode};
+use http::{HeaderMap, Method, StatusCode};
 
 /// Mint a key for `user` in a session they signed in to now.
 async fn mint_key(server: &TestServer, user: &TestUser, name: &str) -> UserKey {
@@ -188,31 +186,6 @@ async fn user_key_create_project_on_personal_org() {
     assert_eq!(name, "Key-Created Project");
 }
 
-#[tokio::test]
-async fn user_key_cannot_mint_another_user_key() {
-    let (server, user_slug, session, key) = setup().await;
-    let before = keys(&server, &user_slug, &session).await;
-
-    // A user key cannot mint another user key: a leaked key must not be able
-    // to establish persistence that survives its own revocation.
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/users/{}/keys", user_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"name": "second-key"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-
-    // No key was created: the session still sees only the keys there were.
-    assert_eq!(keys(&server, &user_slug, &session).await, before);
-}
-
 // A browser session passes the gate that stops a user key from minting another.
 #[tokio::test]
 async fn session_cookie_mints_a_user_key() {
@@ -367,40 +340,26 @@ async fn second_revoke_returns_conflict() {
 
 // --- Key management requires a user session ---------------------------------
 
-// Fails if key POST accepts a deprecated user API token as a user session.
+// Fails if a key endpoint accepts a user API key, even on itself, or a deprecated user API token:
+// a leaked key could then outlive its own revocation.
 #[tokio::test]
-async fn api_token_cannot_mint_user_key() {
-    let (server, user_slug, session, _key, api_token, _user) = setup_api_token().await;
-    let before = keys(&server, &user_slug, &session).await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/users/{}/keys", user_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&api_token.token),
-        )
-        .json(&serde_json::json!({"name": "laundered-key"}))
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-
-    // No key was created: the session still sees only the keys there were.
-    assert_eq!(keys(&server, &user_slug, &session).await, before);
-}
-
-// Fails if key list accepts a user API key or a deprecated user API token.
-#[tokio::test]
-async fn list_user_keys_requires_session() {
-    let (server, user_slug, session, key, api_token, user) = setup_api_token().await;
+async fn user_key_endpoints_require_session() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Token User", "apitoken-setup@example.com")
+        .await;
+    let user_slug: &str = user.slug.as_ref();
+    let key = mint_key(&server, &user, "primary-key").await;
     let _sibling = mint_key(&server, &user, "sibling-key").await;
+    let api_token = seed_token(&server, &user, "legacy-token");
+    let session = server.fresh_session(&user);
+    let list_url = server.api_url(&format!("/v0/users/{}/keys", user_slug));
 
     // The key the user was made with, the primary key, and its sibling.
     let resp = server
         .client
-        .get(server.api_url(&format!("/v0/users/{}/keys", user_slug)))
-        .headers(session)
+        .get(&list_url)
+        .headers(session.clone())
         .send()
         .await
         .expect("Request failed");
@@ -411,102 +370,52 @@ async fn list_user_keys_requires_session() {
             .and_then(|v| v.to_str().ok()),
         Some("3")
     );
-    let keys: JsonUserKeys = resp.json().await.expect("Failed to parse keys");
-    assert_eq!(keys.0.len(), 3);
+    let before = keys(&server, user_slug, &session).await;
+    assert_eq!(before.len(), 3);
+    let key_uuid = primary_key_uuid(&server, user_slug, &session).await;
+    let key_url = format!("{list_url}/{key_uuid}");
 
-    for bearer in [key.as_ref(), api_token.token.as_ref()] {
-        let resp = server
-            .client
-            .get(server.api_url(&format!("/v0/users/{}/keys", user_slug)))
-            .header(
+    let mut failures = Vec::new();
+    // The revoke is last, so that the rows before it have a key to refuse.
+    for (method, url, body) in [
+        (
+            Method::POST,
+            &list_url,
+            Some(serde_json::json!({"name": "second-key"})),
+        ),
+        (Method::GET, &list_url, None),
+        (Method::GET, &key_url, None),
+        (
+            Method::PATCH,
+            &key_url,
+            Some(serde_json::json!({"name": "tampered"})),
+        ),
+        (Method::DELETE, &key_url, None),
+    ] {
+        for (credential, bearer) in [
+            ("user key", key.as_ref()),
+            ("user token", api_token.token.as_ref()),
+        ] {
+            let mut request = server.client.request(method.clone(), url).header(
                 bencher_json::AUTHORIZATION,
                 bencher_json::bearer_header(bearer),
-            )
-            .send()
-            .await
-            .expect("Request failed");
-        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    }
-}
-
-// Fails if key view accepts a user API key, even on itself, or a deprecated user API token.
-#[tokio::test]
-async fn view_user_key_requires_session() {
-    let (server, user_slug, session, key, api_token, _user) = setup_api_token().await;
-    let key_uuid = primary_key_uuid(&server, &user_slug, &session).await;
-
-    for bearer in [key.as_ref(), api_token.token.as_ref()] {
-        let resp = server
-            .client
-            .get(server.api_url(&format!("/v0/users/{}/keys/{}", user_slug, key_uuid)))
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(bearer),
-            )
-            .send()
-            .await
-            .expect("view request failed");
-        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    }
-}
-
-// Fails if key PATCH accepts a user API key, even on itself, or a deprecated user API token.
-#[tokio::test]
-async fn rename_user_key_requires_session() {
-    let (server, user_slug, session, key, api_token, _user) = setup_api_token().await;
-    let key_uuid = primary_key_uuid(&server, &user_slug, &session).await;
-
-    for bearer in [key.as_ref(), api_token.token.as_ref()] {
-        let resp = server
-            .client
-            .patch(server.api_url(&format!("/v0/users/{}/keys/{}", user_slug, key_uuid)))
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(bearer),
-            )
-            .json(&serde_json::json!({"name": "tampered"}))
-            .send()
-            .await
-            .expect("rename request failed");
-        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+            );
+            if let Some(body) = &body {
+                request = request.json(body);
+            }
+            let status = request.send().await.expect("Request failed").status();
+            if status != StatusCode::FORBIDDEN {
+                failures.push(format!("{method} {url} with a {credential}: {status}"));
+            }
+        }
     }
 
-    // The key's name is unchanged.
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/users/{}/keys/{}", user_slug, key_uuid)))
-        .headers(session)
-        .send()
-        .await
-        .expect("view failed");
-    assert_eq!(resp.status(), StatusCode::OK);
-    let viewed: JsonUserKey = resp.json().await.expect("view parse");
-    let name: &str = viewed.name.as_ref();
-    assert_eq!(name, "primary-key");
-}
-
-// Fails if key DELETE accepts a user API key, even on itself, or a deprecated user API token.
-#[tokio::test]
-async fn revoke_user_key_requires_session() {
-    let (server, user_slug, session, key, api_token, _user) = setup_api_token().await;
-    let key_uuid = primary_key_uuid(&server, &user_slug, &session).await;
-
-    for bearer in [key.as_ref(), api_token.token.as_ref()] {
-        let resp = server
-            .client
-            .delete(server.api_url(&format!("/v0/users/{}/keys/{}", user_slug, key_uuid)))
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(bearer),
-            )
-            .send()
-            .await
-            .expect("revoke request failed");
-        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    // No key is created, renamed, or revoked.
+    let after = keys(&server, user_slug, &session).await;
+    if after != before {
+        failures.push(format!("the keys changed from {before:?} to {after:?}"));
     }
-
-    // The key is not revoked and still authenticates.
-    let resp = server
+    let status = server
         .client
         .get(server.api_url("/v0/organizations"))
         .header(
@@ -515,21 +424,12 @@ async fn revoke_user_key_requires_session() {
         )
         .send()
         .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-async fn setup_api_token() -> (TestServer, String, HeaderMap, UserKey, TestToken, TestUser) {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("Token User", "apitoken-setup@example.com")
-        .await;
-    let user_slug_ref: &str = user.slug.as_ref();
-    let user_slug: String = user_slug_ref.to_owned();
-    let key = mint_key(&server, &user, "primary-key").await;
-    let api_token = seed_token(&server, &user, "legacy-token");
-    let session = server.fresh_session(&user);
-    (server, user_slug, session, key, api_token, user)
+        .expect("Request failed")
+        .status();
+    if status != StatusCode::OK {
+        failures.push(format!("the key no longer authenticates: {status}"));
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 // --- `same_user!` enforcement ------------------------------------------------

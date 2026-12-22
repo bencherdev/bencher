@@ -1,6 +1,7 @@
 //! The crate's integration tests, one module per area, in one test binary.
 
 mod alerts;
+mod allowed;
 mod artifacts;
 mod badge;
 mod bar;

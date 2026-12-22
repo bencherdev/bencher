@@ -238,15 +238,12 @@ mod tests {
     use std::collections::BTreeMap;
 
     use camino::Utf8PathBuf;
+    use serde::de::DeserializeOwned;
 
     use super::*;
 
     fn test_job_uuid() -> JobUuid {
         "550e8400-e29b-41d4-a716-446655440000".parse().unwrap()
-    }
-
-    fn test_version() -> String {
-        env!("CARGO_PKG_VERSION").to_owned()
     }
 
     // 06:23 UTC, 11 July 2024
@@ -258,147 +255,195 @@ mod tests {
         JsonRunnerMetadata {
             os: OperatingSystem::Linux,
             arch,
-            version: test_version(),
+            version: "1.2.3".to_owned(),
             channel: None,
             checksum: None,
         }
     }
 
-    #[test]
-    fn ready_no_timeout_roundtrip() {
-        let msg = RunnerMessage::Ready(JsonReady::new(
-            None,
-            Some(linux_metadata(Architecture::X86_64)),
-        ));
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            RunnerMessage::Ready(ready) => {
-                assert!(ready.poll_timeout.is_none());
-                let runner = ready.runner.unwrap();
-                assert_eq!(runner.os, OperatingSystem::Linux);
-                assert_eq!(runner.arch, Architecture::X86_64);
-                assert_eq!(runner.version, test_version());
-                assert!(runner.channel.is_none());
-                assert!(runner.checksum.is_none());
-            },
-            other => panic!("Expected Ready, got {other:?}"),
+    fn iteration(exit_code: i32) -> JsonIterationOutput {
+        JsonIterationOutput {
+            exit_code,
+            stdout: None,
+            stderr: None,
+            output: None,
+            failed_artifacts: None,
         }
     }
 
+    /// `message` is written as `json`, and `json` is read back as a message written the same way.
+    fn assert_wire<T: Serialize + DeserializeOwned>(message: &T, json: &serde_json::Value) {
+        assert_eq!(serde_json::to_value(message).unwrap(), *json);
+        let read: T = serde_json::from_str(&json.to_string()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), *json);
+    }
+
+    // Runners older and newer than the server send these, so each message is pinned as it is on the
+    // wire, down to the fields it leaves out.
     #[test]
-    fn ready_with_timeout_roundtrip() {
-        let msg = RunnerMessage::Ready(JsonReady::new(
-            Some(PollTimeout::try_from(30).unwrap()),
-            Some(linux_metadata(Architecture::Aarch64)),
-        ));
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            RunnerMessage::Ready(ready) => {
-                assert_eq!(u32::from(ready.poll_timeout.unwrap()), 30);
-                let runner = ready.runner.unwrap();
-                assert_eq!(runner.os, OperatingSystem::Linux);
-                assert_eq!(runner.arch, Architecture::Aarch64);
-                assert_eq!(runner.version, test_version());
-                assert!(runner.channel.is_none());
-                assert!(runner.checksum.is_none());
-            },
-            other => panic!("Expected Ready, got {other:?}"),
+    #[expect(clippy::too_many_lines, reason = "one row per message")]
+    fn runner_message_wire_format_is_pinned() {
+        let checksum = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
+        let job = test_job_uuid();
+        for (message, json) in [
+            (
+                RunnerMessage::Ready(JsonReady::default()),
+                serde_json::json!({"event": "ready"}),
+            ),
+            // The stable channel is left out, as a runner from before the channels does.
+            (
+                RunnerMessage::Ready(JsonReady::new(
+                    Some(PollTimeout::try_from(55).unwrap()),
+                    Some(linux_metadata(Architecture::X86_64)),
+                )),
+                serde_json::json!({
+                    "event": "ready",
+                    "poll_timeout": 55,
+                    "runner": {"os": "linux", "arch": "x86_64", "version": "1.2.3"}
+                }),
+            ),
+            (
+                RunnerMessage::Ready(JsonReady::new(
+                    None,
+                    Some(JsonRunnerMetadata {
+                        channel: Some(UpdateChannel::Canary),
+                        checksum: Some(checksum.parse().unwrap()),
+                        ..linux_metadata(Architecture::Aarch64)
+                    }),
+                )),
+                serde_json::json!({
+                    "event": "ready",
+                    "runner": {
+                        "os": "linux",
+                        "arch": "aarch64",
+                        "version": "1.2.3",
+                        "channel": "canary",
+                        "checksum": checksum
+                    }
+                }),
+            ),
+            (
+                RunnerMessage::Running,
+                serde_json::json!({"event": "running"}),
+            ),
+            (
+                RunnerMessage::Heartbeat,
+                serde_json::json!({"event": "heartbeat"}),
+            ),
+            (
+                RunnerMessage::Completed {
+                    job,
+                    results: vec![
+                        JsonIterationOutput {
+                            stdout: Some("out".to_owned()),
+                            stderr: Some("err".to_owned()),
+                            output: Some(BTreeMap::from([(
+                                Utf8PathBuf::from("/tmp/results.json"),
+                                r#"{"metric": 42}"#.to_owned(),
+                            )])),
+                            ..iteration(0)
+                        },
+                        iteration(1),
+                    ],
+                },
+                serde_json::json!({
+                    "event": "completed",
+                    "job": job,
+                    "results": [
+                        {
+                            "exit_code": 0,
+                            "stdout": "out",
+                            "stderr": "err",
+                            "output": {"/tmp/results.json": "{\"metric\": 42}"}
+                        },
+                        {"exit_code": 1}
+                    ]
+                }),
+            ),
+            (
+                RunnerMessage::Completed {
+                    job,
+                    results: Vec::new(),
+                },
+                serde_json::json!({"event": "completed", "job": job, "results": []}),
+            ),
+            (
+                RunnerMessage::Failed {
+                    job,
+                    results: vec![JsonIterationOutput {
+                        stdout: Some("partial stdout".to_owned()),
+                        stderr: Some("error details".to_owned()),
+                        ..iteration(137)
+                    }],
+                    error: "OOM killed".to_owned(),
+                },
+                serde_json::json!({
+                    "event": "failed",
+                    "job": job,
+                    "results": [{
+                        "exit_code": 137,
+                        "stdout": "partial stdout",
+                        "stderr": "error details"
+                    }],
+                    "error": "OOM killed"
+                }),
+            ),
+            (
+                RunnerMessage::Failed {
+                    job,
+                    results: Vec::new(),
+                    error: "timeout".to_owned(),
+                },
+                serde_json::json!({
+                    "event": "failed",
+                    "job": job,
+                    "results": [],
+                    "error": "timeout"
+                }),
+            ),
+            (
+                RunnerMessage::Canceled { job },
+                serde_json::json!({"event": "canceled", "job": job}),
+            ),
+        ] {
+            assert_wire(&message, &json);
         }
     }
 
+    // The assigned job has a test of its own below.
     #[test]
-    fn ready_canary_channel_roundtrip() {
-        let checksum: Sha256 = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3"
-            .parse()
-            .unwrap();
-        let msg = RunnerMessage::Ready(JsonReady::new(
-            None,
-            Some(JsonRunnerMetadata {
-                channel: Some(UpdateChannel::Canary),
-                checksum: Some(checksum.clone()),
-                ..linux_metadata(Architecture::X86_64)
-            }),
-        ));
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            RunnerMessage::Ready(ready) => {
-                let runner = ready.runner.unwrap();
-                assert_eq!(runner.channel, Some(UpdateChannel::Canary));
-                assert_eq!(runner.checksum, Some(checksum));
-            },
-            other => panic!("Expected Ready, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn ready_legacy_metadata_deserializes() {
-        // A pre-channel runner sends only os/arch/version; the new fields
-        // must default to the stable channel with no checksum.
-        let json = format!(
-            r#"{{"event":"ready","runner":{{"os":"linux","arch":"x86_64","version":"{version}"}}}}"#,
-            version = test_version(),
-        );
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            RunnerMessage::Ready(ready) => {
-                let runner = ready.runner.unwrap();
-                assert_eq!(runner.version, test_version());
-                assert!(runner.channel.is_none());
-                assert!(runner.checksum.is_none());
-            },
-            other => panic!("Expected Ready, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn ready_stable_metadata_wire_format_is_legacy() {
-        // A stable runner without a checksum must serialize exactly like a
-        // pre-channel runner: no channel or checksum fields on the wire.
-        let msg = RunnerMessage::Ready(JsonReady::new(
-            None,
-            Some(linux_metadata(Architecture::X86_64)),
-        ));
-        let json = serde_json::to_string(&msg).unwrap();
-        assert!(!json.contains("channel"), "unexpected channel in {json}");
-        assert!(!json.contains("checksum"), "unexpected checksum in {json}");
-    }
-
-    #[test]
-    fn ready_no_runner_metadata_roundtrip() {
-        let msg = RunnerMessage::Ready(JsonReady::default());
-        let json = serde_json::to_string(&msg).unwrap();
-        assert_eq!(json, r#"{"event":"ready"}"#);
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            RunnerMessage::Ready(ready) => {
-                assert!(ready.poll_timeout.is_none());
-                assert!(ready.runner.is_none());
-            },
-            other => panic!("Expected Ready, got {other:?}"),
-        }
-    }
-
-    // The newtype `Ready` must keep the struct variant's wire format, which every deployed runner sends.
-    #[test]
-    fn ready_wire_format_is_unchanged() {
-        let json = r#"{"event":"ready","poll_timeout":55,"runner":{"os":"linux","arch":"x86_64","version":"1.2.3"}}"#;
-        let msg = RunnerMessage::Ready(JsonReady::new(
-            Some(PollTimeout::try_from(55).unwrap()),
-            Some(JsonRunnerMetadata {
-                version: "1.2.3".to_owned(),
-                ..linux_metadata(Architecture::X86_64)
-            }),
-        ));
-        assert_eq!(serde_json::to_string(&msg).unwrap(), json);
-        match serde_json::from_str(json).unwrap() {
-            RunnerMessage::Ready(ready) => {
-                assert_eq!(ready.poll_timeout.map(u32::from), Some(55));
-                assert_eq!(ready.runner.unwrap().version, "1.2.3");
-            },
-            other => panic!("Expected Ready, got {other:?}"),
+    fn server_message_wire_format_is_pinned() {
+        let checksum = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
+        let job = test_job_uuid();
+        for (message, json) in [
+            (
+                ServerMessage::Ack { job: None },
+                serde_json::json!({"event": "ack"}),
+            ),
+            (
+                ServerMessage::Ack { job: Some(job) },
+                serde_json::json!({"event": "ack", "job": job}),
+            ),
+            (ServerMessage::NoJob, serde_json::json!({"event": "no_job"})),
+            (
+                ServerMessage::Cancel,
+                serde_json::json!({"event": "cancel"}),
+            ),
+            (
+                ServerMessage::Update {
+                    version: "1.2.3".to_owned(),
+                    url: "https://download.bencher.dev/runner".parse().unwrap(),
+                    checksum: checksum.parse().unwrap(),
+                },
+                serde_json::json!({
+                    "event": "update",
+                    "version": "1.2.3",
+                    "url": "https://download.bencher.dev/runner",
+                    "checksum": checksum
+                }),
+            ),
+        ] {
+            assert_wire(&message, &json);
         }
     }
 
@@ -429,10 +474,7 @@ mod tests {
             since: test_since(),
             ready: JsonReady::new(
                 Some(PollTimeout::try_from(55).unwrap()),
-                Some(JsonRunnerMetadata {
-                    version: "1.2.3".to_owned(),
-                    ..linux_metadata(Architecture::X86_64)
-                }),
+                Some(linux_metadata(Architecture::X86_64)),
             ),
         });
         assert_eq!(serde_json::to_string(&msg).unwrap(), json);
@@ -521,176 +563,6 @@ mod tests {
     }
 
     #[test]
-    fn server_no_job_roundtrip() {
-        let msg = ServerMessage::NoJob;
-        let json = serde_json::to_string(&msg).unwrap();
-        assert_eq!(json, r#"{"event":"no_job"}"#);
-        let deserialized: ServerMessage = serde_json::from_str(&json).unwrap();
-        assert!(matches!(deserialized, ServerMessage::NoJob));
-    }
-
-    #[test]
-    fn running_roundtrip() {
-        let msg = RunnerMessage::Running;
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        assert!(matches!(deserialized, RunnerMessage::Running));
-    }
-
-    #[test]
-    fn heartbeat_roundtrip() {
-        let msg = RunnerMessage::Heartbeat;
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        assert!(matches!(deserialized, RunnerMessage::Heartbeat));
-    }
-
-    #[test]
-    fn completed_roundtrip() {
-        let job_uuid = test_job_uuid();
-        let msg = RunnerMessage::Completed {
-            job: job_uuid,
-            results: vec![JsonIterationOutput {
-                exit_code: 0,
-                stdout: Some("hello".into()),
-                stderr: Some("world".into()),
-                output: None,
-                failed_artifacts: None,
-            }],
-        };
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            RunnerMessage::Completed { job, results } => {
-                assert_eq!(job, job_uuid);
-                assert_eq!(results.len(), 1);
-                assert_eq!(results[0].exit_code, 0);
-                assert_eq!(results[0].stdout.as_deref(), Some("hello"));
-                assert_eq!(results[0].stderr.as_deref(), Some("world"));
-            },
-            other => panic!("Expected Completed, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn completed_minimal_roundtrip() {
-        let job_uuid = test_job_uuid();
-        let msg = RunnerMessage::Completed {
-            job: job_uuid,
-            results: Vec::new(),
-        };
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            RunnerMessage::Completed { job, results } => {
-                assert_eq!(job, job_uuid);
-                assert!(results.is_empty());
-            },
-            other => panic!("Expected Completed, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn failed_roundtrip() {
-        let job_uuid = test_job_uuid();
-        let msg = RunnerMessage::Failed {
-            job: job_uuid,
-            results: vec![JsonIterationOutput {
-                exit_code: 1,
-                stdout: Some("out".into()),
-                stderr: Some("err".into()),
-                output: None,
-                failed_artifacts: None,
-            }],
-            error: "something broke".into(),
-        };
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            RunnerMessage::Failed {
-                job,
-                results,
-                error,
-            } => {
-                assert_eq!(job, job_uuid);
-                assert_eq!(results.len(), 1);
-                assert_eq!(results[0].exit_code, 1);
-                assert_eq!(error, "something broke");
-            },
-            other => panic!("Expected Failed, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn failed_no_results_roundtrip() {
-        let job_uuid = test_job_uuid();
-        let msg = RunnerMessage::Failed {
-            job: job_uuid,
-            results: Vec::new(),
-            error: "startup failure".into(),
-        };
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            RunnerMessage::Failed {
-                job,
-                results,
-                error,
-            } => {
-                assert_eq!(job, job_uuid);
-                assert!(results.is_empty());
-                assert_eq!(error, "startup failure");
-            },
-            other => panic!("Expected Failed, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn canceled_roundtrip() {
-        let job_uuid = test_job_uuid();
-        let msg = RunnerMessage::Canceled { job: job_uuid };
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            RunnerMessage::Canceled { job } => {
-                assert_eq!(job, job_uuid);
-            },
-            other => panic!("Expected Canceled, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn server_ack_no_job_roundtrip() {
-        let msg = ServerMessage::Ack { job: None };
-        let json = serde_json::to_string(&msg).unwrap();
-        assert_eq!(json, r#"{"event":"ack"}"#);
-        let deserialized: ServerMessage = serde_json::from_str(&json).unwrap();
-        assert!(matches!(deserialized, ServerMessage::Ack { job: None }));
-    }
-
-    #[test]
-    fn server_ack_with_job_roundtrip() {
-        let job_uuid = test_job_uuid();
-        let msg = ServerMessage::Ack {
-            job: Some(job_uuid),
-        };
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: ServerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            ServerMessage::Ack { job } => assert_eq!(job, Some(job_uuid)),
-            other => panic!("Expected Ack, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn server_cancel_roundtrip() {
-        let msg = ServerMessage::Cancel;
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: ServerMessage = serde_json::from_str(&json).unwrap();
-        assert!(matches!(deserialized, ServerMessage::Cancel));
-    }
-
-    #[test]
     fn close_reason_serde_roundtrip() {
         let variants = [
             (CloseReason::JobCompleted, "\"job_completed\""),
@@ -718,40 +590,6 @@ mod tests {
             );
             let deserialized: CloseReason = serde_json::from_str(&json).unwrap();
             assert_eq!(deserialized, variant, "roundtrip {variant:?}");
-        }
-    }
-
-    #[test]
-    fn completed_with_file_output_roundtrip() {
-        let job_uuid = test_job_uuid();
-        let mut output = BTreeMap::new();
-        output.insert(
-            Utf8PathBuf::from("/tmp/results.json"),
-            r#"{"metric": 42}"#.to_owned(),
-        );
-        let msg = RunnerMessage::Completed {
-            job: job_uuid,
-            results: vec![JsonIterationOutput {
-                exit_code: 0,
-                stdout: None,
-                stderr: None,
-                output: Some(output),
-                failed_artifacts: None,
-            }],
-        };
-        let json = serde_json::to_string(&msg).unwrap();
-        let deserialized: RunnerMessage = serde_json::from_str(&json).unwrap();
-        match deserialized {
-            RunnerMessage::Completed { job, results } => {
-                assert_eq!(job, job_uuid);
-                assert_eq!(results.len(), 1);
-                let output = results[0].output.as_ref().unwrap();
-                assert_eq!(
-                    output.get(Utf8PathBuf::from("/tmp/results.json").as_path()),
-                    Some(&r#"{"metric": 42}"#.to_owned())
-                );
-            },
-            other => panic!("Expected Completed, got {other:?}"),
         }
     }
 }

@@ -98,7 +98,7 @@ async fn console_thresholds_list_each_threshold_with_its_dimensions_and_model() 
 
 // GET /v0/console/projects/{project}/thresholds - the window counts the alerts raised inside it,
 // inclusive at both ends and not by their report's start or end time, whatever their status, while
-// the active count ignores the window
+// the active count ignores the window, and a window that ends before it starts is refused
 #[tokio::test]
 async fn console_thresholds_count_the_alerts_raised_inside_the_window() {
     let server = TestServer::new().await;
@@ -123,6 +123,10 @@ async fn console_thresholds_count_the_alerts_raised_inside_the_window() {
             "{query}"
         );
     }
+
+    let backwards = window(Some(3000), Some(2000));
+    let (status, _) = get(&server, &f.user.token, &f.slug, &backwards).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 // GET /v0/console/projects/{project}/thresholds - a job's alert takes the time its results became
@@ -168,22 +172,6 @@ async fn console_thresholds_count_a_jobs_alert_as_its_alerts_list_it() {
             "{query}"
         );
     }
-}
-
-// GET /v0/console/projects/{project}/thresholds - a window that ends before it starts is refused
-#[tokio::test]
-async fn console_thresholds_refuse_a_window_that_ends_before_it_starts() {
-    let server = TestServer::new().await;
-    let f = seed_project(&server, "thbadwindow").await;
-
-    let (status, _) = get(
-        &server,
-        &f.user.token,
-        &f.slug,
-        &window(Some(3000), Some(2000)),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 // GET /v0/console/projects/{project}/thresholds - each dimension filter alone narrows the list to

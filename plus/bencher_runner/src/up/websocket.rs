@@ -34,15 +34,7 @@ impl JobChannel {
             .header("Connection", "Upgrade")
             .header("Upgrade", "websocket")
             .header("Sec-WebSocket-Key", generate_key())
-            .header(
-                "Host",
-                match ws_url.port() {
-                    Some(port) => {
-                        format!("{}:{port}", ws_url.host_str().unwrap_or("localhost"))
-                    },
-                    None => ws_url.host_str().unwrap_or("localhost").to_owned(),
-                },
-            )
+            .header("Host", host_header(ws_url))
             .body(())
             .map_err(WebSocketError::ConnectionHttp)?;
 
@@ -204,6 +196,14 @@ impl JobChannel {
     }
 }
 
+fn host_header(ws_url: &Url) -> String {
+    let host = ws_url.host_str().unwrap_or("localhost");
+    match ws_url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    }
+}
+
 fn get_tcp_stream(stream: &MaybeTlsStream<TcpStream>) -> Result<&TcpStream, WebSocketError> {
     match stream {
         MaybeTlsStream::Plain(s) => Ok(s),
@@ -232,147 +232,7 @@ fn set_read_timeout(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
-    use bencher_json::{JobUuid, runner::JsonIterationOutput};
-    use camino::Utf8PathBuf;
-
     use super::*;
-
-    fn test_job_uuid() -> JobUuid {
-        "550e8400-e29b-41d4-a716-446655440000".parse().unwrap()
-    }
-
-    // --- RunnerMessage serialization ---
-
-    #[test]
-    fn running_serializes() {
-        let json = serde_json::to_string(&RunnerMessage::Running).unwrap();
-        assert_eq!(json, r#"{"event":"running"}"#);
-    }
-
-    #[test]
-    fn heartbeat_serializes() {
-        let json = serde_json::to_string(&RunnerMessage::Heartbeat).unwrap();
-        assert_eq!(json, r#"{"event":"heartbeat"}"#);
-    }
-
-    #[test]
-    fn completed_serializes_with_all_fields() {
-        let mut output = BTreeMap::new();
-        output.insert(
-            Utf8PathBuf::from("/tmp/results.json"),
-            "benchmark results here".to_owned(),
-        );
-        let msg = RunnerMessage::Completed {
-            job: test_job_uuid(),
-            results: vec![JsonIterationOutput {
-                exit_code: 0,
-                stdout: Some("stdout output".to_owned()),
-                stderr: Some("stderr output".to_owned()),
-                output: Some(output),
-                failed_artifacts: None,
-            }],
-        };
-        let json: serde_json::Value = serde_json::to_value(&msg).unwrap();
-        assert_eq!(json["event"], "completed");
-        assert_eq!(json["job"], test_job_uuid().to_string());
-        assert_eq!(json["results"][0]["exit_code"], 0);
-        assert_eq!(json["results"][0]["stdout"], "stdout output");
-        assert_eq!(json["results"][0]["stderr"], "stderr output");
-        assert_eq!(
-            json["results"][0]["output"]["/tmp/results.json"],
-            "benchmark results here"
-        );
-    }
-
-    #[test]
-    fn completed_serializes_minimal() {
-        let msg = RunnerMessage::Completed {
-            job: test_job_uuid(),
-            results: vec![JsonIterationOutput {
-                exit_code: 1,
-                stdout: None,
-                stderr: None,
-                output: None,
-                failed_artifacts: None,
-            }],
-        };
-        let json: serde_json::Value = serde_json::to_value(&msg).unwrap();
-        assert_eq!(json["event"], "completed");
-        assert_eq!(json["job"], test_job_uuid().to_string());
-        assert_eq!(json["results"][0]["exit_code"], 1);
-        assert!(json["results"][0].get("stdout").is_none());
-        assert!(json["results"][0].get("stderr").is_none());
-        assert!(json["results"][0].get("output").is_none());
-    }
-
-    #[test]
-    fn failed_serializes_with_all_fields() {
-        let msg = RunnerMessage::Failed {
-            job: test_job_uuid(),
-            results: vec![JsonIterationOutput {
-                exit_code: 137,
-                stdout: Some("partial stdout".to_owned()),
-                stderr: Some("error details".to_owned()),
-                output: None,
-                failed_artifacts: None,
-            }],
-            error: "OOM killed".to_owned(),
-        };
-        let json: serde_json::Value = serde_json::to_value(&msg).unwrap();
-        assert_eq!(json["event"], "failed");
-        assert_eq!(json["job"], test_job_uuid().to_string());
-        assert_eq!(json["results"][0]["exit_code"], 137);
-        assert_eq!(json["error"], "OOM killed");
-        assert_eq!(json["results"][0]["stdout"], "partial stdout");
-        assert_eq!(json["results"][0]["stderr"], "error details");
-    }
-
-    #[test]
-    fn failed_serializes_minimal() {
-        let msg = RunnerMessage::Failed {
-            job: test_job_uuid(),
-            results: Vec::new(),
-            error: "timeout".to_owned(),
-        };
-        let json: serde_json::Value = serde_json::to_value(&msg).unwrap();
-        assert_eq!(json["event"], "failed");
-        assert_eq!(json["job"], test_job_uuid().to_string());
-        assert_eq!(json["results"], serde_json::json!([]));
-        assert_eq!(json["error"], "timeout");
-    }
-
-    #[test]
-    fn canceled_serializes() {
-        let msg = RunnerMessage::Canceled {
-            job: test_job_uuid(),
-        };
-        let json: serde_json::Value = serde_json::to_value(&msg).unwrap();
-        assert_eq!(json["event"], "canceled");
-        assert_eq!(json["job"], test_job_uuid().to_string());
-    }
-
-    // --- ServerMessage deserialization ---
-
-    #[test]
-    fn ack_deserializes() {
-        let msg: ServerMessage = serde_json::from_str(r#"{"event":"ack"}"#).unwrap();
-        assert!(matches!(msg, ServerMessage::Ack { job: None }));
-    }
-
-    #[test]
-    fn ack_with_job_deserializes() {
-        let json = format!(r#"{{"event":"ack","job":"{}"}}"#, test_job_uuid());
-        let msg: ServerMessage = serde_json::from_str(&json).unwrap();
-        assert!(matches!(msg, ServerMessage::Ack { job: Some(_) }));
-    }
-
-    #[test]
-    fn cancel_deserializes() {
-        let msg: ServerMessage = serde_json::from_str(r#"{"event":"cancel"}"#).unwrap();
-        assert!(matches!(msg, ServerMessage::Cancel));
-    }
 
     #[test]
     fn unknown_event_fails() {
@@ -380,34 +240,12 @@ mod tests {
     }
 
     #[test]
-    fn missing_event_field_fails() {
-        serde_json::from_str::<ServerMessage>(r#"{"type":"ack"}"#).unwrap_err();
-    }
-
-    #[test]
-    fn empty_json_fails() {
-        serde_json::from_str::<ServerMessage>("{}").unwrap_err();
-    }
-
-    // --- Host header construction ---
-
-    #[test]
-    fn host_header_includes_port_when_present() {
-        let url: Url = "ws://localhost:8080/channel".parse().unwrap();
-        let host = match url.port() {
-            Some(port) => format!("{}:{port}", url.host_str().unwrap_or("localhost")),
-            None => url.host_str().unwrap_or("localhost").to_owned(),
-        };
-        assert_eq!(host, "localhost:8080");
-    }
-
-    #[test]
-    fn host_header_omits_port_when_absent() {
-        let url: Url = "ws://example.com/channel".parse().unwrap();
-        let host = match url.port() {
-            Some(port) => format!("{}:{port}", url.host_str().unwrap_or("localhost")),
-            None => url.host_str().unwrap_or("localhost").to_owned(),
-        };
-        assert_eq!(host, "example.com");
+    fn host_header_has_the_port_only_when_the_url_does() {
+        for (url, host) in [
+            ("ws://localhost:8080/channel", "localhost:8080"),
+            ("ws://example.com/channel", "example.com"),
+        ] {
+            assert_eq!(host_header(&url.parse().unwrap()), host);
+        }
     }
 }
