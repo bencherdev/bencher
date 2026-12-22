@@ -20,8 +20,8 @@
 // `TTestStats` of `otava/analysis.py`, and `ChangePoint` and `BaseStats` of
 // `otava/change_point_divisive/base.py`. Changes: the change point and its
 // t-test statistics are one struct without the candidate's `qhat`, a series
-// with a non-finite value is refused, and a window length below 2 is an error
-// in place of an assertion.
+// with a non-finite value is refused, a window length below 2 is an error in
+// place of an assertion, and the caller can stop an analysis between its steps.
 
 //! Changepoint detection, ported from Apache Otava.
 
@@ -31,6 +31,9 @@ mod analysis;
 mod calculator;
 mod detector;
 mod tester;
+mod work;
+
+use work::{Halt, Work};
 
 /// Find the changepoints in a series with the method of Apache Otava at commit `d4f62a1`.
 ///
@@ -65,6 +68,20 @@ pub fn detect(
     series: &[f64],
     parameters: Parameters,
 ) -> Result<Vec<Changepoint>, ChangepointError> {
+    detect_with_stop(series, parameters, |_| false).map(Option::unwrap_or_default)
+}
+
+/// As [`detect`], with a caller that can stop the analysis.
+///
+/// Before each step, `stop` is given the work of that step: about the number of points, distances,
+/// and changepoints that it reads.
+/// The analysis ends with none as soon as `stop` returns true.
+/// The work is counted and not timed, so the same series and parameters take the same work on every host.
+pub fn detect_with_stop<S: FnMut(u64) -> bool>(
+    series: &[f64],
+    parameters: Parameters,
+    mut stop: S,
+) -> Result<Option<Vec<Changepoint>>, ChangepointError> {
     if parameters.window_len < 2 {
         return Err(ChangepointError::WindowLength(parameters.window_len));
     }
@@ -75,7 +92,11 @@ pub fn detect(
     {
         return Err(ChangepointError::NonFinite { index, value });
     }
-    analysis::compute_change_points(series, parameters)
+    match analysis::compute_change_points(series, parameters, &mut Work::new(&mut stop)) {
+        Ok(changepoints) => Ok(Some(changepoints)),
+        Err(Halt::Stopped) => Ok(None),
+        Err(Halt::Failed(error)) => Err(error),
+    }
 }
 
 /// The 3 parameters of an analysis, as Otava names them.

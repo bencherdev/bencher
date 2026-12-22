@@ -1003,12 +1003,15 @@ impl CommitTitlesFailureReason {
 pub enum ChangepointSkipReason {
     /// The metrics of the line.
     Metrics,
+    /// The work of its analysis.
+    Work,
 }
 
 impl fmt::Display for ChangepointSkipReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Metrics => write!(f, "metrics"),
+            Self::Work => write!(f, "work"),
         }
     }
 }

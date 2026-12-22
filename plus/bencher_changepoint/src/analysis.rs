@@ -23,21 +23,26 @@
 // place of the first one at its index, which is the same change point since
 // the split keeps one change point per index.
 
-use crate::{Changepoint, ChangepointError, Parameters, detector, tester::change_point};
+use crate::{
+    Changepoint, Parameters, detector,
+    tester::change_point,
+    work::{Halt, Work},
+};
 
 /// Otava's `compute_change_points`: the split step with a relaxed p value finds
 /// the weak change points, and the merge step prunes them.
 pub fn compute_change_points(
     series: &[f64],
     parameters: Parameters,
-) -> Result<Vec<Changepoint>, ChangepointError> {
+    work: &mut Work<'_>,
+) -> Result<Vec<Changepoint>, Halt> {
     let Parameters {
         window_len,
         max_pvalue,
         min_magnitude,
     } = parameters;
-    let weak_change_points = split(series, window_len, first_pass_pvalue(max_pvalue))?;
-    merge(weak_change_points, series, max_pvalue, min_magnitude)
+    let weak_change_points = split(series, window_len, first_pass_pvalue(max_pvalue), work)?;
+    merge(weak_change_points, series, max_pvalue, min_magnitude, work)
 }
 
 fn first_pass_pvalue(max_pvalue: f64) -> f64 {
@@ -57,7 +62,8 @@ fn split(
     series: &[f64],
     window_len: usize,
     max_pvalue: f64,
-) -> Result<Vec<Changepoint>, ChangepointError> {
+    work: &mut Work<'_>,
+) -> Result<Vec<Changepoint>, Halt> {
     let step = window_len.div_euclid(2);
     let mut start = 0;
     let mut change_points: Vec<Changepoint> = Vec::new();
@@ -69,7 +75,8 @@ fn split(
             .take(end - start)
             .copied()
             .collect();
-        let new_change_points = detector::change_points(&window, max_pvalue)?;
+        let new_change_points = detector::change_points(&window, max_pvalue, work)?;
+        work.step(new_change_points.len().saturating_mul(change_points.len()))?;
         let last_new_index = new_change_points.last().map_or(0, |cp| cp.index + start);
         for cp in new_change_points {
             let index = cp.index + start;
@@ -83,7 +90,7 @@ fn split(
     change_points
         .iter()
         .enumerate()
-        .map(|(position, cp)| recompute(series, &change_points, position, cp.index))
+        .map(|(position, cp)| recompute(series, &change_points, position, cp.index, work))
         .collect()
 }
 
@@ -95,8 +102,13 @@ fn merge(
     series: &[f64],
     max_pvalue: f64,
     min_magnitude: f64,
-) -> Result<Vec<Changepoint>, ChangepointError> {
-    while let Some(mut weakest) = first_by(&change_points, |cp| cp.pvalue, |a, b| a > b) {
+    work: &mut Work<'_>,
+) -> Result<Vec<Changepoint>, Halt> {
+    loop {
+        work.step(change_points.len())?;
+        let Some(mut weakest) = first_by(&change_points, |cp| cp.pvalue, |a, b| a > b) else {
+            break;
+        };
         if change_points
             .get(weakest)
             .is_some_and(|cp| cp.pvalue < max_pvalue)
@@ -119,7 +131,7 @@ fn merge(
             .flatten()
         {
             if let Some(index) = change_points.get(position).map(|cp| cp.index) {
-                let cp = recompute(series, &change_points, position, index)?;
+                let cp = recompute(series, &change_points, position, index, work)?;
                 if let Some(slot) = change_points.get_mut(position) {
                     *slot = cp;
                 }
@@ -136,7 +148,8 @@ fn recompute(
     change_points: &[Changepoint],
     position: usize,
     index: usize,
-) -> Result<Changepoint, ChangepointError> {
+    work: &mut Work<'_>,
+) -> Result<Changepoint, Halt> {
     let before = position
         .checked_sub(1)
         .and_then(|before| change_points.get(before))
@@ -144,7 +157,8 @@ fn recompute(
     let after = change_points
         .get(position + 1)
         .map_or(series.len(), |cp| cp.index);
-    change_point(series, before..index, index..after)
+    work.step(after.saturating_sub(before))?;
+    Ok(change_point(series, before..index, index..after)?)
 }
 
 /// The position of the first best change point, as Python's `max` and `min` find it:

@@ -42,8 +42,21 @@ use crate::{
     schema,
 };
 
-/// The most metrics of a line that a scan reads. A line with more is not scanned.
-const MAX_LINE_METRICS: usize = 1 << 20;
+/// What a scan does for 1 line. A line that needs more is not scanned.
+#[derive(Debug, Clone, Copy)]
+struct ScanLimits {
+    /// The most metrics of the line it reads.
+    metrics: usize,
+    /// The most work of its analysis, as [`bencher_changepoint::detect_with_stop`] counts it.
+    work: u64,
+}
+
+impl ScanLimits {
+    const MAX: Self = Self {
+        metrics: 1 << 20,
+        work: 1 << 30,
+    };
+}
 
 /// A line that a threshold's changepoint model watches, as a report hands it to the detector.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -381,15 +394,15 @@ pub enum ScanError {
 impl Scan {
     /// Read the line and analyse it with its threshold's changepoint model as it stands now.
     /// There is no scan of a line whose head was replaced, whose threshold holds no changepoint
-    /// model, or that has fewer points than the model's minimum or more metrics than a scan reads,
-    /// nor once `stopped` returns true before a pass.
+    /// model, that has fewer points than the model's minimum, or that needs more than a scan does
+    /// for 1 line, nor once `stopped` returns true before a step of the analysis.
     pub fn read(
         log: &Logger,
         conn: &mut DbConnection,
         watched: &WatchedLine,
         stopped: &dyn Fn() -> bool,
     ) -> Result<Option<Self>, ScanError> {
-        Self::read_within(log, conn, watched, MAX_LINE_METRICS, stopped)
+        Self::read_within(log, conn, watched, ScanLimits::MAX, stopped)
     }
 
     /// A line past a limit is left whole, with its changepoints as they are: its newest points
@@ -398,7 +411,7 @@ impl Scan {
         log: &Logger,
         conn: &mut DbConnection,
         watched: &WatchedLine,
-        max_metrics: usize,
+        limits: ScanLimits,
         stopped: &dyn Fn() -> bool,
     ) -> Result<Option<Self>, ScanError> {
         if is_replaced(conn, watched.line.head_id).map_err(ScanError::Read)? {
@@ -409,13 +422,16 @@ impl Scan {
         else {
             return Ok(None);
         };
-        let Some(points) =
-            line_points(conn, &watched.line, max_metrics).map_err(ScanError::Read)?
-        else {
-            slog::warn!(log, "Skipped the changepoint scan of a line with too many metrics";
+        let skip = |reason: &str| {
+            slog::warn!(log, "Skipped the changepoint scan of a line {reason}";
                 "line" => ?watched,
-                "max_metrics" => max_metrics,
+                "limits" => ?limits,
             );
+        };
+        let Some(points) =
+            line_points(conn, &watched.line, limits.metrics).map_err(ScanError::Read)?
+        else {
+            skip("with too many metrics");
             #[cfg(feature = "otel")]
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::ChangepointScanSkip(
                 bencher_otel::ChangepointSkipReason::Metrics,
@@ -430,20 +446,33 @@ impl Scan {
         }
         let series = points.iter().map(|point| point.value).collect::<Vec<_>>();
         let mut found = Vec::new();
+        let mut work: u64 = 0;
         for (side, boundary) in [(Side::Upper, model.upper), (Side::Lower, model.lower)] {
             let Some(min_magnitude) = boundary else {
                 continue;
             };
-            if stopped() {
-                return Ok(None);
-            }
             let parameters = Parameters {
                 window_len: model.window,
                 max_pvalue: model.significance,
                 min_magnitude,
             };
-            let changepoints =
-                bencher_changepoint::detect(&series, parameters).map_err(ScanError::Analyse)?;
+            let changepoints = bencher_changepoint::detect_with_stop(&series, parameters, |step| {
+                work = work.saturating_add(step);
+                work > limits.work || stopped()
+            })
+            .map_err(ScanError::Analyse)?;
+            let Some(changepoints) = changepoints else {
+                if work > limits.work {
+                    skip("whose analysis takes too much work");
+                    #[cfg(feature = "otel")]
+                    bencher_otel::ApiMeter::increment(
+                        bencher_otel::ApiCounter::ChangepointScanSkip(
+                            bencher_otel::ChangepointSkipReason::Work,
+                        ),
+                    );
+                }
+                return Ok(None);
+            };
             found.extend(kept_on_side(
                 log,
                 &watched.line,
@@ -966,8 +995,8 @@ pub(crate) mod tests {
     use slog::{Drain, KV as _, Logger, OwnedKVList, Record};
 
     use super::{
-        ChangepointWatch, LineOrder, LinePoint, Scan, Side, WatchedLine, is_storable, kept_on_side,
-        line_points, line_points_in_order, start_point_of,
+        ChangepointWatch, LineOrder, LinePoint, Scan, ScanLimits, Side, WatchedLine, is_storable,
+        kept_on_side, line_points, line_points_in_order, start_point_of,
     };
     use crate::{
         context::DbConnection,
@@ -2927,12 +2956,12 @@ pub(crate) mod tests {
         );
     }
 
-    // Kills a scan that goes on to a pass once stopped, that never checks, that checks only before
-    // one of its passes, or that checks after its last pass.
+    // Kills a scan that goes on to another step of its analysis once stopped, that never checks in
+    // one of its passes, or that logs its line as one past a limit.
     #[test]
-    fn a_scan_stops_before_each_pass_once_stopped() {
-        let mut line = Line::new();
-        line.set_model(Some(0.05), Some(0.05), None);
+    fn a_scan_ends_at_the_next_step_of_its_analysis_once_stopped() {
+        let capture = Capture::default();
+        let mut line = Line::with_log(Logger::root(capture.clone().fuse(), slog::o!()));
         line.level(100.0, 20);
         line.level(110.0, 10);
         let watched = line.watched();
@@ -2948,13 +2977,15 @@ pub(crate) mod tests {
                 Scan::read(&line.log, &mut line.conn, &watched, &stopped).expect("Failed to scan");
             (scan.is_some(), checks.get())
         };
-        assert_eq!(
-            [1, 2, usize::MAX].map(|stop_at| read(&mut line, stop_at)),
-            [(false, 1), (false, 2), (true, 2)]
-        );
-
         line.set_model(None, Some(0.05), None);
-        assert_eq!(read(&mut line, usize::MAX), (true, 1));
+        let (scanned, steps) = read(&mut line, usize::MAX);
+        assert!(scanned);
+        line.set_model(Some(0.05), Some(0.05), None);
+        assert_eq!(read(&mut line, usize::MAX), (true, 2 * steps));
+        for stop_at in 1..=2 * steps {
+            assert_eq!(read(&mut line, stop_at), (false, stop_at));
+        }
+        assert_eq!(capture.lines(), Vec::<String>::new());
     }
 
     // Kills a line past the most metrics a scan reads that is scanned, whole or cut to some of its
@@ -2968,8 +2999,12 @@ pub(crate) mod tests {
         line.rerun(5..6, &[100.2]);
         let watched = line.watched();
         let log = Logger::root(capture.clone().fuse(), slog::o!());
-        let read = |line: &mut Line, max_metrics| {
-            Scan::read_within(&log, &mut line.conn, &watched, max_metrics, &|| false)
+        let read = |line: &mut Line, metrics| {
+            let limits = ScanLimits {
+                metrics,
+                ..ScanLimits::MAX
+            };
+            Scan::read_within(&log, &mut line.conn, &watched, limits, &|| false)
                 .expect("Failed to scan")
                 .is_some()
         };
@@ -2981,7 +3016,52 @@ pub(crate) mod tests {
         assert!(
             lines.iter().any(|line| line.starts_with("Skipped")
                 && line.contains(&format!("line={watched:?}"))
-                && line.contains("max_metrics=29")),
+                && line.contains("metrics: 29")),
+            "{lines:?}"
+        );
+    }
+
+    // Kills an analysis past the most work of a scan that goes on, or that writes what it found so
+    // far, which withdraws its changepoint, a count that starts again at the second side, a skip
+    // that is not logged, and a line at the limit that is skipped.
+    #[test]
+    fn a_line_whose_analysis_takes_too_much_work_is_skipped_whole_and_logged() {
+        let capture = Capture::default();
+        let mut line = confirmed_step();
+        let watched = line.watched();
+        let log = Logger::root(capture.clone().fuse(), slog::o!());
+        let read = |line: &mut Line, work| {
+            let limits = ScanLimits {
+                work,
+                ..ScanLimits::MAX
+            };
+            Scan::read_within(&log, &mut line.conn, &watched, limits, &|| false)
+                .expect("Failed to scan")
+                .is_some()
+        };
+        // The least work that scans the line with 1 guarded side.
+        let (mut below, mut work) = (0, ScanLimits::MAX.work);
+        while work - below > 1 {
+            let middle = below.midpoint(work);
+            if read(&mut line, middle) {
+                work = middle;
+            } else {
+                below = middle;
+            }
+        }
+        let skipped = capture.lines().len();
+        line.set_model(Some(0.05), Some(0.05), None);
+        assert!(read(&mut line, 2 * work));
+        assert_eq!(capture.lines().len(), skipped);
+
+        assert!(!read(&mut line, 2 * work - 1));
+        assert_eq!(line.rows(), [(20, Active, 5)]);
+        let lines = capture.lines();
+        assert_eq!(lines.len(), skipped + 1);
+        assert!(
+            lines.last().is_some_and(|line| line.starts_with("Skipped")
+                && line.contains(&format!("line={watched:?}"))
+                && line.contains(&format!("work: {}", 2 * work - 1))),
             "{lines:?}"
         );
     }

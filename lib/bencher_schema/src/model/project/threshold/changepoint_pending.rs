@@ -4,12 +4,16 @@
 //! detector deletes it once every line of the report is scanned, so a restart at any step leaves
 //! the report to be scanned at the next start.
 
+use std::{cmp::Ordering, collections::HashMap};
+
 use bencher_json::{DateTime, MetricName, ParameterSet};
 use diesel::{
     BoolExpressionMethods as _, Connection as _, ExpressionMethods as _, OptionalExtension as _,
     QueryDsl as _, QueryResult, RunQueryDsl,
+    connection::DefaultLoadingMode,
+    dsl::sql,
     query_builder::{AstPass, Query, QueryFragment, QueryId},
-    sql_types::{BigInt, Integer, Text},
+    sql_types::{BigInt, Bool, Integer, Text},
     sqlite::Sqlite,
 };
 
@@ -63,18 +67,38 @@ pub struct LinesPage {
     pub next: Option<WatchedLine>,
 }
 
+/// The projects with reports left to scan.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PendingProjects {
+    /// Each project with where its newest report stands, in the order of their oldest reports.
+    pub projects: Vec<(ProjectId, QueuePosition)>,
+    /// The number of reports of them all.
+    pub reports: usize,
+}
+
 /// Where a row stands in the queue, which is oldest first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, diesel::Queryable)]
 pub struct QueuePosition {
     created: DateTime,
     report_id: ReportId,
 }
 
-#[cfg(test)]
 impl QueuePosition {
     /// The position as a key that sorts in queue order.
-    pub(crate) fn key(self) -> (i64, i32) {
-        (self.created.timestamp(), self.report_id.into())
+    fn key(self) -> (i64, ReportId) {
+        (self.created.timestamp(), self.report_id)
+    }
+}
+
+impl PartialOrd for QueuePosition {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for QueuePosition {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.key().cmp(&other.key())
     }
 }
 
@@ -98,15 +122,55 @@ impl PendingReport {
             .execute(conn)
     }
 
-    /// Up to `limit` reports left to scan, oldest first, from the start of the queue or after
-    /// `after`.
+    /// The projects with reports left to scan.
+    pub fn projects(conn: &mut DbConnection) -> QueryResult<PendingProjects> {
+        let mut pending = PendingProjects::default();
+        let mut indexes = HashMap::new();
+        let rows = schema::changepoint_pending::table
+            .inner_join(schema::report::table)
+            .order((
+                schema::changepoint_pending::created,
+                schema::changepoint_pending::report_id,
+            ))
+            .select((
+                schema::report::project_id,
+                (
+                    schema::changepoint_pending::created,
+                    schema::changepoint_pending::report_id,
+                ),
+            ))
+            .load_iter::<(ProjectId, QueuePosition), DefaultLoadingMode>(conn)?;
+        for row in rows {
+            let (project_id, position) = row?;
+            pending.reports = pending.reports.saturating_add(1);
+            let index = *indexes
+                .entry(project_id)
+                .or_insert_with(|| pending.projects.len());
+            if let Some((_, newest)) = pending.projects.get_mut(index) {
+                *newest = position;
+            } else {
+                pending.projects.push((project_id, position));
+            }
+        }
+        Ok(pending)
+    }
+
+    /// Up to `limit` reports of the project left to scan, oldest first, from its first or after
+    /// `after`, up to and with `newest`, and with at most `metrics` metrics in all, of any name, or
+    /// 1 report.
     pub fn oldest(
         conn: &mut DbConnection,
+        project_id: ProjectId,
         after: Option<QueuePosition>,
+        newest: QueuePosition,
         limit: i64,
+        metrics: i64,
     ) -> QueryResult<Vec<Self>> {
         let mut query = schema::changepoint_pending::table
             .inner_join(schema::report::table)
+            // The unary `+` holds the read to the queue, not to every report of the project.
+            .filter(sql::<Bool>("+report.project_id = ").bind::<Integer, _>(project_id))
+            .filter(schema::changepoint_pending::created.le(newest.created))
             .order((
                 schema::changepoint_pending::created,
                 schema::changepoint_pending::report_id,
@@ -126,20 +190,51 @@ impl PendingReport {
             .limit(limit)
             .into_boxed();
         if let Some(QueuePosition { created, report_id }) = after {
-            query = query.filter(
-                schema::changepoint_pending::created.gt(created).or(
+            query = query
+                .filter(schema::changepoint_pending::created.ge(created))
+                .filter(
                     schema::changepoint_pending::created
-                        .eq(created)
-                        .and(schema::changepoint_pending::report_id.gt(report_id)),
-                ),
-            );
+                        .gt(created)
+                        .or(schema::changepoint_pending::report_id.gt(report_id)),
+                );
         }
-        query.load(conn)
+        let mut reports = Vec::new();
+        let mut read: i64 = 0;
+        for report in query.load::<Self>(conn)? {
+            if report.position() > newest {
+                break;
+            }
+            read = read.saturating_add(report.metrics(conn)?);
+            if !reports.is_empty() && read > metrics {
+                break;
+            }
+            reports.push(report);
+        }
+        Ok(reports)
     }
 
-    /// The number of reports left to scan.
-    pub fn count(conn: &mut DbConnection) -> QueryResult<i64> {
-        schema::changepoint_pending::table.count().get_result(conn)
+    /// The number of metrics that a read of the report's lines goes through: every one of them,
+    /// whatever its measure and name, and 1 for a benchmark with none.
+    fn metrics(&self, conn: &mut DbConnection) -> QueryResult<i64> {
+        schema::report_benchmark::table
+            .left_join(schema::metric::table)
+            .filter(schema::report_benchmark::report_id.eq(self.report_id))
+            .count()
+            .get_result(conn)
+    }
+
+    /// Every report left to scan, by project and oldest first within one.
+    #[cfg(test)]
+    pub(crate) fn queued(conn: &mut DbConnection) -> Vec<Self> {
+        let PendingProjects { projects, .. } =
+            Self::projects(conn).expect("Failed to read the projects");
+        projects
+            .into_iter()
+            .flat_map(|(project_id, newest)| {
+                Self::oldest(conn, project_id, None, newest, i64::MAX, i64::MAX)
+                    .expect("Failed to read the reports of a project")
+            })
+            .collect()
     }
 
     /// Where the row stands in the queue.
@@ -351,16 +446,22 @@ mod tests {
     use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
     use pretty_assertions::assert_eq;
 
-    use super::{LinesPage, PendingReport};
+    use super::{LinesPage, PendingProjects, PendingReport};
     use crate::{
         context::DbConnection,
         macros::sql::last_insert_rowid,
-        model::project::{
-            ProjectId,
-            branch::{head::HeadId, version::VersionId},
-            report::ReportId,
-            testbed::TestbedId,
-            threshold::{ThresholdId, changepoint_scan::WatchedLine, model::ModelId},
+        model::{
+            organization::OrganizationId,
+            project::{
+                ProjectId,
+                benchmark::BenchmarkId,
+                branch::{head::HeadId, version::VersionId},
+                measure::MeasureId,
+                report::ReportId,
+                testbed::TestbedId,
+                threshold::{ThresholdId, changepoint_scan::WatchedLine, model::ModelId},
+                variant::VariantId,
+            },
         },
         schema,
         test_util::{
@@ -403,11 +504,39 @@ mod tests {
         DateTime::try_from(DateTime::TEST.timestamp() + seconds).expect("a time")
     }
 
-    // Kills a queue read newest first, in the order the rows were written rather than by their
-    // time, with ties out of report order, past its limit, or that reads a row again after its
-    // position.
+    /// Move the reports to a second project.
+    fn move_to_another_project(conn: &mut DbConnection, reports: &[ReportId]) -> ProjectId {
+        let organization_id: OrganizationId = schema::project::table
+            .select(schema::project::organization_id)
+            .first(conn)
+            .expect("Failed to read the organization");
+        diesel::insert_into(schema::project::table)
+            .values((
+                schema::project::uuid.eq("00000000-0000-0000-0e00-000000000100"),
+                schema::project::organization_id.eq(organization_id),
+                schema::project::name.eq("Another"),
+                schema::project::slug.eq("another"),
+                schema::project::visibility.eq(0),
+                schema::project::created.eq(DateTime::TEST),
+                schema::project::modified.eq(DateTime::TEST),
+            ))
+            .execute(conn)
+            .expect("Failed to insert a project");
+        let project_id: ProjectId = diesel::select(last_insert_rowid())
+            .get_result(conn)
+            .expect("Failed to get the project id");
+        diesel::update(schema::report::table.filter(schema::report::id.eq_any(reports)))
+            .set(schema::report::project_id.eq(project_id))
+            .execute(conn)
+            .expect("Failed to move the reports");
+        project_id
+    }
+
+    // Kills the reports of a project read newest first, in the order the rows were written rather
+    // than by their time, with ties out of report order, past the limit, past the newest, that are
+    // read again after their position, or that hold a report of another project.
     #[test]
-    fn the_queue_is_read_oldest_first_a_page_at_a_time() {
+    fn a_projects_reports_are_read_oldest_first_a_batch_at_a_time() {
         let mut conn = setup_test_db();
         let [first, second, third, fourth] = reports(&mut conn);
         for (report_id, created) in [
@@ -418,25 +547,117 @@ mod tests {
         ] {
             PendingReport::insert(&mut conn, report_id, created).expect("Failed to queue a report");
         }
+        let [(project_id, newest)] = PendingReport::projects(&mut conn)
+            .expect("Failed to read the projects")
+            .projects
+            .try_into()
+            .expect("1 project");
+        let read = |conn: &mut DbConnection, after: Option<&PendingReport>, newest, limit| {
+            let after = after.map(PendingReport::position);
+            PendingReport::oldest(conn, project_id, after, newest, limit, i64::MAX)
+                .expect("Failed to read the queue")
+        };
+        let ids = |reports: &[PendingReport]| {
+            reports
+                .iter()
+                .map(|report| report.report_id)
+                .collect::<Vec<_>>()
+        };
 
-        let page = PendingReport::oldest(&mut conn, None, 3).expect("Failed to read the queue");
-        assert_eq!(
-            page.iter().map(|row| row.report_id).collect::<Vec<_>>(),
-            [third, second, fourth]
-        );
-        let after = page.last().map(PendingReport::position);
-        let rest = PendingReport::oldest(&mut conn, after, 3).expect("Failed to read the queue");
+        let batch = read(&mut conn, None, newest, 3);
+        assert_eq!(ids(&batch), [third, second, fourth]);
+        let rest = read(&mut conn, batch.last(), newest, 3);
         assert_eq!(
             rest.iter()
                 .map(|row| (row.report_id, row.stamp, row.created))
                 .collect::<Vec<_>>(),
             [(first, 0, at(2))]
         );
-        let after = rest.last().map(PendingReport::position);
+        assert_eq!(read(&mut conn, rest.last(), newest, 3), []);
+        // The rest of a time that 2 reports share, and the reports up to the first of them.
         assert_eq!(
-            PendingReport::oldest(&mut conn, after, 3).expect("Failed to read the queue"),
-            []
+            ids(&read(&mut conn, batch.get(1), newest, 3)),
+            [fourth, first]
         );
+        assert_eq!(
+            ids(&read(&mut conn, None, batch[1].position(), 3)),
+            [third, second]
+        );
+
+        move_to_another_project(&mut conn, &[third, fourth]);
+        assert_eq!(ids(&read(&mut conn, None, newest, 3)), [second, first]);
+    }
+
+    // Kills a batch with more metrics than its limit, one that counts only the metrics named `value`
+    // or no benchmark with no metric, one that skips a report to take a later one, and one with no
+    // report when the first alone is past the limit.
+    #[test]
+    fn a_batch_ends_before_the_report_that_takes_it_past_its_metrics() {
+        let mut conn = setup_test_db();
+        let ids = reports(&mut conn);
+        let (benchmark_id, variant_id) = schema::variant::table
+            .select((schema::variant::benchmark_id, schema::variant::id))
+            .first::<(BenchmarkId, VariantId)>(&mut conn)
+            .expect("Failed to read the variant");
+        let measure_id = schema::measure::table
+            .select(schema::measure::id)
+            .first::<MeasureId>(&mut conn)
+            .expect("Failed to read the measure");
+        let mut uuids = 100;
+        let mut uuid = || {
+            uuids += 1;
+            format!("00000000-0000-0000-0e00-{uuids:012}")
+        };
+        // The names of the metrics in each iteration of a report: 5, 4, 3, and 1 to read.
+        let names: [&[&[&str]]; 4] = [
+            &[&["p50", "p90", "p95", "p99", "value"]],
+            &[&["p50", "p99"], &["p50", "p99"]],
+            &[&[], &["p99"], &[]],
+            &[&["value"]],
+        ];
+        for (created, (report_id, iterations)) in (0..).zip(ids.into_iter().zip(names)) {
+            PendingReport::insert(&mut conn, report_id, at(created))
+                .expect("Failed to queue a report");
+            for (iteration, names) in (0..).zip(iterations) {
+                let report_benchmark_id = create_report_benchmark_for_variant(
+                    &mut conn,
+                    &uuid(),
+                    report_id,
+                    iteration,
+                    benchmark_id,
+                    variant_id,
+                );
+                for name in *names {
+                    create_named_metric(
+                        &mut conn,
+                        &uuid(),
+                        report_benchmark_id,
+                        measure_id,
+                        &name.parse().expect("a metric name"),
+                        1.0,
+                    );
+                }
+            }
+        }
+        let rows = PendingReport::queued(&mut conn);
+        let newest = rows[3].position();
+        for (after, metrics, batch) in [
+            (None, 13, &rows[..]),
+            (None, 12, &rows[..3]),
+            (None, 11, &rows[..2]),
+            (None, 9, &rows[..2]),
+            (None, 8, &rows[..1]),
+            (None, 1, &rows[..1]),
+            (Some(rows[0].position()), 4, &rows[1..2]),
+        ] {
+            let project_id = rows[0].scope.project_id;
+            assert_eq!(
+                PendingReport::oldest(&mut conn, project_id, after, newest, 64, metrics)
+                    .expect("Failed to read the queue"),
+                batch,
+                "after {after:?} with {metrics}"
+            );
+        }
     }
 
     // Kills a row that a later write of the same report does not stamp, that it moves in the
@@ -447,26 +668,17 @@ mod tests {
         let mut conn = setup_test_db();
         let [report_id, ..] = reports(&mut conn);
         PendingReport::insert(&mut conn, report_id, at(0)).expect("Failed to queue a report");
-        let [read] = PendingReport::oldest(&mut conn, None, 1)
-            .expect("Failed to read the queue")
-            .try_into()
-            .expect("1 row");
+        let [read] = PendingReport::queued(&mut conn).try_into().expect("1 row");
 
         PendingReport::insert(&mut conn, report_id, at(5)).expect("Failed to queue a report");
         assert_eq!(read.delete(&mut conn), Ok(0));
-        let [again] = PendingReport::oldest(&mut conn, None, 1)
-            .expect("Failed to read the queue")
-            .try_into()
-            .expect("1 row");
+        let [again] = PendingReport::queued(&mut conn).try_into().expect("1 row");
         assert_eq!(
             (again.id, again.report_id, again.stamp, again.created),
             (read.id, report_id, 1, at(0))
         );
         assert_eq!(again.delete(&mut conn), Ok(1));
-        assert_eq!(
-            PendingReport::oldest(&mut conn, None, 1).expect("Failed to read the queue"),
-            []
-        );
+        assert_eq!(PendingReport::queued(&mut conn), []);
     }
 
     /// Fill the changepoint slot of a threshold.
@@ -496,8 +708,7 @@ mod tests {
     /// The row of a report, queued if it is not yet.
     fn row(conn: &mut DbConnection, report_id: ReportId) -> PendingReport {
         PendingReport::insert(conn, report_id, at(0)).expect("Failed to queue a report");
-        PendingReport::oldest(conn, None, i64::MAX)
-            .expect("Failed to read the queue")
+        PendingReport::queued(conn)
             .into_iter()
             .find(|row| row.report_id == report_id)
             .expect("a row")
@@ -801,10 +1012,7 @@ mod tests {
         let mut conn = setup_test_db();
         let [.., newest] = reports(&mut conn);
         PendingReport::insert(&mut conn, newest, at(0)).expect("Failed to queue a report");
-        let [read] = PendingReport::oldest(&mut conn, None, 1)
-            .expect("Failed to read the queue")
-            .try_into()
-            .expect("1 row");
+        let [read] = PendingReport::queued(&mut conn).try_into().expect("1 row");
         let (project_id, head_id, version_id, testbed_id) = schema::report::table
             .filter(schema::report::id.eq(newest))
             .select((
@@ -837,8 +1045,7 @@ mod tests {
 
         assert_eq!(read.delete(&mut conn), Ok(0));
         assert_eq!(
-            PendingReport::oldest(&mut conn, None, 1)
-                .expect("Failed to read the queue")
+            PendingReport::queued(&mut conn)
                 .iter()
                 .map(|row| (row.report_id, row.stamp, row.created))
                 .collect::<Vec<_>>(),
@@ -846,16 +1053,39 @@ mod tests {
         );
     }
 
-    // Kills a count that is not the number of rows in the queue, as one of its distinct stamps, of
-    // which 2 rows here share one.
+    // Kills projects out of the order of their oldest reports, a project named once for each report,
+    // a newest report that is the last one written or an older one, and a count that is not the
+    // number of reports, as one of the projects or of the distinct stamps.
     #[test]
-    fn the_count_is_the_number_of_reports_in_the_queue() {
+    fn the_projects_are_in_the_order_of_their_oldest_reports() {
         let mut conn = setup_test_db();
-        let [first, second, third, _] = reports(&mut conn);
-        assert_eq!(PendingReport::count(&mut conn), Ok(0));
-        for report_id in [first, second, third, first] {
-            PendingReport::insert(&mut conn, report_id, at(0)).expect("Failed to queue a report");
+        let [first, second, third, fourth] = reports(&mut conn);
+        assert_eq!(
+            PendingReport::projects(&mut conn).expect("Failed to read the projects"),
+            PendingProjects::default()
+        );
+        let another = move_to_another_project(&mut conn, &[second, fourth]);
+        for (report_id, created) in [
+            (third, at(3)),
+            (first, at(1)),
+            (fourth, at(2)),
+            (second, at(0)),
+            (first, at(4)),
+        ] {
+            PendingReport::insert(&mut conn, report_id, created).expect("Failed to queue a report");
         }
-        assert_eq!(PendingReport::count(&mut conn), Ok(3));
+
+        let PendingProjects { projects, reports } =
+            PendingReport::projects(&mut conn).expect("Failed to read the projects");
+        let rows = PendingReport::queued(&mut conn);
+        let position = |report_id| {
+            rows.iter()
+                .find(|row| row.report_id == report_id)
+                .map(|row| (row.scope.project_id, row.position()))
+                .expect("a row")
+        };
+        assert_eq!(projects, [position(fourth), position(third)]);
+        assert_eq!(projects[0].0, another);
+        assert_eq!(reports, 4);
     }
 }
