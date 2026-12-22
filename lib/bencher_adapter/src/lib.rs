@@ -1,5 +1,6 @@
 pub mod adapters;
 pub mod error;
+pub mod harness;
 pub mod results;
 
 #[cfg(test)]

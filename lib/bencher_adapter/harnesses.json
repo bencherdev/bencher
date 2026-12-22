@@ -1,0 +1,5952 @@
+[
+  {
+    "name": "BMF JSON",
+    "adapter": "json",
+    "formats": [
+      "json_v0",
+      "json_v1"
+    ],
+    "family": "custom",
+    "family_name": "Custom",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/json/report_v1_latency.json",
+    "user_defined_measures": true,
+    "measures": [],
+    "threshold": {
+      "measure": "latency",
+      "metric": "value"
+    }
+  },
+  {
+    "name": "Build Time",
+    "adapter": "json",
+    "formats": [],
+    "family": "custom",
+    "family_name": "Custom",
+    "language": null,
+    "flag": "--build-time",
+    "sample": "lib/bencher_adapter/tool_output/json/report_v1_build_time.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "build-time",
+        "name": "Build Time",
+        "units": "seconds (s)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "build-time",
+      "metric": "value"
+    }
+  },
+  {
+    "name": "File Size",
+    "adapter": "json",
+    "formats": [],
+    "family": "custom",
+    "family_name": "Custom",
+    "language": null,
+    "flag": "--file-size",
+    "sample": "lib/bencher_adapter/tool_output/json/report_v1_file_size.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "file-size",
+        "name": "File Size",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "file-size",
+      "metric": "value"
+    }
+  },
+  {
+    "name": "BenchmarkDotNet",
+    "adapter": "c_sharp_dot_net",
+    "formats": [],
+    "family": "c_sharp",
+    "family_name": "C#",
+    "language": "C#",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/c_sharp/dot_net/two.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "allocated",
+        "name": "Allocated",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "gen0-collects-per-1000-ops",
+        "name": "Gen0 Collects per 1000 Operations",
+        "units": "collects / 1000 operations",
+        "better": "lower",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "gen1-collects-per-1000-ops",
+        "name": "Gen1 Collects per 1000 Operations",
+        "units": "collects / 1000 operations",
+        "better": "lower",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "gen2-collects-per-1000-ops",
+        "name": "Gen2 Collects per 1000 Operations",
+        "units": "collects / 1000 operations",
+        "better": "lower",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "iqr",
+          "lower_fence",
+          "max",
+          "mean",
+          "mean_ci95_lower",
+          "mean_ci95_margin",
+          "mean_ci95_upper",
+          "mean_ci99_9_lower",
+          "mean_ci99_9_margin",
+          "mean_ci99_9_upper",
+          "median",
+          "min",
+          "p25",
+          "p67",
+          "p75",
+          "p80",
+          "p85",
+          "p90",
+          "p95",
+          "std_dev",
+          "std_err",
+          "upper_fence"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "Catch2",
+    "adapter": "cpp_catch2",
+    "formats": [
+      "cpp_catch2_xml",
+      "cpp_catch2_text"
+    ],
+    "family": "cpp",
+    "family_name": "C++",
+    "language": "C++",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/cpp/catch2/two.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "mean",
+          "mean_ci95_lower",
+          "mean_ci95_upper",
+          "mean_ci99_lower",
+          "mean_ci99_upper",
+          "mean_ci_lower",
+          "mean_ci_upper",
+          "std_dev",
+          "std_dev_ci95_lower",
+          "std_dev_ci95_upper",
+          "std_dev_ci99_lower",
+          "std_dev_ci99_upper",
+          "std_dev_ci_lower",
+          "std_dev_ci_upper"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "Google Benchmark",
+    "adapter": "cpp_google",
+    "formats": [],
+    "family": "cpp",
+    "family_name": "C++",
+    "language": "C++",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/cpp/google/microseconds.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "allocations",
+        "name": "Allocations",
+        "units": "allocations",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "mean",
+          "median",
+          "std_dev",
+          "value"
+        ]
+      },
+      {
+        "slug": "cpu-time",
+        "name": "CPU Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean",
+          "median",
+          "std_dev",
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "nanobench",
+    "adapter": "cpp_nanobench",
+    "formats": [
+      "cpp_nanobench_json",
+      "cpp_nanobench_text"
+    ],
+    "family": "cpp",
+    "family_name": "C++",
+    "language": "C++",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/cpp/nanobench/json_single.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "branch-misses",
+        "name": "Branch Misses",
+        "units": "misses",
+        "better": "lower",
+        "metrics": [
+          "median"
+        ]
+      },
+      {
+        "slug": "branches",
+        "name": "Branches",
+        "units": "branches",
+        "better": null,
+        "metrics": [
+          "median"
+        ]
+      },
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "median"
+        ]
+      },
+      {
+        "slug": "context-switches",
+        "name": "Context Switches",
+        "units": "switches",
+        "better": "lower",
+        "metrics": [
+          "median"
+        ]
+      },
+      {
+        "slug": "cycles",
+        "name": "Cycles",
+        "units": "cycles",
+        "better": "lower",
+        "metrics": [
+          "median"
+        ]
+      },
+      {
+        "slug": "instructions",
+        "name": "Instructions",
+        "units": "instructions",
+        "better": "lower",
+        "metrics": [
+          "median"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min"
+        ]
+      },
+      {
+        "slug": "page-faults",
+        "name": "Page Faults",
+        "units": "faults",
+        "better": "lower",
+        "metrics": [
+          "median"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "median"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "median"
+    }
+  },
+  {
+    "name": "benchmark_harness",
+    "adapter": "dart_benchmark_harness",
+    "formats": [],
+    "family": "dart",
+    "family_name": "Dart",
+    "language": "Dart",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/dart/benchmark_harness/bench.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "cycles",
+        "name": "Cycles",
+        "units": "cycles",
+        "better": "lower",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "page-faults",
+        "name": "Page Faults",
+        "units": "faults",
+        "better": "lower",
+        "metrics": [
+          "mean"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "go test -bench",
+    "adapter": "go_bench",
+    "formats": [
+      "go_bench_json",
+      "go_bench_text"
+    ],
+    "family": "go",
+    "family_name": "Go",
+    "language": "Go",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/go/bench/five.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "allocated",
+        "name": "Allocated",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "allocations",
+        "name": "Allocations",
+        "units": "allocations",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "criterion",
+    "adapter": "haskell_criterion",
+    "formats": [],
+    "family": "haskell",
+    "family_name": "Haskell",
+    "language": "Haskell",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/haskell/criterion/bench_single.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "allocated",
+        "name": "Allocated",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "slope",
+          "slope_ci95_lower",
+          "slope_ci95_upper"
+        ]
+      },
+      {
+        "slug": "cpu-time",
+        "name": "CPU Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "slope",
+          "slope_ci95_lower",
+          "slope_ci95_upper"
+        ]
+      },
+      {
+        "slug": "cycles",
+        "name": "Cycles",
+        "units": "cycles",
+        "better": "lower",
+        "metrics": [
+          "slope",
+          "slope_ci95_lower",
+          "slope_ci95_upper"
+        ]
+      },
+      {
+        "slug": "gc-collections",
+        "name": "GC Collections",
+        "units": "collections",
+        "better": "lower",
+        "metrics": [
+          "slope",
+          "slope_ci95_lower",
+          "slope_ci95_upper"
+        ]
+      },
+      {
+        "slug": "gc-copied",
+        "name": "GC Copied",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "slope",
+          "slope_ci95_lower",
+          "slope_ci95_upper"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "mean",
+          "mean_ci95_lower",
+          "mean_ci95_upper",
+          "mean_ci99_9_lower",
+          "mean_ci99_9_upper",
+          "mean_ci99_lower",
+          "mean_ci99_upper",
+          "slope",
+          "slope_ci95_lower",
+          "slope_ci95_upper",
+          "slope_ci99_9_lower",
+          "slope_ci99_9_upper",
+          "slope_ci99_lower",
+          "slope_ci99_upper",
+          "std_dev",
+          "std_dev_ci95_lower",
+          "std_dev_ci95_upper",
+          "std_dev_ci99_9_lower",
+          "std_dev_ci99_9_upper",
+          "std_dev_ci99_lower",
+          "std_dev_ci99_upper"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "JMH",
+    "adapter": "java_jmh",
+    "formats": [],
+    "family": "java",
+    "family_name": "Java",
+    "language": "Java",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/java/jmh/throughput.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "branch-misses",
+        "name": "Branch Misses",
+        "units": "misses",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "p99_999",
+          "p99_9999"
+        ]
+      },
+      {
+        "slug": "branches",
+        "name": "Branches",
+        "units": "branches",
+        "better": null,
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "p99_999",
+          "p99_9999"
+        ]
+      },
+      {
+        "slug": "cycles",
+        "name": "Cycles",
+        "units": "cycles",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "p99_999",
+          "p99_9999"
+        ]
+      },
+      {
+        "slug": "instructions",
+        "name": "Instructions",
+        "units": "instructions",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "p99_999",
+          "p99_9999"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "mean_ci99_9_lower",
+          "mean_ci99_9_upper",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "p99_999",
+          "p99_9999"
+        ]
+      },
+      {
+        "slug": "sample-time",
+        "name": "Sample Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "mean_ci99_9_lower",
+          "mean_ci99_9_upper",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "p99_999",
+          "p99_9999"
+        ]
+      },
+      {
+        "slug": "single-shot-time",
+        "name": "Single Shot Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "mean_ci99_9_lower",
+          "mean_ci99_9_upper",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "p99_999",
+          "p99_9999"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "max",
+          "mean",
+          "mean_ci99_9_lower",
+          "mean_ci99_9_upper",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "p99_999",
+          "p99_9999"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "throughput",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "Benchmark.js",
+    "adapter": "js_benchmark",
+    "formats": [],
+    "family": "js",
+    "family_name": "JavaScript",
+    "language": "JavaScript",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/js/benchmark/four.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean",
+          "mean_ci95_lower",
+          "mean_ci95_upper"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "throughput",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "console.time",
+    "adapter": "js_time",
+    "formats": [],
+    "family": "js",
+    "family_name": "JavaScript",
+    "language": "JavaScript",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/js/time/four.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "value"
+    }
+  },
+  {
+    "name": "Deno bench",
+    "adapter": "js_deno",
+    "formats": [],
+    "family": "js",
+    "family_name": "JavaScript",
+    "language": "JavaScript",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/js/deno/single.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min",
+          "p75",
+          "p99",
+          "p99_5",
+          "p99_9"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "mitata",
+    "adapter": "js_mitata",
+    "formats": [],
+    "family": "js",
+    "family_name": "JavaScript",
+    "language": "JavaScript",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/js/mitata/counters_unprivileged.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "branch-misses",
+        "name": "Branch Misses",
+        "units": "misses",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "cache-misses",
+        "name": "Cache Misses",
+        "units": "misses",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "cache-references",
+        "name": "Cache References",
+        "units": "references",
+        "better": null,
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "cycles",
+        "name": "Cycles",
+        "units": "cycles",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "gc-time",
+        "name": "GC Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "heap",
+        "name": "Heap",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "instructions",
+        "name": "Instructions",
+        "units": "instructions",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p99",
+          "p99_9"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "Reassure",
+    "adapter": "js_reassure",
+    "formats": [],
+    "family": "js",
+    "family_name": "JavaScript",
+    "language": "JavaScript",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/js/reassure/baseline.perf",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "mean",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "renders",
+        "name": "Renders",
+        "units": "renders",
+        "better": "lower",
+        "metrics": [
+          "mean",
+          "std_dev"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "tinybench",
+    "adapter": "js_tinybench",
+    "formats": [],
+    "family": "js",
+    "family_name": "JavaScript",
+    "language": "JavaScript",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/js/tinybench/shapes.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "mean_abs_dev",
+          "mean_ci95_lower",
+          "mean_ci95_margin",
+          "mean_ci95_upper",
+          "median",
+          "median_abs_dev",
+          "min",
+          "p75",
+          "p99",
+          "p99_5",
+          "p99_9",
+          "std_dev",
+          "std_err"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "max",
+          "mean",
+          "mean_abs_dev",
+          "mean_ci95_lower",
+          "mean_ci95_margin",
+          "mean_ci95_upper",
+          "median",
+          "median_abs_dev",
+          "min",
+          "p75",
+          "p99",
+          "p99_5",
+          "p99_9",
+          "std_dev",
+          "std_err"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "Vitest",
+    "adapter": "js_vitest",
+    "formats": [
+      "js_vitest_v1",
+      "js_vitest_v5"
+    ],
+    "family": "js",
+    "family_name": "JavaScript",
+    "language": "JavaScript",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/js/vitest/two.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "mean_abs_dev",
+          "mean_ci95_lower",
+          "mean_ci95_margin",
+          "mean_ci95_upper",
+          "median",
+          "median_abs_dev",
+          "min",
+          "p75",
+          "p99",
+          "p99_5",
+          "p99_9",
+          "std_dev",
+          "std_err"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "max",
+          "mean",
+          "mean_abs_dev",
+          "mean_ci95_lower",
+          "mean_ci95_margin",
+          "mean_ci95_upper",
+          "median",
+          "median_abs_dev",
+          "min",
+          "p75",
+          "p99",
+          "p99_5",
+          "p99_9",
+          "std_dev",
+          "std_err"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "kotlinx-benchmark",
+    "adapter": "kotlin_kotlinx",
+    "formats": [],
+    "family": "kotlin",
+    "family_name": "Kotlin",
+    "language": "Kotlin",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/kotlin/kotlinx/one_linuxX64.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "mean_ci95_lower",
+          "mean_ci95_upper",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "max",
+          "mean",
+          "mean_ci95_lower",
+          "mean_ci95_upper",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "PHPBench",
+    "adapter": "php_phpbench",
+    "formats": [],
+    "family": "php",
+    "family_name": "PHP",
+    "language": "PHP",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/php/phpbench/baseline.xml",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min",
+          "mode",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "peak-memory",
+        "name": "Peak Memory",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mode",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "max",
+          "min",
+          "mode"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mode"
+    }
+  },
+  {
+    "name": "asv",
+    "adapter": "python_asv",
+    "formats": [
+      "python_asv_json",
+      "python_asv_text"
+    ],
+    "family": "python",
+    "family_name": "Python",
+    "language": "Python",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/python/asv/kinds.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "iqr",
+          "median",
+          "median_ci99_lower",
+          "median_ci99_upper",
+          "p25",
+          "p75"
+        ]
+      },
+      {
+        "slug": "memory",
+        "name": "Memory",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "peak-memory",
+        "name": "Peak Memory",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "median"
+    }
+  },
+  {
+    "name": "pyperf",
+    "adapter": "python_pyperf",
+    "formats": [],
+    "family": "python",
+    "family_name": "Python",
+    "language": "Python",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/python/pyperf/two_values.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "lower_fence",
+          "max",
+          "mean",
+          "median",
+          "median_abs_dev",
+          "min",
+          "p25",
+          "p5",
+          "p75",
+          "p95",
+          "std_dev",
+          "upper_fence"
+        ]
+      },
+      {
+        "slug": "peak-memory",
+        "name": "Peak Memory",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "lower_fence",
+          "max",
+          "mean",
+          "median",
+          "median_abs_dev",
+          "min",
+          "p25",
+          "p5",
+          "p75",
+          "p95",
+          "std_dev",
+          "upper_fence"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "pytest-benchmark",
+    "adapter": "python_pytest",
+    "formats": [],
+    "family": "python",
+    "family_name": "Python",
+    "language": "Python",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/python/pytest/two.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "iqr",
+          "lower_whisker",
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "std_dev",
+          "sum",
+          "upper_whisker"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "Benchmark",
+    "adapter": "ruby_benchmark",
+    "formats": [],
+    "family": "ruby",
+    "family_name": "Ruby",
+    "language": "Ruby",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/ruby/benchmark/bm.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "cpu-time",
+        "name": "CPU Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "system-time",
+        "name": "System Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "user-time",
+        "name": "User Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "value"
+    }
+  },
+  {
+    "name": "benchmark-ips",
+    "adapter": "ruby_benchmark_ips",
+    "formats": [],
+    "family": "ruby",
+    "family_name": "Ruby",
+    "language": "Ruby",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/ruby/benchmark_ips/fast_slow.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean",
+          "mean_ci_lower",
+          "mean_ci_upper",
+          "std_dev"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "throughput",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "Criterion",
+    "adapter": "rust_criterion",
+    "formats": [
+      "rust_criterion_json",
+      "rust_criterion_text"
+    ],
+    "family": "rust",
+    "family_name": "Rust",
+    "language": "Rust",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/rust/criterion/many.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "typical",
+          "typical_ci_lower",
+          "typical_ci_upper"
+        ]
+      },
+      {
+        "slug": "cycles",
+        "name": "Cycles",
+        "units": "cycles",
+        "better": "lower",
+        "metrics": [
+          "mean",
+          "mean_ci_lower",
+          "mean_ci_upper",
+          "median",
+          "median_abs_dev",
+          "median_abs_dev_ci_lower",
+          "median_abs_dev_ci_upper",
+          "median_ci_lower",
+          "median_ci_upper",
+          "slope",
+          "slope_ci_lower",
+          "slope_ci_upper",
+          "typical",
+          "typical_ci_lower",
+          "typical_ci_upper"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "mean",
+          "mean_ci_lower",
+          "mean_ci_upper",
+          "median",
+          "median_abs_dev",
+          "median_abs_dev_ci_lower",
+          "median_abs_dev_ci_upper",
+          "median_ci_lower",
+          "median_ci_upper",
+          "slope",
+          "slope_ci_lower",
+          "slope_ci_upper",
+          "std_dev_ci_lower",
+          "std_dev_ci_upper",
+          "typical",
+          "typical_ci_lower",
+          "typical_ci_upper"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "typical",
+          "typical_ci_lower",
+          "typical_ci_upper"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "typical"
+    }
+  },
+  {
+    "name": "Divan",
+    "adapter": "rust_divan",
+    "formats": [],
+    "family": "rust",
+    "family_name": "Rust",
+    "language": "Rust",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/rust/divan/edge_default.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "allocated",
+        "name": "Allocated",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "allocations",
+        "name": "Allocations",
+        "units": "allocations",
+        "better": "lower",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "chars-throughput",
+        "name": "Chars Throughput",
+        "units": "characters / second (char/s)",
+        "better": "higher",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "cycles-throughput",
+        "name": "Cycles Throughput",
+        "units": "cycles / second (Hz)",
+        "better": "higher",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "deallocated",
+        "name": "Deallocated",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "deallocations",
+        "name": "Deallocations",
+        "units": "deallocations",
+        "better": "lower",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "grown",
+        "name": "Grown",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "grows",
+        "name": "Grows",
+        "units": "grows",
+        "better": "lower",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min"
+        ]
+      },
+      {
+        "slug": "max-allocated",
+        "name": "Max Allocated",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "max-allocations",
+        "name": "Max Allocations",
+        "units": "allocations",
+        "better": "lower",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "shrinks",
+        "name": "Shrinks",
+        "units": "shrinks",
+        "better": "lower",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "shrunk",
+        "name": "Shrunk",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "fastest",
+          "mean",
+          "median",
+          "slowest"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "median"
+    }
+  },
+  {
+    "name": "Gungraun",
+    "adapter": "rust_gungraun",
+    "formats": [
+      "rust_gungraun_stdout",
+      "rust_gungraun_json"
+    ],
+    "family": "rust",
+    "family_name": "Rust",
+    "language": "Rust",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/rust/gungraun/delta.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "accost1",
+        "name": "AcCost1",
+        "units": "temporal locality count",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "accost2",
+        "name": "AcCost2",
+        "units": "temporal locality count",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "at-t-end-blocks",
+        "name": "At t-end blocks",
+        "units": "blocks",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "at-t-end-bytes",
+        "name": "At t-end bytes",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "at-t-gmax-blocks",
+        "name": "At t-gmax blocks",
+        "units": "blocks",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "at-t-gmax-bytes",
+        "name": "At t-gmax bytes",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "bc",
+        "name": "Bc",
+        "units": "branches",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "bcm",
+        "name": "Bcm",
+        "units": "branches",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "bi",
+        "name": "Bi",
+        "units": "branches",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "bim",
+        "name": "Bim",
+        "units": "branches",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "branch-misses",
+        "name": "Branch Misses",
+        "units": "misses",
+        "better": "lower",
+        "metrics": [
+          "mean",
+          "value"
+        ]
+      },
+      {
+        "slug": "cache-misses",
+        "name": "Cache Misses",
+        "units": "misses",
+        "better": "lower",
+        "metrics": [
+          "mean",
+          "value"
+        ]
+      },
+      {
+        "slug": "context-switches",
+        "name": "Context Switches",
+        "units": "switches",
+        "better": "lower",
+        "metrics": [
+          "mean",
+          "value"
+        ]
+      },
+      {
+        "slug": "d1-miss-rate",
+        "name": "D1 Miss Rate",
+        "units": "misses (%)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "d1mr",
+        "name": "D1mr",
+        "units": "misses (reads)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "d1mw",
+        "name": "D1mw",
+        "units": "misses (writes)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "dldmr",
+        "name": "DLdmr",
+        "units": "misses (reads)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "dldmw",
+        "name": "DLdmw",
+        "units": "misses (writes)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "dlmr",
+        "name": "DLmr",
+        "units": "misses (reads)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "dlmw",
+        "name": "DLmw",
+        "units": "misses (writes)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "dr",
+        "name": "Dr",
+        "units": "reads",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "drd-contexts",
+        "name": "DRD Contexts",
+        "units": "contexts",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "drd-errors",
+        "name": "DRD Errors",
+        "units": "errors",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "drd-suppressed-contexts",
+        "name": "DRD Suppressed Contexts",
+        "units": "suppressed contexts",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "drd-suppressed-errors",
+        "name": "DRD Suppressed Errors",
+        "units": "suppressed errors",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "dw",
+        "name": "Dw",
+        "units": "writes",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "estimated-cycles",
+        "name": "Estimated Cycles",
+        "units": "cycles",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "global-bus-events",
+        "name": "Ge",
+        "units": "events",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "helgrind-contexts",
+        "name": "Helgrind Contexts",
+        "units": "contexts",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "helgrind-errors",
+        "name": "Helgrind Errors",
+        "units": "errors",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "helgrind-suppressed-contexts",
+        "name": "Helgrind Suppressed Contexts",
+        "units": "suppressed contexts",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "helgrind-suppressed-errors",
+        "name": "Helgrind Suppressed Errors",
+        "units": "suppressed errors",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "i1-miss-rate",
+        "name": "I1 Miss Rate",
+        "units": "misses (%)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "i1mr",
+        "name": "I1mr",
+        "units": "misses (reads)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "ildmr",
+        "name": "ILdmr",
+        "units": "misses (reads)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "ilmr",
+        "name": "ILmr",
+        "units": "misses (reads)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "instructions",
+        "name": "Instructions",
+        "units": "instructions",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "l1-hit-rate",
+        "name": "L1 Hit Rate",
+        "units": "hits (%)",
+        "better": "higher",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "l1-hits",
+        "name": "L1 Hits",
+        "units": "hits",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "l2-hits",
+        "name": "L2 Hits",
+        "units": "hits",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "ll-hit-rate",
+        "name": "LL Hit Rate",
+        "units": "hits (%)",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "ll-hits",
+        "name": "LL Hits",
+        "units": "hits",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "ll-miss-rate",
+        "name": "LL Miss Rate",
+        "units": "misses (%)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "lld-miss-rate",
+        "name": "LLd Miss Rate",
+        "units": "misses (%)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "lli-miss-rate",
+        "name": "LLi Miss Rate",
+        "units": "misses (%)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "maximum-blocks",
+        "name": "Maximum blocks",
+        "units": "blocks",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "maximum-bytes",
+        "name": "Maximum bytes",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "memcheck-contexts",
+        "name": "Memcheck Contexts",
+        "units": "contexts",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "memcheck-errors",
+        "name": "Memcheck Errors",
+        "units": "errors",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "memcheck-suppressed-contexts",
+        "name": "Memcheck Suppressed Contexts",
+        "units": "suppressed contexts",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "memcheck-suppressed-errors",
+        "name": "Memcheck Suppressed Errors",
+        "units": "suppressed errors",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "profile-time",
+        "name": "Profile Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "ram-hit-rate",
+        "name": "RAM Hit Rate",
+        "units": "hits (%)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "ram-hits",
+        "name": "RAM Hits",
+        "units": "hits",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "reads-bytes",
+        "name": "Reads bytes",
+        "units": "bytes (B)",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "sploss1",
+        "name": "SpLoss1",
+        "units": "spatial loss count",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "sploss2",
+        "name": "SpLoss2",
+        "units": "spatial loss count",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "sys-count",
+        "name": "SysCount",
+        "units": "syscalls",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "sys-cpu-time",
+        "name": "SysCpuTime",
+        "units": "nsec",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "total-blocks",
+        "name": "Total blocks",
+        "units": "blocks",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "total-bytes",
+        "name": "Total bytes",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "total-events",
+        "name": "Total events",
+        "units": "events",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "total-lifetimes",
+        "name": "Total lifetimes",
+        "units": "lifetimes",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "total-read-write",
+        "name": "Total read+write",
+        "units": "reads/writes",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "total-units",
+        "name": "Total units",
+        "units": "units",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "writes-bytes",
+        "name": "Writes bytes",
+        "units": "bytes (B)",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "instructions",
+      "metric": "value"
+    }
+  },
+  {
+    "name": "Iai",
+    "adapter": "rust_iai",
+    "formats": [],
+    "family": "rust",
+    "family_name": "Rust",
+    "language": "Rust",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/rust/iai/two.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "estimated-cycles",
+        "name": "Estimated Cycles",
+        "units": "cycles",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "instructions",
+        "name": "Instructions",
+        "units": "instructions",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "l1-accesses",
+        "name": "L1 Accesses",
+        "units": "accesses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "l2-accesses",
+        "name": "L2 Accesses",
+        "units": "accesses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "ram-accesses",
+        "name": "RAM Accesses",
+        "units": "accesses",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "instructions",
+      "metric": "value"
+    }
+  },
+  {
+    "name": "libtest bench",
+    "adapter": "rust_bench",
+    "formats": [
+      "rust_bench_json",
+      "rust_bench_text"
+    ],
+    "family": "rust",
+    "family_name": "Rust",
+    "language": "Rust",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/rust/bench/many.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "median"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "median",
+          "range"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "median"
+    }
+  },
+  {
+    "name": "Hyperfine",
+    "adapter": "shell_hyperfine",
+    "formats": [
+      "shell_hyperfine_v1",
+      "shell_hyperfine_v2"
+    ],
+    "family": "shell",
+    "family_name": "Shell",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/shell/hyperfine/v2_two.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "branch-misses",
+        "name": "Branch Misses",
+        "units": "misses",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "cache-misses",
+        "name": "Cache Misses",
+        "units": "misses",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "cache-references",
+        "name": "Cache References",
+        "units": "references",
+        "better": null,
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "cpu-time",
+        "name": "CPU Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "cycles",
+        "name": "Cycles",
+        "units": "cycles",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "instructions",
+        "name": "Instructions",
+        "units": "instructions",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "peak-memory",
+        "name": "Peak Memory",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "system-time",
+        "name": "System Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "user-time",
+        "name": "User Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "std_dev"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "time",
+    "adapter": "shell_time",
+    "formats": [
+      "shell_time_gnu",
+      "shell_time_posix"
+    ],
+    "family": "shell",
+    "family_name": "Shell",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/shell/time/bash_default.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "block-io",
+        "name": "Block I/O",
+        "units": "blocks",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "context-switches",
+        "name": "Context Switches",
+        "units": "switches",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "cpu-utilization",
+        "name": "CPU Utilization",
+        "units": "percentage (%)",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "involuntary-context-switches",
+        "name": "Involuntary Context Switches",
+        "units": "switches",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "major-page-faults",
+        "name": "Major Page Faults",
+        "units": "faults",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "minor-page-faults",
+        "name": "Minor Page Faults",
+        "units": "faults",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "peak-memory",
+        "name": "Peak Memory",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "system-time",
+        "name": "System Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "user-time",
+        "name": "User Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "voluntary-context-switches",
+        "name": "Voluntary Context Switches",
+        "units": "switches",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "value"
+    }
+  },
+  {
+    "name": "package-benchmark",
+    "adapter": "swift_benchmark",
+    "formats": [
+      "swift_benchmark_influx",
+      "swift_benchmark_text"
+    ],
+    "family": "swift",
+    "family_name": "Swift",
+    "language": "Swift",
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/swift/benchmark/text_time_units_us.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "allocated",
+        "name": "Allocated",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "allocated-resident-memory",
+        "name": "Allocated Resident Memory",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "allocations",
+        "name": "Allocations",
+        "units": "allocations",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "cpu-time",
+        "name": "CPU Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "deallocations",
+        "name": "Deallocations",
+        "units": "deallocations",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "instructions",
+        "name": "Instructions",
+        "units": "instructions",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "large-allocations",
+        "name": "Large Allocations",
+        "units": "allocations",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "leaked-resident-memory",
+        "name": "Leaked Resident Memory",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "logical-io",
+        "name": "Logical I/O",
+        "units": "bytes (B)",
+        "better": null,
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "object-allocations",
+        "name": "Object Allocations",
+        "units": "objects",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "peak-memory",
+        "name": "Peak Memory",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "peak-memory-delta",
+        "name": "Peak Memory Delta",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "peak-threads",
+        "name": "Peak Threads",
+        "units": "threads",
+        "better": null,
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "peak-virtual-memory",
+        "name": "Peak Virtual Memory",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "physical-io",
+        "name": "Physical I/O",
+        "units": "bytes (B)",
+        "better": null,
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "releases",
+        "name": "Releases",
+        "units": "releases",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "retains",
+        "name": "Retains",
+        "units": "retains",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "small-allocations",
+        "name": "Small Allocations",
+        "units": "allocations",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "sys-count",
+        "name": "SysCount",
+        "units": "syscalls",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "system-time",
+        "name": "System Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p1",
+          "p10",
+          "p25",
+          "p75"
+        ]
+      },
+      {
+        "slug": "unfreed-allocations",
+        "name": "Unfreed Allocations",
+        "units": "allocations",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "unfreed-bytes",
+        "name": "Unfreed Bytes",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "unreleased-references",
+        "name": "Unreleased References",
+        "units": "references",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      },
+      {
+        "slug": "user-time",
+        "name": "User Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p90",
+          "p99"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "median"
+    }
+  },
+  {
+    "name": "Artillery",
+    "adapter": "http_artillery",
+    "formats": [],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/artillery/basic.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "connect-errors",
+        "name": "Connect Errors",
+        "units": "errors",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "connecting-time",
+        "name": "Connecting Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p75",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9"
+        ]
+      },
+      {
+        "slug": "dns-lookup-time",
+        "name": "DNS Lookup Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p75",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9"
+        ]
+      },
+      {
+        "slug": "dropped-iterations",
+        "name": "Dropped Iterations",
+        "units": "iterations",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "failed-iterations",
+        "name": "Failed Iterations",
+        "units": "iterations",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "iteration-time",
+        "name": "Iteration Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p75",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9"
+        ]
+      },
+      {
+        "slug": "iterations",
+        "name": "Iterations",
+        "units": "iterations",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p75",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9"
+        ]
+      },
+      {
+        "slug": "request-time",
+        "name": "Request Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p75",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-200",
+        "name": "Responses 200",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-201",
+        "name": "Responses 201",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-2xx",
+        "name": "Responses 2xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-301",
+        "name": "Responses 301",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-3xx",
+        "name": "Responses 3xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-404",
+        "name": "Responses 404",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-418",
+        "name": "Responses 418",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-4xx",
+        "name": "Responses 4xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-500",
+        "name": "Responses 500",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-5xx",
+        "name": "Responses 5xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "window_mean"
+        ]
+      },
+      {
+        "slug": "timeouts",
+        "name": "Timeouts",
+        "units": "timeouts",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "tls-handshaking-time",
+        "name": "TLS Handshaking Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p75",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "autocannon",
+    "adapter": "http_autocannon",
+    "formats": [],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/autocannon/fast.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "window_max",
+          "window_mean",
+          "window_median",
+          "window_min",
+          "window_p0_001",
+          "window_p0_01",
+          "window_p0_1",
+          "window_p1",
+          "window_p10",
+          "window_p25",
+          "window_p2_5",
+          "window_p75",
+          "window_p90",
+          "window_p97_5",
+          "window_p99",
+          "window_p99_9",
+          "window_p99_99",
+          "window_p99_999",
+          "window_std_dev"
+        ]
+      },
+      {
+        "slug": "check-failures",
+        "name": "Check Failures",
+        "units": "checks",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p0_001",
+          "p0_01",
+          "p0_1",
+          "p1",
+          "p10",
+          "p25",
+          "p2_5",
+          "p75",
+          "p90",
+          "p97_5",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "p99_999",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-101",
+        "name": "Responses 101",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-1xx",
+        "name": "Responses 1xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-200",
+        "name": "Responses 200",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-201",
+        "name": "Responses 201",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-2xx",
+        "name": "Responses 2xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-302",
+        "name": "Responses 302",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-304",
+        "name": "Responses 304",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-3xx",
+        "name": "Responses 3xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-404",
+        "name": "Responses 404",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-4xx",
+        "name": "Responses 4xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-500",
+        "name": "Responses 500",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-5xx",
+        "name": "Responses 5xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "window_max",
+          "window_mean",
+          "window_median",
+          "window_min",
+          "window_p0_001",
+          "window_p0_01",
+          "window_p0_1",
+          "window_p1",
+          "window_p10",
+          "window_p25",
+          "window_p2_5",
+          "window_p75",
+          "window_p90",
+          "window_p97_5",
+          "window_p99",
+          "window_p99_9",
+          "window_p99_99",
+          "window_p99_999",
+          "window_std_dev"
+        ]
+      },
+      {
+        "slug": "timeouts",
+        "name": "Timeouts",
+        "units": "timeouts",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "bombardier",
+    "adapter": "http_bombardier",
+    "formats": [],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/bombardier/count.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "p75",
+          "p90",
+          "p95",
+          "p99",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-1xx",
+        "name": "Responses 1xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-2xx",
+        "name": "Responses 2xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-3xx",
+        "name": "Responses 3xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-4xx",
+        "name": "Responses 4xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-5xx",
+        "name": "Responses 5xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "window_max",
+          "window_mean",
+          "window_median",
+          "window_p75",
+          "window_p90",
+          "window_p95",
+          "window_p99",
+          "window_std_dev"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "Fortio",
+    "adapter": "http_fortio",
+    "formats": [],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/fortio/fast.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "connecting-time",
+        "name": "Connecting Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p75",
+          "p90",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "connections-opened",
+        "name": "Connections Opened",
+        "units": "connections",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p75",
+          "p90",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-200",
+        "name": "Responses 200",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-201",
+        "name": "Responses 201",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-2xx",
+        "name": "Responses 2xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-302",
+        "name": "Responses 302",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-304",
+        "name": "Responses 304",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-3xx",
+        "name": "Responses 3xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-404",
+        "name": "Responses 404",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-418",
+        "name": "Responses 418",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-4xx",
+        "name": "Responses 4xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-500",
+        "name": "Responses 500",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-5xx",
+        "name": "Responses 5xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "size-per-request",
+        "name": "Size per Request",
+        "units": "bytes (B)",
+        "better": null,
+        "metrics": [
+          "max",
+          "mean",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "Gatling",
+    "adapter": "http_gatling",
+    "formats": [],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/gatling/fast_3.16.0.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p25",
+          "p75",
+          "p95",
+          "p99",
+          "p99_9",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "hey",
+    "adapter": "http_hey",
+    "formats": [],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/hey/fast.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "dns-dialup-time",
+        "name": "DNS Dialup Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "dns-lookup-time",
+        "name": "DNS Lookup Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p10",
+          "p25",
+          "p75",
+          "p90",
+          "p95",
+          "p99"
+        ]
+      },
+      {
+        "slug": "receiving-time",
+        "name": "Receiving Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-101",
+        "name": "Responses 101",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-1xx",
+        "name": "Responses 1xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-200",
+        "name": "Responses 200",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-201",
+        "name": "Responses 201",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-2xx",
+        "name": "Responses 2xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-301",
+        "name": "Responses 301",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-302",
+        "name": "Responses 302",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-304",
+        "name": "Responses 304",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-3xx",
+        "name": "Responses 3xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-404",
+        "name": "Responses 404",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-4xx",
+        "name": "Responses 4xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-500",
+        "name": "Responses 500",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-5xx",
+        "name": "Responses 5xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "sending-time",
+        "name": "Sending Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "size-per-request",
+        "name": "Size per Request",
+        "units": "bytes (B)",
+        "better": null,
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "waiting-time",
+        "name": "Waiting Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "JMeter",
+    "adapter": "http_jmeter",
+    "formats": [],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/jmeter/fast.statistics.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "failure-ratio",
+        "name": "Failure Ratio",
+        "units": "percentage (%)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "k6",
+    "adapter": "http_k6",
+    "formats": [
+      "http_k6_json",
+      "http_k6_json_summary"
+    ],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/k6/export_simple.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "blocked-time",
+        "name": "Blocked Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      },
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "check-failures",
+        "name": "Check Failures",
+        "units": "checks",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "check-passes",
+        "name": "Check Passes",
+        "units": "checks",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "check-ratio",
+        "name": "Check Ratio",
+        "units": "percentage (%)",
+        "better": "higher",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "connecting-time",
+        "name": "Connecting Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      },
+      {
+        "slug": "dropped-iterations",
+        "name": "Dropped Iterations",
+        "units": "iterations",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "failure-ratio",
+        "name": "Failure Ratio",
+        "units": "percentage (%)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "group-time",
+        "name": "Group Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9"
+        ]
+      },
+      {
+        "slug": "iteration-throughput",
+        "name": "Iteration Throughput",
+        "units": "iterations / second (iterations/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "iteration-time",
+        "name": "Iteration Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      },
+      {
+        "slug": "iterations",
+        "name": "Iterations",
+        "units": "iterations",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      },
+      {
+        "slug": "receiving-time",
+        "name": "Receiving Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-200",
+        "name": "Responses 200",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-500",
+        "name": "Responses 500",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "sending-time",
+        "name": "Sending Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "tls-handshaking-time",
+        "name": "TLS Handshaking Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      },
+      {
+        "slug": "waiting-time",
+        "name": "Waiting Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p95"
+    }
+  },
+  {
+    "name": "Locust",
+    "adapter": "http_locust",
+    "formats": [
+      "http_locust_csv",
+      "http_locust_json"
+    ],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/locust/basic_stats.csv",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p25",
+          "p66",
+          "p75",
+          "p80",
+          "p90",
+          "p95",
+          "p98",
+          "p99",
+          "p99_9",
+          "p99_95",
+          "p99_99",
+          "p99_999"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "size-per-request",
+        "name": "Size per Request",
+        "units": "bytes (B)",
+        "better": null,
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "oha",
+    "adapter": "http_oha",
+    "formats": [
+      "http_oha_json",
+      "http_oha_text"
+    ],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/oha/fast.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "dns-dialup-time",
+        "name": "DNS Dialup Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "dns-lookup-time",
+        "name": "DNS Lookup Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p10",
+          "p25",
+          "p75",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      },
+      {
+        "slug": "responses-101",
+        "name": "Responses 101",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-1xx",
+        "name": "Responses 1xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-200",
+        "name": "Responses 200",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-201",
+        "name": "Responses 201",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-2xx",
+        "name": "Responses 2xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-302",
+        "name": "Responses 302",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-304",
+        "name": "Responses 304",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-3xx",
+        "name": "Responses 3xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-404",
+        "name": "Responses 404",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-4xx",
+        "name": "Responses 4xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-500",
+        "name": "Responses 500",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-5xx",
+        "name": "Responses 5xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "size-per-request",
+        "name": "Size per Request",
+        "units": "bytes (B)",
+        "better": null,
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "success-ratio",
+        "name": "Success Ratio",
+        "units": "percentage (%)",
+        "better": "higher",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean",
+          "window_max",
+          "window_mean",
+          "window_median",
+          "window_min",
+          "window_p10",
+          "window_p25",
+          "window_p75",
+          "window_p90",
+          "window_p95",
+          "window_p99",
+          "window_p99_9",
+          "window_p99_99",
+          "window_std_dev"
+        ]
+      },
+      {
+        "slug": "time-to-first-byte",
+        "name": "Time to First Byte",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p10",
+          "p25",
+          "p75",
+          "p90",
+          "p95",
+          "p99",
+          "p99_9",
+          "p99_99"
+        ]
+      },
+      {
+        "slug": "timeouts",
+        "name": "Timeouts",
+        "units": "timeouts",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "Vegeta",
+    "adapter": "http_vegeta",
+    "formats": [
+      "http_vegeta_json",
+      "http_vegeta_text"
+    ],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/vegeta/fast.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p90",
+          "p95",
+          "p99"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-101",
+        "name": "Responses 101",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-1xx",
+        "name": "Responses 1xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-200",
+        "name": "Responses 200",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-201",
+        "name": "Responses 201",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-2xx",
+        "name": "Responses 2xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-302",
+        "name": "Responses 302",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-304",
+        "name": "Responses 304",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-3xx",
+        "name": "Responses 3xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-404",
+        "name": "Responses 404",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-4xx",
+        "name": "Responses 4xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-500",
+        "name": "Responses 500",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "responses-5xx",
+        "name": "Responses 5xx",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "size-per-request",
+        "name": "Size per Request",
+        "units": "bytes (B)",
+        "better": null,
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "success-ratio",
+        "name": "Success Ratio",
+        "units": "percentage (%)",
+        "better": "higher",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "wrk",
+    "adapter": "http_wrk",
+    "formats": [],
+    "family": "http",
+    "family_name": "HTTP",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/http/wrk/fast.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "connect-errors",
+        "name": "Connect Errors",
+        "units": "errors",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "error-responses",
+        "name": "Error Responses",
+        "units": "responses",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "p75",
+          "p90",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "p99_999",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "read-errors",
+        "name": "Read Errors",
+        "units": "errors",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "timeouts",
+        "name": "Timeouts",
+        "units": "timeouts",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "uncorrected-latency",
+        "name": "Uncorrected Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "p75",
+          "p90",
+          "p99",
+          "p99_9",
+          "p99_99",
+          "p99_999",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "write-errors",
+        "name": "Write Errors",
+        "units": "errors",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "ghz",
+    "adapter": "grpc_ghz",
+    "formats": [
+      "grpc_ghz_json",
+      "grpc_ghz_text"
+    ],
+    "family": "grpc",
+    "family_name": "gRPC",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/grpc/ghz/ok_summary.txt",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "failed-requests",
+        "name": "Failed Requests",
+        "units": "requests",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-aborted",
+        "name": "gRPC Status Aborted",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-already-exists",
+        "name": "gRPC Status Already Exists",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-cancelled",
+        "name": "gRPC Status Cancelled",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-data-loss",
+        "name": "gRPC Status Data Loss",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-deadline-exceeded",
+        "name": "gRPC Status Deadline Exceeded",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-failed-precondition",
+        "name": "gRPC Status Failed Precondition",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-internal",
+        "name": "gRPC Status Internal",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-invalid-argument",
+        "name": "gRPC Status Invalid Argument",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-not-found",
+        "name": "gRPC Status Not Found",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-ok",
+        "name": "gRPC Status OK",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-out-of-range",
+        "name": "gRPC Status Out of Range",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-permission-denied",
+        "name": "gRPC Status Permission Denied",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-resource-exhausted",
+        "name": "gRPC Status Resource Exhausted",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-unauthenticated",
+        "name": "gRPC Status Unauthenticated",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-unavailable",
+        "name": "gRPC Status Unavailable",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-unimplemented",
+        "name": "gRPC Status Unimplemented",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "grpc-status-unknown",
+        "name": "gRPC Status Unknown",
+        "units": "responses",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p10",
+          "p25",
+          "p75",
+          "p90",
+          "p95",
+          "p99"
+        ]
+      },
+      {
+        "slug": "requests",
+        "name": "Requests",
+        "units": "requests",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "iperf3",
+    "adapter": "network_iperf3",
+    "formats": [],
+    "family": "network",
+    "family_name": "Network",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/network/iperf3/tcp.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "bits-throughput",
+        "name": "Bits Throughput",
+        "units": "bits / second (b/s)",
+        "better": "higher",
+        "metrics": [
+          "mean"
+        ]
+      },
+      {
+        "slug": "congestion-window",
+        "name": "Congestion Window",
+        "units": "bytes (B)",
+        "better": null,
+        "metrics": [
+          "max"
+        ]
+      },
+      {
+        "slug": "cpu-utilization",
+        "name": "CPU Utilization",
+        "units": "percentage (%)",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "lost-packets",
+        "name": "Lost Packets",
+        "units": "packets",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "out-of-order-packets",
+        "name": "Out-of-Order Packets",
+        "units": "packets",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "packet-jitter",
+        "name": "Packet Jitter",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "packet-loss",
+        "name": "Packet Loss",
+        "units": "percentage (%)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "retransmits",
+        "name": "Retransmits",
+        "units": "retransmits",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "round-trip-time",
+        "name": "Round-Trip Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min"
+        ]
+      },
+      {
+        "slug": "send-window",
+        "name": "Send Window",
+        "units": "bytes (B)",
+        "better": null,
+        "metrics": [
+          "max"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "bits-throughput",
+      "metric": "mean"
+    }
+  },
+  {
+    "name": "fio",
+    "adapter": "storage_fio",
+    "formats": [
+      "storage_fio_json",
+      "storage_fio_text"
+    ],
+    "family": "storage",
+    "family_name": "Storage",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/storage/fio/randread_3.36.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "bytes-throughput",
+        "name": "Bytes Throughput",
+        "units": "bytes / second (B/s)",
+        "better": "higher",
+        "metrics": [
+          "mean",
+          "window_max",
+          "window_mean",
+          "window_min",
+          "window_std_dev"
+        ]
+      },
+      {
+        "slug": "completion-latency",
+        "name": "Completion Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p1",
+          "p10",
+          "p20",
+          "p30",
+          "p40",
+          "p5",
+          "p60",
+          "p70",
+          "p80",
+          "p90",
+          "p95",
+          "p99",
+          "p99_5",
+          "p99_9",
+          "p99_95",
+          "p99_99",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "context-switches",
+        "name": "Context Switches",
+        "units": "switches",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "cpu-utilization",
+        "name": "CPU Utilization",
+        "units": "percentage (%)",
+        "better": null,
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "io-errors",
+        "name": "I/O Errors",
+        "units": "errors",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "latency",
+        "name": "Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "median",
+          "min",
+          "p1",
+          "p10",
+          "p20",
+          "p30",
+          "p40",
+          "p5",
+          "p60",
+          "p70",
+          "p80",
+          "p90",
+          "p95",
+          "p99",
+          "p99_5",
+          "p99_9",
+          "p99_95",
+          "p99_99",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "major-page-faults",
+        "name": "Major Page Faults",
+        "units": "faults",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "minor-page-faults",
+        "name": "Minor Page Faults",
+        "units": "faults",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "submission-latency",
+        "name": "Submission Latency",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "max",
+          "mean",
+          "min",
+          "std_dev"
+        ]
+      },
+      {
+        "slug": "throughput",
+        "name": "Throughput",
+        "units": "operations / second (ops/s)",
+        "better": "higher",
+        "metrics": [
+          "mean",
+          "window_max",
+          "window_mean",
+          "window_min",
+          "window_std_dev"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "completion-latency",
+      "metric": "p99"
+    }
+  },
+  {
+    "name": "Lighthouse",
+    "adapter": "web_lighthouse",
+    "formats": [],
+    "family": "web",
+    "family_name": "Web",
+    "language": null,
+    "flag": null,
+    "sample": "lib/bencher_adapter/tool_output/web/lighthouse/perf_only.json",
+    "user_defined_measures": false,
+    "measures": [
+      {
+        "slug": "category-score",
+        "name": "Category Score",
+        "units": "percentage (%)",
+        "better": "higher",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "cumulative-layout-shift",
+        "name": "Cumulative Layout Shift",
+        "units": "layout shift score",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "dom-elements",
+        "name": "DOM Elements",
+        "units": "elements",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "first-contentful-paint",
+        "name": "First Contentful Paint",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "largest-contentful-paint",
+        "name": "Largest Contentful Paint",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "main-thread-time",
+        "name": "Main-Thread Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "max-potential-first-input-delay",
+        "name": "Max Potential First Input Delay",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "script-execution-time",
+        "name": "Script Execution Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "server-response-time",
+        "name": "Server Response Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "speed-index",
+        "name": "Speed Index",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "time-to-interactive",
+        "name": "Time to Interactive",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "total-blocking-time",
+        "name": "Total Blocking Time",
+        "units": "nanoseconds (ns)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      },
+      {
+        "slug": "transfer-size",
+        "name": "Transfer Size",
+        "units": "bytes (B)",
+        "better": "lower",
+        "metrics": [
+          "value"
+        ]
+      }
+    ],
+    "threshold": {
+      "measure": "largest-contentful-paint",
+      "metric": "value"
+    }
+  }
+]

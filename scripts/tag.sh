@@ -75,6 +75,7 @@ git add ./services/console/src/types/bencher.ts
 # Generate the docs reference, which holds the version, as the CLI's `bencher up --tag` default
 cargo gen-docs
 git add ./services/cli/cli.json
+git add ./lib/bencher_adapter/harnesses.json
 
 # Generate installer scripts
 cargo gen-installer

@@ -26,10 +26,12 @@ strip-ansi-escapes.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+bencher_json = { workspace = true, features = ["schema"] }
 criterion.workspace = true
 hegeltest.workspace = true
 jsonschema.workspace = true
 pretty_assertions.workspace = true
+schemars.workspace = true
 
 [lints]
 workspace = true
