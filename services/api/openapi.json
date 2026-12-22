@@ -13566,7 +13566,7 @@
           },
           "truncate_page_n": {
             "nullable": true,
-            "description": "Page threshold for blocking TRUNCATE checkpoint (0 to disable)",
+            "description": "Page threshold for blocking TRUNCATE checkpoint (0 uses Litestream's default of 121,359 pages)",
             "type": "integer",
             "format": "uint64",
             "minimum": 0

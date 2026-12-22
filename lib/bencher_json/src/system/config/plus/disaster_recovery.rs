@@ -50,16 +50,14 @@ pub struct JsonCheckpoint {
     /// Minimum WAL pages before a PASSIVE checkpoint triggers
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_page_count: Option<u64>,
-    /// Page threshold for blocking TRUNCATE checkpoint (0 to disable)
+    /// Page threshold for blocking TRUNCATE checkpoint (0 uses Litestream's default of 121,359 pages)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncate_page_n: Option<u64>,
 }
 
 impl JsonCheckpoint {
-    /// Default value for `truncate_page_n`: disables blocking TRUNCATE checkpoints.
-    /// When set to 0, Litestream will never perform a blocking TRUNCATE checkpoint,
-    /// only non-blocking PASSIVE checkpoints (controlled by `interval` / `min_page_count`).
-    pub const TRUNCATE_DISABLED: u64 = 0;
+    /// Defers to Litestream's default of 121,359 pages.
+    pub const TRUNCATE_DEFAULT: u64 = 0;
 }
 
 impl Sanitize for JsonDisasterRecovery {
@@ -132,7 +130,7 @@ mod db {
             let snapshot = snapshot.map(LitestreamSnapshot::from);
             let validation = validation.map(LitestreamValidation::from);
             let (min_checkpoint_page_count, checkpoint_interval, truncate_page_n) = checkpoint
-                .map_or((None, None, JsonCheckpoint::TRUNCATE_DISABLED), |c| {
+                .map_or((None, None, JsonCheckpoint::TRUNCATE_DEFAULT), |c| {
                     let JsonCheckpoint {
                         interval,
                         min_page_count,
@@ -141,7 +139,7 @@ mod db {
                     (
                         min_page_count,
                         interval,
-                        truncate_page_n.unwrap_or(JsonCheckpoint::TRUNCATE_DISABLED),
+                        truncate_page_n.unwrap_or(JsonCheckpoint::TRUNCATE_DEFAULT),
                     )
                 });
             let dbs = vec![LitestreamDb {
