@@ -280,8 +280,12 @@ test.describe("a signed in member", () => {
 	// Kills an embed that reads as the reader, which would show another site's
 	// visitors what only the reader may see.
 	test("a private project's embed draws nothing, even for its member", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(
+			/^404 GET \/api\/v0\/(console\/)?projects\/home-fries(\/perf\?|$)/,
+		);
 		const asked = apiRequests(page);
 		const id = "00000000-0000-4000-8000-000000000001";
 		await page.goto(

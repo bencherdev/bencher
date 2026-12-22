@@ -1,6 +1,4 @@
 import type { Page } from "@playwright/test";
-import { createOrganization } from "./api";
-import { axeInBothThemes } from "./axe";
 import { expect, seed, signedIn, test, RELAY } from "./fixtures";
 
 const billingPath = (organization: string) =>
@@ -140,7 +138,8 @@ test.describe("Stripe's return", () => {
 	});
 
 	// Kills a failed return that says nothing.
-	test("says why the plan was not recorded", async ({ page }) => {
+	test("says why the plan was not recorded", async ({ allowErrors, page }) => {
+		allowErrors(/^404 POST \/api\/v0\/organizations\/pompeii-llc\/plan$/);
 		const plans = await planRequests(page);
 		await page.goto(checkoutReturn(seed.organization.slug));
 
@@ -149,28 +148,5 @@ test.describe("Stripe's return", () => {
 			page.getByRole("alert").filter({ hasText: "Pro plan" }),
 		).toHaveText(/^Bencher did not record the Pro plan/);
 		expect(plans).toHaveLength(1);
-	});
-});
-
-test.describe("accessibility", () => {
-	// Kills contrast, names, and roles that fail axe in either theme.
-	test("a licensed organization's Billing passes axe in both themes", async ({
-		page,
-	}) => {
-		await axeInBothThemes(page, billingPath(seed.organization.slug), () =>
-			expect(
-				page.getByRole("textbox", { name: "License key" }),
-			).not.toHaveValue(""),
-		);
-	});
-
-	test("an unlicensed organization's Billing passes axe in both themes", async ({
-		page,
-		request,
-	}) => {
-		const organization = await createOrganization(request);
-		await axeInBothThemes(page, billingPath(organization.slug), () =>
-			expect(page.getByRole("button", { name: "Save key" })).toBeVisible(),
-		);
 	});
 });

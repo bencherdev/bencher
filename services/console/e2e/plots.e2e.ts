@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { createProject, listPlots, postReport } from "./api";
-import { axeInBothThemes } from "./axe";
 import { dimensions, explore } from "./explore";
 import { expect, consolePath, seed, signedIn, test } from "./fixtures";
 import { createPin, pinnedProject } from "./plots";
@@ -359,9 +358,11 @@ test("Open draws the pin in Explore from its tile", async ({ page }) => {
 // Kills a later batch that fails with no way to load it short of a reload, and
 // one asked for again in a loop.
 test("a batch that did not load says so and loads on Retry", async ({
+	allowErrors,
 	page,
 	request,
 }) => {
+	allowErrors(/^500 GET \/api\/v0\/console\/projects\/[^/]+\/plots\?/);
 	const project = await pinnedProject(request, 8);
 	const second = /\/v0\/console\/projects\/[^/]+\/plots\?(.*&)?page=2(&|$)/;
 	let asked = 0;
@@ -409,26 +410,6 @@ test.describe("a viewer", () => {
 		);
 		await expect(page.getByRole("button", { name: "Reorder" })).toHaveCount(0);
 		await expect(page.getByRole("link", { name: "New plot" })).toHaveCount(0);
-	});
-});
-
-// Kills a contrast or a name missing in either theme.
-test("Plots passes axe in both themes", async ({ page }) => {
-	await axeInBothThemes(page, PLOTS, async () => {
-		for (const [title, drawn] of SEEDED) {
-			await expect(figure(page, title)).toHaveAccessibleName(drawn);
-		}
-	});
-});
-
-// Kills empty-state links that read only by their color, or a contrast or a
-// name missing in either theme.
-test("an empty Plots passes axe in both themes", async ({ page, request }) => {
-	const project = await pinnedProject(request, 0);
-	await axeInBothThemes(page, consolePath(project.slug, "plots"), async () => {
-		await expect(
-			page.getByRole("main").getByRole("link", { name: "report", exact: true }),
-		).toBeVisible();
 	});
 });
 

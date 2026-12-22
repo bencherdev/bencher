@@ -522,7 +522,7 @@ const Reveal = (props: { created: Created; onDone: () => void }) => {
 					<span>{props.created.key}</span>
 					<Button
 						size="sm"
-						aria-label={copied() === "key" ? "Key copied" : "Copy the key"}
+						aria-label={copied() === "key" ? "Copied the key" : "Copy the key"}
 						onClick={() => copy("key", props.created.key)}
 					>
 						{copied() === "key" ? "Copied" : "Copy"}
@@ -535,7 +535,9 @@ const Reveal = (props: { created: Created; onDone: () => void }) => {
 						<Button
 							size="sm"
 							aria-label={
-								copied() === "line" ? "Line copied" : "Copy the export line"
+								copied() === "line"
+									? "Copied the export line"
+									: "Copy the export line"
 							}
 							onClick={() => copy("line", line())}
 						>

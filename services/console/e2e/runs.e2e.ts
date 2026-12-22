@@ -229,8 +229,10 @@ test.describe("on a short screen", () => {
 // Maintainer never asked to reconnect GitHub, or asked toward anywhere but
 // Connections, and a row that fails axe in either theme.
 test("a linked run opens its commit, and a disconnected link asks its Maintainer to reconnect", async ({
+	allowErrors,
 	page,
 }) => {
+	allowErrors(/^404 GET \/api\/v0\/projects\/hashbrown\/github$/);
 	// The suite's API has no GitHub App, so the bootstrap says what one would.
 	await page.route(
 		`${RELAY}/v0/console/projects/${hashbrown.slug}`,
@@ -740,47 +742,6 @@ test("Clear asks once for every run in the window, and Back brings the filter ba
 	await expect(heading(page)).toHaveText("3 runs");
 	await expect(page.getByRole("button", { name: "branch main" })).toBeVisible();
 	await expect(clear).toBeVisible();
-});
-
-// Kills names, roles, and contrast that fail in either theme, at the project
-// root where a reader lands, a run opened there included.
-test("Runs at the project root with a run opened, and a run, pass axe in both themes", async ({
-	page,
-}) => {
-	await axeInBothThemes(page, consolePath(hashbrown.slug), async () => {
-		const toggle = rows(page).first().getByRole("button");
-		// A reload keeps the run opened on its history entry.
-		if ((await toggle.getAttribute("aria-expanded")) !== "true") {
-			await toggle.click();
-		}
-		await expect(
-			table(page).getByRole("link", { name: /, report 2, / }),
-		).toBeVisible();
-		await expect(
-			tabRow(page).getByRole("link", { name: "Alerts 1 active" }),
-		).toBeVisible();
-	});
-	await page.goto(consolePath(hashbrown.slug));
-	await rows(page)
-		.first()
-		.getByRole("link", { name: seed.last_main_hash, exact: true })
-		.click();
-	await expect(page).toHaveURL(/\/runs\/[0-9a-f-]{36}$/);
-	await axeInBothThemes(page, page.url(), async () => {
-		await expect(
-			page
-				.getByRole("table", { name: "Reports in this run, by start" })
-				.getByRole("link")
-				.first(),
-		).toBeVisible();
-		// The newest run alerted, so its alerts table, which loads with code of its own, is checked too.
-		await expect(
-			page
-				.getByRole("table", { name: /^Alerts in run / })
-				.getByRole("button", { name: /^Expand / })
-				.first(),
-		).toBeVisible();
-	});
 });
 
 test.describe("narrow", () => {

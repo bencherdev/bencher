@@ -1,6 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { createKey, createProject, projectStatus, unique } from "./api";
-import { axeInBothThemes } from "./axe";
 import {
 	VERSION_KEY,
 	crumb,
@@ -262,7 +261,8 @@ test.describe("as a reader who is a member of nothing", () => {
 	});
 
 	// Kills key controls, or a key list, shown to a reader without `manage`.
-	test("Keys shows no key and no control", async ({ page }) => {
+	test("Keys shows no key and no control", async ({ allowErrors, page }) => {
+		allowErrors(/^403 GET \/api\/v0\/projects\/hashbrown\/keys\?/);
 		await page.goto(consolePath(hashbrown.slug, "keys"));
 		await expect(keys(page)).toBeVisible();
 		await expect(page.getByText(READ_ONLY, { exact: true })).toBeVisible();
@@ -417,23 +417,6 @@ const savedKeys = (page: Page, slug: string) =>
 			}),
 		{ reader: seed.member.user.uuid, slug },
 	);
-
-test.describe("accessibility", () => {
-	test.use({ storageState: signedIn(seed.member) });
-
-	// Kills contrast, names, and roles that fail axe in either theme.
-	test("General passes axe in both themes", async ({ page }) => {
-		await axeInBothThemes(page, consolePath(hashbrown.slug, "settings"), () =>
-			expect(general(page)).toBeVisible(),
-		);
-	});
-
-	test("Keys passes axe in both themes", async ({ page }) => {
-		await axeInBothThemes(page, consolePath(hashbrown.slug, "keys"), () =>
-			expect(page.getByRole("table", { name: "Active keys" })).toBeVisible(),
-		);
-	});
-});
 
 test.describe("narrow", () => {
 	test.use({

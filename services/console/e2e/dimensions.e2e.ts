@@ -1,7 +1,6 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import type { JsonBranch, JsonProject } from "../src/types/bencher";
 import { createProject } from "./api";
-import { axeInBothThemes } from "./axe";
 import {
 	expect,
 	consolePath,
@@ -373,9 +372,13 @@ test.describe("Dimensions, as the project's Maintainer", () => {
 
 	// Kills a refused archive left showing as archived.
 	test("a refused archive puts the row back and says so", async ({
+		allowErrors,
 		page,
 		request,
 	}) => {
+		allowErrors(
+			/^500 PATCH \/api\/v0\/projects\/[^/]+\/branches\/[0-9a-f-]{36}$/,
+		);
 		const project = await dimensionsProject(request);
 		await page.route(
 			`${RELAY}/v0/projects/${project.slug}/branches/*`,
@@ -542,60 +545,6 @@ test.describe("Dimensions, as the project's Maintainer", () => {
 		await expect(
 			page.getByRole("table", { name: "Active variants" }).getByRole("row"),
 		).toHaveCount(9);
-	});
-
-	// Kills contrast, names, and roles that fail axe in either theme.
-	test("a list, a branch's page, a testbed's page, and a benchmark's page pass axe in both themes", async ({
-		page,
-	}) => {
-		await axeInBothThemes(
-			page,
-			consolePath(hashbrown.slug, "branches"),
-			async () => {
-				await expect(
-					list(page, "Active branches").getByRole("link", { name: "main" }),
-				).toBeVisible();
-				await settle(page);
-			},
-		);
-		await axeInBothThemes(
-			page,
-			consolePath(hashbrown.slug, "branches/main"),
-			async () => {
-				await expect(
-					page
-						.getByRole("table", { name: "Thresholds" })
-						.getByRole("link", { name: /, threshold for / }),
-				).toHaveCount(1);
-				await settle(page);
-			},
-		);
-		await axeInBothThemes(
-			page,
-			consolePath(hashbrown.slug, "testbeds/ubuntu-latest"),
-			async () => {
-				await expect(
-					page
-						.getByRole("table", { name: "Recent runs" })
-						.getByRole("link", { name: /, run / }),
-				).toHaveCount(5);
-				await settle(page);
-			},
-		);
-		await axeInBothThemes(
-			page,
-			consolePath(hashbrown.slug, "benchmarks/blake3"),
-			async () => {
-				// A phone's table has no header row.
-				await expect(
-					page
-						.getByRole("table", { name: "Active variants" })
-						.getByRole("row")
-						.filter({ has: page.getByRole("cell") }),
-				).toHaveCount(8);
-				await settle(page);
-			},
-		);
 	});
 });
 

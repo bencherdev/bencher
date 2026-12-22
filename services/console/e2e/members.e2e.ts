@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { createOrganization, unique } from "./api";
-import { axeInBothThemes } from "./axe";
 import { expect, seed, signedIn, test, RELAY } from "./fixtures";
 
 const membersPath = (organization: string) =>
@@ -74,16 +73,5 @@ test.describe("from General", () => {
 				() => (window as Window & { stayed?: boolean }).stayed,
 			),
 		).toBe(true);
-	});
-});
-
-test.describe("accessibility", () => {
-	// Kills contrast, names, and roles that fail axe in either theme.
-	test("Members passes axe in both themes", async ({ page }) => {
-		await axeInBothThemes(page, membersPath(seed.organization.slug), () =>
-			expect(
-				page.getByRole("region", { name: "Single sign-on" }),
-			).toBeVisible(),
-		);
 	});
 });

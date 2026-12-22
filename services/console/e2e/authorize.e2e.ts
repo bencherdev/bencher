@@ -184,7 +184,14 @@ test.describe("signed in", () => {
 
 	// Kills a page that shows a request answered elsewhere as a raw error, or
 	// offers to answer it again, whether it learns so loading or answering.
-	test("a request answered elsewhere says so", async ({ page, request }) => {
+	test("a request answered elsewhere says so", async ({
+		allowErrors,
+		page,
+		request,
+	}) => {
+		allowErrors(
+			/^409 (GET|POST) \/api\/v0\/oauth\/authorizations\/[0-9a-f-]{36}$/,
+		);
 		const { uuid } = await connect(page);
 		await expect(approve(page)).toBeVisible();
 		const answer = await request.post(
@@ -273,8 +280,10 @@ test.describe("signed in as a reader of the test's own", () => {
 	// Kills a session that ended while the page was open left signed in, or
 	// shown as a raw error.
 	test("approving after the session ends asks to sign in again", async ({
+		allowErrors,
 		newContext,
 	}) => {
+		allowErrors(/^401 POST \/api\/v0\/oauth\/authorizations\/[0-9a-f-]{36}$/);
 		const reader = await createReader();
 		const page = await (
 			await newContext({ storageState: signedIn(reader) })
@@ -300,7 +309,11 @@ test.describe("signed in to a session that ended", () => {
 
 	// Kills a consent page that offers Approve on a session the API has
 	// ended, or keeps the reader's hint for it.
-	test("the page asks to sign in and forgets the hint", async ({ page }) => {
+	test("the page asks to sign in and forgets the hint", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		await connect(page);
 		await expect(
 			page.getByRole("heading", { name: "Sign in to approve" }),
@@ -315,7 +328,11 @@ test.describe("signed out", () => {
 
 	// Kills a denial that hands the app a code, loses its state, or goes with
 	// a session cookie the browser holds.
-	test("denying sends the browser back without a code", async ({ page }) => {
+	test("denying sends the browser back without a code", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const cookies: (string | undefined)[] = [];
 		page.on("request", async (request) => {
 			if (
@@ -340,7 +357,11 @@ test.describe("signed out", () => {
 	// Kills a pasted key kept as a session, or anywhere else in the browser,
 	// sent anywhere but the decision's body, sent with a session cookie the
 	// browser holds, or refused for the spaces a paste carries.
-	test("a pasted user key approves and is kept nowhere", async ({ page }) => {
+	test("a pasted user key approves and is kept nowhere", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const decisions: { headers: Record<string, string>; body: unknown }[] = [];
 		page.on("request", async (request) => {
 			if (
@@ -383,8 +404,10 @@ test.describe("signed out", () => {
 	// filter the reporter was given once it loads, with the page idle, and runs
 	// it on an event holding both.
 	test("error reports filter out API keys and the request", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const { uuid } = await connect(page);
 		await expect(page.getByRole("button", { name: "Deny" })).toBeVisible();
 
@@ -441,7 +464,11 @@ test.describe("signed out", () => {
 
 	// Kills a page that sends a project key to approve, or refuses it without
 	// saying why.
-	test("a project key is refused before it is sent", async ({ page }) => {
+	test("a project key is refused before it is sent", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const answers: string[] = [];
 		page.on("request", (request) => {
 			if (
@@ -468,7 +495,14 @@ test.describe("signed out", () => {
 	});
 
 	// Kills a page that navigates, or offers an answer, for a request it cannot load.
-	test("an unknown or malformed request is an error", async ({ page }) => {
+	test("an unknown or malformed request is an error", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(
+			/^401 GET \/api\/v0\/auth\/session$/,
+			/^404 GET \/api\/v0\/oauth\/authorizations\/[0-9a-f-]{36}$/,
+		);
 		const reads: string[] = [];
 		page.on("request", (request) => {
 			if (request.url().startsWith(`${RELAY}/v0/oauth/`)) {
@@ -523,7 +557,8 @@ test.describe("signed out", () => {
 	});
 
 	// Kills a sign up that drops the request.
-	test("signing up keeps the request", async ({ page }) => {
+	test("signing up keeps the request", async ({ allowErrors, page }) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const { uuid } = await connect(page);
 		await page.getByRole("link", { name: "Sign up" }).click();
 		await expect(page).toHaveURL(`/auth/signup?authorization=${uuid}`);
@@ -532,7 +567,11 @@ test.describe("signed out", () => {
 	// Kills a sign in that drops the request on the way through its email, that
 	// lands anywhere but the consent page once the code is in, or that asks
 	// again because its email was typed in capitals.
-	test("signing in by code returns to the request", async ({ page }) => {
+	test("signing in by code returns to the request", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const { user } = await signUp();
 		const { uuid, state } = await connect(page);
 		await page.getByRole("link", { name: "Sign in" }).click();
@@ -552,9 +591,11 @@ test.describe("signed out", () => {
 	// that carries the starter's request into that browser, and a report to
 	// Sentry that carries the link's secret.
 	test("a link from another browser asks before signing in, and lands on no request", async ({
+		allowErrors,
 		page,
 		newContext,
 	}) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const { user } = await signUp();
 		const { uuid } = await connect(page);
 		await page.getByRole("link", { name: "Sign in" }).click();
@@ -591,7 +632,11 @@ test.describe("signed out", () => {
 
 	// Kills a provider sign in that drops the request on its way to the provider,
 	// or logs where it goes.
-	test("a provider sign in carries the request", async ({ page }) => {
+	test("a provider sign in carries the request", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const logged: string[] = [];
 		page.on("console", (message) => logged.push(message.text()));
 		const { uuid } = await connect(page);
@@ -609,8 +654,10 @@ test.describe("signed out", () => {
 	// Kills a provider sign in that lands on the console instead of the request,
 	// or that asks the browser that started it to sign in again.
 	test("signing in with a provider returns to the request", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const { uuid } = await connect(page);
 		const { state } = await startGitHub(
 			page,
@@ -624,8 +671,10 @@ test.describe("signed out", () => {
 	// Kills a provider sign in that returns to the page asked for over a pending
 	// request, or keeps that page for a later sign in.
 	test("signing in with a provider returns to the request over the page asked for", async ({
+		allowErrors,
 		page,
 	}) => {
+		allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
 		const { uuid } = await connect(page);
 		const { state } = await startGitHub(
 			page,
@@ -638,7 +687,14 @@ test.describe("signed out", () => {
 
 	// Kills a refused provider sign-in that signs anything in, says nothing, or
 	// sends the reader back to sign in without the request.
-	test("a refused provider sign in keeps the request", async ({ page }) => {
+	test("a refused provider sign in keeps the request", async ({
+		allowErrors,
+		page,
+	}) => {
+		allowErrors(
+			/^401 GET \/api\/v0\/auth\/session$/,
+			/^401 POST \/api\/v0\/auth\/providers\/github\/finish$/,
+		);
 		const { uuid } = await connect(page);
 		const { state } = await startGitHub(
 			page,
@@ -675,8 +731,12 @@ test.describe("accessibility", () => {
 			test.use({ storageState });
 
 			test(`the consent page ${who} passes axe in both themes`, async ({
+				allowErrors,
 				page,
 			}) => {
+				if (storageState === signedOut) {
+					allowErrors(/^401 GET \/api\/v0\/auth\/session$/);
+				}
 				const { uuid } = await connect(page);
 				await axeInBothThemes(page, `${CONSENT}?request=${uuid}`, () =>
 					expect(ready(page)).toBeVisible(),
@@ -723,9 +783,9 @@ test.describe("Bencher CLI", () => {
 		const code = main(page).getByText(/^bencher_code_/);
 		await expect(code).toBeVisible();
 		await page.getByRole("button", { name: "Copy the code" }).click();
-		await expect(page.getByRole("button", { name: "Code copied" })).toHaveText(
-			"Copied",
-		);
+		await expect(
+			page.getByRole("button", { name: "Copied the code" }),
+		).toHaveText("Copied");
 		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
 			await code.textContent(),
 		);

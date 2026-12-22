@@ -12,6 +12,9 @@
 			"!**/diagrams/output",
 			"!**/test-results",
 			"!**/playwright-report",
+			// What `cargo test-console bombadil` writes for a run.
+			"!bombadil/run.json",
+			"!bombadil/results",
 			"!**/*.svg"
 		]
 	},

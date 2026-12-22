@@ -40,7 +40,7 @@ test("Copy puts the code on the clipboard and reads Copied", async () => {
 	await page.getByRole("button", { name: "Copy the code" }).click();
 	expect(copy).toHaveBeenCalledExactlyOnceWith(CODE);
 	await expect
-		.element(page.getByRole("button", { name: "Code copied" }))
+		.element(page.getByRole("button", { name: "Copied the code" }))
 		.toHaveTextContent("Copied");
 	expect(malformed).not.toHaveBeenCalled();
 });
