@@ -49,7 +49,7 @@ pub struct ProjJobsQuery {
 #[endpoint {
     method = OPTIONS,
     path = "/v0/projects/{project}/jobs",
-    tags = ["projects", "jobs"]
+    tags = ["jobs"]
 }]
 pub async fn proj_jobs_options(
     _rqctx: RequestContext<ApiContext>,
@@ -72,7 +72,7 @@ pub async fn proj_jobs_options(
 #[endpoint {
     method = GET,
     path = "/v0/projects/{project}/jobs",
-    tags = ["projects", "jobs"]
+    tags = ["jobs"]
 }]
 pub async fn proj_jobs_get(
     rqctx: RequestContext<ApiContext>,
@@ -225,7 +225,7 @@ pub struct ProjJobParams {
 #[endpoint {
     method = OPTIONS,
     path = "/v0/projects/{project}/jobs/{job}",
-    tags = ["projects", "jobs"]
+    tags = ["jobs"]
 }]
 pub async fn proj_job_options(
     _rqctx: RequestContext<ApiContext>,
@@ -245,7 +245,7 @@ pub async fn proj_job_options(
 #[endpoint {
     method = GET,
     path = "/v0/projects/{project}/jobs/{job}",
-    tags = ["projects", "jobs"]
+    tags = ["jobs"]
 }]
 pub async fn proj_job_get(
     rqctx: RequestContext<ApiContext>,

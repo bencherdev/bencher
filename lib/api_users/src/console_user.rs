@@ -41,7 +41,6 @@ pub struct UserConsoleParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/users/{user}",
-    tags = ["users"],
     unpublished = true,
 }]
 pub async fn user_console_options(
@@ -59,7 +58,6 @@ pub async fn user_console_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/users/{user}",
-    tags = ["users"],
     unpublished = true,
 }]
 pub async fn user_console_get(

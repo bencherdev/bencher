@@ -21,7 +21,7 @@ use slog::Logger;
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/server/stats",
-    tags = ["server", "stats"]
+    tags = ["stats"]
 }]
 pub async fn server_stats_options(
     _rqctx: RequestContext<ApiContext>,
@@ -36,7 +36,7 @@ pub async fn server_stats_options(
 #[endpoint {
     method = GET,
     path =  "/v0/server/stats",
-    tags = ["server", "stats"]
+    tags = ["stats"]
 }]
 pub async fn server_stats_get(
     rqctx: RequestContext<ApiContext>,
@@ -63,7 +63,7 @@ async fn get_one_inner(log: &Logger, context: &ApiContext) -> Result<JsonServerS
 #[endpoint {
     method = POST,
     path =  "/",
-    tags = ["server", "stats"]
+    tags = ["stats"]
 }]
 pub async fn root_server_stats_post(
     rqctx: RequestContext<ApiContext>,
@@ -76,7 +76,7 @@ pub async fn root_server_stats_post(
 #[endpoint {
     method = POST,
     path =  "/v0/server/stats",
-    tags = ["server", "stats"]
+    tags = ["stats"]
 }]
 pub async fn server_stats_post(
     rqctx: RequestContext<ApiContext>,
@@ -135,7 +135,7 @@ pub struct StatsQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/server/stats/{server}",
-    tags = ["server", "stats"]
+    tags = ["stats"]
 }]
 pub async fn server_startup_stats_options(
     _rqctx: RequestContext<ApiContext>,
@@ -148,7 +148,7 @@ pub async fn server_startup_stats_options(
 #[endpoint {
     method = GET,
     path =  "/v0/server/stats/{server}",
-    tags = ["server", "stats"]
+    tags = ["stats"]
 }]
 pub async fn server_startup_stats_get(
     rqctx: RequestContext<ApiContext>,

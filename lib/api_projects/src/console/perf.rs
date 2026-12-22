@@ -68,7 +68,6 @@ pub struct ProjConsolePerfParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/perf",
-    tags = ["projects", "perf"],
     unpublished = true,
 }]
 pub async fn proj_console_perf_options(
@@ -95,7 +94,6 @@ pub async fn proj_console_perf_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/perf",
-    tags = ["projects", "perf"],
     unpublished = true,
 }]
 pub async fn proj_console_perf_get(

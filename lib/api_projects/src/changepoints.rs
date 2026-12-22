@@ -69,7 +69,7 @@ pub enum ProjChangepointsSort {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/changepoints",
-    tags = ["projects", "changepoints"]
+    tags = ["changepoints"]
 }]
 pub async fn proj_changepoints_options(
     _rqctx: RequestContext<ApiContext>,
@@ -91,7 +91,7 @@ pub async fn proj_changepoints_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/changepoints",
-    tags = ["projects", "changepoints"]
+    tags = ["changepoints"]
 }]
 pub async fn proj_changepoints_get(
     rqctx: RequestContext<ApiContext>,
@@ -260,7 +260,7 @@ pub struct ProjChangepointParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/changepoints/{changepoint}",
-    tags = ["projects", "changepoints"]
+    tags = ["changepoints"]
 }]
 pub async fn proj_changepoint_options(
     _rqctx: RequestContext<ApiContext>,
@@ -278,7 +278,7 @@ pub async fn proj_changepoint_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/changepoints/{changepoint}",
-    tags = ["projects", "changepoints"]
+    tags = ["changepoints"]
 }]
 pub async fn proj_changepoint_get(
     rqctx: RequestContext<ApiContext>,
@@ -327,7 +327,7 @@ pub async fn get_one_inner(
 #[endpoint {
     method = PATCH,
     path =  "/v0/projects/{project}/changepoints/{changepoint}",
-    tags = ["projects", "changepoints"]
+    tags = ["changepoints"]
 }]
 pub async fn proj_changepoint_patch(
     rqctx: RequestContext<ApiContext>,

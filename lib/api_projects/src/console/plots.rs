@@ -42,7 +42,6 @@ pub struct ProjConsolePlotsParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/plots",
-    tags = ["projects", "plots"],
     unpublished = true,
 }]
 pub async fn proj_console_plots_options(
@@ -63,7 +62,6 @@ pub async fn proj_console_plots_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/plots",
-    tags = ["projects", "plots"],
     unpublished = true,
 }]
 pub async fn proj_console_plots_get(

@@ -88,7 +88,6 @@ pub struct ProjConsoleReportParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/reports/{report}",
-    tags = ["projects", "reports"],
     unpublished = true,
 }]
 pub async fn proj_console_report_options(
@@ -108,7 +107,6 @@ pub async fn proj_console_report_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/reports/{report}",
-    tags = ["projects", "reports"],
     unpublished = true,
 }]
 pub async fn proj_console_report_get(

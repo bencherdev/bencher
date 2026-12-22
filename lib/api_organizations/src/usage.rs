@@ -44,7 +44,7 @@ pub struct OrgUsageParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/organizations/{organization}/usage",
-    tags = ["organizations", "usage"]
+    tags = ["organizations"]
 }]
 pub async fn org_usage_options(
     _rqctx: RequestContext<ApiContext>,
@@ -64,7 +64,7 @@ pub async fn org_usage_options(
 #[endpoint {
     method = GET,
     path = "/v0/organizations/{organization}/usage",
-    tags = ["organizations", "usage"]
+    tags = ["organizations"]
 }]
 pub async fn org_usage_get(
     rqctx: RequestContext<ApiContext>,

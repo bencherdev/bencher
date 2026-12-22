@@ -66,7 +66,7 @@ pub struct ProjVariantsQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/benchmarks/{benchmark}/variants",
-    tags = ["projects", "variants"]
+    tags = ["variants"]
 }]
 pub async fn proj_variants_options(
     _rqctx: RequestContext<ApiContext>,
@@ -88,7 +88,7 @@ pub async fn proj_variants_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/benchmarks/{benchmark}/variants",
-    tags = ["projects", "variants"]
+    tags = ["variants"]
 }]
 pub async fn proj_variants_get(
     rqctx: RequestContext<ApiContext>,
@@ -219,7 +219,7 @@ fn get_ls_query<'q>(
 #[endpoint {
     method = POST,
     path =  "/v0/projects/{project}/benchmarks/{benchmark}/variants",
-    tags = ["projects", "variants"]
+    tags = ["variants"]
 }]
 pub async fn proj_variant_post(
     rqctx: RequestContext<ApiContext>,
@@ -287,7 +287,7 @@ pub struct ProjVariantParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/benchmarks/{benchmark}/variants/{variant}",
-    tags = ["projects", "variants"]
+    tags = ["variants"]
 }]
 pub async fn proj_variant_options(
     _rqctx: RequestContext<ApiContext>,
@@ -305,7 +305,7 @@ pub async fn proj_variant_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/benchmarks/{benchmark}/variants/{variant}",
-    tags = ["projects", "variants"]
+    tags = ["variants"]
 }]
 pub async fn proj_variant_get(
     rqctx: RequestContext<ApiContext>,
@@ -358,7 +358,7 @@ pub async fn get_one_inner(
 #[endpoint {
     method = PATCH,
     path =  "/v0/projects/{project}/benchmarks/{benchmark}/variants/{variant}",
-    tags = ["projects", "variants"]
+    tags = ["variants"]
 }]
 pub async fn proj_variant_patch(
     rqctx: RequestContext<ApiContext>,
@@ -437,7 +437,7 @@ pub async fn patch_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/projects/{project}/benchmarks/{benchmark}/variants/{variant}",
-    tags = ["projects", "variants"]
+    tags = ["variants"]
 }]
 pub async fn proj_variant_delete(
     rqctx: RequestContext<ApiContext>,

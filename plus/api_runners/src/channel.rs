@@ -1370,7 +1370,7 @@ pub struct RunnerChannelParams {
 #[channel {
     protocol = WEBSOCKETS,
     path = "/v0/runners/{runner}/channel",
-    tags = ["runners"]
+    tags = ["channel"]
 }]
 #[expect(
     clippy::too_many_lines,

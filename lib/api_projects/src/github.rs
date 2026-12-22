@@ -53,7 +53,7 @@ pub struct ProjGitHubParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/github",
-    tags = ["projects", "github"]
+    tags = ["github"]
 }]
 pub async fn proj_github_options(
     _rqctx: RequestContext<ApiContext>,
@@ -70,7 +70,7 @@ pub async fn proj_github_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/github",
-    tags = ["projects", "github"]
+    tags = ["github"]
 }]
 pub async fn proj_github_get(
     rqctx: RequestContext<ApiContext>,
@@ -115,7 +115,7 @@ async fn get_inner(
 #[endpoint {
     method = PUT,
     path =  "/v0/projects/{project}/github",
-    tags = ["projects", "github"]
+    tags = ["github"]
 }]
 pub async fn proj_github_put(
     rqctx: RequestContext<ApiContext>,
@@ -197,7 +197,7 @@ async fn put_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/projects/{project}/github",
-    tags = ["projects", "github"]
+    tags = ["github"]
 }]
 pub async fn proj_github_delete(
     rqctx: RequestContext<ApiContext>,
@@ -227,7 +227,7 @@ async fn delete_inner(
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/github/urls",
-    tags = ["projects", "github"]
+    tags = ["github"]
 }]
 pub async fn proj_github_urls_options(
     _rqctx: RequestContext<ApiContext>,
@@ -245,7 +245,7 @@ pub async fn proj_github_urls_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/github/urls",
-    tags = ["projects", "github"]
+    tags = ["github"]
 }]
 pub async fn proj_github_urls_get(
     rqctx: RequestContext<ApiContext>,
@@ -305,7 +305,7 @@ async fn urls_inner(
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/github/exchange",
-    tags = ["projects", "github"]
+    tags = ["github"]
 }]
 pub async fn github_exchange_options(
     _rqctx: RequestContext<ApiContext>,
@@ -323,7 +323,7 @@ pub async fn github_exchange_options(
 #[endpoint {
     method = POST,
     path =  "/v0/github/exchange",
-    tags = ["projects", "github"]
+    tags = ["github"]
 }]
 pub async fn github_exchange_post(
     rqctx: RequestContext<ApiContext>,
@@ -428,7 +428,6 @@ async fn exchange_inner(
 #[endpoint {
     method = POST,
     path =  "/v0/github/webhook",
-    tags = ["github"],
     unpublished = true,
 }]
 pub async fn github_webhook_post(

@@ -58,7 +58,7 @@ pub struct UserKeysQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/users/{user}/keys",
-    tags = ["users", "keys"]
+    tags = ["keys"]
 }]
 pub async fn user_keys_options(
     _rqctx: RequestContext<ApiContext>,
@@ -80,7 +80,7 @@ pub async fn user_keys_options(
 #[endpoint {
     method = GET,
     path =  "/v0/users/{user}/keys",
-    tags = ["users", "keys"]
+    tags = ["keys"]
 }]
 pub async fn user_keys_get(
     rqctx: RequestContext<ApiContext>,
@@ -203,7 +203,7 @@ fn get_ls_query<'q>(
 #[endpoint {
     method = POST,
     path =  "/v0/users/{user}/keys",
-    tags = ["users", "keys"]
+    tags = ["keys"]
 }]
 pub async fn user_key_post(
     rqctx: RequestContext<ApiContext>,
@@ -272,7 +272,7 @@ pub struct UserKeyParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/users/{user}/keys/{key}",
-    tags = ["users", "keys"]
+    tags = ["keys"]
 }]
 pub async fn user_key_options(
     _rqctx: RequestContext<ApiContext>,
@@ -290,7 +290,7 @@ pub async fn user_key_options(
 #[endpoint {
     method = GET,
     path =  "/v0/users/{user}/keys/{key}",
-    tags = ["users", "keys"]
+    tags = ["keys"]
 }]
 pub async fn user_key_get(
     rqctx: RequestContext<ApiContext>,
@@ -332,7 +332,7 @@ async fn get_one_inner(
 #[endpoint {
     method = PATCH,
     path =  "/v0/users/{user}/keys/{key}",
-    tags = ["users", "keys"]
+    tags = ["keys"]
 }]
 pub async fn user_key_patch(
     rqctx: RequestContext<ApiContext>,
@@ -398,7 +398,7 @@ async fn patch_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/users/{user}/keys/{key}",
-    tags = ["users", "keys"]
+    tags = ["keys"]
 }]
 pub async fn user_key_delete(
     rqctx: RequestContext<ApiContext>,

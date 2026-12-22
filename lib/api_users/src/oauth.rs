@@ -35,7 +35,7 @@ pub enum UserOAuthGrantsSort {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/users/{user}/oauth/grants",
-    tags = ["users", "oauth"]
+    tags = ["oauth"]
 }]
 pub async fn user_oauth_grants_options(
     _rqctx: RequestContext<ApiContext>,
@@ -53,7 +53,7 @@ pub async fn user_oauth_grants_options(
 #[endpoint {
     method = GET,
     path =  "/v0/users/{user}/oauth/grants",
-    tags = ["users", "oauth"]
+    tags = ["oauth"]
 }]
 pub async fn user_oauth_grants_get(
     rqctx: RequestContext<ApiContext>,
@@ -131,7 +131,7 @@ pub struct UserOAuthGrantParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/users/{user}/oauth/grants/{grant}",
-    tags = ["users", "oauth"]
+    tags = ["oauth"]
 }]
 pub async fn user_oauth_grant_options(
     _rqctx: RequestContext<ApiContext>,
@@ -147,7 +147,7 @@ pub async fn user_oauth_grant_options(
 #[endpoint {
     method = GET,
     path =  "/v0/users/{user}/oauth/grants/{grant}",
-    tags = ["users", "oauth"]
+    tags = ["oauth"]
 }]
 pub async fn user_oauth_grant_get(
     rqctx: RequestContext<ApiContext>,
@@ -183,7 +183,7 @@ async fn get_one_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/users/{user}/oauth/grants/{grant}",
-    tags = ["users", "oauth"]
+    tags = ["oauth"]
 }]
 pub async fn user_oauth_grant_delete(
     rqctx: RequestContext<ApiContext>,

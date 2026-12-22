@@ -65,7 +65,7 @@ pub struct ProjBenchmarksQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/benchmarks",
-    tags = ["projects", "benchmarks"]
+    tags = ["benchmarks"]
 }]
 pub async fn proj_benchmarks_options(
     _rqctx: RequestContext<ApiContext>,
@@ -87,7 +87,7 @@ pub async fn proj_benchmarks_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/benchmarks",
-    tags = ["projects", "benchmarks"]
+    tags = ["benchmarks"]
 }]
 pub async fn proj_benchmarks_get(
     rqctx: RequestContext<ApiContext>,
@@ -196,7 +196,7 @@ fn get_ls_query<'q>(
 #[endpoint {
     method = POST,
     path =  "/v0/projects/{project}/benchmarks",
-    tags = ["projects", "benchmarks"]
+    tags = ["benchmarks"]
 }]
 pub async fn proj_benchmark_post(
     rqctx: RequestContext<ApiContext>,
@@ -256,7 +256,7 @@ pub struct ProjBenchmarkParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/projects/{project}/benchmarks/{benchmark}",
-    tags = ["projects", "benchmarks"]
+    tags = ["benchmarks"]
 }]
 pub async fn proj_benchmark_options(
     _rqctx: RequestContext<ApiContext>,
@@ -274,7 +274,7 @@ pub async fn proj_benchmark_options(
 #[endpoint {
     method = GET,
     path =  "/v0/projects/{project}/benchmarks/{benchmark}",
-    tags = ["projects", "benchmarks"]
+    tags = ["benchmarks"]
 }]
 pub async fn proj_benchmark_get(
     rqctx: RequestContext<ApiContext>,
@@ -329,7 +329,7 @@ pub async fn get_one_inner(
 #[endpoint {
     method = PATCH,
     path =  "/v0/projects/{project}/benchmarks/{benchmark}",
-    tags = ["projects", "benchmarks"]
+    tags = ["benchmarks"]
 }]
 pub async fn proj_benchmark_patch(
     rqctx: RequestContext<ApiContext>,
@@ -401,7 +401,7 @@ pub async fn patch_inner(
 #[endpoint {
     method = DELETE,
     path =  "/v0/projects/{project}/benchmarks/{benchmark}",
-    tags = ["projects", "benchmarks"]
+    tags = ["benchmarks"]
 }]
 pub async fn proj_benchmark_delete(
     rqctx: RequestContext<ApiContext>,

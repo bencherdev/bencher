@@ -29,7 +29,7 @@ pub struct BarQuery {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/bar",
-    tags = ["reports"]
+    tags = ["bar"]
 }]
 pub async fn bar_options(
     _rqctx: RequestContext<ApiContext>,
@@ -54,7 +54,7 @@ pub async fn bar_options(
 #[endpoint {
     method = GET,
     path =  "/v0/bar",
-    tags = ["reports"]
+    tags = ["bar"]
 }]
 pub async fn bar_get(
     _rqctx: RequestContext<ApiContext>,

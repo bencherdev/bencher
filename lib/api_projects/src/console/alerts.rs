@@ -86,7 +86,6 @@ pub struct ProjConsoleAlertsParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/alerts",
-    tags = ["projects", "alerts"],
     unpublished = true,
 }]
 pub async fn proj_console_alerts_options(
@@ -106,7 +105,6 @@ pub async fn proj_console_alerts_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/alerts",
-    tags = ["projects", "alerts"],
     unpublished = true,
 }]
 pub async fn proj_console_alerts_get(
@@ -1190,7 +1188,6 @@ pub struct ProjConsoleAlertParams {
 #[endpoint {
     method = OPTIONS,
     path =  "/v0/console/projects/{project}/alerts/{alert}",
-    tags = ["projects", "alerts"],
     unpublished = true,
 }]
 pub async fn proj_console_alert_options(
@@ -1210,7 +1207,6 @@ pub async fn proj_console_alert_options(
 #[endpoint {
     method = GET,
     path =  "/v0/console/projects/{project}/alerts/{alert}",
-    tags = ["projects", "alerts"],
     unpublished = true,
 }]
 pub async fn proj_console_alert_get(
@@ -1442,7 +1438,6 @@ fn detail_row(
 #[endpoint {
     method = PATCH,
     path =  "/v0/console/projects/{project}/alerts",
-    tags = ["projects", "alerts"],
     unpublished = true,
 }]
 pub async fn proj_console_alerts_patch(

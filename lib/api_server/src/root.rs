@@ -7,7 +7,7 @@ use dropshot::{HttpError, RequestContext, endpoint};
 #[endpoint {
     method = OPTIONS,
     path =  "/",
-    tags = ["server"]
+    tags = ["stats"]
 }]
 pub async fn server_root_options(
     _rqctx: RequestContext<ApiContext>,
@@ -26,7 +26,7 @@ pub async fn server_root_options(
 #[endpoint {
     method = GET,
     path = "/",
-    tags = ["server"]
+    tags = ["stats"]
 }]
 pub async fn server_root_get(
     _rqctx: RequestContext<ApiContext>,
