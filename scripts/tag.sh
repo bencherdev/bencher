@@ -72,6 +72,10 @@ cargo gen-types
 git add ./services/api/openapi.json
 git add ./services/console/src/types/bencher.ts
 
+# Generate the docs reference, which holds the version, as the CLI's `bencher up --tag` default
+cargo gen-docs
+git add ./services/cli/cli.json
+
 # Generate installer scripts
 cargo gen-installer
 git add ./services/cli/templates/output/install-cli.sh

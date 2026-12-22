@@ -137,6 +137,7 @@ pub struct CliReportCreate {
 }
 
 #[derive(Args, Debug)]
+#[command(next_help_heading = "Thresholds")]
 pub struct CliReportThresholds {
     /// Threshold Measure name, slug, or UUID
     /// When specifying multiple Thresholds, all of the same options must be used for each Threshold.

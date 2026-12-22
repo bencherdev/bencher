@@ -18,6 +18,9 @@ use super::project::report::{
     CliReportAdapter, CliReportAverage, CliReportFold, CliReportThresholds,
 };
 
+/// The help heading of the arguments that shape what a run reports.
+const CONFIGURATION: &str = "Benchmark Configuration";
+
 // `--key` requires `--project` only for project-scoped keys (`bencher_run_*`)
 // without an `--image` named after the project to derive the project from.
 // User-scoped keys (`bencher_user_*`) authenticate as the owning user and can
@@ -41,68 +44,61 @@ pub struct CliRun {
 
     /// Testbed name, slug, or UUID.
     /// If a name or slug is provided, the testbed will be created if it does not exist.
-    #[clap(long, env = "BENCHER_TESTBED")]
+    #[clap(long, env = "BENCHER_TESTBED", help_heading = CONFIGURATION)]
     pub testbed: Option<TestbedNameId>,
 
     /// Reset the testbed spec, removing its hardware specification.
     #[cfg(feature = "plus")]
-    #[clap(long, conflicts_with = "image", requires = "testbed")]
+    #[clap(long, conflicts_with = "image", requires = "testbed", help_heading = CONFIGURATION)]
     pub spec_reset: bool,
 
     /// Benchmark harness adapter
     ///
     /// Results are read at the project's BMF version. `json_v0` and `json_v1` read JSON at their own BMF version on any project.
-    #[clap(value_enum, long, env = "BENCHER_ADAPTER", default_value = "magic")]
+    #[clap(value_enum, long, env = "BENCHER_ADAPTER", default_value = "magic", help_heading = CONFIGURATION)]
     pub adapter: CliReportAdapter,
 
     /// Benchmark harness suggested central tendency (ie average)
     ///
     /// Ignored with a warning at BMF version 1, where every average is its own metric.
-    #[clap(value_enum, long)]
+    #[clap(value_enum, long, help_heading = CONFIGURATION)]
     pub average: Option<CliReportAverage>,
 
     /// Number of run iterations
-    #[clap(long, value_name = "COUNT", default_value = "1")]
+    #[clap(long, value_name = "COUNT", default_value = "1", help_heading = CONFIGURATION)]
     pub iter: Iteration,
 
     /// Fold multiple results into a single result using an aggregate function
     ///
     /// BMF version 0 only; ignored at version 1 with a warning.
-    #[clap(value_enum, long, requires = "iter", value_name = "AGGREGATE_FUNCTION")]
+    #[clap(value_enum, long, requires = "iter", value_name = "AGGREGATE_FUNCTION", help_heading = CONFIGURATION)]
     pub fold: Option<CliReportFold>,
 
     /// Measure name, slug, or UUID to keep from the results, repeatable.
     /// Every other measure is dropped before it is stored. If not set, every measure is kept.
-    #[clap(long)]
+    #[clap(long, help_heading = CONFIGURATION)]
     pub measure: Vec<MeasureNameId>,
 
     /// Put in front of every benchmark name, with no delimiter, so `--benchmark-prefix "api "` names `GET /users` as `api GET /users`.
     /// Read at BMF version 1 only.
-    #[clap(long, env = "BENCHER_BENCHMARK_PREFIX", value_name = "PREFIX")]
+    #[clap(long, env = "BENCHER_BENCHMARK_PREFIX", value_name = "PREFIX", help_heading = CONFIGURATION)]
     pub benchmark_prefix: Option<BenchmarkPrefix>,
 
     /// Backdate the report (seconds since epoch)
     /// NOTE: This will NOT effect the ordering of past reports
-    #[clap(long, value_name = "SECONDS")]
+    #[clap(long, value_name = "SECONDS", help_heading = CONFIGURATION)]
     pub backdate: Option<DateTime>,
 
     /// Allow benchmark test failure
-    #[clap(long)]
+    #[clap(long, help_heading = CONFIGURATION)]
     pub allow_failure: bool,
 
     #[clap(flatten)]
     pub thresholds: CliReportThresholds,
 
     /// Error on alert
-    #[clap(long, alias = "err")]
+    #[clap(long, alias = "err", help_heading = "Thresholds")]
     pub error_on_alert: bool,
-
-    #[clap(flatten)]
-    pub output: CliRunOutput,
-
-    /// CI integrations
-    #[clap(flatten)]
-    pub ci: CliRunCi,
 
     #[clap(flatten)]
     pub cmd: CliRunCommand,
@@ -110,12 +106,19 @@ pub struct CliRun {
     /// Output file to store with the report, repeatable. Its extension names its kind.
     /// Each iteration stores its own copy of the file.
     #[cfg(feature = "plus")]
-    #[clap(long, value_name = "PATH")]
+    #[clap(long, value_name = "PATH", help_heading = "Command Execution")]
     pub artifact: Vec<Utf8PathBuf>,
 
+    #[clap(flatten)]
+    pub output: CliRunOutput,
+
     /// Do a dry run (no data is saved)
-    #[clap(long)]
+    #[clap(long, help_heading = "Output")]
     pub dry_run: bool,
+
+    /// CI integrations
+    #[clap(flatten)]
+    pub ci: CliRunCi,
 
     #[cfg(feature = "plus")]
     #[clap(flatten)]
@@ -126,6 +129,7 @@ pub struct CliRun {
 }
 
 #[derive(Args, Debug)]
+#[command(next_help_heading = "Project")]
 pub struct CliRunProject {
     /// Project slug or UUID
     #[clap(long, env = "BENCHER_PROJECT")]
@@ -137,6 +141,7 @@ pub struct CliRunProject {
 }
 
 #[derive(Args, Debug)]
+#[command(next_help_heading = "Branch")]
 pub struct CliRunBranch {
     /// Branch name, slug, or UUID.
     /// If a name or slug is provided, the branch will be created if it does not exist.
@@ -191,6 +196,7 @@ pub struct CliRunBranch {
 }
 
 #[derive(Args, Debug)]
+#[command(next_help_heading = "Command Execution")]
 pub struct CliRunCommand {
     /// Track the build time of the benchmark command
     #[clap(long, conflicts_with = "file")]
@@ -243,6 +249,7 @@ pub struct CliRunShell {
 }
 
 #[derive(Args, Debug)]
+#[command(next_help_heading = "Output")]
 pub struct CliRunOutput {
     /// Format for the final Report
     #[clap(long, default_value = "human")]
@@ -270,6 +277,7 @@ pub enum CliRunFormat {
         .multiple(false)
         .args(&["github_actions"]),
 ))]
+#[command(next_help_heading = "CI Integration")]
 pub struct CliRunCi {
     /// GitHub API authentication token for GitHub Actions to create a GitHub Check and comment on PRs (ie `--github-actions ${{ secrets.GITHUB_TOKEN }}`)
     #[clap(long, value_parser = parse_token)]
@@ -303,6 +311,7 @@ pub struct CliRunCi {
         .multiple(false)
         .args(["image", "job"]),
 ))]
+#[command(next_help_heading = "Bare Metal")]
 pub struct CliRunJob {
     /// OCI image reference for remote runner execution (e.g. "alpine:3.18", "ghcr.io/owner/repo:v1")
     #[clap(long)]
@@ -852,6 +861,63 @@ mod tests {
             let message = err.to_string();
             assert!(message.contains("--github-actions"), "{message}");
             assert!(message.contains(EMPTY_TOKEN), "{message}");
+        }
+    }
+
+    /// The heading `bencher run --help` shows each argument under.
+    fn heading(command: &clap::Command, id: &str) -> Option<String> {
+        command
+            .get_arguments()
+            .find(|arg| arg.get_id() == id)?
+            .get_help_heading()
+            .map(ToOwned::to_owned)
+    }
+
+    // Kills a shown argument left under the default heading, a heading out of order, and a
+    // flattened group, nested or not, that loses its heading.
+    #[test]
+    fn run_groups_every_shown_argument_under_a_heading() {
+        let command = CliRun::command();
+        let mut headings = Vec::new();
+        for arg in command.get_arguments().filter(|arg| !arg.is_hide_set()) {
+            let id = arg.get_id().as_str();
+            let heading = arg
+                .get_help_heading()
+                .unwrap_or_else(|| panic!("`{id}` has no heading"));
+            if !headings.contains(&heading) {
+                headings.push(heading);
+            }
+        }
+        assert_eq!(
+            headings,
+            [
+                "Project",
+                "Branch",
+                "Benchmark Configuration",
+                "Thresholds",
+                "Command Execution",
+                "Output",
+                "CI Integration",
+                "Bare Metal",
+                "Backend",
+            ]
+        );
+        for (id, expected) in [
+            ("ci_on_the_fly", "Project"),
+            ("start_point_reset", "Branch"),
+            ("measure", "Benchmark Configuration"),
+            ("error_on_alert", "Thresholds"),
+            ("shell", "Command Execution"),
+            ("command", "Command Execution"),
+            ("artifact", "Command Execution"),
+            ("dry_run", "Output"),
+            ("ci_number", "CI Integration"),
+            ("spec_reset", "Benchmark Configuration"),
+            ("callback_body", "Bare Metal"),
+            ("key", "Backend"),
+            ("max_retry_after", "Backend"),
+        ] {
+            assert_eq!(heading(&command, id).as_deref(), Some(expected), "{id}");
         }
     }
 }

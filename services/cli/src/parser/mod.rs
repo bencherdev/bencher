@@ -149,6 +149,7 @@ pub enum CliSub {
 
 #[derive(Args, Debug)]
 #[clap(group(ArgGroup::new("bencher_credential").args(["token", "key"]).multiple(false)))]
+#[command(next_help_heading = "Backend")]
 pub struct CliBackend {
     /// Backend host URL
     #[clap(long, value_name = "URL", env = "BENCHER_HOST", default_value = BENCHER_API_URL_STR)]
@@ -170,6 +171,7 @@ pub struct CliBackend {
 
 /// The host alone, for the commands that act on the CLI's own sign-in.
 #[derive(Args, Debug)]
+#[command(next_help_heading = "Backend")]
 pub struct CliHost {
     /// Backend host URL
     #[clap(long, value_name = "URL", env = "BENCHER_HOST", default_value = BENCHER_API_URL_STR)]
