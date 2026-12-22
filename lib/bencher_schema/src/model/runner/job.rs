@@ -221,6 +221,8 @@ impl QueryJob {
     /// Write the job's results to its report. Each iteration commits on its own, and the parse,
     /// the warnings, the report's times, the job's duration, and the report's place in the
     /// changepoint queue commit together after the last.
+    ///
+    /// A backdated report whose end is out of range ends at its start.
     async fn write_results(
         &self,
         log: &Logger,
@@ -250,7 +252,11 @@ impl QueryJob {
         let (started, ended, duration_secs) = self.clock(context, now).await?;
         let (start_time, end_time) = if let Some(backdate) = self.config.backdate {
             let elapsed = ended.into_inner() - started.into_inner();
-            (backdate, DateTime::from(backdate.into_inner() + elapsed))
+            let end_time = backdate
+                .into_inner()
+                .checked_add_signed(elapsed)
+                .map_or(backdate, DateTime::from);
+            (backdate, end_time)
         } else {
             (started, ended)
         };

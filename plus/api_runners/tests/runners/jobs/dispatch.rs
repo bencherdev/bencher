@@ -1039,6 +1039,30 @@ async fn three_short_executions_bill_one_minute() {
     assert_eq!(lab.job_duration(job), Some(60));
 }
 
+/// A backdated job's report starts at its backdate and ends its executions' time later, or at its
+/// start when no time that late exists.
+///
+/// Kills: an end that is not checked against the range of a time, and an end that always is the
+/// start.
+#[tokio::test]
+async fn a_backdated_report_ends_after_its_start_or_at_it() {
+    let lab = Lab::new("backdate").await;
+    let mut runner = lab.runner("Runner").await;
+
+    for (backdate, elapsed) in [(DateTime::TEST.timestamp(), 60), (LAST_SECOND, 0)] {
+        let job = lab.job(Job::plus().iterations(1));
+        lab.backdate(job, backdate);
+        let execution = runner.claim().await;
+        runner.running().await;
+        lab.advance(60);
+        runner.complete(execution.uuid, 1.0).await;
+
+        assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+        assert_eq!(lab.report_times(job), (backdate, backdate + elapsed));
+        assert_eq!(lab.job_duration(job), Some(60));
+    }
+}
+
 /// A restart while a job is between executions leaves it `Running`, and its next execution goes
 /// out, with the finished one kept.
 ///
@@ -2249,6 +2273,56 @@ async fn a_start_processes_a_job_from_its_own_stored_output() {
     assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
 }
 
+/// A start that finds a job past its last execution, backdated so late that its end is out of
+/// range, processes the job.
+///
+/// Kills: an end that is not checked against the range of a time.
+#[tokio::test]
+async fn a_start_settles_a_job_backdated_to_the_last_second() {
+    let lab = Lab::new("startup-backdate-settle").await;
+    let job = lab.job(Job::plus().iterations(1));
+    lab.backdate(job, LAST_SECOND);
+    let mut runner = lab.runner("Runner").await;
+    let execution = runner.claim().await;
+    runner.running().await;
+    lab.advance(60);
+    lab.stop_at(Stop::BeforeCompleted, true);
+    runner
+        .send_only(RunnerMessage::Completed {
+            job: execution.uuid,
+            results: vec![bmf(1.0)],
+        })
+        .await;
+    runner.closed().await;
+    lab.stop_at(Stop::BeforeCompleted, false);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.report_times(job), (LAST_SECOND, LAST_SECOND));
+}
+
+/// A start that finds a `Completed` job, backdated so late that its end is out of range,
+/// processes the job and the one after it.
+///
+/// Kills: an end that is not checked against the range of a time.
+#[tokio::test]
+async fn a_start_goes_on_past_a_completed_job_backdated_to_the_last_second() {
+    let lab = Lab::new("startup-backdate").await;
+    let job = lab.completed_job(1.0).await;
+    lab.backdate(job, LAST_SECOND);
+    lab.start_job(job);
+    lab.advance(60);
+    let next = lab.completed_job(2.0).await;
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.report_times(job), (LAST_SECOND, LAST_SECOND));
+    assert_eq!(get_status(&lab.server, next), JobStatus::Processed);
+}
+
 /// A start that finds an execution's output missing processes the job from its own stored output,
 /// which holds every result.
 ///
@@ -2750,6 +2824,9 @@ impl Job {
     }
 }
 
+/// The last second that a [`DateTime`] can hold.
+const LAST_SECOND: i64 = 8_210_266_876_799;
+
 #[expect(
     clippy::multiple_inherent_impl,
     reason = "the profile's tests add their own helpers"
@@ -2906,6 +2983,42 @@ impl Lab {
                 .expect("Failed to set the report's adapter");
         }
         uuid
+    }
+
+    /// Backdate the job to `backdate` seconds, as its submit stores it.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn backdate(&self, job: JobUuid, backdate: i64) {
+        let backdate = DateTime::try_from(backdate).expect("Invalid timestamp");
+        let backdate = serde_json::to_string(&backdate).expect("Failed to serialize the backdate");
+        diesel::sql_query(
+            "UPDATE job SET config = json_set(config, '$.backdate', json(?)) WHERE uuid = ?",
+        )
+        .bind::<diesel::sql_types::Text, _>(backdate)
+        .bind::<diesel::sql_types::Text, _>(job.to_string())
+        .execute(&mut self.server.db_conn())
+        .expect("Failed to backdate the job");
+    }
+
+    /// Start the job at the lab's clock with no execution, as an older server ran it whole.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn start_job(&self, job: JobUuid) {
+        let started =
+            DateTime::try_from(self.time.load(Ordering::Relaxed)).expect("Invalid timestamp");
+        diesel::update(schema::job::table.filter(schema::job::uuid.eq(job)))
+            .set(schema::job::started.eq(Some(started)))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to start the job");
+    }
+
+    /// The start and end of the job's report, in seconds.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn report_times(&self, job: JobUuid) -> (i64, i64) {
+        let (start_time, end_time): (DateTime, DateTime) = schema::report::table
+            .filter(schema::report::id.eq(self.job_report(job)))
+            .select((schema::report::start_time, schema::report::end_time))
+            .first(&mut self.server.db_conn())
+            .expect("Failed to get the report's times");
+        (start_time.timestamp(), end_time.timestamp())
     }
 
     /// Make the job older than every other, so it goes out first in its tier.

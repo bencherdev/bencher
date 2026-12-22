@@ -1,9 +1,9 @@
 #![expect(clippy::format_push_string, reason = "todo")]
 
-use std::{collections::BTreeSet, fmt, ops::BitOr, time::Duration};
+use std::{collections::BTreeSet, fmt, ops::BitOr};
 
 use bencher_json::{
-    AlertUuid, BenchmarkSlug, BmfVersion, BranchSlug, Extent, JsonAlert, JsonBenchmark,
+    AlertUuid, BenchmarkSlug, BmfVersion, BranchSlug, DateTime, Extent, JsonAlert, JsonBenchmark,
     JsonMeasure, JsonPerfQuery, JsonReport, MeasureBetter, MeasureSlug, MetricName, ModelTest,
     ParameterSet, ProjectSlug, ReportUuid, ResourceName, Scale, TestbedSlug, ThresholdUuid, Units,
     project::{
@@ -16,6 +16,7 @@ use bencher_json::{
         },
     },
 };
+use chrono::TimeDelta;
 use ordered_float::OrderedFloat;
 use url::Url;
 
@@ -40,8 +41,7 @@ pub use column::metric_preference;
 pub use group::{GroupComment, Section};
 pub use tag::{CommentTag, group_tag};
 
-// 4 weeks
-const DEFAULT_REPORT_HISTORY: Duration = Duration::from_hours(672);
+const DEFAULT_REPORT_HISTORY: TimeDelta = TimeDelta::weeks(4);
 
 const EMPTY_CELL: &str = "<td></td>";
 /// What the profile that Bencher takes is of, as its link says.
@@ -1104,6 +1104,11 @@ impl ReportComment {
         parameters: Option<Vec<ParameterSet>>,
         metrics: &[MetricName],
     ) -> Url {
+        let report_start = self.json_report.start_time;
+        let start_time = report_start
+            .into_inner()
+            .checked_sub_signed(DEFAULT_REPORT_HISTORY)
+            .map_or(report_start, DateTime::from);
         let json_perf_query = JsonPerfQuery {
             branches: vec![self.json_report.branch.uuid],
             heads: vec![Some(self.json_report.branch.head.uuid)],
@@ -1118,9 +1123,7 @@ impl ReportComment {
             benchmarks: vec![benchmark.uuid],
             parameters,
             measures: vec![measure.uuid],
-            start_time: Some(
-                (self.json_report.start_time.into_inner() - DEFAULT_REPORT_HISTORY).into(),
-            ),
+            start_time: Some(start_time),
             end_time: Some(self.json_report.end_time),
         };
         json_perf_query.to_console_url(
@@ -2214,6 +2217,24 @@ mod tests {
             1,
             "the unchecked measure is named"
         );
+    }
+
+    // A plot starts 4 weeks before its report, or at the report when no time that early exists.
+    #[test]
+    fn a_plot_starts_four_weeks_before_its_report_or_at_it() {
+        const FOUR_WEEKS_MILLIS: i64 = 4 * 7 * 24 * 60 * 60 * 1000;
+
+        let earliest = DateTime::from(chrono::DateTime::<chrono::Utc>::MIN_UTC);
+        for (report_start, history) in [(DateTime::TEST, FOUR_WEEKS_MILLIS), (earliest, 0)] {
+            let mut report = named_alert_report();
+            report.start_time = report_start;
+            let html = report_comment_for(report).html(false, None);
+            let start_time = report_start.timestamp_millis() - history;
+            assert!(
+                html.contains(&format!("start_time={start_time}&")),
+                "the plot starts at {start_time}: {html}"
+            );
+        }
     }
 
     // An alert from a threshold the singular fields do not describe never lands on
