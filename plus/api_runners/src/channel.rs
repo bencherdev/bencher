@@ -2882,6 +2882,7 @@ mod tests {
             completed: None,
             last_heartbeat: Some(DateTime::TEST),
             last_billed_minute: None,
+            processing_tries: 0,
             created: DateTime::TEST,
             modified: DateTime::TEST,
         }

@@ -9,14 +9,16 @@ mod handout;
 mod profile;
 
 use std::sync::{
-    Arc,
-    atomic::{AtomicI64, Ordering},
+    Arc, Mutex, PoisonError,
+    atomic::{AtomicI32, AtomicI64, Ordering},
 };
 
 use api_runners::{RunnerMessage, ServerMessage};
 use bencher_api_tests::{
     LogCapture, TestServer, TestServerOptions, TestUser,
-    helpers::{assert_no_open_transaction, panic_at_the_next},
+    helpers::{
+        assert_no_open_transaction, panic_and_leave_open_the_nth, panic_at_each, panic_at_the_next,
+    },
 };
 use bencher_config::spawn_job_recovery;
 use bencher_json::{
@@ -34,6 +36,7 @@ use bencher_json::{
     },
 };
 use bencher_schema::{
+    context::ProcessingClaim,
     model::{
         organization::OrganizationId,
         project::{
@@ -45,7 +48,7 @@ use bencher_schema::{
             },
             threshold::alert::QueryAlert,
         },
-        runner::{JobId, settle_between_executions},
+        runner::{JobId, RecoveryError, settle_between_executions},
         user::digest::Digest,
     },
     schema,
@@ -53,7 +56,8 @@ use bencher_schema::{
 use camino::{Utf8Path, Utf8PathBuf};
 use diesel::{
     ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
-    SelectableHelper as _, connection::SimpleConnection as _,
+    SelectableHelper as _,
+    connection::{Connection as _, InstrumentationEvent, SimpleConnection as _},
 };
 use futures::{SinkExt as _, StreamExt as _};
 use tokio_tungstenite::tungstenite::Message;
@@ -1221,7 +1225,7 @@ async fn a_result_held_through_a_long_outage_is_processed() {
         runner.disconnect().await;
         lab.advance(down);
         lab.restart().await;
-        settle_between_executions(&discard(), lab.server.context()).await;
+        lab.settle().await;
 
         runner = runner.reconnect(&lab).await;
         runner
@@ -1232,7 +1236,7 @@ async fn a_result_held_through_a_long_outage_is_processed() {
             .await;
         // Long enough for a job to give up on its profile.
         lab.advance(300);
-        settle_between_executions(&discard(), lab.server.context()).await;
+        lab.settle().await;
         assert_eq!(
             get_status(&lab.server, job),
             JobStatus::Processed,
@@ -1825,21 +1829,25 @@ async fn a_restart_after_processing_fails_keeps_no_partial_results() {
 /// moves the job to `Processed` at its next start and writes nothing again.
 ///
 /// Kills: a reprocess of a whole report, which writes iteration 0 again, or which counts the
-/// report's warnings twice.
+/// report's warnings twice, and a job given up, with its whole report cleared, for the tries that
+/// never returned.
 #[tokio::test]
 async fn a_restart_after_the_report_is_whole_writes_nothing_again() {
-    let lab = Lab::new("whole-restart").await;
-    let job = lab.restart_job(Some(Model::PERCENTAGE));
-    let mut runner = lab.runner("Runner").await;
+    for tries in [0, 3] {
+        let lab = Lab::new(&format!("whole-restart-{tries}")).await;
+        let job = lab.restart_job(Some(Model::PERCENTAGE));
+        let mut runner = lab.runner("Runner").await;
 
-    lab.run_until_stopped(&mut runner, Stop::AfterProcessing)
-        .await;
-    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
-    let written = (lab.report_benchmarks(job), lab.results(job));
-    let lab = lab.reboot().await;
+        lab.run_until_stopped(&mut runner, Stop::AfterProcessing)
+            .await;
+        assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+        let written = (lab.report_benchmarks(job), lab.results(job));
+        lab.set_processing_tries(job, tries);
+        let lab = lab.reboot().await;
 
-    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
-    assert_eq!((lab.report_benchmarks(job), lab.results(job)), written);
+        assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+        assert_eq!((lab.report_benchmarks(job), lab.results(job)), written);
+    }
 }
 
 /// A job whose line a changepoint model watches joins the changepoint queue once, in the
@@ -2073,12 +2081,7 @@ async fn a_restart_after_processed_processes_nothing() {
 async fn recovery_leaves_a_job_another_task_processes() {
     let (lab, job) = Lab::stopped_mid_results("claimed", None).await;
     let written = lab.report_benchmarks(job);
-    let claim = lab
-        .server
-        .context()
-        .processing_jobs
-        .claim(lab.job_id(job))
-        .expect("no task processes the job");
+    let claim = lab.hold(job);
 
     lab.restart().await;
 
@@ -2244,12 +2247,12 @@ async fn a_later_success_clears_a_stale_error() {
     assert_eq!(read.and_then(|output| output.error), None, "the reader");
 }
 
-/// A job that recovery processes is left alone by the task that completes it at the same time,
-/// and recovery then processes it whole.
+/// A job that another task works on is left alone by the task that its last result gives it to, and
+/// the next recovery completes it and processes it whole.
 ///
-/// Kills: a completion that processes a job beside recovery.
+/// Kills: a completion that processes a job beside another task.
 #[tokio::test]
-async fn a_completion_leaves_a_job_recovery_processes() {
+async fn a_completion_leaves_a_job_another_task_works_on() {
     let lab = Lab::new("completion-claimed").await;
     let job = lab.restart_job(None);
     let mut runner = lab.runner("Runner").await;
@@ -2259,16 +2262,11 @@ async fn a_completion_leaves_a_job_recovery_processes() {
     for value in runs {
         run_restart(&mut runner, *value).await;
     }
-    let claim = lab
-        .server
-        .context()
-        .processing_jobs
-        .claim(lab.job_id(job))
-        .expect("no task processes the job");
+    let claim = lab.hold(job);
 
     run_restart(&mut runner, *last).await;
 
-    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
     assert_eq!(
         lab.report_benchmarks(job),
         Vec::<i32>::new(),
@@ -2549,6 +2547,583 @@ async fn a_store_that_cannot_be_read_at_startup_leaves_the_job_completed() {
     assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
 }
 
+/// A start that finds a job with 3 tries at its processing that never returned fails it with none
+/// of the results its tries wrote, fires its callback, and processes the next job.
+///
+/// Kills: a recovery that takes up a job that ended every process that tried it, so no start gets
+/// past it.
+#[tokio::test]
+async fn a_start_gives_up_a_job_whose_tries_never_returned() {
+    let (lab, lost) = Lab::stopped_mid_results("tries", None).await;
+    lab.set_processing_tries(lost, 3);
+    insert_pending_callback(&lab.server, lost);
+    let next = lab.completed_job(8.0).await;
+
+    let lab = lab.reboot().await;
+
+    lab.assert_failed_for(lost, "None of 3 tries").await;
+    assert_eq!(lab.results(lost).values, Vec::new());
+    assert_one_callback(&lab.server, lost, "failed").await;
+    assert_eq!(get_status(&lab.server, next), JobStatus::Processed);
+}
+
+/// A start that finds a job past its last execution with 3 tries that never returned fails it too.
+///
+/// Kills: a count that only the recovery of `Completed` jobs reads.
+#[tokio::test]
+async fn a_start_gives_up_a_job_in_progress_whose_tries_never_returned() {
+    let lab = Lab::new("tries-in-progress").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::BeforeCompleted)
+        .await;
+    lab.set_processing_tries(job, 3);
+
+    let lab = lab.reboot().await;
+
+    lab.assert_failed_for(job, "None of 3 tries").await;
+    assert_eq!(lab.results(job).values, Vec::new());
+}
+
+/// A start takes up a job with a try left, and forgets the tries once one returns.
+///
+/// Kills: a job given up a try early, and a count that only grows.
+#[tokio::test]
+async fn a_start_processes_a_job_with_a_try_left() {
+    let (lab, job) = Lab::stopped_mid_results("try-left", None).await;
+    lab.set_processing_tries(job, 2);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+    assert_eq!(lab.processing_tries(job), 0);
+}
+
+/// A runner's last result is processed as a counted try, so a process that it ends leaves the try
+/// for the next start to count.
+///
+/// Kills: a count that only the recovery at startup writes.
+#[tokio::test]
+async fn a_live_try_is_counted_while_it_runs() {
+    let lab = Lab::new("live-try").await;
+    let job = lab.job(Job::plus().iterations(1));
+    let mut runner = lab.runner("Runner").await;
+    let most = Arc::new(AtomicI32::new(0));
+    lab.at_clock_reads({
+        let most = Arc::clone(&most);
+        let tries = lab.tries_reader(job);
+        move || {
+            most.fetch_max(tries(), Ordering::Relaxed);
+        }
+    });
+
+    let execution = runner.claim().await;
+    runner.run(execution.uuid, 1.0).await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(most.load(Ordering::Relaxed), 1, "the try was not counted");
+    assert_eq!(lab.processing_tries(job), 0);
+}
+
+/// A job whose processing panics inside a write leaves the start running with its try counted. The
+/// write is rolled back, so the next job's writes commit, and the next start processes the job.
+///
+/// Kills: a panic that ends the start, and a transaction left open on the writer connection, which
+/// every later write joins and none commits.
+#[tokio::test]
+async fn a_start_goes_on_past_a_job_whose_processing_panics() {
+    let lab = Lab::changepoints_held("panics").await;
+    let panics = lab.completed_job(1.0).await;
+    let next = lab.completed_job(2.0).await;
+    // The last write that makes the report whole.
+    lab.panic_at_the_next("UPDATE `alert`").await;
+
+    lab.restart().await;
+
+    assert_eq!(get_status(&lab.server, panics), JobStatus::Completed);
+    assert_eq!(lab.processing_tries(panics), 1);
+    assert_eq!(lab.job_duration(panics), None, "the write is rolled back");
+    assert_eq!(get_status(&lab.server, next), JobStatus::Processed);
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, panics), JobStatus::Processed);
+    assert_eq!(lab.results(panics).values, vec![(0, 1.0)]);
+    assert_eq!(lab.processing_tries(panics), 0);
+}
+
+/// The server's own look at its jobs goes on past a job whose settling panics, with the job's try
+/// counted, and gives that job up once its tries are used up.
+///
+/// Kills: a panic that ends the server, or the look at the jobs after it, and a job that every look
+/// tries again for good.
+#[tokio::test]
+async fn a_look_goes_on_past_a_job_whose_settling_panics() {
+    let lab = Lab::new("look-panics").await;
+    let mut jobs = Vec::new();
+    for value in [1.0, 2.0] {
+        jobs.push(lab.job_with_its_profile_left(value).await.0);
+    }
+    lab.advance(profile::LONGEST_WAIT);
+
+    lab.panic_at_the_next(END_OF_JOB).await;
+    lab.settle().await;
+    let (panicked, settled): (Vec<JobUuid>, Vec<JobUuid>) = jobs
+        .into_iter()
+        .partition(|job| get_status(&lab.server, *job) == JobStatus::Running);
+    let (&[panicked], &[settled]) = (panicked.as_slice(), settled.as_slice()) else {
+        panic!("1 job panicked and 1 is settled: {panicked:?}, {settled:?}");
+    };
+    assert_eq!(get_status(&lab.server, settled), JobStatus::Processed);
+    assert_eq!(lab.processing_tries(settled), 0);
+    assert_eq!(lab.processing_tries(panicked), 1);
+
+    lab.panic_at_the_next(END_OF_JOB).await;
+    lab.settle().await;
+    assert_eq!(get_status(&lab.server, panicked), JobStatus::Running);
+    lab.panic_at_the_next(END_OF_JOB).await;
+    lab.settle().await;
+    lab.assert_failed_for(panicked, "None of 3 tries").await;
+    assert_eq!(lab.results(panicked).values, Vec::new());
+}
+
+/// A job that is out of time, and whose failure panics at a look, at a start, and at a look again, is
+/// given up once its tries are used up, and sends its callback at once.
+///
+/// Kills: a count of the tries at a job's results alone, so every look tries to fail the job for good,
+/// a start that forgets the tries before it, and a callback that waits for the next start.
+#[tokio::test]
+async fn a_look_gives_up_a_job_whose_failure_panics() {
+    let lab = Lab::new("look-failure").await;
+    let job = lab.out_of_time_job().await;
+    insert_pending_callback(&lab.server, job);
+
+    lab.panic_at_the_next(END_OF_JOB).await;
+    lab.settle().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+    assert_eq!(lab.processing_tries(job), 1);
+
+    lab.panic_at_the_next(END_OF_JOB).await;
+    lab.restart().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+    assert_eq!(lab.processing_tries(job), 2);
+
+    lab.panic_at_the_next(END_OF_JOB).await;
+    lab.settle().await;
+    lab.assert_failed_for(job, "None of 3 tries").await;
+    assert_one_callback(&lab.server, job, "failed").await;
+}
+
+/// A look goes on past a job whose giving up panics too.
+///
+/// Kills: a panic there that ends the server, which each of its starts then meets again.
+#[tokio::test]
+async fn a_look_goes_on_past_a_job_whose_giving_up_panics() {
+    let lab = Lab::new("look-give-up").await;
+    let job = lab.out_of_time_job().await;
+    lab.set_processing_tries(job, 2);
+    panic_at_each(
+        &mut *lab.server.context().database.connection.lock().await,
+        END_OF_JOB,
+    );
+
+    lab.settle().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+    assert_eq!(lab.processing_tries(job), 3);
+}
+
+/// A job whose processing panics once a look has completed it is taken up by the next look, until its
+/// tries are used up. A job that is `Completed` for another reason waits for the next start.
+///
+/// Kills: a completed job that nothing looks at until the next start, one that every look tries again
+/// for good, and a look that reads the output of a job its store could not read again and again.
+#[tokio::test]
+async fn a_look_takes_up_a_job_whose_processing_panicked() {
+    for (panics, status, told, values) in [
+        (1, JobStatus::Processed, "processed", vec![(0, 1.0)]),
+        (3, JobStatus::Failed, "failed", Vec::new()),
+    ] {
+        let lab = Lab::changepoints_held(&format!("look-processing-{panics}")).await;
+        let deferred = lab.completed_job(2.0).await;
+        let (job, _) = lab.job_with_its_profile_left(1.0).await;
+        insert_pending_callback(&lab.server, job);
+        lab.advance(profile::LONGEST_WAIT);
+
+        for tries in 1..=panics {
+            // The last write that makes the report whole.
+            lab.panic_at_the_next("UPDATE `alert`").await;
+            lab.settle().await;
+            assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+            assert_eq!(lab.processing_tries(job), tries);
+        }
+        lab.settle().await;
+
+        assert_eq!(get_status(&lab.server, job), status);
+        assert_eq!(lab.results(job).values, values);
+        assert_one_callback(&lab.server, job, told).await;
+        assert_eq!(get_status(&lab.server, deferred), JobStatus::Completed);
+    }
+}
+
+/// Runners that come back while the store is slow to give a job's output make 1 try at it: the first
+/// works on the job, and the others leave it to that one, as does a start whose recovery runs beside
+/// them.
+///
+/// Kills: tries that run beside each other and add up, so that a start gives up a healthy job, and the
+/// whole output of a job in memory once for each runner.
+#[tokio::test]
+async fn runners_that_come_back_together_make_1_try() {
+    let lab = Lab::new("together").await;
+    let (job, execution) = lab.job_with_its_profile_left(1.0).await;
+    lab.advance(profile::LONGEST_WAIT);
+    let mut first = profiler(&lab, "First").await;
+    let mut others = [
+        profiler(&lab, "Second").await,
+        profiler(&lab, "Third").await,
+    ];
+    let slow = lab.slow_down_reads(execution);
+
+    first.ready(1).await;
+    let mut left = lab.come_back_during_a_try(job, &mut others).await;
+    let tries = lab.processing_tries(job);
+    left.push(
+        tokio::time::timeout(NO_SLOW_READ, lab.restart())
+            .await
+            .is_ok(),
+    );
+    let status = get_status(&lab.server, job);
+    drop(slow);
+
+    assert_eq!(
+        (tries, status, left),
+        (1, JobStatus::Running, vec![true; 3]),
+        "the count, the job, and whether each left it alone"
+    );
+}
+
+/// A start holds the job in progress that it works on: runners that come back while the store is slow
+/// to give the job's output leave it to the start.
+///
+/// Kills: a start that works on a job beside a runner's task, so that the end of the process adds 2
+/// tries, and the job's whole output is in memory twice.
+#[tokio::test]
+async fn runners_that_come_back_during_a_start_leave_it_its_job() {
+    let lab = Lab::new("start-holds").await;
+    let (job, execution) = lab.job_with_its_profile_left(1.0).await;
+    lab.advance(profile::LONGEST_WAIT);
+    let mut runners = [
+        profiler(&lab, "First").await,
+        profiler(&lab, "Second").await,
+    ];
+    let slow = lab.slow_down_reads(execution);
+
+    let coming_back = async {
+        let left = lab.come_back_during_a_try(job, &mut runners).await;
+        let seen = (
+            lab.processing_tries(job),
+            get_status(&lab.server, job),
+            left,
+        );
+        // The start ends once its read does.
+        drop(slow);
+        seen
+    };
+    let ((), seen) = futures::future::join(lab.restart(), coming_back).await;
+
+    assert_eq!(
+        seen,
+        (1, JobStatus::Running, vec![true; 2]),
+        "the count, the job, and whether each left it alone"
+    );
+}
+
+/// A start and a look leave a job in progress to the task that holds it, and the next look ends it.
+///
+/// Kills: a start or a look that works on a job beside another task, so that both count a try.
+#[tokio::test]
+async fn a_start_and_a_look_leave_a_job_another_task_works_on() {
+    let lab = Lab::new("held").await;
+    let job = lab.out_of_time_job().await;
+    let claim = lab.hold(job);
+
+    lab.restart().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+    lab.settle().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+
+    drop(claim);
+    lab.settle().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+}
+
+/// A look holds a job whose failure panics for each write: the failure, the count of the panic, and
+/// the giving up.
+///
+/// Kills: a job given up for the running try of a task that took it after the panic.
+#[tokio::test]
+async fn a_look_holds_a_job_from_its_failure_to_its_giving_up() {
+    let lab = Lab::new("look-holds").await;
+    let job = lab.out_of_time_job().await;
+    lab.set_processing_tries(job, 2);
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let context = lab.server.context();
+    context
+        .database
+        .connection
+        .lock()
+        .await
+        .set_instrumentation({
+            let held = Arc::clone(&held);
+            let jobs = context.processing_jobs.clone();
+            let job_id = lab.job_id(job);
+            move |event: InstrumentationEvent<'_>| {
+                if let InstrumentationEvent::StartQuery { query, .. } = event
+                    && query.to_string().contains("UPDATE `job` SET")
+                {
+                    let mut held = held.lock().unwrap_or_else(PoisonError::into_inner);
+                    held.push(jobs.claim(job_id).is_none());
+                    assert!(held.len() > 1, "injected panic");
+                }
+            }
+        });
+
+    lab.settle().await;
+
+    lab.assert_failed_for(job, "None of 3 tries").await;
+    let held = held.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(*held, [true; 3]);
+}
+
+/// A look counts the tries of a completed job once no other task works on it: of 2 jobs with 3 tries,
+/// the one whose last try returns while the look is at the other is processed.
+///
+/// Kills: a job given up for a try that still ran when the look listed it.
+#[tokio::test]
+async fn a_look_gives_up_no_job_whose_try_returned_since_it_was_listed() {
+    let lab = Lab::new("returned").await;
+    let jobs = [lab.completed_job(1.0).await, lab.completed_job(2.0).await];
+    for job in jobs {
+        lab.set_processing_tries(job, 3);
+    }
+    lab.forget_the_tries_of_the_other_once_one_has_its_outcome(jobs.map(|job| lab.job_id(job)));
+
+    lab.settle().await;
+
+    let mut statuses = jobs.map(|job| get_status(&lab.server, job));
+    statuses.sort_by_key(|status| *status == JobStatus::Processed);
+    assert_eq!(statuses, [JobStatus::Failed, JobStatus::Processed]);
+}
+
+/// A job whose failure panics once it is committed still sends its callback.
+///
+/// Kills: a callback that waits for the next start.
+#[tokio::test]
+async fn a_look_sends_the_callback_of_a_job_that_panicked_after_its_outcome() {
+    let lab = Lab::new("look-callback").await;
+    let job = lab.out_of_time_job().await;
+    insert_pending_callback(&lab.server, job);
+    let log = slog::Logger::root(PanicAt("Job failed"), slog::o!());
+
+    settle_between_executions(&log, lab.server.context())
+        .await
+        .expect("the server goes on");
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+    assert_one_callback(&lab.server, job, "failed").await;
+}
+
+/// A start that leaves a transaction open ends with an error, whether it settled a job in progress or
+/// processed a completed one.
+///
+/// Kills: a server that goes on after either with a transaction open on the writer connection, which
+/// every later write joins and none commits.
+#[tokio::test]
+async fn a_transaction_that_a_start_leaves_open_ends_the_start() {
+    let lab = Lab::new("start-settling-open").await;
+    lab.out_of_time_job().await;
+    lab.assert_a_start_leaves_open(END_OF_JOB).await;
+
+    let lab = Lab::changepoints_held("start-processing-open").await;
+    lab.completed_job(1.0).await;
+    // The last write that makes the report whole.
+    lab.assert_a_start_leaves_open("UPDATE `alert`").await;
+}
+
+/// A look that leaves a transaction open ends with an error, whether the job was completed, or was in
+/// progress and then given up.
+///
+/// Kills: a server that goes on after either, and commits no later write.
+#[tokio::test]
+async fn a_transaction_that_a_look_leaves_open_ends_the_look() {
+    let lab = Lab::changepoints_held("look-completed-open").await;
+    let job = lab.completed_job(1.0).await;
+    lab.set_processing_tries(job, 1);
+    // The last write that makes the report whole.
+    lab.assert_a_look_leaves_open("UPDATE `alert`", 1).await;
+
+    let lab = Lab::new("look-give-up-open").await;
+    let job = lab.out_of_time_job().await;
+    lab.set_processing_tries(job, 2);
+    // The failure of the job panics first, and is rolled back.
+    lab.assert_a_look_leaves_open(END_OF_JOB, 2).await;
+}
+
+/// A runner's result is processed whatever tries of earlier processes the job counts, and forgets
+/// them.
+///
+/// Kills: a live job given up like one that ended every start that tried it.
+#[tokio::test]
+async fn a_live_job_is_processed_with_its_tries_used_up() {
+    let lab = Lab::new("live-used-up").await;
+    let job = lab.job(Job::plus().iterations(1));
+    lab.set_processing_tries(job, 3);
+    let mut runner = lab.runner("Runner").await;
+
+    let execution = runner.claim().await;
+    runner.run(execution.uuid, 1.0).await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.processing_tries(job), 0);
+}
+
+/// A job that 5 starts leave for a later one, because the store cannot read its output, has no try
+/// counted, and is processed once the store is back.
+///
+/// Kills: a count of the tries that returned, which fails a job for an outage.
+#[tokio::test]
+async fn a_deferred_job_uses_up_no_try() {
+    let (mut lab, job) = Lab::stopped_mid_results("deferred-tries", None).await;
+    lab.set_stored_mode(JOB_OUTPUTS, NO_ACCESS);
+    lab.set_stored_mode(EXECUTION_OUTPUTS, NO_ACCESS);
+
+    for _ in 0..5 {
+        lab = lab.reboot().await;
+        assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+        assert_eq!(lab.processing_tries(job), 0);
+    }
+
+    lab.set_stored_mode(JOB_OUTPUTS, WRITABLE);
+    lab.set_stored_mode(EXECUTION_OUTPUTS, WRITABLE);
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.results(job).values, vec![(0, 1.0), (1, 2.0), (2, 4.0)]);
+}
+
+/// A stop of the server while its recovery processes a job ends the recovery, with the job's tries
+/// as they were and the next job not begun, and the next start processes both.
+///
+/// Kills: a stop counted as a try that never returned, so a few restarts in a row fail a job, and
+/// a recovery that goes through every job before the server stops.
+#[tokio::test]
+async fn a_stop_during_recovery_uses_up_no_try() {
+    let lab = Lab::new("stopped-recovery").await;
+    let stopped = lab.completed_job(1.0).await;
+    let next = lab.completed_job(2.0).await;
+    lab.set_processing_tries(stopped, 1);
+    lab.stop_during_try(stopped, 2);
+
+    lab.restart().await;
+
+    lab.assert_stopped();
+    assert_eq!(get_status(&lab.server, stopped), JobStatus::Completed);
+    assert_eq!(lab.processing_tries(stopped), 1);
+    assert_eq!(get_status(&lab.server, next), JobStatus::Completed);
+    lab.at_clock_reads(|| {});
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, stopped), JobStatus::Processed);
+    assert_eq!(get_status(&lab.server, next), JobStatus::Processed);
+}
+
+/// A stop of the server while its start settles a job in progress leaves the job's tries as the start
+/// found them.
+///
+/// Kills: a stop that forgets the tries before the start, so a job that ended the processes before it
+/// gets all its tries again.
+#[tokio::test]
+async fn a_stop_while_a_start_settles_a_job_keeps_the_tries_before_it() {
+    let lab = Lab::new("stopped-settling").await;
+    let (job, _) = lab.job_with_its_profile_left(1.0).await;
+    lab.advance(profile::LONGEST_WAIT);
+    lab.set_processing_tries(job, 1);
+    lab.stop_during_try(job, 2);
+
+    lab.restart().await;
+
+    lab.assert_stopped();
+    assert_eq!(lab.processing_tries(job), 1);
+    lab.at_clock_reads(|| {});
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+}
+
+/// A job whose tries are used up, and whose report cannot be cleared, stays `Completed`, and the next
+/// start fails it with none of its results.
+///
+/// Kills: a job given up with the results that a try before it wrote.
+#[tokio::test]
+async fn a_given_up_job_whose_clear_keeps_failing_stays_completed() {
+    let (lab, job) = Lab::stopped_mid_results("given-up-clear", None).await;
+    insert_pending_callback(&lab.server, job);
+    lab.set_processing_tries(job, 3);
+    lab.fail_result_deletes(true);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    lab.fail_result_deletes(false);
+    let lab = lab.reboot().await;
+    lab.assert_failed_for(job, "None of 3 tries").await;
+    assert_eq!(lab.results(job).values, Vec::new());
+    assert_one_callback(&lab.server, job, "failed").await;
+}
+
+/// A job whose tries are used up, and whose whole report cannot be read, stays `Completed`, and the
+/// next start processes it.
+///
+/// Kills: a job given up, with its whole report cleared, for a report that could not be read once.
+#[tokio::test]
+async fn a_whole_report_that_cannot_be_read_outlives_the_tries() {
+    let lab = Lab::new("whole-unread").await;
+    let job = lab.restart_job(None);
+    let mut runner = lab.runner("Runner").await;
+    lab.run_until_stopped(&mut runner, Stop::AfterProcessing)
+        .await;
+    let written = (lab.report_benchmarks(job), lab.results(job));
+    lab.set_processing_tries(job, 3);
+    lab.hide_job_durations(true);
+
+    let lab = lab.reboot().await;
+
+    assert_eq!(get_status(&lab.server, job), JobStatus::Completed);
+    lab.hide_job_durations(false);
+    let lab = lab.reboot().await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!((lab.report_benchmarks(job), lab.results(job)), written);
+}
+
+/// A job whose try cannot be counted is not tried, whether it is completed or in progress.
+///
+/// Kills: a try that no count shows, so a job that ends the process is taken up at every start.
+#[tokio::test]
+async fn a_job_whose_try_cannot_be_counted_is_not_tried() {
+    let lab = Lab::new("uncounted").await;
+    let completed = lab.completed_job(1.0).await;
+    let (between, _) = lab.job_with_its_profile_left(2.0).await;
+    lab.advance(profile::LONGEST_WAIT);
+    lab.fail_counts_of_tries(true);
+
+    lab.restart().await;
+    lab.settle().await;
+
+    assert_eq!(get_status(&lab.server, completed), JobStatus::Completed);
+    assert_eq!(get_status(&lab.server, between), JobStatus::Running);
+    lab.fail_counts_of_tries(false);
+    lab.restart().await;
+    for job in [completed, between] {
+        assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    }
+}
+
 /// A Free job that a start leaves for a later one, because the store could not read its outputs,
 /// holds no slot of its organization: the organization's next job is sent at once.
 ///
@@ -2765,11 +3340,11 @@ async fn a_live_completion_with_an_unreadable_store_waits_for_it() {
     lab.set_stored_mode(EXECUTION_OUTPUTS, NO_ACCESS);
 
     run_restart(&mut runner, *last).await;
-    settle_between_executions(&discard(), lab.server.context()).await;
+    lab.settle().await;
     assert_eq!(get_status(&lab.server, job), JobStatus::Running);
 
     lab.set_stored_mode(EXECUTION_OUTPUTS, WRITABLE);
-    settle_between_executions(&discard(), lab.server.context()).await;
+    lab.settle().await;
     assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
     assert!(!lab.stored(job).is_empty(), "its results are stored");
 }
@@ -3036,6 +3611,12 @@ const DIGEST_SENDS: [i64; 3] = [0, 86_400, 2 * 86_400];
 /// The most bytes that a job's executions store in total.
 const MAX_JOB_OUTPUT_BYTES: i64 = 1 << 26;
 
+/// How long a test gives what must not wait for a slow read.
+const NO_SLOW_READ: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What only a statement that changes a job's status holds.
+const END_OF_JOB: &str = "UPDATE `job` SET `status` = ?";
+
 /// What only the statement that ends a job's executions holds, which runs once the job has its
 /// outcome.
 pub(super) const END_OF_EXECUTIONS: &str = "`ended` = ? WHERE ((`job_execution`.`job_id`";
@@ -3052,10 +3633,14 @@ impl ExecutionState {
     const UNKNOWN: i32 = 5;
 }
 
+/// What a lab's clock runs at each read, on the task that reads it.
+type AtClockReads = Arc<Mutex<Arc<dyn Fn() + Send + Sync>>>;
+
 /// A server with a mock clock, an organization with one project, and one spec.
 struct Lab {
     server: TestServer,
     time: Arc<AtomicI64>,
+    at_clock_reads: AtClockReads,
     heartbeat_timeout: Option<std::time::Duration>,
     grace_period: Option<std::time::Duration>,
     poll_tick: Option<std::time::Duration>,
@@ -3196,8 +3781,10 @@ impl Lab {
         changepoints_held: bool,
     ) -> Self {
         let time = Arc::new(AtomicI64::new(DateTime::TEST.timestamp()));
+        let at_clock_reads = nothing_at_clock_reads();
         let server = TestServer::new_with_options(server_options(
             &time,
+            &at_clock_reads,
             heartbeat_timeout,
             None,
             poll_tick,
@@ -3208,12 +3795,17 @@ impl Lab {
             heartbeat_timeout,
             poll_tick,
             changepoints_held,
-            ..Self::on(server, time, label).await
+            ..Self::on(server, time, at_clock_reads, label).await
         }
     }
 
-    /// A lab on this server, whose clock reads `time`.
-    async fn on(server: TestServer, time: Arc<AtomicI64>, label: &str) -> Self {
+    /// A lab on this server, whose clock reads `time` and runs `at_clock_reads`.
+    async fn on(
+        server: TestServer,
+        time: Arc<AtomicI64>,
+        at_clock_reads: AtClockReads,
+        label: &str,
+    ) -> Self {
         let admin = server
             .signup("Admin", &format!("dispatch-{label}@example.com"))
             .await;
@@ -3229,6 +3821,7 @@ impl Lab {
         Self {
             server,
             time,
+            at_clock_reads,
             heartbeat_timeout: None,
             grace_period: None,
             poll_tick: None,
@@ -3271,6 +3864,17 @@ impl Lab {
 
     fn advance(&self, secs: i64) {
         self.time.fetch_add(secs, Ordering::Relaxed);
+    }
+
+    /// Run `f` at each read of the lab's clock from now on.
+    fn at_clock_reads<F>(&self, f: F)
+    where
+        F: Fn() + Send + Sync + 'static,
+    {
+        *self
+            .at_clock_reads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Arc::new(f);
     }
 
     /// Insert a pending job with its own report, created at the lab's clock.
@@ -3411,9 +4015,134 @@ impl Lab {
 
     /// What a server restart runs, the job recovery at startup, in this same process, for a test
     /// that holds something of the process across it.
+    #[expect(clippy::expect_used, reason = "test helper")]
     async fn restart(&self) {
         let log = slog::Logger::root(slog::Discard, slog::o!());
-        spawn_job_recovery(&log, self.server.context()).await;
+        spawn_job_recovery(&log, self.server.context())
+            .await
+            .expect("the recovery ends");
+    }
+
+    /// A job in progress with nothing in flight and no time left for its last iteration, which the
+    /// server had no chance to fail.
+    async fn out_of_time_job(&self) -> JobUuid {
+        let job = self.job(Job::plus().iterations(2).timeout(100));
+        let mut runner = self.runner("Runner").await;
+        let execution = runner.claim().await.uuid;
+        runner.running().await;
+        self.advance(101);
+        self.fail_job_status_changes(true);
+        runner
+            .send_only(RunnerMessage::Completed {
+                job: execution,
+                results: vec![bmf(1.0)],
+            })
+            .await;
+        runner.closed().await;
+        self.fail_job_status_changes(false);
+        job
+    }
+
+    /// A job whose iteration reported `value` and which waits for a runner that takes its profile, with
+    /// the iteration's execution.
+    async fn job_with_its_profile_left(&self, value: f64) -> (JobUuid, JobUuid) {
+        let job = self.job(Job::plus().profile(true));
+        let mut runner = self.runner(&format!("No profile {value}")).await;
+        runner.metadata = None;
+        let execution = runner.claim().await.uuid;
+        runner.run(execution, value).await;
+        runner.disconnect().await;
+        (job, execution)
+    }
+
+    /// Hold the job as another task of the server that works on it, until the claim drops.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn hold(&self, job: JobUuid) -> ProcessingClaim {
+        self.server
+            .context()
+            .processing_jobs
+            .claim(self.job_id(job))
+            .expect("no task holds the job")
+    }
+
+    /// A start ends with an error once the rollback of the first write that holds `sql` panics too.
+    async fn assert_a_start_leaves_open(&self, sql: &'static str) {
+        self.leave_open_the_nth(sql, 1).await;
+        let ended = spawn_job_recovery(&discard(), self.server.context()).await;
+        assert!(
+            matches!(ended, Err(RecoveryError::OpenTransaction)),
+            "{ended:?}"
+        );
+    }
+
+    /// A look ends with an error once the rollback of the `nth` write that holds `sql` panics too.
+    async fn assert_a_look_leaves_open(&self, sql: &'static str, nth: usize) {
+        self.leave_open_the_nth(sql, nth).await;
+        let ended = settle_between_executions(&discard(), self.server.context()).await;
+        assert!(
+            matches!(ended, Err(RecoveryError::OpenTransaction)),
+            "{ended:?}"
+        );
+    }
+
+    /// Panic at each write of the server's writer that holds `sql`, and at the rollback of the `nth`.
+    async fn leave_open_the_nth(&self, sql: &'static str, nth: usize) {
+        panic_and_leave_open_the_nth(
+            &mut *self.server.context().database.connection.lock().await,
+            sql,
+            nth,
+        );
+    }
+
+    /// Stop the server during the try at the job that brings its count to `tries`.
+    fn stop_during_try(&self, job: JobUuid, tries: i32) {
+        let context = self.server.context();
+        let shutdown = context.shutdown.clone();
+        let writer = Arc::clone(&context.database.connection);
+        let counted = self.tries_reader(job);
+        self.at_clock_reads(move || {
+            if counted() == tries
+                && let Ok(held) = Arc::clone(&writer).try_lock_owned()
+            {
+                shutdown.cancel();
+                // The job waits for the writer when the stop comes, and this task runs only then.
+                tokio::spawn(async move { drop(held) });
+            }
+        });
+    }
+
+    /// The stop of [`stop_during_try`](Self::stop_during_try) came.
+    fn assert_stopped(&self) {
+        assert!(
+            self.server.context().shutdown.is_cancelled(),
+            "the try was not counted"
+        );
+    }
+
+    /// Whether each of these runners, which come back once a try at the job is counted, leaves the job
+    /// alone.
+    async fn come_back_during_a_try(&self, job: JobUuid, runners: &mut [FakeRunner]) -> Vec<bool> {
+        let counted = self.tries_reader(job);
+        let mut waits = 0;
+        while counted() == 0 {
+            assert!(waits < 1000, "no try is counted");
+            waits += 1;
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let mut left = Vec::new();
+        for runner in runners {
+            let polled = tokio::time::timeout(NO_SLOW_READ, runner.poll()).await;
+            left.push(matches!(polled, Ok(None)));
+        }
+        left
+    }
+
+    /// The server's own look at its jobs in progress.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    async fn settle(&self) {
+        settle_between_executions(&discard(), self.server.context())
+            .await
+            .expect("the server goes on");
     }
 
     /// [`stop_and_start`](Self::stop_and_start) the server, then run the job recovery its start
@@ -3431,6 +4160,7 @@ impl Lab {
         let Self {
             server,
             time,
+            at_clock_reads,
             heartbeat_timeout,
             grace_period,
             poll_tick,
@@ -3445,6 +4175,7 @@ impl Lab {
         let server = server
             .restart(server_options(
                 &time,
+                &at_clock_reads,
                 heartbeat_timeout,
                 grace_period,
                 poll_tick,
@@ -3454,6 +4185,7 @@ impl Lab {
         Self {
             server,
             time,
+            at_clock_reads,
             heartbeat_timeout,
             grace_period,
             poll_tick,
@@ -4116,6 +4848,31 @@ impl Lab {
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]
+    fn set_processing_tries(&self, job: JobUuid, tries: i32) {
+        diesel::update(schema::job::table.filter(schema::job::uuid.eq(job)))
+            .set(schema::job::processing_tries.eq(tries))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to set the job's tries");
+    }
+
+    fn processing_tries(&self, job: JobUuid) -> i32 {
+        self.tries_reader(job)()
+    }
+
+    /// Reads the job's committed count of tries on a connection of its own.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn tries_reader(&self, job: JobUuid) -> impl Fn() -> i32 + Send + Sync + 'static {
+        let conn = Mutex::new(self.server.db_conn());
+        move || {
+            schema::job::table
+                .filter(schema::job::uuid.eq(job))
+                .select(schema::job::processing_tries)
+                .first(&mut *conn.lock().unwrap_or_else(PoisonError::into_inner))
+                .expect("Failed to read the job's tries")
+        }
+    }
+
+    #[expect(clippy::expect_used, reason = "test helper")]
     fn job_id(&self, job: JobUuid) -> JobId {
         schema::job::table
             .filter(schema::job::uuid.eq(job))
@@ -4145,6 +4902,23 @@ impl Lab {
         }
         assert_ne!(files, Vec::<Utf8PathBuf>::new(), "the lab stores {part}");
         files
+    }
+
+    /// Replace the execution's stored output with a pipe that has no writer, so each read of it waits,
+    /// as for a slow store, until the output drops.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn slow_down_reads(&self, execution: JobUuid) -> SlowOutput {
+        let [pipe] = self
+            .stored_files(&execution.to_string())
+            .try_into()
+            .expect("1 file");
+        std::fs::remove_file(&pipe).expect("Failed to remove the stored output");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .expect("Failed to run mkfifo");
+        assert!(made.success(), "{made}");
+        SlowOutput(pipe)
     }
 
     /// Remove every file the lab stores under `part`, as a store that never happened leaves it.
@@ -4192,6 +4966,35 @@ impl Lab {
                 BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
         } else {
             "DROP TRIGGER fail_result_delete"
+        };
+        diesel::sql_query(sql)
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to toggle the trigger");
+    }
+
+    /// Hide the job durations, whose row shows that a report is whole, so every read of one fails, or
+    /// show them again.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn hide_job_durations(&self, hide: bool) {
+        let sql = if hide {
+            "ALTER TABLE job_duration_by_report RENAME TO job_duration_hidden"
+        } else {
+            "ALTER TABLE job_duration_hidden RENAME TO job_duration_by_report"
+        };
+        self.server
+            .db_conn()
+            .batch_execute(sql)
+            .expect("Failed to rename the durations table");
+    }
+
+    /// Make every count of a job's tries fail, or stop that.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn fail_counts_of_tries(&self, fail: bool) {
+        let sql = if fail {
+            "CREATE TRIGGER fail_count BEFORE UPDATE OF processing_tries ON job
+                BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
+        } else {
+            "DROP TRIGGER fail_count"
         };
         diesel::sql_query(sql)
             .execute(&mut self.server.db_conn())
@@ -4334,6 +5137,21 @@ impl Lab {
             "CREATE TRIGGER fail_the_other AFTER UPDATE OF status ON job
                 WHEN NEW.status = 4 AND NEW.id IN ({first}, {second})
                 BEGIN UPDATE job SET status = 5
+                    WHERE id IN ({first}, {second}) AND id != NEW.id AND status = 3; END"
+        ))
+        .execute(&mut self.server.db_conn())
+        .expect("Failed to create the trigger");
+    }
+
+    /// Forget the tries of whichever of the 2 jobs is still `Completed` once the other is not, as the
+    /// return of a try at it does.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn forget_the_tries_of_the_other_once_one_has_its_outcome(&self, jobs: [JobId; 2]) {
+        let [first, second] = jobs.map(i32::from);
+        diesel::sql_query(format!(
+            "CREATE TRIGGER forget_the_other AFTER UPDATE OF status ON job
+                WHEN OLD.status = 3 AND NEW.id IN ({first}, {second})
+                BEGIN UPDATE job SET processing_tries = 0
                     WHERE id IN ({first}, {second}) AND id != NEW.id AND status = 3; END"
         ))
         .execute(&mut self.server.db_conn())
@@ -4500,16 +5318,28 @@ impl Lab {
     }
 }
 
-/// A lab server's options: its clock reads `time`.
+fn nothing_at_clock_reads() -> AtClockReads {
+    Arc::new(Mutex::new(Arc::new(|| {})))
+}
+
+/// A lab server's options: its clock reads `time` and runs `at_clock_reads`.
 fn server_options(
     time: &Arc<AtomicI64>,
+    at_clock_reads: &AtClockReads,
     heartbeat_timeout: Option<std::time::Duration>,
     grace_period: Option<std::time::Duration>,
     poll_tick: Option<std::time::Duration>,
     changepoints_held: bool,
 ) -> TestServerOptions {
     let time = Arc::clone(time);
+    let at_clock_reads = Arc::clone(at_clock_reads);
     let clock = bencher_json::Clock::Custom(Arc::new(move || {
+        let at_read = Arc::clone(
+            &at_clock_reads
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        at_read();
         DateTime::try_from(time.load(Ordering::Relaxed)).unwrap_or(DateTime::TEST)
     }));
     TestServerOptions {
@@ -4676,8 +5506,48 @@ impl FakeRunner {
     }
 }
 
+/// A stored output that is a pipe with no writer. A test cannot end while a read of it waits, so its
+/// drop ends those with nothing read, and leaves nothing for a later one to wait for.
+struct SlowOutput(Utf8PathBuf);
+
+impl Drop for SlowOutput {
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn drop(&mut self) {
+        let Self(pipe) = self;
+        // For reading too, since an open for writing alone waits for a reader.
+        let writer = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&*pipe)
+            .expect("Failed to open the pipe");
+        std::fs::remove_file(pipe).expect("Failed to remove the pipe");
+        drop(writer);
+    }
+}
+
 fn discard() -> slog::Logger {
     slog::Logger::root(slog::Discard, slog::o!())
+}
+
+/// A log that panics at each record with this message, as the work of the task that logs it.
+struct PanicAt(&'static str);
+
+impl slog::Drain for PanicAt {
+    type Ok = ();
+    type Err = slog::Never;
+
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "test helper that injects a panic"
+    )]
+    fn log(
+        &self,
+        record: &slog::Record<'_>,
+        _values: &slog::OwnedKVList,
+    ) -> Result<Self::Ok, Self::Err> {
+        assert!(record.msg().to_string() != self.0, "injected panic");
+        Ok(())
+    }
 }
 
 /// A run's BMF output on stdout: one benchmark with one value.

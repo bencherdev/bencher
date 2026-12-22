@@ -441,7 +441,9 @@ fn discard() -> slog::Logger {
 async fn a_reprocessed_job_fires_processed() {
     let (server, job_uuid) = setup_completed_job("reprocessed", Some("")).await;
 
-    reprocess_completed_jobs(&discard(), server.context()).await;
+    reprocess_completed_jobs(&discard(), server.context())
+        .await
+        .expect("the recovery ends");
 
     assert_eq!(get_status(&server, job_uuid), JobStatus::Processed);
     assert_one_callback(&server, job_uuid, "processed").await;
@@ -453,7 +455,9 @@ async fn a_job_that_does_not_reprocess_fires_failed() {
     let (server, job_uuid) =
         setup_completed_job("unreprocessed", Some("this is not valid benchmark output")).await;
 
-    reprocess_completed_jobs(&discard(), server.context()).await;
+    reprocess_completed_jobs(&discard(), server.context())
+        .await
+        .expect("the recovery ends");
 
     assert_eq!(get_status(&server, job_uuid), JobStatus::Failed);
     assert_one_callback(&server, job_uuid, "failed").await;
@@ -464,7 +468,9 @@ async fn a_job_that_does_not_reprocess_fires_failed() {
 async fn a_completed_job_that_stays_unfinished_fires_nothing() {
     let (server, job_uuid) = setup_completed_job("orphaned", None).await;
 
-    reprocess_completed_jobs(&discard(), server.context()).await;
+    reprocess_completed_jobs(&discard(), server.context())
+        .await
+        .expect("the recovery ends");
     server.context().callbacks.fire_pending(&discard()).await;
 
     assert_eq!(get_status(&server, job_uuid), JobStatus::Unknown);
@@ -489,7 +495,9 @@ async fn the_startup_fire_delivers_only_on_terminal_jobs() {
     set_job_status(&server, running, JobStatus::Running);
     insert_pending_callback(&server, running);
 
-    spawn_job_recovery(&discard(), server.context()).await;
+    spawn_job_recovery(&discard(), server.context())
+        .await
+        .expect("the recovery ends");
 
     assert_one_callback(&server, terminal, "failed").await;
     assert_eq!(callback_state(&server, running), JobCallbackState::Pending);

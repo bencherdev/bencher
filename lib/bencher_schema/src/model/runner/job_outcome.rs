@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bencher_json::{
     ArtifactPath, DateTime, JobStatus,
-    runner::{JsonFailedArtifact, JsonIterationOutput, JsonJobOutput},
+    runner::{CALLBACK_JOB_STATUSES, JsonFailedArtifact, JsonIterationOutput, JsonJobOutput},
 };
 use bencher_oci_storage::OciStorageError;
 use diesel::result::QueryResult;
@@ -17,13 +17,16 @@ use crate::{
     context::{ApiContext, DbConnection},
     error::issue_error,
     model::runner::{
-        JobId, ProcessResultsError, QueryJob, UpdateJob,
-        job::finish_processing,
+        JobId, ProcessResultsError, QueryJob, RecoveryError, UpdateJob,
+        job::{finish_processing, reprocess_interrupted_jobs},
         job_execution::{
             ExecutionStatus, JobExecutions, JobStep, QueryJobExecution, cancel_overdue_profile_now,
-            end_job_failed_now, jobs_between_executions, overdue_profiles,
+            end_job_failed_now, is_in_progress, jobs_between_executions, overdue_profiles,
         },
         job_profile::{ProfileOutcome, profile_outcome},
+        processing_try::{
+            claim, claim_and_read, contain, count_try, given_up, isolate, tries_used_up,
+        },
     },
     write_conn,
 };
@@ -33,12 +36,18 @@ use crate::{
 /// It completes once every iteration has its outcome and it waits for no profile, and fails when it
 /// has no time left for an iteration or one failed. A job whose executions' outputs the store could
 /// not read stays in progress, for [`settle_until_shutdown`] to try again.
+///
+/// A job that another task holds is left to that task. If that one read the job too early to see its
+/// last result, [`settle_until_shutdown`] settles it.
 pub async fn settle_job(
     log: &Logger,
     context: &ApiContext,
     job_id: JobId,
 ) -> Result<(), HttpError> {
-    settle_job_from(log, context, job_id, Settle::Live).await
+    let Some(_claim) = claim(log, context, job_id) else {
+        return Ok(());
+    };
+    settle_claimed_job(log, context, job_id, Settle::Live).await
 }
 
 /// [`settle_job`] from the recovery at startup.
@@ -50,8 +59,16 @@ pub async fn settle_job_at_startup(
     log: &Logger,
     context: &ApiContext,
     job_id: JobId,
-) -> Result<(), HttpError> {
-    settle_job_from(log, context, job_id, Settle::Startup).await
+) -> Result<(), RecoveryError> {
+    let Some((_claim, job)) = claim_and_read(log, context, job_id).await else {
+        return Ok(());
+    };
+    Box::pin(isolate(log, context, job_id, job.processing_tries, async {
+        if let Err(e) = settle_claimed_job(log, context, job_id, Settle::Startup).await {
+            slog::error!(log, "Failed to settle a job for recovery"; "job_id" => ?job_id, "error" => %e);
+        }
+    }))
+    .await
 }
 
 /// How often the server looks at its jobs in progress.
@@ -60,30 +77,44 @@ const SETTLE_INTERVAL: Duration = Duration::from_secs(5);
 /// Run [`settle_between_executions`] every [`SETTLE_INTERVAL`] until the server's shutdown.
 ///
 /// This is for a job that no runner's message or claim settles: one whose wait for its profile ended
-/// with no runner to claim it, whose runner was lost with its profile, or whose outputs the store
-/// could not read.
+/// with no runner to claim it, whose runner was lost with its profile, whose outputs the store could
+/// not read, whose processing a panic ended, or whose result came while another task held it.
 ///
 /// It reads the jobs anew each time, so a restart leaves nothing to arm again, and at the shutdown it
-/// finishes the job in hand and begins no other.
-pub async fn settle_until_shutdown(log: &Logger, context: &ApiContext) {
+/// begins no other job. It runs once the recovery at startup is over, which fails the jobs that ended
+/// the processes before this one.
+pub async fn settle_until_shutdown(
+    log: &Logger,
+    context: &ApiContext,
+) -> Result<(), RecoveryError> {
     while context
         .shutdown
         .run_until_cancelled(tokio::time::sleep(SETTLE_INTERVAL))
         .await
         .is_some()
     {
-        settle_between_executions(log, context).await;
+        settle_between_executions(log, context).await?;
     }
+    Ok(())
 }
 
-/// End each profile in flight that the server gives up on, then [`settle_job`] each job in progress
-/// with nothing in flight.
+/// End each profile in flight that the server gives up on, process the results of each completed job
+/// that a panic left without its outcome, then [`settle_job`] each job in progress with nothing in
+/// flight.
 ///
 /// It ends no iteration, however long past its deadline, since the iteration's runner may be on its
 /// way back with the result. Only what watches an iteration ends it: its runner's channel, or once
 /// that is gone, the [`JobTimeout`](super::JobTimeout) armed at its end or at the server's start.
-pub async fn settle_between_executions(log: &Logger, context: &ApiContext) {
-    end_overdue_profiles(log, context).await;
+///
+/// A panic ends only the work on its own job. Wherever in that it comes, it uses up a try, and a job
+/// whose tries are used up is given up.
+pub async fn settle_between_executions(
+    log: &Logger,
+    context: &ApiContext,
+) -> Result<(), RecoveryError> {
+    end_overdue_profiles(log, context).await?;
+    // Before the jobs in progress, so a job whose processing panics below waits for the next look.
+    reprocess_interrupted_jobs(log, context).await?;
     let jobs = async {
         jobs_between_executions(auth_conn!(context)).map_err(|e| {
             issue_error(
@@ -97,22 +128,49 @@ pub async fn settle_between_executions(log: &Logger, context: &ApiContext) {
         Ok(jobs) => jobs,
         Err(e) => {
             slog::error!(log, "Failed to read the jobs between executions"; "error" => %e);
-            return;
+            return Ok(());
         },
     };
     for job_id in jobs {
         if context.shutdown.is_cancelled() {
-            return;
+            break;
         }
-        if let Err(e) = settle_job(log, context, job_id).await {
+        let settling = Box::pin(settle_claimed_job(log, context, job_id, Settle::Live));
+        if let Some(Err(e)) = look_at(log, context, job_id, settling).await? {
             slog::error!(log, "Failed to settle a job between its executions"; "job_id" => ?job_id, "error" => %e);
         }
     }
+    Ok(())
+}
+
+/// [`contain`] the server's own `work` on a job, and what a panic in it leaves to do. A job that
+/// another task holds waits for the next look.
+async fn look_at<F>(
+    log: &Logger,
+    context: &ApiContext,
+    job_id: JobId,
+    work: F,
+) -> Result<Option<F::Output>, RecoveryError>
+where
+    F: Future,
+{
+    let Some((_claim, job)) = claim_and_read(log, context, job_id).await else {
+        return Ok(None);
+    };
+    let done = contain(log, context, job_id, job.processing_tries, work).await?;
+    if done.is_none() {
+        let finishing = finish_panicked(log, context, job_id);
+        if let Some(Err(e)) = contain(log, context, job_id, job.processing_tries, finishing).await?
+        {
+            slog::error!(log, "Failed to finish a job that panicked"; "job_id" => ?job_id, "error" => %e);
+        }
+    }
+    Ok(done)
 }
 
 /// End each profile in flight that the server gives up on, so that its job's results wait for it no
 /// longer.
-async fn end_overdue_profiles(log: &Logger, context: &ApiContext) {
+async fn end_overdue_profiles(log: &Logger, context: &ApiContext) -> Result<(), RecoveryError> {
     let now = context.clock.now();
     let overdue = async {
         overdue_profiles(auth_conn!(context), now, context.job_timeout_grace_period).map_err(|e| {
@@ -127,16 +185,18 @@ async fn end_overdue_profiles(log: &Logger, context: &ApiContext) {
         Ok(overdue) => overdue,
         Err(e) => {
             slog::error!(log, "Failed to read the overdue profiles"; "error" => %e);
-            return;
+            return Ok(());
         },
     };
     for execution in overdue {
         let job_id = execution.job_id;
         slog::warn!(log, "Profile is overdue, marking its execution as canceled"; "job_id" => ?job_id, "execution_id" => ?execution.id);
-        if let Err(e) = cancel_overdue_profile_now(context, execution.id).await {
+        let cancel = cancel_overdue_profile_now(context, execution.id);
+        if let Some(Err(e)) = look_at(log, context, job_id, cancel).await? {
             slog::error!(log, "Failed to cancel an overdue profile"; "job_id" => ?job_id, "execution_id" => ?execution.id, "error" => %e);
         }
     }
+    Ok(())
 }
 
 /// Where a job is settled from.
@@ -149,7 +209,8 @@ enum Settle {
     Startup,
 }
 
-async fn settle_job_from(
+/// [`settle_job`] once the caller holds the job's claim.
+async fn settle_claimed_job(
     log: &Logger,
     context: &ApiContext,
     job_id: JobId,
@@ -165,7 +226,7 @@ async fn settle_job_from(
     })?;
     match job_executions.step(now) {
         JobStep::Wait => Ok(()),
-        JobStep::Complete => complete_job(log, context, &job_executions, now, from).await,
+        JobStep::Complete => try_to_complete_job(log, context, &job_executions, now, from).await,
         JobStep::OutOfTime(error) | JobStep::Fail(error) => {
             fail_job(log, context, &job_executions, error).await
         },
@@ -238,6 +299,82 @@ pub async fn finish_failed_job(
 
     // Fired after the output is stored, so a receiver that reads the job finds it.
     context.callbacks.fire(log, job.id);
+}
+
+/// [`complete_job`] as a counted try, which holds the job's whole output in memory. A start fails a
+/// job whose tries are used up without a read of its output.
+async fn try_to_complete_job(
+    log: &Logger,
+    context: &ApiContext,
+    job_executions: &JobExecutions,
+    now: DateTime,
+    from: Settle,
+) -> Result<(), HttpError> {
+    let job = &job_executions.job;
+    if from == Settle::Startup && tries_used_up(job) {
+        return give_up_job(log, context, job).await;
+    }
+    count_try(
+        log,
+        context,
+        job.id,
+        Box::pin(complete_job(log, context, job_executions, now, from)),
+    )
+    .await
+    .map_err(|e| {
+        issue_error(
+            "Failed to count a try at a job",
+            &format!("Failed to count a try at processing job ({}).", job.id),
+            e,
+        )
+    })?
+}
+
+/// Fire the callback of a job that just panicked, if it had its outcome before that, or
+/// [`give_up_job`], if its tries are used up.
+async fn finish_panicked(
+    log: &Logger,
+    context: &ApiContext,
+    job_id: JobId,
+) -> Result<(), HttpError> {
+    let job = QueryJob::get(auth_conn!(context), job_id).map_err(|e| {
+        issue_error(
+            "Failed to read a job",
+            &format!("Failed to read job ({job_id})."),
+            e,
+        )
+    })?;
+    if CALLBACK_JOB_STATUSES.contains(&job.status) {
+        context.callbacks.fire(log, job.id);
+        Ok(())
+    } else if is_in_progress(job.status) && tries_used_up(&job) {
+        give_up_job(log, context, &job).await
+    } else {
+        Ok(())
+    }
+}
+
+/// Fail a job in progress whose tries are used up.
+async fn give_up_job(log: &Logger, context: &ApiContext, job: &QueryJob) -> Result<(), HttpError> {
+    let error = given_up();
+    slog::error!(log, "Giving up a job"; "job_id" => ?job.id, "error" => &error);
+    let ended = end_job_failed_now(context, job.id, error)
+        .await
+        .map_err(|e| {
+            issue_error(
+                "Failed to give up a job",
+                &format!("Failed to give up job ({}).", job.id),
+                e,
+            )
+        })?;
+    if ended {
+        #[cfg(feature = "otel")]
+        bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunnerJobUpdate(
+            bencher_otel::JobStatusKind::Failed,
+        ));
+        context.callbacks.fire(log, job.id);
+    }
+    Ok(())
 }
 
 /// Complete a job whose iterations all have their outcome, and which waits for no profile: store its
@@ -338,11 +475,6 @@ async fn process_completed(
     output: JsonJobOutput,
     now: DateTime,
 ) -> Result<(), HttpError> {
-    // Startup recovery can find the job `Completed` while this task processes it.
-    let Some(_processing) = context.processing_jobs.claim(job.id) else {
-        slog::info!(log, "Job's results are being processed by another task"; "job_id" => ?job.id);
-        return Ok(());
-    };
     let processed = job
         .process_results(log, context, &output.results, now)
         .await;

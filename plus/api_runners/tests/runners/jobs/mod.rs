@@ -2759,7 +2759,9 @@ async fn reprocess_completed_job_success() {
 
     // Call startup recovery
     let log = slog::Logger::root(slog::Discard, slog::o!());
-    reprocess_completed_jobs(&log, server.context()).await;
+    reprocess_completed_jobs(&log, server.context())
+        .await
+        .expect("the recovery ends");
 
     // Verify job transitioned to Processed
     let mut conn = server.db_conn();
@@ -2796,7 +2798,9 @@ async fn reprocess_completed_job_no_output() {
 
     // Call startup recovery
     let log = slog::Logger::root(slog::Discard, slog::o!());
-    reprocess_completed_jobs(&log, server.context()).await;
+    reprocess_completed_jobs(&log, server.context())
+        .await
+        .expect("the recovery ends");
 
     // Verify job transitioned to Unknown (orphaned completed job)
     assert_eq!(
@@ -2837,7 +2841,9 @@ async fn reprocess_completed_job_no_output_arms_deadline() {
     );
 
     let log = slog::Logger::root(slog::Discard, slog::o!());
-    reprocess_completed_jobs(&log, server.context()).await;
+    reprocess_completed_jobs(&log, server.context())
+        .await
+        .expect("the recovery ends");
     assert_eq!(get_status(&server, job_uuid), JobStatus::Unknown);
 
     // Let the armed timeout register its sleep, then advance past the 5s heartbeat timeout
@@ -2951,7 +2957,9 @@ async fn reprocess_stdout_with(
         .await
         .expect("Failed to store job output");
 
-    reprocess_completed_jobs(log, server.context()).await;
+    reprocess_completed_jobs(log, server.context())
+        .await
+        .expect("the recovery ends");
 
     let mut conn = server.db_conn();
     let status: JobStatus = schema::job::table
@@ -3020,7 +3028,9 @@ async fn reprocess_completed_job_stores_its_warnings_on_its_report() {
         .expect("Failed to store job output");
 
     let log = slog::Logger::root(slog::Discard, slog::o!());
-    reprocess_completed_jobs(&log, server.context()).await;
+    reprocess_completed_jobs(&log, server.context())
+        .await
+        .expect("the recovery ends");
     assert_eq!(get_status(&server, job_uuid), JobStatus::Processed);
 
     let report_uuid: ReportUuid = schema::report::table
@@ -3115,7 +3125,9 @@ async fn reprocess_completed_job_keeps_the_listed_measures_and_ignores_the_avera
         .expect("Failed to store job output");
 
     let log = slog::Logger::root(slog::Discard, slog::o!());
-    reprocess_completed_jobs(&log, server.context()).await;
+    reprocess_completed_jobs(&log, server.context())
+        .await
+        .expect("the recovery ends");
     assert_eq!(get_status(&server, job_uuid), JobStatus::Processed);
 
     let measures: Vec<String> = schema::metric::table
@@ -3207,7 +3219,9 @@ async fn reprocess_completed_job_prefixes_its_benchmark_names() {
         .expect("Failed to store job output");
 
     let log = slog::Logger::root(slog::Discard, slog::o!());
-    reprocess_completed_jobs(&log, server.context()).await;
+    reprocess_completed_jobs(&log, server.context())
+        .await
+        .expect("the recovery ends");
     assert_eq!(get_status(&server, job_uuid), JobStatus::Processed);
 
     let benchmarks: Vec<String> = schema::benchmark::table
@@ -3491,7 +3505,9 @@ async fn reprocess_completed_jobs_malformed_output() {
 
     // Call startup recovery
     let log = slog::Logger::root(slog::Discard, slog::o!());
-    reprocess_completed_jobs(&log, server.context()).await;
+    reprocess_completed_jobs(&log, server.context())
+        .await
+        .expect("the recovery ends");
 
     // Verify job transitioned to Failed (adapter couldn't parse the output)
     let mut conn = server.db_conn();

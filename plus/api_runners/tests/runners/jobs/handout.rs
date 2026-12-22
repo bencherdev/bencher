@@ -1066,7 +1066,7 @@ async fn a_profile_that_went_back_holds_no_results() {
     runner.disconnect().await;
     lab.until_back(job).await;
 
-    settle_between_executions(&discard(), lab.server.context()).await;
+    lab.settle().await;
     assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
     assert_eq!(lab.stored(job), vec![(0, 1.0)]);
 }
@@ -1088,12 +1088,13 @@ impl Lab {
     async fn captured(label: &str) -> (Self, LogCapture) {
         let capture = LogCapture::default();
         let time = Arc::new(AtomicI64::new(DateTime::TEST.timestamp()));
+        let at_clock_reads = nothing_at_clock_reads();
         let server = TestServer::new_with_options(TestServerOptions {
             log: Some(capture.logger()),
-            ..server_options(&time, None, None, None, false)
+            ..server_options(&time, &at_clock_reads, None, None, None, false)
         })
         .await;
-        (Self::on(server, time, label).await, capture)
+        (Self::on(server, time, at_clock_reads, label).await, capture)
     }
 
     /// Make every change of an execution fail, or stop that.

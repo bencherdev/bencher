@@ -206,6 +206,9 @@ mod tests {
     /// The version of the migration that stops a row's ID from being given again.
     const ROW_ID_MIGRATION: &str = "20261223130000";
 
+    /// The version of the migration that counts the tries at processing a job's results.
+    const PROCESSING_TRIES_MIGRATION: &str = "20261224120000";
+
     #[derive(diesel::QueryableByName)]
     struct Text {
         #[diesel(sql_type = diesel::sql_types::Text)]
@@ -214,6 +217,8 @@ mod tests {
 
     #[derive(diesel::QueryableByName)]
     struct Column {
+        #[diesel(sql_type = diesel::sql_types::Integer)]
+        place: i32,
         #[diesel(sql_type = diesel::sql_types::Text)]
         name: String,
         #[diesel(sql_type = diesel::sql_types::Text)]
@@ -259,6 +264,128 @@ mod tests {
     // foreign key, an index, a trigger, or the view, on the way up, down, or up again.
     #[test]
     fn row_id_migration_keeps_every_row_and_all_of_the_schema() {
+        assert_rebuild_keeps_all(ROW_ID_MIGRATION, |sql| {
+            sql.replace("AUTOINCREMENT", "")
+                .replace("output_sizeBIGINTCHECK(output_size>=0),", "")
+        });
+    }
+
+    // Kills the same losses in the rebuild of the jobs, the `AUTOINCREMENT` of their key among them,
+    // and the count in another place than after the last billed minute.
+    #[test]
+    fn processing_tries_migration_keeps_every_row_and_all_of_the_schema() {
+        assert_rebuild_keeps_all(PROCESSING_TRIES_MIGRATION, |sql| {
+            sql.replace(
+                "last_billed_minuteINTEGER,\
+                    processing_triesINTEGERNOTNULLDEFAULT0CHECK(processing_tries>=0),",
+                "last_billed_minuteINTEGER,",
+            )
+        });
+    }
+
+    // Kills a rebuild that counts a try at a job from before it.
+    #[test]
+    fn processing_tries_migration_starts_each_job_with_none() {
+        let mut conn = migrated_through(PROCESSING_TRIES_MIGRATION);
+        conn.revert_last_migration(MIGRATIONS)
+            .expect("Failed to revert the migration");
+        for n in [1, 2] {
+            insert_row(&mut conn, "job", n, true);
+        }
+
+        conn.run_next_migration(MIGRATIONS)
+            .expect("Failed to run the migration");
+
+        assert_eq!(
+            texts(
+                &mut conn,
+                "SELECT CAST(processing_tries AS TEXT) AS text FROM job"
+            ),
+            ["0", "0"]
+        );
+    }
+
+    // Kills a rebuild, on the way up, down, or up again, that gives the ID of a deleted newest job to
+    // the next one.
+    #[test]
+    fn processing_tries_migration_gives_no_job_id_again() {
+        let mut conn = migrated_through(PROCESSING_TRIES_MIGRATION);
+        conn.revert_last_migration(MIGRATIONS)
+            .expect("Failed to revert the migration");
+        // The ID that the newest job gets, which is then deleted.
+        let newest = |conn: &mut SqliteConnection| {
+            insert_row(conn, "job", 2, true);
+            let id = texts(conn, "SELECT CAST(MAX(id) AS TEXT) AS text FROM job");
+            conn.batch_execute("DELETE FROM job WHERE id = (SELECT MAX(id) FROM job)")
+                .expect("Failed to delete the newest job");
+            id
+        };
+        insert_row(&mut conn, "job", 1, true);
+        assert_eq!(newest(&mut conn), ["2"]);
+
+        conn.run_next_migration(MIGRATIONS)
+            .expect("Failed to run the migration");
+        assert_eq!(newest(&mut conn), ["3"], "on the way up");
+        conn.revert_last_migration(MIGRATIONS)
+            .expect("Failed to revert the migration again");
+        assert_eq!(newest(&mut conn), ["4"], "on the way down");
+        conn.run_next_migration(MIGRATIONS)
+            .expect("Failed to run the migration again");
+        assert_eq!(newest(&mut conn), ["5"], "on the way up again");
+    }
+
+    // Kills a rebuild that runs while foreign keys are on, where a drop deletes the table's rows and
+    // every row that cascades from them.
+    #[test]
+    fn row_id_migration_refuses_to_run_while_foreign_keys_are_on() {
+        let mut conn = migrated_through(ROW_ID_MIGRATION);
+        insert_row(&mut conn, "organization", 1, true);
+        conn.batch_execute("PRAGMA foreign_keys = ON")
+            .expect("Failed to turn foreign keys on");
+
+        let refused = conn.revert_last_migration(MIGRATIONS).map(drop);
+
+        assert_foreign_keys_refused(&refused);
+        assert_eq!(
+            texts(&mut conn, "SELECT name AS text FROM organization").len(),
+            1
+        );
+    }
+
+    // Kills the same in the rebuild of the jobs, up or down, which would delete each job's executions
+    // and its callback.
+    #[test]
+    fn processing_tries_migration_refuses_to_run_while_foreign_keys_are_on() {
+        let mut conn = migrated_through(PROCESSING_TRIES_MIGRATION);
+        for table in ["job", "job_execution", "job_callback", "job_github"] {
+            insert_row(&mut conn, table, 1, true);
+        }
+        let foreign_keys = |conn: &mut SqliteConnection, on: &str| {
+            conn.batch_execute(&format!("PRAGMA foreign_keys = {on}"))
+                .expect("Failed to set the foreign keys");
+        };
+
+        foreign_keys(&mut conn, "ON");
+        assert_foreign_keys_refused(&conn.revert_last_migration(MIGRATIONS).map(drop));
+        foreign_keys(&mut conn, "OFF");
+        conn.revert_last_migration(MIGRATIONS)
+            .expect("Failed to revert the migration");
+        foreign_keys(&mut conn, "ON");
+        assert_foreign_keys_refused(&conn.run_next_migration(MIGRATIONS).map(drop));
+
+        for table in ["job", "job_execution", "job_callback", "job_github"] {
+            let rows = texts(
+                &mut conn,
+                &format!("SELECT CAST(COUNT(*) AS TEXT) AS text FROM {table}"),
+            );
+            assert_eq!(rows, ["1"], "{table}");
+        }
+    }
+
+    /// Fill every table as it was before the migration, then run the migration, revert it, and run it
+    /// again. Every row and all of the schema stay, once `without_new` takes from the SQL what the
+    /// migration adds.
+    fn assert_rebuild_keeps_all(version: &str, without_new: impl Fn(&str) -> String) {
         let mut conn = SqliteConnection::establish(":memory:")
             .expect("Failed to create an in-memory database");
         register_migration_functions(&mut conn, None).expect("Failed to register the functions");
@@ -267,11 +394,11 @@ mod tests {
         let pending = conn
             .pending_migrations(MIGRATIONS)
             .expect("Failed to list the migrations");
-        let row_id = pending
+        let rebuild = pending
             .iter()
-            .position(|migration| migration.name().version().to_string() == ROW_ID_MIGRATION)
+            .position(|migration| migration.name().version().to_string() == version)
             .expect("the migration");
-        let (earlier, later) = pending.split_at(row_id);
+        let (earlier, later) = pending.split_at(rebuild);
         let migration = later.first().expect("the migration");
         for migration in earlier {
             conn.run_migration(migration)
@@ -305,18 +432,10 @@ mod tests {
         conn.run_migration(migration)
             .expect("Failed to run the migration");
         let up = schema(&mut conn);
-        assert_eq!(
-            up.iter()
-                .map(|sql| {
-                    sql.replace("AUTOINCREMENT", "")
-                        .replace("output_sizeBIGINTCHECK(output_size>=0),", "")
-                })
-                .collect::<Vec<_>>(),
-            schema_before
-                .iter()
-                .map(|sql| sql.replace("AUTOINCREMENT", ""))
-                .collect::<Vec<_>>(),
-        );
+        let old = |schema: &[String]| -> Vec<String> {
+            schema.iter().map(|sql| without_new(sql)).collect()
+        };
+        assert_eq!(old(&up), old(&schema_before));
         assert_eq!(rows(&mut conn), rows_before);
 
         conn.revert_migration(migration)
@@ -330,12 +449,9 @@ mod tests {
         assert_eq!(rows(&mut conn), rows_before);
     }
 
-    // Kills a rebuild that runs while foreign keys are on, where a drop deletes the table's rows and
-    // every row that cascades from them.
-    #[test]
-    fn row_id_migration_refuses_to_run_while_foreign_keys_are_on() {
+    /// A database whose newest migration is `version`'s, with foreign keys off.
+    fn migrated_through(version: &str) -> SqliteConnection {
         let mut conn = setup_test_db();
-        insert_row(&mut conn, "organization", 1, true);
         conn.batch_execute("PRAGMA foreign_keys = OFF")
             .expect("Failed to turn foreign keys off");
         loop {
@@ -345,26 +461,20 @@ mod tests {
                 .into_iter()
                 .next()
                 .expect("a migration");
-            if last.to_string() == ROW_ID_MIGRATION {
-                break;
+            if last.to_string() == version {
+                return conn;
             }
             conn.revert_last_migration(MIGRATIONS)
                 .expect("Failed to revert a later migration");
         }
-        conn.batch_execute("PRAGMA foreign_keys = ON")
-            .expect("Failed to turn foreign keys on");
+    }
 
-        let refused = conn.revert_last_migration(MIGRATIONS).map(drop);
-
+    fn assert_foreign_keys_refused(migrated: &diesel::migration::Result<()>) {
         assert!(
-            refused
+            migrated
                 .as_ref()
                 .is_err_and(|e| e.to_string().contains("foreign_keys_must_be_off")),
-            "{refused:?}"
-        );
-        assert_eq!(
-            texts(&mut conn, "SELECT name AS text FROM organization").len(),
-            1
+            "{migrated:?}"
         );
     }
 
@@ -378,7 +488,8 @@ mod tests {
     }
 
     /// Insert row `n` of a table, with a value of its own in every column it must hold, and in
-    /// each other column too when `every_column`. A new row's ID is the one the table gives it.
+    /// each other column too when `every_column`. No other column of row 1 or 2 holds the same value, so
+    /// a copy that mixes up 2 columns changes both. A new row's ID is the one the table gives it.
     fn insert_row(conn: &mut SqliteConnection, table: &str, n: u8, every_column: bool) {
         // A plan holds either a metered plan or a licensed plan and its license.
         let left_out: &[&str] = match (table, every_column) {
@@ -387,7 +498,7 @@ mod tests {
             _ => &[],
         };
         let (names, values): (Vec<String>, Vec<String>) = diesel::sql_query(format!(
-            "SELECT name, type AS kind, (\"notnull\" OR pk > 0) AS required
+            "SELECT cid AS place, name, type AS kind, (\"notnull\" OR pk > 0) AS required
                 FROM pragma_table_info('{table}') WHERE name != 'id'"
         ))
         .load::<Column>(conn)
@@ -396,15 +507,20 @@ mod tests {
         .filter(|Column { name, required, .. }| {
             (*required || every_column || table == "plan") && !left_out.contains(&name.as_str())
         })
-        .map(|Column { name, kind, .. }| {
-            let value = match kind.as_str() {
-                "TEXT" => format!("'{table} {name} {n}'"),
-                "BLOB" => format!("x'0{n}'"),
-                "DOUBLE" => format!("{n}.5"),
-                _ => n.to_string(),
-            };
-            (format!("\"{name}\""), value)
-        })
+        .map(
+            |Column {
+                 place, name, kind, ..
+             }| {
+                let number = 2 * place + i32::from(n);
+                let value = match kind.as_str() {
+                    "TEXT" => format!("'{table} {name} {n}'"),
+                    "BLOB" => format!("x'{number:02x}'"),
+                    "DOUBLE" => format!("{number}.5"),
+                    _ => number.to_string(),
+                };
+                (format!("\"{name}\""), value)
+            },
+        )
         .unzip();
         conn.batch_execute(&format!(
             "INSERT INTO \"{table}\" ({}) VALUES ({})",

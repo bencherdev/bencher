@@ -449,7 +449,9 @@ async fn process_job_with_adapter(
         .expect("Failed to store job output");
 
     let log = slog::Logger::root(slog::Discard, slog::o!());
-    reprocess_completed_jobs(&log, server.context()).await;
+    reprocess_completed_jobs(&log, server.context())
+        .await
+        .expect("the recovery ends");
     assert_eq!(
         get_status(&server, job_uuid),
         JobStatus::Processed,

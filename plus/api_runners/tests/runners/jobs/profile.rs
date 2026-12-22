@@ -375,7 +375,7 @@ async fn a_lost_profile_ends_only_itself() {
     lab.advance(200);
     lab.restart().await;
     lab.until_nothing_is_in_flight(job).await;
-    settle_between_executions(&discard(), lab.server.context()).await;
+    lab.settle().await;
 
     lab.assert_measured(job, &[1.0], Some(ended_with_no_result()))
         .await;
@@ -494,7 +494,7 @@ async fn a_lost_profile_never_outlasts_the_wait_of_bencher_run() {
             (i64::from(timeout) * 2 - 5).min(queued + used + wait + alive + LONGEST_WAIT + 5);
         while get_status(&lab.server, job) != JobStatus::Processed {
             lab.advance(5);
-            settle_between_executions(&discard(), lab.server.context()).await;
+            lab.settle().await;
             let held = lab.time.load(Ordering::Relaxed) - submitted;
             assert!(
                 held <= gives_up,
@@ -570,7 +570,7 @@ async fn an_unanswered_claim_whose_runner_stays_away_ends() {
 
         if profile {
             lab.advance(LONGEST_WAIT);
-            settle_between_executions(&discard(), lab.server.context()).await;
+            lab.settle().await;
             lab.assert_measured(job, &[1.0], Some(ended_with_no_result()))
                 .await;
         }
@@ -601,11 +601,11 @@ async fn an_outage_of_the_store_costs_no_result() {
             lab.set_stored_mode(EXECUTION_OUTPUTS, NO_ACCESS);
             MissingProfileReason::NoRunner.into()
         };
-        settle_between_executions(&discard(), lab.server.context()).await;
+        lab.settle().await;
         assert_eq!(get_status(&lab.server, job), JobStatus::Running);
 
         lab.set_stored_mode(EXECUTION_OUTPUTS, WRITABLE);
-        settle_between_executions(&discard(), lab.server.context()).await;
+        lab.settle().await;
         lab.assert_measured(job, &[1.0], Some(missing)).await;
     }
 }
@@ -682,16 +682,102 @@ async fn a_job_with_its_profile_in_flight_is_never_completed() {
         lab.send_profile(job, runner.id);
         drop(lock);
     };
-    let log = discard();
-    futures::future::join(
-        settle_between_executions(&log, lab.server.context()),
-        overtake,
-    )
-    .await;
+    futures::future::join(lab.settle(), overtake).await;
     assert_eq!(get_status(&lab.server, job), JobStatus::Running);
 
     lab.advance(LONGEST_WAIT);
-    settle_between_executions(&log, lab.server.context()).await;
+    lab.settle().await;
+    lab.assert_measured(job, &[1.0], Some(ended_with_no_result()))
+        .await;
+}
+
+/// The server's own look at its jobs goes on past a lost profile whose end panics, and the next look
+/// ends the profile alone.
+///
+/// Kills: a panic that ends the server.
+#[tokio::test]
+async fn a_look_goes_on_past_a_profile_whose_end_panics() {
+    let lab = Lab::without_heartbeat_timeout("profile-look-panics").await;
+    let job = lab.job(Job::plus().profile(true));
+    let mut runner = profiler(&lab, "Runner").await;
+    runner.measure(&[1.0]).await;
+    let profile = runner.claim().await.uuid;
+    runner.running().await;
+    lab.advance(LONGEST_WAIT);
+
+    lab.panic_at_the_next(END_OF_PROFILE).await;
+    lab.settle().await;
+    lab.assert_rolled_back(job, JobStatus::Running).await;
+    assert_eq!(lab.execution_status(profile), Some(ExecutionState::RUNNING));
+
+    lab.settle().await;
+    lab.assert_measured(job, &[1.0], Some(ended_with_no_result()))
+        .await;
+}
+
+/// A look whose end of a lost profile leaves a transaction open ends with an error.
+///
+/// Kills: a server that goes on after it, and commits no later write.
+#[tokio::test]
+async fn a_transaction_that_a_profiles_end_leaves_open_ends_the_look() {
+    let lab = Lab::without_heartbeat_timeout("profile-look-open").await;
+    lab.job(Job::plus().profile(true));
+    let mut runner = profiler(&lab, "Runner").await;
+    runner.measure(&[1.0]).await;
+    runner.claim().await;
+    runner.running().await;
+    lab.advance(LONGEST_WAIT);
+
+    lab.assert_a_look_leaves_open(END_OF_PROFILE, 1).await;
+}
+
+/// A job whose lost profile's end panics at every look is given up once its tries are used up, and its
+/// profile ends with it.
+///
+/// Kills: a panic there that uses up no try, so every look tries again for good.
+#[tokio::test]
+async fn a_look_gives_up_a_job_whose_profiles_end_panics() {
+    let lab = Lab::without_heartbeat_timeout("profile-look-gives-up").await;
+    let job = lab.job(Job::plus().profile(true));
+    let mut runner = profiler(&lab, "Runner").await;
+    runner.measure(&[1.0]).await;
+    let profile = runner.claim().await.uuid;
+    runner.running().await;
+    lab.advance(LONGEST_WAIT);
+
+    for tries in 1..3 {
+        lab.panic_at_the_next(END_OF_PROFILE).await;
+        lab.settle().await;
+        assert_eq!(get_status(&lab.server, job), JobStatus::Running);
+        assert_eq!(lab.processing_tries(job), tries);
+    }
+    lab.panic_at_the_next(END_OF_PROFILE).await;
+    lab.settle().await;
+    lab.assert_failed_for(job, "None of 3 tries").await;
+    assert_ne!(lab.execution_status(profile), Some(ExecutionState::RUNNING));
+}
+
+/// The end of a lost profile whose runner went silent is 1 write: a panic between the end of its
+/// execution and the status of its job undoes both, and the next look ends the profile.
+///
+/// Kills: a job left `Unknown` with nothing in flight, which neither a look nor a start reads.
+#[tokio::test]
+async fn the_end_of_a_silent_profile_is_whole_or_not_at_all() {
+    let lab = Lab::new("profile-silent-end").await;
+    let job = lab.job(Job::plus().profile(true));
+    let mut runner = profiler(&lab, "Runner").await;
+    runner.measure(&[1.0]).await;
+    let profile = runner.claim().await.uuid;
+    runner.running().await;
+    runner.go_silent().await;
+    lab.advance(LONGEST_WAIT);
+
+    lab.panic_at_the_next("UPDATE `job` SET").await;
+    lab.settle().await;
+    lab.assert_rolled_back(job, JobStatus::Unknown).await;
+    assert_eq!(lab.execution_status(profile), Some(ExecutionState::UNKNOWN));
+
+    lab.settle().await;
     lab.assert_measured(job, &[1.0], Some(ended_with_no_result()))
         .await;
 }
@@ -721,12 +807,7 @@ async fn a_profile_heard_from_at_the_last_moment_goes_on() {
             lab.hear_from(profile.uuid, then);
             drop(lock);
         };
-        let log = discard();
-        futures::future::join(
-            settle_between_executions(&log, lab.server.context()),
-            overtake,
-        )
-        .await;
+        futures::future::join(lab.settle(), overtake).await;
         assert_eq!(lab.execution_status(profile.uuid), Some(then));
         assert_eq!(get_status(&lab.server, job), job_status);
         runner.disconnect().await;
@@ -746,7 +827,7 @@ async fn a_shutdown_begins_no_other_job() {
     lab.advance(LONGEST_WAIT);
     lab.server.context().shutdown.cancel();
 
-    settle_between_executions(&discard(), lab.server.context()).await;
+    lab.settle().await;
     assert_eq!(get_status(&lab.server, job), JobStatus::Running);
 }
 
@@ -860,10 +941,10 @@ async fn a_job_waits_a_bounded_time_for_a_runner_that_takes_profiles() {
 
             assert!(old.poll().await.is_none(), "not for this runner");
             lab.advance(wait - 1);
-            settle_between_executions(&discard(), lab.server.context()).await;
+            lab.settle().await;
             assert_eq!(get_status(&lab.server, job), JobStatus::Running, "it waits");
             lab.advance(1);
-            settle_between_executions(&discard(), lab.server.context()).await;
+            lab.settle().await;
 
             lab.assert_measured(job, &[1.0], Some(MissingProfileReason::NoRunner.into()))
                 .await;
@@ -945,9 +1026,37 @@ async fn the_server_completes_a_job_no_runner_takes() {
         futures::future::join(settling, watching),
     )
     .await
-    .expect("the shutdown ends the task");
+    .expect("the shutdown ends the task")
+    .0
+    .expect("the server goes on");
     tokio::time::resume();
     assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+}
+
+/// A stop of the server while its own task works on a job lets the task finish the job.
+///
+/// Kills: a stop that drops the work there with its try counted, so a few restarts in a row fail a
+/// healthy job.
+#[tokio::test]
+async fn a_stop_lets_the_servers_task_finish_its_job() {
+    let lab = Lab::new("profile-task-stopped").await;
+    let (job, _) = lab.job_with_its_profile_left(1.0).await;
+    lab.advance(LONGEST_WAIT);
+    lab.stop_during_try(job, 1);
+
+    tokio::time::pause();
+    tokio::time::timeout(
+        std::time::Duration::from_mins(5),
+        settle_until_shutdown(&discard(), lab.server.context()),
+    )
+    .await
+    .expect("the shutdown ends the task")
+    .expect("the server goes on");
+    tokio::time::resume();
+
+    lab.assert_stopped();
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.processing_tries(job), 0);
 }
 
 /// With `allow_failure`, the profile is taken as long as 1 iteration did not fail. Without it, the
@@ -1076,7 +1185,7 @@ async fn a_canceled_job_stays_canceled() {
     runner
         .resend(RunnerMessage::Canceled { job: profile.uuid })
         .await;
-    settle_between_executions(&discard(), lab.server.context()).await;
+    lab.settle().await;
 
     assert_eq!(get_status(&lab.server, job), JobStatus::Canceled);
     assert_eq!(lab.stored(job), Vec::new());
@@ -1692,7 +1801,7 @@ fn only_silence_past_the_deadline_costs_a_result(tc: TestCase, lossy: &mut Optio
                 .await;
             if profile {
                 lab.advance(LONGEST_WAIT);
-                settle_between_executions(&discard(), lab.server.context()).await;
+                lab.settle().await;
             }
 
             let taken = back < heartbeat || elapsed <= budget + grace;
@@ -1858,12 +1967,13 @@ struct Outcome {
 impl Lab {
     async fn with_artifact_limits(label: &str, limits: ArtifactLimits) -> Self {
         let time = Arc::new(AtomicI64::new(DateTime::TEST.timestamp()));
+        let at_clock_reads = nothing_at_clock_reads();
         let server = TestServer::new_with_options(TestServerOptions {
             artifact_limits: Some(limits),
-            ..server_options(&time, None, None, None, false)
+            ..server_options(&time, &at_clock_reads, None, None, None, false)
         })
         .await;
-        Self::on(server, time, label).await
+        Self::on(server, time, at_clock_reads, label).await
     }
 
     /// The job is `Processed` with 1 value for each iteration, its output holds only them, and
@@ -2031,7 +2141,7 @@ impl Lab {
             // 1 millisecond more, since a timer rounds up to its next.
             tokio::time::advance(std::time::Duration::from_millis(1001)).await;
             settle().await;
-            settle_between_executions(&discard(), self.server.context()).await;
+            self.settle().await;
         }
     }
 
@@ -2254,7 +2364,7 @@ impl Lab {
             }
             runner = self.take_turn(runner, turn, execution.uuid).await;
         }
-        settle_between_executions(&discard(), self.server.context()).await;
+        self.settle().await;
         runner.disconnect().await;
     }
 

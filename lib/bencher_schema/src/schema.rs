@@ -205,6 +205,7 @@ diesel::table! {
         completed -> Nullable<BigInt>,
         last_heartbeat -> Nullable<BigInt>,
         last_billed_minute -> Nullable<Integer>,
+        processing_tries -> Integer,
         created -> BigInt,
         modified -> BigInt,
     }
