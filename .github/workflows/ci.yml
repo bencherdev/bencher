@@ -41,6 +41,7 @@ jobs:
         with:
           filters: |
             rust:
+              - '.github/workflows/test.yml'
               - '.cargo/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
