@@ -527,8 +527,8 @@ async fn an_execution_that_began_an_upload_never_goes_back() {
     assert_eq!(lab.execution_status(execution.uuid), Some(0));
 }
 
-/// An execution goes back while the server finishes an upload of it, and SQLite gives its row's ID to
-/// another job's execution. The file is refused, and the other job is as if it never was.
+/// An execution goes back while the server finishes an upload of it, and another job's execution goes
+/// out, under an ID of its own. The file is refused, and the other job is as if it never was.
 ///
 /// Kills: a file stored as another job's, whose execution then never goes back, and an upload that is kept
 /// though it can never finish.
@@ -556,7 +556,7 @@ async fn a_file_of_an_execution_that_went_back_is_not_stored() {
         lab.make_oldest(next);
         let execution = other.claim().await;
         assert_eq!(lab.execution_job(execution.uuid), next);
-        assert_eq!(lab.execution_id(execution.uuid), id, "SQLite reuses the ID");
+        assert_ne!(lab.execution_id(execution.uuid), id, "no ID is given again");
         drop(holds);
     };
     let ((status, body), ()) = tokio::join!(finish, goes_back);

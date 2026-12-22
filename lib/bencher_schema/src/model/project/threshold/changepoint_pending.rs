@@ -1005,10 +1005,10 @@ mod tests {
         );
     }
 
-    // Kills a delete that names a row by its report, which takes the row of a later report that
-    // SQLite gives the id of a report deleted while the task held its row.
+    // Kills a later report that takes the id of a report deleted while the task held its row, and a
+    // delete of that row that takes the later report's row.
     #[test]
-    fn a_row_of_a_report_that_takes_a_deleted_reports_id_stays() {
+    fn a_report_after_a_deleted_report_has_an_id_and_a_row_of_its_own() {
         let mut conn = setup_test_db();
         let [.., newest] = reports(&mut conn);
         PendingReport::insert(&mut conn, newest, at(0)).expect("Failed to queue a report");
@@ -1037,10 +1037,7 @@ mod tests {
             version_id,
             testbed_id,
         );
-        assert_eq!(
-            next, newest,
-            "SQLite gives the deleted id to the next report"
-        );
+        assert!(next > newest, "the deleted id is never given again");
         PendingReport::insert(&mut conn, next, at(30)).expect("Failed to queue a report");
 
         assert_eq!(read.delete(&mut conn), Ok(0));

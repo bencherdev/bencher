@@ -167,11 +167,285 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use diesel::{
-        Connection as _, RunQueryDsl as _, connection::SimpleConnection as _,
+        Connection as _, RunQueryDsl as _, SqliteConnection, connection::SimpleConnection as _,
         migration::MigrationSource, sqlite::Sqlite,
     };
+    use diesel_migrations::MigrationHarness as _;
+    use pretty_assertions::assert_eq;
 
-    use super::{MIGRATIONS, cache_size, run_migrations};
+    use super::{MIGRATIONS, cache_size, register_migration_functions, run_migrations};
+    use crate::test_util::setup_test_db;
+
+    /// The tables that give a deleted row's ID to a later row. No code holds their IDs from one
+    /// transaction to a later one, but for 2 tables: each is read and written by its parent's ID,
+    /// its UUID, or a hash, or its ID never leaves the transaction that reads it. The 2 are found
+    /// by more than the held ID: `head_version`, held by a start point, by its head and its version
+    /// too, and `report_benchmark`, held by a report's delete, by its report too.
+    const IDS_GIVEN_AGAIN: [&str; 19] = [
+        "artifact",
+        "boundary",
+        "changepoint_scan",
+        "commit",
+        "email_change",
+        "head_version",
+        "metric",
+        "oauth_authorization",
+        "oauth_token",
+        "organization_role",
+        "project_role",
+        "provider_pin",
+        "provider_state",
+        "report_benchmark",
+        "report_warning",
+        "runner_spec",
+        "server",
+        "sso",
+        "wrong_code",
+    ];
+
+    /// The version of the migration that stops a row's ID from being given again.
+    const ROW_ID_MIGRATION: &str = "20261223130000";
+
+    #[derive(diesel::QueryableByName)]
+    struct Text {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        text: String,
+    }
+
+    #[derive(diesel::QueryableByName)]
+    struct Column {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        name: String,
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        kind: String,
+        #[diesel(sql_type = diesel::sql_types::Bool)]
+        required: bool,
+    }
+
+    // Kills a table that gives a deleted row's ID to a later row while code holds its IDs: a new
+    // table is either listed above or has an `AUTOINCREMENT` key, and so is a rebuilt one.
+    #[test]
+    fn a_table_gives_no_id_again_unless_it_is_listed() {
+        let mut conn = setup_test_db();
+        conn.batch_execute("PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON")
+            .expect("Failed to lift the constraints");
+        let given_again: Vec<String> = texts(
+            &mut conn,
+            "SELECT m.name AS text FROM sqlite_master AS m
+                WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'
+                    AND EXISTS (SELECT 1 FROM pragma_table_info(m.name)
+                        WHERE name = 'id' AND pk = 1)
+                ORDER BY m.name",
+        )
+        .into_iter()
+        .filter(|table| {
+            let [first, second] = [1, 2].map(|n| {
+                insert_row(&mut conn, table, n, true);
+                let id = texts(
+                    &mut conn,
+                    &format!("SELECT CAST(id AS TEXT) AS text FROM \"{table}\""),
+                );
+                conn.batch_execute(&format!("DELETE FROM \"{table}\""))
+                    .expect("Failed to delete a row");
+                id
+            });
+            first == second
+        })
+        .collect();
+        assert_eq!(given_again, IDS_GIVEN_AGAIN);
+    }
+
+    // Kills a rebuild that loses a row of a table or of its children, a column's value, a check, a
+    // foreign key, an index, a trigger, or the view, on the way up, down, or up again.
+    #[test]
+    fn row_id_migration_keeps_every_row_and_all_of_the_schema() {
+        let mut conn = SqliteConnection::establish(":memory:")
+            .expect("Failed to create an in-memory database");
+        register_migration_functions(&mut conn, None).expect("Failed to register the functions");
+        conn.batch_execute("PRAGMA foreign_keys = OFF")
+            .expect("Failed to turn foreign keys off");
+        let pending = conn
+            .pending_migrations(MIGRATIONS)
+            .expect("Failed to list the migrations");
+        let row_id = pending
+            .iter()
+            .position(|migration| migration.name().version().to_string() == ROW_ID_MIGRATION)
+            .expect("the migration");
+        let (earlier, later) = pending.split_at(row_id);
+        let migration = later.first().expect("the migration");
+        for migration in earlier {
+            conn.run_migration(migration)
+                .expect("Failed to run a migration");
+        }
+        let tables = texts(
+            &mut conn,
+            "SELECT name AS text FROM sqlite_master WHERE type = 'table'
+                AND name NOT LIKE 'sqlite_%' AND name != '__diesel_schema_migrations'
+                ORDER BY name",
+        );
+        for table in &tables {
+            for (n, every_column) in [(1, true), (2, false)] {
+                // The one server is its first row.
+                if table != "server" || n == 1 {
+                    insert_row(&mut conn, table, n, every_column);
+                }
+            }
+        }
+        let dumps: Vec<String> = tables.iter().map(|table| dump(&mut conn, table)).collect();
+        let rows = |conn: &mut SqliteConnection| -> Vec<String> {
+            dumps.iter().flat_map(|dump| texts(conn, dump)).collect()
+        };
+        let (schema_before, rows_before) = (schema(&mut conn), rows(&mut conn));
+        assert_eq!(
+            rows_before.len(),
+            2 * tables.len() - 1,
+            "every table is filled"
+        );
+
+        conn.run_migration(migration)
+            .expect("Failed to run the migration");
+        let up = schema(&mut conn);
+        assert_eq!(
+            up.iter()
+                .map(|sql| {
+                    sql.replace("AUTOINCREMENT", "")
+                        .replace("output_sizeBIGINTCHECK(output_size>=0),", "")
+                })
+                .collect::<Vec<_>>(),
+            schema_before
+                .iter()
+                .map(|sql| sql.replace("AUTOINCREMENT", ""))
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(rows(&mut conn), rows_before);
+
+        conn.revert_migration(migration)
+            .expect("Failed to revert the migration");
+        assert_eq!(schema(&mut conn), schema_before);
+        assert_eq!(rows(&mut conn), rows_before);
+
+        conn.run_migration(migration)
+            .expect("Failed to run the migration again");
+        assert_eq!(schema(&mut conn), up);
+        assert_eq!(rows(&mut conn), rows_before);
+    }
+
+    // Kills a rebuild that runs while foreign keys are on, where a drop deletes the table's rows and
+    // every row that cascades from them.
+    #[test]
+    fn row_id_migration_refuses_to_run_while_foreign_keys_are_on() {
+        let mut conn = setup_test_db();
+        insert_row(&mut conn, "organization", 1, true);
+        conn.batch_execute("PRAGMA foreign_keys = OFF")
+            .expect("Failed to turn foreign keys off");
+        loop {
+            let last = conn
+                .applied_migrations()
+                .expect("Failed to list the migrations")
+                .into_iter()
+                .next()
+                .expect("a migration");
+            if last.to_string() == ROW_ID_MIGRATION {
+                break;
+            }
+            conn.revert_last_migration(MIGRATIONS)
+                .expect("Failed to revert a later migration");
+        }
+        conn.batch_execute("PRAGMA foreign_keys = ON")
+            .expect("Failed to turn foreign keys on");
+
+        let refused = conn.revert_last_migration(MIGRATIONS).map(drop);
+
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|e| e.to_string().contains("foreign_keys_must_be_off")),
+            "{refused:?}"
+        );
+        assert_eq!(
+            texts(&mut conn, "SELECT name AS text FROM organization").len(),
+            1
+        );
+    }
+
+    fn texts(conn: &mut SqliteConnection, query: &str) -> Vec<String> {
+        diesel::sql_query(query)
+            .load::<Text>(conn)
+            .expect("Failed to read a list")
+            .into_iter()
+            .map(|Text { text }| text)
+            .collect()
+    }
+
+    /// Insert row `n` of a table, with a value of its own in every column it must hold, and in
+    /// each other column too when `every_column`. A new row's ID is the one the table gives it.
+    fn insert_row(conn: &mut SqliteConnection, table: &str, n: u8, every_column: bool) {
+        // A plan holds either a metered plan or a licensed plan and its license.
+        let left_out: &[&str] = match (table, every_column) {
+            ("plan", true) => &["licensed_plan", "license"],
+            ("plan", false) => &["metered_plan"],
+            _ => &[],
+        };
+        let (names, values): (Vec<String>, Vec<String>) = diesel::sql_query(format!(
+            "SELECT name, type AS kind, (\"notnull\" OR pk > 0) AS required
+                FROM pragma_table_info('{table}') WHERE name != 'id'"
+        ))
+        .load::<Column>(conn)
+        .expect("Failed to read a table's columns")
+        .into_iter()
+        .filter(|Column { name, required, .. }| {
+            (*required || every_column || table == "plan") && !left_out.contains(&name.as_str())
+        })
+        .map(|Column { name, kind, .. }| {
+            let value = match kind.as_str() {
+                "TEXT" => format!("'{table} {name} {n}'"),
+                "BLOB" => format!("x'0{n}'"),
+                "DOUBLE" => format!("{n}.5"),
+                _ => n.to_string(),
+            };
+            (format!("\"{name}\""), value)
+        })
+        .unzip();
+        conn.batch_execute(&format!(
+            "INSERT INTO \"{table}\" ({}) VALUES ({})",
+            names.join(", "),
+            values.join(", ")
+        ))
+        .unwrap_or_else(|e| panic!("Failed to insert a row of {table}: {e}"));
+    }
+
+    /// The query for every row of a table, each with the name and the exact value of each column the
+    /// table has now.
+    fn dump(conn: &mut SqliteConnection, table: &str) -> String {
+        let columns = texts(
+            conn,
+            &format!(
+                "SELECT '''' || name || ''', quote(\"' || name || '\")' AS text
+                    FROM pragma_table_info('{table}')"
+            ),
+        );
+        format!(
+            "SELECT '{table} ' || json_object({}) AS text FROM \"{table}\" ORDER BY rowid",
+            columns.join(", ")
+        )
+    }
+
+    /// Every table, index, trigger, and view as its SQL, without the quotes that a rename puts
+    /// around a table's name and without white space.
+    fn schema(conn: &mut SqliteConnection) -> Vec<String> {
+        texts(
+            conn,
+            "SELECT type || ' ' || name || ' ' || tbl_name || ' ' || COALESCE(sql, '') AS text
+                FROM sqlite_master ORDER BY type, name",
+        )
+        .into_iter()
+        .map(|sql| {
+            sql.chars()
+                .filter(|c| !c.is_whitespace() && *c != '"')
+                .collect()
+        })
+        .collect()
+    }
 
     #[derive(diesel::QueryableByName)]
     struct TableName {
@@ -193,7 +467,7 @@ mod tests {
     // by `ANALYZE` would steer it into scanning instead of using the indexes.
     #[test]
     fn migrations_leave_no_planner_statistics_behind() {
-        let mut conn = diesel::SqliteConnection::establish(":memory:")
+        let mut conn = SqliteConnection::establish(":memory:")
             .expect("Failed to create an in-memory database");
 
         run_migrations(&mut conn).expect("Failed to run migrations");
@@ -215,7 +489,7 @@ mod tests {
     // which walks the whole table unless the child columns lead the rowid alias or an index.
     #[test]
     fn migrations_index_every_foreign_key() {
-        let mut conn = diesel::SqliteConnection::establish(":memory:")
+        let mut conn = SqliteConnection::establish(":memory:")
             .expect("Failed to create an in-memory database");
 
         run_migrations(&mut conn).expect("Failed to run migrations");
@@ -266,7 +540,7 @@ mod tests {
 
     /// The columns of every key the query reads, in key order, by table and key.
     fn key_columns(
-        conn: &mut diesel::SqliteConnection,
+        conn: &mut SqliteConnection,
         query: &str,
     ) -> BTreeMap<(String, String), Vec<Option<String>>> {
         let mut keys = BTreeMap::<_, Vec<_>>::new();
@@ -315,7 +589,7 @@ mod tests {
     // from, so the window's cache size has to be handed back when the window closes.
     #[test]
     fn migrations_leave_the_cache_size_where_they_found_it() {
-        let mut conn = diesel::SqliteConnection::establish(":memory:")
+        let mut conn = SqliteConnection::establish(":memory:")
             .expect("Failed to create an in-memory database");
         conn.batch_execute("PRAGMA cache_size = -8192")
             .expect("Failed to set the serving cache size");

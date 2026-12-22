@@ -11,7 +11,7 @@ use bencher_json::{
 };
 use diesel::{
     BoolExpressionMethods as _, Connection as _, ExpressionMethods as _, QueryDsl as _,
-    RunQueryDsl as _, result::QueryResult,
+    RunQueryDsl as _, result::QueryResult, sqlite::Sqlite,
 };
 use slog::Logger;
 
@@ -94,6 +94,31 @@ where
     }
 }
 
+/// The bytes of an execution's stored output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, diesel::FromSqlRow, diesel::AsExpression)]
+#[diesel(sql_type = diesel::sql_types::BigInt)]
+pub struct OutputSize(pub u64);
+
+impl diesel::serialize::ToSql<diesel::sql_types::BigInt, Sqlite> for OutputSize {
+    fn to_sql<'b>(
+        &'b self,
+        out: &mut diesel::serialize::Output<'b, '_, Sqlite>,
+    ) -> diesel::serialize::Result {
+        out.set_value(i64::try_from(self.0)?);
+        Ok(diesel::serialize::IsNull::No)
+    }
+}
+
+impl<DB> diesel::deserialize::FromSql<diesel::sql_types::BigInt, DB> for OutputSize
+where
+    DB: diesel::backend::Backend,
+    i64: diesel::deserialize::FromSql<diesel::sql_types::BigInt, DB>,
+{
+    fn from_sql(bytes: DB::RawValue<'_>) -> diesel::deserialize::Result<Self> {
+        Ok(Self(u64::try_from(i64::from_sql(bytes)?)?))
+    }
+}
+
 #[derive(Debug, Clone, diesel::Queryable, diesel::Identifiable, diesel::Selectable)]
 #[diesel(table_name = job_execution_table)]
 pub struct QueryJobExecution {
@@ -107,6 +132,8 @@ pub struct QueryJobExecution {
     /// The budget it was sent with: what was left of its job's timeout.
     pub timeout: Timeout,
     pub status: ExecutionStatus,
+    /// The bytes of its stored output, once it has its outcome, unless an older server stored it.
+    pub output_size: Option<OutputSize>,
     pub sent: DateTime,
     pub started: Option<DateTime>,
     pub ended: Option<DateTime>,
@@ -640,8 +667,8 @@ pub fn unanswered_executions(
 /// answered it, as an upload of an artifact does too, nor once it has its outcome.
 ///
 /// Its row is removed, since the count of a job's executions is its next iteration, and a job left with
-/// none is `Pending` again. SQLite may then give the row's ID to another execution, so what holds an
-/// execution while the write lock is free finds it again by its UUID.
+/// none is `Pending` again. So what holds an execution while the write lock is free finds it again by
+/// its UUID, or finds that it is gone.
 ///
 /// It writes twice, so the caller holds a transaction.
 pub fn return_execution(
@@ -1000,6 +1027,7 @@ mod tests {
             runner_id: RunnerId::try_from_raw(1).unwrap(),
             timeout: Timeout::try_from(100).unwrap(),
             status,
+            output_size: None,
             sent: at(started.unwrap_or_default()),
             started: started.map(at),
             ended: ended.map(at),

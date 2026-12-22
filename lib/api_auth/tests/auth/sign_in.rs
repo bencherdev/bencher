@@ -755,7 +755,7 @@ async fn a_session_on_a_freed_row_keeps_its_own_fresh_sign_in_mail() {
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
     let next = server.session(&ada);
-    assert_eq!(session_row(&server, &next), ended_row);
+    server.move_session_onto(&next, ended_row);
     sent(&fresh_start(&server, &session_cookie(&next), "203.0.113.13").await);
     assert_eq!(log.sign_in_emails().len(), 25);
 }

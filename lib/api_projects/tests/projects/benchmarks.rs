@@ -144,9 +144,9 @@ async fn benchmarks_create_rolls_back_with_variant() {
         .await;
 
     // Poison the empty variant that the next benchmark will be born with.
-    // SQLite hands an `INTEGER PRIMARY KEY` the next rowid after the largest in
-    // use, so the row below collides on `UNIQUE(benchmark_id, parameters)` with
-    // the variant created inside the benchmark's own transaction. Foreign keys are
+    // No benchmark was ever deleted, so SQLite hands the next one the ID after the
+    // largest in use, and the row below collides on `UNIQUE(benchmark_id, parameters)`
+    // with the variant created inside the benchmark's own transaction. Foreign keys are
     // off on this connection, so it may point at a benchmark that does not exist yet.
     let mut conn = server.db_conn();
     let largest_benchmark_id: Option<i32> = schema::benchmark::table

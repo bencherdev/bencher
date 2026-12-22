@@ -77,7 +77,6 @@ async fn guard_holds_the_session_the_request_signed_in_with() {
     let user = server.signup("Ada", ADA).await;
     let org = server.create_org(&user, "Ada Org").await;
     let project = server.create_project(&user, &org, "Ada Project").await;
-    // The newest session, so its row is the one a new session takes once it is freed.
     let proved = clock.now();
     let stale = server.session_at(&user, proved);
     clock.set(proved, WINDOW);
@@ -86,8 +85,7 @@ async fn guard_holds_the_session_the_request_signed_in_with() {
     diesel::delete(schema::session::table.filter(schema::session::id.eq(row)))
         .execute(&mut server.db_conn())
         .expect("Failed to end the session");
-    let next = server.session(&user);
-    assert_eq!(session_row(&server, &next), row);
+    server.move_session_onto(&server.session(&user), row);
 
     let action = Action::NewUserKey;
     let resp = action
@@ -191,7 +189,6 @@ async fn provider_proof_proves_only_the_session_that_started_it() {
     let Harness { server, clock, .. } = Harness::with_providers(&github.base()).await;
     let user = server.signup("Ada", ADA).await;
     pin(&server, &user, SignInProvider::Github, "42", "ada-gh");
-    // The newest session, so its row is the one a new session takes once it is freed.
     let started_in = server.session(&user);
     let row = session_row(&server, &started_in);
     let browser = Browser::signed_in(&started_in);
@@ -203,11 +200,11 @@ async fn provider_proof_proves_only_the_session_that_started_it() {
             .execute(&mut server.db_conn())
             .expect("Failed to end the session");
         let next = server.session(&user);
+        server.move_session_onto(&next, row);
         clock.advance(MINUTE);
         github.release();
         next
     });
-    assert_eq!(session_row(&server, &next), row);
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(error(resp).await.0, "provider_refused");
     assert_eq!(
@@ -1428,15 +1425,13 @@ fn proved_of(server: &TestServer, token: &SessionToken) -> DateTime {
 /// session of the user's, signed in to now: the ended session's token, which the API's readers
 /// still find as the request's sign-in read it.
 fn ended_on_a_taken_row(server: &TestServer, user: &TestUser) -> SessionToken {
-    // The newest session, so its row is the one a new session takes once it is freed.
     let ended = server.session(user);
     let row = session_row(server, &ended);
     server.keep_session_for_the_readers(&ended);
     diesel::delete(schema::session::table.filter(schema::session::id.eq(row)))
         .execute(&mut server.db_conn())
         .expect("Failed to end the session");
-    let next = server.session(user);
-    assert_eq!(session_row(server, &next), row);
+    server.move_session_onto(&server.session(user), row);
     ended
 }
 

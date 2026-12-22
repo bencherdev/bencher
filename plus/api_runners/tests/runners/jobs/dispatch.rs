@@ -162,6 +162,80 @@ async fn a_resent_result_lands_on_its_own_execution() {
     assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 2.0)]);
 }
 
+/// A runner still on a job whose report was deleted changes nothing of the job sent next: not its
+/// status, its results, or its bill. Its heartbeat is answered with a cancel, its result ends the
+/// channel, and the result it sends again is acknowledged and dropped.
+///
+/// Kills: a job that takes the ID of a deleted one, which the open channel holds.
+#[tokio::test]
+async fn a_runner_on_a_deleted_job_changes_nothing_of_the_next_job() {
+    let completed = |job| RunnerMessage::Completed {
+        job,
+        results: vec![bmf(1.0)],
+    };
+    let failed = |job| RunnerMessage::Failed {
+        job,
+        results: Vec::new(),
+        error: "The deleted job's error".to_owned(),
+    };
+    for label in ["deleted-heartbeat", "deleted-completed", "deleted-failed"] {
+        let lab = Lab::without_heartbeat_timeout(label).await;
+        let deleted = lab.job(Job::plus());
+        let mut first = lab.runner("First").await;
+        let mut second = lab.runner("Second").await;
+        let execution = first.claim().await;
+        first.running().await;
+        lab.delete_report(deleted);
+        let next = lab.job(Job::plus());
+        let next_execution = second.claim().await;
+        second.running().await;
+        lab.advance(61);
+
+        let message = match label {
+            "deleted-completed" => completed(execution.uuid),
+            "deleted-failed" => failed(execution.uuid),
+            _ => RunnerMessage::Heartbeat,
+        };
+        first.send_only(message.clone()).await;
+        // The server is done with the message once it answers or closes the channel.
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(10), first.ws.next())
+            .await
+            .unwrap_or_else(|_elapsed| panic!("{label}: no answer"));
+
+        assert_eq!(
+            get_status(&lab.server, next),
+            JobStatus::Running,
+            "{label}: the next job runs on"
+        );
+        assert_eq!(
+            lab.execution_status(next_execution.uuid),
+            Some(ExecutionState::RUNNING),
+            "{label}"
+        );
+        assert_eq!(lab.stored(next), Vec::new(), "{label}");
+        assert_eq!(lab.billed_minutes(next), None, "{label}: no bill");
+        let expected = match (&message, &answer) {
+            (RunnerMessage::Heartbeat, Some(Ok(Message::Text(text)))) => {
+                matches!(serde_json::from_str(text), Ok(ServerMessage::Cancel))
+            },
+            (RunnerMessage::Heartbeat, _) => false,
+            (_, answer) => matches!(answer, None | Some(Ok(Message::Close(_)) | Err(_))),
+        };
+        assert!(expected, "{label}: {answer:?}");
+
+        let mut first = first.reconnect(&lab).await;
+        first.resend(completed(execution.uuid)).await;
+        second.complete(next_execution.uuid, 2.0).await;
+        assert_eq!(
+            get_status(&lab.server, next),
+            JobStatus::Processed,
+            "{label}"
+        );
+        assert_eq!(lab.stored(next), vec![(0, 2.0)], "{label}: its own result");
+        assert_eq!(lab.billed_minutes(next), Some(2), "{label}");
+    }
+}
+
 /// Between jobs of one tier, the job whose last execution went out longest ago goes next, and a
 /// job with none goes first: a job of 1 iteration waits for at most 1 iteration of a longer job.
 ///
@@ -3238,6 +3312,14 @@ impl Lab {
             .order(schema::alert::uuid)
             .load(&mut self.server.db_conn())
             .expect("Failed to load the job's alerts")
+    }
+
+    /// Delete the job's report, and its job with it.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn delete_report(&self, job: JobUuid) {
+        diesel::delete(schema::report::table.filter(schema::report::id.eq(self.job_report(job))))
+            .execute(&mut self.server.db_conn())
+            .expect("Failed to delete the job's report");
     }
 
     #[expect(clippy::expect_used, reason = "test helper")]

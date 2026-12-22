@@ -233,7 +233,7 @@ pub async fn auth_provider_finish_post(
             return Ok(None);
         };
         // A fresh sign-in's session, read while its state still ends with it, so the proof finds
-        // it by its UUID too and never takes a session that its row's ID went to since.
+        // it by its UUID too.
         let fresh = started
             .session_id
             .map(|session_id| QuerySession::find(conn, session_id))

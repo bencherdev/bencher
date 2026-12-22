@@ -28,7 +28,7 @@ use bencher_schema::{
     schema,
 };
 use diesel::{
-    BoolExpressionMethods as _, ExpressionMethods as _, JoinOnDsl as _,
+    BoolExpressionMethods as _, Connection as _, ExpressionMethods as _, JoinOnDsl as _,
     NullableExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
     TextExpressionMethods as _,
     dsl::{count, count_star, exists, max},
@@ -597,37 +597,36 @@ async fn measures_inner(
             newest,
             not_found
         );
-        let rows = query
-            .select((MeasureRow::as_select(), newest))
-            .load::<(MeasureRow, Option<MetricId>)>(conn)
+        // 1 snapshot, since a metric deleted between the 2 reads could give its ID to another
+        // measure's.
+        let (rows, reports) = conn
+            .transaction(|conn| {
+                let rows =
+                    query
+                        .select((MeasureRow::as_select(), newest))
+                        .load::<(MeasureRow, Option<MetricId>)>(conn)?;
+                let metric_ids = rows.iter().filter_map(|(_, newest)| *newest);
+                let reports =
+                    schema::metric::table
+                        .inner_join(schema::report_benchmark::table.on(
+                            schema::report_benchmark::id.eq(schema::metric::report_benchmark_id),
+                        ))
+                        .inner_join(
+                            schema::report::table
+                                .on(schema::report::id.eq(schema::report_benchmark::report_id)),
+                        )
+                        .filter(schema::metric::id.eq_any(metric_ids))
+                        .select((schema::metric::id, schema::report::created))
+                        .load::<(MetricId, DateTime)>(conn)?;
+                diesel::QueryResult::Ok((rows, reports))
+            })
             .map_err(not_found)?;
+        let reports = reports.into_iter().collect::<HashMap<_, _>>();
 
         let measure_ids = rows
             .iter()
             .map(|(measure, _)| measure.id)
             .collect::<Vec<_>>();
-        let metric_ids = rows
-            .iter()
-            .filter_map(|(_, newest)| *newest)
-            .collect::<Vec<_>>();
-        let reports = if metric_ids.is_empty() {
-            HashMap::new()
-        } else {
-            schema::metric::table
-                .inner_join(
-                    schema::report_benchmark::table
-                        .on(schema::report_benchmark::id.eq(schema::metric::report_benchmark_id)),
-                )
-                .inner_join(
-                    schema::report::table
-                        .on(schema::report::id.eq(schema::report_benchmark::report_id)),
-                )
-                .filter(schema::metric::id.eq_any(&metric_ids))
-                .select((schema::metric::id, schema::report::created))
-                .load::<(MetricId, DateTime)>(conn)
-                .map(|reports| reports.into_iter().collect::<HashMap<_, _>>())
-                .map_err(resource_not_found_err!(Report, &metric_ids))?
-        };
         let (thresholds, held_thresholds) = measure_thresholds(conn, &measure_ids)?;
 
         let measures = rows

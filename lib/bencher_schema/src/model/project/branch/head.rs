@@ -1,10 +1,7 @@
-use bencher_json::{
-    BranchUuid, DateTime, GitHash, HeadIdempotencyKey, HeadUuid, JsonHead, JsonStartPoint,
-    project::head::{JsonVersion, VersionNumber},
-};
+use bencher_json::{DateTime, HeadIdempotencyKey, HeadUuid, JsonHead, JsonStartPoint};
 use diesel::{
-    ExpressionMethods as _, JoinOnDsl as _, NullableExpressionMethods as _, OptionalExtension as _,
-    QueryDsl as _, RunQueryDsl as _, SelectableHelper as _,
+    ExpressionMethods as _, JoinOnDsl as _, OptionalExtension as _, QueryDsl as _,
+    RunQueryDsl as _, SelectableHelper as _,
 };
 
 use dropshot::HttpError;
@@ -87,31 +84,11 @@ impl QueryHead {
     ) -> Result<JsonHead, HttpError> {
         let query_head = Self::get(conn, head_id)?;
 
-        let start_point = if let Some(start_point_id) = query_head.start_point_id {
-            let (branch, head, number, hash) = schema::head_version::table
-                .inner_join(
-                    schema::head::table
-                        .on(schema::head::id.eq(schema::head_version::head_id))
-                        .inner_join(
-                            schema::branch::table
-                                .on(schema::branch::id.eq(schema::head::branch_id)),
-                        ),
-                )
-                .inner_join(schema::version::table)
-                .filter(schema::head_version::id.eq(start_point_id))
-                .select((
-                    schema::branch::uuid,
-                    schema::head::uuid,
-                    schema::version::number,
-                    schema::version::hash.nullable(),
-                ))
-                .first::<(BranchUuid, HeadUuid, VersionNumber, Option<GitHash>)>(conn)
-                .map_err(resource_not_found_err!(HeadVersion, start_point_id))?;
-
-            Some(JsonStartPoint {
-                branch,
+        let start_point = if query_head.start_point_id.is_some() {
+            StartPoint::of_head(conn, head_id)?.map(|(start_point, head)| JsonStartPoint {
+                branch: start_point.branch.uuid,
                 head,
-                version: JsonVersion { number, hash },
+                version: start_point.version.into_json(),
             })
         } else {
             None
@@ -407,11 +384,12 @@ mod tests {
     };
     use diesel::{
         Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
-        SelectableHelper as _, SqliteConnection, connection::SimpleConnection as _,
+        SelectableHelper as _, SqliteConnection,
+        connection::{InstrumentationEvent, SimpleConnection as _},
     };
     use diesel_migrations::MigrationHarness as _;
 
-    use super::{BranchHead, HeadId, InsertHead};
+    use super::{BranchHead, HeadId, InsertHead, QueryHead};
     use crate::{
         model::project::{
             ProjectId,
@@ -423,6 +401,7 @@ mod tests {
             },
         },
         schema,
+        test_db::copy_template_to,
         test_util::{
             BranchIds, count_head_versions, create_base_entities, create_branch_with_head,
             create_head_version, create_version, get_branch_head_id, get_head_replaced,
@@ -576,6 +555,67 @@ mod tests {
             "the head the overlapping reset made is replaced"
         );
         assert!(get_head_replaced(&mut conn, last).is_none());
+    }
+
+    /// Kills a start point read by the ID that an earlier statement read from its head: the start
+    /// point, deleted between the 2, can give its ID to a later row on any branch.
+    #[test]
+    fn a_start_point_deleted_while_its_head_is_read_is_no_later_row() {
+        let dir = tempfile::tempdir().expect("Failed to create a directory");
+        let path = dir.path().join("bencher.db");
+        copy_template_to(&path).expect("Failed to create a database");
+        let [mut conn, mut other_conn] = [(), ()].map(|()| {
+            SqliteConnection::establish(path.to_str().expect("a UTF-8 path"))
+                .expect("Failed to open the database")
+        });
+        let base = create_base_entities(&mut conn);
+        let other = create_branch_with_head(
+            &mut conn,
+            base.project_id,
+            "00000000-0000-0000-0000-000000000020",
+            "other",
+            "other",
+            "00000000-0000-0000-0000-000000000021",
+        );
+        let start_point = StartPoint {
+            max_versions: Some(1),
+            ..source_start_point(&mut conn, base.project_id)
+        };
+        let start_point_id = start_point.head_version.id;
+        let version_id = start_point.head_version.version_id;
+        let feature = feature_branch(&mut conn, base.project_id);
+        let head_id = created(reset(
+            &mut conn,
+            feature.branch_id,
+            Some(&start_point),
+            None,
+        ));
+
+        // The start point and the new head's copy of it, the 2 newest rows, go with their version.
+        let mut deleted = false;
+        conn.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+            if !deleted
+                && let InstrumentationEvent::StartQuery { query, .. } = event
+                && query.to_string().contains("head_version")
+            {
+                deleted = true;
+                diesel::delete(schema::version::table.filter(schema::version::id.eq(version_id)))
+                    .execute(&mut other_conn)
+                    .expect("Failed to delete the version");
+                let later = create_version(
+                    &mut other_conn,
+                    base.project_id,
+                    "00000000-0000-0000-0000-000000000022",
+                    1,
+                    None,
+                );
+                let later_id = create_head_version(&mut other_conn, other.head_id, later);
+                assert_eq!(later_id, start_point_id, "the later row has the ID");
+            }
+        });
+        let head = QueryHead::get_head_json(&mut conn, head_id, None).expect("Failed to read");
+
+        assert_eq!(head.start_point.map(|start_point| start_point.branch), None);
     }
 
     // The down migration restores the head table that the migrations before it built,

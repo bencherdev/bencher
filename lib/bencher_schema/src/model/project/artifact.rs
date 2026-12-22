@@ -730,7 +730,7 @@ enum WriteRow {
 /// rows until it is under its total, in one transaction.
 ///
 /// It looks up the `execution` that uploaded the file in that transaction too, since the execution
-/// may have gone back to the queue in the meantime, and its row's ID to another one.
+/// may have gone back to the queue in the meantime, which removes its row.
 async fn write_row(
     context: &ApiContext,
     query_project: &QueryProject,

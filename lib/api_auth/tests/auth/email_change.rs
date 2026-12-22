@@ -350,15 +350,14 @@ async fn confirm_of_a_taken_email_from_another_session_refuses_without_the_confl
     assert_eq!(confirmed(&server, &ada), None);
 }
 
-// Ending the asking session frees its row, which a new session may take; the change names no
-// session from then on, so the press of the session that took the freed ID gets the one refusal.
+// The change names no session once the asking session has ended, so the press of a session on the
+// ID that the asking session had gets the one refusal.
 // Kills a change that keeps naming the asking session once it has ended.
 #[tokio::test]
 async fn confirm_from_a_session_that_took_the_asking_sessions_freed_id_refuses() {
     let server = TestServer::new().await;
     let ada = server.signup("Ada", ADA).await;
     let grace = server.signup("Grace", "grace@example.com").await;
-    // The newest session, so its row is the one a new session takes once it is freed.
     let asking = server.session(&ada);
     let secret = server.email_change(&ada, Some(&asking), NEW);
     let asking_id = session_row(&server, &asking);
@@ -372,7 +371,7 @@ async fn confirm_from_a_session_that_took_the_asking_sessions_freed_id_refuses()
         .expect("Request failed");
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
     let graces = server.session(&grace);
-    assert_eq!(session_row(&server, &graces), asking_id);
+    server.move_session_onto(&graces, asking_id);
 
     let (status, json) = post(&server, CONFIRM, &secret, Some(&graces), SAME_ORIGIN).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{json}");
