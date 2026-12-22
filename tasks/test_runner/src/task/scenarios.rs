@@ -6341,10 +6341,10 @@ VmFlags: rd wr mr mw me ac sd
         .unwrap();
 
         let mut bystander = bystander.unwrap();
-        let killed = exits_soon(&mut bystander);
-        drop(bystander.kill());
-        drop(bystander.wait());
-        assert!(!killed, "the bystander that took pid {pid} was killed");
+        assert!(
+            outlived(&mut bystander),
+            "the bystander that took pid {pid} was killed"
+        );
     }
 
     #[test]
@@ -6361,10 +6361,7 @@ VmFlags: rd wr mr mw me ac sd
         )
         .unwrap();
 
-        let killed = exits_soon(&mut stray);
-        drop(stray.kill());
-        drop(stray.wait());
-        assert!(!killed, "the stray was killed without a pin");
+        assert!(outlived(&mut stray), "the stray was killed without a pin");
         assert_eq!(stranded.len(), 1, "{stranded:?}");
         assert!(
             stranded[0].starts_with(&format!("process {pid}, left running")),
@@ -6438,11 +6435,9 @@ VmFlags: rd wr mr mw me ac sd
 
         let reaped = reap_jailed(bystander.id(), Pidfd::open, |pid| rooted_in(pid, jail_root));
 
-        let killed = exits_soon(&mut bystander);
-        drop(bystander.kill());
-        drop(bystander.wait());
+        let survived = outlived(&mut bystander);
         reaped.unwrap();
-        assert!(!killed, "the bystander was killed");
+        assert!(survived, "the bystander was killed");
     }
 
     #[cfg(target_os = "linux")]
@@ -6460,14 +6455,12 @@ VmFlags: rd wr mr mw me ac sd
             |_pid| Ok(Some(true)),
         );
 
-        let stray_killed = exits_soon(&mut stray);
+        let stray_survived = outlived(&mut stray);
         let decoy_killed = exits_soon(&mut decoy);
-        for child in [&mut stray, &mut decoy] {
-            drop(child.kill());
-            drop(child.wait());
-        }
+        drop(decoy.kill());
+        drop(decoy.wait());
         reaped.unwrap();
-        assert!(!stray_killed, "the stray was signalled by its pid");
+        assert!(stray_survived, "the stray was signalled by its pid");
         assert!(decoy_killed, "the process the pin holds outlived the reap");
     }
 
@@ -6519,11 +6512,9 @@ VmFlags: rd wr mr mw me ac sd
         });
 
         let mut bystander = bystander.unwrap().unwrap();
-        let killed = exits_soon(&mut bystander);
-        drop(bystander.kill());
-        drop(bystander.wait());
+        let survived = outlived(&mut bystander);
         reaped.unwrap();
-        assert!(!killed, "the bystander that took pid {pid} was killed");
+        assert!(survived, "the bystander that took pid {pid} was killed");
     }
 
     #[cfg(target_os = "linux")]
@@ -6545,14 +6536,12 @@ VmFlags: rd wr mr mw me ac sd
             |_pid| pinned.get(),
         );
 
-        let vmm_killed = exits_soon(&mut vmm);
+        let vmm_survived = outlived(&mut vmm);
         let decoy_killed = exits_soon(&mut decoy);
-        for child in [&mut vmm, &mut decoy] {
-            drop(child.kill());
-            drop(child.wait());
-        }
+        drop(decoy.kill());
+        drop(decoy.wait());
         reaped.unwrap();
-        assert!(!vmm_killed, "the VMM was signalled by its pid");
+        assert!(vmm_survived, "the VMM was signalled by its pid");
         assert!(
             decoy_killed,
             "the process the pin holds outlived the reclaim"
@@ -6560,6 +6549,7 @@ VmFlags: rd wr mr mw me ac sd
     }
 
     /// Whether `child` exits within a second, as a SIGKILL sent to it makes it.
+    #[cfg(target_os = "linux")]
     fn exits_soon(child: &mut std::process::Child) -> bool {
         let deadline = std::time::Instant::now() + Duration::from_secs(1);
         while std::time::Instant::now() < deadline {
@@ -6569,6 +6559,15 @@ VmFlags: rd wr mr mw me ac sd
             std::thread::sleep(Duration::from_millis(10));
         }
         false
+    }
+
+    /// Ends `child` with a signal nothing else sends, and tells whether no other signal ended it
+    /// first: a process dies of the first fatal signal it was sent.
+    fn outlived(child: &mut std::process::Child) -> bool {
+        use std::os::unix::process::ExitStatusExt as _;
+
+        kill_pid(child.id(), libc::SIGUSR1);
+        child.wait().unwrap().signal() == Some(libc::SIGUSR1)
     }
 
     /// Hands `pid` to a fresh `sleep` through `ns_last_pid`, retrying while

@@ -56,6 +56,12 @@ impl Retry {
         first: Duration::from_secs(1),
         tries: 7,
     };
+
+    /// The wait before resend number `resend`, counted from 1.
+    fn wait(self, resend: u32) -> Duration {
+        self.first
+            .saturating_mul(2u32.saturating_pow(resend.saturating_sub(1)))
+    }
 }
 
 /// Uploads each of a run's artifacts, and returns each that failed, and why.
@@ -354,10 +360,7 @@ impl<'a> Uploader<'a> {
 
     /// Waits before resend number `resend`, and ends at once on a cancel or at the cut-off.
     fn wait(&self, resend: u32) -> Result<(), UploadError> {
-        let wait = self
-            .retry
-            .first
-            .saturating_mul(2u32.saturating_pow(resend.saturating_sub(1)));
+        let wait = self.retry.wait(resend);
         let until = std::time::Instant::now() + wait;
         while std::time::Instant::now() < until {
             self.check_canceled()?;
@@ -454,8 +457,6 @@ pub(super) mod tests {
         lose_finish: Option<usize>,
         /// Refuse the start of this path with this status and message.
         refuse_start: Option<(String, u16, String)>,
-        /// Wait this long before each PATCH's answer.
-        slow_patch: Option<Duration>,
         /// Drop all but the first chunk at this PATCH, counted from 1, and refuse it as at the
         /// wrong offset, as an upload that lost bytes does.
         rewind_patch: Option<usize>,
@@ -463,8 +464,10 @@ pub(super) mod tests {
         stuck_patches: bool,
         /// Answer this many requests first, of any kind, with 503.
         unavailable: usize,
-        /// Wait this long before each answer to a start, a read of the offset, or a finish.
+        /// Wait this long before each answer to a start, a chunk, a read of the offset, or a
+        /// finish.
         slow_start: Option<Duration>,
+        slow_patch: Option<Duration>,
         slow_status: Option<Duration>,
         slow_finish: Option<Duration>,
         /// Send the answer to each start 1 byte at a time, far apart.
@@ -680,6 +683,7 @@ pub(super) mod tests {
         }
         let slow = match method {
             "POST" => faults.slow_start,
+            "PATCH" => faults.slow_patch,
             "GET" => faults.slow_status,
             "PUT" => faults.slow_finish,
             _ => None,
@@ -755,9 +759,6 @@ pub(super) mod tests {
             return Patched::Cut;
         }
         let body = read_body(reader, length);
-        if let Some(slow) = faults.slow_patch {
-            std::thread::sleep(slow);
-        }
         let rewind = faults.rewind_patch == Some(seen.patches.len());
         let held = &mut seen.uploads.get_mut(upload).unwrap().1;
         if rewind {
@@ -988,23 +989,42 @@ pub(super) mod tests {
         assert_eq!(server.stored(), Vec::new());
     }
 
+    #[test]
+    fn the_default_retry_outlasts_a_restart_of_the_server() {
+        // Kills a first wait, a growth, or a count of tries that gives up while the server
+        // restarts, or that holds the job for minutes.
+        let waits: Duration = (1..Retry::DEFAULT.tries)
+            .map(|resend| Retry::DEFAULT.wait(resend))
+            .sum();
+
+        assert!(
+            (Duration::from_mins(1)..Duration::from_secs(90)).contains(&waits),
+            "the default retry waits {waits:?} in all"
+        );
+    }
+
     /// The cut-off of each test of a slow or absent server.
-    const CUT: Duration = Duration::from_millis(1500);
+    const CUT: Duration = Duration::from_millis(800);
+    /// Sends a request again once before `CUT`, and a second time only past `BOUND`, 1500 ms in.
+    const RETRY: Retry = Retry {
+        first: Duration::from_millis(500),
+        tries: 7,
+    };
     /// How long after the start of the uploads they must end: past the cut-off, short of the
-    /// next wait of the default retry and of each slow answer.
-    const BOUND: Duration = Duration::from_millis(2300);
+    /// second wait of `RETRY` and of each slow answer.
+    const BOUND: Duration = Duration::from_millis(1450);
     /// How long a slow server waits before it answers.
     const SLOW: Duration = Duration::from_secs(10);
 
-    /// Uploads 1 file with the default retry until a cut-off of `CUT`, and checks that the uploads
-    /// end by `BOUND` and name the file as failed for want of time.
+    /// Uploads 1 file with `RETRY` until a cut-off of `CUT`, and checks that the uploads end by
+    /// `BOUND` and name the file as failed for want of time.
     fn assert_ends_at_the_cut_off(host: &Url) {
         let started = std::time::Instant::now();
 
         let failed = upload_to(
             host,
             vec![artifact("a.bin", b"cut off")],
-            Retry::DEFAULT,
+            RETRY,
             JobDeadline::start(CUT),
         );
 
@@ -1063,8 +1083,8 @@ pub(super) mod tests {
 
     #[test]
     fn a_server_that_never_answers_ends_at_the_cut_off() {
-        // Kills a wait between tries that ignores the cut-off: the second wait of the default
-        // retry ends past the bound.
+        // Kills a wait between tries that ignores the cut-off: the second wait of the retry ends
+        // past the bound.
         let server = TestServer::start(Faults {
             unavailable: usize::MAX,
             ..Faults::default()

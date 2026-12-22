@@ -651,9 +651,9 @@ mod tests {
         // budget says "within 2s" of a process that had a fraction of it, and
         // one that names any fixed time, which two processes with different
         // times left cannot share.
-        let sooner = JobDeadline::start(Duration::from_millis(1400));
-        let later = JobDeadline::start(Duration::from_millis(2000));
-        std::thread::sleep(Duration::from_millis(1100));
+        let sooner = JobDeadline::start(Duration::from_millis(600));
+        let later = JobDeadline::start(Duration::from_millis(1200));
+        std::thread::sleep(Duration::from_millis(300));
 
         for deadline in [sooner, later] {
             let child = Command::new("sleep").arg("10").spawn().unwrap();

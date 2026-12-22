@@ -1994,22 +1994,16 @@ fn attach_completes_the_dispatched_check() {
 
 #[test]
 fn attach_creates_the_check_at_the_dispatched_sha() {
+    // With no pull request number, so no comment follows the check.
     let run = attach(
-        &dispatch(&payload(
-            &serde_json::json!({ "ci_number": 7 }),
-            &serde_json::json!({}),
-        )),
+        &dispatch(&payload(&serde_json::json!({}), &serde_json::json!({}))),
         &[],
     );
     run.assert_success();
     let check = format!("{CHECK_RUNS}/{NEW_CHECK}");
     assert_eq!(
         run.github(),
-        [
-            &[("POST", CHECK_RUNS), ("PATCH", check.as_str())][..],
-            &GROUP_WRITE
-        ]
-        .concat()
+        [("POST", CHECK_RUNS), ("PATCH", check.as_str())]
     );
     assert_eq!(run.body("POST", CHECK_RUNS)["head_sha"], HEAD_SHA);
     assert_eq!(run.body("PATCH", &check)["conclusion"], "success");
@@ -2073,12 +2067,13 @@ fn explicit_ci_number_and_ci_id_win_over_the_payload() {
 fn attach_tags_its_comment_as_the_detached_run() {
     let run = attach(
         &dispatch(&payload(
-            &serde_json::json!({ "ci_number": 7, "build_time": true, "file_size": true }),
+            &serde_json::json!({ "build_time": true, "file_size": true }),
             &serde_json::json!({ "check": CHECK }),
         )),
         &[],
     );
     run.assert_success();
+    // The job summary holds the same comment as the pull request would.
     assert!(run.step_summary.as_ref().is_some_and(|summary| {
         summary.ends_with(&comment_tag("main/base/magic-build_time-file_size"))
     }));
@@ -2213,11 +2208,7 @@ fn a_failed_job_prints_its_recorded_error() {
 
 #[test]
 fn attach_fails_the_dispatched_check_when_the_job_fails() {
-    let check = format!("{CHECK_RUNS}/{CHECK}");
-    for (status, conclusion, message) in [
-        ("failed", "failure", "Remote job failed"),
-        ("canceled", "cancelled", "Remote job was canceled"),
-    ] {
+    let assert_fails = |status: &'static str, conclusion: &str, message: &str| {
         let run = github_run(
             JobRead::Status(status),
             &dispatch(&payload(
@@ -2233,6 +2224,7 @@ fn attach_fails_the_dispatched_check_when_the_job_fails() {
             run.stderr()
         );
         assert!(run.stderr().contains(message), "{}", run.stderr());
+        let check = format!("{CHECK_RUNS}/{CHECK}");
         // The report still posts: the check completes, then the comment.
         assert_eq!(
             run.github(),
@@ -2244,7 +2236,34 @@ fn attach_fails_the_dispatched_check_when_the_job_fails() {
         assert_eq!(complete["name"], "Bencher Report (Project)", "{status}");
         assert!(run.stdout().contains("View report:"), "{}", run.stdout());
         assert!(run.step_summary.is_some(), "{status}");
-    }
+    };
+    // The 3 run at once, so they share the time a comment takes to settle.
+    thread::scope(|scope| {
+        scope.spawn(|| assert_fails("failed", "failure", "Remote job failed"));
+        scope.spawn(|| assert_fails("canceled", "cancelled", "Remote job was canceled"));
+        // A payload with a number and no check: the comment follows the check the attach creates.
+        scope.spawn(|| {
+            let run = github_run(
+                JobRead::Status("failed"),
+                &dispatch(&payload(
+                    &serde_json::json!({ "ci_number": 7 }),
+                    &serde_json::json!({}),
+                )),
+                &["--job", JOB],
+            );
+            let check = format!("{CHECK_RUNS}/{NEW_CHECK}");
+            assert_eq!(
+                run.github(),
+                [
+                    &[("POST", CHECK_RUNS), ("PATCH", check.as_str())][..],
+                    &GROUP_WRITE
+                ]
+                .concat(),
+                "{}",
+                run.stderr()
+            );
+        });
+    });
 }
 
 #[test]
@@ -2282,16 +2301,14 @@ fn attach_creates_the_check_at_the_dispatched_sha_when_the_start_fails() {
 fn attached_run_fails_its_check_when_the_job_fails() {
     let run = github_run(
         JobRead::Status("failed"),
-        &pull_request(GitHubApi::StandIn),
+        &push(GitHubApi::StandIn),
         &["--image", "alpine:3.18", "--job-poll-interval", "1"],
     );
     assert_eq!(run.output.status.code(), Some(1), "{}", run.stderr());
     let check = format!("{CHECK_RUNS}/{NEW_CHECK}");
     assert_eq!(
-        run.github().get(..2),
-        Some(&[("POST", CHECK_RUNS), ("PATCH", check.as_str())][..]),
-        "{:?}",
-        run.github()
+        run.github(),
+        [("POST", CHECK_RUNS), ("PATCH", check.as_str())]
     );
     assert_eq!(run.body("PATCH", &check)["conclusion"], "failure");
 }

@@ -659,7 +659,7 @@ pub(crate) mod tests {
     use crate::ExecutionError;
     use crate::log::discard;
     use crate::units::mib_to_bytes;
-    use bencher_json::{Cpu, Disk, Memory};
+    use bencher_json::{Cpu, Disk, JsonClaimedArtifacts, Memory};
 
     /// Construct a `JsonClaimedJob` for testing by building the JSON
     /// with the proper nested structure and deserializing.
@@ -1202,7 +1202,7 @@ pub(crate) mod tests {
         let run = run_once(
             &discard(),
             true,
-            JobDeadline::start(Duration::from_secs(1)),
+            JobDeadline::start(Duration::from_millis(250)),
             &AtomicBool::new(false),
             |deadline| {
                 spend(deadline);
@@ -1848,8 +1848,8 @@ pub(crate) mod tests {
         // the time the server gave the Job.
         let registry = TestRegistry::serve(
             None,
-            b"#!/bin/sh\n/bin/sleep 2\necho ran\n",
-            Duration::from_secs(2),
+            b"#!/bin/sh\n/bin/sleep 0.5\necho ran\n",
+            Duration::from_millis(750),
         );
         let job = registry.job(false);
 
@@ -1858,7 +1858,7 @@ pub(crate) mod tests {
             &job,
             &host_config(&job),
             &mut crate::jail::HostPreparation::new(),
-            JobDeadline::start(Duration::from_secs(3)),
+            JobDeadline::start(Duration::from_secs(1)),
             &AtomicBool::new(false),
         )
         .0
@@ -1867,7 +1867,7 @@ pub(crate) mod tests {
         registry.stop();
         assert!(
             matches!(&outcome, JobFinishResult::Failed { error, results } if results.is_empty() && (error.contains("Benchmark timeout") || error.contains("timed out"))),
-            "the 2s run outlasts the 1s the pull left: {outcome:?}"
+            "the 500 ms run outlasts the 250 ms the pull left: {outcome:?}"
         );
     }
 
@@ -2079,7 +2079,8 @@ pub(crate) mod tests {
     #[test]
     fn uploads_that_outlast_the_jobs_time_end_at_the_cut_off_and_keep_the_run() {
         // Kills uploads with no cut-off, whose completion reaches the server past its deadline,
-        // which cancels the Job and loses its results.
+        // which cancels the Job and loses its results, and uploads that get none of the grace
+        // period.
         let registry = TestRegistry::serve(
             None,
             b"#!/bin/sh\necho ran\nprintf slow > out.bin\n",
@@ -2090,24 +2091,28 @@ pub(crate) mod tests {
         );
         let mut job = registry.job(false);
         job.config.artifact_paths = Some(vec!["out.bin".parse().unwrap()]);
-        // A grace period of 2 s, so the uploads stop 1 s past the Job's timeout.
-        job.artifacts = Some(super::super::artifact::tests::TestServer::claimed());
+        // A grace period of 1 s, so the uploads stop 500 ms past the Job's timeout.
+        job.artifacts = Some(JsonClaimedArtifacts {
+            grace_period: 1,
+            ..super::super::artifact::tests::TestServer::claimed()
+        });
         let up_config = UpConfig {
             host: uploads.host().clone(),
             cpu_layout: None,
             ..test_up_config()
         };
         let cancel_flag = AtomicBool::new(false);
-        let deadline = JobDeadline::start(Duration::from_secs(3));
 
         let (mut run, artifacts) = run_job(
             &discard(),
             &job,
             &build_config_from_job(&up_config, &job).unwrap(),
             &mut crate::jail::HostPreparation::new(),
-            deadline,
+            JobDeadline::start(Duration::from_mins(1)),
             &cancel_flag,
         );
+        // Started after the run, so a slow run takes none of the uploads' time.
+        let deadline = JobDeadline::start(Duration::from_millis(250));
         run.upload_artifacts(
             &discard(),
             &up_config,
@@ -2116,13 +2121,13 @@ pub(crate) mod tests {
             &cancel_flag,
             deadline,
         );
+        let ended = deadline.started_at().elapsed();
         let outcome = run.finish(false);
 
         registry.stop();
-        let ended = deadline.started_at().elapsed();
         assert!(
-            ended < Duration::from_secs(5),
-            "the uploads ended {ended:?} after the Job started, past its 3 s and the 2 s grace"
+            (Duration::from_millis(750)..Duration::from_millis(1250)).contains(&ended),
+            "the uploads ended {ended:?} after their deadline started, not once its 250 ms and half the 1 s grace had passed"
         );
         let JobFinishResult::Completed { results, .. } = outcome else {
             panic!("a run out of time for its uploads still completes: {outcome:?}");

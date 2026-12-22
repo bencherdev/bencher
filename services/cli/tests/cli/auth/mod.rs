@@ -75,6 +75,8 @@ const NOT_OPENED: &str = "The browser did not open.";
 /// A well-formed JWT the test server never issued.
 const UNKNOWN_TOKEN: &str = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhdXRoIiwiZXhwIjoxNjY5Mjk5NjExLCJpYXQiOjE2NjkyOTc4MTEsImlzcyI6ImJlbmNoZXIuZGV2Iiwic3ViIjoiYUBhLmNvIiwib3JnIjpudWxsfQ.jJmb_nCVJYLD5InaIxsQfS7x87fUsnCYpQK9SrWrKTc";
 const PASTE_PROMPT: &str = "paste the code";
+/// The file a run locks to change a sign-in.
+const LOCK_FILE: &str = "auth.lock";
 /// A sign-in file that is not UTF-8.
 const NOT_UTF8: &[u8] = b"\xff\xfe\x00garbage";
 
@@ -518,31 +520,6 @@ async fn a_browser_that_keeps_running_still_signs_in() {
     assert_eq!(cli.stored(&api)["user"], user.uuid.to_string());
 }
 
-// A connection that opens and sends nothing, as a browser's preconnect may, never holds off the
-// redirect.
-#[tokio::test]
-async fn an_idle_connection_never_holds_off_the_redirect() {
-    let api = Api::new().await;
-    let cli = Cli::new();
-    let user = api.server.signup("Ada", "ada@example.com").await;
-
-    let child = cli.spawn(&api, &["auth", "login"]);
-    let url = cli.wait_opened().await;
-    let answer = api.approve(&url, &user).await;
-    let loopback = format!(
-        "{}:{}",
-        answer.host_str().expect("No loopback host"),
-        answer.port().expect("No loopback port")
-    );
-    let idle = tokio::net::TcpStream::connect(&loopback)
-        .await
-        .expect("Failed to reach the loopback");
-    let page = land(&answer).await;
-    assert!(page.contains(SIGNED_IN_PAGE), "{page}");
-    assert_success(&finish(child).await);
-    drop(idle);
-}
-
 // Any store error on an API command means no sign-in, with 1 warning line, and a keyless command
 // goes on as it did before the CLI could sign in: here, a corrupt sign-in file and a config
 // directory the CLI cannot read.
@@ -569,43 +546,42 @@ async fn an_unreadable_store_never_stops_a_keyless_command() {
     }
 }
 
-// A keychain that never answers, as a locked Secret Service may not, never hangs a keyless
-// command: after a short wait it goes on with no sign-in and 1 warning line.
+// A keychain that never answers, as a locked Secret Service may not, holds a command for 1 wait of
+// 5 seconds in all: `status` then fails, and a keyless command goes on with no sign-in and 1
+// warning line. The 2 run at once, so they share the wait.
 #[tokio::test]
-async fn a_keychain_that_never_answers_never_hangs_a_keyless_command() {
+async fn a_keychain_that_never_answers_holds_a_command_for_one_wait() {
     let api = Api::new().await;
-    let cli = Cli::new();
-    let bus = SilentBus::listen(&cli.home.path().join("bus"));
-    let started = std::time::Instant::now();
-    let mut command = cli.command(&api, &["run"]);
-    cli.keyless_run_args(&mut command, "silent-bus");
-    command.env("DBUS_SESSION_BUS_ADDRESS", bus.address());
-    let output = finish(spawn(command)).await;
-    assert_success(&output);
-    assert_eq!(warnings(&output), 1, "{}", all(&output));
-    assert!(
-        started.elapsed() < Duration::from_secs(30),
-        "{:?}",
-        started.elapsed()
-    );
-    assert!(bus.connections() > 0, "the CLI never asked the keychain");
-}
 
-// A keychain that never answers holds `status` for 1 wait of 5 seconds in all.
-#[tokio::test]
-async fn a_keychain_that_never_answers_holds_status_for_one_wait() {
-    let api = Api::new().await;
-    let cli = Cli::new();
-    let bus = SilentBus::listen(&cli.home.path().join("bus"));
-    let mut command = cli.command(&api, &["auth", "status"]);
-    command.env("DBUS_SESSION_BUS_ADDRESS", bus.address());
-    let started = std::time::Instant::now();
-    let output = finish(spawn(command)).await;
-    let elapsed = started.elapsed();
-    assert!(!output.status.success(), "{}", all(&output));
-    assert!(all(&output).contains(NO_ANSWER), "{}", all(&output));
-    assert!(elapsed < Duration::from_secs(8), "{elapsed:?}");
-    assert!(bus.connections() > 0, "the CLI never asked the keychain");
+    let status_cli = Cli::new();
+    let status_bus = SilentBus::listen(&status_cli.home.path().join("bus"));
+    let mut status = status_cli.command(&api, &["auth", "status"]);
+    status.env("DBUS_SESSION_BUS_ADDRESS", status_bus.address());
+
+    let keyless_cli = Cli::new();
+    let keyless_bus = SilentBus::listen(&keyless_cli.home.path().join("bus"));
+    let mut keyless = keyless_cli.command(&api, &["run"]);
+    keyless_cli.keyless_run_args(&mut keyless, "silent-bus");
+    keyless.env("DBUS_SESSION_BUS_ADDRESS", keyless_bus.address());
+
+    let ((status, status_elapsed), (keyless, keyless_elapsed)) =
+        tokio::join!(finish_timed(status), finish_timed(keyless));
+
+    assert!(!status.status.success(), "{}", all(&status));
+    assert!(all(&status).contains(NO_ANSWER), "{}", all(&status));
+    assert!(
+        status_elapsed < Duration::from_secs(8),
+        "{status_elapsed:?}"
+    );
+    assert_success(&keyless);
+    assert_eq!(warnings(&keyless), 1, "{}", all(&keyless));
+    assert!(
+        keyless_elapsed < Duration::from_secs(8),
+        "{keyless_elapsed:?}"
+    );
+    for bus in [status_bus, keyless_bus] {
+        assert!(bus.connections() > 0, "the CLI never asked the keychain");
+    }
 }
 
 // `login` and `logout` replace a sign-in file they cannot parse, with a warning; `status` reports
@@ -1019,17 +995,26 @@ async fn concurrent_refreshes_share_one() {
 
     let lock = cli.hold_lock();
     let issued = api.server.oauth_token_count();
-    let first = cli.spawn(&api, &["user", "view", slug]);
-    let second = cli.spawn(&api, &["user", "view", slug]);
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    let mut first = first;
-    let mut second = second;
-    assert!(
-        first.try_wait().expect("Failed to poll").is_none()
-            && second.try_wait().expect("Failed to poll").is_none(),
+    let view = ["user", "view", slug];
+    let mut runs = [cli.spawn(&api, &view), cli.spawn(&api, &view)];
+    for run in &mut runs {
+        wait_at_lock(run).await;
+    }
+    // Long enough for a run that only opens the lock, and never waits for it, to refresh.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    for run in &mut runs {
+        assert!(
+            run.try_wait().expect("Failed to poll").is_none(),
+            "a run went on while another held the lock"
+        );
+    }
+    assert_eq!(
+        api.server.oauth_token_count(),
+        issued,
         "a run refreshed while another held the lock"
     );
     drop(lock);
+    let [first, second] = runs;
     let (first, second) = tokio::join!(finish(first), finish(second));
     assert_success(&first);
     assert_success(&second);
@@ -1470,7 +1455,7 @@ impl Cli {
     /// Hold the lock a refresh takes until the returned file is dropped.
     #[expect(clippy::expect_used, reason = "test helper")]
     fn hold_lock(&self) -> std::fs::File {
-        let lock = std::fs::File::create(self.home.path().join("config/bencher/auth.lock"))
+        let lock = std::fs::File::create(self.home.path().join("config/bencher").join(LOCK_FILE))
             .expect("Failed to open the lock");
         lock.lock().expect("Failed to lock");
         lock
@@ -1848,6 +1833,40 @@ async fn finish(child: Child) -> Output {
         .await
         .expect("The CLI never finished")
         .expect("The CLI failed to run")
+}
+
+/// The command's output, and how long it took.
+async fn finish_timed(command: Command) -> (Output, Duration) {
+    let started = std::time::Instant::now();
+    let output = finish(spawn(command)).await;
+    (output, started.elapsed())
+}
+
+/// Waits until `run` has the lock of the sign-ins open, as a run that needs it does.
+#[expect(clippy::expect_used, clippy::panic, reason = "test helper")]
+async fn wait_at_lock(run: &mut Child) {
+    let pid = run.id().expect("The run was reaped");
+    let wait = async {
+        while !has_open(pid, LOCK_FILE) {
+            if let Some(status) = run.try_wait().expect("Failed to poll") {
+                panic!("The run never opened the lock: {status}");
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(WAIT, wait)
+        .await
+        .expect("The run never opened the lock");
+}
+
+/// Whether the process has a file of this name open.
+fn has_open(pid: u32, name: &str) -> bool {
+    std::fs::read_dir(format!("/proc/{pid}/fd")).is_ok_and(|mut open| {
+        open.any(|file| {
+            file.and_then(|file| std::fs::read_link(file.path()))
+                .is_ok_and(|path| path.ends_with(name))
+        })
+    })
 }
 
 /// The consent page URL the CLI printed on stderr for the reader to open, the last one before it

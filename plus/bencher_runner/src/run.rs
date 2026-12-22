@@ -608,7 +608,7 @@ mod tests {
             &config,
             &mut crate::jail::HostPreparation::new(),
             None,
-            JobDeadline::start(Duration::from_secs(2)),
+            JobDeadline::start(Duration::from_millis(750)),
         )
         .map(drop);
 
