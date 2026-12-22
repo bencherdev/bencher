@@ -9,22 +9,22 @@ use tokio::{
 };
 
 const HOST_SLOTS: usize = 64;
-const SPACING: Duration = Duration::from_secs(1);
 const FALLBACK_PAUSE: Duration = Duration::from_mins(1);
 const MAX_PAUSE: Duration = Duration::from_hours(1);
 
-/// Paces every send: one at a time per credential, a second apart and never while its rate limit
+/// Paces every send: one at a time per credential, `spacing` apart and never while its rate limit
 /// pauses it, and at most 64 in flight per host. State lives only in memory.
-#[derive(Default)]
 pub(super) struct Governor {
     credentials: DashMap<CallbackCredential, Arc<AsyncMutex<Pace>>>,
     hosts: DashMap<CallbackHost, Arc<Semaphore>>,
+    spacing: Duration,
 }
 
 /// A credential's turn and a host slot, held for one send.
 pub(super) struct Turn {
     pace: OwnedMutexGuard<Pace>,
     slot: OwnedSemaphorePermit,
+    spacing: Duration,
 }
 
 #[derive(Default)]
@@ -47,6 +47,14 @@ pub(super) enum Signal {
 }
 
 impl Governor {
+    pub(super) fn new(spacing: Duration) -> Self {
+        Self {
+            credentials: DashMap::new(),
+            hosts: DashMap::new(),
+            spacing,
+        }
+    }
+
     /// Wait for the credential's turn and its next allowed send, and only then for a host slot, so
     /// a paused credential never holds one. `None` only if the slots close, which they never do.
     pub(super) async fn turn(&self, credential: &CallbackCredential) -> Option<Turn> {
@@ -74,15 +82,23 @@ impl Governor {
                 .value(),
         );
         let slot = slots.acquire_owned().await.ok()?;
-        Some(Turn { pace, slot })
+        Some(Turn {
+            pace,
+            slot,
+            spacing: self.spacing,
+        })
     }
 }
 
 impl Turn {
-    /// Free the host slot, and set the credential's next send a second after this answer, or after
+    /// Free the host slot, and set the credential's next send `spacing` after this answer, or after
     /// the pause it returns when the answer is a rate limit.
     pub(super) fn settle(self, attempt: &CallbackAttempt, now: i64) -> Option<Duration> {
-        let Self { mut pace, slot } = self;
+        let Self {
+            mut pace,
+            slot,
+            spacing,
+        } = self;
         drop(slot);
         let pause = if let Some((rate_limit, _)) = rate_limit(attempt) {
             pace.limited = pace.limited.saturating_add(1);
@@ -93,7 +109,7 @@ impl Turn {
             }
             None
         };
-        pace.next = Some(Instant::now() + pause.unwrap_or_default().max(SPACING));
+        pace.next = Some(Instant::now() + pause.unwrap_or_default().max(spacing));
         pause
     }
 }
@@ -147,6 +163,7 @@ mod tests {
     use http::{HeaderMap, StatusCode};
 
     use super::Governor;
+    use crate::context::callbacks::CallbackSchedule;
 
     fn credential(url: &str) -> CallbackCredential {
         CallbackCredential::of(&CallbackRequest {
@@ -165,7 +182,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_entry_goes_once_nothing_holds_it_and_no_pause_is_in_force() {
-        let governor = Governor::default();
+        let governor = Governor::new(CallbackSchedule::default().spacing);
         let first = credential("https://first.example/hook");
         let second = credential("https://second.example/hook");
         let delivered = CallbackAttempt::Delivered(StatusCode::OK);

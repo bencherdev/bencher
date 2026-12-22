@@ -55,7 +55,7 @@ pub use alert_digests::AlertDigests;
 #[cfg(feature = "plus")]
 pub use bencher_turnstile::Turnstile;
 #[cfg(feature = "plus")]
-pub use callbacks::{Callbacks, GitHubPosts};
+pub use callbacks::{CallbackSchedule, CallbackSettings, Callbacks, GitHubPosts};
 #[cfg(feature = "plus")]
 pub use changepoints::Changepoints;
 #[cfg(feature = "plus")]
