@@ -24,6 +24,7 @@ pub mod changepoint;
 pub mod console;
 pub mod console_project;
 pub mod dimension;
+pub mod formula;
 #[cfg(feature = "plus")]
 pub mod github;
 pub mod head;

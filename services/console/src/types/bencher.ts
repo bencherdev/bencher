@@ -2573,6 +2573,29 @@ export interface JsonEmailSignIn {
 	turnstile?: NonEmpty;
 }
 
+/**
+ * A calculation on a plot, with every variable bound.
+ * 
+ * Only [`JsonNewFormula`] validates, never a read: a stored formula that the grammar or a limit
+ * refuses must not fail the list of plots it is in.
+ */
+export interface JsonFormula {
+	/**
+	 * The name of the formula.
+	 * Absent when it has none.
+	 */
+	name?: ResourceName;
+	/** The expression of the formula over its variables. */
+	expression: string;
+	/** What each variable of the expression reads. */
+	variables: Record<string, { measure: Uuid; metric?: string } | { parameter: string }>;
+	/**
+	 * The units of the values that the formula calculates.
+	 * Absent when the formula is only a measure, which has units of its own.
+	 */
+	units?: ResourceName;
+}
+
 /** A provider a reader signs in with. */
 export enum SignInProvider {
 	Github = "github",
@@ -2819,6 +2842,40 @@ export interface JsonNewCheckout {
 
 export interface JsonNewClaim {
 	empty?: undefined;
+}
+
+/**
+ * A calculation on a plot, as input.
+ * 
+ * An unknown field is refused, so a formula from a newer client never draws as something else.
+ */
+export interface JsonNewFormula {
+	/**
+	 * The name of the formula.
+	 * If not set, the formula is titled by its expression, or by its measure when it is only that measure.
+	 * Maximum length is 64 characters.
+	 */
+	name?: ResourceName;
+	/**
+	 * The expression of the formula over its variables, such as `1e9 * input_bytes / latency`.
+	 * It holds numbers, variables, `+`, `-`, `*`, `/`, and parentheses.
+	 * Maximum length is 256 characters.
+	 */
+	expression: string;
+	/**
+	 * What each variable of the expression reads.
+	 * A variable left out reads the measure with that slug, or else the parameter with that key,
+	 * where any character that a variable cannot hold is written as `_`.
+	 * An entry that the expression does not use is dropped.
+	 * At most 8 entries may be specified.
+	 */
+	variables?: Record<string, { measure: Uuid; metric?: string } | { parameter: string }>;
+	/**
+	 * The units of the values that the formula calculates.
+	 * Required, except when the formula is only a measure, which has units of its own.
+	 * Maximum length is 64 characters.
+	 */
+	units?: ResourceName;
 }
 
 /**
