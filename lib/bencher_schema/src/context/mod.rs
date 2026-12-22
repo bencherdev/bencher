@@ -291,16 +291,22 @@ impl ApiContext {
         {
             Ok(())
         } else {
-            Err(crate::error::payment_required_error(format!(
-                "This server's GitHub is the GitHub Enterprise Server at ({host}), which needs a valid Bencher Plus Enterprise license for at least one organization on the server."
-            )))
+            Err(crate::error::api_error(
+                crate::error::ErrorCode::EnterprisePlanRequired,
+                format!(
+                    "This server's GitHub is the GitHub Enterprise Server at ({host}), which needs a valid Bencher Plus Enterprise license for at least one organization on the server."
+                ),
+            ))
         }
     }
 
     #[cfg(feature = "plus")]
     pub fn biller(&self) -> Result<&Biller, HttpError> {
         self.biller.as_ref().ok_or_else(|| {
-            crate::error::locked_error("Tried to use a Bencher Cloud route when Self-Hosted")
+            crate::error::api_error(
+                crate::error::ErrorCode::BencherCloudOnly,
+                "Tried to use a Bencher Cloud route when Self-Hosted",
+            )
         })
     }
 

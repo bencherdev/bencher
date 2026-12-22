@@ -9,7 +9,7 @@ use bencher_json::{OAuthAuthorizationUuid, PlanLevel};
 use bencher_schema::context::SignInEmailCeiling;
 use bencher_schema::{
     context::ApiContext,
-    error::{issue_error, too_many_requests},
+    error::{ErrorCode, api_error, issue_error},
     model::{
         organization::{QueryOrganization, invite::QueryInvite},
         user::{
@@ -289,9 +289,9 @@ pub(super) async fn resend(
 
 /// The refusal of a Resend before it opens, `wait` seconds from now.
 fn resend_waiting(wait: i64) -> HttpError {
-    let mut error = refused(
-        too_many_requests(format!("Resend opens in {wait} seconds")),
-        SignInRefusal::ResendWaiting,
+    let mut error = api_error(
+        ErrorCode::SignIn(SignInRefusal::ResendWaiting),
+        format!("Resend opens in {wait} seconds"),
     );
     if let Err(e) = error.add_header(RETRY_AFTER, wait.to_string()) {
         return issue_error(

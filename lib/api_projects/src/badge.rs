@@ -3,7 +3,7 @@ use bencher_json::{BranchNameId, ProjectResourceId, TestbedNameId, urlencoded::f
 use bencher_schema::{
     actor_conn,
     context::ApiContext,
-    error::{bad_request_error, issue_error, with_auth_hint},
+    error::{ErrorCode, api_error, issue_error, with_auth_hint},
     model::{
         project::{QueryProject, branch::QueryBranch, testbed::QueryTestbed},
         user::actor::{ApiActor, PubProjectBearerToken},
@@ -137,12 +137,12 @@ async fn get_inner(
         .as_deref()
         .map(from_urlencoded::<BranchNameId>)
         .transpose()
-        .map_err(bad_request_error)?;
+        .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
     let testbed = testbed
         .as_deref()
         .map(from_urlencoded::<TestbedNameId>)
         .transpose()
-        .map_err(bad_request_error)?;
+        .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
     actor_conn!(context, api_actor, |conn| {
         let branch_id = branch
             .map(|branch| QueryBranch::from_name_id(conn, query_project.id, &branch))

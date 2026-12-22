@@ -98,7 +98,10 @@ impl McpPrincipal {
             // Without OAuth configured, the only OAuth tokens are the Bencher CLI's, which the
             // REST API takes in its place.
             if bearer_token(rqctx.request.headers()).is_some_and(is_oauth_token) {
-                return Err(bencher_schema::error::unauthorized_error(CLI_TOKEN_AT_MCP));
+                return Err(bencher_schema::error::api_error(
+                    bencher_schema::error::ErrorCode::TokenNotAccepted,
+                    CLI_TOKEN_AT_MCP,
+                ));
             }
             return ApiActor::new_bearer_only(rqctx).await.map(Self::Actor);
         };

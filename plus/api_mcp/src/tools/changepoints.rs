@@ -8,7 +8,11 @@ use bencher_json::{
         JsonChangepointQuery, JsonChangepointQueryParams, JsonUpdateChangepoint,
     },
 };
-use bencher_schema::{context::ApiContext, error::bad_request_error, model::user::actor::ApiActor};
+use bencher_schema::{
+    context::ApiContext,
+    error::{ErrorCode, api_error},
+    model::user::actor::ApiActor,
+};
 use dropshot::HttpError;
 use rmcp::model::{CallToolResult, Tool};
 use schemars::JsonSchema;
@@ -62,7 +66,8 @@ pub async fn list(
         pagination,
         query,
     } = parse_input(arguments)?;
-    let query = JsonChangepointQuery::try_from(query).map_err(bad_request_error)?;
+    let query =
+        JsonChangepointQuery::try_from(query).map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
     let (json, total_count) = get_ls_inner(context, api_actor, path, pagination, query).await?;
     list_result(json, total_count)
 }

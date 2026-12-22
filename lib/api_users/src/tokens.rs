@@ -7,7 +7,7 @@ use bencher_json::{
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{conflict_error, resource_conflict_err, resource_not_found_err},
+    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err},
     model::user::{
         QueryUser, UserId,
         auth::{AuthUser, BearerToken},
@@ -256,7 +256,10 @@ async fn delete_inner(
         (query_user.uuid, &query_token)
     ))?;
     if rows == 0 {
-        return Err(conflict_error("Token has already been revoked"));
+        return Err(api_error(
+            ErrorCode::AlreadyRevoked,
+            "Token has already been revoked",
+        ));
     }
 
     #[cfg(feature = "otel")]

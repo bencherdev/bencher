@@ -26,7 +26,7 @@ use bencher_schema::model::project::threshold::changepoint::ChangepointState;
 use bencher_schema::{
     actor_conn,
     context::{ApiContext, DbConnection},
-    error::{bad_request_error, resource_not_found_err, with_auth_hint},
+    error::{ErrorCode, api_error, resource_not_found_err, with_auth_hint},
     model::{
         project::{
             ProjectId, QueryProject,
@@ -105,7 +105,7 @@ pub async fn proj_console_perf_get(
     let query = query_params
         .into_inner()
         .try_into()
-        .map_err(bad_request_error)?;
+        .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
     let api_actor = ApiActor::from_token(
         &rqctx.log,
         rqctx.context(),
@@ -146,9 +146,10 @@ pub async fn get_inner(
     if let Some(start_time) = start_time
         && start_time.timestamp() > end_time.timestamp()
     {
-        return Err(bad_request_error(format!(
-            "The start time ({start_time}) is after the end time ({end_time})"
-        )));
+        return Err(api_error(
+            ErrorCode::InvalidQuery,
+            format!("The start time ({start_time}) is after the end time ({end_time})"),
+        ));
     }
     let requested = start_time
         .or_else(|| before(end_time, DEFAULT_REPORT_HISTORY))

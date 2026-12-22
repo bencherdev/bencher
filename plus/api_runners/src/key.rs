@@ -3,7 +3,7 @@ use bencher_json::{DateTime, JsonRunnerKey, RunnerKey, RunnerKeyHash, RunnerReso
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{conflict_error, resource_conflict_err},
+    error::{ErrorCode, api_error, resource_conflict_err},
     model::{
         runner::{QueryRunner, UpdateRunner},
         user::{admin::AdminUser, auth::BearerToken},
@@ -62,7 +62,10 @@ async fn post_inner(
     let query_runner = QueryRunner::from_resource_id(auth_conn!(context), &path_params.runner)?;
 
     if query_runner.is_archived() {
-        return Err(conflict_error("Cannot rotate key for an archived runner"));
+        return Err(api_error(
+            ErrorCode::RunnerArchived,
+            "Cannot rotate key for an archived runner",
+        ));
     }
 
     let key = RunnerKey::generate();

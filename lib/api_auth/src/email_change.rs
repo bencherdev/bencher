@@ -8,9 +8,7 @@ use bencher_json::{JsonEmailChange, JsonEmailChangeSecret, SignInRefusal};
 use bencher_schema::model::organization::sso::QuerySso;
 use bencher_schema::{
     context::ApiContext,
-    error::{
-        BencherResource, bad_request_error, forbidden_error, issue_error, resource_conflict_error,
-    },
+    error::{BencherResource, ErrorCode, api_error, issue_error, resource_conflict_error},
     model::user::{
         auth::BearerToken,
         email_change::{Confirmation, Found, QueryEmailChange},
@@ -21,7 +19,7 @@ use dropshot::{HttpError, RequestContext, SharedExtractor as _, TypedBody, endpo
 
 use crate::{
     invite::session_user,
-    sign_in::{admit, locked_refusal, refused},
+    sign_in::{admit, locked_refusal},
 };
 
 /// One message for a change that has expired, was asked for again, or never was, so none tells
@@ -160,19 +158,19 @@ pub async fn auth_email_change_confirm_post(
 
 /// The one refusal of a change that has expired, was asked for again, or never was.
 fn expired() -> HttpError {
-    refused(
-        bad_request_error(EXPIRED),
-        SignInRefusal::EmailChangeExpired,
+    api_error(
+        ErrorCode::SignIn(SignInRefusal::EmailChangeExpired),
+        EXPIRED,
     )
 }
 
 fn used() -> HttpError {
-    refused(bad_request_error(USED), SignInRefusal::EmailChangeUsed)
+    api_error(ErrorCode::SignIn(SignInRefusal::EmailChangeUsed), USED)
 }
 
 fn elsewhere() -> HttpError {
-    refused(
-        forbidden_error(ELSEWHERE),
-        SignInRefusal::EmailChangeElsewhere,
+    api_error(
+        ErrorCode::SignIn(SignInRefusal::EmailChangeElsewhere),
+        ELSEWHERE,
     )
 }

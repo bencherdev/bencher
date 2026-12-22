@@ -20,8 +20,8 @@ use bencher_schema::{
     HeaderMap, auth_conn,
     context::ApiContext,
     error::{
-        bad_request_error, forbidden_error, issue_error, not_found_error, resource_conflict_err,
-        resource_not_found_err, unauthorized_error, with_token_hint,
+        ErrorCode, api_error, issue_error, resource_conflict_err, resource_not_found_err,
+        with_token_hint,
     },
     model::{
         project::{QueryProject, linked_repository::QueryLinkedRepository},
@@ -154,13 +154,24 @@ async fn put_inner(
     let grant = context
         .token_key
         .validate_github_grant(&json_link.grant, now)
-        .map_err(|e| bad_request_error(format!("The GitHub grant is not valid: {e}")))?;
+        .map_err(|e| {
+            api_error(
+                ErrorCode::GitHubGrantInvalid,
+                format!("The GitHub grant is not valid: {e}"),
+            )
+        })?;
     if grant.project != query_project.uuid {
-        return Err(forbidden_error("This GitHub grant is for another project."));
+        return Err(api_error(
+            ErrorCode::GitHubGrantMismatch,
+            "This GitHub grant is for another project.",
+        ));
     }
     // The grant stands for its user's push access, which no other user may borrow.
     if grant.sub != auth_user.user.uuid {
-        return Err(forbidden_error("This GitHub grant is for another user."));
+        return Err(api_error(
+            ErrorCode::GitHubGrantMismatch,
+            "This GitHub grant is for another user.",
+        ));
     }
 
     let repository_url = repository_url(github_app, &grant.full_name);
@@ -357,9 +368,15 @@ async fn exchange_inner(
     let state = context
         .token_key
         .validate_github_state(&json_oauth.state, now)
-        .map_err(|e| bad_request_error(format!("The GitHub link state is not valid: {e}")))?;
+        .map_err(|e| {
+            api_error(
+                ErrorCode::GitHubGrantInvalid,
+                format!("The GitHub link state is not valid: {e}"),
+            )
+        })?;
     if state.sub != auth_user.user.uuid {
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::GitHubGrantMismatch,
             "This GitHub link was started by another user.",
         ));
     }
@@ -369,7 +386,12 @@ async fn exchange_inner(
     let repositories = github_client
         .oauth_repositories(json_oauth.code, return_url(context)?)
         .await
-        .map_err(|e| bad_request_error(format!("Failed to read your GitHub repositories: {e}")))?
+        .map_err(|e| {
+            api_error(
+                ErrorCode::GitHubRepositoriesUnreadable,
+                format!("Failed to read your GitHub repositories: {e}"),
+            )
+        })?
         .into_iter()
         .map(
             |GitHubRepository {
@@ -460,9 +482,9 @@ async fn webhook_inner(
             GitHubWebhookError::Signature => {
                 #[cfg(feature = "otel")]
                 bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::GitHubWebhookRefused);
-                unauthorized_error(e)
+                api_error(ErrorCode::WebhookSignatureInvalid, e)
             },
-            GitHubWebhookError::Json(_) => bad_request_error(e),
+            GitHubWebhookError::Json(_) => api_error(ErrorCode::WebhookPayloadInvalid, e),
         })?;
     if let Some(change) = change {
         write_transaction!(context, |conn| QueryLinkedRepository::apply(conn, &change)).map_err(
@@ -512,7 +534,7 @@ fn github_app(context: &ApiContext) -> Result<&GitHubApp, HttpError> {
     context
         .github_app
         .as_deref()
-        .ok_or_else(|| not_found_error(NO_APP))
+        .ok_or_else(|| api_error(ErrorCode::GitHubNotConfigured, NO_APP))
 }
 
 fn github(context: &ApiContext) -> Result<(&GitHubClient, &GitHubApp), HttpError> {
@@ -520,7 +542,7 @@ fn github(context: &ApiContext) -> Result<(&GitHubClient, &GitHubApp), HttpError
     let github_client = context
         .github_client
         .as_ref()
-        .ok_or_else(|| not_found_error(NO_APP))?;
+        .ok_or_else(|| api_error(ErrorCode::GitHubNotConfigured, NO_APP))?;
     Ok((github_client, github_app))
 }
 

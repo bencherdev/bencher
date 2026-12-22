@@ -12,7 +12,7 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        forbidden_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
+        ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
         with_token_hint,
     },
     model::{
@@ -363,7 +363,10 @@ pub async fn patch_inner(
     json_benchmark: JsonUpdateBenchmark,
 ) -> Result<JsonBenchmark, HttpError> {
     if matches!(api_actor, ApiActor::ProjectKey(_)) && json_benchmark.is_rename() {
-        return Err(forbidden_error("Project keys cannot rename benchmarks"));
+        return Err(api_error(
+            ErrorCode::ProjectKeyNotAllowed,
+            "Project keys cannot rename benchmarks",
+        ));
     }
     let query_project = QueryProject::is_allowed_actor_auth(
         auth_conn!(context),

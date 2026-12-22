@@ -7,7 +7,10 @@ use bencher_json::{
     },
 };
 use bencher_schema::{
-    actor_conn, context::ApiContext, error::bad_request_error, model::user::actor::ApiActor,
+    actor_conn,
+    context::ApiContext,
+    error::{ErrorCode, api_error},
+    model::user::actor::ApiActor,
 };
 use dropshot::HttpError;
 use rmcp::model::{CallToolResult, Tool};
@@ -81,7 +84,9 @@ pub async fn query(
         query,
         points,
     } = parse_input(arguments)?;
-    let query: JsonConsolePerfQuery = query.try_into().map_err(bad_request_error)?;
+    let query: JsonConsolePerfQuery = query
+        .try_into()
+        .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
     let (project, perf) = perf::get_inner(context, path, query.clone(), api_actor).await?;
     let mut url = query.perf.to_console_url(
         &context.console_url,

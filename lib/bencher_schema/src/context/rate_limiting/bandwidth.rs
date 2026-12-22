@@ -5,9 +5,7 @@ use bencher_rate_limiter::snapshot::BandwidthSnapshot;
 use bencher_rate_limiter::{BandwidthLimiter, DAY};
 use dropshot::HttpError;
 
-use crate::{
-    context::RateLimitingError, error::too_many_requests, model::organization::QueryOrganization,
-};
+use crate::{context::RateLimitingError, model::organization::QueryOrganization};
 
 const DEFAULT_UNCLAIMED_BANDWIDTH: u64 = 1 << 30;
 const DEFAULT_FREE_BANDWIDTH: u64 = 10 << 30;
@@ -102,10 +100,11 @@ impl BandwidthRateLimiter {
         } else {
             #[cfg(feature = "otel")]
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OciBandwidthMax(priority));
-            Err(too_many_requests(RateLimitingError::OciBandwidth {
+            Err(RateLimitingError::OciBandwidth {
                 organization: organization.clone(),
                 limit_gib: limit.saturating_div(BYTES_PER_GIB),
-            }))
+            }
+            .into_http_error())
         }
     }
 

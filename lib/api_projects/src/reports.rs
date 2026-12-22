@@ -18,7 +18,7 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        bad_request_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
+        ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
         with_token_hint,
     },
     model::{
@@ -105,7 +105,7 @@ pub async fn proj_reports_get(
     let json_report_query = query_params
         .into_inner()
         .try_into()
-        .map_err(bad_request_error)?;
+        .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
 
     let api_actor = ApiActor::new(&rqctx).await?;
     let (json, total_count) = get_ls_inner(

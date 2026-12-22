@@ -10,7 +10,7 @@ use bencher_rbac::organization::Permission;
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, Body, Button, ButtonBody, Message},
-    error::{forbidden_error, issue_error, resource_not_found_err, service_unavailable_error},
+    error::{ErrorCode, api_error, issue_error, resource_not_found_err, service_unavailable_error},
     model::{
         organization::{
             QueryOrganization,
@@ -297,7 +297,7 @@ async fn resend_inner(
 pub(crate) fn check_inviter(context: &ApiContext, auth_user: &AuthUser) -> Result<(), HttpError> {
     // Checked only after authentication: an invalid credential still gets the opaque `401`.
     if !auth_user.is_session() {
-        return Err(forbidden_error(ONLY_A_SESSION));
+        return Err(api_error(ErrorCode::SessionRequired, ONLY_A_SESSION));
     }
     auth_user.check_fresh_sign_in(context)
 }
@@ -377,7 +377,10 @@ pub(crate) async fn email_invite(
         .await
         .map_err(|e| {
             slog::error!(log, "Failed to send an invitation: {e}");
-            service_unavailable_error(format!("Failed to send the invitation: {e}"))
+            service_unavailable_error(
+                ErrorCode::SignIn(bencher_json::SignInRefusal::EmailFailed),
+                format!("Failed to send the invitation: {e}"),
+            )
         })?;
 
     #[cfg(feature = "otel")]

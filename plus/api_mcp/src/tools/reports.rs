@@ -6,7 +6,11 @@ use bencher_json::{
     JsonNewReport, JsonReport, JsonReports,
     project::report::{JsonReportQuery, JsonReportQueryParams},
 };
-use bencher_schema::{context::ApiContext, error::bad_request_error, model::user::actor::ApiActor};
+use bencher_schema::{
+    context::ApiContext,
+    error::{ErrorCode, api_error},
+    model::user::actor::ApiActor,
+};
 use dropshot::HttpError;
 use rmcp::model::{CallToolResult, Tool};
 use schemars::JsonSchema;
@@ -61,7 +65,9 @@ pub async fn list(
         pagination,
         query,
     } = parse_input(arguments)?;
-    let query: JsonReportQuery = query.try_into().map_err(bad_request_error)?;
+    let query: JsonReportQuery = query
+        .try_into()
+        .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
     let (json, total_count) =
         get_ls_inner(log, context, path, pagination, query, api_actor).await?;
     list_result(json, total_count)

@@ -5,10 +5,7 @@ use bencher_json::{
 };
 use bencher_schema::{
     context::{ApiContext, OAuthServer},
-    error::{
-        conflict_error, forbidden_error, invalid_credential, issue_error, not_found_error,
-        unauthorized_error,
-    },
+    error::{ErrorCode, api_error, invalid_credential, issue_error},
     model::user::{
         QueryUser,
         auth::{AuthCredential, AuthUser, BearerToken},
@@ -31,7 +28,6 @@ const CLI_NEEDS_A_SESSION: &str =
     "Only a browser session can approve the Bencher CLI. Sign in to approve it.";
 const CLI_NEEDS_A_SERVER_ADMIN: &str = "Only a server admin can approve the Bencher CLI as admin";
 /// The refusal's code, for the consent page to tell a reader who cannot approve an admin grant.
-const NOT_A_SERVER_ADMIN: &str = "not_a_server_admin";
 
 #[derive(Deserialize, JsonSchema)]
 pub struct OAuthAuthorizationParams {
@@ -68,7 +64,7 @@ pub async fn oauth_authorization_get(
     let OAuthAuthorizationParams { authorization } = path_params.into_inner();
     let authorization = live(context, authorization).await?;
     if authorization.is_answered() {
-        return Err(conflict_error(ANSWERED));
+        return Err(api_error(ErrorCode::OAuthRequestAnswered, ANSWERED));
     }
     Ok(Get::pub_response_ok(
         authorization.into_json(context.oauth.as_ref()),
@@ -90,7 +86,7 @@ async fn live(
             )
         })?
         .filter(|authorization| !authorization.is_expired(context.clock.now()))
-        .ok_or_else(|| not_found_error(NOT_FOUND))
+        .ok_or_else(|| api_error(ErrorCode::OAuthRequestNotFound, NOT_FOUND))
 }
 
 /// Answer a request to connect
@@ -155,10 +151,11 @@ pub async fn oauth_authorization_post(
         )
     })? {
         OAuthAnswer::Recorded(authorization) => *authorization,
-        OAuthAnswer::Missing => return Err(not_found_error(NOT_FOUND)),
-        OAuthAnswer::Repeated => return Err(conflict_error(ANSWERED)),
+        OAuthAnswer::Missing => return Err(api_error(ErrorCode::OAuthRequestNotFound, NOT_FOUND)),
+        OAuthAnswer::Repeated => return Err(api_error(ErrorCode::OAuthRequestAnswered, ANSWERED)),
         OAuthAnswer::ForeignKey => {
-            return Err(forbidden_error(
+            return Err(api_error(
+                ErrorCode::ForeignUserKey,
                 "The user API key is not the approving user's",
             ));
         },
@@ -232,12 +229,13 @@ fn cli_approver(
     pending: &QueryOAuthAuthorization,
 ) -> Result<(), HttpError> {
     if !auth_user.is_session() {
-        return Err(forbidden_error(CLI_NEEDS_A_SESSION));
+        return Err(api_error(ErrorCode::SessionRequired, CLI_NEEDS_A_SESSION));
     }
     if pending.scope.permits(OAuthScope::Admin) && !auth_user.is_admin(&context.rbac) {
-        let mut error = forbidden_error(CLI_NEEDS_A_SERVER_ADMIN);
-        error.error_code = Some(NOT_A_SERVER_ADMIN.to_owned());
-        return Err(error);
+        return Err(api_error(
+            ErrorCode::NotAServerAdmin,
+            CLI_NEEDS_A_SERVER_ADMIN,
+        ));
     }
     auth_user.check_fresh_sign_in(context)
 }
@@ -264,7 +262,8 @@ async fn approver(
     } else if let Some(cookie) = CookieCredential::from_request(&rqctx.request) {
         BearerToken::Session(cookie)
     } else {
-        return Err(unauthorized_error(
+        return Err(api_error(
+            ErrorCode::AuthenticationRequired,
             "Approving a request to connect requires a session or a user API key",
         ));
     };
@@ -275,7 +274,8 @@ async fn approver(
         AuthCredential::ApiToken | AuthCredential::OAuthGrant { .. } | AuthCredential::CliGrant => {
             #[cfg(feature = "otel")]
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthConsentBlocked);
-            return Err(forbidden_error(
+            return Err(api_error(
+                ErrorCode::ApiTokenNotAllowed,
                 "An API token cannot approve a request to connect. Sign in, or use a user API key (bencher_user_) instead.",
             ));
         },
@@ -292,7 +292,8 @@ fn bearer(rqctx: &RequestContext<ApiContext>, token: &str) -> Result<BearerToken
     if is_project_key {
         #[cfg(feature = "otel")]
         bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::OAuthConsentBlocked);
-        return Err(forbidden_error(
+        return Err(api_error(
+            ErrorCode::ProjectKeyNotAllowed,
             "A project API key (bencher_run_) cannot approve a request to connect. Sign in, or use a user API key (bencher_user_) instead.",
         ));
     }

@@ -255,7 +255,7 @@ async fn bearer_credentials_need_no_fresh_sign_in() {
                     "{credential} {action:?}"
                 );
                 let (code, message) = error(resp).await;
-                assert_eq!(code, "", "{credential} {action:?}");
+                assert_eq!(code, "session_required", "{credential} {action:?}");
                 assert!(message.starts_with("Only a user session"), "{message}");
                 action.assert_undone(&server, &user, &org, &project);
             }
@@ -644,7 +644,7 @@ async fn admin_actions_need_a_fresh_sign_in() {
         clock.set(proved, WINDOW - 1);
         let resp = action.send(&server, &not_admin, &runner, "user").await;
         assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{action:?}");
-        assert_eq!(error(resp).await.0, "", "{action:?}");
+        assert_eq!(error(resp).await.0, "not_a_server_admin", "{action:?}");
         assert_eq!(admin_state(&server, &runner), before, "{action:?}");
 
         let resp = action.send(&server, &browser, &runner, "fresh").await;

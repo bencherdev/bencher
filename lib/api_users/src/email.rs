@@ -2,6 +2,7 @@
 //! address and, when a server admin changes it, to the new one.
 
 use bencher_json::{Email, EmailChangeSecret};
+use bencher_schema::error::ErrorCode;
 use bencher_schema::{
     auth_conn,
     context::{ApiContext, Body, Button, ButtonBody, Clipboard, Message},
@@ -182,7 +183,10 @@ async fn send(log: &Logger, context: &ApiContext, message: Message) -> Result<()
         .await
         .map_err(|e| {
             slog::error!(log, "Failed to send an email change email: {e}");
-            service_unavailable_error(format!("Failed to send the email change email: {e}"))
+            service_unavailable_error(
+                ErrorCode::SignIn(bencher_json::SignInRefusal::EmailFailed),
+                format!("Failed to send the email change email: {e}"),
+            )
         })
 }
 

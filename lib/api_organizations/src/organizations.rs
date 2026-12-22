@@ -12,7 +12,7 @@ use bencher_schema::model::project::artifact::release_projects;
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{forbidden_error, resource_conflict_err, resource_not_found_err},
+    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err},
     model::{
         organization::{InsertOrganization, QueryOrganization, UpdateOrganization},
         user::auth::{AuthUser, BearerToken},
@@ -28,9 +28,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 #[cfg(feature = "plus")]
-use bencher_schema::{
-    error::conflict_error, model::organization::license::held_term_end, write_transaction,
-};
+use bencher_schema::{model::organization::license::held_term_end, write_transaction};
 
 #[cfg(feature = "plus")]
 use crate::plan::{cancel_and_remove_plan, refuse_enterprise_delete};
@@ -315,7 +313,8 @@ async fn patch_inner(
         // All Bencher Cloud license updates should be handled via plans directly
         // Only Self-Hosted should be able to update the license
         if context.is_bencher_cloud {
-            return Err(bencher_schema::error::locked_error(
+            return Err(api_error(
+                ErrorCode::CloudLicenseLocked,
                 "Direct license updates are not allowed on Bencher Cloud. Please update your plan instead.",
             ));
         }
@@ -359,9 +358,12 @@ async fn patch_inner(
     .map_err(resource_conflict_err!(Organization, update_organization))?;
     #[cfg(feature = "plus")]
     if let Some((held, term_end)) = newer_held {
-        return Err(conflict_error(format!(
-            "The organization holds a newer license, whose term ends ({held}) after the term of this license ends ({term_end})",
-        )));
+        return Err(api_error(
+            ErrorCode::NewerLicenseHeld,
+            format!(
+                "The organization holds a newer license, whose term ends ({held}) after the term of this license ends ({term_end})",
+            ),
+        ));
     }
 
     auth_conn!(context, |conn| {
@@ -419,7 +421,10 @@ async fn delete_inner(
     if query_params.hard.unwrap_or_default() {
         // Hard delete requires server admin
         if !auth_user.is_admin(&context.rbac) {
-            return Err(forbidden_error("Hard delete requires server admin"));
+            return Err(api_error(
+                ErrorCode::NotAServerAdmin,
+                "Hard delete requires server admin",
+            ));
         }
         // Server admin check above is stricter than per-resource RBAC.
         // Unfiltered lookup is needed to find soft-deleted entities.

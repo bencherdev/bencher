@@ -12,8 +12,8 @@ use bencher_schema::{
     auth_conn,
     context::ApiContext,
     error::{
-        BEARER_AUTH_FORMAT, BencherResource, resource_not_found_err, resource_not_found_error,
-        unauthorized_error,
+        BEARER_AUTH_FORMAT, BencherResource, ErrorCode, api_error, resource_not_found_err,
+        resource_not_found_error,
     },
     model::{
         organization::QueryOrganization,
@@ -121,9 +121,12 @@ pub async fn get_ls_inner(
             None,
         ),
         ApiActor::Public(PublicUser::Public(_)) => {
-            return Err(unauthorized_error(format!(
-                "Listing an organization's projects requires authentication. {BEARER_AUTH_FORMAT}"
-            )));
+            return Err(api_error(
+                ErrorCode::AuthenticationRequired,
+                format!(
+                    "Listing an organization's projects requires authentication. {BEARER_AUTH_FORMAT}"
+                ),
+            ));
         },
         ApiActor::ProjectKey(project_key) => (
             key_organization(context, &path_params.organization, project_key).await?,

@@ -12,7 +12,7 @@ use bencher_json::{
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{issue_error, payment_required_error, unauthorized_error},
+    error::{ErrorCode, api_error, issue_error},
     model::{
         organization::license::any_valid_license,
         user::{
@@ -33,7 +33,7 @@ use serde::Deserialize;
 use slog::Logger;
 use url::Url;
 
-use crate::sign_in::{admit, email::sign_in_context, ended, fresh::session_of, refused};
+use crate::sign_in::{admit, email::sign_in_context, ended, fresh::session_of};
 
 mod link;
 
@@ -353,7 +353,7 @@ fn provider_refused() -> HttpError {
     bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::SignInRefused(
         bencher_otel::SignInRefusalReason::ProviderRefused,
     ));
-    refused(unauthorized_error(REFUSED), SignInRefusal::ProviderRefused)
+    api_error(ErrorCode::SignIn(SignInRefusal::ProviderRefused), REFUSED)
 }
 
 /// The client of a provider the server signs in with.
@@ -373,15 +373,18 @@ impl<'a> Client<'a> {
         let Some(client) = Self::configured(context, provider) else {
             let err = format!("{} sign-in is not configured", provider.name());
             slog::warn!(log, "{err}");
-            return Err(payment_required_error(err));
+            return Err(api_error(ErrorCode::SignInProviderUnavailable, err));
         };
         if is_licensed(context).await? {
             Ok(client)
         } else {
-            Err(payment_required_error(format!(
-                "You must have a valid Bencher Plus Enterprise license for at least one organization on the server to sign in with {}",
-                provider.name()
-            )))
+            Err(api_error(
+                ErrorCode::SignInProviderUnavailable,
+                format!(
+                    "You must have a valid Bencher Plus Enterprise license for at least one organization on the server to sign in with {}",
+                    provider.name()
+                ),
+            ))
         }
     }
 

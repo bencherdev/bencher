@@ -1,0 +1,532 @@
+//! The stable code of every error the API returns, which its error body carries as `error_code`.
+
+use std::fmt;
+
+use crate::SignInRefusal;
+
+/// A resource the API reads or writes, which its not-found and conflict errors name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BencherResource {
+    Organization,
+    OrganizationRole,
+    Invite,
+    Project,
+    ProjectRole,
+    ProjectKey,
+    Report,
+    ReportBenchmark,
+    Plot,
+    PlotBranch,
+    PlotTestbed,
+    PlotBenchmark,
+    PlotMeasure,
+    Branch,
+    Head,
+    Version,
+    Commit,
+    HeadVersion,
+    Testbed,
+    Benchmark,
+    Variant,
+    Measure,
+    Metric,
+    Threshold,
+    Model,
+    Boundary,
+    Alert,
+    Runner,
+    RunnerSpec,
+    Spec,
+    Job,
+    User,
+    UserKey,
+    Token,
+    #[cfg(feature = "plus")]
+    OAuthGrant,
+    #[cfg(feature = "plus")]
+    Plan,
+    #[cfg(feature = "plus")]
+    Sso,
+    #[cfg(feature = "plus")]
+    Server,
+    #[cfg(feature = "plus")]
+    LinkedRepository,
+    #[cfg(feature = "plus")]
+    Changepoint,
+    #[cfg(feature = "plus")]
+    Artifact,
+}
+
+impl BencherResource {
+    /// Every resource.
+    pub const ALL: &[Self] = &[
+        Self::Organization,
+        Self::OrganizationRole,
+        Self::Invite,
+        Self::Project,
+        Self::ProjectRole,
+        Self::ProjectKey,
+        Self::Report,
+        Self::ReportBenchmark,
+        Self::Plot,
+        Self::PlotBranch,
+        Self::PlotTestbed,
+        Self::PlotBenchmark,
+        Self::PlotMeasure,
+        Self::Branch,
+        Self::Head,
+        Self::Version,
+        Self::Commit,
+        Self::HeadVersion,
+        Self::Testbed,
+        Self::Benchmark,
+        Self::Variant,
+        Self::Measure,
+        Self::Metric,
+        Self::Threshold,
+        Self::Model,
+        Self::Boundary,
+        Self::Alert,
+        Self::Runner,
+        Self::RunnerSpec,
+        Self::Spec,
+        Self::Job,
+        Self::User,
+        Self::UserKey,
+        Self::Token,
+        #[cfg(feature = "plus")]
+        Self::OAuthGrant,
+        #[cfg(feature = "plus")]
+        Self::Plan,
+        #[cfg(feature = "plus")]
+        Self::Sso,
+        #[cfg(feature = "plus")]
+        Self::Server,
+        #[cfg(feature = "plus")]
+        Self::LinkedRepository,
+        #[cfg(feature = "plus")]
+        Self::Changepoint,
+        #[cfg(feature = "plus")]
+        Self::Artifact,
+    ];
+
+    /// Every resource that an error can name as not found.
+    pub const NOT_FOUND: &[Self] = &[
+        Self::Organization,
+        Self::OrganizationRole,
+        Self::Invite,
+        Self::Project,
+        Self::ProjectKey,
+        Self::Report,
+        Self::ReportBenchmark,
+        Self::Plot,
+        Self::PlotBranch,
+        Self::PlotTestbed,
+        Self::PlotBenchmark,
+        Self::PlotMeasure,
+        Self::Branch,
+        Self::Head,
+        Self::Version,
+        Self::Commit,
+        Self::HeadVersion,
+        Self::Testbed,
+        Self::Benchmark,
+        Self::Variant,
+        Self::Measure,
+        Self::Metric,
+        Self::Threshold,
+        Self::Model,
+        Self::Alert,
+        Self::Runner,
+        Self::RunnerSpec,
+        Self::Spec,
+        Self::Job,
+        Self::User,
+        Self::UserKey,
+        Self::Token,
+        #[cfg(feature = "plus")]
+        Self::OAuthGrant,
+        #[cfg(feature = "plus")]
+        Self::Plan,
+        #[cfg(feature = "plus")]
+        Self::Sso,
+        #[cfg(feature = "plus")]
+        Self::Server,
+        #[cfg(feature = "plus")]
+        Self::LinkedRepository,
+        #[cfg(feature = "plus")]
+        Self::Changepoint,
+        #[cfg(feature = "plus")]
+        Self::Artifact,
+    ];
+
+    /// Every resource that an error can name as a conflict.
+    pub const CONFLICT: &[Self] = &[
+        Self::Organization,
+        Self::OrganizationRole,
+        Self::Project,
+        Self::ProjectKey,
+        Self::Report,
+        Self::Plot,
+        Self::Branch,
+        Self::Version,
+        Self::Testbed,
+        Self::Benchmark,
+        Self::Variant,
+        Self::Measure,
+        Self::Threshold,
+        Self::Alert,
+        Self::Runner,
+        Self::RunnerSpec,
+        Self::Spec,
+        Self::Job,
+        Self::User,
+        Self::UserKey,
+        Self::Token,
+        #[cfg(feature = "plus")]
+        Self::OAuthGrant,
+        #[cfg(feature = "plus")]
+        Self::Plan,
+        #[cfg(feature = "plus")]
+        Self::Sso,
+        #[cfg(feature = "plus")]
+        Self::Server,
+        #[cfg(feature = "plus")]
+        Self::LinkedRepository,
+        #[cfg(feature = "plus")]
+        Self::Changepoint,
+        #[cfg(feature = "plus")]
+        Self::Artifact,
+    ];
+
+    /// The resource's name in an error code.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Organization => "organization",
+            Self::OrganizationRole => "organization_role",
+            Self::Invite => "invite",
+            Self::Project => "project",
+            Self::ProjectRole => "project_role",
+            Self::ProjectKey => "project_key",
+            Self::Report => "report",
+            Self::ReportBenchmark => "report_benchmark",
+            Self::Plot => "plot",
+            Self::PlotBranch => "plot_branch",
+            Self::PlotTestbed => "plot_testbed",
+            Self::PlotBenchmark => "plot_benchmark",
+            Self::PlotMeasure => "plot_measure",
+            Self::Branch => "branch",
+            Self::Head => "head",
+            Self::Version => "version",
+            Self::Commit => "commit",
+            Self::HeadVersion => "head_version",
+            Self::Testbed => "testbed",
+            Self::Benchmark => "benchmark",
+            Self::Variant => "variant",
+            Self::Measure => "measure",
+            Self::Metric => "metric",
+            Self::Threshold => "threshold",
+            Self::Model => "model",
+            Self::Boundary => "boundary",
+            Self::Alert => "alert",
+            Self::Runner => "runner",
+            Self::RunnerSpec => "runner_spec",
+            Self::Spec => "spec",
+            Self::Job => "job",
+            Self::User => "user",
+            Self::UserKey => "user_key",
+            Self::Token => "token",
+            #[cfg(feature = "plus")]
+            Self::OAuthGrant => "oauth_grant",
+            #[cfg(feature = "plus")]
+            Self::Plan => "plan",
+            #[cfg(feature = "plus")]
+            Self::Sso => "sso",
+            #[cfg(feature = "plus")]
+            Self::Server => "server",
+            #[cfg(feature = "plus")]
+            Self::LinkedRepository => "linked_repository",
+            #[cfg(feature = "plus")]
+            Self::Changepoint => "changepoint",
+            #[cfg(feature = "plus")]
+            Self::Artifact => "artifact",
+        }
+    }
+}
+
+impl fmt::Display for BencherResource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Organization => "Organization",
+            Self::OrganizationRole => "Organization Role",
+            Self::Invite => "Invite",
+            Self::Project => "Project",
+            Self::ProjectRole => "Project Role",
+            Self::ProjectKey => "Project Key",
+            Self::Report => "Report",
+            Self::ReportBenchmark => "Report Benchmark",
+            Self::Plot => "Plot",
+            Self::PlotBranch => "Plot Branch",
+            Self::PlotTestbed => "Plot Testbed",
+            Self::PlotBenchmark => "Plot Benchmark",
+            Self::PlotMeasure => "Plot Measure",
+            Self::Branch => "Branch",
+            Self::Head => "Head",
+            Self::Commit => "Commit",
+            Self::Version => "Version",
+            Self::HeadVersion => "Head Version",
+            Self::Testbed => "Testbed",
+            Self::Benchmark => "Benchmark",
+            Self::Variant => "Variant",
+            Self::Measure => "Measure",
+            Self::Metric => "Metric",
+            Self::Threshold => "Threshold",
+            Self::Model => "Model",
+            Self::Boundary => "Boundary",
+            Self::Alert => "Alert",
+            Self::Runner => "Runner",
+            Self::RunnerSpec => "Runner Spec",
+            Self::Spec => "Spec",
+            Self::Job => "Job",
+            Self::User => "User",
+            Self::UserKey => "User Key",
+            Self::Token => "Token",
+            #[cfg(feature = "plus")]
+            Self::OAuthGrant => "OAuth Grant",
+            #[cfg(feature = "plus")]
+            Self::Plan => "Plan",
+            #[cfg(feature = "plus")]
+            Self::Sso => "SSO",
+            #[cfg(feature = "plus")]
+            Self::Server => "Server",
+            #[cfg(feature = "plus")]
+            Self::LinkedRepository => "Linked Repository",
+            #[cfg(feature = "plus")]
+            Self::Changepoint => "Changepoint",
+            #[cfg(feature = "plus")]
+            Self::Artifact => "Artifact",
+        })
+    }
+}
+
+macro_rules! error_codes {
+    ($($(#[$doc:meta])* $variant:ident = $code:literal, $status:literal, $cause:literal;)*) => {
+        /// The stable code of an error, with its HTTP status and its cause.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum ErrorCode {
+            /// A resource the request names does not exist, or the request may not see it.
+            NotFound(BencherResource),
+            /// A write conflicts with a resource that already exists.
+            Conflict(BencherResource),
+            /// A sign-in endpoint, or an action that needs a fresh sign-in, refused the request.
+            SignIn(SignInRefusal),
+            $($(#[$doc])* $variant,)*
+        }
+
+        impl ErrorCode {
+            /// Every code with a cause of its own, besides the resource and sign-in codes.
+            const CAUSES: &[Self] = &[$(Self::$variant,)*];
+
+            /// Every code the API can return.
+            pub fn all() -> Vec<Self> {
+                Self::CAUSES
+                    .iter()
+                    .copied()
+                    .chain(BencherResource::NOT_FOUND.iter().copied().map(Self::NotFound))
+                    .chain(BencherResource::CONFLICT.iter().copied().map(Self::Conflict))
+                    .chain(SignInRefusal::ALL.iter().copied().map(Self::SignIn))
+                    .collect()
+            }
+
+            /// The code, as the error body's `error_code` carries it.
+            pub fn code(self) -> String {
+                match self {
+                    Self::NotFound(resource) => format!("{}_not_found", resource.slug()),
+                    Self::Conflict(resource) => format!("{}_conflict", resource.slug()),
+                    Self::SignIn(refusal) => refusal.as_ref().to_owned(),
+                    $(Self::$variant => $code.to_owned(),)*
+                }
+            }
+
+            /// The HTTP status of the error.
+            pub fn status(self) -> u16 {
+                match self {
+                    Self::NotFound(_) => 404,
+                    Self::Conflict(_) => 409,
+                    Self::SignIn(refusal) => refusal.status(),
+                    $(Self::$variant => $status,)*
+                }
+            }
+
+            /// Why the error happens.
+            pub fn cause(self) -> String {
+                match self {
+                    Self::NotFound(resource) => format!(
+                        "The {resource} does not exist, or it is private and the request has no credential that can view it."
+                    ),
+                    Self::Conflict(resource) => format!(
+                        "The write conflicts with a {resource} that already exists, such as one with the same name or slug."
+                    ),
+                    Self::SignIn(refusal) => refusal.cause().to_owned(),
+                    $(Self::$variant => $cause.to_owned(),)*
+                }
+            }
+        }
+    };
+}
+
+error_codes! {
+    InternalError = "internal_error", 500, "The server failed in a way it did not expect. The message holds an error ID to quote in a report.";
+    ServerBusy = "server_busy", 503, "The server could not finish the request right now. A retry is likely to succeed.";
+    ServerUnhealthy = "server_unhealthy", 503, "The server could not reach its database.";
+    BillingUnavailable = "billing_unavailable", 503, "The billing provider did not answer, so the plan could not be read or changed.";
+    InvalidCredential = "invalid_credential", 401, "The credential is not valid: it is unknown, revoked, or expired, or its user is locked.";
+    AuthenticationRequired = "authentication_required", 401, "The request needs a credential, such as an API key, and it sent none.";
+    TokenNotAccepted = "token_not_accepted", 401, "The credential is a kind of token that this endpoint does not accept.";
+    ExecutionTokenInvalid = "execution_token_invalid", 401, "The runner's execution token is not valid: it expired, or its execution is gone.";
+    WebhookSignatureInvalid = "webhook_signature_invalid", 401, "The GitHub webhook's signature does not match the server's GitHub App secret.";
+    PermissionDenied = "permission_denied", 403, "The credential's user does not have the role that the action needs.";
+    NotAServerAdmin = "not_a_server_admin", 403, "The action needs a server admin.";
+    SessionRequired = "session_required", 403, "The action needs a browser session. An API key or token cannot take it.";
+    ProjectKeyNotAllowed = "project_key_not_allowed", 403, "A project API key cannot take this action. Use a user API key or a session.";
+    ApiTokenNotAllowed = "api_token_not_allowed", 403, "A user API token cannot take this action. Use a user API key or a session.";
+    ForeignUserKey = "foreign_user_key", 403, "The user API key is not the key of the user the request is for.";
+    GitHubGrantMismatch = "github_grant_mismatch", 403, "The GitHub grant or link was started for another project or by another user.";
+    EnterprisePlanLocked = "enterprise_plan_locked", 403, "An Enterprise plan runs under a contract, so it cannot be ended or changed here.";
+    StatsCloudOnly = "stats_cloud_only", 403, "Only Bencher Cloud receives server stats.";
+    ExecutionTokenScope = "execution_token_scope", 403, "The runner's execution token does not reach this upload: another project, report, iteration, or artifact, or an execution that has its result.";
+    ArtifactsNeedClaim = "artifacts_need_claim", 403, "The project is not claimed, so it cannot store artifacts.";
+    InvalidQuery = "invalid_query", 400, "A query parameter is not valid, is out of range, or conflicts with another.";
+    InvalidBody = "invalid_body", 400, "A field of the request body is not valid.";
+    ChangepointStatusFixed = "changepoint_status_fixed", 400, "The changepoint's status cannot change: only an active or a dismissed changepoint can be dismissed or made active.";
+    GitHubGrantInvalid = "github_grant_invalid", 400, "The GitHub grant or link state is not valid.";
+    GitHubRepositoriesUnreadable = "github_repositories_unreadable", 400, "GitHub did not return the user's repositories.";
+    WebhookPayloadInvalid = "webhook_payload_invalid", 400, "The GitHub webhook's payload is not valid JSON of the event it names.";
+    NoMeteredPlan = "no_metered_plan", 400, "The organization has no metered subscription, so its cancellation cannot change.";
+    PlanAttachRefused = "plan_attach_refused", 400, "The subscription cannot be attached to the organization.";
+    RunProjectMissing = "run_project_missing", 400, "The run names no project, and it has no context to name one from.";
+    ImageInvalid = "image_invalid", 400, "The image reference, its tag, its repository, or its digest is not valid, or it does not resolve.";
+    GitHubApiUrlInvalid = "github_api_url_invalid", 400, "The GitHub API URL of the detached run is not valid.";
+    TokenlessDispatch = "tokenless_dispatch", 400, "The detached run's callback is the token-free GitHub Actions dispatch that an old CLI sends, which the server no longer sends.";
+    BmfVersionMismatch = "bmf_version_mismatch", 400, "The results are at a BMF version other than the report's, or the adapter reads another BMF version only.";
+    UploadIncomplete = "upload_incomplete", 400, "The upload holds fewer bytes than it declared.";
+    UploadDigestMismatch = "upload_digest_mismatch", 400, "The uploaded bytes do not hash to the digest the upload declared.";
+    UploadInvalid = "upload_invalid", 400, "The uploaded content or its digest is not valid.";
+    SpecMissing = "spec_missing", 400, "No spec was given, the testbed has none, and the server has no fallback spec.";
+    ThresholdLimit = "threshold_limit", 400, "The branch, testbed, and measure already have as many thresholds with a model as they can.";
+    ThresholdModelsVersion = "threshold_models_version", 400, "The report's thresholds do not fit its BMF version.";
+    ThresholdModelInvalid = "threshold_model_invalid", 400, "The threshold model is not valid, or its test does not fit the threshold's slot.";
+    KeyTtlInvalid = "key_ttl_invalid", 400, "The API key's time to live is zero or longer than the server allows.";
+    ProjectUrlInvalid = "project_url_invalid", 400, "The project URL does not use http or https.";
+    AdapterFailed = "adapter_failed", 400, "The adapter could not read the benchmark results.";
+    PlotInvalid = "plot_invalid", 400, "The plot has too few or too many entries of a dimension.";
+    PlotLimit = "plot_limit", 400, "The project already has as many plots as it can.";
+    ToolArgumentsInvalid = "tool_arguments_invalid", 400, "The arguments of the MCP tool call are not valid.";
+    PlanRequired = "plan_required", 402, "The action needs a Bencher Plus plan, such as a private project or a bare metal run.";
+    EnterprisePlanRequired = "enterprise_plan_required", 402, "The action needs a Bencher Plus Enterprise plan or license.";
+    SignInProviderUnavailable = "sign_in_provider_unavailable", 402, "The server cannot sign in with this provider: it is not configured, or no organization holds an Enterprise license.";
+    LicenseInvalid = "license_invalid", 402, "The organization's license is not valid.";
+    UploadNotFound = "upload_not_found", 404, "The upload does not exist, or it has ended.";
+    GitHubNotConfigured = "github_not_configured", 404, "The server has no GitHub App, so a project cannot link a GitHub repository, and a detached run's check and pull request comment cannot be posted.";
+    ChallengeNotConfigured = "challenge_not_configured", 404, "The server has no apps challenge configured.";
+    OAuthNotConfigured = "oauth_not_configured", 404, "The server has no OAuth or OpenID Connect configured.";
+    OAuthRequestNotFound = "oauth_request_not_found", 404, "The request to connect does not exist, or it has expired.";
+    SubscriptionNotFound = "subscription_not_found", 404, "The billing provider has no such subscription.";
+    StatsUnavailable = "stats_unavailable", 404, "The server could not open its database to count its stats.";
+    StatsInterrupted = "stats_interrupted", 408, "Counting the server's stats was interrupted.";
+    ThresholdBoundaryFailed = "threshold_boundary_failed", 400, "The threshold could not compute a boundary limit from its history.";
+    HistoryUnavailable = "history_unavailable", 404, "The server could not read the history a threshold checks.";
+    AlreadyRevoked = "already_revoked", 409, "The API key or token was already revoked.";
+    EmptyVariant = "empty_variant", 409, "A benchmark's empty variant cannot be deleted. Archive it, or delete the benchmark.";
+    NewerLicenseHeld = "newer_license_held", 409, "The organization holds a license whose term ends after this one's.";
+    AlreadyAMember = "already_a_member", 409, "The email already belongs to a member of the organization.";
+    LastLeader = "last_leader", 409, "The organization's last leader cannot leave or lose the role.";
+    AlreadyClaimed = "already_claimed", 409, "The organization has already been claimed.";
+    UploadDeleted = "upload_deleted", 409, "The upload's bytes were deleted before it finished. Upload the file again.";
+    DetachedRunCannotPost = "detached_run_cannot_post", 409, "The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or is linked to another one.";
+    RunnerArchived = "runner_archived", 409, "The runner is archived, so its key cannot be rotated.";
+    OAuthRequestAnswered = "oauth_request_answered", 409, "The request to connect was already answered.";
+    RateLimited = "rate_limited", 429, "The request is over a rate limit that a wait clears. The message names the limit.";
+    UnclaimedDailyLimit = "unclaimed_daily_limit", 429, "An unclaimed organization or project reached its daily limit. Claiming it raises the limit.";
+    FreeDailyLimit = "free_daily_limit", 429, "A claimed organization with no plan reached its daily limit. A Bencher Plus plan raises the limit.";
+    BandwidthLimit = "bandwidth_limit", 429, "The organization reached its daily image bandwidth limit. A wait or a larger plan clears it.";
+    UploadStalled = "upload_stalled", 408, "A part of the upload stalled. Send it again.";
+    ArtifactEvicted = "artifact_evicted", 410, "The artifact was evicted to keep its organization under its plan's limit, so its bytes are gone.";
+    ArtifactLimit = "artifact_limit", 413, "The file would take the run's artifacts over the plan's limit.";
+    UploadOverSize = "upload_over_size", 413, "The upload would hold more bytes than it declared.";
+    UploadOffsetMismatch = "upload_offset_mismatch", 416, "The chunk does not start where the upload ends. Send the chunk that starts there.";
+    BencherCloudOnly = "bencher_cloud_only", 423, "The route is for Bencher Cloud only.";
+    CloudLicenseLocked = "cloud_license_locked", 423, "On Bencher Cloud, a license comes with the plan, so it cannot be set directly.";
+}
+
+impl fmt::Display for ErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.code())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::{BencherResource, ErrorCode};
+    use crate::SignInRefusal;
+
+    // Kills two codes that share a value, a code that is not snake_case, and a status that is
+    // not an error.
+    #[test]
+    fn every_code_is_unique_snake_case_with_an_error_status() {
+        let all = ErrorCode::all();
+        let codes = all.iter().map(|code| code.code()).collect::<HashSet<_>>();
+        assert_eq!(codes.len(), all.len());
+        for code in all {
+            let value = code.code();
+            assert!(
+                !value.is_empty()
+                    && value
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                    && !value.starts_with('_')
+                    && !value.ends_with('_')
+                    && !value.contains("__"),
+                "{value}"
+            );
+            assert!((400..600).contains(&code.status()), "{value}");
+            assert!(code.cause().ends_with('.'), "{value}");
+        }
+    }
+
+    // Kills a sign-in code whose value changed: the console reads these values.
+    #[test]
+    fn sign_in_codes_keep_their_values() {
+        for (refusal, value) in [
+            (SignInRefusal::FreshSignIn, "fresh_sign_in"),
+            (SignInRefusal::CrossOrigin, "cross_origin"),
+            (SignInRefusal::TooManyAttempts, "too_many_attempts"),
+            (SignInRefusal::TurnstileFailed, "turnstile_failed"),
+        ] {
+            assert_eq!(ErrorCode::SignIn(refusal).code(), value);
+        }
+        assert_eq!(ErrorCode::NotAServerAdmin.code(), "not_a_server_admin");
+    }
+
+    // Kills a resource code that does not name its resource, and a resource left out of the list.
+    #[test]
+    fn resource_codes_name_their_resource() {
+        assert_eq!(
+            ErrorCode::NotFound(BencherResource::Project).code(),
+            "project_not_found"
+        );
+        assert_eq!(
+            ErrorCode::Conflict(BencherResource::OrganizationRole).code(),
+            "organization_role_conflict"
+        );
+        assert_eq!(ErrorCode::NotFound(BencherResource::Branch).status(), 404);
+        assert_eq!(ErrorCode::Conflict(BencherResource::Branch).status(), 409);
+        let slugs = BencherResource::ALL
+            .iter()
+            .map(|resource| resource.slug())
+            .collect::<HashSet<_>>();
+        assert_eq!(slugs.len(), BencherResource::ALL.len());
+    }
+}

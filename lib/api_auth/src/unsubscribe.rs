@@ -5,15 +5,13 @@ use bencher_endpoint::{CorsResponse, Endpoint, Post, ResponseOk};
 use bencher_json::{Jwt, SignInRefusal};
 use bencher_schema::{
     context::ApiContext,
-    error::{bad_request_error, issue_error},
+    error::{ErrorCode, api_error, issue_error},
     model::user::digest,
     write_conn,
 };
 use dropshot::{HttpError, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
-
-use crate::sign_in::refused;
 
 /// One message for a token that is not one, has expired, or names nobody, so none tells why.
 const INVALID_UNSUBSCRIBE: &str = "This unsubscribe link is not valid";
@@ -77,8 +75,8 @@ pub async fn auth_unsubscribe_post(
 
 /// The one refusal of a token that is not one, has expired, or names nobody.
 fn invalid_unsubscribe() -> HttpError {
-    refused(
-        bad_request_error(INVALID_UNSUBSCRIBE),
-        SignInRefusal::InvalidUnsubscribe,
+    api_error(
+        ErrorCode::SignIn(SignInRefusal::InvalidUnsubscribe),
+        INVALID_UNSUBSCRIBE,
     )
 }

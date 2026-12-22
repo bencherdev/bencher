@@ -7,10 +7,7 @@ use http::{HeaderValue, header::RETRY_AFTER};
 use super::IpKey;
 #[cfg(feature = "otel")]
 use super::interval_kind;
-use crate::{
-    context::{RateLimitingError, rate_limiting::snapshot::PublicRateLimiterSnapshot},
-    error::too_many_requests,
-};
+use crate::context::{RateLimitingError, rate_limiting::snapshot::PublicRateLimiterSnapshot};
 
 const DEFAULT_REQUESTS_PER_MINUTE_LIMIT: usize = 1 << 10;
 const DEFAULT_REQUESTS_PER_HOUR_LIMIT: usize = 1 << 12;
@@ -137,9 +134,7 @@ impl PublicRateLimiter {
                 interval_kind(interval),
                 bencher_otel::AuthorizationKind::Public,
             ));
-            Err(too_many_requests(RateLimitingError::IpAddressRequests(
-                interval,
-            )))
+            Err(RateLimitingError::IpAddressRequests(interval).into_http_error())
         } else {
             Ok(())
         }
@@ -153,7 +148,7 @@ impl PublicRateLimiter {
                 interval_kind(interval),
                 bencher_otel::AuthorizationKind::Public,
             ));
-            let mut error = too_many_requests(RateLimitingError::IpAddressAttempts(interval));
+            let mut error = RateLimitingError::IpAddressAttempts(interval).into_http_error();
             if let Some(wait) = self.attempts.wait(ip) {
                 error
                     .headers_mut()
@@ -171,7 +166,7 @@ impl PublicRateLimiter {
             bencher_otel::ApiMeter::increment(bencher_otel::ApiCounter::RunUnclaimedMax(
                 interval_kind(interval),
             ));
-            Err(too_many_requests(RateLimitingError::UnclaimedRun(interval)))
+            Err(RateLimitingError::UnclaimedRun(interval).into_http_error())
         } else {
             Ok(())
         }

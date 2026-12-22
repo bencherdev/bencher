@@ -77,6 +77,7 @@ cargo gen-docs
 git add ./services/cli/cli.json
 git add ./lib/bencher_adapter/harnesses.json
 git add ./services/api/groups.json
+git add ./lib/bencher_json/errors.json
 
 # Generate installer scripts
 cargo gen-installer

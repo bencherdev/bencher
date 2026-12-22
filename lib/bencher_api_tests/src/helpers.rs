@@ -45,7 +45,15 @@ pub async fn assert_database_locked(resp: reqwest::Response) {
         "{body}"
     );
     assert_eq!(
-        body.get("message").and_then(serde_json::Value::as_str),
+        body.get("error_code").and_then(serde_json::Value::as_str),
+        Some("server_busy"),
+        "{body}"
+    );
+    // An `issue_error` names its error ID on a line of its own below.
+    assert_eq!(
+        body.get("message")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|message| message.lines().next()),
         Some("Service temporarily unavailable, please retry."),
         "{body}"
     );

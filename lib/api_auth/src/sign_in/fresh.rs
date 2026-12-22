@@ -11,7 +11,7 @@ use bencher_json::{
 use bencher_schema::context::SignInEmailCeiling;
 use bencher_schema::{
     context::{ApiContext, DbConnection},
-    error::{forbidden_error, issue_error},
+    error::{ErrorCode, api_error, issue_error},
     model::user::{
         auth::{AuthSession, AuthUser},
         session::{QuerySession, SessionId, cookie::PendingCookie},
@@ -26,7 +26,7 @@ use super::{
     Emailed, TxError, admit, binding, capped,
     code::{Redeemed, redeem},
     email::resend,
-    email_fresh, ended, refused,
+    email_fresh, ended,
 };
 
 const NOT_A_SESSION: &str = "Only a browser session can sign in again";
@@ -215,9 +215,9 @@ pub(super) async fn link(
     email: Email,
 ) -> Result<ResponseOk<JsonSignInAs>, HttpError> {
     if !asked_here {
-        return Err(refused(
-            forbidden_error(ASKED_ELSEWHERE),
-            SignInRefusal::AskedElsewhere,
+        return Err(api_error(
+            ErrorCode::SignIn(SignInRefusal::AskedElsewhere),
+            ASKED_ELSEWHERE,
         ));
     }
     let now = context.clock.now();
@@ -265,5 +265,5 @@ fn prove_again(
 pub(crate) fn session_of(auth_user: &AuthUser) -> Result<AuthSession, HttpError> {
     auth_user
         .session()
-        .ok_or_else(|| forbidden_error(NOT_A_SESSION))
+        .ok_or_else(|| api_error(ErrorCode::SessionRequired, NOT_A_SESSION))
 }

@@ -12,7 +12,7 @@ use slog::{Logger, warn};
 
 use crate::{
     context::DbConnection,
-    error::not_found_error,
+    error::{ErrorCode, api_error},
     model::{
         project::{
             benchmark::BenchmarkId,
@@ -60,7 +60,7 @@ pub fn metrics_data(
         max_sample_size: model.max_sample_size.map(i64::from),
     }
     .load::<f64>(conn)
-    .map_err(not_found_error)?;
+    .map_err(|e| api_error(ErrorCode::HistoryUnavailable, e))?;
 
     Ok(MetricsData { data })
 }

@@ -39,7 +39,7 @@ use bencher_schema::model::project::{
 use bencher_schema::{
     actor_conn,
     context::{ApiContext, DbConnection},
-    error::{bad_request_error, resource_not_found_err, with_auth_hint},
+    error::{ErrorCode, api_error, resource_not_found_err, with_auth_hint},
     model::{
         project::{
             QueryProject,
@@ -303,7 +303,8 @@ fn requested_start(
     window: Option<u16>,
 ) -> Result<Option<DateTime>, HttpError> {
     match (start_time, window) {
-        (Some(_), Some(_)) => Err(bad_request_error(
+        (Some(_), Some(_)) => Err(api_error(
+            ErrorCode::InvalidQuery,
             "Ask for either a start time or a window, not both",
         )),
         (Some(start_time), None) => Ok(Some(start_time.into())),
@@ -319,9 +320,10 @@ pub(super) fn window_length(window: Option<u16>) -> Result<Option<Duration>, Htt
         Some(days) if (1..=MAX_CONSOLE_WINDOW_DAYS).contains(&days) => {
             Ok(Some(Duration::from_hours(24 * u64::from(days))))
         },
-        Some(days) => Err(bad_request_error(format!(
-            "A window is from 1 to {MAX_CONSOLE_WINDOW_DAYS} days, not {days}"
-        ))),
+        Some(days) => Err(api_error(
+            ErrorCode::InvalidQuery,
+            format!("A window is from 1 to {MAX_CONSOLE_WINDOW_DAYS} days, not {days}"),
+        )),
         None => Ok(None),
     }
 }
@@ -333,9 +335,10 @@ pub(super) fn history_points(points: Option<u16>) -> Result<usize, HttpError> {
         Some(points) if (2..=MAX_CONSOLE_HISTORY_POINTS).contains(&points) => {
             Ok(usize::from(points))
         },
-        Some(points) => Err(bad_request_error(format!(
-            "A history is from 2 to {MAX_CONSOLE_HISTORY_POINTS} points, not {points}"
-        ))),
+        Some(points) => Err(api_error(
+            ErrorCode::InvalidQuery,
+            format!("A history is from 2 to {MAX_CONSOLE_HISTORY_POINTS} points, not {points}"),
+        )),
     }
 }
 
@@ -412,7 +415,7 @@ impl Filters {
                 .as_deref()
                 .map(str::parse::<ParameterSetInput>)
                 .transpose()
-                .map_err(bad_request_error)?
+                .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?
                 .map(Into::into),
         })
     }

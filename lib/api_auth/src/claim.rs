@@ -4,7 +4,7 @@ use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
 use bencher_json::{JsonOrganizationName, OrganizationUuid, SignInRefusal};
 use bencher_schema::{
     context::ApiContext,
-    error::{conflict_error, issue_error, not_found_error},
+    error::{ErrorCode, api_error, issue_error},
     model::organization::QueryOrganization,
     public_conn,
 };
@@ -12,7 +12,7 @@ use dropshot::{HttpError, Path, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::sign_in::{admit, refused};
+use crate::sign_in::admit;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct AuthClaimParams {
@@ -57,13 +57,16 @@ pub async fn auth_claim_get(
             )
         })?
         .ok_or_else(|| {
-            refused(
-                not_found_error("This organization no longer exists"),
-                SignInRefusal::UnknownOrganization,
+            api_error(
+                ErrorCode::SignIn(SignInRefusal::UnknownOrganization),
+                "This organization no longer exists",
             )
         })?;
     if query_organization.is_claimed(conn)? {
-        return Err(conflict_error("This organization has already been claimed"));
+        return Err(api_error(
+            ErrorCode::AlreadyClaimed,
+            "This organization has already been claimed",
+        ));
     }
     let QueryOrganization { name, slug, .. } = query_organization;
     Ok(Get::pub_response_ok(JsonOrganizationName { name, slug }))

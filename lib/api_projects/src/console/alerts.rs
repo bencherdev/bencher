@@ -32,7 +32,7 @@ use bencher_rbac::project::Permission;
 use bencher_schema::{
     actor_conn, auth_conn,
     context::{ApiContext, DbConnection},
-    error::{bad_request_error, resource_conflict_err, resource_not_found_err, with_auth_hint},
+    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint},
     model::{
         project::{
             ProjectId, QueryProject,
@@ -231,21 +231,24 @@ impl AlertsQuery {
         if let (Some(start_time), Some(end_time)) = (start_time, end_time)
             && i64::from(start_time) > i64::from(end_time)
         {
-            return Err(bad_request_error(format!(
-                "The window starts ({start_time}) after it ends ({end_time})"
-            )));
+            return Err(api_error(
+                ErrorCode::InvalidQuery,
+                format!("The window starts ({start_time}) after it ends ({end_time})"),
+            ));
         }
         let per_page = per_page.unwrap_or(DEFAULT_CONSOLE_ALERTS_PER_PAGE);
         if per_page > MAX_CONSOLE_ALERTS_PER_PAGE {
-            return Err(bad_request_error(format!(
-                "A page is at most {MAX_CONSOLE_ALERTS_PER_PAGE} alerts, not {per_page}"
-            )));
+            return Err(api_error(
+                ErrorCode::InvalidQuery,
+                format!("A page is at most {MAX_CONSOLE_ALERTS_PER_PAGE} alerts, not {per_page}"),
+            ));
         }
         let offset = match (page, offset) {
             (Some(page), Some(offset)) => {
-                return Err(bad_request_error(format!(
-                    "Ask for a page ({page}) or an offset ({offset}), not both"
-                )));
+                return Err(api_error(
+                    ErrorCode::InvalidQuery,
+                    format!("Ask for a page ({page}) or an offset ({offset}), not both"),
+                ));
             },
             (None, Some(offset)) => i64::from(offset),
             (page, None) => {
@@ -277,7 +280,7 @@ fn list<T: FromStr>(field: &str, list: Option<&str>) -> Result<Vec<T>, HttpError
     match list {
         None | Some("") => Ok(Vec::new()),
         Some(list) => from_urlencoded_list(list)
-            .map_err(|error| bad_request_error(format!("`{field}`: {error}"))),
+            .map_err(|error| api_error(ErrorCode::InvalidQuery, format!("`{field}`: {error}"))),
     }
 }
 
@@ -1493,7 +1496,8 @@ async fn patch_inner(
         },
         (None, Some(filter)) => matching(query_project.id, filter)?,
         (Some(_), Some(_)) | (None, None) => {
-            return Err(bad_request_error(
+            return Err(api_error(
+                ErrorCode::InvalidQuery,
                 "Select the alerts by either `alerts` or `filter`",
             ));
         },
@@ -1633,9 +1637,10 @@ where
 
 fn check_len(field: &str, len: usize) -> Result<(), HttpError> {
     if len > MAX_UPDATE_ALERTS {
-        Err(bad_request_error(format!(
-            "`{field}` lists {len} entries, more than the {MAX_UPDATE_ALERTS} allowed"
-        )))
+        Err(api_error(
+            ErrorCode::InvalidQuery,
+            format!("`{field}` lists {len} entries, more than the {MAX_UPDATE_ALERTS} allowed"),
+        ))
     } else {
         Ok(())
     }

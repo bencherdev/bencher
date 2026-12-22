@@ -12,7 +12,7 @@ use bencher_rbac::project::Permission;
 use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
-    error::{bad_request_error, resource_conflict_err, resource_not_found_err, with_auth_hint},
+    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint},
     model::{
         project::{
             QueryProject,
@@ -100,8 +100,8 @@ pub async fn proj_changepoints_get(
     query_params: Query<JsonChangepointQueryParams>,
 ) -> Result<ResponseOk<JsonChangepoints>, HttpError> {
     let api_actor = ApiActor::new(&rqctx).await?;
-    let query_params =
-        JsonChangepointQuery::try_from(query_params.into_inner()).map_err(bad_request_error)?;
+    let query_params = JsonChangepointQuery::try_from(query_params.into_inner())
+        .map_err(|e| api_error(ErrorCode::InvalidQuery, e))?;
     let (json, total_count) = get_ls_inner(
         rqctx.context(),
         &api_actor,
@@ -388,10 +388,13 @@ pub async fn patch_inner(
     auth_conn!(context, |conn| {
         let query_changepoint = QueryChangepoint::get(conn, query_changepoint.id)?;
         if changed == 0 {
-            return Err(bad_request_error(format!(
-                "This changepoint is {status}, so its status cannot be changed. Only an active or a dismissed changepoint can be dismissed or made active.",
-                status = state_name(query_changepoint.status)
-            )));
+            return Err(api_error(
+                ErrorCode::ChangepointStatusFixed,
+                format!(
+                    "This changepoint is {status}, so its status cannot be changed. Only an active or a dismissed changepoint can be dismissed or made active.",
+                    status = state_name(query_changepoint.status)
+                ),
+            ));
         }
         query_changepoint.into_json_with_scans_for_project(conn, &query_project)
     })
