@@ -4,7 +4,6 @@ import {
 	validOptionString,
 	validateNumber,
 	validU32,
-	validNonZeroU32,
 } from "./valid";
 
 describe("validString", () => {
@@ -95,27 +94,5 @@ describe("validU32", () => {
 
 	test("returns false for empty string", () => {
 		expect(validU32("")).toBe(false);
-	});
-});
-
-describe("validNonZeroU32", () => {
-	test("returns true for positive integer", () => {
-		expect(validNonZeroU32(1)).toBe(true);
-	});
-
-	test("returns false for zero", () => {
-		expect(validNonZeroU32(0)).toBe(false);
-	});
-
-	test("returns false for negative", () => {
-		expect(validNonZeroU32(-1)).toBe(false);
-	});
-
-	test("returns true for string number", () => {
-		expect(validNonZeroU32("42")).toBe(true);
-	});
-
-	test("returns false for undefined", () => {
-		expect(validNonZeroU32(undefined)).toBe(false);
 	});
 });

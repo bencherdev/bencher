@@ -875,6 +875,9 @@ test("a web font that lands with a scroll holds the row the scroll brought to th
 	expect(Math.abs(moved)).toBeLessThan(1);
 });
 
+/** A key so far from the first that only an open one is drawn while the other is on screen. */
+const FAR = 60;
+
 /** Scroll until the drawn row for key `at` is on screen, and where it is among the drawn rows. */
 const reach = async (
 	list: Awaited<ReturnType<typeof longList>>,
@@ -903,9 +906,9 @@ const reach = async (
 test.each([390, 768])(
 	"at %i px opening a name far down the list, which closes the one kept above the screen, moves nothing",
 	async (width) => {
-		const list = await longList(width, [0, 300]);
+		const list = await longList(width, [0, FAR]);
 		await list.open(0);
-		const index = await reach(list, 300);
+		const index = await reach(list, FAR);
 		const top = list.rows()[index()]?.getBoundingClientRect().top ?? 0;
 		list.watch();
 		const reveal = list
@@ -930,7 +933,7 @@ test.each([390, 768])(
 test("a Revoke press leaves the name kept open where it is", async () => {
 	const list = await longList(390, [0]);
 	await list.open(0);
-	const index = await reach(list, 200);
+	const index = await reach(list, FAR);
 	list
 		.rows()
 		[index()]?.querySelector<HTMLElement>("button.lnk.danger")
@@ -944,8 +947,8 @@ test("a Revoke press leaves the name kept open where it is", async () => {
 // Kills an opened name that loses the focus when its row moves to the kept
 // slot below the screen, or back among the rows near it.
 test("an opened name keeps the focus as the reader scrolls up past it and back", async () => {
-	const list = await longList(390, [300]);
-	const index = await reach(list, 300);
+	const list = await longList(390, [FAR]);
+	const index = await reach(list, FAR);
 	const reveal = list
 		.rows()
 		[index()]?.querySelector<HTMLElement>("button.ui-trunc") as HTMLElement;
@@ -955,8 +958,8 @@ test("an opened name keeps the focus as the reader scrolls up past it and back",
 	await list.frame();
 	const y = window.scrollY;
 	await list.sweep(y, 0);
-	expect(document.activeElement?.textContent).toBe(`${"k".repeat(60)}-300`);
+	expect(document.activeElement?.textContent).toBe(`${"k".repeat(60)}-${FAR}`);
 	await list.sweep(0, y);
-	expect(document.activeElement?.textContent).toBe(`${"k".repeat(60)}-300`);
+	expect(document.activeElement?.textContent).toBe(`${"k".repeat(60)}-${FAR}`);
 	list.result();
 });

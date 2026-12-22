@@ -81,6 +81,8 @@ describe("formatMeasure", () => {
 			"",
 			`(${"u".repeat(62)})`,
 		];
+		// Collected in plain code: a matcher for every value would run tens of thousands of times.
+		const bad: string[] = [];
 		for (const units of UNITS) {
 			for (let exponent = -307; exponent <= 307; exponent++) {
 				for (const mantissa of MANTISSAS) {
@@ -89,16 +91,15 @@ describe("formatMeasure", () => {
 						-mantissa * 10 ** exponent,
 					]) {
 						const text = formatMeasure(value, units);
-						const at = `${value} ${units}: ${text}`;
-						expect(text.length, at).toBeLessThanOrEqual(NUMBER_MAX);
-						expect(
-							Math.abs(readBack(text, units) - value),
-							at,
-						).toBeLessThanOrEqual(Math.abs(value) * 0.05);
+						const off = Math.abs(readBack(text, units) - value);
+						if (!(text.length <= NUMBER_MAX && off <= Math.abs(value) * 0.05)) {
+							bad.push(`${value} ${units}: ${text}`);
+						}
 					}
 				}
 			}
 		}
+		expect(bad).toEqual([]);
 	});
 
 	// Kills a value printed in the tier it rounds out of, as 1000.00 ns.

@@ -52,20 +52,6 @@ describe("decodeSearch", () => {
 			DEFAULT_SEARCH,
 		);
 	});
-
-	// Kills a window that reads only the presets or loses a custom range.
-	test.each([
-		["window=1w", { kind: "rolling", days: 7 }],
-		["window=92d", { kind: "rolling", days: 92 }],
-		["window=13w", { kind: "rolling", days: 91 }],
-		["window=all", { kind: "all" }],
-		[
-			`start_time=${NOW - 3 * DAY}&end_time=${NOW}`,
-			{ kind: "custom", start: NOW - 3 * DAY, end: NOW },
-		],
-	])("%s", (query, window) => {
-		expect(decode(query).window).toEqual(window);
-	});
 });
 
 describe("encodeSearch", () => {
@@ -85,9 +71,15 @@ describe("encodeSearch", () => {
 		);
 	});
 
-	// Kills a field lost between the page and its link.
+	// Kills a field lost between the page and its link, a window read only from the presets,
+	// and one read only beside a status.
 	test.each<AlertsSearch>([
-		{ status: "dismissed", window: { kind: "rolling", days: 7 } },
+		{ status: "active", window: { kind: "rolling", days: 91 } },
+		{
+			status: "active",
+			window: { kind: "custom", start: NOW - DAY, end: NOW },
+		},
+		{ status: "dismissed", window: { kind: "rolling", days: 91 } },
 		{ status: "active", branch: BRANCH, window: { kind: "all" } },
 		{
 			status: "all",
