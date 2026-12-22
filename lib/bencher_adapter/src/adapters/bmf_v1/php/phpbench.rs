@@ -17,10 +17,13 @@ use quick_xml::{
 
 use crate::{
     Adaptable, Settings,
-    adapters::bmf_v1::{
-        cpp::catch2_xml::attribute,
-        finite::Finite,
-        leaf::{LeafResults, Variant, parameter_set},
+    adapters::{
+        bmf_v1::{
+            cpp::catch2_xml::attribute,
+            finite::Finite,
+            leaf::{LeafResults, Variant, parameter_set},
+        },
+        util::join_benchmark_name,
     },
     results::adapter_results::AdapterResults,
 };
@@ -105,7 +108,7 @@ impl Dump {
                     .zip(attribute(element, "name"))
                     .and_then(|(class, subject)| {
                         let class = class.strip_prefix('\\').unwrap_or(class);
-                        format!("{class}::{subject}").parse().ok()
+                        join_benchmark_name([class, &subject], "::")
                     });
                 Element::Subject
             },

@@ -1,3 +1,5 @@
+use std::iter;
+
 use bencher_json::{
     BenchmarkName, MeasureNameId, ParameterSet,
     project::{
@@ -16,7 +18,10 @@ use bencher_json::{
 
 use crate::{
     Adaptable, Settings,
-    adapters::bmf_v1::leaf::{LeafResults, Variant},
+    adapters::{
+        bmf_v1::leaf::{LeafResults, Variant},
+        util::join_benchmark_name,
+    },
     results::adapter_results::AdapterResults,
 };
 
@@ -177,17 +182,9 @@ impl Tree {
         times: [f64; 4],
         results: &mut LeafResults,
     ) -> Option<BenchmarkName> {
-        let mut path = self.root.clone();
-        for segment in self
-            .parents
-            .iter()
-            .map(|parent| parent.name.as_str())
-            .chain([name])
-        {
-            path.push_str("::");
-            path.push_str(segment);
-        }
-        let Ok(name) = path.parse::<BenchmarkName>() else {
+        let parents = self.parents.iter().map(|parent| parent.name.as_str());
+        let path = iter::once(self.root.as_str()).chain(parents);
+        let Some(name) = join_benchmark_name(path.chain([name]), "::") else {
             results.skip_benchmark();
             return None;
         };

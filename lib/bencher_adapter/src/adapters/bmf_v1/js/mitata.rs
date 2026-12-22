@@ -1,5 +1,5 @@
 use bencher_json::{
-    BenchmarkName, MeasureNameId,
+    MeasureNameId,
     project::{
         measure::built_in::{
             BuiltInMeasure as _,
@@ -16,9 +16,12 @@ use serde::{Deserialize, de::IgnoredAny};
 
 use crate::{
     Adaptable, Settings,
-    adapters::bmf_v1::{
-        finite::Finite,
-        leaf::{LeafResults, Variant, parameter_set},
+    adapters::{
+        bmf_v1::{
+            finite::Finite,
+            leaf::{LeafResults, Variant, parameter_set},
+        },
+        util::join_benchmark_name,
     },
     results::adapter_results::AdapterResults,
 };
@@ -41,13 +44,10 @@ impl Adaptable for AdapterJsMitata {
                 .and_then(|group| layout.get(group))
                 .and_then(|layout| layout.name.as_ref()?.as_str())
                 .filter(|group| !group.is_empty());
-            let name = match group {
-                Some(group) => format!("{group} > {}", benchmark.alias),
-                None => benchmark.alias.clone(),
-            };
+            let benchmark_name =
+                join_benchmark_name(group.into_iter().chain([benchmark.alias.as_str()]), " > ");
             for run in &benchmark.runs {
-                let (Some(stats), Ok(benchmark_name)) = (&run.stats, name.parse::<BenchmarkName>())
-                else {
+                let (Some(stats), Some(benchmark_name)) = (&run.stats, &benchmark_name) else {
                     results.skip_benchmark();
                     continue;
                 };
@@ -60,7 +60,7 @@ impl Adaptable for AdapterJsMitata {
                     results.skip_variant();
                     continue;
                 };
-                if let Some(mut variant) = results.new_variant(benchmark_name, parameters) {
+                if let Some(mut variant) = results.new_variant(benchmark_name.clone(), parameters) {
                     stats.insert(&mut variant);
                 }
             }

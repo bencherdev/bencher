@@ -1,16 +1,16 @@
 use bencher_json::{BenchmarkName, JsonNewMetric, project::report::JsonAverage};
 use nom::{
     IResult, Parser as _,
-    character::complete::{anychar, space0, space1},
+    character::complete::{space0, space1},
     combinator::{eof, map, map_res},
-    multi::many_till,
 };
 use ordered_float::OrderedFloat;
 
 use crate::{
     Adaptable, Settings,
     adapters::util::{
-        NomError, Units, latency_as_nanos, parse_number_as_f64, parse_u64, parse_units,
+        NomError, Units, join_benchmark_name, latency_as_nanos, parse_number_as_f64, parse_u64,
+        parse_units, parse_until_spaced,
     },
     results::adapter_results::AdapterResults,
 };
@@ -41,10 +41,10 @@ impl Adaptable for AdapterCppCatch2 {
                 test_case = Some(name);
                 continue;
             }
-            let Some(name) = test_case.clone() else {
+            let Some(test_case) = test_case.as_deref() else {
                 continue;
             };
-            if let Some((benchmark_name, metrics)) = parse_catch2_lines(name, lines) {
+            if let Some((benchmark_name, metrics)) = parse_catch2_lines(test_case, lines) {
                 benchmark_metrics.push((benchmark_name, metrics));
             }
         }
@@ -73,7 +73,7 @@ fn parse_catch2_test_case(lines: [&str; CATCH2_METRICS_LINE_COUNT]) -> Option<St
 }
 
 fn parse_catch2_lines(
-    mut name: String,
+    test_case: &str,
     lines: [&str; CATCH2_METRICS_LINE_COUNT],
 ) -> Option<(BenchmarkName, JsonNewMetric)> {
     let [prelude_line, mean_line, std_dev_line, ..] = lines;
@@ -81,27 +81,24 @@ fn parse_catch2_lines(
     let Ok(("", benchmark_name_prelude)) = parse_catch2_prelude_line(prelude_line) else {
         return None;
     };
-    name.push_str(": ");
-    name.push_str(&benchmark_name_prelude);
-
     let Ok(("", (benchmark_name_mean, mean))) = parse_catch2_benchmark_time(mean_line) else {
         return None;
     };
-    if let Some(benchmark_name_mean) = benchmark_name_mean {
-        name.push(' ');
-        name.push_str(&benchmark_name_mean);
-    }
-
     let Ok(("", (benchmark_name_std_dev, std_dev))) = parse_catch2_benchmark_time(std_dev_line)
     else {
         return None;
     };
-    if let Some(benchmark_name_std_dev) = benchmark_name_std_dev {
-        name.push(' ');
-        name.push_str(&benchmark_name_std_dev);
-    }
 
-    let benchmark_name = name.parse().ok()?;
+    let wrapped = [benchmark_name_mean, benchmark_name_std_dev]
+        .into_iter()
+        .filter(|name| !name.is_empty())
+        .flat_map(|name| [" ", name]);
+    let benchmark_name = join_benchmark_name(
+        [test_case, ": ", benchmark_name_prelude]
+            .into_iter()
+            .chain(wrapped),
+        "",
+    )?;
 
     let json_metric = JsonNewMetric {
         value: mean,
@@ -112,24 +109,13 @@ fn parse_catch2_lines(
     Some((benchmark_name, json_metric))
 }
 
-fn parse_catch2_prelude_line(input: &str) -> IResult<&str, String> {
-    map_res(
-        many_till(anychar, parse_catch2_prelude),
-        |(name_chars, _)| -> Result<String, NomError> { Ok(name_chars.into_iter().collect()) },
-    )
-    .parse(input)
+fn parse_catch2_prelude_line(input: &str) -> IResult<&str, &str> {
+    map(parse_until_spaced(parse_catch2_prelude), |(name, _)| name).parse(input)
 }
 
-fn parse_catch2_benchmark_time(input: &str) -> IResult<&str, (Option<String>, OrderedFloat<f64>)> {
-    map_res(
-        many_till(anychar, parse_catch2_time),
-        |(name_chars, time)| -> Result<(Option<String>, OrderedFloat<f64>), NomError> {
-            let name = name_chars.into_iter().collect::<String>();
-            let name = (!name.is_empty()).then_some(name);
-            Ok((name, time))
-        },
-    )
-    .parse(input)
+/// The part of the benchmark's name that wraps onto the line, which may be empty, and its time.
+fn parse_catch2_benchmark_time(input: &str) -> IResult<&str, (&str, OrderedFloat<f64>)> {
+    parse_until_spaced(parse_catch2_time)(input)
 }
 
 #[expect(
@@ -216,20 +202,24 @@ pub(crate) mod test_cpp_catch2 {
     fn parse_benchmark_name() {
         for (index, (expected, input)) in [
             (
-                Ok(("", "Fibonacci 10".parse().unwrap())),
+                Ok(("", "Fibonacci 10")),
                 "Fibonacci 10                                              100           208     7.1968 ms ",
             ),
             (
-                Ok(("", "Fibonacci 20".parse().unwrap())),
+                Ok(("", "Fibonacci 20")),
                 "Fibonacci 20                                              100             2     8.3712 ms ",
             ),
             (
-                Ok(("", "Fibonacci~ 5!".parse().unwrap())),
+                Ok(("", "Fibonacci~ 5!")),
                 "Fibonacci~ 5!                                             100          1961     7.0596 ms ",
             ),
             (
-                Ok(("", "Fibonacci-15_bench".parse().unwrap())),
+                Ok(("", "Fibonacci-15_bench")),
                 "Fibonacci-15_bench                                        100            20       7.48 ms ",
+            ),
+            (
+                Ok(("", "a  b \t 100   2   c")),
+                "a  b \t 100   2   c     100   2   7.48 ms ",
             ),
         ]
         .into_iter()

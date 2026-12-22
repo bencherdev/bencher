@@ -1,5 +1,7 @@
+use std::iter;
+
 use bencher_json::{
-    BenchmarkName, ParameterSet,
+    ParameterSet,
     project::{
         measure::built_in::{
             BuiltInMeasure as _,
@@ -18,7 +20,7 @@ use crate::{
             js::{rate::insert_rate, tinybench::Statistics},
             leaf::LeafResults,
         },
-        util::Units,
+        util::{Units, join_benchmark_name},
     },
     results::adapter_results::AdapterResults,
 };
@@ -58,13 +60,15 @@ impl Adaptable for AdapterJsVitestReporter {
                         if task.from_store {
                             continue;
                         }
-                        let mut name = vec![path];
-                        name.extend(&chain);
-                        if benchmark.name != full_test_name {
-                            name.push(&benchmark.name);
-                        }
-                        name.push(&task.name);
-                        let Ok(benchmark_name) = name.join(" > ").parse::<BenchmarkName>() else {
+                        let own_name =
+                            (benchmark.name != full_test_name).then_some(benchmark.name.as_str());
+                        let Some(benchmark_name) = join_benchmark_name(
+                            iter::once(path)
+                                .chain(chain.iter().copied())
+                                .chain(own_name)
+                                .chain([task.name.as_str()]),
+                            " > ",
+                        ) else {
                             results.skip_benchmark();
                             continue;
                         };
@@ -156,13 +160,12 @@ impl Adaptable for AdapterJsVitestOutputJson {
         let mut results = LeafResults::default();
         for group in files.into_iter().flat_map(|file| file.groups) {
             for benchmark in group.benchmarks {
-                let name = if group.full_name.is_empty() {
-                    benchmark.name
-                } else {
-                    format!("{} > {}", group.full_name, benchmark.name)
-                };
-                let (Ok(benchmark_name), Some(_)) =
-                    (name.parse::<BenchmarkName>(), benchmark.latency.mean())
+                let full_name = Some(group.full_name.as_str()).filter(|name| !name.is_empty());
+                let benchmark_name = join_benchmark_name(
+                    full_name.into_iter().chain([benchmark.name.as_str()]),
+                    " > ",
+                );
+                let (Some(benchmark_name), Some(_)) = (benchmark_name, benchmark.latency.mean())
                 else {
                     results.skip_benchmark();
                     continue;

@@ -18,7 +18,10 @@ use serde::Deserialize;
 
 use crate::{
     Adaptable, Settings,
-    adapters::bmf_v1::storage::fio::{Cpu, Direction, Job, Metrics, Outcome, Run, results},
+    adapters::bmf_v1::{
+        leaf::shared_value,
+        storage::fio::{Cpu, Direction, Job, Metrics, Outcome, Run, results},
+    },
     results::adapter_results::AdapterResults,
 };
 
@@ -57,10 +60,11 @@ impl Adaptable for AdapterStorageFioJson {
         if !report.version.starts_with("fio-") || report.jobs.iter().all(JsonJob::idle) {
             return None;
         }
+        let global_workload = workload(&report.global_options);
         let jobs: Vec<Job> = report
             .jobs
             .iter()
-            .map(|job| job.job(&report.global_options))
+            .map(|job| job.job(&global_workload))
             .collect();
         results(&jobs, 0, Adapter::StorageFioJson)
     }
@@ -80,6 +84,15 @@ fn json(input: &str) -> Option<&str> {
 }
 
 type Options = serde_json::Map<String, serde_json::Value>;
+
+/// The workload options among `options`, each under its `@` key.
+fn workload(options: &Options) -> Options {
+    options
+        .iter()
+        .filter(|(key, _)| WORKLOAD.contains(&key.as_str()))
+        .map(|(key, value)| (format!("@{key}"), shared_value(value)))
+        .collect()
+}
 
 /// A report, whose `global options` hold a job file's `[global]` section. Client/server output
 /// holds `client_stats` in place of `jobs`.
@@ -117,13 +130,13 @@ impl JsonJob {
     /// The job, failed when it ended in an error that `continue_on_error` did not count or before
     /// any I/O, and idle when it issued no I/O, as fio's text then prints nothing of it
     /// (`stat.c:1239`).
-    fn job(&self, global_options: &Options) -> Job {
+    fn job(&self, global_workload: &Options) -> Job {
         let outcome = if self.error != 0 && (self.total_err.is_none() || self.idle()) {
             Outcome::Failed
         } else if self.idle() {
             Outcome::Idle
         } else {
-            Outcome::Ran(self.run(global_options))
+            Outcome::Ran(self.run(global_workload))
         };
         Job {
             name: self.jobname.clone(),
@@ -133,13 +146,9 @@ impl JsonJob {
 
     /// The job's results, with a direction only when it moved data, as fio's text prints it
     /// (`stat.c:1262`), and `sync` only when it has samples (`stat.c:1271`).
-    fn run(&self, global_options: &Options) -> Run {
-        let mut options = Options::new();
-        for (key, value) in global_options.iter().chain(&self.options) {
-            if WORKLOAD.contains(&key.as_str()) {
-                options.insert(format!("@{key}"), value.clone());
-            }
-        }
+    fn run(&self, global_workload: &Options) -> Run {
+        let mut options = global_workload.clone();
+        options.extend(workload(&self.options));
         let mut metrics = Metrics::default();
         for (measure, value) in [
             (ContextSwitches::name_id(), self.ctx),

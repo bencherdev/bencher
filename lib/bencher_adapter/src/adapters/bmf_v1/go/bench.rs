@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bencher_json::{
     BenchmarkName, MeasureNameId, ParameterSet,
@@ -20,7 +20,7 @@ use crate::{
             leaf::{LeafResults, Variant, parameter_set},
             runs::insert_runs,
         },
-        util::Units,
+        util::{Units, join_benchmark_name},
     },
     results::adapter_results::AdapterResults,
 };
@@ -41,7 +41,8 @@ pub struct AdapterGoBenchJson;
 
 impl Adaptable for AdapterGoBenchJson {
     fn parse(input: &str, _settings: Settings) -> Option<AdapterResults> {
-        let mut packages: Vec<(String, String)> = Vec::new();
+        let mut packages = HashMap::new();
+        let mut texts: Vec<String> = Vec::new();
         for line in input.lines() {
             let Ok(Event {
                 action: Action::Output,
@@ -51,14 +52,15 @@ impl Adaptable for AdapterGoBenchJson {
             else {
                 continue;
             };
-            if let Some((_, text)) = packages.iter_mut().find(|(name, _)| *name == package) {
+            let index = *packages.entry(package).or_insert(texts.len());
+            if let Some(text) = texts.get_mut(index) {
                 text.push_str(&output);
             } else {
-                packages.push((package, output));
+                texts.push(output);
             }
         }
         let mut runs = Runs::default();
-        for (_, text) in &packages {
+        for text in &texts {
             runs.read(text);
         }
         runs.finish(Adapter::GoBenchJson)
@@ -102,11 +104,9 @@ impl Runs {
     /// as Go prints `ns/op` first, and any other is a measure of its own.
     fn insert(&mut self, package: Option<&str>, name: &str, values: Values<'_>) {
         let (name, parameters, skipped) = name_and_parameters(name);
-        let name = match package {
-            Some(package) => format!("{package}.{name}"),
-            None => name,
-        };
-        let Ok(benchmark_name) = name.parse() else {
+        let Some(benchmark_name) =
+            join_benchmark_name(package.into_iter().chain([name.as_str()]), ".")
+        else {
             self.results.skip_benchmark();
             return;
         };

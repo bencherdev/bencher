@@ -41,7 +41,7 @@ pub(super) struct Entry<'a> {
     pub requests: f64,
     pub failures: f64,
     /// Each latency statistic, in nanoseconds.
-    pub latency: Vec<(Cow<'static, str>, f64)>,
+    pub latency: Vec<(Cow<'a, str>, f64)>,
     /// The mean bytes received per request.
     pub size_per_request: Option<f64>,
     /// The requests and the failures per second of the whole test.

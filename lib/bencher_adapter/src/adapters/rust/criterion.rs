@@ -2,9 +2,8 @@ use bencher_json::{BenchmarkName, JsonNewMetric, project::report::JsonAverage};
 use nom::{
     IResult, Parser,
     bytes::complete::tag,
-    character::complete::{anychar, space1},
+    character::complete::space1,
     combinator::{eof, map, map_res},
-    multi::many_till,
     sequence::delimited,
 };
 use ordered_float::OrderedFloat;
@@ -13,6 +12,7 @@ use crate::{
     Adaptable, Settings,
     adapters::util::{
         NomError, latency_as_nanos, nom_error, parse_benchmark_name, parse_f64, parse_units,
+        parse_until_spaced,
     },
     results::adapter_results::AdapterResults,
 };
@@ -76,24 +76,21 @@ where
     P: Parser<&'i str, Output = O, Error = nom::error::Error<&'i str>> + Clone,
 {
     map_res(
-        many_till(
-            anychar,
-            map(
-                (
-                    (space1, tag("time:"), space1),
-                    parse_criterion_interval(element),
-                    eof,
-                ),
-                |(_, interval, _)| interval,
+        parse_until_spaced(map(
+            (
+                (space1, tag("time:"), space1),
+                parse_criterion_interval(element),
+                eof,
             ),
-        ),
-        |(name_chars, interval)| -> Result<(BenchmarkName, (O, O, O)), NomError> {
-            let name: String = if name_chars.is_empty() {
-                prior_line.ok_or_else(|| nom_error(String::new()))?.into()
+            |(_, interval, _)| interval,
+        )),
+        |(name, interval)| -> Result<(BenchmarkName, (O, O, O)), NomError> {
+            let name = if name.is_empty() {
+                prior_line.ok_or_else(|| nom_error(String::new()))?
             } else {
-                name_chars.into_iter().collect()
+                name
             };
-            let benchmark_name = parse_benchmark_name(&name)?;
+            let benchmark_name = parse_benchmark_name(name)?;
             Ok((benchmark_name, interval))
         },
     )
@@ -192,6 +189,24 @@ pub(crate) mod test_rust_criterion {
         .enumerate()
         {
             assert_eq!(expected, parse_criterion(None, input), "#{index}: {input}");
+        }
+    }
+
+    /// Kills a name cut at its first run of blanks, or with a run of them shortened, and the name
+    /// on the line before not used for a line that starts with its time.
+    #[test]
+    fn parse_criterion_name_with_runs_of_blanks() {
+        let time = "time:   [1.0 ns 2.0 ns 3.0 ns]";
+        for (prior_line, line, expected) in [
+            (
+                None,
+                format!("a  b \t time:   c   {time}"),
+                "a  b \t time:   c",
+            ),
+            (Some("d  e"), format!("    {time}"), "d  e"),
+        ] {
+            let (remainder, (name, _)) = parse_criterion(prior_line, &line).unwrap();
+            assert_eq!((remainder, name.as_ref()), ("", expected), "{line}");
         }
     }
 

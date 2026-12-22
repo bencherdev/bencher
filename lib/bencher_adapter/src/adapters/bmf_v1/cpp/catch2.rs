@@ -5,9 +5,12 @@ use bencher_json::{
 
 use crate::{
     Adaptable, Settings,
-    adapters::bmf_v1::{
-        cpp::{catch2_text::AdapterCppCatch2Text, catch2_xml::AdapterCppCatch2Xml},
-        leaf::{LeafResults, Variant},
+    adapters::{
+        bmf_v1::{
+            cpp::{catch2_text::AdapterCppCatch2Text, catch2_xml::AdapterCppCatch2Xml},
+            leaf::{LeafResults, Variant},
+        },
+        util::join_benchmark_name,
     },
     results::adapter_results::AdapterResults,
 };
@@ -43,13 +46,9 @@ pub(super) fn insert(
         results.skip_benchmark();
         return;
     }
-    let name = path
-        .iter()
-        .map(String::as_str)
-        .chain([benchmark])
-        .collect::<Vec<_>>()
-        .join(" / ");
-    let Ok(benchmark_name) = name.parse() else {
+    let Some(benchmark_name) =
+        join_benchmark_name(path.iter().map(String::as_str).chain([benchmark]), " / ")
+    else {
         results.skip_benchmark();
         return;
     };

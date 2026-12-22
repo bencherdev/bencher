@@ -2,15 +2,16 @@ use bencher_json::{BenchmarkName, JsonNewMetric, project::report::JsonAverage};
 use nom::{
     IResult, Parser as _,
     bytes::complete::tag,
-    character::complete::{anychar, space1},
+    character::complete::space1,
     combinator::{eof, map, map_res},
-    multi::many_till,
     sequence::delimited,
 };
 
 use crate::{
     Adaptable, Settings,
-    adapters::util::{NomError, Units, latency_as_nanos, parse_benchmark_name_chars, parse_f64},
+    adapters::util::{
+        NomError, Units, latency_as_nanos, parse_benchmark_name, parse_f64, parse_until_spaced,
+    },
     results::adapter_results::AdapterResults,
 };
 
@@ -65,9 +66,9 @@ fn parse_header(input: &str) -> IResult<&str, ()> {
 
 fn parse_ruby(input: &str) -> IResult<&str, (BenchmarkName, JsonNewMetric)> {
     map_res(
-        many_till(anychar, parse_ruby_benchmark),
+        parse_until_spaced(parse_ruby_benchmark),
         |(name, json_metric)| -> Result<(BenchmarkName, JsonNewMetric), NomError> {
-            let benchmark_name = parse_benchmark_name_chars(&name)?;
+            let benchmark_name = parse_benchmark_name(name)?;
             Ok((benchmark_name, json_metric))
         },
     )
@@ -107,7 +108,7 @@ pub(crate) mod test_ruby_benchmark {
     use pretty_assertions::assert_eq;
 
     use crate::{
-        AdapterResults, Settings,
+        Adaptable as _, AdapterResults, Settings,
         adapters::test_util::{convert_file_path, opt_convert_file_path, validate_latency},
     };
 
@@ -136,6 +137,19 @@ pub(crate) mod test_ruby_benchmark {
                 Settings::new(Some(JsonAverage::Median), BmfVersion::default())
             )
         );
+    }
+
+    /// Kills a name cut at its first run of blanks, or with a run of them shortened.
+    #[test]
+    fn adapter_ruby_benchmark_name_with_runs_of_blanks() {
+        let results = AdapterRubyBenchmark::parse(
+            "       user     system      total        real\na  b \t 1.5   c   0.1   0.0   0.1 (  0.2)\n",
+            Settings::default(),
+        )
+        .unwrap();
+        assert_eq!(results.inner.len(), 1);
+        let metrics = results.get("a  b \t 1.5   c").unwrap();
+        validate_latency(metrics, 200_000_000.0, None, None);
     }
 
     #[test]

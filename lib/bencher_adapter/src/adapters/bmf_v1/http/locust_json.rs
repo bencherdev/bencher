@@ -42,7 +42,7 @@ fn last_document(input: &str) -> &str {
     while let Some(rest) = document.strip_prefix(EMPTY).and_then(|rest| {
         rest.strip_prefix('\n')
             .or_else(|| rest.strip_prefix("\r\n"))
-    }) && !rest.trim().is_empty()
+    }) && rest.contains(|character: char| !character.is_whitespace())
     {
         document = rest;
     }

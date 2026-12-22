@@ -1,4 +1,4 @@
-use std::{borrow::Cow, rc::Rc};
+use std::{borrow::Cow, cell, rc::Rc};
 
 use bencher_json::project::report::Adapter;
 
@@ -89,7 +89,7 @@ struct Reading {
 }
 
 struct Benchmark {
-    path: Vec<String>,
+    path: Rc<[String]>,
     name: String,
     statistics: Statistics<'static>,
 }
@@ -105,12 +105,13 @@ struct Outcome {
 /// Catch2's console table printer, replayed over its output: the column it last wrote, which
 /// sets each cell's width, and where in the text its next cell starts, with how much of each
 /// line it placed, and what a reading it only tries changed there. For each line, it knows the
-/// next that is not empty and the next rule or table header. The reader stops after a number of
-/// steps proportional to the input's lines, leaving the rest unplaced and so counted.
+/// next that is not empty and the next rule or table header, with whether it is a rule. The reader
+/// stops once it has read the lines a number of times over, leaving the rest unplaced and so
+/// counted.
 struct Printer<'a> {
     lines: Vec<&'a str>,
     next_text: Vec<usize>,
-    next_break: Vec<usize>,
+    next_break: Vec<(usize, bool)>,
     at: At,
     covered: Vec<usize>,
     placed: Vec<bool>,
@@ -121,7 +122,8 @@ struct Printer<'a> {
     last_table: Option<Table>,
     trying: bool,
     narrow: bool,
-    steps: usize,
+    /// How much was read, each line at its length and 1 more every time.
+    read: cell::Cell<usize>,
     budget: usize,
 }
 
@@ -159,7 +161,8 @@ impl<'a> Printer<'a> {
             table: None,
             path: Rc::from([]),
         };
-        let budget = STEPS_PER_LINE * (lines.len() + 1);
+        // The end of the lines reads as an empty line.
+        let budget = READS_PER_LINE * (lines.iter().map(|line| line.len() + 1).sum::<usize>() + 1);
         let mut printer = Self {
             covered: vec![0; lines.len()],
             placed: vec![false; lines.len()],
@@ -174,20 +177,21 @@ impl<'a> Printer<'a> {
             last_table: None,
             trying: false,
             narrow: false,
-            steps: 0,
+            read: cell::Cell::new(0),
             budget,
         };
         let end = printer.lines.len();
-        let (mut text, mut rule) = (end, end);
-        let (mut next_text, mut next_break) = (vec![end], vec![end]);
+        let (mut text, mut rule) = (end, (end, false));
+        let (mut next_text, mut next_break) = (vec![end], vec![rule]);
         for line in (0..end).rev() {
-            if !printer.line(line).is_empty() {
+            if printer.length(line) > 0 {
                 text = line;
             }
             let header = printer.table_header(line);
             printer.narrow |= header.is_some_and(|(table, _)| table.wrapped);
-            if printer.is_rule(printer.line(line)) || header.is_some() {
-                rule = line;
+            let is_rule = printer.is_rule(printer.line(line));
+            if is_rule || header.is_some() {
+                rule = (line, is_rule);
             }
             next_text.push(text);
             next_break.push(rule);
@@ -214,7 +218,7 @@ impl<'a> Printer<'a> {
                 previous.end = self.resync(start).saturating_sub(1);
                 continue;
             }
-            let path = self.at.path.to_vec();
+            let path = Rc::clone(&self.at.path);
             let read = self.benchmark(first);
             let lost_step = matches!(read, Err(Stop::Unreadable));
             let end = if lost_step {
@@ -233,6 +237,8 @@ impl<'a> Printer<'a> {
                 }),
             });
         }
+        #[cfg(test)]
+        let exhausted = !self.may_go_on();
         let unplaced: Vec<usize> = (0..self.lines.len())
             .filter(|&line| !self.is_placed(line))
             .collect();
@@ -249,7 +255,7 @@ impl<'a> Printer<'a> {
             #[cfg(test)]
             unplaced,
             #[cfg(test)]
-            exhausted: self.steps > self.budget,
+            exhausted,
         }
     }
 
@@ -361,7 +367,7 @@ impl<'a> Printer<'a> {
 
     /// Catch2's next cell, through any table it closed and opened again on the way.
     fn cell(&mut self, kind: Kind, within: Within) -> Option<Cell<'a>> {
-        while self.step() {
+        while self.may_go_on() {
             if let Some(table) = self.at.table {
                 if self.column_break(table, within) {
                     return Some(self.read_cell(table, kind));
@@ -377,11 +383,10 @@ impl<'a> Printer<'a> {
         None
     }
 
-    /// One step of the reader, which every loop of it takes, and whether the reader has steps
-    /// left.
-    fn step(&mut self) -> bool {
-        self.steps += 1;
-        self.steps <= self.budget
+    /// Whether the reader may go on, which every loop of it that can go over a line again asks
+    /// before each turn, where a turn reads a line or goes past one.
+    fn may_go_on(&self) -> bool {
+        self.read.get() <= self.budget
     }
 
     /// After a benchmark that lost step, the printer leaves the table: its rows are read again
@@ -400,7 +405,7 @@ impl<'a> Printer<'a> {
     /// text shows that Catch2 closed the table: `close` ends the line with a `RowBreak`, which
     /// writes a newline only past the first column, then writes a newline of its own.
     fn column_break(&mut self, table: Table, within: Within) -> bool {
-        let exhausted = self.at.pos >= self.current().len();
+        let exhausted = self.at.pos >= self.length(self.at.line);
         // A row that ends before its last column inside a benchmark ends at the program's own
         // newline, and Catch2's row goes on at the next line that holds the rest of it.
         if let Within::Benchmark = within
@@ -422,15 +427,15 @@ impl<'a> Printer<'a> {
             self.next_line();
             self.at.column = -1;
         }
-        // Inside a benchmark, an empty line that a row of Catch2's follows is the program's own.
-        while let Within::Benchmark = within
+        // Inside a benchmark, the empty lines that a row of Catch2's follows are the program's own.
+        if let Within::Benchmark = within
             && self.at.column == -1
-            && self.current().is_empty()
-            && self.row_follows()
+            && self.length(self.at.line) == 0
+            && let Some(line) = self.row_past_empty_lines()
         {
-            self.next_line();
+            (self.at.line, self.at.pos) = (line, 0);
         }
-        if self.at.column == -1 && self.current().is_empty() {
+        if self.at.column == -1 && self.length(self.at.line) == 0 {
             return self.close();
         }
         // Catch2 prints a rule or a table's header only past `close`.
@@ -448,16 +453,14 @@ impl<'a> Printer<'a> {
     /// `column` to the last.
     fn row_after(&self, start: usize, column: i8, table: Table) -> Option<usize> {
         let line = *self.next_text.get(start)?;
-        let text = self.lines.get(line)?;
+        let text = self.line(line);
         (row_length(text, column, table.name_width) == Some(text.len())).then_some(line)
     }
 
-    /// Whether the next line that is not empty is a row of Catch2's.
-    fn row_follows(&self) -> bool {
-        self.next_text
-            .get(self.at.line)
-            .and_then(|&line| self.lines.get(line))
-            .is_some_and(|line| self.is_row(line))
+    /// The next line that is not empty, where it is a row of Catch2's.
+    fn row_past_empty_lines(&self) -> Option<usize> {
+        let line = *self.next_text.get(self.at.line)?;
+        self.is_row(self.line(line)).then_some(line)
     }
 
     /// The empty line of `close`, after which Catch2's table is closed.
@@ -474,7 +477,20 @@ impl<'a> Printer<'a> {
     }
 
     fn current(&self) -> &'a str {
-        self.lines.get(self.at.line).copied().unwrap_or_default()
+        self.line(self.at.line)
+    }
+
+    /// The text of a line, which is empty past the last. The printer reads no line another way, so
+    /// that every read counts.
+    fn line(&self, line: usize) -> &'a str {
+        let text = self.lines.get(line).copied().unwrap_or_default();
+        self.read.set(self.read.get() + text.len() + 1);
+        text
+    }
+
+    /// The length of a line, which takes no read.
+    fn length(&self, line: usize) -> usize {
+        self.lines.get(line).map_or(0, |line| line.len())
     }
 
     /// Places a line whole, unless it is a rule with text before its dashes, which only the
@@ -535,7 +551,7 @@ impl<'a> Printer<'a> {
 
     /// Whether a line is placed whole, or every byte of it is in a cell.
     fn is_placed(&self, line: usize) -> bool {
-        let length = self.lines.get(line).map_or(0, |line| line.len());
+        let length = self.length(line);
         self.placed.get(line).copied().unwrap_or_default()
             || self
                 .covered
@@ -545,11 +561,9 @@ impl<'a> Printer<'a> {
 
     /// Whether a line holds only the cells of a row past its first column.
     fn is_fragment(&self, line: usize) -> bool {
-        self.lines.get(line).is_some_and(|line| {
-            (1..=LAST_COLUMN).any(|column| {
-                trailing_length(line, usize::from(LAST_COLUMN.abs_diff(column)) + 1)
-                    == Some(line.len())
-            })
+        let text = self.line(line);
+        (1..=LAST_COLUMN).any(|column| {
+            trailing_length(text, usize::from(LAST_COLUMN.abs_diff(column)) + 1) == Some(text.len())
         })
     }
 
@@ -557,8 +571,7 @@ impl<'a> Printer<'a> {
     fn header_next(&self) -> bool {
         self.next_break
             .get(self.at.line)
-            .and_then(|&line| self.lines.get(line))
-            .is_some_and(|line| self.is_rule(line))
+            .is_some_and(|&(_, is_rule)| is_rule)
     }
 
     /// The output up to Catch2's next table, whose header and rule Catch2's `open` prints: the
@@ -566,18 +579,16 @@ impl<'a> Printer<'a> {
     /// none of which is a row of a table. A row out of its table opens it again where a
     /// benchmark reads cleanly from it, and is left unplaced otherwise.
     fn open(&mut self) -> Option<()> {
-        while self.step()
-            && let Some(line) = self.lines.get(self.at.line).copied()
-        {
-            let at = self.at.line;
+        while self.may_go_on() && self.at.line < self.lines.len() {
+            let (at, line) = (self.at.line, self.current());
             if self.is_rule(line) && !self.starts_no_header(at) {
                 self.place(at);
                 self.next_line();
                 let start = self.at.line;
                 self.skip_past_rule();
                 let end = self.at.line.saturating_sub(1).max(start);
-                let lines = self.lines.get(start..end).unwrap_or_default();
-                self.at.path = header_path(lines, self.rule, self.wraps_bytes).into();
+                let lines: Vec<_> = (start..end).map(|line| self.line(line)).collect();
+                self.at.path = header_path(&lines, self.rule, self.wraps_bytes).into();
             } else if let Some((table, lines)) = self.table_header(at) {
                 for line in at..at + lines {
                     self.place(line);
@@ -608,12 +619,8 @@ impl<'a> Printer<'a> {
     /// Whether a rule at `line` starts no header of Catch2's, which always names its test case
     /// and never holds a table's header or a row, as where the program printed a rule of its own.
     fn starts_no_header(&self, line: usize) -> bool {
-        let block = self
-            .lines
-            .get(line + 1..)
-            .unwrap_or_default()
-            .iter()
-            .take_while(|line| !self.is_rule(line))
+        let block = (line + 1..self.lines.len())
+            .take_while(|&line| !self.is_rule(self.line(line)))
             .count();
         block == 0
             || (line + 1..=line + block)
@@ -638,21 +645,20 @@ impl<'a> Printer<'a> {
             let count = names.len().max(header.titles.len());
             let titles = (0..count).all(|offset| {
                 let name = names.get(offset).map_or("", String::as_str);
+                let text = self.line(line + offset);
+                let Some([samples, iterations, third]) = header.titles.get(offset) else {
+                    return text == name;
+                };
                 let cell = COLUMN_WIDTH;
-                let expected = header.titles.get(offset).map_or_else(
-                    || name.to_owned(),
-                    |[samples, iterations, third]| {
-                        format!("{name:name_width$}{samples:cell$}{iterations:cell$}{third}")
-                    },
-                );
-                self.line(line + offset) == expected
+                // The first column has no greatest width, as a formatted one does.
+                text.strip_suffix(format!("{samples:cell$}{iterations:cell$}{third}").as_str())
+                    .is_some_and(|first| {
+                        first.len() == name_width && first.trim_end_matches(' ') == name
+                    })
             });
-            let rule = self.line(line + count);
-            let rule_fits = rule.bytes().all(|byte| byte == b'-')
-                && header
-                    .rules
-                    .iter()
-                    .any(|&rule_width| rule.len() == name_width + rule_width);
+            let rule_width = self.length(line + count).checked_sub(name_width);
+            let rule_fits = rule_width.is_some_and(|width| header.rules.contains(&width))
+                && self.line(line + count).bytes().all(|byte| byte == b'-');
             (titles && rule_fits).then_some((
                 Table {
                     analysis: header.analysis,
@@ -662,10 +668,6 @@ impl<'a> Printer<'a> {
                 count + 1,
             ))
         })
-    }
-
-    fn line(&self, line: usize) -> &'a str {
-        self.lines.get(line).copied().unwrap_or_default()
     }
 
     /// Whether a line is one that Catch2's table printer writes: it ends in a value cell or holds
@@ -710,7 +712,8 @@ impl<'a> Printer<'a> {
 
     /// Past a header's lines and the rule that ends them, short of a row, which no header holds.
     fn skip_past_rule(&mut self) {
-        while let Some(line) = self.lines.get(self.at.line).copied() {
+        while self.at.line < self.lines.len() {
+            let line = self.current();
             if self.is_row(line) {
                 break;
             }
@@ -732,32 +735,31 @@ impl<'a> Printer<'a> {
         if !rest.starts_with(FAILED) {
             return false;
         }
-        let after = self.lines.get(self.at.line + 1..).unwrap_or_default();
+        let first = self.at.line + 1;
         let full = self.at.table.map(Table::width);
-        let span = after
-            .iter()
-            .position(|line| {
+        let next = (first..self.lines.len())
+            .find(|&line| {
+                let line = self.line(line);
                 line.contains(FAILED)
                     || line.ends_with(": FAILED:")
                     || self.is_rule(line)
                     || ends_in_value(line)
                     || Some(line.len()) == full
             })
-            .unwrap_or(after.len());
-        let message = after.get(..span).unwrap_or_default();
-        let last = message
-            .iter()
-            .rposition(|line| line.ends_with(' ') && line.trim_end().ends_with(')'))
-            .map(|offset| offset + 1);
+            .unwrap_or(self.lines.len());
+        let last = (first..next).rfind(|&line| {
+            let line = self.line(line);
+            line.ends_with(' ') && line.trim_end().ends_with(')')
+        });
         // Catch2 writes a space after every cell.
         let closed = rest.ends_with(' ') && is_failure(rest);
-        if let Some(offset) = last.or_else(|| closed.then_some(0)) {
+        if let Some(last) = last.or_else(|| closed.then_some(self.at.line)) {
             self.cover(rest.len());
-            for line in self.at.line + 1..=self.at.line + offset {
+            for line in first..=last {
                 self.place(line);
             }
-            self.at.line += offset;
-            self.at.pos = self.current().len();
+            self.at.line = last;
+            self.at.pos = self.length(last);
             return true;
         }
         if matches!(kind, Kind::Name) || self.at.column != 0 {
@@ -769,18 +771,18 @@ impl<'a> Printer<'a> {
         }
         // A message on more than one line ends where v2's next cells start, its cell padded by
         // the length of all of its text.
+        let text = self.line(next);
         if self.wraps_bytes
-            && let Some(&line) = after.get(span)
-            && let Some(end) = line.find(") ")
+            && let Some(end) = text.find(") ")
         {
-            let length =
-                rest.len() + message.iter().map(|line| line.len() + 1).sum::<usize>() + end + 2;
+            let message = (first..next).map(|line| self.length(line) + 1);
+            let length = rest.len() + message.sum::<usize>() + end + 2;
             self.cover(rest.len());
-            for line in self.at.line + 1..=self.at.line + span {
+            for line in first..next {
                 self.place(line);
             }
-            (self.at.line, self.at.pos) = (self.at.line + span + 1, 0);
-            self.cover((end + 2 + width.saturating_sub(length + 1)).min(line.len()));
+            (self.at.line, self.at.pos) = (next, 0);
+            self.cover((end + 2 + width.saturating_sub(length + 1)).min(text.len()));
             return true;
         }
         false
@@ -1056,18 +1058,12 @@ fn is_failure(rest: &str) -> bool {
 /// cells that fill the rest of its line, else its width where the name fits, else the rest of
 /// the line. `TextFlow` wraps a name to no more than `limit` characters.
 fn name_length(rest: &str, column: i8, width: usize, limit: usize) -> usize {
-    if let Some(failed) = rest
-        .match_indices(FAILED)
-        .map(|(start, _)| start)
-        .find(|&start| {
-            let name = rest.get(..start).unwrap_or_default().trim();
-            name.chars().count() <= limit
-                && rest
-                    .get(start..)
-                    .is_some_and(|failure| is_failure(failure) || !failure.ends_with(' '))
-        })
+    // The line ends the same way after each failure in it, and the first follows the shortest name.
+    if (!rest.ends_with(' ') || rest.trim_end().ends_with(')'))
+        && let Some((name, _)) = rest.split_once(FAILED)
+        && name.trim().chars().count() <= limit
     {
-        return failed;
+        return name.len();
     }
     let cells = usize::from(LAST_COLUMN.abs_diff(column));
     if let Some(trailing) = trailing_length(rest, cells)
@@ -1347,9 +1343,9 @@ const HEADINGS: [Heading; 3] = [
         rules: &[42],
     },
 ];
-/// The steps the reader may take for each line, many times the few it takes on any output of
-/// Catch2's, with the program's own or not.
-const STEPS_PER_LINE: usize = 64;
+/// How often the reader may read each line on average, several times what it takes on any output
+/// of Catch2's, with the program's own or not.
+const READS_PER_LINE: usize = 64;
 const COLUMN_WIDTH: usize = 14;
 const LAST_COLUMN: i8 = 3;
 const TABLE_HEADER: &str = "benchmark name";
@@ -1423,7 +1419,7 @@ mod test_cpp_catch2_text {
     /// Kills a reader that can loop without end, as one that took a benchmark named like the
     /// table's header for the header did: on every line prefix of each hand-written Catch2 text
     /// fixture, with each of its lines deleted, and with each written twice, and on each corpus
-    /// fixture as Catch2 printed it, the reader stops within its bound of steps.
+    /// fixture as Catch2 printed it, the reader stops within its bound.
     #[test]
     fn adapter_cpp_catch2_v1_text_terminates() {
         for (fixture, input) in fixtures() {
@@ -1448,7 +1444,7 @@ mod test_cpp_catch2_text {
     /// Kills a reader that can loop without end, or panic, on output that Catch2 printed and a
     /// program or a pipe then cut short or garbled: a corpus fixture cut at a line, with a line
     /// deleted, with a line written twice, or with text written into a line, at any line or at
-    /// one around a table's header, is read within the reader's bound of steps. The explicit case
+    /// one around a table's header, is read within the reader's bound. The explicit case
     /// is a stray print's line written twice by a 60 column console, on which a reader that looks
     /// for the rest of a row from the line before the cell, not the line after, loops.
     #[hegel::test]
@@ -1568,7 +1564,7 @@ mod test_cpp_catch2_text {
         fixture.contains("/corpus_")
     }
 
-    /// Kills a reader with no bound on its steps, or one that keeps a benchmark past its bound:
+    /// Kills a reader with no bound on what it reads, or one that keeps a benchmark past its bound:
     /// a reader stopped early leaves the rest of its input unplaced, and counts at least each
     /// benchmark it did not read.
     #[test]
@@ -1576,7 +1572,7 @@ mod test_cpp_catch2_text {
         let input = std::fs::read_to_string("./tool_output/cpp/catch2/v3.txt")
             .expect("Failed to read a fixture");
         let mut printer = Printer::new(&input);
-        printer.budget = 60;
+        printer.budget = printer.read.get() + 2 * input.len();
         let reading = printer.read();
         let kept = reading
             .benchmarks
@@ -1584,12 +1580,60 @@ mod test_cpp_catch2_text {
             .filter(|benchmark| benchmark.is_some())
             .count();
         assert!(reading.exhausted);
-        assert!(kept < 5, "{kept}");
+        assert!((1..5).contains(&kept), "{kept}");
         assert!(
             reading.benchmarks.len() >= 6,
             "{}",
             reading.benchmarks.len()
         );
+    }
+
+    /// 128 rows out of their table, then `rest`. The reader tries each row as one that opens the
+    /// table again, and each try goes on into `rest`.
+    fn rows_before(rest: &str) -> String {
+        let header = format!(
+            "   {:<14}{:<14}{}\n{}\n",
+            "     samples",
+            "  iterations",
+            "        mean",
+            "-".repeat(45)
+        );
+        let benchmark = format!("a  {:>13} {:>13} {:>13} \n\n", "1", "1", "1 ns");
+        let row = format!("a  {:42}\n", "");
+        format!("{header}{benchmark}{}{rest}", row.repeat(128))
+    }
+
+    /// Kills a read that does not count, which the try from each row repeats: of the line that the
+    /// reader goes on to for its next cell, or of the lines that it searches for a failure's end.
+    #[test]
+    fn adapter_cpp_catch2_v1_text_counts_each_read() {
+        for rest in [
+            format!("{}x\n", "-".repeat(1 << 16)),
+            format!("Benchmark failed (a\n{}", "\n".repeat(1 << 16)),
+        ] {
+            assert!(reading(&rows_before(&rest)).exhausted);
+        }
+    }
+
+    /// Kills a read of the line under a table's titles that cannot be its rule, as a longer line
+    /// is not, which the try from each row repeats.
+    #[test]
+    fn adapter_cpp_catch2_v1_text_rule_is_measured_first() {
+        let titles = format!("{:38}        mean\n", "zzzzzzzzzz");
+        let row = format!("a  {:42}\n", "");
+        let input = rows_before(&format!("\n{titles}{row}{}x\n", "-".repeat(1 << 16)));
+        assert!(!reading(&input).exhausted);
+    }
+
+    /// Kills a header read through a formatted field, whose width ends at `u16::MAX`.
+    #[test]
+    fn adapter_cpp_catch2_v1_text_wide_table() {
+        let input = std::fs::read_to_string("./tool_output/cpp/catch2/v3.txt")
+            .expect("Failed to read a fixture");
+        assert!(Printer::new(&input).has_table());
+        let title = "benchmark name";
+        let wide = format!("{title}{}", " ".repeat(usize::from(u16::MAX)));
+        assert!(!Printer::new(&input.replace(title, &wide)).has_table());
     }
 
     /// Kills a join that takes a character outside Catch2's whitespace, as a no-break space, for
@@ -1615,6 +1659,14 @@ mod test_cpp_catch2_text {
             .collect();
         fixtures.sort();
         fixtures
+    }
+
+    /// Kills a search that goes on past the first failure in a line, and reads the name before each.
+    #[test]
+    fn adapter_cpp_catch2_v1_text_name_ends_at_first_failure() {
+        let line = format!("name {}", FAILED.repeat(1 << 20));
+        assert_eq!(name_length(&line, 0, COLUMN_WIDTH, 5), 5);
+        assert_eq!(name_length(&line, 0, COLUMN_WIDTH, 3), line.len());
     }
 
     /// Kills a reader that slices every cell at its width, where Catch2 writes a longer text

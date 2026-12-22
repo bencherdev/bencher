@@ -1,7 +1,10 @@
 //! The counts a runner reads of each execution's guest, which a report stores as ordinary metrics
 //! on the image's benchmark.
 
-use std::{borrow::Cow, collections::BTreeMap};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet, HashMap},
+};
 
 use bencher_adapter::results::{
     AdapterResultsArray,
@@ -11,7 +14,7 @@ use bencher_adapter::results::{
 use bencher_json::{
     BenchmarkName, BenchmarkNameId, BmfVersion, JsonNewMetric, ParameterValue,
     project::report::Iteration,
-    runner::{JsonCounter, JsonIterationOutput, JsonJobConfig},
+    runner::{CounterEvent, CounterRing, JsonCounter, JsonIterationOutput, JsonJobConfig},
 };
 use sha2::{Digest as _, Sha256};
 use slog::Logger;
@@ -67,21 +70,19 @@ impl RunnerCounters {
                 return Self::default();
             },
         };
-        let folds = config.fold.is_some() && bmf_version == BmfVersion::V0;
-        let whole = |count: &JsonCounter| {
-            counted.iter().all(|(_, counters)| {
-                counters
-                    .iter()
-                    .any(|other| (other.event, other.ring) == (count.event, count.ring))
-            })
-        };
+        let whole = (config.fold.is_some() && bmf_version == BmfVersion::V0)
+            .then(|| whole_counts(&counted));
         let (numbers, results) = counted
             .iter()
             .filter_map(|&(number, counters)| {
                 let mut entries = BTreeMap::new();
                 for counter in counters
                     .iter()
-                    .filter(|counter| !folds || whole(counter))
+                    .filter(|counter| {
+                        whole
+                            .as_ref()
+                            .is_none_or(|whole| whole.contains(&(counter.event, counter.ring)))
+                    })
                 {
                     let (Some(measure), Some(parameters)) =
                         (counter.event.measure(), counter.ring.parameters(&command))
@@ -124,16 +125,35 @@ impl RunnerCounters {
     }
 }
 
+/// Each event and ring that every one of the `counted` executions holds.
+fn whole_counts(counted: &[(usize, &[JsonCounter])]) -> BTreeSet<(CounterEvent, CounterRing)> {
+    counted
+        .iter()
+        .map(|(_, counters)| {
+            counters
+                .iter()
+                .map(|count| (count.event, count.ring))
+                .collect::<BTreeSet<_>>()
+        })
+        .reduce(|whole, held| &whole & &held)
+        .unwrap_or_default()
+}
+
 /// Add each iteration of `counters` to the same iteration of `results_array`, or as an iteration
 /// of its own where the job's results left none, in iteration order.
 pub fn merge_counters(
     results_array: &mut Vec<(Iteration, AdapterResults)>,
     counters: Vec<(Iteration, AdapterResults)>,
 ) {
+    let places: HashMap<Iteration, usize> = results_array
+        .iter()
+        .enumerate()
+        .map(|(place, (iteration, _))| (*iteration, place))
+        .collect();
     for (iteration, counters) in counters {
-        if let Some((_, results)) = results_array
-            .iter_mut()
-            .find(|(number, _)| *number == iteration)
+        if let Some((_, results)) = places
+            .get(&iteration)
+            .and_then(|&place| results_array.get_mut(place))
         {
             for (benchmark, entries) in counters.inner {
                 results.inner.entry(benchmark).or_default().extend(entries);
@@ -232,9 +252,93 @@ fn escape(character: char) -> Cow<'static, str> {
 
 #[cfg(test)]
 mod tests {
-    use bencher_json::{ParameterValue, runner::JsonJobConfig};
+    use bencher_adapter::{AdapterResults, results::adapter_metrics::AdapterMetrics};
+    use bencher_json::{
+        ParameterValue,
+        project::report::Iteration,
+        runner::{CounterEvent, CounterRing, CounterValue, JsonCounter, JsonJobConfig},
+    };
 
-    use super::command_parameter;
+    use super::{command_parameter, merge_counters, whole_counts};
+
+    /// So many executions that a search through all of them for each one takes minutes.
+    const EXECUTIONS: usize = 1 << 19;
+
+    // Kills a count that is looked for in every other execution.
+    #[test]
+    fn whole_counts_reads_each_execution_once() {
+        let counters = [JsonCounter {
+            event: CounterEvent::Instructions,
+            ring: CounterRing::User,
+            value: CounterValue(1),
+            raw: 1u64.into(),
+            baseline: 0u64.into(),
+        }];
+        let counted = vec![(0, counters.as_slice()); EXECUTIONS];
+
+        assert_eq!(whole_counts(&counted).len(), 1);
+    }
+
+    // Kills an iteration that is looked for in every iteration of the results.
+    #[test]
+    fn merge_counters_reads_each_iteration_once() {
+        let every_other = |first| {
+            (first..EXECUTIONS)
+                .step_by(2)
+                .map(|number| (Iteration::from(number), AdapterResults::default()))
+                .collect::<Vec<_>>()
+        };
+        let mut results_array = every_other(0);
+
+        merge_counters(&mut results_array, every_other(1));
+
+        let numbers = results_array
+            .iter()
+            .map(|(iteration, _)| iteration.as_usize());
+        assert!(numbers.eq(0..EXECUTIONS));
+    }
+
+    // Kills counts that take the place of their iteration's results or of its other variants, that
+    // are dropped where the results have an iteration or a benchmark for them, and that become an
+    // iteration of their own beside it.
+    #[test]
+    fn merge_counters_joins_the_results_of_the_same_iteration() {
+        let of = |variants: &[(&str, Option<CounterRing>)]| {
+            let mut results = AdapterResults::default();
+            for (benchmark, ring) in variants {
+                let parameters = ring.map_or_default(|ring| {
+                    let command = "--size".parse().unwrap();
+                    ring.parameters(&command).unwrap()
+                });
+                results
+                    .inner
+                    .entry(benchmark.parse().unwrap())
+                    .or_default()
+                    .insert(parameters, AdapterMetrics::default());
+            }
+            results
+        };
+        let user = Some(CounterRing::User);
+        let measured = of(&[("image", None), ("other", None)]);
+        let mut results_array = vec![
+            (Iteration(0), measured.clone()),
+            (Iteration(1), measured.clone()),
+        ];
+
+        let counts = of(&[("image", user), ("counted", user)]);
+        merge_counters(&mut results_array, vec![(Iteration(1), counts)]);
+
+        let joined = of(&[
+            ("image", None),
+            ("image", user),
+            ("other", None),
+            ("counted", user),
+        ]);
+        assert_eq!(
+            results_array,
+            [(Iteration(0), measured), (Iteration(1), joined)]
+        );
+    }
 
     fn command(entrypoint: Option<&[&str]>, cmd: Option<&[&str]>) -> String {
         let config: JsonJobConfig = serde_json::from_value(serde_json::json!({

@@ -12,7 +12,7 @@ use nom::{
     branch::alt,
     bytes::complete::{is_a, is_not, tag, take_until1},
     character::complete::{char, space0, space1},
-    combinator::{map, opt, peek, recognize},
+    combinator::{map, opt, peek, recognize, rest_len, verify},
     error::Error,
     multi::{many0, many1},
     sequence::{delimited, preceded, terminated},
@@ -60,8 +60,11 @@ pub(crate) fn parse_stdout(input: &str) -> Option<Vec<(BenchmarkName, Vec<Sectio
     if !input.contains("::") {
         return Some(Vec::new());
     }
+    let Some(after_names) = after_names(&input) else {
+        return Some(Vec::new());
+    };
 
-    match multiple_benchmarks().parse(&*input) {
+    match multiple_benchmarks(after_names).parse(&*input) {
         Err(error) => {
             debug_assert!(false, "Error parsing input:\n{error:#?}");
             None
@@ -73,12 +76,18 @@ pub(crate) fn parse_stdout(input: &str) -> Option<Vec<(BenchmarkName, Vec<Sectio
     }
 }
 
-fn multiple_benchmarks<'a>()
--> impl Parser<&'a str, Output = Vec<(BenchmarkName, Vec<Section>)>, Error = Error<&'a str>> {
+/// The length of the input from the last place that can end a name on, if there is one.
+fn after_names(input: &str) -> Option<usize> {
+    Some(input.len() - input.rfind(NAME_END)?)
+}
+
+fn multiple_benchmarks<'a>(
+    after_names: usize,
+) -> impl Parser<&'a str, Output = Vec<(BenchmarkName, Vec<Section>)>, Error = Error<&'a str>> {
     map(
         many0(alt((
             // Try to parse a single benchmark:
-            single_benchmark(),
+            single_benchmark(after_names),
             // Otherwise, parse/ignore unrelated lines:
             map(terminated(not_line_ending(), opt(line_ending())), |_| None),
             // Otherwise, parse/ignore empty lines:
@@ -89,8 +98,9 @@ fn multiple_benchmarks<'a>()
     )
 }
 
-fn single_benchmark<'a>()
--> impl Parser<&'a str, Output = Option<(BenchmarkName, Vec<Section>)>, Error = Error<&'a str>> {
+fn single_benchmark<'a>(
+    after_names: usize,
+) -> impl Parser<&'a str, Output = Option<(BenchmarkName, Vec<Section>)>, Error = Error<&'a str>> {
     map(
         (
             terminated(
@@ -99,7 +109,7 @@ fn single_benchmark<'a>()
                     tag("::"),
                     is_not(":\r\n \t"),
                     tag("::"),
-                    not_benchmark_name_end(),
+                    not_benchmark_name_end(after_names),
                 )),
                 benchmark_name_end(),
             ),
@@ -487,19 +497,32 @@ fn benchmark_name_end<'a>()
 /// behavior is not a bug in `gungraun`, it deviates from the original intent. If there are multiple
 /// lines they don't start with two spaces, so we can use that as test for the end of the benchmark
 /// name.
-fn not_benchmark_name_end<'a>() -> impl Parser<&'a str, Output = &'a str, Error = Error<&'a str>> {
-    // Ignore the `\r\n` possibility here and instead trim the benchmark name later
-    take_until1("\n  ")
+///
+/// A search that finds the end sequence moves past it, and there is no search within the last
+/// `after_names` bytes of the input, which hold none, so the searches together pass the input once.
+fn not_benchmark_name_end<'a>(
+    after_names: usize,
+) -> impl Parser<&'a str, Output = &'a str, Error = Error<&'a str>> {
+    preceded(
+        verify(rest_len, move |rest| *rest > after_names),
+        take_until1(NAME_END),
+    )
 }
+
+/// What ends a benchmark name: a line break before a line that starts with two spaces.
+///
+/// Ignore the `\r\n` possibility here and instead trim the benchmark name later.
+const NAME_END: &str = "\n  ";
 
 #[cfg(test)]
 pub(crate) mod test_rust_gungraun_stdout {
     use crate::{AdapterResults, adapters::test_util::convert_file_path};
     use bencher_json::project::measure::built_in::{BuiltInMeasure as _, gungraun};
+    use nom::{Parser as _, error::ErrorKind};
     use ordered_float::OrderedFloat;
     use pretty_assertions::assert_eq;
 
-    use super::AdapterRustGungraunStdout;
+    use super::{AdapterRustGungraunStdout, after_names, parse_stdout, single_benchmark};
     use std::collections::HashMap;
 
     /// Each output of callgrind alone, plain, with gungraun's summary and regressions, or with
@@ -1144,6 +1167,32 @@ pub(crate) mod test_rust_gungraun_stdout {
                 "rust_iai_callgrind::bench::multiple_lines id:last with one line",
             );
         }
+    }
+
+    /// Kills a search for the end of a name that goes through the rest of the input and finds
+    /// none, which every line shaped like a name would repeat.
+    #[test]
+    fn no_search_for_the_end_of_a_name_finds_none() {
+        let names = "a::b::c\n".repeat(64);
+        let input = format!("{names}  Instructions: 1|N/A (*********)\n{names}");
+        let after_names = after_names(&input).unwrap();
+        let mut starts = input.match_indices("a::").map(|(start, _)| start);
+        assert_eq!(starts.clone().count(), 128);
+        assert!(starts.all(|start| {
+            let name = input.get(start..).unwrap();
+            single_benchmark(after_names)
+                .parse(name)
+                .map_or_else(
+                    |error| !matches!(error, nom::Err::Error(error) if error.code == ErrorKind::TakeUntil),
+                    |_| true,
+                )
+        }));
+        // The names before the one end are the lines of one name.
+        assert_eq!(parse_stdout(&input).unwrap().len(), 1);
+        assert_eq!(parse_stdout(&names).unwrap().len(), 0);
+        // The shortest name is searched for up to the last end.
+        let shortest = "a::b::c\n  Instructions: 1|N/A (*********)\n";
+        assert_eq!(parse_stdout(shortest).unwrap().len(), 1);
     }
 
     #[derive(Default)]

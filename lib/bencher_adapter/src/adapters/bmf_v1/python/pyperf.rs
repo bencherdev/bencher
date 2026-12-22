@@ -1,5 +1,5 @@
 use bencher_json::{
-    BenchmarkName, MeasureNameId, ParameterSet,
+    MeasureNameId, ParameterSet,
     project::{
         measure::built_in::{
             BuiltInMeasure as _,
@@ -14,7 +14,7 @@ use crate::{
     Adaptable, Settings,
     adapters::{
         bmf_v1::{finite::Finite, leaf::LeafResults},
-        util::Units,
+        util::{Units, join_benchmark_name},
     },
     results::adapter_results::AdapterResults,
 };
@@ -101,7 +101,7 @@ impl Benchmark {
             .copied()
             .collect();
         let (Some(name), Some((measure, factor)), Some(statistics)) = (
-            name.and_then(|name| name.parse::<BenchmarkName>().ok()),
+            name.and_then(|name| join_benchmark_name([name], "")),
             measure_of(unit),
             statistics(values),
         ) else {
