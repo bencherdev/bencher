@@ -3843,9 +3843,9 @@ async fn reports_post_creates_the_wrk_measures_in_their_units() {
 }
 
 const WRK_MIXED_TIMEOUT: &str =
-    include_str!("../../bencher_adapter/tool_output/http/wrk/mixed_timeout.txt");
+    include_str!("../../../bencher_adapter/tool_output/http/wrk/mixed_timeout.txt");
 const WRK2_SLOW_UNCORRECTED: &str =
-    include_str!("../../bencher_adapter/tool_output/http/wrk/wrk2_slow_u_latency.txt");
+    include_str!("../../../bencher_adapter/tool_output/http/wrk/wrk2_slow_u_latency.txt");
 
 // POST /v0/projects/{project}/reports - the oha leaves create their new built-in measures in
 // their units
@@ -3896,7 +3896,7 @@ async fn reports_post_creates_the_oha_measures_in_their_units() {
 }
 
 const OHA_MIXED_BREAKDOWN: &str =
-    include_str!("../../bencher_adapter/tool_output/http/oha/mixed_timeout_breakdown.json");
+    include_str!("../../../bencher_adapter/tool_output/http/oha/mixed_timeout_breakdown.json");
 
 // POST /v0/projects/{project}/reports - the Vegeta leaves create their new built-in measures in
 // their units
@@ -3936,8 +3936,10 @@ async fn reports_post_creates_the_vegeta_measures_in_their_units() {
     );
 }
 
-const VEGETA_MIXED: &str = include_str!("../../bencher_adapter/tool_output/http/vegeta/mixed.json");
-const VEGETA_CODES: &str = include_str!("../../bencher_adapter/tool_output/http/vegeta/codes.json");
+const VEGETA_MIXED: &str =
+    include_str!("../../../bencher_adapter/tool_output/http/vegeta/mixed.json");
+const VEGETA_CODES: &str =
+    include_str!("../../../bencher_adapter/tool_output/http/vegeta/codes.json");
 
 // POST /v0/projects/{project}/reports - the Fortio leaf creates its new built-in measures in their
 // units
@@ -3975,7 +3977,7 @@ async fn reports_post_creates_the_fortio_measures_in_their_units() {
 }
 
 const FORTIO_MIXED: &str =
-    include_str!("../../bencher_adapter/tool_output/http/fortio/mixed_timeout.json");
+    include_str!("../../../bencher_adapter/tool_output/http/fortio/mixed_timeout.json");
 
 // POST /v0/projects/{project}/reports - the Locust leaves create their new built-in measure in
 // its unit
@@ -4013,7 +4015,7 @@ async fn reports_post_creates_the_locust_measures_in_their_units() {
 }
 
 const LOCUST_MULTI_STATS: &str =
-    include_str!("../../bencher_adapter/tool_output/http/locust/multi_stats.csv");
+    include_str!("../../../bencher_adapter/tool_output/http/locust/multi_stats.csv");
 
 // POST /v0/projects/{project}/reports - the Artillery leaf creates its new built-in measures in
 // their units, and a measure per error code named at run time
@@ -4059,9 +4061,9 @@ async fn reports_post_creates_the_artillery_measures_in_their_units() {
 }
 
 const ARTILLERY_CODES: &str =
-    include_str!("../../bencher_adapter/tool_output/http/artillery/codes.json");
+    include_str!("../../../bencher_adapter/tool_output/http/artillery/codes.json");
 const ARTILLERY_EXTENDED_TLS: &str =
-    include_str!("../../bencher_adapter/tool_output/http/artillery/extended_tls.json");
+    include_str!("../../../bencher_adapter/tool_output/http/artillery/extended_tls.json");
 
 // POST /v0/projects/{project}/reports - the ghz leaves create a built-in measure for each status
 // code gRPC registers in its unit, and one for a code it does not register named at run time
@@ -4169,60 +4171,66 @@ async fn reports_post_creates_the_ghz_measures_in_their_units() {
     );
 }
 
-const GHZ_CODES: &str = include_str!("../../bencher_adapter/tool_output/grpc/ghz/codes.json");
+const GHZ_CODES: &str = include_str!("../../../bencher_adapter/tool_output/grpc/ghz/codes.json");
 const K6_EXPORT_SIMPLE: &str =
-    include_str!("../../bencher_adapter/tool_output/http/k6/export_simple.json");
+    include_str!("../../../bencher_adapter/tool_output/http/k6/export_simple.json");
 const K6_EXPORT_SUMMARY: &str =
-    include_str!("../../bencher_adapter/tool_output/http/k6/export_summary.json");
-const JMH_MODES: &str = include_str!("../../bencher_adapter/tool_output/java/jmh/modes.json");
-const MITATA_GC: &str = include_str!("../../bencher_adapter/tool_output/js/mitata/default_gc.json");
+    include_str!("../../../bencher_adapter/tool_output/http/k6/export_summary.json");
+const JMH_MODES: &str = include_str!("../../../bencher_adapter/tool_output/java/jmh/modes.json");
+const MITATA_GC: &str =
+    include_str!("../../../bencher_adapter/tool_output/js/mitata/default_gc.json");
 const FIO_SLAT: &str =
-    include_str!("../../bencher_adapter/tool_output/storage/fio/io_uring_slat.json");
+    include_str!("../../../bencher_adapter/tool_output/storage/fio/io_uring_slat.json");
 const FIO_IO_ERRORS: &str = include_str!(
-    "../../bencher_adapter/tool_output/storage/fio/continue_on_error_io_errors_normal.txt"
+    "../../../bencher_adapter/tool_output/storage/fio/continue_on_error_io_errors_normal.txt"
 );
-const IPERF3_TCP: &str = include_str!("../../bencher_adapter/tool_output/network/iperf3/tcp.json");
+const IPERF3_TCP: &str =
+    include_str!("../../../bencher_adapter/tool_output/network/iperf3/tcp.json");
 const IPERF3_UDP_REVERSE: &str =
-    include_str!("../../bencher_adapter/tool_output/network/iperf3/udp_loss_reverse.json");
-const TIME_VERBOSE: &str = include_str!("../../bencher_adapter/tool_output/shell/time/gnu_v.txt");
+    include_str!("../../../bencher_adapter/tool_output/network/iperf3/udp_loss_reverse.json");
+const TIME_VERBOSE: &str =
+    include_str!("../../../bencher_adapter/tool_output/shell/time/gnu_v.txt");
 const MITATA_COUNTERS: &str =
-    include_str!("../../bencher_adapter/tool_output/js/mitata/counters.json");
+    include_str!("../../../bencher_adapter/tool_output/js/mitata/counters.json");
 const REASSURE_CURRENT: &str =
-    include_str!("../../bencher_adapter/tool_output/js/reassure/current.perf");
+    include_str!("../../../bencher_adapter/tool_output/js/reassure/current.perf");
 const HYPERFINE_COUNTERS: &str =
-    include_str!("../../bencher_adapter/tool_output/shell/hyperfine/v2_counters.json");
+    include_str!("../../../bencher_adapter/tool_output/shell/hyperfine/v2_counters.json");
 const LIGHTHOUSE_PERF_ONLY: &str =
-    include_str!("../../bencher_adapter/tool_output/web/lighthouse/perf_only.json");
-const ASV_PARAMS: &str = include_str!("../../bencher_adapter/tool_output/python/asv/params.txt");
+    include_str!("../../../bencher_adapter/tool_output/web/lighthouse/perf_only.json");
+const ASV_PARAMS: &str = include_str!("../../../bencher_adapter/tool_output/python/asv/params.txt");
 const SWIFT_INFLUX: &str =
-    include_str!("../../bencher_adapter/tool_output/swift/benchmark/influx.csv");
-const SWIFT_INFLUX_JEMALLOC: &str =
-    include_str!("../../bencher_adapter/tool_output/swift/benchmark/influx_swift62_jemalloc.csv");
-const HASKELL_CRITERION_RESPONDERS: &str =
-    include_str!("../../bencher_adapter/tool_output/haskell/criterion/criterion_responders.json");
+    include_str!("../../../bencher_adapter/tool_output/swift/benchmark/influx.csv");
+const SWIFT_INFLUX_JEMALLOC: &str = include_str!(
+    "../../../bencher_adapter/tool_output/swift/benchmark/influx_swift62_jemalloc.csv"
+);
+const HASKELL_CRITERION_RESPONDERS: &str = include_str!(
+    "../../../bencher_adapter/tool_output/haskell/criterion/criterion_responders.json"
+);
 const DART_EMITTERS: &str =
-    include_str!("../../bencher_adapter/tool_output/dart/benchmark_harness/emitters.txt");
+    include_str!("../../../bencher_adapter/tool_output/dart/benchmark_harness/emitters.txt");
 const JMH_LONG_PARAM_ONLY: &str =
-    include_str!("../../bencher_adapter/tool_output/java/jmh/long_param_only.json");
-const JMH_GC: &str = include_str!("../../bencher_adapter/tool_output/java/jmh/gc_1_36.json");
+    include_str!("../../../bencher_adapter/tool_output/java/jmh/long_param_only.json");
+const JMH_GC: &str = include_str!("../../../bencher_adapter/tool_output/java/jmh/gc_1_36.json");
 const DOT_NET_DIAGNOSERS: &str =
-    include_str!("../../bencher_adapter/tool_output/c_sharp/dot_net/diagnosers.json");
+    include_str!("../../../bencher_adapter/tool_output/c_sharp/dot_net/diagnosers.json");
 
 const GOOGLE_MEMORY: &str =
-    include_str!("../../bencher_adapter/tool_output/cpp/google/memory.json");
-const GO_BENCHMEM: &str = include_str!("../../bencher_adapter/tool_output/go/bench/benchmem.txt");
+    include_str!("../../../bencher_adapter/tool_output/cpp/google/memory.json");
+const GO_BENCHMEM: &str =
+    include_str!("../../../bencher_adapter/tool_output/go/bench/benchmem.txt");
 
 const DIVAN_ALLOC: &str =
-    include_str!("../../bencher_adapter/tool_output/rust/divan/alloc_default.txt");
+    include_str!("../../../bencher_adapter/tool_output/rust/divan/alloc_default.txt");
 const DIVAN_MORE: &str =
-    include_str!("../../bencher_adapter/tool_output/rust/divan/more_default.txt");
+    include_str!("../../../bencher_adapter/tool_output/rust/divan/more_default.txt");
 const DIVAN_BINARY_SHAPES: &str =
-    include_str!("../../bencher_adapter/tool_output/rust/divan/bytes_binary_shapes.txt");
+    include_str!("../../../bencher_adapter/tool_output/rust/divan/bytes_binary_shapes.txt");
 
 const CRITERION_CYCLES_PER_BYTE: &str =
-    include_str!("../../bencher_adapter/tool_output/rust/criterion/cycles_per_byte.txt");
+    include_str!("../../../bencher_adapter/tool_output/rust/criterion/cycles_per_byte.txt");
 const CRITERION_PERF_EVENTS: &str =
-    include_str!("../../bencher_adapter/tool_output/rust/criterion/json_perf_events.txt");
+    include_str!("../../../bencher_adapter/tool_output/rust/criterion/json_perf_events.txt");
 
 /// A report of `results` at `bmf_version` that keeps only `measures`.
 fn keeping(results: &serde_json::Value, bmf_version: u8, measures: &[&str]) -> serde_json::Value {

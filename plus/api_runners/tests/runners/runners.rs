@@ -1,11 +1,11 @@
 #![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for runner CRUD endpoints.
 
-mod common;
-
 use bencher_api_tests::TestServer;
 use bencher_json::{JsonRunner, JsonRunnerKey, runner::JsonRunners};
 use http::StatusCode;
+
+use crate::common;
 
 // POST /v0/runners - admin can create runner
 #[tokio::test]

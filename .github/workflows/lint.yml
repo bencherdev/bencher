@@ -79,6 +79,8 @@ jobs:
         run: cargo gen-installer runner
       - name: Check Runner install script for changes
         run: git diff --exit-code
+      - name: Check one integration test binary per crate
+        run: cargo merge-tests --check
 
   cargo_deny:
     name: Cargo Deny

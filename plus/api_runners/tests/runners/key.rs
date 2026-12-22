@@ -1,8 +1,6 @@
 #![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for runner key rotation endpoint.
 
-mod common;
-
 use bencher_api_tests::TestServer;
 use bencher_json::JsonRunnerKey;
 use common::{
@@ -11,6 +9,8 @@ use common::{
 };
 use futures_concurrency::future::Join as _;
 use http::StatusCode;
+
+use crate::common;
 
 // POST /v0/runners/{runner}/key - admin can rotate key
 #[tokio::test]

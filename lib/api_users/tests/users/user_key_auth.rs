@@ -7,7 +7,7 @@
 )]
 //! Integration tests for user API key authentication (`bencher_user_*`).
 //!
-//! These mirror `lib/api_projects/tests/project_key_auth.rs` but verify the
+//! These mirror `lib/api_projects/tests/projects/project_key_auth.rs` but verify the
 //! complementary property: a user-scoped key must authenticate as the owning
 //! user across organizations, projects, and user management, except for keys:
 //! only a user session can list, view, create, update, or revoke a key, so a
