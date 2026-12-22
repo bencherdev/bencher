@@ -16,6 +16,8 @@
 - `bencher mock` now gives each Benchmark a steady value, with each run within 2% of it, so a Threshold with a Percentage Test at `0.05` no longer alerts on mock results once the earlier runs have left the Threshold's sample; a higher `--pow` still shows a regression
 - `bencher auth --help` and `bencher noise --help` now say what the docs pages of these commands said, and [`bencher auth`](/docs/reference/cli/auth/) and [`bencher noise`](/docs/reference/cli/noise/) in the CLI reference replace those pages
 - A Measure that only a changepoint model watches no longer reads as having no Threshold: the check, the job summary, the pull request comment, and `--format html` say that Changepoint detection watches it and show the Metrics it watches in place of the default Metric, and the Console links its Threshold; each Metric of a report lists the Thresholds whose changepoint models watch it as `changepoint_thresholds`
+- [`bencher artifact download`](/docs/reference/cli/artifact/download/) downloads an artifact of a report to a file or to stdout, and checks its size and its digest
+- The warning for an invalid `SSL_CLIENT_CERT` now goes to stderr, not stdout
 
 ## `v0.6.21` (2026-12-18)
 - A Bare Metal Job that writes more than one output file now stores one iteration per run of the benchmark, not one per file

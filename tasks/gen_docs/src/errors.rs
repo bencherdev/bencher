@@ -194,7 +194,9 @@ mod tests {
 
     /// How the source names a CLI code.
     fn cli_pattern(code: CliErrorCode) -> String {
-        if let CliErrorCode::Api(code) = code {
+        if let CliErrorCode::Api(ErrorCode::NotFound(resource)) = code {
+            format!(r"Api\(ErrorCode::NotFound\(\s*BencherResource::{resource:?}\b")
+        } else if let CliErrorCode::Api(code) = code {
             format!(r"CliErrorCode::Api\(ErrorCode::{code:?}\)|Api\(ErrorCode::{code:?}\)")
         } else {
             format!(r"CliErrorCode::{code:?}\b")

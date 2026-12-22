@@ -956,7 +956,8 @@
     {
       "code": "artifact_not_found",
       "raised_by": [
-        "api"
+        "api",
+        "cli"
       ],
       "status": 404,
       "cause": "The Artifact does not exist, or it is private and the request has no credential that can view it."
@@ -1576,6 +1577,46 @@
       ],
       "status": null,
       "cause": "The CLI could not copy or store the run's artifacts."
+    },
+    {
+      "code": "artifacts_need_newer_server",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The API server is too old to store a report's artifacts."
+    },
+    {
+      "code": "artifact_output_needed",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The artifact's own file name is not a plain file name, or a file with that name exists, so the download needs `--output`."
+    },
+    {
+      "code": "artifact_not_written",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The CLI could not write the artifact to the file or to standard output."
+    },
+    {
+      "code": "artifact_download_cut",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The connection dropped before the end of the artifact."
+    },
+    {
+      "code": "artifact_mismatch",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The downloaded bytes do not have the size or the digest that the report states for the artifact."
     },
     {
       "code": "ci_callback_token_removed",

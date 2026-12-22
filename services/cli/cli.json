@@ -4314,6 +4314,75 @@
       {
         "path": [
           "bencher",
+          "artifact"
+        ],
+        "usage": "bencher artifact <COMMAND>",
+        "about": "Manage artifacts",
+        "subcommands": [
+          {
+            "path": [
+              "bencher",
+              "artifact",
+              "download"
+            ],
+            "usage": "bencher artifact download [OPTIONS] <PROJECT> <REPORT> <ARTIFACT>",
+            "about": "Download an artifact",
+            "args": [
+              {
+                "id": "project",
+                "value_names": [
+                  "PROJECT"
+                ],
+                "takes_value": true,
+                "required": true,
+                "help": "Project slug or UUID"
+              },
+              {
+                "id": "report",
+                "value_names": [
+                  "REPORT"
+                ],
+                "takes_value": true,
+                "required": true,
+                "help": "Report UUID"
+              },
+              {
+                "id": "artifact",
+                "value_names": [
+                  "ARTIFACT"
+                ],
+                "takes_value": true,
+                "required": true,
+                "help": "Artifact UUID"
+              },
+              {
+                "id": "output",
+                "long": "output",
+                "value_names": [
+                  "PATH"
+                ],
+                "takes_value": true,
+                "help": "File to write, which replaces an existing file, or `-` for stdout (default: a new file in the current directory with the artifact's file name)"
+              }
+            ],
+            "backend": [
+              "host",
+              "token",
+              "key",
+              "insecure_host",
+              "native_tls",
+              "timeout",
+              "attempts",
+              "retry_after",
+              "max_retry_after",
+              "strict"
+            ]
+          }
+        ]
+      },
+      {
+        "path": [
+          "bencher",
           "job"
         ],
         "usage": "bencher job <COMMAND>",

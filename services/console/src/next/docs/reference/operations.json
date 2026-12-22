@@ -371,7 +371,7 @@
 	},
 	"proj_artifact_get": {
 		"auth": "key",
-		"cli": null,
+		"cli": "artifact download PROJECT REPORT ARTIFACT",
 		"mcp": null
 	},
 	"proj_artifact_upload_post": {

@@ -1093,6 +1093,7 @@ dependencies = [
  "bytes",
  "chrono",
  "fs-err",
+ "futures-util",
  "prettyplease",
  "progenitor",
  "progenitor-client",

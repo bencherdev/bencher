@@ -8,6 +8,9 @@ pub enum CliError {
     Run(#[from] crate::bencher::sub::RunError),
     #[error("{0}")]
     Archive(#[from] crate::bencher::sub::ArchiveError),
+    #[cfg(feature = "plus")]
+    #[error("{0}")]
+    Artifact(#[from] crate::bencher::sub::ArtifactError),
     #[error("{0}")]
     Plot(#[from] crate::bencher::sub::PlotError),
     #[error("{0}")]
@@ -39,6 +42,8 @@ impl CliError {
             Self::Backend(err) => err.code(),
             Self::Run(err) => err.code(),
             Self::Archive(err) => err.code(),
+            #[cfg(feature = "plus")]
+            Self::Artifact(err) => err.code(),
             Self::Plot(err) => err.code(),
             Self::Threshold(err) => err.code(),
             Self::Thresholds(err) => err.code(),
