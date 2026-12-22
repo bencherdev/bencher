@@ -564,6 +564,8 @@ async fn into_context(
         #[cfg(feature = "plus")]
         heartbeat_timeout,
         #[cfg(feature = "plus")]
+        poll_tick: std::time::Duration::from_secs(1),
+        #[cfg(feature = "plus")]
         job_timeout_grace_period,
         #[cfg(feature = "plus")]
         heartbeat_tasks: bencher_schema::context::HeartbeatTasks::new(),
@@ -954,7 +956,10 @@ mod tests {
         schema,
     };
     use bencher_token::DEFAULT_SECRET_KEY;
-    use diesel::{Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+    use diesel::{
+        Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
+        connection::SimpleConnection as _,
+    };
     use diesel_migrations::MigrationHarness as _;
     use dropshot::{ApiDescription, HttpError, HttpServer};
     use slog::Logger;
@@ -965,7 +970,7 @@ mod tests {
     };
     #[cfg(feature = "test-stub")]
     use crate::plus::PlusError;
-    use crate::{Config, DEFAULT_MAX_BODY_SIZE, plus::Plus};
+    use crate::{Config, DEFAULT_BUSY_TIMEOUT, DEFAULT_MAX_BODY_SIZE, plus::Plus};
 
     // Debug builds trust this key's public half for Self-Hosted licenses.
     const TEST_LICENSE_KEY: &str =
@@ -1144,14 +1149,23 @@ mod tests {
         std::net::TcpStream::connect_timeout(&address, Duration::from_millis(500)).is_ok()
     }
 
+    /// A connection to the database in `dir` that waits out a server's own: the pool of a server
+    /// that is gone closes on a thread of its own, and its last close locks the database.
+    fn connection(dir: &Path) -> DbConnection {
+        let mut conn = DbConnection::establish(dir.join("bencher.db").to_str().unwrap()).unwrap();
+        conn.batch_execute(&format!("PRAGMA busy_timeout = {DEFAULT_BUSY_TIMEOUT}"))
+            .unwrap();
+        conn
+    }
+
     /// The rows of the server table, which the server writes as it starts.
     fn server_rows(dir: &Path) -> i64 {
-        let mut conn = DbConnection::establish(dir.join("bencher.db").to_str().unwrap()).unwrap();
+        let mut conn = connection(dir);
         schema::server::table.count().get_result(&mut conn).unwrap()
     }
 
     fn license_an_organization(dir: &Path) {
-        let mut conn = DbConnection::establish(dir.join("bencher.db").to_str().unwrap()).unwrap();
+        let mut conn = connection(dir);
         bencher_schema::run_migrations(&mut conn).unwrap();
         let organization = OrganizationUuid::new();
         let now = DateTime::now();
@@ -1200,9 +1214,7 @@ mod tests {
         license_an_organization(dir.path());
         let (server, (migrated, rows, accepted)) = config(dir.path(), true, address)
             .into_server_with::<NoApi, _, _>(|| {
-                let mut conn =
-                    DbConnection::establish(dir.path().join("bencher.db").to_str().unwrap())
-                        .unwrap();
+                let mut conn = connection(dir.path());
                 let migrated = !conn.has_pending_migration(MIGRATIONS).unwrap();
                 (migrated, server_rows(dir.path()), accepts(address))
             })
@@ -1295,8 +1307,7 @@ mod tests {
             matches!(refused, ConfigTxError::DisasterRecoveryLicense),
             "{refused}"
         );
-        let database = dir.path().join("bencher.db");
-        let mut conn = DbConnection::establish(database.to_str().unwrap()).unwrap();
+        let mut conn = connection(dir.path());
         assert!(!conn.has_pending_migration(MIGRATIONS).unwrap());
 
         let unreplicated = self_hosted(dir.path(), false).await.unwrap();

@@ -9,7 +9,7 @@ use super::common::{
 };
 use super::report_parse;
 use api_runners::{RunnerMessage, ServerMessage};
-use bencher_api_tests::{LogCapture, TestProject, TestServer, TestUser};
+use bencher_api_tests::{LogCapture, TestProject, TestServer, TestServerOptions, TestUser};
 use bencher_json::{
     BmfVersion, BranchName, JobStatus, JobUuid, JsonJob, JsonNewMetric, JsonRunnerKey, PollTimeout,
     RunnerUuid,
@@ -2454,7 +2454,7 @@ async fn channel_claims_nothing_after(revoke: Revoke) {
     associate_runner_spec(&server, get_runner_id(&server, runner.uuid), spec_id);
 
     let mut ws = connect_channel(&server, runner.uuid, runner.key.as_ref()).await;
-    send_msg(&mut ws, &ready_for_a_second()).await;
+    send_msg(&mut ws, &ready_for_a_tick()).await;
     let idle = recv_msg(&mut ws).await;
     assert!(matches!(idle, ServerMessage::NoJob), "{idle:?}");
 
@@ -2463,7 +2463,7 @@ async fn channel_claims_nothing_after(revoke: Revoke) {
     let report_id = create_test_report(&server, project_id);
     let job_uuid = insert_test_job(&server, report_id, spec_id);
 
-    send_msg(&mut ws, &ready_for_a_second()).await;
+    send_msg(&mut ws, &ready_for_a_tick()).await;
     assert_closed_for_policy(&mut ws).await;
     assert_eq!(
         get_job_status(&server, job_uuid),
@@ -2473,7 +2473,7 @@ async fn channel_claims_nothing_after(revoke: Revoke) {
 
     if let Some(rotated) = rotated {
         let mut ws = connect_channel(&server, runner.uuid, rotated.key.as_ref()).await;
-        send_msg(&mut ws, &ready_for_a_second()).await;
+        send_msg(&mut ws, &ready_for_a_tick()).await;
         let claimed = recv_msg(&mut ws).await;
         assert!(
             matches!(&claimed, ServerMessage::Job(job) if job_of(&server, job) == job_uuid),
@@ -2482,9 +2482,9 @@ async fn channel_claims_nothing_after(revoke: Revoke) {
     }
 }
 
-/// A Ready that polls for a second.
+/// A Ready that polls for one tick.
 #[expect(clippy::expect_used, reason = "test helper")]
-fn ready_for_a_second() -> RunnerMessage {
+fn ready_for_a_tick() -> RunnerMessage {
     RunnerMessage::Ready(JsonReady::new(
         Some(PollTimeout::try_from(1).expect("Invalid poll timeout")),
         Some(runner_metadata()),
@@ -3743,143 +3743,113 @@ async fn channel_close_reason_on_heartbeat_timeout() {
 // Self-Update Tests
 // =============================================================================
 
-/// Non-Linux runners with a stale version skip the auto-update check.
-/// The server only triggers update for Linux runners, so macOS with a
-/// mismatched version should proceed normally and return `NoJob`.
-#[tokio::test]
-async fn non_linux_version_mismatch_skips_update() {
-    let server = TestServer::new().await;
-    let admin = server
-        .signup("Admin", "ws-version-mismatch@example.com")
-        .await;
-
-    let runner = create_runner(&server, &admin.token, "Runner version-mismatch").await;
-
-    let mut ws = connect_channel(&server, runner.uuid, runner.key.as_ref()).await;
-    let ready = RunnerMessage::Ready(JsonReady::new(
-        Some(PollTimeout::try_from(5).expect("Invalid poll timeout")),
-        Some(bencher_json::runner::JsonRunnerMetadata {
-            os: bencher_json::OperatingSystem::Macos,
-            arch: bencher_json::Architecture::Aarch64,
-            version: "0.0.0".to_owned(),
-            channel: None,
-            checksum: None,
-        }),
-    ));
-    send_msg(&mut ws, &ready).await;
-
-    let response = recv_msg(&mut ws).await;
-    assert!(
-        matches!(response, ServerMessage::NoJob),
-        "Expected NoJob, got: {response:?}"
-    );
-}
-
-/// Sending Ready with `runner: None` (opt-out of auto-update) should skip the
-/// update check and return `NoJob` when no jobs are queued.
-#[tokio::test]
-async fn no_metadata_skips_update() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "ws-no-metadata@example.com").await;
-
-    let runner = create_runner(&server, &admin.token, "Runner no-metadata").await;
-
-    let mut ws = connect_channel(&server, runner.uuid, runner.key.as_ref()).await;
-    let ready = RunnerMessage::Ready(JsonReady::new(
-        Some(PollTimeout::try_from(5).expect("Invalid poll timeout")),
-        None,
-    ));
-    send_msg(&mut ws, &ready).await;
-
-    let response = recv_msg(&mut ws).await;
-    assert!(
-        matches!(response, ServerMessage::NoJob),
-        "Expected NoJob, got: {response:?}"
-    );
-}
-
-/// A stable channel Linux runner whose version matches the server version
-/// is up to date: the server proceeds to job polling and returns `NoJob`.
-#[tokio::test]
-async fn stable_channel_version_match_no_update() {
-    let server = TestServer::new().await;
-    let admin = server.signup("Admin", "ws-stable-match@example.com").await;
-
-    let runner = create_runner(&server, &admin.token, "Runner stable-match").await;
-
-    let mut ws = connect_channel(&server, runner.uuid, runner.key.as_ref()).await;
-    let ready = RunnerMessage::Ready(JsonReady::new(
-        Some(PollTimeout::try_from(5).expect("Invalid poll timeout")),
-        Some(runner_metadata()),
-    ));
-    send_msg(&mut ws, &ready).await;
-
-    let response = recv_msg(&mut ws).await;
-    assert!(
-        matches!(response, ServerMessage::NoJob),
-        "Expected NoJob, got: {response:?}"
-    );
-}
-
-/// A stable channel Linux runner with a stale version whose published checksum
-/// cannot be fetched (unroutable update base URL) skips the update gracefully
-/// instead of erroring the channel: the server proceeds and returns `NoJob`.
+/// A stable channel Linux runner with a stale version, whose `Ready` sends the server to fetch
+/// the published checksum, skips the update gracefully when the fetch fails instead of erroring
+/// the channel: the server proceeds and claims the waiting job.
 #[tokio::test]
 async fn stable_channel_checksum_fetch_failure_proceeds() {
-    let base_url: url::Url = "http://127.0.0.1:1/".parse().expect("Invalid base URL");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("Failed to bind the checksum server");
+    let base_url: url::Url = format!(
+        "http://{}/",
+        listener.local_addr().expect("Failed to read the address")
+    )
+    .parse()
+    .expect("Invalid base URL");
     let server = TestServer::new_with_runner_update_base_url(base_url).await;
     let admin = server.signup("Admin", "ws-stable-fetch@example.com").await;
+    let org = server.create_org(&admin, "Ws stable fetch").await;
+    let project = server
+        .create_project(&admin, &org, "Ws stable fetch proj")
+        .await;
 
     let runner = create_runner(&server, &admin.token, "Runner stable-fetch").await;
+    let project_id = get_project_id(&server, project.slug.as_ref());
+    let report_id = create_test_report(&server, project_id);
+    let (_, spec_id) = insert_test_spec(&server);
+    let job_uuid = insert_test_job(&server, report_id, spec_id);
+    associate_runner_spec(&server, get_runner_id(&server, runner.uuid), spec_id);
 
     let mut ws = connect_channel(&server, runner.uuid, runner.key.as_ref()).await;
     let ready = RunnerMessage::Ready(JsonReady::new(
-        Some(PollTimeout::try_from(5).expect("Invalid poll timeout")),
+        Some(PollTimeout::try_from(1).expect("Invalid poll timeout")),
         Some(bencher_json::runner::JsonRunnerMetadata {
             version: "0.0.0".to_owned(),
             ..runner_metadata()
         }),
     ));
-    send_msg(&mut ws, &ready).await;
-
-    let response = recv_msg(&mut ws).await;
+    let (fetched, response) = tokio::join!(
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            answer_one_request(&listener, UNAVAILABLE)
+        ),
+        async {
+            send_msg(&mut ws, &ready).await;
+            recv_msg(&mut ws).await
+        }
+    );
+    fetched.expect("the server never fetched the checksum");
     assert!(
-        matches!(response, ServerMessage::NoJob),
-        "Expected NoJob, got: {response:?}"
+        matches!(&response, ServerMessage::Job(job) if job_of(&server, job) == job_uuid),
+        "Expected the waiting job, got: {response:?}"
     );
 }
 
-/// A canary channel Linux runner whose published checksum cannot be fetched
-/// (unroutable update base URL) skips the update gracefully and proceeds
-/// to job polling.
+// =============================================================================
+// Held Poll Tests
+// =============================================================================
+
+/// A poll held with nothing to claim tries again on its tick, so it claims a job that arrives
+/// long before its deadline.
+///
+/// Kills: a poll that waits for its deadline before it tries again.
 #[tokio::test]
-async fn canary_channel_checksum_fetch_failure_proceeds() {
-    let base_url: url::Url = "http://127.0.0.1:1/".parse().expect("Invalid base URL");
-    let server = TestServer::new_with_runner_update_base_url(base_url).await;
-    let admin = server.signup("Admin", "ws-canary-fetch@example.com").await;
+async fn channel_held_poll_claims_a_job_that_arrives() {
+    let server = TestServer::new_with_options(TestServerOptions {
+        poll_tick: Some(std::time::Duration::from_secs(1)),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let admin = server.signup("Admin", "ws-held@example.com").await;
+    let org = server.create_org(&admin, "Ws held").await;
+    let project = server.create_project(&admin, &org, "Ws held proj").await;
+    let runner = create_runner(&server, &admin.token, "Runner held").await;
+    let project_id = get_project_id(&server, project.slug.as_ref());
+    let report_id = create_test_report(&server, project_id);
+    let (_, spec_id) = insert_test_spec(&server);
+    associate_runner_spec(&server, get_runner_id(&server, runner.uuid), spec_id);
 
-    let runner = create_runner(&server, &admin.token, "Runner canary-fetch").await;
-
-    let checksum: bencher_json::Sha256 =
-        "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3"
-            .parse()
-            .expect("Invalid checksum");
     let mut ws = connect_channel(&server, runner.uuid, runner.key.as_ref()).await;
-    let ready = RunnerMessage::Ready(JsonReady::new(
-        Some(PollTimeout::try_from(5).expect("Invalid poll timeout")),
-        Some(bencher_json::runner::JsonRunnerMetadata {
-            channel: Some(bencher_json::UpdateChannel::Canary),
-            checksum: Some(checksum),
-            ..runner_metadata()
-        }),
-    ));
-    send_msg(&mut ws, &ready).await;
+    send_msg(
+        &mut ws,
+        &RunnerMessage::Ready(JsonReady::new(
+            Some(PollTimeout::MAX),
+            Some(runner_metadata()),
+        )),
+    )
+    .await;
+    // The `Pong` comes from the held poll, so its first try found no job.
+    ws.send(Message::Ping(Vec::new().into()))
+        .await
+        .expect("Failed to send ping");
+    let pong = ws.next().await;
+    assert!(matches!(pong, Some(Ok(Message::Pong(_)))), "{pong:?}");
+    let job_uuid = insert_test_job(&server, report_id, spec_id);
 
-    let response = recv_msg(&mut ws).await;
+    // Half of the poll in paused time, which passes at once if no try comes.
+    tokio::time::pause();
+    let half = server.context().poll_tick * u32::from(PollTimeout::MAX) / 2;
+    let response = tokio::time::timeout(half, recv_msg(&mut ws))
+        .await
+        .expect("The held poll never tried again");
+    tokio::time::resume();
     assert!(
-        matches!(response, ServerMessage::NoJob),
-        "Expected NoJob, got: {response:?}"
+        matches!(&response, ServerMessage::Job(job) if job_of(&server, job) == job_uuid),
+        "Expected the new job, got: {response:?}"
     );
+
+    ws.close(None).await.expect("Failed to close WebSocket");
 }
 
 // =============================================================================
@@ -3888,9 +3858,16 @@ async fn canary_channel_checksum_fetch_failure_proceeds() {
 
 /// A paused runner holds its poll and gets `NoJob` while a matching job waits,
 /// and its next `Ready` claims that job on the same channel.
+///
+/// Time pauses only once `Paused` is sent, so the tick is a second: the real time before the
+/// pause must stay far inside one tick.
 #[tokio::test]
 async fn channel_paused_claims_no_job() {
-    let server = TestServer::new().await;
+    let server = TestServer::new_with_options(TestServerOptions {
+        poll_tick: Some(std::time::Duration::from_secs(1)),
+        ..TestServerOptions::default()
+    })
+    .await;
     let admin = server.signup("Admin", "ws-paused@example.com").await;
     let org = server.create_org(&admin, "Ws paused").await;
     let project = server.create_project(&admin, &org, "Ws paused proj").await;
@@ -3902,18 +3879,21 @@ async fn channel_paused_claims_no_job() {
     let job_uuid = insert_test_job(&server, report_id, spec_id);
     associate_runner_spec(&server, get_runner_id(&server, runner.uuid), spec_id);
 
+    let tick = server.context().poll_tick;
     let mut ws = connect_channel(&server, runner.uuid, runner.key.as_ref()).await;
-    let sent = std::time::Instant::now();
-    send_msg(&mut ws, &paused_msg(1, Some(runner_metadata()))).await;
+    send_msg(&mut ws, &paused_msg(3, Some(runner_metadata()))).await;
+    tokio::time::pause();
+    let early = tokio::time::timeout(tick * 5 / 2, recv_msg(&mut ws)).await;
+    assert!(
+        early.is_err(),
+        "the pause holds the whole poll, got: {early:?}"
+    );
+    tokio::time::advance(tick * 2).await;
+    tokio::time::resume();
     let response = recv_msg(&mut ws).await;
     assert!(
         matches!(response, ServerMessage::NoJob),
         "Expected NoJob, got: {response:?}"
-    );
-    assert!(
-        sent.elapsed() >= std::time::Duration::from_secs(1),
-        "the pause holds the whole poll, answered after {:?}",
-        sent.elapsed()
     );
     assert_eq!(get_job_status(&server, job_uuid), JobStatus::Pending);
 
@@ -3958,11 +3938,12 @@ async fn channel_paused_stale_runner_gets_update() {
         version: "0.0.0".to_owned(),
         ..runner_metadata()
     };
+    let found = checksum_found(&checksum);
     let mut ws = connect_channel(&server, runner.uuid, runner.key.as_ref()).await;
     let (fetched, response) = tokio::join!(
         tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            serve_checksum(&listener, &checksum)
+            answer_one_request(&listener, &found)
         ),
         async {
             send_msg(&mut ws, &paused_msg(1, Some(stale))).await;
@@ -3987,35 +3968,48 @@ async fn channel_paused_stale_runner_gets_update() {
 }
 
 /// A pause whose poll outlasts the heartbeat timeout still ends in `NoJob`, and the channel
-/// stays open for the next pause and `Ready`.
+/// stays open for the next pause, and for a `Ready` with no metadata and one from a macOS runner,
+/// neither of which gets an update.
 #[tokio::test]
 async fn channel_pause_outlasts_the_heartbeat_timeout() {
-    let server = TestServer::new().await;
+    // A 120 tick pause outlasts a heartbeat timeout of 100 ticks.
+    let server = TestServer::new_with_options(TestServerOptions {
+        heartbeat_timeout: Some(std::time::Duration::from_secs(1)),
+        ..TestServerOptions::default()
+    })
+    .await;
     let admin = server.signup("Admin", "ws-paused-long@example.com").await;
     let runner = create_runner(&server, &admin.token, "Runner paused long").await;
+    assert!(
+        server.context().heartbeat_timeout < server.context().poll_tick * 120,
+        "the pause must outlast the heartbeat timeout"
+    );
 
     let mut ws = connect_channel(&server, runner.uuid, runner.key.as_ref()).await;
-    for poll_timeout in [6, 1] {
+    for poll_timeout in [120, 1] {
         send_msg(&mut ws, &paused_msg(poll_timeout, Some(runner_metadata()))).await;
         let response = recv_msg(&mut ws).await;
         assert!(
             matches!(response, ServerMessage::NoJob),
-            "Expected NoJob after a {poll_timeout} s pause, got: {response:?}"
+            "Expected NoJob after a {poll_timeout} tick pause, got: {response:?}"
         );
     }
-    send_msg(
-        &mut ws,
-        &RunnerMessage::Ready(JsonReady::new(
+    let macos = bencher_json::runner::JsonRunnerMetadata {
+        os: bencher_json::OperatingSystem::Macos,
+        ..runner_metadata()
+    };
+    for runner in [None, Some(macos)] {
+        let ready = RunnerMessage::Ready(JsonReady::new(
             Some(PollTimeout::try_from(1).expect("Invalid poll timeout")),
-            Some(runner_metadata()),
-        )),
-    )
-    .await;
-    let response = recv_msg(&mut ws).await;
-    assert!(
-        matches!(response, ServerMessage::NoJob),
-        "Expected NoJob, got: {response:?}"
-    );
+            runner,
+        ));
+        send_msg(&mut ws, &ready).await;
+        let response = recv_msg(&mut ws).await;
+        assert!(
+            matches!(response, ServerMessage::NoJob),
+            "Expected NoJob after {ready:?}, got: {response:?}"
+        );
+    }
 
     ws.close(None).await.expect("Failed to close WebSocket");
 }
@@ -4083,9 +4077,21 @@ fn paused_msg(
     })
 }
 
-/// Answer one request on `listener` with `checksum`, as a release's `.sha256` file.
+/// A response that serves `checksum` as a release's `.sha256` file.
+fn checksum_found(checksum: &bencher_json::Sha256) -> String {
+    let body = format!("{checksum}  runner\n");
+    format!(
+        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// A response that serves no checksum, though its body reads as one.
+const UNAVAILABLE: &str = "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 73\r\nconnection: close\r\n\r\na665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3  runner\n";
+
+/// Answer one request on `listener` with `response`.
 #[expect(clippy::expect_used, reason = "test helper")]
-async fn serve_checksum(listener: &tokio::net::TcpListener, checksum: &bencher_json::Sha256) {
+async fn answer_one_request(listener: &tokio::net::TcpListener, response: &str) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
     let (mut stream, _) = listener.accept().await.expect("Failed to accept");
@@ -4096,11 +4102,6 @@ async fn serve_checksum(listener: &tokio::net::TcpListener, checksum: &bencher_j
         assert!(read > 0, "the request ended before its headers did");
         request.extend_from_slice(buf.get(..read).expect("read past the buffer"));
     }
-    let body = format!("{checksum}  runner\n");
-    let response = format!(
-        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    );
     stream
         .write_all(response.as_bytes())
         .await

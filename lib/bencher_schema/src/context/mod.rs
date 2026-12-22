@@ -135,6 +135,10 @@ pub struct ApiContext {
     pub clock: bencher_json::Clock,
     #[cfg(feature = "plus")]
     pub heartbeat_timeout: std::time::Duration,
+    /// How long one second of a runner's poll timeout lasts, and how often a held poll tries
+    /// again to claim a job; a test server shortens it.
+    #[cfg(feature = "plus")]
+    pub poll_tick: std::time::Duration,
     #[cfg(feature = "plus")]
     pub job_timeout_grace_period: std::time::Duration,
     #[cfg(feature = "plus")]
