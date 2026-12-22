@@ -181,6 +181,12 @@ fn is_scalar(value: &serde_json::Value) -> bool {
 
 #[cfg(test)]
 mod test_python_pytest_v1 {
+    use hegel::TestCase;
+
+    use crate::{
+        Adaptable as _, Settings,
+        adapters::bmf_v1::{generated, python::pytest::AdapterPythonPytestV1},
+    };
     use std::collections::BTreeSet;
 
     use bencher_json::{
@@ -434,5 +440,17 @@ mod test_python_pytest_v1 {
         for suffix in [PARAMS, "python/pytest/two.json", "python/pytest/four.json"] {
             assert_ignores_average(Adapter::PythonPytest, suffix);
         }
+    }
+
+    /// Kills a leaf that drops a test, swaps statistics, misreads seconds, or drops the rate:
+    /// each test of a pytest-benchmark report reads back as each statistic in nanoseconds, the
+    /// deviation only of more than one round, and its rate.
+    #[hegel::test]
+    fn property_pytest_benchmark_json_round_trips(tc: TestCase) {
+        let output = generated::pytest(&tc);
+        output.assert_read(AdapterPythonPytestV1::parse(
+            &output.text,
+            Settings::new(None, bencher_json::BmfVersion::V1),
+        ));
     }
 }

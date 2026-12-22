@@ -377,38 +377,43 @@ pub(crate) mod test_rust_gungraun_json {
         );
     }
 
+    /// Each output of one callgrind benchmark, plain or pretty, alone or mixed with other JSON,
+    /// or after a pretty document cut short, reads as that benchmark.
     #[test]
-    fn one_callgrind_diff() {
-        let results = convert_file_path::<AdapterRustGungraunJson>(
-            "./tool_output/rust/gungraun/json_one_callgrind_diff.txt",
-        );
-
-        validate_adapter_rust_gungraun_json(&results);
+    fn one_callgrind() {
+        for fixture in [
+            "json_one_callgrind_diff.txt",
+            "json_one_callgrind_no_diff_new.txt",
+            "json_pretty_one_callgrind.txt",
+            "json_pretty_mixed_foreign_ndjson.txt",
+            "json_pretty_mixed_foreign_pretty_and_ndjson.txt",
+            "json_truncated_pretty_then_ndjson.txt",
+            "json_pretty_one_callgrind_indented.txt",
+        ] {
+            let results = convert_file_path::<AdapterRustGungraunJson>(&format!(
+                "./tool_output/rust/gungraun/{fixture}"
+            ));
+            validate_adapter_rust_gungraun_json(&results);
+        }
     }
 
+    /// A benchmark whose output holds no metric reads as the benchmark with none.
     #[test]
-    fn one_callgrind_no_diff_new() {
-        let results = convert_file_path::<AdapterRustGungraunJson>(
-            "./tool_output/rust/gungraun/json_one_callgrind_no_diff_new.txt",
-        );
-
-        validate_adapter_rust_gungraun_json(&results);
-    }
-
-    #[test]
-    fn one_callgrind_no_diff_old() {
-        let expected = HashMap::new();
-
-        let results = convert_file_path::<AdapterRustGungraunJson>(
-            "./tool_output/rust/gungraun/json_one_callgrind_no_diff_old.txt",
-        );
-
-        assert_eq!(results.inner.len(), 1);
-        compare_benchmark(
-            &expected,
-            &results,
-            "play_game::bench_play_game_group::bench_play_game_100::some_id",
-        );
+    fn one_callgrind_without_metrics() {
+        for fixture in [
+            "json_one_callgrind_no_diff_old.txt",
+            "json_one_tool_without_metrics.txt",
+        ] {
+            let results = convert_file_path::<AdapterRustGungraunJson>(&format!(
+                "./tool_output/rust/gungraun/{fixture}"
+            ));
+            assert_eq!(results.inner.len(), 1, "{fixture}");
+            compare_benchmark(
+                &HashMap::new(),
+                &results,
+                "play_game::bench_play_game_group::bench_play_game_100::some_id",
+            );
+        }
     }
 
     #[test]
@@ -602,22 +607,6 @@ pub(crate) mod test_rust_gungraun_json {
     }
 
     #[test]
-    fn one_tool_without_metrics() {
-        let expected = HashMap::new();
-
-        let results = convert_file_path::<AdapterRustGungraunJson>(
-            "./tool_output/rust/gungraun/json_one_tool_without_metrics.txt",
-        );
-
-        assert_eq!(results.inner.len(), 1);
-        compare_benchmark(
-            &expected,
-            &results,
-            "play_game::bench_play_game_group::bench_play_game_100::some_id",
-        );
-    }
-
-    #[test]
     fn multiple_tools() {
         let results = convert_file_path::<AdapterRustGungraunJson>(
             "./tool_output/rust/gungraun/json_multiple_tools.txt",
@@ -679,106 +668,37 @@ pub(crate) mod test_rust_gungraun_json {
     }
 
     #[test]
-    fn pretty_one_callgrind() {
-        let results = convert_file_path::<AdapterRustGungraunJson>(
-            "./tool_output/rust/gungraun/json_pretty_one_callgrind.txt",
-        );
-
-        validate_adapter_rust_gungraun_json(&results);
-    }
-
-    #[test]
     fn pretty_two_callgrind() {
-        let results = convert_file_path::<AdapterRustGungraunJson>(
-            "./tool_output/rust/gungraun/json_pretty_two_callgrind.txt",
-        );
+        for fixture in [
+            "json_pretty_two_callgrind.txt",
+            "json_pretty_mixed_ndjson_two_callgrind.txt",
+        ] {
+            let results = convert_file_path::<AdapterRustGungraunJson>(&format!(
+                "./tool_output/rust/gungraun/{fixture}"
+            ));
 
-        assert_eq!(results.inner.len(), 2);
+            assert_eq!(results.inner.len(), 2);
 
-        {
-            let expected = HashMap::from([(D1MissRate::SLUG_STR, 0.1), (D1mr::SLUG_STR, 6.0)]);
+            {
+                let expected = HashMap::from([(D1MissRate::SLUG_STR, 0.1), (D1mr::SLUG_STR, 6.0)]);
 
-            compare_benchmark(
-                &expected,
-                &results,
-                "play_game::bench_play_game_group::bench_play_game_100::first",
-            );
+                compare_benchmark(
+                    &expected,
+                    &results,
+                    "play_game::bench_play_game_group::bench_play_game_100::first",
+                );
+            }
+
+            {
+                let expected = HashMap::from([(D1MissRate::SLUG_STR, 0.2), (D1mr::SLUG_STR, 7.0)]);
+
+                compare_benchmark(
+                    &expected,
+                    &results,
+                    "play_game::bench_play_game_group::bench_play_game_100::second",
+                );
+            }
         }
-
-        {
-            let expected = HashMap::from([(D1MissRate::SLUG_STR, 0.2), (D1mr::SLUG_STR, 7.0)]);
-
-            compare_benchmark(
-                &expected,
-                &results,
-                "play_game::bench_play_game_group::bench_play_game_100::second",
-            );
-        }
-    }
-
-    #[test]
-    fn pretty_mixed_ndjson_two_callgrind() {
-        let results = convert_file_path::<AdapterRustGungraunJson>(
-            "./tool_output/rust/gungraun/json_pretty_mixed_ndjson_two_callgrind.txt",
-        );
-
-        assert_eq!(results.inner.len(), 2);
-
-        {
-            let expected = HashMap::from([(D1MissRate::SLUG_STR, 0.1), (D1mr::SLUG_STR, 6.0)]);
-
-            compare_benchmark(
-                &expected,
-                &results,
-                "play_game::bench_play_game_group::bench_play_game_100::first",
-            );
-        }
-
-        {
-            let expected = HashMap::from([(D1MissRate::SLUG_STR, 0.2), (D1mr::SLUG_STR, 7.0)]);
-
-            compare_benchmark(
-                &expected,
-                &results,
-                "play_game::bench_play_game_group::bench_play_game_100::second",
-            );
-        }
-    }
-
-    #[test]
-    fn pretty_mixed_with_foreign_ndjson() {
-        let results = convert_file_path::<AdapterRustGungraunJson>(
-            "./tool_output/rust/gungraun/json_pretty_mixed_foreign_ndjson.txt",
-        );
-
-        validate_adapter_rust_gungraun_json(&results);
-    }
-
-    #[test]
-    fn pretty_mixed_with_foreign_pretty_and_ndjson() {
-        let results = convert_file_path::<AdapterRustGungraunJson>(
-            "./tool_output/rust/gungraun/json_pretty_mixed_foreign_pretty_and_ndjson.txt",
-        );
-
-        validate_adapter_rust_gungraun_json(&results);
-    }
-
-    #[test]
-    fn truncated_pretty_then_ndjson() {
-        let results = convert_file_path::<AdapterRustGungraunJson>(
-            "./tool_output/rust/gungraun/json_truncated_pretty_then_ndjson.txt",
-        );
-
-        validate_adapter_rust_gungraun_json(&results);
-    }
-
-    #[test]
-    fn pretty_one_callgrind_indented() {
-        let results = convert_file_path::<AdapterRustGungraunJson>(
-            "./tool_output/rust/gungraun/json_pretty_one_callgrind_indented.txt",
-        );
-
-        validate_adapter_rust_gungraun_json(&results);
     }
 
     pub fn validate_adapter_rust_gungraun_json(results: &AdapterResults) {

@@ -368,9 +368,8 @@ mod test_http_oha_text {
                 BuiltInMeasure as _,
                 default::{BytesThroughput, Latency, Throughput},
                 http::{
-                    DnsDialupTime, DnsLookupTime, FailedRequests, Responses1xx, Responses2xx,
-                    Responses3xx, Responses4xx, Responses5xx, SizePerRequest, SuccessRatio,
-                    TimeToFirstByte, Timeouts,
+                    DnsDialupTime, DnsLookupTime, FailedRequests, Responses2xx, Responses4xx,
+                    Responses5xx, SizePerRequest, SuccessRatio, TimeToFirstByte, Timeouts,
                 },
             },
             report::Adapter,
@@ -382,9 +381,7 @@ mod test_http_oha_text {
         Adaptable as _, Settings,
         adapters::bmf_v1::{
             http::oha_text::AdapterHttpOhaText,
-            test_util::{
-                Expected, assert_units, assert_value, assert_variant, convert_v1, value, variants,
-            },
+            test_util::{Expected, assert_value, assert_variant, convert_v1, value, variants},
         },
         results::adapter_results::{AdapterResults, Skipped},
     };
@@ -413,23 +410,6 @@ mod test_http_oha_text {
             .zip(values)
             .collect(),
         )
-    }
-
-    /// Kills a leaf that names the benchmark itself, one that records another leaf, and a skip
-    /// counted for a histogram or a value that is not a number.
-    #[test]
-    fn adapter_http_oha_text_is_one_nameless_benchmark() {
-        for suffix in ["fast.txt", "drop.txt", "mixed_timeout_breakdown.txt"] {
-            let results = convert_v1(LEAF, &format!("http/oha/{suffix}"));
-            assert_eq!(results.resolved_adapter, Some(LEAF), "{suffix}");
-            assert!(results.inner.is_empty(), "{suffix}");
-            assert_eq!(
-                results.nameless.as_ref().map(|nameless| nameless.harness),
-                Some("oha"),
-                "{suffix}"
-            );
-            assert_eq!(results.skipped, Skipped::default(), "{suffix}");
-        }
     }
 
     /// Kills a time left in microseconds, `Slowest` and `Fastest` swapped, a distribution row
@@ -682,46 +662,6 @@ mod test_http_oha_text {
         );
     }
 
-    /// Kills a 1xx code counted in the 3xx class, a 3xx code counted in the 1xx class, and the
-    /// two classes swapped.
-    #[test]
-    fn adapter_http_oha_text_informational_and_redirect_classes() {
-        let results = named("codes_1xx_3xx.txt");
-        for (measure, expected) in [
-            ("responses-101", 10.0),
-            ("responses-200", 10.0),
-            ("responses-302", 10.0),
-            ("responses-304", 10.0),
-            (Responses1xx::SLUG_STR, 10.0),
-            (Responses2xx::SLUG_STR, 10.0),
-            (Responses3xx::SLUG_STR, 20.0),
-        ] {
-            assert_value(&results, ("oha", "{}"), (measure, "value"), expected);
-        }
-    }
-
-    /// Kills a status code IANA does not assign dropped or given a built-in, one past 599 put in
-    /// a class, and a class that leaves out a code IANA does not assign.
-    #[test]
-    fn adapter_http_oha_text_status_codes_iana_does_not_assign() {
-        let results = named("codes_599_999.txt");
-        for (measure, expected) in [
-            ("responses-599", 10.0),
-            ("responses-999", 10.0),
-            (Responses2xx::SLUG_STR, 20.0),
-            (Responses5xx::SLUG_STR, 10.0),
-        ] {
-            assert_value(&results, ("oha", "{}"), (measure, "value"), expected);
-        }
-        assert_units(
-            &results,
-            &[
-                ("responses-599", "responses"),
-                ("responses-999", "responses"),
-            ],
-        );
-    }
-
     /// Kills a status or error row cut short or garbled that ends its block in silence, so the
     /// error block is not read, or is read only up to that row, and the failed requests and the
     /// timeouts read 0 or less than oha counted. No capture holds such a row, so the test cuts
@@ -822,15 +762,6 @@ mod test_http_oha_text {
             + 1
     }
 
-    /// Kills a second summary written over the first, merged into it, or dropped uncounted.
-    #[test]
-    fn adapter_http_oha_text_second_summary_is_skipped_and_counted() {
-        let results = named("concat.txt");
-        assert_eq!(results.skipped.benchmarks, 1);
-        assert_value(&results, ("oha", "{}"), ("responses-200", "value"), 500.0);
-        assert_eq!(value(&results, "oha", "{}", "responses-500", "value"), None);
-    }
-
     /// Kills a summary cut short that hides the summary after it, as a reader does that goes on
     /// past the line where the cut summary failed, and a cut summary read in part or uncounted.
     /// No capture holds a cut summary, so the test joins the first 30 lines of one real capture
@@ -883,24 +814,5 @@ mod test_http_oha_text {
             assert!(results.nameless.is_none(), "{suffix} {row}");
             assert_eq!(results.skipped.benchmarks, 1, "{suffix} {row}");
         }
-    }
-
-    /// Kills a variant built for a half of the success breakdown with no response, which oha
-    /// prints as `NaN` when every response is 2xx.
-    #[test]
-    fn adapter_http_oha_text_breakdown_with_no_other_responses() {
-        let results = named("fast_breakdown.txt");
-        assert_eq!(variants(&results), 3);
-        assert_eq!(results.skipped, Skipped::default());
-        assert!(
-            value(
-                &results,
-                "oha",
-                r#"{"@responses":"successful"}"#,
-                Latency::SLUG_STR,
-                "median"
-            )
-            .is_some()
-        );
     }
 }

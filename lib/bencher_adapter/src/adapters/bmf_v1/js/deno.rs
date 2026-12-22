@@ -212,34 +212,32 @@ mod test_js_deno {
     }
 
     /// Kills a file named by its URL's percent-escapes, and a common directory taken before the
-    /// escapes are decoded, which here holds a space and a non-ASCII letter.
+    /// escapes are decoded, which here holds a space and a non-ASCII letter, and an origin whose
+    /// escapes do not decode to UTF-8, as Linux allows in a file name, decoded with a replacement
+    /// character instead of kept as Deno wrote it.
     #[test]
     fn adapter_js_deno_decoded_path() {
-        let results = convert_v1(Adapter::JsDeno, "js/deno/paths.json");
-        assert!(results.skipped.is_empty());
-        assert_eq!(
-            names(&results),
-            [
-                "plain/plain_bench.ts > noop",
-                "sub dir/space é_bench.ts > noop"
-            ]
-            .map(ToOwned::to_owned)
-            .into()
-        );
-    }
-
-    /// Kills an origin whose escapes do not decode to UTF-8, as Linux allows in a file name,
-    /// decoded with a replacement character instead of kept as Deno wrote it.
-    #[test]
-    fn adapter_js_deno_invalid_utf8_path() {
-        let results = convert_v1(Adapter::JsDeno, "js/deno/invalid_utf8.json");
-        assert!(results.skipped.is_empty());
-        assert_eq!(
-            names(&results),
-            ["bad%FF_bench.ts > noop", "plain_bench.ts > noop"]
-                .map(ToOwned::to_owned)
-                .into()
-        );
+        for (suffix, expected) in [
+            (
+                "js/deno/paths.json",
+                [
+                    "plain/plain_bench.ts > noop",
+                    "sub dir/space é_bench.ts > noop",
+                ],
+            ),
+            (
+                "js/deno/invalid_utf8.json",
+                ["bad%FF_bench.ts > noop", "plain_bench.ts > noop"],
+            ),
+        ] {
+            let results = convert_v1(Adapter::JsDeno, suffix);
+            assert!(results.skipped.is_empty(), "{suffix}");
+            assert_eq!(
+                names(&results),
+                expected.map(ToOwned::to_owned).into(),
+                "{suffix}"
+            );
+        }
     }
 
     /// Kills a statistic dropped, misnamed, or scaled from Deno's nanoseconds, and a sample count

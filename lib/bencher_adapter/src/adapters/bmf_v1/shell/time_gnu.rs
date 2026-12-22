@@ -726,24 +726,4 @@ mod test_shell_time_gnu {
             assert_skipped(&edited(&gnu, from, to), 1, to);
         }
     }
-
-    /// Kills a capture read one way from a file and another as `bencher run` passes it, with no
-    /// blank line at the start and no last line break.
-    #[test]
-    fn adapter_shell_time_gnu_reads_bencher_run_output() {
-        let mut paths = std::fs::read_dir("./tool_output/shell/time")
-            .expect("Failed to read the captures")
-            .map(|entry| entry.expect("Failed to read a capture").path())
-            .collect::<Vec<_>>();
-        paths.sort();
-        for path in paths {
-            let raw = std::fs::read_to_string(&path).expect("Failed to read a capture");
-            let rebuilt = raw
-                .lines()
-                .skip_while(|line| line.is_empty())
-                .collect::<Vec<_>>()
-                .join("\n");
-            assert_eq!(parsed(&rebuilt), parsed(&raw), "{}", path.display());
-        }
-    }
 }

@@ -421,20 +421,15 @@ mod test_python_pyperf {
     }
 
     /// Kills the `integer` unit stored under a measure it does not name, read as seconds when
-    /// it is the file's, or skipped uncounted.
+    /// it is the file's, or skipped uncounted, and a benchmark with only a calibration run, which
+    /// holds no value, skipped uncounted.
     #[test]
-    fn adapter_python_pyperf_integer() {
-        let results = convert_v1(Adapter::PythonPyperf, "python/pyperf/loops.json");
-        assert!(results.inner.is_empty());
-        assert_eq!(results.skipped.benchmarks, 1);
-    }
-
-    /// Kills a benchmark with only a calibration run, which holds no value, skipped uncounted.
-    #[test]
-    fn adapter_python_pyperf_calibration_only() {
-        let results = convert_v1(Adapter::PythonPyperf, "python/pyperf/calibration.json");
-        assert!(results.inner.is_empty());
-        assert_eq!(results.skipped.benchmarks, 1);
+    fn adapter_python_pyperf_no_value_is_skipped_and_counted() {
+        for suffix in ["python/pyperf/loops.json", "python/pyperf/calibration.json"] {
+            let results = convert_v1(Adapter::PythonPyperf, suffix);
+            assert!(results.inner.is_empty(), "{suffix}");
+            assert_eq!(results.skipped.benchmarks, 1, "{suffix}");
+        }
     }
 
     /// Kills a standard deviation computed from one value, or withheld from two where pyperf's

@@ -302,6 +302,11 @@ enum Action {
 
 #[cfg(test)]
 mod test_go_bench_v1 {
+    use hegel::{TestCase, generators as gs};
+
+    use crate::adapters::{
+        bmf_v1::generated, go::bench::AdapterGoBench, test_util::validate_latency,
+    };
     use bencher_json::{
         BmfVersion,
         project::{
@@ -768,5 +773,40 @@ mod test_go_bench_v1 {
     #[test]
     fn adapter_go_bench_v1_json_ignores_average() {
         assert_ignores_average(Adapter::GoBenchJson, "go/bench/json.txt");
+    }
+
+    /// Go's lines that are not a benchmark's: a blank line, a benchmark's name alone or with its
+    /// iterations alone, its log, and its result.
+    const NOISE: [&str; 5] = [
+        "",
+        "BenchmarkSkipped",
+        "BenchmarkNoTime-8 \t 100",
+        "    bench_test.go:12: a log line",
+        "--- BENCH: BenchmarkLogged-8",
+    ];
+
+    /// Kills a reader that drops a benchmark line or misreads its whitespace, its decimals, its
+    /// `-P` suffix, its package, or a unit after its time, that reads any other line of Go's as a
+    /// benchmark, or that depends on the order of the lines: each benchmark of a Go run reads back
+    /// at version 1 with its package, its `@gomaxprocs`, and each unit, and at version 0 as its
+    /// time per operation under the name Go prints.
+    #[hegel::test]
+    fn property_go_bench_text_round_trips(tc: TestCase) {
+        let noise = if tc.draw(gs::booleans()) {
+            NOISE.to_vec()
+        } else {
+            tc.draw(gs::vecs(gs::sampled_from(NOISE.as_slice())).max_size(3))
+        };
+        let (output, times) = generated::go(&tc, &noise);
+        output.assert_read(AdapterGoBenchText::parse(
+            &output.text,
+            Settings::new(None, BmfVersion::V1),
+        ));
+        let results = AdapterGoBench::parse(&output.text, Settings::default())
+            .expect("version 0 reads Go's lines");
+        assert_eq!(results.inner.len(), times.len());
+        for (name, time) in times {
+            validate_latency(results.get(&name).expect("a benchmark"), time, None, None);
+        }
     }
 }

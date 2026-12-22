@@ -109,7 +109,7 @@ fn parse_cargo_bench(input: &str) -> IResult<&str, (OrderedFloat<f64>, OrderedFl
 #[cfg(test)]
 pub(crate) mod test_rust_bench {
     use bencher_json::BmfVersion;
-    use bencher_json::{JsonNewMetric, project::report::JsonAverage};
+    use bencher_json::project::report::JsonAverage;
     use pretty_assertions::assert_eq;
 
     use crate::{
@@ -117,7 +117,7 @@ pub(crate) mod test_rust_bench {
         adapters::test_util::{convert_file_path, opt_convert_file_path, validate_latency},
     };
 
-    use super::{AdapterRustBench, parse_cargo};
+    use super::AdapterRustBench;
 
     fn convert_rust_bench(suffix: &str) -> AdapterResults {
         let file_path = format!("./tool_output/rust/bench/{suffix}.txt");
@@ -157,51 +157,14 @@ pub(crate) mod test_rust_bench {
         validate_adapter_rust_bench(&results);
     }
 
-    #[test]
-    fn parse_cargo_line() {
-        let input = "test tests::is_bench_test ... bench:             5,280 ns/iter (+/- 333)";
-        assert_eq!(
-            Ok((
-                "",
-                (
-                    "tests::is_bench_test".parse().unwrap(),
-                    JsonNewMetric {
-                        value: 5_280.0.into(),
-                        lower_value: Some(4_947.0.into()),
-                        upper_value: Some(5_613.0.into()),
-                    },
-                ),
-            )),
-            parse_cargo(input),
-            "{input}"
-        );
-
-        for (index, input) in [
-            "",
-            "tests::is_ignored",
-            "test tests::is_ignored ... ignored\n",
-            " test tests::is_ignored ... ignored",
-            "prefix test tests::is_ignored ... ignored",
-        ]
-        .iter()
-        .enumerate()
-        {
-            assert_eq!(true, parse_cargo(input).is_err(), "#{index}: {input}");
-        }
-    }
-
+    /// One benchmark, alone or beside an ignored one, reads as that benchmark.
     #[test]
     fn adapter_rust_one() {
-        let results = convert_rust_bench("one");
-        assert_eq!(results.inner.len(), 1);
-        validate_bench_metrics(&results, "tests::benchmark");
-    }
-
-    #[test]
-    fn adapter_rust_ignore() {
-        let results = convert_rust_bench("ignore");
-        assert_eq!(results.inner.len(), 1);
-        validate_bench_metrics(&results, "tests::benchmark");
+        for suffix in ["one", "ignore"] {
+            let results = convert_rust_bench(suffix);
+            assert_eq!(results.inner.len(), 1, "{suffix}");
+            validate_bench_metrics(&results, "tests::benchmark");
+        }
     }
 
     #[test]

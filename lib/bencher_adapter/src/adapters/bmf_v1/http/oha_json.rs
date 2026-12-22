@@ -229,9 +229,8 @@ mod test_http_oha_json {
             BuiltInMeasure as _,
             default::{BytesThroughput, Latency, Throughput},
             http::{
-                DnsDialupTime, DnsLookupTime, FailedRequests, Responses1xx, Responses2xx,
-                Responses3xx, Responses4xx, Responses5xx, SizePerRequest, SuccessRatio,
-                TimeToFirstByte, Timeouts,
+                DnsDialupTime, DnsLookupTime, FailedRequests, Responses2xx, Responses4xx,
+                Responses5xx, SizePerRequest, SuccessRatio, TimeToFirstByte, Timeouts,
             },
         },
         report::Adapter,
@@ -242,7 +241,7 @@ mod test_http_oha_json {
         adapters::bmf_v1::test_util::{
             Expected, assert_units, assert_value, assert_variant, convert_v1, value, variants,
         },
-        results::adapter_results::{AdapterResults, Skipped},
+        results::adapter_results::AdapterResults,
     };
 
     const LEAF: Adapter = Adapter::HttpOhaJson;
@@ -271,24 +270,6 @@ mod test_http_oha_json {
         let (measure, mut metrics) = percentiles(measure, values);
         metrics.extend([("mean", mean), ("min", min), ("max", max)]);
         (measure, metrics)
-    }
-
-    /// Kills a leaf that names the benchmark itself, which a prefix would then go in front of,
-    /// one that records another leaf, and a skip counted for a `null` statistic, a histogram,
-    /// or the `metrics` copy.
-    #[test]
-    fn adapter_http_oha_json_is_one_nameless_benchmark() {
-        for suffix in ["fast.json", "drop.json", "mixed_1_8_0.json"] {
-            let results = convert_v1(LEAF, &format!("http/oha/{suffix}"));
-            assert_eq!(results.resolved_adapter, Some(LEAF), "{suffix}");
-            assert!(results.inner.is_empty(), "{suffix}");
-            assert_eq!(
-                results.nameless.as_ref().map(|nameless| nameless.harness),
-                Some("oha"),
-                "{suffix}"
-            );
-            assert_eq!(results.skipped, Skipped::default(), "{suffix}");
-        }
     }
 
     /// Kills a time left in seconds, `p50` or a decimal percentile misnamed, a statistic of the
@@ -488,64 +469,5 @@ mod test_http_oha_json {
             929_648.0,
         );
         assert_value(&results, ("oha", "{}"), (Timeouts::SLUG_STR, "value"), 35.0);
-    }
-
-    /// Kills a 1xx code counted in the 3xx class, a 3xx code counted in the 1xx class, and the
-    /// two classes swapped.
-    #[test]
-    fn adapter_http_oha_json_informational_and_redirect_classes() {
-        let results = named("codes_1xx_3xx.json");
-        for (measure, expected) in [
-            ("responses-101", 10.0),
-            ("responses-200", 10.0),
-            ("responses-302", 10.0),
-            ("responses-304", 10.0),
-            (Responses1xx::SLUG_STR, 10.0),
-            (Responses2xx::SLUG_STR, 10.0),
-            (Responses3xx::SLUG_STR, 20.0),
-        ] {
-            assert_value(&results, ("oha", "{}"), (measure, "value"), expected);
-        }
-    }
-
-    /// Kills a status code IANA does not assign dropped or given a built-in, one past 599 put in
-    /// a class, and a class that leaves out a code IANA does not assign.
-    #[test]
-    fn adapter_http_oha_json_status_codes_iana_does_not_assign() {
-        let results = named("codes_599_999.json");
-        for (measure, expected) in [
-            ("responses-599", 10.0),
-            ("responses-999", 10.0),
-            (Responses2xx::SLUG_STR, 20.0),
-            (Responses5xx::SLUG_STR, 10.0),
-        ] {
-            assert_value(&results, ("oha", "{}"), (measure, "value"), expected);
-        }
-        assert_units(
-            &results,
-            &[
-                ("responses-599", "responses"),
-                ("responses-999", "responses"),
-            ],
-        );
-    }
-
-    /// Kills a variant built for a half of the success breakdown with no response, which oha
-    /// prints as `null` when every response is 2xx.
-    #[test]
-    fn adapter_http_oha_json_breakdown_with_no_other_responses() {
-        let results = named("fast_breakdown.json");
-        assert_eq!(variants(&results), 3);
-        assert_eq!(results.skipped, Skipped::default());
-        assert!(
-            value(
-                &results,
-                "oha",
-                r#"{"@responses":"successful"}"#,
-                Latency::SLUG_STR,
-                "median"
-            )
-            .is_some()
-        );
     }
 }

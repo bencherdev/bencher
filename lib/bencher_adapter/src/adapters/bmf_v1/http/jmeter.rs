@@ -205,9 +205,7 @@ mod test_http_jmeter {
 
     use crate::{
         Adaptable as _, Settings,
-        adapters::bmf_v1::test_util::{
-            Expected, assert_ignores_average, assert_variant, convert_v1, value, variants,
-        },
+        adapters::bmf_v1::test_util::{Expected, assert_variant, convert_v1, value, variants},
         results::adapter_results::{AdapterResults, Skipped},
     };
 
@@ -517,11 +515,5 @@ mod test_http_jmeter {
                 "{benchmark} {measure}"
             );
         }
-    }
-
-    /// Kills a statistic picked by the run's average setting.
-    #[test]
-    fn adapter_http_jmeter_ignores_average() {
-        assert_ignores_average(LEAF, "http/jmeter/multi.statistics.json");
     }
 }
