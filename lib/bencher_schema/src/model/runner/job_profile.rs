@@ -25,7 +25,10 @@ use crate::{
     error::resource_not_found_err,
     model::{
         project::{QueryProject, artifact},
-        runner::job_execution::{JobExecutions, QueryJobExecution},
+        runner::{
+            job_execution::{JobExecutions, QueryJobExecution},
+            job_outcome::max_output_bytes,
+        },
     },
 };
 
@@ -105,13 +108,17 @@ pub(super) async fn profile_outcome(
     let output = context
         .oci_storage()
         .job_output()
-        .get_execution(job.config.project, execution.uuid)
+        .get_execution(
+            job.config.project,
+            execution.uuid,
+            max_output_bytes(context.request_body_max_bytes),
+        )
         .await
         .unwrap_or_else(|e| {
             slog::warn!(log, "Failed to read what a job's profile left"; "job_id" => ?job.id, "error" => %e);
             None
         });
-    let (missing, exit_code) = output.map_or((None, None), |output| {
+    let (missing, exit_code) = output.map_or((None, None), |(output, _size)| {
         (output.missing_profile, output.profile_exit_code)
     });
     let is_stored = is_stored(context, execution).await.unwrap_or_else(|e| {

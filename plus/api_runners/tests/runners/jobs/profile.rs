@@ -428,6 +428,30 @@ async fn an_end_of_a_profile_that_panics_is_rolled_back() {
     assert_eq!(lab.execution_status(profile), Some(ExecutionState::RUNNING));
 }
 
+/// What a profile's execution leaves takes nothing of what the job's outputs may hold in total.
+///
+/// Kills: a job that fails at the output limit for its profile, with all its iterations measured.
+#[tokio::test]
+async fn a_profile_past_the_output_limit_ends_only_itself() {
+    let lab = Lab::new("profile-output-limit").await;
+    let job = lab.job(Job::plus().profile(true));
+    let mut runner = profiler(&lab, "Runner").await;
+    let iteration = runner.claim().await.uuid;
+    runner.run(iteration, 1.0).await;
+    lab.set_output_size(iteration, Some(MAX_JOB_OUTPUT_BYTES));
+
+    let profile = runner.claim().await;
+    assert_eq!(profile.take_profile, Some(true));
+    runner.run(profile.uuid, 9.0).await;
+
+    assert!(lab.output_size(profile.uuid).is_some_and(|size| size > 0));
+    let missing = JsonMissingProfile {
+        reason: MissingProfileReason::UploadFailed,
+        error: Some("The runner did not upload the file.".to_owned()),
+    };
+    lab.assert_measured(job, &[1.0], Some(missing)).await;
+}
+
 /// Wherever the runner is lost, the job is processed before `bencher run`, which waits for twice
 /// the job's timeout and asks every 5 seconds, gives up on it, and within 5 minutes of the loss.
 ///

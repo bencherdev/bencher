@@ -241,6 +241,7 @@ pub struct InsertJobExecution {
 #[diesel(table_name = job_execution_table)]
 pub struct UpdateJobExecution {
     pub status: Option<ExecutionStatus>,
+    pub output_size: Option<Option<OutputSize>>,
     pub started: Option<Option<DateTime>>,
     pub ended: Option<Option<DateTime>>,
     pub last_heartbeat: Option<DateTime>,
@@ -804,6 +805,18 @@ pub fn sync_job_status(conn: &mut DbConnection, job_id: JobId, now: DateTime) ->
         UpdateJob::set_status(target, now).execute_if_status(conn, job_id, current)?;
     }
     Ok(())
+}
+
+/// The bytes that the job's executions stored in total, without any that an older server stored.
+pub fn stored_output_bytes(conn: &mut DbConnection, job_id: JobId) -> QueryResult<u64> {
+    let sizes: Vec<Option<OutputSize>> = schema::job_execution::table
+        .filter(schema::job_execution::job_id.eq(job_id))
+        .select(schema::job_execution::output_size)
+        .load(conn)?;
+    Ok(sizes
+        .into_iter()
+        .flatten()
+        .fold(0, |total, OutputSize(size)| total.saturating_add(size)))
 }
 
 /// Every execution in flight, which startup recovery arms a heartbeat timeout for.

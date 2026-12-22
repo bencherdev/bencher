@@ -2413,8 +2413,8 @@ enum RebuildError {
 }
 
 impl RebuildError {
-    /// Whether an execution's output is missing or unparsable, so no later start rebuilds it, as
-    /// against a database or a store that could not be read.
+    /// Whether the executions' outputs are missing, unparsable, or too large, so no later start
+    /// rebuilds it, as against a database or a store that could not be read.
     fn is_lost(&self) -> bool {
         match self {
             Self::Database(_) => false,

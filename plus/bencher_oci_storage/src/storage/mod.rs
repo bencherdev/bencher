@@ -1316,7 +1316,10 @@ impl OciStorage {
         project: ProjectUuid,
         job: bencher_json::JobUuid,
     ) -> Result<Option<bencher_json::runner::JsonJobOutput>, OciStorageError> {
-        self.get_output(&self.job_output_key(project, job)).await
+        let stored = self
+            .get_output(&self.job_output_key(project, job), u64::MAX)
+            .await?;
+        Ok(stored.map(|(output, _size)| output))
     }
 
     pub(crate) async fn put_execution_output(
@@ -1324,33 +1327,41 @@ impl OciStorage {
         project: ProjectUuid,
         execution: bencher_json::JobUuid,
         output: &bencher_json::runner::JsonJobOutput,
-    ) -> Result<(), OciStorageError> {
+    ) -> Result<u64, OciStorageError> {
         let data = serde_json::to_vec(output).map_err(|e| OciStorageError::Json(e.to_string()))?;
+        let size = data.len() as u64;
         self.put(
             &self.execution_output_key(project, execution),
             Bytes::from(data),
         )
-        .await
+        .await?;
+        Ok(size)
     }
 
     pub(crate) async fn get_execution_output(
         &self,
         project: ProjectUuid,
         execution: bencher_json::JobUuid,
-    ) -> Result<Option<bencher_json::runner::JsonJobOutput>, OciStorageError> {
-        self.get_output(&self.execution_output_key(project, execution))
+        max: u64,
+    ) -> Result<Option<(bencher_json::runner::JsonJobOutput, u64)>, OciStorageError> {
+        self.get_output(&self.execution_output_key(project, execution), max)
             .await
     }
 
     async fn get_output(
         &self,
         key: &Path,
-    ) -> Result<Option<bencher_json::runner::JsonJobOutput>, OciStorageError> {
+        max: u64,
+    ) -> Result<Option<(bencher_json::runner::JsonJobOutput, u64)>, OciStorageError> {
         match self.store.get(key).await {
             Ok(result) => {
+                let size = result.meta.size;
+                if size > max {
+                    return Err(OciStorageError::SizeExceeded { size, max });
+                }
                 let data = result.bytes().await.map_err(|e| storage_error(&e))?;
                 serde_json::from_slice(&data)
-                    .map(Some)
+                    .map(|output| Some((output, size)))
                     .map_err(|e| OciStorageError::Json(e.to_string()))
             },
             Err(e) if is_not_found(&e) => Ok(None),
@@ -2979,6 +2990,53 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(stored.results[0].stdout.as_deref(), Some("second"));
+    }
+
+    /// Kills: a size other than the stored bytes, and a read of an output larger than its reader
+    /// has room for.
+    async fn an_execution_output_is_read_up_to_its_size(storage: &OciStorage) {
+        let repository = project();
+        let execution: bencher_json::JobUuid = JOB.parse().unwrap();
+        let output = job_output("first");
+        let size = serde_json::to_vec(&output).unwrap().len() as u64;
+
+        let put = storage
+            .job_output()
+            .put_execution(repository, execution, &output)
+            .await
+            .unwrap();
+        assert_eq!(put, size);
+
+        let (stored, read) = storage
+            .job_output()
+            .get_execution(repository, execution, size)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.results[0].stdout.as_deref(), Some("first"));
+        assert_eq!(read, size);
+
+        let max = size - 1;
+        let refused = storage
+            .job_output()
+            .get_execution(repository, execution, max)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(refused, OciStorageError::SizeExceeded { size: s, max: m } if (s, m) == (size, max)),
+            "{refused}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_execution_output_is_read_up_to_its_size_in_memory() {
+        an_execution_output_is_read_up_to_its_size(&in_memory(None)).await;
+    }
+
+    #[tokio::test]
+    async fn an_execution_output_is_read_up_to_its_size_on_disk() {
+        let (_dir, storage) = on_disk();
+        an_execution_output_is_read_up_to_its_size(&storage).await;
     }
 
     #[tokio::test]
