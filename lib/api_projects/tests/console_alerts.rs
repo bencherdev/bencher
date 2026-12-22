@@ -12,7 +12,7 @@
 //! thresholds compute real boundaries and alerts from a known history, and each
 //! alert's row is checked against the line its report page draws.
 
-use bencher_api_tests::TestServer;
+use bencher_api_tests::{TestServer, helpers::assert_database_locked};
 use bencher_json::{
     AlertUuid, DateTime, JsonReport, ProjectSlug, ProjectUuid, ReportUuid, VersionUuid,
     project::{
@@ -2372,4 +2372,34 @@ async fn console_alerts_rows_keep_their_testbeds_changepoints() {
         row_changepoints(&alerts, on_localhost),
         vec![localhost_changepoint]
     );
+}
+
+// Kills a dismiss that another connection's lock held out past the busy timeout answered as a
+// non-retryable conflict, or as a panic in a debug build, and a retry once the lock is gone that
+// still fails.
+#[tokio::test]
+async fn console_alerts_dismiss_behind_a_held_lock_is_retryable() {
+    let server = TestServer::new_with_busy_timeout(std::time::Duration::from_millis(100)).await;
+    let user = server
+        .signup("Locked", "consolealertslocked@example.com")
+        .await;
+    let org = server.create_org(&user, "Locked Alerts").await;
+    let project = server.create_project(&user, &org, "Locked Alerts").await;
+    let dismiss = || {
+        server
+            .client
+            .patch(server.api_url(&format!("/v0/console/projects/{}/alerts", project.slug)))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .json(&serde_json::json!({ "status": "dismissed", "alerts": [AlertUuid::new()] }))
+            .send()
+    };
+
+    let lock = server.hold_the_write_lock();
+    assert_database_locked(dismiss().await.expect("Request failed")).await;
+    drop(lock);
+    let resp = dismiss().await.expect("Request failed");
+    assert_eq!(resp.status(), StatusCode::OK);
 }

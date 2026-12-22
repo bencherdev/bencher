@@ -1,5 +1,6 @@
 ## Pending `v0.6.22`
 - A server admin can view any user's Organizations at `/console/users/{user}/organizations`, and `/console/organizations` now opens the reader's own
+- A write that waits out the database's busy timeout behind another writer now fails with a retryable `503 Service Unavailable` where it failed with a `500 Internal Server Error`, such as sending an invitation, starting a sign-in by email, or confirming an email change, and the OAuth authorization and token endpoints answer it with `temporarily_unavailable` instead of `server_error`
 
 ## `v0.6.21`
 - A Bare Metal Job that writes more than one output file now stores one iteration per run of the benchmark, not one per file
