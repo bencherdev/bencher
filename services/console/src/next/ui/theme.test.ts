@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { FADED } from "../profile/draw";
 
 const THEME_CSS = readFileSync(
 	new URL("../../../../../packages/ui/src/styles/theme.css", import.meta.url),
@@ -169,8 +170,10 @@ describe.each(THEMES)("the %s theme", (_, theme) => {
 
 	test.each([
 		["--color-on-accent", "--color-accent"],
-		["--color-on-accent", "--color-accent-hover"],
 		["--color-on-marker", "--color-marker"],
+		["--color-on-accent", "--color-more"],
+		["--color-on-accent", "--color-less"],
+		["--color-text-primary", "--color-same"],
 	])("%s is at least 4.5:1 on %s", (text, fill) => {
 		expect(
 			contrast(paint(theme, [fill, text]), paint(theme, [fill])),
@@ -185,14 +188,17 @@ describe.each(THEMES)("the %s theme", (_, theme) => {
 		expect(shortfalls(theme, stroke, 3)).toEqual([]);
 	});
 
-	test.each(SERIES)("%s is at least 3:1 on the plot", (series) => {
-		expect(
-			contrast(
-				paint(theme, ["--color-background-plot", series]),
-				paint(theme, ["--color-background-plot"]),
-			),
-		).toBeGreaterThanOrEqual(3);
-	});
+	test.each([...SERIES, "--color-more", "--color-less", "--color-same-edge"])(
+		"%s is at least 3:1 on the plot",
+		(series) => {
+			expect(
+				contrast(
+					paint(theme, ["--color-background-plot", series]),
+					paint(theme, ["--color-background-plot"]),
+				),
+			).toBeGreaterThanOrEqual(3);
+		},
+	);
 });
 
 test("the light theme redefines every token the dark theme sets", () => {
@@ -244,11 +250,13 @@ const toOklab = ([r, g, b]: Rgb): Rgb => {
 // just-noticeable differences.
 const MINIMUM_SERIES_DISTANCE = 0.08;
 
+const linearToken = (theme: Map<string, string>, name: string): Rgb => {
+	const [r, g, b] = token(theme, name);
+	return [linear(r), linear(g), linear(b)];
+};
+
 describe.each(THEMES)("the %s series", (_, theme) => {
-	const linearSeries = SERIES.map((series) => {
-		const [r, g, b] = token(theme, series);
-		return [linear(r), linear(g), linear(b)] as const;
-	});
+	const linearSeries = SERIES.map((series) => linearToken(theme, series));
 
 	const tooClose = (seen: Rgb[], pairs: [number, number][]): string[] =>
 		pairs.flatMap(([i, j]) => {
@@ -278,5 +286,62 @@ describe.each(THEMES)("the %s series", (_, theme) => {
 			seen.slice(i + 1).map((_, k): [number, number] => [i, i + 1 + k]),
 		);
 		expect(tooClose(seen, pairs)).toEqual([]);
+	});
+});
+
+// A profile's fills lie side by side, so no two of them may look alike.
+describe.each(THEMES)("the %s profile", (_, theme) => {
+	const FILLS = ["--color-more", "--color-less", "--color-same"];
+
+	test("has a line at 3:1 on the fill inside it", () => {
+		expect(
+			contrast(
+				paint(theme, ["--color-same-edge"]),
+				paint(theme, ["--color-same"]),
+			),
+		).toBeGreaterThanOrEqual(3);
+	});
+
+	test.each(FILLS)("outlines a frame at 3:1 on %s", (fill) => {
+		expect(
+			contrast(
+				paint(theme, [fill, "--color-text-primary"]),
+				paint(theme, [fill]),
+			),
+		).toBeGreaterThanOrEqual(3);
+	});
+
+	test.each(FILLS)("keeps the text a search fades at 4.5:1 on %s", (fill) => {
+		const [ground, full] = [
+			paint(theme, ["--color-background-plot"]),
+			paint(theme, [fill]),
+		];
+		const faded = full.map(
+			(channel, index) =>
+				channel * FADED + (ground[index] as number) * (1 - FADED),
+		) as unknown as Rgb;
+		expect(
+			contrast(paint(theme, ["--color-text-muted"]), faded),
+		).toBeGreaterThanOrEqual(4.5);
+	});
+
+	const fills = FILLS.map((fill) => linearToken(theme, fill));
+
+	test.each([
+		["typical vision", undefined],
+		...Object.entries(DEFICIENCIES),
+	] as const)("tells more, less, and unchanged apart under %s", (_, matrix) => {
+		const [more, less, same] = fills.map((rgb) =>
+			toOklab(matrix ? simulate(matrix, rgb) : rgb),
+		) as [Rgb, Rgb, Rgb];
+		for (const [a, b] of [
+			[more, less],
+			[more, same],
+			[less, same],
+		] as const) {
+			expect(
+				Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]),
+			).toBeGreaterThanOrEqual(MINIMUM_SERIES_DISTANCE);
+		}
 	});
 });

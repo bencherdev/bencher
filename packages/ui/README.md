@@ -29,6 +29,7 @@ Every color is a token in [`src/styles/theme.css`](src/styles/theme.css), and no
 - **Borders:** `--color-border` divides, `--color-border-emphasized` outlines a card, and `--color-border-control` outlines a control at 3:1.
 - **Feedback:** `--color-success`, `--color-warning`, and `--color-error`, each with a `-muted` background and a `--color-text-*` for text. `--color-marker` and `--color-on-marker` fill an alert marker or a destructive control; `--color-worse` and `--color-better` color a change.
 - **Plot:** `--color-data-categorical-1` through `-8` in slot order, each at least 3:1 on the plot; neighbors stay apart under protanopia, deuteranopia, and tritanopia, and a test holds them to it. `--color-data-dim` draws an unfocused line and `--color-data-grid` the grid.
+- **Profile:** `--color-more`, `-less`, and `-same` fill a frame that takes more time than in the base, less, or no clear change; `-same` also fills a profile with no base. `--color-on-accent` is the text on the first two and `--color-text-primary` on the last. The first two are at least 3:1 on the plot, and so is `--color-same-edge`, the line around the last, which is 3:1 on its fill too, so the gap between two frames is seen. The three stay apart under the same deficiencies, and a sign or words always say the change too.
 
 ## Fonts
 
