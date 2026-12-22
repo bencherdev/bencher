@@ -5,6 +5,7 @@ import {
 	type BranchEntry,
 	type ExploreQuery,
 	MAX_ENTRIES,
+	MAX_METRICS,
 	type Parameters,
 	type QueryWindow,
 	type TestbedEntry,
@@ -39,8 +40,8 @@ export const exploreSearch = (
 
 /** The lines of these that Explore opens: those in the first values of every box it reads, up to the lines a plot draws. */
 export const keptLines = <T extends SelectedLine>(lines: readonly T[]): T[] => {
-	const first = <V>(values: V[], id: (value: V) => string) =>
-		new Set(distinct(values, id, MAX_ENTRIES).map(id));
+	const first = <V>(values: V[], id: (value: V) => string, max = MAX_ENTRIES) =>
+		new Set(distinct(values, id, max).map(id));
 	const branches = first(
 		lines.map(({ branch }) => branch.uuid),
 		itself,
@@ -60,6 +61,7 @@ export const keptLines = <T extends SelectedLine>(lines: readonly T[]): T[] => {
 	const metrics = first(
 		lines.map(({ metric }) => metric),
 		itself,
+		MAX_METRICS,
 	);
 	const boxed = lines.filter(
 		(line) =>

@@ -166,9 +166,17 @@ describe("encodeQuery and decodeQuery", () => {
 		expect(encodeQuery(forward)).toBe(encodeQuery(backward));
 	});
 
+	// Kills metric names cut from the link at the other boxes' eight.
+	test("round trip up to 32 metric names", () => {
+		for (const count of [9, 32]) {
+			const metrics = Array.from({ length: count }, (_, n) => `m${n}`);
+			expect(roundTrip({ ...FULL, metrics }).metrics).toEqual(metrics);
+		}
+	});
+
 	// Kills a link longer than what it reads back: values past a box's eight,
-	// sets past eight or wider than sixteen tags, and a set list that holds the
-	// empty set.
+	// metric names past 32, sets past eight or wider than sixteen tags, and a set
+	// list that holds the empty set.
 	test("write only what it reads back", () => {
 		const many = Array.from({ length: 9 }, (_, n) => uuid(n + 1));
 		const wide = Object.fromEntries(
@@ -180,7 +188,7 @@ describe("encodeQuery and decodeQuery", () => {
 			testbeds: many.map((each) => ({ uuid: each })),
 			benchmarks: many,
 			measures: many,
-			metrics: many.map((_, n) => `m${n}`),
+			metrics: Array.from({ length: 33 }, (_, n) => `m${n}`),
 			sets: [wide, ...many.map((_, n) => ({ n }))],
 		};
 		const search = encodeQuery(query);
