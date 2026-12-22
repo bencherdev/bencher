@@ -131,6 +131,8 @@ pub enum ApiCounter {
     ThresholdCapSkip,
     ThresholdCeilingSkip,
 
+    ChangepointScanSkip(ChangepointSkipReason),
+
     MetricsCreate(Priority),
     MetricNamesDropped,
     ActiveSeriesBilled,
@@ -252,6 +254,8 @@ impl ApiCounter {
 
             Self::ThresholdCapSkip | Self::ThresholdCeilingSkip => "{threshold}",
 
+            Self::ChangepointScanSkip(_) => "{scan}",
+
             Self::MetricsCreate(_) | Self::MetricNamesDropped => "{metric}",
 
             Self::ActiveSeriesBilled | Self::ActiveSeriesBilledFailed => "{series}",
@@ -342,6 +346,8 @@ impl ApiCounter {
 
             Self::ThresholdCapSkip => "threshold.cap.skip",
             Self::ThresholdCeilingSkip => "threshold.ceiling.skip",
+
+            Self::ChangepointScanSkip(_) => "changepoint.scan.skip",
 
             Self::MetricsCreate(_) => "metrics.create",
             Self::MetricNamesDropped => "metrics.names.dropped",
@@ -474,6 +480,10 @@ impl ApiCounter {
             },
             Self::ThresholdCeilingSkip => {
                 "Counts the threshold creations a report or a start point clone skipped over the daily ceiling"
+            },
+
+            Self::ChangepointScanSkip(_) => {
+                "Counts the changepoint scans skipped for a line over a limit, by reason"
             },
 
             Self::MetricsCreate(_) => "Counts the number of metrics created",
@@ -710,6 +720,7 @@ impl ApiCounter {
             },
             Self::CallbackAttempt(class) => attempt_attributes(class),
             Self::GitHubCommitTitlesFailed(reason) => vec![reason.into()],
+            Self::ChangepointScanSkip(reason) => vec![reason.into()],
             Self::OciStorageError(operation, code) => vec![operation.into(), code.into()],
             Self::OciFinalize(outcome) => vec![outcome.into()],
             Self::OciUploadSweep(action) => vec![action.into()],
@@ -985,6 +996,31 @@ impl From<CommitTitlesFailureReason> for opentelemetry::KeyValue {
 
 impl CommitTitlesFailureReason {
     const KEY: &str = "commit_titles.failure";
+}
+
+/// The limit that kept a line from its changepoint scan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangepointSkipReason {
+    /// The metrics of the line.
+    Metrics,
+}
+
+impl fmt::Display for ChangepointSkipReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Metrics => write!(f, "metrics"),
+        }
+    }
+}
+
+impl From<ChangepointSkipReason> for opentelemetry::KeyValue {
+    fn from(reason: ChangepointSkipReason) -> Self {
+        Self::new(ChangepointSkipReason::KEY, reason.to_string())
+    }
+}
+
+impl ChangepointSkipReason {
+    const KEY: &str = "reason";
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

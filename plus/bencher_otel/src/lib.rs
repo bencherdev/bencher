@@ -9,11 +9,12 @@ mod oci;
 pub use api_gauge::{ApiGauge, RunnerStateKind};
 pub use api_histogram::{ApiHistogram, Priority};
 pub use api_meter::{
-    ApiCounter, ApiMeter, AuthMethod, AuthorizationKind, CommitTitlesFailureReason, IntervalKind,
-    JobStatusKind, McpChallengeKind, McpClientStyle, OAuthAuthorizeFailureReason, OAuthConsentKind,
-    OAuthGrantKind, OAuthProvider, OAuthRevokeKind, OAuthTokenAuthFailureReason,
-    OAuthTokenFailureReason, PauseReasonKind, PlanKind, ProjectKeyAuthFailureReason,
-    SessionAuthFailureReason, SignInRefusalReason, UpdateChannelKind, UserKeyAuthFailureReason,
+    ApiCounter, ApiMeter, AuthMethod, AuthorizationKind, ChangepointSkipReason,
+    CommitTitlesFailureReason, IntervalKind, JobStatusKind, McpChallengeKind, McpClientStyle,
+    OAuthAuthorizeFailureReason, OAuthConsentKind, OAuthGrantKind, OAuthProvider, OAuthRevokeKind,
+    OAuthTokenAuthFailureReason, OAuthTokenFailureReason, PauseReasonKind, PlanKind,
+    ProjectKeyAuthFailureReason, SessionAuthFailureReason, SignInRefusalReason, UpdateChannelKind,
+    UserKeyAuthFailureReason,
 };
 pub use oci::{
     OciFinalizeOutcome, OciPhaseOutcome, OciPullOutcome, OciStorageErrorCode, OciStorageOperation,

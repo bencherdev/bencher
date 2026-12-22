@@ -4,12 +4,13 @@
 //! detector deletes it once every line of the report is scanned, so a restart at any step leaves
 //! the report to be scanned at the next start.
 
-use std::collections::HashSet;
-
 use bencher_json::{DateTime, MetricName, ParameterSet};
 use diesel::{
-    BoolExpressionMethods as _, ExpressionMethods as _, OptionalExtension as _, QueryDsl as _,
-    QueryResult, RunQueryDsl as _,
+    BoolExpressionMethods as _, Connection as _, ExpressionMethods as _, OptionalExtension as _,
+    QueryDsl as _, QueryResult, RunQueryDsl,
+    query_builder::{AstPass, Query, QueryFragment, QueryId},
+    sql_types::{BigInt, Integer, Text},
+    sqlite::Sqlite,
 };
 
 use super::{
@@ -42,6 +43,24 @@ pub struct PendingReport {
     pub stamp: i64,
     /// When the report first handed its lines over.
     pub created: DateTime,
+    pub scope: ReportScope,
+}
+
+/// What every line of a report shares. Lines sort by it first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, diesel::Queryable)]
+pub struct ReportScope {
+    pub project_id: ProjectId,
+    pub head_id: HeadId,
+    pub testbed_id: TestbedId,
+    pub spec_id: Option<SpecId>,
+}
+
+/// A page of the lines of a report that a changepoint model watches now, each once, in order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LinesPage {
+    pub lines: Vec<WatchedLine>,
+    /// The line the next page starts after, which a model may not watch, or none on the last page.
+    pub next: Option<WatchedLine>,
 }
 
 /// Where a row stands in the queue, which is oldest first.
@@ -87,6 +106,7 @@ impl PendingReport {
         limit: i64,
     ) -> QueryResult<Vec<Self>> {
         let mut query = schema::changepoint_pending::table
+            .inner_join(schema::report::table)
             .order((
                 schema::changepoint_pending::created,
                 schema::changepoint_pending::report_id,
@@ -96,6 +116,12 @@ impl PendingReport {
                 schema::changepoint_pending::report_id,
                 schema::changepoint_pending::stamp,
                 schema::changepoint_pending::created,
+                (
+                    schema::report::project_id,
+                    schema::report::head_id,
+                    schema::report::testbed_id,
+                    schema::report::spec_id,
+                ),
             ))
             .limit(limit)
             .into_boxed();
@@ -136,77 +162,186 @@ impl PendingReport {
         .execute(conn)
     }
 
-    /// The lines of the report that a changepoint model watches now, each once, in the order the
-    /// report wrote them, or none for a report that is gone.
+    /// Up to `limit` lines of the report, from its first or after `after`, which may be a line of an
+    /// earlier scope, or none for a report that is gone, whose row goes with it.
     pub fn lines(
+        &self,
         conn: &mut DbConnection,
-        report_id: ReportId,
-    ) -> QueryResult<Option<Vec<WatchedLine>>> {
-        let report = schema::report::table
-            .inner_join(schema::head::table)
-            .filter(schema::report::id.eq(report_id))
-            .select((
-                schema::report::project_id,
-                schema::report::head_id,
-                schema::head::branch_id,
-                schema::report::testbed_id,
-                schema::report::spec_id,
-            ))
-            .first::<(ProjectId, HeadId, BranchId, TestbedId, Option<SpecId>)>(conn)
-            .optional()?;
-        let Some((project_id, head_id, branch_id, testbed_id, spec_id)) = report else {
-            return Ok(None);
-        };
-        let watches = ChangepointWatch::load(conn, branch_id, testbed_id)?;
-        if watches.is_empty() {
-            return Ok(Some(Vec::new()));
-        }
-        let metrics = schema::metric::table
-            .inner_join(schema::report_benchmark::table.inner_join(schema::variant::table))
-            .filter(schema::report_benchmark::report_id.eq(report_id))
-            .order((
-                schema::report_benchmark::iteration,
-                schema::report_benchmark::id,
-                schema::metric::id,
-            ))
-            .select((
-                schema::report_benchmark::benchmark_id,
-                schema::report_benchmark::variant_id,
-                schema::variant::parameters,
-                schema::metric::measure_id,
-                schema::metric::name,
-            ))
-            .load::<(BenchmarkId, VariantId, ParameterSet, MeasureId, MetricName)>(conn)?;
-
-        let mut seen = HashSet::new();
-        let mut lines = Vec::new();
-        for (benchmark_id, variant_id, parameters, measure_id, metric) in metrics {
-            let Some(watches) = watches.get(&measure_id) else {
-                continue;
+        after: Option<&WatchedLine>,
+        limit: usize,
+    ) -> QueryResult<Option<LinesPage>> {
+        let Self {
+            id,
+            report_id,
+            stamp: _,
+            created: _,
+            scope:
+                ReportScope {
+                    project_id,
+                    head_id,
+                    testbed_id,
+                    spec_id,
+                },
+        } = *self;
+        // Every line of the report is after a line of an earlier scope.
+        let after = after.filter(|after| after.scope() == self.scope);
+        // 1 snapshot, so every metric read has a threshold that watches it.
+        conn.transaction(|conn| {
+            let Some(branch_id) = schema::changepoint_pending::table
+                .inner_join(schema::report::table.inner_join(schema::head::table))
+                .filter(schema::changepoint_pending::id.eq(id))
+                .select(schema::head::branch_id)
+                .first::<BranchId>(conn)
+                .optional()?
+            else {
+                return Ok(None);
             };
-            for watch in watches {
-                if !watch.watches_line(&parameters, &metric) {
-                    continue;
-                }
-                let found = WatchedLine {
-                    line: ChangepointLine {
-                        project_id,
-                        head_id,
-                        testbed_id,
-                        spec_id,
-                        benchmark_id,
-                        variant_id,
-                        measure_id,
-                        metric: metric.clone(),
-                    },
-                    threshold_id: watch.threshold_id,
-                };
-                if seen.insert(found.clone()) {
-                    lines.push(found);
-                }
+            // The metric that `after` is on is read again for the rest of its thresholds, so a page
+            // takes 1 more, and always gets past it.
+            let metrics_limit = limit.saturating_add(1);
+            let metrics = WatchedMetrics {
+                report_id,
+                branch_id,
+                testbed_id,
+                after,
+                limit: i64::try_from(metrics_limit).unwrap_or(i64::MAX),
             }
+            .load::<(BenchmarkId, VariantId, MeasureId, MetricName)>(conn)?;
+
+            let mut page = LinesPage {
+                next: None,
+                lines: Vec::new(),
+            };
+            let is_last = metrics.len() < metrics_limit;
+            let mut last = None;
+            let mut variant: Option<(VariantId, ParameterSet)> = None;
+            for (benchmark_id, variant_id, measure_id, metric) in metrics {
+                let parameters = match variant.take() {
+                    Some((read_id, parameters)) if read_id == variant_id => parameters,
+                    _ => schema::variant::table
+                        .filter(schema::variant::id.eq(variant_id))
+                        .select(schema::variant::parameters)
+                        .first(conn)?,
+                };
+                let line = ChangepointLine {
+                    project_id,
+                    head_id,
+                    testbed_id,
+                    spec_id,
+                    benchmark_id,
+                    variant_id,
+                    measure_id,
+                    metric,
+                };
+                for watch in ChangepointWatch::of_line(conn, branch_id, &line)? {
+                    let watched = WatchedLine {
+                        line: line.clone(),
+                        threshold_id: watch.threshold_id,
+                    };
+                    if after.is_some_and(|after| watched <= *after) {
+                        continue;
+                    }
+                    if page.lines.len() >= limit {
+                        page.next = last;
+                        return Ok(Some(page));
+                    }
+                    if watch.watches(&parameters) {
+                        page.lines.push(watched.clone());
+                    }
+                    last = Some(watched);
+                }
+                variant = Some((variant_id, parameters));
+            }
+            if !is_last {
+                page.next = last;
+            }
+            Ok(Some(page))
+        })
+    }
+}
+
+/// The metrics of a report that a changepoint model may watch by their measure and name, each once
+/// however many iterations hold it, in the order of their lines, from the one that `after` is on.
+struct WatchedMetrics<'a> {
+    report_id: ReportId,
+    branch_id: BranchId,
+    testbed_id: TestbedId,
+    after: Option<&'a WatchedLine>,
+    limit: i64,
+}
+
+impl Query for WatchedMetrics<'_> {
+    type SqlType = (Integer, Integer, Integer, Text);
+}
+
+impl QueryId for WatchedMetrics<'_> {
+    type QueryId = ();
+    // The start changes the SQL, so the prepared statement cache has to key on the text it builds
+    // rather than on this type.
+    const HAS_STATIC_QUERY_ID: bool = false;
+}
+
+impl<Conn> RunQueryDsl<Conn> for WatchedMetrics<'_> {}
+
+impl QueryFragment<Sqlite> for WatchedMetrics<'_> {
+    // The cross join holds the read to the report's own rows, and the unary `+` holds the read of
+    // each to 1 seek, however many thresholds the branch has.
+    fn walk_ast<'b>(&'b self, mut pass: AstPass<'_, 'b, Sqlite>) -> QueryResult<()> {
+        let Self {
+            report_id,
+            branch_id,
+            testbed_id,
+            after,
+            limit,
+        } = self;
+        pass.push_sql(
+            "SELECT DISTINCT report_benchmark.benchmark_id, report_benchmark.variant_id, \
+             metric.measure_id, metric.name \
+             FROM report_benchmark CROSS JOIN metric \
+             WHERE report_benchmark.report_id = ",
+        );
+        pass.push_bind_param::<Integer, _>(report_id)?;
+        pass.push_sql(
+            " AND metric.report_benchmark_id = report_benchmark.id \
+             AND (+metric.measure_id, +metric.name) IN (\
+             SELECT threshold.measure_id, COALESCE(threshold.metric, 'value') FROM threshold \
+             WHERE threshold.changepoint_model_id IS NOT NULL AND threshold.branch_id = ",
+        );
+        pass.push_bind_param::<Integer, _>(branch_id)?;
+        pass.push_sql(" AND threshold.testbed_id = ");
+        pass.push_bind_param::<Integer, _>(testbed_id)?;
+        pass.push_sql(")");
+        if let Some(WatchedLine {
+            line:
+                ChangepointLine {
+                    benchmark_id,
+                    variant_id,
+                    measure_id,
+                    metric,
+                    ..
+                },
+            threshold_id: _,
+        }) = after
+        {
+            // The first term leaves out a row before the read of its metrics.
+            pass.push_sql(" AND report_benchmark.benchmark_id >= ");
+            pass.push_bind_param::<Integer, _>(benchmark_id)?;
+            pass.push_sql(
+                " AND (report_benchmark.benchmark_id, report_benchmark.variant_id, \
+                 metric.measure_id, metric.name) >= (",
+            );
+            pass.push_bind_param::<Integer, _>(benchmark_id)?;
+            pass.push_sql(", ");
+            pass.push_bind_param::<Integer, _>(variant_id)?;
+            pass.push_sql(", ");
+            pass.push_bind_param::<Integer, _>(measure_id)?;
+            pass.push_sql(", ");
+            pass.push_bind_param::<Text, _>(metric)?;
+            pass.push_sql(")");
         }
-        Ok(Some(lines))
+        pass.push_sql(" ORDER BY 1, 2, 3, 4 LIMIT ");
+        pass.push_bind_param::<BigInt, _>(limit)?;
+        Ok(())
     }
 }
 
@@ -216,7 +351,7 @@ mod tests {
     use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
     use pretty_assertions::assert_eq;
 
-    use super::PendingReport;
+    use super::{LinesPage, PendingReport};
     use crate::{
         context::DbConnection,
         macros::sql::last_insert_rowid,
@@ -231,8 +366,8 @@ mod tests {
         test_util::{
             CreateSpecArgs, create_base_entities, create_branch_with_head,
             create_changepoint_fixture, create_measure, create_named_metric, create_report,
-            create_report_benchmark_for_variant, create_spec, create_threshold_with_dimensions,
-            create_variant, set_report_spec, setup_test_db,
+            create_report_benchmark_for_variant, create_spec, create_testbed,
+            create_threshold_with_dimensions, create_variant, set_report_spec, setup_test_db,
         },
     };
 
@@ -334,16 +469,77 @@ mod tests {
         );
     }
 
+    /// Fill the changepoint slot of a threshold.
+    fn watch_changepoints(conn: &mut DbConnection, threshold_id: ThresholdId, label: u8) {
+        diesel::insert_into(schema::model::table)
+            .values((
+                schema::model::uuid.eq(format!("00000000-0000-0000-0e0{label}-000000000002")),
+                schema::model::threshold_id.eq(threshold_id),
+                schema::model::test.eq(ModelTest::Changepoint),
+                schema::model::max_sample_size.eq(50),
+                schema::model::upper_boundary.eq(0.05),
+                schema::model::significance.eq(0.001),
+                schema::model::confirmations.eq(5),
+                schema::model::created.eq(DateTime::TEST),
+            ))
+            .execute(conn)
+            .expect("Failed to insert a changepoint model");
+        let model_id: ModelId = diesel::select(last_insert_rowid())
+            .get_result(conn)
+            .expect("Failed to get the model id");
+        diesel::update(schema::threshold::table.filter(schema::threshold::id.eq(threshold_id)))
+            .set(schema::threshold::changepoint_model_id.eq(model_id))
+            .execute(conn)
+            .expect("Failed to fill the changepoint slot");
+    }
+
+    /// The row of a report, queued if it is not yet.
+    fn row(conn: &mut DbConnection, report_id: ReportId) -> PendingReport {
+        PendingReport::insert(conn, report_id, at(0)).expect("Failed to queue a report");
+        PendingReport::oldest(conn, None, i64::MAX)
+            .expect("Failed to read the queue")
+            .into_iter()
+            .find(|row| row.report_id == report_id)
+            .expect("a row")
+    }
+
+    /// The lines of a report, read in at most `max_pages` pages of up to `limit`.
+    fn lines_in_pages(
+        conn: &mut DbConnection,
+        row: &PendingReport,
+        limit: usize,
+        max_pages: usize,
+    ) -> Vec<WatchedLine> {
+        let mut read = Vec::new();
+        let mut after = None;
+        for _ in 0..max_pages {
+            let LinesPage { lines, next } = row
+                .lines(conn, after.as_ref(), limit)
+                .expect("Failed to read the lines")
+                .expect("a report");
+            assert!(lines.len() <= limit, "{} lines at {limit}", lines.len());
+            read.extend(lines);
+            after = next;
+            if after.is_none() {
+                break;
+            }
+        }
+        assert_eq!(after, None, "limit {limit}");
+        read
+    }
+
     // Kills a report's lines that leave out a threshold's variant filter, its metric name, the
-    // report's spec, or a later iteration, that hold a line twice or out of the report's order, or
-    // that name a line of a measure no threshold watches, and a report that is gone read as one
-    // with no line.
+    // report's spec, or a later iteration, that hold a line twice or out of order, or that name a
+    // line of a measure no threshold watches, a page that is cut within the thresholds of a metric
+    // and loses the rest of them, that starts again at its first line, that ends at a metric whose
+    // thresholds all leave its variant out, that is past its limit, or that starts after the
+    // benchmark of a line of an earlier scope, and a report that is gone read as one with no line.
     #[test]
     #[expect(
         clippy::too_many_lines,
-        reason = "a report with 2 thresholds, 2 variants, a spec, and 2 iterations"
+        reason = "a report with 5 thresholds, 2 variants, a spec, and 2 iterations"
     )]
-    fn a_reports_lines_are_those_a_model_watches_each_once_in_the_reports_order() {
+    fn the_pages_of_a_report_hold_each_line_a_model_watches_once_in_order() {
         let mut conn = setup_test_db();
         let base = create_base_entities(&mut conn);
         let branch = create_branch_with_head(
@@ -356,38 +552,31 @@ mod tests {
         );
         // A threshold that watches the `value` of every variant of the measure.
         let fixture = create_changepoint_fixture(&mut conn, base.project_id, branch, 0);
-        // A threshold that watches the `p99` of the variants of size 1 only.
-        let p99: MetricName = "p99".parse().expect("a metric name");
-        let sized = create_threshold_with_dimensions(
-            &mut conn,
-            base.project_id,
-            branch.branch_id,
-            fixture.line.testbed_id,
-            Some(ParameterFilter::new(vec![set(r#"{"size": 1}"#)])),
-            fixture.line.measure_id,
-            Some(p99.clone()),
-            "00000000-0000-0000-0e00-000000000001",
-        );
-        diesel::insert_into(schema::model::table)
-            .values((
-                schema::model::uuid.eq("00000000-0000-0000-0e00-000000000002"),
-                schema::model::threshold_id.eq(sized),
-                schema::model::test.eq(ModelTest::Changepoint),
-                schema::model::max_sample_size.eq(50),
-                schema::model::upper_boundary.eq(0.05),
-                schema::model::significance.eq(0.001),
-                schema::model::confirmations.eq(5),
-                schema::model::created.eq(DateTime::TEST),
-            ))
-            .execute(&mut conn)
-            .expect("Failed to insert a changepoint model");
-        let model_id: ModelId = diesel::select(last_insert_rowid())
-            .get_result(&mut conn)
-            .expect("Failed to get the model id");
-        diesel::update(schema::threshold::table.filter(schema::threshold::id.eq(sized)))
-            .set(schema::threshold::changepoint_model_id.eq(model_id))
-            .execute(&mut conn)
-            .expect("Failed to fill the changepoint slot");
+        // Thresholds that watch the `p99` of size 1, the `value` of size 2, the `z99` of size 3,
+        // which no variant has, and the `value` of every variant again. An index holds the last
+        // before the one of size 2, which is older.
+        let [p99, z99] =
+            ["p99", "z99"].map(|name| name.parse::<MetricName>().expect("a metric name"));
+        let [small_p99, large_value, _, every_value] = [
+            (1, r#"{"size": 1}"#, &p99),
+            (2, r#"{"size": 2}"#, &MetricName::value()),
+            (3, r#"{"size": 3}"#, &z99),
+            (4, "{}", &MetricName::value()),
+        ]
+        .map(|(label, size, metric)| {
+            let threshold_id = create_threshold_with_dimensions(
+                &mut conn,
+                base.project_id,
+                branch.branch_id,
+                fixture.line.testbed_id,
+                Some(ParameterFilter::new(vec![set(size)])),
+                fixture.line.measure_id,
+                Some(metric.clone()),
+                &format!("00000000-0000-0000-0e0{label}-000000000001"),
+            );
+            watch_changepoints(&mut conn, threshold_id, label);
+            threshold_id
+        });
         let unwatched = create_measure(
             &mut conn,
             base.project_id,
@@ -439,6 +628,7 @@ mod tests {
                 for (measure_id, metric) in [
                     (fixture.line.measure_id, MetricName::value()),
                     (fixture.line.measure_id, p99.clone()),
+                    (fixture.line.measure_id, z99.clone()),
                     (unwatched, MetricName::value()),
                 ] {
                     create_named_metric(
@@ -460,18 +650,147 @@ mod tests {
             line.metric = metric.clone();
             WatchedLine { line, threshold_id }
         };
+        let lines = [
+            line(small, &p99, small_p99),
+            line(small, &MetricName::value(), fixture.threshold_id),
+            line(small, &MetricName::value(), every_value),
+            line(large, &MetricName::value(), fixture.threshold_id),
+            line(large, &MetricName::value(), large_value),
+            line(large, &MetricName::value(), every_value),
+        ];
+        let row = row(&mut conn, report_id);
+        for limit in 1..=lines.len() + 1 {
+            // A page can hold no line, so the pages are at most the metrics that a model may watch
+            // and 1 more for each line.
+            let read = lines_in_pages(&mut conn, &row, limit, 6 + lines.len());
+            assert_eq!(read, lines, "limit {limit}");
+        }
+        let mut earlier = lines[3].clone();
+        earlier.line.spec_id = None;
         assert_eq!(
-            PendingReport::lines(&mut conn, report_id).expect("Failed to read the lines"),
-            Some(vec![
-                line(small, &MetricName::value(), fixture.threshold_id),
-                line(small, &p99, sized),
-                line(large, &MetricName::value(), fixture.threshold_id),
-            ])
+            row.lines(&mut conn, Some(&earlier), lines.len() + 1)
+                .expect("Failed to read the lines")
+                .expect("a report")
+                .lines,
+            lines
         );
+
+        diesel::delete(schema::report::table.filter(schema::report::id.eq(report_id)))
+            .execute(&mut conn)
+            .expect("Failed to delete the report");
         assert_eq!(
-            PendingReport::lines(&mut conn, ReportId::from_raw(i32::MAX))
+            row.lines(&mut conn, None, lines.len())
                 .expect("Failed to read the lines"),
             None
+        );
+    }
+
+    // Kills a line of another report's metric, or under a threshold of another report's branch, of
+    // another branch, testbed, or measure, or with no changepoint model, and a page filled by the
+    // metrics that only such thresholds or none watch, which ends the report before its line.
+    #[test]
+    fn a_report_has_only_the_lines_that_its_own_changepoint_models_watch() {
+        let mut conn = setup_test_db();
+        let base = create_base_entities(&mut conn);
+        let [branch, other_branch] = [("main", 1), ("other", 2)].map(|(name, label)| {
+            create_branch_with_head(
+                &mut conn,
+                base.project_id,
+                &format!("00000000-0000-0000-0000-0000000000{label}0"),
+                name,
+                name,
+                &format!("00000000-0000-0000-0000-0000000000{label}1"),
+            )
+        });
+        let mut uuids = 0;
+        let mut uuid = || {
+            uuids += 1;
+            format!("00000000-0000-0000-0e00-{uuids:012}")
+        };
+        // Older than the watched measure, so their metrics are read before its metric.
+        let old = ["a", "b", "c", "d", "e", "f"]
+            .map(|name| create_measure(&mut conn, base.project_id, &uuid(), name, name));
+        let fixture = create_changepoint_fixture(&mut conn, base.project_id, branch, 0);
+        let testbed = fixture.line.testbed_id;
+        let watched = fixture.line.measure_id;
+        let other_testbed = create_testbed(&mut conn, base.project_id, &uuid(), "other", "other");
+        let elsewhere = create_measure(&mut conn, base.project_id, &uuid(), "g", "g");
+
+        // A page of 1 line reads 2 metrics, so the 2 old measures of a row can fill one, and so can
+        // the 2 names of the watched measure that no threshold watches.
+        let (main, other) = (branch.branch_id, other_branch.branch_id);
+        let mut labels = 0;
+        for (branch_id, testbed_id, has_changepoint_model, measures) in [
+            (main, testbed, false, vec![old[0], old[1], watched]),
+            (other, testbed, true, vec![old[2], old[3], watched]),
+            (main, other_testbed, true, vec![old[4], old[5], watched]),
+            (main, testbed, true, vec![elsewhere]),
+        ] {
+            for measure_id in measures {
+                let threshold_id = create_threshold_with_dimensions(
+                    &mut conn,
+                    base.project_id,
+                    branch_id,
+                    testbed_id,
+                    Some(ParameterFilter::new(vec![set("{}")])),
+                    measure_id,
+                    None,
+                    &uuid(),
+                );
+                if has_changepoint_model {
+                    labels += 1;
+                    watch_changepoints(&mut conn, threshold_id, labels);
+                }
+            }
+        }
+
+        let metrics = old
+            .into_iter()
+            .map(|measure_id| (measure_id, "value"))
+            .chain(["max", "p50", "value"].map(|name| (watched, name)))
+            .collect();
+        let rows = [
+            (other_branch.head_id, vec![(elsewhere, "value")]),
+            (branch.head_id, metrics),
+        ]
+        .map(|(head_id, metrics)| {
+            let report_id = create_report(
+                &mut conn,
+                &uuid(),
+                base.project_id,
+                head_id,
+                fixture.version_id,
+                testbed,
+            );
+            let report_benchmark_id = create_report_benchmark_for_variant(
+                &mut conn,
+                &uuid(),
+                report_id,
+                0,
+                fixture.line.benchmark_id,
+                fixture.line.variant_id,
+            );
+            for (measure_id, name) in metrics {
+                let name = name.parse().expect("a metric name");
+                create_named_metric(
+                    &mut conn,
+                    &uuid(),
+                    report_benchmark_id,
+                    measure_id,
+                    &name,
+                    1.0,
+                );
+            }
+            row(&mut conn, report_id)
+        });
+
+        let watched_line = WatchedLine {
+            line: fixture.line,
+            threshold_id: fixture.threshold_id,
+        };
+        assert_eq!(
+            rows.map(|row| lines_in_pages(&mut conn, &row, 1, 1)),
+            [vec![], vec![watched_line]]
         );
     }
 
