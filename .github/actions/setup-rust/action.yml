@@ -6,8 +6,12 @@ inputs:
     description: "Mold linker version"
     required: true
   cache-key:
-    description: "Cache key suffix"
+    description: "Cache key, unique to each calling job"
     required: true
+  save-stacked-pr:
+    description: "Also save from a pull request in this repository whose base is not devel, into that pull request's own scope"
+    required: false
+    default: "false"
   working-directory:
     description: "Working directory for cargo commands"
     required: false
@@ -16,19 +20,15 @@ inputs:
 runs:
   using: "composite"
   steps:
+    # Only a push to devel saves, and only dependency artifacts, so pull requests never evict devel's entries.
+    # Every other run restores without saving, from devel's entries when GitHub allows it (a pull request into devel).
+    # A stacked pull request cannot read devel's entries, so a caller may let it save into its own scope instead.
     - name: Setup Rust cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
-        path: |
-          ~/.cargo/bin/
-          ~/.cargo/registry/index/
-          ~/.cargo/registry/cache/
-          ~/.cargo/git/db/
-          target/
-        key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ inputs.cache-key }}-${{ hashFiles('**/Cargo.lock') }}
-        restore-keys: |
-          ${{ runner.os }}-${{ runner.arch }}-cargo-${{ inputs.cache-key }}-
-          ${{ runner.os }}-${{ runner.arch }}-cargo-
+        shared-key: ${{ inputs.cache-key }}
+        cache-bin: "false"
+        save-if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') || (inputs.save-stacked-pr == 'true' && github.event_name == 'pull_request' && github.base_ref != 'devel' && github.event.pull_request.head.repo.full_name == github.repository) }}
 
     - name: Setup mold linker
       uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
