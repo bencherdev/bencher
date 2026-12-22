@@ -121,9 +121,11 @@ Schließlich sind wir bereit, unsere `feature-branch` Benchmarks in CI auszufüh
    3. Setzen Sie die `--threshold-test` Option auf einen einfachen Prozentsatz (`percentage`).
    Siehe [die `--threshold-test` Dokus][threshold test option] für eine vollständige Übersicht.
    (z.B.: `--threshold-test percentage`)
-   4. Setzen Sie die `--threshold-upper-boundary` Option auf die Obergrenze von `0.25`.
+   4. Setzen Sie die `--threshold-upper-boundary` Option auf die Obergrenze von `0.20`, sodass ein Alert ausgelöst wird, sobald ein Wert mehr als 20% schlechter als der Basis-Branch ist.
+   Die Zahl richtet sich nach der Maschine: Ein gehosteter CI-Runner wird gemeinsam genutzt, daher schwanken die Ergebnisse stärker.
+   Verwenden Sie auf [Bare Metal][bare metal] `0.05`.
    Siehe [die `--threshold-upper-boundary` Dokus][threshold upper boundary] für weitere Details.
-   (z.B.: `--threshold-upper-boundary 0.25`)
+   (z.B.: `--threshold-upper-boundary 0.20`)
    5. Setzen Sie das `--thresholds-reset` Flag, so dass nur der angegebene Schwellenwert aktiv ist.
    Siehe [die `--thresholds-reset` Dokus][thresholds reset] für eine vollständige Übersicht.
    (z.B.: `--thresholds-reset`)
@@ -147,6 +149,7 @@ Der angegebene Schwellenwert wird dann verwendet, um Leistungsregressionen zu er
 [threshold metric option]: /de/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /de/docs/harnesses/
 [threshold test option]: /de/docs/concepts/thresholds/#--threshold-test-test
+[bare metal]: /de/docs/start/bare-metal/
 [threshold upper boundary]: /de/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /de/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /de/docs/concepts/thresholds/#--error-on-alert

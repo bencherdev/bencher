@@ -3,6 +3,8 @@
 In CI, set `BENCHER_API_KEY` to a **project** API key (`bencher_run_*`) for least
 privilege. Create one in the Console, store it as a CI secret, and have the job set
 `BENCHER_API_KEY` from that secret in its environment rather than passing `--key`.
+The thresholds below alert at 20% (`0.20`), because hosted CI runners are shared. On
+Bare Metal, use `0.05` (see [thresholds.md](./thresholds.md#choosing-the-boundary)).
 Every job below needs `BENCHER_API_KEY` in its environment. An API key never goes in
 `--token`, which takes a deprecated token and refuses an API key.
 In the GitHub Actions examples, `<token>` stands for the workflow's `GITHUB_TOKEN`,
@@ -26,8 +28,9 @@ as PR comments.
       --adapter rust_criterion \
       --threshold-measure latency \
       --threshold-metric typical \
-      --threshold-test t_test \
-      --threshold-upper-boundary 0.99 \
+      --threshold-test percentage \
+      --threshold-max-sample-size 30 \
+      --threshold-upper-boundary 0.20 \
       --error-on-alert \
       "cargo bench"
 ```
@@ -203,8 +206,9 @@ benchmark_main:
         --adapter rust_criterion
         --threshold-measure latency
         --threshold-metric typical
-        --threshold-test t_test
-        --threshold-upper-boundary 0.99
+        --threshold-test percentage
+        --threshold-max-sample-size 30
+        --threshold-upper-boundary 0.20
         --error-on-alert
         "cargo bench"
 ```
@@ -226,7 +230,7 @@ benchmark_mr:
         --project my-project \
         --branch "$CI_COMMIT_REF_NAME" \
         --start-point "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" \
-        --start-point-hash "$CI_MERGE_REQUEST_TARGET_BRANCH_SHA" \
+        --start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA" \
         --start-point-clone-thresholds \
         --start-point-reset \
         --start-point-idempotency-key "$CI_PIPELINE_ID" \

@@ -1,3 +1,4 @@
+import { recommendedBoundary } from "../thresholds/boundary";
 import { commandOf, quote } from "./command";
 import {
 	type SnippetLine,
@@ -18,6 +19,7 @@ export const thresholdSnippetV0 = <L extends SnippetLine>(
 ) => {
 	const guard = guardFor(line, lines);
 	const row = (text: string, flag = false) => ({ text, flag });
+	const boundary = recommendedBoundary({ ...place, measure: line.measure });
 	return {
 		...commandOf([
 			row("export BENCHER_API_KEY=bencher_run_..."),
@@ -28,14 +30,14 @@ export const thresholdSnippetV0 = <L extends SnippetLine>(
 			row(`  --testbed ${quote(place.testbed)}`),
 			row(`  --adapter ${cliAdapter(place.adapter)}`),
 			row(`  --threshold-measure ${quote(line.measure)}`, true),
-			row("  --threshold-test t_test", true),
+			row("  --threshold-test percentage", true),
 			row("  --threshold-max-sample-size 30", true),
 			...(guard === "upper"
 				? []
-				: [row("  --threshold-lower-boundary 0.99", true)]),
+				: [row(`  --threshold-lower-boundary ${boundary}`, true)]),
 			...(guard === "lower"
 				? []
-				: [row("  --threshold-upper-boundary 0.99", true)]),
+				: [row(`  --threshold-upper-boundary ${boundary}`, true)]),
 			row("  --file results.json"),
 		]),
 		checks: lines.filter(

@@ -1,42 +1,49 @@
 import MergeRequestsClosedCode from "../merge-requests-closed-code.mdx";
 
-Para limpiar la rama MR después de que su MR esté cerrado,
-puedes crear un trabajo separado que consulte el estado del MR utilizando la API de GitLab.
-Si el estado es `closed`, este trabajo archivará la rama MR utilizando el comando `bencher archive`.
+GitLab no ejecuta ningún pipeline de merge request cuando un MR se fusiona o se cierra, así que un trabajo de ese pipeline no puede archivar por sí solo la rama MR.
+Pero GitLab sí detiene el [entorno][gitlab environment stop] del MR, y entonces inicia el trabajo que el entorno nombra en `on_stop`.
+Por eso estos 2 trabajos dan un entorno a cada MR, y archivan la rama MR cuando GitLab lo detiene.
 
 <MergeRequestsClosedCode />
 
 1. Actualiza el archivo de GitLab CI/CD.
    (ej: `.gitlab-ci.yml`)
-2. Crea un trabajo de GitLab CI/CD.
+2. Crea un trabajo de GitLab CI/CD que inicie un entorno en cada pipeline de merge request.
+   Mantenlo separado del trabajo de benchmarks, que falla cuando hay una Alerta: este trabajo debe terminar con éxito.
+   (ej: `track_mr_branch`)
+3. Nombra el entorno según la rama MR, y establece `on_stop` en el trabajo que la archiva.
+   (ej: `on_stop: archive_mr_branch`)
+4. Crea ese trabajo, con el mismo nombre de entorno y `action: stop`.
    (ej: `archive_mr_branch`)
-3. Ejecútalo solo si (`if`) el pipeline fue desencadenado por un `merge_request_event`.
-   Consulta la documentación de [`rules` de GitLab CI/CD][gitlab ci cd rules]
-   y [variables predefinidas de GitLab CI/CD][gitlab ci cd redefined variables] para una visión completa.
-   (ej: `rules: if: ...`)
-4. Establece la `image` en la que se ejecutará el trabajo.
+5. Da a ambos trabajos las mismas `rules`, y establece `when: manual` y `allow_failure: true` en el segundo.
+   Así el trabajo espera hasta que GitLab detiene el entorno, y el pipeline no espera al trabajo.
+   Mantén ambos trabajos en la misma etapa.
+   (ej: `when: manual`)
+6. Establece `GIT_STRATEGY` en `none`, porque la rama MR puede no existir ya cuando el trabajo empieza.
+   (ej: `GIT_STRATEGY: none`)
+7. Establece la `image` en la que se ejecutará el trabajo.
    Consulta la documentación de [`image` de GitLab CI/CD][gitlab ci cd image]
    para una visión completa.
-   (ej: `image: debian:bullseye`)
-5. Instala `curl` y `jq`, que no están en la imagen.
+   (ej: `image: debian:trixie`)
+8. Instala `curl`, que no está en la imagen.
    Luego instala la CLI de Bencher usando [el script de conveniencia][install bencher cli] y agrégala al `PATH`.
    (ej: `before_script: curl ...`)
-6. Verifica el estado del MR usando la API de GitLab.
-   (ej: `before_script: MR_STATE=$(...)`)
-7. Utiliza el subcomando `bencher archive` para archivar la rama MR
-   si el estado del MR es `closed`.
+9. Utiliza el subcomando `bencher archive` para archivar la rama MR.
    (ej: `bencher archive`)
-8. Establece la opción `--project` al slug del Proyecto.
+10. Establece la opción `--project` al slug del Proyecto.
    Consulta [la documentación de `--project`][project option] para más detalles.
    (ej: `--project project-abc4567-wxyz123456789`)
-9. Establece la opción `--key` como la variable de entorno enmascarada `BENCHER_API_KEY`.
+11. Establece la opción `--key` como la variable de entorno enmascarada `BENCHER_API_KEY`.
    Consulta [la documentación de `--key`][key option] para más detalles.
    (ej: `--key "$BENCHER_API_KEY"`)
-10. Establece la opción `--branch` al nombre de la rama MR
+12. Establece la opción `--branch` al nombre de la rama MR
    utilizando [una variable predefinida de GitLab CI/CD][gitlab ci cd redefined variables].
    (ej: `--branch "$CI_COMMIT_REF_NAME"`)
 
-[gitlab ci cd rules]: https://docs.gitlab.com/ee/ci/jobs/job_control.html#common-if-clauses-for-rules
+El primer pipeline de merge request con estos trabajos inicia el entorno.
+Cuando el MR se fusiona o se cierra, GitLab inicia `archive_mr_branch`. También puedes iniciarlo a mano en el pipeline.
+
+[gitlab environment stop]: https://docs.gitlab.com/ci/environments/#stop-an-environment-when-a-merge-request-is-merged-or-closed
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 

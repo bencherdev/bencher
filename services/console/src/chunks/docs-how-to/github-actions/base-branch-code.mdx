@@ -24,9 +24,9 @@ jobs:
           --testbed ubuntu-latest \
           --threshold-measure latency \
           --threshold-metric typical \
-          --threshold-test t_test \
-          --threshold-max-sample-size 64 \
-          --threshold-upper-boundary 0.99 \
+          --threshold-test percentage \
+          --threshold-max-sample-size 30 \
+          --threshold-upper-boundary 0.20 \
           --thresholds-reset \
           --error-on-alert \
           --adapter rust_criterion \

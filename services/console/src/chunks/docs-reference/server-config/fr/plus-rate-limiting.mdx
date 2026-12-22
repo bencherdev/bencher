@@ -34,7 +34,7 @@ Si elle n'est pas spécifiée, les valeurs par défaut énumérées seront utili
 | attempts.minute  |   32    |  32   |  Non   | Tentatives d'authentification maximales par minute par adresse IP.               |
 |  attempts.hour   |   64    |  64   |  Non   | Tentatives d'authentification maximales par heure par adresse IP.                |
 |   attempts.day   |   128   |  128  |  Non   | Tentatives d'authentification maximales par jour par adresse IP.                 |
-|       runs       | \{ ... \} |  ---  |  Non   | Spécifie les limites de débit des exécutions de benchmark par IP pour les projets non réclamés. |
+|       runs       | \{ ... \} |  ---  |  Non   | Spécifie les limites de débit des exécutions de benchmark par IP pour les projets non revendiqués. |
 |   runs.minute    |   64    |  64   |  Non   | Exécutions de benchmark maximales par minute par adresse IP.                    |
 |    runs.hour     |   128   |  128  |  Non   | Exécutions de benchmark maximales par heure par adresse IP.                     |
 |     runs.day     |   256   |  256  |  Non   | Exécutions de benchmark maximales par jour par adresse IP.                      |
@@ -113,8 +113,8 @@ Si elle n'est pas spécifiée, les valeurs par défaut énumérées seront utili
 
 |     Nom     |   Exemple    |    Défaut    | Requis |                           Description                                                     |
 | :---------: | :----------: | :----------: | :----: | :---------------------------------------------------------------------------------------: |
-|  unclaimed  | 1073741824   | 1073741824   |  Non   | Octets maximum par jour pour les organisations non réclamées (0 membres). Par défaut 1 Gio.   |
-|    free     | 10737418240  | 10737418240  |  Non   | Octets maximum par jour pour les organisations gratuites (réclamées, sans plan payant). Par défaut 10 Gio. |
+|  unclaimed  | 1073741824   | 1073741824   |  Non   | Octets maximum par jour pour les organisations non revendiquées (0 membres). Par défaut 1 Gio.   |
+|    free     | 10737418240  | 10737418240  |  Non   | Octets maximum par jour pour les organisations gratuites (revendiquées, sans plan payant). Par défaut 10 Gio. |
 |    plus     | 107374182400 | 107374182400 |  Non   | Octets maximum par jour pour les organisations Plus (Pro/Enterprise). Par défaut 100 Gio.  |
 
 #### `email`

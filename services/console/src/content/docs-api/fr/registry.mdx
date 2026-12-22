@@ -1,7 +1,7 @@
 ---
 title: "Registre"
 description: "Le registre OCI de Bencher pour les images bare metal d'un projet"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-22T19:00:00Z"
 ---
 
 Bencher a son propre registre OCI.
@@ -67,11 +67,11 @@ echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username my-projec
 Créez une [clé API d'utilisateur](/fr/docs/guides/claim/#créer-une-clé-api) ou une [clé API de projet](/fr/docs/guides/claim/#project-api-key) dans la Bencher Console.
 Une clé API de projet ne fonctionne que pour les dépôts de son propre projet.
 
-Pour pousser vers un projet dans une organisation réclamée, connectez-vous en tant qu'utilisateur qui peut créer dans le projet, ou avec la clé API du projet.
-Pour pousser vers un projet dans une organisation non réclamée, vous n'avez pas besoin de vous connecter.
+Pour pousser vers un projet dans une organisation revendiquée, connectez-vous en tant qu'utilisateur qui peut créer dans le projet, ou avec la clé API du projet.
+Pour pousser vers un projet dans une organisation non revendiquée, vous n'avez pas besoin de vous connecter.
 Un push vers un slug de projet qui n'existe pas encore crée le projet.
-Un push en tant qu'utilisateur connecté vers une organisation non réclamée la réclame pour cet utilisateur.
+Un push en tant qu'utilisateur connecté vers une organisation non revendiquée la revendique pour cet utilisateur.
 
 Les runners bare metal tirent les images de leurs jobs avec leurs propres jetons.
-Tirer une image seule nécessite un administrateur du serveur, ou un projet dans une organisation non réclamée.
+Tirer une image seule nécessite un administrateur du serveur, ou un projet dans une organisation non revendiquée.
 Une clé API de projet ne peut pas tirer seule.

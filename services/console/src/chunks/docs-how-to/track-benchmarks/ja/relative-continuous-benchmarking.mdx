@@ -110,9 +110,11 @@ CIでこのコマンドを初めて実行すると、存在しないため`main`
    3. `--threshold-test`オプションを基本的なパーセンテージ（`percentage`）に設定します。
    詳細は[`--threshold-test`ドキュメント][threshold test option]をご覧ください。
    (例: `--threshold-test percentage`)
-   4. `--threshold-upper-boundary`オプションを`0.25`の上限に設定します。
+   4. `--threshold-upper-boundary`オプションを`0.20`の上限に設定します。ベースブランチより20%悪化するとアラートが生成されます。
+   この数値はマシンに合わせます。ホスト型CIランナーは共有されているため、結果の変動が大きくなります。
+   [ベアメタル][bare metal]では`0.05`を使用してください。
    詳細は[`--threshold-upper-boundary`ドキュメント][threshold upper boundary]をご覧ください。
-   (例: `--threshold-upper-boundary 0.25`)
+   (例: `--threshold-upper-boundary 0.20`)
    5. `--thresholds-reset`フラグを設定して、指定されたしきい値のみがアクティブになるようにします。
    詳細は[`--thresholds-reset`ドキュメント][thresholds reset]をご覧ください。
    (例: `--thresholds-reset`)
@@ -135,6 +137,7 @@ CIでこのコマンドを実行するたびに、`feature-branch`の結果が`m
 [threshold metric option]: /ja/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /ja/docs/harnesses/
 [threshold test option]: /ja/docs/concepts/thresholds/#--threshold-test-test
+[bare metal]: /ja/docs/start/bare-metal/
 [threshold upper boundary]: /ja/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert

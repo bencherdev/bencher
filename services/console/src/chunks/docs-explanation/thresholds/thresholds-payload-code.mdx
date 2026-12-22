@@ -7,18 +7,18 @@
         "measure": "latency",
         "metric": "median",
         "model": {
-          "test": "t_test",
-          "max_sample_size": 64,
-          "upper_boundary": 0.99
+          "test": "percentage",
+          "max_sample_size": 30,
+          "upper_boundary": 0.20
         }
       },
       {
         "measure": "throughput",
         "metric": "mean",
         "model": {
-          "test": "t_test",
-          "max_sample_size": 64,
-          "lower_boundary": 0.99
+          "test": "percentage",
+          "max_sample_size": 30,
+          "lower_boundary": 0.20
         }
       }
     ],

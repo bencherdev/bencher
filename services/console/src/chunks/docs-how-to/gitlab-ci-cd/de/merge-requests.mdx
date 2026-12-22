@@ -47,7 +47,7 @@ Diese Pipeline führt Benchmarks mit [Criterion][criterion] aus.
     2. Setzen Sie die `--start-point-hash` Option auf den `git`-Hash des Startpunktes des MR-Branches
     mit einer [vordefinierten GitLab CI/CD Variablen][gitlab ci cd redefined variables].
     Siehe [die `--start-point-hash` Dokumentation][start point hash] für einen vollständigen Überblick.
-    (z.B.: `--start-point-hash "$CI_MERGE_REQUEST_TARGET_BRANCH_SHA"`)
+    (z.B.: `--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`)
     3. Setzen Sie das `--start-point-clone-thresholds` Flag, um die Schwellenwerte vom Startpunkt zu klonen.
     Siehe [die `--start-point-clone-thresholds` Dokumentation][start point clone thresholds] für einen vollständigen Überblick.
     (z.B.: `--start-point-clone-thresholds`)

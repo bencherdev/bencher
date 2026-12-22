@@ -15,7 +15,7 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 ベースBranchを追跡する同じ<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code>の中で、
 チェンジポイントモデルに専用のしきい値オプションのグループを与えます。
 この例では、ベースBranchは`main`で、
-`latency`メジャーの`value`メトリックは、t検定のモデルとチェンジポイントモデルの両方を持ちます。
+`latency`メジャーの`value`メトリックは、パーセンテージのモデルとチェンジポイントモデルの両方を持ちます。
 
 <RunCode />
 
@@ -34,9 +34,10 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 5. 新しいメトリックを1つずつチェックするモデルのために、しきい値オプションのグループを追加します。
    1. `--threshold-measure`オプションをメジャーに設定します（例：`--threshold-measure latency`）。
    2. `--threshold-metric`オプションをメトリックに設定します（例：`--threshold-metric value`）。
-   3. `--threshold-test`オプションをテストに設定します。ここではスチューデントのt検定です（例：`--threshold-test t_test`）。
-   4. `--threshold-max-sample-size`オプションを設定します（例：`--threshold-max-sample-size 64`）。
-   5. `--threshold-upper-boundary`オプションを設定します（例：`--threshold-upper-boundary 0.99`）。
+   3. `--threshold-test`オプションをテストに設定します。ここでは平均に対するパーセンテージです（例：`--threshold-test percentage`）。
+   4. `--threshold-max-sample-size`オプションを設定します（例：`--threshold-max-sample-size 30`）。
+   5. `--threshold-upper-boundary`オプションを設定します（例：`--threshold-upper-boundary 0.20`）。
+      この数値はマシンに合わせます。`0.20`は共有ランナーまたは自分のコンピューターに、`0.05`は[ベアメタル][bare metal]に適しています。
    6. 有意水準を受け取るのはチェンジポイントモデルだけなので、`--threshold-significance`オプションを`_`に設定します。
       各しきい値オプションは、同じ位置の`--threshold-measure`と組になります。
       そのため、あるグループがオプションを指定したら、すべてのグループがそれを指定します。
@@ -125,6 +126,7 @@ BranchのHeadが置き換えられると、チェンジポイントは`silenced`
 新しいポイントが届いてステップが移るか消えると、`withdrawn`になります。
 どちらも手動では変更できません。
 
+[bare metal]: /ja/docs/start/bare-metal/
 [changepoint detection]: /ja/docs/concepts/changepoints/
 [bmf versions]: /ja/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /ja/docs/concepts/bencher-run/

@@ -6,7 +6,8 @@
 確実に、[プロジェクトAPIキー][project api key]を作成し、続行する前にマスクされた変数 `BENCHER_API_KEY` として設定してください！
 `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable` に移動します。
 変数キーは `BENCHER_API_KEY` であり、変数値はあなたのプロジェクトAPIキーであるべきです。
-`Protect variable` と `Mask variable` のボックスの両方をチェックしてください。
+`Mask variable` のボックスをチェックし、`Protect variable` はオフのままにしてください。
+保護されていないブランチのマージリクエストパイプラインは、保護された変数を受け取りません。
 
 [continuous benchmarking]: /ja/docs/concepts/continuous-benchmarking/
 [project api key]: /ja/docs/guides/claim/#project-api-key

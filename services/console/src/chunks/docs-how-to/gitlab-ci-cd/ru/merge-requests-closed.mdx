@@ -1,42 +1,49 @@
 import MergeRequestsClosedCode from "../merge-requests-closed-code.mdx";
 
-Чтобы очистить ветку MR после закрытия его MR,
-вы можете создать отдельную задачу, которая будет запрашивать состояние MR с помощью API GitLab.
-Если состояние `closed`, эта задача заархивирует ветку MR с помощью команды `bencher archive`.
+GitLab не запускает конвейер мерж-реквеста, когда MR сливают или закрывают, поэтому задание этого конвейера не может само архивировать ветку MR.
+Но GitLab останавливает [окружение][gitlab environment stop] этого MR и затем запускает задание, которое окружение называет в `on_stop`.
+Поэтому эти 2 задания создают окружение для каждого MR и архивируют ветку MR, когда GitLab его останавливает.
 
 <MergeRequestsClosedCode />
 
 1. Обновите файл GitLab CI/CD.
-   (например: `.gitlab-ci.yml`)
-2. Создайте задачу GitLab CI/CD.
-   (например: `archive_mr_branch`)
-3. Выполните `if`, если конвейер был вызван событием `merge_request_event`.
-   Смотрите [документацию по `rules` в GitLab CI/CD][gitlab ci cd rules]
-   и [документацию по предопределенным переменным в GitLab CI/CD][gitlab ci cd redefined variables] для полного обзора.
-   (например: `rules: if: ...`)
-4. Установите `image`, в котором будет выполняться задача.
+   (пример: `.gitlab-ci.yml`)
+2. Создайте задание GitLab CI/CD, которое запускает окружение в каждом конвейере мерж-реквеста.
+   Держите его отдельно от задания с бенчмарками, которое завершается неудачей при оповещении: это задание должно завершаться успешно.
+   (пример: `track_mr_branch`)
+3. Назовите окружение по ветке MR и укажите в `on_stop` задание, которое ее архивирует.
+   (пример: `on_stop: archive_mr_branch`)
+4. Создайте это задание с тем же именем окружения и `action: stop`.
+   (пример: `archive_mr_branch`)
+5. Задайте обоим заданиям одинаковые `rules`, а второму укажите `when: manual` и `allow_failure: true`.
+   Тогда задание ждет, пока GitLab остановит окружение, а конвейер не ждет этого задания.
+   Держите оба задания на одном этапе.
+   (пример: `when: manual`)
+6. Установите `GIT_STRATEGY` в `none`, потому что к запуску задания ветки MR может уже не быть.
+   (пример: `GIT_STRATEGY: none`)
+7. Установите `image`, в котором будет выполняться задача.
    Смотрите [документацию по `image` в GitLab CI/CD][gitlab ci cd image]
    для полного обзора.
-   (например: `image: debian:bullseye`)
-5. Установите `curl` и `jq`, которых нет в образе.
+   (например: `image: debian:trixie`)
+8. Установите `curl`, которого нет в образе.
    Затем установите Bencher CLI с помощью [удобного скрипта][install bencher cli] и добавьте его в `PATH`.
    (например: `before_script: curl ...`)
-6. Проверьте состояние MR, используя API GitLab.
-   (например: `before_script: MR_STATE=$(...)`)
-7. Используйте подкоманду CLI `bencher archive` для архивирования ветки MR,
-   если состояние MR `closed`.
-   (например: `bencher archive`)
-8. Установите опцию `--project` для идентификатора проекта.
+9. Используйте подкоманду CLI `bencher archive`, чтобы архивировать ветку MR.
+   (пример: `bencher archive`)
+10. Установите опцию `--project` для идентификатора проекта.
    Смотрите [документацию по `--project`][project option] для получения более подробной информации.
    (например: `--project project-abc4567-wxyz123456789`)
-9. Установите опцию `--key` для скрытой переменной окружения `BENCHER_API_KEY`.
+11. Установите опцию `--key` для скрытой переменной окружения `BENCHER_API_KEY`.
    Смотрите [документацию по `--key`][key option] для получения более подробной информации.
    (например: `--key "$BENCHER_API_KEY"`)
-10. Установите опцию `--branch` на имя ветки MR
+12. Установите опцию `--branch` на имя ветки MR
    с использованием [предопределенной переменной в GitLab CI/CD][gitlab ci cd redefined variables].
    (например: `--branch "$CI_COMMIT_REF_NAME"`)
 
-[gitlab ci cd rules]: https://docs.gitlab.com/ee/ci/jobs/job_control.html#common-if-clauses-for-rules
+Первый конвейер мерж-реквеста с этими заданиями запускает окружение.
+Когда MR сливают или закрывают, GitLab запускает `archive_mr_branch`. Его также можно запустить вручную в конвейере.
+
+[gitlab environment stop]: https://docs.gitlab.com/ci/environments/#stop-an-environment-when-a-merge-request-is-merged-or-closed
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 

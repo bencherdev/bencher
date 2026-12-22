@@ -50,11 +50,13 @@ you can do so with the `--thresholds-reset` flag.
 - If a Threshold does exist and it is reset, then the current Model is removed from the Threshold.
 
 For example, to only use a Threshold for the `value` Metric of the Latency Measure
-using [a Student's t-test Test][t-test]
-with a maximum sample size of `64`
-and an Upper Boundary of `0.99`, you could write something like this:
+using [a Percentage Test][percentage test]
+with a maximum sample size of `30`
+and an Upper Boundary of `0.20`, you could write something like this:
 
 <ThresholdCode />
+
+This example runs on your own computer. [Choose the Boundary][choose a boundary] by the machine: on Bare Metal, use `0.05`.
 
 > 🐰 When working with feature branches, you may want to copy the existing Thresholds from the base, [Start Point][start point] Branch.
 > This is possible with [the `--start-point-clone-thresholds` flag][start point clone thresholds flag].
@@ -83,4 +85,5 @@ which names `bencher project update --bmf-version 1` to move the Project to vers
 [bmf versions]: /docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test
-[t-test]: #t-test
+[percentage test]: #percentage
+[choose a boundary]: #choose-a-boundary

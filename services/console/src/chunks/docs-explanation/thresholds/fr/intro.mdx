@@ -49,11 +49,13 @@ vous pouvez le faire avec le drapeau `--thresholds-reset`.
 - Si un seuil existe et qu'il est réinitialisé, alors le modèle actuel est retiré du seuil.
 
 Par exemple, pour n'utiliser qu'un seuil pour la Métrique `value` de la Mesure Latency
-en utilisant [un test de Student][t-test]
-avec une taille d'échantillon maximale de `64`
-et une Limite Supérieure de `0.99`, vous pourriez écrire quelque chose comme ceci :
+en utilisant [un test de pourcentage][percentage test]
+avec une taille d'échantillon maximale de `30`
+et une Limite Supérieure de `0.20`, vous pourriez écrire quelque chose comme ceci :
 
 <ThresholdCode />
+
+Cet exemple s'exécute sur votre propre ordinateur. [Choisissez la Limite][choose a boundary] selon la machine : sur Bare Metal, utilisez `0.05`.
 
 > 🐰 Lorsqu'on travaille avec des branches de fonctionnalités, vous pourriez vouloir copier les seuils existants à partir de la branche de base, [Point de Départ][start point].
 > C'est possible avec [le drapeau `--start-point-clone-thresholds`][start point clone thresholds flag].
@@ -82,4 +84,5 @@ qui nomme `bencher project update --bmf-version 1` pour faire passer le Projet e
 [bmf versions]: /fr/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test
-[t-test]: #t-test
+[percentage test]: #pourcentage
+[choose a boundary]: #choisir-une-limite

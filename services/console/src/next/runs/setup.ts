@@ -29,9 +29,10 @@ export const runCommand = (project: string, host: string | undefined): string =>
 		"--file results.json",
 		"--threshold-measure latency",
 		"--threshold-metric value",
-		"--threshold-test t_test",
+		"--threshold-test percentage",
 		"--threshold-max-sample-size 30",
-		"--threshold-upper-boundary 0.99",
+		// The reader's own computer, whose results move as a shared runner's do.
+		"--threshold-upper-boundary 0.20",
 	].join(" \\\n  ");
 
 export const exportLine = (key: string) => `export BENCHER_API_KEY=${key}`;

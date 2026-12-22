@@ -131,6 +131,7 @@ Los Runners de Bare Metal compartidos no tienen acceso a la red, así que descar
     Consulta [los documentos de `--hash`][hash option] para una visión completa.
     (ej: `--hash '${{ github.event.pull_request.head.sha }}'`)
 16. Establece el Punto de Inicio para la Rama PR, como en [Pull Requests][pull requests] más arriba.
+    Clona los Umbrales de la Rama base para el mismo Testbed: en Bare Metal, establece su Límite en `0.05`.
     Consulta [los documentos de `--start-point`][start point] para una visión completa.
     (ej: `--start-point "$GITHUB_BASE_REF"`)
 17. Establece la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].

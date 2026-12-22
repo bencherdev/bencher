@@ -1,37 +1,47 @@
 import MergeRequestsClosedCode from "../merge-requests-closed-code.mdx";
 
-MRがクローズされた後にMRブランチをクリーンアップするためには、GitLab APIを使用してMRのステートをクエリする別のジョブを作成することができます。
-ステートが`closed`の場合、このジョブは`bencher archive`コマンドを使用してMRブランチをアーカイブします。
+MRがマージまたはクローズされても、GitLabはマージリクエストパイプラインを実行しません。そのため、そのパイプラインのジョブだけではMRブランチをアーカイブできません。
+ただし、GitLabはMRの[環境][gitlab environment stop]を停止し、その環境が`on_stop`で指定するジョブを開始します。
+そこで、次の2つのジョブで各MRに環境を用意し、GitLabがそれを停止したときにMRブランチをアーカイブします。
 
 <MergeRequestsClosedCode />
 
 1. GitLab CI/CDファイルを更新します。
    （例: `.gitlab-ci.yml`）
-2. GitLab CI/CDジョブを作成します。
+2. 各マージリクエストパイプラインで環境を開始するGitLab CI/CDジョブを作成します。
+   アラートがあると失敗するベンチマークのジョブとは分けてください。このジョブは成功する必要があります。
+   （例: `track_mr_branch`）
+3. 環境にMRブランチにちなんだ名前を付け、`on_stop`にそれをアーカイブするジョブを設定します。
+   （例: `on_stop: archive_mr_branch`）
+4. 同じ環境名と`action: stop`を指定して、そのジョブを作成します。
    （例: `archive_mr_branch`）
-3. パイプラインが`merge_request_event`によってトリガーされた場合に実行します。
-   完全な概要については、[GitLab CI/CD `rules`のドキュメント][gitlab ci cd rules]と[GitLab CI/CDの事前定義された変数のドキュメント][gitlab ci cd redefined variables]を参照してください。
-   （例: `rules: if: ...`）
-4. ジョブが実行される`image`を設定します。
+5. 両方のジョブに同じ`rules`を指定し、2つ目のジョブに`when: manual`と`allow_failure: true`を設定します。
+   これにより、ジョブはGitLabが環境を停止するまで待機し、パイプラインはジョブを待ちません。
+   両方のジョブを同じステージに置いてください。
+   （例: `when: manual`）
+6. ジョブの開始時にMRブランチがすでに存在しない場合があるため、`GIT_STRATEGY`を`none`に設定します。
+   （例: `GIT_STRATEGY: none`）
+7. ジョブが実行される`image`を設定します。
    完全な概要については、[GitLab CI/CD `image`のドキュメント][gitlab ci cd image]を参照してください。
-   （例: `image: debian:bullseye`）
-5. イメージに含まれていない`curl`と`jq`をインストールします。
+   （例: `image: debian:trixie`）
+8. イメージに含まれていない`curl`をインストールします。
    次に、[便利なスクリプト][install bencher cli]を使用してBencher CLIをインストールし、`PATH`に追加します。
    （例: `before_script: curl ...`）
-6. GitLab APIを使用してMRのステートを確認します。
-   （例: `before_script: MR_STATE=$(...)`）
-7. MRのステートが`closed`の場合、`bencher archive` CLIサブコマンドを使用してMRブランチをアーカイブします。
+9. `bencher archive` CLIサブコマンドを使用してMRブランチをアーカイブします。
    （例: `bencher archive`）
-8. プロジェクトのスラッグに`--project`オプションを設定します。
+10. プロジェクトのスラッグに`--project`オプションを設定します。
    詳細は[ `--project` のドキュメント][project option]を参照してください。
    （例: `--project project-abc4567-wxyz123456789`）
-9. マスクされた`BENCHER_API_KEY`環境変数を`--key`オプションに設定します。
+11. マスクされた`BENCHER_API_KEY`環境変数を`--key`オプションに設定します。
    詳細については[ `--key` のドキュメント][key option]を参照してください。
    （例: `--key "$BENCHER_API_KEY"`）
-10. [GitLab CI/CDの事前定義された変数][gitlab ci cd redefined variables]を使用してMRブランチ名に`--branch`オプションを設定します。
+12. [GitLab CI/CDの事前定義された変数][gitlab ci cd redefined variables]を使用してMRブランチ名に`--branch`オプションを設定します。
     （例: `--branch "$CI_COMMIT_REF_NAME"`）
 
-[gitlab ci cd rules]: https://docs.gitlab.com/ee/ci/jobs/job_control.html#common-if-clauses-for-rules
+これらのジョブを含む最初のマージリクエストパイプラインが環境を開始します。
+MRがマージまたはクローズされると、GitLabは`archive_mr_branch`を開始します。パイプラインで手動で開始することもできます。
+
+[gitlab environment stop]: https://docs.gitlab.com/ci/environments/#stop-an-environment-when-a-merge-request-is-merged-or-closed
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 

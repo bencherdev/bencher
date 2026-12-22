@@ -238,7 +238,8 @@ const NAMED: readonly (readonly [RegExp, string])[] = [
 const NUMBERS: Readonly<Record<string, number>> = {
 	// The printed digest is that of `test`, 4 bytes.
 	size: 4,
-	upper_boundary: 0.05,
+	// The samples name a shared runner, or no machine: see `recommendedBoundary`.
+	upper_boundary: 0.2,
 	window: 2_592_000,
 };
 

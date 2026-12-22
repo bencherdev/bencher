@@ -132,7 +132,7 @@ test("a report's lines no threshold checks teach version 0, and a bound line has
 	});
 	await expect(sheet).toContainText("--adapter json");
 	await expect(sheet).toContainText("--threshold-measure throughput");
-	await expect(sheet).toContainText("--threshold-lower-boundary 0.99");
+	await expect(sheet).toContainText("--threshold-lower-boundary 0.20");
 	await expect(sheet).not.toContainText("--threshold-metric");
 	await expect(sheet).not.toContainText("--threshold-parameters");
 	await expect(

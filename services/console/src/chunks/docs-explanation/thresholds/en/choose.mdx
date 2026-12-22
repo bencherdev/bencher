@@ -1,0 +1,21 @@
+## Choose a Boundary
+
+Start with [a Percentage Test][percentage test]: an Alert starts when a Metric is that much worse than the mean of its history.
+How much depends on the machine:
+
+| Where the benchmarks run | Boundary |
+| :----------------------- | :------- |
+| [Bare Metal][bare metal] | `0.05` |
+| A shared CI runner, or your own computer | `0.20` |
+| Anywhere, for an exact Metric: a file size, or the instructions that Iai and Gungraun count | `0.05` |
+
+A shared machine runs other work beside your benchmarks, so its results move more from run to run.
+With a smaller Boundary there, the noise alerts. With a larger one on Bare Metal, a real regression passes.
+
+A Percentage Test needs only 1 earlier result.
+If you want a limit that follows the noise of each Line instead, use [a t-test][t-test]:
+its limit is wide after a noisy history and narrow after a quiet one, and after a history that never varies, any worse result starts an Alert.
+
+[percentage test]: #percentage
+[t-test]: #t-test
+[bare metal]: /docs/start/bare-metal/

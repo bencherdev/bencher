@@ -3,7 +3,7 @@
 - [대상 브랜치](#타겟-브랜치)
 - [병합 요청](#merge-requests)
 
-계속하기 전에 [프로젝트 API 키][project api key]를 생성하고 이를 `BENCHER_API_KEY`이라는 마스크된 변수로 설정해야 합니다! `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`로 이동하세요. 변수 키는 `BENCHER_API_KEY`이어야 하고, 변수 값은 귀하의 프로젝트 API 키이어야 합니다. `Protect variable` 및 `Mask variable` 상자 모두를 체크하세요.
+계속하기 전에 [프로젝트 API 키][project api key]를 생성하고 이를 `BENCHER_API_KEY`이라는 마스크된 변수로 설정해야 합니다! `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`로 이동하세요. 변수 키는 `BENCHER_API_KEY`이어야 하고, 변수 값은 귀하의 프로젝트 API 키이어야 합니다. `Mask variable` 상자를 체크하고 `Protect variable`은 해제된 상태로 두세요. 보호되지 않은 브랜치의 병합 요청 파이프라인은 보호된 변수를 받지 못합니다.
 
 [continuous benchmarking]: /ko/docs/concepts/continuous-benchmarking/
 [project api key]: /ko/docs/guides/claim/#project-api-key

@@ -44,7 +44,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
     (例如：`--start-point "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"`)
     2. 使用 [GitLab CI/CD 预定义变量][gitlab ci cd redefined variables]设置 `--start-point-hash` 选项为 MR 分支起始点 `git` 哈希值。
     请参阅[`--start-point-hash` 文档][start point hash]了解完整概览。
-    (例如：`--start-point-hash "$CI_MERGE_REQUEST_TARGET_BRANCH_SHA"`)
+    (例如：`--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`)
     3. 设置 `--start-point-clone-thresholds` 标志以从起始点克隆阈值。
     请参阅[`--start-point-clone-thresholds` 文档][start point clone thresholds]了解完整概览。
     (例如：`--start-point-clone-thresholds`)

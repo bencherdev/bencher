@@ -10,12 +10,16 @@ Cette commande crée un Seuil pour la Métrique `value` de la Mesure `latency` :
 
 <ThresholdCmdExample />
 
+Une Alerte est générée à partir d'un résultat 20 % moins bon que la moyenne, ce qui convient à un runner de CI partagé et à votre propre ordinateur.
+Sur Bare Metal, utilisez `0.05` : voir [comment choisir une Limite][choose a boundary].
+
 Pour ne vérifier que certaines de vos [Variantes][variant],
 définissez aussi [l'option `--threshold-parameters`][threshold parameters option]
 sur un objet JSON des [Paramètres][parameters] qu'elles partagent.
 (ex : `--threshold-parameters '{"size": 64}'`)
 
 [threshold]: /fr/docs/concepts/thresholds/
+[choose a boundary]: /fr/docs/concepts/thresholds/#choisir-une-limite
 [threshold metric option]: /fr/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /fr/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /fr/docs/concepts/benchmarking/#parameters

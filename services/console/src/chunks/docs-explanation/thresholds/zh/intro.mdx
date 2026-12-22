@@ -45,10 +45,12 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 - 如果 Threshold 存在且指定的模型不同，则为 Threshold 创建一个新模型。
 - 如果 Threshold 存在并被重置，则当前模型将从 Threshold 中移除。
 
-例如，只用一个 [Student's t-test 测试][t-test]为 Latency 度量的 `value` 指标设置阈值，
-最大样本大小为 `64`，上界为 `0.99`，你可以写成这样：
+例如，只用一个[百分比测试][percentage test]为 Latency 度量的 `value` 指标设置阈值，
+最大样本大小为 `30`，上界为 `0.20`，你可以写成这样：
 
 <ThresholdCode />
+
+这个例子在你自己的电脑上运行。请根据机器[选择边界][choose a boundary]：在裸机上使用 `0.05`。
 
 > 🐰 在处理功能分支时，您可能想从基准 [起点][start point] Branch 复制现有的 Thresholds。
 > 可以通过 [`--start-point-clone-thresholds` flag][start point clone thresholds flag] 实现。
@@ -77,4 +79,5 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 [bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test
-[t-test]: #t-test
+[percentage test]: #百分比
+[choose a boundary]: #选择边界

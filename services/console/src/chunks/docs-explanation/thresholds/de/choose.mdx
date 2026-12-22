@@ -1,0 +1,21 @@
+## Eine Grenze wählen
+
+Beginnen Sie mit [einem Prozentsatztest][percentage test]: Ein Alarm wird ausgelöst, wenn eine Metrik um einen bestimmten Anteil schlechter ist als der Mittelwert ihrer Historie.
+Wie groß der Anteil sein sollte, hängt von der Maschine ab:
+
+| Wo die Benchmarks laufen | Grenze |
+| :----------------------- | :----- |
+| [Bare Metal][bare metal] | `0.05` |
+| Ein gemeinsam genutzter CI-Runner oder Ihr eigener Rechner | `0.20` |
+| Überall, bei einer exakten Metrik: einer Dateigröße oder den Instruktionen, die Iai und Gungraun zählen | `0.05` |
+
+Auf einer gemeinsam genutzten Maschine läuft neben Ihren Benchmarks noch andere Arbeit, daher schwanken ihre Ergebnisse von Lauf zu Lauf stärker.
+Mit einer kleineren Grenze löst dort schon das Rauschen Alarme aus. Mit einer größeren auf Bare Metal bleibt eine echte Regression unbemerkt.
+
+Ein Prozentsatztest braucht nur 1 früheres Ergebnis.
+Wenn Sie stattdessen einen Grenzwert möchten, der dem Rauschen jeder Linie folgt, verwenden Sie [einen t-Test][t-test]:
+Sein Grenzwert ist nach einer verrauschten Historie weit und nach einer ruhigen eng. Nach einer Historie, die nie schwankt, löst jedes schlechtere Ergebnis einen Alarm aus.
+
+[percentage test]: #prozentsatz
+[t-test]: #t-test
+[bare metal]: /de/docs/start/bare-metal/

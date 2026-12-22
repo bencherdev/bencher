@@ -1,24 +1,35 @@
 ```yaml title=".gitlab-ci.yml"
+track_mr_branch:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  image: debian:trixie
+  variables:
+    GIT_STRATEGY: none
+  environment:
+    name: bencher/$CI_COMMIT_REF_SLUG
+    on_stop: archive_mr_branch
+  script:
+    - echo "Bencher archives this branch when its merge request is merged or closed."
+
 archive_mr_branch:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: always
-  image: debian:bullseye
+      when: manual
+      allow_failure: true
+  image: debian:trixie
+  variables:
+    GIT_STRATEGY: none
+  environment:
+    name: bencher/$CI_COMMIT_REF_SLUG
+    action: stop
   before_script:
-    - apt-get update && apt-get install -y ca-certificates curl jq
+    - apt-get update && apt-get install -y ca-certificates curl
     - curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
     - export PATH="$HOME/.cargo/bin:$PATH"
-    - |
-      MR_STATE=$(curl --header "PRIVATE-TOKEN: $CI_JOB_TOKEN" "https://gitlab.com/api/v4/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID" | jq -r .state)
-      echo "Merge request state: $MR_STATE"
   script:
     - |
-      if [ "$MR_STATE" = "closed" ]; then
-        bencher archive \
-        --project project-abc4567-wxyz123456789 \
-        --key "$BENCHER_API_KEY" \
-        --branch "$CI_COMMIT_REF_NAME"
-      else
-        echo 'Merge request is not `closed`. Skipping archival.'
-      fi
+      bencher archive \
+      --project project-abc4567-wxyz123456789 \
+      --key "$BENCHER_API_KEY" \
+      --branch "$CI_COMMIT_REF_NAME"
 ```

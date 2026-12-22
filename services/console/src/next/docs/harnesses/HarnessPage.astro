@@ -23,7 +23,8 @@ import {
 	metricsCol,
 	ownMeasures,
 	perfPlot,
-	percentNote,
+	exactNote,
+	sharedNote,
 	tailNote,
 	thresholdFirst,
 	unitsCol,
@@ -34,6 +35,7 @@ import { translate } from "../reference/source";
 import PLOTS from "./harness-plots.json";
 import {
 	type Harness,
+	exactHarness,
 	harnessHref,
 	harnessPath,
 	orderedHarnesses,
@@ -136,7 +138,7 @@ const source = `docs-harnesses/${entry.id}.mdx`;
   <CodeFrame code={thresholdCommand(harness, run)} lang="sh" />
   <Prose
     text={[
-      fill(percentNote(lang), lang),
+      fill((exactHarness(harness) ? exactNote : sharedNote)(lang), lang),
       ...(/^p\d/.test(threshold.metric) ? [fill(tailNote(lang), lang, threshold)] : []),
     ].join(lang === "ja" || lang === "zh" ? "" : " ")}
   />

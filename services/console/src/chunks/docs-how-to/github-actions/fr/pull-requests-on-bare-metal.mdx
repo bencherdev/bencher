@@ -131,6 +131,7 @@ Les Runners Bare Metal partagés n'ont pas d'accès au réseau : il télécharge
     Voir [la documentation `--hash`][hash option] pour un aperçu complet.
     (ex : `--hash '${{ github.event.pull_request.head.sha }}'`)
 16. Définissez le point de départ de la branche PR, comme dans [Pull Requests][pull requests] ci-dessus.
+    Il clone les Seuils de la branche de base pour le même Testbed : sur Bare Metal, fixez leur Limite à `0.05`.
     Voir [la documentation `--start-point`][start point] pour un aperçu complet.
     (ex : `--start-point "$GITHUB_BASE_REF"`)
 17. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
@@ -154,7 +155,7 @@ Les Runners Bare Metal partagés n'ont pas d'accès au réseau : il télécharge
     Voir [la commande de benchmark][command argument] pour un aperçu complet.
 
 Bencher refuse de soumettre le Job s'il ne peut pas publier les résultats :
-le serveur n'a pas d'application GitHub, le Projet n'est pas réclamé,
+le serveur n'a pas d'application GitHub, le Projet n'est pas revendiqué,
 ou le Projet n'a pas de dépôt lié et connecté pour le dépôt du workflow.
 Après la soumission, Bencher démarre la vérification GitHub sur le commit de tête.
 Lorsque le Job se termine, Bencher complète la vérification GitHub puis écrit le commentaire sur la Pull Request,

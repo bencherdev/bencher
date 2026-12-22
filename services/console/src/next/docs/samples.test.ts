@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { Language } from "../../i18n/ui";
+import { recommendedBoundary } from "../thresholds/boundary";
 import { orderedHarnesses } from "./harnesses/harnesses";
+import { apiGroups, openapiOperation, requestExample } from "./reference/api";
 
 const REPO = new URL("../../../../../", import.meta.url);
 const ROOTS = [
@@ -31,6 +34,57 @@ const samples = ROOTS.flatMap((root) => {
 			})),
 		);
 });
+
+interface Model {
+	measure: string;
+	test: string;
+	boundaries: string[];
+}
+
+/** The models a sample's flags declare, for `bencher run` and `bencher threshold create`. */
+const flagModels = (code: string): Model[] =>
+	code
+		.split(/(?=--(?:threshold-)?measure )/)
+		.slice(1)
+		.flatMap((group) => {
+			const [, measure = ""] =
+				/^--(?:threshold-)?measure (\S+)/.exec(group) ?? [];
+			const [, test] = /--(?:threshold-)?test (\w+)/.exec(group) ?? [];
+			return test
+				? [
+						{
+							measure,
+							test,
+							boundaries: [
+								...group.matchAll(
+									/--(?:threshold-)?(?:upper|lower)-boundary (\d\S*)/g,
+								),
+							].map(([, boundary = ""]) => boundary),
+						},
+					]
+				: [];
+		});
+
+/** The models a sample's JSON body declares. */
+const jsonModels = (code: string): Model[] =>
+	code
+		.split(/(?="measure": )/)
+		.slice(1)
+		.flatMap((group) => {
+			const [, measure = ""] = /^"measure": "([^"]+)"/.exec(group) ?? [];
+			const [, test] = /"test": "(\w+)"/.exec(group) ?? [];
+			return test
+				? [
+						{
+							measure,
+							test,
+							boundaries: [
+								...group.matchAll(/"(?:upper|lower)_boundary": (\d[\d.]*)/g),
+							].map(([, boundary = ""]) => boundary),
+						},
+					]
+				: [];
+		});
 
 describe("the samples a reader copies", () => {
 	test("are found", () => {
@@ -98,6 +152,86 @@ describe("the samples a reader copies", () => {
 				)
 				.map(({ file }) => file),
 		).toEqual([]);
+	});
+
+	// Kills a sample whose boundary does not suit the machine it runs on: a shared
+	// runner held to 5%, which its noise crosses, or Bare Metal allowed 20%.
+	test("take each boundary from the machine", () => {
+		const wrong: string[] = [];
+		let checked = 0;
+		for (const { file, code } of samples) {
+			const place = {
+				adapter: /--adapter (\w+)/.exec(code)?.[1] ?? "json",
+				bareMetal: /--image\b|--testbed intel-v1\b/.test(code),
+			};
+			for (const model of [...flagModels(code), ...jsonModels(code)]) {
+				if (model.test === "changepoint") {
+					continue;
+				}
+				checked += 1;
+				const boundary = recommendedBoundary({ ...place, ...model });
+				if (
+					model.test !== "percentage" ||
+					model.boundaries.length === 0 ||
+					model.boundaries.some((each) => each !== boundary)
+				) {
+					wrong.push(`${file}: ${JSON.stringify(model)}`);
+				}
+			}
+		}
+		expect(wrong).toEqual([]);
+		expect(checked).toBeGreaterThan(20);
+	});
+
+	// Kills an API sample whose boundary is not that of the runner it names, or
+	// of a machine that is not known.
+	test("take each boundary from the machine in the API's bodies too", () => {
+		const bodies = apiGroups()
+			.flatMap(({ operations }) => operations)
+			.flatMap((operation) => {
+				const body = requestExample(openapiOperation(operation));
+				return body && /"upper_boundary": \d/.test(body)
+					? [{ id: operation.operation_id, body }]
+					: [];
+			});
+		expect(bodies.length).toBeGreaterThan(3);
+		for (const { id, body } of bodies) {
+			const [, measure = "latency"] = /"measure": "([^"]+)"/.exec(body) ?? [];
+			const [, boundary] = /"upper_boundary": ([\d.]+)/.exec(body) ?? [];
+			expect(Number(boundary), id).toBe(
+				Number(
+					recommendedBoundary({ adapter: "json", measure, bareMetal: false }),
+				),
+			);
+		}
+	});
+
+	// Kills a translated step that names another test or number than the sample beside it.
+	test("say the same in every locale", () => {
+		const dir = new URL("services/console/src/chunks/", REPO);
+		const marks = (file: string) =>
+			[
+				...readFileSync(new URL(file, dir), "utf8").matchAll(
+					/`(--(?:threshold|changepoint)-[a-z-]+ [^`]+|0\.\d+)`/g,
+				),
+			]
+				.map(([, mark]) => mark)
+				.sort();
+		const english = readdirSync(fileURLToPath(dir), { recursive: true })
+			.map(String)
+			.filter((file) => /^docs-.*\/en\/.*\.mdx$/.test(file))
+			.filter((file) =>
+				/boundary/i.test(readFileSync(new URL(file, dir), "utf8")),
+			);
+		expect(english.length).toBeGreaterThan(10);
+		for (const file of english) {
+			for (const lang of Object.values(Language)) {
+				const translated = file.replace("/en/", `/${lang}/`);
+				if (!/\/(?:changelog|prior-art)\//.test(file)) {
+					expect(marks(translated), translated).toEqual(marks(file));
+				}
+			}
+		}
 	});
 
 	// Kills an API key in the flag for a deprecated token, which the CLI refuses.

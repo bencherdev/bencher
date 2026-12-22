@@ -50,15 +50,18 @@ Primeiro, precisamos criar e manter uma linha de base histórica para nosso bran
    Com seu próprio harness de benchmark, use a Métrica na qual [a página do harness][harnesses] recomenda definir um Limiar primeiro.
    Veja a documentação [`--threshold-metric`][threshold metric option] para mais detalhes.
    (ex: `--threshold-metric value`)
-   3. Defina a opção `--threshold-test` para um teste t de Student (`t_test`).
+   3. Defina a opção `--threshold-test` para uma porcentagem da média (`percentage`).
    Veja a documentação [`--threshold-test`][threshold test option] para uma visão geral completa.
-   (ex: `--threshold-test t_test`)
-   4. Defina a opção `--threshold-max-sample-size` para o tamanho máximo da amostra de `64`.
+   (ex: `--threshold-test percentage`)
+   4. Defina a opção `--threshold-max-sample-size` para o tamanho máximo da amostra de `30`.
    Veja a documentação [`--threshold-max-sample-size`][threshold max sample size] para mais detalhes.
-   (ex: `--threshold-max-sample-size 64`)
-   5. Defina a opção `--threshold-upper-boundary` para o Limite Superior de `0.99`.
+   (ex: `--threshold-max-sample-size 30`)
+   5. Defina a opção `--threshold-upper-boundary` para o Limite Superior de `0.20`, então um Alerta é gerado a partir de um resultado 20% pior que a média.
+   Esse número depende da máquina: um runner de CI hospedado é compartilhado, então os resultados dele variam mais.
+   Em [Bare Metal][bare metal], use `0.05`.
+   Veja [como escolher um Limite][choose a boundary].
    Veja a documentação [`--threshold-upper-boundary`][threshold upper boundary] para mais detalhes.
-   (ex: `--threshold-upper-boundary 0.99`)
+   (ex: `--threshold-upper-boundary 0.20`)
    6. Configure o sinalizador `--thresholds-reset` para que apenas o Limiar especificado esteja ativo.
    Veja a documentação [`--thresholds-reset`][thresholds reset] para uma visão geral completa.
    (ex: `--thresholds-reset`)
@@ -88,6 +91,8 @@ O Limiar especificado será então usado para detectar regressões de desempenho
 [harnesses]: /pt/docs/harnesses/
 [threshold test option]: /pt/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /pt/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /pt/docs/start/bare-metal/
+[choose a boundary]: /pt/docs/concepts/thresholds/#escolher-um-limite
 [threshold upper boundary]: /pt/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /pt/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /pt/docs/concepts/thresholds/#--error-on-alert

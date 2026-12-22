@@ -137,7 +137,7 @@ describe("the harnesses", () => {
 	test("threshold the first measure on the side that is worse", () => {
 		const latency = thresholdArgs(byName("Criterion", "rust"));
 		expect(latency).toContainEqual(["--threshold-measure", "latency"]);
-		expect(latency).toContainEqual(["--threshold-upper-boundary", "0.05"]);
+		expect(latency).toContainEqual(["--threshold-upper-boundary", "0.20"]);
 		const throughput = orderedHarnesses().find((harness) =>
 			harness.measures.some(
 				(measure) =>
@@ -147,7 +147,7 @@ describe("the harnesses", () => {
 		);
 		expect(throughput && thresholdArgs(throughput)).toContainEqual([
 			"--threshold-lower-boundary",
-			"0.05",
+			"0.20",
 		]);
 		for (const harness of orderedHarnesses()) {
 			expect(thresholdArgs(harness)).toContainEqual([
@@ -191,6 +191,26 @@ describe("the harnesses", () => {
 		expect(
 			adapterCommand(byName("Build Time"), { command: "cargo build" }),
 		).toContain("--build-time \\");
+	});
+
+	// Kills a workflow on a shared runner held to 5%, which its noise crosses, an
+	// exact metric allowed 20%, and a workflow that does not say why.
+	test("take the boundary from the runner and the metric", () => {
+		const exact = ["File Size", "Gungraun", "Iai"];
+		for (const harness of orderedHarnesses()) {
+			const boundary = exact.includes(harness.name) ? "0.05" : "0.20";
+			const base = baseWorkflow(harness, {
+				command: "bench",
+				file: "results.json",
+			});
+			expect(base, harness.name).toContain("runs-on: ubuntu-latest");
+			expect(base, harness.name).toMatch(
+				new RegExp(
+					`--threshold-(?:upper|lower)-boundary ${boundary.replace(".", "\\.")} `,
+				),
+			);
+			expect(base, harness.name).toContain(`# Alerts at ${boundary}: `);
+		}
 	});
 
 	// Kills a copied workflow that runs a fork's code with the repository's secrets,

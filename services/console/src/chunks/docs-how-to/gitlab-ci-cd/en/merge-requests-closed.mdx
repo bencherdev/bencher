@@ -1,43 +1,50 @@
 import MergeRequestsClosedCode from "../merge-requests-closed-code.mdx";
 
-To clean up the MR branch after its MR is closed,
-you can create a separate job that queries for the MR state using the GitLab API.
-If the state is `closed`, this job will archive the MR branch using the `bencher archive` command.
+GitLab runs no merge request pipeline when an MR is merged or closed, so a job in that pipeline cannot archive the MR Branch by itself.
+But GitLab does stop the MR's [environment][gitlab environment stop], and then it starts the job that the environment names in `on_stop`.
+So these 2 jobs give each MR an environment, and archive the MR Branch when GitLab stops it.
 
 <MergeRequestsClosedCode />
 
 1. Update the GitLab CI/CD file.
    (ex: `.gitlab-ci.yml`)
-2. Create a GitLab CI/CD job.
+2. Create a GitLab CI/CD job that starts an environment in each merge request pipeline.
+   Keep it apart from the benchmark job, which fails when there is an Alert: this job must succeed.
+   (ex: `track_mr_branch`)
+3. Name the environment after the MR branch, and set `on_stop` to the job that archives it.
+   (ex: `on_stop: archive_mr_branch`)
+4. Create that job, with the same environment name and `action: stop`.
    (ex: `archive_mr_branch`)
-3. Run `if` the pipeline was triggered by a `merge_request_event`.
-   See the [GitLab CI/CD `rules` documentation][gitlab ci cd rules]
-   and [GitLab CI/CD predefined variables documentation][gitlab ci cd redefined variables] for a full overview.
-   (ex: `rules: if: ...`)
-4. Set the `image` the job will run in.
+5. Give both jobs the same `rules`, and set `when: manual` and `allow_failure: true` on the second one.
+   The job then waits until GitLab stops the environment, and the pipeline does not wait for the job.
+   Keep both jobs in the same stage.
+   (ex: `when: manual`)
+6. Set `GIT_STRATEGY` to `none`, because the MR branch can be gone when the job starts.
+   (ex: `GIT_STRATEGY: none`)
+7. Set the `image` the job will run in.
    See the [GitLab CI/CD `image` documentation][gitlab ci cd image]
    for a full overview.
-   (ex: `image: debian:bullseye`)
-5. Install `curl` and `jq`, which are not in the image.
+   (ex: `image: debian:trixie`)
+8. Install `curl`, which is not in the image.
    Then install the Bencher CLI using [the convenience script][install bencher cli],
    and add it to the `PATH`.
-   (ex: `before_script: curl ...`)
-6. Check the MR state using the GitLab API.
-   (ex: `before_script: MR_STATE=$(...)`)
-7. Use the `bencher archive` CLI subcommand to archive the MR branch
-   if the MR state is `closed`.
+   (ex: `before_script: ...`)
+9. Use the `bencher archive` CLI subcommand to archive the MR branch.
    (ex: `bencher archive`)
-8. Set the `--project` option to the Project slug.
+10. Set the `--project` option to the Project slug.
    See [the `--project` docs][project option] for more details.
    (ex: `--project project-abc4567-wxyz123456789`)
-9. Set the `--key` option to the masked `BENCHER_API_KEY` environment variable.
+11. Set the `--key` option to the masked `BENCHER_API_KEY` environment variable.
    See [the `--key` docs][key option] for more details.
    (ex: `--key "$BENCHER_API_KEY"`)
-10. Set the `--branch` option to the MR branch name
+12. Set the `--branch` option to the MR branch name
    using [a GitLab CI/CD predefined variable][gitlab ci cd redefined variables].
    (ex: `--branch "$CI_COMMIT_REF_NAME"`)
 
-[gitlab ci cd rules]: https://docs.gitlab.com/ee/ci/jobs/job_control.html#common-if-clauses-for-rules
+The first merge request pipeline with these jobs starts the environment.
+When the MR is merged or closed, GitLab starts `archive_mr_branch`. You can also start it by hand in the pipeline.
+
+[gitlab environment stop]: https://docs.gitlab.com/ci/environments/#stop-an-environment-when-a-merge-request-is-merged-or-closed
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 

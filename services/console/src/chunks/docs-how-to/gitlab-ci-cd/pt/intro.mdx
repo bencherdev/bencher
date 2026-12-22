@@ -3,7 +3,7 @@ Dependendo do seu caso de uso, você pode configurar [Benchmarking Contínuo][co
 - [Branch de Destino](#branch-de-destino)
 - [Solicitações de Mesclagem](#solicitações-de-mesclagem)
 
-Certifique-se de ter criado uma [chave de API de projeto][project api key] e defini-la como uma variável mascarada nomeada `BENCHER_API_KEY` antes de continuar! Navegue para `Seu Repositório -> Configurações -> CI/CD -> Variáveis -> Expandir -> Adicionar variável`. A chave da variável deve ser `BENCHER_API_KEY` e o valor da variável deve ser a sua chave de API de projeto. Marque as caixas de `Proteger variável` e `Mascarar variável`.
+Certifique-se de ter criado uma [chave de API de projeto][project api key] e defini-la como uma variável mascarada nomeada `BENCHER_API_KEY` antes de continuar! Navegue para `Seu Repositório -> Configurações -> CI/CD -> Variáveis -> Expandir -> Adicionar variável`. A chave da variável deve ser `BENCHER_API_KEY` e o valor da variável deve ser a sua chave de API de projeto. Marque a caixa `Mask variable` e deixe `Protect variable` desmarcada: os pipelines de merge request de branches não protegidas não recebem uma variável protegida.
 
 [continuous benchmarking]: /pt/docs/concepts/continuous-benchmarking/
 [project api key]: /pt/docs/guides/claim/#project-api-key

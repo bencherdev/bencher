@@ -24,9 +24,11 @@ BMFバージョン1のプロジェクトでは、t検定、zスコア、また�
 - Thresholdが存在し、指定されたModelが異なる場合、新しいModelがThresholdのために作成されます。
 - 既存のThresholdがあり、リセットされる場合、現在のModelはThresholdから削除されます。
 
-例えば、[スチューデントのt検定][t-test]を使用して、`64`の最大サンプルサイズと`0.99`のUpper Boundaryで、Latencyメジャーの`value` MetricにのみThresholdを使用する場合、以下のように記述できます:
+例えば、[パーセンテージテスト][percentage test]を使用して、`30`の最大サンプルサイズと`0.20`のUpper Boundaryで、Latencyメジャーの`value` MetricにのみThresholdを使用する場合、以下のように記述できます:
 
 <ThresholdCode />
+
+この例は自分のコンピューターで実行します。[境界はマシンに合わせて選びます][choose a boundary]。ベアメタルでは`0.05`を使用してください。
 
 > 🐰 フィーチャーブランチで作業する際は、ベースである[Start Point][start point] Branchから既存のThresholdsをコピーしたい場合があります。これは、[`--start-point-clone-thresholds` flag][start point clone thresholds flag]を使用して可能です。ただし、`--thresholds-reset`フラグは、明示的に指定されていないすべてのクローンされたThresholdsも削除します。
 
@@ -53,4 +55,5 @@ BMFバージョン1のプロジェクトでは、t検定、zスコア、また�
 [bmf versions]: /ja/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test
-[t-test]: #t-test
+[percentage test]: #パーセンテージ
+[choose a boundary]: #境界を選ぶ

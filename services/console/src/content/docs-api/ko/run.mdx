@@ -1,7 +1,7 @@
 ---
 title: "실행"
 description: "벤치마크 실행을 제출하기 위한 Bencher REST API"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-22T19:00:00Z"
 ---
 
 실행은 한 번의 벤치마크 수행 결과를 단일 요청으로 Bencher에 보냅니다.
@@ -11,7 +11,7 @@ modified: "2026-12-22T14:00:00Z"
 그런 다음 Bencher는 각각의 새 메트릭을 프로젝트의 [임계값](/ko/docs/concepts/thresholds/)에 대해 검사합니다.
 
 실행에는 계정이 필요하지 않습니다.
-프로젝트가 아직 존재하지 않으면 `bencher run`이 프로젝트를 생성하며, 나중에 그 프로젝트의 [소유권을 주장](/ko/docs/guides/claim/)할 수 있습니다.
+프로젝트가 아직 존재하지 않으면 `bencher run`이 프로젝트를 생성하며, 나중에 그 프로젝트를 [클레임](/ko/docs/guides/claim/)할 수 있습니다.
 직접 보내는 요청은 `context`도 보내야 하며, 그 `bencher.dev/v0/repo/name`이 새 프로젝트의 이름이 됩니다.
 프로젝트가 클레임된 경우에는 `Authorization` 헤더에 API 키도 보내세요.
 작업이 있는 실행은 로컬 대신 [베어 메탈 러너](/ko/docs/concepts/bare-metal/)에서 수행됩니다.

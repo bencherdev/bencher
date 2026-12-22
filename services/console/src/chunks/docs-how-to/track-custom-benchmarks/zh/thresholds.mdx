@@ -10,12 +10,16 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 
 <ThresholdCmdExample />
 
+当结果比均值差 20% 时就会生成警报，这适合共享的 CI 运行器和你自己的电脑。
+在裸机上，请使用 `0.05`：参见[如何选择边界][choose a boundary]。
+
 要只检查你的部分[变体][variant]，
 还需将 [`--threshold-parameters` 选项][threshold parameters option]
 设置为这些变体共有的[参数][parameters]的 JSON 对象。
 （例如：`--threshold-parameters '{"size": 64}'`）
 
 [threshold]: /zh/docs/concepts/thresholds/
+[choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
 [threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /zh/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /zh/docs/concepts/benchmarking/#parameters

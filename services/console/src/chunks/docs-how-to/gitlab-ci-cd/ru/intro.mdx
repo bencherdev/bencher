@@ -7,7 +7,8 @@
 и задали его как переменную с маской под именем `BENCHER_API_KEY` перед тем, как продолжить!
 Перейдите в `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`.
 Ключ переменной должен быть `BENCHER_API_KEY`, а значение переменной должно быть вашим ключом API проекта.
-Отметьте оба поля `Protect variable` и `Mask variable`.
+Отметьте поле `Mask variable`, а `Protect variable` оставьте выключенным:
+конвейеры мерж-реквестов из незащищенных веток не получают защищенную переменную.
 
 [continuous benchmarking]: /ru/docs/concepts/continuous-benchmarking/
 [project api key]: /ru/docs/guides/claim/#project-api-key

@@ -59,15 +59,18 @@ With another benchmark harness, take the `--adapter`, the `--threshold-metric`, 
     With another benchmark harness, use the Metric that [its harness page][harnesses] recommends to threshold first.
     See [the `--threshold-metric` docs][threshold metric option] for more details.
     (ex: `--threshold-metric typical`)
-    3. Set the `--threshold-test` option to a Student's t-test (`t_test`).
+    3. Set the `--threshold-test` option to a percentage of the mean (`percentage`).
     See [the `--threshold-test` docs][threshold test option] for a full overview.
-    (ex: `--threshold-test t_test`)
-    4. Set the `--threshold-max-sample-size` option to the maximum sample size of `64`.
+    (ex: `--threshold-test percentage`)
+    4. Set the `--threshold-max-sample-size` option to the maximum sample size of `30`.
     See [the `--threshold-max-sample-size` docs][threshold max sample size] for more details.
-    (ex: `--threshold-max-sample-size 64`)
-    5. Set the `--threshold-upper-boundary` option to the Upper Boundary of `0.99`.
+    (ex: `--threshold-max-sample-size 30`)
+    5. Set the `--threshold-upper-boundary` option to the Upper Boundary of `0.20`, so an Alert starts at 20% worse than the mean.
+    The number follows the machine: GitHub's `ubuntu-latest` runner is shared, so its results move more.
+    On [Bare Metal][bare metal], use `0.05`.
+    See [how to choose a Boundary][choose a boundary].
     See [the `--threshold-upper-boundary` docs][threshold upper boundary] for more details.
-    (ex: `--threshold-upper-boundary 0.99`)
+    (ex: `--threshold-upper-boundary 0.20`)
     6. Set the `--thresholds-reset` flag so that only the specified Threshold is active.
     See [the `--thresholds-reset` docs][thresholds reset] for a full overview.
     (ex: `--thresholds-reset`)
@@ -103,6 +106,8 @@ With another benchmark harness, take the `--adapter`, the `--threshold-metric`, 
 [harnesses]: /docs/harnesses/
 [threshold test option]: /docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /docs/start/bare-metal/
+[choose a boundary]: /docs/concepts/thresholds/#choose-a-boundary
 [threshold upper boundary]: /docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /docs/concepts/thresholds/#--error-on-alert

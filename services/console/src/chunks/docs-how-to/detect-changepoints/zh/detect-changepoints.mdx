@@ -15,7 +15,7 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 在跟踪基础分支的同一个 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> 中，
 给变点模型一组它自己的阈值选项。
 在这个例子中，基础分支是 `main`，
-`latency` 度量的 `value` 指标同时拥有一个 t 检验模型和一个变点模型：
+`latency` 度量的 `value` 指标同时拥有一个百分比模型和一个变点模型：
 
 <RunCode />
 
@@ -34,9 +34,10 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 5. 为逐个检查新指标的模型添加一组阈值选项：
    1. 将 `--threshold-measure` 选项设置为度量（例如：`--threshold-measure latency`）。
    2. 将 `--threshold-metric` 选项设置为指标（例如：`--threshold-metric value`）。
-   3. 将 `--threshold-test` 选项设置为一个测试，这里是学生 t 检验（例如：`--threshold-test t_test`）。
-   4. 设置 `--threshold-max-sample-size` 选项（例如：`--threshold-max-sample-size 64`）。
-   5. 设置 `--threshold-upper-boundary` 选项（例如：`--threshold-upper-boundary 0.99`）。
+   3. 将 `--threshold-test` 选项设置为一个测试，这里是均值的百分比（例如：`--threshold-test percentage`）。
+   4. 设置 `--threshold-max-sample-size` 选项（例如：`--threshold-max-sample-size 30`）。
+   5. 设置 `--threshold-upper-boundary` 选项（例如：`--threshold-upper-boundary 0.20`）。
+      这个数值取决于机器：`0.20` 适合共享运行器或你自己的电脑，`0.05` 适合[裸机][bare metal]。
    6. 将 `--threshold-significance` 选项设置为 `_`，因为只有变点模型接受显著性水平。
       每个阈值选项都与相同位置上的 `--threshold-measure` 配对，
       所以只要有一组给出某个选项，每一组都要给出它。
@@ -125,6 +126,7 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 当新的点到来使其阶跃移动或消失时，变点变为 `withdrawn`。
 这两种状态都不能手动更改。
 
+[bare metal]: /zh/docs/start/bare-metal/
 [changepoint detection]: /zh/docs/concepts/changepoints/
 [bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /zh/docs/concepts/bencher-run/

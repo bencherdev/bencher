@@ -15,7 +15,7 @@ Adicione um modelo de changepoint aos Limiares do seu Branch base, onde chega ca
 Dê a ele seu próprio grupo de opções de Limiar no mesmo
 <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code> que acompanha seu Branch base.
 Neste exemplo, o Branch base é `main`,
-e a Métrica `value` da Medida `latency` tem ao mesmo tempo um Modelo de teste t e um modelo de changepoint:
+e a Métrica `value` da Medida `latency` tem ao mesmo tempo um Modelo de porcentagem e um modelo de changepoint:
 
 <RunCode />
 
@@ -34,9 +34,10 @@ e a Métrica `value` da Medida `latency` tem ao mesmo tempo um Modelo de teste t
 5. Adicione um grupo de opções de Limiar para o Modelo que verifica cada nova Métrica:
    1. Defina a opção `--threshold-measure` como a Medida (ex: `--threshold-measure latency`).
    2. Defina a opção `--threshold-metric` como a Métrica (ex: `--threshold-metric value`).
-   3. Defina a opção `--threshold-test` como um Teste, aqui um teste t de Student (ex: `--threshold-test t_test`).
-   4. Defina a opção `--threshold-max-sample-size` (ex: `--threshold-max-sample-size 64`).
-   5. Defina a opção `--threshold-upper-boundary` (ex: `--threshold-upper-boundary 0.99`).
+   3. Defina a opção `--threshold-test` como um Teste, aqui uma porcentagem da média (ex: `--threshold-test percentage`).
+   4. Defina a opção `--threshold-max-sample-size` (ex: `--threshold-max-sample-size 30`).
+   5. Defina a opção `--threshold-upper-boundary` (ex: `--threshold-upper-boundary 0.20`).
+      Esse número depende da máquina: `0.20` serve para um runner compartilhado ou para o seu próprio computador, e `0.05` serve para [Bare Metal][bare metal].
    6. Defina a opção `--threshold-significance` como `_`, já que só um modelo de changepoint aceita uma significância.
       Cada opção de Limiar se junta à `--threshold-measure` na mesma posição,
       então, assim que um grupo dá uma opção, todo grupo a dá.
@@ -126,6 +127,7 @@ um changepoint fica `silenced` quando o Head do seu Branch é substituído,
 e `withdrawn` quando seu salto se move ou desaparece à medida que chegam pontos novos.
 Nenhum dos dois pode ser mudado à mão.
 
+[bare metal]: /pt/docs/start/bare-metal/
 [changepoint detection]: /pt/docs/concepts/changepoints/
 [bmf versions]: /pt/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /pt/docs/concepts/bencher-run/

@@ -15,7 +15,7 @@ changepoint model은 이름이 있는 메트릭을 확인하므로,
 기본 Branch를 추적하는 같은 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> 안에서
 changepoint model에 자신만의 임계값 옵션 그룹을 줍니다.
 이 예에서 기본 Branch는 `main`이고,
-`latency` 측정의 `value` 메트릭은 t-검정 Model과 changepoint model을 모두 가집니다.
+`latency` 측정의 `value` 메트릭은 퍼센트 Model과 changepoint model을 모두 가집니다.
 
 <RunCode />
 
@@ -34,9 +34,10 @@ changepoint model에 자신만의 임계값 옵션 그룹을 줍니다.
 5. 새 메트릭을 하나씩 확인하는 Model을 위한 임계값 옵션 그룹을 추가합니다.
    1. `--threshold-measure` 옵션을 측정으로 설정합니다(예: `--threshold-measure latency`).
    2. `--threshold-metric` 옵션을 메트릭으로 설정합니다(예: `--threshold-metric value`).
-   3. `--threshold-test` 옵션을 테스트로 설정합니다. 여기서는 스튜던트 t-검정입니다(예: `--threshold-test t_test`).
-   4. `--threshold-max-sample-size` 옵션을 설정합니다(예: `--threshold-max-sample-size 64`).
-   5. `--threshold-upper-boundary` 옵션을 설정합니다(예: `--threshold-upper-boundary 0.99`).
+   3. `--threshold-test` 옵션을 테스트로 설정합니다. 여기서는 평균에 대한 퍼센트입니다(예: `--threshold-test percentage`).
+   4. `--threshold-max-sample-size` 옵션을 설정합니다(예: `--threshold-max-sample-size 30`).
+   5. `--threshold-upper-boundary` 옵션을 설정합니다(예: `--threshold-upper-boundary 0.20`).
+      이 숫자는 머신에 맞춥니다. `0.20`은 공유 러너 또는 내 컴퓨터에, `0.05`는 [베어 메탈][bare metal]에 적합합니다.
    6. 유의 수준은 changepoint model만 받으므로, `--threshold-significance` 옵션을 `_`로 설정합니다.
       각 임계값 옵션은 같은 위치의 `--threshold-measure`와 짝을 이룹니다.
       그래서 한 그룹이 어떤 옵션을 주면 모든 그룹이 그 옵션을 줍니다.
@@ -125,6 +126,7 @@ Branch의 Head가 교체되면 changepoint는 `silenced`가 되고,
 새 포인트가 도착해 단계 변화가 옮겨 가거나 사라지면 `withdrawn`이 됩니다.
 둘 다 손으로 바꿀 수 없습니다.
 
+[bare metal]: /ko/docs/start/bare-metal/
 [changepoint detection]: /ko/docs/concepts/changepoints/
 [bmf versions]: /ko/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /ko/docs/concepts/bencher-run/

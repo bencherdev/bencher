@@ -555,6 +555,7 @@ const Report = () => {
 							report={report().uuid}
 							branch={report().branch.name}
 							testbed={report().testbed.name}
+							bareMetal={report().spec !== undefined}
 							adapter={report().adapter}
 							version={version()}
 							host={host}

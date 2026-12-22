@@ -7,7 +7,8 @@ Assurez-vous d'avoir créé une [clé API de projet][project api key]
 et de l'avoir définie comme une variable masquée nommée `BENCHER_API_KEY` avant de continuer !
 Allez à `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`.
 La clé de la variable doit être `BENCHER_API_KEY` et la valeur de la variable doit être votre clé API de projet.
-Cochez les deux cases `Protect variable` et `Mask variable`.
+Cochez la case `Mask variable`, et laissez `Protect variable` décochée :
+les pipelines de merge request de branches non protégées ne reçoivent pas de variable protégée.
 
 [continuous benchmarking]: /fr/docs/concepts/continuous-benchmarking/
 [project api key]: /fr/docs/guides/claim/#project-api-key
