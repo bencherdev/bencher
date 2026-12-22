@@ -62,6 +62,7 @@
 	"stats_interrupted": "Reintente la solicitud.",
 	"threshold_boundary_failed": "Actualice el modelo del umbral con [`bencher threshold update`](/es/docs/reference/cli/threshold/update/), por ejemplo con otro `--test` u otro límite que se ajuste a su historial.",
 	"history_unavailable": "Reintente la ejecución. Si vuelve a fallar, reporte el problema con el mensaje.",
+	"resource_deleted": "Si falló una ejecución, vuelva a ejecutar: una ejecución crea cada rama, banco de pruebas, benchmark y medida que indica por nombre o slug y que ya no existe. En caso contrario, compruebe que la rama, el banco de pruebas y la medida que nombra la solicitud aún existen, y luego reintente la solicitud.",
 	"already_revoked": "Déjela revocada. Cree una nueva [clave de API de usuario](/es/docs/guides/claim/#crear-una-clave-de-api) o [clave de API de proyecto](/es/docs/guides/claim/#project-api-key) en la Bencher Console.",
 	"empty_variant": "Archive la variante en la Bencher Console, o elimine su benchmark con [`bencher benchmark delete`](/es/docs/reference/cli/benchmark/delete/).",
 	"newer_license_held": "Conserve la licencia que tiene la organización, o establezca una licencia cuyo plazo termine después de ella.",

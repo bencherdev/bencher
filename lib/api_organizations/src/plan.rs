@@ -17,7 +17,8 @@ use bencher_schema::{
     context::ApiContext,
     error::{
         BencherResource, ErrorCode, api_error, issue_error, resource_conflict_err,
-        resource_conflict_error, resource_not_found_err, service_unavailable_error,
+        resource_conflict_error, resource_not_found_err, resource_write_err,
+        service_unavailable_error, touched,
     },
     model::{
         organization::{
@@ -673,7 +674,8 @@ async fn delete_inner(
     // `cancel_metered_subscription`); remove the local plan row now.
     diesel::delete(schema::plan::table.filter(schema::plan::id.eq(query_plan.id)))
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(Plan, query_plan))?;
+        .and_then(touched)
+        .map_err(resource_write_err!(Plan, query_plan))?;
 
     delete_plan_result
 }

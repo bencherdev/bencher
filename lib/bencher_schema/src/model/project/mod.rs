@@ -20,6 +20,7 @@ use crate::{
     error::{
         BencherResource, ErrorCode, InsertRefusal, ProjectAuthState, api_error, assert_parentage,
         issue_error, resource_conflict_err, resource_conflict_error, resource_not_found_err,
+        resource_write_err, touched,
     },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_uuid},
@@ -665,12 +666,13 @@ impl QueryProject {
                     schema::project::name.eq(&deleted_name),
                     schema::project::slug.eq(&deleted_slug),
                 ))
-                .execute(conn)?;
+                .execute(conn)
+                .and_then(touched)?;
             #[cfg(feature = "plus")]
             artifact::evict_project(conn, self.id, now)?;
             diesel::QueryResult::Ok(())
         })
-        .map_err(resource_conflict_err!(Project, self))?;
+        .map_err(resource_write_err!(Project, self))?;
 
         #[cfg(feature = "plus")]
         artifact::release_projects(log, context, &[self.uuid]).await;

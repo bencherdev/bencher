@@ -62,6 +62,7 @@
 	"stats_interrupted": "リクエストを再試行してください。",
 	"threshold_boundary_failed": "[`bencher threshold update`](/ja/docs/reference/cli/threshold/update/)で、たとえば履歴に合う別の`--test`や境界を指定して、しきい値のモデルを更新してください。",
 	"history_unavailable": "実行を再試行してください。再び失敗する場合は、メッセージを添えて問題を報告してください。",
+	"resource_deleted": "実行が失敗した場合は、もう一度実行してください。実行は、名前またはスラッグで指定されたブランチ、テストベッド、ベンチマーク、メジャーのうち、存在しなくなったものを作成します。それ以外の場合は、リクエストが指定するブランチ、テストベッド、メジャーがまだ存在することを確認してから、リクエストを再試行してください。",
 	"already_revoked": "取り消されたままにしてください。Bencher Consoleで新しい[ユーザーのAPIキー](/ja/docs/guides/claim/#apiキーを作成する)または[プロジェクトのAPIキー](/ja/docs/guides/claim/#project-api-key)を作成してください。",
 	"empty_variant": "Bencher Consoleでバリアントをアーカイブするか、[`bencher benchmark delete`](/ja/docs/reference/cli/benchmark/delete/)でそのベンチマークを削除してください。",
 	"newer_license_held": "組織が保持しているライセンスをそのまま使うか、期間がそれより後に終わるライセンスを設定してください。",

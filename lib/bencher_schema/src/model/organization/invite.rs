@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     context::DbConnection,
-    error::{issue_error, resource_not_found_err},
+    error::{issue_error, names_a_deleted_row, resource_not_found_err},
     model::user::{QueryUser, UserId},
     schema::{self, invite as invite_table},
 };
@@ -129,7 +129,8 @@ impl QueryInvite {
     }
 
     /// Send the invitation again, from `inviter_id`, with a new secret that works for
-    /// [`INVITE_LIFETIME`] from `now`, so its earlier link starts nothing new.
+    /// [`INVITE_LIFETIME`] from `now`, so its earlier link starts nothing new. One that ended since
+    /// it was read is not found.
     pub fn renew(
         &self,
         conn: &mut DbConnection,
@@ -151,6 +152,9 @@ impl QueryInvite {
                 .first(conn)
         };
         let renewed = renew(conn).map_err(|e| {
+            if e == diesel::result::Error::NotFound {
+                return resource_not_found_err!(Invite, (self.organization_id, self.uuid))(e);
+            }
             issue_error(
                 "Failed to renew an invitation",
                 "Failed to renew an invitation:",
@@ -211,7 +215,7 @@ impl InsertInvite {
     ///
     /// An address the organization already invited is invited again in the same row, which keeps
     /// its ID, so a sign-in its earlier link started still joins, while that link starts nothing
-    /// new.
+    /// new. An organization deleted since it was read is not found.
     pub fn invite(
         conn: &mut DbConnection,
         organization_id: OrganizationId,
@@ -249,8 +253,12 @@ impl InsertInvite {
                 .filter(schema::invite::email.eq(&insert.email))
                 .first(conn)
         };
-        let invite = upsert(conn)
-            .map_err(|e| issue_error("Failed to invite", "Failed to store an invitation:", e))?;
+        let invite = upsert(conn).map_err(|e| {
+            if names_a_deleted_row(&e) {
+                return resource_not_found_err!(Organization, organization_id)(e);
+            }
+            issue_error("Failed to invite", "Failed to store an invitation:", e)
+        })?;
         Ok((invite, secret))
     }
 }

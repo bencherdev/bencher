@@ -62,6 +62,7 @@
 	"Counting the server's stats was interrupted.": "服务器统计数据的计数被中断。",
 	"The threshold could not compute a boundary limit from its history.": "阈值无法根据其历史数据计算边界限。",
 	"The server could not read the history a threshold checks.": "服务器无法读取阈值所检查的历史数据。",
+	"A resource that the write names, such as a branch, measure, threshold, or report, was deleted before the write. The message lists what it can be.": "该写入所指的资源（例如分支、度量、阈值或报告）在写入之前已被删除。消息中会列出可能是哪些资源。",
 	"The API key or token was already revoked.": "该 API 密钥或令牌已被撤销。",
 	"A benchmark's empty variant cannot be deleted. Archive it, or delete the benchmark.": "基准测试的空变体无法删除。请将其归档，或删除该基准测试。",
 	"The organization holds a license whose term ends after this one's.": "该组织持有一个许可证，其期限晚于此许可证结束。",

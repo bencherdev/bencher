@@ -11,8 +11,8 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        BencherResource, ErrorCode, api_error, resource_conflict_err, resource_not_found_err,
-        resource_not_found_error, with_auth_hint, with_token_hint,
+        BencherResource, ErrorCode, api_error, resource_not_found_err, resource_not_found_error,
+        resource_write_err, touched, with_auth_hint, with_token_hint,
     },
     model::{
         project::{
@@ -450,10 +450,8 @@ pub async fn patch_inner(
     diesel::update(schema::branch::table.filter(schema::branch::id.eq(query_branch.id)))
         .set(&update_branch)
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(
-            Branch,
-            (&query_branch, &json_branch)
-        ))?;
+        .and_then(touched)
+        .map_err(resource_write_err!(Branch, (&query_branch, &json_branch)))?;
 
     auth_conn!(context, |conn| {
         QueryBranch::get(conn, query_branch.id)
@@ -505,7 +503,8 @@ async fn delete_inner(
 
     diesel::delete(schema::branch::table.filter(schema::branch::id.eq(query_branch.id)))
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(Branch, query_branch))?;
+        .and_then(touched)
+        .map_err(resource_write_err!(Branch, query_branch))?;
 
     Ok(())
 }

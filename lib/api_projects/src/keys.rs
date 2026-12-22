@@ -11,7 +11,10 @@ use bencher_rbac::project::Permission;
 use bencher_schema::{
     auth_conn,
     context::ApiContext,
-    error::{ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_token_hint},
+    error::{
+        ErrorCode, api_error, resource_conflict_err, resource_not_found_err, resource_write_err,
+        touched, with_token_hint,
+    },
     model::{
         project::{
             ProjectId, QueryProject,
@@ -409,10 +412,11 @@ async fn patch_inner(
         diesel::update(schema::project_key::table.filter(schema::project_key::id.eq(query_key.id)))
             .set(&update_key)
             .execute(conn)
+            .and_then(touched)
     })
-    .map_err(resource_conflict_err!(
+    .map_err(resource_write_err!(
         ProjectKey,
-        (&query_project, &query_key)
+        (query_project.uuid, query_key.uuid)
     ))?;
 
     auth_conn!(context, |conn| {
@@ -476,9 +480,11 @@ async fn delete_inner(
     ))
     .map_err(resource_conflict_err!(
         ProjectKey,
-        (&query_project, &query_key)
+        (query_project.uuid, query_key.uuid)
     ))?;
     if rows == 0 {
+        // One deleted with its project since the read above is not found.
+        QueryProjectKey::get_project_key(auth_conn!(context), query_project.id, path_params.key)?;
         return Err(api_error(
             ErrorCode::AlreadyRevoked,
             "Project key has already been revoked",

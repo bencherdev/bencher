@@ -62,6 +62,7 @@
 	"Counting the server's stats was interrupted.": "Le comptage des statistiques du serveur a été interrompu.",
 	"The threshold could not compute a boundary limit from its history.": "Le seuil n'a pas pu calculer de limite à partir de son historique.",
 	"The server could not read the history a threshold checks.": "Le serveur n'a pas pu lire l'historique qu'un seuil vérifie.",
+	"A resource that the write names, such as a branch, measure, threshold, or report, was deleted before the write. The message lists what it can be.": "Une ressource que nomme l'écriture, comme une branche, une mesure, un seuil ou un rapport, a été supprimée avant l'écriture. Le message énumère celles dont il peut s'agir.",
 	"The API key or token was already revoked.": "La clé API ou le jeton a déjà été révoqué.",
 	"A benchmark's empty variant cannot be deleted. Archive it, or delete the benchmark.": "La variante vide d'un benchmark ne peut pas être supprimée. Archivez-la, ou supprimez le benchmark.",
 	"The organization holds a license whose term ends after this one's.": "L'organisation détient une licence dont la durée se termine après celle de cette licence-ci.",

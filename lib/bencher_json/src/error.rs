@@ -444,6 +444,7 @@ error_codes! {
     StatsInterrupted = "stats_interrupted", 408, "Counting the server's stats was interrupted.";
     ThresholdBoundaryFailed = "threshold_boundary_failed", 400, "The threshold could not compute a boundary limit from its history.";
     HistoryUnavailable = "history_unavailable", 404, "The server could not read the history a threshold checks.";
+    ResourceDeleted = "resource_deleted", 404, "A resource that the write names, such as a branch, measure, threshold, or report, was deleted before the write. The message lists what it can be.";
     AlreadyRevoked = "already_revoked", 409, "The API key or token was already revoked.";
     EmptyVariant = "empty_variant", 409, "A benchmark's empty variant cannot be deleted. Archive it, or delete the benchmark.";
     NewerLicenseHeld = "newer_license_held", 409, "The organization holds a license whose term ends after this one's.";

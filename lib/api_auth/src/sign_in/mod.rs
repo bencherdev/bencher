@@ -9,7 +9,9 @@ use bencher_json::{
 use bencher_json::{NonEmpty, SignInProvider};
 use bencher_schema::{
     context::{ApiContext, Body, DbConnection, Message, SignInBody},
-    error::{ErrorCode, api_error, issue_error, recode, service_unavailable_error},
+    error::{
+        ErrorCode, api_error, issue_error, names_a_deleted_row, recode, service_unavailable_error,
+    },
     model::{
         organization::{
             QueryOrganization,
@@ -39,6 +41,8 @@ use bencher_schema::{
 use dropshot::{HttpError, RequestInfo};
 use http::{HeaderValue, header::SET_COOKIE};
 use slog::Logger;
+
+use crate::invite::invalid_invite;
 
 pub mod code;
 pub mod email;
@@ -285,6 +289,16 @@ impl Drop for Held {
     }
 }
 
+/// The error of the write that starts a sign-in: the refusal of its invitation when that has ended
+/// since it was read, and an internal error otherwise.
+pub(crate) fn start_error(body: &str, error: diesel::result::Error) -> HttpError {
+    if names_a_deleted_row(&error) {
+        invalid_invite()
+    } else {
+        issue_error("Failed to start a sign-in", body, error)
+    }
+}
+
 /// A pending sign-in that has started: its row and its secrets.
 struct Start {
     insert: InsertPendingSignIn,
@@ -308,7 +322,7 @@ impl Start {
             }
             insert.insert(conn, now).map(|()| true)
         })
-        .map_err(|e| issue_error("Failed to start a sign-in", "Failed to start a sign-in:", e))?;
+        .map_err(|e| start_error("Failed to start a sign-in:", e))?;
         if started {
             Ok(Self { insert, secrets })
         } else {

@@ -18,8 +18,8 @@ use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
     error::{
-        ErrorCode, api_error, resource_conflict_err, resource_not_found_err, with_auth_hint,
-        with_token_hint,
+        ErrorCode, api_error, resource_conflict_err, resource_not_found_err, resource_write_err,
+        touched, with_auth_hint, with_token_hint,
     },
     model::{
         project::{
@@ -529,7 +529,8 @@ async fn delete_inner(
         .map_err(resource_not_found_err!(Report, (&query_project, report_id)))?;
     diesel::delete(schema::report::table.filter(schema::report::id.eq(report_id)))
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(Report, report_id))?;
+        .and_then(touched)
+        .map_err(resource_write_err!(Report, report_id))?;
     #[cfg(feature = "plus")]
     artifact::release(log, context, &released).await;
 

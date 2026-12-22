@@ -62,6 +62,7 @@
 	"Counting the server's stats was interrupted.": "서버 통계 집계가 중단되었습니다.",
 	"The threshold could not compute a boundary limit from its history.": "임계값이 이력에서 경계 제한을 계산할 수 없습니다.",
 	"The server could not read the history a threshold checks.": "서버가 임계값이 검사하는 이력을 읽을 수 없습니다.",
+	"A resource that the write names, such as a branch, measure, threshold, or report, was deleted before the write. The message lists what it can be.": "브랜치, 측정, 임계값, 보고서 등 쓰기가 지정하는 리소스가 쓰기 전에 삭제되었습니다. 메시지에 해당할 수 있는 리소스가 나와 있습니다.",
 	"The API key or token was already revoked.": "API 키 또는 토큰이 이미 폐기되었습니다.",
 	"A benchmark's empty variant cannot be deleted. Archive it, or delete the benchmark.": "벤치마크의 빈 변형은 삭제할 수 없습니다. 변형을 보관하거나 벤치마크를 삭제하세요.",
 	"The organization holds a license whose term ends after this one's.": "조직이 이 라이선스보다 기간이 늦게 끝나는 라이선스를 가지고 있습니다.",

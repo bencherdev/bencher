@@ -352,6 +352,58 @@ async fn specs_unarchive() {
     assert!(spec.archived.is_none());
 }
 
+// A delete and an update that read a spec before another request deleted it find it gone.
+// Kills a write that touches no row and answers a success or a server error.
+#[tokio::test]
+async fn specs_deleted_since_their_read_are_not_found() {
+    let server = TestServer::new().await;
+    let admin = server.signup("Admin", "specgone@example.com").await;
+    let request = |method, path: &str| {
+        server.client.request(method, server.api_url(path)).header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(&admin.token),
+        )
+    };
+    let created: JsonSpec = request(http::Method::POST, "/v0/specs")
+        .json(&serde_json::json!({
+            "name": "Gone Spec",
+            "os": "linux",
+            "architecture": "x86_64",
+            "cpu": 2,
+            "memory": 4_294_967_296i64,
+            "disk": 10_737_418_240i64,
+            "network": false
+        }))
+        .send()
+        .await
+        .expect("Request failed")
+        .json()
+        .await
+        .expect("Failed to parse response");
+    let path = format!("/v0/specs/{}", created.uuid);
+
+    let responses = server
+        .send_behind_the_writer(vec![
+            vec![request(http::Method::DELETE, &path)],
+            vec![
+                request(http::Method::DELETE, &path),
+                request(http::Method::PATCH, &path).json(&serde_json::json!({ "name": "Renamed" })),
+            ],
+        ])
+        .await;
+
+    let statuses: Vec<_> = responses.iter().map(|(status, _)| *status).collect();
+    assert_eq!(
+        statuses,
+        [
+            StatusCode::NO_CONTENT,
+            StatusCode::NOT_FOUND,
+            StatusCode::NOT_FOUND
+        ],
+        "{responses:?}"
+    );
+}
+
 // DELETE /v0/specs/{uuid} - delete spec
 #[tokio::test]
 async fn specs_delete() {

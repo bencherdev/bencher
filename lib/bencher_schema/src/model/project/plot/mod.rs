@@ -26,7 +26,7 @@ use crate::{
     context::{ApiContext, DbConnection},
     error::{
         BencherResource, ErrorCode, InsertRefusal, api_error, assert_parentage,
-        resource_conflict_err, resource_conflict_error, resource_not_found_err,
+        resource_conflict_err, resource_conflict_error, resource_not_found_err, touched,
     },
     macros::sql::last_insert_rowid,
     schema::{
@@ -481,7 +481,8 @@ impl QueryPlot {
     ) -> diesel::QueryResult<()> {
         diesel::update(plot_table::table.filter(plot_table::id.eq(plot_id)))
             .set(update_plot)
-            .execute(conn)?;
+            .execute(conn)
+            .and_then(touched)?;
         if let Some(branch_ids) = branch_ids {
             diesel::delete(plot_branch_table::table.filter(plot_branch_table::plot_id.eq(plot_id)))
                 .execute(conn)?;

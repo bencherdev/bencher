@@ -12,7 +12,10 @@ use super::{ProjectId, QueryProject, report::warning::ReportWarnings, threshold:
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{BencherResource, assert_parentage, is_not_found, issue_error, resource_conflict_err},
+    error::{
+        BencherResource, assert_parentage, is_not_found, issue_error, resource_conflict_err,
+        resource_write_err, touched,
+    },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
         name_id::{fn_eq_name_id, fn_from_name_id},
@@ -100,7 +103,8 @@ impl QueryBranch {
             diesel::update(schema::branch::table.filter(schema::branch::id.eq(query_branch.id)))
                 .set(&update_branch)
                 .execute(write_conn!(context))
-                .map_err(resource_conflict_err!(Branch, &query_branch))?;
+                .and_then(touched)
+                .map_err(resource_write_err!(Branch, &query_branch))?;
             query_branch.archived = None;
         }
 

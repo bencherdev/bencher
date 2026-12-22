@@ -18,7 +18,7 @@ use crate::model::project::threshold::changepoint::QueryChangepoint;
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{issue_error, resource_not_found_err},
+    error::{issue_error, names_a_deleted_row, resource_not_found_err},
     macros::{fn_get::fn_get, sql::last_insert_rowid},
     model::project::{
         ProjectId,
@@ -246,6 +246,14 @@ impl InsertHead {
                 insert_head.insert_for_branch(conn, branch_start_point, now)
             })
             .map_err(|e| {
+                if e == diesel::result::Error::NotFound {
+                    return resource_not_found_err!(Branch, query_branch)(e);
+                }
+                // A new head names its branch, which the write read, and its start point.
+                if names_a_deleted_row(&e) {
+                    let start_point = branch_start_point.map(|start_point| &start_point.branch);
+                    return resource_not_found_err!(HeadVersion, start_point)(e);
+                }
                 issue_error(
                     "Failed to create head for branch",
                     "Failed to create head for branch in batch transaction:",

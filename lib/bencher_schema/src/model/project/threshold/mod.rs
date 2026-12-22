@@ -35,8 +35,8 @@ use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
     error::{
-        BencherResource, ErrorCode, api_error, assert_parentage, assert_siblings, past_the_ceiling,
-        resource_conflict_error, resource_not_found_err,
+        BencherResource, ErrorCode, api_error, assert_parentage, assert_siblings,
+        naming_write_error, past_the_ceiling, resource_conflict_error, resource_not_found_err,
     },
     macros::{
         fn_get::{fn_get, fn_get_id, fn_get_uuid},
@@ -286,6 +286,11 @@ impl QueryThreshold {
             InsertModel::rate_limit_with_count(context, self, count).await?;
         }
         write_transaction!(context, |conn| {
+            // A threshold deleted since it was read has no slot to write.
+            schema::threshold::table
+                .filter(schema::threshold::id.eq(self.id))
+                .select(schema::threshold::id)
+                .first::<ThresholdId>(conn)?;
             for (slot, action) in &writes {
                 match action {
                     ThresholdModelAction::Update(model) => {
@@ -298,6 +303,9 @@ impl QueryThreshold {
             diesel::QueryResult::Ok(())
         })
         .map_err(|e| {
+            if e == diesel::result::Error::NotFound {
+                return resource_not_found_err!(Threshold, self)(e);
+            }
             crate::error::issue_error(
                 "Failed to update threshold models",
                 "Failed to update threshold models:",
@@ -732,7 +740,7 @@ impl InsertThreshold {
             Self::from_models_inner(conn, project_id, dimensions.clone(), models)
         })
         .map_err(|e| {
-            crate::error::issue_error(
+            threshold_write_error(
                 "Failed to create threshold from model",
                 "Failed to create threshold from model:",
                 e,
@@ -875,7 +883,7 @@ impl InsertThreshold {
                 Self::apply_actions(log, conn, project_id, actions, orphans)
             })
             .map_err(|e| {
-                crate::error::issue_error(
+                threshold_write_error(
                     "Failed to sync start point thresholds",
                     "Failed to sync start point thresholds in batch transaction:",
                     e,
@@ -1104,7 +1112,7 @@ impl InsertThreshold {
                 Self::apply_actions(log, conn, project_id, actions, orphans)
             })
             .map_err(|e| {
-                crate::error::issue_error(
+                threshold_write_error(
                     "Failed to write report thresholds",
                     "Failed to write report thresholds in batch transaction:",
                     e,
@@ -1279,6 +1287,16 @@ impl InsertThreshold {
             Err(error) => Err(error),
         }
     }
+}
+
+/// The [`naming_write_error`] of a write of thresholds.
+fn threshold_write_error(title: &str, body: &str, error: diesel::result::Error) -> HttpError {
+    naming_write_error(
+        "a threshold, or the branch, testbed, or measure that it names,",
+        title,
+        body,
+        error,
+    )
 }
 
 /// A report's model, with a warning for each field the report set aside because its test does not

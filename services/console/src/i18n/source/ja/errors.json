@@ -62,6 +62,7 @@
 	"Counting the server's stats was interrupted.": "サーバーの統計の集計が中断されました。",
 	"The threshold could not compute a boundary limit from its history.": "しきい値が履歴から境界の限界値を計算できませんでした。",
 	"The server could not read the history a threshold checks.": "サーバーがしきい値のチェックする履歴を読み取れませんでした。",
+	"A resource that the write names, such as a branch, measure, threshold, or report, was deleted before the write. The message lists what it can be.": "ブランチ、メジャー、しきい値、レポートなど、書き込みが指定するリソースが、書き込みの前に削除されました。メッセージに、該当する可能性のあるものが列挙されます。",
 	"The API key or token was already revoked.": "APIキーまたはトークンは既に取り消されています。",
 	"A benchmark's empty variant cannot be deleted. Archive it, or delete the benchmark.": "ベンチマークの空のバリアントは削除できません。アーカイブするか、ベンチマークを削除してください。",
 	"The organization holds a license whose term ends after this one's.": "組織は、期間がこのライセンスより後に終わるライセンスを保持しています。",

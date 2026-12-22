@@ -10,7 +10,7 @@ use bencher_rbac::project::Permission;
 use bencher_schema::{
     actor_conn, auth_conn,
     context::ApiContext,
-    error::{resource_conflict_err, resource_not_found_err, with_auth_hint, with_token_hint},
+    error::{resource_not_found_err, resource_write_err, touched, with_auth_hint, with_token_hint},
     model::{
         project::{
             QueryProject,
@@ -434,7 +434,8 @@ async fn delete_inner(
 
     diesel::delete(schema::plot::table.filter(schema::plot::id.eq(query_plot.id)))
         .execute(write_conn!(context))
-        .map_err(resource_conflict_err!(Plot, query_plot))?;
+        .and_then(touched)
+        .map_err(resource_write_err!(Plot, query_plot))?;
 
     Ok(())
 }

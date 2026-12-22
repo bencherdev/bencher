@@ -395,6 +395,91 @@ async fn revoke_through_another_organization_ends_nothing() {
     assert_eq!(read(&server, &secret).await, StatusCode::OK);
 }
 
+// A revoke and a resend that read an invitation before another revoke ended it find it gone: each
+// answers 404, no email goes out, and an invitation sent since keeps its link.
+// Kills a revoke or a renewal that touches no row and answers a success or a server error.
+#[tokio::test]
+async fn revoke_and_resend_of_an_invitation_ended_since_its_read_are_not_found() {
+    let (server, log) = logged_server().await;
+    let leader = server.signup("Leader", "leader@example.com").await;
+    let org = server.create_org(&leader, "Invites").await;
+    let _ended = server.invite(&leader, &org, "grace@example.com");
+    let [pending] = list(&server, &leader, &org)
+        .await
+        .0
+        .try_into()
+        .expect("One invitation");
+    let url = server.api_url(&format!(
+        "/v0/organizations/{}/invites/{}",
+        org.slug, pending.uuid
+    ));
+    let request = |method, url: &str| {
+        server
+            .client
+            .request(method, url)
+            .headers(server.fresh_session(&leader))
+    };
+
+    let responses = server
+        .send_behind_the_writer(vec![
+            vec![request(Method::DELETE, &url)],
+            vec![
+                request(Method::DELETE, &url),
+                request(Method::POST, &format!("{url}/resend")),
+            ],
+        ])
+        .await;
+
+    let statuses: Vec<_> = responses.iter().map(|(status, _)| *status).collect();
+    assert_eq!(
+        statuses,
+        [
+            StatusCode::NO_CONTENT,
+            StatusCode::NOT_FOUND,
+            StatusCode::NOT_FOUND
+        ],
+        "{responses:?}"
+    );
+    assert_eq!(invite_rows(&server), Vec::new());
+    assert!(
+        log.lines()
+            .iter()
+            .all(|line| !line.contains("Invitation to join")),
+        "no email went out"
+    );
+}
+
+// Kills an invitation to an organization that another request deleted for good after the
+// invitation read it, answered as a server error.
+#[tokio::test]
+async fn invite_to_an_organization_deleted_since_its_read_is_not_found() {
+    let server = TestServer::new().await;
+    // First signup is admin
+    let admin = server.signup("Admin", "admin@example.com").await;
+    let org = server.create_org(&admin, "Invites").await;
+    let url = server.api_url(&format!("/v0/organizations/{}", org.slug));
+    let delete = server
+        .client
+        .delete(format!("{url}?hard=true"))
+        .headers(server.fresh_session(&admin));
+    let invite = server
+        .client
+        .post(format!("{url}/members"))
+        .headers(server.fresh_session(&admin))
+        .json(&json!({"email": "grace@example.com", "role": "leader"}));
+
+    let responses = server
+        .send_behind_the_writer(vec![vec![delete], vec![invite]])
+        .await;
+
+    let statuses: Vec<_> = responses.iter().map(|(status, _)| *status).collect();
+    assert_eq!(
+        statuses,
+        [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND],
+        "{responses:?}"
+    );
+}
+
 // Granting a role takes a browser session signed in within 10 minutes, as inviting does; updating
 // nothing still needs a reader who may see the members.
 // Kills a role grant any credential or a stale cookie may make, and a PATCH of nothing that tells

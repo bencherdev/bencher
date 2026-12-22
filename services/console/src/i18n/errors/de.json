@@ -62,6 +62,7 @@
 	"stats_interrupted": "Wiederholen Sie die Anfrage.",
 	"threshold_boundary_failed": "Aktualisieren Sie das Modell des Schwellenwerts mit [`bencher threshold update`](/de/docs/reference/cli/threshold/update/), zum Beispiel mit einem anderen `--test` oder einer Grenze, die zu seiner Historie passt.",
 	"history_unavailable": "Wiederholen Sie den Lauf. Wenn er erneut fehlschlägt, melden Sie das Problem mit der Nachricht.",
+	"resource_deleted": "Wenn ein Lauf fehlgeschlagen ist, führen Sie ihn erneut aus: Ein Lauf erstellt jeden Branch, jedes Testbed, jeden Benchmark und jede Measure, die er per Name oder Slug angibt und die nicht mehr existieren. Prüfen Sie andernfalls, ob der Branch, das Testbed und die Measure, die die Anfrage nennt, noch existieren, und wiederholen Sie dann die Anfrage.",
 	"already_revoked": "Belassen Sie es beim Widerruf. Erstellen Sie einen neuen [Benutzer-API-Schlüssel](/de/docs/guides/claim/#api-schlüssel-erstellen) oder [Projekt-API-Schlüssel](/de/docs/guides/claim/#project-api-key) in der Bencher Console.",
 	"empty_variant": "Archivieren Sie die Variante in der Bencher Console, oder löschen Sie ihren Benchmark mit [`bencher benchmark delete`](/de/docs/reference/cli/benchmark/delete/).",
 	"newer_license_held": "Behalten Sie die Lizenz, die die Organisation hat, oder setzen Sie eine Lizenz, deren Laufzeit danach endet.",

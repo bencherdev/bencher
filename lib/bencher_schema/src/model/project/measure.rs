@@ -15,7 +15,7 @@ use crate::{
     context::{ApiContext, DbConnection},
     error::{
         BencherResource, ErrorCode, InsertRefusal, api_error, assert_parentage,
-        resource_conflict_err, resource_not_found_err,
+        resource_conflict_err, resource_not_found_err, resource_write_err, touched,
     },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
@@ -88,7 +88,8 @@ impl QueryMeasure {
             diesel::update(schema::measure::table.filter(schema::measure::id.eq(query_measure.id)))
                 .set(&update_measure)
                 .execute(write_conn!(context))
-                .map_err(resource_conflict_err!(Measure, &query_measure))?;
+                .and_then(touched)
+                .map_err(resource_write_err!(Measure, &query_measure))?;
             query_measure.archived = None;
         }
 
@@ -98,14 +99,20 @@ impl QueryMeasure {
             && query_measure.units == generic_unit
         {
             let update_measure = UpdateMeasure::units(units.clone());
-            diesel::update(
+            let conn = write_conn!(context);
+            let given = diesel::update(
                 schema::measure::table
                     .filter(schema::measure::id.eq(query_measure.id))
                     .filter(schema::measure::units.eq(&generic_unit)),
             )
             .set(&update_measure)
-            .execute(write_conn!(context))
+            .execute(conn)
             .map_err(resource_conflict_err!(Measure, &query_measure))?;
+            if given == 0 {
+                // Another request gave the measure its units first, or deleted it.
+                Self::get(conn, query_measure.id)
+                    .map_err(resource_not_found_err!(Measure, &query_measure))?;
+            }
         }
 
         Ok(query_measure.id)

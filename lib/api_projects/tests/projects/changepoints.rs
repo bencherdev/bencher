@@ -1310,6 +1310,42 @@ fn stored(server: &TestServer, uuid: ChangepointUuid) -> i64 {
         .expect("Failed to count the changepoint")
 }
 
+// A change of a changepoint that another request deleted after the change read it answers that it is
+// not found.
+// Kills a change that touches no row and answers a success, a server error, or that the
+// changepoint's status is fixed.
+#[tokio::test]
+async fn a_changepoint_deleted_since_its_read_is_not_found() {
+    let server = TestServer::new().await;
+    // The first user is a server admin, who alone deletes a project for good.
+    let f = Fixture::new(&server, "gone").await;
+    let main = f.line(&server, MAIN);
+    let id = insert(&server, &main, ChangepointState::Active, STEP, 1, 2);
+    let request = |method, path: &str| {
+        server
+            .client
+            .request(method, server.api_url(&f.path(path)))
+            .headers(server.fresh_session(&f.user))
+    };
+
+    let responses = server
+        .send_behind_the_writer(vec![
+            vec![request(Method::DELETE, "?hard=true")],
+            vec![
+                request(Method::PATCH, &format!("changepoints/{id}"))
+                    .json(&json!({ "status": "dismissed" })),
+            ],
+        ])
+        .await;
+
+    let statuses: Vec<_> = responses.iter().map(|(status, _)| *status).collect();
+    assert_eq!(
+        statuses,
+        [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND],
+        "{responses:?}"
+    );
+}
+
 // A user moves a changepoint between active and dismissed, both ways. A silenced or withdrawn
 // changepoint refuses with a 400 that names its status and keeps it, and a candidate is not found.
 #[tokio::test]

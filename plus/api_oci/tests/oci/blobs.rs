@@ -914,6 +914,38 @@ async fn blob_upload_start_by_a_member_of_an_organization_claimed_meanwhile_conf
     assert_eq!(statuses, vec![StatusCode::CONFLICT]);
 }
 
+// POST /v2/{name}/blobs/uploads - an authenticated push to an unclaimed project whose organization
+// is deleted for good between the push's check and its claim finds no repository
+// Kills a claim that names an organization that is gone and answers a server error.
+#[tokio::test]
+async fn blob_upload_start_to_an_organization_deleted_since_its_check_is_not_found() {
+    let server = TestServer::new().await;
+    // First signup is admin
+    let admin = server.signup("Admin", "claimgoneadmin@example.com").await;
+    let slug = "deleted-meanwhile";
+    let organization = unclaimed_project(&server, slug).await;
+    let user = server.signup("Pusher", "claimgone@example.com").await;
+    let token = server.oci_token(&user, slug, &[OciAction::Push]);
+    let delete = server
+        .client
+        .delete(server.api_url(&format!("/v0/organizations/{organization}?hard=true")))
+        .headers(server.fresh_session(&admin));
+
+    let responses = server
+        .send_behind_the_writer(vec![
+            vec![delete],
+            vec![upload_start(&server, slug, &token)],
+        ])
+        .await;
+
+    let statuses: Vec<_> = responses.iter().map(|(status, _)| *status).collect();
+    assert_eq!(
+        statuses,
+        [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND],
+        "{responses:?}"
+    );
+}
+
 /// Create an unclaimed project with an anonymous upload start, and return its organization.
 #[expect(clippy::expect_used, reason = "test helper finding a project")]
 async fn unclaimed_project(server: &TestServer, slug: &str) -> OrganizationUuid {

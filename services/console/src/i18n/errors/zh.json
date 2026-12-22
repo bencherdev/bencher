@@ -62,6 +62,7 @@
 	"stats_interrupted": "重试该请求。",
 	"threshold_boundary_failed": "使用 [`bencher threshold update`](/zh/docs/reference/cli/threshold/update/) 更新阈值的模型，例如换用适合其历史数据的其他 `--test` 或边界。",
 	"history_unavailable": "重试该运行。如果再次失败，请使用该消息报告问题。",
+	"resource_deleted": "如果是某次运行失败，请再次运行：运行会创建它以名称或 slug 指定且已不存在的每个分支、测试平台、基准测试和度量。否则，请检查该请求所指的分支、测试平台和度量是否仍然存在，然后重试该请求。",
 	"already_revoked": "保持其撤销状态。在 Bencher Console 中创建新的[用户 API 密钥](/zh/docs/guides/claim/#创建-api-密钥)或[项目 API 密钥](/zh/docs/guides/claim/#project-api-key)。",
 	"empty_variant": "在 Bencher Console 中归档该变体，或使用 [`bencher benchmark delete`](/zh/docs/reference/cli/benchmark/delete/) 删除其基准测试。",
 	"newer_license_held": "保留该组织持有的许可证，或设置一个期限在其之后结束的许可证。",

@@ -170,7 +170,7 @@ mod tests {
             named(
                 source,
                 &format!(
-                    r"(resource_not_found_err!|fn_from_uuid!|fn_from_resource_id!|fn_from_name_id!|fn_rate_limit!)\((\s*\w+\s*,)*\s*{r}\s*[,)]"
+                    r"(resource_not_found_err!|resource_write_err!|fn_from_uuid!|fn_from_resource_id!|fn_from_name_id!|fn_rate_limit!)\((\s*\w+\s*,)*\s*{r}\s*[,)]"
                 ),
             ) || named(
                 source,
@@ -178,13 +178,15 @@ mod tests {
             ) || (resource == BencherResource::Project && named(source, r"\.auth_error\("))
         } else if let ErrorCode::Conflict(resource) = code {
             let r = format!("{resource:?}");
-            named(source, &format!(r"resource_conflict_err!\(\s*{r}\s*,"))
-                || named(
-                    source,
-                    &format!(
-                        r"(resource_conflict_error\(\s*|into_http_error\(\s*|Conflict\()BencherResource::{r}\b"
-                    ),
-                )
+            named(
+                source,
+                &format!(r"resource_(conflict|write)_err!\(\s*{r}\s*,"),
+            ) || named(
+                source,
+                &format!(
+                    r"(resource_conflict_error\(\s*|into_http_error\(\s*|Conflict\()BencherResource::{r}\b"
+                ),
+            )
         } else if let ErrorCode::SignIn(refusal) = code {
             named(source, &format!(r"SignInRefusal::{refusal:?}\b"))
         } else {

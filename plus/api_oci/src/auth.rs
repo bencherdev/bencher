@@ -15,7 +15,7 @@ use bencher_json::{Jwt, OrganizationUuid, ProjectResourceId, ResourceName};
 use bencher_rbac::project::Permission;
 use bencher_schema::{
     context::ApiContext,
-    error::is_conflict,
+    error::{is_conflict, is_not_found},
     model::{
         organization::QueryOrganization,
         project::QueryProject,
@@ -517,6 +517,14 @@ async fn handle_unclaimed_project(
                     return HttpError::for_client_error(
                         Some(OCI_ERROR_DENIED.to_owned()),
                         ClientErrorStatusCode::CONFLICT,
+                        e.external_message,
+                    );
+                }
+                // Someone deleted it since its check.
+                if is_not_found(&e) {
+                    return HttpError::for_client_error(
+                        Some(OCI_ERROR_NAME_UNKNOWN.to_owned()),
+                        ClientErrorStatusCode::NOT_FOUND,
                         e.external_message,
                     );
                 }
