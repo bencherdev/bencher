@@ -6,7 +6,7 @@
 //! Integration tests for project CRUD endpoints.
 
 use bencher_api_tests::{TestServer, TestUser, helpers::grant_project_role};
-use bencher_json::{JsonNewProject, JsonProject, JsonProjects, ParameterFilter, ProjectUuid};
+use bencher_json::{JsonNewProject, JsonProject, JsonProjects, ParameterFilter, ProjectUuid, Url};
 use bencher_rbac::project::Role;
 use http::StatusCode;
 
@@ -191,6 +191,54 @@ async fn projects_update_non_web_url() {
         .expect("Request failed");
 
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+// PATCH /v0/projects/{project} - a URL longer than the maximum fails and leaves the project as it was
+#[tokio::test]
+async fn projects_update_url_too_long() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Test User", "projurllongupd@example.com")
+        .await;
+    let org = server.create_org(&user, "Long URL Update Org").await;
+    let project = server
+        .create_project(&user, &org, "Long URL Update Project")
+        .await;
+
+    let project_url = server.api_url(&format!("/v0/projects/{}", project.uuid));
+    let prefix = "https://example.com/";
+    let longest = format!("{prefix}{}", "a".repeat(Url::MAX_LEN - prefix.len()));
+    for (url, status) in [
+        (longest.clone(), StatusCode::OK),
+        (format!("{longest}a"), StatusCode::BAD_REQUEST),
+    ] {
+        let resp = server
+            .client
+            .patch(&project_url)
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .json(&serde_json::json!({ "url": url }))
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), status, "{} bytes", url.len());
+
+        let resp = server
+            .client
+            .get(&project_url)
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let fetched: JsonProject = resp.json().await.expect("Failed to parse response");
+        assert_eq!(fetched.url.map(String::from), Some(longest.clone()));
+    }
 }
 
 // A URL stored before http and https were required still reads and does not block other updates

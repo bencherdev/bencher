@@ -41,6 +41,9 @@ impl FromStr for Url {
 }
 
 impl Url {
+    /// The most bytes of a URL.
+    pub const MAX_LEN: usize = 2 << 10;
+
     pub fn is_web(&self) -> bool {
         is_valid_web_url(&self.0)
     }
@@ -58,6 +61,7 @@ impl From<Url> for String {
     }
 }
 
+/// Not held to [`Url::MAX_LEN`]: no request builds a URL this way, and a link to a plot can be longer.
 impl From<url::Url> for Url {
     fn from(url: url::Url) -> Self {
         Self(url.into())
@@ -74,17 +78,24 @@ impl TryFrom<Url> for url::Url {
 
 #[cfg_attr(feature = "wasm", wasm_bindgen)]
 pub fn is_valid_url(url: &str) -> bool {
-    ::url::Url::from_str(url).is_ok()
+    parse(url).is_some()
 }
 
 #[cfg_attr(feature = "wasm", wasm_bindgen)]
 pub fn is_valid_web_url(url: &str) -> bool {
-    ::url::Url::from_str(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
+    parse(url).is_some_and(|url| matches!(url.scheme(), "http" | "https"))
+}
+
+fn parse(url: &str) -> Option<::url::Url> {
+    if url.len() > Url::MAX_LEN {
+        return None;
+    }
+    ::url::Url::from_str(url).ok()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_valid_url, is_valid_web_url};
+    use super::{Url, is_valid_url, is_valid_web_url};
     use pretty_assertions::assert_eq;
 
     #[test]
@@ -147,9 +158,28 @@ mod tests {
     }
 
     #[test]
-    fn url_serde_roundtrip() {
-        use super::Url;
+    fn url_length_is_limited_in_bytes() {
+        let url = |path: String| format!("https://example.com/{path}");
+        let path_len = Url::MAX_LEN - url(String::new()).len();
 
+        let longest = url("a".repeat(path_len));
+        assert_eq!(true, is_valid_url(&longest));
+        assert_eq!(true, is_valid_web_url(&longest));
+        assert_eq!(longest.parse::<Url>().unwrap().as_ref(), longest);
+
+        for too_long in [
+            url("a".repeat(path_len + 1)),
+            // The maximum in characters, and over it in bytes.
+            url("é".repeat(path_len)),
+        ] {
+            assert_eq!(false, is_valid_url(&too_long), "{too_long}");
+            assert_eq!(false, is_valid_web_url(&too_long), "{too_long}");
+            too_long.parse::<Url>().unwrap_err();
+        }
+    }
+
+    #[test]
+    fn url_serde_roundtrip() {
         let url: Url = serde_json::from_str("\"https://example.com\"").unwrap();
         assert_eq!(url.as_ref(), "https://example.com");
         let json = serde_json::to_string(&url).unwrap();
