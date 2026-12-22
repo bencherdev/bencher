@@ -10,6 +10,7 @@ mod image;
 mod layer;
 #[cfg(feature = "registry")]
 mod registry;
+mod rootfs;
 mod store;
 mod unpack;
 
@@ -21,6 +22,7 @@ pub use image::{
 pub use layer::LayerCompression;
 #[cfg(feature = "registry")]
 pub use registry::{ImageReference, PulledBlobs, RegistryClient, RegistryScheme};
+pub use rootfs::Rootfs;
 pub use store::{BlobStore, Eviction, private_to};
 pub use unpack::{unpack, unpack_with_store, verify_digest};
 
