@@ -14,6 +14,7 @@ use flate2::read::GzDecoder;
 use tar::{Archive, EntryType};
 
 use crate::error::OciError;
+use crate::limits::Meter;
 use crate::rootfs::Rootfs;
 
 /// Starts the name of a file that hides, in this layer, the rest of its name.
@@ -42,11 +43,13 @@ pub enum LayerCompression {
 /// * `layer_path` - Path to the layer blob
 /// * `rootfs` - The tree to extract into
 /// * `compression` - Compression type
+/// * `meter` - What the layers of the image have taken so far
 /// * `should_stop` - Asked throughout, and once it says so, the extraction fails
 pub fn extract_layer(
     layer_path: &Utf8Path,
     rootfs: &Rootfs,
     compression: LayerCompression,
+    meter: &Meter,
     should_stop: &dyn Fn() -> bool,
 ) -> Result<(), OciError> {
     let reader = BufReader::new(StoppableReader {
@@ -56,15 +59,15 @@ pub fn extract_layer(
 
     match compression {
         LayerCompression::None => {
-            extract_tar(reader, rootfs, should_stop)?;
+            extract_tar(reader, rootfs, meter, should_stop)?;
         },
         LayerCompression::Gzip => {
             let decoder = GzDecoder::new(reader);
-            extract_tar(decoder, rootfs, should_stop)?;
+            extract_tar(decoder, rootfs, meter, should_stop)?;
         },
         LayerCompression::Zstd => {
             let decoder = zstd::Decoder::new(reader)?;
-            extract_tar(decoder, rootfs, should_stop)?;
+            extract_tar(decoder, rootfs, meter, should_stop)?;
         },
     }
 
@@ -81,17 +84,23 @@ struct HardLink {
 }
 
 impl HardLink {
-    fn create(&self, rootfs: &Rootfs) -> Result<(), OciError> {
+    fn create(&self, rootfs: &Rootfs, meter: &Meter) -> Result<(), OciError> {
         let target = rootfs.entry(&self.target)?;
-        fs::hard_link(target, rootfs.new_entry(&self.path)?).map_err(|e| self.failed(&e))
+        fs::hard_link(target, rootfs.new_entry(&self.path, meter)?).map_err(|e| self.failed(&e))
     }
 
     /// Frees the name of a link that is created later.
-    fn free_name(&self, rootfs: &Rootfs) -> Result<(), OciError> {
-        if rootfs.new_entry(&self.path)?.is_dir() {
+    fn free_name(&self, rootfs: &Rootfs, meter: &Meter) -> Result<(), OciError> {
+        if rootfs.new_entry(&self.path, meter)?.is_dir() {
             return Err(self.failed(&ErrorKind::AlreadyExists.into()));
         }
         Ok(())
+    }
+
+    /// The bytes that this takes in memory.
+    fn held(&self) -> u64 {
+        let Self { path, target } = self;
+        (size_of::<Self>() + path.as_os_str().len() + target.as_os_str().len()) as u64
     }
 
     fn failed(&self, error: &std::io::Error) -> OciError {
@@ -156,15 +165,16 @@ impl<R: Read> Read for BoundedReader<'_, R> {
 fn extract_tar<R: Read>(
     reader: R,
     rootfs: &Rootfs,
+    meter: &Meter,
     should_stop: &dyn Fn() -> bool,
 ) -> Result<(), OciError> {
     let position = Cell::new(0);
     let end = Cell::new(0);
     let mut archive = Archive::new(BoundedReader {
-        reader: StoppableReader {
+        reader: meter.uncompressed(StoppableReader {
             reader,
             should_stop,
-        },
+        }),
         position: &position,
         end: &end,
     });
@@ -176,6 +186,8 @@ fn extract_tar<R: Read>(
     // The inodes of what this archive has put in the tree
     let mut extracted = HashSet::new();
     let mut waiting: Vec<HardLink> = Vec::new();
+    // What `waiting` holds in memory
+    let mut waiting_bytes = 0u64;
 
     let mut entries = archive.entries()?;
     // Where the data of the last file ends, which is skipped if nothing read it.
@@ -187,6 +199,7 @@ fn extract_tar<R: Read>(
         };
         let mut entry = entry.map_err(|e| e.downcast().unwrap_or_else(OciError::Io))?;
         end.set(u64::MAX);
+        meter.count_entry()?;
         let entry_type = entry.header().entry_type();
         // The size of a sparse file counts its holes, and `unpack` reads all its data.
         if entry_type != EntryType::GNUSparse {
@@ -214,9 +227,11 @@ fn extract_tar<R: Read>(
                 let target = target.into_owned();
                 let link = HardLink { path, target };
                 if inode(rootfs, &link.target).is_some_and(|target| extracted.contains(&target)) {
-                    link.create(rootfs)?;
+                    link.create(rootfs, meter)?;
                 } else {
-                    link.free_name(rootfs)?;
+                    link.free_name(rootfs, meter)?;
+                    waiting_bytes = waiting_bytes.saturating_add(link.held());
+                    meter.check_waiting(waiting_bytes)?;
                     waiting.push(link);
                 }
             }
@@ -224,7 +239,7 @@ fn extract_tar<R: Read>(
         }
 
         // Extract regular files, directories, symlinks, etc.
-        entry.unpack(rootfs.new_entry(&path)?).map_err(|e| {
+        entry.unpack(rootfs.new_entry(&path, meter)?).map_err(|e| {
             OciError::LayerExtraction(format!("Failed to extract {}: {e}", path.display()))
         })?;
         extracted.extend(inode(rootfs, &path));
@@ -240,7 +255,7 @@ fn extract_tar<R: Read>(
     }
     for link in missing {
         refuse_stopped(should_stop)?;
-        link.create(rootfs)?;
+        link.create(rootfs, meter)?;
     }
 
     Ok(())
@@ -342,6 +357,15 @@ mod tests {
     use crate::rootfs::tests::Host;
     use hegel::{TestCase, generators as gs};
 
+    /// For an image with no limit on its layers.
+    fn extract_tar<R: Read>(
+        reader: R,
+        rootfs: &Rootfs,
+        should_stop: &dyn Fn() -> bool,
+    ) -> Result<(), OciError> {
+        super::extract_tar(reader, rootfs, &Meter::unlimited(), should_stop)
+    }
+
     #[test]
     fn layer_compression_enum() {
         assert_ne!(LayerCompression::None, LayerCompression::Gzip);
@@ -373,7 +397,8 @@ mod tests {
 
         let layer = Utf8Path::from_path(&layer_path).unwrap();
         let target = &Rootfs::open(&extract_dir).unwrap();
-        extract_layer(layer, target, LayerCompression::Zstd, &|| false).unwrap();
+        let meter = Meter::unlimited();
+        extract_layer(layer, target, LayerCompression::Zstd, &meter, &|| false).unwrap();
         assert_eq!(fs::read(extract_dir.join("hello.txt")).unwrap(), content);
     }
 

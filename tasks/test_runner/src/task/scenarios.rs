@@ -2226,6 +2226,48 @@ CMD ["sh", "-c", "[ -L /etc ] && [ -f /image-etc/bencher/config.json ] && [ ! -L
             validate: |output| assert_job_succeeded(output, "LINKS_KEPT"),
             ..Scenario::default()
         },
+        Scenario {
+            name: "image_over_its_disk_is_cut_off",
+            description: "An image whose layers hold several times its disk fails while it is unpacked, naming the limit",
+            dockerfile: r#"FROM busybox
+RUN dd if=/dev/zero of=/zeros bs=1M count=300
+CMD ["printf", "%s_%s\\n", "OVER_DISK", "a7f3b2c9"]"#,
+            extra_args: &["--timeout", "60", "--disk", "64"],
+            // The disk itself would take this tree, since `mkfs.ext4` leaves its
+            // zeros out, so only the limit on the layers refuses it.
+            validate: |output| {
+                assert_refused_before_guest(output, "OVER_DISK_a7f3b2c9")?;
+                anyhow::ensure!(
+                    runner_error(output).is_some_and(|error| error.contains(
+                        "The layers of the image hold more than 268435456 bytes uncompressed"
+                    )),
+                    "Expected the refusal to name the limit on the layers.\nstderr: {}",
+                    output.stderr
+                );
+                Ok(())
+            },
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "image_over_the_inodes_of_its_disk_is_cut_off",
+            description: "An image whose layers hold several times the files that its disk can fails while it is unpacked, naming the limit",
+            dockerfile: r#"FROM busybox
+RUN mkdir /many && cd /many && seq 40000 | xargs touch
+CMD ["printf", "%s_%s\\n", "OVER_INODES", "a7f3b2c9"]"#,
+            extra_args: &["--timeout", "60", "--disk", "64"],
+            validate: |output| {
+                assert_refused_before_guest(output, "OVER_INODES_a7f3b2c9")?;
+                anyhow::ensure!(
+                    runner_error(output).is_some_and(|error| error.contains(
+                        "The layers of the image hold more than 32768 files and directories"
+                    )),
+                    "Expected the refusal to name the limit on the files.\nstderr: {}",
+                    output.stderr
+                );
+                Ok(())
+            },
+            ..Scenario::default()
+        },
         // =======================================================================
         // Error / edge case scenarios
         // =======================================================================

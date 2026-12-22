@@ -8,11 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use bencher_json::Sha256;
-use bencher_oci::Rootfs;
+use bencher_oci::{LayersLimit, Rootfs};
+use bencher_rootfs::Ext4Capacity;
 use camino::{Utf8Path, Utf8PathBuf};
 use slog::{Logger, info};
 
-use crate::JobDeadline;
 use crate::checksum::file_checksum;
 use crate::counter::baseline::{BaselineStore, CacheKey, DiskDigests, HostIdentity, VmShape};
 use crate::counter::{GuestCounts, Lack, NoCounters};
@@ -26,6 +26,15 @@ use crate::jail::{HostPreparation, JailDir, JailPaths, StateDir, VmId, chroot, n
 use crate::leftovers::Leftovers;
 use crate::profile::{GuestProfile, NoProfile};
 use crate::run::{PulledImage, RunOutput};
+use crate::{Disk, JobDeadline};
+
+/// How many times over the layers of an image may fill its disk, since a layer
+/// can replace files of the layers below it. Zeros count too: `mkfs.ext4` leaves
+/// them out of the disk, but they take room on the host once unpacked.
+const LAYERS_BYTES_PER_DISK: u64 = 4;
+
+/// How many times over they may take up its inodes.
+const LAYERS_ENTRIES_PER_DISK: u64 = 2;
 
 /// An image unpacked once, with init and its config in place, which every
 /// iteration builds a new guest disk from. The guest writes only to its disk,
@@ -104,7 +113,7 @@ impl GuestTree {
         tree: &Utf8Path,
         cutoff: Cutoff<'_>,
     ) -> Result<(), RunnerError> {
-        let rootfs = image.unpack(log, tree, cutoff)?;
+        let rootfs = image.unpack(log, tree, Some(layers_limit(config.disk)), cutoff)?;
 
         let oci_config = image.oci_config();
         info!(log, "Writing init config");
@@ -149,6 +158,15 @@ impl GuestTree {
             },
             rootfs: tree,
         })
+    }
+}
+
+/// What the layers of an image may hold whose tree has to fit `disk`.
+fn layers_limit(disk: Disk) -> LayersLimit {
+    let Ext4Capacity { bytes, inodes } = Ext4Capacity::of_size(disk.to_mib());
+    LayersLimit {
+        bytes: bytes.saturating_mul(LAYERS_BYTES_PER_DISK),
+        entries: inodes.saturating_mul(LAYERS_ENTRIES_PER_DISK),
     }
 }
 
@@ -1286,10 +1304,7 @@ mod tests {
                 "memory",
                 base().with_memory(bencher_json::Memory::from_mib(3 * 1024).unwrap()),
             ),
-            (
-                "disk",
-                base().with_disk(bencher_json::Disk::from_mib(3 * 1024).unwrap()),
-            ),
+            ("disk", base().with_disk(Disk::from_mib(3 * 1024).unwrap())),
             ("network", base().with_network(true)),
             (
                 "artifacts",

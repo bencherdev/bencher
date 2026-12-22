@@ -23,8 +23,37 @@ const DEFAULT_IMAGE_SIZE_MIB: u64 = 1024;
 /// Minimum ext4 image size in MiB.
 const MIN_IMAGE_SIZE_MIB: u64 = 64;
 
+/// The size in MiB from which `mkfs.ext4` makes fewer inodes for the same size.
+const FEWER_INODES_SIZE_MIB: u64 = 512;
+
 /// How often a running `mkfs.ext4` is checked for a stop.
 const STOP_POLL: Duration = Duration::from_millis(20);
+
+/// The room in an ext4 image, of which a block of zeros takes none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ext4Capacity {
+    pub bytes: u64,
+    /// One for each file and directory, by the default ratio of `mkfs.ext4`.
+    pub inodes: u64,
+}
+
+impl Ext4Capacity {
+    /// Of the image that [`create_ext4_with_size`] makes for `size_mib`.
+    #[must_use]
+    pub fn of_size(size_mib: u64) -> Self {
+        let size_mib = size_mib.max(MIN_IMAGE_SIZE_MIB);
+        let bytes = size_mib.saturating_mul(1 << 20);
+        let bytes_per_inode = if size_mib < FEWER_INODES_SIZE_MIB {
+            1 << 12
+        } else {
+            1 << 14
+        };
+        Self {
+            bytes,
+            inodes: bytes.div_ceil(bytes_per_inode),
+        }
+    }
+}
 
 /// Create an ext4 image from a directory.
 ///
@@ -233,6 +262,39 @@ mod tests {
 
         let metadata = fs::metadata(&image_path).unwrap();
         assert_eq!(metadata.len(), 64 * 1024 * 1024);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_image_has_as_many_inodes_as_its_capacity_says() {
+        // Kills a capacity below what `mkfs.ext4` makes, for an image so small
+        // that it gets more inodes for its size too.
+        use std::io::{Seek as _, SeekFrom};
+
+        let temp_dir = tempfile::tempdir().unwrap();
+        let work_dir = Utf8Path::from_path(temp_dir.path()).unwrap();
+        let source_dir = work_dir.join("source");
+        fs::create_dir(&source_dir).unwrap();
+        for size_mib in [1, 64, 511, 512, 1024] {
+            let image_path = work_dir.join("test.ext4");
+            create_ext4_with_size(&source_dir, &image_path, size_mib, &|| false).unwrap();
+
+            // The first field of the superblock, which starts at 1 KiB.
+            let mut image = File::open(&image_path).unwrap();
+            image.seek(SeekFrom::Start(1024)).unwrap();
+            let mut count = [0; 4];
+            image.read_exact(&mut count).unwrap();
+            #[expect(clippy::little_endian_bytes, reason = "the byte order of ext4")]
+            let made = u64::from(u32::from_le_bytes(count));
+
+            let Ext4Capacity { bytes, inodes } = Ext4Capacity::of_size(size_mib);
+            assert_eq!(bytes, image.metadata().unwrap().len(), "{size_mib} MiB");
+            // Rounded to whole blocks of inodes in each group.
+            assert!(
+                made.abs_diff(inodes) <= inodes.div_ceil(100),
+                "{size_mib} MiB: {made} made, {inodes} expected"
+            );
+        }
     }
 
     #[cfg(target_os = "linux")]

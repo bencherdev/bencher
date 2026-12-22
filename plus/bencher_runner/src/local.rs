@@ -80,7 +80,7 @@ fn execute_in(
     deadline: JobDeadline,
 ) -> Result<RunOutput, RunnerError> {
     let cutoff = Cutoff::local(cancel_flag, deadline);
-    let rootfs = image.unpack(log, unpack_dir, cutoff)?;
+    let rootfs = image.unpack(log, unpack_dir, None, cutoff)?;
     // A cancel during the unpack ends the job here rather than after a spawn.
     if cancel_flag.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
         return Err(crate::error::ExecutionError::Canceled("job was canceled".to_owned()).into());

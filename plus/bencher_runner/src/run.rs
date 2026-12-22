@@ -6,7 +6,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use slog::{Logger, info, warn};
 
 use bencher_json::Iteration;
-use bencher_oci::{BlobStore, Rootfs};
+use bencher_oci::{BlobStore, LayersLimit, Rootfs};
 
 use crate::JobDeadline;
 use crate::artifact::FileRegion;
@@ -580,21 +580,24 @@ impl PulledImage {
         })
     }
 
-    /// Unpacks the image's layers into `tree`, which a run that ends at its
-    /// cutoff leaves in part.
+    /// Unpacks the image's layers, which hold at most `limit`, into `tree`, which
+    /// a run that ends at its cutoff leaves in part.
     pub(crate) fn unpack(
         &self,
         log: &Logger,
         tree: &Utf8Path,
+        limit: Option<LayersLimit>,
         cutoff: Cutoff<'_>,
     ) -> Result<Rootfs, RunnerError> {
         info!(log, "Unpacking OCI image"; "unpack_dir" => tree.as_str());
-        bencher_oci::unpack_with_store(&self.image_dir, &self.store, tree, &|| cutoff.is_reached())
-            .map_err(|e| {
-                cutoff
-                    .error("the image was unpacked")
-                    .unwrap_or_else(|| e.into())
-            })
+        bencher_oci::unpack_with_store(&self.image_dir, &self.store, tree, limit, &|| {
+            cutoff.is_reached()
+        })
+        .map_err(|e| {
+            cutoff
+                .error("the image was unpacked")
+                .unwrap_or_else(|| e.into())
+        })
     }
 
     /// The temporary directory, removed with the image.

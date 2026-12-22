@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use crate::limits::UnpackError;
+
 #[derive(Debug, Error)]
 pub enum OciError {
     #[error("IO error: {0}")]
@@ -25,6 +27,9 @@ pub enum OciError {
 
     #[error("Layer extraction error: {0}")]
     LayerExtraction(String),
+
+    #[error(transparent)]
+    Unpack(#[from] UnpackError),
 
     #[error("Registry error: {0}")]
     Registry(String),
