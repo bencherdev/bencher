@@ -15,6 +15,8 @@ pub mod error;
 pub mod macros;
 pub mod model;
 pub mod schema;
+#[cfg(any(test, feature = "test-db"))]
+pub mod test_db;
 #[cfg(test)]
 pub mod test_util;
 
