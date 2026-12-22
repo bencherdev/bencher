@@ -774,6 +774,7 @@ async fn handle_result(
         job.output_parser(context)
             .await?
             .parse_execution(execution.iteration, &runs)
+            .await
             .err()
             .map(JobFailure::Unreadable)
     };

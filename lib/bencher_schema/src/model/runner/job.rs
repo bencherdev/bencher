@@ -271,7 +271,7 @@ impl QueryJob {
         let parser = OutputParser::new(self, &query_report);
         let iterations: Vec<Vec<&str>> = results.iter().map(|run| parser.payloads(run)).collect();
         let counters =
-            RunnerCounters::new(log, &self.config, parser.report_version.version, results);
+            RunnerCounters::new(log, &self.config, parser.report_version.version, results).await;
 
         // Process results (adapter parsing, metrics, alerts, usage), then update the report's
         // times and record the job's duration in the transaction that makes the report whole.
@@ -444,7 +444,7 @@ impl OutputParser {
 
     /// Parse the runs of 1 execution, numbered from `iteration`, as the job's results parse, and
     /// keep nothing. The error names the first run whose output Bencher cannot read.
-    pub fn parse_execution(
+    pub async fn parse_execution(
         &self,
         iteration: i32,
         runs: &[JsonIterationOutput],
@@ -458,6 +458,7 @@ impl OutputParser {
                 self.report_version,
                 &mut ReportWarnings::default(),
             )
+            .await
             .map_err(|e| {
                 format!(
                     "Failed to parse the output of iteration {iteration}: {}",

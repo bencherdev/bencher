@@ -1226,6 +1226,73 @@ async fn a_readable_job_stores_its_report_once() {
     assert_eq!(lab.warnings(job), 0);
 }
 
+/// A runner that asks for work before its result is acknowledged gets the acknowledgment first, and
+/// then the job's next execution, which goes out only once the result is recorded.
+///
+/// Kills: a channel that reads its next message while it parses a result.
+#[tokio::test]
+async fn a_result_is_recorded_before_the_next_message() {
+    let lab = Lab::new("result-order").await;
+    let job = lab.job(Job::plus().iterations(2));
+    let mut runner = lab.runner("Runner").await;
+
+    let first = runner.claim().await;
+    runner.running().await;
+    runner
+        .send_only(RunnerMessage::Completed {
+            job: first.uuid,
+            results: vec![bmf(1.0)],
+        })
+        .await;
+    runner.ready(1).await;
+
+    let ack = runner.recv().await;
+    assert!(
+        matches!(ack, ServerMessage::Ack { job } if job == Some(first.uuid)),
+        "{ack:?}"
+    );
+    let next = runner.recv().await;
+    let ServerMessage::Job(second) = next else {
+        panic!("Expected the second execution, got: {next:?}");
+    };
+    assert_eq!(
+        lab.execution_status(first.uuid),
+        Some(ExecutionState::COMPLETED)
+    );
+    runner.run(second.uuid, 2.0).await;
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.stored(job), vec![(0, 1.0), (1, 2.0)]);
+}
+
+/// A result whose runner disconnects before it is acknowledged is recorded all the same.
+///
+/// Kills: a parse that ends with the connection its result came on.
+#[tokio::test]
+async fn a_result_outlives_its_connection() {
+    let lab = Lab::new("result-disconnect").await;
+    let job = lab.job(Job::plus());
+    let mut runner = lab.runner("Runner").await;
+
+    let execution = runner.claim().await;
+    runner.running().await;
+    runner
+        .send_only(RunnerMessage::Completed {
+            job: execution.uuid,
+            results: vec![bmf(1.0)],
+        })
+        .await;
+    drop(runner);
+
+    for _ in 0..1000 {
+        if get_status(&lab.server, job) == JobStatus::Processed {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+    assert_eq!(lab.stored(job), vec![(0, 1.0)]);
+}
+
 /// Under `allow_failure`, a run that fails is a gap, and a gap is not parsed: a run that exited
 /// non-zero with output Bencher cannot read, and a run with no result, leave the job to run on.
 ///

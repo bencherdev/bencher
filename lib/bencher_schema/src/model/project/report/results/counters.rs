@@ -19,6 +19,8 @@ use bencher_json::{
 use sha2::{Digest as _, Sha256};
 use slog::Logger;
 
+use super::on_blocking_pool;
+
 /// The counts of each execution that has any, under the benchmark its image names.
 #[derive(Debug, Default)]
 pub struct RunnerCounters {
@@ -35,7 +37,10 @@ impl RunnerCounters {
     ///
     /// A count that folds is left out unless every counted execution holds it, since a fold over
     /// only some of them would state a figure that is true of none.
-    pub fn new(
+    ///
+    /// They are put together on the blocking pool, as [`super::parse_payloads`] parses, since a
+    /// runner can send as many of them as a message holds.
+    pub async fn new(
         log: &Logger,
         config: &JsonJobConfig,
         bmf_version: BmfVersion,
@@ -44,14 +49,25 @@ impl RunnerCounters {
         if !config.profile.unwrap_or_default() {
             return Self::default();
         }
-        let counted: Vec<(usize, &[JsonCounter])> = results
+        let counted: Vec<(usize, Vec<JsonCounter>)> = results
             .iter()
             .enumerate()
-            .filter_map(|(number, run)| Some((number, run.counters.as_deref()?)))
+            .filter_map(|(number, run)| Some((number, run.counters.clone()?)))
             .collect();
         if counted.is_empty() {
             return Self::default();
         }
+        let (log, config) = (log.clone(), config.clone());
+        on_blocking_pool(move || Self::of_counted(&log, &config, bmf_version, &counted)).await
+    }
+
+    /// The counts of each of the `counted` executions, by its number.
+    fn of_counted(
+        log: &Logger,
+        config: &JsonJobConfig,
+        bmf_version: BmfVersion,
+        counted: &[(usize, Vec<JsonCounter>)],
+    ) -> Self {
         let Some(image) = &config.image else {
             slog::warn!(log, "Counters left out: the job names no image");
             return Self::default();
@@ -70,11 +86,11 @@ impl RunnerCounters {
                 return Self::default();
             },
         };
-        let whole = (config.fold.is_some() && bmf_version == BmfVersion::V0)
-            .then(|| whole_counts(&counted));
+        let whole =
+            (config.fold.is_some() && bmf_version == BmfVersion::V0).then(|| whole_counts(counted));
         let (numbers, results) = counted
             .iter()
-            .filter_map(|&(number, counters)| {
+            .filter_map(|(number, counters)| {
                 let mut entries = BTreeMap::new();
                 for counter in counters
                     .iter()
@@ -109,7 +125,7 @@ impl RunnerCounters {
                 (!entries.is_empty()).then(|| {
                     let inner: ResultsMap = std::iter::once((benchmark.clone(), entries)).collect();
                     (
-                        Iteration::from(number),
+                        Iteration::from(*number),
                         AdapterResults {
                             version: bmf_version,
                             ..AdapterResults::from(inner)
@@ -126,7 +142,7 @@ impl RunnerCounters {
 }
 
 /// Each event and ring that every one of the `counted` executions holds.
-fn whole_counts(counted: &[(usize, &[JsonCounter])]) -> BTreeSet<(CounterEvent, CounterRing)> {
+fn whole_counts(counted: &[(usize, Vec<JsonCounter>)]) -> BTreeSet<(CounterEvent, CounterRing)> {
     counted
         .iter()
         .map(|(_, counters)| {
@@ -267,14 +283,14 @@ mod tests {
     // Kills a count that is looked for in every other execution.
     #[test]
     fn whole_counts_reads_each_execution_once() {
-        let counters = [JsonCounter {
+        let counters = vec![JsonCounter {
             event: CounterEvent::Instructions,
             ring: CounterRing::User,
             value: CounterValue(1),
             raw: 1u64.into(),
             baseline: 0u64.into(),
         }];
-        let counted = vec![(0, counters.as_slice()); EXECUTIONS];
+        let counted = vec![(0, counters); EXECUTIONS];
 
         assert_eq!(whole_counts(&counted).len(), 1);
     }
