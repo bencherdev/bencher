@@ -6,8 +6,10 @@
 )]
 //! Integration tests for OCI referrers endpoint.
 
+use std::collections::BTreeMap;
+
 use bencher_api_tests::TestServer;
-use bencher_api_tests::oci::compute_digest;
+use bencher_api_tests::oci::{compute_digest, oci_error_codes};
 use http::StatusCode;
 
 /// Create a base manifest (the subject that will be referenced)
@@ -578,4 +580,240 @@ async fn referrers_cleanup_on_manifest_delete() {
         manifests.is_empty(),
         "Referrer link should be cleaned up after manifest deletion"
     );
+}
+
+/// A project with one subject, and a referrer to it for each artifact type and annotation.
+#[expect(clippy::expect_used, reason = "test helper")]
+async fn seed_referrers(
+    server: &TestServer,
+    name: &str,
+    referrers: impl IntoIterator<Item = (&'static str, String)>,
+) -> Seeded {
+    let user = server
+        .signup("Referrers User", &format!("{name}@example.com"))
+        .await;
+    let org = server.create_org(&user, name).await;
+    let project = server.create_project(&user, &org, name).await;
+    let push_token = server.oci_push_token(&user, &project);
+    let subject = compute_digest(name.as_bytes());
+    let mut seeded = BTreeMap::new();
+    for (artifact_type, note) in referrers {
+        let referrer = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "artifactType": artifact_type,
+            "manifests": [],
+            "subject": {
+                "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                "digest": subject,
+                "size": 200
+            },
+            "annotations": { "note": note }
+        })
+        .to_string();
+        let digest = compute_digest(referrer.as_bytes());
+        let resp = server
+            .client
+            .put(server.api_url(&format!("/v2/{}/manifests/{digest}", project.slug)))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&push_token),
+            )
+            .header("Content-Type", "application/vnd.oci.image.index.v1+json")
+            .body(referrer)
+            .send()
+            .await
+            .expect("Upload referrer failed");
+        assert_eq!(resp.status(), StatusCode::CREATED, "Upload referrer");
+        seeded.insert(digest, artifact_type);
+    }
+    Seeded {
+        path: format!("/v2/{}/referrers/{subject}", project.slug),
+        token: server.oci_pull_token(&user, &project),
+        referrers: seeded,
+    }
+}
+
+struct Seeded {
+    /// The path that lists the referrers
+    path: String,
+    token: String,
+    /// The artifact type of each referrer, by digest
+    referrers: BTreeMap<String, &'static str>,
+}
+
+/// One page of a referrers list
+struct Page {
+    digests: Vec<String>,
+    bytes: usize,
+    filters_applied: Option<String>,
+}
+
+/// Follows each page's `Link` from `path` to the last page.
+#[expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test helper reading JSON"
+)]
+async fn pages(server: &TestServer, token: &str, path: &str) -> Vec<Page> {
+    let mut pages = Vec::new();
+    let mut next = Some(path.to_owned());
+    while let Some(path) = next {
+        let resp = server
+            .client
+            .get(server.api_url(&path))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(token),
+            )
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::OK, "GET {path}");
+        let header = |name: &str| {
+            resp.headers()
+                .get(name)
+                .map(|value| value.to_str().expect("Invalid header").to_owned())
+        };
+        let filters_applied = header("oci-filters-applied");
+        next = header("link").map(|link| {
+            link.strip_prefix('<')
+                .and_then(|link| link.strip_suffix(">; rel=\"next\""))
+                .expect("The link names the next page")
+                .to_owned()
+        });
+        let body = resp.bytes().await.expect("Failed to read response");
+        let index: serde_json::Value =
+            serde_json::from_slice(&body).expect("Failed to parse response");
+        pages.push(Page {
+            digests: index["manifests"]
+                .as_array()
+                .expect("manifests should be array")
+                .iter()
+                .filter_map(|manifest| manifest["digest"].as_str())
+                .map(ToOwned::to_owned)
+                .collect(),
+            bytes: body.len(),
+            filters_applied,
+        });
+        assert!(pages.len() <= 100, "the pages end");
+    }
+    pages
+}
+
+/// The most bytes that a client such as ORAS reads of one page
+const CLIENT_LIMIT: usize = 4 * 1024 * 1024;
+
+// GET /v2/{name}/referrers/{digest} - Referrers larger together than one page go out in pages
+#[tokio::test]
+async fn referrers_list_follow_pagination() {
+    let server = TestServer::new().await;
+    let seeded = seed_referrers(
+        &server,
+        "referrerspages",
+        (0..6).map(|n| {
+            (
+                "application/vnd.example.sbom",
+                format!("{n}").repeat(900_000),
+            )
+        }),
+    )
+    .await;
+
+    let pages = pages(&server, &seeded.token, &seeded.path).await;
+
+    for page in &pages {
+        assert!(page.bytes <= CLIENT_LIMIT, "a page of {} bytes", page.bytes);
+        assert_eq!(page.filters_applied, None);
+    }
+    let listed: Vec<String> = pages.into_iter().flat_map(|page| page.digests).collect();
+    assert_eq!(
+        listed,
+        seeded.referrers.into_keys().collect::<Vec<_>>(),
+        "every referrer is on one page, in digest order"
+    );
+}
+
+// GET /v2/{name}/referrers/{digest} - A referrer larger than a page's budget has a page of its own
+#[tokio::test]
+async fn referrers_list_a_referrer_larger_than_a_page() {
+    let server = TestServer::new().await;
+    let seeded = seed_referrers(
+        &server,
+        "referrerslarge",
+        ["a", "b"].map(|note| ("application/vnd.example.sbom", note.repeat(3_000_000))),
+    )
+    .await;
+
+    let pages = pages(&server, &seeded.token, &seeded.path).await;
+
+    let listed: Vec<Vec<String>> = pages.into_iter().map(|page| page.digests).collect();
+    assert_eq!(
+        listed,
+        seeded
+            .referrers
+            .into_keys()
+            .map(|digest| vec![digest])
+            .collect::<Vec<_>>()
+    );
+}
+
+// GET /v2/{name}/referrers/{digest}?artifactType= - The filter holds on every page
+#[tokio::test]
+async fn referrers_filter_follow_pagination() {
+    // The query encodes each reserved character of the type
+    const SBOM: &str = "application/vnd.example.sbom+json; v=1&2";
+    let server = TestServer::new().await;
+    let seeded = seed_referrers(
+        &server,
+        "referrersfilterpages",
+        (0..6).map(|n| {
+            let artifact_type = if n % 2 == 0 {
+                SBOM
+            } else {
+                "application/vnd.example.sig"
+            };
+            (artifact_type, format!("{n}").repeat(900_000))
+        }),
+    )
+    .await;
+
+    let path = format!(
+        "{}?artifactType=application%2Fvnd.example.sbom%2Bjson%3B%20v%3D1%262",
+        seeded.path
+    );
+    let pages = pages(&server, &seeded.token, &path).await;
+
+    assert!(pages.len() > 1, "the referrers do not fit in one page");
+    for page in &pages {
+        assert_eq!(page.filters_applied.as_deref(), Some("artifactType"));
+    }
+    let listed: Vec<String> = pages.into_iter().flat_map(|page| page.digests).collect();
+    let sboms: Vec<String> = seeded
+        .referrers
+        .into_iter()
+        .filter_map(|(digest, artifact_type)| (artifact_type == SBOM).then_some(digest))
+        .collect();
+    assert_eq!(listed, sboms);
+}
+
+// GET /v2/{name}/referrers/{digest}?last= - A cursor that is not a digest is refused
+#[tokio::test]
+async fn referrers_invalid_last_cursor() {
+    let server = TestServer::new().await;
+    let seeded = seed_referrers(&server, "referrerscursor", []).await;
+
+    let resp = server
+        .client
+        .get(server.api_url(&format!("{}?last=latest", seeded.path)))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(&seeded.token),
+        )
+        .send()
+        .await
+        .expect("Request failed");
+
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(oci_error_codes(resp).await, ["DIGEST_INVALID"]);
 }

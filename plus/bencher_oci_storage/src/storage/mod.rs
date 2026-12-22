@@ -61,6 +61,14 @@ pub const MAX_CONCURRENCY: usize = 64;
 /// Most parts an S3 multipart upload can have.
 pub(crate) const MAX_PARTS: u64 = 10_000;
 
+/// Most referrers that one page reads. Some clients, such as cosign, follow no `Link` and see
+/// only the first page.
+const MAX_REFERRERS: usize = 512;
+
+/// Most stored bytes that one page of referrers reads, unless its first referrer alone is larger.
+/// Clients read at most 4 MiB of an index, so a page is well under that.
+const MAX_REFERRERS_SIZE: u64 = 2 * 1024 * 1024;
+
 /// The part a mount copies by on S3. A blob of one part or less copies whole.
 const MOUNT_PART_SIZE: NonZeroU64 = match NonZeroU64::new(16 * 1024 * 1024) {
     Some(part_size) => part_size,
@@ -528,6 +536,28 @@ impl OciStorage {
             .try_collect()
             .await
             .map_err(|e| storage_error(&e))
+    }
+
+    /// Lists the objects under a prefix in key order, those past `start_after` when it is given.
+    ///
+    /// S3 answers in key order, so a caller that takes only the first objects lists no further.
+    /// The file store answers in no order, so its list is read whole and sorted.
+    async fn list_in_order(
+        &self,
+        prefix: &Path,
+        start_after: Option<&Path>,
+    ) -> Result<BoxStream<'static, object_store::Result<ObjectMeta>>, OciStorageError> {
+        let listed = match start_after {
+            Some(start_after) => self.store.list_with_offset(Some(prefix), start_after),
+            None => self.store.list(Some(prefix)),
+        };
+        if self.part_copy.is_some() {
+            return Ok(listed);
+        }
+        let mut objects: Vec<ObjectMeta> =
+            listed.try_collect().await.map_err(|e| storage_error(&e))?;
+        objects.sort_by(|a, b| a.location.cmp(&b.location));
+        Ok(stream::iter(objects.into_iter().map(Ok)).boxed())
     }
 
     // ==================== Upload Operations ====================
@@ -1110,20 +1140,18 @@ impl OciStorage {
         R: Into<Repository<'a>>,
     {
         let prefix = self.tags_prefix(repository);
-        let listed = match start_after {
-            Some(start) => {
-                let offset = prefix.clone().join(start);
-                self.store.list_with_offset(Some(&prefix), &offset)
-            },
-            None => self.store.list(Some(&prefix)),
-        };
-        let objects: Vec<ObjectMeta> = listed.try_collect().await.map_err(|e| storage_error(&e))?;
-
-        let mut tags: Vec<String> = objects
-            .iter()
-            .filter_map(|meta| meta.location.filename().map(ToOwned::to_owned))
-            .collect();
-        tags.sort();
+        let start_after = start_after.map(|tag| prefix.clone().join(tag));
+        let mut tags: Vec<String> = self
+            .list_in_order(&prefix, start_after.as_ref())
+            .await?
+            .try_filter_map(|meta| async move {
+                Ok(meta.location.filename().map(ToOwned::to_owned))
+            })
+            // One tag past the page tells whether more follow.
+            .take(limit.map_or(usize::MAX, |limit| limit.saturating_add(1)))
+            .try_collect()
+            .await
+            .map_err(|e| storage_error(&e))?;
 
         let has_more = limit.is_some_and(|limit| tags.len() > limit);
         if let Some(limit) = limit {
@@ -1258,20 +1286,60 @@ impl OciStorage {
             .await
     }
 
-    /// Lists all manifests that reference a given digest via their subject field
+    /// Lists a page of the manifests that reference a given digest via their subject field
+    ///
+    /// - `artifact_type_filter`: The artifact type of the referrers to return
+    /// - `start_after`: Referrer to start listing after (for cursor-based pagination)
+    ///
+    /// Referrers are returned in digest order. A page reads at most [`MAX_REFERRERS`] of them
+    /// and [`MAX_REFERRERS_SIZE`] bytes, and always at least one. The filter drops referrers
+    /// that the page read, so a page can hold few or none while more follow.
     pub async fn list_referrers(
         &self,
         repository: &ProjectUuid,
         subject_digest: &Digest,
         artifact_type_filter: Option<&str>,
-    ) -> Result<Vec<bencher_json::oci::OciDescriptor>, OciStorageError> {
-        let keys = self
-            .list_prefix(&self.referrers_prefix(repository, subject_digest))
-            .await?;
+        start_after: Option<&Digest>,
+    ) -> Result<ListReferrersResult, OciStorageError> {
+        let start_after =
+            start_after.map(|digest| self.referrer_key(repository, subject_digest, digest));
+        let mut listed: Vec<(Digest, ObjectMeta)> = self
+            .list_in_order(
+                &self.referrers_prefix(repository, subject_digest),
+                start_after.as_ref(),
+            )
+            .await?
+            .try_filter_map(|meta| async move {
+                Ok(referrer_digest(&meta.location).map(|digest| (digest, meta)))
+            })
+            // One referrer past the page tells whether more follow.
+            .take(MAX_REFERRERS + 1)
+            .try_collect()
+            .await
+            .map_err(|e| storage_error(&e))?;
+
+        let mut size = 0;
+        let page = listed
+            .iter()
+            .take(MAX_REFERRERS)
+            .take_while(|(_digest, meta)| {
+                let fits = size == 0 || size + meta.size <= MAX_REFERRERS_SIZE;
+                if fits {
+                    size += meta.size;
+                }
+                fits
+            })
+            .count();
+        let next = if page < listed.len() {
+            listed.truncate(page);
+            listed.last().map(|(digest, _meta)| digest.clone())
+        } else {
+            None
+        };
 
         let log = &self.log;
-        let referrers = stream::iter(keys)
-            .map(|meta| async move {
+        let referrers = stream::iter(listed)
+            .map(|(_digest, meta)| async move {
                 let key = meta.location;
                 let Ok(data) = self.read(&key).await else {
                     slog::warn!(log, "Failed to fetch referrer"; "key" => %key);
@@ -1290,12 +1358,16 @@ impl OciStorage {
                 }
                 Some(descriptor)
             })
-            .buffer_unordered(self.concurrency)
+            .buffered(self.concurrency)
             .filter_map(|descriptor| async { descriptor })
             .collect()
             .await;
 
-        Ok(referrers)
+        Ok(ListReferrersResult {
+            referrers,
+            next,
+            size,
+        })
     }
 
     // ==================== Job Output ====================
@@ -1486,6 +1558,16 @@ pub struct ListTagsResult {
     pub has_more: bool,
 }
 
+/// A page of the referrers of a digest
+pub struct ListReferrersResult {
+    /// The referrers returned
+    pub referrers: Vec<bencher_json::oci::OciDescriptor>,
+    /// The referrer that the next page starts after, when more follow
+    pub next: Option<Digest>,
+    /// The stored bytes that the page read, with those of the referrers that the filter dropped
+    pub size: u64,
+}
+
 /// Reports a failed cleanup, whose error never holds an answer's raw body.
 pub(crate) fn report_cleanup_error(log: &Logger, context: &str, error: &OciStorageError) {
     slog::warn!(log, "OCI cleanup error"; "context" => context, "error" => %error);
@@ -1594,6 +1676,12 @@ fn blob_key(root: &Path, repository: &ProjectUuid, digest: &Digest) -> Path {
         .join("blobs")
         .join(digest.algorithm())
         .join(digest.hex_hash())
+}
+
+/// The referrer whose link is at `key`, or `None` for any other key
+fn referrer_digest(key: &Path) -> Option<Digest> {
+    let (algorithm, hex_hash) = key.filename()?.split_once('-')?;
+    format!("{algorithm}:{hex_hash}").parse().ok()
 }
 
 /// The storage failure of a call whose body cannot fail.
@@ -1848,9 +1936,9 @@ mod tests {
 
     use super::{
         BufferPool, Clock, DEFAULT_CHUNK_SIZE, DEFAULT_MAX_BODY_SIZE, DEFAULT_MAX_UPLOAD_MEMORY,
-        Digest, ListTagsResult, MAX_CHUNK_SIZE, MAX_PARTS, MIN_CHUNK_SIZE, OciStorage,
-        OciStorageError, ProjectUuid, READ_TIMEOUT, RecordingMultipart, RecordingStore,
-        RegistryStorage, Repository, StoredArtifact, Sweep, UploadId, part_size,
+        Digest, ListReferrersResult, ListTagsResult, MAX_CHUNK_SIZE, MAX_PARTS, MAX_REFERRERS,
+        MIN_CHUNK_SIZE, OciStorage, OciStorageError, ProjectUuid, READ_TIMEOUT, RecordingMultipart,
+        RecordingStore, RegistryStorage, Repository, StoredArtifact, Sweep, UploadId, part_size,
     };
     use crate::ArtifactUpload;
     use crate::mock_s3::{self, Request, Response};
@@ -2845,6 +2933,35 @@ mod tests {
         tag_listing(&storage).await;
     }
 
+    /// S3 lists in key order, so a page of tags lists no further than its last tag.
+    #[tokio::test]
+    async fn a_page_of_tags_stops_the_s3_list_once_it_is_full() {
+        let (_tasks, _tmp, storage, bucket, log) = s3_keeping().await;
+        let repository = project();
+        let tags: Vec<String> = (0..2_500).map(|n| format!("v{n:04}")).collect();
+        for tag in &tags {
+            bucket.put(
+                storage.tag_key(&repository, tag).as_ref(),
+                format!("sha256:{SUBJECT_SHA256}").into_bytes(),
+            );
+        }
+        let prefix = format!("{}/", storage.tags_prefix(&repository));
+
+        let page = storage
+            .list_tags(&repository, Some(3), Some("v0009"))
+            .await
+            .unwrap();
+
+        assert_eq!(page.tags, ["v0010", "v0011", "v0012"]);
+        assert!(page.has_more);
+        assert_eq!(log.lists(&prefix).len(), 1);
+
+        let all = storage.list_tags(&repository, None, None).await.unwrap();
+
+        assert_eq!(all.tags, tags);
+        assert!(!all.has_more);
+    }
+
     #[tokio::test]
     async fn list_tags_on_an_empty_repository() {
         let storage = in_memory(None);
@@ -2885,9 +3002,10 @@ mod tests {
             .unwrap();
 
         let referrers = storage
-            .list_referrers(&repository, &subject, None)
+            .list_referrers(&repository, &subject, None, None)
             .await
-            .unwrap();
+            .unwrap()
+            .referrers;
         assert_eq!(referrers.len(), 1);
         assert_eq!(referrers[0].digest, stored.to_string());
 
@@ -2896,18 +3014,21 @@ mod tests {
                 .list_referrers(
                     &repository,
                     &subject,
-                    Some("application/vnd.bencher.report")
+                    Some("application/vnd.bencher.report"),
+                    None
                 )
                 .await
                 .unwrap()
+                .referrers
                 .len(),
             1
         );
         assert!(
             storage
-                .list_referrers(&repository, &subject, Some("application/vnd.other"))
+                .list_referrers(&repository, &subject, Some("application/vnd.other"), None)
                 .await
                 .unwrap()
+                .referrers
                 .is_empty()
         );
 
@@ -2915,10 +3036,92 @@ mod tests {
         storage.delete_manifest(&repository, &stored).await.unwrap();
         assert!(
             storage
-                .list_referrers(&repository, &subject, None)
+                .list_referrers(&repository, &subject, None, None)
                 .await
                 .unwrap()
+                .referrers
                 .is_empty()
+        );
+    }
+
+    /// More referrers than two pages hold go out in full pages and a last one, in digest order.
+    async fn referrer_pages(storage: &OciStorage) {
+        let repository = project();
+        let subject = digest(SUBJECT_SHA256);
+        let mut stored = Vec::new();
+        for n in 0..=2 * MAX_REFERRERS {
+            let digest = Digest::from_sha256_bytes(n.to_string().as_bytes());
+            let descriptor = serde_json::json!({
+                "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                "digest": digest.to_string(),
+                "size": 100
+            });
+            storage
+                .put(
+                    &storage.referrer_key(&repository, &subject, &digest),
+                    Bytes::from(descriptor.to_string()),
+                )
+                .await
+                .unwrap();
+            stored.push(digest.to_string());
+        }
+        stored.sort();
+
+        let mut listed = Vec::new();
+        let mut lengths = Vec::new();
+        let mut start_after = None;
+        loop {
+            let ListReferrersResult {
+                referrers, next, ..
+            } = storage
+                .list_referrers(&repository, &subject, None, start_after.as_ref())
+                .await
+                .unwrap();
+            lengths.push(referrers.len());
+            listed.extend(referrers.into_iter().map(|referrer| referrer.digest));
+            start_after = next;
+            if start_after.is_none() {
+                break;
+            }
+        }
+
+        assert_eq!(lengths, [MAX_REFERRERS, MAX_REFERRERS, 1]);
+        assert_eq!(listed, stored);
+    }
+
+    #[tokio::test]
+    async fn referrer_pages_on_disk() {
+        let (_tmp, storage) = on_disk();
+        referrer_pages(&storage).await;
+    }
+
+    /// S3 lists in key order, so a page of referrers lists and reads no further than its last one.
+    #[tokio::test]
+    async fn a_page_of_referrers_stops_the_s3_list_once_it_is_full() {
+        let (_tasks, _tmp, storage, bucket, log) = s3_keeping().await;
+        referrer_pages(&storage).await;
+        let repository = project();
+        let subject = digest(SUBJECT_SHA256);
+        let prefix = format!("{}/", storage.referrers_prefix(&repository, &subject));
+        for n in 0..2_500 {
+            let digest = Digest::from_sha256_bytes(format!("more {n}").as_bytes());
+            let key = storage.referrer_key(&repository, &subject, &digest);
+            bucket.put(key.as_ref(), b"{}".to_vec());
+        }
+        let reads =
+            |request: &Request| request.method == "GET" && request.key().starts_with(&prefix);
+        let listed = log.lists(&prefix).len();
+        let read = log.requests().into_iter().filter(reads).count();
+
+        storage
+            .list_referrers(&repository, &subject, None, None)
+            .await
+            .unwrap();
+
+        assert_eq!(log.lists(&prefix).len() - listed, 1);
+        assert_eq!(
+            log.requests().into_iter().filter(reads).count() - read,
+            MAX_REFERRERS
         );
     }
 
@@ -3346,6 +3549,24 @@ mod tests {
             async move { response }
         })
         .await
+    }
+
+    /// S3 storage against a mock bucket that keeps what it is sent.
+    async fn s3_keeping() -> (
+        tokio::task::JoinSet<()>,
+        tempfile::TempDir,
+        OciStorage,
+        mock_s3::Bucket,
+        mock_s3::Log,
+    ) {
+        let bucket = mock_s3::Bucket::new(usize::try_from(MIN_CHUNK_SIZE).unwrap());
+        let served = bucket.clone();
+        let (tasks, tmp, storage, log) = s3_answering(move |request| {
+            let response = served.answer(&request);
+            async move { response }
+        })
+        .await;
+        (tasks, tmp, storage, bucket, log)
     }
 
     /// S3 storage against a mock bucket that answers each part copy with

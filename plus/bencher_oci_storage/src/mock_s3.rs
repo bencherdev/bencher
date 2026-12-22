@@ -21,6 +21,9 @@ pub(crate) const SECRET_ACCESS_KEY: &str = "mock-secret-access-key";
 pub(crate) const BUCKET: &str = "my-bucket";
 pub(crate) const UPLOAD_ID: &str = "mock-upload-id";
 
+/// The most objects S3 lists in one answer
+const MAX_KEYS: usize = 1000;
+
 /// The query encoding that `SigV4` canonicalizes with.
 const QUERY_ENCODE_SET: AsciiSet = NON_ALPHANUMERIC
     .remove(b'-')
@@ -187,6 +190,20 @@ impl Log {
         self.answers()
             .into_iter()
             .map(|(request, _status)| request)
+            .collect()
+    }
+
+    /// The lists of the objects under `prefix`.
+    pub(crate) fn lists(&self, prefix: &str) -> Vec<Request> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(request, _status)| request)
+            .filter(|request| {
+                request.is_list() && request.query("prefix").as_deref() == Some(prefix)
+            })
+            .cloned()
             .collect()
     }
 }
@@ -500,8 +517,9 @@ pub(crate) fn bucket(request: &Request, objects: &[(String, u64)]) -> Response {
 
 /// A bucket that keeps what it is sent, and answers as R2 does: part `ETag`s are
 /// MD5s, a completion takes only the newest `ETag` of each part and answers a
-/// retry with 404 `NoSuchUpload`, an abort answers 204 in every state, and a
-/// create-only put has one winner.
+/// retry with 404 `NoSuchUpload`, an abort answers 204 in every state, a
+/// create-only put has one winner, and a list answers in key order, at most
+/// [`MAX_KEYS`] objects at a time.
 #[derive(Debug, Clone)]
 pub(crate) struct Bucket(Arc<Mutex<BucketState>>);
 
@@ -677,18 +695,35 @@ impl BucketState {
     fn list(&self, request: &Request) -> Response {
         let prefix = request.query("prefix").unwrap_or_default();
         let delimiter = request.query("delimiter");
+        // Each token is the last key of the answer before.
+        let after = request
+            .query("continuation-token")
+            .or_else(|| request.query("start-after"))
+            .unwrap_or_default();
         let mut contents = String::new();
+        let mut listed = 0;
+        let mut last = "";
+        let mut truncated = String::new();
         let mut prefixes = BTreeSet::new();
         for (key, object) in self.objects.range(prefix.clone()..) {
             let Some(rest) = key.strip_prefix(&prefix) else {
                 break;
             };
+            if *key <= after {
+                continue;
+            }
             if let Some(delimiter) = &delimiter
                 && let Some((common, _rest)) = rest.split_once(delimiter.as_str())
             {
                 prefixes.insert(format!("{prefix}{common}{delimiter}"));
                 continue;
             }
+            if listed == MAX_KEYS {
+                truncated = format!("<NextContinuationToken>{last}</NextContinuationToken>");
+                break;
+            }
+            listed += 1;
+            last = key;
             write!(
                 contents,
                 "<Contents><Key>{key}</Key><LastModified>2026-11-20T00:00:00.000Z</LastModified><ETag>{}</ETag><Size>{}</Size></Contents>",
@@ -707,7 +742,8 @@ impl BucketState {
         Response::xml(
             200,
             &format!(
-                "<ListBucketResult><IsTruncated>false</IsTruncated>{contents}</ListBucketResult>"
+                "<ListBucketResult><IsTruncated>{}</IsTruncated>{truncated}{contents}</ListBucketResult>",
+                !truncated.is_empty()
             ),
         )
     }
