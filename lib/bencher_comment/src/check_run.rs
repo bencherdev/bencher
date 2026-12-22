@@ -70,19 +70,13 @@ pub fn truncate_id(id: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use bencher_json::ResourceName;
+    use hegel::{TestCase, generators as gs};
 
     use super::{
-        BENCHER_REPORT, IN_PROGRESS_SUMMARY, MAX_ID_LEN, MAX_NAME_LEN, NAME_FORMAT_LEN,
-        branded_summary, check_run_id, check_run_name,
+        BENCHER_REPORT, IN_PROGRESS_SUMMARY, MAX_NAME_LEN, branded_summary, check_run_id,
+        check_run_name,
     };
-
-    #[test]
-    fn branded_summary_in_progress() {
-        let summary = branded_summary(IN_PROGRESS_SUMMARY);
-        assert!(summary.starts_with("<h2>"));
-        assert!(summary.contains("Bencher Report"));
-        assert!(summary.ends_with(IN_PROGRESS_SUMMARY));
-    }
+    use crate::tests::report_comment;
 
     fn project_name() -> ResourceName {
         "Slang Solidity".parse().expect("Invalid Project name")
@@ -105,82 +99,68 @@ mod tests {
         );
     }
 
-    // Both create paths resolve the ID here, so they can never disagree
-    #[test]
-    fn check_run_id_none() {
-        assert_eq!(check_run_id(None, None), None);
+    /// The ID inside a check run name, or `None` for the bare name.
+    fn id_of(name: &str) -> Option<&str> {
+        name.strip_prefix(&format!("{BENCHER_REPORT} ("))
+            .map(|id| id.strip_suffix(')').unwrap())
     }
 
-    #[test]
-    fn check_run_name_project_name() {
-        assert_eq!(
-            check_run_name(Some("Slang Solidity")),
-            "Bencher Report (Slang Solidity)"
-        );
+    /// The longest ID that fits whole: the cap less the bare name and ` ()` around the ID.
+    const WHOLE_ID_LEN: usize = MAX_NAME_LEN - "Bencher Report ()".len();
+
+    // Required status checks match by exact name, so runs for different Projects or
+    // `--ci-id`s on the same commit must never share a name, the regression from
+    // https://github.com/bencherdev/bencher/issues/944, and the name before an ID is known
+    // must be no ID's name. A `--ci-id` is not length validated, so the name holds as much of
+    // it as fits within the cap, cut on a character boundary.
+    #[hegel::test]
+    #[hegel::explicit_test_case(id = None::<String>, other = Some(String::new()))]
+    #[hegel::explicit_test_case(id = Some("Slang Solidity".to_owned()), other = Some("Slang Testlang".to_owned()))]
+    #[hegel::explicit_test_case(id = Some("a".repeat(ResourceName::MAX_LEN)), other = None::<String>)]
+    #[hegel::explicit_test_case(id = Some("a".repeat(WHOLE_ID_LEN)), other = Some("a".repeat(WHOLE_ID_LEN - 1)))]
+    #[hegel::explicit_test_case(id = Some("a".repeat(MAX_NAME_LEN * 2)), other = None::<String>)]
+    #[hegel::explicit_test_case(id = Some("🐰".repeat(MAX_NAME_LEN)), other = None::<String>)]
+    fn property_check_run_name_holds_the_whole_id_up_to_the_cap(tc: TestCase) {
+        let id = tc.draw(gs::optional(gs::text().max_size(MAX_NAME_LEN)));
+        let other = tc.draw(gs::optional(gs::text().max_size(MAX_NAME_LEN)));
+        let name = check_run_name(id.as_deref());
+        assert!(name.len() <= MAX_NAME_LEN, "{}: {name}", name.len());
+        let Some(id) = id else {
+            assert_eq!(id_of(&name), None, "{name}");
+            if let Some(other) = &other {
+                assert_ne!(name, check_run_name(Some(other)), "{other}");
+            }
+            return;
+        };
+        let kept = id_of(&name).unwrap();
+        assert!(id.starts_with(kept), "{id} as {name}");
+        if id.len() <= WHOLE_ID_LEN {
+            assert_eq!(kept, id, "{name}");
+            if let Some(other) = other.filter(|other| *other != id && other.len() <= WHOLE_ID_LEN) {
+                assert_ne!(name, check_run_name(Some(&other)), "{other}");
+            }
+        } else {
+            let next = id.get(kept.len()..).unwrap().chars().next().unwrap();
+            assert!(
+                name.len() + next.len_utf8() > MAX_NAME_LEN,
+                "{id} cut short as {name}"
+            );
+        }
     }
 
-    #[test]
-    fn check_run_name_ci_id() {
-        assert_eq!(
-            check_run_name(Some("embedded")),
-            "Bencher Report (embedded)"
-        );
-    }
-
-    // Neither a Project name nor a `--ci-id` is known before the benchmarks run
-    #[test]
-    fn check_run_name_default() {
-        assert_eq!(check_run_name(None), "Bencher Report");
-    }
-
-    // The regression from https://github.com/bencherdev/bencher/issues/944:
-    // runs for different Projects on the same commit must not collide.
-    #[test]
-    fn check_run_name_distinct_per_project() {
-        assert_ne!(
-            check_run_name(Some("Slang Solidity")),
-            check_run_name(Some("Slang Testlang"))
-        );
-    }
-
-    #[test]
-    fn check_run_name_max_project_name() {
-        // A Project name is a `ResourceName`, so it can never reach `MAX_NAME_LEN`
-        let project_name = "a".repeat(ResourceName::MAX_LEN);
-        let name = check_run_name(Some(&project_name));
-        assert_eq!(
-            name.len(),
-            BENCHER_REPORT.len() + NAME_FORMAT_LEN + ResourceName::MAX_LEN
-        );
-        assert!(name.len() < MAX_NAME_LEN, "{}", name.len());
-        assert!(name.ends_with(&format!("({project_name})")));
-    }
-
-    // An ID at exactly the cap is kept whole, so the boundary is not off by one
-    #[test]
-    fn check_run_name_exact_max_id() {
-        let ci_id = "a".repeat(MAX_ID_LEN);
-        let name = check_run_name(Some(&ci_id));
-        assert_eq!(name.len(), MAX_NAME_LEN);
-        assert!(name.ends_with(&format!("({ci_id})")));
-    }
-
-    #[test]
-    fn check_run_name_truncates_long_ci_id() {
-        // `--ci-id` is unvalidated, so only truncation keeps the name under the max
-        let ci_id = "a".repeat(MAX_NAME_LEN * 2);
-        let name = check_run_name(Some(&ci_id));
-        assert_eq!(name.len(), MAX_NAME_LEN);
-        assert!(name.starts_with("Bencher Report ("));
-        assert!(name.ends_with(')'));
-    }
-
-    #[test]
-    fn check_run_name_truncates_on_char_boundary() {
-        // Truncating mid-code-point would panic, so the cut must land on a boundary
-        let ci_id = "🐰".repeat(MAX_NAME_LEN);
-        let name = check_run_name(Some(&ci_id));
-        assert!(name.len() <= MAX_NAME_LEN, "{}", name.len());
-        assert!(name.ends_with("🐰)"), "{name}");
+    // The check reads as a Bencher Report in every state, under the title of the finished one.
+    #[hegel::test]
+    #[hegel::explicit_test_case(body = IN_PROGRESS_SUMMARY.to_owned())]
+    fn property_branded_summary_heads_the_body_with_the_report_title(tc: TestCase) {
+        let body = tc.draw(gs::text());
+        let finished = report_comment(bencher_json::project::Visibility::Public).html(false, None);
+        let title = finished
+            .strip_prefix("<h2><a href=\"")
+            .and_then(|html| html.split_once("\">"))
+            .and_then(|(_, html)| html.split_once("</a></h2>"))
+            .unwrap()
+            .0;
+        assert!(title.ends_with(BENCHER_REPORT), "{title}");
+        assert_eq!(branded_summary(&body), format!("<h2>{title}</h2>{body}"));
     }
 }

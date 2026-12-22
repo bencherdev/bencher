@@ -554,6 +554,8 @@ mod tests {
         },
     };
 
+    use hegel::{TestCase, generators as gs};
+
     use super::{GroupComment, Section, escape};
     use crate::{
         GitHubApi, ReportComment, SectionCheck, TRUNCATED_NOTICE, group_tag,
@@ -574,7 +576,6 @@ mod tests {
     const TESTBED_B: (&str, &str) = ("b5b5b5b5-b5b5-b5b5-b5b5-b5b5b5b5b5b5", "testbed-b");
     const TESTBED_C: (&str, &str) = ("c5c5c5c5-c5c5-c5c5-c5c5-c5c5c5c5c5c5", "testbed-c");
     const REPORTS: &str = "https://bencher.example.com/console/projects/my-project/reports";
-    const MAX_LENGTH: usize = 1 << 16;
 
     fn head_sha() -> GitHash {
         "0123456789abcdef0123456789abcdef01234567".parse().unwrap()
@@ -635,54 +636,6 @@ mod tests {
                 file_size: false,
             },
             "cli".to_owned(),
-        )
-    }
-
-    /// `len` reports on Bencher Cloud as a large matrix makes them: each with a `--ci-id`,
-    /// its own Testbed, one of two Adapters, and every fourth with an alert.
-    fn matrix(len: u64) -> Vec<(String, SectionCheck, ReportComment)> {
-        (1..=len)
-            .map(|n| {
-                let uuid = format!("{n:08x}-1111-4111-8111-111111111111");
-                let testbed = format!("{n:08x}-5555-4555-8555-555555555555");
-                let mut report =
-                    report_on(&uuid, MAIN, (&testbed, &format!("ubuntu-latest-{n:02}")));
-                report.adapter = if n % 2 == 0 {
-                    Adapter::RustCriterion
-                } else {
-                    Adapter::RustIai
-                };
-                report.results = Some(serde_json::from_value(named_alert_results()).unwrap());
-                let alerting = n % 4 == 0;
-                if alerting {
-                    report = with_alerts(report, BoundaryLimit::Upper, 1);
-                }
-                let ci_id = format!("shard-{n:02}");
-                let check = SectionCheck {
-                    id: 40_000_000_000 + n,
-                    name: format!("Bencher Report ({ci_id})"),
-                    conclusion: Some(if alerting { "failure" } else { "success" }.to_owned()),
-                    external_id: format!("bencher:11111111-1111-1111-1111-111111111111:{uuid}:c"),
-                };
-                (ci_id, check, cloud(report))
-            })
-            .collect()
-    }
-
-    fn matrix_group(sections: &[(String, SectionCheck, ReportComment)]) -> GroupComment<'_> {
-        let ((ci_id, check, writer), others) = sections.split_first().unwrap();
-        let others = others
-            .iter()
-            .map(|(ci_id, check, report)| {
-                Section::new(Some(ci_id.clone()), check.clone(), Some(report))
-            })
-            .collect();
-        GroupComment::new(
-            Some(ci_id.clone()),
-            check.clone(),
-            writer,
-            others,
-            head_sha(),
         )
     }
 
@@ -1383,234 +1336,244 @@ mod tests {
         assert_eq!(html.matches("<h3>🚨").count(), 1, "{html}");
     }
 
-    // Kills a Reduced comment when the Full one fits, or a Full one over the cap.
-    #[test]
-    fn full_when_it_fits() {
-        let writer = unchecked(REPORT_A, TESTBED_A);
-        let other = unchecked(REPORT_B, TESTBED_B);
-        let group = group(None, &writer, vec![section(None, 2, Some(&other))]);
-        let full = group.html(false, usize::MAX);
-        assert!(full.contains("<summary>Report 2: "), "{full}");
-        assert_eq!(group.html(false, full.len()), full);
-        assert_ne!(group.html(false, full.len() - 1), full);
-    }
+    /// One section of a drawn group: whether its job has a report yet, and the alerts of
+    /// that report.
+    type Spec = (bool, u8);
 
-    // Kills a Reduced comment that keeps a details block, loses the alert table or the
-    // notice, or cuts a row.
-    #[test]
-    fn reduced_drops_every_details_block() {
-        let one = report_comment_for(with_alerts(
-            report_on(REPORT_A, MAIN, TESTBED_A),
-            BoundaryLimit::Upper,
-            1,
-        ));
-        let two = report_comment_for(with_alerts(
-            report_on(REPORT_B, MAIN, TESTBED_B),
-            BoundaryLimit::Lower,
-            2,
-        ));
-        let group = group(
-            None,
-            &one,
-            vec![section(None, 2, Some(&two)), section(Some("c"), 3, None)],
-        );
-        let full = group.html(false, usize::MAX);
-        let (before_details, _) = full.split_once("<details open><summary>Report ").unwrap();
-        let html = group.html(false, full.len() - 1);
-        assert_eq!(
-            html,
-            format!("{before_details}{TRUNCATED_NOTICE}{}", group.trailer())
-        );
-        assert!(html.contains("<h3>🚨 3 Alerts</h3><table>"), "{html}");
-        assert!(!html.contains(" more "), "{html}");
-    }
-
-    // Kills a Summary comment that keeps an alert row, drops the alert heading or counts
-    // only some reports' alerts in it, loses the notice, cuts a row it has room for,
-    // or ends the summary with an `and 0 more reports` line.
-    #[test]
-    fn summary_keeps_every_row_and_the_alert_total() {
-        let alerting = report_comment_for(with_alerts(
-            report_on(REPORT_A, MAIN, TESTBED_A),
-            BoundaryLimit::Upper,
-            2000,
-        ));
-        let calm = report_comment_for(report_on(REPORT_B, MAIN, TESTBED_B));
-        let alerted = report_comment_for(with_alerts(
-            report_on(REPORT_C, MAIN, TESTBED_C),
-            BoundaryLimit::Upper,
-            1,
-        ));
-        let group = group(
-            None,
-            &alerting,
-            vec![
-                section(None, 2, Some(&calm)),
-                section(None, 3, Some(&alerted)),
-            ],
-        );
-        let full = group.html(false, usize::MAX);
-        let (head, _) = full.split_once("<h3>🚨").unwrap();
-        let html = group.html(false, 1 << 16);
-        assert_eq!(
-            html,
-            format!(
-                "{head}<h3>🚨 2001 Alerts</h3>{TRUNCATED_NOTICE}{}",
-                group.trailer()
+    /// A group of `others` and the writer, as a matrix of jobs makes them: each job on its own
+    /// Testbed under its own `--ci-id`, some with alerts and some still without a report.
+    #[hegel::composite]
+    fn specs(tc: &TestCase) -> (u8, Vec<Spec>) {
+        let spec = || {
+            gs::tuples!(
+                gs::weighted_booleans(0.8),
+                gs::integers::<u8>().max_value(2)
             )
-        );
-        assert_eq!(summary_rows(&html).len(), 3, "{html}");
+        };
+        // Most groups are a few jobs, so every form is cheap to reach; some are a large matrix.
+        let max_size = if tc.draw(gs::weighted_booleans(0.1)) {
+            199
+        } else {
+            12
+        };
+        (
+            tc.draw(gs::integers::<u8>().max_value(2)),
+            tc.draw(gs::vecs(spec()).max_size(max_size)),
+        )
     }
 
-    // Kills a Summary cut that keeps other than the first rows in row order, miscounts the
-    // cut rows (a section with no report included) or their plural, changes the alert
-    // heading's total, drops the hidden record of a cut row, keeps fewer rows than fit,
-    // or does not fit.
-    #[test]
-    fn summary_cuts_rows_from_the_end() {
-        let uuid = |n: u64| format!("{n:08x}-0000-0000-0000-000000000000");
-        let comments = (1..=6)
-            .map(|n| {
-                report_comment_for(with_alerts(
-                    report_on(&uuid(n), MAIN, TESTBED_A),
-                    BoundaryLimit::Upper,
-                    1,
-                ))
-            })
-            .collect::<Vec<_>>();
-        let (writer, others) = comments.split_first().unwrap();
-        let mut others = others
-            .iter()
-            .zip(2..)
-            .map(|(comment, id)| section(None, id, Some(comment)))
-            .collect::<Vec<_>>();
-        others.push(Section::new(Some("late".to_owned()), check(7, None), None));
-        let group = group(None, writer, others);
-        let trailer = group.trailer();
-        let full = group.html(false, usize::MAX);
-        let (head, _) = full.split_once("<h3>🚨").unwrap();
-        let tail = format!("<h3>🚨 6 Alerts</h3>{TRUNCATED_NOTICE}{trailer}");
+    fn spec_report(n: usize, alerts: u8) -> ReportComment {
+        let testbed = format!("{n:08x}-5555-4555-8555-555555555555");
+        let report = report_on(
+            &format!("{n:08x}-1111-4111-8111-111111111111"),
+            MAIN,
+            (&testbed, &format!("ubuntu-latest-{n:03}")),
+        );
+        let report = if alerts == 0 {
+            report
+        } else {
+            with_alerts(report, BoundaryLimit::Upper, alerts.into())
+        };
+        cloud(report)
+    }
 
-        let every_row = format!("{head}{tail}");
-        assert_eq!(group.html(false, every_row.len()), every_row);
-
-        let mut max_length = every_row.len();
-        // The row with no report is one cell wide, so cutting it alone makes less room than
-        // the `and 1 more report` line takes, and the first cut drops two rows.
-        for (kept, more) in [(5, "2 more reports"), (4, "3 more reports")] {
-            max_length -= 1;
-            let html = group.html(false, max_length);
-            assert!(html.len() <= max_length, "{max_length}: {html}");
-            assert!(html.ends_with(&format!("</tbody></table>{tail}")), "{html}");
-            let rows = summary_rows(&html);
-            assert_eq!(rows.len(), kept + 1, "{html}");
-            for (row, n) in rows.iter().zip(1..) {
-                if n <= kept {
-                    assert!(
-                        row.starts_with(&report_cell(&uuid(n.try_into().unwrap()), &n.to_string())),
-                        "{row}"
-                    );
-                } else {
-                    assert_eq!(*row, format!(r#"<td colspan="2">and {more}</td></tr>"#));
-                }
-            }
-            max_length = html.len();
+    fn spec_check(n: usize, done: bool) -> SectionCheck {
+        let id = u64::try_from(n).unwrap() + 1;
+        SectionCheck {
+            id,
+            name: format!("Bencher Report (shard-{n:03})"),
+            conclusion: done.then(|| "success".to_owned()),
+            external_id: format!("bencher:{id}"),
         }
-
-        let html = group.html(false, 0);
-        assert_eq!(
-            summary_rows(&html),
-            [r#"<td colspan="2">and 7 more reports</td></tr>"#],
-            "{html}"
-        );
-        assert!(html.ends_with(&tail), "{html}");
-        let ids = SectionCheck::parse_all(&html)
-            .into_iter()
-            .map(|check| check.id)
-            .collect::<Vec<_>>();
-        assert_eq!(ids, (1..=7).collect::<Vec<_>>(), "{html}");
     }
 
-    // Kills a Summary comment that cuts a row it has room for once the comment has more than
-    // 64 rows, that caps its rows at 64, or that drops a cut row's hidden record, at the size
-    // of a large matrix. With `plus`, every link carries the UTM query, so Summary cuts rows
-    // and the kill is a row that would still fit; without it, every row fits, so the kill is
-    // a cut row.
-    #[test]
-    fn ninety_six_reports_keep_every_row_that_fits() {
-        let sections = matrix(96);
-        let group = matrix_group(&sections);
-        let html = group.html(false, MAX_LENGTH);
-        assert!(html.len() <= MAX_LENGTH, "{}", html.len());
-        assert_eq!(SectionCheck::parse_all(&html).len(), 96, "{html}");
-        assert!(
-            html.contains(&format!(
-                "</tbody></table><h3>🚨 24 Alerts</h3>{TRUNCATED_NOTICE}"
-            )),
-            "Summary: {html}"
-        );
-        assert!(
-            !html.contains("<th>Benchmark</th>"),
-            "no alert table: {html}"
-        );
+    /// The `and N more reports` row the summary ends with when it cuts `cut` rows, as it would
+    /// read under a header of `columns` cells.
+    fn more_row(cut: usize, columns: usize) -> String {
+        let plural = if cut == 1 { "" } else { "s" };
+        format!(r#"<td colspan="{columns}">and {cut} more report{plural}</td></tr>"#)
+    }
 
-        let full = group.html(false, usize::MAX);
-        let every_row = summary_rows(&full);
+    /// The comment at `max_length` is the first of Full, Reduced, and Summary that fits, and
+    /// the Summary keeps as many rows from the top as fit. Each form keeps the hidden record
+    /// of every section and ends with the tag, and the cut forms keep the alert total.
+    fn assert_largest_form_that_fits(
+        group: &GroupComment<'_>,
+        (full, minimal): (&str, &str),
+        alerts: usize,
+        max_length: usize,
+    ) -> String {
+        let html = group.html(false, max_length);
+        let trailer = group.trailer();
+        assert!(html.ends_with(&trailer), "{max_length}: {html}");
+        assert_eq!(
+            SectionCheck::parse_all(&html),
+            SectionCheck::parse_all(full),
+            "{max_length}: {html}"
+        );
+        if full.len() <= max_length {
+            assert_eq!(html, full, "{max_length}");
+            return html;
+        }
+        assert!(
+            html.len() <= max_length || html == minimal,
+            "{max_length}: {html}"
+        );
+        assert!(!html.contains("<summary>Report "), "{max_length}: {html}");
+        assert!(html.contains(TRUNCATED_NOTICE), "{max_length}: {html}");
+        if alerts > 0 {
+            let heading = format!(
+                "<h3>🚨 {alerts} Alert{}</h3>",
+                if alerts == 1 { "" } else { "s" }
+            );
+            assert_eq!(html.matches(&heading).count(), 1, "{max_length}: {html}");
+        } else {
+            assert!(!html.contains("🚨"), "{max_length}: {html}");
+        }
+        let every_row = summary_rows(full);
         let rows = summary_rows(&html);
         let kept = rows
             .iter()
             .take_while(|row| !row.starts_with("<td colspan="))
             .count();
-        assert_eq!(rows[..kept], every_row[..kept], "{html}");
-        if cfg!(feature = "plus") {
-            assert!(kept > 64, "{kept} rows: {html}");
-            let more = 96 - kept;
-            assert_eq!(
-                rows[kept..],
-                [format!(
-                    r#"<td colspan="4">and {more} more reports</td></tr>"#
-                )],
-                "{html}"
-            );
-            assert!(
-                html.len() + "<tr>".len() + every_row[kept].len() > MAX_LENGTH,
-                "room for row {}: {html}",
-                kept + 1
-            );
-        } else {
-            assert_eq!((kept, rows.len()), (96, 96), "{html}");
+        assert_eq!(rows[..kept], every_row[..kept], "{max_length}: {html}");
+        let columns = html
+            .split_once("<th>Status</th>")
+            .unwrap()
+            .0
+            .rsplit_once("<thead>")
+            .unwrap()
+            .1
+            .matches("<th>")
+            .count()
+            + 1;
+        let alerts_table = group.html_alerts_table();
+        let tabled = !alerts_table.is_empty() && html.contains(&alerts_table);
+        if kept == every_row.len() {
+            assert_eq!(rows.len(), kept, "{max_length}: {html}");
+            // Reduced keeps the alerts table, and Summary drops it only when Reduced is too long.
+            if !tabled && !alerts_table.is_empty() {
+                assert!(
+                    html.len() + alerts_table.len() > max_length,
+                    "{max_length}: {html}"
+                );
+            }
+            return html;
         }
+        assert!(!tabled, "{max_length}: {html}");
+        let cut = every_row.len() - kept;
+        assert_eq!(
+            rows[kept..],
+            [more_row(cut, columns)],
+            "{max_length}: {html}"
+        );
+        if html == minimal {
+            assert_eq!(kept, 0, "{html}");
+        } else {
+            // One more row would not have fit.
+            let one_more = html.len() - "<tr>".len() - more_row(cut, columns).len()
+                + "<tr>".len()
+                + every_row[kept].len()
+                + if cut > 1 {
+                    "<tr>".len() + more_row(cut - 1, columns).len()
+                } else {
+                    0
+                };
+            assert!(one_more > max_length, "{max_length}: {html}");
+        }
+        html
     }
 
-    // Kills a Reduced or Summary comment that cuts a row it has room for at 64 rows,
-    // which lands in Summary with `plus` and in Reduced without it.
-    #[test]
-    fn sixty_four_reports_keep_every_row() {
-        let sections = matrix(64);
-        let group = matrix_group(&sections);
-        let html = group.html(false, MAX_LENGTH);
-        assert!(html.len() <= MAX_LENGTH, "{}", html.len());
-        assert_eq!(summary_rows(&html).len(), 64, "{html}");
-        assert!(!html.contains(" more report"), "{html}");
-        assert!(
-            !html.contains("<summary>Report "),
-            "no details block: {html}"
+    #[hegel::test]
+    #[hegel::explicit_test_case(specs = (0u8, Vec::<Spec>::new()), cut = 0u16)]
+    #[hegel::explicit_test_case(specs = (0u8, vec![(true, 0u8)]), cut = 1u16)]
+    #[hegel::explicit_test_case(specs = (1u8, vec![(true, 2u8), (false, 0u8)]), cut = 1u16)]
+    #[hegel::explicit_test_case(specs = (2u8, vec![(true, 0u8), (true, 1u8)]), cut = u16::MAX)]
+    #[hegel::explicit_test_case(specs = (1u8, vec![(true, 1u8), (true, 1u8), (true, 1u8), (true, 1u8), (true, 1u8), (false, 0u8)]), cut = 0u16)]
+    #[hegel::explicit_test_case(specs = (1u8, vec![(true, 1u8); 63]), cut = 0u16)]
+    #[hegel::explicit_test_case(specs = (1u8, vec![(true, 1u8); 95]), cut = 0u16)]
+    #[hegel::explicit_test_case(specs = (2u8, vec![(true, 2u8); 199]), cut = 1u16)]
+    fn property_group_comment_is_the_largest_form_that_fits(tc: TestCase) {
+        let specs = tc.draw(specs());
+        let cut = tc.draw(gs::integers::<u16>());
+        let (writer, others) = specs;
+        let writer_report = spec_report(0, writer);
+        let reports = others
+            .iter()
+            .enumerate()
+            .map(|(index, &(done, alerts))| done.then(|| spec_report(index + 1, alerts)))
+            .collect::<Vec<_>>();
+        let sections = reports
+            .iter()
+            .zip(&others)
+            .enumerate()
+            .map(|(index, (report, &(done, _)))| {
+                let n = index + 1;
+                Section::new(
+                    Some(format!("shard-{n:03}")),
+                    spec_check(n, done),
+                    report.as_ref(),
+                )
+            })
+            .collect();
+        let group = GroupComment::new(
+            Some("shard-000".to_owned()),
+            spec_check(0, true),
+            &writer_report,
+            sections,
+            head_sha(),
         );
-        let after_heading = if cfg!(feature = "plus") {
-            TRUNCATED_NOTICE
-        } else {
-            "<table>"
-        };
-        assert!(
-            html.contains(&format!(
-                "</tbody></table><h3>🚨 16 Alerts</h3>{after_heading}"
-            )),
-            "{html}"
+        let alerts = usize::from(writer)
+            + others
+                .iter()
+                .filter(|(done, _)| *done)
+                .map(|(_, alerts)| usize::from(*alerts))
+                .sum::<usize>();
+        let full = group.html(false, usize::MAX);
+        let minimal = group.html(false, 0);
+        let forms = (full.as_str(), minimal.as_str());
+        if others.is_empty() {
+            // One section is today's comment, which `one_section_is_today_s_comment` pins.
+            let html = group.html(false, crate::MAX_LENGTH);
+            assert!(html.len() <= crate::MAX_LENGTH, "{html}");
+            return;
+        }
+        // A report with an alert opens its details, and one without stays closed.
+        let alerted = usize::from(writer > 0)
+            + others
+                .iter()
+                .filter(|(done, alerts)| *done && *alerts > 0)
+                .count();
+        assert_eq!(
+            full.matches("<details open><summary>Report ").count(),
+            alerted,
+            "{full}"
         );
-        assert!(
-            html.ends_with(&format!("{TRUNCATED_NOTICE}{}", group.trailer())),
-            "{html}"
+
+        let at_cap = assert_largest_form_that_fits(&group, forms, alerts, crate::MAX_LENGTH);
+        // Up to 64 reports, the summary at the cap lists every one.
+        if others.len() < 64 {
+            assert!(!at_cap.contains(" more report"), "{at_cap}");
+        }
+        assert_largest_form_that_fits(
+            &group,
+            forms,
+            alerts,
+            full.len().saturating_sub(usize::from(cut)),
         );
+        if others.len() <= 12 {
+            // Walk down every form, one byte under each.
+            let mut max_length = full.len();
+            loop {
+                let html = assert_largest_form_that_fits(&group, forms, alerts, max_length);
+                if html.len() > max_length || html == minimal {
+                    break;
+                }
+                // A form fits in exactly its own length.
+                assert_eq!(group.html(false, html.len()), html, "{max_length}");
+                max_length = html.len() - 1;
+            }
+        }
     }
 
     // Kills a section that keeps an empty `--ci-id`, so a label shows ` ()` or `()`.

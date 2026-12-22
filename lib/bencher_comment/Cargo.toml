@@ -19,6 +19,7 @@ url.workspace = true
 
 [dev-dependencies]
 bencher_json = { workspace = true, features = ["client", "test-clock"] }
+hegeltest.workspace = true
 
 [lints]
 workspace = true

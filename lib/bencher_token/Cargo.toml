@@ -18,5 +18,8 @@ serde.workspace = true
 thiserror.workspace = true
 uuid = { workspace = true, features = ["serde", "v4"] }
 
+[dev-dependencies]
+hegeltest.workspace = true
+
 [lints]
 workspace = true
