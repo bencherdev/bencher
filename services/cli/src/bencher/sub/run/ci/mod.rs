@@ -42,6 +42,19 @@ pub enum CiError {
     CallbackTokenRemoved,
 }
 
+impl CiError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::GitHub(err) => err.code(),
+            Self::CallbackTokenRemoved => CliCode::Cli(CliErrorCode::CiCallbackTokenRemoved),
+        }
+    }
+}
+
 impl TryFrom<CliRunCi> for Option<Ci> {
     type Error = CiError;
 

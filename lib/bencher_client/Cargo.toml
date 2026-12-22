@@ -31,6 +31,9 @@ rand.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["serde", "v4"] }
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
+
 [build-dependencies]
 prettyplease.workspace = true
 progenitor.workspace = true

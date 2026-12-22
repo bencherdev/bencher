@@ -88,6 +88,26 @@ pub enum BackendError {
     Auth(#[from] AuthError),
 }
 
+impl BackendError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::ParseHost(..) => CliCode::Cli(CliErrorCode::HostInvalid),
+            Self::NoCredential => CliCode::Cli(CliErrorCode::CredentialMissing),
+            Self::ApiVersion(err) => crate::code::client_code(err),
+            Self::ClientMismatch { err, .. } => crate::code::client_code(err),
+            Self::Client(err) => crate::code::client_code(err),
+            Self::SessionOnly { err, .. } => crate::code::client_code(err),
+            Self::BadConsoleUrl(..) => CliCode::Cli(CliErrorCode::ConsoleUrlInvalid),
+            #[cfg(feature = "plus")]
+            Self::Auth(err) => err.code(),
+        }
+    }
+}
+
 impl TryFrom<CliBackend> for PubBackend {
     type Error = BackendError;
 

@@ -51,6 +51,22 @@ pub enum ArchiveError {
     },
 }
 
+impl ArchiveError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::CliErrorCode;
+
+        use crate::code::CliCode;
+        match self {
+            Self::NoDimension { .. } => CliCode::Cli(CliErrorCode::DimensionMissing),
+            Self::ParseDimension { .. } => CliCode::Cli(CliErrorCode::DimensionInvalid),
+            Self::GetDimension { err, .. } | Self::ArchiveDimension { err, .. } => err.code(),
+            Self::MultipleWithName { .. } => CliCode::Cli(CliErrorCode::DimensionAmbiguous),
+            Self::NotFound { .. } => CliCode::Cli(CliErrorCode::DimensionNotFound),
+        }
+    }
+}
+
 impl TryFrom<(CliArchive, ArchiveAction)> for Archive {
     type Error = CliError;
 

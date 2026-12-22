@@ -1,6 +1,7 @@
 #[cfg(feature = "plus")]
 mod auth;
 mod bencher;
+pub mod code;
 mod error;
 mod parser;
 

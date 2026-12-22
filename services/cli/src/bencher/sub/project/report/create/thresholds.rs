@@ -84,6 +84,39 @@ pub enum ThresholdsError {
     ExtraConfirmations(Vec<ElidedOption<Confirmations>>),
 }
 
+impl ThresholdsError {
+    /// The stable code of the error.
+    pub fn code(&self) -> crate::code::CliCode {
+        use bencher_json::{CliErrorCode, ErrorCode};
+
+        use crate::code::CliCode;
+        match self {
+            Self::MissingTest(..) => CliCode::Cli(CliErrorCode::ThresholdTestMissing),
+            Self::BadModel { .. } => {
+                CliCode::Cli(CliErrorCode::Api(ErrorCode::ThresholdModelInvalid))
+            },
+            Self::MissingMetric(..) | Self::ChangepointMissingMetric(..) => {
+                CliCode::Cli(CliErrorCode::ThresholdMetricMissing)
+            },
+            Self::MetricAtVersion0(..)
+            | Self::MetricWithJsonV0(..)
+            | Self::ChangepointAtVersion0(..)
+            | Self::ChangepointWithJsonV0(..) => CliCode::Cli(CliErrorCode::ThresholdNeedsBmfV1),
+            Self::BadParameters { .. } => CliCode::Cli(CliErrorCode::ParametersInvalid),
+            Self::ExtraMetrics(..)
+            | Self::ExtraParameters(..)
+            | Self::ExtraTests(..)
+            | Self::ExtraMinSampleSizes(..)
+            | Self::ExtraMaxSampleSizes(..)
+            | Self::ExtraWindows(..)
+            | Self::ExtraLowerBoundaries(..)
+            | Self::ExtraUpperBoundaries(..)
+            | Self::ExtraSignificances(..)
+            | Self::ExtraConfirmations(..) => CliCode::Cli(CliErrorCode::ThresholdOptionsMismatch),
+        }
+    }
+}
+
 impl TryFrom<CliReportThresholds> for Thresholds {
     type Error = ThresholdsError;
 
