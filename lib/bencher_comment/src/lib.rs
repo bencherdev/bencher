@@ -25,6 +25,8 @@ mod check;
 mod check_run;
 mod column;
 mod group;
+#[cfg(test)]
+mod model;
 mod tag;
 
 use bar::{BAR_HEIGHT, BAR_WIDTH};
@@ -42,6 +44,9 @@ pub use group::{GroupComment, Section};
 pub use tag::{CommentTag, group_tag};
 
 const DEFAULT_REPORT_HISTORY: TimeDelta = TimeDelta::weeks(4);
+
+/// The most bytes of HTML for a caller that gives no maximum length.
+const MAX_HTML_LENGTH: usize = 1 << 26;
 
 const EMPTY_CELL: &str = "<td></td>";
 /// What the profile that Bencher takes is of, as its link says.
@@ -284,7 +289,7 @@ impl ReportComment {
     }
 
     pub fn html(&self, require_threshold: bool, id: Option<&str>) -> String {
-        self.html_inner(require_threshold, &self.bencher_tag(id), false)
+        self.html_with_max_length(require_threshold, id, MAX_HTML_LENGTH)
     }
 
     pub fn html_with_max_length(
@@ -297,20 +302,28 @@ impl ReportComment {
     }
 
     fn html_with_tag(&self, require_threshold: bool, tag: &str, max_length: usize) -> String {
-        let html = self.html_inner(require_threshold, tag, false);
+        let html = self.html_inner(require_threshold, tag, false, max_length);
         if html.len() > max_length {
-            self.html_inner(require_threshold, tag, true)
+            self.html_inner(require_threshold, tag, true, max_length)
         } else {
             html
         }
     }
 
-    fn html_inner(&self, require_threshold: bool, tag: &str, truncated: bool) -> String {
+    /// The full HTML stops at the first item past `max_length`, so HTML that is longer than
+    /// `max_length` is not whole.
+    fn html_inner(
+        &self,
+        require_threshold: bool,
+        tag: &str,
+        truncated: bool,
+        max_length: usize,
+    ) -> String {
         let mut html = String::new();
         let html_mut = &mut html;
         self.html_header(html_mut);
         self.html_report_table(html_mut);
-        self.html_benchmarks(html_mut, require_threshold, truncated);
+        self.html_benchmarks(html_mut, require_threshold, truncated, max_length);
         self.html_footer(html_mut);
         self.html_github_link(html_mut);
         // DO NOT MOVE: The Bencher tag must be the last thing in the HTML for updates to work
@@ -373,12 +386,18 @@ impl ReportComment {
         None
     }
 
-    fn html_benchmarks(&self, html: &mut String, require_threshold: bool, truncated: bool) {
+    fn html_benchmarks(
+        &self,
+        html: &mut String,
+        require_threshold: bool,
+        truncated: bool,
+        max_length: usize,
+    ) {
         self.html_no_benchmarks(html, truncated);
-        self.html_no_threshold(html, require_threshold, truncated);
-        self.html_watched(html, require_threshold, truncated);
-        self.html_alerts(html, truncated);
-        self.html_benchmark_details(html, require_threshold, truncated);
+        self.html_no_threshold(html, require_threshold, truncated, max_length);
+        self.html_watched(html, require_threshold, truncated, max_length);
+        self.html_alerts(html, truncated, max_length);
+        self.html_benchmark_details(html, require_threshold, truncated, max_length);
         if truncated {
             html_warnings_total(html, self.warnings_total());
         } else {
@@ -400,7 +419,13 @@ impl ReportComment {
         }
     }
 
-    fn html_no_threshold(&self, html: &mut String, require_threshold: bool, truncated: bool) {
+    fn html_no_threshold(
+        &self,
+        html: &mut String,
+        require_threshold: bool,
+        truncated: bool,
+        max_length: usize,
+    ) {
         if self.benchmark_count == 0 || self.missing_threshold.is_empty() || require_threshold {
             return;
         }
@@ -415,6 +440,9 @@ impl ReportComment {
                 name, slug, units, ..
             } in &self.missing_threshold
             {
+                if html.len() > max_length {
+                    return;
+                }
                 let url = self.resource_url(Resource::Measure(slug.clone()));
                 html.push_str(&format!("<li><a href=\"{url}\">{name} ({units})</a></li>"));
             }
@@ -433,46 +461,57 @@ impl ReportComment {
 
     /// Where the changepoints of the measures that only a changepoint model watches will be, since
     /// their scan runs after the report.
-    fn html_watched(&self, html: &mut String, require_threshold: bool, truncated: bool) {
+    fn html_watched(
+        &self,
+        html: &mut String,
+        require_threshold: bool,
+        truncated: bool,
+        max_length: usize,
+    ) {
         if self.watched.is_empty() || require_threshold {
             return;
         }
 
-        let watched = if truncated {
-            "results in this Report".to_owned()
-        } else {
-            self.watched
-                .iter()
-                .map(
-                    |Measure {
-                         name, slug, units, ..
-                     }| {
-                        let url = self.resource_url(Resource::Measure(slug.clone()));
-                        format!("<a href=\"{url}\">{name} ({units})</a>")
-                    },
-                )
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
         html.push_str(&format!(
-            "<blockquote><p>📈 <a href=\"https://bencher.dev/docs/concepts/changepoints/{utm}\">Changepoint detection</a> watches {watched}. It runs after the Report, and new changepoints arrive in the project's <a href=\"{url}\">Changepoints</a>.</p></blockquote>",
+            "<blockquote><p>📈 <a href=\"https://bencher.dev/docs/concepts/changepoints/{utm}\">Changepoint detection</a> watches ",
             utm = self.utm_query(),
+        ));
+        if truncated {
+            html.push_str("results in this Report");
+        } else {
+            let mut separator = "";
+            for Measure {
+                name, slug, units, ..
+            } in &self.watched
+            {
+                if html.len() > max_length {
+                    return;
+                }
+                let url = self.resource_url(Resource::Measure(slug.clone()));
+                html.push_str(&format!(
+                    "{separator}<a href=\"{url}\">{name} ({units})</a>"
+                ));
+                separator = ", ";
+            }
+        }
+        html.push_str(&format!(
+            ". It runs after the Report, and new changepoints arrive in the project's <a href=\"{url}\">Changepoints</a>.</p></blockquote>",
             url = self.resource_url(Resource::Changepoints),
         ));
     }
 
-    fn html_alerts(&self, html: &mut String, truncated: bool) {
+    fn html_alerts(&self, html: &mut String, truncated: bool, max_length: usize) {
         if self.alerts().is_empty() {
             return;
         }
         html_alerts_heading(html, self.alerts().len());
 
         if !truncated {
-            self.html_alerts_table(html);
+            self.html_alerts_table(html, max_length);
         }
     }
 
-    fn html_alerts_table(&self, html: &mut String) {
+    fn html_alerts_table(&self, html: &mut String, max_length: usize) {
         let columns = self.alert_columns();
         html.push_str("<table>");
         html.push_str("<thead>");
@@ -482,6 +521,9 @@ impl ReportComment {
         html.push_str("</thead>");
         html.push_str("<tbody>");
         for alert in self.alerts() {
+            if html.len() > max_length {
+                return;
+            }
             html.push_str("<tr>");
             self.html_alert_cells(html, alert, columns);
             html.push_str("</tr>");
@@ -571,20 +613,29 @@ impl ReportComment {
         html.push_str("</td>");
     }
 
-    fn html_benchmark_details(&self, html: &mut String, require_threshold: bool, truncated: bool) {
+    fn html_benchmark_details(
+        &self,
+        html: &mut String,
+        require_threshold: bool,
+        truncated: bool,
+        max_length: usize,
+    ) {
         if self.benchmark_count == 0 || truncated {
             return;
         }
 
         html.push_str("<details><summary>Click to view all benchmark results</summary>");
         html.push_str("<br />");
-        self.html_iteration_tables(html, require_threshold);
+        self.html_iteration_tables(html, require_threshold, max_length);
         html.push_str("</details>");
     }
 
-    fn html_iteration_tables(&self, html: &mut String, require_threshold: bool) {
+    fn html_iteration_tables(&self, html: &mut String, require_threshold: bool, max_length: usize) {
         for iteration in self.results() {
-            self.html_iteration_table(html, iteration, require_threshold);
+            if html.len() > max_length {
+                return;
+            }
+            self.html_iteration_table(html, iteration, require_threshold, max_length);
         }
     }
 
@@ -599,18 +650,24 @@ impl ReportComment {
         html: &mut String,
         iteration: &JsonReportIteration,
         require_threshold: bool,
+        max_length: usize,
     ) {
         let groups = self
             .default_metrics
             .column_groups(iteration, require_threshold);
 
         html.push_str("<table>");
-        self.html_iteration_table_header(html, &groups);
-        self.html_iteration_table_body(html, iteration, &groups);
+        self.html_iteration_table_header(html, &groups, max_length);
+        self.html_iteration_table_body(html, iteration, &groups, max_length);
         html.push_str("</table>");
     }
 
-    fn html_iteration_table_header(&self, html: &mut String, groups: &[ColumnGroup<'_>]) {
+    fn html_iteration_table_header(
+        &self,
+        html: &mut String,
+        groups: &[ColumnGroup<'_>],
+        max_length: usize,
+    ) {
         html.push_str("<thead>");
         html.push_str("<tr>");
         html.push_str("<th>Benchmark</th>");
@@ -620,6 +677,9 @@ impl ReportComment {
             limits,
         } in groups
         {
+            if html.len() > max_length {
+                return;
+            }
             let units = measure.units(limits.extent);
             let units = units.scale_units();
 
@@ -661,13 +721,14 @@ impl ReportComment {
         html: &mut String,
         iteration: &JsonReportIteration,
         groups: &[ColumnGroup<'_>],
+        max_length: usize,
     ) {
         html.push_str("<tbody>");
         for result in iteration {
-            let cells = groups
-                .iter()
-                .map(|group| column::report_metric(result, group.measure, group.metric))
-                .collect::<Vec<_>>();
+            if html.len() > max_length {
+                return;
+            }
+            let cells = column::cells(result, groups);
             let sub_rows = cells
                 .iter()
                 .flatten()
@@ -681,6 +742,9 @@ impl ReportComment {
                     self.html_iteration_table_benchmark_cell(html, result, sub_rows);
                 }
                 for (group, cell) in groups.iter().zip(cells.iter().copied()) {
+                    if html.len() > max_length {
+                        return;
+                    }
                     if let Some(cell) = cell.filter(|(_, report_metric)| {
                         sub_row < report_metric.boundaries.len().max(1)
                     }) {
@@ -1821,8 +1885,9 @@ mod tests {
     use url::Url;
 
     use crate::{
-        GitHubApi, ReportComment, SubAdapter, TRUNCATED_NOTICE, percent_difference, percent_of,
-        value_cell,
+        GitHubApi, MAX_LENGTH, ReportComment, SubAdapter, TRUNCATED_NOTICE,
+        column::tests::{long_reports, small_report, sparse_report},
+        model, percent_difference, percent_of, value_cell,
     };
 
     const CONSOLE_URL: &str = "https://bencher.example.com";
@@ -1899,8 +1964,12 @@ mod tests {
     }
 
     pub(crate) fn report_comment_for(report: JsonReport) -> ReportComment {
+        report_comment_at(CONSOLE_URL, report)
+    }
+
+    fn report_comment_at(console_url: &str, report: JsonReport) -> ReportComment {
         ReportComment::new(
-            CONSOLE_URL.parse().unwrap(),
+            console_url.parse().unwrap(),
             report,
             SubAdapter {
                 build_time: false,
@@ -3071,6 +3140,58 @@ mod tests {
             );
             assert!(!human.contains("to GitHub"), "{human}");
         }
+    }
+
+    // Kills a full view that stops before the maximum length, that stops there without the
+    // truncated view taking its place, or that draws any byte differently.
+    #[hegel::test]
+    fn property_report_comment_is_the_model_s(tc: TestCase) {
+        // Only the links of Bencher Cloud carry a query.
+        let console_url = tc.draw(gs::sampled_from(vec![CONSOLE_URL, "https://bencher.dev"]));
+        let comment = report_comment_at(console_url, tc.draw(small_report()));
+        let require_threshold = tc.draw(gs::booleans());
+        let tag = comment.bencher_tag(None);
+        let full = model::html_with_tag(&comment, require_threshold, &tag, usize::MAX);
+        assert_eq!(comment.html(require_threshold, None), full);
+        for max_length in [
+            full.len(),
+            full.len() - 1,
+            tc.draw(gs::integers().max_value(full.len())),
+        ] {
+            assert_eq!(
+                comment.html_with_max_length(require_threshold, None, max_length),
+                model::html_with_tag(&comment, require_threshold, &tag, max_length),
+                "{max_length} of {full_length}",
+                full_length = full.len(),
+            );
+        }
+    }
+
+    /// The most bytes one item of a list or one cell group of a table takes.
+    pub(crate) const ITEM_LENGTH: usize = 4 << 10;
+
+    // Kills each list and table that goes on past the maximum length, as each is the longest part
+    // of one of these reports.
+    #[test]
+    fn the_full_view_stops_at_the_maximum_length() {
+        let mut stops = Vec::new();
+        for (long, comment) in long_reports() {
+            for require_threshold in [false, true] {
+                let full = comment.html_inner(require_threshold, "", false, MAX_LENGTH);
+                stops.push((long, require_threshold, full.len()));
+            }
+            let html = comment.html_with_max_length(false, None, MAX_LENGTH);
+            assert!(html.contains(TRUNCATED_NOTICE), "{long}: {html}");
+        }
+        stops.retain(|(_, _, length)| *length > MAX_LENGTH + ITEM_LENGTH);
+        assert_eq!(stops, []);
+    }
+
+    // Kills HTML with no maximum length for a caller that gives none.
+    #[test]
+    fn html_has_a_maximum_length_of_its_own() {
+        let html = sparse_report(2 << 10).html(false, None);
+        assert!(html.contains(TRUNCATED_NOTICE), "{}", html.len());
     }
 
     // Kills a length budget that leaves the line out, so the full comment is kept over the limit,

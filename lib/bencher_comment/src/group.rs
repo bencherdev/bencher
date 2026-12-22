@@ -80,12 +80,8 @@ impl<'r> GroupComment<'r> {
         if alerts_len > 0 {
             html_alerts_heading(&mut alerts_heading, alerts_len);
         }
-        let alerts = format!("{alerts_heading}{}", self.html_alerts_table());
-        let details = self
-            .rows
-            .iter()
-            .filter_map(|row| row.html_details(require_threshold))
-            .collect::<String>();
+        let alerts = format!("{alerts_heading}{}", self.html_alerts_table(max_length));
+        let details = self.html_details(require_threshold, max_length);
         let all_rows = self.rows.len();
         let full = self.html_parts(all_rows, &alerts, &details, &trailer);
         if full.len() <= max_length {
@@ -106,14 +102,24 @@ impl<'r> GroupComment<'r> {
             return reduced;
         }
         let summary_alerts = format!("{alerts_heading}{warnings_total}");
-        let mut kept = all_rows;
-        loop {
-            let summary = self.html_parts(kept, &summary_alerts, TRUNCATED_NOTICE, &trailer);
-            if summary.len() <= max_length || kept == 0 {
-                return summary;
-            }
-            kept -= 1;
+        let summary = |kept| self.html_parts(kept, &summary_alerts, TRUNCATED_NOTICE, &trailer);
+        let every_row = summary(all_rows);
+        if every_row.len() <= max_length {
+            return every_row;
         }
+        // Of the summaries that cut a row, one with more rows is longer: a row is longer than what
+        // it takes off the line that counts the rows cut.
+        let mut kept = 0;
+        let mut too_many = all_rows;
+        while too_many - kept > 1 {
+            let rows = usize::midpoint(kept, too_many);
+            if summary(rows).len() <= max_length {
+                kept = rows;
+            } else {
+                too_many = rows;
+            }
+        }
+        summary(kept)
     }
 
     fn html_parts(&self, kept: usize, alerts: &str, notes: &str, trailer: &str) -> String {
@@ -257,8 +263,8 @@ impl<'r> GroupComment<'r> {
         html.push_str("</tbody></table>");
     }
 
-    /// Every alert of every section in one table.
-    fn html_alerts_table(&self) -> String {
+    /// Every alert of every section in one table, up to the first alert past `max_length`.
+    fn html_alerts_table(&self, max_length: usize) -> String {
         let Some(columns) = self
             .reports()
             .filter(|report| report.has_alert())
@@ -274,6 +280,9 @@ impl<'r> GroupComment<'r> {
             if let Some(report) = row.section.report {
                 let report_url = report.report_url();
                 for alert in report.alerts() {
+                    if html.len() > max_length {
+                        return html;
+                    }
                     html.push_str("<tr>");
                     html_link_cell(&mut html, report_url.as_str(), &row.label);
                     report.html_alert_cells(&mut html, alert, columns);
@@ -282,6 +291,18 @@ impl<'r> GroupComment<'r> {
             }
         }
         html.push_str("</tbody></table>");
+        html
+    }
+
+    /// The details of every section, up to the first item past `max_length`.
+    fn html_details(&self, require_threshold: bool, max_length: usize) -> String {
+        let mut html = String::new();
+        for row in &self.rows {
+            if html.len() > max_length {
+                break;
+            }
+            row.html_details(&mut html, require_threshold, max_length);
+        }
         html
     }
 }
@@ -361,28 +382,29 @@ impl Row<'_> {
     /// The notices, the benchmark tables, and the warnings of the section's report, in a
     /// `<details>` block.
     /// Its alerts are in the alerts table.
-    fn html_details(&self, require_threshold: bool) -> Option<String> {
-        let report = self.section.report?;
+    fn html_details(&self, html: &mut String, require_threshold: bool, max_length: usize) {
+        let Some(report) = self.section.report else {
+            return;
+        };
         let alerts_len = report.alerts().len();
         let open = if alerts_len > 0 { " open" } else { "" };
-        let mut html = format!(
+        html.push_str(&format!(
             "<details{open}><summary>Report {label}: {benchmarks}",
             label = self.label,
             benchmarks = counted(report.benchmark_count, "benchmark"),
-        );
+        ));
         if alerts_len > 0 {
             html.push_str(&format!(", {}", counted(alerts_len, "alert")));
         }
         html.push_str("</summary><br />");
-        report.html_no_benchmarks(&mut html, false);
-        report.html_no_threshold(&mut html, require_threshold, false);
-        report.html_watched(&mut html, require_threshold, false);
+        report.html_no_benchmarks(html, false);
+        report.html_no_threshold(html, require_threshold, false, max_length);
+        report.html_watched(html, require_threshold, false, max_length);
         if report.benchmark_count > 0 {
-            report.html_iteration_tables(&mut html, require_threshold);
+            report.html_iteration_tables(html, require_threshold, max_length);
         }
-        report.html_warnings(&mut html);
+        report.html_warnings(html);
         html.push_str("</details>");
-        Some(html)
     }
 }
 
@@ -568,7 +590,7 @@ pub(crate) fn escape(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{ops::BitOr as _, time::Duration};
 
     use bencher_json::{
         DateTime, GitHash, JsonReport,
@@ -581,15 +603,17 @@ mod tests {
 
     use hegel::{TestCase, generators as gs};
 
-    use super::{GroupComment, Section, escape};
+    use super::{GroupComment, Row, Section, escape, html_link_cell};
     #[cfg(feature = "plus")]
     use crate::tests::with_profile;
     use crate::{
-        GitHubApi, ReportComment, SectionCheck, TRUNCATED_NOTICE, group_tag,
+        AlertColumns, GitHubApi, MAX_LENGTH, ReportComment, SectionCheck, TRUNCATED_NOTICE,
+        column::tests::{long_reports, small_report},
+        counted, group_tag, html_alerts_heading, html_warnings_total, model,
         tests::{
-            github_link_line, job_report, json_report, named_alert_report, named_alert_results,
-            report_comment, report_comment_for, report_on, value_less_results, warning,
-            with_alerts, with_github_link,
+            ITEM_LENGTH, github_link_line, job_report, json_report, named_alert_report,
+            named_alert_results, report_comment, report_comment_for, report_on, value_less_results,
+            warning, with_alerts, with_github_link,
         },
     };
 
@@ -1521,7 +1545,7 @@ mod tests {
             .matches("<th>")
             .count()
             + 1;
-        let alerts_table = group.html_alerts_table();
+        let alerts_table = group.html_alerts_table(usize::MAX);
         let tabled = !alerts_table.is_empty() && html.contains(&alerts_table);
         if kept == every_row.len() {
             assert_eq!(rows.len(), kept, "{max_length}: {html}");
@@ -1608,8 +1632,8 @@ mod tests {
         let forms = (full.as_str(), minimal.as_str());
         if others.is_empty() {
             // One section is today's comment, which `one_section_is_today_s_comment` pins.
-            let html = group.html(false, crate::MAX_LENGTH);
-            assert!(html.len() <= crate::MAX_LENGTH, "{html}");
+            let html = group.html(false, MAX_LENGTH);
+            assert!(html.len() <= MAX_LENGTH, "{html}");
             return;
         }
         // A report with an alert opens its details, and one without stays closed.
@@ -1624,7 +1648,7 @@ mod tests {
             "{full}"
         );
 
-        let at_cap = assert_largest_form_that_fits(&group, forms, alerts, crate::MAX_LENGTH);
+        let at_cap = assert_largest_form_that_fits(&group, forms, alerts, MAX_LENGTH);
         // Up to 64 reports, the summary at the cap lists every one.
         if others.len() < 64 {
             assert!(!at_cap.contains(" more report"), "{at_cap}");
@@ -1648,6 +1672,162 @@ mod tests {
                 max_length = html.len() - 1;
             }
         }
+    }
+
+    /// The model of the group comment: it renders the whole of the full view, then looks at its
+    /// length, and then drops one row after another.
+    fn model_html(group: &GroupComment<'_>, require_threshold: bool, max_length: usize) -> String {
+        let trailer = group.trailer();
+        if group.rows.len() == 1 {
+            return model::html_with_tag(group.writer, require_threshold, &trailer, max_length);
+        }
+
+        let mut alerts_heading = String::new();
+        let alerts_len = group.reports().map(|report| report.alerts().len()).sum();
+        if alerts_len > 0 {
+            html_alerts_heading(&mut alerts_heading, alerts_len);
+        }
+        let alerts = format!("{alerts_heading}{}", model_alerts_table(group));
+        let details = group
+            .rows
+            .iter()
+            .filter_map(|row| model_details(row, require_threshold))
+            .collect::<String>();
+        let all_rows = group.rows.len();
+        let full = group.html_parts(all_rows, &alerts, &details, &trailer);
+        if full.len() <= max_length {
+            return full;
+        }
+        let mut warnings_total = String::new();
+        html_warnings_total(
+            &mut warnings_total,
+            group.reports().map(ReportComment::warnings_total).sum(),
+        );
+        let reduced = group.html_parts(
+            all_rows,
+            &format!("{alerts}{warnings_total}"),
+            TRUNCATED_NOTICE,
+            &trailer,
+        );
+        if reduced.len() <= max_length {
+            return reduced;
+        }
+        let summary_alerts = format!("{alerts_heading}{warnings_total}");
+        let mut kept = all_rows;
+        loop {
+            let summary = group.html_parts(kept, &summary_alerts, TRUNCATED_NOTICE, &trailer);
+            if summary.len() <= max_length || kept == 0 {
+                return summary;
+            }
+            kept -= 1;
+        }
+    }
+
+    fn model_alerts_table(group: &GroupComment<'_>) -> String {
+        let Some(columns) = group
+            .reports()
+            .filter(|report| report.has_alert())
+            .map(ReportComment::alert_columns)
+            .reduce(AlertColumns::bitor)
+        else {
+            return String::new();
+        };
+        let mut html = String::from("<table><thead><tr><th>Report</th>");
+        columns.html_header_cells(&mut html);
+        html.push_str("</tr></thead><tbody>");
+        for row in &group.rows {
+            if let Some(report) = row.section.report {
+                let report_url = report.report_url();
+                for alert in report.alerts() {
+                    html.push_str("<tr>");
+                    html_link_cell(&mut html, report_url.as_str(), &row.label);
+                    report.html_alert_cells(&mut html, alert, columns);
+                    html.push_str("</tr>");
+                }
+            }
+        }
+        html.push_str("</tbody></table>");
+        html
+    }
+
+    fn model_details(row: &Row<'_>, require_threshold: bool) -> Option<String> {
+        let report = row.section.report?;
+        let alerts_len = report.alerts().len();
+        let open = if alerts_len > 0 { " open" } else { "" };
+        let mut html = format!(
+            "<details{open}><summary>Report {label}: {benchmarks}",
+            label = row.label,
+            benchmarks = counted(report.benchmark_count, "benchmark"),
+        );
+        if alerts_len > 0 {
+            html.push_str(&format!(", {}", counted(alerts_len, "alert")));
+        }
+        html.push_str("</summary><br />");
+        report.html_no_benchmarks(&mut html, false);
+        model::html_no_threshold(report, &mut html, require_threshold, false);
+        model::html_watched(report, &mut html, require_threshold, false);
+        if report.benchmark_count > 0 {
+            model::html_iteration_tables(report, &mut html, require_threshold);
+        }
+        report.html_warnings(&mut html);
+        html.push_str("</details>");
+        Some(html)
+    }
+
+    // Kills a form that is cut before the maximum length, that stops there without the next form
+    // taking its place, that keeps other rows, or that draws any byte differently.
+    #[hegel::test]
+    fn property_group_comment_is_the_model_s(tc: TestCase) {
+        let writer = report_comment_for(tc.draw(small_report()));
+        let others = tc.draw(gs::vecs(gs::optional(small_report())).max_size(4));
+        let others = others
+            .into_iter()
+            .map(|report| report.map(report_comment_for))
+            .collect::<Vec<_>>();
+        let require_threshold = tc.draw(gs::booleans());
+        let sections = (2..)
+            .zip(&others)
+            .map(|(id, report)| section(None, id, report.as_ref()))
+            .collect();
+        let group = group(None, &writer, sections);
+        let full = model_html(&group, require_threshold, usize::MAX);
+        assert_eq!(group.html(require_threshold, usize::MAX), full);
+        for max_length in [
+            full.len(),
+            full.len() - 1,
+            tc.draw(gs::integers().max_value(full.len())),
+        ] {
+            assert_eq!(
+                group.html(require_threshold, max_length),
+                model_html(&group, require_threshold, max_length),
+                "{max_length} of {full_length}",
+                full_length = full.len(),
+            );
+        }
+    }
+
+    // Kills an alerts table, or the details of a section or of every section, that goes on past
+    // the maximum length.
+    #[test]
+    fn the_full_view_stops_at_the_maximum_length() {
+        let mut stops = Vec::new();
+        for (long, writer) in long_reports() {
+            let others = (2..100)
+                .map(|id| section(None, id, Some(&writer)))
+                .collect();
+            let group = group(None, &writer, others);
+            for (part, html) in [
+                ("alerts", group.html_alerts_table(MAX_LENGTH)),
+                ("details", group.html_details(false, MAX_LENGTH)),
+            ] {
+                stops.push((long, part, html.len()));
+            }
+            let html = group.html(false, MAX_LENGTH);
+            assert!(html.len() <= MAX_LENGTH, "{long}: {html}");
+            assert!(html.contains(TRUNCATED_NOTICE), "{long}: {html}");
+        }
+        stops.retain(|(_, _, length)| *length > MAX_LENGTH + ITEM_LENGTH);
+        assert_eq!(stops, []);
     }
 
     // Kills a section that keeps an empty `--ci-id`, so a label shows ` ()` or `()`.
