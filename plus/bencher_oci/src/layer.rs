@@ -1313,8 +1313,8 @@ mod tests {
     ];
 
     // Whatever the layers of an image hold, and whichever of them fail, nothing beside its root is
-    // made, changed, linked, or removed by the extraction or by the removal of the tree. Every path
-    // that resolves is a real one inside the root.
+    // made, changed, linked, or removed by the extraction, by the files the runner adds, or by the
+    // removal of the tree. Every path that resolves is a real one inside the root.
     #[hegel::test]
     fn property_nothing_beside_the_root_changes(tc: TestCase) {
         let layers = tc.draw(
@@ -1328,9 +1328,12 @@ mod tests {
         for layer in &layers {
             drop(extract(&host, layer));
         }
+        let rootfs = host.rootfs();
+        for name in ["etc/bencher/config.json", "init"] {
+            drop(rootfs.create_file(Path::new(name), 0o755));
+        }
 
         assert_eq!(host.beside(), before);
-        let rootfs = host.rootfs();
         for name in FILES.into_iter().chain(DIRECTORIES).chain(SYMLINKS) {
             if let Ok(resolved) = rootfs.resolve(Path::new(name), 40) {
                 assert!(resolved.starts_with(&host.root), "{name}: {resolved:?}");

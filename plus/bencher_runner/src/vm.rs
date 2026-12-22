@@ -1,10 +1,14 @@
 //! Linux VM execution — runs benchmarks in Firecracker microVMs.
 
 use std::borrow::Cow;
+use std::fs::File;
+use std::io::{self, Write as _};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use bencher_json::Sha256;
+use bencher_oci::Rootfs;
 use camino::{Utf8Path, Utf8PathBuf};
 use slog::{Logger, info};
 
@@ -97,15 +101,15 @@ impl GuestTree {
         log: &Logger,
         config: &crate::Config,
         image: &PulledImage,
-        rootfs: &Utf8Path,
+        tree: &Utf8Path,
         cutoff: Cutoff<'_>,
     ) -> Result<(), RunnerError> {
-        image.unpack(log, rootfs, cutoff)?;
+        let rootfs = image.unpack(log, tree, cutoff)?;
 
         let oci_config = image.oci_config();
         info!(log, "Writing init config");
         write_init_config(
-            rootfs,
+            &rootfs,
             &oci_config.command,
             &oci_config.working_dir,
             &oci_config.env,
@@ -115,7 +119,7 @@ impl GuestTree {
         )?;
 
         info!(log, "Installing init binary");
-        install_init_binary(rootfs)
+        install_init_binary(&rootfs)
     }
 
     /// A tree of the guest's init alone, which finds no command, writes its record, and powers
@@ -125,7 +129,9 @@ impl GuestTree {
         let work_dir = Utf8Path::from_path(temp_dir.path())
             .ok_or(crate::error::ConfigError::NonUtf8TempDir)?
             .to_path_buf();
-        let rootfs = work_dir.join("rootfs");
+        let tree = work_dir.join("rootfs");
+        std::fs::create_dir(&tree)?;
+        let rootfs = Rootfs::open(tree.as_std_path())?;
         write_init_config(
             &rootfs,
             &[],
@@ -141,7 +147,7 @@ impl GuestTree {
                 _temp_dir: temp_dir,
                 work_dir,
             },
-            rootfs,
+            rootfs: tree,
         })
     }
 }
@@ -646,7 +652,7 @@ fn create_rootfs(
     let dest = dest.to_owned();
     leftovers.run_until(cutoff, "the disk was built", move |should_stop| {
         if let Some(deadline) = profile {
-            write_profile_settings(&tree, deadline)?;
+            write_profile_settings(&Rootfs::open(tree.as_std_path())?, deadline)?;
         }
         Ok(bencher_rootfs::create_ext4_with_size(
             &tree,
@@ -673,7 +679,7 @@ fn prepare_state_dir(
 fn free_path(dir: &Utf8Path, name: &str) -> Result<Utf8PathBuf, RunnerError> {
     let path = dir.join(name);
     match std::fs::remove_file(&path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
         Ok(()) | Err(_) => Ok(path),
     }
 }
@@ -707,11 +713,15 @@ fn copy_binary(log: &Logger, src: &Utf8Path, dest: &Utf8Path) -> Result<(), Runn
 /// Where in the VM's disk `bencher-init` reads its config.
 const INIT_CONFIG: &str = "etc/bencher/config.json";
 
+/// The most links that the guest's kernel follows on the way to a file.
+const MAX_SYMLINKS: u32 = 40;
+
 /// Write the init config for the VM.
 ///
-/// This creates `/etc/bencher/config.json` which is read by `bencher-init`.
+/// This creates `/etc/bencher/config.json` which is read by `bencher-init`,
+/// and so follows the image's links on the way as the guest will.
 fn write_init_config(
-    rootfs: &Utf8Path,
+    rootfs: &Rootfs,
     command: &[String],
     workdir: &str,
     env: &[(String, String)],
@@ -719,13 +729,6 @@ fn write_init_config(
     artifact_paths: &[Utf8PathBuf],
     max_output_size: usize,
 ) -> Result<(), RunnerError> {
-    use std::fs;
-
-    let config_path = rootfs.join(INIT_CONFIG);
-    if let Some(config_dir) = config_path.parent() {
-        fs::create_dir_all(config_dir)?;
-    }
-
     // Build the config JSON
     let config = serde_json::json!({
         "command": command,
@@ -738,7 +741,9 @@ fn write_init_config(
 
     let config_str =
         serde_json::to_string_pretty(&config).map_err(crate::error::ConfigError::Serialize)?;
-    fs::write(&config_path, config_str)?;
+    rootfs
+        .create_file(Path::new(INIT_CONFIG), 0o644)?
+        .write_all(config_str.as_bytes())?;
 
     Ok(())
 }
@@ -746,11 +751,10 @@ fn write_init_config(
 /// Tells init to take a profile until `deadline`.
 ///
 /// A profile VM has no artifacts, since the profile is on their drive.
-fn write_profile_settings(rootfs: &Utf8Path, deadline: JobDeadline) -> Result<(), RunnerError> {
-    let path = rootfs.join(INIT_CONFIG);
+fn write_profile_settings(rootfs: &Rootfs, deadline: JobDeadline) -> Result<(), RunnerError> {
+    let written = std::fs::read(rootfs.resolve(Path::new(INIT_CONFIG), MAX_SYMLINKS)?)?;
     let mut settings: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_slice(&std::fs::read(&path)?)
-            .map_err(crate::error::ConfigError::Serialize)?;
+        serde_json::from_slice(&written).map_err(crate::error::ConfigError::Serialize)?;
     let ends = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default()
@@ -762,38 +766,33 @@ fn write_profile_settings(rootfs: &Utf8Path, deadline: JobDeadline) -> Result<()
     );
     let settings =
         serde_json::to_string_pretty(&settings).map_err(crate::error::ConfigError::Serialize)?;
-    std::fs::write(&path, settings)?;
+    rootfs
+        .create_file(Path::new(INIT_CONFIG), 0o644)?
+        .write_all(settings.as_bytes())?;
     Ok(())
 }
 
 /// Install the bencher-init binary into the rootfs at /init.
 ///
 /// Uses the bundled init binary if available, otherwise falls back to searching on disk.
-fn install_init_binary(rootfs: &Utf8Path) -> Result<(), RunnerError> {
+fn install_init_binary(rootfs: &Rootfs) -> Result<(), RunnerError> {
     use crate::init;
-    use std::os::unix::fs::PermissionsExt as _;
 
-    let dest_path = rootfs.join("init");
+    let create = || rootfs.create_file(Path::new("init"), 0o755);
 
     if init::INIT_BUNDLED {
         // Use the bundled init binary
-        init::write_init_to_file(&dest_path)?;
+        create()?.write_all(init::init_bytes())?;
     } else {
         // Fall back to searching for the binary on disk
         let init_binary = find_init_binary()?;
-
-        std::fs::copy(&init_binary, &dest_path).map_err(|e| {
-            crate::error::ConfigError::CopyInit {
-                src: init_binary.clone(),
-                dest: dest_path.clone(),
+        let mut init = create()?;
+        File::open(&init_binary)
+            .and_then(|mut binary| io::copy(&mut binary, &mut init))
+            .map_err(|e| crate::error::ConfigError::CopyInit {
+                src: init_binary,
                 source: e,
-            }
-        })?;
-
-        // Make it executable
-        let mut perms = std::fs::metadata(&dest_path)?.permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&dest_path, perms)?;
+            })?;
     }
 
     Ok(())
@@ -920,11 +919,11 @@ mod tests {
     #[test]
     fn only_a_profile_vms_config_asks_for_a_profile() {
         let dir = tempfile::tempdir().unwrap();
-        let rootfs = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
+        let rootfs = Rootfs::open(dir.path()).unwrap();
         let artifacts = [Utf8PathBuf::from("/out.bin")];
         let command = ["/bin/bench".to_owned()];
         write_init_config(&rootfs, &command, "/work", &[], None, &artifacts, 1024).unwrap();
-        let config = || std::fs::read_to_string(rootfs.join(INIT_CONFIG)).unwrap();
+        let config = || std::fs::read_to_string(dir.path().join(INIT_CONFIG)).unwrap();
         let measured = config();
         assert_eq!(
             measured,
@@ -966,7 +965,8 @@ mod tests {
         for held in [INIT_CONFIG, "disk"] {
             let dir = tempfile::tempdir().unwrap();
             let rootfs = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
-            write_init_config(&rootfs, &[], "/", &[], None, &[], 1024).unwrap();
+            let tree = Rootfs::open(dir.path()).unwrap();
+            write_init_config(&tree, &[], "/", &[], None, &[], 1024).unwrap();
             let config = rootfs.join(INIT_CONFIG);
             let held = rootfs.join(held);
             drop(std::fs::remove_file(&held));
@@ -1071,12 +1071,12 @@ mod tests {
     #[test]
     fn a_job_without_an_end_still_has_a_profile_vm() {
         let dir = tempfile::tempdir().unwrap();
-        let rootfs = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
+        let rootfs = Rootfs::open(dir.path()).unwrap();
         write_init_config(&rootfs, &[], "/", &[], None, &[], 1024).unwrap();
 
         write_profile_settings(&rootfs, JobDeadline::start(Duration::from_secs(u64::MAX))).unwrap();
 
-        let config = std::fs::read(rootfs.join(INIT_CONFIG)).unwrap();
+        let config = std::fs::read(dir.path().join(INIT_CONFIG)).unwrap();
         let config: serde_json::Value = serde_json::from_slice(&config).unwrap();
         let ends = config["profile"]["deadline"].as_u64();
         let year = 365 * 24 * 60 * 60 * 1000;
@@ -1350,7 +1350,7 @@ mod tests {
             |_| {
                 Err(ExecutionError::Flush {
                     path: Utf8PathBuf::from("/var/lib/bencher"),
-                    source: std::io::Error::from_raw_os_error(libc::EIO),
+                    source: io::Error::from_raw_os_error(libc::EIO),
                 }
                 .into())
             },
@@ -1412,5 +1412,50 @@ mod tests {
             calibrate(false).unwrap_err();
             assert!(gone.load(Ordering::SeqCst), "calibrated beside the files");
         });
+    }
+
+    #[test]
+    fn the_init_config_is_where_the_guest_looks_and_nowhere_on_the_host() {
+        // Kills a write, of the config or of a profile's settings, that follows a
+        // link of the image from the host's root.
+        use std::os::unix::fs::symlink;
+
+        const HOST: &str = r#"{"command":["host"]}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().canonicalize().unwrap().join("outside");
+        std::fs::create_dir_all(outside.join("bencher")).unwrap();
+        std::fs::write(outside.join("bencher/config.json"), HOST).unwrap();
+        for target in [outside.as_path(), Path::new("/usr/etc")] {
+            let tree = tempfile::tempdir().unwrap();
+            symlink(target, tree.path().join("etc")).unwrap();
+            let rootfs = Rootfs::open(tree.path()).unwrap();
+            let in_guest = tree
+                .path()
+                .join(target.strip_prefix("/").unwrap())
+                .join("bencher/config.json");
+            let check = |step: &str, has_profile: bool| {
+                let on_host = std::fs::read_to_string(outside.join("bencher/config.json")).unwrap();
+                assert_eq!(on_host, HOST, "{step}: {target:?}");
+                let config: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(&in_guest).unwrap()).unwrap();
+                assert_eq!(
+                    config["command"],
+                    serde_json::json!(["true"]),
+                    "{step}: {target:?}"
+                );
+                assert_eq!(
+                    config["profile"].is_object(),
+                    has_profile,
+                    "{step}: {target:?}"
+                );
+            };
+
+            write_init_config(&rootfs, &["true".to_owned()], "/", &[], None, &[], 1).unwrap();
+            check("the config", false);
+
+            let deadline = JobDeadline::start(Duration::from_secs(60));
+            write_profile_settings(&rootfs, deadline).unwrap();
+            check("the profile's settings", true);
+        }
     }
 }

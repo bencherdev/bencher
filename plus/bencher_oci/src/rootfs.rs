@@ -1,8 +1,9 @@
 //! The directory tree an image is unpacked into.
 
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, File, Permissions};
 use std::io::{self, ErrorKind};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::OciError;
@@ -39,6 +40,15 @@ impl Rootfs {
     /// of them.
     pub fn resolve(&self, path: &Path, max_symlinks: u32) -> Result<PathBuf, OciError> {
         self.walk(path, max_symlinks, Missing::Refuse)
+    }
+
+    /// Creates a file at `path` with exactly `mode`, its parents made when
+    /// missing. A link or a file already there is replaced, never written
+    /// through.
+    pub fn create_file(&self, path: &Path, mode: u32) -> Result<File, OciError> {
+        let file = File::create_new(self.new_entry(path)?)?;
+        file.set_permissions(Permissions::from_mode(mode))?;
+        Ok(file)
     }
 
     /// Where the entry `path` is, which itself is neither followed nor checked
@@ -160,8 +170,8 @@ fn steps(path: &Path) -> impl DoubleEndedIterator<Item = Step> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::fs::Permissions;
-    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
+    use std::io::Write as _;
+    use std::os::unix::fs::{MetadataExt as _, symlink};
 
     use pretty_assertions::assert_eq;
 
@@ -336,5 +346,85 @@ pub(crate) mod tests {
 
         let resolved = host.rootfs().resolve(Path::new("l"), 1).unwrap();
         assert_eq!(resolved, host.root.join(name));
+    }
+
+    #[test]
+    fn a_file_is_created_in_the_tree_whatever_the_image_put_on_its_path() {
+        // Kills a write that follows a link at any component of its path, one
+        // through a file shared with another name, and one that keeps the mode
+        // of what it replaces.
+        const CONFIG: &str = "etc/bencher/config.json";
+        type Plant = fn(&Host);
+        let plants: [(&str, Plant); 8] = [
+            ("nothing", |_host| {}),
+            ("a link to a file", |host| {
+                fs::create_dir_all(host.root.join("etc/bencher")).unwrap();
+                symlink(host.outside.join("f"), host.root.join(CONFIG)).unwrap();
+            }),
+            ("a dangling link", |host| {
+                fs::create_dir_all(host.root.join("etc/bencher")).unwrap();
+                symlink("../../../outside/new", host.root.join(CONFIG)).unwrap();
+            }),
+            ("a hard link", |host| {
+                fs::create_dir_all(host.root.join("etc/bencher")).unwrap();
+                fs::hard_link(host.root.join("kept"), host.root.join(CONFIG)).unwrap();
+            }),
+            ("a file with a mode of its own", |host| {
+                fs::create_dir_all(host.root.join("etc/bencher")).unwrap();
+                fs::write(host.root.join(CONFIG), "image").unwrap();
+                fs::set_permissions(host.root.join(CONFIG), Permissions::from_mode(0o4777))
+                    .unwrap();
+            }),
+            ("an absolute link at etc", |host| {
+                symlink(host.outside.join("etc"), host.root.join("etc")).unwrap();
+            }),
+            ("a relative link at etc", |host| {
+                symlink("../outside/etc", host.root.join("etc")).unwrap();
+            }),
+            ("a link at etc/bencher", |host| {
+                fs::create_dir(host.root.join("etc")).unwrap();
+                symlink(
+                    host.outside.join("etc/bencher"),
+                    host.root.join("etc/bencher"),
+                )
+                .unwrap();
+            }),
+        ];
+        for (plant, put) in plants {
+            let host = Host::new();
+            fs::write(host.root.join("kept"), "kept").unwrap();
+            put(&host);
+            let before = host.beside();
+            let rootfs = host.rootfs();
+
+            rootfs
+                .create_file(Path::new(CONFIG), 0o644)
+                .unwrap()
+                .write_all(b"config")
+                .unwrap();
+
+            assert_eq!(host.beside(), before, "{plant}");
+            let kept = fs::read_to_string(host.root.join("kept")).unwrap();
+            assert_eq!(kept, "kept", "{plant}");
+            let config = rootfs.resolve(Path::new(CONFIG), 8).unwrap();
+            assert_eq!(fs::read_to_string(&config).unwrap(), "config", "{plant}");
+            let metadata = config.symlink_metadata().unwrap();
+            assert_eq!(metadata.mode() & 0o7777, 0o644, "{plant}");
+            assert_eq!(metadata.nlink(), 1, "{plant}");
+        }
+    }
+
+    #[test]
+    fn a_file_never_replaces_a_directory() {
+        let host = Host::new();
+        fs::create_dir(host.root.join("init")).unwrap();
+
+        let created = host.rootfs().create_file(Path::new("init"), 0o755);
+
+        assert!(
+            matches!(&created, Err(OciError::Io(e)) if e.kind() == ErrorKind::AlreadyExists),
+            "{created:?}"
+        );
+        assert!(host.root.join("init").is_dir());
     }
 }

@@ -343,10 +343,9 @@ pub enum ConfigError {
         source: std::io::Error,
     },
 
-    #[error("Failed to copy init binary from {src} to {dest}: {source}")]
+    #[error("Failed to copy init binary from {src} into the image: {source}")]
     CopyInit {
         src: Utf8PathBuf,
-        dest: Utf8PathBuf,
         source: std::io::Error,
     },
 
