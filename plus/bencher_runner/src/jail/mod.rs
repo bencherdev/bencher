@@ -20,6 +20,11 @@
 //! | `GuestTree::prepare`, `vm_execute`, and `run_firecracker`: a cancel at a stage boundary before the VMM starts | fails the job before the next stage |
 //! | `PulledImage::unpack`: the layers hold more bytes or entries than the size of the disk allows | fails the job, naming the limit, before anything over it is written |
 //! | `StateDir::sweep`: a sweep that returns an error | fails the job |
+//! | `StateDir::sweep_work`: the work directory or an entry of it cannot be read | fails the job |
+//! | `StateDir::sweep_work`: removing what an earlier Job or calibration left there | warns, and left to the next job's sweep: it costs disk, not fidelity |
+//! | `StateDir::require_space`, before the pull, before a calibration, and before each disk: the filesystem has less room than the guest's disk takes, also once it is synced | fails the job, naming the state directory |
+//! | `StateDir::require_space`: the filesystem tells no size | goes on: the build of the disk fails if it has no room |
+//! | `WorkDir` teardown: removing the directory of a Job's image, or of a calibration's empty tree | warns; in a state directory, left to the next job's sweep |
 //! | `prepare_at_startup`: the runner does not hold the lock | neither checks nor sweeps: a cgroup under the base may hold a root runner's Job |
 //! | `require_cgroup_kill`, at the startup of a runner that serves only sandboxed Jobs: no `cgroup.kill` in the base, or the base cannot be made | the runner exits, naming Linux 5.14 |
 //! | `require_cgroup_kill`, before each sandboxed Job: the same | fails the job, naming Linux 5.14 |
@@ -67,7 +72,7 @@
 //! | `note_new_shape`: this host's identity, or the shape of a sandboxed job, cannot be read | ignored: the next job that asks for its counters says why it has none |
 //! | `calibrate_each`: the host cannot open the guest-only counters on 1 core for no VM | ignored: the shape is no longer noted and keeps its try, and a job that asks for its counters says why it has none |
 //! | `run_firecracker`: the host cannot open the guest-only counters of an empty VM | warns: the shape gets no baseline, and none of its empty VMs boots |
-//! | `calibrate`: an empty VM fails, hangs, ends as no VM with no command does, or has no count of instructions or cycles | warns: the shape keeps what baseline it has; a runner tries a shape with no baseline twice in its lifetime, and one whose baseline only lacks a count once |
+//! | `calibrate`: the state directory cannot be swept or has no room, or an empty VM fails, hangs, ends as no VM with no command does, or has no count of instructions or cycles | warns: the shape keeps what baseline it has; a runner tries a shape with no baseline twice in its lifetime, and one whose baseline only lacks a count once |
 //! | `calibrate`: the new baseline lacks a count that the shape's cached one holds | warns: the shape keeps the cached baseline, and that was its 1 try for the missing count |
 //! | `BaselineStore`: `counters` is not a real directory owned by the runner's user and closed to its group and others | warns, and nothing below it is read or written, nor an empty VM booted for it: a shape there has no baseline, since anybody could have planted one, or a link where the next one is written |
 //! | `ResultsDrive::read`: the drive holds no record | fails the job at once: the guest stopped without results |

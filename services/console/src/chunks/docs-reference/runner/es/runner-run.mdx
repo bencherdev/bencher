@@ -42,6 +42,8 @@ y las jaulas que quedaron tras una salida no limpia se eliminan de él antes de 
 Cada jaula contiene un sistema de archivos raíz completo del huésped y una copia del binario de la microVM,
 y un Runner ejecuta sus Jobs de uno en uno,
 por lo que este directorio necesita capacidad real para una jaula.
+También guarda la Image desempaquetada de un Job con sandbox mientras el Job se ejecuta, así que necesita espacio para esa Image además de la jaula.
+Un Job cuyo disco no tiene espacio ahí falla con un error que nombra este directorio.
 Un host ejecuta un solo Runner a la vez, sea cual sea su directorio de estado:
 un Runner iniciado como `root` mantiene el bloqueo `/run/bencher/runner.lock` mientras se ejecuta,
 y un segundo iniciado como `root` sale de inmediato con un error que nombra ese bloqueo; un Runner que no es `root` no puede abrir el bloqueo y se ejecuta sin él.

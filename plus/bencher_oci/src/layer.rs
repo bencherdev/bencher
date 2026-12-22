@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::collections::HashSet;
+use std::error::Error as _;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{BufReader, ErrorKind, Read};
@@ -240,7 +241,11 @@ fn extract_tar<R: Read>(
 
         // Extract regular files, directories, symlinks, etc.
         entry.unpack(rootfs.new_entry(&path, meter)?).map_err(|e| {
-            OciError::LayerExtraction(format!("Failed to extract {}: {e}", path.display()))
+            OciError::LayerExtraction(format!(
+                "Failed to extract {}: {}",
+                path.display(),
+                with_causes(&e)
+            ))
         })?;
         extracted.extend(inode(rootfs, &path));
     }
@@ -259,6 +264,19 @@ fn extract_tar<R: Read>(
     }
 
     Ok(())
+}
+
+/// The text of `error` and of its causes, such as a full disk, which the `tar`
+/// crate leaves out of its own.
+fn with_causes(error: &std::io::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        text.push_str(": ");
+        text.push_str(&error.to_string());
+        cause = error.source();
+    }
+    text
 }
 
 /// The inode of the entry `path`, itself not followed, if it is there.
@@ -1611,6 +1629,20 @@ mod tests {
 
             assert!(host.root.join("d/kept").is_file(), "{layer:?}");
         }
+    }
+
+    #[test]
+    fn a_member_that_cannot_be_written_says_why_and_where() {
+        // Kills an error with the text of the `tar` crate alone, which says that
+        // a file was not unpacked but not that, for one, its disk is full.
+        let host = Host::new();
+        extract(&host, &[directory("d/"), file("d/f")]).unwrap();
+
+        let error = extract(&host, &[file("d")]).unwrap_err().to_string();
+
+        let place = host.root.join("d");
+        assert!(error.contains(place.to_str().unwrap()), "{error}");
+        assert!(error.contains("(os error "), "{error}");
     }
 
     #[test]

@@ -43,7 +43,9 @@ Runner 的持久状态目录。
 非正常退出遗留的 jail 会在每个沙箱 Job 运行前从中清除。
 每个 jail 都保存着完整的客户机根文件系统和一份 microVM 二进制文件副本，
 而 Runner 一次只运行一个 Job，
-因此该目录只需为一个 jail 准备真实的容量。
+因此该目录需要为一个 jail 准备真实的容量。
+沙箱 Job 运行期间，它还会保存该 Job 解包后的 Image，因此除 jail 之外还需要为该 Image 留出空间。
+如果那里没有足够的空间容纳 Job 的磁盘，该 Job 会失败，并报出指明该目录的错误。
 设置 `--image-cache-size` 后，它还会保存 Image 缓存，最多到该大小。
 无论状态目录如何，一台主机同一时间只运行一个 Runner：
 以 `root` 身份启动的 Runner 在运行期间一直持有锁 `/run/bencher/runner.lock`，

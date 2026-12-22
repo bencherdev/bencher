@@ -19,8 +19,8 @@ use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 
 use super::profile::assert_sound;
 use super::scenarios::{
-    Record, RemoteJob, StreamedOutput, kill_pid, micros_between, records, records_with,
-    text as logged_text, time_of_day_micros,
+    Record, RemoteJob, StreamedOutput, assert_no_chroot_remains, kill_pid, micros_between, records,
+    records_with, text as logged_text, time_of_day_micros,
 };
 
 /// A file of a few bytes.
@@ -234,7 +234,24 @@ impl Lab {
             },
             RemoteJob::StoppedCalibration { required } => {
                 let up = self.up(remote, true).await?;
-                check_stopped(&up, required).with_context(|| up.output())?;
+                check_stopped(&up, required)
+                    .and_then(|()| assert_no_chroot_remains(&self.state))
+                    .with_context(|| up.output())?;
+                up
+            },
+            RemoteJob::KilledCalibration { required } => {
+                let up = self.up(remote, true).await?;
+                if up.logged(EMPTY_VM) == 0 {
+                    check_cannot_count(&up, required).with_context(|| up.output())?;
+                } else {
+                    ensure!(
+                        assert_no_chroot_remains(&self.state).is_err(),
+                        "the killed runner left nothing, so the sweep is untested: {}",
+                        up.output()
+                    );
+                    let next = self.up(RemoteJob::Counters { required }, true).await?;
+                    self.check_swept(&next).with_context(|| next.output())?;
+                }
                 up
             },
         };
@@ -242,7 +259,7 @@ impl Lab {
     }
 
     /// Submits a job, which asks for its counters with `profile`, runs `runner up` until the job
-    /// ended, or until it calibrates for a [`RemoteJob::StoppedCalibration`], and stops it.
+    /// ended, or until it calibrates for a job whose scenario ends it there, and stops it.
     async fn up(&self, remote: RemoteJob, profile: bool) -> Result<Stopped> {
         let Self {
             server,
@@ -259,7 +276,16 @@ impl Lab {
             RemoteJob::Artifacts | RemoteJob::Profile => &[SMALL, BIG, MISSING],
             RemoteJob::Counters { .. }
             | RemoteJob::Uncounted { .. }
-            | RemoteJob::StoppedCalibration { .. } => &[],
+            | RemoteJob::StoppedCalibration { .. }
+            | RemoteJob::KilledCalibration { .. } => &[],
+        };
+        let (until_calibration, signal) = match remote {
+            RemoteJob::Artifacts
+            | RemoteJob::Profile
+            | RemoteJob::Counters { .. }
+            | RemoteJob::Uncounted { .. } => (false, libc::SIGTERM),
+            RemoteJob::StoppedCalibration { .. } => (true, libc::SIGTERM),
+            RemoteJob::KilledCalibration { .. } => (true, libc::SIGKILL),
         };
         let request = JobRequest {
             iterations: ITERATIONS,
@@ -279,10 +305,10 @@ impl Lab {
             if let Some(open) = counters_open_in_first_run(up.id(), &mut streamed) {
                 counters_open = Some(open || counters_open == Some(true));
             }
-            matches!(remote, RemoteJob::StoppedCalibration { .. }) && streamed.has_logged(EMPTY_VM)
+            until_calibration && streamed.has_logged(EMPTY_VM)
         })
         .await;
-        kill_pid(up.id(), libc::SIGTERM);
+        kill_pid(up.id(), signal);
         let stopped = Instant::now();
         let status = up.wait()?;
         let stop = stopped.elapsed();
@@ -419,6 +445,22 @@ impl Lab {
             "cached under {host}, not runner {runner} on {release}"
         );
         Ok(())
+    }
+
+    /// The runner swept the tree of a killed runner's empty VMs before its first image, and left
+    /// none of its own.
+    fn check_swept(&self, up: &Stopped) -> Result<()> {
+        let swept: Vec<_> = records(&up.stderr)
+            .filter_map(|record| logged_text(&record, "msg").map(str::to_owned))
+            .take_while(|msg| msg != "Unpacking OCI image")
+            .filter(|msg| msg == "Reclaimed stale work directories")
+            .collect();
+        ensure!(
+            swept.len() == 1,
+            "expected 1 sweep of the killed runner's work directory before the first image was unpacked, got {}",
+            swept.len()
+        );
+        assert_no_chroot_remains(&self.state)
     }
 
     /// Leaves the cached baseline as one that a runner of another build took.

@@ -45,6 +45,8 @@ und Jails, die durch eine unsaubere Beendigung zurückgeblieben sind, werden vor
 Jedes Jail enthält ein vollständiges Gast-Root-Dateisystem und eine Kopie der microVM-Binärdatei,
 und ein Runner führt seine Jobs nacheinander aus,
 daher braucht dieses Verzeichnis echte Kapazität für ein Jail.
+Es enthält außerdem das entpackte Image eines Sandbox-Jobs, solange der Job läuft, und braucht daher neben dem Jail auch Platz für dieses Image.
+Ein Job, für dessen Festplatte dort kein Platz ist, schlägt mit einem Fehler fehl, der dieses Verzeichnis nennt.
 Mit `--image-cache-size` enthält es zusätzlich den Image-Cache, bis zu dieser Größe.
 Auf einem Host läuft immer nur ein Runner, unabhängig von seinem Zustandsverzeichnis:
 Ein als `root` gestarteter Runner hält die Sperre `/run/bencher/runner.lock`, solange er läuft,

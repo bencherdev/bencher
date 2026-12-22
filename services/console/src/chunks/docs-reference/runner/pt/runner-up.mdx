@@ -45,6 +45,8 @@ e as jails deixadas por um encerramento não limpo são removidas dele antes de 
 Cada jail contém um sistema de arquivos raiz completo do convidado e uma cópia do binário da microVM,
 e um Runner executa os seus Jobs um de cada vez,
 portanto este diretório precisa de capacidade real para uma jail.
+Ele também guarda a Image descompactada de um Job com sandbox enquanto o Job é executado, portanto precisa de espaço para essa Image além da jail.
+Um Job cujo disco não tem espaço ali falha com um erro que nomeia este diretório.
 Com `--image-cache-size`, ele também guarda o cache de Image, até esse tamanho.
 Um host executa um único Runner por vez, seja qual for o seu diretório de estado:
 um Runner iniciado como `root` mantém o bloqueio `/run/bencher/runner.lock` enquanto está em execução,

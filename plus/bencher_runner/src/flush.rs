@@ -29,7 +29,10 @@ pub(crate) fn flush_until(
 fn flush_filesystems(log: &Logger, written: &[Utf8PathBuf]) -> Result<(), ExecutionError> {
     let started = Instant::now();
     for path in written {
-        syncfs(path)?;
+        syncfs(path).map_err(|source| ExecutionError::Flush {
+            path: path.to_path_buf(),
+            source,
+        })?;
     }
     info!(log, "Flushed the run's files to disk";
         "flush_ms" => u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
@@ -37,13 +40,9 @@ fn flush_filesystems(log: &Logger, written: &[Utf8PathBuf]) -> Result<(), Execut
     Ok(())
 }
 
-fn syncfs(path: &Utf8Path) -> Result<(), ExecutionError> {
-    let flush_error = |source| ExecutionError::Flush {
-        path: path.to_owned(),
-        source,
-    };
-    let file = std::fs::File::open(path).map_err(flush_error)?;
-    nix::unistd::syncfs(&file).map_err(|errno| flush_error(errno.into()))
+pub(crate) fn syncfs(path: &Utf8Path) -> std::io::Result<()> {
+    let file = std::fs::File::open(path)?;
+    Ok(nix::unistd::syncfs(&file)?)
 }
 
 #[cfg(test)]

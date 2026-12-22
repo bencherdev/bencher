@@ -143,6 +143,16 @@ pub enum JailError {
         option: &'static str,
     },
 
+    #[cfg(target_os = "linux")]
+    #[error(
+        "The state directory {path} has {free_mib} MiB free, but the disk of the Job's guest takes {needed_mib} MiB there, beside the Job's unpacked image. Make room in it, or point --state-dir at a larger filesystem."
+    )]
+    StateDirSpace {
+        path: Utf8PathBuf,
+        free_mib: u64,
+        needed_mib: u64,
+    },
+
     #[error("Failed to create runner state directory {path}: {source}")]
     CreateStateDir {
         path: Utf8PathBuf,

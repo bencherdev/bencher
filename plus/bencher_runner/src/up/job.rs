@@ -2186,7 +2186,9 @@ pub(crate) mod tests {
         let registry = TestRegistry::start(None);
         let config = host_config(&registry.job(false));
         let deadline = JobDeadline::start(Duration::from_mins(1));
-        let image = crate::run::PulledImage::pull(&discard(), &config, deadline).unwrap();
+        let image =
+            crate::run::PulledImage::pull(&discard(), &config, deadline, &std::env::temp_dir())
+                .unwrap();
         let mut host = crate::jail::HostPreparation::new();
 
         for _ in 0..2 {
@@ -2211,7 +2213,9 @@ pub(crate) mod tests {
         let registry = TestRegistry::start(None);
         let config = host_config(&registry.job(false));
         let in_time = JobDeadline::start(Duration::from_mins(1));
-        let image = crate::run::PulledImage::pull(&discard(), &config, in_time).unwrap();
+        let image =
+            crate::run::PulledImage::pull(&discard(), &config, in_time, &std::env::temp_dir())
+                .unwrap();
         registry.stop();
         let mut host = crate::jail::HostPreparation::new();
         let canceled = AtomicBool::new(true);
