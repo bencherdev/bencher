@@ -9,7 +9,7 @@
 	"Optional idempotency key for deduplicating run submissions. If provided, a duplicate submission with the same key within the same project will return the existing report instead of creating a new one.": "可选的幂等键，用于对运行提交去重。如果提供，同一项目内使用相同键的重复提交将返回现有报告，而不会创建新报告。",
 	"Runner job configuration. When present, the run is executed on a remote bare metal runner instead of locally.": "Runner Job 配置。如果存在，该运行将在远程裸机 Runner 上执行，而不是在本地执行。",
 	"Allow benchmark failure without short-circuiting iterations": "允许基准测试失败，而不中断后续迭代",
-	"Output files in the VM to store with the report after each iteration": "每次迭代后，要随报告一起存储的 VM 中的输出文件",
+	"Output files in the VM to store with the report after each iteration, only for a claimed project": "每次迭代后，要随报告一起存储的 VM 中的输出文件，仅适用于已认领的项目",
 	"Backdate the report start time": "回溯设置报告的开始时间",
 	"Track the build time of the benchmark command": "跟踪基准测试命令的构建时间",
 	"An HTTP request to send once the job finishes, only for a claimed project of an organization with a Bencher Plus plan": "Job 完成后要发送的 HTTP 请求，仅适用于拥有 Bencher Plus 计划的组织中已认领的项目",

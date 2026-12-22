@@ -16002,7 +16002,7 @@
           },
           "artifact_paths": {
             "nullable": true,
-            "description": "Output files in the VM to store with the report after each iteration",
+            "description": "Output files in the VM to store with the report after each iteration, only for a claimed project",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ArtifactPath"

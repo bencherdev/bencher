@@ -207,7 +207,8 @@ pub struct JsonNewRunJob {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<String>>"))]
     pub file_paths: Option<Vec<Utf8PathBuf>>,
-    /// Output files in the VM to store with the report after each iteration
+    /// Output files in the VM to store with the report after each iteration, only for a claimed
+    /// project
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artifact_paths: Option<Vec<ArtifactPath>>,
     /// Track the build time of the benchmark command

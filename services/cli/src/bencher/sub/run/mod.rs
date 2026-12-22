@@ -12,7 +12,9 @@ use bencher_json::{
     RunContext, TestbedNameId, project::report::Iteration,
 };
 #[cfg(feature = "plus")]
-use bencher_json::{JobUuid, JsonJob, JsonNewCallback, runner::JsonNewJobGitHub, sanitize_json};
+use bencher_json::{
+    JobUuid, JsonJob, JsonNewCallback, runner::JsonNewJobGitHub, sanitize_json, unclaimed_artifacts,
+};
 use url::Url;
 
 use crate::{
@@ -358,7 +360,9 @@ impl Run {
             wait,
         })) = &self.job
         {
-            return self.wait_for_job(project, *uuid, *wait, ci_check).await;
+            return self
+                .wait_for_job(project, *uuid, *wait, false, ci_check)
+                .await;
         }
 
         #[cfg(feature = "plus")]
@@ -426,6 +430,8 @@ impl Run {
         {
             cli_eprintln_quietable!(self.log, "{warning}");
         }
+        #[cfg(feature = "plus")]
+        let skips_artifacts = self.skips_artifacts(&json_report.project).await;
 
         #[cfg(feature = "plus")]
         if let (Some(job_uuid), Some(job)) = (json_report.job, self.submit_job()) {
@@ -439,18 +445,14 @@ impl Run {
             }
             let project = ProjectResourceId::Slug(json_report.project.slug);
             return self
-                .wait_for_job(&project, job_uuid, job.wait, ci_check)
+                .wait_for_job(&project, job_uuid, job.wait, skips_artifacts, ci_check)
                 .await;
         }
 
         // The report is stored first, and then its artifacts.
         #[cfg(feature = "plus")]
-        let uploaded = artifacts
-            .upload(
-                &self.backend,
-                &ProjectResourceId::Slug(json_report.project.slug.clone()),
-                json_report.uuid,
-            )
+        let uploaded = self
+            .upload_artifacts(artifacts, skips_artifacts, &json_report)
             .await;
         let result = self
             .display_and_check_alerts(json_report, unread_warnings, ci_check)
@@ -458,6 +460,43 @@ impl Run {
         #[cfg(feature = "plus")]
         let result = self.report_artifacts(&uploaded).and(result);
         result
+    }
+
+    /// Whether the run, local or remote, goes on without the artifacts it declared, since an
+    /// unclaimed project stores none. If so, says so, with the link that claims the project.
+    #[cfg(feature = "plus")]
+    async fn skips_artifacts(&self, project: &JsonProject) -> bool {
+        let skips = !self.artifacts.is_empty() && project.claimed.is_none();
+        if skips {
+            cli_eprintln!(
+                "Skipping artifacts: {}",
+                unclaimed_artifacts(
+                    &project.slug,
+                    project.organization,
+                    self.backend.console_url().await
+                )
+            );
+        }
+        skips
+    }
+
+    #[cfg(feature = "plus")]
+    async fn upload_artifacts(
+        &self,
+        artifacts: Artifacts,
+        skips_artifacts: bool,
+        json_report: &JsonReport,
+    ) -> artifact::Uploaded {
+        if skips_artifacts {
+            return artifact::Uploaded::default();
+        }
+        artifacts
+            .upload(
+                &self.backend,
+                &ProjectResourceId::Slug(json_report.project.slug.clone()),
+                json_report.uuid,
+            )
+            .await
     }
 
     /// Lists each stored artifact, and names each that failed and why. A failure fails the run,
@@ -786,6 +825,7 @@ impl Run {
         project: &ProjectResourceId,
         job_uuid: JobUuid,
         wait: JobWait,
+        skips_artifacts: bool,
         ci_check: &mut Option<CiCheck>,
     ) -> Result<(), RunError> {
         cli_eprintln_quietable!(self.log, "Waiting for remote job {job_uuid} to complete...");
@@ -815,12 +855,16 @@ impl Run {
                     .fetch_report(project, report)
                     .await
                     .map_err(RunError::FetchReport)?;
-                let uploaded = artifact::Uploaded::of_job(
-                    &self.artifacts,
-                    iterations,
-                    report.artifacts.clone().unwrap_or_default(),
-                    failed_artifacts,
-                );
+                let uploaded = if skips_artifacts {
+                    artifact::Uploaded::default()
+                } else {
+                    artifact::Uploaded::of_job(
+                        &self.artifacts,
+                        iterations,
+                        report.artifacts.clone().unwrap_or_default(),
+                        failed_artifacts,
+                    )
+                };
                 let result = self
                     .display_and_check_alerts(report, unread_warnings, ci_check)
                     .await;

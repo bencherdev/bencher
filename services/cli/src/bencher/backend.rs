@@ -427,7 +427,7 @@ impl Backend {
     }
 
     /// The console's URL, for a hint, if it can be found at once.
-    async fn console_url(&self) -> Option<url::Url> {
+    pub async fn console_url(&self) -> Option<url::Url> {
         if self.client.host == *BENCHER_API_URL {
             return Some(BENCHER_URL.clone());
         }

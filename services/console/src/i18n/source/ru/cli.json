@@ -115,7 +115,7 @@
 	"Shell command flag": "Флаг командной оболочки",
 	"Run as an executable not a shell command (default if args > 1)": "Запустить как исполняемый файл, а не как команду оболочки (по умолчанию, если аргументов > 1)",
 	"Benchmark command": "Команда бенчмарка",
-	"Output file to store with the report, repeatable. Its extension names its kind. Each iteration stores its own copy of the file": "Файл вывода для сохранения вместе с отчетом, можно повторять. Его расширение задает его тип. Каждая итерация сохраняет свою копию файла",
+	"Output file to store with the report, repeatable, only for a claimed project. Its extension names its kind. Each iteration stores its own copy of the file": "Файл вывода для сохранения вместе с отчетом, можно повторять, только для проекта с заявленными правами. Его расширение задает его тип. Каждая итерация сохраняет свою копию файла",
 	"Output": "Вывод",
 	"Format for the final Report": "Формат итогового Отчета",
 	"Human": "Для человека",

@@ -822,7 +822,7 @@
             ],
             "takes_value": true,
             "repeatable": true,
-            "help": "Output file to store with the report, repeatable. Its extension names its kind. Each iteration stores its own copy of the file"
+            "help": "Output file to store with the report, repeatable, only for a claimed project. Its extension names its kind. Each iteration stores its own copy of the file"
           },
           {
             "id": "format",

@@ -115,7 +115,7 @@
 	"Shell command flag": "셸 명령 플래그",
 	"Run as an executable not a shell command (default if args > 1)": "셸 명령이 아닌 실행 파일로 실행합니다 (args > 1이면 기본값)",
 	"Benchmark command": "벤치마크 명령",
-	"Output file to store with the report, repeatable. Its extension names its kind. Each iteration stores its own copy of the file": "보고서와 함께 저장할 출력 파일입니다. 반복할 수 있습니다. 확장자가 파일의 종류를 나타냅니다. 각 반복은 파일의 자체 사본을 저장합니다",
+	"Output file to store with the report, repeatable, only for a claimed project. Its extension names its kind. Each iteration stores its own copy of the file": "보고서와 함께 저장할 출력 파일입니다. 반복할 수 있습니다. 클레임된 프로젝트에만 해당합니다. 확장자가 파일의 종류를 나타냅니다. 각 반복은 파일의 자체 사본을 저장합니다",
 	"Output": "출력",
 	"Format for the final Report": "최종 보고서의 형식",
 	"Human": "사람용",

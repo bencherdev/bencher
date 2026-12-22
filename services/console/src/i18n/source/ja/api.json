@@ -9,7 +9,7 @@
 	"Optional idempotency key for deduplicating run submissions. If provided, a duplicate submission with the same key within the same project will return the existing report instead of creating a new one.": "ランの送信を重複排除するための省略可能な冪等性キー。指定した場合、同じプロジェクト内で同じキーを持つ重複した送信は、新しいレポートを作成する代わりに既存のレポートを返します。",
 	"Runner job configuration. When present, the run is executed on a remote bare metal runner instead of locally.": "ランナーのジョブ設定。指定した場合、ランはローカルではなくリモートのベアメタルランナーで実行されます。",
 	"Allow benchmark failure without short-circuiting iterations": "イテレーションを打ち切らずにベンチマークの失敗を許可します",
-	"Output files in the VM to store with the report after each iteration": "各イテレーションの後にレポートとともに保存する、VM内の出力ファイル",
+	"Output files in the VM to store with the report after each iteration, only for a claimed project": "各イテレーションの後にレポートとともに保存する、VM内の出力ファイル。取得済みのプロジェクトでのみ使用できます",
 	"Backdate the report start time": "レポートの開始時刻をさかのぼらせます",
 	"Track the build time of the benchmark command": "ベンチマークコマンドのビルド時間を追跡します",
 	"An HTTP request to send once the job finishes, only for a claimed project of an organization with a Bencher Plus plan": "ジョブの完了時に送信するHTTPリクエスト。Bencher Plusプランを持つ組織の、取得済みのプロジェクトでのみ使用できます",

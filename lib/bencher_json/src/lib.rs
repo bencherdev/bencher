@@ -88,6 +88,7 @@ pub use priority::Priority;
 #[cfg(feature = "plus")]
 pub use project::artifact::{
     ArtifactUuid, JsonArtifact, JsonArtifactFinish, JsonArtifactUpload, JsonNewArtifact,
+    unclaimed_artifacts,
 };
 #[cfg(feature = "plus")]
 pub use project::changepoint::{ChangepointUuid, JsonChangepoint, JsonChangepoints};

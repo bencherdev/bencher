@@ -9,7 +9,7 @@ use api_runners::{RunnerMessage, ServerMessage};
 use bencher_api_tests::{TestClock, TestProject, TestServer, TestServerOptions, TestUser};
 use bencher_json::{
     ArtifactUuid, DateTime, JobStatus, JobUuid, JsonArtifact, JsonArtifactUpload, JsonClaimedJob,
-    JsonJob, JsonReport, PollTimeout, Priority, ReportUuid, Sha256,
+    JsonJob, JsonReport, PollTimeout, Priority, ReportUuid, Sha256, SpecUuid, Timeout,
     runner::{JsonFailedArtifact, JsonIterationOutput, JsonReady, JsonRunnerMetadata},
 };
 use bencher_schema::{
@@ -361,6 +361,14 @@ impl Runner {
         self.send(RunnerMessage::Running).await;
     }
 
+    /// Claim the next job, and end it with 1 clean run.
+    async fn run(&mut self) -> JsonClaimedJob {
+        let claimed = self.claim().await;
+        self.running().await;
+        self.complete(claimed.uuid, None).await;
+        claimed
+    }
+
     /// Complete the execution with 1 clean run, which lists `failed` artifacts.
     async fn complete(&mut self, execution: JobUuid, failed: Option<Vec<JsonFailedArtifact>>) {
         self.complete_with(execution, 0, failed).await;
@@ -475,6 +483,79 @@ async fn each_execution_stores_its_declared_artifacts_with_its_id_and_iteration(
         lab.report(job.report).await.artifacts.map(|a| a.len()),
         Some(4)
     );
+}
+
+// Fails if a job of an unclaimed project, also one submitted with a project key, sends its runner
+// the paths it declared or a token to upload them, if the project key's job gets a claimed
+// project's timeout, or if the run that claims the project, or a project key's run after it, sends
+// neither the paths nor the token.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_sends_its_artifact_paths_only_if_its_run_is_claimed() {
+    let (lab, mut runner) = lab("unclaimed", None).await;
+    let slug = "runner-artifacts-on-the-fly";
+    let spec: SpecUuid = schema::spec::table
+        .filter(schema::spec::id.eq(lab.spec_id))
+        .select(schema::spec::uuid)
+        .first(&mut lab.server.db_conn())
+        .expect("Failed to read the spec");
+    let run = || {
+        lab.server
+            .client
+            .post(lab.server.api_url("/v0/run"))
+            .json(&serde_json::json!({
+                "project": slug,
+                "branch": "main",
+                "testbed": "localhost",
+                "start_time": lab.clock.now(),
+                "end_time": lab.clock.now(),
+                "results": [],
+                "context": { "bencher.dev/v0/repo/name": slug },
+                "job": {
+                    "image": format!("localhost/{slug}@sha256:{}", "a".repeat(64)),
+                    "spec": spec,
+                    "artifact_paths": ["a.bin"],
+                },
+            }))
+    };
+
+    let response = run().send().await.expect("Request failed");
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let report: JsonReport = response.json().await.expect("Failed to parse");
+    assert_eq!(report.project.claimed, None);
+    let unclaimed = runner.run().await;
+    assert_eq!(unclaimed.config.artifact_paths, None);
+    assert!(unclaimed.artifacts.is_none(), "{:?}", unclaimed.artifacts);
+
+    let project = TestProject {
+        uuid: report.project.uuid,
+        name: report.project.name,
+        slug: report.project.slug,
+    };
+    let key = lab
+        .server
+        .create_project_key(&lab.user, &project, "ci")
+        .await;
+    let (status, body) = send(key.key.as_ref(), run()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let report: JsonReport = parse(&body);
+    assert_eq!(report.project.claimed, None);
+    let unclaimed = runner.run().await;
+    assert_eq!(unclaimed.config.artifact_paths, None);
+    assert!(unclaimed.artifacts.is_none(), "{:?}", unclaimed.artifacts);
+    assert_eq!(unclaimed.config.timeout, Timeout::UNCLAIMED_MAX);
+
+    for token in [lab.user.token.as_str(), key.key.as_ref()] {
+        let (status, body) = send(token, run()).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let report: JsonReport = parse(&body);
+        assert!(report.project.claimed.is_some(), "{body}");
+        let claimed = runner.run().await;
+        assert_eq!(
+            claimed.config.artifact_paths,
+            Some(vec!["a.bin".parse().expect("Path")])
+        );
+        assert_eq!(claimed_artifacts(&claimed).report, report.uuid);
+    }
 }
 
 // Fails if a token uploads to another job's report, under another iteration, a path its job did
