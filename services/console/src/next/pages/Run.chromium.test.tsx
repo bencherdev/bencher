@@ -64,6 +64,7 @@ import {
 	nameFloor,
 } from "../ui/testing";
 import RunReports from "../runs/RunReports";
+import { POLL } from "../runs/status";
 import Run from "./Run";
 
 const RUN = "00000000-0000-4000-8000-000000000000";
@@ -1312,6 +1313,22 @@ test("a running run's times move on with each answer", async () => {
 	await queryClient.refetchQueries();
 	await expect.poll(title).toContain("Running 3m");
 	expect(cells(2)[6]).toBe("Running 3m");
+});
+
+// Kills a finished run's page that keeps asking the API for as long as it is open.
+test("a finished run's page asks for nothing more", async () => {
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+	});
+	const { api, requests } = fakeApi(() => ({
+		data: runPageFixture(reports(0, 2)),
+	}));
+	mount(api);
+	await vi.advanceTimersByTimeAsync(10);
+	await expect.element(table()).toBeVisible();
+	const before = requests.length;
+	await vi.advanceTimersByTimeAsync(3 * POLL);
+	expect(requests).toHaveLength(before);
 });
 
 // Kills a run's sub line that counts its lines before any have landed.

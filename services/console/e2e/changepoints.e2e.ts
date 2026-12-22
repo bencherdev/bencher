@@ -22,6 +22,13 @@ const line = (benchmark: string) => `${benchmark} n=0 Latency`;
 const version = (number: number) =>
 	`v${number} · ${hashOf(number).slice(0, 7)}`;
 const pill = (page: Page) => page.locator(".rp-alerts");
+/** The API's answer to the next change of one changepoint. */
+const patched = (page: Page) =>
+	page.waitForResponse(
+		(response) =>
+			response.request().method() === "PATCH" &&
+			response.url().includes("/changepoints/"),
+	);
 
 // Kills an Alerts page without its Changepoints tab, a tab that does not
 // lead to its list, and a project with no changepoint model that shows no
@@ -136,12 +143,8 @@ test("Dismiss, Restore, and Dismiss all change changepoints, and the counts foll
 		tabRow(page).getByRole("link", { name: "Alerts 2 active" }),
 	).toBeVisible();
 
-	// The row shows the change at once; the reload waits for the API to take it.
-	const landed = page.waitForResponse(
-		(response) =>
-			response.request().method() === "PATCH" &&
-			response.url().includes("/changepoints/"),
-	);
+	// The page shows a change at once; leaving it waits for the API to take the change.
+	const landed = patched(page);
 	await table(page)
 		.getByRole("button", {
 			name: `Dismiss the changepoint on ${line("sha256")}`,
@@ -160,11 +163,7 @@ test("Dismiss, Restore, and Dismiss all change changepoints, and the counts foll
 	await expect(heading(page)).toHaveText("1 active");
 
 	await status(page, "Dismissed").check();
-	const restored = page.waitForResponse(
-		(response) =>
-			response.request().method() === "PATCH" &&
-			response.url().includes("/changepoints/"),
-	);
+	const restored = patched(page);
 	await table(page)
 		.getByRole("button", {
 			name: `Restore the changepoint on ${line("sha256")}`,
@@ -184,12 +183,14 @@ test("Dismiss, Restore, and Dismiss all change changepoints, and the counts foll
 	await table(page)
 		.getByRole("link", { name: `${line("blake3")}, open the changepoint` })
 		.click();
+	const dismissed = patched(page);
 	await page
 		.getByRole("button", {
 			name: `Dismiss the changepoint on ${line("blake3")}`,
 		})
 		.click();
 	await expect(pill(page)).toHaveText("Dismissed just now");
+	expect((await dismissed).ok()).toBe(true);
 	await page.getByRole("link", { name: "Changepoints", exact: true }).click();
 	await expect(heading(page)).toHaveText("1 active");
 

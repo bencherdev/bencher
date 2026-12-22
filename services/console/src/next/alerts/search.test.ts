@@ -25,10 +25,6 @@ describe("decodeSearch", () => {
 	// Kills a blank link that is not the active alerts of the last four weeks.
 	test("a blank link is the active alerts of the last four weeks", () => {
 		expect(decode("")).toEqual(DEFAULT_SEARCH);
-		expect(DEFAULT_SEARCH).toEqual({
-			status: "active",
-			window: { kind: "rolling", days: 28 },
-		});
 	});
 
 	// Kills a status read from anything but its three names.

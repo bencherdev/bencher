@@ -183,6 +183,8 @@ const setProved = (session: string, seconds: number) => {
 	const db = new DatabaseSync(seed.db);
 	try {
 		db.exec("PRAGMA busy_timeout = 10000");
+		// The database is thrown away after the run, and a sync holds its write lock.
+		db.exec("PRAGMA synchronous = OFF");
 		const prove = db.prepare(
 			"UPDATE session SET proved = ? WHERE token_hash = ?",
 		);
@@ -418,7 +420,7 @@ const watchOrigin = (context: BrowserContext, strays: string[]) => {
 };
 
 /** The origins whose error responses fail a test: the consoles and the API. */
-const SERVED = new Set([...CONSOLES, API_ORIGIN]);
+export const SERVED = new Set([...CONSOLES, API_ORIGIN]);
 
 /**
  * Every uncaught error, `console.error`, and 4xx or 5xx response from the

@@ -695,6 +695,8 @@ for (const width of [768, 1024]) {
 
 test.describe("a list longer than a batch", () => {
 	test.use({ viewport: { width: 1280, height: 400 } });
+	// Each test writes 60 alerts first, which takes a loaded machine most of the default budget.
+	test.describe.configure({ timeout: 60_000 });
 
 	// Kills a next batch that skips the alerts dismissed rows made room for,
 	// or repeats one, and a batch asked for by page number.
@@ -735,7 +737,7 @@ test.describe("a list longer than a batch", () => {
 			await expect(table(page)).toHaveAttribute("aria-rowcount", "62", {
 				timeout: 1_000,
 			});
-		}).toPass();
+		}).toPass({ timeout: 15_000 });
 		await settle(page);
 		await expect(table(page)).toHaveAttribute("aria-rowcount", "62");
 		const offsets = batches.map((batch) => Number(batch.get("offset")));

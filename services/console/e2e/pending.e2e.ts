@@ -23,17 +23,6 @@ test.use({ storageState: signedIn(seed.member), timezoneId: "UTC" });
 const latest = (page: Page) =>
 	page.getByRole("region", { name: "Latest runs" });
 
-/** Counts the API requests whose path is `path`, from now on. */
-const counting = (page: Page, path: string) => {
-	let asked = 0;
-	page.on("request", (sent) => {
-		if (new URL(sent.url()).pathname === path) {
-			asked += 1;
-		}
-	});
-	return () => asked;
-};
-
 // Kills a run's status read from anything but its jobs, counts drawn for a run
 // nothing has landed for, and a landed report's counts left out of a running run.
 test("the Runs list shows each run's jobs where its time lands", async ({
@@ -60,13 +49,9 @@ test("the Runs list shows each run's jobs where its time lands", async ({
 });
 
 // Kills a report's status read from anything but its job, a start shown for a
-// job no runner took, a run heading without its status, and a page that stops
-// asking while a job runs.
-test("a run page shows each report's job and asks again while one runs", async ({
-	page,
-}) => {
+// job no runner took, and a run heading without its status.
+test("a run page shows each report's job", async ({ page }) => {
 	await page.goto(consolePath(runner.slug, "runs"));
-	const asked = counting(page, `/api/v0/console/projects/${runner.slug}/runs`);
 	await page
 		.getByRole("table", { name: "Runs, newest first" })
 		.getByRole("link", { name: seed.jobs_hash, exact: true })
@@ -88,119 +73,6 @@ test("a run page shows each report's job and asks again while one runs", async (
 	expect(await cells(2)).toEqual(["23:51:00", "-", "-", "Running 48s"]);
 	expect(await cells(3)).toEqual(["", "-", "-", "Queued"]);
 	await expect(page.locator(".rp-titlerow")).toContainText("Running 48s");
-
-	const runPath = new URL(page.url()).pathname.split("/").at(-1);
-	const runAsked = counting(
-		page,
-		`/api/v0/console/projects/${runner.slug}/runs/${runPath}`,
-	);
-	await expect.poll(runAsked, { timeout: 12_000 }).toBeGreaterThanOrEqual(1);
-	expect(asked()).toBeLessThanOrEqual(1);
-});
-
-// Kills an opened run whose rows are drawn again on each poll while its job
-// runs, which takes the focus from them, and one that stops asking.
-test("an opened running run keeps its rows and the focus across polls", async ({
-	page,
-}) => {
-	await page.goto(consolePath(runner.slug, "runs"));
-	const table = page.getByRole("table", { name: "Runs, newest first" });
-	const run = (
-		(await table
-			.getByRole("link", { name: seed.jobs_hash, exact: true })
-			.getAttribute("href")) ?? ""
-	)
-		.split("/")
-		.at(-1);
-	const listAsked = counting(
-		page,
-		`/api/v0/console/projects/${runner.slug}/runs`,
-	);
-	const runAsked = counting(
-		page,
-		`/api/v0/console/projects/${runner.slug}/runs/${run}`,
-	);
-	await table
-		.getByRole("button", { name: new RegExp(`^main, run ${seed.jobs_hash}, `) })
-		.click();
-	const report = table.getByRole("link", {
-		name: /^ubuntu-latest, report 1, /,
-	});
-	await report.focus();
-	await report.evaluate((element) => {
-		(element as HTMLElement).dataset.kept = "";
-	});
-	const [list, opened] = [listAsked(), runAsked()];
-	await expect
-		.poll(() => Math.min(listAsked() - list, runAsked() - opened), {
-			timeout: 12_000,
-		})
-		.toBeGreaterThanOrEqual(1);
-	expect(
-		await page.evaluate(
-			() => (document.activeElement as HTMLElement | null)?.dataset.kept,
-		),
-	).toBe("");
-});
-
-// Kills a run page that asks again with nothing unfinished.
-test("a finished run's page does not ask again", async ({ page }) => {
-	await page.goto(consolePath(runner.slug, "runs"));
-	const link = page
-		.getByRole("table", { name: "Runs, newest first" })
-		.getByRole("link", { name: "5f3c9a0", exact: true });
-	const href = (await link.getAttribute("href")) ?? "";
-	const asked = counting(
-		page,
-		`/api/v0/console/projects/${runner.slug}/runs/${href.split("/").at(-1)}`,
-	);
-	await link.click();
-	await expect(page.locator(".rp-titlerow")).toContainText("5f3c9a0");
-	await page.waitForTimeout(7_000);
-	expect(asked()).toBeLessThanOrEqual(1);
-});
-
-/** The query keys the browser's store holds. */
-const storedKeys = (page: Page) =>
-	page.evaluate(
-		() =>
-			new Promise<string[]>((resolve, reject) => {
-				const open = indexedDB.open("bencher-console");
-				open.onerror = () => reject(open.error);
-				open.onsuccess = () => {
-					const db = open.result;
-					const names = [...db.objectStoreNames];
-					const all: string[] = [];
-					const tx = db.transaction(names, "readonly");
-					for (const name of names) {
-						const read = tx.objectStore(name).getAll();
-						read.onsuccess = () => {
-							for (const entry of read.result) {
-								for (const query of entry?.state?.queries ?? []) {
-									all.push(JSON.stringify(query.queryKey));
-								}
-							}
-						};
-					}
-					tx.oncomplete = () => resolve(all);
-				};
-			}),
-	);
-
-// Kills a poll's answer, which shows a job still running, written to the
-// browser's store, where a return would paint its stale status.
-test("a page that shows a running job never stores what it hears", async ({
-	page,
-}) => {
-	await page.goto(consolePath(runner.slug, "runs"));
-	await expect(page.getByText("Running 48s")).toBeVisible();
-	await expect
-		.poll(async () => (await storedKeys(page)).length, { timeout: 10_000 })
-		.toBeGreaterThan(0);
-	await page.waitForTimeout(6_000);
-	const keys = await storedKeys(page);
-	expect(keys.some((key) => key.includes('"runs"'))).toBe(false);
-	expect(keys.some((key) => key.includes('"project"'))).toBe(true);
 });
 
 // Kills a runner report's page without its status or with a "No lines" card

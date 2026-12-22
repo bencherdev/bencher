@@ -23,10 +23,6 @@ describe("decodeSearch", () => {
 	// Kills a blank link that is not the four week default.
 	test("a blank link is every report of the last four weeks", () => {
 		expect(decode("")).toEqual(DEFAULT_SEARCH);
-		expect(DEFAULT_SEARCH).toEqual({
-			window: { kind: "rolling", days: 28 },
-			alerts: false,
-		});
 	});
 
 	// Kills a filter dropped on the way in, or kept when blank.

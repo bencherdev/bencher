@@ -440,6 +440,9 @@ test.describe("narrow", () => {
 		await up.click();
 		await page.getByRole("button", { name: "Done" }).click();
 		await expect(titles(page)).toHaveText(["Pin 2", "Pin 1", "Pin 3"]);
+		await expect
+			.poll(() => pinTitles(request, project.slug))
+			.toEqual(["Pin 2", "Pin 1", "Pin 3"]);
 		await page.reload();
 		await expect(titles(page)).toHaveText(["Pin 2", "Pin 1", "Pin 3"]);
 	});
