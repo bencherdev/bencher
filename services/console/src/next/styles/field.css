@@ -1,0 +1,28 @@
+/*
+ * A labeled control and a set of them, in the console's pages and in the
+ * Feedback dialog the public bar opens over a classic page, where Bulma's own
+ * `.field` stays outside the bar.
+ */
+:where(.console) .field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+:where(.console) .flab {
+	font-size: 11px;
+	font-weight: var(--font-weight-bold);
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: var(--color-text-eyebrow);
+}
+:where(.console) .fset {
+	border: 0;
+	margin: 0;
+	padding: 0;
+	min-width: 0;
+}
+:where(.console) .fset legend {
+	padding: 0;
+	margin-bottom: 6px;
+}

@@ -1,0 +1,35 @@
+import { render } from "solid-js/web";
+import { handOff } from "../handoff";
+import { READER_KEY, readReader } from "../reader";
+import PublicBar from "./PublicBar";
+import { isSite } from "./site";
+
+/**
+ * Draws the public bar over its first paint. A sign in or out in another tab
+ * marks the reader again, which shows their controls or Sign in and Sign up.
+ */
+const boot = (mount: HTMLElement) => {
+	const { current } = mount.dataset;
+	const mark = () =>
+		document.documentElement.toggleAttribute(
+			"data-reader",
+			readReader(localStorage) !== undefined,
+		);
+	mark();
+	window.addEventListener("storage", (event) => {
+		if (event.key === READER_KEY || event.key === null) {
+			mark();
+		}
+	});
+	handOff(mount, () =>
+		render(
+			() => <PublicBar current={isSite(current) ? current : undefined} />,
+			mount,
+		),
+	);
+};
+
+const mount = document.getElementById("public-bar");
+if (mount) {
+	boot(mount);
+}

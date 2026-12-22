@@ -13,12 +13,17 @@ export interface Reader {
 
 export const READER_KEY = "BENCHER_READER";
 
+/**
+ * The reader the stored hint names, when it names one whole. Self-contained,
+ * its key written out as `READER_KEY` holds it, as a page's first script
+ * inlines its source to mark the reader by this rule.
+ */
 export const readReader = (
 	storage: Pick<Storage, "getItem">,
 ): Reader | undefined => {
 	try {
 		const { uuid, slug, name, admin } =
-			JSON.parse(storage.getItem(READER_KEY) ?? "null") ?? {};
+			JSON.parse(storage.getItem("BENCHER_READER") ?? "null") ?? {};
 		return typeof uuid === "string" &&
 			uuid &&
 			typeof slug === "string" &&

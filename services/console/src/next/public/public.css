@@ -1,15 +1,5 @@
 /* the public plot, and the setup card of a project with no reports */
 
-/* The page's head marks a stored reader before the first paint. */
-:root:not([data-reader]) .pu-in,
-:root[data-reader] .pu-out {
-	display: none;
-}
-.pu-auth {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
 .pu-qhead {
 	display: flex;
 	align-items: center;

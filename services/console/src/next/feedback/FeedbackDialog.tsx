@@ -6,7 +6,6 @@ import Icon from "@bencherdev/ui/Icon";
 import Segmented from "@bencherdev/ui/Segmented";
 import TextArea from "@bencherdev/ui/TextArea";
 import Truncate from "@bencherdev/ui/Truncate";
-import { QueryClientContext } from "@tanstack/solid-query";
 import {
 	For,
 	Show,
@@ -14,13 +13,8 @@ import {
 	createUniqueId,
 	onCleanup,
 	onMount,
-	useContext,
 } from "solid-js";
 import { version } from "../../../package.json";
-import { AccountContext } from "../account/context";
-import { ProjectContext } from "../project";
-import { userQuery } from "../queries";
-import { useQueryResult } from "../query";
 import { type Attached, type Kind, browserOf, sizeOf } from "./report";
 import { send } from "./send";
 
@@ -40,10 +34,18 @@ export interface FeedbackAbout {
 	reader?: string | undefined;
 }
 
-const FeedbackDialog = (props: {
+export interface FeedbackDialogProps {
 	about: FeedbackAbout;
+	/** The reader's email, which the dialog offers once it is known. */
+	email?: (() => string | undefined) | undefined;
 	onClose: () => void;
-}) => {
+}
+
+/**
+ * The Feedback dialog. It reads no console context, so a public page opens it
+ * too; the console's opens through `AccountFeedback`, which offers the email.
+ */
+const FeedbackDialog = (props: FeedbackDialogProps) => {
 	const heading = createUniqueId();
 	const messageId = createUniqueId();
 	const [kind, setKind] = createSignal<Kind>("bug");
@@ -56,16 +58,7 @@ const FeedbackDialog = (props: {
 	const [copied, setCopied] = createSignal(false);
 	let picker: HTMLInputElement | undefined;
 
-	// The browser keeps no email for the reader, so the dialog asks for their account.
-	const client = useContext(QueryClientContext);
-	const api =
-		useContext(AccountContext)?.api ?? useContext(ProjectContext)?.api;
-	const reader = props.about.reader;
-	const account =
-		client && api && reader
-			? useQueryResult(() => userQuery(api, reader))
-			: undefined;
-	const email = () => account?.().data?.email;
+	const email = () => props.email?.();
 
 	const items = (): { id: Attached; label: string; value: string }[] => {
 		const known = email();

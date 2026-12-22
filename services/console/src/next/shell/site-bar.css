@@ -1,0 +1,91 @@
+/* The public bar's own rules, over the console's bar, on a classic page and on the public plot. */
+
+/* The page's head marks a stored reader before the first paint, and these show what is theirs. */
+:root:not([data-reader]) .pu-in,
+:root[data-reader] .pu-out {
+	display: none;
+}
+
+.sitelinks {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: -8px;
+}
+.sitelinks a {
+	display: inline-flex;
+	align-items: center;
+	height: 36px;
+	padding: 0 10px;
+	border-radius: var(--radius-element);
+	color: var(--color-text-muted);
+	font-weight: var(--font-weight-medium);
+}
+.sitelinks a[aria-current="page"],
+.sitemenu a[aria-current="page"] {
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-semibold);
+}
+.ghostico {
+	display: inline-grid;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	flex: none;
+	border-radius: var(--radius-element);
+	color: var(--color-text-muted);
+	font-size: 18px;
+}
+.signbtns {
+	display: flex;
+	gap: 8px;
+	flex: none;
+}
+
+/* The phone's menu: the site links, GitHub, and the theme toggle. */
+.sitemenu {
+	display: none;
+}
+.sitemenu:popover-open {
+	display: flex;
+	inset: 52px 8px auto auto;
+	width: 240px;
+	margin: 0;
+}
+.sitemenu .end {
+	display: inline-flex;
+	margin-left: auto;
+	color: var(--color-text-muted);
+}
+.sitemenu-theme {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 4px 4px 4px 12px;
+	color: var(--color-text-muted);
+	font-size: 13.5px;
+}
+
+@media (max-width: 767px) {
+	.sitelinks,
+	.ghostico,
+	.sitetheme {
+		display: none;
+	}
+	.sitemenu .ui-menu-item {
+		height: 44px;
+	}
+	.signbtns .ui-button {
+		padding-inline: 12px;
+	}
+}
+
+/* Sign in and Sign up, beside the wordmark and the menu, are wider than this at their own padding. */
+@media (max-width: 359px) {
+	.signbtns {
+		gap: 4px;
+	}
+	.signbtns .ui-button {
+		padding-inline: 8px;
+	}
+}
