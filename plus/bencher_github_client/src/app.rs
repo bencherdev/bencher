@@ -950,7 +950,9 @@ mod tests {
     // a request that never answers read as anything but a timeout.
     #[tokio::test]
     async fn a_mint_gives_up_after_the_app_s_timeout() {
-        const TIMEOUT: Duration = Duration::from_secs(2);
+        const TIMEOUT: Duration = Duration::from_millis(250);
+        /// Shorter than the app's default timeout.
+        const GIVEN_UP: Duration = Duration::from_secs(8);
         let (private_key, _public) = key_pair();
         let server =
             Server::start_with_headers(vec![(200, vec![(HOLD, String::new())], String::new())])
@@ -960,7 +962,7 @@ mod tests {
             .unwrap();
 
         let minted = tokio::time::timeout(
-            TIMEOUT * 4,
+            GIVEN_UP,
             app.mint_post(DateTime::TEST, installation(), repository()),
         )
         .await

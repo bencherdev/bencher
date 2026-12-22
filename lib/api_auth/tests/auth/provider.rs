@@ -484,7 +484,9 @@ async fn state_ends_ten_minutes_after_its_start() {
 // timeout.
 #[tokio::test]
 async fn finish_gives_up_on_a_provider_that_never_answers() {
-    const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(2);
+    const EXCHANGE_TIMEOUT: Duration = Duration::from_millis(250);
+    /// Shorter than either client's default timeout.
+    const GIVEN_UP: Duration = Duration::from_secs(8);
     let held = || vec![(200, vec![(HOLD, String::new())], String::new())];
     let github = GitHubServer::start_with_headers(held()).await;
     let google = GitHubServer::start_with_headers(held()).await;
@@ -521,7 +523,7 @@ async fn finish_gives_up_on_a_provider_that_never_answers() {
         }
     };
 
-    let (github_resp, google_resp) = tokio::time::timeout(EXCHANGE_TIMEOUT * 4, async {
+    let (github_resp, google_resp) = tokio::time::timeout(GIVEN_UP, async {
         tokio::join!(
             started_and_finished("github"),
             started_and_finished("google")

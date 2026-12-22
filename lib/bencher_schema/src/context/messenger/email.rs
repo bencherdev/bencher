@@ -275,7 +275,7 @@ mod tests {
     const STALLED: &str = "ada@stalled.example";
     /// The test server takes [`SLOW_REPLY`] to take this recipient.
     const SLOW: &str = "ada@slow.example";
-    const SLOW_REPLY: Duration = Duration::from_secs(3);
+    const SLOW_REPLY: Duration = Duration::from_millis(800);
     const DELIVERED: &str = "grace@example.com";
 
     // A refused recipient leaves its connection inside an open transaction, so the next email
@@ -510,11 +510,12 @@ mod tests {
     }
 
     // A send waits for the shared connection apart from its own timeout: one that waits behind a
-    // slow holder of the connection, then takes a few seconds to send, still sends.
+    // slow holder of the connection, then takes longer to send than that wait leaves of the timeout,
+    // still sends.
     // Kills a timeout that counts the wait for the connection.
     #[tokio::test(start_paused = true)]
     async fn a_slow_holder_leaves_the_next_send_its_own_timeout() {
-        const HELD: Duration = Duration::from_secs(28);
+        const HELD: Duration = Duration::from_millis(29_500);
         let (server, mut seen) = SmtpServer::bind().await;
         let email = server.email();
         let log = discard();

@@ -35,7 +35,7 @@ use bencher_schema::{
     context::{Messenger, RateLimiting, Turnstile},
     model::user::{
         session::cookie::{PendingCookie, SessionCookie},
-        sign_in::{InsertPendingSignIn, SignInContext},
+        sign_in::{CodeKey, InsertPendingSignIn, SignInContext},
     },
     schema,
 };
@@ -618,25 +618,23 @@ async fn failed_sends_leave_the_cap_as_it_was() {
     assert_eq!(error(resp).await.0, "email_failed");
 }
 
-// Failed sends spend none of the day's ceiling either: past the ceiling's worth of failed starts
-// from many requesters, each still tries to send.
+// Failed sends spend none of the day's ceiling either: past the ceiling's worth of failed starts,
+// each from another requester, the next still tries to send.
 // Kills a ceiling spent on a send that failed.
 #[tokio::test]
 async fn failed_sends_leave_the_ceiling_as_it_was() {
     let (server, _log) = test_server(TestServerOptions {
         messenger: Some(unreachable_smtp()),
         relay_secret: Some(RELAY_SECRET.parse::<Secret>().expect("Invalid secret")),
-        rate_limiting: Some(RateLimiting::default()),
+        rate_limiting: Some(one_email_a_day()),
         ..TestServerOptions::default()
     })
     .await;
-    for n in 1..=13 {
+    for n in 1..=3 {
         let reader = format!("203.0.113.{n}");
-        for _ in 0..2 {
-            let resp = start_raw(&server, "ada@example.com", None, &relayed_from(&reader)).await;
-            assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE, "{reader}");
-            assert_eq!(error(resp).await.0, "email_failed");
-        }
+        let resp = start_raw(&server, "ada@example.com", None, &relayed_from(&reader)).await;
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE, "{reader}");
+        assert_eq!(error(resp).await.0, "email_failed");
     }
 }
 
@@ -647,19 +645,17 @@ async fn failed_fresh_sends_leave_the_sessions_ceiling_as_it_was() {
     let (server, _log) = test_server(TestServerOptions {
         messenger: Some(unreachable_smtp()),
         relay_secret: Some(RELAY_SECRET.parse::<Secret>().expect("Invalid secret")),
-        rate_limiting: Some(RateLimiting::default()),
+        rate_limiting: Some(one_email_a_day()),
         ..TestServerOptions::default()
     })
     .await;
     let ada = server.signup("Ada", "ada@example.com").await;
     let session = session_cookie(&server.session(&ada));
-    for n in 1..=13 {
+    for n in 1..=3 {
         let reader = format!("203.0.113.{n}");
-        for _ in 0..2 {
-            let resp = fresh_start(&server, &session, &reader).await;
-            assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE, "{reader}");
-            assert_eq!(error(resp).await.0, "email_failed");
-        }
+        let resp = fresh_start(&server, &session, &reader).await;
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE, "{reader}");
+        assert_eq!(error(resp).await.0, "email_failed");
     }
 }
 
@@ -1618,14 +1614,15 @@ async fn with_smtp_no_log_line_carries_the_email() {
         .first(&mut server.db_conn())
         .expect("No pending sign-in");
     let code_key = &server.context().code_key;
-    let code = (0..1_000_000)
-        .map(|code| {
-            format!("{code:06}")
-                .parse::<SignInCode>()
-                .expect("Invalid code")
-        })
-        .find(|code| code_key.matches(code, &code_hash))
-        .expect("No code matches");
+    let planted: SignInCode = "012345".parse().expect("Invalid code");
+    assert!(
+        carries_code(
+            code_key,
+            &code_key.hash(&planted),
+            "id=9012345 sent to ada@example.com"
+        ),
+        "the search finds a code among other digits"
+    );
 
     let lines = log.lines();
     assert!(
@@ -1635,8 +1632,8 @@ async fn with_smtp_no_log_line_carries_the_email() {
         "the send is logged"
     );
     for line in &lines {
+        assert!(!carries_code(code_key, &code_hash, line), "{line}");
         for secret in [
-            code.as_ref(),
             "/auth/confirm#",
             "Your Bencher code",
             "The code and the button work once",
@@ -2677,6 +2674,23 @@ fn seed_pending(server: &TestServer, email: &str, ago: i64) -> (String, SignInCo
         .insert(&mut server.db_conn(), started)
         .expect("Failed to record a pending sign-in");
     (secrets.binding.as_ref().to_owned(), secrets.code)
+}
+
+/// Whether `line` holds, anywhere in it, the sign-in code that `hash` was made from.
+fn carries_code(code_key: &CodeKey, hash: &SignInCodeHash, line: &str) -> bool {
+    line.as_bytes()
+        .windows(6)
+        .filter_map(|digits| std::str::from_utf8(digits).ok()?.parse::<SignInCode>().ok())
+        .any(|code| code_key.matches(&code, hash))
+}
+
+/// Rate limits under which one requester may send an address 1 email a day, so a day's ceiling
+/// is 2.
+fn one_email_a_day() -> RateLimiting {
+    let limits: JsonRateLimiting =
+        serde_json::from_value(json!({"email": {"minute": 1, "hour": 1, "day": 1}}))
+            .expect("Invalid rate limiting");
+    RateLimiting::from(limits)
 }
 
 /// A messenger whose SMTP server refuses every connection.

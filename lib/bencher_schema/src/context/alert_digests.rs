@@ -308,7 +308,7 @@ mod tests {
             },
             user::UserId,
         },
-        run_migrations, schema,
+        run_migrations, schema, test_db,
         test_util::{
             BranchIds, MEASURED_STEP, create_base_entities, create_benchmark,
             create_branch_with_head, create_changepoint_fixture, create_measure, create_metric,
@@ -1096,11 +1096,12 @@ mod tests {
         fn new() -> Self {
             let dir = tempfile::TempDir::new().unwrap();
             let path = dir.path().join("digests.db").to_str().unwrap().to_owned();
+            test_db::copy_template_to(&path).unwrap();
             let mut conn = DbConnection::establish(&path).unwrap();
             conn.batch_execute("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")
                 .unwrap();
-            conn.batch_execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF;")
-                .unwrap();
+            conn.batch_execute("PRAGMA journal_mode = WAL").unwrap();
+            test_db::no_sync(&mut conn).unwrap();
             run_migrations(&mut conn).unwrap();
             let base = create_base_entities(&mut conn);
             let project = base.project_id;
@@ -1142,13 +1143,13 @@ mod tests {
         }
 
         fn database(&self) -> Database {
-            Database {
-                path: self.path.clone().into(),
-                busy_timeout: 5000,
-                public_pool: self.reader.clone(),
-                auth_pool: self.reader.clone(),
-                connection: Arc::clone(&self.connection),
-            }
+            Database::new(
+                self.path.clone().into(),
+                5000,
+                self.reader.clone(),
+                self.reader.clone(),
+                Arc::clone(&self.connection),
+            )
         }
 
         fn sender(&self, mailbox: &Arc<Mailbox>, start: DateTime) -> Sender<Arc<Mailbox>> {

@@ -21,9 +21,6 @@ pub(crate) const SECRET_ACCESS_KEY: &str = "mock-secret-access-key";
 pub(crate) const BUCKET: &str = "my-bucket";
 pub(crate) const UPLOAD_ID: &str = "mock-upload-id";
 
-/// The smallest part S3 takes before the last one of an upload
-const MIN_PART: usize = 5 * 1024 * 1024;
-
 /// The query encoding that `SigV4` canonicalizes with.
 const QUERY_ENCODE_SET: AsciiSet = NON_ALPHANUMERIC
     .remove(b'-')
@@ -505,7 +502,7 @@ pub(crate) fn bucket(request: &Request, objects: &[(String, u64)]) -> Response {
 /// MD5s, a completion takes only the newest `ETag` of each part and answers a
 /// retry with 404 `NoSuchUpload`, an abort answers 204 in every state, and a
 /// create-only put has one winner.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub(crate) struct Bucket(Arc<Mutex<BucketState>>);
 
 #[derive(Debug, Default)]
@@ -513,6 +510,8 @@ struct BucketState {
     objects: BTreeMap<String, Object>,
     uploads: HashMap<String, BTreeMap<u64, Vec<u8>>>,
     next_upload: u64,
+    /// The smallest part it takes before the last one of an upload
+    min_part: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -547,6 +546,15 @@ impl Object {
 }
 
 impl Bucket {
+    /// An empty bucket that refuses a part under `min_part` bytes before the last one, as S3
+    /// refuses one under 5 MiB.
+    pub(crate) fn new(min_part: usize) -> Self {
+        Self(Arc::new(Mutex::new(BucketState {
+            min_part,
+            ..BucketState::default()
+        })))
+    }
+
     /// The bytes at `key`, if any.
     pub(crate) fn object(&self, key: &str) -> Option<Vec<u8>> {
         self.state()
@@ -781,7 +789,7 @@ impl BucketState {
 
     /// Completes an upload with the parts its body lists, each by its newest
     /// `ETag`, and refuses what R2 refuses: no parts, parts out of order, a part
-    /// before the last under 5 MiB, and parts before the last of more than one
+    /// before the last under `min_part`, and parts before the last of more than one
     /// size, or a last part larger than them.
     fn complete(&mut self, request: &Request, upload_id: &str) -> Response {
         let Some(parts) = self.uploads.get(upload_id) else {
@@ -823,7 +831,7 @@ impl BucketState {
         if let Some((last, before)) = stored.split_last()
             && let Some(first) = before.first()
         {
-            if before.iter().any(|part| part.len() < MIN_PART) {
+            if before.iter().any(|part| part.len() < self.min_part) {
                 return Response::error(400, "EntityTooSmall");
             }
             if before.iter().any(|part| part.len() != first.len()) || last.len() > first.len() {

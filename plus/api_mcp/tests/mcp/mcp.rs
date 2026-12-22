@@ -69,15 +69,45 @@ async fn mcp_post_2026(
 /// POST a JSON-RPC request and return the `result` member of the response.
 async fn mcp_result(server: &TestServer, bearer: Option<&str>, body: &Value) -> Value {
     let result = json_rpc_result(mcp_post(server, bearer, body).await, body).await;
-    assert_output_schema(server, body, &result).await;
+    if is_tool_success(body, &result) {
+        assert_output_schema(&list_tools(server).await, body, &result);
+    }
+    result
+}
+
+/// Call a tool and return the `result` member of the response, checked against `tools`, so a test
+/// of many calls lists the tools once.
+async fn mcp_tool_result(
+    server: &TestServer,
+    tools: &Value,
+    bearer: Option<&str>,
+    body: &Value,
+) -> Value {
+    let result = json_rpc_result(mcp_post(server, bearer, body).await, body).await;
+    if is_tool_success(body, &result) {
+        assert_output_schema(tools, body, &result);
+    }
     result
 }
 
 /// POST a `2026-07-28` JSON-RPC request and return the `result` member of the response.
 async fn mcp_result_2026(server: &TestServer, bearer: Option<&str>, body: &Value) -> Value {
     let result = json_rpc_result(mcp_post_2026(server, bearer, body).await, body).await;
-    assert_output_schema(server, body, &result).await;
+    if is_tool_success(body, &result) {
+        assert_output_schema(&list_tools(server).await, body, &result);
+    }
     result
+}
+
+/// The `result` member of `tools/list`.
+async fn list_tools(server: &TestServer) -> Value {
+    let body = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
+    json_rpc_result(mcp_post(server, None, &body).await, &body).await
+}
+
+/// Whether `body` calls a tool and `result` is not the tool's error.
+fn is_tool_success(body: &Value, result: &Value) -> bool {
+    body["method"] == "tools/call" && result["isError"] != true
 }
 
 /// Assert a successful JSON-RPC response to `body` and return its `result` member.
@@ -99,18 +129,13 @@ async fn json_rpc_result(resp: reqwest::Response, body: &Value) -> Value {
 }
 
 /// Validate the `structuredContent` of a successful tool call
-/// against the `outputSchema` that `tools/list` declares for the tool.
+/// against the `outputSchema` that `tools`, the result of `tools/list`, declares for the tool.
 #[expect(
     clippy::expect_used,
     clippy::indexing_slicing,
     reason = "test helper; indexing a serde_json value never panics"
 )]
-async fn assert_output_schema(server: &TestServer, body: &Value, result: &Value) {
-    if body["method"] != "tools/call" || result["isError"] == true {
-        return;
-    }
-    let tools_list = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
-    let tools = json_rpc_result(mcp_post(server, None, &tools_list).await, &tools_list).await;
+fn assert_output_schema(tools: &Value, body: &Value, result: &Value) {
     let name = &body["params"]["name"];
     let tool = tools["tools"]
         .as_array()
@@ -984,7 +1009,12 @@ async fn mcp_changepoint_tools() {
 // REST API, and the project under a `2026-07-28` tool call too
 #[tokio::test]
 async fn mcp_anonymous_public_project() {
-    let server = TestServer::new().await;
+    // A scan of the line would withdraw the changepoint that the test inserts
+    let server = TestServer::new_with_options(TestServerOptions {
+        changepoints_held: true,
+        ..TestServerOptions::default()
+    })
+    .await;
     let user = server.signup("MCP Anon", "mcp-anon@bencher.dev").await;
     let org = server.create_org(&user, "MCP Anon Org").await;
     let project = server.create_project(&user, &org, "MCP Anon Project").await;
@@ -1121,9 +1151,11 @@ async fn mcp_tool_results_match_output_schemas() {
         .create_project(&user, &org, "MCP Schemas Project")
         .await;
 
-    for (tool, arguments) in seed_every_tool(&server, &user, &org, &project).await {
-        let result = mcp_result(
+    let tools = list_tools(&server).await;
+    for (tool, arguments) in seed_every_tool(&server, &tools, &user, &org, &project).await {
+        let result = mcp_tool_result(
             &server,
+            &tools,
             Some(&user.token),
             &call_tool_request(tool, &arguments),
         )
@@ -1154,10 +1186,9 @@ async fn mcp_tools_declare_how_to_sign_in() {
     let project = server
         .create_project(&user, &org, "MCP Signs In Project")
         .await;
-    let every_tool = seed_every_tool(&server, &user, &org, &project).await;
+    let tools = list_tools(&server).await;
+    let every_tool = seed_every_tool(&server, &tools, &user, &org, &project).await;
 
-    let tools_list = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
-    let tools = json_rpc_result(mcp_post(&server, None, &tools_list).await, &tools_list).await;
     let tools = tools["tools"].as_array().expect("Missing tools array");
     assert_eq!(tools.len(), every_tool.len());
     for tool in tools {
@@ -1232,6 +1263,7 @@ async fn mcp_tools_declare_how_to_sign_in() {
 )]
 async fn seed_every_tool(
     server: &TestServer,
+    tools: &Value,
     user: &TestUser,
     org: &TestOrg,
     project: &TestProject,
@@ -1240,7 +1272,7 @@ async fn seed_every_tool(
     let call = async |name: &str, mut arguments: Value| {
         arguments["project"] = json!(project_slug);
         let request = call_tool_request(name, &arguments);
-        tool_content(&mcp_result(server, Some(&user.token), &request).await)
+        tool_content(&mcp_tool_result(server, tools, Some(&user.token), &request).await)
     };
 
     // The first user to sign up is the server admin, who registers hardware specs

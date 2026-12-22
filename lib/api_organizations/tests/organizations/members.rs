@@ -275,7 +275,7 @@ async fn leaders_removing_each_other_at_once_keep_one() {
     }
 
     // Every removal queues for the writer behind the test, so each pair meets there at once.
-    let writer = server.context().database.connection.lock().await;
+    let mut writer = server.hold_the_writer().await;
     let mut requests = tokio::task::JoinSet::new();
     for (n, (org, first, second)) in pairs.iter().enumerate() {
         for (by, member) in [(first, second), (second, first)] {
@@ -283,7 +283,7 @@ async fn leaders_removing_each_other_at_once_keep_one() {
             requests.spawn(async move { (n, removal.await) });
         }
     }
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    writer.until_queued(2 * ORGANIZATIONS).await;
     drop(writer);
     let statuses = requests.join_all().await;
     for (n, (org, _first, _second)) in pairs.iter().enumerate() {

@@ -57,9 +57,9 @@ pub use bencher_callback::CallbackRequest;
 pub use bencher_schema::context::{ArtifactLimit, ArtifactLimits};
 #[cfg(feature = "plus")]
 pub use callbacks::RecordingSender;
-pub use context::TestServer;
 #[cfg(feature = "plus")]
 pub use context::{TestCloud, TestServerOptions};
+pub use context::{TestServer, WriterHold};
 #[cfg(feature = "plus")]
 pub use license::TestClock;
 pub use log::LogCapture;

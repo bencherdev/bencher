@@ -70,7 +70,7 @@ const ENTERPRISE_API_URL: &str = "https://github.example.com/api/v3";
 /// Long enough for a retry after its wait, and well short of a fallback pause.
 const SETTLE: Duration = Duration::from_secs(30);
 /// How long the app's requests wait for GitHub where a test silences one, well past any answer.
-const SILENCE_TIMEOUT: Duration = Duration::from_secs(2);
+const SILENCE_TIMEOUT: Duration = Duration::from_millis(250);
 /// Long enough for a test to change the database between two attempts.
 const RETRY_WINDOW: Duration = Duration::from_millis(250);
 
@@ -713,18 +713,17 @@ async fn a_link_replaced_during_a_lookup_is_left_alone() {
 
 // The pacer reads a refused mint as it reads any refused request. Kills a 5xx from the mint that
 // ends the post, and a 429's `retry-after` or a spent limit's reset that never reaches the pacer,
-// which would then wait out a minute's fallback pause.
+// which would then wait out a minute's fallback pause. Each answer lets the next mint go at once.
 #[tokio::test]
 async fn a_refused_mint_is_retried_when_its_answer_says_to() {
-    let reset = (SystemTime::now()
+    let reset = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs()
-        + 1)
-    .to_string();
+        .to_string();
     for (status, headers) in [
         (500, Vec::new()),
-        (429, vec![("retry-after", "1")]),
+        (429, vec![("retry-after", "0")]),
         (
             403,
             vec![
