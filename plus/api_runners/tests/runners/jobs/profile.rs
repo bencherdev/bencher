@@ -19,6 +19,9 @@ use crate::jobs::common::{assert_no_callback, insert_whole_job_execution, set_jo
 
 const PROFILE: &str = "profile.pprof";
 
+/// What only the statement that ends an execution by its own ID holds.
+const END_OF_PROFILE: &str = "`ended` = ? WHERE ((`job_execution`.`id`";
+
 /// The longest a job waits for a runner to take its profile, in seconds.
 pub(super) const LONGEST_WAIT: i64 = 300;
 
@@ -401,6 +404,28 @@ async fn a_silent_profile_past_its_deadline_ends_only_itself() {
     lab.assert_measured(job, &[1.0], Some(ended_with_no_result()))
         .await;
     assert_eq!(lab.billed_minutes(job), Some(1), "the 40 measured");
+}
+
+/// The end of a profile's execution alone that panics is rolled back.
+///
+/// Kills: an end of a profile that leaves its transaction open on the writer connection, which every
+/// later write joins and none commits.
+#[tokio::test]
+async fn an_end_of_a_profile_that_panics_is_rolled_back() {
+    let lab = Lab::new("profile-panic").await;
+    let job = lab.job(Job::plus().timeout(100).profile(true));
+    let mut runner = profiler(&lab, "Runner").await;
+    runner.running_for(&lab, 40, 1.0).await;
+    let profile = runner.claim().await.uuid;
+    runner.running().await;
+
+    // Past the 60 that the iteration left, plus the 5 of grace.
+    lab.advance(66);
+    lab.panic_at_the_next(END_OF_PROFILE).await;
+    runner.send_only(RunnerMessage::Heartbeat).await;
+    runner.closed().await;
+    lab.assert_rolled_back(job, JobStatus::Running).await;
+    assert_eq!(lab.execution_status(profile), Some(ExecutionState::RUNNING));
 }
 
 /// Wherever the runner is lost, the job is processed before `bencher run`, which waits for twice

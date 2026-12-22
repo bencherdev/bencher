@@ -20,7 +20,7 @@ use bencher_json::{
 use bencher_oci_storage::OciStorageError;
 use bencher_schema::{
     auth_conn,
-    context::{ApiContext, CancellationToken, DbConnection, RunnerChannel},
+    context::{ApiContext, CancellationToken, DbConnection, RunnerChannel, immediate_transaction},
     error::{resource_conflict_err, resource_not_found_err},
     model::{
         organization::OrganizationId,
@@ -156,7 +156,9 @@ async fn handle_timeout(
         }
 
         slog::warn!(log, "Marking execution"; "execution_id" => ?execution_id, "job_id" => ?job_id, "status" => ?ExecutionStatus::Canceled, "reason" => ?CloseReason::JobTimeoutExceeded);
-        (job_id, cancel_execution(conn, execution_id, now)?)
+        let canceled =
+            immediate_transaction(conn, |conn| cancel_execution(conn, execution_id, now))?;
+        (job_id, canceled)
     };
     finish_canceled(log, context, job_id, canceled).await?;
     Ok(CloseReason::JobTimeoutExceeded)
@@ -356,7 +358,8 @@ async fn handle_heartbeat(
         // The job's executions have run past its timeout
         if job_executions.is_overrun(&execution, now, grace_period) {
             slog::warn!(log, "Job timeout exceeded during heartbeat"; "job_id" => ?job.id, "used" => job_executions.used_secs(now), "timeout" => u32::from(job.timeout));
-            let canceled = cancel_execution(conn, execution_id, now)?;
+            let canceled =
+                immediate_transaction(conn, |conn| cancel_execution(conn, execution_id, now))?;
             Beat::PastDeadline(job.id, canceled)
         } else {
             UpdateJobExecution::heartbeat(now).execute_if_any_status(
@@ -1160,11 +1163,10 @@ where
 
             // 1 transaction, so a restart never finds a `Pending` job with an execution in flight,
             // which no heartbeat timeout ends.
-            let execution = conn
-                .immediate_transaction(|conn| {
-                    claim_execution(conn, &job, executions.len(), runner_key, budget, now)
-                })
-                .map_err(resource_conflict_err!(Job, job))?;
+            let execution = immediate_transaction(conn, |conn| {
+                claim_execution(conn, &job, executions.len(), runner_key, budget, now)
+            })
+            .map_err(resource_conflict_err!(Job, job))?;
             context.handouts.sends(channel);
             break Some(Box::new(Claimed {
                 job,
@@ -1569,8 +1571,7 @@ fn return_to_queue(
     }
     handouts.retain_returns(&unfinished_jobs(conn, &handouts.returned_jobs())?);
     let now = context.clock.now();
-    let returned =
-        conn.immediate_transaction(|conn| return_execution(conn, execution.uuid, now))?;
+    let returned = immediate_transaction(conn, |conn| return_execution(conn, execution.uuid, now))?;
     if returned {
         handouts.returned(job_id, execution.iteration);
         context.heartbeat_tasks.cancel(&execution.id);

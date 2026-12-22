@@ -1,6 +1,13 @@
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
+    path::PathBuf,
+    sync::Arc,
+};
 
-use diesel::r2d2::{ConnectionManager, Pool, PooledConnection};
+use diesel::{
+    connection::{AnsiTransactionManager, TransactionManager as _},
+    r2d2::{ConnectionManager, Pool, PooledConnection, R2D2Connection as _},
+};
 use dropshot::HttpError;
 #[cfg(feature = "test-db")]
 use tokio::sync::watch;
@@ -115,5 +122,61 @@ impl Database {
                 e,
             )
         })?
+    }
+}
+
+/// Run `write` in an immediate transaction on the writer connection.
+///
+/// Diesel ends a transaction only when its closure returns. Here a panic rolls it back too, before
+/// the lock on the writer is released, or every later write would join a transaction that nothing
+/// commits.
+pub fn immediate_transaction<T, E, F>(conn: &mut DbConnection, write: F) -> Result<T, E>
+where
+    F: FnOnce(&mut DbConnection) -> Result<T, E>,
+    E: From<diesel::result::Error>,
+{
+    catch_unwind(AssertUnwindSafe(|| conn.immediate_transaction(write))).unwrap_or_else(|panic| {
+        // Each rollback ends 1 level, the savepoints first.
+        while conn.is_broken() {
+            if AnsiTransactionManager::rollback_transaction(conn).is_err() {
+                break;
+            }
+        }
+        resume_unwind(panic)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
+    use diesel::{Connection as _, QueryResult, connection::SimpleConnection as _};
+
+    use super::immediate_transaction;
+    use crate::test_util::setup_test_db;
+
+    /// Kills: a panic that leaves the transaction, or a savepoint in it, open on the writer, so the
+    /// next write cannot begin its own.
+    #[test]
+    fn a_write_that_panics_is_rolled_back() {
+        let mut conn = setup_test_db();
+        conn.batch_execute("CREATE TABLE written (value INTEGER UNIQUE)")
+            .unwrap();
+
+        catch_unwind(AssertUnwindSafe(|| {
+            immediate_transaction(&mut conn, |conn| {
+                conn.batch_execute("INSERT INTO written VALUES (1)")?;
+                conn.transaction(|conn| -> QueryResult<()> {
+                    conn.batch_execute("INSERT INTO written VALUES (2)")?;
+                    resume_unwind(Box::new("injected panic"))
+                })
+            })
+        }))
+        .unwrap_err();
+
+        immediate_transaction(&mut conn, |conn| {
+            conn.batch_execute("INSERT INTO written VALUES (1), (2)")
+        })
+        .unwrap();
     }
 }

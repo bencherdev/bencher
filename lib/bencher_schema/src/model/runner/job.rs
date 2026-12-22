@@ -25,7 +25,7 @@ use slog::Logger;
 
 use crate::{
     auth_conn,
-    context::{ApiContext, Callbacks, DbConnection, ProcessingClaim},
+    context::{ApiContext, Callbacks, DbConnection, ProcessingClaim, immediate_transaction},
     error::{ErrorCode, api_error, issue_error, resource_not_found_err},
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
@@ -1918,7 +1918,9 @@ impl JobTimeout {
                 if job_executions.is_overdue(&execution, now, grace_period) {
                     let job_id = execution.job_id;
                     slog::warn!(log, "Job timeout exceeded, marking as canceled"; "job_id" => ?job_id, "execution_id" => ?execution_id);
-                    match cancel_execution(&mut conn, execution_id, now) {
+                    match immediate_transaction(&mut conn, |conn| {
+                        cancel_execution(conn, execution_id, now)
+                    }) {
                         Ok(Canceled::Job) => {
                             callbacks.fire(&log, job_id);
                             #[cfg(feature = "otel")]

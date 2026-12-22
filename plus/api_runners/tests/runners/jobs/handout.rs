@@ -527,6 +527,31 @@ async fn an_execution_that_began_an_upload_never_goes_back() {
     assert_eq!(lab.execution_status(execution.uuid), Some(0));
 }
 
+/// A return to the queue that panics between its 2 writes is rolled back, so the execution stays with
+/// its runner until the runner's next `Ready`.
+///
+/// Kills: a return that leaves its transaction open on the writer connection, which every later write
+/// joins and none commits.
+#[tokio::test]
+async fn a_return_that_panics_is_rolled_back() {
+    let lab = Lab::without_heartbeat_timeout("handout-panic").await;
+    let job = lab.job(Job::plus());
+    let mut runner = lab.runner("Runner").await;
+    let execution = runner.claim().await.uuid;
+
+    let mut runner = runner.drop_connection().reconnect(&lab).await;
+    lab.panic_at_the_next("UPDATE `job` SET").await;
+    runner.ready(1).await;
+    runner.closed().await;
+    lab.assert_rolled_back(job, JobStatus::Claimed).await;
+    assert_eq!(lab.execution_status(execution), Some(0), "it did not go");
+
+    let mut runner = runner.drop_connection().reconnect(&lab).await;
+    let again = runner.claim().await.uuid;
+    assert_eq!(lab.execution_job(again), job);
+    assert_eq!(lab.execution_status(execution), None, "it went back");
+}
+
 /// An execution goes back while the server finishes an upload of it, and another job's execution goes
 /// out, under an ID of its own. The file is refused, and the other job is as if it never was.
 ///

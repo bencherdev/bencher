@@ -15,7 +15,7 @@ use slog::Logger;
 use tokio::{sync::Notify, task::JoinHandle, time::Instant};
 use tokio_util::sync::CancellationToken;
 
-use super::{Database, DbConnection};
+use super::{Database, DbConnection, immediate_transaction};
 use crate::model::project::{
     ProjectId,
     report::ReportId,
@@ -689,7 +689,7 @@ impl Scans for Scanner {
         let Some(mut writer) = shutdown.run_until_cancelled(self.connection.lock()).await else {
             return ScanEnd::Retry;
         };
-        if let Err(e) = writer.immediate_transaction(|conn| scan.write(conn, now)) {
+        if let Err(e) = immediate_transaction(&mut writer, |conn| scan.write(conn, now)) {
             slog::error!(log, "Failed to write the changepoints of a line"; "line" => ?line, "error" => %e);
             return ScanEnd::Retry;
         }

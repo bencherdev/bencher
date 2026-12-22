@@ -14,7 +14,10 @@ use std::sync::{
 };
 
 use api_runners::{RunnerMessage, ServerMessage};
-use bencher_api_tests::{LogCapture, TestServer, TestServerOptions, TestUser};
+use bencher_api_tests::{
+    LogCapture, TestServer, TestServerOptions, TestUser,
+    helpers::{assert_no_open_transaction, panic_at_the_next},
+};
 use bencher_config::spawn_job_recovery;
 use bencher_json::{
     AlertDigest, AlertUuid, BigInt, DateTime, JobStatus, JobUuid, JsonClaimedJob, JsonJob,
@@ -892,6 +895,66 @@ async fn a_job_ends_with_its_execution_in_flight() {
         lab.executions(job),
         vec![(0, runner.id, ExecutionState::RUNNING)]
     );
+}
+
+/// An end of a job that panics between its 2 writes is rolled back, whatever ends the job: a
+/// heartbeat, a heartbeat timeout, or a late result that finds the job out of time, or a result that
+/// leaves no time for the next iteration.
+///
+/// Kills: an end of a job that leaves its transaction open on the writer connection, which every
+/// later write joins and none commits.
+#[tokio::test]
+async fn an_end_of_a_job_that_panics_is_rolled_back() {
+    let (lab, job, mut runner, _execution) = Lab::running("panic-heartbeat").await;
+    // Past 100 plus the 60 of grace.
+    lab.advance(161);
+    lab.panic_at_the_next(END_OF_EXECUTIONS).await;
+    runner.send_only(RunnerMessage::Heartbeat).await;
+    runner.closed().await;
+    lab.assert_rolled_back(job, JobStatus::Running).await;
+
+    let (lab, job, mut runner, _execution) = Lab::running("panic-silent").await;
+    lab.advance(161);
+    lab.panic_at_the_next(END_OF_EXECUTIONS).await;
+    runner.go_silent().await;
+    lab.assert_rolled_back(job, JobStatus::Running).await;
+
+    let completed = |execution| RunnerMessage::Completed {
+        job: execution,
+        results: vec![bmf(1.0)],
+    };
+    let (lab, job, mut runner, execution) = Lab::running("panic-late").await;
+    runner.go_silent().await;
+    lab.advance(161);
+    let mut runner = runner.reconnect(&lab).await;
+    lab.panic_at_the_next(END_OF_EXECUTIONS).await;
+    runner.send_only(completed(execution)).await;
+    runner.closed().await;
+    lab.assert_rolled_back(job, JobStatus::Unknown).await;
+
+    let (lab, job, mut runner, execution) = Lab::running("panic-budget").await;
+    lab.advance(101);
+    lab.panic_at_the_next(END_OF_EXECUTIONS).await;
+    runner.send_only(completed(execution)).await;
+    runner.closed().await;
+    lab.assert_rolled_back(job, JobStatus::Running).await;
+}
+
+/// A claim that panics between its 2 writes is rolled back, so the job waits for the next claim.
+///
+/// Kills: a claim that leaves its transaction open on the writer connection.
+#[tokio::test]
+async fn a_claim_that_panics_is_rolled_back() {
+    let lab = Lab::new("panic-claim").await;
+    let job = lab.job(Job::plus());
+    let mut runner = lab.runner("Runner").await;
+
+    lab.panic_at_the_next("UPDATE `job`").await;
+    runner.ready(1).await;
+    runner.closed().await;
+
+    lab.assert_rolled_back(job, JobStatus::Pending).await;
+    assert_eq!(lab.executions(job), Vec::new());
 }
 
 /// Each execution runs with what is left of the job's timeout, and a job whose time runs out
@@ -2851,6 +2914,10 @@ const DIGEST_SUBMIT: i64 = -3 * 3600;
 /// next 2 days'.
 const DIGEST_SENDS: [i64; 3] = [0, 86_400, 2 * 86_400];
 
+/// What only the statement that ends a job's executions holds, which runs once the job has its
+/// outcome.
+pub(super) const END_OF_EXECUTIONS: &str = "`ended` = ? WHERE ((`job_execution`.`job_id`";
+
 /// The server's heartbeat timeout, plus a margin.
 const HEARTBEAT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(7);
 
@@ -3051,6 +3118,33 @@ impl Lab {
             spec_id,
             report_id,
         }
+    }
+
+    /// A lab with a job of 2 iterations and 100 seconds, whose runner runs its first execution.
+    async fn running(label: &str) -> (Self, JobUuid, FakeRunner, JobUuid) {
+        let lab = Self::new(label).await;
+        let job = lab.job(Job::plus().iterations(2).timeout(100));
+        let mut runner = lab.runner("Runner").await;
+        let execution = runner.claim().await.uuid;
+        runner.running().await;
+        (lab, job, runner, execution)
+    }
+
+    /// Panic as the server's writer starts its next statement that holds `sql`.
+    async fn panic_at_the_next(&self, sql: &'static str) {
+        panic_at_the_next(
+            &mut *self.server.context().database.connection.lock().await,
+            sql,
+        );
+    }
+
+    async fn assert_rolled_back(&self, job: JobUuid, status: JobStatus) {
+        assert_no_open_transaction(&mut *self.server.context().database.connection.lock().await);
+        assert_eq!(
+            get_status(&self.server, job),
+            status,
+            "the write is rolled back"
+        );
     }
 
     fn advance(&self, secs: i64) {

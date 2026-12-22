@@ -4,7 +4,10 @@
 
 use bencher_api_tests::{
     TestServer, TestUser,
-    helpers::{base_timestamp, create_empty_variant, get_project_id},
+    helpers::{
+        assert_no_open_transaction, base_timestamp, create_empty_variant, get_project_id,
+        panic_at_the_next,
+    },
 };
 use bencher_json::{
     BenchmarkUuid, BranchUuid, JsonPlot, MeasureUuid, ParameterSet, PlotUuid, TestbedUuid,
@@ -592,6 +595,52 @@ fn apply_migration(conn: &mut DbConnection) {
         .expect("Failed to apply the migrations");
     conn.batch_execute("PRAGMA foreign_keys = ON")
         .expect("Failed to enable foreign keys");
+}
+
+// Kills: a create that panics in its own transaction, or in the one that gives every plot a new rank
+// to make room for it, and leaves that transaction open on the writer.
+#[tokio::test]
+async fn plot_create_that_panics_is_rolled_back() {
+    let f = fixture("plotpanic").await;
+    f.create(&json!({})).await;
+    let plots = |f: &Fixture| {
+        schema::plot::table
+            .select(schema::plot::rank)
+            .load::<i64>(&mut f.server.db_conn())
+            .expect("Failed to load the ranks")
+    };
+    // No rank is left below the only plot's.
+    diesel::update(schema::plot::table)
+        .set(schema::plot::rank.eq(0))
+        .execute(&mut f.server.db_conn())
+        .expect("Failed to set the rank");
+
+    for write in ["UPDATE `plot` SET `rank`", "INSERT INTO `plot_benchmark`"] {
+        let writer = &f.server.context().database.connection;
+        let before = plots(&f);
+        panic_at_the_next(&mut *writer.lock().await, write);
+
+        let created = f
+            .server
+            .client
+            .post(f.plots_url())
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&f.user.token),
+            )
+            .json(&f.new_plot(&json!({})))
+            .send()
+            .await;
+
+        assert!(
+            !created.is_ok_and(|resp| resp.status().is_success()),
+            "{write}: the create panics"
+        );
+        assert_no_open_transaction(&mut *writer.lock().await);
+        assert_eq!(plots(&f), before, "{write}");
+        f.create(&json!({})).await;
+        assert_eq!(plots(&f).len(), before.len() + 1, "{write}");
+    }
 }
 
 // Kills: a plot created past the limit, a limit off by one either way, a limit
