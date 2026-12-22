@@ -55,9 +55,9 @@ use serde::Deserialize;
 #[cfg(feature = "plus")]
 use super::LineSteps;
 use super::{
-    AlertRow, BenchmarkRow, Counterparts, Limits, MeasureRow, ModelRow, PointReport, PointsBuilder,
-    ReportOrder, SeriesBuilder, Tables, VariantRow, alert_json, before, clamp_start, fill_titles,
-    model_json, unique,
+    AlertRow, BenchmarkRow, Counterparts, Limits, MEASURE_COLUMNS, MeasureRow, ModelRow,
+    PointReport, PointsBuilder, ReportOrder, SeriesBuilder, Tables, VariantRow, alert_json, before,
+    clamp_start, fill_titles, model_json, unique,
 };
 use crate::perf::DEFAULT_REPORT_HISTORY;
 
@@ -806,14 +806,7 @@ fn measure_rows(
     let rows = schema::measure::table
         .filter(schema::measure::project_id.eq(project.id))
         .filter(schema::measure::uuid.eq_any(measures))
-        .select((
-            schema::measure::id,
-            schema::measure::uuid,
-            schema::measure::name,
-            schema::measure::slug,
-            schema::measure::units,
-            schema::measure::better,
-        ))
+        .select(MEASURE_COLUMNS)
         .load::<MeasureRow>(conn)?;
     Ok(measures
         .iter()

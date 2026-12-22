@@ -1,8 +1,9 @@
 use bencher_json::{
     DateTime, JsonMeasure, JsonNewMeasure, MeasureBetter, MeasureNameId, MeasureSlug, NameId,
-    ResourceName,
+    ResourceName, Scale, ScaleError,
     project::measure::{
-        JsonMeasurePatch, JsonMeasurePatchNull, JsonUpdateMeasure, MeasureUuid,
+        JsonMeasurePatch, JsonMeasurePatchBothNull, JsonMeasurePatchNull,
+        JsonMeasurePatchScaleNull, JsonUpdateMeasure, MeasureUuid,
         built_in::{self, BuiltInMeasure},
     },
 };
@@ -12,7 +13,10 @@ use dropshot::HttpError;
 use crate::{
     auth_conn,
     context::{ApiContext, DbConnection},
-    error::{BencherResource, assert_parentage, resource_conflict_err},
+    error::{
+        BencherResource, ErrorCode, InsertRefusal, api_error, assert_parentage,
+        resource_conflict_err, resource_not_found_err,
+    },
     macros::{
         fn_get::{fn_from_uuid, fn_get, fn_get_id, fn_get_uuid},
         name_id::{fn_eq_name_id, fn_from_name_id},
@@ -41,6 +45,7 @@ pub struct QueryMeasure {
     pub name: ResourceName,
     pub slug: MeasureSlug,
     pub units: ResourceName,
+    pub scale: Scale,
     pub better: Option<MeasureBetter>,
     pub created: DateTime,
     pub modified: DateTime,
@@ -68,7 +73,7 @@ impl QueryMeasure {
     }
 
     /// [`Self::get_or_create`], creating a measure that is not built in with `units` when given,
-    /// and giving `units` to a measure that still has the generic unit.
+    /// and giving `units` and their default scale to a measure that still has the generic unit.
     pub async fn get_or_create_with_units(
         context: &ApiContext,
         project_id: ProjectId,
@@ -87,14 +92,20 @@ impl QueryMeasure {
             query_measure.archived = None;
         }
 
+        let generic_unit = JsonNewMeasure::generic_unit();
         if let Some(units) = units
-            && query_measure.units == JsonNewMeasure::generic_unit()
+            && *units != generic_unit
+            && query_measure.units == generic_unit
         {
             let update_measure = UpdateMeasure::units(units.clone());
-            diesel::update(schema::measure::table.filter(schema::measure::id.eq(query_measure.id)))
-                .set(&update_measure)
-                .execute(write_conn!(context))
-                .map_err(resource_conflict_err!(Measure, &query_measure))?;
+            diesel::update(
+                schema::measure::table
+                    .filter(schema::measure::id.eq(query_measure.id))
+                    .filter(schema::measure::units.eq(&generic_unit)),
+            )
+            .set(&update_measure)
+            .execute(write_conn!(context))
+            .map_err(resource_conflict_err!(Measure, &query_measure))?;
         }
 
         Ok(query_measure.id)
@@ -133,6 +144,11 @@ impl QueryMeasure {
         project_id: ProjectId,
         json_measure: JsonNewMeasure,
     ) -> Result<Self, HttpError> {
+        if let Some(scale) = &json_measure.scale {
+            scale
+                .check(&json_measure.units)
+                .map_err(|e| api_error(ErrorCode::InvalidBody, e))?;
+        }
         #[cfg(feature = "plus")]
         InsertMeasure::rate_limit(context, project_id).await?;
 
@@ -149,6 +165,29 @@ impl QueryMeasure {
         .map(|id| insert_measure.into_query(id))
     }
 
+    /// Update the measure by the units it has when it is written, which its scale goes with.
+    pub async fn update(
+        &self,
+        context: &ApiContext,
+        json_measure: &JsonUpdateMeasure,
+    ) -> Result<(), HttpError> {
+        write_transaction!(context, |conn| {
+            let units = schema::measure::table
+                .filter(schema::measure::id.eq(self.id))
+                .select(schema::measure::units)
+                .first::<ResourceName>(conn)
+                .map_err(resource_not_found_err!(Measure, self))
+                .map_err(InsertRefusal::Refused)?;
+            let update_measure = UpdateMeasure::new(&units, json_measure.clone())
+                .map_err(|e| InsertRefusal::Refused(api_error(ErrorCode::InvalidBody, e)))?;
+            diesel::update(schema::measure::table.filter(schema::measure::id.eq(self.id)))
+                .set(&update_measure)
+                .execute(conn)?;
+            Ok::<_, InsertRefusal>(())
+        })
+        .map_err(|e| e.into_http_error(BencherResource::Measure, (self, json_measure)))
+    }
+
     pub fn into_json_for_project(self, project: &QueryProject) -> JsonMeasure {
         let Self {
             uuid,
@@ -156,6 +195,7 @@ impl QueryMeasure {
             name,
             slug,
             units,
+            scale,
             better,
             created,
             modified,
@@ -175,6 +215,7 @@ impl QueryMeasure {
             slug,
             units,
             better,
+            scale: Some(scale),
             created,
             modified,
             archived,
@@ -201,12 +242,14 @@ fn new_measure_with_units(
             slug: Some(slug),
             units,
             better: None,
+            scale: None,
         }),
         NameId::Name(name) => Some(JsonNewMeasure {
             name,
             slug: None,
             units,
             better: None,
+            scale: None,
         }),
     }
 }
@@ -219,6 +262,7 @@ pub struct InsertMeasure {
     pub name: ResourceName,
     pub slug: MeasureSlug,
     pub units: ResourceName,
+    pub scale: Scale,
     pub better: Option<MeasureBetter>,
     pub created: DateTime,
     pub modified: DateTime,
@@ -236,6 +280,7 @@ impl InsertMeasure {
             name,
             slug,
             units,
+            scale,
             better,
             created,
             modified,
@@ -248,6 +293,7 @@ impl InsertMeasure {
             name,
             slug,
             units,
+            scale,
             better,
             created,
             modified,
@@ -265,7 +311,9 @@ impl InsertMeasure {
             slug,
             units,
             better,
+            scale,
         } = measure;
+        let scale = scale.unwrap_or_else(|| Scale::for_units(&units));
         let slug = ok_slug!(conn, project_id, &name, slug, measure, QueryMeasure);
         let timestamp = DateTime::now();
         Self {
@@ -274,6 +322,7 @@ impl InsertMeasure {
             name,
             slug,
             units,
+            scale,
             better,
             created: timestamp,
             modified: timestamp,
@@ -288,57 +337,102 @@ pub struct UpdateMeasure {
     pub name: Option<ResourceName>,
     pub slug: Option<MeasureSlug>,
     pub units: Option<ResourceName>,
+    pub scale: Option<Scale>,
     pub better: Option<Option<MeasureBetter>>,
     pub modified: DateTime,
     pub archived: Option<Option<DateTime>>,
 }
 
-impl From<JsonUpdateMeasure> for UpdateMeasure {
-    fn from(update: JsonUpdateMeasure) -> Self {
-        let (name, slug, units, better, archived) = match update {
+impl UpdateMeasure {
+    /// The update of a measure in `current` units, whose scale stays only while they do.
+    fn new(current: &ResourceName, update: JsonUpdateMeasure) -> Result<Self, ScaleError> {
+        let (name, slug, units, better, scale, archived) = match update {
             JsonUpdateMeasure::Patch(JsonMeasurePatch {
                 name,
                 slug,
                 units,
                 better,
+                scale,
                 archived,
-            }) => (name, slug, units, better.map(Some), archived),
+            }) => (
+                name,
+                slug,
+                units,
+                better.map(Some),
+                scale.map(Some),
+                archived,
+            ),
             JsonUpdateMeasure::Null(JsonMeasurePatchNull {
                 name,
                 slug,
                 units,
                 better: (),
+                scale,
                 archived,
-            }) => (name, slug, units, Some(None), archived),
+            }) => (name, slug, units, Some(None), scale.map(Some), archived),
+            JsonUpdateMeasure::ScaleNull(JsonMeasurePatchScaleNull {
+                name,
+                slug,
+                units,
+                better,
+                scale: (),
+                archived,
+            }) => (name, slug, units, better.map(Some), Some(None), archived),
+            JsonUpdateMeasure::BothNull(JsonMeasurePatchBothNull {
+                name,
+                slug,
+                units,
+                better: (),
+                scale: (),
+                archived,
+            }) => (name, slug, units, Some(None), Some(None), archived),
         };
-        let modified = DateTime::now();
-        let archived = archived.map(|archived| archived.then_some(modified));
-        Self {
+        let new_units = units.as_ref().unwrap_or(current);
+        let scale = match scale {
+            Some(Some(scale)) => {
+                scale.check(new_units)?;
+                Some(scale)
+            },
+            Some(None) => Some(Scale::for_units(new_units)),
+            None => (new_units != current).then(|| Scale::for_units(new_units)),
+        };
+        let unchanged = Self::unchanged();
+        Ok(Self {
             name,
             slug,
             units,
+            scale,
             better,
-            modified,
-            archived,
-        }
-    }
-}
-
-impl UpdateMeasure {
-    fn unarchive() -> Self {
-        JsonUpdateMeasure::Patch(JsonMeasurePatch {
-            archived: Some(false),
-            ..JsonMeasurePatch::default()
+            archived: archived.map(|archived| archived.then_some(unchanged.modified)),
+            ..unchanged
         })
-        .into()
+    }
+
+    fn unarchive() -> Self {
+        Self {
+            archived: Some(None),
+            ..Self::unchanged()
+        }
     }
 
     fn units(units: ResourceName) -> Self {
-        JsonUpdateMeasure::Patch(JsonMeasurePatch {
+        Self {
+            scale: Some(Scale::for_units(&units)),
             units: Some(units),
-            ..JsonMeasurePatch::default()
-        })
-        .into()
+            ..Self::unchanged()
+        }
+    }
+
+    fn unchanged() -> Self {
+        Self {
+            name: None,
+            slug: None,
+            units: None,
+            scale: None,
+            better: None,
+            modified: DateTime::now(),
+            archived: None,
+        }
     }
 }
 
@@ -370,6 +464,7 @@ mod tests {
                         schema::measure::name.eq("Measure 1"),
                         schema::measure::slug.eq("measure-1"),
                         schema::measure::units.eq("ns"),
+                        schema::measure::scale.eq("[]"),
                         schema::measure::created.eq(DateTime::TEST),
                         schema::measure::modified.eq(DateTime::TEST),
                     ))
@@ -401,6 +496,7 @@ mod tests {
                 schema::measure::name.eq("Measure 1"),
                 schema::measure::slug.eq("measure-1"),
                 schema::measure::units.eq("ns"),
+                schema::measure::scale.eq("[]"),
                 schema::measure::created.eq(DateTime::TEST),
                 schema::measure::modified.eq(DateTime::TEST),
             ))
@@ -418,6 +514,7 @@ mod tests {
                         schema::measure::name.eq("Measure 2"),
                         schema::measure::slug.eq("measure-2"),
                         schema::measure::units.eq("ms"),
+                        schema::measure::scale.eq("[]"),
                         schema::measure::created.eq(DateTime::TEST),
                         schema::measure::modified.eq(DateTime::TEST),
                     ))
@@ -459,6 +556,7 @@ mod tests {
                         schema::measure::name.eq("Test Measure"),
                         schema::measure::slug.eq("test-measure"),
                         schema::measure::units.eq("ns"),
+                        schema::measure::scale.eq("[]"),
                         schema::measure::created.eq(DateTime::TEST),
                         schema::measure::modified.eq(DateTime::TEST),
                     ))

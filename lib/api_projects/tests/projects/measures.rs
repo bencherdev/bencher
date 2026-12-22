@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use bencher_api_tests::{TestServer, TestUser, helpers::get_project_id};
 use bencher_json::{
-    JsonMeasure, JsonMeasures, JsonReport, MeasureBetter,
+    JsonMeasure, JsonMeasures, JsonReport, MeasureBetter, Scale,
     project::measure::built_in::{self, http::Responses},
 };
 use bencher_schema::{MIGRATIONS, context::DbConnection, schema};
@@ -176,6 +176,184 @@ async fn reports_give_a_direction_only_to_the_measures_they_create() {
     assert_eq!(own.measure("latency").await.better, None);
 }
 
+// POST, GET, and PATCH /v0/projects/{project}/measures - a new measure takes the default scale for
+// its units unless it is sent one, and an update sets it, clears it, puts the default back, or
+// leaves it as it was, which new units do not
+// Kills: a scale the API drops or keeps out of order, an empty one read as none sent, a `null`
+// read as no change, steps kept for units they do not convert, and steps lost to units that are
+// sent again as they were.
+#[tokio::test]
+async fn measures_take_keep_and_reset_their_scale() {
+    const BYTES: &str = "bytes (B)";
+    const SECONDS: &str = "seconds (s)";
+    let server = TestServer::new().await;
+    let api = Api::new(&server, "measurescale").await;
+    let default = |units: &str| Scale::for_units(&units.parse().expect("Units"));
+    let none = "[]".parse::<Scale>().expect("No steps");
+    let kibi = json!([
+        { "factor": 1_048_576.0, "units": "mebibytes (MiB)" },
+        { "factor": 1024.0, "units": "kibibytes (KiB)" },
+    ]);
+    let kibi_scale = serde_json::from_value::<Scale>(kibi.clone()).expect("Steps");
+
+    for (name, units, sent, scale) in [
+        ("own", "things", None, none.clone()),
+        ("seconds", SECONDS, None, default(SECONDS)),
+        ("null", SECONDS, Some(Value::Null), default(SECONDS)),
+        ("empty", SECONDS, Some(json!([])), none.clone()),
+        ("size", BYTES, Some(kibi.clone()), kibi_scale.clone()),
+    ] {
+        let mut body = json!({ "name": name, "units": units });
+        if let Some(sent) = sent {
+            body["scale"] = sent;
+        }
+        let (status, created) = api.post("measures", body).await;
+        assert_eq!(status, StatusCode::CREATED, "{name}");
+        assert_eq!(created["scale"], json!(scale), "{name}");
+        assert_eq!(api.measure(name).await.scale, Some(scale), "{name}");
+    }
+
+    for (body, scale) in [
+        (json!({ "better": "lower" }), &kibi_scale),
+        (json!({ "units": BYTES, "better": null }), &kibi_scale),
+        (json!({ "scale": null }), &default(BYTES)),
+        (json!({ "scale": [], "better": "lower" }), &none),
+        (json!({ "scale": kibi, "better": null }), &kibi_scale),
+        (json!({ "units": SECONDS }), &default(SECONDS)),
+        (json!({ "units": "things" }), &none),
+        (json!({ "units": BYTES, "scale": kibi }), &kibi_scale),
+        (
+            json!({ "units": SECONDS, "scale": null, "better": null }),
+            &default(SECONDS),
+        ),
+        (json!({ "units": BYTES, "scale": [] }), &none),
+        (json!({ "units": BYTES }), &none),
+    ] {
+        let (status, patched) = api.patch("measures/size", body.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(patched["scale"], json!(scale), "{body}");
+        assert_eq!(
+            api.measure("size").await.scale.as_ref(),
+            Some(scale),
+            "{body}"
+        );
+    }
+}
+
+// POST and PATCH /v0/projects/{project}/measures - a step that prints as the measure's own units
+// do is refused, by the units the write leaves the measure in, and changes nothing
+// Kills: a scale checked only against its own steps, or against the units an update replaces, and
+// a refused update that writes its other fields.
+#[tokio::test]
+async fn measures_refuse_a_scale_that_prints_as_their_own_units() {
+    let server = TestServer::new().await;
+    let api = Api::new(&server, "measurescaleown").await;
+    let kilo = json!([{ "factor": 1000.0, "units": "kilobytes (KB)" }]);
+
+    let (status, refused) = api
+        .post(
+            "measures",
+            json!({ "name": "Size", "units": "KB", "scale": kilo }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["error_code"], "invalid_body");
+
+    let (status, _) = api
+        .post(
+            "measures",
+            json!({ "name": "Size", "units": "bytes (B)", "scale": kilo }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    for body in [
+        json!({ "name": "Other", "scale": [{ "factor": 0.125, "units": "bits (B)" }] }),
+        json!({ "units": "KB", "better": "lower", "scale": kilo }),
+    ] {
+        let (status, refused) = api.patch("measures/size", body.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(refused["error_code"], "invalid_body", "{body}");
+        let measure = json!(api.measure("size").await);
+        assert_eq!(
+            [
+                &measure["name"],
+                &measure["units"],
+                &measure["better"],
+                &measure["scale"]
+            ],
+            [&json!("Size"), &json!("bytes (B)"), &Value::Null, &kilo],
+            "{body}"
+        );
+    }
+    let (status, _) = api
+        .patch("measures/size", json!({ "units": "KB", "scale": [] }))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+// POST /v0/projects/{project}/reports - a report gives a measure it creates the default scale for
+// its units, and never changes the scale of one that exists, which the report and the console's
+// response then carry
+// Kills: a measure created with no scale, a report that writes the default over the user's steps,
+// and a response that leaves the scale out.
+#[tokio::test]
+async fn reports_never_change_the_scale_of_a_measure() {
+    let server = TestServer::new().await;
+    let api = Api::new(&server, "measurescalereport").await;
+    let slugs = ["latency", "my-measure", "throughput"];
+    api.report(&slugs, 1, 10.0).await;
+    for slug in slugs {
+        let measure = api.measure(slug).await;
+        assert_eq!(
+            measure.scale,
+            Some(Scale::for_units(&measure.units)),
+            "{slug}"
+        );
+    }
+
+    let own = json!([{ "factor": 12.0, "units": "dozens" }]);
+    for (slug, scale) in [
+        ("latency", json!([])),
+        ("my-measure", own.clone()),
+        ("throughput", own.clone()),
+    ] {
+        let body = json!({ "scale": scale });
+        let (status, _) = api.patch(&format!("measures/{slug}"), body).await;
+        assert_eq!(status, StatusCode::OK, "{slug}");
+    }
+    let report = api.report(&slugs, 2, 10.0).await;
+    let expected = BTreeMap::from([
+        ("latency", json!([])),
+        ("my-measure", own.clone()),
+        ("throughput", own),
+    ]);
+    let reported = json!(report);
+    let reported = reported["results"][0][0]["measures"]
+        .as_array()
+        .expect("Measures")
+        .iter()
+        .map(|report_measure| &report_measure["measure"]);
+    let console = api
+        .get(&server.api_url(&format!(
+            "/v0/console/projects/{}/reports/{}",
+            api.slug, report.uuid
+        )))
+        .await;
+    let console = console["measures"].as_array().expect("Measures").iter();
+    for measures in [reported.collect::<Vec<_>>(), console.collect()] {
+        let scales = measures
+            .into_iter()
+            .map(|measure| {
+                (
+                    measure["slug"].as_str().expect("Slug"),
+                    measure["scale"].clone(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(scales, expected);
+    }
+}
+
 // POST /v0/projects/{project}/reports - the same reports raise the same alerts and boundaries
 // whatever direction the measure says, or none
 // Kills: a direction that moves a boundary, raises or drops an alert, or changes its limit.
@@ -278,7 +456,7 @@ async fn migration_backfills_the_direction_of_built_in_measures() {
     }
 
     let mut conn = server.db_conn();
-    revert_measure_better(&mut conn);
+    revert_to(&mut conn, MEASURE_BETTER_MIGRATION);
     let inserts = expected
         .keys()
         .map(|(project_id, slug, units)| {
@@ -300,13 +478,102 @@ async fn migration_backfills_the_direction_of_built_in_measures() {
         .collect::<BTreeMap<_, _>>();
     assert_eq!(directions(&mut conn), expected);
 
-    revert_measure_better(&mut conn);
+    revert_to(&mut conn, MEASURE_BETTER_MIGRATION);
     assert!(
         conn.batch_execute("SELECT better FROM measure").is_err(),
         "the down migration drops the column"
     );
     apply_migrations(&mut conn);
     assert_eq!(directions(&mut conn), expected);
+}
+
+// The scale migration - each measure takes the default for the exact text of its units, or none,
+// keeps every other field, and loses only its scale when the migration is reverted
+// Kills: a default that drifts from the one a new measure takes, one guessed for units near those
+// that have it, a row or a field that the new table loses, and a down migration that leaves the
+// column behind.
+#[tokio::test]
+async fn migration_gives_every_measure_the_default_scale_of_its_units() {
+    let server = TestServer::new().await;
+    let api = Api::new(&server, "migrationscale").await;
+    let project_id = get_project_id(&server, &api.slug);
+    let mut conn = server.db_conn();
+    let units = built_in::ALL
+        .iter()
+        .map(|built_in| built_in.units)
+        .chain([
+            "ops/sec",
+            "bits/second",
+            "Seconds (s)",
+            "seconds (s) ",
+            "nanoseconds (ns) or so",
+            "it's (B)",
+        ])
+        .collect::<std::collections::BTreeSet<_>>();
+    revert_to(&mut conn, MEASURE_SCALE_MIGRATION);
+    let inserts = units
+        .iter()
+        .enumerate()
+        .map(|(n, units)| {
+            format!(
+                "INSERT INTO measure(uuid, project_id, name, slug, units, better, created, modified, archived) VALUES ('{uuid}', {project_id}, 'Measure {n}', 'measure-{n}', '{units}', {better}, {n}, {n} + 1, {archived});",
+                uuid = bencher_json::MeasureUuid::new(),
+                units = units.replace('\'', "''"),
+                better = ["NULL", "0", "1"][n % 3],
+                archived = ["NULL", "7"][n % 2],
+            )
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    conn.batch_execute(&inserts)
+        .expect("Failed to insert the measures");
+    let before = measure_rows(&mut conn);
+    assert!(before.len() >= units.len());
+
+    for _ in 0..2 {
+        apply_migrations(&mut conn);
+        assert_eq!(measure_rows(&mut conn), before);
+        let scales = schema::measure::table
+            .select((schema::measure::units, schema::measure::scale))
+            .load::<(String, Scale)>(&mut conn)
+            .expect("Failed to load the scales");
+        assert_eq!(scales.len(), before.len());
+        for (units, scale) in scales {
+            let default = units.parse().map_or_else(
+                |_| "[]".parse().expect("No steps"),
+                |units| Scale::for_units(&units),
+            );
+            assert_eq!(scale, default, "{units}");
+        }
+        revert_to(&mut conn, MEASURE_SCALE_MIGRATION);
+        assert_eq!(measure_rows(&mut conn), before);
+        assert!(
+            conn.batch_execute("SELECT scale FROM measure").is_err(),
+            "the down migration drops the column"
+        );
+    }
+}
+
+#[derive(Debug, PartialEq, diesel::QueryableByName)]
+#[diesel(table_name = schema::measure)]
+struct MeasureRow {
+    id: i32,
+    uuid: String,
+    project_id: i32,
+    name: String,
+    slug: String,
+    units: String,
+    better: Option<i32>,
+    created: i64,
+    modified: i64,
+    archived: Option<i64>,
+}
+
+/// Every measure but for its scale.
+fn measure_rows(conn: &mut DbConnection) -> Vec<MeasureRow> {
+    diesel::sql_query("SELECT * FROM measure ORDER BY id")
+        .load(conn)
+        .expect("Failed to load the measures")
 }
 
 /// The direction of every measure, by its project and its slug.
@@ -324,17 +591,18 @@ fn directions(conn: &mut DbConnection) -> BTreeMap<(i32, String), Option<Measure
         .collect()
 }
 
-/// Revert every migration down to and including the measure direction migration.
-fn revert_measure_better(conn: &mut DbConnection) {
-    const MEASURE_BETTER_MIGRATION: &str = "20261217100000";
+const MEASURE_BETTER_MIGRATION: &str = "20261217100000";
+const MEASURE_SCALE_MIGRATION: &str = "20261222100000";
 
+/// Revert every migration down to and including `migration`.
+fn revert_to(conn: &mut DbConnection, migration: &str) {
     conn.batch_execute("PRAGMA foreign_keys = OFF")
         .expect("Failed to disable foreign keys");
     loop {
         let version = conn
             .revert_last_migration(MIGRATIONS)
             .expect("Failed to revert a migration");
-        if version.to_string() == MEASURE_BETTER_MIGRATION {
+        if version.to_string() == migration {
             break;
         }
     }
@@ -447,10 +715,15 @@ impl<'s> Api<'s> {
     }
 
     async fn measure(&self, slug: &str) -> JsonMeasure {
+        serde_json::from_value(self.get(&self.url(&format!("measures/{slug}"))).await)
+            .expect("Failed to parse the measure")
+    }
+
+    async fn get(&self, url: &str) -> Value {
         let resp = self
             .server
             .client
-            .get(self.url(&format!("measures/{slug}")))
+            .get(url)
             .header(
                 bencher_json::AUTHORIZATION,
                 bencher_json::bearer_header(&self.user.token),
@@ -458,8 +731,8 @@ impl<'s> Api<'s> {
             .send()
             .await
             .expect("Request failed");
-        assert_eq!(resp.status(), StatusCode::OK, "GET measure {slug}");
-        resp.json().await.expect("Failed to parse the measure")
+        assert_eq!(resp.status(), StatusCode::OK, "GET {url}");
+        resp.json().await.expect("Failed to parse the response")
     }
 
     /// A report on day `day` of one benchmark with `value` for each of `measures`.

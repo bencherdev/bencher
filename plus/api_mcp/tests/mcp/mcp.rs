@@ -776,6 +776,52 @@ async fn mcp_project_key_create_but_not_rename() {
     assert!(error.starts_with("403"), "Expected 403 error: {error}");
 }
 
+// A project key can set a measure's scale, clear it, and put the default back
+// Kills: a `null` that the tool's flattened arguments read as no change, and one that clears the
+// direction in the scale's place.
+#[tokio::test]
+async fn mcp_project_key_sets_and_resets_a_measure_scale() {
+    let server = TestServer::new().await;
+    let user = server.signup("MCP Scaler", "mcp-scaler@bencher.dev").await;
+    let org = server.create_org(&user, "MCP Scaler Org").await;
+    let project = server
+        .create_project(&user, &org, "MCP Scaler Project")
+        .await;
+    let key = server.create_project_key(&user, &project, "mcp-key").await;
+    let project_slug: &str = project.slug.as_ref();
+    let call = async |name: &str, mut arguments: Value| {
+        arguments["project"] = json!(project_slug);
+        let request = call_tool_request(name, &arguments);
+        tool_content(&mcp_result(&server, Some(key.key.as_ref()), &request).await)
+    };
+
+    let kibi = json!([{ "factor": 1024.0, "units": "kibibytes (KiB)" }]);
+    let created = call(
+        "create_measure",
+        json!({ "name": "Size", "units": "bytes (B)", "better": "lower", "scale": kibi }),
+    )
+    .await;
+    assert_eq!(created["scale"], kibi);
+    let default = call(
+        "create_measure",
+        json!({ "name": "Heap", "units": "bytes (B)" }),
+    )
+    .await;
+    for (scale, expected) in [
+        (json!([]), json!([])),
+        (Value::Null, default["scale"].clone()),
+        (kibi.clone(), kibi.clone()),
+    ] {
+        let updated = call(
+            "update_measure",
+            json!({ "measure": "size", "scale": scale }),
+        )
+        .await;
+        assert_eq!(updated["scale"], expected, "{scale}");
+        assert_eq!(updated["better"], "lower", "{scale}");
+    }
+}
+
 // A project key can create a plot and update it, title and Points included
 #[tokio::test]
 async fn mcp_project_key_create_and_update_plot() {

@@ -3,8 +3,8 @@
 use std::fmt::{self, Write as _};
 
 use bencher_json::{
-    BenchmarkName, BranchName, DateTime, GitHash, Jwt, MetricName, ParameterSet, ResourceName,
-    Units, UserSlug,
+    BenchmarkName, BranchName, DateTime, Extent, GitHash, Jwt, MetricName, ParameterSet,
+    ResourceName, Scale, Units, UserSlug,
     project::{boundary::BoundaryLimit, head::VersionNumber},
 };
 use slog::Logger;
@@ -473,11 +473,9 @@ fn crossed(alert: &DigestAlert) -> String {
         BoundaryLimit::Lower => ("below", "lower"),
         BoundaryLimit::Upper => ("above", "upper"),
     };
-    let min = [alert.lower_limit, alert.upper_limit]
-        .into_iter()
-        .flatten()
-        .fold(alert.value, f64::min);
-    let (factor, symbol) = scaled(&alert.units, min);
+    let limits = [alert.lower_limit, alert.upper_limit];
+    let extent = Extent::new(alert.value, limits.into_iter().flatten());
+    let (factor, symbol) = scaled(extent, &alert.units, &alert.scale);
     let value = alert.value / factor;
     if let Some(limit) = alert.limit() {
         let (value, limit) = apart(value, limit / factor);
@@ -523,7 +521,8 @@ fn stepped(change: &DigestChange) -> String {
         mean_after,
         ..
     } = *change;
-    let (scaled, symbol) = scaled(&change.units, mean_before.min(mean_after));
+    let extent = Extent::new(mean_before, [mean_after]);
+    let (scaled, symbol) = scaled(extent, &change.units, &change.scale);
     let (before, after) = apart(mean_before / scaled, mean_after / scaled);
     let means = format!("{before}{symbol} to {after}{symbol}");
     if mean_before == 0.0 {
@@ -543,22 +542,22 @@ fn stepped(change: &DigestChange) -> String {
     format!("{means}, {sign}{digits}%")
 }
 
-/// The factor that scales numbers from `min` up in `units`, and the symbol they print with,
-/// with its space.
-fn scaled(units: &ResourceName, min: f64) -> (f64, String) {
-    let scale = Units::new(min, units.clone());
+/// The factor that every number of `extent` is divided by in `units` with `scale`, and the symbol
+/// they print with, with its space.
+fn scaled(extent: Extent, units: &ResourceName, scale: &Scale) -> (f64, String) {
+    let scaled = Units::new(extent, units, scale);
     // Units with no symbol in parentheses print whole, as the console prints them.
-    let symbol = if has_symbol(units.as_ref()) {
-        scale.scale_units_symbol()
+    let symbol = if scale.is_empty() && !has_symbol(units.as_ref()) {
+        scaled.scale_units()
     } else {
-        scale.scale_units()
+        scaled.scale_units_symbol()
     };
     // An empty symbol takes no space, as a pull request's comment prints it.
     let symbol = match symbol.trim() {
         "" => String::new(),
         symbol => format!(" {symbol}"),
     };
-    (scale.scale_factor().into_inner(), symbol)
+    (scaled.scale_factor().into_inner(), symbol)
 }
 
 /// Whether the units name a symbol in parentheses, as "nanoseconds (ns)" does.
@@ -650,7 +649,7 @@ fn and_list(items: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use bencher_json::{
-        AlertUuid, DateTime, MetricName, ParameterSet, ProjectUuid, VersionUuid,
+        AlertUuid, DateTime, MetricName, ParameterSet, ProjectUuid, Scale, VersionUuid,
         project::{boundary::BoundaryLimit, head::VersionNumber},
     };
     use pretty_assertions::assert_eq;
@@ -921,6 +920,7 @@ Digest settings: {CONSOLE}/console/users/ada-lovelace/settings
         ] {
             let alert = DigestAlert {
                 units: units.parse().unwrap(),
+                scale: Scale::for_units(&units.parse().unwrap()),
                 ..alert(ALERT_A, "blake3", value, Some(limit), side)
             };
             let text = body(vec![project("Hashbrown", "hashbrown", vec![alert], 0, 0)]).text();
@@ -963,6 +963,77 @@ Digest settings: {CONSOLE}/console/users/ada-lovelace/settings
                 "1.0001e-300 ratio above the upper limit of 1.0000e-300 ratio",
                 "2.78e287 h above the upper limit of 2.50e287 h",
             ]
+        );
+    }
+
+    // Kills a scale that changes how a digest prints times or bytes, but for an alert or a step
+    // in seconds that is wholly under 1.
+    #[test]
+    fn times_and_bytes_print_as_they_did_before_scales() {
+        for line in include_str!("alert_digest.tsv").lines() {
+            let cells = line.split('\t').collect::<Vec<_>>();
+            let [units, value, lower, upper, printed] = cells[..] else {
+                panic!("not an alert: {line}")
+            };
+            assert_eq!(
+                digest_in(
+                    units,
+                    value.parse().unwrap(),
+                    lower.parse().ok(),
+                    upper.parse().ok()
+                ),
+                printed,
+                "{line}"
+            );
+        }
+    }
+
+    // Kills a digest that prints in the default of the units where the measure has steps of its
+    // own or none, and one that drops a symbol with no parentheses or takes the whole text of a
+    // step for its symbol.
+    #[test]
+    fn values_print_in_the_steps_of_their_measure() {
+        let printed = |units: &str, scale: &str, value: f64, limit: f64| {
+            let alert = DigestAlert {
+                units: units.parse().unwrap(),
+                scale: scale.parse().unwrap(),
+                ..alert(ALERT_A, "blake3", value, Some(limit), BoundaryLimit::Upper)
+            };
+            let change = DigestChange {
+                scale: scale.parse().unwrap(),
+                ..change("blake3", units, limit, value)
+            };
+            [crossed(&alert), super::stepped(&change)]
+        };
+        let thousands = r#"[{"factor":1000,"units":"thousand operations (Kops)"}]"#;
+        for (printed, expected) in [
+            (
+                printed("bytes (B)", "[]", 5e9, 4e9),
+                [
+                    "5.00 B x 1e9 above the upper limit of 4.00 B x 1e9",
+                    "4.00 B x 1e9 to 5.00 B x 1e9, +25.0%",
+                ],
+            ),
+            (
+                printed("ops/sec", thousands, 5e3, 4e3),
+                [
+                    "5.00 Kops above the upper limit of 4.00 Kops",
+                    "4.00 Kops to 5.00 Kops, +25.0%",
+                ],
+            ),
+            (
+                printed("ops/sec", thousands, 5.0, 4.0),
+                [
+                    "5.00 ops/sec above the upper limit of 4.00 ops/sec",
+                    "4.00 ops/sec to 5.00 ops/sec, +25.0%",
+                ],
+            ),
+        ] {
+            assert_eq!(printed, expected);
+        }
+        assert_eq!(
+            crossed_in("seconds (s)", 0.003, 0.002),
+            "3.00 ms above the upper limit of 2.00 ms"
         );
     }
 
@@ -1465,10 +1536,25 @@ Digest settings: {CONSOLE}/console/users/ada-lovelace/settings
         )
     }
 
+    /// What a digest says of an alert in `units` on a value with these limits, then of a step
+    /// from the value to its furthest limit.
+    fn digest_in(units: &str, value: f64, lower: Option<f64>, upper: Option<f64>) -> String {
+        let alert = DigestAlert {
+            units: units.parse().unwrap(),
+            scale: Scale::for_units(&units.parse().unwrap()),
+            lower_limit: lower,
+            upper_limit: upper,
+            ..alert(ALERT_A, "blake3", value, None, BoundaryLimit::Upper)
+        };
+        let change = change("blake3", units, value, upper.or(lower).unwrap_or(value));
+        format!("{} | {}", crossed(&alert), super::stepped(&change))
+    }
+
     /// What an alert over an upper limit says of its value and limit in `units`.
     fn crossed_in(units: &str, value: f64, limit: f64) -> String {
         crossed(&DigestAlert {
             units: units.parse().unwrap(),
+            scale: Scale::for_units(&units.parse().unwrap()),
             ..alert(ALERT_A, "blake3", value, Some(limit), BoundaryLimit::Upper)
         })
     }
@@ -1541,6 +1627,7 @@ Digest settings: {CONSOLE}/console/users/ada-lovelace/settings
             measure: "Latency".parse().unwrap(),
             metric: MetricName::value(),
             units: units.parse().unwrap(),
+            scale: Scale::for_units(&units.parse().unwrap()),
             branch: "main".parse().unwrap(),
             testbed: "ubuntu-latest".parse().unwrap(),
             mean_before,
@@ -1568,6 +1655,7 @@ Digest settings: {CONSOLE}/console/users/ada-lovelace/settings
             measure: "Latency".parse().unwrap(),
             metric: MetricName::value(),
             units: "nanoseconds (ns)".parse().unwrap(),
+            scale: Scale::for_units(&"nanoseconds (ns)".parse().unwrap()),
             branch: "main".parse().unwrap(),
             testbed: "ubuntu-latest".parse().unwrap(),
             value,

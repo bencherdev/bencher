@@ -75,9 +75,9 @@ use serde::Deserialize;
 #[cfg(feature = "plus")]
 use super::runs::{JobRow, console_job};
 use super::{
-    AlertRow, BenchmarkRow, Check, Counterparts, Limits, MeasureRow, ModelRow, PointReport, Points,
-    PointsBuilder, SeriesBuilder, Tables, Thinned, VariantRow, alert_json, before,
-    runs::report_rows, start_points, thin, unique,
+    AlertRow, BenchmarkRow, Check, Counterparts, Limits, MEASURE_COLUMNS, MeasureRow, ModelRow,
+    PointReport, Points, PointsBuilder, SeriesBuilder, Tables, Thinned, VariantRow, alert_json,
+    before, runs::report_rows, start_points, thin, unique,
 };
 #[cfg(feature = "plus")]
 use super::{LineSteps, perf::plot_models};
@@ -429,7 +429,7 @@ fn search(lines: Vec<Line>, search: Option<&str>) -> Vec<Line> {
         .filter(|line| {
             let (_, _, benchmark, _) = &line.benchmark;
             let (_, _, parameters) = &line.variant;
-            let (_, _, measure, _, _, _) = &line.measure;
+            let (_, _, measure, _, _, _, _) = &line.measure;
             let mut row = AsRef::<str>::as_ref(benchmark).to_owned();
             for tag in parameters.tags() {
                 row.push(' ');
@@ -868,14 +868,7 @@ fn line_rows(conn: &mut DbConnection, report_id: ReportId) -> diesel::QueryResul
                 schema::variant::uuid,
                 schema::variant::parameters,
             ),
-            (
-                schema::measure::id,
-                schema::measure::uuid,
-                schema::measure::name,
-                schema::measure::slug,
-                schema::measure::units,
-                schema::measure::better,
-            ),
+            MEASURE_COLUMNS,
             (
                 schema::metric::id,
                 schema::metric::name,
@@ -999,10 +992,10 @@ impl Line {
     pub(super) fn cmp_name(&self, other: &Self) -> Ordering {
         let (benchmark_id, _, benchmark_name, _) = &self.benchmark;
         let (variant_id, _, parameters) = &self.variant;
-        let (measure_id, _, measure_name, _, _, _) = &self.measure;
+        let (measure_id, _, measure_name, _, _, _, _) = &self.measure;
         let (other_benchmark_id, _, other_benchmark_name, _) = &other.benchmark;
         let (other_variant_id, _, other_parameters) = &other.variant;
-        let (other_measure_id, _, other_measure_name, _, _, _) = &other.measure;
+        let (other_measure_id, _, other_measure_name, _, _, _, _) = &other.measure;
         AsRef::<str>::as_ref(benchmark_name)
             .cmp(AsRef::<str>::as_ref(other_benchmark_name))
             .then_with(|| parameters.cmp(other_parameters))
@@ -1028,8 +1021,8 @@ impl Line {
                     .then_with(|| id.cmp(other_id))
             },
             ConsoleLineGroup::Measure => {
-                let (id, _, name, _, _, _) = &self.measure;
-                let (other_id, _, other_name, _, _, _) = &other.measure;
+                let (id, _, name, _, _, _, _) = &self.measure;
+                let (other_id, _, other_name, _, _, _, _) = &other.measure;
                 AsRef::<str>::as_ref(name)
                     .cmp(AsRef::<str>::as_ref(other_name))
                     .then_with(|| id.cmp(other_id))

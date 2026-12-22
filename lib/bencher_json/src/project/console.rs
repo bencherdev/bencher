@@ -6,7 +6,7 @@
 
 use bencher_valid::{
     BenchmarkName, BmfVersion, Boundary, BranchName, CommitTitle, DateTimeMillis, GitHash,
-    MetricName, ModelTest, ResourceName, SampleSize, Window,
+    MetricName, ModelTest, ResourceName, SampleSize, Scale, Window,
 };
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -534,6 +534,10 @@ pub struct JsonConsoleMeasure {
     /// Which direction of the measure's values is better, absent when it is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub better: Option<MeasureBetter>,
+    /// The units the measure's values print in besides its own, or `[]` when there are none.
+    /// An older server sends no scale, which reads as the default for the units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<Scale>,
 }
 
 /// A threshold model, which the line or series it checked refers to by index.

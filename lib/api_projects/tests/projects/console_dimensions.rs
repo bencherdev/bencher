@@ -1084,6 +1084,7 @@ fn insert_measure(
             schema::measure::name.eq(name),
             schema::measure::slug.eq(name),
             schema::measure::units.eq(units),
+            schema::measure::scale.eq("[]"),
             schema::measure::created.eq(seconds(created)),
             schema::measure::modified.eq(seconds(created)),
             schema::measure::archived.eq(archived.map(seconds)),

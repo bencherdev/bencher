@@ -823,6 +823,7 @@ fn insert_measure(
             schema::measure::name.eq(name),
             schema::measure::slug.eq(name),
             schema::measure::units.eq("ns"),
+            schema::measure::scale.eq("[]"),
             schema::measure::created.eq(seconds(0)),
             schema::measure::modified.eq(seconds(0)),
             schema::measure::archived.eq(archived),

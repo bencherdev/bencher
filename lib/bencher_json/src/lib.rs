@@ -6,12 +6,13 @@ pub use bencher_valid::{ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize
 pub use bencher_valid::{
     BencherKey, BenchmarkName, BenchmarkPrefix, BindingSecret, BindingSecretHash, BmfVersion,
     Boundary, BranchName, CdfBoundary, CommitTitle, Confirmations, DateTime, DateTimeMillis, Email,
-    EmailChangeSecret, EmailChangeSecretHash, EmailHash, GitHash, Hour, Index, IntoResourceId,
-    InviteSecret, InviteSecretHash, IqrBoundary, Jwt, JwtHash, LinkSecret, LinkSecretHash,
-    MetricName, Model, ModelSlot, ModelTest, NameId, NonEmpty, ParameterKey, ParameterValue,
-    PercentageBoundary, ProjectKey, ProjectKeyHash, ResourceId, ResourceName, SampleSize, Sanitize,
-    Search, Secret, SessionToken, SessionTokenHash, SignInCode, SignInCodeHash, Significance, Slug,
-    TimeZone, Units, Url, UserKey, UserKeyHash, UserName, ValidError, Window,
+    EmailChangeSecret, EmailChangeSecretHash, EmailHash, Extent, GitHash, Hour, Index,
+    IntoResourceId, InviteSecret, InviteSecretHash, IqrBoundary, Jwt, JwtHash, LinkSecret,
+    LinkSecretHash, MetricName, Model, ModelSlot, ModelTest, NameId, NonEmpty, ParameterKey,
+    ParameterValue, PercentageBoundary, ProjectKey, ProjectKeyHash, ResourceId, ResourceName,
+    SampleSize, Sanitize, Scale, ScaleError, ScaleStep, Search, Secret, SessionToken,
+    SessionTokenHash, SignInCode, SignInCodeHash, Significance, Slug, TimeZone, Units, Url,
+    UserKey, UserKeyHash, UserName, ValidError, Window,
 };
 #[cfg(feature = "plus")]
 pub use bencher_valid::{

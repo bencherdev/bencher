@@ -274,6 +274,11 @@ fn update_rows(project_slug: &str, plot: &str, threshold: &str, alert: &str) -> 
         row(Method::PUT, threshold, StatusCode::OK)
             .body(serde_json::json!({"test": "percentage", "upper_boundary": 0.50})),
         row(Method::PATCH, alert, StatusCode::OK).body(serde_json::json!({"status": "dismissed"})),
+        // A scale is no name, so the key changes it, as it can the units.
+        row(Method::PATCH, "measures/plot-measure", StatusCode::OK)
+            .body(serde_json::json!({"scale": null})),
+        row(Method::PATCH, "measures/plot-measure", StatusCode::OK)
+            .body(serde_json::json!({"scale": []})),
         // The plot is not deleted.
         row(Method::DELETE, plot, StatusCode::UNAUTHORIZED),
         row(Method::GET, plot, StatusCode::OK),

@@ -141,7 +141,10 @@ fn is_interval(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use bencher_json::{DateTime, JsonReport, project::Visibility};
+    use bencher_json::{
+        DateTime, JsonReport, Scale,
+        project::{Visibility, boundary::BoundaryLimit, report::JsonReportMeasure},
+    };
     use serde_json::{Value, json};
 
     use crate::{
@@ -1281,6 +1284,231 @@ mod tests {
                 )]
             )]
         )]]))
+    }
+
+    /// The units a column of one value and its limits prints in, then the value and each limit.
+    fn column_in(units: &str, value: f64, lower: Option<f64>, upper: Option<f64>) -> String {
+        let mut report = one_result(value, [None, lower, upper]);
+        for report_measure in measures_mut(&mut report) {
+            report_measure.measure.units = units.parse().unwrap();
+        }
+        printed_column(report)
+    }
+
+    /// Every measure of the report's results.
+    fn measures_mut(report: &mut JsonReport) -> impl Iterator<Item = &mut JsonReportMeasure> {
+        report
+            .results
+            .iter_mut()
+            .flatten()
+            .flatten()
+            .flat_map(|result| &mut result.measures)
+    }
+
+    /// The units in the header of the report's one column, then each row's result and limits.
+    fn printed_column(report: JsonReport) -> String {
+        let html = report_comment_for(report).html(false, None);
+        let table = benchmark_tables(&html);
+        let header = head(table).split("<th>").nth(3).unwrap();
+        let (header, _) = header.split_once("</th>").unwrap();
+        let cells = body_rows(table)
+            .into_iter()
+            .flat_map(|row| row.split("<code>").skip(1))
+            .map(|cell| cell.split_once("</code>").unwrap().0)
+            .filter(|cell| !cell.starts_with('('));
+        std::iter::once(header.trim_start_matches("Result<br />"))
+            .chain(cells)
+            .collect::<Vec<_>>()
+            .join(" | ")
+    }
+
+    // Kills a scale that changes how a comment prints times or bytes, but for a column of seconds
+    // that is wholly under 1.
+    #[test]
+    fn times_and_bytes_print_as_they_did_before_scales() {
+        for line in include_str!("column.tsv").lines() {
+            let cells = line.split('\t').collect::<Vec<_>>();
+            let [units, value, lower, upper, printed] = cells[..] else {
+                panic!("not a column: {line}")
+            };
+            assert_eq!(
+                column_in(
+                    units,
+                    value.parse().unwrap(),
+                    lower.parse().ok(),
+                    upper.parse().ok()
+                ),
+                printed,
+                "{line}"
+            );
+        }
+    }
+
+    // Kills a comment that prints in the default of the units where the measure has steps of its
+    // own or none, that prints a measure of an older server in none, or that names the units of
+    // its alerts table by another rule than those of its results.
+    #[test]
+    fn values_print_in_the_steps_of_their_measure() {
+        let bytes = json!([
+            { "factor": 8, "units": "bytes / second (B/s)" },
+            { "factor": 8000, "units": "kilobytes / second (KB/s)" },
+        ]);
+        for (units, scale, value, printed) in [
+            (
+                "bytes / second (B/s)",
+                None,
+                5_242_880_000.0,
+                "gigabytes / second (GB/s) | 5.24 GB/s | 10.49 GB/s",
+            ),
+            (
+                "bytes / second (B/s)",
+                Some(json!([])),
+                5_242_880_000.0,
+                "bytes / second (B/s) x 1e9 | 5.24 B/s x 1e9 | 10.49 B/s x 1e9",
+            ),
+            (
+                "bits / second (b/s)",
+                Some(bytes.clone()),
+                80_000.0,
+                "kilobytes / second (KB/s) | 10.00 KB/s | 20.00 KB/s",
+            ),
+            (
+                "bits / second (b/s)",
+                Some(bytes),
+                4.0,
+                "bits / second (b/s) | 4.00 b/s | 8.00 b/s",
+            ),
+            (
+                "seconds (s)",
+                None,
+                0.003,
+                "milliseconds (ms) | 3.00 ms | 6.00 ms",
+            ),
+            (
+                "ops/sec",
+                Some(json!([{ "factor": 1000, "units": "Kops/sec" }])),
+                2_500.0,
+                "Kops/sec | 2.50 Kops/sec | 5.00 Kops/sec",
+            ),
+            (
+                "ops/sec",
+                None,
+                2_500.0,
+                "ops/sec x 1e3 | 2.50 x 1e3 | 5.00 x 1e3",
+            ),
+        ] {
+            let mut report = Alert {
+                iteration: 0,
+                variant: VARIANT_A,
+                parameters: json!({}),
+                measure: "latency",
+                metric: "value",
+                threshold: THRESHOLD_2,
+                value,
+                upper_limit: value * 2.0,
+            }
+            .on(one_result(value, [None, None, Some(value * 2.0)]));
+            let scale = scale.map(|scale| serde_json::from_value::<Scale>(scale).unwrap());
+            for report_measure in measures_mut(&mut report) {
+                report_measure.measure.units = units.parse().unwrap();
+                report_measure.measure.scale.clone_from(&scale);
+            }
+            for alert in report.alerts.iter_mut().flatten() {
+                alert.threshold.measure.units = units.parse().unwrap();
+                alert.threshold.measure.scale.clone_from(&scale);
+            }
+            assert_alert_prints(report.clone(), printed);
+            assert_eq!(printed_column(report), printed);
+        }
+    }
+
+    /// The alerts table names the units, then holds the value and the limit in bold.
+    fn assert_alert_prints(report: JsonReport, printed: &str) {
+        let html = report_comment_for(report).html(false, None);
+        let (alerts, _) = html
+            .split_once("Click to view all benchmark results")
+            .unwrap();
+        let mut texts = printed.split(" | ");
+        let header = texts.next().unwrap();
+        assert!(
+            alerts.contains(&format!("<br />{header}</a>")),
+            "{header}: {alerts}"
+        );
+        for text in texts {
+            assert!(
+                alerts.contains(&format!("<b>{text}<br />")),
+                "{text}: {alerts}"
+            );
+        }
+    }
+
+    // Kills a column that takes its step from one of its rows alone.
+    #[test]
+    fn every_row_of_a_column_prints_in_one_step() {
+        for (values, printed) in [
+            ([0.003, 100.0], "seconds (s) | 0.00 s | 100.00 s"),
+            ([100.0, 0.003], "seconds (s) | 100.00 s | 0.00 s"),
+            ([0.000_05, 0.003], "milliseconds (ms) | 0.05 ms | 3.00 ms"),
+            ([0.003, 0.000_05], "milliseconds (ms) | 3.00 ms | 0.05 ms"),
+        ] {
+            let rows = [VARIANT_A, VARIANT_B]
+                .into_iter()
+                .zip(values)
+                .map(|(variant, value)| {
+                    result(
+                        0,
+                        variant,
+                        &json!({}),
+                        &[report_measure("latency", &[metric("value", value, &[])])],
+                    )
+                })
+                .collect::<Vec<_>>();
+            let mut report = report(json!([rows]));
+            for report_measure in measures_mut(&mut report) {
+                report_measure.measure.units = "seconds (s)".parse().unwrap();
+            }
+            assert_eq!(printed_column(report), printed);
+        }
+    }
+
+    // Kills an alert that takes its step from its value alone, or that leaves out the limit of
+    // either side.
+    #[test]
+    fn an_alert_prints_in_one_step_with_its_limit() {
+        for (value, side, limit, printed) in [
+            (
+                0.5,
+                BoundaryLimit::Lower,
+                100.0,
+                "seconds (s) | 0.50 s | 100.00 s",
+            ),
+            (
+                100.0,
+                BoundaryLimit::Upper,
+                0.5,
+                "seconds (s) | 100.00 s | 0.50 s",
+            ),
+        ] {
+            let mut report = Alert {
+                iteration: 0,
+                variant: VARIANT_A,
+                parameters: json!({}),
+                measure: "latency",
+                metric: "value",
+                threshold: THRESHOLD_1,
+                value,
+                upper_limit: limit,
+            }
+            .on(one_result(value, [None; 3]));
+            for alert in report.alerts.iter_mut().flatten() {
+                alert.threshold.measure.units = "seconds (s)".parse().unwrap();
+                alert.limit = side;
+                if side == BoundaryLimit::Lower {
+                    alert.boundary.lower_limit = alert.boundary.upper_limit.take();
+                }
+            }
+            assert_alert_prints(report, printed);
+        }
     }
 
     // Kills a comment that leaves a measure's direction out of its bar, an alt text that does not

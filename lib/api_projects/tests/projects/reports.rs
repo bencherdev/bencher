@@ -73,6 +73,7 @@ fn seed_result_infra(
             schema::measure::name.eq("test-measure"),
             schema::measure::slug.eq(&format!("test-measure-{measure_uuid}")),
             schema::measure::units.eq("ns"),
+            schema::measure::scale.eq("[]"),
             schema::measure::created.eq(&now),
             schema::measure::modified.eq(&now),
         ))
@@ -2824,6 +2825,71 @@ async fn reports_post_replaces_the_generic_unit_of_a_measure_a_threshold_created
         measure_units(&server, &project_slug),
         [("cpb", "cpb"), ("cycles", "cycles")]
             .map(|(slug, units)| (slug.to_owned(), units.to_owned()))
+    );
+}
+
+// POST /v0/projects/{project}/reports - the units that replace the generic unit of a measure bring
+// their default scale, and a report whose unit is the generic one leaves the measure's steps
+//
+// Kills: steps of the generic unit left on units they do not convert, a default not given to the
+// new units, and steps reset by every report in the generic unit.
+#[tokio::test]
+async fn reports_post_replaces_the_scale_only_with_the_generic_unit() {
+    let server = TestServer::new().await;
+    let (token, project_slug) = ingest_project(&server, "placeholderscale").await;
+    let project_id = get_project_id(&server, &project_slug);
+    let dozens = r#"[{"factor":12.0,"units":"dozens"}]"#;
+    for name in ["Measure (units)", "bytes (B)"] {
+        let resp = server
+            .client
+            .post(server.api_url(&format!("/v0/projects/{project_slug}/measures")))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&token),
+            )
+            .json(&serde_json::json!({
+                "name": name,
+                "units": "Measure (units)",
+                "scale": serde_json::from_str::<serde_json::Value>(dozens).expect("Steps"),
+            }))
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::CREATED);
+    }
+    for unit in ["Measure (units)", "bytes (B)"] {
+        let statistic = serde_json::json!({
+            "estimate": 2.0,
+            "lower_bound": 1.0,
+            "upper_bound": 3.0,
+            "unit": unit,
+        });
+        let results = serde_json::json!({
+            "reason": "benchmark-complete",
+            "id": "bench",
+            "throughput": [],
+            "typical": statistic,
+            "mean": statistic,
+            "median": statistic,
+            "median_abs_dev": statistic,
+        });
+        let report = parse_report("rust_criterion", &[&results.to_string()], Some(1));
+        post_report_body(&server, &token, &project_slug, &report).await;
+    }
+    let measures = schema::measure::table
+        .filter(schema::measure::project_id.eq(project_id))
+        .filter(schema::measure::name.eq_any(["Measure (units)", "bytes (B)"]))
+        .order(schema::measure::name)
+        .select((schema::measure::units, schema::measure::scale))
+        .load::<(String, String)>(&mut server.db_conn())
+        .expect("Failed to load the measures");
+    let bytes = bencher_json::Scale::for_units(&"bytes (B)".parse().expect("Units"));
+    assert_eq!(
+        measures,
+        [
+            ("Measure (units)".to_owned(), dozens.to_owned()),
+            ("bytes (B)".to_owned(), bytes.to_string()),
+        ]
     );
 }
 

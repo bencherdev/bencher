@@ -6600,6 +6600,15 @@
                 ],
                 "takes_value": true,
                 "help": "Which direction is better: `lower` or `higher`"
+              },
+              {
+                "id": "scale",
+                "long": "scale",
+                "value_names": [
+                  "JSON"
+                ],
+                "takes_value": true,
+                "help": "The units values print in besides the measure's own, as a JSON list: `[{\"factor\": 1000, \"units\": \"kilobytes (KB)\"}]`, where 1000 of its units make 1 KB. The default is by the units, and `[]` is none"
               }
             ],
             "backend": [
@@ -6677,6 +6686,15 @@
                 ],
                 "takes_value": true,
                 "help": "Which direction is better: `lower` or `higher` To make the direction unknown, use an underscore (`_`)"
+              },
+              {
+                "id": "scale",
+                "long": "scale",
+                "value_names": [
+                  "JSON"
+                ],
+                "takes_value": true,
+                "help": "The units values print in besides the measure's own, as a JSON list: `[{\"factor\": 1000, \"units\": \"kilobytes (KB)\"}]`, where 1000 of its units make 1 KB. `[]` is none. For the default of its units, use an underscore (`_`)"
               },
               {
                 "id": "archive",

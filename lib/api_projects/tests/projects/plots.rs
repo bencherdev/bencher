@@ -127,6 +127,7 @@ fn seed_dimensions(server: &TestServer, project_id: i32) -> Dimensions {
             schema::measure::name.eq("latency"),
             schema::measure::slug.eq(&format!("latency-{measure}")),
             schema::measure::units.eq("nanoseconds"),
+            schema::measure::scale.eq("[]"),
             schema::measure::created.eq(&now),
             schema::measure::modified.eq(&now),
         ))

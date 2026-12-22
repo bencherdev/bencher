@@ -1,5 +1,5 @@
 use bencher_client::types::JsonNewMeasure;
-use bencher_json::{MeasureBetter, MeasureSlug, ProjectResourceId, ResourceName};
+use bencher_json::{MeasureBetter, MeasureSlug, ProjectResourceId, ResourceName, Scale};
 
 use crate::{
     CliError,
@@ -14,6 +14,7 @@ pub struct Create {
     pub slug: Option<MeasureSlug>,
     pub units: ResourceName,
     pub better: Option<MeasureBetter>,
+    pub scale: Option<Scale>,
     pub backend: AuthBackend,
 }
 
@@ -27,6 +28,7 @@ impl TryFrom<CliMeasureCreate> for Create {
             slug,
             units,
             better,
+            scale,
             backend,
         } = create;
         Ok(Self {
@@ -35,6 +37,7 @@ impl TryFrom<CliMeasureCreate> for Create {
             slug,
             units,
             better,
+            scale,
             backend: backend.try_into()?,
         })
     }
@@ -47,6 +50,7 @@ impl From<Create> for JsonNewMeasure {
             slug,
             units,
             better,
+            scale,
             ..
         } = create;
         Self {
@@ -54,6 +58,7 @@ impl From<Create> for JsonNewMeasure {
             slug: slug.map(Into::into),
             units: units.into(),
             better: better.map(Into::into),
+            scale: scale.map(Into::into),
         }
     }
 }

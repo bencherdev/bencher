@@ -1,0 +1,258 @@
+nanoseconds (ns)	0	-	-	nanoseconds (ns) | 0.00 ns
+nanoseconds (ns)	0	-	1	nanoseconds (ns) | 0.00 ns | 1.00 ns
+nanoseconds (ns)	0.004	-	-	nanoseconds (ns) | 0.00 ns
+nanoseconds (ns)	0.004	0.003	0.005	nanoseconds (ns) | 0.00 ns | 0.00 ns | 0.01 ns
+nanoseconds (ns)	0.004	-	6	nanoseconds (ns) | 0.00 ns | 6.00 ns
+nanoseconds (ns)	0.004	0	-	nanoseconds (ns) | 0.00 ns | 0.00 ns
+nanoseconds (ns)	0.004	-0.1	0.008	nanoseconds (ns) | 0.00 ns | -0.10 ns | 0.01 ns
+nanoseconds (ns)	-0.004	-0.005	-0.003	nanoseconds (ns) | -0.00 ns | -0.01 ns | -0.00 ns
+nanoseconds (ns)	0.5	-	-	nanoseconds (ns) | 0.50 ns
+nanoseconds (ns)	0.5	0.375	0.625	nanoseconds (ns) | 0.50 ns | 0.38 ns | 0.62 ns
+nanoseconds (ns)	0.5	-	750	nanoseconds (ns) | 0.50 ns | 750.00 ns
+nanoseconds (ns)	0.5	0	-	nanoseconds (ns) | 0.50 ns | 0.00 ns
+nanoseconds (ns)	0.5	-0.1	1	nanoseconds (ns) | 0.50 ns | -0.10 ns | 1.00 ns
+nanoseconds (ns)	-0.5	-0.625	-0.375	nanoseconds (ns) | -0.50 ns | -0.62 ns | -0.38 ns
+nanoseconds (ns)	1	-	-	nanoseconds (ns) | 1.00 ns
+nanoseconds (ns)	1	0.75	1.25	nanoseconds (ns) | 1.00 ns | 0.75 ns | 1.25 ns
+nanoseconds (ns)	1	-	1500	nanoseconds (ns) | 1.00 ns | 1,500.00 ns
+nanoseconds (ns)	1	0	-	nanoseconds (ns) | 1.00 ns | 0.00 ns
+nanoseconds (ns)	1	-0.1	2	nanoseconds (ns) | 1.00 ns | -0.10 ns | 2.00 ns
+nanoseconds (ns)	-1	-1.25	-0.75	nanoseconds (ns) | -1.00 ns | -1.25 ns | -0.75 ns
+nanoseconds (ns)	999.994	-	-	nanoseconds (ns) | 999.99 ns
+nanoseconds (ns)	999.994	749.9955	1249.9925	nanoseconds (ns) | 999.99 ns | 750.00 ns | 1,249.99 ns
+nanoseconds (ns)	999.994	-	1499991	nanoseconds (ns) | 999.99 ns | 1,499,991.00 ns
+nanoseconds (ns)	999.994	0	-	nanoseconds (ns) | 999.99 ns | 0.00 ns
+nanoseconds (ns)	999.994	-0.1	1999.988	nanoseconds (ns) | 999.99 ns | -0.10 ns | 1,999.99 ns
+nanoseconds (ns)	-999.994	-1249.9925	-749.9955	nanoseconds (ns) | -999.99 ns | -1,249.99 ns | -750.00 ns
+nanoseconds (ns)	999.999	-	-	nanoseconds (ns) | 1,000.00 ns
+nanoseconds (ns)	999.999	749.9992500000001	1249.99875	nanoseconds (ns) | 1,000.00 ns | 750.00 ns | 1,250.00 ns
+nanoseconds (ns)	999.999	-	1499998.5	nanoseconds (ns) | 1,000.00 ns | 1,499,998.50 ns
+nanoseconds (ns)	999.999	0	-	nanoseconds (ns) | 1,000.00 ns | 0.00 ns
+nanoseconds (ns)	999.999	-0.1	1999.998	nanoseconds (ns) | 1,000.00 ns | -0.10 ns | 2,000.00 ns
+nanoseconds (ns)	-999.999	-1249.99875	-749.9992500000001	nanoseconds (ns) | -1,000.00 ns | -1,250.00 ns | -750.00 ns
+nanoseconds (ns)	1000	-	-	microseconds (µs) | 1.00 µs
+nanoseconds (ns)	1000	750	1250	nanoseconds (ns) | 1,000.00 ns | 750.00 ns | 1,250.00 ns
+nanoseconds (ns)	1000	-	1500000	microseconds (µs) | 1.00 µs | 1,500.00 µs
+nanoseconds (ns)	1000	0	-	nanoseconds (ns) | 1,000.00 ns | 0.00 ns
+nanoseconds (ns)	1000	-0.1	2000	nanoseconds (ns) | 1,000.00 ns | -0.10 ns | 2,000.00 ns
+nanoseconds (ns)	-1000	-1250	-750	nanoseconds (ns) | -1,000.00 ns | -1,250.00 ns | -750.00 ns
+nanoseconds (ns)	1234.5	-	-	microseconds (µs) | 1.23 µs
+nanoseconds (ns)	1234.5	925.875	1543.125	nanoseconds (ns) | 1,234.50 ns | 925.88 ns | 1,543.12 ns
+nanoseconds (ns)	1234.5	-	1851750	microseconds (µs) | 1.23 µs | 1,851.75 µs
+nanoseconds (ns)	1234.5	0	-	nanoseconds (ns) | 1,234.50 ns | 0.00 ns
+nanoseconds (ns)	1234.5	-0.1	2469	nanoseconds (ns) | 1,234.50 ns | -0.10 ns | 2,469.00 ns
+nanoseconds (ns)	-1234.5	-1543.125	-925.875	nanoseconds (ns) | -1,234.50 ns | -1,543.12 ns | -925.88 ns
+nanoseconds (ns)	999999.999	-	-	microseconds (µs) | 1,000.00 µs
+nanoseconds (ns)	999999.999	749999.99925	1249999.99875	microseconds (µs) | 1,000.00 µs | 750.00 µs | 1,250.00 µs
+nanoseconds (ns)	999999.999	-	1499999998.5	microseconds (µs) | 1,000.00 µs | 1,500,000.00 µs
+nanoseconds (ns)	999999.999	0	-	nanoseconds (ns) | 1,000,000.00 ns | 0.00 ns
+nanoseconds (ns)	999999.999	-0.1	1999999.998	nanoseconds (ns) | 1,000,000.00 ns | -0.10 ns | 2,000,000.00 ns
+nanoseconds (ns)	-999999.999	-1249999.99875	-749999.99925	nanoseconds (ns) | -1,000,000.00 ns | -1,250,000.00 ns | -750,000.00 ns
+nanoseconds (ns)	1000000	-	-	milliseconds (ms) | 1.00 ms
+nanoseconds (ns)	1000000	750000	1250000	microseconds (µs) | 1,000.00 µs | 750.00 µs | 1,250.00 µs
+nanoseconds (ns)	1000000	-	1500000000	milliseconds (ms) | 1.00 ms | 1,500.00 ms
+nanoseconds (ns)	1000000	0	-	nanoseconds (ns) | 1,000,000.00 ns | 0.00 ns
+nanoseconds (ns)	1000000	-0.1	2000000	nanoseconds (ns) | 1,000,000.00 ns | -0.10 ns | 2,000,000.00 ns
+nanoseconds (ns)	-1000000	-1250000	-750000	nanoseconds (ns) | -1,000,000.00 ns | -1,250,000.00 ns | -750,000.00 ns
+nanoseconds (ns)	999999999	-	-	milliseconds (ms) | 1,000.00 ms
+nanoseconds (ns)	999999999	749999999.25	1249999998.75	milliseconds (ms) | 1,000.00 ms | 750.00 ms | 1,250.00 ms
+nanoseconds (ns)	999999999	-	1499999998500	milliseconds (ms) | 1,000.00 ms | 1,500,000.00 ms
+nanoseconds (ns)	999999999	0	-	nanoseconds (ns) | 999,999,999.00 ns | 0.00 ns
+nanoseconds (ns)	999999999	-0.1	1999999998	nanoseconds (ns) | 999,999,999.00 ns | -0.10 ns | 1,999,999,998.00 ns
+nanoseconds (ns)	-999999999	-1249999998.75	-749999999.25	nanoseconds (ns) | -999,999,999.00 ns | -1,249,999,998.75 ns | -749,999,999.25 ns
+nanoseconds (ns)	1000000000	-	-	seconds (s) | 1.00 s
+nanoseconds (ns)	1000000000	750000000	1250000000	milliseconds (ms) | 1,000.00 ms | 750.00 ms | 1,250.00 ms
+nanoseconds (ns)	1000000000	-	1500000000000	seconds (s) | 1.00 s | 1,500.00 s
+nanoseconds (ns)	1000000000	0	-	nanoseconds (ns) | 1,000,000,000.00 ns | 0.00 ns
+nanoseconds (ns)	1000000000	-0.1	2000000000	nanoseconds (ns) | 1,000,000,000.00 ns | -0.10 ns | 2,000,000,000.00 ns
+nanoseconds (ns)	-1000000000	-1250000000	-750000000	nanoseconds (ns) | -1,000,000,000.00 ns | -1,250,000,000.00 ns | -750,000,000.00 ns
+nanoseconds (ns)	59990000000	-	-	seconds (s) | 59.99 s
+nanoseconds (ns)	59990000000	44992500000	74987500000	seconds (s) | 59.99 s | 44.99 s | 74.99 s
+nanoseconds (ns)	59990000000	-	89985000000000	seconds (s) | 59.99 s | 89,985.00 s
+nanoseconds (ns)	59990000000	0	-	nanoseconds (ns) | 59,990,000,000.00 ns | 0.00 ns
+nanoseconds (ns)	59990000000	-0.1	119980000000	nanoseconds (ns) | 59,990,000,000.00 ns | -0.10 ns | 119,980,000,000.00 ns
+nanoseconds (ns)	-59990000000	-74987500000	-44992500000	nanoseconds (ns) | -59,990,000,000.00 ns | -74,987,500,000.00 ns | -44,992,500,000.00 ns
+nanoseconds (ns)	60000000000	-	-	minutes (m) | 1.00 m
+nanoseconds (ns)	60000000000	45000000000	75000000000	seconds (s) | 60.00 s | 45.00 s | 75.00 s
+nanoseconds (ns)	60000000000	-	90000000000000	minutes (m) | 1.00 m | 1,500.00 m
+nanoseconds (ns)	60000000000	0	-	nanoseconds (ns) | 60,000,000,000.00 ns | 0.00 ns
+nanoseconds (ns)	60000000000	-0.1	120000000000	nanoseconds (ns) | 60,000,000,000.00 ns | -0.10 ns | 120,000,000,000.00 ns
+nanoseconds (ns)	-60000000000	-75000000000	-45000000000	nanoseconds (ns) | -60,000,000,000.00 ns | -75,000,000,000.00 ns | -45,000,000,000.00 ns
+nanoseconds (ns)	3599900000000	-	-	minutes (m) | 60.00 m
+nanoseconds (ns)	3599900000000	2699925000000	4499875000000	minutes (m) | 60.00 m | 45.00 m | 75.00 m
+nanoseconds (ns)	3599900000000	-	5399850000000000	minutes (m) | 60.00 m | 89,997.50 m
+nanoseconds (ns)	3599900000000	0	-	nanoseconds (ns) | 3,599,900,000,000.00 ns | 0.00 ns
+nanoseconds (ns)	3599900000000	-0.1	7199800000000	nanoseconds (ns) | 3,599,900,000,000.00 ns | -0.10 ns | 7,199,800,000,000.00 ns
+nanoseconds (ns)	-3599900000000	-4499875000000	-2699925000000	nanoseconds (ns) | -3,599,900,000,000.00 ns | -4,499,875,000,000.00 ns | -2,699,925,000,000.00 ns
+nanoseconds (ns)	3600000000000	-	-	hours (h) | 1.00 h
+nanoseconds (ns)	3600000000000	2700000000000	4500000000000	minutes (m) | 60.00 m | 45.00 m | 75.00 m
+nanoseconds (ns)	3600000000000	-	5400000000000000	hours (h) | 1.00 h | 1,500.00 h
+nanoseconds (ns)	3600000000000	0	-	nanoseconds (ns) | 3,600,000,000,000.00 ns | 0.00 ns
+nanoseconds (ns)	3600000000000	-0.1	7200000000000	nanoseconds (ns) | 3,600,000,000,000.00 ns | -0.10 ns | 7,200,000,000,000.00 ns
+nanoseconds (ns)	-3600000000000	-4500000000000	-2700000000000	nanoseconds (ns) | -3,600,000,000,000.00 ns | -4,500,000,000,000.00 ns | -2,700,000,000,000.00 ns
+nanoseconds (ns)	100000000000000	-	-	hours (h) | 27.78 h
+nanoseconds (ns)	100000000000000	75000000000000	125000000000000	hours (h) | 27.78 h | 20.83 h | 34.72 h
+nanoseconds (ns)	100000000000000	-	1.5e+17	hours (h) | 27.78 h | 41,666.67 h
+nanoseconds (ns)	100000000000000	0	-	nanoseconds (ns) | 100,000,000,000,000.00 ns | 0.00 ns
+nanoseconds (ns)	100000000000000	-0.1	200000000000000	nanoseconds (ns) | 100,000,000,000,000.00 ns | -0.10 ns | 200,000,000,000,000.00 ns
+nanoseconds (ns)	-100000000000000	-125000000000000	-75000000000000	nanoseconds (ns) | -100,000,000,000,000.00 ns | -125,000,000,000,000.00 ns | -75,000,000,000,000.00 ns
+nanoseconds (ns)	1e+18	-	-	hours (h) | 277,777.78 h
+nanoseconds (ns)	1e+18	7.5e+17	1.25e+18	hours (h) | 277,777.78 h | 208,333.33 h | 347,222.22 h
+nanoseconds (ns)	1e+18	-	1.5e+21	hours (h) | 277,777.78 h | 416,666,666.67 h
+nanoseconds (ns)	1e+18	0	-	nanoseconds (ns) | 1,000,000,000,000,000,000.00 ns | 0.00 ns
+nanoseconds (ns)	1e+18	-0.1	2e+18	nanoseconds (ns) | 1,000,000,000,000,000,000.00 ns | -0.10 ns | 2,000,000,000,000,000,000.00 ns
+nanoseconds (ns)	-1e+18	-1.25e+18	-7.5e+17	nanoseconds (ns) | -1,000,000,000,000,000,000.00 ns | -1,250,000,000,000,000,000.00 ns | -750,000,000,000,000,000.00 ns
+seconds (s)	0	-	-	seconds (s) | 0.00 s
+seconds (s)	0	-	1	seconds (s) | 0.00 s | 1.00 s
+seconds (s)	1	-	-	seconds (s) | 1.00 s
+seconds (s)	1	0.75	1.25	seconds (s) | 1.00 s | 0.75 s | 1.25 s
+seconds (s)	1	-	1500	seconds (s) | 1.00 s | 1,500.00 s
+seconds (s)	1	0	-	seconds (s) | 1.00 s | 0.00 s
+seconds (s)	1	-0.1	2	seconds (s) | 1.00 s | -0.10 s | 2.00 s
+seconds (s)	-1	-1.25	-0.75	seconds (s) | -1.00 s | -1.25 s | -0.75 s
+seconds (s)	1.5	-	-	seconds (s) | 1.50 s
+seconds (s)	1.5	1.125	1.875	seconds (s) | 1.50 s | 1.12 s | 1.88 s
+seconds (s)	1.5	-	2250	seconds (s) | 1.50 s | 2,250.00 s
+seconds (s)	1.5	0	-	seconds (s) | 1.50 s | 0.00 s
+seconds (s)	1.5	-0.1	3	seconds (s) | 1.50 s | -0.10 s | 3.00 s
+seconds (s)	-1.5	-1.875	-1.125	seconds (s) | -1.50 s | -1.88 s | -1.12 s
+seconds (s)	59.994	-	-	seconds (s) | 59.99 s
+seconds (s)	59.994	44.9955	74.9925	seconds (s) | 59.99 s | 45.00 s | 74.99 s
+seconds (s)	59.994	-	89991	seconds (s) | 59.99 s | 89,991.00 s
+seconds (s)	59.994	0	-	seconds (s) | 59.99 s | 0.00 s
+seconds (s)	59.994	-0.1	119.988	seconds (s) | 59.99 s | -0.10 s | 119.99 s
+seconds (s)	-59.994	-74.9925	-44.9955	seconds (s) | -59.99 s | -74.99 s | -45.00 s
+seconds (s)	59.999	-	-	seconds (s) | 60.00 s
+seconds (s)	59.999	44.99925	74.99875	seconds (s) | 60.00 s | 45.00 s | 75.00 s
+seconds (s)	59.999	-	89998.5	seconds (s) | 60.00 s | 89,998.50 s
+seconds (s)	59.999	0	-	seconds (s) | 60.00 s | 0.00 s
+seconds (s)	59.999	-0.1	119.998	seconds (s) | 60.00 s | -0.10 s | 120.00 s
+seconds (s)	-59.999	-74.99875	-44.99925	seconds (s) | -60.00 s | -75.00 s | -45.00 s
+seconds (s)	60	-	-	minutes (m) | 1.00 m
+seconds (s)	60	45	75	seconds (s) | 60.00 s | 45.00 s | 75.00 s
+seconds (s)	60	-	90000	minutes (m) | 1.00 m | 1,500.00 m
+seconds (s)	60	0	-	seconds (s) | 60.00 s | 0.00 s
+seconds (s)	60	-0.1	120	seconds (s) | 60.00 s | -0.10 s | 120.00 s
+seconds (s)	-60	-75	-45	seconds (s) | -60.00 s | -75.00 s | -45.00 s
+seconds (s)	61.2	-	-	minutes (m) | 1.02 m
+seconds (s)	61.2	45.900000000000006	76.5	seconds (s) | 61.20 s | 45.90 s | 76.50 s
+seconds (s)	61.2	-	91800	minutes (m) | 1.02 m | 1,530.00 m
+seconds (s)	61.2	0	-	seconds (s) | 61.20 s | 0.00 s
+seconds (s)	61.2	-0.1	122.4	seconds (s) | 61.20 s | -0.10 s | 122.40 s
+seconds (s)	-61.2	-76.5	-45.900000000000006	seconds (s) | -61.20 s | -76.50 s | -45.90 s
+seconds (s)	3599.99	-	-	minutes (m) | 60.00 m
+seconds (s)	3599.99	2699.9925	4499.987499999999	minutes (m) | 60.00 m | 45.00 m | 75.00 m
+seconds (s)	3599.99	-	5399985	minutes (m) | 60.00 m | 89,999.75 m
+seconds (s)	3599.99	0	-	seconds (s) | 3,599.99 s | 0.00 s
+seconds (s)	3599.99	-0.1	7199.98	seconds (s) | 3,599.99 s | -0.10 s | 7,199.98 s
+seconds (s)	-3599.99	-4499.987499999999	-2699.9925	seconds (s) | -3,599.99 s | -4,499.99 s | -2,699.99 s
+seconds (s)	3600	-	-	hours (h) | 1.00 h
+seconds (s)	3600	2700	4500	minutes (m) | 60.00 m | 45.00 m | 75.00 m
+seconds (s)	3600	-	5400000	hours (h) | 1.00 h | 1,500.00 h
+seconds (s)	3600	0	-	seconds (s) | 3,600.00 s | 0.00 s
+seconds (s)	3600	-0.1	7200	seconds (s) | 3,600.00 s | -0.10 s | 7,200.00 s
+seconds (s)	-3600	-4500	-2700	seconds (s) | -3,600.00 s | -4,500.00 s | -2,700.00 s
+seconds (s)	100000	-	-	hours (h) | 27.78 h
+seconds (s)	100000	75000	125000	hours (h) | 27.78 h | 20.83 h | 34.72 h
+seconds (s)	100000	-	150000000	hours (h) | 27.78 h | 41,666.67 h
+seconds (s)	100000	0	-	seconds (s) | 100,000.00 s | 0.00 s
+seconds (s)	100000	-0.1	200000	seconds (s) | 100,000.00 s | -0.10 s | 200,000.00 s
+seconds (s)	-100000	-125000	-75000	seconds (s) | -100,000.00 s | -125,000.00 s | -75,000.00 s
+seconds (s)	100000000	-	-	hours (h) | 27,777.78 h
+seconds (s)	100000000	75000000	125000000	hours (h) | 27,777.78 h | 20,833.33 h | 34,722.22 h
+seconds (s)	100000000	-	150000000000	hours (h) | 27,777.78 h | 41,666,666.67 h
+seconds (s)	100000000	0	-	seconds (s) | 100,000,000.00 s | 0.00 s
+seconds (s)	100000000	-0.1	200000000	seconds (s) | 100,000,000.00 s | -0.10 s | 200,000,000.00 s
+seconds (s)	-100000000	-125000000	-75000000	seconds (s) | -100,000,000.00 s | -125,000,000.00 s | -75,000,000.00 s
+seconds (s)	1000000000000000	-	-	hours (h) | 277,777,777,777.78 h
+seconds (s)	1000000000000000	750000000000000	1250000000000000	hours (h) | 277,777,777,777.78 h | 208,333,333,333.33 h | 347,222,222,222.22 h
+seconds (s)	1000000000000000	-	1.5e+18	hours (h) | 277,777,777,777.78 h | 416,666,666,666,666.69 h
+seconds (s)	1000000000000000	0	-	seconds (s) | 1,000,000,000,000,000.00 s | 0.00 s
+seconds (s)	1000000000000000	-0.1	2000000000000000	seconds (s) | 1,000,000,000,000,000.00 s | -0.10 s | 2,000,000,000,000,000.00 s
+seconds (s)	-1000000000000000	-1250000000000000	-750000000000000	seconds (s) | -1,000,000,000,000,000.00 s | -1,250,000,000,000,000.00 s | -750,000,000,000,000.00 s
+seconds (s)	1e-10	-	1	seconds (s) | 0.00 s | 1.00 s
+seconds (s)	1e-10	-	100	seconds (s) | 0.00 s | 100.00 s
+seconds (s)	-1e-10	-60	-	seconds (s) | -0.00 s | -60.00 s
+seconds (s)	1e-10	1e-10	3600	seconds (s) | 0.00 s | 0.00 s | 3,600.00 s
+seconds (s)	0.003	-	1	seconds (s) | 0.00 s | 1.00 s
+seconds (s)	0.003	-	100	seconds (s) | 0.00 s | 100.00 s
+seconds (s)	-0.003	-60	-	seconds (s) | -0.00 s | -60.00 s
+seconds (s)	0.003	0.003	3600	seconds (s) | 0.00 s | 0.00 s | 3,600.00 s
+seconds (s)	0.5	-	1	seconds (s) | 0.50 s | 1.00 s
+seconds (s)	0.5	-	100	seconds (s) | 0.50 s | 100.00 s
+seconds (s)	-0.5	-60	-	seconds (s) | -0.50 s | -60.00 s
+seconds (s)	0.5	0.5	3600	seconds (s) | 0.50 s | 0.50 s | 3,600.00 s
+bytes (B)	0	-	-	bytes (B) | 0.00 B
+bytes (B)	0	-	1	bytes (B) | 0.00 B | 1.00 B
+bytes (B)	0.5	-	-	bytes (B) | 0.50 B
+bytes (B)	0.5	0.375	0.625	bytes (B) | 0.50 B | 0.38 B | 0.62 B
+bytes (B)	0.5	-	750	bytes (B) | 0.50 B | 750.00 B
+bytes (B)	0.5	0	-	bytes (B) | 0.50 B | 0.00 B
+bytes (B)	0.5	-0.1	1	bytes (B) | 0.50 B | -0.10 B | 1.00 B
+bytes (B)	-0.5	-0.625	-0.375	bytes (B) | -0.50 B | -0.62 B | -0.38 B
+bytes (B)	1	-	-	bytes (B) | 1.00 B
+bytes (B)	1	0.75	1.25	bytes (B) | 1.00 B | 0.75 B | 1.25 B
+bytes (B)	1	-	1500	bytes (B) | 1.00 B | 1,500.00 B
+bytes (B)	1	0	-	bytes (B) | 1.00 B | 0.00 B
+bytes (B)	1	-0.1	2	bytes (B) | 1.00 B | -0.10 B | 2.00 B
+bytes (B)	-1	-1.25	-0.75	bytes (B) | -1.00 B | -1.25 B | -0.75 B
+bytes (B)	512	-	-	bytes (B) | 512.00 B
+bytes (B)	512	384	640	bytes (B) | 512.00 B | 384.00 B | 640.00 B
+bytes (B)	512	-	768000	bytes (B) | 512.00 B | 768,000.00 B
+bytes (B)	512	0	-	bytes (B) | 512.00 B | 0.00 B
+bytes (B)	512	-0.1	1024	bytes (B) | 512.00 B | -0.10 B | 1,024.00 B
+bytes (B)	-512	-640	-384	bytes (B) | -512.00 B | -640.00 B | -384.00 B
+bytes (B)	999.999	-	-	bytes (B) | 1,000.00 B
+bytes (B)	999.999	749.9992500000001	1249.99875	bytes (B) | 1,000.00 B | 750.00 B | 1,250.00 B
+bytes (B)	999.999	-	1499998.5	bytes (B) | 1,000.00 B | 1,499,998.50 B
+bytes (B)	999.999	0	-	bytes (B) | 1,000.00 B | 0.00 B
+bytes (B)	999.999	-0.1	1999.998	bytes (B) | 1,000.00 B | -0.10 B | 2,000.00 B
+bytes (B)	-999.999	-1249.99875	-749.9992500000001	bytes (B) | -1,000.00 B | -1,250.00 B | -750.00 B
+bytes (B)	1000	-	-	kilobytes (KB) | 1.00 KB
+bytes (B)	1000	750	1250	bytes (B) | 1,000.00 B | 750.00 B | 1,250.00 B
+bytes (B)	1000	-	1500000	kilobytes (KB) | 1.00 KB | 1,500.00 KB
+bytes (B)	1000	0	-	bytes (B) | 1,000.00 B | 0.00 B
+bytes (B)	1000	-0.1	2000	bytes (B) | 1,000.00 B | -0.10 B | 2,000.00 B
+bytes (B)	-1000	-1250	-750	bytes (B) | -1,000.00 B | -1,250.00 B | -750.00 B
+bytes (B)	1024	-	-	kilobytes (KB) | 1.02 KB
+bytes (B)	1024	768	1280	bytes (B) | 1,024.00 B | 768.00 B | 1,280.00 B
+bytes (B)	1024	-	1536000	kilobytes (KB) | 1.02 KB | 1,536.00 KB
+bytes (B)	1024	0	-	bytes (B) | 1,024.00 B | 0.00 B
+bytes (B)	1024	-0.1	2048	bytes (B) | 1,024.00 B | -0.10 B | 2,048.00 B
+bytes (B)	-1024	-1280	-768	bytes (B) | -1,024.00 B | -1,280.00 B | -768.00 B
+bytes (B)	999999	-	-	kilobytes (KB) | 1,000.00 KB
+bytes (B)	999999	749999.25	1249998.75	kilobytes (KB) | 1,000.00 KB | 750.00 KB | 1,250.00 KB
+bytes (B)	999999	-	1499998500	kilobytes (KB) | 1,000.00 KB | 1,499,998.50 KB
+bytes (B)	999999	0	-	bytes (B) | 999,999.00 B | 0.00 B
+bytes (B)	999999	-0.1	1999998	bytes (B) | 999,999.00 B | -0.10 B | 1,999,998.00 B
+bytes (B)	-999999	-1249998.75	-749999.25	bytes (B) | -999,999.00 B | -1,249,998.75 B | -749,999.25 B
+bytes (B)	1000000	-	-	megabytes (MB) | 1.00 MB
+bytes (B)	1000000	750000	1250000	kilobytes (KB) | 1,000.00 KB | 750.00 KB | 1,250.00 KB
+bytes (B)	1000000	-	1500000000	megabytes (MB) | 1.00 MB | 1,500.00 MB
+bytes (B)	1000000	0	-	bytes (B) | 1,000,000.00 B | 0.00 B
+bytes (B)	1000000	-0.1	2000000	bytes (B) | 1,000,000.00 B | -0.10 B | 2,000,000.00 B
+bytes (B)	-1000000	-1250000	-750000	bytes (B) | -1,000,000.00 B | -1,250,000.00 B | -750,000.00 B
+bytes (B)	2500000000	-	-	gigabytes (GB) | 2.50 GB
+bytes (B)	2500000000	1875000000	3125000000	gigabytes (GB) | 2.50 GB | 1.88 GB | 3.12 GB
+bytes (B)	2500000000	-	3750000000000	gigabytes (GB) | 2.50 GB | 3,750.00 GB
+bytes (B)	2500000000	0	-	bytes (B) | 2,500,000,000.00 B | 0.00 B
+bytes (B)	2500000000	-0.1	5000000000	bytes (B) | 2,500,000,000.00 B | -0.10 B | 5,000,000,000.00 B
+bytes (B)	-2500000000	-3125000000	-1875000000	bytes (B) | -2,500,000,000.00 B | -3,125,000,000.00 B | -1,875,000,000.00 B
+bytes (B)	1000000000000	-	-	terabytes (TB) | 1.00 TB
+bytes (B)	1000000000000	750000000000	1250000000000	gigabytes (GB) | 1,000.00 GB | 750.00 GB | 1,250.00 GB
+bytes (B)	1000000000000	-	1500000000000000	terabytes (TB) | 1.00 TB | 1,500.00 TB
+bytes (B)	1000000000000	0	-	bytes (B) | 1,000,000,000,000.00 B | 0.00 B
+bytes (B)	1000000000000	-0.1	2000000000000	bytes (B) | 1,000,000,000,000.00 B | -0.10 B | 2,000,000,000,000.00 B
+bytes (B)	-1000000000000	-1250000000000	-750000000000	bytes (B) | -1,000,000,000,000.00 B | -1,250,000,000,000.00 B | -750,000,000,000.00 B
+bytes (B)	1000000000000000	-	-	petabytes (PB) | 1.00 PB
+bytes (B)	1000000000000000	750000000000000	1250000000000000	terabytes (TB) | 1,000.00 TB | 750.00 TB | 1,250.00 TB
+bytes (B)	1000000000000000	-	1.5e+18	petabytes (PB) | 1.00 PB | 1,500.00 PB
+bytes (B)	1000000000000000	0	-	bytes (B) | 1,000,000,000,000,000.00 B | 0.00 B
+bytes (B)	1000000000000000	-0.1	2000000000000000	bytes (B) | 1,000,000,000,000,000.00 B | -0.10 B | 2,000,000,000,000,000.00 B
+bytes (B)	-1000000000000000	-1250000000000000	-750000000000000	bytes (B) | -1,000,000,000,000,000.00 B | -1,250,000,000,000,000.00 B | -750,000,000,000,000.00 B
+bytes (B)	5e+18	-	-	petabytes (PB) | 5,000.00 PB
+bytes (B)	5e+18	3.75e+18	6.25e+18	petabytes (PB) | 5,000.00 PB | 3,750.00 PB | 6,250.00 PB
+bytes (B)	5e+18	-	7.5e+21	petabytes (PB) | 5,000.00 PB | 7,500,000.00 PB
+bytes (B)	5e+18	0	-	bytes (B) | 5,000,000,000,000,000,000.00 B | 0.00 B
+bytes (B)	5e+18	-0.1	1e+19	bytes (B) | 5,000,000,000,000,000,000.00 B | -0.10 B | 10,000,000,000,000,000,000.00 B
+bytes (B)	-5e+18	-6.25e+18	-3.75e+18	bytes (B) | -5,000,000,000,000,000,000.00 B | -6,250,000,000,000,000,000.00 B | -3,750,000,000,000,000,000.00 B

@@ -66,8 +66,8 @@ use serde::Deserialize;
 #[cfg(feature = "plus")]
 use super::report::history_changepoint_rows;
 use super::{
-    AlertRow, BenchmarkRow, Check, Limits, MeasureRow, ModelRow, PointReport, Tables, VariantRow,
-    alert_json, before, last_whole_second,
+    AlertRow, BenchmarkRow, Check, Limits, MEASURE_COLUMNS, MeasureRow, ModelRow, PointReport,
+    Tables, VariantRow, alert_json, before, last_whole_second,
     perf::{BranchRow, LineDimensions, PointCheck, TestbedRow, Window, draw_line},
     report::{
         BoundaryRow, History, HistoryRow, Line, LineKey, WindowTitleSource, history_counterparts,
@@ -436,14 +436,7 @@ fn group_rows(
                 schema::variant::uuid,
                 schema::variant::parameters,
             ),
-            (
-                schema::measure::id,
-                schema::measure::uuid,
-                schema::measure::name,
-                schema::measure::slug,
-                schema::measure::units,
-                schema::measure::better,
-            ),
+            MEASURE_COLUMNS,
             (
                 schema::metric::id,
                 schema::metric::name,
@@ -1409,14 +1402,7 @@ fn detail_row(
                 schema::variant::uuid,
                 schema::variant::parameters,
             ),
-            (
-                schema::measure::id,
-                schema::measure::uuid,
-                schema::measure::name,
-                schema::measure::slug,
-                schema::measure::units,
-                schema::measure::better,
-            ),
+            MEASURE_COLUMNS,
             (schema::metric::name, schema::metric::value),
             (
                 schema::boundary::threshold_id,

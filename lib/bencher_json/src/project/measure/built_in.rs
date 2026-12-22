@@ -70,6 +70,7 @@ impl BuiltIn {
             slug: Some(self.slug.parse().expect("Failed to parse measure slug.")),
             units: self.units.parse().expect("Failed to parse measure units."),
             better: self.better,
+            scale: None,
         }
     }
 }
@@ -345,21 +346,21 @@ macro_rules! create_measure {
 }
 
 pub mod default {
-    use bencher_valid::{BYTES, NANOSECONDS};
+    use bencher_valid::{BYTES, BYTES_PER_SECOND, NANOSECONDS, OPERATIONS_PER_SECOND};
 
     create_measure!(Latency, "Latency", "latency", NANOSECONDS, lower);
     create_measure!(
         Throughput,
         "Throughput",
         "throughput",
-        "operations / second (ops/s)",
+        OPERATIONS_PER_SECOND,
         higher
     );
     create_measure!(
         BytesThroughput,
         "Bytes Throughput",
         "bytes-throughput",
-        "bytes / second (B/s)",
+        BYTES_PER_SECOND,
         higher
     );
     create_measure!(Cycles, "Cycles", "cycles", "cycles", lower);
@@ -456,20 +457,20 @@ pub mod dotnet {
 }
 
 pub mod divan {
-    use bencher_valid::BYTES;
+    use bencher_valid::{BYTES, CHARACTERS_PER_SECOND, CYCLES_PER_SECOND};
 
     create_measure!(
         CharsThroughput,
         "Chars Throughput",
         "chars-throughput",
-        "characters / second (char/s)",
+        CHARACTERS_PER_SECOND,
         higher
     );
     create_measure!(
         CyclesThroughput,
         "Cycles Throughput",
         "cycles-throughput",
-        "cycles / second (Hz)",
+        CYCLES_PER_SECOND,
         higher
     );
     create_measure!(
@@ -803,6 +804,7 @@ pub mod http {
                 slug: Some(Self::slug(code).parse().ok()?),
                 units: Self::UNITS_STR.parse().ok()?,
                 better: None,
+                scale: None,
             })
         }
     }
@@ -933,7 +935,7 @@ pub mod grpc {
 }
 
 pub mod systems {
-    use bencher_valid::{BYTES, NANOSECONDS, PERCENTAGE};
+    use bencher_valid::{BITS_PER_SECOND, BYTES, NANOSECONDS, PERCENTAGE};
 
     create_measure!(
         CompletionLatency,
@@ -982,7 +984,7 @@ pub mod systems {
         BitsThroughput,
         "Bits Throughput",
         "bits-throughput",
-        "bits / second (b/s)",
+        BITS_PER_SECOND,
         higher
     );
     create_measure!(
@@ -1580,6 +1582,8 @@ pub mod haskell {
 mod tests {
     use std::collections::HashSet;
 
+    use bencher_valid::{ResourceName, Scale};
+
     use super::ALL;
 
     /// The slug of every measure this file declares, read from its source.
@@ -1624,5 +1628,26 @@ mod tests {
         );
         let missing = declared.difference(&listed).collect::<Vec<_>>();
         assert!(missing.is_empty(), "not looked up: {missing:?}");
+    }
+
+    // Kills a default scale for units that no built-in measure has, such as `ops/s` alone.
+    #[test]
+    fn each_default_scale_is_of_built_in_units() {
+        #[derive(serde::Deserialize)]
+        struct Vectors {
+            defaults: Vec<DefaultScale>,
+        }
+        #[derive(serde::Deserialize)]
+        struct DefaultScale {
+            units: ResourceName,
+            scale: Scale,
+        }
+
+        let vectors: Vectors =
+            serde_json::from_str(include_str!("../../../../bencher_valid/src/scale.json")).unwrap();
+        for DefaultScale { units, scale } in vectors.defaults {
+            let built_in = ALL.iter().any(|built_in| built_in.units == units.as_ref());
+            assert!(built_in || scale.is_empty(), "{units}");
+        }
     }
 }

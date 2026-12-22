@@ -10,8 +10,8 @@ use std::{
 use bencher_json::project::console::JsonConsoleLineChangepoint;
 use bencher_json::{
     AlertUuid, BenchmarkName, BenchmarkSlug, Boundary, BranchName, MeasureBetter, MeasureSlug,
-    MeasureUuid, MetricName, ParameterFilter, ParameterSet, ResourceName, SampleSize, VariantUuid,
-    Window,
+    MeasureUuid, MetricName, ParameterFilter, ParameterSet, ResourceName, SampleSize, Scale,
+    VariantUuid, Window,
 };
 use bencher_json::{
     BenchmarkUuid, CommitTitle, DateTime, DateTimeMillis, GitHash, ModelTest, ModelUuid,
@@ -575,6 +575,28 @@ type MeasureRow = (
     MeasureSlug,
     ResourceName,
     Option<MeasureBetter>,
+    Scale,
+);
+
+type MeasureColumns = (
+    schema::measure::id,
+    schema::measure::uuid,
+    schema::measure::name,
+    schema::measure::slug,
+    schema::measure::units,
+    schema::measure::better,
+    schema::measure::scale,
+);
+
+/// The columns of a [`MeasureRow`].
+const MEASURE_COLUMNS: MeasureColumns = (
+    schema::measure::id,
+    schema::measure::uuid,
+    schema::measure::name,
+    schema::measure::slug,
+    schema::measure::units,
+    schema::measure::better,
+    schema::measure::scale,
 );
 
 /// The dimensions a response refers to, each once, by position.
@@ -616,7 +638,7 @@ impl Tables {
     }
 
     fn measure(&mut self, row: &MeasureRow) -> u32 {
-        let (id, uuid, name, slug, units, better) = row;
+        let (id, uuid, name, slug, units, better, scale) = row;
         *self.measure_index.entry(*id).or_insert_with(|| {
             self.measures.push(JsonConsoleMeasure {
                 uuid: *uuid,
@@ -624,6 +646,7 @@ impl Tables {
                 slug: slug.clone(),
                 units: units.clone(),
                 better: *better,
+                scale: Some(scale.clone()),
             });
             to_index(self.measures.len() - 1)
         })
