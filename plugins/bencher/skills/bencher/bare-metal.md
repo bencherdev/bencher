@@ -103,8 +103,8 @@ bencher run \
 This image's entrypoint runs the benchmarks. For an image with none, such as the Go and
 Python examples, add the benchmark command, such as `"go test -bench ."`.
 
-To catch regressions, threshold with the `percentage` test and a boundary of `0.05`, which
-suits Bare Metal (see [thresholds.md](./thresholds.md#choosing-the-boundary)).
+To catch regressions, give each pull request's run the `percentage` test and a boundary of `0.05`,
+which suits Bare Metal, and the base branch's run a changepoint model (see [ci.md](./ci.md)).
 
 Pass `--project` with `--image`, so the run reads the project's BMF version;
 without it, the run declares version 1 (see `local-runs.md`).
