@@ -14,7 +14,7 @@ pub struct InviteSecret(String);
 crate::keys::secret_impl!(InviteSecret, error = InviteSecret);
 
 /// The stored hash of an [`InviteSecret`].
-#[derive(derive_more::Display, Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(derive_more::Display, Clone, Eq, PartialEq, Hash)]
 #[cfg_attr(
     feature = "db",
     derive(diesel::FromSqlRow, diesel::AsExpression),

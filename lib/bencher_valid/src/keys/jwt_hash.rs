@@ -1,7 +1,7 @@
 use derive_more::Display;
 
 /// The stored hash of a deprecated user API token's [`crate::Jwt`].
-#[derive(Display, Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Display, Clone, Eq, PartialEq, Hash)]
 #[cfg_attr(
     feature = "db",
     derive(diesel::FromSqlRow, diesel::AsExpression),

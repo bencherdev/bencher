@@ -22,7 +22,7 @@ pub struct BindingSecret(String);
 crate::keys::secret_impl!(BindingSecret, error = BindingSecret);
 
 /// The stored hash of a [`BindingSecret`].
-#[derive(Display, Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Display, Clone, Eq, PartialEq, Hash)]
 #[cfg_attr(
     feature = "db",
     derive(diesel::FromSqlRow, diesel::AsExpression),
@@ -42,7 +42,7 @@ pub struct LinkSecret(String);
 crate::keys::secret_impl!(LinkSecret, error = LinkSecret);
 
 /// The stored hash of a [`LinkSecret`].
-#[derive(Display, Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Display, Clone, Eq, PartialEq, Hash)]
 #[cfg_attr(
     feature = "db",
     derive(diesel::FromSqlRow, diesel::AsExpression),

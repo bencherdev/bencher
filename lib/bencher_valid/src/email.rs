@@ -75,7 +75,7 @@ impl Email {
 }
 
 /// The SHA-256 of an [`Email`], for a record that must know an address again but hold none.
-#[derive(Display, Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Display, Clone, Eq, PartialEq, Hash)]
 #[cfg_attr(
     feature = "db",
     derive(diesel::FromSqlRow, diesel::AsExpression),

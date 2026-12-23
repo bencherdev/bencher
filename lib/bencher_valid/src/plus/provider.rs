@@ -60,7 +60,7 @@ pub struct ProviderState(String);
 crate::keys::secret_impl!(ProviderState, error = ProviderState);
 
 /// The stored hash of a [`ProviderState`].
-#[derive(Display, Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Display, Clone, Eq, PartialEq, Hash)]
 #[cfg_attr(
     feature = "db",
     derive(diesel::FromSqlRow, diesel::AsExpression),
