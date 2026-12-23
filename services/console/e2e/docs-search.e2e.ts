@@ -116,7 +116,13 @@ test("a query finds the docs page it names first", async ({ request }) => {
 		"/docs/concepts/thresholds/",
 	);
 	const run = await ranked(request, "bencher run");
-	expect(run[0]).toBe("/docs/concepts/bencher-run/");
+	expect(run[0]).toBe("/docs/reference/cli/run/");
+	expect(run.slice(0, 3)).toContain("/docs/concepts/bencher-run/");
+	const up = await ranked(request, "bencher up");
+	expect(up[0]).toBe("/docs/reference/cli/up/");
+	expect(up.slice(0, 3).map((path) => path.split("#")[0])).toContain(
+		"/docs/reference/bencher-compose/",
+	);
 	const changelog = run.findIndex((path) => path.includes("/changelog/"));
 	const learn = run.findIndex((path) => path.startsWith("/learn/"));
 	for (const later of [changelog, learn]) {
@@ -155,6 +161,10 @@ test("an agent's query for a job finds the job's page first", async ({
 		"bare metal pull request detach": "/docs/guides/github-actions/",
 		"self-hosted ports": "/docs/concepts/bencher-self-hosted/",
 		"bencher run flags": "/docs/reference/cli/run/",
+		"bencher run github actions": "/docs/guides/github-actions/",
+		"bencher thresholds": "/docs/concepts/thresholds/",
+		"bencher auth": "/docs/reference/cli/auth/",
+		"bencher noise": "/docs/reference/cli/noise/",
 		"threshold api metric": "/docs/api/thresholds/",
 		"claim project": "/docs/guides/claim/",
 		"threshold percentage bare metal": "/docs/guides/github-actions/",
