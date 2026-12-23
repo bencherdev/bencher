@@ -120,28 +120,40 @@ export const harnessBoundary = (harness: Harness) =>
 		measure: harness.threshold.measure,
 	});
 
+/** The boundary's flag on the side where the harness's first measure gets worse. */
+const boundaryFlag = (harness: Harness) =>
+	harness.measures.find((each) => each.slug === harness.threshold.measure)
+		?.better === "higher"
+		? "--threshold-lower-boundary"
+		: "--threshold-upper-boundary";
+
 /**
  * The `bencher run` flags that threshold the harness's first measure and
  * metric against the mean of its last 30 values, by as much as a shared runner
  * or the reader's own computer needs. A percentage needs one earlier value, and, unlike a test on the values' spread,
  * it still has a limit after a history of equal ones, as a file's size has.
  */
-export const thresholdArgs = (harness: Harness) => {
-	const measure = harness.measures.find(
-		(each) => each.slug === harness.threshold.measure,
-	);
-	const boundary =
-		measure?.better === "higher"
-			? "--threshold-lower-boundary"
-			: "--threshold-upper-boundary";
-	return [
-		["--threshold-measure", harness.threshold.measure],
-		["--threshold-metric", harness.threshold.metric],
-		["--threshold-test", "percentage"],
-		["--threshold-max-sample-size", "30"],
-		[boundary, harnessBoundary(harness)],
-	];
-};
+export const thresholdArgs = (harness: Harness) => [
+	["--threshold-measure", harness.threshold.measure],
+	["--threshold-metric", harness.threshold.metric],
+	["--threshold-test", "percentage"],
+	["--threshold-max-sample-size", "30"],
+	[boundaryFlag(harness), harnessBoundary(harness)],
+];
+
+/**
+ * The `bencher run` flags that put a changepoint model on the base branch, for
+ * the same metric. Its boundary is the same on every machine, since its
+ * significance takes the noise into account.
+ */
+export const changepointArgs = (harness: Harness) => [
+	["--threshold-measure", harness.threshold.measure],
+	["--threshold-metric", harness.threshold.metric],
+	["--threshold-test", "changepoint"],
+	["--threshold-max-sample-size", "64"],
+	[boundaryFlag(harness), "0.05"],
+	["--threshold-significance", "0.001"],
+];
 
 /** Whether the metric to threshold first is the same on every machine. */
 export const exactHarness = (harness: Harness) =>

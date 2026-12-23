@@ -1,6 +1,7 @@
 import { SAMPLE_PROJECT } from "../build/code.mjs";
 import {
 	type Harness,
+	changepointArgs,
 	exactHarness,
 	harnessBoundary,
 	thresholdArgs,
@@ -93,13 +94,13 @@ const FORKS =
 const SAME_REPO =
 	"    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository";
 
-/** Why the base workflow's boundary is what it is, beside the command that holds it. */
+/** Why the pull request's boundary is what it is, beside the command that holds it. */
 const why = (harness: Harness) =>
 	exactHarness(harness)
 		? `Alerts at ${harnessBoundary(harness)}: this metric is the same on every runner.`
 		: `Alerts at ${harnessBoundary(harness)}: this runner is shared. On Bare Metal, use 0.05.`;
 
-/** The workflow that tracks the base branch with a threshold. */
+/** The workflow that tracks the base branch with a changepoint model. */
 export const baseWorkflow = (harness: Harness, run: HarnessRun) =>
 	[
 		"name: Base Branch Benchmarks with Bencher",
@@ -124,19 +125,17 @@ export const baseWorkflow = (harness: Harness, run: HarnessRun) =>
 					KEY,
 					["--branch", "main"],
 					["--testbed", "ubuntu-latest"],
-					...thresholdArgs(harness),
-					["--thresholds-reset"],
-					["--error-on-alert"],
+					...changepointArgs(harness),
 					...runArgs(harness, run),
 					GITHUB,
 				],
 				run.command,
 			),
-			why(harness),
+			"Finds a step after the merge. It never fails this job.",
 		),
 	].join("\n");
 
-/** The workflow that checks each pull request against the base branch. */
+/** The workflow that checks each pull request against the base branch's results. */
 export const pullWorkflow = (harness: Harness, run: HarnessRun) =>
 	[
 		"name: PR Benchmarks with Bencher",
@@ -169,15 +168,16 @@ export const pullWorkflow = (harness: Harness, run: HarnessRun) =>
 						"--start-point-hash",
 						expression("github.event.pull_request.base.sha"),
 					],
-					["--start-point-clone-thresholds"],
 					["--start-point-reset"],
 					["--testbed", "ubuntu-latest"],
+					...thresholdArgs(harness),
 					["--error-on-alert"],
 					...runArgs(harness, run),
 					GITHUB,
 				],
 				run.command,
 			),
+			why(harness),
 		),
 	].join("\n");
 
