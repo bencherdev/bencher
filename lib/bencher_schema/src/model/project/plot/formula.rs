@@ -5,7 +5,8 @@ use bencher_json::{
     ParameterSet, PlotFormulasError, ResourceName, VariableName, project::plot::PlotFormulas,
 };
 use diesel::{
-    ExpressionMethods as _, JoinOnDsl as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
+    ExpressionMethods as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
+    connection::DefaultLoadingMode,
 };
 use dropshot::HttpError;
 
@@ -14,11 +15,17 @@ use crate::{
     error::{
         BencherResource, ErrorCode, api_error, resource_not_found_err, resource_not_found_error,
     },
-    model::project::{ProjectId, QueryProject},
+    model::project::{
+        ProjectId, QueryProject, benchmark::BenchmarkId, measure::MeasureId, variant::VariantId,
+    },
     schema,
 };
 
 use super::PlotId;
+
+/// The most measures, and the most variants over all of the benchmarks, that the names in the
+/// formulas of a plot are looked for in.
+const MAX_SPELLED: u32 = 1 << 16;
 
 /// The formulas to save on a plot, as [`bind_formulas`] binds them.
 ///
@@ -136,8 +143,8 @@ fn check_measures(
 /// bound, each calculation once.
 ///
 /// A variable with no binding reads the measure whose slug it spells, or else the parameter whose
-/// key it spells on any variant of the benchmarks. What the formulas get wrong is refused with
-/// `code`. A binding to a measure that the project does not have is kept.
+/// key it spells on any variant of the benchmarks, of the first [`MAX_SPELLED`]. What the formulas
+/// get wrong is refused with `code`. A binding to a measure that the project does not have is kept.
 pub fn bind_formulas(
     conn: &mut DbConnection,
     query_project: &QueryProject,
@@ -148,13 +155,13 @@ pub fn bind_formulas(
 ) -> Result<Vec<JsonFormula>, HttpError> {
     let mut unbound = unbound_variables(&formulas);
     if !unbound.is_empty() {
-        let measures = spelled_measures(conn, query_project.id)
+        let measures = spelled_measures(conn, query_project.id, &unbound)
             .map_err(resource_not_found_err!(Measure, query_project))?;
         bind(&mut formulas, &measures);
         unbound.retain(|variable| !measures.contains_key(variable.as_ref()));
     }
     if !unbound.is_empty() {
-        let parameters = spelled_parameters(conn, query_project.id, benchmarks)
+        let parameters = spelled_parameters(conn, query_project.id, benchmarks, &unbound)
             .map_err(resource_not_found_err!(Variant, query_project))?;
         bind(&mut formulas, &parameters);
     }
@@ -214,79 +221,122 @@ fn bind(formulas: &mut [JsonNewFormula], spelled: &HashMap<String, FormulaBindin
 fn spelled_measures(
     conn: &mut DbConnection,
     project_id: ProjectId,
+    variables: &HashSet<VariableName>,
 ) -> diesel::QueryResult<HashMap<String, FormulaBinding>> {
-    Ok(spelled(
-        schema::measure::table
-            .filter(schema::measure::project_id.eq(project_id))
-            .order(schema::measure::id)
-            .select((schema::measure::slug, schema::measure::uuid))
-            .load::<(MeasureSlug, MeasureUuid)>(conn)?
-            .into_iter()
-            .map(|(slug, measure)| {
-                let metric = None;
-                (slug, FormulaBinding::Measure { measure, metric })
-            }),
-    ))
+    let measures = schema::measure::table
+        .filter(schema::measure::project_id.eq(project_id))
+        // The order of an index of the project, so the limit ends the read.
+        .order(schema::measure::slug)
+        .limit(i64::from(MAX_SPELLED))
+        .select((
+            schema::measure::id,
+            schema::measure::slug,
+            schema::measure::uuid,
+        ))
+        .load_iter::<(MeasureId, MeasureSlug, MeasureUuid), DefaultLoadingMode>(conn)?;
+    let mut spelled = Spelled::new(variables);
+    for measure in measures {
+        let (measure_id, slug, measure) = measure?;
+        spelled.add(measure_id, slug.as_ref(), || FormulaBinding::Measure {
+            measure,
+            metric: None,
+        });
+    }
+    Ok(spelled.bindings())
 }
 
 fn spelled_parameters(
     conn: &mut DbConnection,
     project_id: ProjectId,
     benchmarks: &[BenchmarkUuid],
+    variables: &HashSet<VariableName>,
 ) -> diesel::QueryResult<HashMap<String, FormulaBinding>> {
     // The project is checked on the rows: filtered in SQL, it would draw SQLite
     // onto the project's index and through every benchmark the project has.
-    let variants = schema::variant::table
-        .inner_join(
-            schema::benchmark::table.on(schema::benchmark::id.eq(schema::variant::benchmark_id)),
-        )
+    let mut benchmarks = schema::benchmark::table
         .filter(schema::benchmark::uuid.eq_any(benchmarks))
-        .order(schema::variant::id)
-        .select((schema::benchmark::project_id, schema::variant::parameters))
-        .load::<(ProjectId, ParameterSet)>(conn)?;
-    Ok(spelled(
-        variants
-            .iter()
-            .filter(|(variant_project_id, _)| *variant_project_id == project_id)
-            .flat_map(|(_, parameters)| parameters.keys())
-            .map(|key| {
-                let parameter = key.clone();
-                (key, FormulaBinding::Parameter { parameter })
-            }),
-    ))
-}
-
-/// Each binding by how a formula spells its text. Of those spelled alike, one that is spelled as
-/// it is wins, and then the first.
-fn spelled<T, I>(bindings: I) -> HashMap<String, FormulaBinding>
-where
-    T: AsRef<str>,
-    I: IntoIterator<Item = (T, FormulaBinding)>,
-{
-    let mut spelled = HashMap::new();
-    for (text, binding) in bindings {
-        let text = text.as_ref();
-        let spelling = VariableName::spelling(text);
-        if spelling == text || !spelled.contains_key(&spelling) {
-            spelled.insert(spelling, binding);
+        .select((schema::benchmark::project_id, schema::benchmark::id))
+        .load::<(ProjectId, BenchmarkId)>(conn)?;
+    benchmarks.retain(|(benchmark_project_id, _)| *benchmark_project_id == project_id);
+    let of_each = i64::try_from(benchmarks.len())
+        .ok()
+        .and_then(|benchmarks| i64::from(MAX_SPELLED).checked_div(benchmarks))
+        .unwrap_or_default();
+    let mut spelled = Spelled::new(variables);
+    for (_, benchmark_id) in benchmarks {
+        let variants = schema::variant::table
+            .filter(schema::variant::benchmark_id.eq(benchmark_id))
+            // The order of the benchmark's own index, so the limit ends the read.
+            .order(schema::variant::parameters)
+            .limit(of_each)
+            .select((schema::variant::id, schema::variant::parameters))
+            .load_iter::<(VariantId, ParameterSet), DefaultLoadingMode>(conn)?;
+        for variant in variants {
+            let (variant_id, parameters) = variant?;
+            for key in parameters.keys() {
+                spelled.add(variant_id, key.as_ref(), || FormulaBinding::Parameter {
+                    parameter: key.clone(),
+                });
+            }
         }
     }
-    spelled
+    Ok(spelled.bindings())
+}
+
+/// A binding for each of some variables, by how a formula spells its text. Of those spelled alike,
+/// one that is spelled as it is wins, and then the first to be created.
+struct Spelled<'v, Id> {
+    variables: HashSet<&'v str>,
+    bindings: HashMap<String, ((bool, Id), FormulaBinding)>,
+}
+
+impl<'v, Id: Ord> Spelled<'v, Id> {
+    fn new(variables: &'v HashSet<VariableName>) -> Self {
+        Self {
+            variables: variables.iter().map(AsRef::as_ref).collect(),
+            bindings: HashMap::new(),
+        }
+    }
+
+    fn add<F: FnOnce() -> FormulaBinding>(&mut self, id: Id, text: &str, binding: F) {
+        let spelling = VariableName::spelling(text);
+        if !self.variables.contains(spelling.as_str()) {
+            return;
+        }
+        let order = (spelling != text, id);
+        if self
+            .bindings
+            .get(&spelling)
+            .is_none_or(|(kept, _)| order < *kept)
+        {
+            self.bindings.insert(spelling, (order, binding()));
+        }
+    }
+
+    fn bindings(self) -> HashMap<String, FormulaBinding> {
+        self.bindings
+            .into_iter()
+            .map(|(spelling, (_, binding))| (spelling, binding))
+            .collect()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use bencher_json::{BenchmarkUuid, DateTime, JsonFormula, JsonNewFormula, MeasureUuid};
-    use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection};
+    use diesel::{
+        ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection,
+        connection::SimpleConnection as _,
+    };
     use dropshot::HttpError;
     use pretty_assertions::assert_eq;
     use serde_json::{Value, json};
 
-    use super::bind_formulas;
+    use super::{MAX_SPELLED, bind_formulas};
     use crate::{
         error::ErrorCode,
         macros::sql::last_insert_rowid,
-        model::project::{ProjectId, QueryProject},
+        model::project::{ProjectId, QueryProject, benchmark::BenchmarkId},
         schema,
         test_util::{
             create_base_entities, create_benchmark, create_measure, create_variant, setup_test_db,
@@ -299,6 +349,8 @@ mod tests {
     const THEIRS: &str = "00000000-0000-0000-0000-0000000000a4";
     const HERE: &str = "00000000-0000-0000-0000-0000000000b1";
     const THERE: &str = "00000000-0000-0000-0000-0000000000b2";
+
+    const LONG: &str = "a_long_name_of_a_parameter";
 
     /// A project with 3 measures and a benchmark, and another project with one of each.
     fn setup() -> (SqliteConnection, QueryProject) {
@@ -369,6 +421,49 @@ mod tests {
         serde_json::to_value(bind(formula(value)).unwrap().variables).unwrap()
     }
 
+    /// What a name is bound to in a formula of a plot of `benchmarks`, or what the error says.
+    fn bound(
+        conn: &mut SqliteConnection,
+        project: &QueryProject,
+        benchmarks: &[&str],
+        name: &str,
+    ) -> Result<Value, String> {
+        let benchmarks = benchmarks
+            .iter()
+            .map(|uuid| uuid.parse::<BenchmarkUuid>().unwrap())
+            .collect::<Vec<_>>();
+        let formula = formula(json!({
+            "expression": format!("build_time * {name}"),
+            "units": "x",
+        }));
+        bind_formulas(
+            conn,
+            project,
+            &benchmarks,
+            &[],
+            vec![formula],
+            ErrorCode::PlotInvalid,
+        )
+        .map(|formulas| serde_json::to_value(&formulas[0].variables[name]).unwrap())
+        .map_err(|error| message(&error).to_owned())
+    }
+
+    fn not_bound(name: &str) -> Result<Value, String> {
+        Err(format!("Formula 1: {name} is not bound"))
+    }
+
+    /// Give a benchmark this many more variants, which are read before those with longer names.
+    fn create_commits(conn: &mut SqliteConnection, benchmark_id: BenchmarkId, commits: u32) {
+        conn.batch_execute(&format!(
+            "WITH RECURSIVE commits(n) AS (
+                SELECT 1 UNION ALL SELECT n + 1 FROM commits WHERE n < {commits}
+            )
+            INSERT INTO variant (uuid, benchmark_id, parameters, created, modified)
+            SELECT 'c-' || n, {benchmark_id}, jsonb_object('c', n), 0, 0 FROM commits;"
+        ))
+        .unwrap();
+    }
+
     // Kills: a parameter that wins over a measure, a later one of 2 that are spelled alike, and a
     // key that is spelled as it is losing to one that is not.
     #[test]
@@ -380,6 +475,96 @@ mod tests {
                 "_xx": { "measure": FIRST },
                 "size_mb": { "parameter": "size_mb" },
             })
+        );
+    }
+
+    // Kills: every variant that a benchmark ever had read for a name, and the first that is read
+    // winning over the first that was created.
+    #[test]
+    fn a_name_is_looked_for_in_a_limited_number_of_variants() {
+        let (mut conn, project) = setup();
+        let benchmark_id = schema::benchmark::table
+            .filter(schema::benchmark::uuid.eq(HERE))
+            .select(schema::benchmark::id)
+            .first::<BenchmarkId>(&mut conn)
+            .unwrap();
+        // The shorter sets are read first, and the longest one last.
+        conn.batch_execute(&format!(
+            "INSERT INTO variant (uuid, benchmark_id, parameters, created, modified)
+            VALUES ('v-1', {benchmark_id}, jsonb('{{\"in-kb\":1,\"n\":1}}'), 0, 0),
+                ('v-2', {benchmark_id}, jsonb('{{\"in kb\":1}}'), 0, 0),
+                ('v-3', {benchmark_id}, jsonb('{{\"{LONG}\":1}}'), 0, 0);"
+        ))
+        .unwrap();
+        let here = [HERE];
+        assert_eq!(
+            bound(&mut conn, &project, &here, "in_kb"),
+            Ok(json!({ "parameter": "in-kb" }))
+        );
+        assert_eq!(
+            bound(&mut conn, &project, &here, LONG),
+            Ok(json!({ "parameter": LONG }))
+        );
+
+        create_commits(&mut conn, benchmark_id, MAX_SPELLED);
+        assert_eq!(
+            bound(&mut conn, &project, &here, "c"),
+            Ok(json!({ "parameter": "c" }))
+        );
+        assert_eq!(bound(&mut conn, &project, &here, LONG), not_bound(LONG));
+    }
+
+    // Kills: as many variants of each benchmark read for a name as of all of them together.
+    #[test]
+    fn benchmarks_share_the_variants_that_a_name_is_looked_for_in() {
+        const NEAR: &str = "00000000-0000-0000-0000-0000000000b3";
+        const FAR: &str = "00000000-0000-0000-0000-0000000000b4";
+        let (mut conn, project) = setup();
+        create_benchmark(&mut conn, project.id, NEAR, "near", "near");
+        let far = create_benchmark(&mut conn, project.id, FAR, "far", "far");
+        // With the empty variant that it has, the long name is the last that fits.
+        create_commits(&mut conn, far, MAX_SPELLED - 2);
+        create_variant(
+            &mut conn,
+            far,
+            &format!(r#"{{"{LONG}":1}}"#).parse().unwrap(),
+        );
+
+        assert_eq!(
+            bound(&mut conn, &project, &[FAR], LONG),
+            Ok(json!({ "parameter": LONG }))
+        );
+        assert_eq!(
+            bound(&mut conn, &project, &[FAR, NEAR], LONG),
+            not_bound(LONG)
+        );
+    }
+
+    // Kills: every measure that a project ever had read for a name.
+    #[test]
+    fn a_name_is_looked_for_in_a_limited_number_of_measures() {
+        const LAST: &str = "00000000-0000-0000-0000-0000000000a5";
+        let (mut conn, project) = setup();
+        create_measure(&mut conn, project.id, LAST, "zz-last", "zz-last");
+        assert_eq!(
+            bound(&mut conn, &project, &[HERE], "zz_last"),
+            Ok(json!({ "measure": LAST }))
+        );
+
+        conn.batch_execute(&format!(
+            "WITH RECURSIVE measures(n) AS (
+                SELECT 1 UNION ALL SELECT n + 1 FROM measures WHERE n < {MAX_SPELLED}
+            )
+            INSERT INTO measure (uuid, project_id, name, slug, units, scale, created, modified)
+            SELECT printf('00000000-0000-4000-8000-%012x', n), {project_id}, 'm' || n, 'm' || n,
+                'x', '[]', 0, 0
+            FROM measures;",
+            project_id = project.id,
+        ))
+        .unwrap();
+        assert_eq!(
+            bound(&mut conn, &project, &[HERE], "zz_last"),
+            not_bound("zz_last")
         );
     }
 

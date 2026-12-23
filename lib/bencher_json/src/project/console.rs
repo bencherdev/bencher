@@ -1085,6 +1085,11 @@ pub struct JsonConsolePerf {
     /// The number of lines the query names: the product of its boxes.
     /// More than `lines` holds when the line cap cut some off.
     pub total: u32,
+    /// Whether the query may name more lines than `total`: its benchmarks have more variants, or
+    /// its window more metrics or reports, than one request reads. Absent when `total` is every
+    /// line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
     /// The lines in the order the boxes name them: branch, testbed, benchmark,
     /// variant, formula, and metric. A line with no point in the window has only
     /// nulls.

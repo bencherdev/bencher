@@ -73,6 +73,30 @@ test("a link's lines drawn short say how many of them the plot drew", async () =
 		.toHaveTextContent("16 of 17 lines");
 });
 
+// Kills a count of the lines a request had to stop at shown as every line, and one that shows
+// nothing because fewer than a plot's cap were counted.
+test("a count of lines that may have more says so", async () => {
+	const [total, setTotal] = createSignal(65_536);
+	const root = document.createElement("div");
+	document.body.append(root);
+	dispose = render(
+		() => (
+			<Controls
+				query={blankQuery()}
+				total={total()}
+				more
+				now={() => 0}
+				onQuery={() => {}}
+			/>
+		),
+		root,
+	);
+	const status = page.getByRole("status");
+	await expect.element(status).toHaveTextContent("64 of 65,536+ lines");
+	setTotal(12);
+	await expect.element(status).toHaveTextContent("12 of 12+ lines");
+});
+
 // Kills a Points control that is missing, that sets another view control, or
 // that does not go back to Reports.
 test("Points sets the view to Median and back to Reports beside the other view controls", async () => {

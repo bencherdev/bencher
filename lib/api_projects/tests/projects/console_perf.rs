@@ -587,6 +587,135 @@ async fn console_perf_cap_counts_the_product() {
     );
 }
 
+/// Give a benchmark `count` more variants, `{"commit":n}`, that each reported a latency in `report`.
+fn grow_variants(server: &TestServer, report: &JsonReport, benchmark: BenchmarkUuid, count: usize) {
+    let uuid = "printf('00000000-0000-4000-8000-%012x', n)";
+    let mut conn = server.db_conn();
+    for sql in [
+        format!(
+            "WITH RECURSIVE commits(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM commits WHERE n < {count})
+            INSERT INTO variant (uuid, benchmark_id, parameters, created, modified)
+            SELECT {uuid}, benchmark.id, jsonb(printf('{{\"commit\":%d}}', n)), 0, 0
+            FROM commits, benchmark WHERE benchmark.uuid = '{benchmark}'"
+        ),
+        format!(
+            "INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id)
+            SELECT variant.uuid, report.id, 0, variant.benchmark_id, variant.id
+            FROM variant JOIN benchmark ON benchmark.id = variant.benchmark_id, report
+            WHERE benchmark.uuid = '{benchmark}' AND report.uuid = '{report}'
+                AND variant.uuid LIKE '00000000-0000-4000-8000-%'",
+            report = report.uuid,
+        ),
+        format!(
+            "INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value)
+            SELECT report_benchmark.uuid, report_benchmark.id, measure.id, 'value', 1.0
+            FROM report_benchmark, measure
+            WHERE report_benchmark.uuid LIKE '00000000-0000-4000-8000-%'
+                AND measure.uuid = '{measure}'",
+            measure = measure(report, "latency"),
+        ),
+    ] {
+        diesel::sql_query(sql)
+            .execute(&mut conn)
+            .expect("Failed to grow the variants");
+    }
+}
+
+// Kills: lines looked for among every variant a benchmark ever had, which SQLite
+// refuses past its 32,766 bound values, or among only its first, which leaves out
+// the one that still reports.
+#[tokio::test]
+async fn console_perf_absent_metrics_draw_the_variants_that_report() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "commits").await;
+    let of_size = |size: u32| {
+        results(&[variant(
+            "alpha",
+            serde_json::json!({ "size": size }),
+            latency(f64::from(size)),
+        )])
+    };
+    let old = post(
+        &server,
+        &fixture,
+        Post::main("2024-01-01T00:00:00Z", of_size(1)),
+    )
+    .await;
+    grow_variants(&server, &old, benchmark(&old, "alpha"), 33_000);
+    post(
+        &server,
+        &fixture,
+        Post::main("2024-02-20T00:00:00Z", of_size(2)),
+    )
+    .await;
+
+    for parameters in [None, Some("%7B%22size%22%3A2%7D"), Some("%7B%7D")] {
+        let query = Query {
+            metrics: None,
+            parameters,
+            start_time: Some("2024-02-01T00:00:00Z"),
+            ..alpha_latency(&old)
+        };
+        let (status, text) =
+            try_console_perf(&server, &fixture.slug, &query, Some(&fixture.token)).await;
+        assert_eq!(status, StatusCode::OK, "{parameters:?}: {text}");
+        let perf: JsonConsolePerf = serde_json::from_str(&text).expect("Failed to parse");
+        assert_eq!(
+            names(&perf),
+            vec![r#"main localhost alpha {"size":2} Latency value"#],
+            "{parameters:?}"
+        );
+        assert_eq!(perf.total, 1, "{parameters:?}");
+        assert!(
+            !text.contains(r#""more""#),
+            "every line was counted: {text}"
+        );
+    }
+}
+
+// Kills: a count of a benchmark's variants with no limit, and one that stops
+// without a sign.
+#[tokio::test]
+async fn console_perf_total_stops_at_the_variants_one_request_reads() {
+    const READ: u32 = 1 << 16;
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "manyvariants").await;
+    let report = post(
+        &server,
+        &fixture,
+        Post::main(
+            "2024-02-20T00:00:00Z",
+            results(&[variant(
+                "alpha",
+                serde_json::json!({ "size": 1 }),
+                latency(1.0),
+            )]),
+        ),
+    )
+    .await;
+    grow_variants(&server, &report, benchmark(&report, "alpha"), 66_000);
+
+    let (status, text) = try_console_perf(
+        &server,
+        &fixture.slug,
+        &alpha_latency(&report),
+        Some(&fixture.token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let json: serde_json::Value = serde_json::from_str(&text).expect("Failed to parse");
+    assert_eq!(
+        json["total"],
+        READ - 1,
+        "the empty variant every benchmark is born with never reported"
+    );
+    assert_eq!(json["more"], true);
+    assert_eq!(
+        json["lines"].as_array().map(Vec::len),
+        Some(MAX_CONSOLE_PLOT_LINES)
+    );
+}
+
 // Kills: an absent metrics box that draws only `value`, names that do not come
 // from the window or from the query's branches, testbeds, and variants, and a
 // measure drawn with a name only another measure reports.

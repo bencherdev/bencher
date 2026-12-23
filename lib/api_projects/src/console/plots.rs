@@ -32,9 +32,10 @@ use serde::Deserialize;
 
 use super::{
     before,
-    perf::{Window, draw},
+    perf::{PlotQuery, Window, draw},
     thresholds::readable_project,
 };
+use crate::budget::Budget;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ProjConsolePlotsParams {
@@ -138,78 +139,86 @@ async fn get_inner(
             .take(per_page)
             .collect::<Vec<_>>();
         let mut dimensions = Dimensions::of(conn, &project, &shown)?;
-        let plots = shown
-            .into_iter()
+        let queries = shown
+            .iter()
             .map(|plot| {
                 let start_time = start_time.unwrap_or_else(|| {
                     let length = Duration::from_secs(u64::from(u32::from(plot.window)));
                     before(end_time, length).unwrap_or(end_time)
                 });
-                drawn_plot(
-                    conn,
-                    &project,
-                    plot,
-                    &mut dimensions,
-                    (start_time, end_time),
-                )
+                plot_query(plot, &dimensions, (start_time, end_time))
             })
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect();
+        let drawn = draw(conn, &project, queries, Budget::REQUEST)?;
+        let plots = shown
+            .into_iter()
+            .zip(drawn)
+            .map(|(plot, perf)| {
+                let branches = dimensions.branches.remove(&plot.id).unwrap_or_default();
+                let testbeds = dimensions.testbeds.remove(&plot.id).unwrap_or_default();
+                let benchmarks = dimensions.benchmarks.remove(&plot.id).unwrap_or_default();
+                JsonConsolePlot {
+                    plot: plot.into_json_with(
+                        &project,
+                        branches,
+                        testbeds,
+                        benchmarks,
+                        &dimensions.measures,
+                    ),
+                    perf,
+                }
+            })
+            .collect();
         Ok(JsonConsolePlots { order, plots })
     })
 }
 
-/// A plot as saved, drawn from `start_time` to `end_time` with the plot query's own code.
-fn drawn_plot(
-    conn: &mut DbConnection,
-    project: &QueryProject,
-    plot: QueryPlot,
-    dimensions: &mut Dimensions,
+/// A plot as saved, from `start_time` to `end_time`.
+fn plot_query(
+    plot: &QueryPlot,
+    dimensions: &Dimensions,
     (start_time, end_time): (DateTime, DateTime),
-) -> Result<JsonConsolePlot, HttpError> {
-    let branches = dimensions.branches.remove(&plot.id).unwrap_or_default();
-    let testbeds = dimensions.testbeds.remove(&plot.id).unwrap_or_default();
-    let benchmarks = dimensions.benchmarks.remove(&plot.id).unwrap_or_default();
-    let query = JsonConsolePerfQuery {
-        perf: JsonPerfQuery {
-            heads: vec![None; branches.len()],
-            branches: branches.clone(),
-            #[cfg(feature = "plus")]
-            specs: vec![None; testbeds.len()],
-            testbeds: testbeds.clone(),
-            benchmarks: benchmarks.clone(),
-            parameters: plot
-                .parameters
+) -> PlotQuery {
+    let Dimensions {
+        branches,
+        testbeds,
+        benchmarks,
+        measures: _,
+    } = dimensions;
+    let branches = branches.get(&plot.id).cloned().unwrap_or_default();
+    let testbeds = testbeds.get(&plot.id).cloned().unwrap_or_default();
+    PlotQuery {
+        query: JsonConsolePerfQuery {
+            perf: JsonPerfQuery {
+                heads: vec![None; branches.len()],
+                branches,
+                #[cfg(feature = "plus")]
+                specs: vec![None; testbeds.len()],
+                testbeds,
+                benchmarks: benchmarks.get(&plot.id).cloned().unwrap_or_default(),
+                parameters: plot
+                    .parameters
+                    .as_ref()
+                    .filter(|filter| !filter.is_match_all())
+                    .map(|filter| filter.sets().to_vec()),
+                measures: Vec::new(),
+                start_time: None,
+                end_time: None,
+            },
+            formulas: plot.formulas.0.clone(),
+            metrics: plot
+                .metrics
                 .as_ref()
-                .filter(|filter| !filter.is_match_all())
-                .map(|filter| filter.sets().to_vec()),
-            measures: Vec::new(),
-            start_time: None,
-            end_time: None,
+                .filter(|metrics| !metrics.is_empty())
+                .map(|metrics| metrics.names().to_vec()),
         },
-        formulas: plot.formulas.0.clone(),
-        metrics: plot
-            .metrics
-            .as_ref()
-            .filter(|metrics| !metrics.is_empty())
-            .map(|metrics| metrics.names().to_vec()),
-    };
-    let echoed = JsonConsoleWindow {
-        start_time: start_time.into(),
-        end_time: end_time.into(),
-        clamped: false,
-    };
-    let window = Window::new(start_time, end_time);
-    let perf = draw(conn, project, &query, window, echoed)?;
-    Ok(JsonConsolePlot {
-        plot: plot.into_json_with(
-            project,
-            branches,
-            testbeds,
-            benchmarks,
-            &dimensions.measures,
-        ),
-        perf,
-    })
+        read_window: Window::new(start_time, end_time),
+        window: JsonConsoleWindow {
+            start_time: start_time.into(),
+            end_time: end_time.into(),
+            clamped: false,
+        },
+    }
 }
 
 /// The dimensions of a page's plots, each plot's in its order, read once for the page, and every

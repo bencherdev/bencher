@@ -1543,6 +1543,12 @@ export interface JsonConsolePerf {
 	 */
 	total: number;
 	/**
+	 * Whether the query may name more lines than `total`: its benchmarks have more variants, or
+	 * its window more metrics or reports, than one request reads. Absent when `total` is every
+	 * line.
+	 */
+	more?: boolean;
+	/**
 	 * The lines in the order the boxes name them: branch, testbed, benchmark,
 	 * variant, formula, and metric. A line with no point in the window has only
 	 * nulls.

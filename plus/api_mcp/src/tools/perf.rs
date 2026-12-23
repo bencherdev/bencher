@@ -72,7 +72,8 @@ pub fn query_tool(name: &'static str) -> Tool {
          `points.x` holds each point's report start time in milliseconds, \
          and `points.report` indexes into `reports`, \
          which carry each report's version number, and its git hash and commit title when it has them. \
-         A plot holds at most 64 lines, and `total` counts every line the query names. \
+         A plot holds at most 64 lines, and `total` counts every line the query names, \
+         or with `more` only those that one request reads. \
          `points` is optional and chooses what the plot draws of each line: \
          `reports`, the default, draws each report's point, \
          and `median` draws the median of each version's points at the version's first report, \

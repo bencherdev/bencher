@@ -126,6 +126,23 @@ impl Formula {
         }
     }
 
+    pub fn reads_parameters(&self) -> bool {
+        match &self.draws {
+            Draws::Stored { .. } => false,
+            Draws::Derived(derived) => derived.parameters().next().is_some(),
+        }
+    }
+
+    /// Whether a variant with `parameters` has a number for every parameter that the formula reads.
+    pub fn has_numbers(&self, parameters: &ParameterSet) -> bool {
+        match &self.draws {
+            Draws::Stored { .. } => true,
+            Draws::Derived(derived) => derived
+                .parameters()
+                .all(|key| parameters.number(key).is_some()),
+        }
+    }
+
     /// The one line of `measure` that is named `metric`.
     pub fn line(measure: MeasureRow, metric: MetricName) -> Self {
         let (_, uuid, ..) = measure;
@@ -143,49 +160,35 @@ impl Derived {
         })
     }
 
-    /// The metric name of each line of a variant with `parameters`, where `reported` is every name
-    /// a measure reported there in the window: the names of the plot that every variable with no
-    /// metric of its own reported, or else the one that every variable reads, if it is one.
-    ///
-    /// There is no line where a variable can have no value.
-    pub fn names<'a, F>(
-        &'a self,
-        parameters: &ParameterSet,
-        named: Option<&'a [MetricName]>,
-        reported: F,
-    ) -> Vec<Option<&'a MetricName>>
-    where
-        F: Fn(MeasureId) -> &'a [MetricName],
-    {
-        let mut paired = Vec::new();
-        let mut own = Vec::new();
-        for (_, input) in &self.inputs {
-            let has_value = match input {
-                Input::Metric(measure_id, None) => {
-                    paired.push(reported(*measure_id));
-                    true
-                },
-                Input::Metric(measure_id, Some(metric)) => {
-                    own.push(metric);
-                    reported(*measure_id).contains(metric)
-                },
-                Input::Parameter(key) => parameters.number(key).is_some(),
-            };
-            if !has_value {
-                return Vec::new();
-            }
-        }
-        if let Some(first) = paired.first() {
-            named
-                .unwrap_or(first)
-                .iter()
-                .filter(|name| paired.iter().all(|names| names.contains(name)))
-                .map(Some)
-                .collect()
-        } else {
-            own.dedup();
-            vec![own.first().copied().filter(|_| own.len() == 1)]
-        }
+    fn parameters(&self) -> impl Iterator<Item = &ParameterKey> {
+        self.inputs.iter().filter_map(|(_, input)| match input {
+            Input::Metric(..) => None,
+            Input::Parameter(key) => Some(key),
+        })
+    }
+
+    /// Each metric of its own that a variable reads.
+    pub fn own(&self) -> impl Iterator<Item = (MeasureId, &MetricName)> {
+        self.inputs.iter().filter_map(|(_, input)| match input {
+            Input::Metric(measure_id, metric) => Some((*measure_id, metric.as_ref()?)),
+            Input::Parameter(_) => None,
+        })
+    }
+
+    /// The measures of the variables with no metric of their own, which read the one that names the
+    /// line. With none of them, there is one line for each variant.
+    pub fn paired(&self) -> impl Iterator<Item = MeasureId> {
+        self.inputs.iter().filter_map(|(_, input)| match input {
+            Input::Metric(measure_id, None) => Some(*measure_id),
+            Input::Metric(_, Some(_)) | Input::Parameter(_) => None,
+        })
+    }
+
+    /// The one metric that the variables with a metric of their own read, if it is one.
+    pub fn own_name(&self) -> Option<&MetricName> {
+        let mut own = self.own().map(|(_, metric)| metric);
+        let first = own.next()?;
+        own.all(|metric| metric == first).then_some(first)
     }
 
     /// Each metric that the line named `metric` reads.
