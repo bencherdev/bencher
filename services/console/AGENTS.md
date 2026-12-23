@@ -24,13 +24,12 @@ please alert the developer working with you and indicate that this is the case b
 
 ## Design System
 
-The visual design language (tokens, layout rhythm, component patterns) is
-documented in [`DESIGN.md`](./DESIGN.md). It is derived from the redesigned
-landing and pricing pages and is the reference for restyling the Docs, Console,
-and Perf surfaces. Read it before building or restyling a UI surface, and reuse
-the existing tokens (`--brand-*`, `--landing-*` in [`src/styles/_landing.scss`](./src/styles/_landing.scss))
-rather than introducing new colors or spacing values.
-
+The visual design language is documented in [`DESIGN.md`](./DESIGN.md): the
+docs, the console, and the public plot share
+[`@bencherdev/ui`](../../packages/ui/README.md) and its tokens. Read it before
+building or restyling a UI surface, and reuse the design system's tokens and
+components rather than introducing new colors or spacing values. The landing
+and pricing pages keep their `--landing-*` tokens until their own audit.
 
 ## Building & Running
 
@@ -171,6 +170,22 @@ contexts): a module both reach leaves the console's first load for a file of
 its own, and the speed ceilings fail. So its avatar opens the console, and its
 Feedback opens `FeedbackDialog`, which reads no console context; the console's
 opens `AccountFeedback`, which offers the reader's email.
+
+Every docs page (each section's pages, the API reference, and the docs home)
+is drawn by `src/next/docs/DocsShell.astro`, through `DocsLayout` and
+`ApiLayout`, without Bulma: one stylesheet (`src/next/docs/docs.css`), the
+public bar, a tab row of the sections, the section's sidebar, the page, and
+the page actions with On this page. The shell renders the page's slot once to
+fill On this page from its headings, labels each code block's copy control in
+the page's language, and inlines `src/next/docs/paint.ts` after the page's
+markup, which paints each tab group at the reader's choice, the quickstart's
+harness, and a signed in reader's project in the samples before the first
+paint. Its script's modules are preloaded by the link the build writes over
+its placeholder (`build/preloads.mjs`), since the pages are prerendered. The
+Markdown pipeline draws the blocks: Shiki with the design system's tokens
+(`src/next/docs/build/code.mjs`), and `docsBlocks` in `markdown.js` for the
+code frames, the callouts, the closers, and the tables. A learn post keeps
+`InnerLayout` and Bulma, and draws the same blocks from `blocks.css`.
 
 Every account page under `src/pages/console/users/[user]/`, Organizations
 (`organizations.astro`) and its New organization form (`organizations/add.astro`)

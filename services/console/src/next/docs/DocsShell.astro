@@ -7,6 +7,8 @@ import BarScript from "../astro/BarScript.astro";
 import ReaderMark from "../astro/ReaderMark.astro";
 import PublicBar from "../shell/PublicBar";
 import Glyph from "./Glyph.astro";
+import PageActions from "./PageActions.astro";
+import PageEnd from "./PageEnd.astro";
 import Sidebar from "./Sidebar.astro";
 import Toc from "./Toc.astro";
 import {
@@ -41,6 +43,8 @@ interface Props {
 	 * and the docs home, which has no sidebar either.
 	 */
 	layout?: undefined | "page" | "wide" | "home";
+	/** The page's source under the console's content, which Edit on GitHub opens. */
+	source?: undefined | string;
 }
 
 const {
@@ -53,6 +57,7 @@ const {
 	canonical,
 	section,
 	layout = "page",
+	source,
 } = Astro.props;
 const lang = (Astro.props.lang ?? defaultLang) as Language;
 
@@ -76,6 +81,8 @@ const sectionLabel =
 const html = await Astro.slots.render("default");
 const toc = layout === "page" ? tocOf(html) : [];
 const headingParts = heading?.split("`") ?? [];
+// A guide's Copy prompt names its task: the guide's own heading.
+const task = section === "how-to" ? heading?.replaceAll("`", "") : undefined;
 // Runs after the page's markup and before its first paint: each tab group at
 // the reader's choice, and a signed in reader's project in the samples.
 const painter = await inlineScript(
@@ -108,7 +115,7 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 		<link rel="modulepreload" href="@@BENCHER_DOCS_PRELOADS@@" />
 		{selfHosted && <script is:inline>location.replace("/docs/api/")</script>}
 	</head>
-	<body class="console dz-body">
+	<body class="console dz-body" data-layout={layout}>
 		<a class="dz-skip" href="#dz-main">{skipToContent(lang)}</a>
 		<div class="dz-head">
 			<div id="public-bar" data-current="docs" data-docs={docsHome(lang)} data-search={searchLabel(lang)}>
@@ -140,7 +147,8 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 							<b>{here?.label ?? sectionLabel}</b>
 							<Glyph name="chevron-down" />
 						</button>
-						<span class="dz-subright">
+						<aside class="dz-subright">
+							<PageActions lang={lang} task={task} form="icons" />
 							{toc.length > 0 && (
 								<button
 									type="button"
@@ -153,7 +161,7 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 									<Glyph name="chevron-down" />
 								</button>
 							)}
-						</span>
+						</aside>
 					</div>
 				)
 			}
@@ -168,19 +176,28 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 				<article class="dz-prose" data-search-body={layout === "home" ? undefined : ""}>
 					{
 						heading && (
-							<h1>
-								{headingParts.map((part, index) =>
-									index % 2 === 0 ? part : <code>{part}</code>,
+							<div class="dz-title">
+								<h1>
+									{headingParts.map((part, index) =>
+										index % 2 === 0 ? part : <code>{part}</code>,
+									)}
+								</h1>
+								{layout !== "page" && (
+									<PageActions lang={lang} task={task} form="title" />
 								)}
-							</h1>
+							</div>
 						)
 					}
 					<Fragment set:html={html} />
 				</article>
+				{layout !== "home" && (
+					<PageEnd lang={lang} modified={modified} source={source} />
+				)}
 			</main>
 			{
 				layout === "page" && (
 					<aside class="dz-side">
+						<PageActions lang={lang} task={task} form="column" />
 						{toc.length > 0 && (
 							<Toc class="dz-toc" entries={toc} label={onThisPage(lang)} />
 						)}

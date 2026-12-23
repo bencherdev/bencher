@@ -3,6 +3,8 @@
 - A write that waits out the database's busy timeout behind another writer now fails with a retryable `503 Service Unavailable` where it failed with a `500 Internal Server Error`, such as sending an invitation, starting a sign-in by email, or confirming an email change, and the OAuth authorization and token endpoints answer it with `temporarily_unavailable` instead of `server_error`
 - Fix a z-score, t-test, or log normal Threshold over historical Metrics that are all the same value: any change past a side the Threshold sets now alerts, where before it alerted for some such histories and never for others
 - Every public page outside the Console has the Console's bar: Docs, Explore, and Pricing, then GitHub, the theme toggle, and Sign in and Sign up, or Feedback and the avatar, which opens the Console, for a signed in reader
+- The docs draw the Console's design system, with a tab for each section, the section's pages beside the page, and On this page; code follows the theme with a copy control, the operating system tabs remember the reader's choice, and a signed in reader's samples name their main project
+- `/.well-known/search?q=` searches the docs and the learn posts in one locale and answers the best sections as Markdown, each with its URL and score; the search field in the bar and the `/` key search the same way
 
 ## `v0.6.21`
 - A Bare Metal Job that writes more than one output file now stores one iteration per run of the benchmark, not one per file
