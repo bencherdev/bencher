@@ -22,8 +22,8 @@ import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
 그런 다음 두 번째 워크플로우는 `workflow_run` 컨텍스트에서 캐시된 벤치마크 결과를 다운로드하여 Bencher에 업로드합니다.
 이 방법은 `workflow_run`이 저장소의 기본 브랜치 컨텍스트에서 실행되기 때문에
 `BENCHER_API_KEY`과 `GITHUB_TOKEN` 같은 비밀이 사용 가능하기 때문입니다.
-초기의 `pull_request` 워크플로우에서 사용된 풀 리퀘스트 번호, 헤드 브랜치, 그리고 베이스 브랜치도
-명시적으로 `workflow_run` 워크플로우에 전달되어야 합니다.
+포크의 경우 GitHub는 `workflow_run` 워크플로우에 헤드 브랜치와 그 커밋을 제공하지만, 풀 리퀘스트 번호와 베이스 브랜치는 제공하지 않습니다.
+따라서 첫 번째 워크플로우가 이 둘을 전달해야 하고, 두 번째 워크플로우는 무언가를 업로드하기 전에 풀 리퀘스트가 그 커밋에 있는지 GitHub에 확인합니다.
 이 워크플로우는 _기본_ 브랜치에 있을 때만 실행됩니다.
 전체 개요는 [트리거링 워크플로우에서 데이터 사용하기][github actions trigger workflow]를 참조하십시오.
 

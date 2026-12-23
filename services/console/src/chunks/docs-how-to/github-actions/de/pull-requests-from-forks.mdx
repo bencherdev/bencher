@@ -22,8 +22,8 @@ Keine Geheimnisse wie Ihr `BENCHER_API_KEY` und der `GITHUB_TOKEN` sind dort ver
 Dann lädt ein zweiter Workflow die zwischengespeicherten Benchmark-Ergebnisse im `workflow_run`-Kontext herunter und lädt sie zu Bencher hoch.
 Dies funktioniert, weil `workflow_run` im Kontext des Standard-Branches des Repositorys läuft,
 wo Geheimnisse wie Ihr `BENCHER_API_KEY` und der `GITHUB_TOKEN` verfügbar sind.
-Die Pull-Request-Nummer, der Head-Branch und der Base-Branch, die im anfänglichen `pull_request`-Workflow verwendet werden,
-müssen ebenfalls explizit in den `workflow_run`-Workflow übergeben werden, da sie dort nicht verfügbar sind.
+Für einen Fork gibt GitHub dem `workflow_run`-Workflow den Head-Branch und dessen Commit, aber nicht die Pull-Request-Nummer oder den Base-Branch.
+Der erste Workflow muss diese beiden also weitergeben, und der zweite fragt GitHub, ob der Pull Request auf diesem Commit steht, bevor er etwas hochlädt.
 Diese Workflows werden nur ausgeführt, wenn sie im _Standard_-Branch existieren.
 Siehe [Verwenden von Daten aus dem auslösenden Workflow][github actions trigger workflow] für einen vollständigen Überblick.
 

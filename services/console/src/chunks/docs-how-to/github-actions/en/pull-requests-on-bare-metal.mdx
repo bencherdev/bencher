@@ -51,9 +51,10 @@ The option tells Bencher which commit and pull request to post to.
 
 ### Bare Metal Base Branch
 
-The pull request takes its Thresholds from its base Branch, for the same [Testbed][testbed].
+The pull request's percentage Threshold compares it with the results of its base Branch on the same [Testbed][testbed].
 Without the `--testbed` option, a Bare Metal run uses the name of its Spec as the Testbed, so the `ubuntu-latest` runs of [the Base Branch][base branch] above do not count here.
-Run the base Branch on Bare Metal too. If you do not, the pull request has no Threshold to clone, and its GitHub Check cannot fail.
+Run the base Branch on Bare Metal too, before the first pull request.
+Without an earlier result there, the GitHub Check passes with nothing compared.
 
 Both workflows build the same Image. This `Dockerfile` is for [Criterion][criterion].
 Shared Bare Metal Runners have no network access, so it downloads the dependencies and builds the benchmarks when you build the Image.
@@ -71,9 +72,8 @@ Shared Bare Metal Runners have no network access, so it downloads the dependenci
 4. Set the `--branch` option to the base Branch, and the `--hash` option to the pushed commit.
    The pull request starts from this Branch at its own base commit.
    (ex: `--branch main`)
-5. Set the Threshold that each pull request clones: a percentage of the mean, with an Upper Boundary of `0.05`.
-   Bare Metal results move little from run to run, so an Alert can start at 5% worse than the mean.
-   (ex: `--threshold-upper-boundary 0.05`)
+5. Set the changepoint model, with the same options as in [the Base Branch][base branch] above.
+   (ex: `--threshold-test changepoint`)
 6. Set the `--image` option to the Image that you pushed.
    Leave out the `--testbed` option in both workflows, so that both use the name of the Spec.
    (ex: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
@@ -131,25 +131,28 @@ Shared Bare Metal Runners have no network access, so it downloads the dependenci
     See [the `--hash` docs][hash option] for a full overview.
     (ex: `--hash '${{ github.event.pull_request.head.sha }}'`)
 16. Set the Start Point for the PR Branch, as in [Pull Requests][pull requests] above.
-    It clones the Thresholds of the base Branch for the same Testbed: on Bare Metal, set their Boundary to `0.05`.
     See [the `--start-point` docs][start point] for a full overview.
     (ex: `--start-point "$GITHUB_BASE_REF"`)
-17. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
+17. Set the Threshold for the PR Branch, as in [Pull Requests][pull requests] above: a percentage of the mean, but with an Upper Boundary of `0.05`.
+    Bare Metal results move little from run to run, so an Alert can start at 5% worse than the mean.
+    See [how to choose a Boundary][choose a boundary].
+    (ex: `--threshold-upper-boundary 0.05`)
+18. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
     See [your harness page][harnesses] for the adapter of another benchmark harness.
     (ex: `--adapter rust_criterion`)
-18. Set the `--image` option to the Image that you pushed.
+19. Set the `--image` option to the Image that you pushed.
     See [the `--image` docs][image option] for a full overview.
     (ex: `--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`)
-19. Set the `--detach` flag to exit as soon as the Job is submitted.
+20. Set the `--detach` flag to exit as soon as the Job is submitted.
     A detached run still needs `--github-actions`. Without it, Bencher posts no GitHub Check and no comment.
     See [the `--detach` docs][detach option] for more details.
     (ex: `--detach`)
-20. Set the `--github-actions` option to [the GitHub Actions `GITHUB_TOKEN` environment variable][github token].
+21. Set the `--github-actions` option to [the GitHub Actions `GITHUB_TOKEN` environment variable][github token].
     With `--detach`, `bencher run` sends the repository, the head commit, and the pull request number
     from the GitHub Actions event with the Job, and makes no GitHub request with the token.
     See [the `--github-actions` docs][github actions option] for more details.
     (ex: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-21. Leave out the benchmark command, because the Image's entrypoint runs the benchmarks.
+22. Leave out the benchmark command, because the Image's entrypoint runs the benchmarks.
     A command after the options goes to the entrypoint as its arguments,
     so add one only if your Image needs it (see [the `--entrypoint` option][entrypoint option]).
     See [benchmark command][command argument] for a full overview.
@@ -208,6 +211,7 @@ it gets a second comment for them, from the GitHub Actions bot.
 [entrypoint option]: /docs/concepts/images/#--entrypoint-entrypoint
 [detach option]: /docs/concepts/images/#--detach
 [github actions option]: /docs/concepts/bencher-run/#--github-actions-github_token
+[choose a boundary]: /docs/concepts/thresholds/#choose-a-boundary
 [alert err]: /docs/concepts/thresholds/#--error-on-alert
 [command argument]: /docs/concepts/bencher-run/#benchmark-command
 

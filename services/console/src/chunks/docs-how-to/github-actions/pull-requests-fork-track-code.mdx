@@ -33,10 +33,17 @@ jobs:
           script: |
             let fs = require('fs');
             let prEvent = JSON.parse(fs.readFileSync(process.env.PR_EVENT, {encoding: 'utf8'}));
-            core.exportVariable("PR_HEAD", `fork/${prEvent.pull_request.head.ref}`);
+            let run = context.payload.workflow_run;
+            // The number is from the fork's run, so ask GitHub which branch and commit it belongs to.
+            let { data: { number, head } } = await github.rest.pulls.get({ ...context.repo, pull_number: prEvent.number });
+            if (head.repo?.full_name !== run.head_repository.full_name || head.ref !== run.head_branch || head.sha !== run.head_sha) {
+              core.setFailed(`Pull request #${number} is not at commit ${run.head_sha} of this run`);
+              return;
+            }
+            core.exportVariable("PR_HEAD", `fork/${run.head_branch}`);
             core.exportVariable("PR_BASE", prEvent.pull_request.base.ref);
             core.exportVariable("PR_BASE_SHA", prEvent.pull_request.base.sha);
-            core.exportVariable("PR_NUMBER", prEvent.number);
+            core.exportVariable("PR_NUMBER", number);
       - uses: bencherdev/bencher@main
       - name: Track Benchmarks with Bencher
         run: |
@@ -47,9 +54,13 @@ jobs:
           --hash '${{ github.event.workflow_run.head_sha }}' \
           --start-point "$PR_BASE" \
           --start-point-hash "$PR_BASE_SHA" \
-          --start-point-clone-thresholds \
           --start-point-reset \
           --testbed ubuntu-latest \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test percentage \
+          --threshold-max-sample-size 30 \
+          --threshold-upper-boundary 0.20 \
           --error-on-alert \
           --adapter rust_criterion \
           --github-actions '${{ secrets.GITHUB_TOKEN }}' \

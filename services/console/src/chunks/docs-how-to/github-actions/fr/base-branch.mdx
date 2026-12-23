@@ -7,7 +7,14 @@ est d'avoir une base de référence historique pour votre branche de base.
 Cette base de référence historique peut alors être utilisée pour détecter les régressions de performance dans les Pull Requests.
 
 Ce workflow exécute des benchmarks avec [Criterion][criterion].
-Avec un autre harnais de benchmark, reprenez `--adapter`, `--threshold-metric` et la commande de benchmark de [la page de ce harnais][harnesses].
+Avec un autre harnais de benchmark, reprenez `--adapter`, l'option `--file`, `--file-size` ou `--build-time` s'il y en a une, les options de Seuil et la commande de benchmark du workflow de la Branche de base sur [la page de ce harnais][harnesses].
+
+L'exécution place aussi un [modèle de changepoint][changepoint detection] sur la Branche de base, qui trouve les sauts qu'aucune vérification de pull request n'a vus.
+Un modèle de changepoint a besoin de la [version 1 de BMF][bmf versions].
+Il ne fait jamais échouer ce workflow : un saut devient un changepoint après que 5 analyses avec de nouvelles données l'ont trouvé, donc après 5 exécutions ou plus sur `main`.
+Pour voir les changepoints, ouvrez [l'onglet Changepoints][changepoints tab] ou lisez votre [résumé des alertes][alert digest] quotidien.
+
+Si vos pull requests clonent aujourd'hui les Seuils de votre Branche de base, voyez d'abord [comment faire le changement][move from cloned thresholds].
 
 <BaseBranchCode />
 
@@ -49,42 +56,35 @@ Avec un autre harnais de benchmark, reprenez `--adapter`, `--threshold-metric` e
     Cela devrait probablement correspondre à la machine sélectionnée dans `runs-on`.
     Consultez [les documents `--testbed`][testbed option] pour plus de détails.
     (ex: `--testbed ubuntu-latest`)
-14. Définissez le seuil pour la Branche `main`, le Testbed `ubuntu-latest`, la Mesure `latency` et la Métrique `typical` :
+14. Définissez le modèle de changepoint pour la Branche `main`, le Testbed `ubuntu-latest`, la Mesure `latency` et la Métrique `typical` :
     1. Définissez l'option `--threshold-measure` sur la Mesure intégrée `latency`, que Criterion mesure.
     Consultez [les documents `--threshold-measure`][threshold measure option] pour plus de détails.
     (ex: `--threshold-measure latency`)
     2. Définissez l'option `--threshold-metric` sur la Métrique `typical`, qui est l'estimation propre à Criterion.
-    Le texte qu'affiche `cargo bench` contient `typical`, mais ni `median` ni `value` : un Seuil sur l'une de ces deux Métriques ne vérifie donc rien.
-    Sans cette option, le Seuil est ignoré avec un avertissement : il ne vérifie donc rien non plus.
-    Avec un autre harnais de benchmark, utilisez la Métrique sur laquelle [la page du harnais][harnesses] recommande de placer un seuil en premier.
+    Le texte qu'affiche `cargo bench` contient `typical`, mais ni `median` ni `value` : un modèle de changepoint sur l'une de ces deux Métriques ne surveille donc rien.
     Consultez [les documents `--threshold-metric`][threshold metric option] pour plus de détails.
     (ex: `--threshold-metric typical`)
-    3. Définissez l'option `--threshold-test` sur un pourcentage de la moyenne (`percentage`).
-    Consultez [les documents `--threshold-test`][threshold test option] pour un aperçu complet.
-    (ex: `--threshold-test percentage`)
-    4. Définissez l'option `--threshold-max-sample-size` sur la taille maximale de l'échantillon de `30`.
+    3. Définissez l'option `--threshold-test` sur `changepoint`.
+    Consultez [le Test Changepoint][changepoint test] pour un aperçu complet.
+    (ex: `--threshold-test changepoint`)
+    4. Définissez l'option `--threshold-max-sample-size` sur la fenêtre, le nombre de points dans chaque fenêtre d'une analyse.
     Consultez [les documents `--threshold-max-sample-size`][threshold max sample size] pour plus de détails.
-    (ex: `--threshold-max-sample-size 30`)
-    5. Définissez l'option `--threshold-upper-boundary` sur la Limite Supérieure de `0.20` : une Alerte est donc générée à partir d'un résultat 20 % moins bon que la moyenne.
-    Ce nombre dépend de la machine : le runner `ubuntu-latest` de GitHub est partagé, donc ses résultats varient davantage.
-    Sur [Bare Metal][bare metal], utilisez `0.05`.
+    (ex: `--threshold-max-sample-size 64`)
+    5. Définissez l'option `--threshold-upper-boundary` sur le plus petit changement qui compte, 5 %.
+    Il est le même sur toute machine, car la signification tient compte du bruit.
     Consultez [comment choisir une Limite][choose a boundary].
-    Consultez [les documents `--threshold-upper-boundary`][threshold upper boundary] pour plus de détails.
-    (ex: `--threshold-upper-boundary 0.20`)
-    6. Réglez l'indicateur `--thresholds-reset` pour que seul le seuil spécifié soit actif.
-    Consultez [les documents `--thresholds-reset`][thresholds reset] pour un aperçu complet.
-    (ex: `--thresholds-reset`)
-15. Réglez l'indicateur `--error-on-alert` pour échouer la commande si une Alerte est générée.
-    Consultez [les documents `--error-on-alert`][alert err] pour un aperçu complet.
-    (ex: `--error-on-alert`)
-16. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
+    (ex: `--threshold-upper-boundary 0.05`)
+    6. Définissez l'option `--threshold-significance` sur la plus grande valeur p d'un saut.
+    Consultez [les documents `--threshold-significance`][threshold significance] pour un aperçu complet.
+    (ex: `--threshold-significance 0.001`)
+15. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
     Consultez [la page de votre harnais][harnesses] pour l'adaptateur d'un autre harnais de benchmark.
     (ex: `--adapter rust_criterion`)
-17. Réglez l'option `--github-actions` sur le jeton d'authentification API GitHub pour publier les résultats sous forme de commentaire de Vérifications GitHub en utilisant
+16. Réglez l'option `--github-actions` sur le jeton d'authentification API GitHub pour publier les résultats sous forme de commentaire de Vérifications GitHub en utilisant
     [la variable d'environnement `GITHUB_TOKEN` de GitHub Actions][github token].
     Consultez [les documents `--github-actions`][github actions option] pour plus de détails.
     (ex: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-18. Spécifiez les arguments de la commande de benchmark.
+17. Spécifiez les arguments de la commande de benchmark.
     Consultez [la commande de benchmark][command argument] pour un aperçu complet.
     (ex: `"cargo bench"`)
 
@@ -96,6 +96,13 @@ Avec un autre harnais de benchmark, reprenez `--adapter`, `--threshold-metric` e
 [github token]: https://docs.github.com/fr/actions/security-guides/automatic-token-authentication
 
 [statistical continuous benchmarking]: /fr/docs/guides/track-benchmarks/#benchmarking-continu-statistique
+[changepoint test]: /fr/docs/concepts/thresholds/#changepoint
+[threshold significance]: /fr/docs/concepts/thresholds/#--threshold-significance-significance
+[changepoint detection]: /fr/docs/concepts/changepoints/
+[changepoints tab]: /fr/docs/concepts/changepoints/#onglet-changepoints
+[alert digest]: /fr/docs/concepts/alert-digest/
+[bmf versions]: /fr/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /fr/docs/guides/detect-changepoints/#quitter-les-seuils-clonés
 [bencher run]: /fr/docs/concepts/bencher-run/
 [project option]: /fr/docs/concepts/bencher-run/#--project-project
 [key option]: /fr/docs/concepts/bencher-run/#--key-key
@@ -104,13 +111,8 @@ Avec un autre harnais de benchmark, reprenez `--adapter`, `--threshold-metric` e
 [threshold measure option]: /fr/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /fr/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /fr/docs/harnesses/
-[threshold test option]: /fr/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /fr/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
-[bare metal]: /fr/docs/start/bare-metal/
 [choose a boundary]: /fr/docs/concepts/thresholds/#choisir-une-limite
-[threshold upper boundary]: /fr/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /fr/docs/concepts/thresholds/#--thresholds-reset
-[alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /fr/docs/harnesses/rust/criterion/
 [github actions option]: /fr/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /fr/docs/concepts/bencher-run/#benchmark-command

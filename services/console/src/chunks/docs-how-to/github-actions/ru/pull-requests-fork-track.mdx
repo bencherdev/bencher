@@ -30,7 +30,12 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 9. Скачайте кешированные результаты бенчмарков и событие `pull_request`
    с помощью [GitHub Action `action-download-artifact`][action download artifact].
    (например, `uses: dawidd6/action-download-artifact@v6`)
-10. Экспортируйте необходимые данные из события `pull_request` как [промежуточные переменные среды][github intermediate environment variable].
+10. Экспортируйте необходимые данные как [промежуточные переменные среды][github intermediate environment variable].
+    Ветка источника берется из [события `workflow_run` GitHub Actions][github actions workflow_run].
+    Номер запроса на вытягивание и базовая ветка берутся из события `pull_request`, которое передал первый рабочий процесс.
+    ⚠️ НЕ УДАЛЯЙТЕ ПРОВЕРКУ номера запроса на вытягивание!
+    Это событие записывает запуск форка, поэтому проверка гарантирует, что его результаты попадут в его собственный запрос на вытягивание.
+    Если у запроса на вытягивание есть более новый коммит, задание останавливается здесь, а запуск для того коммита публикует собственные результаты.
     (например, `core.exportVariable(...)`)
 11. Установите Bencher CLI с помощью [GitHub Action][bencher cli github action].
    (например, `uses: bencherdev/bencher@main`)
@@ -44,7 +49,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 14. Установите параметр `--key` в значение секрета **Repository** `BENCHER_API_KEY`.
     Подробности смотрите в [документации `--key`][key option].
     (например, `--key '${{ secrets.BENCHER_API_KEY }}'`)
-15. Установите параметр `--branch` на имя ветки PR форка
+15. Установите параметр `--branch` на имя ветки PR форка после `fork/`
     с использованием [промежуточной переменной среды][github intermediate environment variable].
     Полный обзор см. в [документации `--branch`][branch option].
     (например, `--branch "$PR_HEAD"`)
@@ -61,10 +66,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     с использованием [промежуточной переменной среды][github intermediate environment variable].
     Полный обзор см. в [документации `--start-point-hash`][start point hash].
     (например, `--start-point-hash "$PR_BASE_SHA"`)
-    3. Установите флаг `--start-point-clone-thresholds`, чтобы клонировать Пороги с начальной точки.
-    Полный обзор см. в [документации `--start-point-clone-thresholds`][start point clone thresholds].
-    (например, `--start-point-clone-thresholds`)
-    4. Установите флаг `--start-point-reset` для всегда сбрасывания ветки PR форка к начальной точке.
+    3. Установите флаг `--start-point-reset` для всегда сбрасывания ветки PR форка к начальной точке.
     Это предотвратит сдвиг данных бенчмарков.
     Полный обзор см. в [документации `--start-point-reset`][start point reset].
     (например, `--start-point-reset`)
@@ -72,21 +74,23 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     Это должно совпадать с машиной, выбранной в `runs-on`.
     Подробности смотрите в [документации `--testbed`][testbed option].
     (например, `--testbed ubuntu-latest`)
-19. Установите флаг `--error-on-alert`, чтобы команда завершилась неудачно, если сгенерируется Уведомление.
+19. Установите порог для ветки PR форка, как в разделе [Pull Requests][pull requests] выше.
+    (например, от `--threshold-measure latency` до `--threshold-upper-boundary 0.20`)
+20. Установите флаг `--error-on-alert`, чтобы команда завершилась неудачно, если сгенерируется Уведомление.
    Полный обзор см. в [документации `--error-on-alert`][alert err].
    (например, `--error-on-alert`)
-20. Установите параметр `--adapter` в значение `rust_criterion`, адаптер для [Criterion][criterion].
+21. Установите параметр `--adapter` в значение `rust_criterion`, адаптер для [Criterion][criterion].
    Адаптер для другой оболочки бенчмаркинга указан на [ее странице][harnesses].
    (например, `--adapter rust_criterion`)
-21. Установите параметр `--github-actions` на значение токена аутентификации GitHub API для публикации результатов в виде проверки GitHub и комментария к Pull Request, используя
+22. Установите параметр `--github-actions` на значение токена аутентификации GitHub API для публикации результатов в виде проверки GitHub и комментария к Pull Request, используя
     [переменную среды `GITHUB_TOKEN` GitHub Actions][github token].
     Подробности смотрите в [документации `--github-actions`][github actions option].
     (например, `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-22. Установите параметр `--ci-number` на номер pull request,
+23. Установите параметр `--ci-number` на номер pull request,
     используя [промежуточную переменную среды][github intermediate environment variable].
     Подробности смотрите в [документации `--ci-number`][ci number option].
     (например, `--ci-number "$PR_NUMBER"`)
-23. Установите параметр `--file` на путь к файлу с результатами бенчмарков.
+24. Установите параметр `--file` на путь к файлу с результатами бенчмарков.
     Полный обзор см. в [документации о команде бенчмарков][command argument].
     (например, `--file "$BENCHMARK_RESULTS"`)
 
@@ -108,7 +112,6 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [hash option]: /ru/docs/concepts/branches/#--hash-hash
 [start point]: /ru/docs/concepts/branches/#--start-point-branch
 [start point hash]: /ru/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ru/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /ru/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
@@ -117,3 +120,5 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [github actions option]: /ru/docs/concepts/bencher-run/#--github-actions-github_token
 [ci number option]: /ru/docs/concepts/bencher-run/#--ci-number-number
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
+
+[pull requests]: #pull-requests

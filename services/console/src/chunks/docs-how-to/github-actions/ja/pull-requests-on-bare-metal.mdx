@@ -46,9 +46,10 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 
 ### ベアメタルのベースブランチ
 
-プルリクエストは、同じ[テストベッド][testbed]に対するベースブランチのしきい値を引き継ぎます。
+プルリクエストのパーセンテージのしきい値は、同じ[テストベッド][testbed]でのベースブランチの結果と比較します。
 `--testbed`オプションを指定しない場合、ベアメタルの実行はSpecの名前をテストベッドとして使用します。そのため、上記の[ベースブランチ][base branch]の`ubuntu-latest`での実行は、ここでは対象になりません。
-ベースブランチもベアメタルで実行してください。実行しないと、プルリクエストにはクローンするしきい値がなく、GitHubチェックが失敗することはありません。
+最初のプルリクエストの前に、ベースブランチもベアメタルで実行してください。
+そこに過去の結果がなければ、GitHub Checkは何も比較せずに成功します。
 
 どちらのワークフローも同じイメージをビルドします。この`Dockerfile`は[Criterion][criterion]用です。
 共有のベアメタルランナーはネットワークにアクセスできません。そのため、イメージのビルド時に依存関係をダウンロードし、ベンチマークをビルドします。
@@ -66,9 +67,8 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 4. `--branch`オプションをベースブランチに、`--hash`オプションをプッシュされたコミットに設定します。
    プルリクエストは、自身のベースコミットの時点のこのブランチから始まります。
    (例: `--branch main`)
-5. 各プルリクエストがクローンするしきい値を設定します。平均に対するパーセンテージで、上限境界は`0.05`です。
-   ベアメタルの結果は実行ごとの変動が小さいため、平均より5%悪化した時点からアラートを生成できます。
-   (例: `--threshold-upper-boundary 0.05`)
+5. 上記の[ベースブランチ][base branch]と同じオプションで、チェンジポイントモデルを設定します。
+   (例: `--threshold-test changepoint`)
 6. `--image`オプションを、プッシュしたイメージに設定します。
    どちらのワークフローでも`--testbed`オプションを省略し、両方でSpecの名前が使われるようにします。
    (例: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
@@ -123,24 +123,27 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
     全体を把握するために[`--hash`ドキュメント][hash option]を参照してください。
     (例: `--hash '${{ github.event.pull_request.head.sha }}'`)
 16. 上記の[プルリクエスト][pull requests]と同じように、PRブランチの開始ポイントを設定します。
-    同じTestbedに対するベースブランチのしきい値がクローンされます。ベアメタルでは、ベースブランチのしきい値の境界を`0.05`に設定してください。
     全体を把握するために[`--start-point`ドキュメント][start point]を参照してください。
     (例: `--start-point "$GITHUB_BASE_REF"`)
-17. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+17. 上記の[プルリクエスト][pull requests]と同じように、PRブランチのしきい値を平均に対するパーセンテージで設定します。ただし、上限境界は`0.05`にします。
+    ベアメタルの結果は実行ごとの変動が小さいため、平均より5%悪化した時点からアラートを生成できます。
+    [境界の選び方][choose a boundary]を参照してください。
+    (例: `--threshold-upper-boundary 0.05`)
+18. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
     別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
     (例: `--adapter rust_criterion`)
-18. `--image`オプションを、プッシュしたImageに設定します。
+19. `--image`オプションを、プッシュしたImageに設定します。
     全体を把握するために[`--image`ドキュメント][image option]を参照してください。
     (例: `--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`)
-19. Jobを送信したらすぐに終了するように`--detach`フラグを設定します。
+20. Jobを送信したらすぐに終了するように`--detach`フラグを設定します。
     デタッチした実行でも`--github-actions`は必要です。指定しないと、BencherはGitHubチェックもコメントも投稿しません。
     詳細は[`--detach`ドキュメント][detach option]を参照してください。
     (例: `--detach`)
-20. `--github-actions`オプションに[GitHub Actionsの`GITHUB_TOKEN`環境変数][github token]を設定します。
+21. `--github-actions`オプションに[GitHub Actionsの`GITHUB_TOKEN`環境変数][github token]を設定します。
     `--detach`を指定すると、`bencher run`はGitHub Actionsのイベントからリポジトリ、ヘッドコミット、プルリクエスト番号をJobと一緒に送信し、トークンを使ったGitHubへのリクエストは行いません。
     詳細は[`--github-actions`ドキュメント][github actions option]を参照してください。
     (例: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-21. Imageのエントリポイントがベンチマークを実行するため、ベンチマークコマンドは省略します。
+22. Imageのエントリポイントがベンチマークを実行するため、ベンチマークコマンドは省略します。
     オプションの後のコマンドは引数としてエントリポイントに渡されるため、
     Imageが必要とする場合にのみ追加してください（[`--entrypoint`オプション][entrypoint option]を参照）。
     全体を把握するために[ベンチマークコマンド][command argument]を参照してください。
@@ -193,6 +196,7 @@ Jobは承認用のリンクとともに失敗を記録し、`bencher run`は終�
 [entrypoint option]: /ja/docs/concepts/images/#--entrypoint-entrypoint
 [detach option]: /ja/docs/concepts/images/#--detach
 [github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
+[choose a boundary]: /ja/docs/concepts/thresholds/#境界を選ぶ
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 

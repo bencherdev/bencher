@@ -11,7 +11,11 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 > 以下の[フォークからのプルリクエスト][pull requests from forks]を参照してください。
 
 このワークフローは[Criterion][criterion]でベンチマークを実行します。
-別のベンチマークハーネスを使用する場合は、`--adapter`とベンチマークコマンドを[そのハーネスのページ][harnesses]のものに置き換えてください。
+別のベンチマークハーネスを使用する場合は、`--adapter`、しきい値のオプション、`--file`・`--file-size`・`--build-time`のいずれか（ある場合）、ベンチマークコマンドを、[そのハーネスのページ][harnesses]にあるプルリクエストのワークフローのものに置き換えてください。
+
+まず[ベースブランチ][base branch]のワークフローを実行してください。
+各プルリクエストは、同じテストベッドでのベースブランチの結果と比較されます。
+そこに過去の結果がなければ、GitHub Checkは何も比較せずに成功します。
 
 <PullRequestsCode />
 
@@ -71,26 +75,43 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     2. [`pull_request`イベントのGitHub Actions][github action pull_request]を使用して、`--start-point-hash`オプションをPRブランチの開始ポイント`git`ハッシュに設定します。
     全体を把握するために[`--start-point-hash`ドキュメント][start point hash]を参照してください。
     (例: `--start-point-hash '${{ github.event.pull_request.base.sha }}'`)
-    3. 開始ポイントからしきい値をクローンするために、`--start-point-clone-thresholds`フラグを設定します。
-    全体を把握するために[`--start-point-clone-thresholds`ドキュメント][start point clone thresholds]を参照してください。
-    (例: `--start-point-clone-thresholds`)
-    4. ベンチマークデータのドリフトを防ぐために、PRブランチを開始ポイントに常にリセットする`--start-point-reset`フラグを設定します。
+    3. ベンチマークデータのドリフトを防ぐために、PRブランチを開始ポイントに常にリセットする`--start-point-reset`フラグを設定します。
     全体を把握するために[`--start-point-reset`ドキュメント][start point reset]を参照してください。
     (例: `--start-point-reset`)
 16. `--testbed`オプションをテストベッド名に設定します。
     これは`runs-on`で選択したマシンと一致する可能性があります。
     詳細は[`--testbed`ドキュメント][testbed option]を参照してください。
     (例: `--testbed ubuntu-latest`)
-17. アラートが生成された場合にコマンドを失敗させるために、`--error-on-alert`フラグを設定します。
+17. PRブランチ、`ubuntu-latest`テストベッド、`latency`メジャー、`typical`メトリックのしきい値を設定します：
+    1. `--threshold-measure`オプションを、Criterionが測定する組み込みの`latency`メジャーに設定します。
+    詳細については、[`--threshold-measure` ドキュメント][threshold measure option]を参照してください。
+    （例: `--threshold-measure latency`）
+    2. `--threshold-metric`オプションを、Criterion自身の推定値である`typical`メトリックに設定します。
+    `cargo bench`が出力するテキストには`typical`が含まれますが、`median`と`value`は含まれないため、この2つに設定したしきい値は何もチェックしません。
+    このオプションがない場合も、しきい値は警告とともにスキップされるため、何もチェックしません。
+    詳細については、[`--threshold-metric` ドキュメント][threshold metric option]を参照してください。
+    （例: `--threshold-metric typical`）
+    3. `--threshold-test`オプションを平均に対するパーセンテージ（`percentage`）に設定します。
+    詳細については、[`--threshold-test` ドキュメント][threshold test option]を参照してください。
+    （例: `--threshold-test percentage`）
+    4. `--threshold-max-sample-size`オプションを最大サンプルサイズである`30`に設定します。
+    詳細については、[`--threshold-max-sample-size` ドキュメント][threshold max sample size]を参照してください。
+    （例: `--threshold-max-sample-size 30`）
+    5. `--threshold-upper-boundary`オプションを上限の`0.20`に設定します。平均より20%悪化するとアラートが生成されます。
+    この数値はマシンに合わせます。GitHubの`ubuntu-latest`ランナーは共有されているため、結果の変動が大きくなります。
+    [ベアメタル][bare metal]では`0.05`を使用してください。
+    [境界の選び方][choose a boundary]を参照してください。
+    （例: `--threshold-upper-boundary 0.20`）
+18. アラートが生成された場合にコマンドを失敗させるために、`--error-on-alert`フラグを設定します。
    全体を把握するために[`--error-on-alert`ドキュメント][alert err]を参照してください。
    (例: `--error-on-alert`)
-18. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+19. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
    別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
    (例: `--adapter rust_criterion`)
-19. [`GITHUB_TOKEN`環境変数を使用して][github token]GitHub API認証トークンを使ってGitHubチェックおよびプルリクエストへのコメントとして結果を投稿するために、`--github-actions`オプションを設定します。
+20. [`GITHUB_TOKEN`環境変数を使用して][github token]GitHub API認証トークンを使ってGitHubチェックおよびプルリクエストへのコメントとして結果を投稿するために、`--github-actions`オプションを設定します。
     詳細は[`--github-actions`ドキュメント][github actions option]を参照してください。
     (例: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-20. ベンチマークコマンドの引数を指定します。
+21. ベンチマークコマンドの引数を指定します。
     全体を把握するために[ベンチマークコマンド][command argument]を参照してください。
     (例: `"cargo bench"`)
 
@@ -106,6 +127,12 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [github default environment variables]: https://docs.github.com/ja/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/ja/actions/security-guides/automatic-token-authentication
 
+[threshold measure option]: /ja/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ja/docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /ja/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ja/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /ja/docs/start/bare-metal/
+[choose a boundary]: /ja/docs/concepts/thresholds/#境界を選ぶ
 [bencher run]: /ja/docs/concepts/bencher-run/
 [project option]: /ja/docs/concepts/bencher-run/#--project-project
 [key option]: /ja/docs/concepts/bencher-run/#--key-key
@@ -113,7 +140,6 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [hash option]: /ja/docs/concepts/branches/#--hash-hash
 [start point]: /ja/docs/concepts/branches/#--start-point-branch
 [start point hash]: /ja/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ja/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /ja/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
@@ -123,3 +149,4 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests from forks]: #フォークからのプルリクエスト
+[base branch]: #ベースブランチ

@@ -32,7 +32,12 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 9. Téléchargez les résultats de benchmark mis en cache et l'événement `pull_request`
    en utilisant [l'Action GitHub `action-download-artifact`][action download artifact].
    (ex: `uses: dawidd6/action-download-artifact@v6`)
-10. Exportez les données nécessaires de l'événement `pull_request` en tant que [variables d'environnement intermédiaires][github intermediate environment variable].
+10. Exportez les données nécessaires en tant que [variables d'environnement intermédiaires][github intermediate environment variable].
+    La branche head vient de [l'événement `workflow_run` de GitHub Actions][github actions workflow_run].
+    Le numéro de la pull request et la branche de base viennent de l'événement `pull_request` que le premier workflow a transmis.
+    ⚠️ NE SUPPRIMEZ PAS LA VÉRIFICATION du numéro de la pull request !
+    L'exécution du fork écrit cet événement, la vérification garantit donc que ses résultats vont à sa propre pull request.
+    Si la pull request a un commit plus récent, le job s'arrête ici, et l'exécution de ce commit publie ses propres résultats.
     (ex: `core.exportVariable(...)`)
 11. Installez le Bencher CLI en utilisant [l'Action GitHub][bencher cli github action].
    (ex: `uses: bencherdev/bencher@main`)
@@ -46,7 +51,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 14. Définissez l'option `--key` sur le secret **Repository** `BENCHER_API_KEY`.
     Consultez les [documents `--key`][key option] pour plus de détails.
     (ex: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-15. Définissez l'option `--branch` sur le nom de la branche PR forkée
+15. Définissez l'option `--branch` sur le nom de la branche PR forkée, après `fork/`,
     en utilisant [une variable d'environnement intermédiaire][github intermediate environment variable].
     Consultez les [documents `--branch`][branch option] pour un aperçu complet.
     (ex: `--branch "$PR_HEAD"`)
@@ -63,10 +68,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     en utilisant [une variable d'environnement intermédiaire][github intermediate environment variable].
     Consultez les [documents `--start-point-hash`][start point hash] pour un aperçu complet.
     (ex: `--start-point-hash "$PR_BASE_SHA"`)
-    3. Définissez l'option `--start-point-clone-thresholds` pour cloner les seuils à partir du point de départ.
-    Consultez les [documents `--start-point-clone-thresholds`][start point clone thresholds] pour un aperçu complet.
-    (ex: `--start-point-clone-thresholds`)
-    4. Définissez l'option `--start-point-reset` pour toujours réinitialiser la branche PR forkée au point de départ.
+    3. Définissez l'option `--start-point-reset` pour toujours réinitialiser la branche PR forkée au point de départ.
     Cela empêchera la dérive des données de benchmark.
     Consultez les [documents `--start-point-reset`][start point reset] pour un aperçu complet.
     (ex: `--start-point-reset`)
@@ -74,21 +76,23 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     Cela devrait probablement correspondre à la machine sélectionnée dans `runs-on`.
     Consultez les [documents `--testbed`][testbed option] pour plus de détails.
     (ex: `--testbed ubuntu-latest`)
-19. Définissez le drapeau `--error-on-alert` pour échouer la commande si une alerte est générée.
+19. Définissez le Seuil pour la branche PR forkée, comme dans [Pull Requests][pull requests] ci-dessus.
+    (ex: de `--threshold-measure latency` à `--threshold-upper-boundary 0.20`)
+20. Définissez le drapeau `--error-on-alert` pour échouer la commande si une alerte est générée.
    Consultez les [documents `--error-on-alert`][alert err] pour un aperçu complet.
    (ex: `--error-on-alert`)
-20. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
+21. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
    Consultez [la page de votre harnais][harnesses] pour l'adaptateur d'un autre harnais de benchmark.
    (ex: `--adapter rust_criterion`)
-21. Définissez l'option `--github-actions` sur le jeton d'authentification de l'API GitHub pour publier les résultats sous forme de vérification GitHub et de commentaire sur la Pull Request en utilisant
+22. Définissez l'option `--github-actions` sur le jeton d'authentification de l'API GitHub pour publier les résultats sous forme de vérification GitHub et de commentaire sur la Pull Request en utilisant
     [la variable d'environnement `GITHUB_TOKEN` de GitHub Actions][github token].
     Consultez les [documents `--github-actions`][github actions option] pour plus de détails.
     (ex: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-22. Définissez l'option `--ci-number` sur le numéro de pull request
+23. Définissez l'option `--ci-number` sur le numéro de pull request
     en utilisant [une variable d'environnement intermédiaire][github intermediate environment variable].
     Consultez les [documents `--ci-number`][ci number option] pour plus de détails.
     (ex: `--ci-number "$PR_NUMBER"`)
-23. Définissez l'option `--file` sur le chemin du fichier des résultats de benchmark.
+24. Définissez l'option `--file` sur le chemin du fichier des résultats de benchmark.
     Consultez les [commandes de benchmark][command argument] pour un aperçu complet.
     (ex: `--file "$BENCHMARK_RESULTS"`)
 
@@ -110,7 +114,6 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [hash option]: /fr/docs/concepts/branches/#--hash-hash
 [start point]: /fr/docs/concepts/branches/#--start-point-branch
 [start point hash]: /fr/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /fr/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /fr/docs/concepts/branches/#--start-point-reset
 [testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
@@ -119,3 +122,5 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [github actions option]: /fr/docs/concepts/bencher-run/#--github-actions-github_token
 [ci number option]: /fr/docs/concepts/bencher-run/#--ci-number-number
 [command argument]: /fr/docs/concepts/bencher-run/#benchmark-command
+
+[pull requests]: #pull-requests

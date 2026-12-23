@@ -24,7 +24,12 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    （例如：`env: ...`）
 9. 使用[ `action-download-artifact` GitHub Action][action download artifact] 下载缓存的基准测试结果和 `pull_request` 事件。
    （例如：`uses: dawidd6/action-download-artifact@v6`）
-10. 将 `pull_request` 事件中的必要数据导出为[中间环境变量][github intermediate environment variable]。
+10. 将必要的数据导出为[中间环境变量][github intermediate environment variable]。
+    head 分支来自 [GitHub Actions `workflow_run` 事件][github actions workflow_run]。
+    拉取请求编号和 base 分支来自第一个工作流传递的 `pull_request` 事件。
+    ⚠️ 不要移除对拉取请求编号的检查！
+    该事件由 fork 的运行写入，因此这项检查可以确保它的结果进入它自己的拉取请求。
+    如果拉取请求有更新的提交，作业会在这里停止，而针对那个提交的运行会发布它自己的结果。
     （例如：`core.exportVariable(...)`）
 11. 使用[GitHub Action][bencher cli github action] 安装 Bencher CLI。
    （例如：`uses: bencherdev/bencher@main`）
@@ -37,7 +42,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 14. 将 `--key` 选项设置为 `BENCHER_API_KEY` **仓库**密钥。
     有关更多细节，请参见[`--key` 文档][key option]。
     （例如：`--key '${{ secrets.BENCHER_API_KEY }}'`）
-15. 使用[中间环境变量][github intermediate environment variable]，将 `--branch` 选项设置为 fork PR 分支名称。
+15. 使用[中间环境变量][github intermediate environment variable]，将 `--branch` 选项设置为 `fork/` 加上 fork PR 分支名称。
     有关完整概述，请参见[`--branch` 文档][branch option]。
     （例如：`--branch "$PR_HEAD"`）
 16. 使用[GitHub Actions `workflow_run` 事件][github actions workflow_run]，将 `--hash` 选项设置为 fork PR 分支 `git` 哈希值。
@@ -50,10 +55,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     2. 使用[中间环境变量][github intermediate environment variable]，将 `--start-point-hash` 选项设置为 fork PR 分支起始点 `git` 哈希。
     有关完整概述，请参见[`--start-point-hash` 文档][start point hash]。
     （例如：`--start-point-hash "$PR_BASE_SHA"`）
-    3. 将 `--start-point-clone-thresholds` 标志设置为从起始点克隆阈值。
-    有关完整概述，请参见[`--start-point-clone-thresholds` 文档][start point clone thresholds]。
-    （例如：`--start-point-clone-thresholds`）
-    4. 将 `--start-point-reset` 标志设置为始终将 fork PR 分支重置到起始点。
+    3. 将 `--start-point-reset` 标志设置为始终将 fork PR 分支重置到起始点。
     这将防止基准测试数据漂移。
     有关完整概述，请参见[`--start-point-reset` 文档][start point reset]。
     （例如：`--start-point-reset`）
@@ -61,19 +63,21 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     这可能应与 `runs-on` 中选择的机器相匹配。
     有关更多细节，请参见[`--testbed` 文档][testbed option]。
     （例如：`--testbed ubuntu-latest`）
-19. 设置 `--error-on-alert` 标志以在生成警报时命令失败。
+19. 像上面的[拉取请求][pull requests]一样，为 fork PR 分支设置阈值。
+    （例如：从 `--threshold-measure latency` 到 `--threshold-upper-boundary 0.20`）
+20. 设置 `--error-on-alert` 标志以在生成警报时命令失败。
    有关完整概述，请参见[`--error-on-alert` 文档][alert err]。
    （例如：`--error-on-alert`）
-20. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+21. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
    有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
    （例如：`--adapter rust_criterion`）
-21. 将 `--github-actions` 选项设置为 GitHub API 认证令牌，以使用[GitHub Actions `GITHUB_TOKEN` 环境变量][github token] 将结果作为 GitHub 检查和评论发布在 Pull Request 上。
+22. 将 `--github-actions` 选项设置为 GitHub API 认证令牌，以使用[GitHub Actions `GITHUB_TOKEN` 环境变量][github token] 将结果作为 GitHub 检查和评论发布在 Pull Request 上。
     有关更多细节，请参见[`--github-actions` 文档][github actions option]。
     （例如：`--github-actions '${{ secrets.GITHUB_TOKEN }}'`）
-22. 使用[中间环境变量][github intermediate environment variable]，将 `--ci-number` 选项设置为请求编号。
+23. 使用[中间环境变量][github intermediate environment variable]，将 `--ci-number` 选项设置为请求编号。
     有关更多细节，请参见[`--ci-number` 文档][ci number option]。
     （例如：`--ci-number "$PR_NUMBER"`）
-23. 将 `--file` 选项设置为基准测试结果文件路径。
+24. 将 `--file` 选项设置为基准测试结果文件路径。
     有关完整概述，请参见[基准测试命令][command argument]。
     （例如：`--file "$BENCHMARK_RESULTS"`）
 
@@ -95,7 +99,6 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [hash option]: /zh/docs/concepts/branches/#--hash-hash
 [start point]: /zh/docs/concepts/branches/#--start-point-branch
 [start point hash]: /zh/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /zh/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /zh/docs/concepts/branches/#--start-point-reset
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
@@ -104,3 +107,5 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [github actions option]: /zh/docs/concepts/bencher-run/#--github-actions-github_token
 [ci number option]: /zh/docs/concepts/bencher-run/#--ci-number-number
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
+
+[pull requests]: #pull-requests

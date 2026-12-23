@@ -26,7 +26,12 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (例: `env: ...`)
 9. [GitHub Action `action-download-artifact`][action download artifact]を使用して、キャッシュされたベンチマーク結果と `pull_request` イベントをダウンロードします。
    (例: `uses: dawidd6/action-download-artifact@v6`)
-10. `pull_request` イベントから必要なデータをエクスポートし、[中間環境変数][github intermediate environment variable]として使用します。
+10. 必要なデータを[中間環境変数][github intermediate environment variable]としてエクスポートします。
+    ヘッドブランチは [GitHub Actions の `workflow_run` イベント][github actions workflow_run]から取得します。
+    プルリクエスト番号とベースブランチは、最初のワークフローが渡した `pull_request` イベントから取得します。
+    ⚠️ プルリクエスト番号の確認を削除しないでください！
+    そのイベントはフォークの実行が書き込むため、この確認によって、結果がそのフォーク自身のプルリクエストに届くことが保証されます。
+    プルリクエストにより新しいコミットがある場合、ジョブはここで停止し、そのコミットの実行が自身の結果を投稿します。
     (例: `core.exportVariable(...)`)
 11. [GitHub Action][bencher cli github action]を使用して Bencher CLI をインストールします。
    (例: `uses: bencherdev/bencher@main`)
@@ -40,7 +45,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 14. `--key` オプションを `BENCHER_API_KEY` **リポジトリ**シークレットに設定します。
     詳細は、[`--key` ドキュメント][key option]をご覧ください。
     (例: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-15. [中間環境変数][github intermediate environment variable]を使用して、フォーク PR ブランチ名に `--branch` オプションを設定します。
+15. [中間環境変数][github intermediate environment variable]を使用して、`fork/` を前に付けたフォーク PR ブランチ名に `--branch` オプションを設定します。
     完全な概要については、[`--branch` ドキュメント][branch option]を参照してください。
     (例: `--branch "$PR_HEAD"`)
 16. [GitHub Actions の `workflow_run` イベント][github actions workflow_run]を使用して、フォーク PR ブランチの `git` ハッシュに `--hash` オプションを設定します。
@@ -53,29 +58,28 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     2. [中間環境変数][github intermediate environment variable]を使用して、フォーク PR ブランチの開始地点 `git` ハッシュに `--start-point-hash` オプションを設定します。
     完全な概要については、[`--start-point-hash` ドキュメント][start point hash]を参照してください。
     (例: `--start-point-hash "$PR_BASE_SHA"`)
-    3. 開始地点からしきい値をクローンするために `--start-point-clone-thresholds` フラグを設定します。
-    完全な概要については、[`--start-point-clone-thresholds` ドキュメント][start point clone thresholds]を参照してください。
-    (例: `--start-point-clone-thresholds`)
-    4. ベンチマークのデータドリフトを防ぐために、フォーク PR ブランチを開始地点に常にリセットする `--start-point-reset` フラグを設定します。
+    3. ベンチマークのデータドリフトを防ぐために、フォーク PR ブランチを開始地点に常にリセットする `--start-point-reset` フラグを設定します。
     完全な概要については、[`--start-point-reset` ドキュメント][start point reset]を参照してください。
     (例: `--start-point-reset`)
 18. `--testbed` オプションをテストベッド名に設定します。
     これは `runs-on` で選択したマシンに一致する必要があります。
     詳細は、[`--testbed` ドキュメント][testbed option]をご覧ください。
     (例: `--testbed ubuntu-latest`)
-19. アラートが生成された場合にコマンドを失敗させる `--error-on-alert` フラグを設定します。
+19. 上記の[プルリクエスト][pull requests]と同じように、フォーク PR ブランチのしきい値を設定します。
+    (例: `--threshold-measure latency` から `--threshold-upper-boundary 0.20` まで)
+20. アラートが生成された場合にコマンドを失敗させる `--error-on-alert` フラグを設定します。
    完全な概要については、[`--error-on-alert` ドキュメント][alert err]を参照してください。
    (例: `--error-on-alert`)
-20. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+21. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
    別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
    (例: `--adapter rust_criterion`)
-21. [GitHub Actions `GITHUB_TOKEN` 環境変数][github token]を使用して GitHub チェックおよびプルリクエストへのコメントとして結果を投稿するために、GitHub API 認証トークンに `--github-actions` オプションを設定します。
+22. [GitHub Actions `GITHUB_TOKEN` 環境変数][github token]を使用して GitHub チェックおよびプルリクエストへのコメントとして結果を投稿するために、GitHub API 認証トークンに `--github-actions` オプションを設定します。
     詳細は、[`--github-actions` ドキュメント][github actions option]をご覧ください。
     (例: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-22. [中間環境変数][github intermediate environment variable]を使用して、プルリクエスト番号に `--ci-number` オプションを設定します。
+23. [中間環境変数][github intermediate environment variable]を使用して、プルリクエスト番号に `--ci-number` オプションを設定します。
     詳細は、[`--ci-number` ドキュメント][ci number option]をご覧ください。
     (例: `--ci-number "$PR_NUMBER"`)
-23. ベンチマーク結果のファイルパスに `--file` オプションを設定します。
+24. ベンチマーク結果のファイルパスに `--file` オプションを設定します。
     完全な概要については、[ベンチマークコマンド][command argument]を参照してください。
     (例: `--file "$BENCHMARK_RESULTS"`)
 
@@ -97,7 +101,6 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [hash option]: /ja/docs/concepts/branches/#--hash-hash
 [start point]: /ja/docs/concepts/branches/#--start-point-branch
 [start point hash]: /ja/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ja/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /ja/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
@@ -106,3 +109,5 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
 [ci number option]: /ja/docs/concepts/bencher-run/#--ci-number-number
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
+
+[pull requests]: #プルリクエスト
