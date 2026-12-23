@@ -25,8 +25,6 @@ RUN cargo init --lib api_run
 RUN cargo init --lib api_server
 RUN cargo init --lib api_users
 RUN cargo init --lib bencher_api_tests
-# The CLI's `plus` feature turns this one on.
-RUN printf '\n[features]\nplus = []\n' >> bencher_api_tests/Cargo.toml
 RUN cargo init --lib bencher_boundary
 RUN cargo init --lib bencher_config
 RUN cargo init --lib bencher_endpoint
