@@ -4,6 +4,7 @@
 
 Opcional: Somente publique resultados no CI se [um Limiar](/pt/docs/concepts/thresholds/) verificar uma Métrica do Relatório.
 Se não existirem Limiares, nenhum comentário no pull request será publicado.
+Um Limiar que só tem um modelo de changepoint não conta, porque ele não verifica as Métricas de um Relatório.
 Todos os trabalhos de um Projeto em um pull request compartilham um único comentário, então o comentário é publicado se existir um Limiar para qualquer um de seus Relatórios.
 Isso se aplica apenas aos comentários no pull request. A Verificação do GitHub é sempre criada.
 Requer: `--github-actions`

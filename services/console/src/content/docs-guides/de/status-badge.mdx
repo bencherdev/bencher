@@ -3,7 +3,7 @@ title: "Status-Badge"
 description: "Fügen Sie Ihrer README ein Bencher-Status-Badge hinzu, das zeigt, ob Ihr Projekt aktive Alarme hat"
 heading: "So fügen Sie ein Bencher-Status-Badge hinzu"
 published: "2026-11-07T00:00:00Z"
-modified: "2026-12-22T15:07:00Z"
+modified: "2026-12-23T19:11:00Z"
 sortOrder: 12
 ---
 
@@ -14,6 +14,8 @@ Ein Bencher-Status-Badge zeigt, ob Ihr Projekt aktive Alarme hat:
 
 Ein [Alarm](/de/docs/concepts/benchmarking/#alert) wird generiert, wenn ein neues Ergebnis einen [Schwellenwert](/de/docs/concepts/thresholds/) überschreitet.
 Ein Alarm bleibt aktiv, bis er verworfen oder stummgeschaltet wird.
+Ein [Changepoint](/de/docs/concepts/changepoints/) zählt nicht.
+Das Badge eines Basis-Branches, der nur ein Changepoint-Modell hat, bleibt also `passing`.
 Alerts auf einem archivierten Branch, Testbed oder Measure werden nicht gezählt,
 genau wie im Alerts-Tab Ihres Projekts in der Bencher Console.
 

@@ -42,7 +42,7 @@ Tout d'abord, nous devons créer et maintenir une référence historique pour no
 4. Définissez l'option `--testbed` sur le nom du Testbed du coureur CI.
    Voir [la documentation `--testbed`][testbed option] pour plus de détails.
    (ex: `--testbed ci-runner`)
-5. Définissez le Seuil pour la branche `main`, le Testbed `ci-runner`, la Mesure `latency` et la Métrique `value` :
+5. Définissez le modèle de changepoint pour la branche `main`, le Testbed `ci-runner`, la Mesure `latency` et la Métrique `value` :
    1. Définissez l'option `--threshold-measure` sur la Mesure `latency` intégrée générée par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
    Voir [la documentation `--threshold-measure`][threshold measure option] pour plus de détails.
    (ex: `--threshold-measure latency`)
@@ -50,37 +50,37 @@ Tout d'abord, nous devons créer et maintenir une référence historique pour no
    Avec votre propre harnais de benchmark, utilisez la Métrique sur laquelle [la page du harnais][harnesses] recommande de placer un Seuil en premier.
    Voir [la documentation `--threshold-metric`][threshold metric option] pour plus de détails.
    (ex: `--threshold-metric value`)
-   3. Définissez l'option `--threshold-test` sur un pourcentage de la moyenne (`percentage`).
-   Voir [la documentation `--threshold-test`][threshold test option] pour un aperçu complet.
-   (ex: `--threshold-test percentage`)
-   4. Définissez l'option `--threshold-max-sample-size` sur la taille d'échantillon maximale de `30`.
+   3. Définissez l'option `--threshold-test` sur `changepoint`.
+   Voir [le Test Changepoint][changepoint test] pour un aperçu complet.
+   (ex: `--threshold-test changepoint`)
+   4. Définissez l'option `--threshold-max-sample-size` sur la fenêtre, le nombre de points dans chaque fenêtre d'une analyse.
    Voir [la documentation `--threshold-max-sample-size`][threshold max sample size] pour plus de détails.
-   (ex: `--threshold-max-sample-size 30`)
-   5. Définissez l'option `--threshold-upper-boundary` sur la Limite Supérieure de `0.20` : une Alerte est donc générée à partir d'un résultat 20 % moins bon que la moyenne.
-   Ce nombre dépend de la machine : un runner de CI hébergé est partagé, donc ses résultats varient davantage.
-   Sur [Bare Metal][bare metal], utilisez `0.05`.
+   (ex: `--threshold-max-sample-size 64`)
+   5. Définissez l'option `--threshold-upper-boundary` sur le plus petit changement qui compte, 5 %.
+   Il est le même sur toute machine, car la signification tient compte du bruit.
    Voir [comment choisir une Limite][choose a boundary].
-   Voir [la documentation `--threshold-upper-boundary`][threshold upper boundary] pour plus de détails.
-   (ex: `--threshold-upper-boundary 0.20`)
-   6. Activez le drapeau `--thresholds-reset` pour que seul le Seuil spécifié soit actif.
-   Voir [la documentation `--thresholds-reset`][thresholds reset] pour un aperçu complet.
-   (ex: `--thresholds-reset`)
-6. Activez le drapeau `--error-on-alert` pour que la commande échoue si une Alerte est générée.
-   Voir [la documentation `--error-on-alert`][alert err] pour un aperçu complet.
-   (ex: `--error-on-alert`)
-7. Définissez l'option `--adapter` sur [Bencher Metric Format JSON (`json`)][bmf] généré par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+   (ex: `--threshold-upper-boundary 0.05`)
+   6. Définissez l'option `--threshold-significance` sur la plus grande valeur p d'un saut.
+   Voir [la documentation `--threshold-significance`][threshold significance] pour un aperçu complet.
+   (ex: `--threshold-significance 0.001`)
+6. Définissez l'option `--adapter` sur [Bencher Metric Format JSON (`json`)][bmf] généré par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
    Voir [les adaptateurs de harnais de benchmark][adapter json] pour un aperçu complet.
    (ex: `--adapter json`)
-8. Spécifiez les arguments de commande de benchmark.
+7. Spécifiez les arguments de commande de benchmark.
    Voir [commande de benchmark][command argument] pour un aperçu complet.
    (ex: `bencher mock`)
 
 La première fois que cette commande est exécutée dans CI,
 elle créera la branche `main` si elle n'existe pas encore.
 La nouvelle `main` n'aura _pas_ de point de départ ni de données existantes.
-Un Seuil sera créé pour la branche `main`, le Testbed `ci-runner`, la Mesure `latency` et la Métrique `value`.
+Un Seuil avec le modèle de changepoint sera créé pour la branche `main`, le Testbed `ci-runner`, la Mesure `latency` et la Métrique `value`.
 Lors des exécutions ultérieures, de nouvelles données seront ajoutées à la branche `main`.
-Le Seuil spécifié sera ensuite utilisé pour détecter les régressions de performance.
+Le modèle de changepoint trouve ensuite les versions auxquelles les résultats ont sauté à un nouveau niveau.
+Il ne fait jamais échouer la commande : un saut devient un changepoint après que 5 analyses avec de nouvelles données l'ont trouvé.
+Voir [comment lire un changepoint][read a changepoint].
+Un modèle de changepoint a besoin de la [version 1 de BMF][bmf versions].
+
+Si vos branches de fonctionnalité clonent aujourd'hui les Seuils de `main`, voyez d'abord [comment faire le changement][move from cloned thresholds].
 
 [bencher run]: /fr/docs/concepts/bencher-run/
 [project option]: /fr/docs/concepts/bencher-run/#--project-project
@@ -93,8 +93,11 @@ Le Seuil spécifié sera ensuite utilisé pour détecter les régressions de per
 [threshold max sample size]: /fr/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /fr/docs/start/bare-metal/
 [choose a boundary]: /fr/docs/concepts/thresholds/#choisir-une-limite
-[threshold upper boundary]: /fr/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /fr/docs/concepts/thresholds/#--thresholds-reset
+[changepoint test]: /fr/docs/concepts/thresholds/#changepoint
+[threshold significance]: /fr/docs/concepts/thresholds/#--threshold-significance-significance
+[read a changepoint]: /fr/docs/guides/detect-changepoints/#lire-un-changepoint
+[bmf versions]: /fr/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /fr/docs/guides/detect-changepoints/#quitter-les-seuils-clonés
 [alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /fr/docs/reference/bencher-metric-format/
 [adapter json]: /fr/docs/harnesses/custom/bmf-json/
@@ -122,23 +125,39 @@ Voici comment nous suivrions les performances d'une nouvelle branche de fonction
    2. Définissez l'option `--start-point-hash` sur le hachage `git` du point de départ de la branche de fonctionnalité.
    Voir [la documentation `--start-point-hash`][start point hash] pour un aperçu complet.
    (ex: `--start-point-hash 32ae...dd8b`)
-   3. Activez le drapeau `--start-point-clone-thresholds` pour cloner les Seuils du point de départ.
-   Voir [la documentation `--start-point-clone-thresholds`][start point clone thresholds] pour un aperçu complet.
-   (ex: `--start-point-clone-thresholds`)
-   4. Activez le drapeau `--start-point-reset` pour toujours réinitialiser la Branche au point de départ.
+   3. Activez le drapeau `--start-point-reset` pour toujours réinitialiser la Branche au point de départ.
    Cela empêchera la dérive des données de benchmark.
    Voir [la documentation `--start-point-reset`][start point reset] pour un aperçu complet.
    (ex: `--start-point-reset`)
 5. Définissez l'option `--testbed` sur le nom du Testbed.
    Voir [la documentation `--testbed`][testbed option] pour plus de détails.
    (ex: `--testbed ci-runner`)
-6. Activez le drapeau `--error-on-alert` pour que la commande échoue si une Alerte est générée.
+6. Définissez le Seuil pour la branche `feature-branch`, le Testbed `ci-runner`, la Mesure `latency` et la Métrique `value` :
+   1. Définissez l'option `--threshold-measure` sur la Mesure `latency` intégrée générée par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+   Voir [la documentation `--threshold-measure`][threshold measure option] pour plus de détails.
+   (ex: `--threshold-measure latency`)
+   2. Définissez l'option `--threshold-metric` sur la Métrique `value` générée par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+   Avec votre propre harnais de benchmark, utilisez la Métrique sur laquelle [la page du harnais][harnesses] recommande de placer un Seuil en premier.
+   Voir [la documentation `--threshold-metric`][threshold metric option] pour plus de détails.
+   (ex: `--threshold-metric value`)
+   3. Définissez l'option `--threshold-test` sur un pourcentage de la moyenne (`percentage`).
+   Voir [la documentation `--threshold-test`][threshold test option] pour un aperçu complet.
+   (ex: `--threshold-test percentage`)
+   4. Définissez l'option `--threshold-max-sample-size` sur la taille d'échantillon maximale de `30`.
+   Voir [la documentation `--threshold-max-sample-size`][threshold max sample size] pour plus de détails.
+   (ex: `--threshold-max-sample-size 30`)
+   5. Définissez l'option `--threshold-upper-boundary` sur la Limite Supérieure de `0.20` : une Alerte est donc générée à partir d'un résultat 20 % moins bon que la moyenne.
+   Ce nombre dépend de la machine : un runner de CI hébergé est partagé, donc ses résultats varient davantage.
+   Sur [Bare Metal][bare metal], utilisez `0.05`.
+   Voir [comment choisir une Limite][choose a boundary].
+   (ex: `--threshold-upper-boundary 0.20`)
+7. Activez le drapeau `--error-on-alert` pour que la commande échoue si une Alerte est générée.
    Voir [la documentation `--error-on-alert`][alert err] pour un aperçu complet.
    (ex: `--error-on-alert`)
-7. Définissez l'option `--adapter` sur [Bencher Metric Format JSON (`json`)][bmf] généré par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+8. Définissez l'option `--adapter` sur [Bencher Metric Format JSON (`json`)][bmf] généré par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
    Voir [les adaptateurs de harnais de benchmark][adapter json] pour un aperçu complet.
    (ex: `--adapter json`)
-8.  Spécifiez les arguments de commande de benchmark.
+9.  Spécifiez les arguments de commande de benchmark.
    Voir [commande de benchmark][command argument] pour un aperçu complet.
    (ex: `bencher mock`)
 
@@ -146,13 +165,13 @@ La première fois que cette commande est exécutée dans CI,
 Bencher créera la branche `feature-branch` car elle n'existe pas encore.
 La nouvelle branche `feature-branch` utilisera la branche `main`
 au hachage `32aea434d751648726097ed3ac760b57107edd8b` comme point de départ.
-Cela signifie que `feature-branch` aura une copie de toutes les données et [Seuils][thresholds]
+Cela signifie que `feature-branch` aura une copie des données
 de la branche `main` pour comparer les résultats de `bencher mock`.
 Lors de toutes les exécutions ultérieures, Bencher réinitialisera la branche `feature-branch` au point de départ,
-et utilisera les données et les Seuils de la branche `main` pour détecter les régressions de performance.
+et utilisera les données de la branche `main` et le [Seuil][thresholds] de cette exécution pour détecter les régressions de performance.
+Si `main` n'a pas encore de résultats sur ce Testbed, la commande réussit sans que rien n'ait été comparé.
 
 [start point]: /fr/docs/concepts/branches/#--start-point-branch
 [start point hash]: /fr/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /fr/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /fr/docs/concepts/branches/#--start-point-reset
 [thresholds]: /fr/docs/concepts/thresholds/

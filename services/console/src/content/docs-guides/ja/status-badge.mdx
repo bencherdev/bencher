@@ -3,7 +3,7 @@ title: "ステータスバッジ"
 description: "プロジェクトにアクティブなアラートがあるかどうかを示す Bencher ステータスバッジを README に追加します"
 heading: "Bencher ステータスバッジの追加方法"
 published: "2026-11-07T00:00:00Z"
-modified: "2026-12-22T15:07:00Z"
+modified: "2026-12-23T19:11:00Z"
 sortOrder: 12
 ---
 
@@ -14,6 +14,8 @@ Bencher ステータスバッジは、プロジェクトにアクティブなア
 
 [アラート](/ja/docs/concepts/benchmarking/#alert)は、新しい結果が[しきい値](/ja/docs/concepts/thresholds/)を超えたときに生成されます。
 アラートは却下またはミュートされるまでアクティブなままです。
+[チェンジポイント](/ja/docs/concepts/changepoints/)はカウントされません。
+そのため、チェンジポイントモデルだけを持つベースブランチのバッジは`passing`のままです。
 アーカイブされたブランチ、テストベッド、またはメジャーのアラートは、
 Bencher コンソールのプロジェクトの Alerts タブと同じく、カウントされません。
 

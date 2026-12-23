@@ -3,7 +3,7 @@ title: "상태 배지"
 description: "프로젝트에 활성 경고가 있는지 보여주는 Bencher 상태 배지를 README에 추가하세요"
 heading: "Bencher 상태 배지 추가 방법"
 published: "2026-11-07T00:00:00Z"
-modified: "2026-12-22T15:07:00Z"
+modified: "2026-12-23T19:11:00Z"
 sortOrder: 12
 ---
 
@@ -14,6 +14,8 @@ Bencher 상태 배지는 프로젝트에 활성 경고가 있는지 보여줍니
 
 [경고](/ko/docs/concepts/benchmarking/#alert)는 새 결과가 [임계값](/ko/docs/concepts/thresholds/)을 넘을 때 생성됩니다.
 경고는 해제되거나 음소거될 때까지 활성 상태로 유지됩니다.
+[changepoint](/ko/docs/concepts/changepoints/)는 집계되지 않습니다.
+따라서 changepoint model만 있는 기본 브랜치의 배지는 `passing`으로 유지됩니다.
 보관된 브랜치, 테스트베드 또는 측정값의 경고는
 Bencher 콘솔에서 프로젝트의 Alerts 탭과 마찬가지로 집계되지 않습니다.
 

@@ -6,12 +6,16 @@ Para detectar regressões de desempenho nos seus benchmarks personalizados, adic
 Um Limiar verifica uma Métrica de uma Medida,
 então defina [a opção `--threshold-metric`][threshold metric option]
 como o nome de uma Métrica que o seu harness de benchmark personalizado reporta.
-Este comando cria um Limiar para a Métrica `value` da Medida `latency`:
+Este comando verifica um branch de feature contra `main`,
+com um Limiar para a Métrica `value` da Medida `latency`:
 
 <ThresholdCmdExample />
 
-Um Alerta é gerado a partir de um resultado 20% pior que a média, o que serve para um runner de CI compartilhado e para o seu próprio computador.
+Um Alerta é gerado a partir de um resultado 20% pior que a média, o que serve para um runner de CI compartilhado e para o seu próprio computador, e ele faz o comando falhar.
 Em Bare Metal, use `0.05`: veja [como escolher um Limite][choose a boundary].
+
+Para verificar várias Medidas, dê a cada uma seu próprio Limiar no mesmo comando: veja [um exemplo com duas Medidas][multiple thresholds].
+No seu Branch base, use em vez disso um modelo de changepoint: veja [Detectar Changepoints][detect changepoints].
 
 Para verificar apenas algumas das suas [Variantes][variant],
 defina também [a opção `--threshold-parameters`][threshold parameters option]
@@ -20,6 +24,8 @@ como um objeto JSON dos [Parâmetros][parameters] que elas compartilham.
 
 [threshold]: /pt/docs/concepts/thresholds/
 [choose a boundary]: /pt/docs/concepts/thresholds/#escolher-um-limite
+[multiple thresholds]: /pt/docs/concepts/thresholds/#múltiplos-limiares
+[detect changepoints]: /pt/docs/guides/detect-changepoints/
 [threshold metric option]: /pt/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /pt/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /pt/docs/concepts/benchmarking/#parameters

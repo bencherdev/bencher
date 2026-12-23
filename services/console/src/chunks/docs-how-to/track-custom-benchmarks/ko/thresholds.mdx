@@ -6,12 +6,16 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 임계값은 측정의 메트릭 하나를 검사하므로,
 [`--threshold-metric` 옵션][threshold metric option]을
 커스텀 벤치마크 하네스가 보고하는 메트릭의 이름으로 설정하세요.
-다음 명령어는 `latency` 측정의 `value` 메트릭에 대한 임계값을 생성합니다:
+다음 명령어는 `latency` 측정의 `value` 메트릭에 대한 임계값으로
+기능 브랜치를 `main`과 비교해 검사합니다:
 
 <ThresholdCmdExample />
 
-평균보다 20% 나빠지면 경고가 생성됩니다. 이 값은 공유 CI 러너와 내 컴퓨터에 적합합니다.
+평균보다 20% 나빠지면 경고가 생성되고 명령이 실패합니다. 이 값은 공유 CI 러너와 내 컴퓨터에 적합합니다.
 베어 메탈에서는 `0.05`를 사용하세요. [경계를 선택하는 방법][choose a boundary]을 참조하세요.
+
+여러 측정을 검사하려면 같은 명령에서 각각에 자신만의 임계값을 주세요. [측정이 두 개인 예][multiple thresholds]를 참조하세요.
+기본 브랜치에서는 대신 changepoint model을 사용하세요. [changepoint 감지하기][detect changepoints]를 참조하세요.
 
 일부 [변형][variant]만 검사하려면,
 [`--threshold-parameters` 옵션][threshold parameters option]도
@@ -20,6 +24,8 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 
 [threshold]: /ko/docs/concepts/thresholds/
 [choose a boundary]: /ko/docs/concepts/thresholds/#경계-선택하기
+[multiple thresholds]: /ko/docs/concepts/thresholds/#여러-임계값
+[detect changepoints]: /ko/docs/guides/detect-changepoints/
 [threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /ko/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /ko/docs/concepts/benchmarking/#parameters

@@ -4,6 +4,7 @@
 
 Optional: Veröffentlicht Ergebnisse nur in CI, wenn [ein Schwellenwert](/de/docs/concepts/thresholds/) eine Metrik im Bericht prüft.
 Wenn keine Schwellenwerte existieren, wird kein Pull-Request-Kommentar veröffentlicht.
+Ein Schwellenwert, der nur ein Changepoint-Modell hat, zählt nicht, weil er die Metriken eines Berichts nicht prüft.
 Alle Jobs eines Projekts in einem Pull Request teilen sich einen Kommentar, daher wird der Kommentar veröffentlicht, wenn für einen seiner Berichte ein Schwellenwert existiert.
 Dies gilt nur für Pull-Request-Kommentare. Die GitHub-Prüfung wird immer erstellt.
 Erfordert: `--github-actions`

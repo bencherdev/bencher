@@ -6,12 +6,16 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 しきい値はメジャーの1つのメトリックをチェックするため、
 [`--threshold-metric` オプション][threshold metric option]を
 カスタムベンチマークハーネスが報告するメトリックの名前に設定します。
-次のコマンドは、`latency` メジャーの `value` メトリックに対するしきい値を作成します:
+次のコマンドは、`latency` メジャーの `value` メトリックに対するしきい値を使用して、
+フィーチャーブランチを `main` と比較してチェックします:
 
 <ThresholdCmdExample />
 
-平均より20%悪化するとアラートが生成されます。これは共有CIランナーと自分のコンピューターに適した値です。
+平均より20%悪化するとアラートが生成され、コマンドが失敗します。これは共有CIランナーと自分のコンピューターに適した値です。
 ベアメタルでは`0.05`を使用してください。[境界の選び方][choose a boundary]を参照してください。
+
+複数のメジャーをチェックするには、同じコマンドでそれぞれに専用のしきい値を指定します。[2つのメジャーの例][multiple thresholds]を参照してください。
+ベースブランチでは、代わりにチェンジポイントモデルを使用します。[チェンジポイントを検出する][detect changepoints]を参照してください。
 
 一部の[バリアント][variant]のみをチェックするには、
 [`--threshold-parameters` オプション][threshold parameters option]も
@@ -20,6 +24,8 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 
 [threshold]: /ja/docs/concepts/thresholds/
 [choose a boundary]: /ja/docs/concepts/thresholds/#境界を選ぶ
+[multiple thresholds]: /ja/docs/concepts/thresholds/#複数のしきい値
+[detect changepoints]: /ja/docs/guides/detect-changepoints/
 [threshold metric option]: /ja/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /ja/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /ja/docs/concepts/benchmarking/#parameters

@@ -6,6 +6,8 @@ Obwohl Changepoint-Erkennung als [kontinuierliches Benchmarking][continuous benc
 erlaubt es nicht, Leistungsregressionen in CI zu erkennen.
 Das heißt, Sie können eine Leistungsregression nicht erkennen, bevor ein Feature-Branch zusammengeführt wird.
 Dies wird manchmal als "Out-of-Band"-Erkennung bezeichnet.
+Verwenden Sie sie also auf Ihrem Basis-Branch, zusammen mit einem Schwellenwert auf jedem Pull Request,
+wie oben beim [Statistischen Kontinuierlichen Benchmarking][statistical continuous benchmarking].
 
 Zum Beispiel, wenn Sie einen Benchmark `bench_my_critical_path` haben,
 und dieser hatte folgende historische Latenzen: `5 ms`, `6 ms`, `5 ms`, `5ms`, `7ms`.
@@ -18,7 +20,8 @@ würde das Build wahrscheinlich aufgrund dieses Alarms fehlschlagen.
 Der Change Point Algorithmus würde jedoch noch nichts unternehmen.
 Wenn beim nächsten Lauf die Werte wieder auf `5 ms` fallen würden, würde wahrscheinlich kein Alarm generiert werden.
 Umgekehrt, wenn der nächste Lauf oder zwei `10 ms` und `12 ms` ergeben würden,
-würde der Change Point Algorithmus erst dann einen Alarm auslösen.
+würde der Change Point Algorithmus erst dann einen Changepoint finden.
+Bencher zeigt einen Changepoint, sobald ihn 5 Scans mit neuen Daten gefunden haben.
 
 Wie Sie Changepoint-Erkennung mit Bencher verwenden, erfahren Sie unter [Changepoints erkennen][detect changepoints].
 
@@ -26,3 +29,4 @@ Wie Sie Changepoint-Erkennung mit Bencher verwenden, erfahren Sie unter [Changep
 
 [continuous benchmarking]: /de/docs/concepts/continuous-benchmarking/
 [detect changepoints]: /de/docs/guides/detect-changepoints/
+[statistical continuous benchmarking]: #statistisches-kontinuierliches-benchmarking

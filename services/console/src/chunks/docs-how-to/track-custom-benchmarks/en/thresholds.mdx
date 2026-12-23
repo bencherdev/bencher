@@ -6,12 +6,16 @@ To catch performance regressions in your custom benchmarks, add a [Threshold][th
 A Threshold checks one Metric of a Measure,
 so set [the `--threshold-metric` option][threshold metric option]
 to the name of a Metric that your custom benchmark harness reports.
-This command creates a Threshold for the `value` Metric of the `latency` Measure:
+This command checks a feature branch against `main`,
+with a Threshold for the `value` Metric of the `latency` Measure:
 
 <ThresholdCmdExample />
 
-An Alert starts at 20% worse than the mean, which suits a shared CI runner and your own computer.
+An Alert starts at 20% worse than the mean, which suits a shared CI runner and your own computer, and it fails the command.
 On Bare Metal, use `0.05`: see [how to choose a Boundary][choose a boundary].
+
+To check several Measures, give each one its own Threshold in the same command: see [an example with two Measures][multiple thresholds].
+On your base Branch, use a changepoint model instead: see [Detect Changepoints][detect changepoints].
 
 To check only some of your [Variants][variant],
 also set [the `--threshold-parameters` option][threshold parameters option]
@@ -20,6 +24,8 @@ to a JSON object of the [Parameters][parameters] they share.
 
 [threshold]: /docs/concepts/thresholds/
 [choose a boundary]: /docs/concepts/thresholds/#choose-a-boundary
+[multiple thresholds]: /docs/concepts/thresholds/#multiple-thresholds
+[detect changepoints]: /docs/guides/detect-changepoints/
 [threshold metric option]: /docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /docs/concepts/benchmarking/#parameters

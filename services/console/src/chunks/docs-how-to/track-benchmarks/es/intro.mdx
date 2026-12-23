@@ -8,8 +8,8 @@ Hay tres formas populares de comparar resultados de benchmarks cuando se [realiz
 
 - [Benchmarking Continuo Estadístico][statistical continuous benchmarking]
   1. Rastrear resultados de benchmarks a lo largo del tiempo para crear una línea base.
-  2. Utilizar esta línea de base junto con [umbrales estadísticos][thresholds] para crear un límite estadístico.
-  3. Comparar los nuevos resultados contra este límite estadístico para detectar regresiones de rendimiento.
+  2. Poner un [umbral][thresholds] en cada pull request para crear un límite a partir de esta línea base.
+  3. Comparar los nuevos resultados contra este límite para detectar regresiones de rendimiento.
 - [Benchmarking Continuo Relativo][relative continuous benchmarking]
   1. Ejecutar los benchmarks para el código de la línea base actual.
   2. Cambiar a la nueva versión del código.
@@ -17,9 +17,12 @@ Hay tres formas populares de comparar resultados de benchmarks cuando se [realiz
   4. Ejecutar los benchmarks para la nueva versión del código.
   5. Comparar los resultados de la nueva versión del código contra los resultados del código base para detectar regresiones de rendimiento.
 - [Detección de Changepoints][change point detection]
-  1. Ocasionalmente ejecutar los benchmarks para nuevas versiones del código.
-  2. Usar un algoritmo de detección de changepoints para detectar regresiones de rendimiento.
-  3. Usar bisección para encontrar el commit que introdujo la regresión de rendimiento.
+  1. Rastrear resultados de benchmarks a lo largo del tiempo en la rama base.
+  2. Usar un algoritmo de detección de changepoints para encontrar las versiones en las que los resultados saltaron a un nuevo nivel.
+  3. Mirar qué cambió en esa versión.
+
+Usa la primera y la última juntas, como hace el primer ejemplo de abajo:
+el Umbral de un pull request puede detener un merge, y la detección de changepoints en la rama base encuentra lo que se coló.
 
 [harnesses]: /es/docs/harnesses/
 [continuous benchmarking]: /es/docs/concepts/continuous-benchmarking/

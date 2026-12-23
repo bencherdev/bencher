@@ -6,12 +6,16 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 阈值检查一个度量的一个指标，
 因此请将 [`--threshold-metric` 选项][threshold metric option]
 设置为你的自定义基准测试工具报告的指标名称。
-以下命令为 `latency` 度量的 `value` 指标创建一个阈值：
+以下命令使用 `latency` 度量的 `value` 指标上的一个阈值，
+对照 `main` 检查一个功能分支：
 
 <ThresholdCmdExample />
 
-当结果比均值差 20% 时就会生成警报，这适合共享的 CI 运行器和你自己的电脑。
+当结果比均值差 20% 时就会生成警报并让命令失败，这适合共享的 CI 运行器和你自己的电脑。
 在裸机上，请使用 `0.05`：参见[如何选择边界][choose a boundary]。
+
+要检查多个度量，请在同一个命令中为每个度量设置它自己的阈值：参见[两个度量的示例][multiple thresholds]。
+在你的基础分支上，请改用变点模型：参见[检测变点][detect changepoints]。
 
 要只检查你的部分[变体][variant]，
 还需将 [`--threshold-parameters` 选项][threshold parameters option]
@@ -20,6 +24,8 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 
 [threshold]: /zh/docs/concepts/thresholds/
 [choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
+[multiple thresholds]: /zh/docs/concepts/thresholds/#多重阈值
+[detect changepoints]: /zh/docs/guides/detect-changepoints/
 [threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /zh/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /zh/docs/concepts/benchmarking/#parameters

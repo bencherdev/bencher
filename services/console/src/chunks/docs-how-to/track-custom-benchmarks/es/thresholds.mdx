@@ -6,12 +6,16 @@ Para detectar regresiones de rendimiento en tus benchmarks personalizados, añad
 Un Umbral comprueba una Métrica de una Medida,
 así que establece [la opción `--threshold-metric`][threshold metric option]
 en el nombre de una Métrica que informe tu arnés de benchmark personalizado.
-Este comando crea un Umbral para la Métrica `value` de la Medida `latency`:
+Este comando comprueba una rama de características contra `main`,
+con un Umbral para la Métrica `value` de la Medida `latency`:
 
 <ThresholdCmdExample />
 
-Se genera una Alerta en cuanto un valor es más de un 20% peor que la media, lo que es adecuado para un runner de CI compartido y para tu propia máquina.
+Se genera una Alerta en cuanto un valor es más de un 20% peor que la media, lo que es adecuado para un runner de CI compartido y para tu propia máquina, y la Alerta hace fallar el comando.
 En Bare Metal, usa `0.05`: consulta [cómo elegir un Límite][choose a boundary].
+
+Para comprobar varias Medidas, da a cada una su propio Umbral en el mismo comando: consulta [un ejemplo con dos Medidas][multiple thresholds].
+En tu Rama base, usa en su lugar un modelo de changepoint: consulta [Detectar Changepoints][detect changepoints].
 
 Para comprobar solo algunas de tus [Variantes][variant],
 establece también [la opción `--threshold-parameters`][threshold parameters option]
@@ -20,6 +24,8 @@ en un objeto JSON con los [Parámetros][parameters] que comparten.
 
 [threshold]: /es/docs/concepts/thresholds/
 [choose a boundary]: /es/docs/concepts/thresholds/#elegir-un-límite
+[multiple thresholds]: /es/docs/concepts/thresholds/#múltiples-umbrales
+[detect changepoints]: /es/docs/guides/detect-changepoints/
 [threshold metric option]: /es/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /es/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /es/docs/concepts/benchmarking/#parameters

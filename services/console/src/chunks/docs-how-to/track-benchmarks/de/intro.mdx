@@ -8,8 +8,8 @@ Es gibt drei beliebte Methoden, um Benchmark-Ergebnisse beim [Kontinuierlichen B
 
 - [Statistisches Kontinuierliches Benchmarking][statistical continuous benchmarking]
   1. Verfolgen Sie die Benchmark-Ergebnisse im Laufe der Zeit, um eine Basislinie zu erstellen
-  2. Verwenden Sie diese Basislinie zusammen mit [Statistischen Schwellenwerten][thresholds], um eine statistische Grenze zu erstellen
-  3. Vergleichen Sie die neuen Ergebnisse mit dieser statistischen Grenze, um Leistungsregressionen zu erkennen
+  2. Setzen Sie auf jedem Pull Request einen [Schwellenwert][thresholds], um aus dieser Basislinie eine Grenze zu erstellen
+  3. Vergleichen Sie die neuen Ergebnisse mit dieser Grenze, um Leistungsregressionen zu erkennen
 - [Relatives Kontinuierliches Benchmarking][relative continuous benchmarking]
   1. Führen Sie die Benchmarks für den aktuellen Basisliniencode aus
   2. Wechseln Sie zur neuen Version des Codes
@@ -17,9 +17,12 @@ Es gibt drei beliebte Methoden, um Benchmark-Ergebnisse beim [Kontinuierlichen B
   4. Führen Sie die Benchmarks für die neue Version des Codes aus
   5. Vergleichen Sie die Ergebnisse der neuen Version des Codes mit den Ergebnissen des Basisliniencodes, um Leistungsregressionen zu erkennen
 - [Changepoint-Erkennung][change point detection]
-  1. Führen Sie gelegentlich die Benchmarks für neue Versionen des Codes aus
-  2. Verwenden Sie einen Changepoint-Erkennungsalgorithmus, um Leistungsregressionen zu erkennen
-  3. Führen Sie eine Bisektion durch, um den Commit zu finden, der die Leistungsregression eingeführt hat
+  1. Verfolgen Sie die Benchmark-Ergebnisse auf dem Basis-Branch im Laufe der Zeit
+  2. Verwenden Sie einen Changepoint-Erkennungsalgorithmus, um die Versionen zu finden, an denen die Ergebnisse auf ein neues Niveau gesprungen sind
+  3. Sehen Sie nach, was sich in dieser Version geändert hat
+
+Verwenden Sie die erste und die letzte Methode zusammen, wie das erste Beispiel unten:
+Der Schwellenwert auf einem Pull Request kann einen Merge aufhalten, und die Changepoint-Erkennung auf dem Basis-Branch findet, was durchgekommen ist.
 
 [harnesses]: /de/docs/harnesses/
 [continuous benchmarking]: /de/docs/concepts/continuous-benchmarking/

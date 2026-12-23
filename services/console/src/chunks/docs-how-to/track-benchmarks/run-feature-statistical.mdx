@@ -4,9 +4,13 @@ bencher run \
 --branch feature-branch \
 --start-point main \
 --start-point-hash 32aea434d751648726097ed3ac760b57107edd8b \
---start-point-clone-thresholds \
 --start-point-reset \
 --testbed ci-runner \
+--threshold-measure latency \
+--threshold-metric value \
+--threshold-test percentage \
+--threshold-max-sample-size 30 \
+--threshold-upper-boundary 0.20 \
 --error-on-alert \
 --adapter json \
 bencher mock

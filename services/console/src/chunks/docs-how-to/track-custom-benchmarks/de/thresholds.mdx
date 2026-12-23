@@ -6,12 +6,16 @@ Um Leistungsregressionen in Ihren benutzerdefinierten Benchmarks zu erkennen, f�
 Ein Schwellenwert prüft eine Metrik einer Measure,
 setzen Sie daher [die Option `--threshold-metric`][threshold metric option]
 auf den Namen einer Metrik, die Ihr benutzerdefiniertes Benchmark-Harness meldet.
-Dieser Befehl erstellt einen Schwellenwert für die `value`-Metrik der `latency`-Measure:
+Dieser Befehl prüft einen Feature-Branch gegen `main`,
+mit einem Schwellenwert für die `value`-Metrik der `latency`-Measure:
 
 <ThresholdCmdExample />
 
-Ein Alarm wird ausgelöst, sobald ein Wert mehr als 20% schlechter als der Mittelwert ist. Das passt zu einem gemeinsam genutzten CI-Runner und zu Ihrem eigenen Rechner.
+Ein Alarm wird ausgelöst, sobald ein Wert mehr als 20% schlechter als der Mittelwert ist, und er lässt den Befehl fehlschlagen. Das passt zu einem gemeinsam genutzten CI-Runner und zu Ihrem eigenen Rechner.
 Verwenden Sie auf Bare Metal `0.05`: Siehe [wie Sie eine Grenze wählen][choose a boundary].
+
+Um mehrere Measures zu prüfen, geben Sie im selben Befehl jeder ihren eigenen Schwellenwert: siehe [ein Beispiel mit zwei Measures][multiple thresholds].
+Verwenden Sie auf Ihrem Basis-Branch stattdessen ein Changepoint-Modell: siehe [Changepoints erkennen][detect changepoints].
 
 Um nur einige Ihrer [Varianten][variant] zu prüfen,
 setzen Sie zusätzlich [die Option `--threshold-parameters`][threshold parameters option]
@@ -20,6 +24,8 @@ auf ein JSON-Objekt der [Parameter][parameters], die sie gemeinsam haben.
 
 [threshold]: /de/docs/concepts/thresholds/
 [choose a boundary]: /de/docs/concepts/thresholds/#eine-grenze-wählen
+[multiple thresholds]: /de/docs/concepts/thresholds/#mehrere-schwellenwerte
+[detect changepoints]: /de/docs/guides/detect-changepoints/
 [threshold metric option]: /de/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /de/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /de/docs/concepts/benchmarking/#parameters

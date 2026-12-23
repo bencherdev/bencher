@@ -6,12 +6,16 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 Порог проверяет одну Метрику Измерения,
 поэтому установите [опцию `--threshold-metric`][threshold metric option]
 на имя Метрики, которую сообщает ваша пользовательская оболочка бенчмаркинга.
-Эта команда создает Порог для Метрики `value` Измерения `latency`:
+Эта команда проверяет функциональную ветку относительно `main`
+с Порогом для Метрики `value` Измерения `latency`:
 
 <ThresholdCmdExample />
 
-Оповещение создается, когда результат на 20% хуже среднего значения: это подходит для общего раннера CI и для вашего собственного компьютера.
+Оповещение создается, когда результат на 20% хуже среднего значения: это подходит для общего раннера CI и для вашего собственного компьютера. Оповещение вызывает ошибку команды.
 На Bare Metal используйте `0.05`: смотрите, [как выбрать границу][choose a boundary].
+
+Чтобы проверять несколько Измерений, задайте каждому собственный Порог в той же команде: смотрите [пример с двумя Измерениями][multiple thresholds].
+На базовой Ветке используйте вместо этого модель точек изменения: смотрите [Обнаружить точки изменения][detect changepoints].
 
 Чтобы проверять только некоторые из ваших [Вариантов][variant],
 также установите [опцию `--threshold-parameters`][threshold parameters option]
@@ -20,6 +24,8 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 
 [threshold]: /ru/docs/concepts/thresholds/
 [choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
+[multiple thresholds]: /ru/docs/concepts/thresholds/#несколько-порогов
+[detect changepoints]: /ru/docs/guides/detect-changepoints/
 [threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /ru/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /ru/docs/concepts/benchmarking/#parameters
