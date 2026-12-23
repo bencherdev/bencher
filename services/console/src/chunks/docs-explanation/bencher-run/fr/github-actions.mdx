@@ -36,6 +36,7 @@ Puis les résultats de chaque Rapport suivent dans un bloc repliable (ex : `Repo
 qui est ouvert lorsque le Rapport a des Alertes.
 Chaque ligne des résultats est une [Variante][variant] : le Benchmark, suivi de ses Paramètres sous forme de paires `key=value`.
 Chaque Mesure a un groupe de colonnes pour chaque Métrique que ses Seuils vérifient,
+ou sinon pour chaque Métrique qu'un modèle de changepoint surveille,
 ou sinon pour sa Métrique par défaut : `value`, puis `median`, puis `mean`, puis `window_mean`, puis le premier nom dans l'ordre alphabétique,
 un nom d'intervalle de confiance comme `mean_ci_lower` venant après tous les autres noms.
 Si un Rapport a des avertissements, une section repliée `⚠️ Warnings (N)` suit ses résultats, où `N` est leur nombre total.

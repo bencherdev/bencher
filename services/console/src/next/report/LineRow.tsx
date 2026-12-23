@@ -53,7 +53,8 @@ interface LineRowProps {
 	selected?: boolean;
 	expanded: boolean;
 	onExpand: (expanded: boolean) => void;
-	onNoThreshold?: (() => void) | undefined;
+	/** What a line no threshold checked shows in place of its limit, given its name; without it, "no threshold". */
+	unchecked?: (name: () => string) => JSX.Element;
 	/** Hovering or focusing the expand control, before the click. */
 	onIntent?: () => void;
 	/** What the row shows in the measure's place, such as the report an alert came from. */
@@ -271,23 +272,8 @@ const LineRow = (props: LineRowProps) => {
 			props.onExpand(!props.expanded);
 		}
 	};
-	const noThreshold = () => (
-		<Show
-			when={props.onNoThreshold}
-			fallback={<span class="lr-quiet">no threshold</span>}
-		>
-			{(open) => (
-				<button
-					type="button"
-					class="lnk lr-quiet"
-					aria-label={`No threshold checks ${short()}. Show the run snippet that declares one.`}
-					onClick={() => open()()}
-				>
-					no threshold
-				</button>
-			)}
-		</Show>
-	);
+	const noThreshold = () =>
+		props.unchecked?.(short) ?? <span class="lr-quiet">no threshold</span>;
 
 	return (
 		<>

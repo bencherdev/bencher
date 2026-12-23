@@ -33,8 +33,8 @@ Apenas as primeiras 64 Medidas listadas são mantidas, e o Relatório avisa sobr
 
 A página de cada harness indica a Métrica para a qual definir um Limiar primeiro.
 Indique-a com a opção `--threshold-metric` quando [criar um Limiar][thresholds].
-Para uma Medida que nenhum Limiar verifica ainda, a saída da execução e o comentário do pull request mostram seu `value`
-ou, na falta dele, seu `median`, seu `mean`, seu `window_mean` ou a primeira das outras Métricas em ordem alfabética.
+Para uma Medida que nenhum Limiar verifica ainda, a saída da execução e o comentário do pull request mostram cada Métrica que um modelo de changepoint observa
+ou, na falta dela, seu `value`, seu `median`, seu `mean`, seu `window_mean` ou a primeira das outras Métricas em ordem alfabética.
 As opções `--average` e `--fold` são apenas para a versão 0 do BMF.
 Na versão 1 do BMF, ambas são ignoradas com um aviso no Relatório.
 

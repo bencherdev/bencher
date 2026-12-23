@@ -33,7 +33,7 @@ Benennen Sie ein Konfidenzintervall nach der Statistik, die es begrenzt, zum Bei
 und fügen Sie sein Niveau hinzu, wenn Sie es kennen, zum Beispiel `mean_ci95_lower`.
 Benennen Sie eine einzelne Zahl, die keine Statistik ist, etwa eine Anzahl oder eine Build-Zeit, `value`.
 
-Wenn kein [Schwellenwert][threshold] eine Measure prüft, zeigen der Pull-Request-Kommentar und die Ausgabe von `bencher run` ihre Standardmetrik:
+Wenn kein [Schwellenwert][threshold] eine Measure prüft, zeigen der Pull-Request-Kommentar und die Ausgabe von `bencher run` jede Metrik, die ein Changepoint-Modell überwacht, oder andernfalls ihre Standardmetrik:
 `value`, dann `median`, dann `mean`, dann `window_mean`, dann den alphabetisch ersten Namen.
 Der Name eines Konfidenzintervalls kommt nach allen anderen Namen.
 

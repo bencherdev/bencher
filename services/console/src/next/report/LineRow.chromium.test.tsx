@@ -10,6 +10,7 @@ import { page, userEvent } from "vitest/browser";
 import { MeasureBetter } from "../../types/bencher";
 import { HEIGHTS } from "./LineTable";
 import LineRow, { RowExplore } from "./LineRow";
+import { uncheckedCell } from "./unchecked";
 import { linesOf } from "./lines";
 import { lineFixture, reportFixture } from "./testing";
 
@@ -43,6 +44,18 @@ const [checked, unchecked] = linesOf(
 		}),
 	]),
 );
+
+/** What the report's page puts in place of the limit of a line no threshold checked. */
+const cell =
+	({
+		watchedHref,
+		onDeclare,
+	}: {
+		watchedHref?: string;
+		onDeclare?: () => void;
+	}) =>
+	(name: () => string) =>
+		uncheckedCell({ name, watchedHref, onDeclare });
 
 const mount = (
 	props: Partial<Parameters<typeof LineRow>[0]> & { narrow?: boolean } = {},
@@ -122,8 +135,8 @@ test("a delta takes its tone from the direction its measure says is better", asy
 
 // Kills a delta or a limit drawn for a line no threshold checks, and a link that opens nothing.
 test("a line no threshold checks offers the snippet instead of a limit", async () => {
-	const onNoThreshold = vi.fn();
-	mount({ line: unchecked as never, onNoThreshold });
+	const onDeclare = vi.fn();
+	mount({ line: unchecked as never, unchecked: cell({ onDeclare }) });
 	const row = page.getByRole("row");
 	expect(row.getByRole("cell").nth(6).element().textContent).toBe("");
 	await row
@@ -131,7 +144,7 @@ test("a line no threshold checks offers the snippet instead of a limit", async (
 			name: "No threshold checks blake3 input_bytes=65536 simd=avx2 threads=1 Throughput. Show the run snippet that declares one.",
 		})
 		.click();
-	expect(onNoThreshold).toHaveBeenCalledOnce();
+	expect(onDeclare).toHaveBeenCalledOnce();
 	await expect
 		.element(row.getByRole("img", { name: "alerting" }))
 		.not.toBeInTheDocument();
@@ -139,14 +152,18 @@ test("a line no threshold checks offers the snippet instead of a limit", async (
 
 // Kills a narrow row that drops the link to the snippet.
 test("a narrow line no threshold checks offers the snippet instead of a limit", async () => {
-	const onNoThreshold = vi.fn();
-	mount({ line: unchecked as never, narrow: true, onNoThreshold });
+	const onDeclare = vi.fn();
+	mount({
+		line: unchecked as never,
+		narrow: true,
+		unchecked: cell({ onDeclare }),
+	});
 	await page
 		.getByRole("button", {
 			name: "No threshold checks blake3 input_bytes=65536 simd=avx2 threads=1 Throughput. Show the run snippet that declares one.",
 		})
 		.click();
-	expect(onNoThreshold).toHaveBeenCalledOnce();
+	expect(onDeclare).toHaveBeenCalledOnce();
 	await expect.element(page.getByText(/^limit /)).not.toBeInTheDocument();
 });
 
@@ -164,6 +181,35 @@ test("a line no threshold checks and none can be declared for reads no threshold
 		dispose?.();
 		document.body.replaceChildren();
 	}
+});
+
+// Kills a watched line that still reads no threshold or offers the snippet, a link to nowhere, and a
+// changepoint model drawn in place of a limit, wide or narrow.
+test("a line only a changepoint model watches links its threshold", async () => {
+	const watchedHref = "/console/projects/hashbrown/thresholds/watching";
+	const link = page.getByRole("link", {
+		name: "A changepoint model watches blake3 input_bytes=65536 simd=avx2 threads=1 Throughput. Open its threshold.",
+	});
+	for (const narrow of [false, true]) {
+		mount({
+			line: unchecked as never,
+			narrow,
+			unchecked: cell({ watchedHref, onDeclare: vi.fn() }),
+		});
+		await expect.element(link).toBeVisible();
+		await expect.element(link).toHaveTextContent("changepoint model");
+		await expect.element(link).toHaveAttribute("href", watchedHref);
+		await expect
+			.element(page.getByText("no threshold", { exact: true }))
+			.not.toBeInTheDocument();
+		dispose?.();
+		document.body.replaceChildren();
+	}
+	mount({ unchecked: cell({ watchedHref }) });
+	await expect.element(page.getByText("19.90 ns")).toBeVisible();
+	await expect
+		.element(page.getByText("changepoint model"))
+		.not.toBeInTheDocument();
 });
 
 // Kills a checkbox named for nothing, one that reports the old state, and one drawn without a handler.
@@ -386,18 +432,18 @@ test.each([
 // whose click the row toggles back.
 test("a row's controls and the tooltip inside it keep their clicks", async () => {
 	const onSelect = vi.fn();
-	const onNoThreshold = vi.fn();
+	const onDeclare = vi.fn();
 	const { onExpand } = mount({
 		line: unchecked as never,
 		onSelect,
-		onNoThreshold,
+		unchecked: cell({ onDeclare }),
 		explore: EXPLORE,
 	});
 	const row = page.getByRole("row").nth(0);
 	await row.getByRole("checkbox").click();
 	expect(onSelect).toHaveBeenCalledWith(true);
 	await row.getByRole("button", { name: /^No threshold checks / }).click();
-	expect(onNoThreshold).toHaveBeenCalledOnce();
+	expect(onDeclare).toHaveBeenCalledOnce();
 	const explore = row.getByRole("link", {
 		name: `Open in Explore: ${UNCHECKED}`,
 	});

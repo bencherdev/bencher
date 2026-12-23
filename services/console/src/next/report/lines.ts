@@ -55,6 +55,8 @@ export interface ReportLine {
 	upper_limit: number | undefined;
 	alert: JsonConsoleAlert | undefined;
 	guard: Guard | undefined;
+	/** The threshold whose changepoint model watches the line, when none checked it. */
+	watchedBy: string | undefined;
 	history: AlignedSeries;
 	points: Points;
 	/** The iteration the row shows, counting from 0. */
@@ -115,6 +117,7 @@ export const linesOf = (batch: JsonConsoleReport): ReportLine[] => {
 				upper_limit: line.upper_limit,
 				alert: line.alert,
 				guard: guardOf(model),
+				watchedBy: batch.models[line.changepoint_model ?? -1]?.threshold,
 				history: alignSeries(line.history, points.x.length),
 				points,
 				...(line.iteration !== undefined && { iteration: line.iteration }),
@@ -244,6 +247,7 @@ export const plotOf = (
 			branch,
 			testbed,
 			alerting: line.alert !== undefined,
+			watched: line.watchedBy !== undefined,
 			...line.history,
 			...(line.changepoints && { changepoints: line.changepoints }),
 		},

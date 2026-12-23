@@ -20,10 +20,11 @@ use bencher_json::{
         console::{
             ConsoleLineGroup, ConsoleLineSort, DEFAULT_CONSOLE_HISTORY_POINTS,
             DEFAULT_CONSOLE_LINES_PER_PAGE, JsonConsoleBranch, JsonConsoleLineGroup,
-            JsonConsolePointReport, JsonConsolePoints, JsonConsoleReport, JsonConsoleReportCounts,
-            JsonConsoleReportLine, JsonConsoleReportQueryParams, JsonConsoleReportRun,
-            JsonConsoleRunReportLink, JsonConsoleSeries, JsonConsoleTestbed, JsonConsoleWindow,
-            MAX_CONSOLE_HISTORY_POINTS, MAX_CONSOLE_HISTORY_REPORTS, MAX_CONSOLE_WINDOW_DAYS,
+            JsonConsoleModel, JsonConsolePointReport, JsonConsolePoints, JsonConsoleReport,
+            JsonConsoleReportCounts, JsonConsoleReportLine, JsonConsoleReportQueryParams,
+            JsonConsoleReportRun, JsonConsoleRunReportLink, JsonConsoleSeries, JsonConsoleTestbed,
+            JsonConsoleWindow, MAX_CONSOLE_HISTORY_POINTS, MAX_CONSOLE_HISTORY_REPORTS,
+            MAX_CONSOLE_WINDOW_DAYS,
         },
         head::{JsonVersion, VersionNumber},
         report::{Iteration, JsonReportAlertsCounts, JsonReportWarning},
@@ -34,7 +35,9 @@ use bencher_rbac::project::Permission;
 use bencher_schema::model::project::artifact::QueryArtifact;
 #[cfg(feature = "plus")]
 use bencher_schema::model::project::{
-    branch::head::HeadId, testbed::TestbedId, threshold::changepoint::ChangepointState,
+    branch::head::HeadId,
+    testbed::TestbedId,
+    threshold::{changepoint::ChangepointState, changepoint_watcher::ChangepointWatchers},
 };
 use bencher_schema::{
     actor_conn,
@@ -67,14 +70,14 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 #[cfg(feature = "plus")]
-use super::LineSteps;
-#[cfg(feature = "plus")]
 use super::runs::{JobRow, console_job};
 use super::{
     AlertRow, BenchmarkRow, Check, Counterparts, Limits, MeasureRow, ModelRow, PointReport, Points,
     PointsBuilder, SeriesBuilder, Tables, Thinned, VariantRow, alert_json, before,
     runs::report_rows, thin, unique,
 };
+#[cfg(feature = "plus")]
+use super::{LineSteps, perf::plot_models};
 use crate::perf::DEFAULT_REPORT_HISTORY;
 
 #[derive(Deserialize, JsonSchema)]
@@ -191,6 +194,9 @@ async fn get_inner(
     );
 
     let page_lines = page(ordered, query_params.page, query_params.per_page);
+    #[cfg(feature = "plus")]
+    let page_lines = with_changepoint_models(conn, &report, page_lines)
+        .map_err(resource_not_found_err!(Threshold, (&project, report.uuid)))?;
     let history = page_history(conn, &window_reports, &page_lines, &report, points)
         .map_err(resource_not_found_err!(Metric, (&project, report.uuid)))?;
     let (lines, history_points, history_reports) =
@@ -257,6 +263,40 @@ async fn console_project(
             .auth_error(project, Permission::View));
     }
     Ok(query_project)
+}
+
+/// The lines, each that no threshold checked with the changepoint model that watches it now.
+#[cfg(feature = "plus")]
+fn with_changepoint_models(
+    conn: &mut DbConnection,
+    report: &QueryReport,
+    mut lines: Vec<Line>,
+) -> diesel::QueryResult<Vec<Line>> {
+    if lines.iter().all(|line| line.check.is_some()) {
+        return Ok(lines);
+    }
+    let (head_id, testbed_id) = (report.head_id, report.testbed_id);
+    let measures = unique(lines.iter().map(|line| line.measure.0));
+    let watchers = ChangepointWatchers::load(conn, &[head_id], &[testbed_id], Some(&measures))?;
+    let model_ids = lines
+        .iter()
+        .map(|line| {
+            if line.check.is_some() {
+                return None;
+            }
+            let (_, measure, ..) = line.measure;
+            let (_, _, parameters) = &line.variant;
+            watchers
+                .of_line(head_id, testbed_id, measure, parameters, &line.metric)
+                .next()
+                .map(|watcher| watcher.model_id)
+        })
+        .collect::<Vec<_>>();
+    let models = plot_models(conn, &unique(model_ids.iter().flatten().copied()))?;
+    for (line, model_id) in lines.iter_mut().zip(model_ids) {
+        line.changepoint_model = model_id.and_then(|model_id| models.get(&model_id).copied());
+    }
+    Ok(lines)
 }
 
 /// The page's lines as their rows draw them, each with its history, and the points and reports
@@ -895,6 +935,8 @@ pub(super) struct Line {
     iterations: u32,
     value: f64,
     check: Option<Check>,
+    /// The changepoint model that watches a line no threshold checked, once read.
+    changepoint_model: Option<JsonConsoleModel>,
 }
 
 impl Line {
@@ -916,6 +958,7 @@ impl Line {
             iterations: 1,
             value,
             check,
+            changepoint_model: None,
         }
     }
 
@@ -1018,6 +1061,7 @@ impl ReportLines {
                         iterations: iteration.0.saturating_add(1),
                         value,
                         check: None,
+                        changepoint_model: None,
                     },
                     Vec::new(),
                 ));
@@ -1196,11 +1240,13 @@ pub(super) fn line_json(
         iterations,
         value,
         check,
+        changepoint_model,
     } = line;
     let benchmark = tables.benchmark(&benchmark);
     let variant = tables.variant(&variant, benchmark);
     let measure = tables.measure(&measure);
     let model = check.as_ref().map(|check| tables.model(check));
+    let changepoint_model = changepoint_model.map(|model| tables.model_json(model));
     let (limits, alert) = check.map_or(
         (
             Limits {
@@ -1226,6 +1272,7 @@ pub(super) fn line_json(
         iteration: (iteration.0 != 0).then_some(iteration),
         iterations: (iterations > 1).then_some(iterations),
         model,
+        changepoint_model,
         baseline,
         lower_limit,
         upper_limit,

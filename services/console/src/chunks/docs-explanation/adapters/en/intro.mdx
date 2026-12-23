@@ -33,7 +33,8 @@ Only the first 64 Measures listed are kept, and the Report warns of the rest.
 
 Each harness's page names the Metric to threshold first.
 Name it with the `--threshold-metric` option when you [create a Threshold][thresholds].
-For a Measure that no Threshold checks yet, the run output and the pull request comment show its `value`,
+For a Measure that no Threshold checks yet, the run output and the pull request comment show each Metric that a changepoint model watches,
+or else its `value`,
 or else its `median`, its `mean`, its `window_mean`, or the first other Metric in alphabetical order.
 The `--average` and `--fold` options are for BMF version 0 only.
 At BMF version 1, both are ignored with a warning in the Report.

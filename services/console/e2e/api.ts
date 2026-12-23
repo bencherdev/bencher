@@ -21,7 +21,7 @@ export const unique = (name: string) => `${name} ${randomUUID().slice(0, 8)}`;
 
 export const send = async <T>(
 	request: APIRequestContext,
-	method: "POST" | "PATCH",
+	method: "POST" | "PATCH" | "PUT",
 	path: string,
 	token: string,
 	data: unknown,

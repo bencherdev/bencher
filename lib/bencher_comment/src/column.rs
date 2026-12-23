@@ -8,7 +8,8 @@ use bencher_json::{
 use crate::{BoundaryLimits, Measure};
 
 /// Each measure's default metrics, computed once over the whole report: the metrics a
-/// threshold checked, else the first by preference, in the order their column groups take.
+/// threshold checked, else the ones a changepoint model watches, else the first by preference,
+/// in the order their column groups take.
 pub(crate) struct DefaultMetrics(BTreeMap<Measure, Vec<MetricName>>);
 
 /// The column group of one default metric in one iteration's table.
@@ -20,10 +21,10 @@ pub(crate) struct ColumnGroup<'r> {
 
 impl DefaultMetrics {
     pub(crate) fn new(results: &[JsonReportIteration]) -> Self {
-        let mut names = BTreeMap::<Measure, (BTreeSet<&MetricName>, BTreeSet<&MetricName>)>::new();
+        let mut names = BTreeMap::<Measure, [BTreeSet<&MetricName>; 3]>::new();
         for result in results.iter().flatten() {
             for report_measure in &result.measures {
-                let (checked, all) = names
+                let [checked, watched, all] = names
                     .entry(Measure::from(report_measure.measure.clone()))
                     .or_default();
                 for report_metric in &report_measure.metrics {
@@ -31,20 +32,25 @@ impl DefaultMetrics {
                     if !report_metric.boundaries.is_empty() {
                         checked.insert(&report_metric.name);
                     }
+                    if !report_metric.changepoint_thresholds.is_empty() {
+                        watched.insert(&report_metric.name);
+                    }
                 }
             }
         }
         Self(
             names
                 .into_iter()
-                .map(|(measure, (checked, all))| {
-                    let mut metrics: Vec<&MetricName> = if checked.is_empty() {
+                .map(|(measure, [checked, watched, all])| {
+                    let mut metrics: Vec<&MetricName> = if !checked.is_empty() {
+                        checked.into_iter().collect()
+                    } else if !watched.is_empty() {
+                        watched.into_iter().collect()
+                    } else {
                         all.into_iter()
                             .min_by_key(|&name| metric_preference(name))
                             .into_iter()
                             .collect()
-                    } else {
-                        checked.into_iter().collect()
                     };
                     metrics.sort_by_key(|&name| metric_preference(name));
                     (measure, metrics.into_iter().cloned().collect())
@@ -354,6 +360,198 @@ mod tests {
             .filter_map(|line| line.split_once("): http"))
             .map(|(line, _)| line)
             .collect()
+    }
+
+    /// A metric that no threshold checked and the changepoint model of `threshold` watches.
+    fn watched(name: &str, value: f64, threshold: &str) -> Value {
+        let mut metric = metric(name, value, &[]);
+        metric["changepoint_thresholds"] = json!([threshold]);
+        metric
+    }
+
+    const NO_THRESHOLD: &str = "WARNING: No Threshold found!";
+    const LATENCY_LINK: &str = r#"<a href="https://bencher.example.com/console/projects/my-project/measures/latency">Latency (nanoseconds (ns))</a>"#;
+    const MEMORY_LINK: &str = r#"<a href="https://bencher.example.com/console/projects/my-project/measures/memory">Memory (nanoseconds (ns))</a>"#;
+
+    /// The line for the measures that only a changepoint model watches.
+    fn watched_line(measures: &str) -> String {
+        format!(
+            r#"<blockquote><p>📈 <a href="https://bencher.dev/docs/concepts/changepoints/">Changepoint detection</a> watches {measures}. It runs after the Report, and new changepoints arrive in the project's <a href="{CONSOLE}/alerts/changepoints">Changepoints</a>.</p></blockquote>"#
+        )
+    }
+
+    fn view_threshold(threshold: &str) -> String {
+        format!(
+            r#"🚷 <a href="{CONSOLE}/thresholds/{threshold}">view threshold (changepoint model)</a>"#
+        )
+    }
+
+    /// The list of the measures that the warning names.
+    fn missing(html: &str) -> &str {
+        let (_, warning) = html.split_once(NO_THRESHOLD).unwrap();
+        warning.split_once("</ul>").unwrap().0
+    }
+
+    // Kills a warning for a measure that a changepoint model watches, a line for a measure a
+    // threshold checks too, a warning lost for a measure neither slot covers, and a cell that names
+    // the wrong one of the three.
+    #[test]
+    fn each_threshold_setup_has_its_own_notice() {
+        let html = |latency: Value| {
+            report_comment_for(report(json!([[result(
+                0,
+                VARIANT_A,
+                &json!({}),
+                &[report_measure("latency", &[latency])]
+            )]])))
+            .html(false, None)
+        };
+
+        let changepoint = html(watched("value", 1.0, THRESHOLD_1));
+        assert!(!changepoint.contains(NO_THRESHOLD), "{changepoint}");
+        assert!(
+            changepoint.contains(&watched_line(LATENCY_LINK)),
+            "{changepoint}"
+        );
+        assert!(
+            changepoint.contains(&view_threshold(THRESHOLD_1)),
+            "{changepoint}"
+        );
+        assert!(!changepoint.contains("NO THRESHOLD"), "{changepoint}");
+
+        let percentage = html(metric("value", 1.0, &checked(THRESHOLD_1, "value")));
+        let mut both = metric("value", 1.0, &checked(THRESHOLD_1, "value"));
+        both["changepoint_thresholds"] = json!([THRESHOLD_1]);
+        let both = html(both);
+        assert_eq!(both, percentage, "a check says enough");
+        assert!(!both.contains(NO_THRESHOLD), "{both}");
+        assert!(!both.contains("Changepoint detection"), "{both}");
+
+        let none = html(metric("value", 1.0, &[]));
+        assert!(missing(&none).contains(LATENCY_LINK), "{none}");
+        assert!(!none.contains("Changepoint detection"), "{none}");
+        assert!(none.contains("⚠️ NO THRESHOLD"), "{none}");
+    }
+
+    // Kills a warning or a line decided for the whole report instead of for each measure, a measure
+    // named in both, and one watched on a single variant that reads as watched on both.
+    #[test]
+    fn a_mix_of_measures_and_variants_is_told_apart() {
+        let results = |latency_b: Value| {
+            report(json!([[
+                result(
+                    0,
+                    VARIANT_A,
+                    &json!({ "size": 1 }),
+                    &[
+                        report_measure("latency", &[watched("value", 1.0, THRESHOLD_1)]),
+                        report_measure("memory", &[metric("value", 1.0, &[])]),
+                        report_measure(
+                            "throughput",
+                            &[metric("value", 1.0, &checked(THRESHOLD_2, "value"))]
+                        ),
+                    ]
+                ),
+                result(
+                    0,
+                    VARIANT_B,
+                    &json!({ "size": 2 }),
+                    &[report_measure("latency", &[latency_b])]
+                ),
+            ]]))
+        };
+        let measures = report_comment_for(results(watched("value", 2.0, THRESHOLD_1)));
+        let html = measures.html(false, None);
+        assert!(missing(&html).contains(MEMORY_LINK), "{html}");
+        assert!(!missing(&html).contains("Latency"), "{html}");
+        assert!(!missing(&html).contains("Throughput"), "{html}");
+        assert!(html.contains(&watched_line(LATENCY_LINK)), "{html}");
+
+        let variants = report_comment_for(results(metric("value", 2.0, &[])));
+        let html = variants.html(false, None);
+        assert!(missing(&html).contains(LATENCY_LINK), "{html}");
+        assert!(missing(&html).contains(MEMORY_LINK), "{html}");
+        assert!(!html.contains("Changepoint detection"), "{html}");
+        let rows = body_rows(benchmark_tables(&html));
+        assert!(rows[0].contains(&view_threshold(THRESHOLD_1)), "{html}");
+        assert!(!rows[1].contains(&view_threshold(THRESHOLD_1)), "{html}");
+        assert!(rows[1].contains("⚠️ NO THRESHOLD"), "{html}");
+    }
+
+    // Kills watched measures out of name order.
+    #[test]
+    fn watched_measures_are_named_in_order() {
+        let html = report_comment_for(report(json!([[result(
+            0,
+            VARIANT_A,
+            &json!({}),
+            &[
+                report_measure("memory", &[watched("value", 1.0, THRESHOLD_2)]),
+                report_measure("latency", &[watched("value", 1.0, THRESHOLD_1)]),
+            ]
+        )]])))
+        .html(false, None);
+        assert!(
+            html.contains(&watched_line(&format!("{LATENCY_LINK}, {MEMORY_LINK}"))),
+            "{html}"
+        );
+    }
+
+    // Kills a table that draws the unwatched `value` of a measure whose `p99` is watched, or that
+    // draws a watched metric in place of a checked one.
+    #[test]
+    fn a_watched_metric_is_drawn_before_the_preferred_one() {
+        let html = |metrics: &[Value]| {
+            report_comment_for(report(json!([[result(
+                0,
+                VARIANT_A,
+                &json!({}),
+                &[report_measure("latency", metrics)]
+            )]])))
+            .html(false, None)
+        };
+        let watched_p99 = watched("p99", 2.0, THRESHOLD_1);
+        let unchecked = html(&[watched_p99.clone(), metric("value", 1.0, &[])]);
+        let table = benchmark_tables(&unchecked);
+        assert!(head(table).contains(">Latency: p99</a></th>"), "{table}");
+        assert!(!head(table).contains(">Latency</a></th>"), "{table}");
+        assert!(table.contains(&view_threshold(THRESHOLD_1)), "{table}");
+        assert!(!table.contains("NO THRESHOLD"), "{table}");
+
+        let checked = html(&[
+            watched_p99,
+            metric("value", 1.0, &checked(THRESHOLD_2, "value")),
+        ]);
+        let table = benchmark_tables(&checked);
+        assert!(head(table).contains(">Latency</a></th>"), "{table}");
+        assert!(!head(table).contains(">Latency: p99</a></th>"), "{table}");
+    }
+
+    // Kills a truncated comment that drops the line or keeps its measures, a line that ignores
+    // `--ci-only-thresholds`, and a changepoint model that counts as a check of the report.
+    #[test]
+    fn the_watched_line_truncates_and_follows_only_thresholds() {
+        let comment = report_comment_for(report(json!([[result(
+            0,
+            VARIANT_A,
+            &json!({}),
+            &[report_measure(
+                "latency",
+                &[watched("value", 1.0, THRESHOLD_1)]
+            )]
+        )]])));
+        let truncated = comment.html_with_max_length(false, None, 0);
+        assert!(
+            truncated.contains(&watched_line("results in this Report")),
+            "{truncated}"
+        );
+        assert!(!truncated.contains(NO_THRESHOLD), "{truncated}");
+        assert!(!comment.has_threshold());
+        let only_thresholds = comment.html(true, None);
+        assert!(
+            !only_thresholds.contains("Changepoint detection"),
+            "{only_thresholds}"
+        );
     }
 
     fn checked(uuid: &str, metric: &str) -> Vec<Value> {

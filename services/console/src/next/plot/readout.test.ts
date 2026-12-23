@@ -105,6 +105,17 @@ describe("readout", () => {
 		expect(result.rows[0]?.delta).toBeNull();
 	});
 
+	// Kills a readout that says no threshold for a line a changepoint model watches, or that hides
+	// the limit of a line a threshold checks too.
+	test("says when only a changepoint model watches the focused line", () => {
+		const lines = DATA.lines.map((line) => ({ ...line, watched: true }));
+		const limit = (line: number, index: number) =>
+			readout({ ...DATA, lines }, index, [line], line, "date", "UTC").rows[0]
+				?.limit;
+		expect(limit(1, 0)).toBe("changepoint model");
+		expect(limit(0, 1)).toBe("limit 19.40 µs");
+	});
+
 	// Kills an unbounded readout over dozens of lines.
 	test("shows at most six lines and counts the rest", () => {
 		const many = testData(

@@ -14,6 +14,7 @@ import { type ReportLine, groupsOf, linesOf, plotOf } from "./lines";
 import { slotsOf } from "./slots";
 import { HEIGHTS } from "./LineTable";
 import { lineFixture, longReport, reportFixture } from "./testing";
+import { uncheckedCell } from "./unchecked";
 
 // One frame at 120 Hz.
 const FRAME_MS = 8.3;
@@ -646,6 +647,107 @@ test.each([
 		expect(limit?.getBoundingClientRect().right).toBeLessThanOrEqual(
 			numbers.getBoundingClientRect().right,
 		);
+	},
+);
+
+// Kills a link in the limit's place cut off by its cell, a row that it makes taller than the list
+// lays out by, a touch target no larger than its words, and one that takes a part of the Explore
+// link's, at a phone's widths and at a tablet's.
+test.each([
+	["narrow", STACK.select + 1, 412],
+	["narrow", STACK.select + 1, 768],
+	["stacked", 292, 320],
+] as const)(
+	"what a %s row shows in place of a limit fits a table %i px wide on a %i px screen",
+	async (layout, width, screen) => {
+		await page.viewport(screen, 800);
+		const box = document.createElement("div");
+		document.body.append(box);
+		const unchecked = {
+			model: undefined,
+			baseline: undefined,
+			upper_limit: undefined,
+		};
+		dispose = render(
+			() => (
+				<LineTable
+					label="Lines"
+					slots={linesOf(
+						reportFixture([
+							lineFixture({ ...unchecked, changepoint_model: 0 }),
+							lineFixture({ ...unchecked, variant: 1 }),
+						]),
+					)}
+					rows={2}
+					fold={FOLD.report}
+					metrics={false}
+					history="History, 4w"
+					expanded={new Set()}
+					onExpand={() => {}}
+					selected={new Set()}
+					onSelect={() => {}}
+					explore={() => "/explore"}
+					unchecked={(line, name) =>
+						uncheckedCell({
+							name,
+							watchedHref: line.watchedBy && `/thresholds/${line.watchedBy}`,
+							onDeclare: () => {},
+						})
+					}
+					plot={(line) => ({
+						data: plotOf(line, "main", "ubuntu-latest"),
+						note: "4w",
+						reportHref: (uuid) => `/reports/${uuid}`,
+					})}
+				/>
+			),
+			box,
+		);
+		await nameAt(box, width, layout);
+		await expect
+			.poll(() => box.querySelectorAll(".lr-go").length, { timeout: 5_000 })
+			.toBe(2);
+		const links = [...box.querySelectorAll<HTMLElement>(".lrn-num .lnk")];
+		expect(links.map((link) => link.textContent)).toEqual([
+			"changepoint model",
+			"no threshold",
+		]);
+		for (const link of links) {
+			const text = link.textContent ?? "";
+			const cell = link.closest("td") as HTMLElement;
+			const style = getComputedStyle(cell);
+			const { left, right } = cell.getBoundingClientRect();
+			const words = document.createRange();
+			words.selectNodeContents(link);
+			for (const edges of [link, words].map((each) =>
+				each.getBoundingClientRect(),
+			)) {
+				expect(edges.left, text).toBeGreaterThanOrEqual(
+					left + Number.parseFloat(style.paddingLeft) - 0.5,
+				);
+				expect(edges.right, text).toBeLessThanOrEqual(
+					right - Number.parseFloat(style.paddingRight) + 0.5,
+				);
+			}
+			expect(link.scrollWidth, text).toBeLessThanOrEqual(link.clientWidth);
+			expect(link.closest("tr")?.getBoundingClientRect().height, text).toBe(
+				HEIGHTS[layout].line,
+			);
+			const hit = (x: number, y: number) => document.elementFromPoint(x, y);
+			const own = link.getBoundingClientRect();
+			const middle = own.left + own.width / 2;
+			expect(hit(middle, own.top - 5), text).toBe(link);
+			const explore = link
+				.closest("tr")
+				?.querySelector(".lr-go")
+				?.getBoundingClientRect() as DOMRect;
+			for (const y of [explore.top + 1, explore.bottom - 1]) {
+				expect(
+					hit(explore.left + explore.width / 2, y)?.closest(".lr-go"),
+					text,
+				).not.toBeNull();
+			}
+		}
 	},
 );
 

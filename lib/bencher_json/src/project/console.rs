@@ -353,6 +353,11 @@ pub struct JsonConsoleReportLine {
     /// Absent when no threshold checked it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<u32>,
+    /// The changepoint model that watches the line now, an index into `models`, the first by
+    /// threshold UUID when several do.
+    /// Absent when a threshold checked the line or when no changepoint model watches it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changepoint_model: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -978,6 +983,11 @@ pub struct JsonConsolePerfLine {
     /// an index into `models`. Absent when no threshold checked it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<u32>,
+    /// The changepoint model that watches the line now, an index into `models`, the first by
+    /// threshold UUID when several do.
+    /// Absent when a threshold checked the line or when no changepoint model watches it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changepoint_model: Option<u32>,
     pub series: JsonConsoleSeries,
     /// The line's active and dismissed changepoints on a version it has a point at in the
     /// window, in version order.

@@ -284,6 +284,33 @@ const threeLines = (fields: Partial<JsonConsoleReport> = {}) =>
 		fields,
 	);
 
+// Kills a page that drops the watching threshold on the way to the row, or links it outside its project.
+test("a line only a changepoint model watches links its threshold's page", async () => {
+	const report = threeLines();
+	const [model] = report.models;
+	report.models.push({
+		...model,
+		uuid: "watcher",
+		threshold: "watching",
+	} as never);
+	const watched = report.lines.find((line) => line.model === undefined);
+	Object.assign(watched ?? {}, { changepoint_model: report.models.length - 1 });
+	const { api } = fakeApi((url) =>
+		isReport(url) ? { data: report } : { data: bootstrapOf() },
+	);
+	mount(api, impatient());
+	await expect
+		.element(
+			table().getByRole("link", {
+				name: `A changepoint model watches ${THROUGHPUT}. Open its threshold.`,
+			}),
+		)
+		.toHaveAttribute("href", "/console/projects/hashbrown/thresholds/watching");
+	await expect
+		.element(table().getByRole("button", { name: /^No threshold checks / }))
+		.not.toBeInTheDocument();
+});
+
 /** An API that answers each request for `report` with the batch it names. */
 const pagedApi = (report = longReport(100), fail = (_url: URL) => false) =>
 	fakeApi((url) => {

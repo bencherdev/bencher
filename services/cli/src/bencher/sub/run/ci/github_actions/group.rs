@@ -158,7 +158,7 @@ impl<R: SectionReports> GroupWrite<'_, R> {
             if self.require_threshold && !group.has_threshold() {
                 cli_println_quietable!(
                     self.log,
-                    "No thresholds set. Skipping pull request comment."
+                    "No threshold checked these results. Skipping pull request comment."
                 );
                 return Ok(Put::Stop);
             }

@@ -200,4 +200,13 @@ describe("plotData", () => {
 			undefined,
 		]);
 	});
+
+	// Kills a plotted line that loses its changepoint model, or one marked watched without it.
+	test("say when a changepoint model watches a line", () => {
+		const [first, ...rest] = PERF.lines;
+		const lines = [{ ...first, changepoint_model: 0 }, ...rest] as never;
+		expect(
+			plotData({ ...PERF, lines }).lines.map(({ watched }) => watched),
+		).toEqual([true, false, false]);
+	});
 });

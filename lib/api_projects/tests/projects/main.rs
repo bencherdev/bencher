@@ -9,6 +9,7 @@ mod benchmarks;
 mod bmf_version;
 mod branches;
 mod changepoint_model;
+mod changepoint_watch;
 mod changepoints;
 mod commit_titles;
 mod console_alerts;

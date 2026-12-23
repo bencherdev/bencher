@@ -46,7 +46,7 @@
 	"runMove": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 26521,
+		"jsBytes": 26480,
 		"deferredJsBytes": 5637,
 		"scriptRounds": 1
 	},
@@ -90,7 +90,7 @@
 	"reportMove": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 12032,
+		"jsBytes": 12186,
 		"deferredJsBytes": 40,
 		"scriptRounds": 1
 	},

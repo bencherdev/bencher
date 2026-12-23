@@ -56,9 +56,8 @@ interface LineTableProps {
 	/** Without it the rows have no checkboxes. */
 	selected?: ReadonlySet<string> | undefined;
 	onSelect?: (line: ReportLine, selected: boolean) => void;
-	onNoThreshold?: (line: ReportLine) => void;
-	/** Whether a line no threshold checks can have one declared, which `onNoThreshold` then offers; every line when absent. */
-	declares?: ((line: ReportLine) => boolean) | undefined;
+	/** What a line no threshold checked shows in place of its limit, given its name. */
+	unchecked?: (line: ReportLine, name: () => string) => JSX.Element;
 	/** A column in the measure's place: its header, its width's class, and each row's cell. */
 	aside?: Column;
 	/** A column beside the measure's, which a narrow row draws before the measure. */
@@ -396,11 +395,7 @@ const LineTable = (props: LineTableProps) => {
 									}
 									expanded={props.expanded.has(slot.key)}
 									onExpand={(expanded) => props.onExpand(slot, expanded)}
-									onNoThreshold={
-										props.onNoThreshold && (props.declares?.(slot) ?? true)
-											? () => props.onNoThreshold?.(slot)
-											: undefined
-									}
+									unchecked={(name) => props.unchecked?.(slot, name)}
 									aside={aside}
 									beside={beside}
 									dimmed={props.dimmed?.(slot) === true}

@@ -520,6 +520,29 @@
 .lr-table.lr-stacked .lrn.lrn-act > td {
 	height: 128px;
 }
+/* A link in the limit's place wraps, so neither its words nor its row outgrow the list's heights; its touch target reaches into the free space around it, up to the Explore link. */
+.lrn-num .lnk {
+	position: relative;
+	overflow: visible;
+	min-height: 24px;
+	line-height: 1.2;
+	text-align: end;
+	white-space: normal;
+}
+.lrn-num .lnk::after {
+	content: "";
+	position: absolute;
+	inset: -10px 0;
+}
+/* Over the reach of the link below it. */
+.lrn .lr-go {
+	position: relative;
+	z-index: 1;
+}
+/* The cell clips a ring drawn outside the link. */
+.lrn-l3 .lnk {
+	outline-offset: -1px;
+}
 .lrn .lr-act .lnk {
 	flex: none;
 	justify-content: center;
