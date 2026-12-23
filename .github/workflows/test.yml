@@ -44,7 +44,6 @@ jobs:
         with:
           cache-key: test
           mold-version: ${{ inputs.mold-version }}
-          save-stacked-pr: true
       - name: Run Tests
         run: ./scripts/test.sh
 
