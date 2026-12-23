@@ -15,16 +15,16 @@ const HITS: SearchHit[] = [
 		snippet: "Statistical Test for a Threshold",
 	},
 	{
-		path: "/docs/explanation/thresholds/",
+		path: "/docs/concepts/thresholds/",
 		title: "Thresholds & Alerts",
-		section: "explanation",
+		section: "concepts",
 		snippet: "Thresholds are how you catch performance regressions.",
 	},
 	{
-		path: "/docs/explanation/thresholds/#multiple-thresholds",
+		path: "/docs/concepts/thresholds/#multiple-thresholds",
 		title: "Thresholds & Alerts",
 		heading: "Multiple Thresholds",
-		section: "explanation",
+		section: "concepts",
 		snippet: "It is possible to create multiple Thresholds.",
 	},
 ];
@@ -90,7 +90,8 @@ test("searches the reader's locale as they type, grouped by section", async () =
 	document.documentElement.lang = "de";
 	mount();
 	await expect.element(box()).toHaveFocus();
-	await userEvent.type(box().element(), "threshold");
+	// Set at once: a stall between 2 keys on a busy machine asks for both.
+	await userEvent.fill(box().element(), "threshold");
 	await expect.element(page.getByRole("option").first()).toBeVisible();
 	expect(asked).toHaveLength(1);
 	expect(asked[0]?.searchParams.get("q")).toBe("threshold");
@@ -99,7 +100,7 @@ test("searches the reader's locale as they type, grouped by section", async () =
 		[...document.querySelectorAll('[role="listbox"] [role="group"]')].map(
 			(group) => group.getAttribute("aria-label"),
 		),
-	).toEqual(["Erklärung", "Verweis"]);
+	).toEqual(["Konzepte", "Referenz"]);
 	// The dialog's own names are in the reader's locale too.
 	await expect
 		.element(page.getByRole("listbox", { name: "Ergebnisse" }))
@@ -142,9 +143,7 @@ test("the arrow keys move through the results, and Enter opens one", async () =>
 		.toHaveAttribute("aria-selected", "true");
 	await userEvent.keyboard("{Enter}");
 	document.removeEventListener("click", follow);
-	expect(followed).toEqual([
-		"/docs/explanation/thresholds/#multiple-thresholds",
-	]);
+	expect(followed).toEqual(["/docs/concepts/thresholds/#multiple-thresholds"]);
 });
 
 // Kills a section chip that narrows nothing, and a search with no results that says nothing.

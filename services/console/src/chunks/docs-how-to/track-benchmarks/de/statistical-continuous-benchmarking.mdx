@@ -6,11 +6,12 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 Anknüpfend an die Tutorials [Schnellstart][quickstart] und [Docker Selbstgehostet][docker self-hosted], fügen wir statistisches [kontinuierliches Benchmarking][continuous benchmarking] zu unserem `claimed` Projekt hinzu.
 
 > 🐰 Stellen Sie sicher, dass Sie
-> einen Projekt-API-Schlüssel erstellt und als die Umgebungsvariable `BENCHER_API_KEY` gesetzt haben, bevor Sie fortfahren!
+> einen [Projekt-API-Schlüssel][project api key] erstellt und als die Umgebungsvariable `BENCHER_API_KEY` gesetzt haben, bevor Sie fortfahren!
 
-[quickstart]: /de/docs/tutorial/quickstart/
-[docker self-hosted]: /de/docs/tutorial/self-hosted/
-[continuous benchmarking]: /de/docs/explanation/continuous-benchmarking/
+[quickstart]: /de/docs/start/bencher-cloud/
+[docker self-hosted]: /de/docs/start/bencher-self-hosted/
+[continuous benchmarking]: /de/docs/concepts/continuous-benchmarking/
+[project api key]: /de/docs/guides/claim/#project-api-key
 
 Nun sind wir bereit, unsere Benchmarks in CI auszuführen.
 Da jede CI-Umgebung ein wenig anders ist,
@@ -18,14 +19,14 @@ soll das folgende Beispiel eher veranschaulichend als praktisch sein.
 Für spezifischere Beispiele siehe [Kontinuierliches Benchmarking in GitHub Actions][github actions]
 und [Kontinuierliches Benchmarking in GitLab CI/CD][gitlab ci/cd].
 
-[github actions]: /de/docs/how-to/github-actions/
-[gitlab ci/cd]: /de/docs/how-to/gitlab-ci-cd/
+[github actions]: /de/docs/guides/github-actions/
+[gitlab ci/cd]: /de/docs/guides/gitlab-ci-cd/
 
 Zuerst müssen wir eine historische Basis für unseren `main` Branch erstellen und pflegen, indem wir jede Änderung in CI benchmarken:
 
 <RunMainStatistical />
 
-1. Verwenden Sie den <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> CLI-Unterbefehl, um Ihre Benchmarks für den `main` Branch auszuführen.
+1. Verwenden Sie den <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterbefehl, um Ihre Benchmarks für den `main` Branch auszuführen.
    Siehe [den `bencher run` CLI-Unterbefehl][bencher run] für eine vollständige Übersicht. (z.B.: `bencher run`)
 2. Setzen Sie die `--project` Option auf den Projektslug.
    Siehe [die `--project` Dokumentation][project option] für mehr Details. (z.B.: `--project project-abc4567-wxyz123456789`)
@@ -61,28 +62,28 @@ Ein Schwellenwert wird für den `main` Branch, das `ci-runner` Testbed, die `lat
 Bei nachfolgenden Ausführungen werden dem `main` Branch neue Daten hinzugefügt.
 Der angegebene Schwellenwert wird dann verwendet, um Leistungsregressionen zu erkennen.
 
-[bencher run]: /de/docs/explanation/bencher-run/
-[project option]: /de/docs/explanation/bencher-run/#--project-project
-[branch option]: /de/docs/explanation/branches/#--branch-branch
-[testbed option]: /de/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /de/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /de/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /de/docs/explanation/adapters/
-[threshold test option]: /de/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /de/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /de/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /de/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /de/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /de/docs/concepts/bencher-run/
+[project option]: /de/docs/concepts/bencher-run/#--project-project
+[branch option]: /de/docs/concepts/branches/#--branch-branch
+[testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /de/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /de/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /de/docs/concepts/adapters/
+[threshold test option]: /de/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /de/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /de/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /de/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /de/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /de/docs/reference/bencher-metric-format/
-[adapter json]: /de/docs/explanation/adapters/#-json
-[command argument]: /de/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /de/docs/concepts/adapters/#-json
+[command argument]: /de/docs/concepts/bencher-run/#benchmark-command
 
 Jetzt sind wir bereit, Leistungsregressionen in CI zu erkennen.
 So würden wir die Leistung eines neuen Feature-Branchs in CI verfolgen, passend benannt `feature-branch`:
 
 <RunFeatureStatistical />
 
-1. Verwenden Sie den <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> CLI-Unterbefehl, um Ihre Benchmarks für den `feature-branch` Branch auszuführen.
+1. Verwenden Sie den <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterbefehl, um Ihre Benchmarks für den `feature-branch` Branch auszuführen.
    Siehe [den `bencher run` CLI-Unterbefehl][bencher run] für eine vollständige Übersicht. (z.B.: `bencher run`)
 2. Setzen Sie die `--project` Option auf den Projektslug.
    Siehe [die `--project` Dokumentation][project option] für mehr Details. (z.B.: `--project project-abc4567-wxyz123456789`)
@@ -115,8 +116,8 @@ Das bedeutet, dass `feature-branch` eine Kopie aller Daten und [Schwellenwerte][
 Bei allen nachfolgenden Ausführungen wird Bencher den `feature-branch` Branch auf den Startpunkt zurücksetzen
 und die Daten und Schwellenwerte des `main` Branch verwenden, um Leistungsregressionen zu erkennen.
 
-[start point]: /de/docs/explanation/branches/#--start-point-branch
-[start point hash]: /de/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /de/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /de/docs/explanation/branches/#--start-point-reset
-[thresholds]: /de/docs/explanation/thresholds/
+[start point]: /de/docs/concepts/branches/#--start-point-branch
+[start point hash]: /de/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /de/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /de/docs/concepts/branches/#--start-point-reset
+[thresholds]: /de/docs/concepts/thresholds/

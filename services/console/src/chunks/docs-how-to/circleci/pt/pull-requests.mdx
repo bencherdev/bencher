@@ -1,0 +1,92 @@
+import PullRequestsCode from "../pull-requests-code.mdx";
+
+## Pull Requests
+
+Para capturar regressões de desempenho em Pull Requests, você precisará executar seus benchmarks nos PRs.
+O exemplo abaixo deve ser usado apenas para ramificações dentro do **mesmo** repositório.
+
+<PullRequestsCode />
+
+1. Atualize o arquivo de configuração do CircleCI.
+   (ex: `.circleci/config.yml`)
+2. Crie um job do CircleCI.
+   (ex: `jobs: benchmark_pr_branch`)
+3. Defina a `image` Docker na qual o job será executado.
+   Veja a [referência de configuração do CircleCI][circleci config] para uma visão geral completa.
+   (ex: `docker: - image: cimg/base:stable`)
+4. Interrompa o job se a ramificação não tiver um pull request.
+   O CircleCI define a [variável de ambiente integrada][circleci variables] `CIRCLE_PULL_REQUEST` com a URL do pull request,
+   e `circleci-agent step halt` encerra o job sem falhar.
+   (ex: `circleci-agent step halt`)
+5. Faça o checkout do código-fonte da ramificação do seu pull request.
+   (ex: `checkout`)
+6. Instale o Bencher CLI usando [o script de conveniência][install bencher cli],
+   e adicione-o ao `PATH` dos steps seguintes com [`BASH_ENV`][circleci bash env].
+   (ex: `name: Install the Bencher CLI`)
+7. Use o subcomando CLI <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>
+   para executar seus benchmarks da ramificação do pull request.
+   Veja [o subcomando CLI `bencher run`][bencher run] para uma visão geral completa.
+   (ex: `bencher run`)
+8. Defina a opção `--project` para o slug do Projeto.
+   Veja [a documentação de `--project`][project option] para mais detalhes.
+   (ex: `--project project-abc4567-wxyz123456789`)
+9. Defina a opção `--key` para a variável de ambiente `BENCHER_API_KEY`.
+   Veja [a documentação de `--key`][key option] para mais detalhes.
+   (ex: `--key "$BENCHER_API_KEY"`)
+10. Defina a opção `--branch` para o nome da ramificação do pull request
+    usando [uma variável de ambiente integrada do CircleCI][circleci variables].
+    Veja [a documentação de `--branch`][branch option] para uma visão geral completa.
+    (ex: `--branch "$CIRCLE_BRANCH"`)
+11. Defina o Ponto de Início para a Ramificação do Pull Request:
+    1. Defina a opção `--start-point` para o nome da Ramificação base.
+    O CircleCI não tem uma variável de ambiente integrada para a ramificação que um pull request tem como alvo,
+    então informe o nome da sua ramificação base.
+    Veja [a documentação de `--start-point`][start point] para uma visão geral completa.
+    (ex: `--start-point main`)
+    2. Omita a opção `--start-point-hash`.
+    O CircleCI também não tem uma variável de ambiente integrada para o commit da ramificação base,
+    então a Ramificação do pull request começa a partir da versão mais recente da Ramificação base.
+    Veja [a documentação de `--start-point-hash`][start point hash] para uma visão geral completa.
+    3. Defina o flag `--start-point-clone-thresholds` para clonar os Limiares do ponto de início.
+    Veja [a documentação de `--start-point-clone-thresholds`][start point clone thresholds] para uma visão completa.
+    (ex: `--start-point-clone-thresholds`)
+    4. Defina o flag `--start-point-reset` para sempre redefinir o Ramificação do Pull Request para o ponto de início.
+    Isso evitará a deriva de dados de benchmark.
+    Veja [a documentação de `--start-point-reset`][start point reset] para uma visão completa.
+    (ex: `--start-point-reset`)
+12. Defina a opção `--testbed` para o nome do Testbed.
+    Isso provavelmente deve coincidir com a máquina selecionada em `image`.
+    Veja [a documentação de `--testbed`][testbed option] para mais detalhes.
+    (ex: `--testbed cimg/base:stable`)
+13. Defina a flag `--error-on-alert` para falhar o comando se um Alerta for gerado.
+   Veja a [documentação de `--error-on-alert`][alert err] para uma visão geral completa.
+   (ex: `--error-on-alert`)
+14. Defina a opção `--adapter` para [Bencher Metric Format JSON (`json`)][bmf] que é gerado por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+   Veja [adapters de benchmark harness][adapter json] para uma visão geral completa.
+   (ex: `--adapter json`)
+15. Especifique os argumentos do comando de benchmark.
+    Veja [comando de benchmark][command argument] para uma visão geral completa.
+    (ex: `bencher mock`)
+16. Adicione o job ao seu workflow do CircleCI e execute-o em todas as ramificações exceto `main` com um filtro baseado em expressão.
+    Veja a [documentação de workflows do CircleCI][circleci workflows] para uma visão geral completa.
+    (ex: `filters: pipeline.git.branch != "main"`)
+
+[circleci config]: https://circleci.com/docs/reference/configuration-reference/
+[circleci variables]: https://circleci.com/docs/reference/variables/
+[circleci bash env]: https://circleci.com/docs/guides/security/set-environment-variable/
+[circleci workflows]: https://circleci.com/docs/guides/orchestrate/workflows/
+
+[install bencher cli]: /pt/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /pt/docs/concepts/bencher-run/
+[project option]: /pt/docs/concepts/bencher-run/#--project-project
+[key option]: /pt/docs/concepts/bencher-run/#--key-key
+[branch option]: /pt/docs/concepts/branches/#--branch-branch
+[start point]: /pt/docs/concepts/branches/#--start-point-branch
+[start point hash]: /pt/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /pt/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /pt/docs/concepts/branches/#--start-point-reset
+[testbed option]: /pt/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /pt/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /pt/docs/reference/bencher-metric-format/
+[adapter json]: /pt/docs/concepts/adapters/#-json
+[command argument]: /pt/docs/concepts/bencher-run/#benchmark-command

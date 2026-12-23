@@ -20,9 +20,10 @@ L'exemple ci-dessous ne doit être utilisé que pour les branches au sein du **m
    Consultez la [documentation des `images` GitLab CI/CD][gitlab ci cd image]
    pour un aperçu complet.
    (ex : `image: debian:bullseye`)
-5. Installez l'outil Bencher CLI en utilisant [le script pratique][install bencher cli].
+5. Installez `curl`, qui n'est pas dans l'image.
+   Installez ensuite le Bencher CLI en utilisant [le script pratique][install bencher cli], et ajoutez-le au `PATH`.
    (ex : `before_script: ...`)
-6. Utilisez la sous-commande CLI <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code>
+6. Utilisez la sous-commande CLI <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code>
    pour exécuter vos benchmarks de branche de demande de fusion.
    Consultez [la sous-commande CLI `bencher run`][bencher run] pour un aperçu complet.
    (ex : `bencher run`)
@@ -77,19 +78,19 @@ L'exemple ci-dessous ne doit être utilisé que pour les branches au sein du **m
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /fr/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /fr/docs/explanation/bencher-run/
-[project option]: /fr/docs/explanation/bencher-run/#--project-project
-[key option]: /fr/docs/explanation/bencher-run/#--key-key
-[branch option]: /fr/docs/explanation/branches/#--branch-branch
-[start point]: /fr/docs/explanation/branches/#--start-point-branch
-[start point hash]: /fr/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /fr/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /fr/docs/explanation/branches/#--start-point-reset
-[start point idempotency key]: /fr/docs/explanation/branches/#--start-point-idempotency-key-key
-[testbed option]: /fr/docs/explanation/testbeds/#--testbed-testbed
-[alert err]: /fr/docs/explanation/thresholds/#--error-on-alert
+[install bencher cli]: /fr/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /fr/docs/concepts/bencher-run/
+[project option]: /fr/docs/concepts/bencher-run/#--project-project
+[key option]: /fr/docs/concepts/bencher-run/#--key-key
+[branch option]: /fr/docs/concepts/branches/#--branch-branch
+[start point]: /fr/docs/concepts/branches/#--start-point-branch
+[start point hash]: /fr/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /fr/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /fr/docs/concepts/branches/#--start-point-reset
+[start point idempotency key]: /fr/docs/concepts/branches/#--start-point-idempotency-key-key
+[testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /fr/docs/reference/bencher-metric-format/
-[adapter json]: /fr/docs/explanation/adapters/#-json
-[github actions option]: /fr/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /fr/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /fr/docs/concepts/adapters/#-json
+[github actions option]: /fr/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /fr/docs/concepts/bencher-run/#benchmark-command

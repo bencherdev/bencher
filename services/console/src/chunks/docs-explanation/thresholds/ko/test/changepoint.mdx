@@ -10,7 +10,7 @@ Changepoint 테스트는 Bencher Plus 기능입니다.
 
 임계값은 Changepoint 테스트를 Model 옆의 자신만의 슬롯인 changepoint model에 둡니다.
 그래서 하나의 임계값이 t-검정 Model과 changepoint model을 모두 가질 수 있습니다.
-<code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code>에서는
+<code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code>에서는
 `--threshold-test changepoint`가 있는 임계값 옵션 그룹이 changepoint model을 설정합니다.
 `--threshold-metric`으로 메트릭을 지정해야 하므로 [BMF 버전 1][bmf versions]이 필요합니다.
 
@@ -54,7 +54,7 @@ changepoint model은 다음 옵션을 받습니다.
 단계 변화 전 라인의 포인트 평균이 `100`이라면,
 평균이 `105`를 넘어 올라가는 단계 변화는 유의하기도 하면 changepoint가 될 수 있습니다.
 
-[changepoint detection]: /ko/docs/explanation/changepoints/
+[changepoint detection]: /ko/docs/concepts/changepoints/
 [bmf versions]: /ko/docs/reference/bencher-metric-format/#bmf-versions
 
 [max sample size]: #--threshold-max-sample-size-sample_size

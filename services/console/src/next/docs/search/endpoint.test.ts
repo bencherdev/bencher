@@ -13,9 +13,9 @@ const index = (sections: Record<string, string>) => async (lang: Language) =>
 		buildIndex(
 			[
 				{
-					u: `/${lang === Language.en ? "" : `${lang}/`}docs/explanation/thresholds/`,
+					u: `/${lang === Language.en ? "" : `${lang}/`}docs/concepts/thresholds/`,
 					t: "Thresholds",
-					s: "explanation",
+					s: "concepts",
 					m: sections[lang] ?? "",
 				},
 			],
@@ -25,7 +25,7 @@ const index = (sections: Record<string, string>) => async (lang: Language) =>
 	);
 /** A locale's index file as the build writes it. */
 const built = JSON.stringify(
-	buildIndex([{ u: "/docs/a/", t: "A", s: "explanation", m: "alpha" }]),
+	buildIndex([{ u: "/docs/a/", t: "A", s: "concepts", m: "alpha" }]),
 );
 const INDEX = index({ en: "threshold alerts", de: "Schwellenwert threshold" });
 const at = (query: string, origin = "https://bencher.dev") =>
@@ -49,7 +49,7 @@ describe("the search endpoint", () => {
 		expect(answer.headers["Content-Type"]).toBe("text/markdown; charset=utf-8");
 		expect(answer.headers.Vary).toBe("Accept");
 		expect(answer.body).toContain(
-			"- URL: https://bencher.dev/docs/explanation/thresholds/",
+			"- URL: https://bencher.dev/docs/concepts/thresholds/",
 		);
 	});
 
@@ -64,9 +64,9 @@ describe("the search endpoint", () => {
 		const { lang, hits } = JSON.parse(answer.body);
 		expect(lang).toBe("de");
 		expect(hits[0].url).toBe(
-			"https://docs.example/de/docs/explanation/thresholds/",
+			"https://docs.example/de/docs/concepts/thresholds/",
 		);
-		expect(hits[0].path).toBe("/de/docs/explanation/thresholds/");
+		expect(hits[0].path).toBe("/de/docs/concepts/thresholds/");
 		const unknown = JSON.parse(
 			(await search(at("?q=threshold&lang=xx"), "application/json", INDEX))
 				.body,
@@ -78,11 +78,11 @@ describe("the search endpoint", () => {
 	// which a reader can forge.
 	test("answers root-relative URLs on Node", async () => {
 		const markdown = await search(at("?q=threshold"), "*/*", INDEX);
-		expect(markdown.body).toContain("\n- URL: /docs/explanation/thresholds/\n");
+		expect(markdown.body).toContain("\n- URL: /docs/concepts/thresholds/\n");
 		expect(markdown.body).not.toContain("bencher.dev");
 		const json = await search(at("?q=threshold"), "application/json", INDEX);
 		expect(JSON.parse(json.body).hits[0].url).toBe(
-			"/docs/explanation/thresholds/",
+			"/docs/concepts/thresholds/",
 		);
 	});
 

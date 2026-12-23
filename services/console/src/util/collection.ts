@@ -4,10 +4,11 @@ enum Collection {
 	// Legal
 	legal = "legal",
 	// Docs
-	docs_tutorial = "docs_tutorial",
-	docs_how_to = "docs_how_to",
-	docs_explanation = "docs_explanation",
+	docs_start = "docs_start",
+	docs_guides = "docs_guides",
+	docs_concepts = "docs_concepts",
 	docs_reference = "docs_reference",
+	docs_agents = "docs_agents",
 	// API
 	api_run = "api_run",
 	api_organizations = "api_organizations",
@@ -23,6 +24,7 @@ enum Collection {
 	track_in_ci_rust = "track_in_ci_rust",
 	case_study = "case_study",
 	engineering = "engineering",
+	learn_talks = "learn_talks",
 	// Onboard
 	onboard = "onboard",
 }
@@ -39,14 +41,16 @@ export const collectionPath = (collection: Collection) => {
 	switch (collection) {
 		case Collection.legal:
 			return "legal";
-		case Collection.docs_tutorial:
-			return "tutorial";
-		case Collection.docs_how_to:
-			return "how-to";
-		case Collection.docs_explanation:
-			return "explanation";
+		case Collection.docs_start:
+			return "start";
+		case Collection.docs_guides:
+			return "guides";
+		case Collection.docs_concepts:
+			return "concepts";
 		case Collection.docs_reference:
 			return "reference";
+		case Collection.docs_agents:
+			return "agents";
 		case Collection.api_run:
 			return "run";
 		case Collection.api_organizations:
@@ -73,6 +77,8 @@ export const collectionPath = (collection: Collection) => {
 			return "case-study";
 		case Collection.engineering:
 			return "engineering";
+		case Collection.learn_talks:
+			return "talks";
 		case Collection.onboard:
 			return "onboard";
 	}

@@ -5,7 +5,9 @@ archive_mr_branch:
       when: always
   image: debian:bullseye
   before_script:
+    - apt-get update && apt-get install -y ca-certificates curl jq
     - curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
+    - export PATH="$HOME/.cargo/bin:$PATH"
     - |
       MR_STATE=$(curl --header "PRIVATE-TOKEN: $CI_JOB_TOKEN" "https://gitlab.com/api/v4/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID" | jq -r .state)
       echo "Merge request state: $MR_STATE"

@@ -18,7 +18,8 @@ Si l'état est `closed`, ce travail archivera la branche MR en utilisant la comm
    Consultez la [documentation de l'`image` CI/CD de GitLab][gitlab ci cd image]
    pour un aperçu complet.
    (ex: `image: debian:bullseye`)
-5. Installez le Bencher CLI en utilisant [le script de commodité][install bencher cli].
+5. Installez `curl` et `jq`, qui ne sont pas dans l'image.
+   Installez ensuite le Bencher CLI en utilisant [le script de commodité][install bencher cli], et ajoutez-le au `PATH`.
    (ex: `before_script: curl ...`)
 6. Vérifiez l'état de la MR via l'API GitLab.
    (ex: `before_script: MR_STATE=$(...)`)
@@ -39,7 +40,7 @@ Si l'état est `closed`, ce travail archivera la branche MR en utilisant la comm
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /fr/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /fr/docs/explanation/bencher-run/
-[project option]: /fr/docs/explanation/bencher-run/#--project-project
-[key option]: /fr/docs/explanation/bencher-run/#--key-key
+[install bencher cli]: /fr/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /fr/docs/concepts/bencher-run/
+[project option]: /fr/docs/concepts/bencher-run/#--project-project
+[key option]: /fr/docs/concepts/bencher-run/#--key-key

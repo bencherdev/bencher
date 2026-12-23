@@ -63,7 +63,7 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
    (例: `uses: actions/checkout@v6`)
 9. [GitHub Actionから][bencher cli github action]Bencher CLIをインストールします。
    (例: `uses: bencherdev/bencher@main`)
-10. プルリクエストブランチのベンチマークを送信するために、<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> CLIサブコマンドを使用します。
+10. プルリクエストブランチのベンチマークを送信するために、<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使用します。
     [`bencher run` CLIサブコマンド][bencher run]を参照し、全体を把握してください。
     (例: `bencher run`)
 11. `--project`オプションをプロジェクトのスラッグに設定します。
@@ -128,24 +128,24 @@ Jobは承認用のリンクとともに失敗を記録し、`bencher run`は終�
 [github default environment variables]: https://docs.github.com/ja/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/ja/actions/security-guides/automatic-token-authentication
 
-[bare metal]: /ja/docs/explanation/bare-metal/
-[github app]: /ja/docs/how-to/github-app/
-[github enterprise server]: /ja/docs/how-to/github-app/#github-enterprise-server
+[bare metal]: /ja/docs/concepts/bare-metal/
+[github app]: /ja/docs/guides/github-app/
+[github enterprise server]: /ja/docs/guides/github-app/#github-enterprise-server
 [pricing]: /pricing
-[bencher run]: /ja/docs/explanation/bencher-run/
-[project option]: /ja/docs/explanation/bencher-run/#--project-project
-[key option]: /ja/docs/explanation/bencher-run/#--key-key
-[branch option]: /ja/docs/explanation/branches/#--branch-branch
-[hash option]: /ja/docs/explanation/branches/#--hash-hash
-[start point]: /ja/docs/explanation/branches/#--start-point-branch
+[bencher run]: /ja/docs/concepts/bencher-run/
+[project option]: /ja/docs/concepts/bencher-run/#--project-project
+[key option]: /ja/docs/concepts/bencher-run/#--key-key
+[branch option]: /ja/docs/concepts/branches/#--branch-branch
+[hash option]: /ja/docs/concepts/branches/#--hash-hash
+[start point]: /ja/docs/concepts/branches/#--start-point-branch
 [bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/explanation/adapters/#-json
-[image option]: /ja/docs/explanation/images/#--image-image
-[entrypoint option]: /ja/docs/explanation/images/#--entrypoint-entrypoint
-[detach option]: /ja/docs/explanation/images/#--detach
-[github actions option]: /ja/docs/explanation/bencher-run/#--github-actions-github_token
-[alert err]: /ja/docs/explanation/thresholds/#--error-on-alert
-[command argument]: /ja/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ja/docs/concepts/adapters/#-json
+[image option]: /ja/docs/concepts/images/#--image-image
+[entrypoint option]: /ja/docs/concepts/images/#--entrypoint-entrypoint
+[detach option]: /ja/docs/concepts/images/#--detach
+[github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
+[alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
+[command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests]: #プルリクエスト
 [pull requests from forks]: #フォークからのプルリクエスト

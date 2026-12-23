@@ -18,9 +18,10 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 4. 작업이 실행될 `image` 설정.
    전체 개요는 [GitLab CI/CD `image` 문서][gitlab ci cd image]를 참조하세요.
    (예: `image: debian:bullseye`)
-5. [편리한 스크립트][install bencher cli]를 사용하여 Bencher CLI 설치.
+5. 이미지에 포함되어 있지 않은 `curl`을 설치합니다.
+   그런 다음 [편리한 스크립트][install bencher cli]를 사용하여 Bencher CLI를 설치하고 `PATH`에 추가합니다.
    (예: `before_script: ...`)
-6. <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> CLI 하위 명령어를 사용하여
+6. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 하위 명령어를 사용하여
    병합 요청 브랜치 벤치마크를 실행합니다.
    전체 개요는 [`bencher run` CLI 하위 명령어][bencher run]를 참조하세요.
    (예: `bencher run`)
@@ -52,7 +53,7 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
     (예: `--start-point-idempotency-key "$CI_PIPELINE_ID"`)
 11. 테스트베드 이름에 `--testbed` 옵션 설정.
    이는 `image`에서 선택한 머신과 일치해야 할 것입니다.
-   자세한 내용은 [`--tested` 문서][testbed option]를 참조하세요.
+   자세한 내용은 [`--testbed` 문서][testbed option]를 참조하세요.
    (예: `--testbed debian:bullseye`)
 12. 경고가 생성될 경우 명령을 실패하게 하는 `--error-on-alert` 플래그 설정.
    전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
@@ -70,19 +71,19 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /ko/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /ko/docs/explanation/bencher-run/
-[project option]: /ko/docs/explanation/bencher-run/#--project-project
-[key option]: /ko/docs/explanation/bencher-run/#--key-key
-[branch option]: /ko/docs/explanation/branches/#--branch-branch
-[start point]: /ko/docs/explanation/branches/#--start-point-branch
-[start point hash]: /ko/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ko/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /ko/docs/explanation/branches/#--start-point-reset
-[start point idempotency key]: /ko/docs/explanation/branches/#--start-point-idempotency-key-key
-[testbed option]: /ko/docs/explanation/testbeds/#--testbed-testbed
-[alert err]: /ko/docs/explanation/thresholds/#--error-on-alert
+[install bencher cli]: /ko/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[key option]: /ko/docs/concepts/bencher-run/#--key-key
+[branch option]: /ko/docs/concepts/branches/#--branch-branch
+[start point]: /ko/docs/concepts/branches/#--start-point-branch
+[start point hash]: /ko/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /ko/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /ko/docs/concepts/branches/#--start-point-reset
+[start point idempotency key]: /ko/docs/concepts/branches/#--start-point-idempotency-key-key
+[testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/explanation/adapters/#-json
-[github actions option]: /ko/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /ko/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ko/docs/concepts/adapters/#-json
+[github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

@@ -7,25 +7,26 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 `claimed`プロジェクトに統計的[連続ベンチマーク][continuous benchmarking]を追加しましょう。
 
 > 🐰 続行する前に
-> プロジェクトAPIキーを作成して`BENCHER_API_KEY`環境変数として設定したことを確認してください！
+> [プロジェクトAPIキー][project api key]を作成して`BENCHER_API_KEY`環境変数として設定したことを確認してください！
 
-[quickstart]: /ja/docs/tutorial/quickstart/
-[docker self-hosted]: /ja/docs/tutorial/self-hosted/
-[continuous benchmarking]: /ja/docs/explanation/continuous-benchmarking/
+[quickstart]: /ja/docs/start/bencher-cloud/
+[docker self-hosted]: /ja/docs/start/bencher-self-hosted/
+[continuous benchmarking]: /ja/docs/concepts/continuous-benchmarking/
+[project api key]: /ja/docs/guides/claim/#project-api-key
 
 これで、CIでベンチマークを実行する準備が整いました。
 すべてのCI環境は少しずつ異なるため、次の例は実用性よりも説明的なものになっています。
 より具体的な例については、[GitHub Actionsでの連続ベンチマーク][github actions]および
 [GitLab CI/CDでの連続ベンチマーク][gitlab ci/cd]を参照してください。
 
-[github actions]: /ja/docs/how-to/github-actions/
-[gitlab ci/cd]: /ja/docs/how-to/gitlab-ci-cd/
+[github actions]: /ja/docs/guides/github-actions/
+[gitlab ci/cd]: /ja/docs/guides/gitlab-ci-cd/
 
 まず、CIでの変更ごとに`main`ブランチの履歴ベースラインを作成および維持する必要があります:
 
 <RunMainStatistical />
 
-1. <code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> CLIサブコマンドを使用して、
+1. <code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使用して、
    `main`ブランチのベンチマークを実行します。
    詳細については[bencher run CLIサブコマンド][bencher run]を参照してください。
    (例: `bencher run`)
@@ -75,28 +76,28 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 その後の実行では、新しいデータが`main`ブランチに追加されます。
 指定されたしきい値が使用されてパフォーマンスの低下を検出します。
 
-[bencher run]: /ja/docs/explanation/bencher-run/
-[project option]: /ja/docs/explanation/bencher-run/#--project-project
-[branch option]: /ja/docs/explanation/branches/#--branch-branch
-[testbed option]: /ja/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /ja/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /ja/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /ja/docs/explanation/adapters/
-[threshold test option]: /ja/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /ja/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /ja/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ja/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /ja/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /ja/docs/concepts/bencher-run/
+[project option]: /ja/docs/concepts/bencher-run/#--project-project
+[branch option]: /ja/docs/concepts/branches/#--branch-branch
+[testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /ja/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ja/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ja/docs/concepts/adapters/
+[threshold test option]: /ja/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ja/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /ja/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/explanation/adapters/#-json
-[command argument]: /ja/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ja/docs/concepts/adapters/#-json
+[command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 
 これでCIでのパフォーマンス低下をキャッチする準備が整いました。
 これは、CIで新しい機能ブランチを`feature-branch`として追跡する方法です:
 
 <RunFeatureStatistical />
 
-1. <code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> CLIサブコマンドを使用して、
+1. <code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使用して、
    `feature-branch`ブランチのベンチマークを実行します。
    詳細については[bencher run CLIサブコマンド][bencher run]を参照してください。
    (例: `bencher run`)
@@ -143,8 +144,8 @@ Bencherは`feature-branch`ブランチを作成します（まだ存在してい
 その後のすべての実行では、Bencherは`feature-branch`ブランチを開始点にリセットし、
 `main`ブランチのデータとしきい値を使用してパフォーマンスの低下を検出します。
 
-[start point]: /ja/docs/explanation/branches/#--start-point-branch
-[start point hash]: /ja/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ja/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /ja/docs/explanation/branches/#--start-point-reset
-[thresholds]: /ja/docs/explanation/thresholds/
+[start point]: /ja/docs/concepts/branches/#--start-point-branch
+[start point hash]: /ja/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /ja/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /ja/docs/concepts/branches/#--start-point-reset
+[thresholds]: /ja/docs/concepts/thresholds/

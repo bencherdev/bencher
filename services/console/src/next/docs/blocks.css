@@ -339,6 +339,13 @@
 	border-radius: var(--radius-element);
 	background: var(--color-background-card);
 }
+/* A long name wraps in its card instead of leaving it. */
+.dz-harness > .ui-button {
+	height: auto;
+	min-height: 28px;
+	max-width: 100%;
+	white-space: normal;
+}
 .dz-harness-language {
 	flex: 1 0 100%;
 	color: var(--color-text-primary);

@@ -17,9 +17,10 @@ import TargetBranchCode from "../target-branch-code.mdx";
 4. 작업이 실행될 `image`를 설정합니다.
    전체 개요는 [GitLab CI/CD `image` 문서][gitlab ci cd image]를 참조하십시오.
    (예: `image: debian:bullseye`)
-5. [편리한 스크립트][install bencher cli]를 사용하여 Bencher CLI를 설치합니다.
+5. 이미지에 포함되어 있지 않은 `curl`을 설치합니다.
+   그런 다음 [편리한 스크립트][install bencher cli]를 사용하여 Bencher CLI를 설치하고 `PATH`에 추가합니다.
    (예: `before_script: ...`)
-6. <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용하여 `main` 브랜치 벤치마크를 실행합니다.
+6. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용하여 `main` 브랜치 벤치마크를 실행합니다.
    전체 개요는 [`bencher run` CLI 서브커맨드][bencher run]를 참조하십시오.
    (예: `bencher run`)
 7. `--project` 옵션을 프로젝트 슬러그에 설정합니다.
@@ -69,21 +70,21 @@ import TargetBranchCode from "../target-branch-code.mdx";
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[statistical continuous benchmarking]: /ko/docs/how-to/track-benchmarks/#통계적-지속적-벤치마킹
-[install bencher cli]: /ko/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /ko/docs/explanation/bencher-run/
-[project option]: /ko/docs/explanation/bencher-run/#--project-project
-[key option]: /ko/docs/explanation/bencher-run/#--key-key
-[branch option]: /ko/docs/explanation/branches/#--branch-branch
-[testbed option]: /ko/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /ko/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /ko/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /ko/docs/explanation/adapters/
-[threshold test option]: /ko/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /ko/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /ko/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ko/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /ko/docs/explanation/thresholds/#--error-on-alert
+[statistical continuous benchmarking]: /ko/docs/guides/track-benchmarks/#통계적-지속적-벤치마킹
+[install bencher cli]: /ko/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[key option]: /ko/docs/concepts/bencher-run/#--key-key
+[branch option]: /ko/docs/concepts/branches/#--branch-branch
+[testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /ko/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ko/docs/concepts/adapters/
+[threshold test option]: /ko/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /ko/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ko/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/explanation/adapters/#-json
-[command argument]: /ko/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ko/docs/concepts/adapters/#-json
+[command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

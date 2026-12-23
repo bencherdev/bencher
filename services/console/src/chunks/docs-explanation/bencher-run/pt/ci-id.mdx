@@ -7,7 +7,7 @@ Todos os trabalhos de um Projeto em um pull request compartilham um único comen
 Com um ID, o rótulo da linha é o seu número e o ID (ex: `2 (microbench)`).  
 Até que o Relatório do trabalho exista, sua linha mostra apenas o ID e nenhum número (ex: `(microbench)`), como `Pending` enquanto o trabalho é executado, e vem depois das linhas numeradas.  
 Sem um ID, o rótulo é apenas o número, e a linha aparece assim que o Relatório do trabalho existe.  
-Por padrão, os trabalhos compartilham uma linha quando têm a mesma combinação de: Branch, Ambiente de Teste e [Adaptador](/pt/docs/explanation/adapters/),  
+Por padrão, os trabalhos compartilham uma linha quando têm a mesma combinação de: Branch, Ambiente de Teste e [Adaptador](/pt/docs/concepts/adapters/),  
 junto com [`--build-time`](#--build-time) e [`--file-size`](#--file-size-file), se definidos.  
 Definir um ID personalizado é útil quando o Bencher está sendo executado várias vezes no mesmo commit para a mesma combinação de Projeto, Branch, Ambiente de Teste e Adaptador,  
 para que cada execução tenha sua própria linha.  

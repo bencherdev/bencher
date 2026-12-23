@@ -16,7 +16,8 @@ Um den MR-Branch nach dem Schließen seines MRs aufzuräumen, können Sie einen 
    Siehe die [GitLab CI/CD `image` Dokumentation][gitlab ci cd image]
    für einen vollständigen Überblick.
    (z.B.: `image: debian:bullseye`)
-5. Installieren Sie die Bencher CLI mit [dem Installationsskript][install bencher cli].
+5. Installieren Sie `curl` und `jq`, die nicht im Image enthalten sind.
+   Installieren Sie dann die Bencher CLI mit [dem Installationsskript][install bencher cli] und fügen Sie sie dem `PATH` hinzu.
    (z.B.: `before_script: curl ...`)
 6. Überprüfen Sie den MR-Status über die GitLab-API.
    (z.B.: `before_script: MR_STATE=$(...)`)
@@ -35,7 +36,7 @@ Um den MR-Branch nach dem Schließen seines MRs aufzuräumen, können Sie einen 
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /de/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /de/docs/explanation/bencher-run/
-[project option]: /de/docs/explanation/bencher-run/#--project-project
-[key option]: /de/docs/explanation/bencher-run/#--key-key
+[install bencher cli]: /de/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /de/docs/concepts/bencher-run/
+[project option]: /de/docs/concepts/bencher-run/#--project-project
+[key option]: /de/docs/concepts/bencher-run/#--key-key

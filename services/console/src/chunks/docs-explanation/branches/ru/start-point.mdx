@@ -1,8 +1,8 @@
-### `--start-point <BRANCH>`
+## `--start-point <BRANCH>`
 
 <br />
 
-Используйте указанное имя ветки, сокращенное название или UUID в качестве [начальной точки][start point] для [опции `branch`][branch option]. Для GitHub это обычно [основная ветка для запроса на перенос][github base], а для GitLab это обычно [целевая ветка для запроса слияния][gitlab target]. Основной случай использования `--start-point` - это [Statistical Continuous Benchmarking](/ru/docs/how-to/track-benchmarks/#statistical-continuous-benchmarking).
+Используйте указанное имя ветки, сокращенное название или UUID в качестве [начальной точки][start point] для [опции `branch`][branch option]. Для GitHub это обычно [основная ветка для запроса на перенос][github base], а для GitLab это обычно [целевая ветка для запроса слияния][gitlab target]. Основной случай использования `--start-point` - это [Statistical Continuous Benchmarking](/ru/docs/guides/track-benchmarks/#statistical-continuous-benchmarking).
 
 - Если указанная начальная точка — это пустая строка, то эта опция игнорируется.
 - Если `branch` не существует, она будет создана с использованием этой начальной точки.
@@ -31,8 +31,8 @@
 [github base]: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-branches#working-with-branches
 [gitlab target]: https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html#from-the-merge-request-list
 
-[start point]: /ru/docs/explanation/benchmarking/#start-point
-[head]: /ru/docs/explanation/benchmarking/#head
+[start point]: /ru/docs/concepts/benchmarking/#start-point
+[head]: /ru/docs/concepts/benchmarking/#head
 
 [branch option]: #--branch-branch
 [start point max version option]: #--start-point-max-versions-count

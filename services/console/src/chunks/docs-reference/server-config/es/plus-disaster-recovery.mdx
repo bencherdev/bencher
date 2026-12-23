@@ -31,10 +31,10 @@ Ambos esquemas de réplica tienen las siguientes opciones adicionales:
 |            Nombre            |  Ejemplo  | Por defecto | Requerido |                                               Descripción                                                |
 | :--------------------------: | :-------: | :---------: | :-------: | :------------------------------------------------------------------------------------------------------: |
 |           replica            | \{ ... \} |     ---     |    Sí     |                                     Especifica un objeto de réplica.                                     |
-|        replica.scheme        |   "s3"    |     ---     |    Sí     | Especifica el esquema de replicación. Para todas las demás claves `replica`, consulte la lista anterior. |
-|      snapshot.interval       |   "1h"    |     ---     |    No     | Con qué frecuencia se crean nuevas instantáneas. Reduce el tiempo de restauración. |
-|      snapshot.retention      |  "24h"    |     24h     |    No     | Cuánto tiempo se conservan los archivos de snapshot y WAL antes de ser reemplazados. |
-|     validation.interval      |   "6h"    |     ---     |    No     | Con qué frecuencia se restauran y validan los datos de réplica contra la copia local. Deshabilitado por defecto. |
-|     checkpoint.interval      |   "1m"    |     1m      |    No     | Con qué frecuencia se ejecuta un checkpoint PASSIVE no bloqueante. Se omite si hay lectores/escritores activos. |
+|        replica.scheme        |  `"s3"`   |     ---     |    Sí     | Especifica el esquema de replicación. Para todas las demás claves `replica`, consulte la lista anterior. |
+|      snapshot.interval       |  `"1h"`   |     ---     |    No     | Con qué frecuencia se crean nuevas instantáneas. Reduce el tiempo de restauración. |
+|      snapshot.retention      | `"24h"`   |     24h     |    No     | Cuánto tiempo se conservan los archivos de snapshot y WAL antes de ser reemplazados. |
+|     validation.interval      |  `"6h"`   |     ---     |    No     | Con qué frecuencia se restauran y validan los datos de réplica contra la copia local. Deshabilitado por defecto. |
+|     checkpoint.interval      |  `"1m"`   |     1m      |    No     | Con qué frecuencia se ejecuta un checkpoint PASSIVE no bloqueante. Se omite si hay lectores/escritores activos. |
 |  checkpoint.min_page_count   |   1000    |    1000     |    No     | Páginas WAL mínimas (~4KB cada una) antes de un checkpoint PASSIVE. Se omite si hay lectores/escritores activos. |
 | checkpoint.truncate_page_n   |     0     |      0      |    No     | Umbral de páginas para un checkpoint TRUNCATE bloqueante. **0 deshabilita.** Valores distintos de cero pueden causar `database is locked` bajo carga. |

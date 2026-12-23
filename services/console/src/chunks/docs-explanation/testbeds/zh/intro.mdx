@@ -1,5 +1,5 @@
 [Testbed][testbed] 是运行[报告][report]时使用的测试环境的名称。
-使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令时，
+使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令时，
 通过 `--testbed` 选项或 `BENCHER_TESTBED` 环境变量选择一个 Testbed。
 如果两者都未指定，将根据主机操作系统默认使用 `Linux`、`macOS` 或 `Windows`。
 如果 `bencher` CLI 已为不同的操作系统编译，则使用 `localhost`。
@@ -13,8 +13,8 @@
 使用 `--spec` 选项设置或更新 Testbed 的 Spec，
 或使用 `--spec-reset` 标志将其清除。
 
-[testbed]: /zh/docs/explanation/benchmarking/#testbed
-[report]: /zh/docs/explanation/benchmarking/#report
-[spec]: /zh/docs/explanation/bare-metal/#spec
-[bare metal]: /zh/docs/explanation/bare-metal/
-[thresholds]: /zh/docs/explanation/thresholds/
+[testbed]: /zh/docs/concepts/benchmarking/#testbed
+[report]: /zh/docs/concepts/benchmarking/#report
+[spec]: /zh/docs/concepts/bare-metal/#spec
+[bare metal]: /zh/docs/concepts/bare-metal/
+[thresholds]: /zh/docs/concepts/thresholds/

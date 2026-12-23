@@ -28,25 +28,25 @@ As opções `--file` e `--file-size` podem ser especificadas múltiplas vezes pa
 
 <blockquote>
 <details>
-  <summary>🐰 Dicas para usar a opção <code>-&#8288;-file</code></summary>
-  A opção <code>-&#8288;-file</code> pode ser usada para ler resultados de benchmark de um arquivo.
-  Você pode especificar a opção <code>-&#8288;-file</code> várias vezes para ler de vários arquivos.
-  Se você especificar a opção <code>-&#8288;-file</code> várias vezes,
+  <summary>🐰 Dicas para usar a opção <code>{"--file"}</code></summary>
+  A opção <code>{"--file"}</code> pode ser usada para ler resultados de benchmark de um arquivo.
+  Você pode especificar a opção <code>{"--file"}</code> várias vezes para ler de vários arquivos.
+  Se você especificar a opção <code>{"--file"}</code> várias vezes,
   cada arquivo será considerado uma <code>iteration</code> separada do comando de benchmark.
   Quando exibidos, esses resultados serão mostrados em tabelas separadas.
 
   Na versão 0 do BMF, se você desejar combinar esses resultados em uma única <code>iteration</code>,
-  então pode definir a opção <code>-&#8288;-iter</code> para <code>1</code>
-  e definir a opção <code>-&#8288;-fold</code> para uma das funções agregadas <code>min</code>, <code>max</code> ou <code>median</code>.
+  então pode definir a opção <code>{"--iter"}</code> para <code>1</code>
+  e definir a opção <code>{"--fold"}</code> para uma das funções agregadas <code>min</code>, <code>max</code> ou <code>median</code>.
   Isso irá consolidar os resultados em uma única <code>iteration</code> e exibi-los em uma única tabela.
-  <b>Não</b> defina a opção <code>-&#8288;-fold</code> para <code>mean</code>.
+  <b>Não</b> defina a opção <code>{"--fold"}</code> para <code>mean</code>.
 </details>
 </blockquote>
 
 Se nem o comando de benchmark, nem a opção [`--file`][file option], nem a opção [`--file-size`][file size option] forem especificados, então o `bencher run` lerá do `stdin`.
 Isso permite que você salve a saída de outro comando em um arquivo ou a passe via pipe para o `bencher run`.
 
-[benchmark harness adapters]: /pt/docs/explanation/adapters/
+[benchmark harness adapters]: /pt/docs/concepts/adapters/
 
 [shell option]: #--shell-shell
 [flag option]: #--flag-flag

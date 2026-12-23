@@ -63,7 +63,7 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
    （例如：`uses: actions/checkout@v6`）
 9. 使用 [GitHub Action][bencher cli github action] 安装 Bencher CLI。
    （例如：`uses: bencherdev/bencher@main`）
-10. 使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令提交您的拉取请求分支基准测试。
+10. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令提交您的拉取请求分支基准测试。
     查看 [`bencher run` CLI 子命令][bencher run] 以获取完整概览。
     （例如：`bencher run`）
 11. 将 `--project` 选项设置为项目 slug。
@@ -128,24 +128,24 @@ Job 会记录该失败以及批准权限的链接，如果 `bencher run` 在退�
 [github default environment variables]: https://docs.github.com/zh/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/zh/actions/security-guides/automatic-token-authentication
 
-[bare metal]: /zh/docs/explanation/bare-metal/
-[github app]: /zh/docs/how-to/github-app/
-[github enterprise server]: /zh/docs/how-to/github-app/#github-enterprise-server
+[bare metal]: /zh/docs/concepts/bare-metal/
+[github app]: /zh/docs/guides/github-app/
+[github enterprise server]: /zh/docs/guides/github-app/#github-enterprise-server
 [pricing]: /pricing
-[bencher run]: /zh/docs/explanation/bencher-run/
-[project option]: /zh/docs/explanation/bencher-run/#--project-project
-[key option]: /zh/docs/explanation/bencher-run/#--key-key
-[branch option]: /zh/docs/explanation/branches/#--branch-branch
-[hash option]: /zh/docs/explanation/branches/#--hash-hash
-[start point]: /zh/docs/explanation/branches/#--start-point-branch
+[bencher run]: /zh/docs/concepts/bencher-run/
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[key option]: /zh/docs/concepts/bencher-run/#--key-key
+[branch option]: /zh/docs/concepts/branches/#--branch-branch
+[hash option]: /zh/docs/concepts/branches/#--hash-hash
+[start point]: /zh/docs/concepts/branches/#--start-point-branch
 [bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/explanation/adapters/#-json
-[image option]: /zh/docs/explanation/images/#--image-image
-[entrypoint option]: /zh/docs/explanation/images/#--entrypoint-entrypoint
-[detach option]: /zh/docs/explanation/images/#--detach
-[github actions option]: /zh/docs/explanation/bencher-run/#--github-actions-github_token
-[alert err]: /zh/docs/explanation/thresholds/#--error-on-alert
-[command argument]: /zh/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /zh/docs/concepts/adapters/#-json
+[image option]: /zh/docs/concepts/images/#--image-image
+[entrypoint option]: /zh/docs/concepts/images/#--entrypoint-entrypoint
+[detach option]: /zh/docs/concepts/images/#--detach
+[github actions option]: /zh/docs/concepts/bencher-run/#--github-actions-github_token
+[alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
+[command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests]: #pull-requests
 [pull requests from forks]: #从-fork-中的拉取请求

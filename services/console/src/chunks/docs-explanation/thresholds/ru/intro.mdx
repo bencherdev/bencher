@@ -18,8 +18,8 @@ import ThresholdCode from "../threshold-code.mdx";
 Затем каждая новая метрика, которую проверяет порог, сравнивается с каждым предельным значением границы
 с использованием истории этой метрики для того же [варианта][variant].
 Оповещение создается, когда новая метрика ниже предельного значения нижней границы или выше предельного значения верхней границы.
-Кроме того, каждый день Bencher отправляет каждому участнику Организации [сводку оповещений](/ru/docs/explanation/alert-digest/) с новыми Оповещениями.
-Порог также может хранить модель точек изменения, которая задним числом проверяет всю Линию с помощью [обнаружения точек изменения](/ru/docs/explanation/changepoints/).
+Кроме того, каждый день Bencher отправляет каждому участнику Организации [сводку оповещений](/ru/docs/concepts/alert-digest/) с новыми Оповещениями.
+Порог также может хранить модель точек изменения, которая задним числом проверяет всю Линию с помощью [обнаружения точек изменения](/ru/docs/concepts/changepoints/).
 
 Для Проекта с версией BMF 1 граница t-test, z-score или лог-нормального распределения охватывает целое семейство проверок:
 каждую проверку, которую ее Модель делает на одной стороне Отчета, на каждой Линии, в каждой итерации.
@@ -28,7 +28,7 @@ import ThresholdCode from "../threshold-code.mdx";
 Значимость модели точек изменения охватывает каждую Линию отдельно, и семейство ее не меняет.
 
 При [непрерывном тестировании производительности] (то есть при тестировании в CI) вам нужно будет создать пороги.
-Используя подкоманду CLI <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>,
+Используя подкоманду CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>,
 вы уже указываете ветку с [опцией `--branch`][branch option]
 и тестовый стенд с [опцией `--testbed`][testbed option].
 Таким образом, другие измерения, которые вам нужно указать, это Измерение с опцией `--threshold-measure`
@@ -68,16 +68,16 @@ import ThresholdCode from "../threshold-code.mdx";
 
 </details>
 
-[branch]: /ru/docs/explanation/benchmarking/#branch
-[testbed]: /ru/docs/explanation/benchmarking/#testbed
-[measure]: /ru/docs/explanation/benchmarking/#measure
-[metric]: /ru/docs/explanation/benchmarking/#metric
-[variant]: /ru/docs/explanation/benchmarking/#parameters
-[continuous benchmarking]: /ru/docs/explanation/continuous-benchmarking/
-[branch option]: /ru/docs/explanation/branches/#--branch-branch
-[testbed option]: /ru/docs/explanation/testbeds/#--testbed-testbed
-[start point]: /ru/docs/explanation/benchmarking/#start-point
-[start point clone thresholds flag]: /ru/docs/explanation/branches/#--start-point-clone-thresholds
+[branch]: /ru/docs/concepts/benchmarking/#branch
+[testbed]: /ru/docs/concepts/benchmarking/#testbed
+[measure]: /ru/docs/concepts/benchmarking/#measure
+[metric]: /ru/docs/concepts/benchmarking/#metric
+[variant]: /ru/docs/concepts/benchmarking/#parameters
+[continuous benchmarking]: /ru/docs/concepts/continuous-benchmarking/
+[branch option]: /ru/docs/concepts/branches/#--branch-branch
+[testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
+[start point]: /ru/docs/concepts/benchmarking/#start-point
+[start point clone thresholds flag]: /ru/docs/concepts/branches/#--start-point-clone-thresholds
 [bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

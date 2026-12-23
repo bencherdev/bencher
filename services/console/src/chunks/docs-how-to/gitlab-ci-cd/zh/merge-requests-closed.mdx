@@ -18,7 +18,8 @@ import MergeRequestsClosedCode from "../merge-requests-closed-code.mdx";
    查看 [GitLab CI/CD `image` 文档][gitlab ci cd image]
    以获得完整概览。
    （例如：`image: debian:bullseye`）
-5. 使用[便利脚本][install bencher cli]安装 Bencher CLI。
+5. 安装镜像中未包含的 `curl` 和 `jq`。
+   然后使用[便利脚本][install bencher cli]安装 Bencher CLI，并将其添加到 `PATH` 中。
    （例如：`before_script: curl ...`）
 6. 使用 GitLab API 检查 MR 状态。
    （例如：`before_script: MR_STATE=$(...)`）
@@ -38,7 +39,7 @@ import MergeRequestsClosedCode from "../merge-requests-closed-code.mdx";
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /zh/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /zh/docs/explanation/bencher-run/
-[project option]: /zh/docs/explanation/bencher-run/#--project-project
-[key option]: /zh/docs/explanation/bencher-run/#--key-key
+[install bencher cli]: /zh/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /zh/docs/concepts/bencher-run/
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[key option]: /zh/docs/concepts/bencher-run/#--key-key

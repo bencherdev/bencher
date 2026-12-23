@@ -19,14 +19,14 @@ GitHub Check를 생성할 수 없는 경우, `bencher run`은 경고를 기록�
 pull request에서 프로젝트의 모든 작업은 이 하나의 댓글을 공유하며, 각 작업마다 하나의 보고서 행이 있습니다.
 이 경우 토큰에 [`write` 권한을 가진 `pull-requests` 범위가 필요합니다][github token permissions].
 결과는 항상 작업 요약에도 추가됩니다.
-[`--detach` 플래그](/ko/docs/explanation/images/#--detach)를 사용하면 워크플로는 아무것도 게시하지 않고 작업 요약도 작성하지 않으며 토큰 권한도 필요하지 않습니다.
-대신 `bencher run`이 pull request를 Job과 함께 보내고, Bencher가 자체 GitHub 앱으로 프로젝트의 [연결된 저장소](/ko/docs/how-to/github-actions/#베어-메탈에서의-pull-requests)에 GitHub Check와 댓글을 게시합니다.
+[`--detach` 플래그](/ko/docs/concepts/images/#--detach)를 사용하면 워크플로는 아무것도 게시하지 않고 작업 요약도 작성하지 않으며 토큰 권한도 필요하지 않습니다.
+대신 `bencher run`이 pull request를 Job과 함께 보내고, Bencher가 자체 GitHub 앱으로 프로젝트의 [연결된 저장소](/ko/docs/guides/github-actions/#베어-메탈에서의-pull-requests)에 GitHub Check와 댓글을 게시합니다.
 pull request에서 프로젝트의 분리된 작업은 Bencher의 GitHub 앱이 작성한 하나의 댓글을 공유하며, 이 댓글은 `--detach` 없이 실행한 작업의 댓글과 별개입니다.
 
 행이 두 개 이상이면, 댓글에는 각 보고서와, 보고서마다 다른 브랜치, 테스트베드, 어댑터, 그리고 상태(`Pending`, 경고 수, `No Alerts` 또는 `Failed`)를 보여주는 요약 표가 표시됩니다.
 행은 보고서가 시작된 순서대로 정렬되며, 콘솔이 실행의 보고서를 나열하는 것처럼 1부터 번호가 매겨집니다.
 각 행의 레이블은 행 번호이며, [`--ci-id` 옵션](#--ci-id-id)이 설정된 경우 그 값이 괄호 안에 이어집니다(예: `2 (microbench)`).
-레이블은 보고서로, 테스트베드 칸은 콘솔의 해당 페이지로, 어댑터 칸은 [어댑터 문서](/ko/docs/explanation/adapters/)의 해당 부분으로 연결됩니다.
+레이블은 보고서로, 테스트베드 칸은 콘솔의 해당 페이지로, 어댑터 칸은 [어댑터 문서](/ko/docs/concepts/adapters/)의 해당 부분으로 연결됩니다.
 모든 보고서가 공유하는 브랜치, 테스트베드, 어댑터는 요약 표에서 댓글 맨 위의 표로 옮겨지며, 그 표에서도 같은 방식으로 연결됩니다.
 다음으로, 하나의 표가 보고서 열과 함께 모든 보고서의 경고를 담습니다.
 그다음 각 보고서의 결과가 접을 수 있는 블록(예: `Report 2 (microbench): 14 benchmarks, 2 alerts`)으로 이어지며,
@@ -37,7 +37,7 @@ pull request에서 프로젝트의 분리된 작업은 Bencher의 GitHub 앱이 
 `mean_ci_lower` 같은 신뢰 구간 이름은 다른 모든 이름 뒤에 옵니다.
 보고서에 warning이 있으면 결과 뒤에 접힌 `⚠️ Warnings (N)` 섹션이 이어지며, `N`은 warning의 총수입니다.
 이 섹션은 각 warning의 Resource, Action, Count를 나열하고,
-건너뛴 임계값에 대해서는 [`--threshold-metric` 옵션](/ko/docs/explanation/thresholds/#--threshold-metric-metric)을 알려주는 Hint를 표시합니다.
+건너뛴 임계값에 대해서는 [`--threshold-metric` 옵션](/ko/docs/concepts/thresholds/#--threshold-metric-metric)을 알려주는 Hint를 표시합니다.
 각 작업은 자체 GitHub Check와 작업 요약을 유지하므로,
 GitHub Check 이름과 필수 상태 검사는 변경되지 않습니다.
 커밋이 더 이상 pull request의 헤드 커밋이 아닌 작업은 댓글을 그대로 둡니다.
@@ -63,7 +63,7 @@ GitHub 댓글에는 크기 제한이 있으므로, 댓글은 다음 형식 중 �
 공유 댓글을 작성할 때 작업이 업데이트하거나 삭제하는 댓글은 자신의 GitHub Check를 소유한 GitHub App이 게시한 댓글뿐이며,
 `GITHUB_TOKEN`을 사용하는 경우 이는 `github-actions` 봇입니다.
 
-[variant]: /ko/docs/explanation/benchmarking/#parameters
+[variant]: /ko/docs/concepts/benchmarking/#parameters
 [github token]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication
 [github token permissions]: https://docs.github.com/ko/actions/security-for-github-actions/security-guides/automatic-token-authentication#permissions-for-the-github_token
 

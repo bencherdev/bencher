@@ -8,12 +8,13 @@ Retomando de onde paramos nos tutoriais
 vamos adicionar o [Benchmarking Contínuo][continuous benchmarking] Estatístico ao nosso projeto `claimed`.
 
 > 🐰 Certifique-se de ter
-> criado uma chave de API de projeto e definido como a variável de ambiente `BENCHER_API_KEY`
+> criado uma [chave de API de projeto][project api key] e definido como a variável de ambiente `BENCHER_API_KEY`
 > antes de continuar!
 
-[quickstart]: /pt/docs/tutorial/quickstart/
-[docker self-hosted]: /pt/docs/tutorial/self-hosted/
-[continuous benchmarking]: /pt/docs/explanation/continuous-benchmarking/
+[quickstart]: /pt/docs/start/bencher-cloud/
+[docker self-hosted]: /pt/docs/start/bencher-self-hosted/
+[continuous benchmarking]: /pt/docs/concepts/continuous-benchmarking/
+[project api key]: /pt/docs/guides/claim/#project-api-key
 
 Agora estamos prontos para executar nossos benchmarks no CI.
 Como cada ambiente de CI é um pouco diferente,
@@ -21,14 +22,14 @@ o exemplo a seguir é mais ilustrativo do que prático.
 Para exemplos mais específicos, consulte [Benchmarking Contínuo no GitHub Actions][github actions]
 e [Benchmarking Contínuo no GitLab CI/CD][gitlab ci/cd].
 
-[github actions]: /pt/docs/how-to/github-actions/
-[gitlab ci/cd]: /pt/docs/how-to/gitlab-ci-cd/
+[github actions]: /pt/docs/guides/github-actions/
+[gitlab ci/cd]: /pt/docs/guides/gitlab-ci-cd/
 
 Primeiro, precisamos criar e manter uma linha de base histórica para nosso branch `main` ao realizar testes de benchmark a cada mudança no CI:
 
 <RunMainStatistical />
 
-1. Use o subcomando CLI <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>
+1. Use o subcomando CLI <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>
    para rodar os benchmarks do seu branch `main`.
    Veja [o subcomando CLI `bencher run`][bencher run] para uma visão geral completa.
    (ex: `bencher run`)
@@ -78,28 +79,28 @@ Um Limiar será criado para o Branch `main`, Testbed `ci-runner`, Medida `latenc
 Em execuções subsequentes, novos dados serão adicionados ao Branch `main`.
 O Limiar especificado será então usado para detectar regressões de desempenho.
 
-[bencher run]: /pt/docs/explanation/bencher-run/
-[project option]: /pt/docs/explanation/bencher-run/#--project-project
-[branch option]: /pt/docs/explanation/branches/#--branch-branch
-[testbed option]: /pt/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /pt/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /pt/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /pt/docs/explanation/adapters/
-[threshold test option]: /pt/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /pt/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /pt/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /pt/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /pt/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /pt/docs/concepts/bencher-run/
+[project option]: /pt/docs/concepts/bencher-run/#--project-project
+[branch option]: /pt/docs/concepts/branches/#--branch-branch
+[testbed option]: /pt/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /pt/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /pt/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /pt/docs/concepts/adapters/
+[threshold test option]: /pt/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /pt/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /pt/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /pt/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /pt/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /pt/docs/reference/bencher-metric-format/
-[adapter json]: /pt/docs/explanation/adapters/#-json
-[command argument]: /pt/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /pt/docs/concepts/adapters/#-json
+[command argument]: /pt/docs/concepts/bencher-run/#benchmark-command
 
 Agora, estamos prontos para detectar regressões de desempenho no CI.
 É assim que acompanharíamos o desempenho de um novo branch de funcionalidades no CI, apropriadamente chamado `feature-branch`:
 
 <RunFeatureStatistical />
 
-1. Use o subcomando CLI <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>
+1. Use o subcomando CLI <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>
    para rodar os benchmarks do seu branch `feature-branch`.
    Veja [o subcomando CLI `bencher run`][bencher run] para uma visão geral completa.
    (ex: `bencher run`)
@@ -145,8 +146,8 @@ do Branch `main` para comparar os resultados de `bencher mock`.
 Em todas as execuções subsequentes, o Bencher irá redefinir o Branch `feature-branch` para o ponto de início,
 e usará os dados e Limiares do Branch `main` para detectar regressões de desempenho.
 
-[start point]: /pt/docs/explanation/branches/#--start-point-branch
-[start point hash]: /pt/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /pt/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /pt/docs/explanation/branches/#--start-point-reset
-[thresholds]: /pt/docs/explanation/thresholds/
+[start point]: /pt/docs/concepts/branches/#--start-point-branch
+[start point hash]: /pt/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /pt/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /pt/docs/concepts/branches/#--start-point-reset
+[thresholds]: /pt/docs/concepts/thresholds/

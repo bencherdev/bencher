@@ -1,0 +1,41 @@
+```yaml title=".circleci/config.yml"
+version: 2.1
+
+jobs:
+  benchmark_pr_branch:
+    docker:
+      - image: cimg/base:stable
+    steps:
+      - run:
+          name: Skip branches without a pull request
+          command: |
+            if [ -z "$CIRCLE_PULL_REQUEST" ]; then
+              circleci-agent step halt
+            fi
+      - checkout
+      - run:
+          name: Install the Bencher CLI
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
+            echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Track pull request benchmarks with Bencher
+          command: |
+            bencher run \
+            --project project-abc4567-wxyz123456789 \
+            --key "$BENCHER_API_KEY" \
+            --branch "$CIRCLE_BRANCH" \
+            --start-point main \
+            --start-point-clone-thresholds \
+            --start-point-reset \
+            --testbed cimg/base:stable \
+            --error-on-alert \
+            --adapter json \
+            bencher mock
+
+workflows:
+  benchmarks:
+    jobs:
+      - benchmark_pr_branch:
+          filters: pipeline.git.branch != "main"
+```

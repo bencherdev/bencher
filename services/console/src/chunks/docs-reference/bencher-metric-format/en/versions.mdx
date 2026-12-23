@@ -4,7 +4,7 @@ import BmfV0Example from "../bmf-v0-example.mdx";
 
 Every Project has a BMF version, and a new Project starts at version 1.
 A Report is read at the version it declares in its `bmf_version` field, or else at its Project's version.
-The <code><a href="/docs/explanation/bencher-run/">bencher run</a></code> CLI subcommand reads the Project's version and declares it on every Report.
+The <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand reads the Project's version and declares it on every Report.
 A Project that does not exist yet reads as version 1, since the run creates it at version 1.
 
 A declared version is a contract.
@@ -33,4 +33,4 @@ Version 0 reads only these three names: any other name in a Measure is ignored, 
 
 </details>
 
-[json adapter]: /docs/explanation/adapters/#-json
+[json adapter]: /docs/concepts/adapters/#-json

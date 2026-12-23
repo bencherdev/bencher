@@ -37,19 +37,19 @@ Exec Form:
 
 <blockquote>
 <details>
-  <summary>🐰 Советы по использованию опции <code>-&#8288;-file</code></summary>
-  Опция <code>-&#8288;-file</code> может быть использована для чтения результатов бенчмарка из файла.
-  Вы можете указывать опцию <code>-&#8288;-file</code> несколько раз, чтобы читать из нескольких файлов.
-  Если вы укажете опцию <code>-&#8288;-file</code> несколько раз,
+  <summary>🐰 Советы по использованию опции <code>{"--file"}</code></summary>
+  Опция <code>{"--file"}</code> может быть использована для чтения результатов бенчмарка из файла.
+  Вы можете указывать опцию <code>{"--file"}</code> несколько раз, чтобы читать из нескольких файлов.
+  Если вы укажете опцию <code>{"--file"}</code> несколько раз,
   то каждый файл будет рассматриваться как отдельная <code>iteration</code> команды бенчмарка.
   При отображении эти результаты будут показаны в отдельных таблицах.
 
   В BMF версии 0, если вы хотите объединить эти результаты в одну <code>iteration</code>,
-  то вы можете установить опцию <code>-&#8288;-iter</code> в значение <code>1</code>
-  и установить опцию <code>-&#8288;-fold</code> на одну из агрегирующих функций <code>min</code>, <code>max</code> или <code>median</code>.
+  то вы можете установить опцию <code>{"--iter"}</code> в значение <code>1</code>
+  и установить опцию <code>{"--fold"}</code> на одну из агрегирующих функций <code>min</code>, <code>max</code> или <code>median</code>.
   Это свернёт результаты в одну <code>iteration</code>
   и отобразит их в одной таблице.
-  Пожалуйста, <b>не</b> устанавливайте опцию <code>-&#8288;-fold</code> в значение <code>mean</code>.
+  Пожалуйста, <b>не</b> устанавливайте опцию <code>{"--fold"}</code> в значение <code>mean</code>.
 </details>
 </blockquote>
 
@@ -58,7 +58,7 @@ Exec Form:
 то `bencher run` будет читать из `stdin`.
 Это позволяет сохранить вывод другой команды в файл или перенаправить его в `bencher run`.
 
-[benchmark harness adapters]: /ru/docs/explanation/adapters/
+[benchmark harness adapters]: /ru/docs/concepts/adapters/
 
 [shell option]: #--shell-shell
 [flag option]: #--flag-flag

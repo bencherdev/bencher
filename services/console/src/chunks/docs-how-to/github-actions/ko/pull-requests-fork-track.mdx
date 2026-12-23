@@ -31,7 +31,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     (예: `core.exportVariable(...)`)
 11. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치합니다.
     (예: `uses: bencherdev/bencher@main`)
-12. <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> CLI 하위 명령을 사용하여 포크 풀 브랜치의 벤치마크를 추적합니다.
+12. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 하위 명령을 사용하여 포크 풀 브랜치의 벤치마크를 추적합니다.
     [`bencher run` CLI 하위 명령][bencher run]의 전체 개요를 참조하세요.
     (예: `bencher run`)
 13. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
@@ -66,7 +66,7 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     (예: `--start-point-reset`)
 18. `--testbed` 옵션을 테스트베드 이름으로 설정합니다.
     이는 `runs-on`에서 선택한 머신과 일치해야 합니다.
-    더 자세한 내용은 [`--tested` 문서][testbed option]를 참조하세요.
+    더 자세한 내용은 [`--testbed` 문서][testbed option]를 참조하세요.
     (예: `--testbed ubuntu-latest`)
 19. 경고가 생성되면 명령을 실패 처리하는 `--error-on-alert` 플래그를 설정합니다.
    전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
@@ -96,19 +96,19 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [github action pull_request]: https://docs.github.com/ko/webhooks/webhook-events-and-payloads#pull_request
 [github token]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication
 
-[bencher run]: /ko/docs/explanation/bencher-run/
-[project option]: /ko/docs/explanation/bencher-run/#--project-project
-[key option]: /ko/docs/explanation/bencher-run/#--key-key
-[branch option]: /ko/docs/explanation/branches/#--branch-branch
-[hash option]: /ko/docs/explanation/branches/#--hash-hash
-[start point]: /ko/docs/explanation/branches/#--start-point-branch
-[start point hash]: /ko/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ko/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /ko/docs/explanation/branches/#--start-point-reset
-[testbed option]: /ko/docs/explanation/testbeds/#--testbed-testbed
-[alert err]: /ko/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[key option]: /ko/docs/concepts/bencher-run/#--key-key
+[branch option]: /ko/docs/concepts/branches/#--branch-branch
+[hash option]: /ko/docs/concepts/branches/#--hash-hash
+[start point]: /ko/docs/concepts/branches/#--start-point-branch
+[start point hash]: /ko/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /ko/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /ko/docs/concepts/branches/#--start-point-reset
+[testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/explanation/adapters/#-json
-[github actions option]: /ko/docs/explanation/bencher-run/#--github-actions-github_token
-[ci number option]: /ko/docs/explanation/bencher-run/#--ci-id-id
-[command argument]: /ko/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ko/docs/concepts/adapters/#-json
+[github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
+[ci number option]: /ko/docs/concepts/bencher-run/#--ci-number-number
+[command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

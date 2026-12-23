@@ -1,0 +1,92 @@
+import PullRequestsCode from "../pull-requests-code.mdx";
+
+## Pull Requests
+
+Чтобы обнаруживать регрессии производительности в Pull Requests, вам нужно запускать бенчмарки на PR.
+Приведенный ниже пример следует использовать только для веток в рамках **того же** репозитория.
+
+<PullRequestsCode />
+
+1. Обновите файл конфигурации CircleCI.
+   (например, `.circleci/config.yml`)
+2. Создайте задачу CircleCI.
+   (например, `jobs: benchmark_pr_branch`)
+3. Установите Docker `image`, в котором будет выполняться задача.
+   Смотрите [справочник по конфигурации CircleCI][circleci config] для полного обзора.
+   (например, `docker: - image: cimg/base:stable`)
+4. Остановите задачу, если у ветки нет pull request.
+   CircleCI задает [встроенной переменной окружения][circleci variables] `CIRCLE_PULL_REQUEST` значение URL pull request,
+   а `circleci-agent step halt` завершает задачу без ошибки.
+   (например, `circleci-agent step halt`)
+5. Выполните checkout исходного кода ветки pull request.
+   (например, `checkout`)
+6. Установите Bencher CLI с помощью [скрипта установки][install bencher cli]
+   и добавьте его в `PATH` последующих шагов с помощью [`BASH_ENV`][circleci bash env].
+   (например, `name: Install the Bencher CLI`)
+7. Используйте подкоманду CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>,
+   чтобы запустить бенчмарки вашей ветки pull request.
+   Ознакомьтесь с подкомандой [ `bencher run` CLI][bencher run] для полного обзора.
+   (например, `bencher run`)
+8. Установите опцию `--project` на слаг проекта.
+   Смотрите [документацию `--project`][project option] для получения подробной информации.
+   (например, `--project project-abc4567-wxyz123456789`)
+9. Установите опцию `--key` на переменную окружения `BENCHER_API_KEY`.
+   Смотрите [документацию `--key`][key option] для получения подробной информации.
+   (например, `--key "$BENCHER_API_KEY"`)
+10. Установите опцию `--branch` на имя ветки pull request,
+    используя [встроенную переменную окружения CircleCI][circleci variables].
+    Смотрите [документацию `--branch`][branch option] для полного обзора.
+    (например, `--branch "$CIRCLE_BRANCH"`)
+11. Установите начальную точку для ветки pull request:
+    1. Установите опцию `--start-point` на имя основной ветки.
+    В CircleCI нет встроенной переменной окружения для ветки, в которую направлен pull request,
+    поэтому укажите имя основной ветки.
+    Смотрите [документацию `--start-point`][start point] для полного обзора.
+    (например, `--start-point main`)
+    2. Не указывайте опцию `--start-point-hash`.
+    В CircleCI также нет встроенной переменной окружения для коммита основной ветки,
+    поэтому ветка pull request начинается с последней версии основной ветки.
+    Смотрите [документацию `--start-point-hash`][start point hash] для полного обзора.
+    3. Установите флаг `--start-point-clone-thresholds` для клонирования порогов из начальной точки.
+    Просмотрите [документацию по `--start-point-clone-thresholds`][start point clone thresholds] для полного обзора.
+    (например, `--start-point-clone-thresholds`)
+    4. Установите флаг `--start-point-reset` для постоянного сброса ветки pull request на начальную точку.
+    Это предотвратит искажение данных тестов производительности.
+    Просмотрите [документацию по `--start-point-reset`][start point reset] для полного обзора.
+    (например, `--start-point-reset`)
+12. Установите опцию `--testbed` на имя тестового стенда.
+   Это, вероятно, должно совпадать с машиной, выбранной в `image`.
+   Смотрите [документацию `--testbed`][testbed option] для получения подробной информации.
+   (например, `--testbed cimg/base:stable`)
+13. Установите флаг `--error-on-alert`, чтобы команда завершалась с ошибкой, если создаётся предупреждение.
+   Смотрите [документацию `--error-on-alert`][alert err] для полного обзора.
+   (например, `--error-on-alert`)
+14. Установите опцию `--adapter` на [Bencher Metric Format JSON (`json`)][bmf], который генерируется <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+   Смотрите [адаптеры тестового стенда][adapter json] для полного обзора.
+   (например, `--adapter json`)
+15. Укажите аргументы команды бенчмарка.
+    Смотрите [документацию команды бенчмарк][command argument] для полного обзора.
+    (например, `bencher mock`)
+16. Добавьте задачу в ваш workflow CircleCI и запускайте ее во всех ветках, кроме `main`, с помощью фильтра на основе выражения.
+    Смотрите [документацию по workflow CircleCI][circleci workflows] для полного обзора.
+    (например, `filters: pipeline.git.branch != "main"`)
+
+[circleci config]: https://circleci.com/docs/reference/configuration-reference/
+[circleci variables]: https://circleci.com/docs/reference/variables/
+[circleci bash env]: https://circleci.com/docs/guides/security/set-environment-variable/
+[circleci workflows]: https://circleci.com/docs/guides/orchestrate/workflows/
+
+[install bencher cli]: /ru/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ru/docs/concepts/bencher-run/
+[project option]: /ru/docs/concepts/bencher-run/#--project-project
+[key option]: /ru/docs/concepts/bencher-run/#--key-key
+[branch option]: /ru/docs/concepts/branches/#--branch-branch
+[start point]: /ru/docs/concepts/branches/#--start-point-branch
+[start point hash]: /ru/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /ru/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /ru/docs/concepts/branches/#--start-point-reset
+[testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /ru/docs/reference/bencher-metric-format/
+[adapter json]: /ru/docs/concepts/adapters/#-json
+[command argument]: /ru/docs/concepts/bencher-run/#benchmark-command

@@ -31,9 +31,9 @@ Si anteriormente configuró un `path` que comenzaba o terminaba con una barra, m
 
 |     Nombre     |                Ejemplo                 | Predeterminado | Requerido |                   Descripción                    |
 | :------------: | :------------------------------------: | :------------: | :-------: | :----------------------------------------------: |
-|      url       | "https://registry.bencher.example.com" | "http://localhost:6610" |    No     | La URL externamente accesible del servidor API para acceso al registro OCI. |
+|      url       | `"https://registry.bencher.example.com"` | `"http://localhost:6610"` |    No     | La URL externamente accesible del servidor API para acceso al registro OCI. |
 |    storage     |               \{ ... \}                |      ---       |    No     | Especifica el backend de almacenamiento del registro. Archivos locales si se omite. |
-| storage.scheme |                 "s3"                   |      ---       |    Sí     | Especifica el `scheme` de almacenamiento. Para todas las demás claves de `storage`, vea la lista anterior. |
+| storage.scheme |                `"s3"`                  |      ---       |    Sí     | Especifica el `scheme` de almacenamiento. Para todas las demás claves de `storage`, vea la lista anterior. |
 | upload_timeout |                  3600                  |      3600      |    No     | Tiempo de espera de sesión de carga en segundos. Las cargas obsoletas se limpian al iniciar nuevas cargas. |
 | max_body_size  |               1073741824               |   1073741824   |    No     | Tamaño máximo del cuerpo en bytes para cargas de blobs y manifiestos. Las solicitudes que excedan este límite son rechazadas con 413 Payload Too Large. Predeterminado: 1 GiB. |
 | max_upload_memory |               536870912                |  536870912   |    No     | Memoria en bytes para los búferes de partes de las cargas, compartida por todas las solicitudes. Una carga que no encuentra un búfer libre espera uno. Un valor menor que una parte se eleva a una parte. Una solicitud cuya parte no se llena en los 5 minutos siguientes a tomar su búfer falla, y su cliente la vuelve a enviar. Predeterminado: 512 MiB. |

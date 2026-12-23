@@ -1,0 +1,82 @@
+import PullRequestsCode from "../pull-requests-code.mdx";
+
+## Pull Requests
+
+为了捕捉 Pull Request 中的性能回归，您需要在 PR 上运行您的基准测试。
+下面的例子应该仅用于**相同**仓库内的分支。
+
+<PullRequestsCode />
+
+1. 更新 Buildkite 流水线文件。
+   （例如：`.buildkite/pipeline.yml`）
+2. 创建一个 Buildkite 命令步骤。
+   查看 [Buildkite 命令步骤文档][buildkite command step] 以获取完整概述。
+   （例如：`label: "Track pull request benchmarks with Bencher"`）
+3. 当构建针对拉取请求时（`if`）运行该步骤。
+   查看 [Buildkite 条件文档][buildkite conditionals] 以获取完整概述。
+   （例如：`if: build.pull_request.id != null`）
+4. 使用 [便捷脚本][install bencher cli] 安装 Bencher CLI，并将其添加到 `PATH` 中。
+   Buildkite 会在上传流水线时插值环境变量，因此对于 shell 应在步骤运行时读取的每个变量，请使用 `$$` 进行转义。
+   查看 [Buildkite 环境变量文档][buildkite variables] 以获取完整概述。
+   （例如：`export PATH="$$HOME/.cargo/bin:$$PATH"`）
+5. 读取 `BENCHER_API_KEY` [Buildkite 密钥][buildkite secrets]。
+   （例如：`buildkite-agent secret get BENCHER_API_KEY`）
+6. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令运行您的拉取请求分支基准测试。
+   查看 [`bencher run` CLI 子命令][bencher run] 以获取完整概述。
+   （例如：`bencher run`）
+7. 将 `--project` 选项设置为项目 slug。
+   查看 [`--project` 文档][project option] 以获取更多详情。
+   （例如：`--project project-abc4567-wxyz123456789`）
+8. 将 `--key` 选项设置为 `BENCHER_API_KEY` 密钥。
+   查看 [`--key` 文档][key option] 以获取更多详情。
+   （例如：`--key "$$BENCHER_API_KEY"`）
+9. 使用 [Buildkite 环境变量][buildkite variables] 将 `--branch` 选项设置为拉取请求分支名称。
+   查看 [`--branch` 文档][branch option] 以获取完整概述。
+   （例如：`--branch "$$BUILDKITE_BRANCH"`）
+10. 为拉取请求分支设置起始点：
+    1. 使用 [Buildkite 环境变量][buildkite variables] 将 `--start-point` 选项设置为拉取请求的目标分支。
+    查看 [`--start-point` 文档][start point] 以获取完整概述。
+    （例如：`--start-point "$$BUILDKITE_PULL_REQUEST_BASE_BRANCH"`）
+    2. 省略 `--start-point-hash` 选项。
+    Buildkite 没有表示基础分支提交的环境变量，因此拉取请求分支将从基础分支的最新版本开始。
+    查看 [`--start-point-hash` 文档][start point hash] 以获取完整概述。
+    3. 设置 `--start-point-clone-thresholds` 标志以从起始点克隆阈值。
+    请参阅[`--start-point-clone-thresholds` 文档][start point clone thresholds]了解完整概览。
+    (例如：`--start-point-clone-thresholds`)
+    4. 设置 `--start-point-reset` 标志以始终重置拉取请求分支到起始点。
+    这将防止基准数据漂移。
+    请参阅[`--start-point-reset` 文档][start point reset]了解完整概览。
+    (例如：`--start-point-reset`)
+11. 将 `--testbed` 选项设置为测试平台名称。
+    这可能应与运行该步骤的代理匹配。
+    查看 [`--testbed` 文档][testbed option] 以获取更多详情。
+    （例如：`--testbed buildkite-agent`）
+12. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
+    查看 [`--error-on-alert` 文档][alert err] 以获取完整概述。
+    （例如：`--error-on-alert`）
+13. 将 `--adapter` 选项设置为 [Bencher Metric Format JSON (`json`)][bmf]，由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成。
+    查看 [基准测试工具适配器][adapter json] 以获取完整概述。
+    （例如：`--adapter json`）
+14. 指定基准测试命令参数。
+    查看 [基准测试命令][command argument] 以获取完整概述。
+    （例如：`bencher mock`）
+
+[buildkite command step]: https://buildkite.com/docs/pipelines/configure/step-types/command-step
+[buildkite conditionals]: https://buildkite.com/docs/pipelines/configure/conditionals
+[buildkite variables]: https://buildkite.com/docs/pipelines/configure/environment-variables
+[buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
+
+[install bencher cli]: /zh/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /zh/docs/concepts/bencher-run/
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[key option]: /zh/docs/concepts/bencher-run/#--key-key
+[branch option]: /zh/docs/concepts/branches/#--branch-branch
+[start point]: /zh/docs/concepts/branches/#--start-point-branch
+[start point hash]: /zh/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /zh/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /zh/docs/concepts/branches/#--start-point-reset
+[testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /zh/docs/reference/bencher-metric-format/
+[adapter json]: /zh/docs/concepts/adapters/#-json
+[command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

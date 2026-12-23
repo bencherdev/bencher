@@ -20,9 +20,11 @@ The below example should only be used for branches within the **same** repositor
    See the [GitLab CI/CD `image` documentation][gitlab ci cd image]
    for a full overview.
    (ex: `image: debian:bullseye`)
-5. Install the Bencher CLI using [the convenience script][install bencher cli].
+5. Install `curl`, which is not in the image.
+   Then install the Bencher CLI using [the convenience script][install bencher cli],
+   and add it to the `PATH`.
    (ex: `before_script: ...`)
-6. Use the <code><a href="/docs/explanation/bencher-run/">bencher run</a></code> CLI subcommand
+6. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
    to run your merge request branch benchmarks.
    See [the `bencher run` CLI subcommand][bencher run] for a full overview.
    (ex: `bencher run`)
@@ -59,7 +61,7 @@ The below example should only be used for branches within the **same** repositor
     (ex: `--start-point-idempotency-key "$CI_PIPELINE_ID"`)
 11. Set the `--testbed` option to the Testbed name.
    This should likely match the machine selected in `image`.
-   See [the `--tested` docs][testbed option] for more details.
+   See [the `--testbed` docs][testbed option] for more details.
    (ex: `--testbed debian:bullseye`)
 12. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
    See [the `--error-on-alert` docs][alert err] for a full overview.
@@ -77,19 +79,19 @@ The below example should only be used for branches within the **same** repositor
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[install bencher cli]: /docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /docs/explanation/bencher-run/
-[project option]: /docs/explanation/bencher-run/#--project-project
-[key option]: /docs/explanation/bencher-run/#--key-key
-[branch option]: /docs/explanation/branches/#--branch-branch
-[start point]: /docs/explanation/branches/#--start-point-branch
-[start point hash]: /docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /docs/explanation/branches/#--start-point-reset
-[start point idempotency key]: /docs/explanation/branches/#--start-point-idempotency-key-key
-[testbed option]: /docs/explanation/testbeds/#--testbed-testbed
-[alert err]: /docs/explanation/thresholds/#--error-on-alert
+[install bencher cli]: /docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /docs/concepts/bencher-run/
+[project option]: /docs/concepts/bencher-run/#--project-project
+[key option]: /docs/concepts/bencher-run/#--key-key
+[branch option]: /docs/concepts/branches/#--branch-branch
+[start point]: /docs/concepts/branches/#--start-point-branch
+[start point hash]: /docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /docs/concepts/branches/#--start-point-reset
+[start point idempotency key]: /docs/concepts/branches/#--start-point-idempotency-key-key
+[testbed option]: /docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /docs/concepts/thresholds/#--error-on-alert
 [bmf]: /docs/reference/bencher-metric-format/
-[adapter json]: /docs/explanation/adapters/#-json
-[github actions option]: /docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /docs/concepts/adapters/#-json
+[github actions option]: /docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /docs/concepts/bencher-run/#benchmark-command

@@ -279,7 +279,7 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 /** The adapter's section on the adapters page, at the heading id the pull request comment links. */
 export const adapterDocsUrl = (lang: Language, adapter: Adapter) => {
 	const prefix = lang === defaultLang ? "" : `/${lang}`;
-	return `${prefix}/docs/explanation/adapters/#${adapterFragment(adapter)}`;
+	return `${prefix}/docs/concepts/adapters/#${adapterFragment(adapter)}`;
 };
 
 const adapterFragment = (adapter: Adapter) => {

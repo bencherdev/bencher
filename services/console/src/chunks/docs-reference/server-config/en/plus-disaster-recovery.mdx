@@ -31,10 +31,10 @@ Both replica `scheme`s have the following additional options:
 |            Name            |  Example  | Default | Required |                                     Description                                     |
 | :------------------------: | :-------: | :-----: | :------: | :---------------------------------------------------------------------------------: |
 |          replica           | \{ ... \} |   ---   |   Yes    |                             Specifies a replica object.                             |
-|       replica.scheme       |   "s3"    |   ---   |   Yes    | Specifies the replication scheme. For all other `replica` keys, see the list above. |
-|     snapshot.interval      |   "1h"    |   ---   |    No    | How often new snapshots are created. Reduces restore time. |
-|     snapshot.retention     |  "24h"    |   24h   |    No    | How long snapshot & WAL files are kept before being replaced. |
-|    validation.interval     |   "6h"    |   ---   |    No    | How often replica data is restored and validated against the local copy. Disabled by default. |
-|    checkpoint.interval     |   "1m"    |   1m    |    No    | How often a non-blocking PASSIVE checkpoint runs. Skipped if readers/writers are active. |
+|       replica.scheme       |  `"s3"`   |   ---   |   Yes    | Specifies the replication scheme. For all other `replica` keys, see the list above. |
+|     snapshot.interval      |  `"1h"`   |   ---   |    No    | How often new snapshots are created. Reduces restore time. |
+|     snapshot.retention     | `"24h"`   |   24h   |    No    | How long snapshot & WAL files are kept before being replaced. |
+|    validation.interval     |  `"6h"`   |   ---   |    No    | How often replica data is restored and validated against the local copy. Disabled by default. |
+|    checkpoint.interval     |  `"1m"`   |   1m    |    No    | How often a non-blocking PASSIVE checkpoint runs. Skipped if readers/writers are active. |
 | checkpoint.min_page_count  |   1000    |  1000   |    No    | Minimum WAL pages (~4KB each) before a PASSIVE checkpoint triggers. Skipped if readers/writers are active. |
 | checkpoint.truncate_page_n |     0     |    0    |    No    | Page threshold for a blocking TRUNCATE checkpoint. **0 disables.** Non-zero values may cause `database is locked` under load. |

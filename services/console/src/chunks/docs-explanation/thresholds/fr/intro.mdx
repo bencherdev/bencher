@@ -18,8 +18,8 @@ Chaque limite est utilisée pour calculer une Limite de Seuil.
 Ensuite, chaque nouvelle Métrique que le seuil vérifie est comparée à chaque Limite de Seuil,
 en utilisant l'historique de cette Métrique pour la même [Variante][variant].
 Une alerte est générée lorsqu'une nouvelle métrique est en dessous d'une Limite Inférieure de Seuil ou au-dessus d'une Limite Supérieure de Seuil.
-Chaque jour, Bencher envoie aussi à chaque membre de l'Organisation un [résumé des alertes](/fr/docs/explanation/alert-digest/) avec les nouvelles Alertes.
-Un Seuil peut aussi avoir un modèle de changepoint, qui vérifie une Ligne entière après coup avec la [détection de changepoints](/fr/docs/explanation/changepoints/).
+Chaque jour, Bencher envoie aussi à chaque membre de l'Organisation un [résumé des alertes](/fr/docs/concepts/alert-digest/) avec les nouvelles Alertes.
+Un Seuil peut aussi avoir un modèle de changepoint, qui vérifie une Ligne entière après coup avec la [détection de changepoints](/fr/docs/concepts/changepoints/).
 
 Pour un Projet en version 1 de BMF, une Limite t-test, z-score ou Log Normale couvre toute une famille de vérifications :
 chaque vérification que son Modèle fait d'un côté d'un Rapport, sur chaque Ligne, à chaque itération.
@@ -28,7 +28,7 @@ Une Limite en Pourcentage, IQR, Delta IQR ou Statique est une taille, pas une pr
 La signification d'un modèle de changepoint couvre chaque Ligne séparément, et aucune famille ne la change.
 
 Lors du [Benchmarking Continu], c'est-à-dire du benchmarking en CI, vous voudrez créer des seuils.
-En utilisant la sous-commande CLI <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code>,
+En utilisant la sous-commande CLI <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code>,
 vous spécifiez déjà une branche avec [l'option `--branch`][branch option]
 et un Testbed avec [l'option `--testbed`][testbed option].
 Donc les autres dimensions que vous devez spécifier sont une Mesure, avec l'option `--threshold-measure`,
@@ -68,16 +68,16 @@ qui nomme `bencher project update --bmf-version 1` pour faire passer le Projet e
 
 </details>
 
-[branch]: /fr/docs/explanation/benchmarking/#branch
-[testbed]: /fr/docs/explanation/benchmarking/#testbed
-[measure]: /fr/docs/explanation/benchmarking/#measure
-[metric]: /fr/docs/explanation/benchmarking/#metric
-[variant]: /fr/docs/explanation/benchmarking/#parameters
-[continuous benchmarking]: /fr/docs/explanation/continuous-benchmarking/
-[branch option]: /fr/docs/explanation/branches/#--branch-branch
-[testbed option]: /fr/docs/explanation/testbeds/#--testbed-testbed
-[start point]: /fr/docs/explanation/benchmarking/#start-point
-[start point clone thresholds flag]: /fr/docs/explanation/branches/#--start-point-clone-thresholds
+[branch]: /fr/docs/concepts/benchmarking/#branch
+[testbed]: /fr/docs/concepts/benchmarking/#testbed
+[measure]: /fr/docs/concepts/benchmarking/#measure
+[metric]: /fr/docs/concepts/benchmarking/#metric
+[variant]: /fr/docs/concepts/benchmarking/#parameters
+[continuous benchmarking]: /fr/docs/concepts/continuous-benchmarking/
+[branch option]: /fr/docs/concepts/branches/#--branch-branch
+[testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
+[start point]: /fr/docs/concepts/benchmarking/#start-point
+[start point clone thresholds flag]: /fr/docs/concepts/branches/#--start-point-clone-thresholds
 [bmf versions]: /fr/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

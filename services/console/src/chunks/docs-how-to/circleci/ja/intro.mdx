@@ -1,0 +1,22 @@
+ユースケースに応じて、CircleCIで次の[継続的ベンチマーキング][continuous benchmarking]をセットアップできます：
+
+- [ベースブランチ][base branch]
+- [Pull Requests][pull requests]
+
+続行する前に、[プロジェクトAPIキー][project api key]を作成し、`BENCHER_API_KEY`という名前のプロジェクト環境変数として設定してください！
+`Your Project -> Project Settings -> Environment Variables -> Add Variable`に移動します。
+変数名を`BENCHER_API_KEY`とし、値にプロジェクトAPIキーを設定します。
+詳細については、[CircleCIの環境変数ドキュメンテーション][circleci environment variables]をご覧ください。
+
+複数のプロジェクトでAPIキーを共有するには、代わりに`BENCHER_API_KEY`を[CircleCIのコンテキスト][circleci contexts]に追加します。
+次に、ワークフロー内の各ジョブで`context`をそのコンテキスト名に設定します。
+(例: `context: bencher`)
+
+[circleci environment variables]: https://circleci.com/docs/guides/security/set-environment-variable/
+[circleci contexts]: https://circleci.com/docs/guides/security/contexts/
+
+[continuous benchmarking]: /ja/docs/concepts/continuous-benchmarking/
+[project api key]: /ja/docs/guides/claim/#project-api-key
+
+[base branch]: #ベースブランチ
+[pull requests]: #pull-requests

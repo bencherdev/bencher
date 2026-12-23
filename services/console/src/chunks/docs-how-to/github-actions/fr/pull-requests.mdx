@@ -33,14 +33,14 @@ alors vous pouvez simplement créer un autre workflow pour fonctionner avec des 
    Pour gérer les PRs de Forks, voir [Pull Requests depuis des Forks][pull requests from forks] ci-dessous.
    (ex : `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
 6. Définissez [les permissions pour le `GITHUB_TOKEN`][github token permissions]
-   sur `write` pour les `checks` et `pull-requests`.
+   sur `read` pour `contents` et sur `write` pour `checks` et `pull-requests`.
    Selon vos paramètres GitHub, cela peut ne pas être nécessaire.
    Mais pour toutes les organisations et dépôts personnels
    [créés après le 02 février 2023][github token read only],
    c'est le comportement par défaut.
    Voir [la documentation GitHub][github token permissions security]
    pour un aperçu complet.
-   (ex : `permissions: checks: write pull-requests: write`)
+   (ex : `permissions: contents: read checks: write pull-requests: write`)
 7. Définissez le type de machine sur laquelle le job s'exécutera.
    Voir la [documentation `runs-on` de GitHub Actions][github actions runs-on]
    pour un aperçu complet.
@@ -49,7 +49,7 @@ alors vous pouvez simplement créer un autre workflow pour fonctionner avec des 
    (ex : `uses: actions/checkout@v6`)
 9. Installez le Bencher CLI en utilisant [l'Action GitHub][bencher cli github action].
    (ex : `uses: bencherdev/bencher@main`)
-10. Utilisez la sous-commande CLI <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code>
+10. Utilisez la sous-commande CLI <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code>
     pour exécuter vos benchmarks de branche de pull request.
     Voir [la sous-commande CLI `bencher run`][bencher run] pour un aperçu complet.
     (ex : `bencher run`)
@@ -114,20 +114,20 @@ alors vous pouvez simplement créer un autre workflow pour fonctionner avec des 
 [github default environment variables]: https://docs.github.com/fr/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/fr/actions/security-guides/automatic-token-authentication
 
-[bencher run]: /fr/docs/explanation/bencher-run/
-[project option]: /fr/docs/explanation/bencher-run/#--project-project
-[key option]: /fr/docs/explanation/bencher-run/#--key-key
-[branch option]: /fr/docs/explanation/branches/#--branch-branch
-[hash option]: /fr/docs/explanation/branches/#--hash-hash
-[start point]: /fr/docs/explanation/branches/#--start-point-branch
-[start point hash]: /fr/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /fr/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /fr/docs/explanation/branches/#--start-point-reset
-[testbed option]: /fr/docs/explanation/testbeds/#--testbed-testbed
-[alert err]: /fr/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /fr/docs/concepts/bencher-run/
+[project option]: /fr/docs/concepts/bencher-run/#--project-project
+[key option]: /fr/docs/concepts/bencher-run/#--key-key
+[branch option]: /fr/docs/concepts/branches/#--branch-branch
+[hash option]: /fr/docs/concepts/branches/#--hash-hash
+[start point]: /fr/docs/concepts/branches/#--start-point-branch
+[start point hash]: /fr/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /fr/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /fr/docs/concepts/branches/#--start-point-reset
+[testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /fr/docs/reference/bencher-metric-format/
-[adapter json]: /fr/docs/explanation/adapters/#-json
-[github actions option]: /fr/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /fr/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /fr/docs/concepts/adapters/#-json
+[github actions option]: /fr/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /fr/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests from forks]: #pull-requests-from-forks

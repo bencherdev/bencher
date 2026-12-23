@@ -2,7 +2,7 @@ import CmdExample from "../cmd-example.mdx";
 import NoCmdExample from "../no-cmd-example.mdx";
 import JsonExample from "../json-example.mdx";
 
-如果你有一个位于 `./my_build_script.sh` 的脚本，用于构建位于 `./path/to/my_binary` 路径的二进制文件，那么你可以使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> 和 [`json` 适配器][json adapter] 来跟踪这个二进制文件的大小。无论是使用 [基准测试命令][bencher run] 还是不使用都可以。
+如果你有一个位于 `./my_build_script.sh` 的脚本，用于构建位于 `./path/to/my_binary` 路径的二进制文件，那么你可以使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> 和 [`json` 适配器][json adapter] 来跟踪这个二进制文件的大小。无论是使用 [基准测试命令][bencher run] 还是不使用都可以。
 
 使用基准测试命令时：
 <CmdExample />
@@ -20,9 +20,9 @@ import JsonExample from "../json-example.mdx";
 也就是说，它 _绝不会_ 有像 `42.5` 这样的十进制数。
 但是，BMF JSON 需要支持各种可能的值，所以它使用浮点数而不是整数。
 
-[json adapter]: /zh/docs/explanation/adapters/#-json
-[bencher run]: /zh/docs/explanation/bencher-run/#benchmark-command
+[json adapter]: /zh/docs/concepts/adapters/#-json
+[bencher run]: /zh/docs/concepts/bencher-run/#benchmark-command
 
-[benchmark]: /zh/docs/explanation/benchmarking/#benchmark
-[measure]: /zh/docs/explanation/benchmarking/#measure
-[metric]: /zh/docs/explanation/benchmarking/#metric
+[benchmark]: /zh/docs/concepts/benchmarking/#benchmark
+[measure]: /zh/docs/concepts/benchmarking/#measure
+[metric]: /zh/docs/concepts/benchmarking/#metric

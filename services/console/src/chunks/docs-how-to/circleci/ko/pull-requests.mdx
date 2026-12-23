@@ -1,0 +1,88 @@
+import PullRequestsCode from "../pull-requests-code.mdx";
+
+## Pull Requests
+
+Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실행해야 합니다.
+아래 예제는 **같은** 저장소 내의 브랜치에만 사용해야 합니다.
+
+<PullRequestsCode />
+
+1. CircleCI 구성 파일을 업데이트합니다.
+   (예: `.circleci/config.yml`)
+2. CircleCI 작업을 생성합니다.
+   (예: `jobs: benchmark_pr_branch`)
+3. 작업이 실행될 Docker `image`를 설정합니다.
+   전체 개요는 [CircleCI 구성 참조][circleci config]를 참조하십시오.
+   (예: `docker: - image: cimg/base:stable`)
+4. 브랜치에 풀 리퀘스트가 없으면 작업을 중지합니다.
+   CircleCI는 [내장 환경 변수][circleci variables] `CIRCLE_PULL_REQUEST`를 풀 리퀘스트의 URL로 설정하고,
+   `circleci-agent step halt`는 작업을 실패시키지 않고 종료합니다.
+   (예: `circleci-agent step halt`)
+5. 풀 리퀘스트 브랜치 소스 코드를 체크아웃합니다.
+   (예: `checkout`)
+6. [편리한 스크립트][install bencher cli]를 사용하여 Bencher CLI를 설치하고,
+   [`BASH_ENV`][circleci bash env]로 이후 스텝의 `PATH`에 추가합니다.
+   (예: `name: Install the Bencher CLI`)
+7. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용하여 풀 리퀘스트 브랜치 벤치마크를 실행합니다.
+   전체 개요는 [`bencher run` CLI 서브커맨드][bencher run]를 참조하십시오.
+   (예: `bencher run`)
+8. `--project` 옵션을 프로젝트 슬러그에 설정합니다.
+   자세한 내용은 [`--project` 문서][project option]를 참조하십시오.
+   (예: `--project project-abc4567-wxyz123456789`)
+9. `--key` 옵션을 `BENCHER_API_KEY` 환경 변수에 설정합니다.
+   자세한 내용은 [`--key` 문서][key option]를 참조하십시오.
+   (예: `--key "$BENCHER_API_KEY"`)
+10. [CircleCI 내장 환경 변수][circleci variables]를 사용하여 `--branch` 옵션을 풀 리퀘스트 브랜치 이름으로 설정합니다.
+    전체 개요는 [`--branch` 문서][branch option]를 참조하십시오.
+    (예: `--branch "$CIRCLE_BRANCH"`)
+11. 풀 리퀘스트 브랜치의 시작 포인트 설정:
+    1. `--start-point` 옵션을 기본 브랜치 이름으로 설정합니다.
+    CircleCI에는 풀 리퀘스트의 대상 브랜치에 대한 내장 환경 변수가 없으므로, 기본 브랜치 이름을 직접 지정합니다.
+    전체 개요는 [`--start-point` 문서][start point]를 참조하십시오.
+    (예: `--start-point main`)
+    2. `--start-point-hash` 옵션은 생략합니다.
+    CircleCI에는 기본 브랜치 커밋에 대한 내장 환경 변수도 없으므로, 풀 리퀘스트 브랜치는 기본 브랜치의 최신 버전에서 시작합니다.
+    전체 개요는 [`--start-point-hash` 문서][start point hash]를 참조하십시오.
+    3. 시작 지점에서 임계값을 복사하도록 `--start-point-clone-thresholds` 플래그 설정.
+    전체 개요는 [`--start-point-clone-thresholds` 문서][start point clone thresholds]를 참조하세요.
+    (예: `--start-point-clone-thresholds`)
+    4. 항상 풀 리퀘스트 브랜치를 시작 포인트로 재설정하도록 `--start-point-reset` 플래그 설정.
+    이는 벤치마크 데이터 드리프트를 방지합니다.
+    전체 개요는 [`--start-point-reset` 문서][start point reset]를 참조하세요.
+    (예: `--start-point-reset`)
+12. `--testbed` 옵션을 테스트베드 이름에 설정합니다.
+    이는 `image`에서 선택된 기계와 일치해야 합니다.
+    자세한 내용은 [`--testbed` 문서][testbed option]를 참조하십시오.
+    (예: `--testbed cimg/base:stable`)
+13. 경고가 생성될 경우 명령이 실패하도록 `--error-on-alert` 플래그를 설정합니다.
+    전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하십시오.
+    (예: `--error-on-alert`)
+14. [Bencher Metric Format JSON (`json`)][bmf]이 <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>에 의해 생성된 것으로 `--adapter` 옵션을 설정합니다.
+    전체 개요는 [벤치마크 하네스 어댑터][adapter json]를 참조하십시오.
+    (예: `--adapter json`)
+15. 벤치마크 명령 인수를 지정합니다.
+    전체 개요는 [벤치마크 명령][command argument]를 참조하십시오.
+    (예: `bencher mock`)
+16. 작업을 CircleCI 워크플로에 추가하고, 표현식 기반 필터로 `main`을 제외한 모든 브랜치에서 실행합니다.
+    전체 개요는 [CircleCI 워크플로 문서][circleci workflows]를 참조하십시오.
+    (예: `filters: pipeline.git.branch != "main"`)
+
+[circleci config]: https://circleci.com/docs/reference/configuration-reference/
+[circleci variables]: https://circleci.com/docs/reference/variables/
+[circleci bash env]: https://circleci.com/docs/guides/security/set-environment-variable/
+[circleci workflows]: https://circleci.com/docs/guides/orchestrate/workflows/
+
+[install bencher cli]: /ko/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[key option]: /ko/docs/concepts/bencher-run/#--key-key
+[branch option]: /ko/docs/concepts/branches/#--branch-branch
+[start point]: /ko/docs/concepts/branches/#--start-point-branch
+[start point hash]: /ko/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /ko/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /ko/docs/concepts/branches/#--start-point-reset
+[testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /ko/docs/reference/bencher-metric-format/
+[adapter json]: /ko/docs/concepts/adapters/#-json
+[command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

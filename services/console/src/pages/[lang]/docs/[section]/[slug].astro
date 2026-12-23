@@ -1,0 +1,42 @@
+---
+export const prerender = true;
+
+import { render } from "astro:content";
+
+import AuthOverride from "../../../../components/auth/AuthOverride";
+import Disclosure from "../../../../components/docs/Disclosure";
+import { type Language, signupId } from "../../../../i18n/ui";
+import DocsLayout from "../../../../layouts/docs/DocsLayout.astro";
+import { signedUp } from "../../../../next/docs/labels";
+import { writtenPaths } from "../../../../next/docs/pages";
+import { BENCHER_SITE_URL } from "../../../../util/ext";
+
+export async function getStaticPaths() {
+	return await writtenPaths(false);
+}
+
+const { section, slug } = Astro.params;
+const lang = Astro.params.lang as Language;
+const { page, collection } = Astro.props;
+const { Content } = await render(page);
+---
+
+<DocsLayout
+  title={page.data.title}
+  description={page.data.description}
+  heading={page.data.heading}
+  published={page.data.published}
+  modified={page.data.modified}
+  lang={lang}
+  collection={collection}
+  slug={slug}
+  canonical={page.data.canonicalize ? `${BENCHER_SITE_URL}/docs/${section}/${slug}/` : undefined}
+>
+  <Content />
+  {section === "start" && slug === "bencher-cloud" && (
+    <AuthOverride client:only="solid-js" elementId={signupId}>
+      <h4 id={signupId}>✅ {signedUp(lang)}</h4>
+    </AuthOverride>
+  )}
+  <Disclosure collection={collection} slug={slug} lang={lang} />
+</DocsLayout>

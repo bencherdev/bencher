@@ -1,0 +1,36 @@
+---
+export const prerender = true;
+
+import { render } from "astro:content";
+
+import AuthOverride from "../../../components/auth/AuthOverride";
+import { defaultLang, signupId } from "../../../i18n/ui";
+import DocsLayout from "../../../layouts/docs/DocsLayout.astro";
+import { signedUp } from "../../../next/docs/labels";
+import { writtenPaths } from "../../../next/docs/pages";
+
+export async function getStaticPaths() {
+	return await writtenPaths(true);
+}
+
+const { section, slug } = Astro.params;
+const { page, collection } = Astro.props;
+const { Content } = await render(page);
+---
+
+<DocsLayout
+  title={page.data.title}
+  description={page.data.description}
+  heading={page.data.heading}
+  published={page.data.published}
+  modified={page.data.modified}
+  collection={collection}
+  slug={slug}
+>
+  <Content />
+  {section === "start" && slug === "bencher-cloud" && (
+    <AuthOverride client:only="solid-js" elementId={signupId}>
+      <h4 id={signupId}>✅ {signedUp(defaultLang)}</h4>
+    </AuthOverride>
+  )}
+</DocsLayout>

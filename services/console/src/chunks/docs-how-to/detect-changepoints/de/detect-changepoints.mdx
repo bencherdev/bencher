@@ -13,13 +13,13 @@ stellen Sie also sicher, dass Ihr Projekt auf [BMF Version 1][bmf versions] ist,
 
 Fügen Sie den Schwellenwerten Ihres Basis-Branches, auf dem jeder Merge landet, ein Changepoint-Modell hinzu.
 Geben Sie ihm eine eigene Gruppe von Schwellenwert-Optionen im selben
-<code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code>, der Ihren Basis-Branch verfolgt.
+<code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code>, der Ihren Basis-Branch verfolgt.
 In diesem Beispiel ist der Basis-Branch `main`,
 und die Metrik `value` der Measure `latency` hat sowohl ein t-Test-Modell als auch ein Changepoint-Modell:
 
 <RunCode />
 
-1. Verwenden Sie den CLI-Unterbefehl <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code>,
+1. Verwenden Sie den CLI-Unterbefehl <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code>,
    um Ihre Benchmarks auf Ihrem Basis-Branch auszuführen.
    Siehe [den CLI-Unterbefehl `bencher run`][bencher run] für einen vollständigen Überblick.
 2. Setzen Sie die Option `--project` auf den Projekt-Slug.
@@ -126,15 +126,15 @@ ein Changepoint ist `silenced`, wenn der Head seines Branches ersetzt wird,
 und `withdrawn`, wenn sich sein Sprung mit neuen Punkten verschiebt oder verschwindet.
 Keiner der beiden kann von Hand geändert werden.
 
-[changepoint detection]: /de/docs/explanation/changepoints/
+[changepoint detection]: /de/docs/concepts/changepoints/
 [bmf versions]: /de/docs/reference/bencher-metric-format/#bmf-versions
-[bencher run]: /de/docs/explanation/bencher-run/
-[project option]: /de/docs/explanation/bencher-run/#--project-project
-[branch option]: /de/docs/explanation/branches/#--branch-branch
-[testbed option]: /de/docs/explanation/testbeds/#--testbed-testbed
-[thresholds reset]: /de/docs/explanation/thresholds/#--thresholds-reset
-[error on alert]: /de/docs/explanation/thresholds/#--error-on-alert
-[adapters]: /de/docs/explanation/adapters/
-[command argument]: /de/docs/explanation/bencher-run/#benchmark-command
-[changepoint test]: /de/docs/explanation/thresholds/#changepoint
-[alert digest]: /de/docs/explanation/alert-digest/
+[bencher run]: /de/docs/concepts/bencher-run/
+[project option]: /de/docs/concepts/bencher-run/#--project-project
+[branch option]: /de/docs/concepts/branches/#--branch-branch
+[testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
+[thresholds reset]: /de/docs/concepts/thresholds/#--thresholds-reset
+[error on alert]: /de/docs/concepts/thresholds/#--error-on-alert
+[adapters]: /de/docs/concepts/adapters/
+[command argument]: /de/docs/concepts/bencher-run/#benchmark-command
+[changepoint test]: /de/docs/concepts/thresholds/#changepoint
+[alert digest]: /de/docs/concepts/alert-digest/

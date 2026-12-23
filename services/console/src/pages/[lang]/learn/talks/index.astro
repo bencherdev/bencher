@@ -1,0 +1,40 @@
+---
+export const prerender = true;
+
+import { render } from "astro:content";
+
+import Disclosure from "../../../../components/docs/Disclosure";
+import { BENCHER_SITE_URL } from "../../../../util/ext";
+import LearnLayout from "../../../../layouts/docs/LearnLayout.astro";
+import { getLangPaths } from "../../../../i18n/utils";
+import Collection from "../../../../util/collection";
+
+const collection = Collection.learn_talks;
+
+export async function getStaticPaths() {
+	return (await getLangPaths(Collection.learn_talks)).map(
+		({ params, props }) => ({
+			params: { lang: params.lang },
+			props,
+		}),
+	);
+}
+
+const { lang } = Astro.params;
+const page = Astro.props;
+const { Content } = await render(page);
+---
+
+<LearnLayout
+  title={page.data.title}
+  description={page.data.description}
+  heading={page.data.heading}
+  published={page.data.published}
+  modified={page.data.modified}
+  lang={lang}
+  collection={collection}
+  canonical={page.data.canonicalize ? `${BENCHER_SITE_URL}/learn/talks/` : undefined}
+>
+  <Content />
+  <Disclosure collection={collection} slug="talks" lang={lang} />
+</LearnLayout>

@@ -7,7 +7,7 @@ Alle Jobs eines Projekts in einem Pull Request teilen sich einen Kommentar, mit 
 Mit einer ID ist die Beschriftung der Zeile ihre Nummer und die ID (z.B.: `2 (microbench)`).
 Solange der Bericht des Jobs noch nicht existiert, zeigt seine Zeile nur die ID und keine Nummer (z.B.: `(microbench)`), als `Pending`, solange der Job läuft, und steht nach den nummerierten Zeilen.
 Ohne ID ist die Beschriftung nur die Nummer, und die Zeile erscheint, sobald der Bericht des Jobs existiert.
-Standardmäßig teilen sich Jobs eine Zeile, wenn sie die gleiche Kombination von: Branch, Testbed und [Adapter](/de/docs/explanation/adapters/) haben,
+Standardmäßig teilen sich Jobs eine Zeile, wenn sie die gleiche Kombination von: Branch, Testbed und [Adapter](/de/docs/concepts/adapters/) haben,
 zusammen mit [`--build-time`](#--build-time) und [`--file-size`](#--file-size-file), falls gesetzt.
 Das Festlegen einer benutzerdefinierten ID ist nützlich, wenn Bencher auf dem gleichen Commit mehrmals für die gleiche Projekt-, Branch-, Testbed- und Adapter-Kombination ausgeführt wird,
 damit jeder Lauf seine eigene Zeile erhält.

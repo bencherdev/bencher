@@ -1,4 +1,4 @@
-### `--spec <SPEC>`
+## `--spec <SPEC>`
 
 <br />
 
@@ -30,7 +30,7 @@ Die folgenden Specs sind derzeit für [On-Demand-Runner][runner] in [Bencher Clo
 | Intel v1 | `intel-v1` | Linux |   x86_64    | Firecracker |  4  | 48.0 GiB | 128.0 GiB  |   Nein   |
 
 
-Die Auswahlreihenfolge der Spec bei der Verwendung von <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> lautet wie folgt:
+Die Auswahlreihenfolge der Spec bei der Verwendung von <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> lautet wie folgt:
 1. Die Option `--spec`
 2. Die der Testumgebung zugewiesene Spec
 3. Die organisationsweite Standard-Spec
@@ -39,7 +39,7 @@ Die Auswahlreihenfolge der Spec bei der Verwendung von <code><a href="/de/docs/e
 Die ausgewählte Spec wird dann der aktuellen [Testumgebung][testbed] zugewiesen.
 Diese Option erfordert, dass [die Option `--image`][image] gesetzt ist.
 
-[runner]: /de/docs/explanation/bare-metal/#runner
-[image]: /de/docs/explanation/images/#--image-image
-[testbed]: /de/docs/explanation/benchmarking/#testbed
+[runner]: /de/docs/concepts/bare-metal/#runner
+[image]: /de/docs/concepts/images/#--image-image
+[testbed]: /de/docs/concepts/benchmarking/#testbed
 [bencher cloud]: https://bencher.dev

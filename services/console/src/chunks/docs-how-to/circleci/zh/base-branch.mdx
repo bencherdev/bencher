@@ -1,0 +1,92 @@
+import BaseBranchCode from "../base-branch-code.mdx";
+
+## 基础分支
+
+[统计连续基准测试][statistical continuous benchmarking] 的基础是为您的基础分支建立一个历史基线。
+这个历史基线可以用于检测 Pull Request 中的性能回归。
+
+<BaseBranchCode />
+
+1. 创建一个 CircleCI 配置文件。
+   （例如：`.circleci/config.yml`）
+2. 创建一个 CircleCI 作业。
+   （例如：`jobs: benchmark_base_branch`）
+3. 设置作业运行所在的 Docker `image`。
+   查看 [CircleCI 配置参考][circleci config] 以获取完整概述。
+   （例如：`docker: - image: cimg/base:stable`）
+4. 检出您的基础分支源代码。
+   （例如：`checkout`）
+5. 使用 [便捷脚本][install bencher cli] 安装 Bencher CLI，
+   并通过 [`BASH_ENV`][circleci bash env] 将其添加到后续步骤的 `PATH` 中。
+   （例如：`name: Install the Bencher CLI`）
+6. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令运行您的 `main` 分支基准测试。
+   查看 [`bencher run` CLI 子命令][bencher run] 以获取完整概述。
+   （例如：`bencher run`）
+7. 将 `--project` 选项设置为项目 slug。
+   查看 [`--project` 文档][project option] 以获取更多详情。
+   （例如：`--project project-abc4567-wxyz123456789`）
+8. 将 `--key` 选项设置为`BENCHER_API_KEY` 环境变量。
+   查看 [`--key` 文档][key option] 以获取更多详情。
+   （例如：`--key "$BENCHER_API_KEY"`）
+9. 将 `--branch` 选项设置为分支名称。
+   查看 [`--branch` 文档][branch option] 以获取完整概述。
+   （例如：`--branch main`）
+10. 将 `--testbed` 选项设置为测试平台名称。
+    这可能应与在 `image` 中选择的机器匹配。
+    查看 [`--testbed` 文档][testbed option] 以获取更多详情。
+    （例如：`--testbed cimg/base:stable`）
+11. 为 `main` 分支、`cimg/base:stable` 测试平台、`latency` 度量和 `value` 指标设置阈值：
+    1. 将 `--threshold-measure` 选项设置为 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成的内置 `latency` 度量。
+    查看 [`--threshold-measure` 文档][threshold measure option] 以获取更多详情。
+    （例如：`--threshold-measure latency`）
+    2. 将 `--threshold-metric` 选项设置为由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成的 `value` 指标。
+    对于你自己的基准测试工具，请使用[其适配器][adapters]建议首先设置阈值的指标。
+    查看 [`--threshold-metric` 文档][threshold metric option] 以获取更多详情。
+    （例如：`--threshold-metric value`）
+    3. 将 `--threshold-test` 选项设置为学生 t 检验（`t_test`）。
+    查看 [`--threshold-test` 文档][threshold test option] 以获取完整概述。
+    （例如：`--threshold-test t_test`）
+    4. 将 `--threshold-max-sample-size` 选项设置为最大样本大小 `64`。
+    查看 [`--threshold-max-sample-size` 文档][threshold max sample size] 以获取更多详情。
+    （例如：`--threshold-max-sample-size 64`）
+    5. 将 `--threshold-upper-boundary` 选项设置为上界 `0.99`。
+    查看 [`--threshold-upper-boundary` 文档][threshold upper boundary] 以获取更多详情。
+    （例如：`--threshold-upper-boundary 0.99`）
+    6. 设置 `--thresholds-reset` 标志以确保只有指定的阈值处于活动状态。
+    查看 [`--thresholds-reset` 文档][thresholds reset] 以获取完整概述。
+    （例如：`--thresholds-reset`）
+12. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
+    查看 [`--error-on-alert` 文档][alert err] 以获取完整概述。
+    （例如：`--error-on-alert`）
+13. 将 `--adapter` 选项设置为 [Bencher Metric Format JSON (`json`)][bmf]，由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成。
+    查看 [基准测试工具适配器][adapter json] 以获取完整概述。
+    （例如：`--adapter json`）
+14. 指定基准测试命令参数。
+    查看 [基准测试命令][command argument] 以获取完整概述。
+    （例如：`bencher mock`）
+15. 将作业添加到 CircleCI 工作流中，并使用基于表达式的过滤器仅在 `main` 分支上运行。
+    查看 [CircleCI 工作流文档][circleci workflows] 以获取完整概述。
+    （例如：`filters: pipeline.git.branch == "main"`）
+
+[circleci config]: https://circleci.com/docs/reference/configuration-reference/
+[circleci bash env]: https://circleci.com/docs/guides/security/set-environment-variable/
+[circleci workflows]: https://circleci.com/docs/guides/orchestrate/workflows/
+
+[statistical continuous benchmarking]: /zh/docs/guides/track-benchmarks/#统计连续基准测试
+[install bencher cli]: /zh/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /zh/docs/concepts/bencher-run/
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[key option]: /zh/docs/concepts/bencher-run/#--key-key
+[branch option]: /zh/docs/concepts/branches/#--branch-branch
+[testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /zh/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /zh/docs/concepts/adapters/
+[threshold test option]: /zh/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /zh/docs/reference/bencher-metric-format/
+[adapter json]: /zh/docs/concepts/adapters/#-json
+[command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

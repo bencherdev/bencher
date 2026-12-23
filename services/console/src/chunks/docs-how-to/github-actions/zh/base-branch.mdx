@@ -16,8 +16,8 @@ import BaseBranchCode from "../base-branch-code.mdx";
    (例如：`on: push: branches: main`)
 4. 创建一个 GitHub Actions `job`。
    (例如：`jobs: benchmark_base_branch`)
-5. 将[`GITHUB_TOKEN` 的权限][github token permissions]设置为对`checks`具有`write`权限。
-   （例如：`permissions: checks: write`）
+5. 将[`GITHUB_TOKEN` 的权限][github token permissions]设置为对`contents`具有`read`权限，对`checks`具有`write`权限。
+   （例如：`permissions: contents: read checks: write`）
 6. 设置运行该作业的机器类型。
    请参阅 [GitHub Actions `runs-on` 文档][github actions runs-on] 以获取完整概述。
    (例如：`runs-on: ubuntu-latest`)
@@ -25,7 +25,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
    (例如：`uses: actions/checkout@v6`)
 8. 使用 [GitHub Action][bencher cli github action] 安装 Bencher CLI。
    (例如：`uses: bencherdev/bencher@main`)
-9. 使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令
+9. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令
    来运行您的 `main` 分支基准测试。
    请参阅 [ `bencher run` CLI 子命令][bencher run] 以获取完整概述。
    (例如：`bencher run`)
@@ -82,21 +82,21 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github token]: https://docs.github.com/zh/actions/security-guides/automatic-token-authentication
 
-[statistical continuous benchmarking]: /zh/docs/how-to/track-benchmarks/#统计连续基准测试
-[bencher run]: /zh/docs/explanation/bencher-run/
-[project option]: /zh/docs/explanation/bencher-run/#--project-project
-[key option]: /zh/docs/explanation/bencher-run/#--key-key
-[branch option]: /zh/docs/explanation/branches/#--branch-branch
-[testbed option]: /zh/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /zh/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /zh/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /zh/docs/explanation/adapters/
-[threshold test option]: /zh/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /zh/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /zh/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /zh/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /zh/docs/explanation/thresholds/#--error-on-alert
+[statistical continuous benchmarking]: /zh/docs/guides/track-benchmarks/#统计连续基准测试
+[bencher run]: /zh/docs/concepts/bencher-run/
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[key option]: /zh/docs/concepts/bencher-run/#--key-key
+[branch option]: /zh/docs/concepts/branches/#--branch-branch
+[testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /zh/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /zh/docs/concepts/adapters/
+[threshold test option]: /zh/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/explanation/adapters/#-json
-[github actions option]: /zh/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /zh/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /zh/docs/concepts/adapters/#-json
+[github actions option]: /zh/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

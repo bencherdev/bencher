@@ -31,9 +31,9 @@ Se você configurou anteriormente um `path` que começava ou terminava com uma b
 
 |      Nome      |                Exemplo                 | Padrão | Obrigatório |                  Descrição                   |
 | :------------: | :------------------------------------: | :----: | :---------: | :------------------------------------------: |
-|      url       | "https://registry.bencher.example.com" | "http://localhost:6610" |     Não     | A URL externamente acessível do servidor API para acesso ao registro OCI. |
+|      url       | `"https://registry.bencher.example.com"` | `"http://localhost:6610"` |     Não     | A URL externamente acessível do servidor API para acesso ao registro OCI. |
 |    storage     |               \{ ... \}                |  ---   |     Não     | Especifica o backend de armazenamento do registro. Arquivos locais se omitido. |
-| storage.scheme |                 "s3"                   |  ---   |     Sim     | Especifica o `scheme` de armazenamento. Para todas as outras chaves de `storage`, veja a lista acima. |
+| storage.scheme |                `"s3"`                  |  ---   |     Sim     | Especifica o `scheme` de armazenamento. Para todas as outras chaves de `storage`, veja a lista acima. |
 | upload_timeout |                  3600                  |  3600  |     Não     | Timeout da sessão de upload em segundos. Uploads obsoletos são limpos ao iniciar novos uploads. |
 | max_body_size  |               1073741824               | 1073741824 |     Não     | Tamanho máximo do corpo em bytes para uploads de blobs e manifestos. Requisições que excedam este limite são rejeitadas com 413 Payload Too Large. Padrão: 1 GiB. |
 | max_upload_memory |               536870912                |  536870912   |    Não     | Memória em bytes para os buffers de partes dos uploads, compartilhada por todas as requisições. Um upload que não encontra um buffer livre espera por um. Um valor menor que uma parte é elevado a uma parte. Uma requisição cuja parte não se completa em até 5 minutos depois de obter seu buffer falha, e seu cliente a reenvia. Padrão: 512 MiB. |

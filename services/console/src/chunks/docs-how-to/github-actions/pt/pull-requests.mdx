@@ -33,14 +33,14 @@ então basta criar outro workflow para executar `on` eventos de `pull_request` d
    Para lidar com PRs de Forks veja [Pull Requests de Forks][pull requests from forks] abaixo.
    (ex: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
 6. Defina [as permissões para o `GITHUB_TOKEN`][github token permissions]
-   como `write` para `checks` e `pull-requests`.
+   como `read` para `contents` e como `write` para `checks` e `pull-requests`.
    Dependendo das suas configurações do GitHub, isso pode não ser necessário.
    Mas para todas as organizações e repositórios pessoais
    [criados após 02 de fevereiro de 2023][github token read only],
    este é o comportamento padrão.
    Veja [a documentação do GitHub][github token permissions security]
    para uma visão geral completa.
-   (ex: `permissions: checks: write pull-requests: write`)
+   (ex: `permissions: contents: read checks: write pull-requests: write`)
 7. Defina o tipo de máquina em que o job será executado.
    Veja a [documentação `runs-on` do GitHub Actions][github actions runs-on]
    para uma visão geral completa.
@@ -49,7 +49,7 @@ então basta criar outro workflow para executar `on` eventos de `pull_request` d
    (ex: `uses: actions/checkout@v6`)
 9. Instale o Bencher CLI usando [a GitHub Action][bencher cli github action].
    (ex: `uses: bencherdev/bencher@main`)
-10. Use o subcomando CLI <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>
+10. Use o subcomando CLI <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>
     para executar seus benchmarks na branch do pull request.
     Veja [o subcomando CLI `bencher run`][bencher run] para uma visão geral completa.
     (ex: `bencher run`)
@@ -86,7 +86,7 @@ então basta criar outro workflow para executar `on` eventos de `pull_request` d
     (ex: `--start-point-reset`)
 16. Defina a opção `--testbed` para o nome do Testbed.
     Isso deve provavelmente corresponder à máquina selecionada em `runs-on`.
-    Veja [a documentação `--tested`][testbed option] para mais detalhes.
+    Veja [a documentação `--testbed`][testbed option] para mais detalhes.
     (ex: `--testbed ubuntu-latest`)
 17. Defina o flag `--error-on-alert` para falhar o comando se um Alerta for gerado.
    Veja [a documentação `--error-on-alert`][alert err] para uma visão geral completa.
@@ -114,20 +114,20 @@ então basta criar outro workflow para executar `on` eventos de `pull_request` d
 [github default environment variables]: https://docs.github.com/pt/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/pt/actions/security-guides/automatic-token-authentication
 
-[bencher run]: /pt/docs/explanation/bencher-run/
-[project option]: /pt/docs/explanation/bencher-run/#--project-project
-[key option]: /pt/docs/explanation/bencher-run/#--key-key
-[branch option]: /pt/docs/explanation/branches/#--branch-branch
-[hash option]: /pt/docs/explanation/branches/#--hash-hash
-[start point]: /pt/docs/explanation/branches/#--start-point-branch
-[start point hash]: /pt/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /pt/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /pt/docs/explanation/branches/#--start-point-reset
-[testbed option]: /pt/docs/explanation/testbeds/#--testbed-testbed
-[alert err]: /pt/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /pt/docs/concepts/bencher-run/
+[project option]: /pt/docs/concepts/bencher-run/#--project-project
+[key option]: /pt/docs/concepts/bencher-run/#--key-key
+[branch option]: /pt/docs/concepts/branches/#--branch-branch
+[hash option]: /pt/docs/concepts/branches/#--hash-hash
+[start point]: /pt/docs/concepts/branches/#--start-point-branch
+[start point hash]: /pt/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /pt/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /pt/docs/concepts/branches/#--start-point-reset
+[testbed option]: /pt/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /pt/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /pt/docs/reference/bencher-metric-format/
-[adapter json]: /pt/docs/explanation/adapters/#-json
-[github actions option]: /pt/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /pt/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /pt/docs/concepts/adapters/#-json
+[github actions option]: /pt/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /pt/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests from forks]: #pull-requests-from-forks

@@ -10,8 +10,8 @@ import {
 } from "../../i18n/ui";
 import Glyph from "./Glyph.astro";
 import { langPath } from "../../i18n/utils";
-import { learn } from "./labels";
-import { type SectionId, servedSections } from "./sections";
+import { learn, talks } from "./labels";
+import { SECTIONS, type SectionId, servedSections } from "./sections";
 import { sidebarOf, tabHref } from "./sidebar";
 
 interface Props {
@@ -24,7 +24,10 @@ const { lang, section } = Astro.props;
 
 const cards = section
 	? (await sidebarOf(section, lang)).map((group) => ({
-			title: group.label ?? "",
+			title:
+				group.label ??
+				SECTIONS.find((each) => each.id === section)?.label(lang) ??
+				"",
 			href: group.links[0]?.href,
 			links: group.links,
 		}))
@@ -53,6 +56,7 @@ const map =
 						{ href: `${learnPath}track-in-ci/`, label: trackInCi(lang) },
 						{ href: `${learnPath}case-study/`, label: caseStudy(lang) },
 						{ href: `${learnPath}engineering/`, label: engineering(lang) },
+						{ href: `${learnPath}talks/`, label: talks(lang) },
 					],
 				},
 			];

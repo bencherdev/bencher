@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, seed, signedOut, test } from "./fixtures";
 
-const CONCEPT = "/docs/explanation/thresholds/";
-const GUIDE = "/docs/how-to/github-actions/";
+const CONCEPT = "/docs/concepts/thresholds/";
+const GUIDE = "/docs/guides/github-actions/";
 const API = "/docs/api/projects/thresholds/";
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -137,6 +138,23 @@ test.describe("desktop", () => {
 		);
 	});
 
+	/** The date that the thresholds page of a locale states in its source. */
+	const modified = (lang: string) =>
+		/^modified: "([^"]+)"$/m.exec(
+			readFileSync(
+				new URL(
+					`../src/content/docs-concepts/${lang}/thresholds.mdx`,
+					import.meta.url,
+				),
+				"utf8",
+			),
+		)?.[1] ?? "";
+	const longDate = (locale: string, date: string) =>
+		new Date(date).toLocaleDateString(locale, {
+			dateStyle: "long",
+			timeZone: "UTC",
+		});
+
 	// Kills a page end without its date or with a date not its own, an Edit on
 	// GitHub that opens another file, and Report a problem before its form exists.
 	test("the page ends with its last modified date and Edit on GitHub, in its locale", async ({
@@ -146,21 +164,23 @@ test.describe("desktop", () => {
 		const end = page.locator("footer.dz-end");
 		await expect(end.locator("time")).toHaveAttribute(
 			"datetime",
-			"2026-12-16T04:21:21Z",
+			modified("en"),
 		);
-		await expect(end).toContainText("Last modified December 16, 2026");
+		await expect(end).toContainText(
+			`Last modified ${longDate("en-US", modified("en"))}`,
+		);
 		await expect(
 			end.getByRole("link", { name: "Edit on GitHub" }),
-		).toHaveAttribute("href", `${EDIT}docs-explanation/en/thresholds.mdx`);
+		).toHaveAttribute("href", `${EDIT}docs-concepts/en/thresholds.mdx`);
 		await expect(end.getByText("Report a problem")).toHaveCount(0);
 
 		await page.goto(`/de${CONCEPT}`);
 		await expect(page.locator("footer.dz-end")).toContainText(
-			"Zuletzt geändert 16. Dezember 2026",
+			`Zuletzt geändert ${longDate("de-DE", modified("de"))}`,
 		);
 		await expect(
 			page.locator("footer.dz-end").getByRole("link"),
-		).toHaveAttribute("href", `${EDIT}docs-explanation/de/thresholds.mdx`);
+		).toHaveAttribute("href", `${EDIT}docs-concepts/de/thresholds.mdx`);
 
 		await page.goto(API);
 		await expect(

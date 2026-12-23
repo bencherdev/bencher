@@ -1,11 +1,11 @@
-### `--start-point <BRANCH>`
+## `--start-point <BRANCH>`
 
 <br />
 
 指定されたブランチ名、スラッグ、またはUUIDを[開始ポイント][start point]として[ブランチオプション][branch option]で使用します。
 GitHubでは通常、[プルリクエストの`base`ブランチ][github base]として使用され、
 GitLabでは通常、[マージリクエストの`target`ブランチ][gitlab target]として使用されます。
-`--start-point`の主な使用ケースは[統計的継続ベンチマーキング](/ja/docs/how-to/track-benchmarks/#statistical-continuous-benchmarking)です。
+`--start-point`の主な使用ケースは[統計的継続ベンチマーキング](/ja/docs/guides/track-benchmarks/#statistical-continuous-benchmarking)です。
 
 - 指定された開始ポイントが空文字列の場合、このオプションは無視されます。
 - `branch`が存在しない場合、この開始ポイントを使用して作成されます。
@@ -19,7 +19,7 @@ GitLabでは通常、[マージリクエストの`target`ブランチ][gitlab ta
 
 新しい`branch`が開始ポイントと共に作成される場合、
 指定された開始ポイントからの最新のデータとオプションでしきい値がコピーされます。
-詳細は[--start-point-max-versionsオプション][start point max version option]および[--start-point-clone-thresholdsオプション][start point clone thresholds option]を参照してください。
+詳細は[`--start-point-max-versions`オプション][start point max version option]および[`--start-point-clone-thresholds`オプション][start point clone thresholds option]を参照してください。
 
 例えば、`feature_branch`がまだ存在していないが、`main`が存在し履歴データを持っている場合。
 `--branch feature_branch --start-point main`を使用すると、以下のことが行われます：
@@ -34,8 +34,8 @@ GitLabでは通常、[マージリクエストの`target`ブランチ][gitlab ta
 [github base]: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-branches#working-with-branches
 [gitlab target]: https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html#from-the-merge-request-list
 
-[start point]: /ja/docs/explanation/benchmarking/#start-point
-[head]: /ja/docs/explanation/benchmarking/#head
+[start point]: /ja/docs/concepts/benchmarking/#start-point
+[head]: /ja/docs/concepts/benchmarking/#head
 
 [branch option]: #--branch-branch
 [start point max version option]: #--start-point-max-versions-count

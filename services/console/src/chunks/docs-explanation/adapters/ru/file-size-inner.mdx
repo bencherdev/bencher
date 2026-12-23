@@ -1,9 +1,9 @@
 ### ⚖️ File Size
 
-Подкоманду CLI <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>
+Подкоманду CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
 можно использовать для отслеживания размера файлов (то есть размера бинарных файлов) ваших артефактов с помощью опции `--file-size`.
 Опция `--file-size` ожидает путь к файлу, размер которого будет измерен.
-Под капотом <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>
+Под капотом <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
 выводит результаты в формате [Bencher Metric Format (BMF) JSON][bmf] в версии BMF Проекта.
 Поэтому хорошей практикой является явное использование [адаптера `json`][json].
 Подробнее смотрите [как отслеживать размер файла][file size].
@@ -16,7 +16,7 @@
 
 {props.children}
 
-[json]: /ru/docs/explanation/adapters/#-json
+[json]: /ru/docs/concepts/adapters/#-json
 
 [bmf]: /ru/docs/reference/bencher-metric-format/
-[file size]: /ru/docs/how-to/track-file-size/
+[file size]: /ru/docs/guides/track-file-size/

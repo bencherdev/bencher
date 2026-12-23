@@ -110,7 +110,7 @@ set of operations a `bencher_run_` key can perform), also update:
 
 When changing OAuth sign-in (`plus/api_oauth`, the `plus.oauth` config, or the
 scopes and challenges in `plus/api_mcp`), also update `plugins/bencher/skills/bencher/mcp.md`,
-all nine `services/console/src/content/docs-how-to/*/mcp.mdx` pages, and all
+all nine `services/console/src/content/docs-agents/*/mcp-server.mdx` pages, and all
 nine `services/console/src/chunks/docs-reference/server-config/*/plus-oauth.mdx`
 chunks.
 

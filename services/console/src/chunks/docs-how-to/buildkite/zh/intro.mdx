@@ -1,0 +1,22 @@
+根据您的使用情况，您可以在 Buildkite 中为以下内容设置[持续基准测试][continuous benchmarking]：
+
+- [基础分支][base branch]
+- [Pull Requests][pull requests]
+
+在继续之前，请确保您已创建[项目 API 密钥][project api key]，并将其存储为名为 `BENCHER_API_KEY` 的 [Buildkite 密钥][buildkite secrets]！
+导航到 `Agents -> Your Cluster -> Secrets -> New Secret`。
+将键设置为 `BENCHER_API_KEY`，将值设置为您的项目 API 密钥。
+下面的每个步骤都使用 `buildkite-agent secret get BENCHER_API_KEY` 读取该密钥，
+因此您的 API 密钥永远不会出现在流水线文件中。
+
+您也可以改为在代理上通过 [`environment` 代理钩子][buildkite hooks] 导出 `BENCHER_API_KEY`。
+然后从每个步骤中删除 `buildkite-agent secret get` 这一行。
+
+[buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
+[buildkite hooks]: https://buildkite.com/docs/agent/hooks
+
+[continuous benchmarking]: /zh/docs/concepts/continuous-benchmarking/
+[project api key]: /zh/docs/guides/claim/#project-api-key
+
+[base branch]: #基础分支
+[pull requests]: #pull-requests

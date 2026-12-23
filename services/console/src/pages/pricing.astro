@@ -146,16 +146,16 @@ const description =
             <p><strong>In CI</strong>, trust the numbers. No noisy neighbors, throttling, or host migrations.</p>
           </FaqItem>
           <FaqItem id="faq-bare-metal-account" q="Do I need an account to try Bencher Bare Metal?">
-            No. You can run benchmarks right away without creating an account, with a 1 minute timeout per run. A Free account raises that timeout to 5 minutes and increases your <a href="#faq-rate-limiting">daily rate limits</a>. No credit card required either way. Check out the <a href="/docs/tutorial/bare-metal/">Bencher Bare Metal Quickstart</a> to run your first benchmark in minutes.
+            No. You can run benchmarks right away without creating an account, with a 1 minute timeout per run. A Free account raises that timeout to 5 minutes and increases your <a href="#faq-rate-limiting">daily rate limits</a>. No credit card required either way. Check out the <a href="/docs/start/bare-metal/">Bencher Bare Metal Quickstart</a> to run your first benchmark in minutes.
           </FaqItem>
           <FaqItem id="faq-bare-metal-hardware" q="What hardware do Bencher Bare Metal runners use?">
-            <p>Bencher Cloud On-Demand runners use the <code>intel-v1</code> Spec: Linux on x86_64 with 4 CPUs, 48 GiB of memory, and 128 GiB of disk. Code runs in a Firecracker microVM sandbox for isolation. See the full <a href="/docs/explanation/testbeds/#--spec-spec">Spec reference</a> for details. Bencher Cloud Enterprise customers can request Dedicated and Custom runners. <a href={BENCHER_CALENDLY_URL} target="_blank" rel="noreferrer">Contact us</a> for more details.</p>
+            <p>Bencher Cloud On-Demand runners use the <code>intel-v1</code> Spec: Linux on x86_64 with 4 CPUs, 48 GiB of memory, and 128 GiB of disk. Code runs in a Firecracker microVM sandbox for isolation. See the full <a href="/docs/concepts/testbeds/#--spec-spec">Spec reference</a> for details. Bencher Cloud Enterprise customers can request Dedicated and Custom runners. <a href={BENCHER_CALENDLY_URL} target="_blank" rel="noreferrer">Contact us</a> for more details.</p>
             <p>On Bencher Self-Hosted, you can create server-scoped Bare Metal runners, and Enterprise (On-Prem) users can also create organization-scoped runners.</p>
           </FaqItem>
           <FaqItem id="faq-bare-metal-os" q="What OSes and architectures does Bencher Bare Metal support?">
             <p>Bencher Cloud On-Demand runners support Linux x86_64 and (coming soon) ARM64, sandboxed in Firecracker. Dedicated and Custom runners can run without the Firecracker sandbox on Linux (x86_64 or ARM64), macOS, and Windows. <a href={BENCHER_CALENDLY_URL} target="_blank" rel="noreferrer">Contact us</a> for more details.</p>
             <p>Bencher Self-Hosted runners can run on Linux (x86_64 or ARM64), macOS, and Windows.</p>
-            <p>See the <a href="/docs/explanation/bare-metal/#runner">bare metal runner reference</a> for details.</p>
+            <p>See the <a href="/docs/concepts/bare-metal/#runner">bare metal runner reference</a> for details.</p>
           </FaqItem>
           <FaqItem id="faq-bare-metal-billing" q="How is Bencher Bare Metal runner time billed?">
             <p>On Bencher Cloud, Bare Metal On-Demand runner time costs $1.00/hr ($0.01666/min), billed separately on top of your Pro series fee. You're only billed for the minutes your benchmarks are actively running. During your first month free trial, runner minutes are included.</p>

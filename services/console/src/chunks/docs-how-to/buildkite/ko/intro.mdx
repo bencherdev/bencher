@@ -1,0 +1,22 @@
+사용 사례에 따라, Buildkite에서 다음에 대한 [지속적 벤치마킹][continuous benchmarking]을 설정할 수 있습니다:
+
+- [기본 브랜치][base branch]
+- [Pull Requests][pull requests]
+
+진행하기 전에 [프로젝트 API 키][project api key]를 생성하고, 이를 `BENCHER_API_KEY`라는 [Buildkite 시크릿][buildkite secrets]으로 저장했는지 확인하세요!
+`Agents -> Your Cluster -> Secrets -> New Secret`로 이동합니다.
+키를 `BENCHER_API_KEY`로, 값을 프로젝트 API 키로 설정하세요.
+아래의 각 스텝은 `buildkite-agent secret get BENCHER_API_KEY`로 시크릿을 읽으므로,
+API 키가 파이프라인 파일에 나타나지 않습니다.
+
+대신 에이전트의 [`environment` 에이전트 훅][buildkite hooks]에서 `BENCHER_API_KEY`를 내보낼 수도 있습니다.
+그런 다음 각 스텝에서 `buildkite-agent secret get` 줄을 제거하세요.
+
+[buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
+[buildkite hooks]: https://buildkite.com/docs/agent/hooks
+
+[continuous benchmarking]: /ko/docs/concepts/continuous-benchmarking/
+[project api key]: /ko/docs/guides/claim/#project-api-key
+
+[base branch]: #기본-브랜치
+[pull requests]: #pull-requests

@@ -20,10 +20,13 @@ const html = async (markdown: string) =>
 	(await markdownToHtml(markdown, { hastPlugins: [blocks] })).html;
 
 describe("the callouts", () => {
-	// Kills a 🐰 callout left as a quote with the emoji, and a warning drawn as a tip.
+	// Kills a 🐰 callout left as a quote with the emoji, one drawn as a landmark of its own, and
+	// a warning drawn as a tip.
 	test("a 🐰 quote is a tip with the logo, and one that opens in capitals is a warning", async () => {
 		const tip = await html("> 🐰 Make sure you have `bencher`.");
-		expect(tip).toContain('<aside class="dz-callout" data-form="tip">');
+		expect(tip).toContain(
+			'<div role="note" class="dz-callout" data-form="tip">',
+		);
 		expect(tip).toContain('<img class="dz-bun" src="/favicon.svg" alt=""');
 		expect(tip).toContain("<p>Make sure you have <code>bencher</code>.</p>");
 		expect(tip).not.toContain("🐰");
@@ -111,6 +114,8 @@ describe("Keep Going", () => {
 		);
 		expect(en).toContain('"dz-kg-label"');
 		expect(en).toContain('"Keep Going"');
+		// 2 cards on one page have names of their own.
+		expect(en).toContain('"Keep Going: Benchmark Harness Adapters"');
 		expect(en).toContain('"Benchmark Harness Adapters"');
 		expect(en).toContain('"/docs/explanation/adapters/"');
 		expect(en).not.toContain("➡");

@@ -28,11 +28,11 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    ⚠️ 이 라인을 제거하지 마십시오!
    포크 PR 처리에 관해서는 아래의 [포크에서의 Pull Requests][pull requests from forks]를 참조하세요.
    (예: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
-6. `GITHUB_TOKEN`의 [권한을 설정][github token permissions]하여 `checks` 및 `pull-requests`에 `write`를 부여합니다.
+6. `GITHUB_TOKEN`의 [권한을 설정][github token permissions]하여 `contents`에 `read`를, `checks` 및 `pull-requests`에 `write`를 부여합니다.
    GitHub 설정에 따라 이 작업이 필요하지 않을 수 있습니다.
    그러나 [2023년 2월 2일 이후][github token read only]에 생성된 모든 조직 및 개인 저장소의 경우 기본 동작입니다.
    전체 개요는 [GitHub 문서][github token permissions security]를 참조하세요.
-   (예: `permissions: checks: write pull-requests: write`)
+   (예: `permissions: contents: read checks: write pull-requests: write`)
 7. 작업을 실행할 머신의 유형을 설정합니다.
    전체 개요는 [GitHub Actions `runs-on` 문서][github actions runs-on]를 참조하세요.
    (예: `runs-on: ubuntu-latest`)
@@ -40,7 +40,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    (예: `uses: actions/checkout@v6`)
 9. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치합니다.
    (예: `uses: bencherdev/bencher@main`)
-10. PR 브랜치 벤치마크를 실행하기 위해 <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용합니다.
+10. PR 브랜치 벤치마크를 실행하기 위해 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용합니다.
     전체 개요는 [`bencher run` CLI 서브커맨드][bencher run]를 참조하세요.
     (예: `bencher run`)
 11. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
@@ -100,20 +100,20 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [github default environment variables]: https://docs.github.com/ko/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication
 
-[bencher run]: /ko/docs/explanation/bencher-run/
-[project option]: /ko/docs/explanation/bencher-run/#--project-project
-[key option]: /ko/docs/explanation/bencher-run/#--key-key
-[branch option]: /ko/docs/explanation/branches/#--branch-branch
-[hash option]: /ko/docs/explanation/branches/#--hash-hash
-[start point]: /ko/docs/explanation/branches/#--start-point-branch
-[start point hash]: /ko/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ko/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /ko/docs/explanation/branches/#--start-point-reset
-[testbed option]: /ko/docs/explanation/testbeds/#--testbed-testbed
-[alert err]: /ko/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[key option]: /ko/docs/concepts/bencher-run/#--key-key
+[branch option]: /ko/docs/concepts/branches/#--branch-branch
+[hash option]: /ko/docs/concepts/branches/#--hash-hash
+[start point]: /ko/docs/concepts/branches/#--start-point-branch
+[start point hash]: /ko/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /ko/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /ko/docs/concepts/branches/#--start-point-reset
+[testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/explanation/adapters/#-json
-[github actions option]: /ko/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /ko/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ko/docs/concepts/adapters/#-json
+[github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests from forks]: #pull-requests-from-forks

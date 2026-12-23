@@ -4,7 +4,7 @@ import BmfV0Example from "../bmf-v0-example.mdx";
 
 Chaque Projet a une version de BMF, et un nouveau Projet démarre en version 1.
 Un Rapport est lu dans la version qu'il déclare dans son champ `bmf_version`, ou sinon dans la version de son Projet.
-La sous-commande CLI <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code> lit la version du Projet et la déclare sur chaque Rapport.
+La sous-commande CLI <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code> lit la version du Projet et la déclare sur chaque Rapport.
 Un Projet qui n'existe pas encore est lu en version 1, puisque l'exécution le crée en version 1.
 
 Une version déclarée est un contrat.
@@ -33,4 +33,4 @@ La version 0 ne lit que ces trois noms : tout autre nom dans une Mesure est igno
 
 </details>
 
-[json adapter]: /fr/docs/explanation/adapters/#-json
+[json adapter]: /fr/docs/concepts/adapters/#-json

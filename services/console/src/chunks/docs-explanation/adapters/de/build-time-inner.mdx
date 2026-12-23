@@ -1,8 +1,8 @@
 ### ⏱️ Build Time
 
-Der <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> CLI-Unterbefehl
+Der <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterbefehl
 kann mit dem Flag `--build-time` verwendet werden, um die Build-Zeit (d.h. die Kompilierzeit) Ihrer Artefakte zu verfolgen.
-Im Hintergrund gibt <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code>
+Im Hintergrund gibt <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code>
 die Ergebnisse als [Bencher Metric Format (BMF) JSON][bmf] in der BMF-Version des Projekts aus.
 Es ist daher gute Praxis, ausdrücklich [den `json` Adapter][json] zu verwenden.
 Weitere Details finden Sie unter [wie man die Build-Zeit verfolgt][build time].
@@ -14,7 +14,7 @@ Wenn Sie jedoch das Flag `--build-time` verwenden, wird diese Measure automatisc
 
 {props.children}
 
-[json]: /de/docs/explanation/adapters/#-json
+[json]: /de/docs/concepts/adapters/#-json
 
 [bmf]: /de/docs/reference/bencher-metric-format/
-[build time]: /de/docs/how-to/track-build-time/
+[build time]: /de/docs/guides/track-build-time/

@@ -34,7 +34,7 @@ JSON 메시지의 경우 먼저 `median` 메트릭에 임계값을 설정하고(
 텍스트 출력의 경우 먼저 `typical` 메트릭에 임계값을 설정하세요(`--threshold-metric typical`).
 처리율에는 `typical`과 그 경계만 있으므로, `bytes-throughput` 및 `throughput` 측정에는 `typical`에 임계값을 설정하세요.
 
-[Rust Divan](/ko/docs/explanation/adapters/#-rust-divan) 어댑터가 Criterion의 텍스트 출력보다 먼저 시도되므로,
+[Rust Divan](/ko/docs/concepts/adapters/#-rust-divan) 어댑터가 Criterion의 텍스트 출력보다 먼저 시도되므로,
 `bencher run` 한 번에는 벤치마크 하네스를 하나만 실행하세요.
 
 <details>

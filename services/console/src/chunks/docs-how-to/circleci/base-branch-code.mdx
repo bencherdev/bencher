@@ -1,0 +1,38 @@
+```yaml title=".circleci/config.yml"
+version: 2.1
+
+jobs:
+  benchmark_base_branch:
+    docker:
+      - image: cimg/base:stable
+    steps:
+      - checkout
+      - run:
+          name: Install the Bencher CLI
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
+            echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Track base branch benchmarks with Bencher
+          command: |
+            bencher run \
+            --project project-abc4567-wxyz123456789 \
+            --key "$BENCHER_API_KEY" \
+            --branch main \
+            --testbed cimg/base:stable \
+            --threshold-measure latency \
+            --threshold-metric value \
+            --threshold-test t_test \
+            --threshold-max-sample-size 64 \
+            --threshold-upper-boundary 0.99 \
+            --thresholds-reset \
+            --error-on-alert \
+            --adapter json \
+            bencher mock
+
+workflows:
+  benchmarks:
+    jobs:
+      - benchmark_base_branch:
+          filters: pipeline.git.branch == "main"
+```

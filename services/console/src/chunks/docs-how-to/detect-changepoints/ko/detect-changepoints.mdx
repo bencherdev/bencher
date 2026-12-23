@@ -12,14 +12,14 @@ changepoint model은 이름이 있는 메트릭을 확인하므로,
 ## changepoint model 추가하기
 
 모든 merge가 도착하는 기본 Branch의 임계값에 changepoint model을 추가합니다.
-기본 Branch를 추적하는 같은 <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> 안에서
+기본 Branch를 추적하는 같은 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> 안에서
 changepoint model에 자신만의 임계값 옵션 그룹을 줍니다.
 이 예에서 기본 Branch는 `main`이고,
 `latency` 측정의 `value` 메트릭은 t-검정 Model과 changepoint model을 모두 가집니다.
 
 <RunCode />
 
-1. <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> CLI 하위 명령을 사용해
+1. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 하위 명령을 사용해
    기본 Branch에서 벤치마크를 실행합니다.
    전체 개요는 [`bencher run` CLI 하위 명령][bencher run]을 참조하세요.
 2. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
@@ -125,15 +125,15 @@ Branch의 Head가 교체되면 changepoint는 `silenced`가 되고,
 새 포인트가 도착해 단계 변화가 옮겨 가거나 사라지면 `withdrawn`이 됩니다.
 둘 다 손으로 바꿀 수 없습니다.
 
-[changepoint detection]: /ko/docs/explanation/changepoints/
+[changepoint detection]: /ko/docs/concepts/changepoints/
 [bmf versions]: /ko/docs/reference/bencher-metric-format/#bmf-versions
-[bencher run]: /ko/docs/explanation/bencher-run/
-[project option]: /ko/docs/explanation/bencher-run/#--project-project
-[branch option]: /ko/docs/explanation/branches/#--branch-branch
-[testbed option]: /ko/docs/explanation/testbeds/#--testbed-testbed
-[thresholds reset]: /ko/docs/explanation/thresholds/#--thresholds-reset
-[error on alert]: /ko/docs/explanation/thresholds/#--error-on-alert
-[adapters]: /ko/docs/explanation/adapters/
-[command argument]: /ko/docs/explanation/bencher-run/#benchmark-command
-[changepoint test]: /ko/docs/explanation/thresholds/#changepoint
-[alert digest]: /ko/docs/explanation/alert-digest/
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[branch option]: /ko/docs/concepts/branches/#--branch-branch
+[testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
+[thresholds reset]: /ko/docs/concepts/thresholds/#--thresholds-reset
+[error on alert]: /ko/docs/concepts/thresholds/#--error-on-alert
+[adapters]: /ko/docs/concepts/adapters/
+[command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
+[changepoint test]: /ko/docs/concepts/thresholds/#changepoint
+[alert digest]: /ko/docs/concepts/alert-digest/

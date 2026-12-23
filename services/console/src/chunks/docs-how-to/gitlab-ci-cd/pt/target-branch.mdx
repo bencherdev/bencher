@@ -20,9 +20,10 @@ Essa linha de base histórica pode então ser usada para detectar regressões de
    Veja a [documentação de `image` do GitLab CI/CD][gitlab ci cd image]
    para uma visão geral completa.
    (ex: `image: debian:bullseye`)
-5. Instale o Bencher CLI usando [o script de conveniência][install bencher cli].
+5. Instale o `curl`, que não está na imagem.
+   Depois instale o Bencher CLI usando [o script de conveniência][install bencher cli] e adicione-o ao `PATH`.
    (ex: `before_script: ...`)
-6. Use o subcomando CLI <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>
+6. Use o subcomando CLI <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>
    para executar seus benchmarks da ramificação `main`.
    Veja [o subcomando CLI `bencher run`][bencher run] para uma visão geral completa.
    (ex: `bencher run`)
@@ -73,21 +74,21 @@ Essa linha de base histórica pode então ser usada para detectar regressões de
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[statistical continuous benchmarking]: /pt/docs/how-to/track-benchmarks/#benchmarking-contínuo-estatístico
-[install bencher cli]: /pt/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /pt/docs/explanation/bencher-run/
-[project option]: /pt/docs/explanation/bencher-run/#--project-project
-[key option]: /pt/docs/explanation/bencher-run/#--key-key
-[branch option]: /pt/docs/explanation/branches/#--branch-branch
-[testbed option]: /pt/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /pt/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /pt/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /pt/docs/explanation/adapters/
-[threshold test option]: /pt/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /pt/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /pt/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /pt/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /pt/docs/explanation/thresholds/#--error-on-alert
+[statistical continuous benchmarking]: /pt/docs/guides/track-benchmarks/#benchmarking-contínuo-estatístico
+[install bencher cli]: /pt/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /pt/docs/concepts/bencher-run/
+[project option]: /pt/docs/concepts/bencher-run/#--project-project
+[key option]: /pt/docs/concepts/bencher-run/#--key-key
+[branch option]: /pt/docs/concepts/branches/#--branch-branch
+[testbed option]: /pt/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /pt/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /pt/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /pt/docs/concepts/adapters/
+[threshold test option]: /pt/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /pt/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /pt/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /pt/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /pt/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /pt/docs/reference/bencher-metric-format/
-[adapter json]: /pt/docs/explanation/adapters/#-json
-[command argument]: /pt/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /pt/docs/concepts/adapters/#-json
+[command argument]: /pt/docs/concepts/bencher-run/#benchmark-command

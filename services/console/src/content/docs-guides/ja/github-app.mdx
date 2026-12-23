@@ -1,0 +1,113 @@
+---
+title: "自己ホスト型 GitHub アプリ"
+description: "Bencher 自己ホスト型が GitHub で認証するための GitHub アプリを作成します"
+heading: "自己ホスト型 GitHub アプリの作成方法"
+published: "2023-10-27T08:40:00Z"
+modified: "2026-11-29T01:40:44Z"
+sortOrder: 13
+---
+
+Bencher Cloud を使用している場合、単に [サインアップ](/auth/signup) または [ログイン](/auth/login)して、
+`GitHub` ボタンを使用することができます。
+
+Bencher Self-Hostedを利用するには、サーバー上の少なくとも1つの組織が有効な[Bencher Plus Enterpriseライセンス][bencher plus enterprise]を保有している必要があります。また、ご自身のGitHubアプリを作成し、[コンソール設定][console config]と[APIサーバー設定][server config]を更新する必要があります。
+
+[bencher plus enterprise]: /pricing/#faq-self-hosted-license
+[console config]: /ja/docs/reference/console-config/
+[server config]: /ja/docs/reference/server-config/
+
+## GitHub アプリの作成
+
+- [GitHub アプリ](https://docs.github.com/ja/apps/creating-github-apps/registering-a-github-app/registering-a-github-app#registering-a-github-app)を作成します
+- GitHub アプリ名
+  - ユニークな名前を選びます (例：`My Enterprise のための Bencher`)
+- ホームページのURL
+  - これをBencher 自己ホスト型コンソールの URLに設定します (例：`https://bencher.example.com`)
+- ユーザの識別と認証
+  - コールバック URL
+    - このコールバック URL を Bencher 自己ホスト型コンソールの URL に設定し、パスは `/auth/github` にします (例：`https://bencher.example.com/auth/github`)
+  - ✅ユーザー承認トークンの期限切れ
+  - ✅インストール時にユーザー認証（OAuth）をリクエスト
+  - ✅デバイスフローを有効化
+- Webhook
+  - ❌アクティブ - このボックスのチェックを外します
+- 権限設定
+  - アカウント権限
+    - Eメールアドレス：`読み取り専用`
+- この GitHub アプリはどこにインストールできますか？
+  - 🔘任意のアカウント
+- `Create GitHub App` をクリックします
+- これで新たに作成したアプリの `General` の下に
+- `Client ID` を注意しておきます (例：`Iv1.12864abcd1232048`)
+- クライアントの秘密鍵
+  - `Generate a new client secret` をクリックします
+  - この⽂字列をメモしておきます (例：`00000abcd12345wxyz123456789abcdefgh0000`)
+- 表示情報の下に[Bencher の logo PNG](/brand/) を追加します
+- プライベートキー
+  - `Generate a private key` をクリックします
+
+## GitHub アプリの設定
+
+### コンソール UI
+`bencher-console` Docker イメージを実行するときに、環境変数 `GITHUB_CLIENT_ID` を設定します (例：`GITHUB_CLIENT_ID=Iv1.12864abcd1232048`)。クライアント ID が存在しない場合、UI では GitHub ボタンが表示されません。
+
+### API サーバー
+サーバー設定の [`plus.github` セクション](/ja/docs/reference/server-config/#plusgithub) に `client_id` と `client_secret` を追加します。GitHub セクションが存在しない場合、サーバーは GitHub の認証リクエストすべてに対して失敗します。
+
+## リンクされたリポジトリ
+
+これらの設定には、`v0.6.18` 以降の Bencher 自己ホスト型 API サーバーとコンソールが必要です。
+
+プロジェクトがデタッチした実行のために[GitHubリポジトリをリンク][linked repository]できるようにするには、GitHub アプリに次の設定も行います。
+
+- ユーザの識別と認証
+  - コールバック URL
+    - 最初のコールバック URL を Bencher 自己ホスト型コンソールの URL に設定し、パスは `/console/github` にします (例：`https://bencher.example.com/console/github`)。
+      GitHub は、アプリをインストールしたユーザーを最初のコールバック URL に送ります。
+    - その後ろに、サインイン用のパス `/auth/github` のコールバック URL を残します (例：`https://bencher.example.com/auth/github`)。
+      GitHub は、コールバック URL が一覧にないサインインを拒否します。
+  - ✅インストール時にユーザー認証（OAuth）をリクエスト
+- Webhook
+  - ✅アクティブ - このボックスにチェックを入れます
+  - Webhook URL
+    - Bencher 自己ホスト型 API サーバーの URL に設定し、パスは `/v0/github/webhook` にします (例：`https://api.bencher.example.com/v0/github/webhook`)
+  - Webhook シークレット
+    - ランダムなシークレットを入力し、メモしておきます (例：`0123456789abcdef0123456789abcdef`)
+- 権限設定
+  - リポジトリの権限
+    - チェック：`読み取りと書き込み`
+    - コンテンツ：`読み取り専用`
+    - プルリクエスト：`読み取りと書き込み`
+  - イベントのサブスクライブ
+    - すべてのイベントのチェックを外したままにします
+- アプリのスラッグ（公開ページの URL の最後の部分）をメモしておきます (例：`https://github.com/apps/my-bencher-app` の `my-bencher-app`)
+
+スラッグ、プライベートキー、Webhook シークレットを、サーバー設定の [`plus.github` セクション](/ja/docs/reference/server-config/#plusgithub) に `app` として追加します。
+
+以前のバージョンでコンテンツ：`読み取りと書き込み` に設定したアプリを更新するには：
+
+1. アップグレードの前に、チェックとプルリクエストを追加します。
+   GitHub は各インストールの所有者に承認を求めます。
+2. API サーバーとコンソールを `v0.6.18` 以降にアップグレードします。
+   アップグレード後、インストールが新しい権限を承認していないリポジトリはリンクできず、Bencher はそこに投稿できません。
+3. 別の変更として、コンテンツを `読み取り専用` に変更します。
+
+## GitHub Enterprise Server
+
+github.com の代わりに GitHub Enterprise Server を使うには、上記の設定で GitHub Enterprise Server に GitHub アプリを登録します。
+次に、[サーバー設定の `plus.github` セクション](/ja/docs/reference/server-config/#plusgithub)の `server_url` に、その Web ルートを設定します（例：`https://github.example.com`）。
+すると Bencher は、サインイン、リンクされたリポジトリ、コミットのタイトル、デタッチされた実行の GitHub Check とプルリクエストのコメントにそれを使います。
+アプリの slug は、その公開ページの URL の最後の部分です（例：`https://github.example.com/github-apps/my-bencher-app` の `my-bencher-app`）。
+
+これには、`v0.6.18` 以降の Bencher Self-Hosted API サーバーと、
+サーバー上の少なくとも 1 つの組織に対する有効な Bencher Plus Enterprise ライセンスが必要です。
+ライセンスがない場合、Bencher は GitHub でのサインイン、リンク、GitHub Actions でのデタッチされた実行を拒否し、コミットのタイトルを取得しません。
+Bencher がデタッチされた実行の結果を投稿するのは、そのワークフローが同じ GitHub Enterprise Server で実行される場合だけです。
+`GITHUB_API_URL` が他の GitHub の API である実行は拒否します。
+
+[linked repository]: /ja/docs/guides/github-actions/#ベアメタル上のプルリクエスト
+
+> 🐰 おめでとうございます！ GitHub アプリの設定方法を学びました！ 🎉
+
+## ガイドの次のステップ
+<h2><a href="/ja/docs/guides/github-actions/">GitHub Actions に Bencher を追加する ➡</a></h2>

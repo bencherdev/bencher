@@ -21,14 +21,14 @@ You can use [the `bencher mock` CLI subcommand][bencher mock]
 with [the `--measure` option][measure option]
 to generate mock BMF data with multiple Measures.
 We will use it as a placeholder for your own custom benchmark runner.
-Using <code><a href="/docs/explanation/bencher-run/">bencher run</a></code>
+Using <code><a href="/docs/concepts/bencher-run/">bencher run</a></code>
 and [the `json` adapter][json adapter]
 we can track our benchmarks with multiple Measures with the following command:
 
 <RunCmdMultiExample />
 
 If your benchmark harness reports more Measures than you want to track,
-use [the `--measure` option][run measure option] of <code><a href="/docs/explanation/bencher-run/">bencher run</a></code>
+use [the `--measure` option][run measure option] of <code><a href="/docs/concepts/bencher-run/">bencher run</a></code>
 to keep only the Measures you name.
 Every other Measure is dropped before it is stored.
 This is different from the `--measure` option of `bencher mock`,
@@ -38,10 +38,10 @@ For example, this command generates both Measures and tracks only `latency`:
 <RunMeasureExample />
 
 [bmf]: /docs/reference/bencher-metric-format/
-[benchmark]: /docs/explanation/benchmarking/#benchmark
-[measure]: /docs/explanation/benchmarking/#measure
-[metric]: /docs/explanation/benchmarking/#metric
+[benchmark]: /docs/concepts/benchmarking/#benchmark
+[measure]: /docs/concepts/benchmarking/#measure
+[metric]: /docs/concepts/benchmarking/#metric
 [bencher mock]: /docs/reference/bencher-metric-format/#bencher-mock
 [measure option]: /docs/reference/bencher-metric-format/#--measure-measure
-[json adapter]: /docs/explanation/adapters/#-json
-[run measure option]: /docs/explanation/bencher-run/#--measure-measure
+[json adapter]: /docs/concepts/adapters/#-json
+[run measure option]: /docs/concepts/bencher-run/#--measure-measure

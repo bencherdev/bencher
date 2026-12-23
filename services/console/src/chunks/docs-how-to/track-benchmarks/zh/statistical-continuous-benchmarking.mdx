@@ -7,12 +7,13 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 让我们为我们的`claimed`项目添加统计[连续基准测试][continuous benchmarking]。
 
 > 🐰 请确保您已经
-> 创建了一个项目 API 密钥并将其设置为 `BENCHER_API_KEY` 环境变量，
+> 创建了一个[项目 API 密钥][project api key]并将其设置为 `BENCHER_API_KEY` 环境变量，
 > 然后再继续！
 
-[quickstart]: /zh/docs/tutorial/quickstart/
-[docker self-hosted]: /zh/docs/tutorial/self-hosted/
-[continuous benchmarking]: /zh/docs/explanation/continuous-benchmarking/
+[quickstart]: /zh/docs/start/bencher-cloud/
+[docker self-hosted]: /zh/docs/start/bencher-self-hosted/
+[continuous benchmarking]: /zh/docs/concepts/continuous-benchmarking/
+[project api key]: /zh/docs/guides/claim/#project-api-key
 
 现在我们准备在 CI 中运行我们的基准测试。
 因为每个 CI 环境都有些不同，
@@ -20,14 +21,14 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 有关更具体的示例，请参见[在 GitHub Actions 中的连续基准测试][github actions]
 和[在 GitLab CI/CD 中的连续基准测试][gitlab ci/cd]。
 
-[github actions]: /zh/docs/how-to/github-actions/
-[gitlab ci/cd]: /zh/docs/how-to/gitlab-ci-cd/
+[github actions]: /zh/docs/guides/github-actions/
+[gitlab ci/cd]: /zh/docs/guides/gitlab-ci-cd/
 
 首先，我们需要通过在 CI 中为每次更改进行基准测试来创建和维护我们`main`分支的历史基线：
 
 <RunMainStatistical />
 
-1. 使用<code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令
+1. 使用<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令
    运行您的`main`分支基准测试。
    查看[`bencher run` CLI 子命令][bencher run]以获取完整概述。
    （例如：`bencher run`）
@@ -77,28 +78,28 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 在后续运行中，新数据将添加到`main`分支中。
 然后将使用指定的阈值来检测性能回归。
 
-[bencher run]: /zh/docs/explanation/bencher-run/
-[project option]: /zh/docs/explanation/bencher-run/#--project-project
-[branch option]: /zh/docs/explanation/branches/#--branch-branch
-[testbed option]: /zh/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /zh/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /zh/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /zh/docs/explanation/adapters/
-[threshold test option]: /zh/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /zh/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /zh/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /zh/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /zh/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /zh/docs/concepts/bencher-run/
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[branch option]: /zh/docs/concepts/branches/#--branch-branch
+[testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /zh/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /zh/docs/concepts/adapters/
+[threshold test option]: /zh/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/explanation/adapters/#-json
-[command argument]: /zh/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /zh/docs/concepts/adapters/#-json
+[command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
 
 现在，我们准备在 CI 中捕获性能回归。
 这是我们将在 CI 中跟踪新功能分支性能的方法，恰如其名为`feature-branch`：
 
 <RunFeatureStatistical />
 
-1. 使用<code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令
+1. 使用<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令
    运行您的`feature-branch`分支基准测试。
    查看[`bencher run` CLI 子命令][bencher run]以获取完整概述。
    （例如：`bencher run`）
@@ -143,8 +144,8 @@ Bencher 将创建`feature-branch`分支，因为它尚不存在。
 在所有后续运行中，Bencher 将重置`feature-branch`分支为起始点，
 并使用`main`分支数据和阈值来检测性能回归。
 
-[start point]: /zh/docs/explanation/branches/#--start-point-branch
-[start point hash]: /zh/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /zh/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /zh/docs/explanation/branches/#--start-point-reset
-[thresholds]: /zh/docs/explanation/thresholds/
+[start point]: /zh/docs/concepts/branches/#--start-point-branch
+[start point hash]: /zh/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /zh/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /zh/docs/concepts/branches/#--start-point-reset
+[thresholds]: /zh/docs/concepts/thresholds/

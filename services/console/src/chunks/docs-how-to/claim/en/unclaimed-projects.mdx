@@ -1,7 +1,7 @@
 ## `unclaimed` Projects
 
 Bencher allows you to track benchmarks results without creating an account.
-When you invoke the <code><a href="/docs/explanation/bencher-run/">bencher run</a></code> CLI subcommand
+When you invoke the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
 without setting [the `--key` option][key option],
 Bencher will create a new `unclaimed` [on-the-fly][on the fly projects] Project
 for your benchmark results.
@@ -11,7 +11,7 @@ you were taking advantage of this functionality.
 Anyone can view and post benchmark results to an `unclaimed` Project.
 In order to claim an `unclaimed` Project, you will need to create an account.
 If you follow the `Claim this project` signup link at the end of your
-<code><a href="/docs/explanation/bencher-run/">bencher run</a></code> output,
+<code><a href="/docs/concepts/bencher-run/">bencher run</a></code> output,
 you will automatically claim the Project when your account is created.
 
 If you already have a Bencher account,
@@ -19,14 +19,14 @@ then log in and open that same `Claim this project` link:
 it claims the Project for your account.
 Similarly, if you already have a user API key,
 you can use the user API key with [the `--key` option][key option]
-the next time you invoke <code><a href="/docs/explanation/bencher-run/">bencher run</a></code>
+the next time you invoke <code><a href="/docs/concepts/bencher-run/">bencher run</a></code>
 to claim the Project.
 
 > 🐰 IMPORTANT: Once a Project is `claimed`, it cannot be posted to anonymously.
 > You **must** sign the CLI in with [`bencher auth login`][bencher auth] or use a user API key with [the `--key` option][key option].
 
-[key option]: /docs/explanation/bencher-run/#--key-key
+[key option]: /docs/concepts/bencher-run/#--key-key
 [bencher auth]: /docs/reference/bencher-auth/
 [on the fly projects]: #on-the-fly-projects
-[quickstart]: /docs/tutorial/quickstart/
-[self-hosted quickstart]: /docs/tutorial/self-hosted/
+[quickstart]: /docs/start/bencher-cloud/
+[self-hosted quickstart]: /docs/start/bencher-self-hosted/

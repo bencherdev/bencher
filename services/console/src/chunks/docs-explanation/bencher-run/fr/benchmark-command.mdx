@@ -28,25 +28,25 @@ Les options `--file` et `--file-size` peuvent être spécifiées plusieurs fois 
 
 <blockquote>
 <details>
-  <summary>🐰 Conseils pour l'utilisation de l'option <code>-&#8288;-file</code></summary>
-  L'option <code>-&#8288;-file</code> peut être utilisée pour lire des résultats de benchmark depuis un fichier.
-  Vous pouvez spécifier l'option <code>-&#8288;-file</code> plusieurs fois pour lire plusieurs fichiers.
-  Si vous spécifiez l'option <code>-&#8288;-file</code> plusieurs fois,
+  <summary>🐰 Conseils pour l'utilisation de l'option <code>{"--file"}</code></summary>
+  L'option <code>{"--file"}</code> peut être utilisée pour lire des résultats de benchmark depuis un fichier.
+  Vous pouvez spécifier l'option <code>{"--file"}</code> plusieurs fois pour lire plusieurs fichiers.
+  Si vous spécifiez l'option <code>{"--file"}</code> plusieurs fois,
   alors chaque fichier sera considéré comme une <code>iteration</code> distincte de la commande de benchmark.
   Lors de l'affichage, ces résultats seront présentés dans des tableaux séparés.
 
   En version 0 de BMF, si vous souhaitez combiner ces résultats en une seule <code>iteration</code>,
-  vous pouvez régler l'option <code>-&#8288;-iter</code> sur <code>1</code>
-  et définir l'option <code>-&#8288;-fold</code> sur l'une des fonctions d'agrégation <code>min</code>, <code>max</code> ou <code>median</code>.
+  vous pouvez régler l'option <code>{"--iter"}</code> sur <code>1</code>
+  et définir l'option <code>{"--fold"}</code> sur l'une des fonctions d'agrégation <code>min</code>, <code>max</code> ou <code>median</code>.
   Cela regroupera les résultats en une seule <code>iteration</code> et les affichera dans un seul tableau.
-  Ne réglez <b>pas</b> l'option <code>-&#8288;-fold</code> sur <code>mean</code>.
+  Ne réglez <b>pas</b> l'option <code>{"--fold"}</code> sur <code>mean</code>.
 </details>
 </blockquote>
 
 Si ni la commande de benchmark, ni l'option [`--file`][file option], ni l'option [`--file-size`][file size option] ne sont spécifiées, `bencher run` lira depuis `stdin`.
 Cela vous permet d'enregistrer la sortie d'une autre commande dans un fichier ou de la transmettre via un pipe à `bencher run`.
 
-[benchmark harness adapters]: /fr/docs/explanation/adapters/
+[benchmark harness adapters]: /fr/docs/concepts/adapters/
 
 [shell option]: #--shell-shell
 [flag option]: #--flag-flag

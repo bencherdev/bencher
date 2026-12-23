@@ -1,9 +1,9 @@
 ### ⚖️ File Size
 
-O subcomando CLI <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>
+O subcomando CLI <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>
 pode ser usado para acompanhar o tamanho de arquivo (ou seja, o tamanho do binário) dos seus entregáveis com a opção `--file-size`.
 A opção `--file-size` espera o caminho do arquivo cujo tamanho será medido.
-Por baixo dos panos, <code><a href="/pt/docs/explanation/bencher-run/">bencher run</a></code>
+Por baixo dos panos, <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>
 gera os resultados como [Bencher Metric Format (BMF) JSON][bmf] na versão do BMF do Projeto.
 Por isso, é uma boa prática usar explicitamente [o adaptador `json`][json].
 Para mais detalhes, veja [como acompanhar o tamanho de arquivo][file size].
@@ -16,7 +16,7 @@ A opção `--file-size` pode ser usada várias vezes para acompanhar vários tam
 
 {props.children}
 
-[json]: /pt/docs/explanation/adapters/#-json
+[json]: /pt/docs/concepts/adapters/#-json
 
 [bmf]: /pt/docs/reference/bencher-metric-format/
-[file size]: /pt/docs/how-to/track-file-size/
+[file size]: /pt/docs/guides/track-file-size/

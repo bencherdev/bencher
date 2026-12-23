@@ -64,7 +64,7 @@ Bencher Plus Enterprise 라이선스가 있으면 Bencher Self-Hosted 서버는 
    (예: `uses: actions/checkout@v6`)
 9. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치합니다.
    (예: `uses: bencherdev/bencher@main`)
-10. PR 브랜치 벤치마크를 제출하기 위해 <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용합니다.
+10. PR 브랜치 벤치마크를 제출하기 위해 <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브커맨드를 사용합니다.
     전체 개요는 [`bencher run` CLI 서브커맨드][bencher run]를 참조하세요.
     (예: `bencher run`)
 11. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
@@ -129,24 +129,24 @@ pull request에 `--detach` 없이 실행한 프로젝트의 실행도 있다면,
 [github default environment variables]: https://docs.github.com/ko/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication
 
-[bare metal]: /ko/docs/explanation/bare-metal/
-[github app]: /ko/docs/how-to/github-app/
-[github enterprise server]: /ko/docs/how-to/github-app/#github-enterprise-server
+[bare metal]: /ko/docs/concepts/bare-metal/
+[github app]: /ko/docs/guides/github-app/
+[github enterprise server]: /ko/docs/guides/github-app/#github-enterprise-server
 [pricing]: /pricing
-[bencher run]: /ko/docs/explanation/bencher-run/
-[project option]: /ko/docs/explanation/bencher-run/#--project-project
-[key option]: /ko/docs/explanation/bencher-run/#--key-key
-[branch option]: /ko/docs/explanation/branches/#--branch-branch
-[hash option]: /ko/docs/explanation/branches/#--hash-hash
-[start point]: /ko/docs/explanation/branches/#--start-point-branch
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[key option]: /ko/docs/concepts/bencher-run/#--key-key
+[branch option]: /ko/docs/concepts/branches/#--branch-branch
+[hash option]: /ko/docs/concepts/branches/#--hash-hash
+[start point]: /ko/docs/concepts/branches/#--start-point-branch
 [bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/explanation/adapters/#-json
-[image option]: /ko/docs/explanation/images/#--image-image
-[entrypoint option]: /ko/docs/explanation/images/#--entrypoint-entrypoint
-[detach option]: /ko/docs/explanation/images/#--detach
-[github actions option]: /ko/docs/explanation/bencher-run/#--github-actions-github_token
-[alert err]: /ko/docs/explanation/thresholds/#--error-on-alert
-[command argument]: /ko/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ko/docs/concepts/adapters/#-json
+[image option]: /ko/docs/concepts/images/#--image-image
+[entrypoint option]: /ko/docs/concepts/images/#--entrypoint-entrypoint
+[detach option]: /ko/docs/concepts/images/#--detach
+[github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
+[alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
+[command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests]: #pull-requests
 [pull requests from forks]: #포크로부터의-풀-리퀘스트

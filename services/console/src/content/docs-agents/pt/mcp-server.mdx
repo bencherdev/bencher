@@ -1,0 +1,140 @@
+---
+title: "Bencher MCP"
+description: "Conecte agentes e assistentes de IA ao Bencher com o servidor MCP hospedado para consultar dados de benchmark e enviar resultados"
+heading: "Como usar o Bencher MCP"
+published: "2026-07-18T07:00:00Z"
+modified: "2026-12-13T23:14:00Z"
+sortOrder: 1
+---
+
+import McpClaudeCode from "../../../chunks/docs-how-to/mcp/mcp-claude-code.mdx";
+import McpClaudeCodeKey from "../../../chunks/docs-how-to/mcp/mcp-claude-code-key.mdx";
+import McpJson from "../../../chunks/docs-how-to/mcp/mcp-json.mdx";
+
+O Bencher MCP é um servidor [Model Context Protocol](https://modelcontextprotocol.io) (MCP) hospedado.
+Ele permite que agentes e assistentes de IA consultem dados de benchmark e enviem resultados sem precisar da CLI `bencher` instalada.
+
+Quando a CLI `bencher` está disponível, ela continua sendo a forma recomendada de trabalhar com o Bencher.
+[`bencher run`](/pt/docs/concepts/bencher-run/) cuida dos adaptadores de harness de benchmark, das iterações e da integração com CI.
+Use o Bencher MCP quando a CLI não estiver instalada ou quando o seu cliente MCP não puder executar comandos de shell.
+
+## Conectar
+
+O Bencher está no [diretório de conectores do Claude](https://claude.ai/directory/bencher), que atende o claude.ai, o Claude Desktop, o Claude Mobile e o Claude Code.
+Adicione o conector do Bencher e entre com a sua conta do Bencher quando o Claude pedir.
+O Claude Code usa os conectores que você adiciona no claude.ai quando entrou com uma assinatura do claude.ai.
+O conector se conecta apenas ao Bencher Cloud.
+
+O Bencher está no [diretório de plugins da OpenAI](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e), que atende o ChatGPT e o Codex.
+Adicione o plugin do Bencher e entre com a sua conta do Bencher quando for solicitado.
+No Codex, o plugin também traz o skill do Bencher, para que o Codex possa executar a CLI `bencher`.
+O plugin se conecta apenas ao Bencher Cloud.
+
+Em vez disso, use a URL com outros clientes MCP, com o Claude Code sem entrar com uma assinatura do claude.ai, com o Bencher Self-Hosted e em CI:
+
+| Implantação | URL |
+| :--- | :--- |
+| Bencher Cloud | `https://mcp.bencher.dev/mcp` |
+| Bencher Self-Hosted | `https://<api-host>/mcp` |
+
+Adicione a URL ao seu cliente MCP e entre com a sua conta do Bencher quando o cliente pedir.
+O Claude Code entra com OAuth, assim como o ChatGPT e o claude.ai quando você adiciona um servidor do Bencher Self-Hosted pela URL.
+Por exemplo, conecte-se pelo [Claude Code](https://docs.anthropic.com/en/docs/claude-code):
+
+<McpClaudeCode />
+
+Quando uma ferramenta precisar que você entre, execute `/mcp` no Claude Code e siga as etapas no seu navegador.
+
+Para se conectar com uma chave de API em vez disso, envie-a no cabeçalho `Authorization`:
+
+<McpClaudeCodeKey />
+
+Ou use uma configuração genérica de cliente MCP:
+
+<McpJson />
+
+## Autenticação
+
+### Entrar com OAuth
+
+Clientes MCP que suportam OAuth entram com a sua conta do Bencher, então você nunca precisa colar uma chave neles.
+O cliente abre o Bencher no seu navegador, seja quando você se conecta ou na primeira vez que uma ferramenta precisa que você entre.
+O Bencher identifica o aplicativo pelo seu endereço web e lista o que o aplicativo está pedindo para fazer.
+Entre, ou cole uma chave de API de usuário (`bencher_user_*`), e então aprove ou negue.
+O Bencher pergunta toda vez que um aplicativo se conecta, e uma chave de API de projeto (`bencher_run_*`) não pode aprovar.
+
+Um aplicativo permanece conectado por até um ano.
+Um aplicativo aprovado com uma chave de API de usuário é desconectado assim que essa chave é revogada ou expira.
+Os tokens de acesso OAuth de um app são para o Bencher MCP:
+a API do Bencher os recusa com `401 Unauthorized`.
+
+No Bencher Self-Hosted, entrar funciona assim que a seção [`plus.oauth`](/pt/docs/reference/server-config/#plusoauth) do servidor de API estiver configurada.
+O ChatGPT e o claude.ai precisam alcançar o servidor pela internet.
+O Claude Code também pode entrar em um servidor da sua própria rede servido por `https`, desde que o servidor consiga buscar o documento de metadados de cliente do Claude Code ou o tenha configurado em `plus.oauth.clients`.
+
+### Escopos
+
+Você aprova todos os escopos que um aplicativo pede, ou nenhum deles:
+
+| Escopo | O aplicativo pode |
+| :--- | :--- |
+| `projects:read` | Ver os seus projetos e os resultados deles, incluindo projetos privados |
+| `projects:write` | Ver, criar e alterar dados nos seus projetos, incluindo projetos privados, como relatórios, thresholds e alertas, e enviar execuções que criam projetos ou reivindicam organizações `unclaimed` |
+| `openid` | Saber com qual conta do Bencher você entrou |
+| `email` | Ver o seu endereço de e-mail e se ele está verificado |
+| `profile` | Ver o seu nome e nome de usuário |
+
+As ferramentas de leitura (`list_*`, `view_*` e `query_perf`) precisam de `projects:read`.
+Todas as outras ferramentas precisam de `projects:write`, que inclui `projects:read`.
+Um aplicativo que não pede nenhum dos dois recebe `projects:read`.
+Um aplicativo que entrou sem `projects:write` é solicitado a entrar novamente quando chama uma ferramenta que grava.
+Os escopos `openid`, `email` e `profile` são para OpenID Connect e só estão disponíveis quando o servidor tem um `plus.oauth.signing_key`.
+Um aplicativo age como você: o seu papel em cada projeto continua decidindo o que ele pode ver e alterar, e ele nunca tem acesso de administrador do servidor.
+
+### Aplicativos conectados
+
+Para ver os aplicativos conectados à sua conta, abra **Connected Apps** no menu da sua conta no Bencher Console, ou acesse [`/console/users/apps`](/console/users/apps).
+Cada aplicativo é listado pelo seu endereço web, com o que ele pode fazer, quando se conectou, quando renovou o acesso pela última vez e como você o aprovou.
+**Revoke** desconecta um aplicativo na hora.
+
+### Chaves de API
+
+O Bencher MCP também aceita as mesmas credenciais `Authorization: Bearer` da API do Bencher:
+uma chave de API de projeto (`bencher_run_*`) ou uma chave de API de usuário (`bencher_user_*`).
+Uma chave de API de projeto tem escopo limitado a um único projeto, sendo a melhor escolha para a maioria dos agentes.
+Uma chave de API de usuário pode acessar todos os projetos do usuário.
+Uma credencial que não é válida é recusada em todas as requisições e nunca é tratada como anônima.
+
+### Sem entrar
+
+Projetos públicos podem ser lidos sem nenhuma credencial.
+Requisições anônimas compartilham um limite de taxa por endereço IP, enquanto requisições autenticadas contam para os seus próprios limites.
+Quando o servidor tem OAuth configurado, o Bencher MCP pede ao seu cliente que entre quando uma chamada anônima de ferramenta precisa disso:
+
+- Ao ler um projeto privado. Um projeto que não existe recebe a mesma resposta, então um projeto ou ID digitado errado, mesmo dentro de um projeto público, também pede que você entre.
+- Ao chamar uma ferramenta que grava, incluindo `submit_run`.
+- Ao listar os projetos de uma organização com `list_projects`.
+- Ao ultrapassar o limite de taxa anônimo.
+
+## Ferramentas
+
+O conjunto de ferramentas espelha o que uma chave de API de projeto (`bencher_run_*`) pode fazer:
+leituras e gravações com escopo de projeto, sem ferramentas de exclusão.
+Não há ferramentas de renomeação, e com uma chave de API de projeto as atualizações de alertas se limitam ao status.
+A maioria das ferramentas aceita um argumento `project`, que pode ser o slug ou o UUID do projeto.
+
+| Ferramenta | Propósito |
+| :--- | :--- |
+| `submit_run` | Enviar a saída bruta do harness de benchmark; o servidor a analisa e cria branches, testbeds e thresholds automaticamente |
+| `query_perf` | Consultar métricas de benchmark ao longo do tempo |
+| `list_projects`, `view_project` | Projetos |
+| `list_reports`, `create_report`, `view_report` | Relatórios |
+| `list_branches`, `create_branch`, `view_branch`, `update_branch` | Branches |
+| `list_testbeds`, `create_testbed`, `view_testbed`, `update_testbed` | Testbeds |
+| `list_benchmarks`, `create_benchmark`, `view_benchmark`, `update_benchmark` | Benchmarks |
+| `list_measures`, `create_measure`, `view_measure`, `update_measure` | Measures |
+| `list_thresholds`, `create_threshold`, `view_threshold`, `update_threshold` | Thresholds |
+| `list_alerts`, `view_alert`, `update_alert` | Alertas |
+| `list_changepoints`, `view_changepoint`, `update_changepoint` | Changepoints |
+| `list_plots`, `create_plot`, `view_plot`, `update_plot` | Gráficos salvos do painel |
+| `list_jobs`, `view_job` | Jobs de runners bare metal |

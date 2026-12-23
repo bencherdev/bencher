@@ -1,0 +1,92 @@
+import BaseBranchCode from "../base-branch-code.mdx";
+
+## 基础分支
+
+[统计连续基准测试][statistical continuous benchmarking] 的基础是为您的基础分支建立一个历史基线。
+这个历史基线可以用于检测 Pull Request 中的性能回归。
+
+<BaseBranchCode />
+
+1. 创建一个 Buildkite 流水线文件。
+   （例如：`.buildkite/pipeline.yml`）
+2. 创建一个 Buildkite 命令步骤。
+   查看 [Buildkite 命令步骤文档][buildkite command step] 以获取完整概述。
+   （例如：`label: "Track base branch benchmarks with Bencher"`）
+3. 当构建位于 `main` 分支时（`if`）运行该步骤。
+   查看 [Buildkite 条件文档][buildkite conditionals] 以获取完整概述。
+   （例如：`if: build.branch == "main"`）
+4. 使用 [便捷脚本][install bencher cli] 安装 Bencher CLI，并将其添加到 `PATH` 中。
+   Buildkite 会在上传流水线时插值环境变量，因此对于 shell 应在步骤运行时读取的每个变量，请使用 `$$` 进行转义。
+   查看 [Buildkite 环境变量文档][buildkite variables] 以获取完整概述。
+   （例如：`export PATH="$$HOME/.cargo/bin:$$PATH"`）
+5. 读取 `BENCHER_API_KEY` [Buildkite 密钥][buildkite secrets]。
+   （例如：`buildkite-agent secret get BENCHER_API_KEY`）
+6. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令运行您的 `main` 分支基准测试。
+   查看 [`bencher run` CLI 子命令][bencher run] 以获取完整概述。
+   （例如：`bencher run`）
+7. 将 `--project` 选项设置为项目 slug。
+   查看 [`--project` 文档][project option] 以获取更多详情。
+   （例如：`--project project-abc4567-wxyz123456789`）
+8. 将 `--key` 选项设置为 `BENCHER_API_KEY` 密钥。
+   查看 [`--key` 文档][key option] 以获取更多详情。
+   （例如：`--key "$$BENCHER_API_KEY"`）
+9. 将 `--branch` 选项设置为分支名称。
+   查看 [`--branch` 文档][branch option] 以获取完整概述。
+   （例如：`--branch main`）
+10. 将 `--testbed` 选项设置为测试平台名称。
+    这可能应与运行该步骤的代理匹配。
+    查看 [`--testbed` 文档][testbed option] 以获取更多详情。
+    （例如：`--testbed buildkite-agent`）
+11. 为 `main` 分支、`buildkite-agent` 测试平台、`latency` 度量和 `value` 指标设置阈值：
+    1. 将 `--threshold-measure` 选项设置为 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成的内置 `latency` 度量。
+    查看 [`--threshold-measure` 文档][threshold measure option] 以获取更多详情。
+    （例如：`--threshold-measure latency`）
+    2. 将 `--threshold-metric` 选项设置为由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成的 `value` 指标。
+    对于你自己的基准测试工具，请使用[其适配器][adapters]建议首先设置阈值的指标。
+    查看 [`--threshold-metric` 文档][threshold metric option] 以获取更多详情。
+    （例如：`--threshold-metric value`）
+    3. 将 `--threshold-test` 选项设置为学生 t 检验（`t_test`）。
+    查看 [`--threshold-test` 文档][threshold test option] 以获取完整概述。
+    （例如：`--threshold-test t_test`）
+    4. 将 `--threshold-max-sample-size` 选项设置为最大样本大小 `64`。
+    查看 [`--threshold-max-sample-size` 文档][threshold max sample size] 以获取更多详情。
+    （例如：`--threshold-max-sample-size 64`）
+    5. 将 `--threshold-upper-boundary` 选项设置为上界 `0.99`。
+    查看 [`--threshold-upper-boundary` 文档][threshold upper boundary] 以获取更多详情。
+    （例如：`--threshold-upper-boundary 0.99`）
+    6. 设置 `--thresholds-reset` 标志以确保只有指定的阈值处于活动状态。
+    查看 [`--thresholds-reset` 文档][thresholds reset] 以获取完整概述。
+    （例如：`--thresholds-reset`）
+12. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
+    查看 [`--error-on-alert` 文档][alert err] 以获取完整概述。
+    （例如：`--error-on-alert`）
+13. 将 `--adapter` 选项设置为 [Bencher Metric Format JSON (`json`)][bmf]，由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成。
+    查看 [基准测试工具适配器][adapter json] 以获取完整概述。
+    （例如：`--adapter json`）
+14. 指定基准测试命令参数。
+    查看 [基准测试命令][command argument] 以获取完整概述。
+    （例如：`bencher mock`）
+
+[buildkite command step]: https://buildkite.com/docs/pipelines/configure/step-types/command-step
+[buildkite conditionals]: https://buildkite.com/docs/pipelines/configure/conditionals
+[buildkite variables]: https://buildkite.com/docs/pipelines/configure/environment-variables
+[buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
+
+[statistical continuous benchmarking]: /zh/docs/guides/track-benchmarks/#统计连续基准测试
+[install bencher cli]: /zh/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /zh/docs/concepts/bencher-run/
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[key option]: /zh/docs/concepts/bencher-run/#--key-key
+[branch option]: /zh/docs/concepts/branches/#--branch-branch
+[testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /zh/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /zh/docs/concepts/adapters/
+[threshold test option]: /zh/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /zh/docs/reference/bencher-metric-format/
+[adapter json]: /zh/docs/concepts/adapters/#-json
+[command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

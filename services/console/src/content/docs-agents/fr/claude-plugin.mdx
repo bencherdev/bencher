@@ -1,0 +1,56 @@
+---
+title: "Plugin Claude"
+description: "Installez le plugin Bencher pour Claude Code pour apporter le serveur MCP Bencher et le skill Bencher à votre agent"
+heading: "Plugin Bencher pour Claude Code"
+published: "2026-12-18T20:00:00Z"
+modified: "2026-12-18T20:00:00Z"
+sortOrder: 2
+---
+
+import PluginSlash from "../../../chunks/docs-how-to/install-cli/cli-claude-code.mdx";
+import PluginShell from "../../../chunks/docs-how-to/claude-plugin/plugin-shell.mdx";
+
+Le plugin Bencher pour [Claude Code](https://docs.anthropic.com/en/docs/claude-code) contient :
+
+- Le serveur MCP Bencher, à l'adresse `https://mcp.bencher.dev/mcp`.
+  Consultez [Bencher MCP](/fr/docs/agents/mcp-server/) pour ses outils et sa connexion.
+- Le skill `bencher`, qui guide Claude Code dans l'utilisation de la CLI `bencher`.
+
+## Installation
+
+Dans Claude Code, exécutez :
+
+<PluginSlash />
+
+Ou depuis votre shell, exécutez :
+
+<PluginShell />
+
+Le serveur MCP Bencher se connecte avec votre compte Bencher.
+Lorsqu'un outil a besoin que vous vous connectiez, exécutez `/mcp` dans Claude Code et suivez les étapes dans votre navigateur.
+Le plugin se connecte à Bencher Cloud.
+Pour Bencher Self-Hosted, ajoutez votre propre serveur par son URL, comme indiqué dans [Bencher MCP](/fr/docs/agents/mcp-server/).
+
+## Skills
+
+| Skill | Couvre |
+| :--- | :--- |
+| `bencher` | Exécuter des benchmarks en local et sur bare metal, détecter les régressions en CI, les seuils et les changepoints, Bencher Self-Hosted, Bencher MCP et les options de la CLI `bencher` |
+
+Claude Code utilise le skill dès qu'une tâche nécessite du benchmarking.
+
+## Claude et ChatGPT
+
+Bencher figure dans l'[annuaire des connecteurs Claude](https://claude.ai/directory/bencher), pour claude.ai, Claude Desktop, Claude Mobile et Claude Code.
+Bencher figure aussi dans l'[annuaire des plugins OpenAI](https://chatgpt.com/plugins/plugin_asdk_app_6ad5be4f4e108191b3447b372bf3244e), pour ChatGPT et Codex.
+Ajoutez Bencher, puis connectez-vous avec votre compte Bencher lorsque votre agent vous le demande.
+Les deux se connectent uniquement à Bencher Cloud.
+
+<br/>
+<br/>
+
+> 🐰 Félicitations ! Vous avez appris à utiliser le plugin Bencher pour Claude Code ! 🎉
+
+<br/>
+
+<h2><a href="/fr/docs/agents/mcp-server/">Continuez : Bencher MCP ➡</a></h2>

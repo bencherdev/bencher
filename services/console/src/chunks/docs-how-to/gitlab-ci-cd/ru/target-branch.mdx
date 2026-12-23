@@ -18,9 +18,10 @@ import TargetBranchCode from "../target-branch-code.mdx";
    Ознакомьтесь с документацией [GitLab CI/CD `image`][gitlab ci cd image]
    для полного обзора.
    (например, `image: debian:bullseye`)
-5. Установите Bencher CLI с помощью [скрипта установки][install bencher cli].
+5. Установите `curl`, которого нет в образе.
+   Затем установите Bencher CLI с помощью [скрипта установки][install bencher cli] и добавьте его в `PATH`.
    (например, `before_script: ...`)
-6. Используйте подкоманду CLI <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>,
+6. Используйте подкоманду CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>,
    чтобы запустить бенчмарки вашей `main` ветки.
    Ознакомьтесь с подкомандой [ `bencher run` CLI][bencher run] для полного обзора.
    (например, `bencher run`)
@@ -71,21 +72,21 @@ import TargetBranchCode from "../target-branch-code.mdx";
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[statistical continuous benchmarking]: /ru/docs/how-to/track-benchmarks/#статистическое-непрерывное-тестирование-производительности
-[install bencher cli]: /ru/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /ru/docs/explanation/bencher-run/
-[project option]: /ru/docs/explanation/bencher-run/#--project-project
-[key option]: /ru/docs/explanation/bencher-run/#--key-key
-[branch option]: /ru/docs/explanation/branches/#--branch-branch
-[testbed option]: /ru/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /ru/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /ru/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /ru/docs/explanation/adapters/
-[threshold test option]: /ru/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /ru/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /ru/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ru/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /ru/docs/explanation/thresholds/#--error-on-alert
+[statistical continuous benchmarking]: /ru/docs/guides/track-benchmarks/#статистическое-непрерывное-тестирование-производительности
+[install bencher cli]: /ru/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ru/docs/concepts/bencher-run/
+[project option]: /ru/docs/concepts/bencher-run/#--project-project
+[key option]: /ru/docs/concepts/bencher-run/#--key-key
+[branch option]: /ru/docs/concepts/branches/#--branch-branch
+[testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /ru/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ru/docs/concepts/adapters/
+[threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ru/docs/reference/bencher-metric-format/
-[adapter json]: /ru/docs/explanation/adapters/#-json
-[command argument]: /ru/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ru/docs/concepts/adapters/#-json
+[command argument]: /ru/docs/concepts/bencher-run/#benchmark-command

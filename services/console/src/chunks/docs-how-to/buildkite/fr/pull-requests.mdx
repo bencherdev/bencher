@@ -1,0 +1,87 @@
+import PullRequestsCode from "../pull-requests-code.mdx";
+
+## Pull Requests
+
+Pour détecter les régressions de performance dans les Pull Requests, vous devrez exécuter vos benchmarks sur les PRs.
+L'exemple ci-dessous ne doit être utilisé que pour les branches au sein du **même** dépôt.
+
+<PullRequestsCode />
+
+1. Mettez à jour le fichier de pipeline Buildkite.
+   (ex : `.buildkite/pipeline.yml`)
+2. Créez un command step Buildkite.
+   Consultez la [documentation du command step Buildkite][buildkite command step] pour un aperçu complet.
+   (ex : `label: "Track pull request benchmarks with Bencher"`)
+3. Exécutez le step `if` le build concerne une pull request.
+   Consultez la [documentation des conditions Buildkite][buildkite conditionals] pour un aperçu complet.
+   (ex : `if: build.pull_request.id != null`)
+4. Installez le Bencher CLI à l'aide du [script pratique][install bencher cli], et ajoutez-le au `PATH`.
+   Buildkite interpole les variables d'environnement lors de l'envoi du pipeline,
+   échappez donc avec `$$` chaque variable que le shell doit lire lors de l'exécution du step.
+   Consultez la [documentation des variables d'environnement Buildkite][buildkite variables] pour un aperçu complet.
+   (ex : `export PATH="$$HOME/.cargo/bin:$$PATH"`)
+5. Lisez le [secret Buildkite][buildkite secrets] `BENCHER_API_KEY`.
+   (ex : `buildkite-agent secret get BENCHER_API_KEY`)
+6. Utilisez la sous-commande CLI <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code>
+   pour exécuter vos benchmarks de la branche de la pull request.
+   Consultez [la sous-commande CLI `bencher run`][bencher run] pour un aperçu complet.
+   (ex : `bencher run`)
+7. Définissez l'option `--project` sur le slug du projet.
+   Consultez [la documentation `--project`][project option] pour plus de détails.
+   (ex : `--project project-abc4567-wxyz123456789`)
+8. Définissez l'option `--key` sur le secret `BENCHER_API_KEY`.
+   Consultez [la documentation `--key`][key option] pour plus de détails.
+   (ex : `--key "$$BENCHER_API_KEY"`)
+9. Définissez l'option `--branch` sur le nom de la branche de la pull request
+   en utilisant [une variable d'environnement Buildkite][buildkite variables].
+   Consultez [la documentation `--branch`][branch option] pour un aperçu complet.
+   (ex : `--branch "$$BUILDKITE_BRANCH"`)
+10. Définissez le Point de Départ pour la Branche de la Pull Request :
+    1. Définissez l'option `--start-point` sur la branche ciblée par la pull request
+    en utilisant [une variable d'environnement Buildkite][buildkite variables].
+    Consultez [la documentation `--start-point`][start point] pour un aperçu complet.
+    (ex : `--start-point "$$BUILDKITE_PULL_REQUEST_BASE_BRANCH"`)
+    2. Omettez l'option `--start-point-hash`.
+    Buildkite n'a pas de variable d'environnement pour le commit de la branche de base,
+    donc la Branche de la pull request part de la dernière version de la Branche de base.
+    Consultez [la documentation `--start-point-hash`][start point hash] pour un aperçu complet.
+    3. Activez le drapeau `--start-point-clone-thresholds` pour cloner les Seuils du point de départ.
+    Consultez [la documentation `--start-point-clone-thresholds`][start point clone thresholds] pour un aperçu complet.
+    (ex : `--start-point-clone-thresholds`)
+    4. Activez le drapeau `--start-point-reset` pour toujours réinitialiser la Branche de la Pull Request au point de départ.
+    Cela empêchera la dérive des données des benchmarks.
+    Consultez [la documentation `--start-point-reset`][start point reset] pour un aperçu complet.
+    (ex : `--start-point-reset`)
+11. Définissez l'option `--testbed` sur le nom du banc d'essai.
+    Cela doit probablement correspondre à l'agent sur lequel le step s'exécute.
+    Consultez [la documentation `--testbed`][testbed option] pour plus de détails.
+    (ex : `--testbed buildkite-agent`)
+12. Définissez le flag `--error-on-alert` pour que la commande échoue si une alerte est générée.
+    Consultez [la documentation `--error-on-alert`][alert err] pour un aperçu complet.
+    (ex : `--error-on-alert`)
+13. Définissez l'option `--adapter` sur [Bencher Metric Format JSON (`json`)][bmf] qui est généré par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+    Consultez [les adaptateurs de harnais de benchmark][adapter json] pour un aperçu complet.
+    (ex : `--adapter json`)
+14. Spécifiez les arguments de commande du benchmark.
+    Consultez [la commande du benchmark][command argument] pour un aperçu complet.
+    (ex : `bencher mock`)
+
+[buildkite command step]: https://buildkite.com/docs/pipelines/configure/step-types/command-step
+[buildkite conditionals]: https://buildkite.com/docs/pipelines/configure/conditionals
+[buildkite variables]: https://buildkite.com/docs/pipelines/configure/environment-variables
+[buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
+
+[install bencher cli]: /fr/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /fr/docs/concepts/bencher-run/
+[project option]: /fr/docs/concepts/bencher-run/#--project-project
+[key option]: /fr/docs/concepts/bencher-run/#--key-key
+[branch option]: /fr/docs/concepts/branches/#--branch-branch
+[start point]: /fr/docs/concepts/branches/#--start-point-branch
+[start point hash]: /fr/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /fr/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /fr/docs/concepts/branches/#--start-point-reset
+[testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /fr/docs/reference/bencher-metric-format/
+[adapter json]: /fr/docs/concepts/adapters/#-json
+[command argument]: /fr/docs/concepts/bencher-run/#benchmark-command

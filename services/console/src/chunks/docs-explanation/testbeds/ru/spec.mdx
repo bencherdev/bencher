@@ -1,4 +1,4 @@
-### `--spec <SPEC>`
+## `--spec <SPEC>`
 
 <br />
 
@@ -30,7 +30,7 @@ Spec бывают либо на уровне сервера, либо на ур�
 | Intel v1 | `intel-v1` | Linux |    x86_64    | Firecracker |  4  | 48.0 GiB | 128.0 GiB |  Нет   |
 
 
-Порядок приоритета при выборе Spec во время использования <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code> следующий:
+Порядок приоритета при выборе Spec во время использования <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code> следующий:
 1. Опция `--spec`
 2. Spec, назначенная испытательной платформе
 3. Spec по умолчанию на уровне организации
@@ -39,7 +39,7 @@ Spec бывают либо на уровне сервера, либо на ур�
 Выбранная Spec будет назначена текущей [испытательной платформе][testbed].
 Для этой опции требуется, чтобы была установлена [опция `--image`][image].
 
-[runner]: /ru/docs/explanation/bare-metal/#runner
-[image]: /ru/docs/explanation/images/#--image-image
-[testbed]: /ru/docs/explanation/benchmarking/#testbed
+[runner]: /ru/docs/concepts/bare-metal/#runner
+[image]: /ru/docs/concepts/images/#--image-image
+[testbed]: /ru/docs/concepts/benchmarking/#testbed
 [bencher cloud]: https://bencher.dev

@@ -1,0 +1,22 @@
+Selon votre cas d'utilisation, vous pouvez configurer le [Benchmarking Continu][continuous benchmarking] dans Buildkite pour :
+
+- [Branche de Base][base branch]
+- [Pull Requests][pull requests]
+
+Assurez-vous d'avoir créé une [clé API de projet][project api key] et de l'avoir enregistrée comme [secret Buildkite][buildkite secrets] nommé `BENCHER_API_KEY` avant de continuer !
+Allez à `Agents -> Your Cluster -> Secrets -> New Secret`.
+Utilisez `BENCHER_API_KEY` comme clé et votre clé API de projet comme valeur.
+Chaque step ci-dessous lit le secret avec `buildkite-agent secret get BENCHER_API_KEY`,
+pour que votre clé API n'apparaisse jamais dans votre fichier de pipeline.
+
+Vous pouvez plutôt exporter `BENCHER_API_KEY` depuis le [hook d'agent `environment`][buildkite hooks] de vos agents.
+Supprimez ensuite la ligne `buildkite-agent secret get` de chaque step.
+
+[buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
+[buildkite hooks]: https://buildkite.com/docs/agent/hooks
+
+[continuous benchmarking]: /fr/docs/concepts/continuous-benchmarking/
+[project api key]: /fr/docs/guides/claim/#project-api-key
+
+[base branch]: #branche-de-base
+[pull requests]: #pull-requests

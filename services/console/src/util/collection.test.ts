@@ -8,10 +8,11 @@ import Collection, {
 describe("collectionPath", () => {
 	const cases: [Collection, string][] = [
 		[Collection.legal, "legal"],
-		[Collection.docs_tutorial, "tutorial"],
-		[Collection.docs_how_to, "how-to"],
-		[Collection.docs_explanation, "explanation"],
+		[Collection.docs_start, "start"],
+		[Collection.docs_guides, "guides"],
+		[Collection.docs_concepts, "concepts"],
 		[Collection.docs_reference, "reference"],
+		[Collection.docs_agents, "agents"],
 		[Collection.api_run, "run"],
 		[Collection.api_organizations, "organizations"],
 		[Collection.api_projects, "projects"],
@@ -25,6 +26,7 @@ describe("collectionPath", () => {
 		[Collection.track_in_ci_rust, "track-in-ci/rust"],
 		[Collection.case_study, "case-study"],
 		[Collection.engineering, "engineering"],
+		[Collection.learn_talks, "talks"],
 		[Collection.onboard, "onboard"],
 	];
 

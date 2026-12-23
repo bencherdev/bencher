@@ -33,14 +33,14 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    Для обработки Fork PRs см. [Pull Requests из Fork][pull requests from forks] ниже.
    (пример: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
 6. Установите [разрешения для `GITHUB_TOKEN`][github token permissions]
-   на `write` для `checks` и `pull-requests`.
+   на `read` для `contents` и на `write` для `checks` и `pull-requests`.
    В зависимости от настроек GitHub, это может не требоваться.
    Но для всех организаций и личных репозиториев,
    [созданных после 02 февраля 2023][github token read only],
    это поведение является поведением по умолчанию.
    См. [документацию GitHub][github token permissions security]
    для полного обзора.
-   (пример: `permissions: checks: write pull-requests: write`)
+   (пример: `permissions: contents: read checks: write pull-requests: write`)
 7. Установите тип машины, на которой будет выполняться job.
    См. [документацию GitHub Actions `runs-on`][github actions runs-on]
    для полного обзора.
@@ -49,7 +49,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    (пример: `uses: actions/checkout@v6`)
 9. Установите Bencher CLI с использованием [GitHub Action][bencher cli github action].
    (пример: `uses: bencherdev/bencher@main`)
-10. Используйте <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code> CLI подкоманду
+10. Используйте <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code> CLI подкоманду
     для запуска тестов производительности ветки pull request.
     См. [подкоманду `bencher run` CLI][bencher run] для полного обзора.
     (пример: `bencher run`)
@@ -114,20 +114,20 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [github default environment variables]: https://docs.github.com/ru/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/ru/actions/security-guides/automatic-token-authentication
 
-[bencher run]: /ru/docs/explanation/bencher-run/
-[project option]: /ru/docs/explanation/bencher-run/#--project-project
-[key option]: /ru/docs/explanation/bencher-run/#--key-key
-[branch option]: /ru/docs/explanation/branches/#--branch-branch
-[hash option]: /ru/docs/explanation/branches/#--hash-hash
-[start point]: /ru/docs/explanation/branches/#--start-point-branch
-[start point hash]: /ru/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ru/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /ru/docs/explanation/branches/#--start-point-reset
-[testbed option]: /ru/docs/explanation/testbeds/#--testbed-testbed
-[alert err]: /ru/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /ru/docs/concepts/bencher-run/
+[project option]: /ru/docs/concepts/bencher-run/#--project-project
+[key option]: /ru/docs/concepts/bencher-run/#--key-key
+[branch option]: /ru/docs/concepts/branches/#--branch-branch
+[hash option]: /ru/docs/concepts/branches/#--hash-hash
+[start point]: /ru/docs/concepts/branches/#--start-point-branch
+[start point hash]: /ru/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /ru/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /ru/docs/concepts/branches/#--start-point-reset
+[testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ru/docs/reference/bencher-metric-format/
-[adapter json]: /ru/docs/explanation/adapters/#-json
-[github actions option]: /ru/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /ru/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ru/docs/concepts/adapters/#-json
+[github actions option]: /ru/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests from forks]: #pull-requests-from-forks

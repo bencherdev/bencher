@@ -31,10 +31,10 @@ Les deux schémas de réplique ont les options supplémentaires suivantes :
 |            Nom             | Exemples  | Défaut | Requis |                                              Description                                              |
 | :------------------------: | :-------: | :----: | :----: | :---------------------------------------------------------------------------------------------------: |
 |          replica           | \{ ... \} |  ---   |  Oui   |                                      Spécifie un objet réplique.                                      |
-|       replica.scheme       |   "s3"    |  ---   |  Oui   | Spécifie le schéma de réplication. Pour toutes les autres clés de `replica`, voir la liste ci-dessus. |
-|     snapshot.interval      |   "1h"    |  ---   |  Non   | Fréquence de création des nouveaux snapshots. Réduit le temps de restauration. |
-|     snapshot.retention     |  "24h"    |  24h   |  Non   | Durée de conservation des fichiers snapshot et WAL avant remplacement. |
-|    validation.interval     |   "6h"    |  ---   |  Non   | Fréquence de restauration et validation des données de réplique par rapport à la copie locale. Désactivé par défaut. |
-|    checkpoint.interval     |   "1m"    |   1m   |  Non   | Fréquence d'exécution d'un checkpoint PASSIVE non bloquant. Ignoré si des lecteurs/écrivains sont actifs. |
+|       replica.scheme       |  `"s3"`   |  ---   |  Oui   | Spécifie le schéma de réplication. Pour toutes les autres clés de `replica`, voir la liste ci-dessus. |
+|     snapshot.interval      |  `"1h"`   |  ---   |  Non   | Fréquence de création des nouveaux snapshots. Réduit le temps de restauration. |
+|     snapshot.retention     | `"24h"`   |  24h   |  Non   | Durée de conservation des fichiers snapshot et WAL avant remplacement. |
+|    validation.interval     |  `"6h"`   |  ---   |  Non   | Fréquence de restauration et validation des données de réplique par rapport à la copie locale. Désactivé par défaut. |
+|    checkpoint.interval     |  `"1m"`   |   1m   |  Non   | Fréquence d'exécution d'un checkpoint PASSIVE non bloquant. Ignoré si des lecteurs/écrivains sont actifs. |
 | checkpoint.min_page_count  |   1000    |  1000  |  Non   | Pages WAL minimales (~4Ko chacune) avant un checkpoint PASSIVE. Ignoré si des lecteurs/écrivains sont actifs. |
 | checkpoint.truncate_page_n |     0     |   0    |  Non   | Seuil de pages pour un checkpoint TRUNCATE bloquant. **0 désactive.** Les valeurs non nulles peuvent provoquer `database is locked` en charge. |

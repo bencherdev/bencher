@@ -17,9 +17,10 @@ import TargetBranchCode from "../target-branch-code.mdx";
 4. ジョブが実行される`image`を設定します。
    詳細については、[GitLab CI/CDの`image` ドキュメンテーション][gitlab ci cd image]をご覧ください。
    (例: `image: debian:bullseye`)
-5. [利便性のためのスクリプト][install bencher cli]を使用してBencher CLIをインストールします。
+5. イメージに含まれていない`curl`をインストールします。
+   次に、[利便性のためのスクリプト][install bencher cli]を使用してBencher CLIをインストールし、`PATH`に追加します。
    (例: `before_script: ...`)
-6. <code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> CLI サブコマンドを使用して`main`ブランチのベンチマークを実行します。
+6. <code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLI サブコマンドを使用して`main`ブランチのベンチマークを実行します。
    詳細については、[`bencher run` CLIサブコマンド][bencher run]をご覧ください。
    (例: `bencher run`)
 7. プロジェクトスラッグに`--project`オプションを設定します。
@@ -69,21 +70,21 @@ import TargetBranchCode from "../target-branch-code.mdx";
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[statistical continuous benchmarking]: /ja/docs/how-to/track-benchmarks/#統計的連続ベンチマーク
-[install bencher cli]: /ja/docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /ja/docs/explanation/bencher-run/
-[project option]: /ja/docs/explanation/bencher-run/#--project-project
-[key option]: /ja/docs/explanation/bencher-run/#--key-key
-[branch option]: /ja/docs/explanation/branches/#--branch-branch
-[testbed option]: /ja/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /ja/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /ja/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /ja/docs/explanation/adapters/
-[threshold test option]: /ja/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /ja/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /ja/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ja/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /ja/docs/explanation/thresholds/#--error-on-alert
+[statistical continuous benchmarking]: /ja/docs/guides/track-benchmarks/#統計的連続ベンチマーク
+[install bencher cli]: /ja/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /ja/docs/concepts/bencher-run/
+[project option]: /ja/docs/concepts/bencher-run/#--project-project
+[key option]: /ja/docs/concepts/bencher-run/#--key-key
+[branch option]: /ja/docs/concepts/branches/#--branch-branch
+[testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /ja/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ja/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ja/docs/concepts/adapters/
+[threshold test option]: /ja/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ja/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /ja/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/explanation/adapters/#-json
-[command argument]: /ja/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ja/docs/concepts/adapters/#-json
+[command argument]: /ja/docs/concepts/bencher-run/#benchmark-command

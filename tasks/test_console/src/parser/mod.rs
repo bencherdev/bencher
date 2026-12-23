@@ -29,7 +29,7 @@ pub struct TaskTestConsole {
 #[cfg(feature = "plus")]
 #[derive(Parser, Debug)]
 pub struct TaskE2e {
-    /// Serve the console build already in `services/console/dist`
+    /// Serve the build in `services/console/dist`, unless it is missing or was not built with the test Sentry DSN
     #[clap(long)]
     pub skip_console_build: bool,
 
@@ -41,7 +41,7 @@ pub struct TaskE2e {
 #[cfg(feature = "plus")]
 #[derive(Parser, Debug)]
 pub struct TaskBombadil {
-    /// Serve the console build already in `services/console/dist`
+    /// Serve the build in `services/console/dist`, unless it is missing or was not built with the test Sentry DSN
     #[clap(long)]
     pub skip_console_build: bool,
 

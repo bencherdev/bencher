@@ -83,3 +83,46 @@ test("every path the site served before the move lands on a page", async ({
 		);
 	expect(stranded).toEqual([]);
 });
+
+/** The Markdown twin of a page's path, in both of its forms. */
+const twins = (path: string) => [
+	`${path.replace(/\/$/, "")}.md`,
+	`${path}index.md`,
+];
+
+/** Where a path redirects in one hop, if it does. */
+const hop = async (request: APIRequestContext, path: string) => {
+	const response = await request.get(path, { maxRedirects: 0 });
+	const location = response.headers().location;
+	return REDIRECT.includes(response.status()) && location
+		? new URL(location, "http://localhost").pathname
+		: undefined;
+};
+
+// Kills a redirect that drops the twin: an old docs or learn path asked for
+// as Markdown must land on the new page's Markdown, in the same form, and a
+// path that did not move must not redirect as Markdown.
+test("every moved docs and learn path redirects its Markdown twin to the new page's twin", async ({
+	request,
+}) => {
+	const pages = SERVED.sitemap.filter(isDocs);
+	const moves = await inBatches(pages, async (path) => ({
+		path,
+		to: await hop(request, path),
+	}));
+	const pairs = moves.flatMap(({ path, to }) =>
+		twins(path).map((twin, form) => ({
+			twin,
+			expected: to === undefined ? undefined : twins(to)[form],
+		})),
+	);
+	const wrong = (
+		await inBatches(pairs, async ({ twin, expected }) => {
+			const at = await hop(request, twin);
+			return at === expected
+				? undefined
+				: `${twin} -> ${at ?? "no redirect"}, expected ${expected ?? "no redirect"}`;
+		})
+	).filter((line) => line !== undefined);
+	expect(wrong).toEqual([]);
+});

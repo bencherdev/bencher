@@ -170,57 +170,7 @@ export default defineConfig({
 		"/chat": BENCHER_CHAT_URL,
 		"/demo": BENCHER_CALENDLY_URL,
 		"/repo": BENCHER_GITHUB_URL,
-		// Redirects for old URLs
-		"/docs/how-to/quick-start": "/docs/tutorial/quickstart",
-		"/[lang]/docs/how-to/quick-start": "/[lang]/docs/tutorial/quickstart",
-		"/docs/tutorial/quick-start": "/docs/tutorial/quickstart",
-		"/[lang]/docs/tutorial/quick-start": "/[lang]/docs/tutorial/quickstart",
-		"/docs/how-to/branch-selection": "/docs/explanation/branches",
-		"/docs/explanation/branch-selection": "/docs/explanation/branches",
-		// `[lang]` wildcard in redirect destinations does not resolve when the
-		// destination is served by a dynamic `[slug]` route, so enumerate
-		// locales explicitly for these renames.
-		"/de/docs/explanation/branch-selection": "/de/docs/explanation/branches",
-		"/es/docs/explanation/branch-selection": "/es/docs/explanation/branches",
-		"/fr/docs/explanation/branch-selection": "/fr/docs/explanation/branches",
-		"/ja/docs/explanation/branch-selection": "/ja/docs/explanation/branches",
-		"/ko/docs/explanation/branch-selection": "/ko/docs/explanation/branches",
-		"/pt/docs/explanation/branch-selection": "/pt/docs/explanation/branches",
-		"/ru/docs/explanation/branch-selection": "/ru/docs/explanation/branches",
-		"/zh/docs/explanation/branch-selection": "/zh/docs/explanation/branches",
-		"/docs/tutorial/docker": "/docs/tutorial/self-hosted",
-		"/de/docs/tutorial/docker": "/de/docs/tutorial/self-hosted",
-		"/es/docs/tutorial/docker": "/es/docs/tutorial/self-hosted",
-		"/fr/docs/tutorial/docker": "/fr/docs/tutorial/self-hosted",
-		"/ja/docs/tutorial/docker": "/ja/docs/tutorial/self-hosted",
-		"/ko/docs/tutorial/docker": "/ko/docs/tutorial/self-hosted",
-		"/pt/docs/tutorial/docker": "/pt/docs/tutorial/self-hosted",
-		"/ru/docs/tutorial/docker": "/ru/docs/tutorial/self-hosted",
-		"/zh/docs/tutorial/docker": "/zh/docs/tutorial/self-hosted",
-		// Docs
-		"/docs/[lang]": "/[lang]/docs",
-		// Tutorial
-		"/docs/[lang]/tutorial": "/[lang]/docs/tutorial",
-		"/docs/[lang]/tutorial/quick-start": "/[lang]/docs/tutorial/quickstart",
-		"/docs/[lang]/tutorial/[slug]": "/[lang]/docs/tutorial/[slug]",
-		// How To
-		"/docs/[lang]/how-to": "/[lang]/docs/how-to",
-		"/docs/[lang]/how-to/[slug]": "/[lang]/docs/how-to/[slug]",
-		// Explanation
-		"/docs/[lang]/explanation": "/[lang]/docs/explanation",
-		"/docs/[lang]/explanation/[slug]": "/[lang]/docs/explanation/[slug]",
-		// Reference
-		"/docs/[lang]/reference": "/[lang]/docs/reference",
-		"/docs/[lang]/reference/api": "/[lang]/docs/reference/api",
-		"/docs/[lang]/reference/architecture":
-			"/[lang]/docs/reference/architecture",
-		"/docs/[lang]/reference/[slug]": "/[lang]/docs/reference/[slug]",
-		// Learn
-		"/learn/[lang]": "/[lang]/learn",
-		"/learn/[lang]/benchmarking": "/[lang]/learn/benchmarking",
-		"/learn/[lang]/benchmarking/rust": "/[lang]/learn/benchmarking/rust",
-		"/learn/[lang]/benchmarking/rust/[slug]":
-			"/[lang]/learn/benchmarking/rust/[slug]",
+		// An old docs or learn path redirects through `src/pages/[...path].astro`.
 	},
 	// https://docs.astro.build/en/guides/internationalization/
 	i18n: {

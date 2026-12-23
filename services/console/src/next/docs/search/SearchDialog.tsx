@@ -8,17 +8,24 @@ import {
 	createUniqueId,
 	onCleanup,
 } from "solid-js";
-import { all, close, learn, results, sectionFilter } from "../labels";
+import {
+	agents,
+	all,
+	close,
+	concepts,
+	getStarted,
+	guides,
+	learn,
+	results,
+	sectionFilter,
+} from "../labels";
 import {
 	Language,
-	explanation,
-	howTo,
 	reference,
 	search,
 	searchError,
 	searchNoResults,
 	searchPlaceholder,
-	tutorial,
 } from "../../../i18n/ui";
 
 export interface SearchHit {
@@ -32,11 +39,12 @@ export interface SearchHit {
 
 /** The chips that narrow a search, by the section each names. */
 const SECTIONS: readonly { id: string; label: (lang: Language) => string }[] = [
-	{ id: "tutorial", label: tutorial },
-	{ id: "how-to", label: howTo },
-	{ id: "explanation", label: explanation },
+	{ id: "start", label: getStarted },
+	{ id: "guides", label: guides },
+	{ id: "concepts", label: concepts },
 	{ id: "reference", label: reference },
 	{ id: "api", label: () => "API" },
+	{ id: "agents", label: agents },
 	{ id: "learn", label: learn },
 ];
 

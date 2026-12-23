@@ -1,16 +1,16 @@
 ### `plus.oauth`
 
-This section lets MCP clients, such as ChatGPT, claude.ai, and Claude Code, [sign in to Bencher MCP](/docs/how-to/mcp/) with OAuth.
+This section lets MCP clients, such as ChatGPT, claude.ai, and Claude Code, [sign in to Bencher MCP](/docs/agents/mcp-server/) with OAuth.
 The API server becomes their OAuth authorization server, and users approve each app on the Bencher Console at `console.url`.
 The entire section is optional.
 If not specified, outside apps cannot sign in: the MCP server's metadata, user info, keys, and OpenID routes return `404 Not Found`, and Bencher MCP only accepts API keys and anonymous requests. The Bencher CLI still signs in through the authorization server's metadata and its authorize, token, and revoke endpoints, at the URL the request reached.
 
 | Name | Example | Default | Required | Description |
 | :---: | :---: | :---: | :---: | :---: |
-| issuer | "https://api.bencher.example.com" | --- | Yes | The public origin of this API server, where apps find its OAuth endpoints: `https`, or `http` only for a loopback host such as `localhost`. It must be an origin with no path, or the server will not start. **WARNING** Without a URL listed in `resources`, the default resource follows this value, so changing it disconnects the apps signed in to the old default until it is changed back; with a URL listed in `resources`, changing it disconnects nothing while the old origin still reaches this server. |
+| issuer | `"https://api.bencher.example.com"` | --- | Yes | The public origin of this API server, where apps find its OAuth endpoints: `https`, or `http` only for a loopback host such as `localhost`. It must be an origin with no path, or the server will not start. **WARNING** Without a URL listed in `resources`, the default resource follows this value, so changing it disconnects the apps signed in to the old default until it is changed back; with a URL listed in `resources`, changing it disconnects nothing while the old origin still reaches this server. |
 | resources | `["https://mcp.bencher.example.com/mcp", "https://api.bencher.example.com/mcp"]` | [`<issuer>/mcp`] | No | The URLs of this server's MCP endpoint that apps sign in to, canonical first: `https`, or `http` only for a loopback host. An app that names none gets the first. Removing a URL disconnects the apps signed in to it until it is listed again; with no URL left, the default is served. |
 | clients | [\{ ... \}] | --- | No | The only apps that may sign in. Removing an app disconnects it until it is listed again. Listed apps are marked as verified on the consent page. If not specified, any app may ask to sign in, as long as the API server can fetch a valid client metadata document from its client ID. |
-| clients.id | "https://app.example.com/oauth/client.json" | --- | Yes | The app's client ID: the `https` URL of its client metadata document. |
+| clients.id | `"https://app.example.com/oauth/client.json"` | --- | Yes | The app's client ID: the `https` URL of its client metadata document. |
 | clients.metadata | \{ ... \} | --- | No | The app's client metadata document, used instead of fetching it from `id`, for example on a server without internet access. It must be a valid client metadata document whose `client_id` equals `id`, or the server will not start. |
 | signing_key | `"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"` | --- | No | An RSA private key of at least 2048 bits, in PEM format (PKCS #1 or PKCS #8), that signs ID tokens. It turns on OpenID Connect: the `openid`, `email`, and `profile` scopes, ID tokens, and the UserInfo, JWKS, and discovery endpoints. If not specified, OpenID Connect is off. If it is not a valid key, the server will not start. **IT SHOULD BE VERY SECURE!** Whenever logged, it will appear obfuscated as `************`. |
 

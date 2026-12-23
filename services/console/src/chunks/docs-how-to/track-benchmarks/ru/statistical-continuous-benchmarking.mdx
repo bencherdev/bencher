@@ -8,11 +8,12 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 давайте добавим статистическое [непрерывное тестирование производительности][continuous benchmarking] нашему проекту `claimed`.
 
 > 🐰 Перед продолжением убедитесь, что вы
-> создали ключ API проекта и уста��овили его в качес��ве переменной среды `BENCHER_API_KEY`!
+> создали [ключ API проекта][project api key] и установили его в качестве переменной среды `BENCHER_API_KEY`!
 
-[quickstart]: /ru/docs/tutorial/quickstart/
-[docker self-hosted]: /ru/docs/tutorial/self-hosted/
-[continuous benchmarking]: /ru/docs/explanation/continuous-benchmarking/
+[quickstart]: /ru/docs/start/bencher-cloud/
+[docker self-hosted]: /ru/docs/start/bencher-self-hosted/
+[continuous benchmarking]: /ru/docs/concepts/continuous-benchmarking/
+[project api key]: /ru/docs/guides/claim/#project-api-key
 
 Теперь мы готовы запускать наши тесты производительности в CI.
 Поскольку каждая среда CI немного отличается,
@@ -20,14 +21,14 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 Для более специфичных примеров смотрите [Непрерывное тестирование производительности в GitHub Actions][github actions]
 и [Непрерывное тестирование производительности в GitLab CI/CD][gitlab ci/cd].
 
-[github actions]: /ru/docs/how-to/github-actions/
-[gitlab ci/cd]: /ru/docs/how-to/gitlab-ci-cd/
+[github actions]: /ru/docs/guides/github-actions/
+[gitlab ci/cd]: /ru/docs/guides/gitlab-ci-cd/
 
 Во-первых, нам нужно создать и поддерживать историческую базовую линию для нашей ветви `main`, тестируя каждое изменение в CI:
 
 <RunMainStatistical />
 
-1. Используйте подкоманду CLI <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>
+1. Используйте подкоманду CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
    для запуска тестов производительности вашей ветви `main`.
    Полный обзор смотрите в [подкоманде CLI `bencher run`][bencher run].
    (например: `bencher run`)
@@ -76,28 +77,28 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 На последующих запусках новые данные будут добавляться в ветвь `main`.
 Указанный порог будет использоваться для обнаружения регрессий производительности.
 
-[bencher run]: /ru/docs/explanation/bencher-run/
-[project option]: /ru/docs/explanation/bencher-run/#--project-project
-[branch option]: /ru/docs/explanation/branches/#--branch-branch
-[testbed option]: /ru/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /ru/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /ru/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /ru/docs/explanation/adapters/
-[threshold test option]: /ru/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /ru/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /ru/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ru/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /ru/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /ru/docs/concepts/bencher-run/
+[project option]: /ru/docs/concepts/bencher-run/#--project-project
+[branch option]: /ru/docs/concepts/branches/#--branch-branch
+[testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /ru/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ru/docs/concepts/adapters/
+[threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ru/docs/reference/bencher-metric-format/
-[adapter json]: /ru/docs/explanation/adapters/#-json
-[command argument]: /ru/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ru/docs/concepts/adapters/#-json
+[command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
 
 Теперь мы готовы выявлять регрессии производительности в CI.
 Вот как мы будем отслеживать производительность новой ветви функций в CI, именуемой `feature-branch`:
 
 <RunFeatureStatistical />
 
-1. Используйте подкоманду CLI <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>
+1. Используйте подкоманду CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
    для запуска тестов производительности вашей ветви `feature-branch`.
    Полный обзор смотрите в [подкоманде CLI `bencher run`][bencher run].
    (например: `bencher run`)
@@ -142,8 +143,8 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 На всех последующих запусках Bencher сбросит ветвь `feature-branch` к начальной точке,
 и будет использовать данные и пороги ветви `main` для обнаружения регрессий производительности.
 
-[start point]: /ru/docs/explanation/branches/#--start-point-branch
-[start point hash]: /ru/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ru/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /ru/docs/explanation/branches/#--start-point-reset
-[thresholds]: /ru/docs/explanation/thresholds/
+[start point]: /ru/docs/concepts/branches/#--start-point-branch
+[start point hash]: /ru/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /ru/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /ru/docs/concepts/branches/#--start-point-reset
+[thresholds]: /ru/docs/concepts/thresholds/

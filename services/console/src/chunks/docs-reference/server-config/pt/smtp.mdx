@@ -4,11 +4,11 @@ Esta seção especifica uma configuração de serviço [SMTP](https://en.wikiped
 
 |     Nome      |          Exemplo           | Padrão | Obrigatório |                                                        Descrição                                                         |
 | :-----------: | :------------------------: | :----: | :---------: | :----------------------------------------------------------------------------------------------------------------------: |
-|   hostname    |      "mailbonobo.com"      |  ---   |     Sim     |                                             Especifica o nome do host SMTP.                                              |
+|   hostname    |     `"mailbonobo.com"`     |  ---   |     Sim     |                                             Especifica o nome do host SMTP.                                              |
 |     port      |            587             |  587   |     Não     |                                                 Especifica a porta SMTP.                                                 |
 | insecure_host |            ---             | false  |     Não     |                           Controla se a conexão SMTP pode permitir certificados TLS inválidos.                           |
 |   starttls    |            true            |  true  |     Não     |                                   Controla se a conexão SMTP usa o protocolo STARTTLS.                                   |
-|   username    |         "bencher"          |  ---   |     Sim     |                                        Especifica o nome de usuário no host SMTP.                                        |
-|    secret     | "WM3F2u9cqSNdBPLfy9sJ5kk9" |  ---   |     Sim     | Especifica o segredo para o nome de usuário no host SMTP. Sempre que registrado, aparecerá ofuscado como `************`. |
-|   from_name   |         "Bencher"          |  ---   |     Sim     |                        Especifica o nome que aparecerá na seção de remetente de todos os e-mails.                        |
-|  from_email   | "info@bencher.example.com" |  ---   |     Sim     |                       Especifica o e-mail que aparecerá na seção de remetente de todos os e-mails.                       |
+|   username    |        `"bencher"`         |  ---   |     Sim     |                                        Especifica o nome de usuário no host SMTP.                                        |
+|    secret     | `"WM3F2u9cqSNdBPLfy9sJ5kk9"` |  ---   |     Sim     | Especifica o segredo para o nome de usuário no host SMTP. Sempre que registrado, aparecerá ofuscado como `************`. |
+|   from_name   |        `"Bencher"`         |  ---   |     Sim     |                        Especifica o nome que aparecerá na seção de remetente de todos os e-mails.                        |
+|  from_email   | `"info@bencher.example.com"` |  ---   |     Sim     |                       Especifica o e-mail que aparecerá na seção de remetente de todos os e-mails.                       |

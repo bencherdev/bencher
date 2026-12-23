@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { THEME_KEY, expect, seed, signedIn, signedOut, test } from "./fixtures";
 import { publicPath, twoLinesDrawn, twoRecentLines } from "./public";
 
-const DOCS = "/docs/explanation/branches/";
+const DOCS = "/docs/concepts/branches/";
 const LEARN = "/learn/benchmarking/rust/criterion/";
 
 const bar = (page: Page) => page.getByRole("banner");
@@ -28,6 +28,28 @@ const held = (bar: Locator) =>
 
 test.describe("signed out", () => {
 	test.use({ storageState: signedOut });
+
+	// Kills a site link that breaks inside its word on a tablet, and a bar
+	// that pushes the page past the tablet's edge to keep it whole.
+	test("a docs page's site links stay on one line on a tablet", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 768, height: 1024 });
+		await page.goto(DOCS);
+		const lines = await page.locator(".sitelinks a").evaluateAll((links) =>
+			links.map((link) => {
+				const range = document.createRange();
+				range.selectNodeContents(link);
+				return range.getClientRects().length;
+			}),
+		);
+		expect(lines).toEqual([1, 1, 1]);
+		expect(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth - window.innerWidth,
+			),
+		).toBeLessThanOrEqual(0);
+	});
 
 	// Kills a public page that keeps the classic navbar, a bar that drops a
 	// site link, GitHub, the theme toggle, or Sign up, a Docs link not marked

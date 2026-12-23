@@ -1,0 +1,22 @@
+ユースケースに応じて、Buildkiteで次の[継続的ベンチマーキング][continuous benchmarking]をセットアップできます：
+
+- [ベースブランチ][base branch]
+- [Pull Requests][pull requests]
+
+続行する前に、[プロジェクトAPIキー][project api key]を作成し、`BENCHER_API_KEY`という名前の[Buildkiteシークレット][buildkite secrets]として保存してください！
+`Agents -> Your Cluster -> Secrets -> New Secret`に移動します。
+キーを`BENCHER_API_KEY`とし、値にプロジェクトAPIキーを設定します。
+以下の各ステップは`buildkite-agent secret get BENCHER_API_KEY`でシークレットを読み取るため、
+APIキーがパイプラインファイルに現れることはありません。
+
+代わりに、エージェントの[`environment`エージェントフック][buildkite hooks]から`BENCHER_API_KEY`をエクスポートすることもできます。
+その場合は、各ステップから`buildkite-agent secret get`の行を削除してください。
+
+[buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
+[buildkite hooks]: https://buildkite.com/docs/agent/hooks
+
+[continuous benchmarking]: /ja/docs/concepts/continuous-benchmarking/
+[project api key]: /ja/docs/guides/claim/#project-api-key
+
+[base branch]: #ベースブランチ
+[pull requests]: #pull-requests

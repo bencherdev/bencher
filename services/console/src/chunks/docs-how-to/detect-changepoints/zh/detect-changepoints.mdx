@@ -12,14 +12,14 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 ## 添加变点模型
 
 把变点模型添加到你的基础分支的阈值上，每次合并都会落到这个分支。
-在跟踪基础分支的同一个 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> 中，
+在跟踪基础分支的同一个 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> 中，
 给变点模型一组它自己的阈值选项。
 在这个例子中，基础分支是 `main`，
 `latency` 度量的 `value` 指标同时拥有一个 t 检验模型和一个变点模型：
 
 <RunCode />
 
-1. 使用 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令
+1. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令
    在基础分支上运行你的基准测试。
    完整概述请参见 [`bencher run` CLI 子命令][bencher run]。
 2. 将 `--project` 选项设置为项目 slug。
@@ -125,15 +125,15 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 当新的点到来使其阶跃移动或消失时，变点变为 `withdrawn`。
 这两种状态都不能手动更改。
 
-[changepoint detection]: /zh/docs/explanation/changepoints/
+[changepoint detection]: /zh/docs/concepts/changepoints/
 [bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
-[bencher run]: /zh/docs/explanation/bencher-run/
-[project option]: /zh/docs/explanation/bencher-run/#--project-project
-[branch option]: /zh/docs/explanation/branches/#--branch-branch
-[testbed option]: /zh/docs/explanation/testbeds/#--testbed-testbed
-[thresholds reset]: /zh/docs/explanation/thresholds/#--thresholds-reset
-[error on alert]: /zh/docs/explanation/thresholds/#--error-on-alert
-[adapters]: /zh/docs/explanation/adapters/
-[command argument]: /zh/docs/explanation/bencher-run/#benchmark-command
-[changepoint test]: /zh/docs/explanation/thresholds/#changepoint
-[alert digest]: /zh/docs/explanation/alert-digest/
+[bencher run]: /zh/docs/concepts/bencher-run/
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[branch option]: /zh/docs/concepts/branches/#--branch-branch
+[testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
+[thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
+[error on alert]: /zh/docs/concepts/thresholds/#--error-on-alert
+[adapters]: /zh/docs/concepts/adapters/
+[command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
+[changepoint test]: /zh/docs/concepts/thresholds/#changepoint
+[alert digest]: /zh/docs/concepts/alert-digest/

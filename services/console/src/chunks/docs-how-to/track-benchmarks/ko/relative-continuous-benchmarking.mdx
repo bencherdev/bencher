@@ -8,16 +8,17 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 [빠른 시작][quickstart] 및 [자체 호스팅 Docker][docker self-hosted] 튜토리얼에서 이어서, `claimed` 프로젝트에 상대적 [지속적 벤치마킹][continuous benchmarking]을 추가하겠습니다.
 
 > 🐰 계속하기 전에
-> 프로젝트 API 키를 생성하고 이를 `BENCHER_API_KEY` 환경 변수로 설정하십시오!
+> [프로젝트 API 키][project api key]를 생성하고 이를 `BENCHER_API_KEY` 환경 변수로 설정하십시오!
 
-[quickstart]: /ko/docs/tutorial/quickstart/
-[docker self-hosted]: /ko/docs/tutorial/self-hosted/
-[continuous benchmarking]: /ko/docs/explanation/continuous-benchmarking/
+[quickstart]: /ko/docs/start/bencher-cloud/
+[docker self-hosted]: /ko/docs/start/bencher-self-hosted/
+[continuous benchmarking]: /ko/docs/concepts/continuous-benchmarking/
+[project api key]: /ko/docs/guides/claim/#project-api-key
 
 상대적 지속적 벤치마킹은 코드의 두 버전을 나란히 비교하여 실행합니다. 이는 실행 간 사용할 수 있는 리소스가 매우 불규칙할 수 있는 시끄러운 CI/CD 환경에서 유용할 수 있습니다. 이 예제에서는 `main` 브랜치에서 실행한 결과와 적절히 명명된 `feature-branch`라는 기능 브랜치에서 실행한 결과를 비교할 것입니다. 모든 CI 환경이 약간씩 다르기 때문에, 다음 예제는 실용적이라기보다는 설명을 목적으로 합니다. 더 구체적인 예제를 보려면 [GitHub Actions에서의 지속적 벤치마킹][github actions]과 [GitLab CI/CD에서의 지속적 벤치마킹][gitlab ci/cd]을 참조하세요.
 
-[github actions]: /ko/docs/how-to/github-actions/
-[gitlab ci/cd]: /ko/docs/how-to/gitlab-ci-cd/
+[github actions]: /ko/docs/guides/github-actions/
+[gitlab ci/cd]: /ko/docs/guides/gitlab-ci-cd/
 
 먼저, CI에서 `git`으로 `main` 브랜치를 체크아웃해야 합니다:
 
@@ -27,7 +28,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 
 <RunMainRelative />
 
-1. <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> CLI 하위 명령어를 사용하여 `main` 브랜치 벤치마크를 실행하세요. [`bencher run` CLI 하위 명령어][bencher run]에 대한 전체 개요를 참조하세요.
+1. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 하위 명령어를 사용하여 `main` 브랜치 벤치마크를 실행하세요. [`bencher run` CLI 하위 명령어][bencher run]에 대한 전체 개요를 참조하세요.
    (예: `bencher run`)
 2. `--project` 옵션을 프로젝트 슬러그로 설정합니다. 자세한 내용은 [`--project` 문서][project option]를 참조하세요.
    (예: `--project project-abc4567-wxyz123456789`)
@@ -44,15 +45,15 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 
 이 명령이 CI에서 처음 실행될 때, 아직 존재하지 않으므로 `main` 브랜치가 생성됩니다. 새로운 `main`에는 시작 지점, 기존 데이터 또는 임계값이 없습니다. 이후의 실행에서는 이전 `main` [헤드][head]가 대체되고 시작 지점, 기존 데이터 또는 임계값 없이 새로운 `main` [헤드][head]가 생성됩니다.
 
-[bencher run]: /ko/docs/explanation/bencher-run/
-[project option]: /ko/docs/explanation/bencher-run/#--project-project
-[branch option]: /ko/docs/explanation/branches/#--branch-branch
-[start point reset]: /ko/docs/explanation/branches/#--start-point-reset
-[testbed option]: /ko/docs/explanation/testbeds/#--testbed-testbed
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[branch option]: /ko/docs/concepts/branches/#--branch-branch
+[start point reset]: /ko/docs/concepts/branches/#--start-point-reset
+[testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
 [bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/explanation/adapters/#-json
-[command argument]: /ko/docs/explanation/bencher-run/#benchmark-command
-[head]: /ko/docs/explanation/benchmarking/#head
+[adapter json]: /ko/docs/concepts/adapters/#-json
+[command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
+[head]: /ko/docs/concepts/benchmarking/#head
 
 다음으로, CI에서 `git`으로 `feature-branch` 브랜치를 체크아웃해야 합니다:
 
@@ -62,7 +63,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 
 <RunFeatureRelative />
 
-1. <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> CLI 하위 명령어를 사용하여 `feature-branch` 벤치마크를 실행하세요. [`bencher run` CLI 하위 명령어][bencher run]에 대한 전체 개요를 참조하세요.
+1. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 하위 명령어를 사용하여 `feature-branch` 벤치마크를 실행하세요. [`bencher run` CLI 하위 명령어][bencher run]에 대한 전체 개요를 참조하세요.
    (예: `bencher run`)
 2. `--project` 옵션을 프로젝트 슬러그로 설정합니다. 자세한 내용은 [`--project` 문서][project option]를 참조하세요.
    (예: `--project project-abc4567-wxyz123456789`)
@@ -95,12 +96,12 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 
 이 명령이 CI에서 실행될 때마다, `feature-branch`의 결과를 `main`의 가장 최근 결과와 비교합니다. 지정된 임계값은 성능의 퇴보를 감지하는 데 사용됩니다.
 
-[start point]: /ko/docs/explanation/branches/#--start-point-branch
-[start point reset]: /ko/docs/explanation/branches/#--start-point-reset
-[threshold measure option]: /ko/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /ko/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /ko/docs/explanation/adapters/
-[threshold test option]: /ko/docs/explanation/thresholds/#--threshold-test-test
-[threshold upper boundary]: /ko/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ko/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /ko/docs/explanation/thresholds/#--error-on-alert
+[start point]: /ko/docs/concepts/branches/#--start-point-branch
+[start point reset]: /ko/docs/concepts/branches/#--start-point-reset
+[threshold measure option]: /ko/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ko/docs/concepts/adapters/
+[threshold test option]: /ko/docs/concepts/thresholds/#--threshold-test-test
+[threshold upper boundary]: /ko/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ko/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ko/docs/concepts/thresholds/#--error-on-alert

@@ -1,0 +1,92 @@
+import PullRequestsCode from "../pull-requests-code.mdx";
+
+## Pull Requests
+
+Um Leistungsregressionen in Pull Requests zu erkennen, müssen Sie Ihre Benchmarks auf PRs ausführen.
+Das untenstehende Beispiel sollte nur für Branches innerhalb **desselben** Repositorys verwendet werden.
+
+<PullRequestsCode />
+
+1. Aktualisieren Sie die CircleCI-Konfigurationsdatei.
+   (z.B.: `.circleci/config.yml`)
+2. Erstellen Sie einen CircleCI-Job.
+   (z.B.: `jobs: benchmark_pr_branch`)
+3. Legen Sie das Docker-`image` fest, in dem der Job ausgeführt wird.
+   Siehe die [CircleCI-Konfigurationsreferenz][circleci config] für einen vollständigen Überblick.
+   (z.B.: `docker: - image: cimg/base:stable`)
+4. Halten Sie den Job an, wenn der Branch keinen Pull Request hat.
+   CircleCI setzt die [integrierte Umgebungsvariable][circleci variables] `CIRCLE_PULL_REQUEST` auf die URL des Pull Requests,
+   und `circleci-agent step halt` beendet den Job, ohne dass er fehlschlägt.
+   (z.B.: `circleci-agent step halt`)
+5. Checken Sie den Quellcode Ihres Pull-Request-Branches aus.
+   (z.B.: `checkout`)
+6. Installieren Sie die Bencher CLI mit dem [Convenience-Skript][install bencher cli]
+   und fügen Sie sie mit [`BASH_ENV`][circleci bash env] dem `PATH` der folgenden Steps hinzu.
+   (z.B.: `name: Install the Bencher CLI`)
+7. Verwenden Sie den <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterbefehl,
+   um Ihre Pull-Request-Branch-Benchmarks auszuführen.
+   Siehe [den `bencher run` CLI-Unterbefehl][bencher run] für eine vollständige Übersicht.
+   (z.B.: `bencher run`)
+8. Setzen Sie die `--project`-Option auf den Project-Slug.
+   Siehe [die `--project`-Dokumentation][project option] für weitere Details.
+   (z.B.: `--project project-abc4567-wxyz123456789`)
+9. Setzen Sie die `--key`-Option auf die `BENCHER_API_KEY` Umgebungsvariable.
+   Siehe [die `--key`-Dokumentation][key option] für weitere Details.
+   (z.B.: `--key "$BENCHER_API_KEY"`)
+10. Setzen Sie die `--branch`-Option auf den Namen des Pull-Request-Branches
+    mit einer [integrierten CircleCI-Umgebungsvariable][circleci variables].
+    Siehe [die `--branch`-Dokumentation][branch option] für einen vollständigen Überblick.
+    (z.B.: `--branch "$CIRCLE_BRANCH"`)
+11. Setzen Sie den Startpunkt für den Pull-Request-Branch:
+    1. Setzen Sie die `--start-point`-Option auf den Namen des Basis-Branches.
+    CircleCI hat keine integrierte Umgebungsvariable für den Branch, auf den ein Pull Request abzielt,
+    geben Sie daher Ihren Basis-Branch direkt an.
+    Siehe [die `--start-point`-Dokumentation][start point] für einen vollständigen Überblick.
+    (z.B.: `--start-point main`)
+    2. Lassen Sie die `--start-point-hash`-Option weg.
+    CircleCI hat auch keine integrierte Umgebungsvariable für den Commit des Basis-Branches,
+    daher startet der Pull-Request-Branch mit der neuesten Version des Basis-Branches.
+    Siehe [die `--start-point-hash`-Dokumentation][start point hash] für einen vollständigen Überblick.
+    3. Setzen Sie das `--start-point-clone-thresholds` Flag, um die Schwellenwerte vom Startpunkt zu klonen.
+    Siehe [die `--start-point-clone-thresholds` Dokumentation][start point clone thresholds] für einen vollständigen Überblick.
+    (z.B.: `--start-point-clone-thresholds`)
+    4. Setzen Sie das `--start-point-reset` Flag, um den Pull-Request-Branch immer auf den Startpunkt zurückzusetzen.
+    Dies verhindert ein Abdriften der Benchmark-Daten.
+    Siehe [die `--start-point-reset` Dokumentation][start point reset] für einen vollständigen Überblick.
+    (z.B.: `--start-point-reset`)
+12. Setzen Sie die `--testbed`-Option auf den Testbed-Namen.
+    Dies sollte wahrscheinlich mit der in `image` ausgewählten Maschine übereinstimmen.
+    Siehe [die `--testbed`-Dokumentation][testbed option] für weitere Details.
+    (z.B.: `--testbed cimg/base:stable`)
+13. Setzen Sie das `--error-on-alert`-Flag, um den Befehl zu beenden, wenn ein Alert generiert wird.
+    Siehe [die `--error-on-alert`-Dokumentation][alert err] für einen vollständigen Überblick.
+    (z.B.: `--error-on-alert`)
+14. Setzen Sie die `--adapter`-Option auf [Bencher Metric Format JSON (`json`)][bmf], das durch den <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> erzeugt wird.
+    Siehe [Benchmark-Harness-Adapter][adapter json] für einen vollständigen Überblick.
+    (z.B.: `--adapter json`)
+15. Geben Sie die Argumente des Benchmark-Kommandos an.
+    Siehe [Benchmark-Kommando][command argument] für einen vollständigen Überblick.
+    (z.B.: `bencher mock`)
+16. Fügen Sie den Job Ihrem CircleCI-Workflow hinzu und führen Sie ihn mit einem ausdrucksbasierten Filter auf jedem Branch außer `main` aus.
+    Siehe die [CircleCI-Workflow-Dokumentation][circleci workflows] für einen vollständigen Überblick.
+    (z.B.: `filters: pipeline.git.branch != "main"`)
+
+[circleci config]: https://circleci.com/docs/reference/configuration-reference/
+[circleci variables]: https://circleci.com/docs/reference/variables/
+[circleci bash env]: https://circleci.com/docs/guides/security/set-environment-variable/
+[circleci workflows]: https://circleci.com/docs/guides/orchestrate/workflows/
+
+[install bencher cli]: /de/docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /de/docs/concepts/bencher-run/
+[project option]: /de/docs/concepts/bencher-run/#--project-project
+[key option]: /de/docs/concepts/bencher-run/#--key-key
+[branch option]: /de/docs/concepts/branches/#--branch-branch
+[start point]: /de/docs/concepts/branches/#--start-point-branch
+[start point hash]: /de/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /de/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /de/docs/concepts/branches/#--start-point-reset
+[testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /de/docs/concepts/thresholds/#--error-on-alert
+[bmf]: /de/docs/reference/bencher-metric-format/
+[adapter json]: /de/docs/concepts/adapters/#-json
+[command argument]: /de/docs/concepts/bencher-run/#benchmark-command

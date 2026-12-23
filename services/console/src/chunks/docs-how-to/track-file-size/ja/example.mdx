@@ -3,7 +3,7 @@ import NoCmdExample from "../no-cmd-example.mdx";
 import JsonExample from "../json-example.mdx";
 
 スクリプトが `./my_build_script.sh` にあり、バイナリを `./path/to/my_binary` にビルドする場合、
-<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code>
+<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code>
 と[`json` アダプタ][json adapter]を用いて、このバイナリファイルのサイズを追跡できます。
 これは、[ベンチマークコマンド][bencher run]がある場合とない場合の両方で機能します。
 
@@ -30,9 +30,9 @@ File Size メジャーオブジェクトには、ファイルサイズをバイ�
 つまり、小数点以下の値（例：`42.5`）は*決して*含まれません。
 しかし、BMF JSONは幅広い値をサポートする必要があるため、整数ではなく浮動小数点数を使用します。
 
-[json adapter]: /ja/docs/explanation/adapters/#-json
-[bencher run]: /ja/docs/explanation/bencher-run/#benchmark-command
+[json adapter]: /ja/docs/concepts/adapters/#-json
+[bencher run]: /ja/docs/concepts/bencher-run/#benchmark-command
 
-[benchmark]: /ja/docs/explanation/benchmarking/#benchmark
-[measure]: /ja/docs/explanation/benchmarking/#measure
-[metric]: /ja/docs/explanation/benchmarking/#metric
+[benchmark]: /ja/docs/concepts/benchmarking/#benchmark
+[measure]: /ja/docs/concepts/benchmarking/#measure
+[metric]: /ja/docs/concepts/benchmarking/#metric

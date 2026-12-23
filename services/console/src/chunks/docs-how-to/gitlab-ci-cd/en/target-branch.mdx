@@ -20,9 +20,11 @@ This historical baseline can then be used to detect performance regressions in M
    See the [GitLab CI/CD `image` documentation][gitlab ci cd image]
    for a full overview.
    (ex: `image: debian:bullseye`)
-5. Install the Bencher CLI using [the convenience script][install bencher cli].
+5. Install `curl`, which is not in the image.
+   Then install the Bencher CLI using [the convenience script][install bencher cli],
+   and add it to the `PATH`.
    (ex: `before_script: ...`)
-6. Use the <code><a href="/docs/explanation/bencher-run/">bencher run</a></code> CLI subcommand
+6. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
    to run your `main` branch benchmarks.
    See [the `bencher run` CLI subcommand][bencher run] for a full overview.
    (ex: `bencher run`)
@@ -73,21 +75,21 @@ This historical baseline can then be used to detect performance regressions in M
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
-[statistical continuous benchmarking]: /docs/how-to/track-benchmarks/#statistical-continuous-benchmarking
-[install bencher cli]: /docs/how-to/install-cli/#install-cli-with-script
-[bencher run]: /docs/explanation/bencher-run/
-[project option]: /docs/explanation/bencher-run/#--project-project
-[key option]: /docs/explanation/bencher-run/#--key-key
-[branch option]: /docs/explanation/branches/#--branch-branch
-[testbed option]: /docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /docs/explanation/adapters/
-[threshold test option]: /docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /docs/explanation/thresholds/#--error-on-alert
+[statistical continuous benchmarking]: /docs/guides/track-benchmarks/#statistical-continuous-benchmarking
+[install bencher cli]: /docs/guides/install-cli/#install-cli-with-script
+[bencher run]: /docs/concepts/bencher-run/
+[project option]: /docs/concepts/bencher-run/#--project-project
+[key option]: /docs/concepts/bencher-run/#--key-key
+[branch option]: /docs/concepts/branches/#--branch-branch
+[testbed option]: /docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /docs/concepts/adapters/
+[threshold test option]: /docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /docs/concepts/thresholds/#--error-on-alert
 [bmf]: /docs/reference/bencher-metric-format/
-[adapter json]: /docs/explanation/adapters/#-json
-[command argument]: /docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /docs/concepts/adapters/#-json
+[command argument]: /docs/concepts/bencher-run/#benchmark-command

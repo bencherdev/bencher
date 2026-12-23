@@ -17,8 +17,8 @@ import BaseBranchCode from "../base-branch-code.mdx";
 4. GitHub Actionsの`job`を作成します。
    （例: `jobs: benchmark_base_branch`）
 5. `GITHUB_TOKEN`の[権限を設定します][github token permissions]
-   `checks`に対して`write`を設定してください。
-   （例：`permissions: checks: write`）
+   `contents`に対して`read`、`checks`に対して`write`を設定してください。
+   （例：`permissions: contents: read checks: write`）
 6. ジョブを実行するマシンのタイプを設定します。
    詳細については、[GitHub Actionsの`runs-on`ドキュメント][github actions runs-on]を参照してください。
    （例: `runs-on: ubuntu-latest`）
@@ -26,7 +26,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
    （例: `uses: actions/checkout@v6`）
 8. [GitHub Action][bencher cli github action]を使用してBencher CLIをインストールします。
    （例: `uses: bencherdev/bencher@main`）
-9. <code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> CLIサブコマンドを使用して`main`ブランチのベンチマークを実行します。
+9. <code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使用して`main`ブランチのベンチマークを実行します。
    詳細については、[`bencher run` CLIサブコマンド][bencher run]を参照してください。
    （例: `bencher run`）
 10. `--project`オプションをプロジェクトスラッグに設定します。
@@ -82,21 +82,21 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github token]: https://docs.github.com/ja/actions/security-guides/automatic-token-authentication
 
-[statistical continuous benchmarking]: /ja/docs/how-to/track-benchmarks/#統計的連続ベンチマーク
-[bencher run]: /ja/docs/explanation/bencher-run/
-[project option]: /ja/docs/explanation/bencher-run/#--project-project
-[key option]: /ja/docs/explanation/bencher-run/#--key-key
-[branch option]: /ja/docs/explanation/branches/#--branch-branch
-[testbed option]: /ja/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /ja/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /ja/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /ja/docs/explanation/adapters/
-[threshold test option]: /ja/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /ja/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /ja/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ja/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /ja/docs/explanation/thresholds/#--error-on-alert
+[statistical continuous benchmarking]: /ja/docs/guides/track-benchmarks/#統計的連続ベンチマーク
+[bencher run]: /ja/docs/concepts/bencher-run/
+[project option]: /ja/docs/concepts/bencher-run/#--project-project
+[key option]: /ja/docs/concepts/bencher-run/#--key-key
+[branch option]: /ja/docs/concepts/branches/#--branch-branch
+[testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /ja/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ja/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ja/docs/concepts/adapters/
+[threshold test option]: /ja/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ja/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /ja/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/explanation/adapters/#-json
-[github actions option]: /ja/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /ja/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ja/docs/concepts/adapters/#-json
+[github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /ja/docs/concepts/bencher-run/#benchmark-command

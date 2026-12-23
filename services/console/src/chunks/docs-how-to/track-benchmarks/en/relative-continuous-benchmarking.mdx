@@ -10,12 +10,13 @@ Picking up where we left off in the
 let's add Relative [Continuous Benchmarking][continuous benchmarking] to our `claimed` project.
 
 > 🐰 Make sure you have
-> created a project API key and set it as the `BENCHER_API_KEY` environment variable
+> created a [project API key][project api key] and set it as the `BENCHER_API_KEY` environment variable
 > before continuing on!
 
-[quickstart]: /docs/tutorial/quickstart/
-[docker self-hosted]: /docs/tutorial/self-hosted/
-[continuous benchmarking]: /docs/explanation/continuous-benchmarking/
+[quickstart]: /docs/start/bencher-cloud/
+[docker self-hosted]: /docs/start/bencher-self-hosted/
+[continuous benchmarking]: /docs/concepts/continuous-benchmarking/
+[project api key]: /docs/guides/claim/#project-api-key
 
 Relative Continuous Benchmarking runs a side-by-side comparison of two versions of your code.
 This can be useful when dealing with noisy CI/CD environments,
@@ -27,8 +28,8 @@ the following example is meant to be more illustrative than practical.
 For more specific examples, see [Continuous Benchmarking in GitHub Actions][github actions]
 and [Continuous Benchmarking in GitLab CI/CD][gitlab ci/cd].
 
-[github actions]: /docs/how-to/github-actions/
-[gitlab ci/cd]: /docs/how-to/gitlab-ci-cd/
+[github actions]: /docs/guides/github-actions/
+[gitlab ci/cd]: /docs/guides/gitlab-ci-cd/
 
 First, we need to checkout the `main` branch with `git` in CI:
 
@@ -38,7 +39,7 @@ Then we need to run our benchmarks on the `main` branch in CI:
 
 <RunMainRelative />
 
-1. Use the <code><a href="/docs/explanation/bencher-run/">bencher run</a></code> CLI subcommand
+1. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
    to run your `main` branch benchmarks.
    See [the `bencher run` CLI subcommand][bencher run] for a full overview.
    (ex: `bencher run`)
@@ -62,21 +63,21 @@ Then we need to run our benchmarks on the `main` branch in CI:
     See [benchmark command][command argument] for a full overview.
     (ex: `bencher mock`)
 
-The first time this is command is run in CI,
+The first time this command is run in CI,
 it will create the `main` Branch since it does not exist yet.
 The new `main` will _not_ have a start point, existing data, or Thresholds.
 On subsequent runs, the old `main` [Head][head] will be replaced
 and a new `main` [Head][head] will be created without a start point, existing data, or Thresholds.
 
-[bencher run]: /docs/explanation/bencher-run/
-[project option]: /docs/explanation/bencher-run/#--project-project
-[branch option]: /docs/explanation/branches/#--branch-branch
-[start point reset]: /docs/explanation/branches/#--start-point-reset
-[testbed option]: /docs/explanation/testbeds/#--testbed-testbed
+[bencher run]: /docs/concepts/bencher-run/
+[project option]: /docs/concepts/bencher-run/#--project-project
+[branch option]: /docs/concepts/branches/#--branch-branch
+[start point reset]: /docs/concepts/branches/#--start-point-reset
+[testbed option]: /docs/concepts/testbeds/#--testbed-testbed
 [bmf]: /docs/reference/bencher-metric-format/
-[adapter json]: /docs/explanation/adapters/#-json
-[command argument]: /docs/explanation/bencher-run/#benchmark-command
-[head]: /docs/explanation/benchmarking/#head
+[adapter json]: /docs/concepts/adapters/#-json
+[command argument]: /docs/concepts/bencher-run/#benchmark-command
+[head]: /docs/concepts/benchmarking/#head
 
 Next, we need to checkout the `feature-branch` branch with `git` in CI:
 
@@ -86,7 +87,7 @@ Finally, we are ready to run our `feature-branch` benchmarks in CI:
 
 <RunFeatureRelative />
 
-1. Use the <code><a href="/docs/explanation/bencher-run/">bencher run</a></code> CLI subcommand
+1. Use the <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> CLI subcommand
    to run your `feature-branch` benchmarks.
    See [the `bencher run` CLI subcommand][bencher run] for a full overview.
    (ex: `bencher run`)
@@ -138,12 +139,12 @@ Every time this command is run in CI,
 it is comparing the results from `feature-branch` against only the most recent results from `main`.
 The specified Threshold is then used to detect performance regressions.
 
-[start point]: /docs/explanation/branches/#--start-point-branch
-[start point reset]: /docs/explanation/branches/#--start-point-reset
-[threshold measure option]: /docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /docs/explanation/adapters/
-[threshold test option]: /docs/explanation/thresholds/#--threshold-test-test
-[threshold upper boundary]: /docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /docs/explanation/thresholds/#--error-on-alert
+[start point]: /docs/concepts/branches/#--start-point-branch
+[start point reset]: /docs/concepts/branches/#--start-point-reset
+[threshold measure option]: /docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /docs/concepts/adapters/
+[threshold test option]: /docs/concepts/thresholds/#--threshold-test-test
+[threshold upper boundary]: /docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /docs/concepts/thresholds/#--error-on-alert

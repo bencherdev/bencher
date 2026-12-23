@@ -1,0 +1,18 @@
+---
+// A path no page or file serves: an old docs or learn path answers with a
+// permanent redirect to where it moved, on the Worker and on Node alike, and
+// any other is not found.
+export const prerender = false;
+
+import { redirectOf } from "../next/docs/redirects";
+import NotFound from "./404.astro";
+
+const to = redirectOf(Astro.url.pathname);
+if (to) {
+	return Astro.redirect(`${to}${Astro.url.search}`, 301);
+}
+Astro.response.status = 404;
+Astro.response.statusText = "Not Found";
+---
+
+<NotFound />

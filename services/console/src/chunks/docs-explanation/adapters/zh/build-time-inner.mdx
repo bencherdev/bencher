@@ -1,7 +1,7 @@
 ### ⏱️ Build Time
 
-<code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> CLI 子命令可以通过 `--build-time` 标志来跟踪交付物的构建时间（即编译时间）。
-在底层，<code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code>
+<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令可以通过 `--build-time` 标志来跟踪交付物的构建时间（即编译时间）。
+在底层，<code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code>
 会将结果输出为项目 BMF 版本的 [Bencher Metric Format (BMF) JSON][bmf]。
 因此，最好显式使用 [`json` 适配器][json]。
 更多详情请参见[如何跟踪构建时间][build time]。
@@ -13,7 +13,7 @@
 
 {props.children}
 
-[json]: /zh/docs/explanation/adapters/#-json
+[json]: /zh/docs/concepts/adapters/#-json
 
 [bmf]: /zh/docs/reference/bencher-metric-format/
-[build time]: /zh/docs/how-to/track-build-time/
+[build time]: /zh/docs/guides/track-build-time/

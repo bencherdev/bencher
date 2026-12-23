@@ -1,7 +1,7 @@
 ### Metric
 A Metric is a single, point-in-time performance regression test result:
 one named value collected for a Measure, such as `median` or `p99`.
-The [benchmark harness adapter](/docs/explanation/adapters/) writes each statistic that your benchmark harness reports as its own Metric, under the name of that statistic.
+The [benchmark harness adapter](/docs/concepts/adapters/) writes each statistic that your benchmark harness reports as its own Metric, under the name of that statistic.
 A single number that is not a statistic, such as an instruction count or a build time, is the `value` Metric.
 A Measure holds at most `32` Metrics.
 

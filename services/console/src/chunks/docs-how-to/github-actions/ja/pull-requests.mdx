@@ -32,12 +32,12 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    ⚠️この行を削除しないでください！
    フォークからのPRの処理については、以下の[フォークからのプルリクエスト][pull requests from forks]を参照してください。
    (例: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
-6. [`GITHUB_TOKEN`の権限][github token permissions]を`checks`と`pull-requests`に対して`write`に設定します。
+6. [`GITHUB_TOKEN`の権限][github token permissions]を、`contents`に対して`read`、`checks`と`pull-requests`に対して`write`に設定します。
    GitHubの設定により、これは必要ないかもしれません。
    しかし、2023年2月2日以降に作成されたすべての組織および個人リポジトリでは、
    これはデフォルトの動作です。
    [GitHubのドキュメント][github token permissions security]を参照し、全体を把握してください。
-   (例: `permissions: checks: write pull-requests: write`)
+   (例: `permissions: contents: read checks: write pull-requests: write`)
 7. ジョブが実行されるマシンタイプを設定します。
    [GitHub Actionsの`runs-on`ドキュメント][github actions runs-on]を参照し、全体を把握してください。
    (例: `runs-on: ubuntu-latest`)
@@ -45,7 +45,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    (例: `uses: actions/checkout@v6`)
 9. [GitHub Actionから][bencher cli github action]Bencher CLIをインストールします。
    (例: `uses: bencherdev/bencher@main`)
-10. プルリクエストブランチのベンチマークを実行するために、<code><a href="/ja/docs/explanation/bencher-run/">bencher run</a></code> CLIサブコマンドを使用します。
+10. プルリクエストブランチのベンチマークを実行するために、<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使用します。
     [`bencher run` CLIサブコマンド][bencher run]を参照し、全体を把握してください。
     (例: `bencher run`)
 11. `--project`オプションをプロジェクトのスラッグに設定します。
@@ -76,7 +76,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     (例: `--start-point-reset`)
 16. `--testbed`オプションをテストベッド名に設定します。
     これは`runs-on`で選択したマシンと一致する可能性があります。
-    詳細は[`--tested`ドキュメント][testbed option]を参照してください。
+    詳細は[`--testbed`ドキュメント][testbed option]を参照してください。
     (例: `--testbed ubuntu-latest`)
 17. アラートが生成された場合にコマンドを失敗させるために、`--error-on-alert`フラグを設定します。
    全体を把握するために[`--error-on-alert`ドキュメント][alert err]を参照してください。
@@ -103,20 +103,20 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [github default environment variables]: https://docs.github.com/ja/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/ja/actions/security-guides/automatic-token-authentication
 
-[bencher run]: /ja/docs/explanation/bencher-run/
-[project option]: /ja/docs/explanation/bencher-run/#--project-project
-[key option]: /ja/docs/explanation/bencher-run/#--key-key
-[branch option]: /ja/docs/explanation/branches/#--branch-branch
-[hash option]: /ja/docs/explanation/branches/#--hash-hash
-[start point]: /ja/docs/explanation/branches/#--start-point-branch
-[start point hash]: /ja/docs/explanation/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ja/docs/explanation/branches/#--start-point-clone-thresholds
-[start point reset]: /ja/docs/explanation/branches/#--start-point-reset
-[testbed option]: /ja/docs/explanation/testbeds/#--testbed-testbed
-[alert err]: /ja/docs/explanation/thresholds/#--error-on-alert
+[bencher run]: /ja/docs/concepts/bencher-run/
+[project option]: /ja/docs/concepts/bencher-run/#--project-project
+[key option]: /ja/docs/concepts/bencher-run/#--key-key
+[branch option]: /ja/docs/concepts/branches/#--branch-branch
+[hash option]: /ja/docs/concepts/branches/#--hash-hash
+[start point]: /ja/docs/concepts/branches/#--start-point-branch
+[start point hash]: /ja/docs/concepts/branches/#--start-point-hash-hash
+[start point clone thresholds]: /ja/docs/concepts/branches/#--start-point-clone-thresholds
+[start point reset]: /ja/docs/concepts/branches/#--start-point-reset
+[testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
+[alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/explanation/adapters/#-json
-[github actions option]: /ja/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /ja/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ja/docs/concepts/adapters/#-json
+[github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests from forks]: #pull-requests-from-forks

@@ -17,8 +17,8 @@ import BaseBranchCode from "../base-branch-code.mdx";
 4. GitHub Actions `job`을 생성하세요.
    (예: `jobs: benchmark_base_branch`)
 5. [`GITHUB_TOKEN`의 권한을 설정하십시오][github token permissions]
-   `checks`에 대해 `write`로 설정합니다.
-   (예: `permissions: checks: write`)
+   `contents`에 대해 `read`, `checks`에 대해 `write`로 설정합니다.
+   (예: `permissions: contents: read checks: write`)
 6. 작업이 실행될 머신의 유형을 설정하세요.
    전체 개요는 [GitHub Actions `runs-on` 문서][github actions runs-on]를 참조하세요.
    (예: `runs-on: ubuntu-latest`)
@@ -26,7 +26,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
    (예: `uses: actions/checkout@v6`)
 8. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치하세요.
    (예: `uses: bencherdev/bencher@main`)
-9. <code><a href="/ko/docs/explanation/bencher-run/">bencher run</a></code> CLI 서브 커맨드를 사용하여 `main` 브랜치 벤치마크를 실행하세요.
+9. <code><a href="/ko/docs/concepts/bencher-run/">bencher run</a></code> CLI 서브 커맨드를 사용하여 `main` 브랜치 벤치마크를 실행하세요.
    전체 개요는 [`bencher run` CLI 서브 커맨드][bencher run]를 참조하세요.
    (예: `bencher run`)
 10. `--project` 옵션을 프로젝트 슬러그로 설정하세요.
@@ -82,21 +82,21 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github token]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication
 
-[statistical continuous benchmarking]: /ko/docs/how-to/track-benchmarks/#통계적-지속적-벤치마킹
-[bencher run]: /ko/docs/explanation/bencher-run/
-[project option]: /ko/docs/explanation/bencher-run/#--project-project
-[key option]: /ko/docs/explanation/bencher-run/#--key-key
-[branch option]: /ko/docs/explanation/branches/#--branch-branch
-[testbed option]: /ko/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /ko/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /ko/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /ko/docs/explanation/adapters/
-[threshold test option]: /ko/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /ko/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /ko/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ko/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /ko/docs/explanation/thresholds/#--error-on-alert
+[statistical continuous benchmarking]: /ko/docs/guides/track-benchmarks/#통계적-지속적-벤치마킹
+[bencher run]: /ko/docs/concepts/bencher-run/
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[key option]: /ko/docs/concepts/bencher-run/#--key-key
+[branch option]: /ko/docs/concepts/branches/#--branch-branch
+[testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /ko/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ko/docs/concepts/adapters/
+[threshold test option]: /ko/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /ko/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ko/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/explanation/adapters/#-json
-[github actions option]: /ko/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /ko/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ko/docs/concepts/adapters/#-json
+[github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

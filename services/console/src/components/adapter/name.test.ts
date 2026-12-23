@@ -33,14 +33,14 @@ describe("adapterDocsUrl", () => {
 		for (const [name, fragment] of fragments) {
 			expect(
 				adapterDocsUrl(Language.en, Adapter[name as keyof typeof Adapter]),
-			).toBe(`/docs/explanation/adapters/#${fragment}`);
+			).toBe(`/docs/concepts/adapters/#${fragment}`);
 		}
 	});
 
 	// Kills a link that sends a reader of a translated page to the English one.
 	test("keeps the reader's language", () => {
 		expect(adapterDocsUrl(Language.de, Adapter.RustDivan)).toBe(
-			"/de/docs/explanation/adapters/#-rust-divan",
+			"/de/docs/concepts/adapters/#-rust-divan",
 		);
 	});
 });

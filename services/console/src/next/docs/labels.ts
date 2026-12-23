@@ -77,6 +77,78 @@ export const learn = label({
 	[Language.zh]: "学习",
 });
 
+export const getStarted = label({
+	[Language.en]: "Get started",
+	[Language.de]: "Erste Schritte",
+	[Language.es]: "Primeros pasos",
+	[Language.fr]: "Premiers pas",
+	[Language.ja]: "はじめに",
+	[Language.ko]: "시작하기",
+	[Language.pt]: "Primeiros passos",
+	[Language.ru]: "Начало работы",
+	[Language.zh]: "入门",
+});
+
+export const guides = label({
+	[Language.en]: "Guides",
+	[Language.de]: "Anleitungen",
+	[Language.es]: "Guías",
+	[Language.fr]: "Guides",
+	[Language.ja]: "ガイド",
+	[Language.ko]: "가이드",
+	[Language.pt]: "Guias",
+	[Language.ru]: "Руководства",
+	[Language.zh]: "指南",
+});
+
+export const concepts = label({
+	[Language.en]: "Concepts",
+	[Language.de]: "Konzepte",
+	[Language.es]: "Conceptos",
+	[Language.fr]: "Concepts",
+	[Language.ja]: "コンセプト",
+	[Language.ko]: "개념",
+	[Language.pt]: "Conceitos",
+	[Language.ru]: "Концепции",
+	[Language.zh]: "概念",
+});
+
+export const agents = label({
+	[Language.en]: "Agents",
+	[Language.de]: "Agenten",
+	[Language.es]: "Agentes",
+	[Language.fr]: "Agents",
+	[Language.ja]: "エージェント",
+	[Language.ko]: "에이전트",
+	[Language.pt]: "Agentes",
+	[Language.ru]: "Агенты",
+	[Language.zh]: "智能体",
+});
+
+export const talks = label({
+	[Language.en]: "Talks",
+	[Language.de]: "Vorträge",
+	[Language.es]: "Charlas",
+	[Language.fr]: "Conférences",
+	[Language.ja]: "講演",
+	[Language.ko]: "발표",
+	[Language.pt]: "Palestras",
+	[Language.ru]: "Доклады",
+	[Language.zh]: "演讲",
+});
+
+export const signedUp = label({
+	[Language.en]: "You are signed up for Bencher Cloud",
+	[Language.de]: "Sie sind für Bencher Cloud angemeldet",
+	[Language.es]: "Estás registrado en Bencher Cloud",
+	[Language.fr]: "Vous êtes inscrit à Bencher Cloud",
+	[Language.ja]: "Bencher Cloud にサインアップしています",
+	[Language.ko]: "Bencher Cloud에 가입되어 있습니다",
+	[Language.pt]: "Você está inscrito no Bencher Cloud",
+	[Language.ru]: "Вы зарегистрированы в Bencher Cloud",
+	[Language.zh]: "您已注册 Bencher Cloud",
+});
+
 /** The Bencher CLI's command for an API operation; a name, the same in every locale. */
 export const bencherCli = label({
 	[Language.en]: "Bencher CLI",

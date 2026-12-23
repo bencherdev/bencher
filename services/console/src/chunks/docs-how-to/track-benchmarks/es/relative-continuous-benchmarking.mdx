@@ -10,12 +10,13 @@ Retomando desde donde lo dejamos en los tutoriales de
 vamos a agregar [Benchmarking Continuo][continuous benchmarking] Relativo a nuestro proyecto `claimed`.
 
 > 🐰 Asegúrate de haber
-> creado una clave de API de proyecto y configurarla como la variable de entorno `BENCHER_API_KEY`
+> creado una [clave de API de proyecto][project api key] y configurarla como la variable de entorno `BENCHER_API_KEY`
 > antes de continuar.
 
-[quickstart]: /es/docs/tutorial/quickstart/
-[docker self-hosted]: /es/docs/tutorial/self-hosted/
-[continuous benchmarking]: /es/docs/explanation/continuous-benchmarking/
+[quickstart]: /es/docs/start/bencher-cloud/
+[docker self-hosted]: /es/docs/start/bencher-self-hosted/
+[continuous benchmarking]: /es/docs/concepts/continuous-benchmarking/
+[project api key]: /es/docs/guides/claim/#project-api-key
 
 El Benchmarking Continuo Relativo realiza una comparación lado a lado de dos versiones de tu código.
 Esto puede ser útil en entornos CI/CD ruidosos,
@@ -27,8 +28,8 @@ el siguiente ejemplo está destinado a ser más ilustrativo que práctico.
 Para ejemplos más específicos, consulta [Benchmarking Continuo en GitHub Actions][github actions]
 y [Benchmarking Continuo en GitLab CI/CD][gitlab ci/cd].
 
-[github actions]: /es/docs/how-to/github-actions/
-[gitlab ci/cd]: /es/docs/how-to/gitlab-ci-cd/
+[github actions]: /es/docs/guides/github-actions/
+[gitlab ci/cd]: /es/docs/guides/gitlab-ci-cd/
 
 Primero, necesitamos obtener la rama `main` con `git` en CI:
 
@@ -38,7 +39,7 @@ Luego necesitamos ejecutar nuestros benchmarks en la rama `main` en CI:
 
 <RunMainRelative />
 
-1. Usa el subcomando CLI <code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code>
+1. Usa el subcomando CLI <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code>
    para ejecutar tus benchmarks de la rama `main`.
    Consulta [el subcomando CLI `bencher run`][bencher run] para una descripción completa.
    (ej: `bencher run`)
@@ -68,15 +69,15 @@ La nueva `main` _no_ tendrá un punto de inicio, datos existentes ni Umbrales.
 En ejecuciones posteriores, el antiguo Movimiento [Head][head] de `main` será reemplazado
 y se creará un nuevo Movimiento [Head][head] para `main` sin un punto de inicio, datos existentes ni Umbrales.
 
-[bencher run]: /es/docs/explanation/bencher-run/
-[project option]: /es/docs/explanation/bencher-run/#--project-project
-[branch option]: /es/docs/explanation/branches/#--branch-branch
-[start point reset]: /es/docs/explanation/branches/#--start-point-reset
-[testbed option]: /es/docs/explanation/testbeds/#--testbed-testbed
+[bencher run]: /es/docs/concepts/bencher-run/
+[project option]: /es/docs/concepts/bencher-run/#--project-project
+[branch option]: /es/docs/concepts/branches/#--branch-branch
+[start point reset]: /es/docs/concepts/branches/#--start-point-reset
+[testbed option]: /es/docs/concepts/testbeds/#--testbed-testbed
 [bmf]: /es/docs/reference/bencher-metric-format/
-[adapter json]: /es/docs/explanation/adapters/#-json
-[command argument]: /es/docs/explanation/bencher-run/#benchmark-command
-[head]: /es/docs/explanation/benchmarking/#head
+[adapter json]: /es/docs/concepts/adapters/#-json
+[command argument]: /es/docs/concepts/bencher-run/#benchmark-command
+[head]: /es/docs/concepts/benchmarking/#head
 
 Luego, necesitamos obtener la rama `feature-branch` con `git` en CI:
 
@@ -86,7 +87,7 @@ Finalmente, estamos listos para ejecutar nuestros benchmarks de `feature-branch`
 
 <RunFeatureRelative />
 
-1. Usa el subcomando CLI <code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code>
+1. Usa el subcomando CLI <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code>
    para ejecutar tus benchmarks de `feature-branch`.
    Consulta [el subcomando CLI `bencher run`][bencher run] para una descripción completa.
    (ej: `bencher run`)
@@ -138,12 +139,12 @@ Cada vez que se ejecuta este comando en CI,
 compara los resultados de `feature-branch` solo contra los resultados más recientes de `main`.
 El Umbral especificado se utiliza luego para detectar regresiones de rendimiento.
 
-[start point]: /es/docs/explanation/branches/#--start-point-branch
-[start point reset]: /es/docs/explanation/branches/#--start-point-reset
-[threshold measure option]: /es/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /es/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /es/docs/explanation/adapters/
-[threshold test option]: /es/docs/explanation/thresholds/#--threshold-test-test
-[threshold upper boundary]: /es/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /es/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /es/docs/explanation/thresholds/#--error-on-alert
+[start point]: /es/docs/concepts/branches/#--start-point-branch
+[start point reset]: /es/docs/concepts/branches/#--start-point-reset
+[threshold measure option]: /es/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /es/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /es/docs/concepts/adapters/
+[threshold test option]: /es/docs/concepts/thresholds/#--threshold-test-test
+[threshold upper boundary]: /es/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /es/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /es/docs/concepts/thresholds/#--error-on-alert

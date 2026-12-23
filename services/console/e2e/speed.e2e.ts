@@ -2460,8 +2460,8 @@ for (const [who, state] of [
 	test.describe(`a docs page, ${who}`, () => {
 		test.use({ storageState: state });
 		for (const [name, path, key] of [
-			["Concepts page", "/docs/explanation/thresholds/", "docsConceptColdLoad"],
-			["guide", "/docs/how-to/github-actions/", "docsGuideColdLoad"],
+			["Concepts page", "/docs/concepts/thresholds/", "docsConceptColdLoad"],
+			["guide", "/docs/guides/github-actions/", "docsGuideColdLoad"],
 			["API page", "/docs/api/projects/thresholds/", "docsApiColdLoad"],
 			["docs home", "/docs/", "docsHomeColdLoad"],
 		] as const) {

@@ -10,7 +10,7 @@ Changepoint 测试是 Bencher Plus 的功能。
 
 阈值把 Changepoint 测试放在它自己的槽位，即变点模型中，位于其模型旁边。
 因此，一个阈值可以同时拥有 t 检验模型和变点模型。
-在 <code><a href="/zh/docs/explanation/bencher-run/">bencher run</a></code> 中，
+在 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> 中，
 带有 `--threshold-test changepoint` 的一组阈值选项会设置变点模型。
 它必须用 `--threshold-metric` 指定一个指标，所以它需要 [BMF 版本 1][bmf versions]。
 
@@ -54,7 +54,7 @@ Changepoint 测试是 Bencher Plus 的功能。
 并且线在阶跃之前的点的均值为 `100`，
 那么上升到均值高于 `105` 的阶跃，如果同时显著，就可能是一个变点。
 
-[changepoint detection]: /zh/docs/explanation/changepoints/
+[changepoint detection]: /zh/docs/concepts/changepoints/
 [bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
 
 [max sample size]: #--threshold-max-sample-size-sample_size

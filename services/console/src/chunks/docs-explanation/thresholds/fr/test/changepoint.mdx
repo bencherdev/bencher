@@ -10,7 +10,7 @@ Les Tests Changepoint sont une fonctionnalité de Bencher Plus.
 
 Un Seuil place un Test Changepoint dans son propre emplacement, le modèle de changepoint, à côté de son Modèle.
 Un Seuil peut donc avoir à la fois un Modèle de test t et un modèle de changepoint.
-Dans <code><a href="/fr/docs/explanation/bencher-run/">bencher run</a></code>,
+Dans <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code>,
 un groupe d'options de Seuil avec `--threshold-test changepoint` définit le modèle de changepoint.
 Il doit nommer une Métrique avec `--threshold-metric`, il lui faut donc la [version 1 de BMF][bmf versions].
 
@@ -54,7 +54,7 @@ Elle est utilisée quand une valeur plus grande indiquerait une régression de p
 et que les points d'une Ligne avaient une moyenne de `100` avant un saut,
 alors un saut vers le haut jusqu'à une moyenne supérieure à `105` pourrait être un changepoint, s'il est aussi significatif.
 
-[changepoint detection]: /fr/docs/explanation/changepoints/
+[changepoint detection]: /fr/docs/concepts/changepoints/
 [bmf versions]: /fr/docs/reference/bencher-metric-format/#bmf-versions
 
 [max sample size]: #--threshold-max-sample-size-sample_size

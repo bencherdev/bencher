@@ -1,5 +1,5 @@
 Una Rama es la referencia `git` (es decir, el nombre de la rama o la etiqueta).
-Al usar el subcomando CLI <code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code>,
+Al usar el subcomando CLI <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code>,
 selecciona una Rama con la opción `--branch` o la variable de entorno `BENCHER_BRANCH`.
 El hash actual de `git` también se puede especificar con la opción `--hash`.
 Si no se especifica una Rama, se utiliza el nombre de la rama actual de `git` si está disponible.
@@ -10,13 +10,13 @@ Cuando se realiza [Benchmarking Continuo][continuous benchmarking], es decir, be
 a menudo querrás crear o hacer rebase de una `rama` en una Rama ya existente.
 Esto se llama un [Punto de Inicio][start point] de Rama.
 Un Punto de Inicio es otra Rama en una versión específica (y hash de `git`, si está disponible).
-Al usar el subcomando CLI <code><a href="/es/docs/explanation/bencher-run/">bencher run</a></code>,
+Al usar el subcomando CLI <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code>,
 selecciona un Punto de Inicio con la opción `--start-point`.
 Además, usa la opción `--start-point-hash` para especificar un hash de `git` específico para el Punto de Inicio.
 La cantidad de datos que se copian desde el Punto de Inicio se controla con la opción `--start-point-max-versions`.
 De manera similar, los [Umbrales][thresholds] pueden ser copiados desde el Punto de Inicio con el flag `--start-point-clone-thresholds`.
 Para prevenir desviaciones, usa el flag `--start-point-reset` para siempre reiniciar la Rama al Punto de Inicio.
 
-[continuous benchmarking]: /es/docs/explanation/continuous-benchmarking/
-[start point]: /es/docs/explanation/benchmarking/#start-point
-[thresholds]: /es/docs/explanation/thresholds/
+[continuous benchmarking]: /es/docs/concepts/continuous-benchmarking/
+[start point]: /es/docs/concepts/benchmarking/#start-point
+[thresholds]: /es/docs/concepts/thresholds/

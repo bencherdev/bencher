@@ -19,8 +19,8 @@ import BaseBranchCode from "../base-branch-code.mdx";
 4. Создайте `job` для GitHub Actions.
    (например, `jobs: benchmark_base_branch`)
 5. Установите [разрешения для `GITHUB_TOKEN`][github token permissions]
-   на `write` для `checks`.
-   (например: `permissions: checks: write`)
+   на `read` для `contents` и на `write` для `checks`.
+   (например: `permissions: contents: read checks: write`)
 6. Установите тип машины, на которой будет выполняться задание.
    См. [документацию о `runs-on` для GitHub Actions][github actions runs-on]
    для получения подробной информации.
@@ -29,7 +29,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
    (например, `uses: actions/checkout@v6`)
 8. Установите Bencher CLI, используя [GitHub Action][bencher cli github action].
    (например, `uses: bencherdev/bencher@main`)
-9. Используйте подкaманды CLI <code><a href="/ru/docs/explanation/bencher-run/">bencher run</a></code>
+9. Используйте подкaманды CLI <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
    для запуска бенчмарков вашей ветки `main`.
    См. [подкaманды CLI `bencher run`][bencher run] для получения полной информации.
    (например, `bencher run`)
@@ -87,21 +87,21 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
 [github token]: https://docs.github.com/ru/actions/security-guides/automatic-token-authentication
 
-[statistical continuous benchmarking]: /ru/docs/how-to/track-benchmarks/#статистическое-непрерывное-тестирование-производительности
-[bencher run]: /ru/docs/explanation/bencher-run/
-[project option]: /ru/docs/explanation/bencher-run/#--project-project
-[key option]: /ru/docs/explanation/bencher-run/#--key-key
-[branch option]: /ru/docs/explanation/branches/#--branch-branch
-[testbed option]: /ru/docs/explanation/testbeds/#--testbed-testbed
-[threshold measure option]: /ru/docs/explanation/thresholds/#--threshold-measure-measure
-[threshold metric option]: /ru/docs/explanation/thresholds/#--threshold-metric-metric
-[adapters]: /ru/docs/explanation/adapters/
-[threshold test option]: /ru/docs/explanation/thresholds/#--threshold-test-test
-[threshold max sample size]: /ru/docs/explanation/thresholds/#--threshold-max-sample-size-sample_size
-[threshold upper boundary]: /ru/docs/explanation/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ru/docs/explanation/thresholds/#--thresholds-reset
-[alert err]: /ru/docs/explanation/thresholds/#--error-on-alert
+[statistical continuous benchmarking]: /ru/docs/guides/track-benchmarks/#статистическое-непрерывное-тестирование-производительности
+[bencher run]: /ru/docs/concepts/bencher-run/
+[project option]: /ru/docs/concepts/bencher-run/#--project-project
+[key option]: /ru/docs/concepts/bencher-run/#--key-key
+[branch option]: /ru/docs/concepts/branches/#--branch-branch
+[testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /ru/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
+[adapters]: /ru/docs/concepts/adapters/
+[threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
+[thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
+[alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ru/docs/reference/bencher-metric-format/
-[adapter json]: /ru/docs/explanation/adapters/#-json
-[github actions option]: /ru/docs/explanation/bencher-run/#--github-actions-github_token
-[command argument]: /ru/docs/explanation/bencher-run/#benchmark-command
+[adapter json]: /ru/docs/concepts/adapters/#-json
+[github actions option]: /ru/docs/concepts/bencher-run/#--github-actions-github_token
+[command argument]: /ru/docs/concepts/bencher-run/#benchmark-command

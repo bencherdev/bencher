@@ -13,12 +13,12 @@ Dies ist ein Beispiel für BMF JSON mit mehreren Measures:
 In diesem Beispiel enthält das `latency` Measure-Objekt eine `value`-Metrik von `88.0`,
 und das `throughput` Measure-Objekt enthält eine `value`-Metrik von `5.55`.
 
-Sie können das [CLI-Unterkommando `bencher mock`][bencher mock] mit der [Option `--measure`][measure option] verwenden, um gefälschte BMF-Daten mit mehreren Measures zu generieren. Wir verwenden es als Platzhalter für Ihren eigenen benutzerdefinierten Benchmark-Runner. Mit <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code> und dem [Adapter `json`][json adapter] können wir unsere Benchmarks mit mehreren Measures mit dem folgenden Befehl verfolgen:
+Sie können das [CLI-Unterkommando `bencher mock`][bencher mock] mit der [Option `--measure`][measure option] verwenden, um gefälschte BMF-Daten mit mehreren Measures zu generieren. Wir verwenden es als Platzhalter für Ihren eigenen benutzerdefinierten Benchmark-Runner. Mit <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> und dem [Adapter `json`][json adapter] können wir unsere Benchmarks mit mehreren Measures mit dem folgenden Befehl verfolgen:
 
 <RunCmdMultiExample />
 
 Wenn Ihr Benchmark-Harness mehr Measures meldet, als Sie verfolgen möchten,
-verwenden Sie die [Option `--measure`][run measure option] von <code><a href="/de/docs/explanation/bencher-run/">bencher run</a></code>,
+verwenden Sie die [Option `--measure`][run measure option] von <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code>,
 um nur die Measures zu behalten, die Sie nennen.
 Jede andere Measure wird verworfen, bevor sie gespeichert wird.
 Das unterscheidet sich von der Option `--measure` von `bencher mock`,
@@ -28,10 +28,10 @@ Dieser Befehl generiert zum Beispiel beide Measures und verfolgt nur `latency`:
 <RunMeasureExample />
 
 [bmf]: /de/docs/reference/bencher-metric-format/
-[benchmark]: /de/docs/explanation/benchmarking/#benchmark
-[measure]: /de/docs/explanation/benchmarking/#measure
-[metric]: /de/docs/explanation/benchmarking/#metric
+[benchmark]: /de/docs/concepts/benchmarking/#benchmark
+[measure]: /de/docs/concepts/benchmarking/#measure
+[metric]: /de/docs/concepts/benchmarking/#metric
 [bencher mock]: /de/docs/reference/bencher-metric-format/#bencher-mock
 [measure option]: /de/docs/reference/bencher-metric-format/#--measure-measure
-[json adapter]: /de/docs/explanation/adapters/#-json
-[run measure option]: /de/docs/explanation/bencher-run/#--measure-measure
+[json adapter]: /de/docs/concepts/adapters/#-json
+[run measure option]: /de/docs/concepts/bencher-run/#--measure-measure
