@@ -45,9 +45,9 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     전체 개요는 [`--branch` 문서][branch option]를 참조하세요.
     (예: `--branch "$PR_HEAD"`)
 16. `--hash` 옵션을 포크 PR 브랜치의 `git` 해시로 설정합니다
-    [중간 환경 변수][github intermediate environment variable]를 사용하여.
+    [GitHub Actions `workflow_run` 이벤트][github actions workflow_run]를 사용하여.
     전체 개요는 [`--hash` 문서][hash option]를 참조하세요.
-    (예: `--hash "$PR_HEAD_SHA"`)
+    (예: `--hash '${{ github.event.workflow_run.head_sha }}'`)
 17. 포크 PR 브랜치의 시작점을 설정합니다:
     1. `--start-point` 옵션을 포크 PR 브랜치 시작점으로 설정합니다
     [중간 환경 변수][github intermediate environment variable]를 사용하여.
