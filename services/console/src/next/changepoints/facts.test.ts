@@ -20,4 +20,17 @@ describe("factsOf", () => {
 			tone: "better",
 		});
 	});
+
+	// Kills a mean in the default of its units where the changepoint's measure has steps of its own.
+	test("reads both means in the measure's scale", () => {
+		const changepoint = changepointOf(1);
+		changepoint.threshold.measure.scale = [
+			{ factor: 10, units: "shakes (sh)" },
+			{ factor: 10_000, units: "myriads (myr)" },
+		];
+		expect(factsOf(changepoint)).toMatchObject({
+			before: "1.80 myr",
+			after: "1.98 myr",
+		});
+	});
 });

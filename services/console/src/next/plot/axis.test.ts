@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { axisTicks } from "./axis";
 import { formatTicks, NUMBER_MAX } from "./format";
+import type { PlotScale } from "./types";
 
 const SIZES = [
 	0,
@@ -39,11 +41,52 @@ const UNITS = [
 	"nanoseconds (ns)",
 	"seconds (s)",
 	"bytes (B)",
+	"characters / second (char/s)",
 	"requests per second (req/s)",
 	"",
 ];
 
 describe("axisTicks", () => {
+	// Kills a scale that changes how an axis of times or bytes prints: axis.tsv holds each axis's
+	// symbol and labels from before a measure had one.
+	test("axes of times and bytes print as they did before scales", () => {
+		const lines = readFileSync(
+			new URL("axis.tsv", import.meta.url),
+			"utf8",
+		).trimEnd();
+		const printed = lines.split("\n").map((line) => {
+			const [units = "", mode, min, max] = line.split("\t");
+			const drawn = axisTicks(
+				[{ y: [Number(min), Number(max)] }],
+				{ units },
+				mode as PlotScale,
+			);
+			return [
+				units,
+				mode,
+				min,
+				max,
+				drawn?.tier.symbol,
+				drawn && formatTicks(drawn.ticks, drawn.step, drawn.tier).join(" "),
+			].join("\t");
+		});
+		expect(printed.join("\n")).toBe(lines);
+	});
+
+	// Kills ticks spaced in the measure's own units rather than in the step they print in, as 0.13 B/s for each 1 b/s.
+	test("an axis in a step of its own takes even ticks of it", () => {
+		const drawn = axisTicks(
+			[{ y: [0, 32_000_000] }],
+			{
+				units: "bits / second (b/s)",
+				scale: [{ factor: 8_000_000, units: "megabytes / second (MB/s)" }],
+			},
+			"linear",
+		);
+		expect(drawn?.tier.symbol).toBe("MB/s");
+		expect(drawn?.ticks).toEqual([0, 1, 2, 3, 4]);
+	});
+
 	// Kills a tick label past twelve characters at any magnitude, scale, or unit, an axis in two notations, or a range that spins or fails.
 	test.each(["auto", "linear", "log"] as const)(
 		"every %s axis labels its ticks in twelve characters and one notation",
@@ -53,7 +96,12 @@ describe("axisTicks", () => {
 			for (const [min, max] of PAIRS) {
 				for (const units of UNITS) {
 					for (const count of [3, 4, 5]) {
-						const drawn = axisTicks([{ y: [min, max] }], units, mode, count);
+						const drawn = axisTicks(
+							[{ y: [min, max] }],
+							{ units },
+							mode,
+							count,
+						);
 						if (!drawn) {
 							continue;
 						}

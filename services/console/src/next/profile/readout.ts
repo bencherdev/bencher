@@ -181,7 +181,7 @@ const changeText = (
 };
 
 const formatTime = (nanoseconds: number) =>
-	formatMeasure(nanoseconds, "nanoseconds (ns)");
+	formatMeasure(nanoseconds, { units: "nanoseconds (ns)" });
 
 const formatShare = (share: number): string => {
 	const percent = (100 * share).toFixed(1);

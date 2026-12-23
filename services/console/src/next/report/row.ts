@@ -1,4 +1,5 @@
 import { formatMeasure, type Guard } from "../plot/format";
+import type { MeasureUnits } from "../plot/units";
 import { restsOf, varyingKeys } from "../plot/distinct";
 import { parameterTag } from "../tag";
 
@@ -102,12 +103,12 @@ interface RowLine {
 export const rowNumbers = (
 	line: RowLine,
 	guard: Guard | undefined,
-	units: string,
+	measure: MeasureUnits,
 ) => {
 	const limit = guard ? limitOf(line, guard) : null;
 	return {
-		value: formatMeasure(line.value, units),
-		limit: limit == null ? null : formatMeasure(limit, units),
+		value: formatMeasure(line.value, measure),
+		limit: limit == null ? null : formatMeasure(limit, measure),
 	};
 };
 

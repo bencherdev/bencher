@@ -60,7 +60,7 @@ export const alertFacts = (detail: JsonConsoleAlertDetail) => {
 				)
 			: null;
 	const format = (value: number | undefined) =>
-		value === undefined ? undefined : formatMeasure(value, measure.units);
+		value === undefined ? undefined : formatMeasure(value, measure);
 	const boundary = model?.[`${side}_boundary`];
 	// The level its report's family tested the side at, where it corrected the boundary.
 	// It prints in full: a large family takes it closer to 1 than a boundary's digits show.

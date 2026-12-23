@@ -50,6 +50,7 @@ import type {
 	PlotSize,
 	PlotXAxis,
 } from "./types";
+import { type MeasureUnits, NO_UNITS } from "./units";
 import {
 	type XRange,
 	holdsTwo,
@@ -297,7 +298,7 @@ const Plot = (props: PlotProps) => {
 		[],
 		{ equals: sameTiers },
 	);
-	const tierOf = (measure: number) => tiers()[measure] ?? axisTier(0, "");
+	const tierOf = (measure: number) => tiers()[measure] ?? axisTier(0, NO_UNITS);
 	const titleOf = (axis: PanelAxis | undefined) =>
 		axis
 			? measureTitle(data()?.measures[axis.measure], tierOf(axis.measure))
@@ -389,7 +390,7 @@ const Plot = (props: PlotProps) => {
 						reservedWidth(
 							current,
 							lines,
-							current.measures[axis.measure]?.units ?? "",
+							current.measures[axis.measure] ?? NO_UNITS,
 							props.scale ?? "auto",
 							font,
 						),
@@ -642,11 +643,7 @@ const Plot = (props: PlotProps) => {
 		return {
 			name: names()[row.line]?.text ?? "",
 			href: props.changepoints?.href?.(changepoint.uuid),
-			facts: stepFacts(
-				changepoint,
-				aligned.measures[line.measure]?.units ?? "",
-				aligned.measures[line.measure]?.better,
-			),
+			facts: stepFacts(changepoint, aligned.measures[line.measure] ?? NO_UNITS),
 		};
 	});
 	const reservedPanels = () =>
@@ -917,13 +914,13 @@ const Plot = (props: PlotProps) => {
 const reservedWidth = (
 	data: PlotData,
 	lines: readonly number[],
-	units: string,
+	measure: MeasureUnits,
 	mode: PlotScale,
 	font: string,
 ) => {
 	const drawn = axisTicks(
 		lines.flatMap((line) => data.lines[line] ?? []),
-		units,
+		measure,
 		mode,
 	);
 	return drawn
@@ -949,8 +946,8 @@ const axisTiers = (
 			rangeOf(shown, extents) ??
 			rangeOf(all, extents);
 		return range
-			? rangeTier(range[0], range[1], measure.units, mode)
-			: axisTier(0, measure.units);
+			? rangeTier(range[0], range[1], measure, mode)
+			: axisTier(0, measure);
 	});
 
 const rangeOf = (

@@ -54,10 +54,27 @@ describe("alertFacts", () => {
 		});
 	});
 
+	// Kills a number in the default of its units where the alert's measure has steps of its own.
+	test("states each number in its measure's scale", () => {
+		const detail = alertDetail();
+		const measure = detail.perf.measures[0];
+		if (!measure) {
+			throw new Error("No measure");
+		}
+		detail.perf.measures = [
+			{ ...measure, scale: [{ factor: 10_000, units: "myriads (myr)" }] },
+		];
+		expect(alertFacts(detail)).toMatchObject({
+			value: "2.06 myr",
+			limit: "1.87 myr",
+			baseline: "1.82 myr",
+		});
+	});
+
 	// Kills the other side's limit, a side read from anything but the alert,
 	// numbers in raw units or each in its own, and a delta not measured from the
 	// baseline the threshold compared with.
-	test("states the crossed limit by its side, each number in its own tier", () => {
+	test("states the crossed limit by its side, each number in its own step", () => {
 		expect(alertFacts(alertDetail())).toMatchObject({
 			side: "upper",
 			value: "20.62 µs",

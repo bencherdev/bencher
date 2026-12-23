@@ -2,6 +2,7 @@
 // shared x, so uPlot takes them as they arrive.
 
 import type { MeasureBetter } from "../../types/bencher";
+import type { MeasureUnits } from "./units";
 
 export type PlotParameterValue = string | number | boolean;
 
@@ -13,9 +14,8 @@ interface PlotReport {
 	title?: string;
 }
 
-export interface PlotMeasure {
+export interface PlotMeasure extends MeasureUnits {
 	name: string;
-	units: string;
 	better?: MeasureBetter;
 }
 

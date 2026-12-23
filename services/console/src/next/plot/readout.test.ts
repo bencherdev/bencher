@@ -40,6 +40,39 @@ describe("readout", () => {
 		expect(result.rows.map(({ line }) => line)).toEqual([0, 2]);
 	});
 
+	// Kills a value, a limit, or an iteration in the default of its units, not in the steps of its measure.
+	test("prints each number in its measure's scale", () => {
+		const data: PlotData = {
+			...testData([
+				testLine({ id: "a", y: [20, 30], lower: [10, 10], upper: [40, 40] }),
+			]),
+			x: [START, START],
+			report: [0, 0],
+			iteration: [0, 1],
+			measures: [
+				{
+					name: "Latency",
+					units: "nanoseconds (ns)",
+					scale: [{ factor: 10, units: "shakes (sh)" }],
+				},
+			],
+		};
+		const [row] = readout(data, 1, [0], 0, "date", "UTC").rows;
+		expect(row?.value).toBe("3.00 sh");
+		expect(row?.limit).toBe("limits 1.00 sh to 4.00 sh");
+		expect(row?.iterations?.map(({ value }) => value)).toEqual([
+			"2.00 sh",
+			"3.00 sh",
+		]);
+		const upper = {
+			...data,
+			lines: [testLine({ id: "a", y: [20, 30], upper: [40, 40] })],
+		};
+		expect(readout(upper, 1, [0], 0, "date", "UTC").rows[0]?.limit).toBe(
+			"limit 4.00 sh",
+		);
+	});
+
 	// Kills listing hidden lines: the caller passes only the visible ones.
 	test("lists only the lines it is given", () => {
 		const result = readout(DATA, 0, [2], null, "date", "UTC");

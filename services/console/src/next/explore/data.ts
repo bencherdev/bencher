@@ -14,9 +14,10 @@ export const plotData = (perf: JsonConsolePerf): PlotData => ({
 	report: perf.points.report,
 	...(perf.points.iteration && { iteration: perf.points.iteration }),
 	reports: perf.reports,
-	measures: perf.measures.map(({ name, units, better }) => ({
+	measures: perf.measures.map(({ name, units, scale, better }) => ({
 		name,
 		units,
+		...(scale && { scale }),
 		...(better && { better }),
 	})),
 	lines: perf.lines.flatMap((line): PlotLine[] => {

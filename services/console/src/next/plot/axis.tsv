@@ -1,0 +1,306 @@
+nanoseconds (ns)	auto	0	0	ns	0.00 0.05 0.10 0.15
+nanoseconds (ns)	linear	0	0	ns	0.00 0.05 0.10 0.15
+nanoseconds (ns)	log	0	0	ns	0.00 0.05 0.10 0.15
+nanoseconds (ns)	auto	-5	5	ns	-5.0 -2.5 0.0 2.5 5.0
+nanoseconds (ns)	linear	-5	5	ns	-5.0 -2.5 0.0 2.5 5.0
+nanoseconds (ns)	log	-5	5	ns	-5.0 -2.5 0.0 2.5 5.0
+nanoseconds (ns)	auto	1e-300	1e+300	ns	0 1e299 2e299 5e299 1e300
+nanoseconds (ns)	linear	1e-300	1e+300	ns	0.00 0.25e300 0.50e300 0.75e300 1.00e300
+nanoseconds (ns)	log	1e-300	1e+300	ns	1e-300 1e-179 1e-58 1e63 1e184
+nanoseconds (ns)	auto	0	1000000000000000000	ns	0 1e17 2e17 5e17 1e18
+nanoseconds (ns)	linear	0	1000000000000000000	ns	0.00 0.25e18 0.50e18 0.75e18 1.00e18
+nanoseconds (ns)	log	0	1000000000000000000	ns	0 1e17 2e17 5e17 1e18
+nanoseconds (ns)	auto	0	1	ns	0 0.1 0.2 0.5 1
+nanoseconds (ns)	linear	0	1	ns	0.00 0.25 0.50 0.75 1.00
+nanoseconds (ns)	log	0	1	ns	0 0.1 0.2 0.5 1
+nanoseconds (ns)	auto	0.2	0.9	ns	0.25 0.50 0.75 1.00
+nanoseconds (ns)	linear	0.2	0.9	ns	0.25 0.50 0.75 1.00
+nanoseconds (ns)	log	0.2	0.9	ns	0.2 0.5 1
+nanoseconds (ns)	auto	0.98	1.02	ns	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	linear	0.98	1.02	ns	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	log	0.98	1.02	ns	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	auto	2	700	µs	0 0.1 0.2 0.5 1
+nanoseconds (ns)	linear	2	700	ns	0 200 400 600 800
+nanoseconds (ns)	log	2	700	µs	0.001 0.01 0.1 1
+nanoseconds (ns)	auto	-3	40	ns	0 10 20 30 40
+nanoseconds (ns)	linear	-3	40	ns	0 10 20 30 40
+nanoseconds (ns)	log	-3	40	ns	0 10 20 30 40
+nanoseconds (ns)	auto	0	1000	µs	0 0.1 0.2 0.5 1
+nanoseconds (ns)	linear	0	1000	µs	0.00 0.25 0.50 0.75 1.00
+nanoseconds (ns)	log	0	1000	µs	0 0.1 0.2 0.5 1
+nanoseconds (ns)	auto	200	900	µs	0.25 0.50 0.75 1.00
+nanoseconds (ns)	linear	200	900	µs	0.25 0.50 0.75 1.00
+nanoseconds (ns)	log	200	900	µs	0.2 0.5 1
+nanoseconds (ns)	auto	980	1020	µs	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	linear	980	1020	µs	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	log	980	1020	µs	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	auto	2000	700000	ms	0 0.1 0.2 0.5 1
+nanoseconds (ns)	linear	2000	700000	µs	0 200 400 600 800
+nanoseconds (ns)	log	2000	700000	ms	0.001 0.01 0.1 1
+nanoseconds (ns)	auto	-3000	40000	µs	0 10 20 30 40
+nanoseconds (ns)	linear	-3000	40000	µs	0 10 20 30 40
+nanoseconds (ns)	log	-3000	40000	µs	0 10 20 30 40
+nanoseconds (ns)	auto	0	1000000	ms	0 0.1 0.2 0.5 1
+nanoseconds (ns)	linear	0	1000000	ms	0.00 0.25 0.50 0.75 1.00
+nanoseconds (ns)	log	0	1000000	ms	0 0.1 0.2 0.5 1
+nanoseconds (ns)	auto	200000	900000	ms	0.25 0.50 0.75 1.00
+nanoseconds (ns)	linear	200000	900000	ms	0.25 0.50 0.75 1.00
+nanoseconds (ns)	log	200000	900000	ms	0.2 0.5 1
+nanoseconds (ns)	auto	980000	1020000	ms	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	linear	980000	1020000	ms	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	log	980000	1020000	ms	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	auto	2000000	700000000	s	0 0.1 0.2 0.5 1
+nanoseconds (ns)	linear	2000000	700000000	ms	0 200 400 600 800
+nanoseconds (ns)	log	2000000	700000000	s	0.001 0.01 0.1 1
+nanoseconds (ns)	auto	-3000000	40000000	ms	0 10 20 30 40
+nanoseconds (ns)	linear	-3000000	40000000	ms	0 10 20 30 40
+nanoseconds (ns)	log	-3000000	40000000	ms	0 10 20 30 40
+nanoseconds (ns)	auto	0	1000000000	s	0 0.1 0.2 0.5 1
+nanoseconds (ns)	linear	0	1000000000	s	0.00 0.25 0.50 0.75 1.00
+nanoseconds (ns)	log	0	1000000000	s	0 0.1 0.2 0.5 1
+nanoseconds (ns)	auto	200000000	900000000	s	0.25 0.50 0.75 1.00
+nanoseconds (ns)	linear	200000000	900000000	s	0.25 0.50 0.75 1.00
+nanoseconds (ns)	log	200000000	900000000	s	0.2 0.5 1
+nanoseconds (ns)	auto	980000000	1020000000	s	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	linear	980000000	1020000000	s	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	log	980000000	1020000000	s	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	auto	2000000000	700000000000	m	0 1 2 5 10
+nanoseconds (ns)	linear	2000000000	700000000000	m	0.0 2.5 5.0 7.5 10.0 12.5
+nanoseconds (ns)	log	2000000000	700000000000	m	0.1 1 10
+nanoseconds (ns)	auto	-3000000000	40000000000	s	0 10 20 30 40
+nanoseconds (ns)	linear	-3000000000	40000000000	s	0 10 20 30 40
+nanoseconds (ns)	log	-3000000000	40000000000	s	0 10 20 30 40
+nanoseconds (ns)	auto	0	60000000000	s	0 2 10 50
+nanoseconds (ns)	linear	0	60000000000	m	0.00 0.25 0.50 0.75 1.00
+nanoseconds (ns)	log	0	60000000000	s	0 2 10 50
+nanoseconds (ns)	auto	12000000000	54000000000	m	0.25 0.50 0.75 1.00
+nanoseconds (ns)	linear	12000000000	54000000000	m	0.25 0.50 0.75 1.00
+nanoseconds (ns)	log	12000000000	54000000000	s	10 20 50
+nanoseconds (ns)	auto	58800000000	61200000000	m	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	linear	58800000000	61200000000	m	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	log	58800000000	61200000000	m	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	auto	120000000000	42000000000000	h	0 1 2 5 10
+nanoseconds (ns)	linear	120000000000	42000000000000	h	0.0 2.5 5.0 7.5 10.0 12.5
+nanoseconds (ns)	log	120000000000	42000000000000	h	0.1 1 10
+nanoseconds (ns)	auto	-180000000000	2400000000000	m	0 10 20 30 40
+nanoseconds (ns)	linear	-180000000000	2400000000000	m	0 10 20 30 40
+nanoseconds (ns)	log	-180000000000	2400000000000	m	0 10 20 30 40
+nanoseconds (ns)	auto	0	3600000000000	h	0 0.1 0.2 0.5 1
+nanoseconds (ns)	linear	0	3600000000000	h	0.00 0.25 0.50 0.75 1.00
+nanoseconds (ns)	log	0	3600000000000	h	0 0.1 0.2 0.5 1
+nanoseconds (ns)	auto	720000000000	3240000000000	m	10 20 30 40 50 60
+nanoseconds (ns)	linear	720000000000	3240000000000	m	10 20 30 40 50 60
+nanoseconds (ns)	log	720000000000	3240000000000	h	0.2 0.5 1
+nanoseconds (ns)	auto	3528000000000	3672000000000	h	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	linear	3528000000000	3672000000000	h	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	log	3528000000000	3672000000000	h	0.98 0.99 1.00 1.01 1.02
+nanoseconds (ns)	auto	7200000000000	2520000000000000	h	0 100 200 500 1,000
+nanoseconds (ns)	linear	7200000000000	2520000000000000	h	0 200 400 600 800
+nanoseconds (ns)	log	7200000000000	2520000000000000	h	1 10 100 1,000
+nanoseconds (ns)	auto	-10800000000000	144000000000000	h	0 10 20 30 40
+nanoseconds (ns)	linear	-10800000000000	144000000000000	h	0 10 20 30 40
+nanoseconds (ns)	log	-10800000000000	144000000000000	h	0 10 20 30 40
+seconds (s)	auto	0	0	ms	0 50 100 150
+seconds (s)	linear	0	0	ms	0 50 100 150
+seconds (s)	log	0	0	ms	0 50 100 150
+seconds (s)	auto	-5	5	s	-5.0 -2.5 0.0 2.5 5.0
+seconds (s)	linear	-5	5	s	-5.0 -2.5 0.0 2.5 5.0
+seconds (s)	log	-5	5	s	-5.0 -2.5 0.0 2.5 5.0
+seconds (s)	auto	1e-300	1e+300	s	0 1e299 2e299 5e299 1e300
+seconds (s)	linear	1e-300	1e+300	s	0.00 0.25e300 0.50e300 0.75e300 1.00e300
+seconds (s)	log	1e-300	1e+300	s	1e-300 1e-179 1e-58 1e63 1e184
+seconds (s)	auto	0	1000000000000000000	s	0 1e17 2e17 5e17 1e18
+seconds (s)	linear	0	1000000000000000000	s	0.00 0.25e18 0.50e18 0.75e18 1.00e18
+seconds (s)	log	0	1000000000000000000	s	0 1e17 2e17 5e17 1e18
+seconds (s)	auto	0	1e-9	ns	0 0.1 0.2 0.5 1
+seconds (s)	linear	0	1e-9	ns	0.00 0.25 0.50 0.75 1.00
+seconds (s)	log	0	1e-9	ns	0 0.1 0.2 0.5 1
+seconds (s)	auto	2.0000000000000003e-10	9.000000000000001e-10	ns	0.25 0.50 0.75 1.00
+seconds (s)	linear	2.0000000000000003e-10	9.000000000000001e-10	ns	0.25 0.50 0.75 1.00
+seconds (s)	log	2.0000000000000003e-10	9.000000000000001e-10	ns	0.2 0.5 1
+seconds (s)	auto	9.800000000000001e-10	1.02e-9	ns	0.98 0.99 1.00 1.01 1.02
+seconds (s)	linear	9.800000000000001e-10	1.02e-9	ns	0.98 0.99 1.00 1.01 1.02
+seconds (s)	log	9.800000000000001e-10	1.02e-9	ns	0.98 0.99 1.00 1.01 1.02
+seconds (s)	auto	2e-9	7.000000000000001e-7	µs	0 0.1 0.2 0.5 1
+seconds (s)	linear	2e-9	7.000000000000001e-7	ns	0 200 400 600 800
+seconds (s)	log	2e-9	7.000000000000001e-7	µs	0.001 0.01 0.1 1
+seconds (s)	auto	-3.0000000000000004e-9	4e-8	ns	0 10 20 30 40
+seconds (s)	linear	-3.0000000000000004e-9	4e-8	ns	0 10 20 30 40
+seconds (s)	log	-3.0000000000000004e-9	4e-8	ns	0 10 20 30 40
+seconds (s)	auto	0	0.000001	µs	0 0.1 0.2 0.5 1
+seconds (s)	linear	0	0.000001	µs	0.00 0.25 0.50 0.75 1.00
+seconds (s)	log	0	0.000001	µs	0 0.1 0.2 0.5 1
+seconds (s)	auto	2e-7	9e-7	µs	0.25 0.50 0.75 1.00
+seconds (s)	linear	2e-7	9e-7	µs	0.25 0.50 0.75 1.00
+seconds (s)	log	2e-7	9e-7	µs	0.2 0.5 1
+seconds (s)	auto	9.8e-7	0.00000102	µs	0.98 0.99 1.00 1.01 1.02
+seconds (s)	linear	9.8e-7	0.00000102	µs	0.98 0.99 1.00 1.01 1.02
+seconds (s)	log	9.8e-7	0.00000102	µs	0.98 0.99 1.00 1.01 1.02
+seconds (s)	auto	0.000002	0.0007	ms	0 0.1 0.2 0.5 1
+seconds (s)	linear	0.000002	0.0007	µs	0 200 400 600 800
+seconds (s)	log	0.000002	0.0007	ms	0.001 0.01 0.1 1
+seconds (s)	auto	-0.000003	0.000039999999999999996	µs	0 10 20 30 40
+seconds (s)	linear	-0.000003	0.000039999999999999996	µs	0 10 20 30 40
+seconds (s)	log	-0.000003	0.000039999999999999996	µs	0 10 20 30 40
+seconds (s)	auto	0	0.001	ms	0 0.1 0.2 0.5 1
+seconds (s)	linear	0	0.001	ms	0.00 0.25 0.50 0.75 1.00
+seconds (s)	log	0	0.001	ms	0 0.1 0.2 0.5 1
+seconds (s)	auto	0.0002	0.0009000000000000001	ms	0.25 0.50 0.75 1.00
+seconds (s)	linear	0.0002	0.0009000000000000001	ms	0.25 0.50 0.75 1.00
+seconds (s)	log	0.0002	0.0009000000000000001	ms	0.2 0.5 1
+seconds (s)	auto	0.00098	0.00102	ms	0.98 0.99 1.00 1.01 1.02
+seconds (s)	linear	0.00098	0.00102	ms	0.98 0.99 1.00 1.01 1.02
+seconds (s)	log	0.00098	0.00102	ms	0.98 0.99 1.00 1.01 1.02
+seconds (s)	auto	0.002	0.7000000000000001	s	0 0.1 0.2 0.5 1
+seconds (s)	linear	0.002	0.7000000000000001	ms	0 200 400 600 800
+seconds (s)	log	0.002	0.7000000000000001	s	0.001 0.01 0.1 1
+seconds (s)	auto	-0.003	0.04	ms	0 10 20 30 40
+seconds (s)	linear	-0.003	0.04	ms	0 10 20 30 40
+seconds (s)	log	-0.003	0.04	ms	0 10 20 30 40
+seconds (s)	auto	0	1	s	0 0.1 0.2 0.5 1
+seconds (s)	linear	0	1	s	0.00 0.25 0.50 0.75 1.00
+seconds (s)	log	0	1	s	0 0.1 0.2 0.5 1
+seconds (s)	auto	0.2	0.9	s	0.25 0.50 0.75 1.00
+seconds (s)	linear	0.2	0.9	s	0.25 0.50 0.75 1.00
+seconds (s)	log	0.2	0.9	s	0.2 0.5 1
+seconds (s)	auto	0.98	1.02	s	0.98 0.99 1.00 1.01 1.02
+seconds (s)	linear	0.98	1.02	s	0.98 0.99 1.00 1.01 1.02
+seconds (s)	log	0.98	1.02	s	0.98 0.99 1.00 1.01 1.02
+seconds (s)	auto	2	700	m	0 1 2 5 10
+seconds (s)	linear	2	700	m	0.0 2.5 5.0 7.5 10.0 12.5
+seconds (s)	log	2	700	m	0.1 1 10
+seconds (s)	auto	-3	40	s	0 10 20 30 40
+seconds (s)	linear	-3	40	s	0 10 20 30 40
+seconds (s)	log	-3	40	s	0 10 20 30 40
+seconds (s)	auto	0	60	s	0 2 10 50
+seconds (s)	linear	0	60	m	0.00 0.25 0.50 0.75 1.00
+seconds (s)	log	0	60	s	0 2 10 50
+seconds (s)	auto	12	54	m	0.25 0.50 0.75 1.00
+seconds (s)	linear	12	54	m	0.25 0.50 0.75 1.00
+seconds (s)	log	12	54	s	10 20 50
+seconds (s)	auto	58.8	61.2	m	0.98 0.99 1.00 1.01 1.02
+seconds (s)	linear	58.8	61.2	m	0.98 0.99 1.00 1.01 1.02
+seconds (s)	log	58.8	61.2	m	0.98 0.99 1.00 1.01 1.02
+seconds (s)	auto	120	42000	h	0 1 2 5 10
+seconds (s)	linear	120	42000	h	0.0 2.5 5.0 7.5 10.0 12.5
+seconds (s)	log	120	42000	h	0.1 1 10
+seconds (s)	auto	-180	2400	m	0 10 20 30 40
+seconds (s)	linear	-180	2400	m	0 10 20 30 40
+seconds (s)	log	-180	2400	m	0 10 20 30 40
+seconds (s)	auto	0	3600	h	0 0.1 0.2 0.5 1
+seconds (s)	linear	0	3600	h	0.00 0.25 0.50 0.75 1.00
+seconds (s)	log	0	3600	h	0 0.1 0.2 0.5 1
+seconds (s)	auto	720	3240	m	10 20 30 40 50 60
+seconds (s)	linear	720	3240	m	10 20 30 40 50 60
+seconds (s)	log	720	3240	h	0.2 0.5 1
+seconds (s)	auto	3528	3672	h	0.98 0.99 1.00 1.01 1.02
+seconds (s)	linear	3528	3672	h	0.98 0.99 1.00 1.01 1.02
+seconds (s)	log	3528	3672	h	0.98 0.99 1.00 1.01 1.02
+seconds (s)	auto	7200	2520000	h	0 100 200 500 1,000
+seconds (s)	linear	7200	2520000	h	0 200 400 600 800
+seconds (s)	log	7200	2520000	h	1 10 100 1,000
+seconds (s)	auto	-10800	144000	h	0 10 20 30 40
+seconds (s)	linear	-10800	144000	h	0 10 20 30 40
+seconds (s)	log	-10800	144000	h	0 10 20 30 40
+bytes (B)	auto	0	0	B	0.00 0.05 0.10 0.15
+bytes (B)	linear	0	0	B	0.00 0.05 0.10 0.15
+bytes (B)	log	0	0	B	0.00 0.05 0.10 0.15
+bytes (B)	auto	-5	5	B	-5.0 -2.5 0.0 2.5 5.0
+bytes (B)	linear	-5	5	B	-5.0 -2.5 0.0 2.5 5.0
+bytes (B)	log	-5	5	B	-5.0 -2.5 0.0 2.5 5.0
+bytes (B)	auto	1e-300	1e+300	B	0 1e299 2e299 5e299 1e300
+bytes (B)	linear	1e-300	1e+300	B	0.00 0.25e300 0.50e300 0.75e300 1.00e300
+bytes (B)	log	1e-300	1e+300	B	1e-300 1e-179 1e-58 1e63 1e184
+bytes (B)	auto	0	1000000000000000000	B	0 1e17 2e17 5e17 1e18
+bytes (B)	linear	0	1000000000000000000	B	0.00 0.25e18 0.50e18 0.75e18 1.00e18
+bytes (B)	log	0	1000000000000000000	B	0 1e17 2e17 5e17 1e18
+bytes (B)	auto	0	1	B	0 0.1 0.2 0.5 1
+bytes (B)	linear	0	1	B	0.00 0.25 0.50 0.75 1.00
+bytes (B)	log	0	1	B	0 0.1 0.2 0.5 1
+bytes (B)	auto	0.2	0.9	B	0.25 0.50 0.75 1.00
+bytes (B)	linear	0.2	0.9	B	0.25 0.50 0.75 1.00
+bytes (B)	log	0.2	0.9	B	0.2 0.5 1
+bytes (B)	auto	0.98	1.02	B	0.98 0.99 1.00 1.01 1.02
+bytes (B)	linear	0.98	1.02	B	0.98 0.99 1.00 1.01 1.02
+bytes (B)	log	0.98	1.02	B	0.98 0.99 1.00 1.01 1.02
+bytes (B)	auto	2	700	KB	0 0.1 0.2 0.5 1
+bytes (B)	linear	2	700	B	0 200 400 600 800
+bytes (B)	log	2	700	KB	0.001 0.01 0.1 1
+bytes (B)	auto	-3	40	B	0 10 20 30 40
+bytes (B)	linear	-3	40	B	0 10 20 30 40
+bytes (B)	log	-3	40	B	0 10 20 30 40
+bytes (B)	auto	0	1000	KB	0 0.1 0.2 0.5 1
+bytes (B)	linear	0	1000	KB	0.00 0.25 0.50 0.75 1.00
+bytes (B)	log	0	1000	KB	0 0.1 0.2 0.5 1
+bytes (B)	auto	200	900	KB	0.25 0.50 0.75 1.00
+bytes (B)	linear	200	900	KB	0.25 0.50 0.75 1.00
+bytes (B)	log	200	900	KB	0.2 0.5 1
+bytes (B)	auto	980	1020	KB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	linear	980	1020	KB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	log	980	1020	KB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	auto	2000	700000	MB	0 0.1 0.2 0.5 1
+bytes (B)	linear	2000	700000	KB	0 200 400 600 800
+bytes (B)	log	2000	700000	MB	0.001 0.01 0.1 1
+bytes (B)	auto	-3000	40000	KB	0 10 20 30 40
+bytes (B)	linear	-3000	40000	KB	0 10 20 30 40
+bytes (B)	log	-3000	40000	KB	0 10 20 30 40
+bytes (B)	auto	0	1000000	MB	0 0.1 0.2 0.5 1
+bytes (B)	linear	0	1000000	MB	0.00 0.25 0.50 0.75 1.00
+bytes (B)	log	0	1000000	MB	0 0.1 0.2 0.5 1
+bytes (B)	auto	200000	900000	MB	0.25 0.50 0.75 1.00
+bytes (B)	linear	200000	900000	MB	0.25 0.50 0.75 1.00
+bytes (B)	log	200000	900000	MB	0.2 0.5 1
+bytes (B)	auto	980000	1020000	MB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	linear	980000	1020000	MB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	log	980000	1020000	MB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	auto	2000000	700000000	GB	0 0.1 0.2 0.5 1
+bytes (B)	linear	2000000	700000000	MB	0 200 400 600 800
+bytes (B)	log	2000000	700000000	GB	0.001 0.01 0.1 1
+bytes (B)	auto	-3000000	40000000	MB	0 10 20 30 40
+bytes (B)	linear	-3000000	40000000	MB	0 10 20 30 40
+bytes (B)	log	-3000000	40000000	MB	0 10 20 30 40
+bytes (B)	auto	0	1000000000	GB	0 0.1 0.2 0.5 1
+bytes (B)	linear	0	1000000000	GB	0.00 0.25 0.50 0.75 1.00
+bytes (B)	log	0	1000000000	GB	0 0.1 0.2 0.5 1
+bytes (B)	auto	200000000	900000000	GB	0.25 0.50 0.75 1.00
+bytes (B)	linear	200000000	900000000	GB	0.25 0.50 0.75 1.00
+bytes (B)	log	200000000	900000000	GB	0.2 0.5 1
+bytes (B)	auto	980000000	1020000000	GB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	linear	980000000	1020000000	GB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	log	980000000	1020000000	GB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	auto	2000000000	700000000000	TB	0 0.1 0.2 0.5 1
+bytes (B)	linear	2000000000	700000000000	GB	0 200 400 600 800
+bytes (B)	log	2000000000	700000000000	TB	0.001 0.01 0.1 1
+bytes (B)	auto	-3000000000	40000000000	GB	0 10 20 30 40
+bytes (B)	linear	-3000000000	40000000000	GB	0 10 20 30 40
+bytes (B)	log	-3000000000	40000000000	GB	0 10 20 30 40
+bytes (B)	auto	0	1000000000000	TB	0 0.1 0.2 0.5 1
+bytes (B)	linear	0	1000000000000	TB	0.00 0.25 0.50 0.75 1.00
+bytes (B)	log	0	1000000000000	TB	0 0.1 0.2 0.5 1
+bytes (B)	auto	200000000000	900000000000	TB	0.25 0.50 0.75 1.00
+bytes (B)	linear	200000000000	900000000000	TB	0.25 0.50 0.75 1.00
+bytes (B)	log	200000000000	900000000000	TB	0.2 0.5 1
+bytes (B)	auto	980000000000	1020000000000	TB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	linear	980000000000	1020000000000	TB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	log	980000000000	1020000000000	TB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	auto	2000000000000	700000000000000	PB	0 0.1 0.2 0.5 1
+bytes (B)	linear	2000000000000	700000000000000	TB	0 200 400 600 800
+bytes (B)	log	2000000000000	700000000000000	PB	0.001 0.01 0.1 1
+bytes (B)	auto	-3000000000000	40000000000000	TB	0 10 20 30 40
+bytes (B)	linear	-3000000000000	40000000000000	TB	0 10 20 30 40
+bytes (B)	log	-3000000000000	40000000000000	TB	0 10 20 30 40
+bytes (B)	auto	0	1000000000000000	PB	0 0.1 0.2 0.5 1
+bytes (B)	linear	0	1000000000000000	PB	0.00 0.25 0.50 0.75 1.00
+bytes (B)	log	0	1000000000000000	PB	0 0.1 0.2 0.5 1
+bytes (B)	auto	200000000000000	900000000000000	PB	0.25 0.50 0.75 1.00
+bytes (B)	linear	200000000000000	900000000000000	PB	0.25 0.50 0.75 1.00
+bytes (B)	log	200000000000000	900000000000000	PB	0.2 0.5 1
+bytes (B)	auto	980000000000000	1020000000000000	PB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	linear	980000000000000	1020000000000000	PB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	log	980000000000000	1020000000000000	PB	0.98 0.99 1.00 1.01 1.02
+bytes (B)	auto	2000000000000000	700000000000000000	B	0 1e17 2e17 5e17 1e18
+bytes (B)	linear	2000000000000000	700000000000000000	PB	0 200 400 600 800
+bytes (B)	log	2000000000000000	700000000000000000	B	1e15 1e16 1e17 1e18
+bytes (B)	auto	-3000000000000000	40000000000000000	PB	0 10 20 30 40
+bytes (B)	linear	-3000000000000000	40000000000000000	PB	0 10 20 30 40
+bytes (B)	log	-3000000000000000	40000000000000000	PB	0 10 20 30 40

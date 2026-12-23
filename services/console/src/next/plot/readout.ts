@@ -14,6 +14,7 @@ import type {
 	PlotParameterValue,
 	PlotXAxis,
 } from "./types";
+import { type MeasureUnits, NO_UNITS } from "./units";
 import { parameterTag } from "../tag";
 
 const READOUT_ROWS = 6;
@@ -118,17 +119,17 @@ export const readout = (
 		if (rows.length === READOUT_ROWS) {
 			continue;
 		}
-		const units = data.measures[line.measure]?.units ?? "";
+		const measure = data.measures[line.measure] ?? NO_UNITS;
 		const row: ReadoutRow = {
 			line: lineIndex,
 			point,
-			value: formatMeasure(valueAt(line, point) ?? 0, units),
+			value: formatMeasure(valueAt(line, point) ?? 0, measure),
 			report: data.report[point] ?? 0,
 			focused: lineIndex === focus,
 		};
 		if (row.focused) {
 			row.delta = deltaAt(line, point, data.measures[line.measure]?.better);
-			const limit = limitAt(line, point, units);
+			const limit = limitAt(line, point, measure);
 			if (limit) {
 				row.limit = limit;
 			}
@@ -140,7 +141,7 @@ export const readout = (
 		// The focused line, or the only one, lists its report's iterations.
 		const iterations =
 			(row.focused || lines.length === 1) &&
-			iterationsAt(data, line, point, units, cursor.chosen);
+			iterationsAt(data, line, point, measure, cursor.chosen);
 		if (iterations) {
 			row.iterations = iterations;
 		}
@@ -182,7 +183,7 @@ const iterationsAt = (
 	data: PlotData,
 	line: PlotLine,
 	point: number,
-	units: string,
+	measure: MeasureUnits,
 	chosen: number | undefined,
 ): ReadoutIteration[] | undefined => {
 	const { iteration, report } = data;
@@ -194,7 +195,7 @@ const iterationsAt = (
 	return iteration && (points.length > 1 || chosen !== undefined)
 		? points.map((index) => ({
 				iteration: (iteration[index] ?? 0) + 1,
-				value: formatMeasure(line.y[index] ?? 0, units),
+				value: formatMeasure(line.y[index] ?? 0, measure),
 				emphasized: index === point,
 				alerted: line.alerts.includes(index),
 			}))
@@ -226,7 +227,7 @@ const deltaAt = (
 const limitAt = (
 	line: PlotLine,
 	point: number,
-	units: string,
+	measure: MeasureUnits,
 ): string | undefined => {
 	if (!line.lower && !line.upper) {
 		return line.watched ? "changepoint model" : "no threshold";
@@ -234,10 +235,10 @@ const limitAt = (
 	const lower = line.lower?.[point];
 	const upper = line.upper?.[point];
 	if (lower != null && upper != null) {
-		return `limits ${formatMeasure(lower, units)} to ${formatMeasure(upper, units)}`;
+		return `limits ${formatMeasure(lower, measure)} to ${formatMeasure(upper, measure)}`;
 	}
 	const limit = upper ?? lower;
-	return limit == null ? undefined : `limit ${formatMeasure(limit, units)}`;
+	return limit == null ? undefined : `limit ${formatMeasure(limit, measure)}`;
 };
 
 const GAP = 12;

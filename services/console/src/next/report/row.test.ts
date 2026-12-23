@@ -66,13 +66,23 @@ describe("lineLabel", () => {
 });
 
 describe("rowNumbers", () => {
-	const NS = "nanoseconds (ns)";
+	const NS = { units: "nanoseconds (ns)" };
 
-	// Kills a limit printed in the value's tier, where a negative or zero one used to drop both to the base unit.
-	test("prints the value and the limit each in its own tier", () => {
+	// Kills a limit printed in the value's step, where a negative or zero one used to drop both to the base unit.
+	test("prints the value and the limit each in its own step", () => {
 		expect(
 			rowNumbers({ value: 5e9, baseline: 1e9, upper_limit: 0 }, "upper", NS),
 		).toEqual({ value: "5.00 s", limit: "0" });
+	});
+
+	// Kills a value or a limit in the default of its units where its measure has steps of its own.
+	test("prints both in the measure's scale", () => {
+		expect(
+			rowNumbers({ value: 50, upper_limit: 40 }, "upper", {
+				...NS,
+				scale: [{ factor: 10, units: "shakes (sh)" }],
+			}),
+		).toEqual({ value: "5.00 sh", limit: "4.00 sh" });
 	});
 
 	// Kills reading the limit from the side the threshold does not guard.

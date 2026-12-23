@@ -2703,6 +2703,26 @@ describe("Plot axes", () => {
 			.toBeInTheDocument();
 	});
 
+	// Kills an axis in the default of its units, `Latency, m`, where its measure has steps of its own.
+	test("an axis takes its step from its measure's scale", async () => {
+		mount({
+			data: testData(
+				[testLine({ id: "big", y: [1e12, 1e12, 1e12] })],
+				[
+					{
+						name: "Latency",
+						units: "nanoseconds (ns)",
+						scale: [{ factor: 1e12, units: "kiloseconds (ks)" }],
+					},
+				],
+			),
+		});
+		await settle();
+		await expect
+			.element(page.getByText("Latency, ks", { exact: true }))
+			.toBeInTheDocument();
+	});
+
 	// Kills a y axis uPlot gives up on past its own steps, which draws no labels.
 	test("labels a y axis at 1e300", async () => {
 		const drawn: string[] = [];
@@ -2835,7 +2855,7 @@ const DUAL = testData(
 );
 // As long as the seed's titles.
 const LEFT = "Latency, ns";
-const RIGHT = "Throughput, ops/s";
+const RIGHT = "Throughput, Kops/s";
 const NOTE = "4w, ending at this report";
 const BOUNDARY = /^boundary: /;
 

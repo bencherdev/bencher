@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { MeasureBetter } from "../../types/bencher";
 import {
@@ -11,19 +12,57 @@ import {
 	formatWhenSeconds,
 	NUMBER_MAX,
 } from "./format";
-import { familyOf } from "./units";
+import { type MeasureUnits, stepsOf } from "./units";
 import { formatCount } from "./count";
 
-const NS = "nanoseconds (ns)";
-const SECONDS = "seconds (s)";
-const REQUESTS = "requests per second (req/s)";
+const NS = { units: "nanoseconds (ns)" };
+const SECONDS = { units: "seconds (s)" };
+const BYTES = { units: "bytes (B)" };
+const REQUESTS = { units: "requests per second (req/s)" };
+const OPERATIONS = { units: "operations / second (ops/s)" };
+const CHARACTERS = { units: "characters / second (char/s)" };
+const BITS_AS_BYTES = {
+	units: "bits / second (b/s)",
+	scale: [
+		{ factor: 8, units: "bytes / second (B/s)" },
+		{ factor: 8e3, units: "kilobytes / second (KB/s)" },
+		{ factor: 8e6, units: "megabytes / second (MB/s)" },
+	],
+};
+const KIBIBYTES = {
+	units: "bytes (B)",
+	scale: [
+		{ factor: 1024, units: "kibibytes (KiB)" },
+		{ factor: 1024 ** 2, units: "mebibytes (MiB)" },
+	],
+};
+const WIDE_GAP = {
+	units: "bytes (B)",
+	scale: [{ factor: 1e15, units: "petabytes (PB)" }],
+};
+const JUST_WIDE_GAP = {
+	units: "bytes (B)",
+	scale: [{ factor: 1025, units: "blocks (blk)" }],
+};
+const CLOSE_STEPS = {
+	units: "furlongs (fur)",
+	scale: [
+		{ factor: 0.004, units: "yards (yd)" },
+		{ factor: 1.504, units: "versts (verst)" },
+	],
+};
 
-/** The value `text` stands for: its number, times its tier when its symbol names one. */
-const readBack = (text: string, units: string) => {
-	const [number = "", symbol] = text.split(" ");
-	const family = familyOf(units);
-	const tier = family?.tiers.find((each) => each.symbol === symbol);
-	return Number(number) * (tier && family ? tier.factor / family.base : 1);
+/** The value `text` stands for: its number, times the step its symbol names, whole or cut. */
+const readBack = (text: string, measure: MeasureUnits) => {
+	const [number = "", symbol = ""] = text.split(" ");
+	const step = stepsOf(measure).find(
+		(each) =>
+			symbol &&
+			(symbol.endsWith("…")
+				? each.symbol.startsWith(symbol.slice(0, -1))
+				: each.symbol === symbol),
+	);
+	return Number(number) * (step?.factor ?? 1);
 };
 
 describe("formatMeasure", () => {
@@ -36,8 +75,8 @@ describe("formatMeasure", () => {
 		[0, NS, "0"],
 		[-0, NS, "0"],
 		[-5, NS, "-5.00 ns"],
-		[-123456789.123, "", "-123.46e6"],
-		[-123456789.123, "counts (cnt)", "-123.5e6 cnt"],
+		[-123456789.123, { units: "" }, "-123.46e6"],
+		[-123456789.123, { units: "counts (cnt)" }, "-123.5e6 cnt"],
 		[1234567890123, NS, "20.58 m"],
 		[123456.78, NS, "123.46 µs"],
 		[0.003, SECONDS, "3.00 ms"],
@@ -45,14 +84,86 @@ describe("formatMeasure", () => {
 		[5e9, NS, "5.00 s"],
 		[Number.NaN, NS, "n/a"],
 		[Number.POSITIVE_INFINITY, NS, "n/a"],
-		[5.1e6, "operations (ops)", "5.10e6 ops"],
+		[5.1e6, { units: "operations (ops)" }, "5.10e6 ops"],
 		[1262.3, REQUESTS, "1.26e3 req/s"],
 		[-1.5e300, REQUESTS, "-1.5e300"],
 		[0.012, REQUESTS, "12e-3 req/s"],
-	] as const)("%d in %s reads %s", (value, units, text) => {
-		const printed = formatMeasure(value, units);
+	] as const)("%d in %o reads %s", (value, measure, text) => {
+		const printed = formatMeasure(value, measure);
 		expect(printed).toBe(text);
 		expect(printed.length).toBeLessThanOrEqual(NUMBER_MAX);
+	});
+
+	// Kills a scale that changes how times or bytes print: format.tsv holds what they printed
+	// before a measure had one.
+	test("times and bytes print as they did before scales", () => {
+		const lines = readFileSync(
+			new URL("format.tsv", import.meta.url),
+			"utf8",
+		).trimEnd();
+		const printed = lines.split("\n").map((line) => {
+			const [units = "", value = ""] = line.split("\t");
+			return [
+				units,
+				value,
+				formatMeasure(Number(value), { units }),
+				formatMeasure(-Number(value), { units }),
+			].join("\t");
+		});
+		expect(printed.join("\n")).toBe(lines);
+	});
+
+	// Kills a value printed in the default of its units where its measure has steps of its own
+	// or none, a power of ten where a step fits, a value past the last step or in a wide gap
+	// that prints in hundreds of digits, and a step past the last that takes the step's symbol.
+	test.each([
+		[5_242_880_000, { units: "bytes / second (B/s)" }, "5.24 GB/s"],
+		[5e7, { ...NS, scale: [] }, "5.00e7 ns"],
+		[4, BITS_AS_BYTES, "4.00 b/s"],
+		[8, BITS_AS_BYTES, "1.00 B/s"],
+		[0.05, BITS_AS_BYTES, "50.00e-3 b/s"],
+		[41.9e9, BITS_AS_BYTES, "41.90e9 b/s"],
+		[1018, KIBIBYTES, "1018.00 B"],
+		[1010 * 1024, KIBIBYTES, "1010.00 KiB"],
+		[-1023.4 * 1024, KIBIBYTES, "-1023.40 KiB"],
+		[1000 * 1024 ** 2, KIBIBYTES, "1.05e9 B"],
+		[1010, JUST_WIDE_GAP, "1.01e3 B"],
+		[12_345_678_901, WIDE_GAP, "1.23e10 B"],
+		[1e15, WIDE_GAP, "1.00 PB"],
+	] as const)("%d in the scale of %o reads %s", (value, measure, text) => {
+		expect(formatMeasure(value, measure as MeasureUnits)).toBe(text);
+	});
+
+	// Kills an edge where a double is not exact: a power of ten at a tenth of a nanosecond, and
+	// 1000.00 of a step whose next is 1,000 times larger.
+	test.each([
+		[1e-10, SECONDS, "0.10 ns"],
+		[9.99999999e-7, SECONDS, "1.00 µs"],
+		[0.999995, SECONDS, "999.99 ms"],
+		[1.4951, CLOSE_STEPS, "1.50 fur"],
+	])("%d in %o reads %s", (value, measure, text) => {
+		expect(formatMeasure(value, measure)).toBe(text);
+	});
+
+	// Kills a symbol cut where it fits, a digit lost to make room for one, 999.87 of a step read
+	// as 1000 of it, and a step's symbol dropped, which reads 1,000 times off.
+	test.each([
+		[5.24e6, OPERATIONS, "5.24 Mops/s"],
+		[250e6, OPERATIONS, "250.0 Mops/s"],
+		[-999_960, OPERATIONS, "-1000 Kops/s"],
+		[-250e3, CHARACTERS, "-250 Kchar/s"],
+		[999_870, CHARACTERS, "999.87 Kcha…"],
+		[-999_870, CHARACTERS, "-999.9 Kcha…"],
+		[-999_960, CHARACTERS, "-1000 Kcha…"],
+		[0.5, { units: "misses" }, "0.50 misses"],
+		[1351, { units: "misses" }, "1.35e3 miss…"],
+		[524_000, { units: "misses" }, "524e3 misses"],
+		[500, { units: "hertzian" }, "500.00 hert…"],
+		[5240, { units: "instructions" }, "5.24e3 inst…"],
+	])("%d in %o reads %s", (value, measure, text) => {
+		const printed = formatMeasure(value, measure);
+		expect(printed).toBe(text);
+		expect([...printed].length).toBeLessThanOrEqual(NUMBER_MAX);
 	});
 
 	// Kills a rounding carry to the next power of ten that leaves one significant digit.
@@ -64,36 +175,42 @@ describe("formatMeasure", () => {
 	test.each([
 		[9.6e-12, REQUESTS, "9.6e-12"],
 		[-9.6e-12, REQUESTS, "-9.6e-12"],
-		[9.504e-156, "ops/sec", "9.5e-156"],
-	])("%d in %s reads %s", (value, units, text) => {
-		expect(formatMeasure(value, units)).toBe(text);
+		[9.504e-156, { units: "ops/sec" }, "9.5e-156"],
+	])("%d in %o reads %s", (value, measure, text) => {
+		expect(formatMeasure(value, measure)).toBe(text);
 	});
 
-	// Kills any output that reads back more than 5% off, or past twelve characters.
+	// Kills any output that reads back more than 5% off, as one in a step with no symbol does, or past twelve characters.
 	test("every value reads back within 5% in at most twelve characters", () => {
 		const MANTISSAS = [1, 1.234, 2.5, 4.999, 5, 9.5, 9.504, 9.6, 9.95, 9.996];
-		const UNITS = [
+		const MEASURES = [
 			NS,
 			SECONDS,
-			"bytes (B)",
+			BYTES,
 			REQUESTS,
-			"ops/sec",
-			"",
-			`(${"u".repeat(62)})`,
+			CHARACTERS,
+			BITS_AS_BYTES,
+			KIBIBYTES,
+			WIDE_GAP,
+			CLOSE_STEPS,
+			{ units: "ops/sec" },
+			{ units: "misses" },
+			{ units: "" },
+			{ units: `(${"u".repeat(62)})` },
 		];
 		// Collected in plain code: a matcher for every value would run tens of thousands of times.
 		const bad: string[] = [];
-		for (const units of UNITS) {
+		for (const measure of MEASURES) {
 			for (let exponent = -307; exponent <= 307; exponent++) {
 				for (const mantissa of MANTISSAS) {
 					for (const value of [
 						mantissa * 10 ** exponent,
 						-mantissa * 10 ** exponent,
 					]) {
-						const text = formatMeasure(value, units);
-						const off = Math.abs(readBack(text, units) - value);
+						const text = formatMeasure(value, measure);
+						const off = Math.abs(readBack(text, measure) - value);
 						if (!(text.length <= NUMBER_MAX && off <= Math.abs(value) * 0.05)) {
-							bad.push(`${value} ${units}: ${text}`);
+							bad.push(`${value} ${measure.units}: ${text}`);
 						}
 					}
 				}
@@ -102,35 +219,39 @@ describe("formatMeasure", () => {
 		expect(bad).toEqual([]);
 	});
 
-	// Kills a value printed in the tier it rounds out of, as 1000.00 ns.
-	test("takes the next tier when rounding reaches it", () => {
+	// Kills a value printed in the step it rounds out of, as 1000.00 ns.
+	test("takes the next step when rounding reaches it", () => {
 		expect(formatMeasure(999.999, NS)).toBe("1.00 µs");
 		expect(formatMeasure(59.999, SECONDS)).toBe("1.00 m");
 	});
 
-	// Kills a unit with no parentheses printed with no symbol, or one past five characters.
-	test("names a unit by its first parenthesized symbol, else by its start in five characters", () => {
-		expect(formatMeasure(1, "a (b) (c)")).toBe("1.00 b");
-		expect(formatMeasure(1, "ops/sec")).toBe("1.00 ops/…");
-		expect(formatMeasure(1, "hits")).toBe("1.00 hits");
+	// Kills a unit with no symbol in parentheses printed with none, or one past seven characters printed whole.
+	test("names a unit by its first parenthesized symbol, else by all of it, past seven characters by its start", () => {
+		expect(formatMeasure(1, { units: "a (b) (c)" })).toBe("1.00 b");
+		expect(formatMeasure(1, { units: "hits ()" })).toBe("1.00 hits ()");
+		expect(formatMeasure(1, { units: "ops/sec" })).toBe("1.00 ops/sec");
+		expect(formatMeasure(1, { units: "constructor" })).toBe("1.00 cons…");
 	});
 });
 
 describe("axisTier", () => {
-	// Kills an axis in a tier its ticks overflow, past its unit's tiers with no power of ten, or a title symbol cut as a value's is.
+	// Kills an axis in a step its ticks overflow, past its measure's steps with no power of ten, in the default of units whose measure has none, or a title symbol cut as a value's is.
 	test.each([
 		[2.5e6, NS, { factor: 1e6, symbol: "ms", exponent: 0 }],
 		[0.003, SECONDS, { factor: 1e-3, symbol: "ms", exponent: 0 }],
 		[1e300, NS, { factor: 1, symbol: "ns", exponent: 300 }],
 		[0.012, REQUESTS, { factor: 1, symbol: "req/s", exponent: -3 }],
 		[0, NS, { factor: 1, symbol: "ns", exponent: 0 }],
+		[0, SECONDS, { factor: 1, symbol: "s", exponent: 0 }],
+		[2.5e6, { ...NS, scale: [] }, { factor: 1, symbol: "ns", exponent: 6 }],
+		[16e3, BITS_AS_BYTES, { factor: 8e3, symbol: "KB/s", exponent: 0 }],
 		[
 			1,
-			"requests/second",
+			{ units: "requests/second" },
 			{ factor: 1, symbol: "requests/second", exponent: 0 },
 		],
-	])("an axis to %d in %s", (largest, units, tier) => {
-		expect(axisTier(largest, units)).toEqual(tier);
+	])("an axis to %d in %o", (largest, measure, tier) => {
+		expect(axisTier(largest, measure)).toEqual(tier);
 	});
 });
 
@@ -280,7 +401,7 @@ describe("formatDate", () => {
 });
 
 describe("formatTicks", () => {
-	const BASE = axisTier(1, "");
+	const BASE = axisTier(1, { units: "" });
 	const one = (value: number, step: number, tier = BASE) =>
 		formatTicks([value], step, tier)[0];
 
@@ -307,8 +428,8 @@ describe("formatTicks", () => {
 		expect(one(1e12, 1)).toBe("1e12");
 	});
 
-	// Kills ticks past the tiers printed in hundreds of digits, or every tiny tick printed as 0.
-	test("labels ticks past the tiers by their power of ten", () => {
+	// Kills ticks past the steps printed in hundreds of digits, or every tiny tick printed as 0.
+	test("labels ticks past the steps by their power of ten", () => {
 		const huge = axisTier(1e300, NS);
 		expect(formatTicks([0, 0.5e300], 0.25e300, huge)).toEqual([
 			"0.00",
