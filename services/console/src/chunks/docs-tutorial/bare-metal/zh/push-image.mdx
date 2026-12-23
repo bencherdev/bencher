@@ -15,9 +15,7 @@ Bencher 裸机在专用硬件上运行打包为 OCI 容器镜像的基准测试�
 
 <TerminalCommand code="docker tag ghcr.io/bencherdev/bencher:latest registry.bencher.dev/YOUR_PROJECT_SLUG:latest" />
 
-然后，登录 Bencher OCI 注册表并推送镜像：
-
-<TerminalCommand code="docker login registry.bencher.dev" />
+然后，将镜像推送到 Bencher OCI 注册表：
 
 <TerminalCommand code="docker push registry.bencher.dev/YOUR_PROJECT_SLUG:latest" />
 

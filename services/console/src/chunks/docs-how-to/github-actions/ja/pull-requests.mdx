@@ -34,7 +34,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
    (例: `if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository`)
 6. [`GITHUB_TOKEN`の権限][github token permissions]を、`contents`に対して`read`、`checks`と`pull-requests`に対して`write`に設定します。
    GitHubの設定により、これは必要ないかもしれません。
-   しかし、2023年2月2日以降に作成されたすべての組織および個人リポジトリでは、
+   しかし、[2023年2月2日以降に作成された][github token read only]すべての組織および個人リポジトリでは、
    これはデフォルトの動作です。
    [GitHubのドキュメント][github token permissions security]を参照し、全体を把握してください。
    (例: `permissions: contents: read checks: write pull-requests: write`)
@@ -81,8 +81,8 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 17. アラートが生成された場合にコマンドを失敗させるために、`--error-on-alert`フラグを設定します。
    全体を把握するために[`--error-on-alert`ドキュメント][alert err]を参照してください。
    (例: `--error-on-alert`)
-18. Bencher Metric Format JSON (`json`)を生成する<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>を使用して、[`Bencher Metric Format JSON`（`json`）][bmf]に`--adapter`オプションを設定します。
-   ベンチマークハーネスアダプタを参照し、全体を把握してください。
+18. `--adapter`オプションを、<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成される[Bencher Metric Format JSON (`json`)][bmf]に設定します。
+   [ベンチマークハーネスアダプター][adapter json]を参照し、全体を把握してください。
    (例: `--adapter json`)
 19. [`GITHUB_TOKEN`環境変数を使用して][github token]GitHub API認証トークンを使ってGitHubチェックおよびプルリクエストへのコメントとして結果を投稿するために、`--github-actions`オプションを設定します。
     詳細は[`--github-actions`ドキュメント][github actions option]を参照してください。
@@ -119,4 +119,4 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 
-[pull requests from forks]: #pull-requests-from-forks
+[pull requests from forks]: #フォークからのプルリクエスト

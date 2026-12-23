@@ -34,7 +34,7 @@ Bencher는 모든 메트릭 이름을 같은 방식으로 저장하지만, 측�
 개수나 빌드 시간처럼 통계가 아닌 단일 숫자에는 `value`라는 이름을 붙이세요.
 
 측정을 검사하는 [임계값][threshold]이 없으면, pull request 댓글과 `bencher run` 출력은 그 기본 메트릭을 보여줍니다:
-`value`, 그다음 `median`, 그다음 `mean`, 그다음 알파벳순으로 첫 번째 이름입니다.
+`value`, 그다음 `median`, 그다음 `mean`, 그다음 `window_mean`, 그다음 알파벳순으로 첫 번째 이름입니다.
 신뢰 구간 이름은 다른 모든 이름 뒤에 옵니다.
 
 [benchmark]: /ko/docs/concepts/benchmarking/#benchmark

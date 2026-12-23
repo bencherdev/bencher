@@ -4,8 +4,8 @@ sélectionnez un banc d'essai avec l'option `--testbed` ou la variable d'environ
 Si aucun n'est spécifié, `Linux`, `macOS` ou `Windows` est utilisé par défaut en fonction du système d'exploitation hôte.
 Si la CLI `bencher` a été compilée pour un système d'exploitation différent, alors `localhost` est utilisé.
 
-Un banc d'essai se voit attribuer une [Spec][spec] lorsqu'il est utilisé pour du benchmarking sur [matériel dédié][bare metal].
-Si ni l'option `--testbed` ni la variable d'environnement `BENCHER_TESTBED` ne sont définies pendant le benchmarking sur matériel dédié, alors le nom de la Spec est utilisé.
+Un banc d'essai se voit attribuer une [Spec][spec] lorsqu'il est utilisé pour du benchmarking sur [Bare Metal][bare metal].
+Si ni l'option `--testbed` ni la variable d'environnement `BENCHER_TESTBED` ne sont définies pendant le benchmarking sur Bare Metal, alors le nom de la Spec est utilisé.
 Lorsqu'un rapport est créé, la Spec actuelle du banc d'essai à ce moment est enregistrée avec le rapport.
 Seuls les résultats du même banc d'essai et de la même Spec sont utilisés pour les [Seuils][thresholds].
 Cela vous permet de suivre comment les résultats des benchmarks sont liés au matériel sous-jacent,

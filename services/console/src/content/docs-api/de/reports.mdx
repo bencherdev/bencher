@@ -1,0 +1,13 @@
+---
+title: "Berichte"
+description: "Die Bencher REST API für die Berichte eines Projekts"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Ein [Bericht](/de/docs/concepts/benchmarking/#report) ist eine Sammlung von Benchmarks und ihren Metriken
+für einen Branch und ein Testbed.
+Der CLI-Unterbefehl [`bencher run`](/de/docs/concepts/bencher-run/) erstellt für jeden Lauf einen Bericht,
+daher ist er der einfachere Weg, Ergebnisse hinzuzufügen.
+
+Das Löschen eines Berichts entfernt seine Version aus dem Branch, wenn kein anderer Bericht in dieser Version übrig ist.
+Ein Bericht kann auch Ausgabedateien als Artefakte speichern.

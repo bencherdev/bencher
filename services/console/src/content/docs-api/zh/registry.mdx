@@ -1,0 +1,77 @@
+---
+title: "镜像仓库"
+description: "用于项目裸机镜像的 Bencher OCI 镜像仓库"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Bencher 拥有自己的 OCI 镜像仓库。
+它存储[裸机 Runner](/zh/docs/concepts/bare-metal/) 所运行的[镜像](/zh/docs/concepts/images/)，每个项目保留自己的镜像。
+使用 `docker push` 推送镜像，然后使用 `bencher run --image` 运行它。
+完整的演练请参阅[裸机快速入门](/zh/docs/start/bare-metal/)。
+
+在 Bencher Cloud 上，镜像仓库位于 `registry.bencher.dev`。
+在 [Bencher Self-Hosted](/zh/docs/concepts/bencher-self-hosted/) 上，镜像仓库位于 API 服务器的 URL，例如 `localhost:6610`。
+
+## 仓库
+
+一个项目可以拥有任意数量的仓库：
+
+- `<project>`：项目自己的仓库，例如 `registry.bencher.dev/my-project:v1`
+- `<project>/<name>`：在项目内命名的仓库，例如 `registry.bencher.dev/my-project/client:v1`
+
+`<project>` 是项目的 slug 或 UUID。
+`<name>` 是由小写字母和数字组成的单个路径组件，可用 `.`、`_`、`__` 或 `-` 连接。
+每个仓库都有自己的标签，`bencher run --image` 接受这两种形式中的任意一种。
+
+## 端点
+
+该镜像仓库遵循 [OCI Distribution 规范](https://github.com/opencontainers/distribution-spec/blob/main/spec.md)。
+在每个路径中，`<name>` 是一个仓库，例如 `my-project` 或 `my-project/client`。
+
+| 方法 | 路径 | 用途 |
+| :----- | :--- | :------ |
+| `GET` | `/v2/` | 检查镜像仓库是否可达，以及令牌是否有效 |
+| `HEAD` | `/v2/<name>/blobs/<digest>` | 检查 blob 是否存在 |
+| `GET` | `/v2/<name>/blobs/<digest>` | 下载 blob |
+| `DELETE` | `/v2/<name>/blobs/<digest>` | 删除 blob |
+| `POST` | `/v2/<name>/blobs/uploads/` | 开始 blob 上传 |
+| `PUT` | `/v2/<name>/blobs/uploads/?digest=<digest>` | 在一个请求中上传整个 blob |
+| `GET` | `/v2/<name>/blobs/uploads/<session>` | 查看服务器已保存了上传的多少内容 |
+| `PATCH` | `/v2/<name>/blobs/uploads/<session>` | 上传 blob 的一个数据块 |
+| `PUT` | `/v2/<name>/blobs/uploads/<session>?digest=<digest>` | 完成上传 |
+| `DELETE` | `/v2/<name>/blobs/uploads/<session>` | 取消上传 |
+| `HEAD` | `/v2/<name>/manifests/<reference>` | 按标签或摘要检查清单是否存在 |
+| `GET` | `/v2/<name>/manifests/<reference>` | 按标签或摘要下载清单 |
+| `PUT` | `/v2/<name>/manifests/<reference>` | 上传清单，当引用是标签时为其打上该标签 |
+| `DELETE` | `/v2/<name>/manifests/<reference>` | 删除标签，或按摘要删除清单 |
+| `GET` | `/v2/<name>/tags/list` | 列出仓库的标签，使用 `n` 和 `last` 分页 |
+| `GET` | `/v2/<name>/referrers/<digest>` | 列出引用某个清单的清单，使用 `artifactType` 过滤 |
+
+## 身份验证
+
+使用 `docker login` 登录，并以 Bencher API 密钥作为密码。
+Docker 会在 `/v0/auth/oci/token` 将其换成一个短期令牌，并按需续期该令牌。
+
+使用用户 API 密钥（`bencher_user_*`）时，用户名是你的电子邮件：
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username you@example.com --password-stdin
+```
+
+使用项目 API 密钥（`bencher_run_*`）时，用户名是项目的 slug 或 UUID：
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username my-project --password-stdin
+```
+
+在 Bencher Console 中创建[用户 API 密钥](/zh/docs/guides/claim/#创建-api-密钥)或[项目 API 密钥](/zh/docs/guides/claim/#project-api-key)。
+项目 API 密钥只适用于其自己项目的仓库。
+
+要推送到已认领组织中的项目，请以可以在该项目中创建内容的用户身份登录，或使用该项目的 API 密钥登录。
+要推送到未认领组织中的项目，你无需登录。
+推送到尚不存在的项目 slug 会创建该项目。
+以已登录用户的身份推送到未认领的组织，会为该用户认领该组织。
+
+裸机 Runner 使用它们自己的令牌拉取其 Job 所需的镜像。
+单独拉取镜像需要服务器管理员，或者是未认领组织中的项目。
+项目 API 密钥无法单独拉取镜像。

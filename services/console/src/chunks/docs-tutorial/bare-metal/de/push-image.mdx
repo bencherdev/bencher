@@ -16,9 +16,7 @@ Ersetzen Sie `YOUR_PROJECT_SLUG` durch den Projekt-Slug aus dem vorherigen Schri
 
 <TerminalCommand code="docker tag ghcr.io/bencherdev/bencher:latest registry.bencher.dev/YOUR_PROJECT_SLUG:latest" />
 
-Melden Sie sich dann bei der Bencher OCI-Registry an und pushen Sie das Image:
-
-<TerminalCommand code="docker login registry.bencher.dev" />
+Pushen Sie dann das Image in die Bencher OCI-Registry:
 
 <TerminalCommand code="docker push registry.bencher.dev/YOUR_PROJECT_SLUG:latest" />
 

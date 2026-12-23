@@ -1,17 +1,11 @@
 ## Job
 
-Jobは、リモートベンチマーク実行リクエストのライフサイクルを追跡します。
-`--job-timeout`オプションを使用して、Jobごとにカスタムタイムアウトをリクエストできます。
-ただし、以下の同時実行制限付きでJobタイムアウトは常に適用されます：
+Jobは、リモートでのベンチマーク実行リクエストのライフサイクルを追跡します。
+Jobには、[ベンチマークコマンド][benchmark command]と使用する[Spec][spec]を指定する必要があります。
+その後、Jobは指定されたSpecをサポートする[Runner][runner]に割り当てられます。
+詳しくは[Bare Metalイメージ][image]をご覧ください。
 
-| [ティア][pricing] | Jobタイムアウト                    | Job同時実行数          |
-| ----------------- | ---------------------------------- | ---------------------- |
-| Unclaimed         | 1分                                | ソースIPごとに1        |
-| Free              | 5分                                | 組織ごとに1            |
-| Pro               | 無制限（デフォルト：60分）         | 無制限                 |
-| Enterprise        | 無制限（デフォルト：60分）         | 無制限                 |
-
-完全な概要については、[Jobドキュメント][job]を参照してください。
-
-[pricing]: /pricing
-[job]: /docs/bare-metal/job
+[benchmark command]: /ja/docs/concepts/bencher-run/#benchmark-command
+[spec]: #spec
+[runner]: #runner
+[image]: /ja/docs/concepts/images/

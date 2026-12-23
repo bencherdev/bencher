@@ -1,4 +1,4 @@
-Un Runner auto-hébergé est un [Bare Metal Runner][bare metal] que vous exécutez et gérez vous-même,
+Un Runner auto-hébergé est un [Runner Bare Metal][bare metal] que vous exécutez et gérez vous-même,
 au lieu d'utiliser un Runner On-Demand ou Dedicated géré par Bencher.
 Vous pointez le binaire `runner` vers un serveur API Bencher,
 et il réclame et exécute des [Jobs][job] sur votre propre matériel.
@@ -12,7 +12,7 @@ L'auto-hébergement d'un Runner est un bon choix lorsque vous souhaitez :
 Ce guide vous accompagne dans l'enregistrement d'un Runner, la description de son matériel avec un [Spec][spec],
 la liaison des deux ensemble, et le démarrage du binaire `runner`.
 Pour un aperçu conceptuel de la façon dont les Runners, Specs, Sandboxes et Jobs s'articulent,
-consultez l'[Aperçu Bare Metal][bare metal].
+consultez la [Vue d'ensemble du Bare Metal][bare metal].
 
 > 🐰 Le sandboxing Firecracker nécessite Linux 5.14 ou plus récent avec [KVM][kvm] activé et une hiérarchie cgroup v2 accessible en écriture sous `/sys/fs/cgroup`,
 > et le Runner doit s'exécuter en tant que `root`.

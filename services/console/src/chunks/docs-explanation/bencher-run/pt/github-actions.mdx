@@ -8,7 +8,7 @@ A maneira mais conveniente de fazer isso é usando a [variável de ambiente `GIT
 Os resultados serão adicionados ao commit head como uma Verificação do GitHub chamada:
 
 1. `Bencher Report (<ID>)` se [a opção `--ci-id`](#--ci-id-id) estiver definida
-2. `Bencher Report (<NOME DO PROJETO>)` para Projetos existentes
+2. `Bencher Report (<PROJECT NAME>)` para Projetos existentes
 3. `Bencher Report` para Projetos [`--ci-on-the-fly`](#--ci-on-the-fly) (enquanto estiver em andamento)
 
 Isso requer que o token tenha [o escopo de `checks` com permissões de `write`][github token permissions].
@@ -21,7 +21,7 @@ Isso requer que o token tenha [o escopo de `pull-requests` com permissões de `w
 Os resultados também serão sempre adicionados ao resumo do trabalho.
 Com [a flag `--detach`](/pt/docs/concepts/images/#--detach), o workflow não publica nada, não escreve o resumo do trabalho e não precisa de permissões para o token.
 Em vez disso, o `bencher run` envia o pull request com o Job,
-e o Bencher publica a Verificação do GitHub e o comentário no [repositório vinculado](/pt/docs/guides/github-actions/#pull-requests-em-hardware-dedicado) do Projeto com o seu próprio aplicativo GitHub.
+e o Bencher publica a Verificação do GitHub e o comentário no [repositório vinculado](/pt/docs/guides/github-actions/#pull-requests-em-bare-metal) do Projeto com o seu próprio aplicativo GitHub.
 Os trabalhos desanexados de um Projeto em um pull request compartilham um comentário do aplicativo GitHub do Bencher,
 separado do comentário dos trabalhos sem `--detach`.
 
@@ -35,7 +35,7 @@ Depois, os resultados de cada Relatório seguem em um bloco recolhível (ex: `Re
 que fica aberto quando o Relatório tem Alertas.
 Cada linha dos resultados é uma [Variante][variant]: o Benchmark, seguido de seus Parâmetros como pares `key=value`.
 Cada Medida tem um grupo de colunas para cada Métrica que seus Limiares verificam,
-ou, caso contrário, para sua Métrica padrão: `value`, depois `median`, depois `mean` e depois o primeiro nome em ordem alfabética,
+ou, caso contrário, para sua Métrica padrão: `value`, depois `median`, depois `mean`, depois `window_mean` e depois o primeiro nome em ordem alfabética,
 com o nome de um intervalo de confiança como `mean_ci_lower` depois de todos os outros nomes.
 Se um Relatório tiver avisos, uma seção recolhida `⚠️ Warnings (N)` segue seus resultados, em que `N` é a contagem total deles.
 Ela lista o Resource, a Action e o Count de cada aviso,

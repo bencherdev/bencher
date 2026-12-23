@@ -7,7 +7,7 @@ Le serveur API vérifie la présence d'une licence valide à son démarrage,
 et avec cette section mais sans licence valide, il refuse de démarrer.
 Un serveur API en cours d'exécution continue de répliquer jusqu'à son redémarrage.
 
-Il existe deux `schéma`s de réplication :
+Il existe deux `scheme`s de réplication :
 - `file`: Répliquer vers un chemin de fichier local
     - `path`: Chemin de réplication
 - `s3`: Répliquer vers un stockage de blob compatible S3
@@ -18,7 +18,7 @@ Il existe deux `schéma`s de réplication :
     - `access_key_id`: Clé d'accès S3
     - `secret_access_key`: Clé d'accès secret S3
 
-Les deux schémas de réplique ont les options supplémentaires suivantes :
+Les deux `scheme`s de réplique ont les options supplémentaires suivantes :
 
 - `snapshot.interval`: (Optionnel) Spécifie la fréquence de création des nouveaux snapshots. Cela permet de réduire le temps de restauration car les snapshots plus récents auront moins de trames WAL à appliquer. La rétention s'applique toujours à ces snapshots. Si vous ne définissez pas d'intervalle de snapshot, un nouveau snapshot sera créé chaque fois que la rétention sera effectuée. La rétention se produit toutes les 24 heures par défaut.
 - `snapshot.retention`: (Optionnel) La durée pendant laquelle les fichiers snapshot & WAL seront conservés. Après la période de rétention, un nouveau snapshot sera créé et l'ancien sera supprimé. Les fichiers WAL existants avant le snapshot le plus ancien seront également supprimés. La valeur par défaut est `24h`.

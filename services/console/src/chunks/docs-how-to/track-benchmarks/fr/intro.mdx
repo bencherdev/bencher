@@ -1,18 +1,18 @@
-La plupart des résultats de benchmarks sont éphémères. Ils disparaissent dès que votre terminal atteint sa limite de défilement. Certains environnements de test vous permettent de mettre en cache les résultats, mais la plupart ne le font que localement. Bencher vous permet de suivre vos benchmarks à partir des exécutions locales et CI et de comparer les résultats, tout en utilisant [votre environnement de test préféré][adapters].
+La plupart des résultats de benchmarks sont éphémères. Ils disparaissent dès que votre terminal atteint sa limite de défilement. Certains environnements de test vous permettent de mettre en cache les résultats, mais la plupart ne le font que localement. Bencher vous permet de suivre vos benchmarks à partir des exécutions locales et CI et de comparer les résultats, tout en utilisant [votre harnais de benchmark préféré][adapters].
 
-Il existe trois méthodes populaires pour comparer les résultats des benchmarks lors de [l'évaluation continue des performances][continuous benchmarking], c'est-à-dire le benchmarking en CI :
+Il existe trois méthodes populaires pour comparer les résultats des benchmarks lors du [Benchmarking Continu][continuous benchmarking], c'est-à-dire le benchmarking en CI :
 
-- [Évaluation continue statistique des performances][statistical continuous benchmarking]
+- [Benchmarking Continu Statistique][statistical continuous benchmarking]
   1. Suivre les résultats des benchmarks dans le temps pour créer une base de référence
   2. Utiliser cette base de référence avec des [seuils statistiques][thresholds] pour créer une frontière statistique
   3. Comparer les nouveaux résultats à cette frontière statistique pour détecter les régressions de performance
-- [Évaluation continue relative des performances][relative continuous benchmarking]
+- [Benchmarking Continu Relatif][relative continuous benchmarking]
   1. Exécuter les benchmarks pour le code de base actuel
   2. Passer à la nouvelle version du code
   3. Utiliser des [seuils de pourcentage][percentage thresholds] pour créer une frontière pour le code de base
   4. Exécuter les benchmarks pour la nouvelle version du code
   5. Comparer les résultats de la nouvelle version du code avec ceux du code de base pour détecter les régressions de performance
-- [Détection de point de changement][change point detection]
+- [Détection de Point de Changement][change point detection]
   1. Exécuter occasionnellement les benchmarks pour les nouvelles versions du code
   2. Utiliser un algorithme de détection de point de changement pour détecter les régressions de performance
   3. Faire une bisection pour trouver le commit qui a introduit la régression de performance

@@ -1,0 +1,13 @@
+---
+title: "Artefactos"
+description: "La REST API de Bencher para los artefactos de un informe"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Un artefacto es un archivo de salida de una ejecución, almacenado con su informe.
+[`bencher run --artifact`](/es/docs/reference/cli/run/) los almacena en una ejecución local,
+y un [runner de bare metal](/es/docs/concepts/bare-metal/#runner) los sube en un job.
+
+Los artefactos se suben mediante subidas.
+Cuando los artefactos de una organización superan el límite de su plan, los más antiguos se desalojan,
+y un artefacto desalojado ya no se puede descargar.

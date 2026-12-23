@@ -145,6 +145,26 @@ test("every harness has exactly one page in each locale, which the index links",
 	}
 });
 
+// Kills a translated page that shows the CLI's, a fix's, or a harness's English,
+// or that sends its reader to the English docs.
+test("a German page shows its German strings", () => {
+	const text = (path: string) =>
+		(page(path) ?? "").replace(/<[^>]+>/g, "").replaceAll("&#39;", "'");
+	const strings = (source: string) =>
+		read(`../src/i18n/source/de/${source}.json`);
+	const cli =
+		strings("cli")["Benchmark harness suggested central tendency (ie average)"];
+	expect(cli).toBeTruthy();
+	expect(text("de/docs/reference/cli/run/")).toContain(cli);
+	const [fix] = read("../src/i18n/errors/de.json").session_required.split(
+		/[\n`[]/,
+	);
+	expect(text("de/docs/reference/errors/session_required/")).toContain(fix);
+	const harness = page("de/docs/harnesses/custom/file-size/") ?? "";
+	expect(harness).toContain(strings("harnesses")["bytes (B)"]);
+	expect(harness).toContain('href="/de/docs/guides/github-actions/');
+});
+
 // Kills a shortened harness URL that is not found, or that loses its query or
 // its group, in any locale.
 test("each harness group's own path lands on the group in the index", async ({

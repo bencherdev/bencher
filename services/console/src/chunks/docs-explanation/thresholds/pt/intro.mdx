@@ -2,7 +2,7 @@ import ThresholdCode from "../threshold-code.mdx";
 
 Limiares são como você detecta regressões de desempenho com o Bencher.
 Um Limiar é atribuído a uma combinação única de:
-[Ramo][branch], [bancada de testes][testbed], filtro de parâmetros, [medida][measure] e [métrica][metric].
+[Branch][branch], [Testbed][testbed], filtro de parâmetros, [Medida][measure] e [Métrica][metric].
 Um Limiar usa um [teste específico][tests] para detectar regressões de desempenho.
 A combinação de um teste e seus parâmetros é chamada de Modelo.
 Um Modelo deve ter um Limite Inferior, Superior, ou ambos.
@@ -27,10 +27,10 @@ Assim, um Relatório com muitas Linhas não gera mais Alertas falsos do que um R
 Um Limite de Porcentagem, IQR, Delta IQR ou Estático é um tamanho, não uma probabilidade, e cobre cada Linha separadamente.
 A significância de um modelo de changepoint cobre cada Linha separadamente, e nenhuma família a altera.
 
-Quando [Benchmarking Contínuo], ou seja, benchmarking em CI, você vai querer criar Limiares.
+Ao fazer [Benchmarking Contínuo][continuous benchmarking], ou seja, benchmarking em CI, você vai querer criar Limiares.
 Usando o subcomando de CLI <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>,
-você já especifica um Ramo com [a opção `--branch`][branch option]
-e uma bancada de testes com [a opção `--testbed`][testbed option].
+você já especifica um Branch com [a opção `--branch`][branch option]
+e um Testbed com [a opção `--testbed`][testbed option].
 Assim, as outras dimensões que você precisa especificar são uma Medida, com a opção `--threshold-measure`,
 e a Métrica dessa Medida a ser verificada, com a opção `--threshold-metric`.
 Para verificar apenas algumas Variantes, adicione um filtro de parâmetros com a opção `--threshold-parameters`.
@@ -54,14 +54,14 @@ e um Limite Superior de `0.99`, você poderia escrever algo assim:
 
 <ThresholdCode />
 
-> 🐰 Quando estiver trabalhando com branches de recursos, você pode querer copiar os Limiares existentes do Ramo base, [Ponto de Partida][start point].
+> 🐰 Quando estiver trabalhando com branches de recursos, você pode querer copiar os Limiares existentes do Branch base, [Ponto de Partida][start point].
 > Isso é possível com [a flag `--start-point-clone-thresholds`][start point clone thresholds flag].
 > Note que a flag `--thresholds-reset` ainda removerá quaisquer Limiares clonados que não sejam explicitamente especificados.
 
 <details>
 <summary>BMF versão 0</summary>
 
-Na [versão 0 do BMF][bmf versions], um Limiar é atribuído a um Ramo, uma bancada de testes e uma Medida, e verifica a Métrica `value` de cada Benchmark.
+Na [versão 0 do BMF][bmf versions], um Limiar é atribuído a um Branch, um Testbed e uma Medida, e verifica a Métrica `value` de cada Benchmark.
 Use `--threshold-measure` sem `--threshold-metric`:
 `--threshold-metric` e `--threshold-parameters` interrompem o `bencher run` com um erro antes de enviar qualquer coisa,
 que nomeia `bencher project update --bmf-version 1` para mover o Projeto para a versão 1.

@@ -8,7 +8,7 @@ Die bequemste Methode hierfür ist die Verwendung der [GitHub Actions `GITHUB_TO
 Die Ergebnisse werden dem Head-Commit als GitHub-Prüfung mit folgendem Namen hinzugefügt:
 
 1. `Bencher Report (<ID>)`, wenn [die Option `--ci-id`](#--ci-id-id) gesetzt ist
-2. `Bencher Report (<PROJEKTNAME>)` für bestehende Projekte
+2. `Bencher Report (<PROJECT NAME>)` für bestehende Projekte
 3. `Bencher Report` für [`--ci-on-the-fly`](#--ci-on-the-fly)-Projekte (solange die Prüfung läuft)
 
 Dies erfordert, dass das Token [den `checks` Bereich mit `write` Berechtigungen][github token permissions] hat.
@@ -21,7 +21,7 @@ Dies erfordert, dass das Token [den `pull-requests` Bereich mit `write` Berechti
 Die Ergebnisse werden außerdem immer zur Zusammenfassung des Jobs hinzugefügt.
 Mit [dem Flag `--detach`](/de/docs/concepts/images/#--detach) veröffentlicht der Workflow nichts, schreibt keine Zusammenfassung des Jobs und benötigt keine Berechtigungen für das Token.
 Stattdessen sendet `bencher run` die Pull-Anfrage mit dem Job,
-und Bencher veröffentlicht die GitHub-Prüfung und den Kommentar mit seiner eigenen GitHub App im [verknüpften Repository](/de/docs/guides/github-actions/#pull-requests-auf-dedizierter-hardware) des Projekts.
+und Bencher veröffentlicht die GitHub-Prüfung und den Kommentar mit seiner eigenen GitHub App im [verknüpften Repository](/de/docs/guides/github-actions/#pull-requests-auf-bare-metal) des Projekts.
 Die abgelösten Jobs eines Projekts in einer Pull-Anfrage teilen sich einen Kommentar von der GitHub App von Bencher,
 getrennt vom Kommentar der Jobs ohne `--detach`.
 
@@ -35,7 +35,7 @@ Dann folgen die Ergebnisse jedes Berichts in einem einklappbaren Block (z.B.: `R
 der geöffnet ist, wenn der Bericht Alerts hat.
 Jede Zeile der Ergebnisse ist eine [Variante][variant]: der Benchmark, gefolgt von seinen Parametern als `key=value`-Paare.
 Jede Measure hat eine Gruppe von Spalten für jede Metrik, die ihre Schwellenwerte prüfen,
-oder andernfalls für ihre Standardmetrik: `value`, dann `median`, dann `mean`, dann den alphabetisch ersten Namen,
+oder andernfalls für ihre Standardmetrik: `value`, dann `median`, dann `mean`, dann `window_mean`, dann den alphabetisch ersten Namen,
 wobei der Name eines Konfidenzintervalls wie `mean_ci_lower` nach allen anderen Namen kommt.
 Wenn ein Bericht Warnungen hat, folgt auf seine Ergebnisse ein eingeklappter Abschnitt `⚠️ Warnings (N)`, wobei `N` ihre Gesamtzahl ist.
 Er listet Resource, Action und Count jeder Warnung auf,

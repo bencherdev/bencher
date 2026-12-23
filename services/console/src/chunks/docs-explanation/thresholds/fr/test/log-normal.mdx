@@ -1,11 +1,11 @@
 ### Log Normal
 
-Un test Log Normal (`log_normal`) évalue la probabilité qu'une nouvelle métrique soit au-dessus ou en dessous du point central de vos métriques historiques en utilisant une [distribution log-normale](https://fr.wikipedia.org/wiki/Loi_normale).
+Un test Log Normal (`log_normal`) évalue la probabilité qu'une nouvelle métrique soit au-dessus ou en dessous du point central de vos métriques historiques en utilisant une [distribution log-normale](https://fr.wikipedia.org/wiki/Loi_log-normale).
 
 Les tests Log Normal fonctionnent mieux lorsque :
 - Les exécutions de benchmark sont totalement indépendantes les unes des autres
 - Le nombre d'itérations pour une seule exécution de benchmark est inférieur à 10 % des métriques historiques
-- Toutes les données sont positives (le log naturel d'un nombre négatif est `non défini`)
+- Toutes les données sont positives (le log naturel d'un nombre négatif est `undefined`)
 
 Pour les tests Log Normal, la probabilité est exprimée sous forme de pourcentage décimal.
 Si une nouvelle métrique est en dessous d'un certain pourcentage gauche (Limite Inférieure)
@@ -13,21 +13,21 @@ ou au-dessus d'un certain pourcentage droit (Limite Supérieure) de vos métriqu
 Soit une Limite Inférieure, une Limite Supérieure, ou les deux doivent être définies.
 
 - #### Limite Inférieure Log Normale
-  - Une Limite Inférieure pour un test Log Normal peut être n'importe quel décimal positif entre `0,5` et `1,0`.
-Où `0,5` représente le point central et `1,0` représente toutes les valeurs possibles du côté gauche (-∞).
+  - Une Limite Inférieure pour un test Log Normal peut être n'importe quel décimal positif entre `0.5` et `1.0`.
+Où `0.5` représente le point central et `1.0` représente toutes les valeurs possibles du côté gauche (-∞).
 Elle est utilisée lorsqu'une valeur plus petite indiquerait une régression de performance.
-  - Par exemple, si vous utilisez un test Log Normal avec une Limite Inférieure de `0,977`
-et que vous avez `25` métriques historiques centrées autour de `100` et un précédent écart à `200`,
-la Limite Inférieure serait `71,20` et
-toute valeur inférieure à `71,20` générerait une alerte.
+  - Par exemple, si vous utilisez un test Log Normal avec une Limite Inférieure de `0.977`
+et que vous avez `25` métriques historiques centrées autour de `100` et une valeur aberrante précédente à `200`,
+la Limite Inférieure serait `71.20` et
+toute valeur inférieure à `71.20` générerait une alerte.
 - #### Limite Supérieure Log Normale
-  - Une Limite Supérieure pour un test Log Normal peut être n'importe quel décimal positif entre `0,5` et `1,0`.
-Où `0,5` représente le point central et `1,0` représente toutes les valeurs possibles du côté droit (∞).
+  - Une Limite Supérieure pour un test Log Normal peut être n'importe quel décimal positif entre `0.5` et `1.0`.
+Où `0.5` représente le point central et `1.0` représente toutes les valeurs possibles du côté droit (∞).
 Elle est utilisée lorsqu'une valeur plus grande indiquerait une régression de performance.
-  - Par exemple, si vous utilisez un test Log Normal avec une Limite Supérieure de `0,977`
-et que vous avez `25` métriques historiques centrées autour de `100` et un précédent écart à `200`,
-la Limite Supérieure serait `134,18` et
-toute valeur supérieure à `134,18` générerait une alerte.
+  - Par exemple, si vous utilisez un test Log Normal avec une Limite Supérieure de `0.977`
+et que vous avez `25` métriques historiques centrées autour de `100` et une valeur aberrante précédente à `200`,
+la Limite Supérieure serait `134.18` et
+toute valeur supérieure à `134.18` générerait une alerte.
 - #### Limites Log Normale sur un Rapport entier
   - Pour un Projet en version 1 de BMF, une Limite Log Normale couvre le Rapport entier.
 Une Limite Supérieure de `0.99` signifie qu'un Rapport sans changement génère une alerte de Limite Supérieure au plus 1 fois sur 100, quel que soit son nombre de Lignes.

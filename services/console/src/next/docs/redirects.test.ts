@@ -19,6 +19,13 @@ describe("redirectOf", () => {
 		);
 	});
 
+	// Kills a guide that became a quickstart, sent to the concept page of the same name.
+	test("sends the bare metal quickstart to its own page", () => {
+		expect(redirectOf("/de/docs/tutorial/bare-metal/")).toBe(
+			"/de/docs/start/bare-metal/",
+		);
+	});
+
 	// Kills a twin that redirects to the new page's HTML, or loses its form.
 	test("redirects a moved page's Markdown twin to the new twin, in its form", () => {
 		expect(redirectOf("/docs/explanation/thresholds.md")).toBe(

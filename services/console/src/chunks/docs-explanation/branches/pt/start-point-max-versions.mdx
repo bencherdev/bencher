@@ -2,17 +2,17 @@
 
 <br />
 
-Especifique o número máximo de versões históricas da ramificação a serem incluídas
-a partir do [Ponto de Início][start point] para a opção `branch`.
+Especifique o número máximo de versões históricas do branch a serem incluídas
+a partir do [Ponto de Partida][start point] para a opção `branch`.
 Quaisquer versões além desse número serão omitidas.
 O padrão é `64` versões.
 Esta opção requer que [a opção `--start-point`][start point option] esteja definida.
 
-Por exemplo, se `feature_branch` existir com seu Ponto de Início sendo a Ramificação `main`
+Por exemplo, se `feature_branch` existir com seu Ponto de Partida sendo o Branch `main`
 e `main` tiver `300` versões,
 então usar `--branch feature_branch --start-point main --start-point-max-versions 100`
 incluiria apenas as `100` versões mais recentes de `main` em `feature_branch`.
 
 [start point]: /pt/docs/concepts/benchmarking/#start-point
 
-[start point option]: #--branch-start-point-branch
+[start point option]: #--start-point-branch

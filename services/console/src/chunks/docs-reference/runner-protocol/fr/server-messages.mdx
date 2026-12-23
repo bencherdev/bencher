@@ -5,7 +5,7 @@ Messages envoyés du serveur vers le Runner.
 | Event    | Description                                       | Charge utile                                                     |
 | -------- | ------------------------------------------------- | ---------------------------------------------------------------- |
 | `ack`    | Accuse réception d'un message reçu                | `job` optionnel (l'UUID du message `job`)                        |
-| `job`    | Assigne une exécution d'un Job au Runner          | L'UUID de l'exécution, le Spec du Job, sa configuration du Job comme une itération avec ce qui reste du délai d'attente du Job, et un jeton de récupération OCI à courte durée de vie |
+| `job`    | Assigne une exécution d'un Job au Runner          | L'UUID de l'exécution, le Spec du Job, sa configuration du Job comme une itération avec ce qui reste du délai d'attente du Job, un jeton de récupération OCI à courte durée de vie et, pour un Job qui déclare des artefacts, un jeton de téléversement d'artefacts avec le Report, l'itération et le délai de grâce |
 | `no_job` | Le délai d'attente du poll a expiré sans Job disponible | Aucune                                                     |
 | `cancel` | Le Job a été annulé ou a expiré ; arrêter l'exécution | Aucune                                                      |
 | `update` | Le Runner doit se mettre à jour vers une nouvelle version | `version`, `url` (URL de téléchargement) et `checksum` (SHA-256) |
@@ -13,6 +13,14 @@ Messages envoyés du serveur vers le Runner.
 Le jeton de récupération OCI dans un message `job` est généré pour cette exécution et n'est jamais stocké.
 Il est limité au seul projet auquel le Job appartient, est en lecture seule (pull only), et a une courte durée de vie,
 de sorte qu'un Runner compromis ne peut récupérer que les Images du projet du Job qui lui a été envoyé.
+
+Le jeton de téléversement d'artefacts dans un message `job` est généré pour cette exécution et n'est jamais stocké.
+Il ne peut téléverser que les artefacts que le Job a déclarés, vers le Report du Job, sous l'itération de l'exécution,
+et seulement tant que l'exécution est en cours, jusqu'à la fin du délai d'attente de l'exécution et du délai de grâce.
+Il est accepté par les routes de téléversement d'artefacts du Report et nulle part ailleurs.
+Le Runner téléverse lui-même chaque artefact, après l'arrêt de la VM et avant d'envoyer `completed` ou `failed`.
+Il arrête ses téléversements au délai d'attente de l'exécution plus la moitié du délai de grâce, que le message `job` indique,
+et liste comme échoué chaque artefact qu'il n'a pas stocké à temps, de sorte que son résultat arrive quand même avant l'échéance du serveur.
 
 Sur le canal de mise à jour `stable`, un `update` est envoyé lorsque la version du Runner diffère de la version du serveur.
 Sur le canal de mise à jour `canary`, `version` vaut `canary`

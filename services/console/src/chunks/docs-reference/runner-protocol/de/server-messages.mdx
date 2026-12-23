@@ -5,7 +5,7 @@ Nachrichten, die vom Server an den Runner gesendet werden.
 | Event    | Beschreibung                                         | Payload                                                          |
 | -------- | ---------------------------------------------------- | ---------------------------------------------------------------- |
 | `ack`    | Bestätigt eine empfangene Nachricht                  | Optionales `job` (die UUID der `job`-Nachricht)                  |
-| `job`    | Weist dem Runner eine Ausführung eines Jobs zu       | Die UUID der Ausführung, die Spec des Jobs, seine Job-Konfiguration als eine Iteration mit dem Rest des Job-Timeouts und ein kurzlebiges OCI-Pull-Token |
+| `job`    | Weist dem Runner eine Ausführung eines Jobs zu       | Die UUID der Ausführung, die Spec des Jobs, seine Job-Konfiguration als eine Iteration mit dem Rest des Job-Timeouts, ein kurzlebiges OCI-Pull-Token und, bei einem Job, der Artefakte deklariert, ein Artefakt-Upload-Token mit dem Report, der Iteration und der Karenzzeit |
 | `no_job` | Das Poll-Timeout ist abgelaufen, ohne dass ein Job verfügbar war | Keine                                                |
 | `cancel` | Der Job wurde abgebrochen oder ist abgelaufen; Ausführung stoppen | Keine                                               |
 | `update` | Der Runner sollte sich selbst auf eine neue Version aktualisieren | `version`, `url` (Download-URL) und `checksum` (SHA-256) |
@@ -13,6 +13,14 @@ Nachrichten, die vom Server an den Runner gesendet werden.
 Das OCI-Pull-Token in einer `job`-Nachricht wird für diese Ausführung generiert und niemals gespeichert.
 Es ist auf das einzelne Projekt beschränkt, zu dem der Job gehört, ist nur zum Herunterladen (Pull) gedacht und ist kurzlebig,
 sodass ein kompromittierter Runner nur Images für das Projekt des Jobs herunterladen kann, der ihm gesendet wurde.
+
+Das Artefakt-Upload-Token in einer `job`-Nachricht wird für diese Ausführung generiert und niemals gespeichert.
+Es darf nur die Artefakte hochladen, die der Job deklariert hat, in den Report des Jobs, unter der Iteration der Ausführung,
+und nur, solange die Ausführung in Arbeit ist, bis das Timeout der Ausführung und die Karenzzeit abgelaufen sind.
+Es wird von den Artefakt-Upload-Routen des Reports akzeptiert und sonst nirgends.
+Der Runner lädt jedes Artefakt selbst hoch, nachdem die VM beendet ist und bevor er `completed` oder `failed` sendet.
+Er bricht seine Uploads nach dem Timeout der Ausführung plus der halben Karenzzeit ab, die in der `job`-Nachricht steht,
+und führt jedes Artefakt, das er nicht rechtzeitig gespeichert hat, als fehlgeschlagen auf, sodass sein Ergebnis trotzdem vor der Frist des Servers ankommt.
 
 Auf dem `stable`-Update-Kanal wird ein `update` gesendet, wenn die Runner-Version von der Server-Version abweicht.
 Auf dem `canary`-Update-Kanal ist `version` gleich `canary`,

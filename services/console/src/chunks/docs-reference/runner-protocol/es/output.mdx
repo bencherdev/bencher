@@ -9,7 +9,11 @@ y la almacena en la ruta `{project}/output/v0/jobs/{job}`.
 
 La salida almacenada contiene un array `results` por iteración y, en caso de fallo, una cadena `error`.
 Cada iteración registra su `exit_code`, `stdout`, `stderr`,
-y un mapa de cualquier archivo de salida recolectado con su contenido.
+un mapa de cualquier archivo de salida recolectado con su contenido,
+y `failed_artifacts`, cada artefacto declarado que no se almacenó y el motivo.
+Un artefacto nunca viaja en la salida: el Runner lo sube por su cuenta,
+y una subida fallida se lista allí y nunca hace fallar la ejecución ni el Job.
+Un Job leído desde la API omite cada artefacto listado que al final sí se almacenó.
 Con `allow_failure`, una iteración cuya ejecución falló conserva solo su `exit_code` y su `stderr`,
 de modo que mantiene su lugar y ninguna Metric de ella llega al Report.
 La salida de cada ejecución se analiza con el [adaptador del harness de benchmark][adapters] en cuanto se almacena,

@@ -1,0 +1,13 @@
+---
+title: "아티팩트"
+description: "보고서 아티팩트를 위한 Bencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+아티팩트는 실행의 출력 파일이며, 그 보고서와 함께 저장됩니다.
+로컬 실행에서는 [`bencher run --artifact`](/ko/docs/reference/cli/run/)가 아티팩트를 저장하고,
+작업에서는 [베어 메탈 러너](/ko/docs/concepts/bare-metal/#runner)가 아티팩트를 업로드합니다.
+
+아티팩트는 업로드를 통해 올라갑니다.
+조직의 아티팩트가 요금제 한도를 넘으면 가장 오래된 아티팩트가 제거되며,
+제거된 아티팩트는 더 이상 다운로드할 수 없습니다.

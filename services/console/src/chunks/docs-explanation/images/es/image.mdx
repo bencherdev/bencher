@@ -2,11 +2,15 @@
 
 <br />
 
-Establece la referencia de imagen OCI para la ejecución remota del [Runner en hardware dedicado][runner]
+Establece la referencia de imagen OCI para la ejecución remota en un [Runner Bare Metal][runner]
 (por ejemplo, `my-image:tag`, `registry.bencher.dev/my-image:tag`,
 o para instancias de Bencher Self-Hosted `localhost:6610/my-image:tag`).
 Solo se admite el registro OCI del servidor de la API de Bencher.
-Cuando `--image` está establecido, el comando de benchmark se ejecuta en un Runner remoto en hardware dedicado
+Cuando `--image` está establecido, el comando de benchmark se ejecuta en un Runner Bare Metal remoto
 en lugar de localmente.
+
+> 🐰 Los [Runners Bare Metal compartidos][runner] **no** tienen acceso a la red.
+> Es decir, no puedes descargar ninguna dependencia mientras se ejecutan tus benchmarks.
+> Tu Image debe contener todo lo que necesita.
 
 [runner]: /es/docs/concepts/bare-metal/#runner

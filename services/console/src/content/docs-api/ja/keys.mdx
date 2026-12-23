@@ -1,0 +1,13 @@
+---
+title: "APIキー"
+description: "プロジェクトとユーザーのAPIキーのためのBencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+APIキーは、ユーザーセッションなしでリクエストを認証します。
+プロジェクトのAPIキー (`bencher_run_*`) は、[`bencher run --key`](/ja/docs/concepts/bencher-run/#--key-key)を使うCIなどで、1つのプロジェクトに対して機能します。
+ユーザーのAPIキー (`bencher_user_*`) は、そのユーザーとして動作します。
+
+Bencherは、キーの作成時に一度だけ平文のキーを表示します。
+キーの取り消しは元に戻せません。
+キーの管理には、APIキーではなくユーザーセッションが必要です。

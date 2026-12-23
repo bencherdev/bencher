@@ -2,11 +2,15 @@
 
 <br />
 
-Legt die OCI-Image-Referenz für die entfernte Ausführung auf einem [Runner auf dedizierter Hardware][runner] fest
+Legt die OCI-Image-Referenz für die entfernte Ausführung auf einem [Bare Metal Runner][runner] fest
 (z. B. `my-image:tag`, `registry.bencher.dev/my-image:tag`,
 oder für Bencher Self-Hosted Instanzen `localhost:6610/my-image:tag`).
 Es wird nur die OCI-Registry des Bencher API-Servers unterstützt.
-Wenn `--image` gesetzt ist, wird der Benchmark-Befehl auf einem entfernten Runner auf dedizierter Hardware
+Wenn `--image` gesetzt ist, wird der Benchmark-Befehl auf einem entfernten Bare Metal Runner
 anstatt lokal ausgeführt.
+
+> 🐰 [Gemeinsam genutzte Bare Metal Runner][runner] haben **keinen** Netzwerkzugriff.
+> Das heißt, Sie können während der Ausführung Ihrer Benchmarks keine Abhängigkeiten herunterladen.
+> Ihr Image muss alles enthalten, was es braucht.
 
 [runner]: /de/docs/concepts/bare-metal/#runner

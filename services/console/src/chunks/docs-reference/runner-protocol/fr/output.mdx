@@ -9,12 +9,16 @@ et la stocke au chemin `{project}/output/v0/jobs/{job}`.
 
 La sortie stockée contient un tableau `results` par itération et, en cas d'échec, une chaîne `error`.
 Chaque itération enregistre son `exit_code`, son `stdout`, son `stderr`,
-ainsi qu'une carte de tous les fichiers de sortie collectés avec leur contenu.
+une carte de tous les fichiers de sortie collectés avec leur contenu,
+et `failed_artifacts`, chaque artefact déclaré qui n'a pas été stocké et pourquoi.
+Un artefact ne voyage jamais dans la sortie : le Runner le téléverse lui-même,
+et un téléversement échoué y est listé et ne fait jamais échouer ni l'exécution ni le Job.
+Un Job lu depuis l'API omet chaque artefact listé qui a finalement été stocké.
 Avec `allow_failure`, une itération dont l'exécution a échoué ne garde que son `exit_code` et son `stderr`,
 de sorte qu'elle garde sa place et qu'aucune Metric n'en atteint le Report.
-La sortie de chaque exécution est analysée avec l'[adaptateur du harnais de benchmark][adapters] dès qu'elle est stockée,
+La sortie de chaque exécution est analysée avec l'[adaptateur de harnais de benchmark][adapters] dès qu'elle est stockée,
 et une sortie qui ne peut pas être lue fait échouer le Job aussitôt, même avec `allow_failure`.
-Une fois la sortie du Job stockée, le serveur exécute l'[adaptateur du harnais de benchmark][adapters] sur les résultats
+Une fois la sortie du Job stockée, le serveur exécute l'[adaptateur de harnais de benchmark][adapters] sur les résultats
 pour analyser les Metrics et les Alerts dans le Report, faisant passer le Job à `processed`.
 
 La sortie est renvoyée lorsqu'un Job est interrogé avec l'[API `GET /v0/projects/{project}/jobs/{job}`][job query api].

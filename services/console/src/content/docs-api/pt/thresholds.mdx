@@ -1,0 +1,13 @@
+---
+title: "Limiares"
+description: "A REST API do Bencher para os limiares de um projeto"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Um [limiar](/pt/docs/concepts/thresholds/) detecta regressões de desempenho.
+Ele verifica as métricas de um branch, um testbed e uma medida,
+e pode restringi-las por parâmetros e nome da métrica.
+Seu modelo guarda o teste estatístico e os seus limites,
+e cada métrica que falha no teste cria um alerta.
+
+Um limiar também pode ter um modelo de changepoint, que encontra [changepoints](/pt/docs/concepts/changepoints/) depois do fato.

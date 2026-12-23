@@ -1,0 +1,17 @@
+---
+title: "运行"
+description: "用于提交基准测试运行的 Bencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+运行在单个请求中将一次基准测试执行的结果发送到 Bencher。
+[`bencher run`](/zh/docs/concepts/bencher-run/) CLI 子命令使用此端点。
+运行会查找或创建其结果所指定的分支、测试平台、基准测试和度量，
+并将结果存储为一个[报告](/zh/docs/concepts/benchmarking/#report)。
+然后，Bencher 会根据项目的[阈值](/zh/docs/concepts/thresholds/)检查每个新指标。
+
+运行不需要账户。
+如果项目尚不存在，`bencher run` 会创建它，你可以之后再[认领](/zh/docs/guides/claim/)它。
+你自己发送的请求还必须包含 `context`，其中的 `bencher.dev/v0/repo/name` 为新项目命名。
+如果项目已被认领，还需在 `Authorization` 请求头中发送 API 密钥。
+带有 Job 的运行会在[裸机 Runner](/zh/docs/concepts/bare-metal/) 上而不是在本地执行。

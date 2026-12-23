@@ -6,13 +6,13 @@ Jobが取得されると、RunnerはそのJobに指定された[Image][image]を
 Imageを展開し、ベンチマークコマンドを実行し、結果をBencher APIサーバーに送り返します。
 ベンチマークが他のワークロードの影響を受けないように、一度に1つのJobのみが実行されます。
 
-| Runner                   | Platform            | Scope        | Managed By | [Sandbox][sandbox] | Network Access | [Tier][pricing]        |
+| Runner                   | プラットフォーム    | スコープ     | 管理者     | [Sandbox][sandbox] | ネットワークアクセス | [ティア][pricing]      |
 | ------------------------ | ------------------- | ------------ | ---------- | ------------------ | -------------- | ---------------------- |
-| On-Demand                | Bencher Cloud       | Server       | Bencher    | Required           | No             | Free, Pro, Enterprise  |
-| Dedicated                | Bencher Cloud       | Organization | Bencher    | Optional           | No             | Enterprise             |
-| Custom                   | Bencher Cloud       | Organization | User       | Optional           | Optional       | Enterprise             |
-| Self-Hosted Server       | Bencher Self-Hosted | Server       | User       | Optional           | Optional       | Free, Enterprise       |
-| Self-Hosted Organization | Bencher Self-Hosted | Organization | User       | Optional           | Optional       | Enterprise             |
+| On-Demand                | Bencher Cloud       | サーバー     | Bencher    | 必須               | なし           | Free, Pro, Enterprise  |
+| Dedicated                | Bencher Cloud       | 組織         | Bencher    | 任意               | なし           | Enterprise             |
+| Custom                   | Bencher Cloud       | 組織         | ユーザー   | 任意               | 任意           | Enterprise             |
+| Self-Hosted Server       | Bencher Self-Hosted | サーバー     | ユーザー   | 任意               | 任意           | Free, Enterprise       |
+| Self-Hosted Organization | Bencher Self-Hosted | 組織         | ユーザー   | 任意               | 任意           | Enterprise             |
 
 [job]: #job
 [spec]: #spec

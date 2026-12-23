@@ -23,7 +23,7 @@ Para a detecção de changepoints, cada ponto de uma Linha é uma versão, não 
 - O histórico é filtrado pela [Spec][spec] do Testbed, como para um Limiar.
   Uma mudança de hardware não é um salto no seu código.
 - Uma versão sem Métrica na Linha é ignorada.
-- Em um Branch com um [Ponto de Início][start point], só as versões do próprio [Head][head] do Branch são pontos,
+- Em um Branch com um [Ponto de Partida][start point], só as versões do próprio [Head][head] do Branch são pontos,
   então um Branch de funcionalidade raramente tem pontos suficientes para um changepoint.
 
 ## Como a Detecção Funciona
@@ -164,5 +164,5 @@ Ela tem a licença Apache-2.0, como o Otava.
 [head]: /pt/docs/concepts/benchmarking/#head
 [changepoint test]: /pt/docs/concepts/thresholds/#changepoint
 [alert digest]: /pt/docs/concepts/alert-digest/
-[changepoints api]: /docs/api/changepoints/
+[changepoints api]: /pt/docs/api/changepoints/
 [mcp]: /pt/docs/agents/mcp-server/

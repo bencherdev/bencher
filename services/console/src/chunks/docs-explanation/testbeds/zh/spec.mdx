@@ -21,7 +21,7 @@ Spec 是一种硬件规范，描述了 [Runner][runner] 可用的资源：
 7. 网络访问
 
 Spec 可以是服务器级别的或组织级别的，
-因此同一 Spec 可以在同一服务器上的多个 Testbed 之间或在同一组织内共享。
+因此同一 Spec 可以在同一服务器上的多个测试平台之间或在同一组织内共享。
 
 以下 Spec 目前在 [Bencher Cloud][bencher cloud] 上可用于[按需 Runner][runner]：
 
@@ -32,14 +32,14 @@ Spec 可以是服务器级别的或组织级别的，
 
 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> 时选择 Spec 的优先级顺序如下：
 1. `--spec` 选项
-2. 分配给 Testbed 的 Spec
+2. 分配给测试平台的 Spec
 3. 默认的组织级别 Spec
 4. 默认的服务器级别 Spec
 
-所选的 Spec 将分配给当前的 [Testbed][testbed]。
+所选的 Spec 将分配给当前的[测试平台][testbed]。
 此选项要求设置 [`--image` 选项][image]。
 
 [runner]: /zh/docs/concepts/bare-metal/#runner
 [image]: /zh/docs/concepts/images/#--image-image
 [testbed]: /zh/docs/concepts/benchmarking/#testbed
-[bencher cloud]: https://bencher.dev
+[bencher cloud]: /pricing/

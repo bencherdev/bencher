@@ -1,0 +1,13 @@
+---
+title: "변형"
+description: "벤치마크 변형을 위한 Bencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+변형은 하나의 [매개변수](/ko/docs/concepts/benchmarking/#parameters) 집합을 가진 [벤치마크](/ko/docs/concepts/benchmarking/#benchmark)입니다.
+예를 들어 `{"size": 64}`입니다.
+Bencher는 각 변형의 메트릭을 각자의 라인에서 추적합니다.
+
+모든 벤치마크에는 매개변수가 없는 빈 변형이 있으며, 이 변형은 삭제할 수 없습니다.
+실행은 변형을 처음 보고할 때 그 변형을 생성합니다.
+변형을 보관하면 이력을 잃지 않고 숨길 수 있습니다.

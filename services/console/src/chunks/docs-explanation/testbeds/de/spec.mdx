@@ -21,7 +21,7 @@ Eine Spec ist eine Hardware-Spezifikation, die die Ressourcen beschreibt, die ei
 7. Netzwerkzugriff
 
 Specs sind entweder serverweit oder organisationsweit,
-sodass dieselbe Spec von mehreren Testumgebungen auf demselben Server bzw. innerhalb derselben Organisation gemeinsam genutzt werden kann.
+sodass dieselbe Spec von mehreren Testbeds auf demselben Server bzw. innerhalb derselben Organisation gemeinsam genutzt werden kann.
 
 Die folgenden Specs sind derzeit für [On-Demand-Runner][runner] in [Bencher Cloud][bencher cloud] verfügbar:
 
@@ -32,14 +32,14 @@ Die folgenden Specs sind derzeit für [On-Demand-Runner][runner] in [Bencher Clo
 
 Die Auswahlreihenfolge der Spec bei der Verwendung von <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> lautet wie folgt:
 1. Die Option `--spec`
-2. Die der Testumgebung zugewiesene Spec
+2. Die dem Testbed zugewiesene Spec
 3. Die organisationsweite Standard-Spec
 4. Die serverweite Standard-Spec
 
-Die ausgewählte Spec wird dann der aktuellen [Testumgebung][testbed] zugewiesen.
+Die ausgewählte Spec wird dann dem aktuellen [Testbed][testbed] zugewiesen.
 Diese Option erfordert, dass [die Option `--image`][image] gesetzt ist.
 
 [runner]: /de/docs/concepts/bare-metal/#runner
 [image]: /de/docs/concepts/images/#--image-image
 [testbed]: /de/docs/concepts/benchmarking/#testbed
-[bencher cloud]: https://bencher.dev
+[bencher cloud]: /pricing/

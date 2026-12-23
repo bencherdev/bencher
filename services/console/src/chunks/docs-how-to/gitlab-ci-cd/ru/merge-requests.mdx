@@ -13,7 +13,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 2. Создайте задачу GitLab CI/CD.
    (например, `benchmark_mr_branch`)
 3. Выполните `if`, если конвейер был запущен событием `merge_request_event`.
-   Просмотрите [документацию по правилам GitLab CI/CD][gitlab ci cd rules]
+   Просмотрите [документацию по `rules` GitLab CI/CD][gitlab ci cd rules]
    и [документацию по предопределенным переменным GitLab CI/CD][gitlab ci cd redefined variables] для полного обзора.
    (например, `rules: if: ...`)
 4. Установите `image`, в котором будет выполняться задача.
@@ -66,7 +66,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
    Просмотрите [документацию по `--error-on-alert`][alert err] для полного обзора.
    (например, `--error-on-alert`)
 13. Установите опцию `--adapter` на [формат метрик Bencher JSON (`json`)][bmf], который генерируется <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-   Просмотрите [адаптеры тестировочных каркасов][adapter json] для полного обзора.
+   Просмотрите [адаптеры оболочек бенчмаркинга][adapter json] для полного обзора.
    (например, `--adapter json`)
 14. Укажите аргументы команды бенчмаркинга.
     Просмотрите [команду бенчмаркинга][command argument] для полного обзора.

@@ -1,0 +1,14 @@
+---
+title: "Runner"
+description: "裸机 Runner 的 Bencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Runner](/zh/docs/concepts/bare-metal/#runner) 是认领并运行 Job 的裸机机器。
+每个 Runner 都有一个或多个硬件 Spec，它只认领这些 Spec 对应的 Job。
+要运行你自己的 Runner，请参阅[Self-Hosted Runner](/zh/docs/concepts/runners/)，
+有关 Runner 如何与服务器通信，请参阅 [Runner 协议](/zh/docs/reference/runner-protocol/)。
+
+只有服务器管理员可以管理 Runner。
+Bencher 只在创建 Runner 或轮换其密钥时显示一次 Runner 密钥。
+Runner 是 Bencher Plus 的功能。

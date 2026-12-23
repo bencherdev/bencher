@@ -1,0 +1,17 @@
+---
+title: "Lauf"
+description: "Die Bencher REST API zum Einreichen eines Benchmark-Laufs"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Ein Lauf sendet die Ergebnisse einer Benchmark-Ausführung in einer einzigen Anfrage an Bencher.
+Der CLI-Unterbefehl [`bencher run`](/de/docs/concepts/bencher-run/) verwendet diesen Endpunkt.
+Der Lauf findet oder erstellt den Branch, das Testbed, die Benchmarks und die Measures, die seine Ergebnisse nennen,
+und speichert die Ergebnisse als [Bericht](/de/docs/concepts/benchmarking/#report).
+Bencher prüft dann jede neue Metrik gegen die [Schwellenwerte](/de/docs/concepts/thresholds/) des Projekts.
+
+Ein Lauf braucht kein Konto.
+Wenn das Projekt noch nicht existiert, erstellt `bencher run` es, und Sie können es später [beanspruchen](/de/docs/guides/claim/).
+Eine eigene Anfrage muss außerdem `context` senden, dessen `bencher.dev/v0/repo/name` das neue Projekt benennt.
+Wenn das Projekt beansprucht ist, senden Sie auch einen API-Schlüssel im Header `Authorization`.
+Ein Lauf mit einem Job wird auf einem [Bare-Metal-Runner](/de/docs/concepts/bare-metal/) statt lokal ausgeführt.

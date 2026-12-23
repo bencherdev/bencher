@@ -3,7 +3,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 
 ## Pull Requests
 
-성능 성능 회귀를 감지하려면 PR에서 벤치마크를 실행해야 합니다. 만약 PR들이 **동일한** 저장소에서만 있다고 가정한다면, 단순히 같은 저장소에서 `pull_request` 이벤트를 트리거하도록 하는 또 다른 워크플로우를 생성할 수 있습니다.
+풀 리퀘스트에서 성능 회귀를 감지하려면 PR에서 벤치마크를 실행해야 합니다. 만약 PR들이 **동일한** 저장소에서만 있다고 가정한다면, 단순히 같은 저장소에서 `pull_request` 이벤트를 트리거하도록 하는 또 다른 워크플로우를 생성할 수 있습니다.
 
 > ⚠️ 이 솔루션은 모든 PR이 **동일한** 저장소에서 온 경우에만 작동합니다!
 > 아래의 [포크에서의 Pull Requests][pull requests from forks]를 참조하십시오.
@@ -81,7 +81,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 18. <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>에 의해 생성된 [Bencher Metric Format JSON (`json`)][bmf]에 `--adapter` 옵션을 설정합니다.
    전체 개요는 [벤치마크 하네스 어댑터][adapter json]를 참조하세요.
    (예: `--adapter json`)
-19. [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]을 사용하여 결과를 GitHub Check 및 Pull Request 댓글로 게시하는 [GitHub API 인증 토큰][github actions option]에 `--github-actions` 옵션을 설정합니다.
+19. [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]을 사용하여 결과를 GitHub Check 및 Pull Request 댓글로 게시하는 GitHub API 인증 토큰에 `--github-actions` 옵션을 설정합니다.
     더 많은 세부 사항은 [`--github-actions` 문서][github actions option]를 참조하세요.
     (예: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
 20. 벤치마크 명령어 인수를 지정합니다.
@@ -116,4 +116,4 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
 
-[pull requests from forks]: #pull-requests-from-forks
+[pull requests from forks]: #포크로부터의-풀-리퀘스트

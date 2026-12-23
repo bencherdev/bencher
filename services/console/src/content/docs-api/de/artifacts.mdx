@@ -1,0 +1,13 @@
+---
+title: "Artefakte"
+description: "Die Bencher REST API für die Artefakte eines Berichts"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Ein Artefakt ist eine Ausgabedatei eines Laufs, die mit seinem Bericht gespeichert wird.
+[`bencher run --artifact`](/de/docs/reference/cli/run/) speichert sie bei einem lokalen Lauf,
+und ein [Bare-Metal-Runner](/de/docs/concepts/bare-metal/#runner) lädt sie für einen Job hoch.
+
+Artefakte werden über Uploads hochgeladen.
+Wenn die Artefakte einer Organisation das Limit ihres Plans überschreiten, werden die ältesten entfernt,
+und ein entferntes Artefakt kann nicht mehr heruntergeladen werden.

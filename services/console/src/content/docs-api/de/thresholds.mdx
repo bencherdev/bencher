@@ -1,0 +1,13 @@
+---
+title: "Schwellenwerte"
+description: "Die Bencher REST API für die Schwellenwerte eines Projekts"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Ein [Schwellenwert](/de/docs/concepts/thresholds/) erkennt Leistungsregressionen.
+Er prüft die Metriken für einen Branch, ein Testbed und eine Measure,
+und kann sie nach Parametern und Metrikname eingrenzen.
+Sein Modell enthält den statistischen Test und seine Grenzen,
+und jede Metrik, die den Test nicht besteht, erzeugt einen Alarm.
+
+Ein Schwellenwert kann auch ein Changepoint-Modell haben, das [Changepoints](/de/docs/concepts/changepoints/) im Nachhinein findet.

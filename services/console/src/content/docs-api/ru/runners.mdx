@@ -1,0 +1,14 @@
+---
+title: "Runner"
+description: "REST API Bencher для Runner на bare metal"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Runner](/ru/docs/concepts/bare-metal/#runner) представляет собой машину bare metal, которая берет Job и выполняет их.
+У каждого Runner есть один или несколько аппаратных Spec, и он берет только Job для этих Spec.
+См. [Self-Hosted Runner](/ru/docs/concepts/runners/), чтобы запустить собственный,
+и [протокол Runner](/ru/docs/reference/runner-protocol/), чтобы узнать, как Runner общается с сервером.
+
+Управлять Runner может только администратор сервера.
+Bencher показывает ключ Runner один раз, когда Runner создан или его ключ сменен.
+Runner являются функцией Bencher Plus.

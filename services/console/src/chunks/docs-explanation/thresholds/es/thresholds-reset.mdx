@@ -2,12 +2,12 @@
 
 <br />
 
-Restablecer todos los Umbrales no especificados para el [Branch][branch] y [Testbed][testbed] dados. Si ya existe un Umbral y no está especificado, su [Modelo][model] actual será eliminado,
+Restablecer todos los Umbrales no especificados para la [Rama][branch] y el [Banco de Pruebas][testbed] dados. Si ya existe un Umbral y no está especificado, su [Modelo][model] actual será eliminado,
 sea cual sea su [Medida][measure], su [Métrica][metric] o su filtro de parámetros. Un restablecimiento vacía cada ranura de un Umbral, su Modelo o su modelo de changepoint, que el subcomando no especifique.
 
-Por ejemplo, si había dos Umbrales para el Branch `main` y Testbed `localhost`:
-- Branch `main`, Testbed `localhost`, Medida `latency`, Métrica `median`
-- Branch `main`, Testbed `localhost`, Medida `latency`, Métrica `p99`
+Por ejemplo, si había dos Umbrales para la Rama `main` y el Banco de Pruebas `localhost`:
+- Rama `main`, Banco de Pruebas `localhost`, Medida `latency`, Métrica `median`
+- Rama `main`, Banco de Pruebas `localhost`, Medida `latency`, Métrica `p99`
 
 Si solo se especifica la Métrica `median` de la Medida `latency` en el subcomando `bencher run`
 y se utiliza `--thresholds-reset`,

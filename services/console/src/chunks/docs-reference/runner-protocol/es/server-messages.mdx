@@ -5,7 +5,7 @@ Mensajes enviados desde el servidor al Runner.
 | Event    | Descripción                                       | Payload                                                          |
 | -------- | ------------------------------------------------- | ---------------------------------------------------------------- |
 | `ack`    | Confirma un mensaje recibido                      | `job` opcional (el UUID del mensaje `job`)                       |
-| `job`    | Asigna una ejecución de un Job al Runner          | El UUID de la ejecución, la Spec del Job, su configuración del Job como una iteración con lo que queda del timeout del Job, y un token de descarga OCI de corta duración |
+| `job`    | Asigna una ejecución de un Job al Runner          | El UUID de la ejecución, la Spec del Job, su configuración del Job como una iteración con lo que queda del timeout del Job, un token de descarga OCI de corta duración y, para un Job que declara artefactos, un token de subida de artefactos con el Report, la iteración y el periodo de gracia |
 | `no_job` | El tiempo de espera del poll expiró sin Job disponible | Ninguno                                                     |
 | `cancel` | El Job fue cancelado o agotó su tiempo; detén la ejecución | Ninguno                                                |
 | `update` | El Runner debe auto-actualizarse a una nueva versión | `version`, `url` (URL de descarga), y `checksum` (SHA-256)    |
@@ -13,6 +13,14 @@ Mensajes enviados desde el servidor al Runner.
 El token de descarga OCI en un mensaje `job` se genera para esa ejecución y nunca se almacena.
 Está limitado al único proyecto al que pertenece el Job, es solo de descarga, y es de corta duración,
 de modo que un Runner comprometido solo puede descargar Images del proyecto del Job que se le envió.
+
+El token de subida de artefactos en un mensaje `job` se genera para esa ejecución y nunca se almacena.
+Solo puede subir los artefactos que el Job declaró, al Report del Job, bajo la iteración de la ejecución,
+y solo mientras la ejecución está en curso, hasta que se agotan el timeout de la ejecución y el periodo de gracia.
+Lo aceptan las rutas de subida de artefactos del Report y ninguna otra.
+El Runner sube cada artefacto por su cuenta, después de que la VM termina y antes de enviar `completed` o `failed`.
+Detiene sus subidas al cumplirse el timeout de la ejecución más la mitad del periodo de gracia, que indica el mensaje `job`,
+y lista como fallido cada artefacto que no almacenó a tiempo, para que su resultado llegue aun así antes del plazo del servidor.
 
 En el canal de actualización `stable`, se envía un `update` cuando la versión del Runner difiere de la versión del servidor.
 En el canal de actualización `canary`, `version` es `canary`

@@ -12,12 +12,12 @@ L'exemple ci-dessous ne doit être utilisé que pour les branches au sein du **m
    (ex : `.gitlab-ci.yml`)
 2. Créez un travail GitLab CI/CD.
    (ex : `benchmark_mr_branch`)
-3. Exécutez si le pipeline a été déclenché par un `merge_request_event`.
-   Consultez la [documentation des `règles` GitLab CI/CD][gitlab ci cd rules]
+3. Exécutez `if` (si) le pipeline a été déclenché par un `merge_request_event`.
+   Consultez la [documentation de `rules` GitLab CI/CD][gitlab ci cd rules]
    et la [documentation des variables prédéfinies GitLab CI/CD][gitlab ci cd redefined variables] pour un aperçu complet.
    (ex : `rules: if: ...`)
 4. Définissez l'`image` dans laquelle le travail sera exécuté.
-   Consultez la [documentation des `images` GitLab CI/CD][gitlab ci cd image]
+   Consultez la [documentation de `image` GitLab CI/CD][gitlab ci cd image]
    pour un aperçu complet.
    (ex : `image: debian:bullseye`)
 5. Installez `curl`, qui n'est pas dans l'image.
@@ -37,7 +37,7 @@ L'exemple ci-dessous ne doit être utilisé que pour les branches au sein du **m
    en utilisant [une variable prédéfinie GitLab CI/CD][gitlab ci cd redefined variables].
    Consultez [la documentation `--branch`][branch option] pour un aperçu complet.
    (ex : `--branch "$CI_COMMIT_REF_NAME"`)
-10. Définissez le Point de Départ pour la Branchement MR :
+10. Définissez le Point de Départ pour la Branche MR :
     1. Définissez l'option `--start-point` sur le point de départ de la branche MR
     en utilisant [une variable prédéfinie GitLab CI/CD][gitlab ci cd redefined variables].
     Consultez [la documentation `--start-point`][start point] pour un aperçu complet.

@@ -4,11 +4,11 @@ import ExecForm from "../exec-form.mdx";
 ## Benchmark Command
 
 Le premier argument de `bencher run` est la commande de benchmark optionnelle.
-Il s'agit de la commande qui sera exécutée et qui lancera votre harness de benchmark.
+Il s'agit de la commande qui sera exécutée et qui lancera votre harnais de benchmark.
 Elle peut aussi être définie via la variable d'environnement `BENCHER_CMD`.
 Par défaut, cette commande est exécutée dans un shell, qui peut être configuré avec les options [`--shell`][shell option] et [`--flag`][flag option].
-Sa sortie est analysée par un [adaptateur pour le harness de benchmark][benchmark harness adapters], qui peut être défini avec l'option [`--adapter`][adapter option].
-Cependant, si le harness de benchmark écrit dans un fichier, l'option [`--file`][file option] doit également être utilisée pour spécifier le chemin du fichier de sortie.
+Sa sortie est analysée par un [adaptateur de harnais de benchmark][benchmark harness adapters], qui peut être défini avec l'option [`--adapter`][adapter option].
+Cependant, si le harnais de benchmark écrit dans un fichier, l'option [`--file`][file option] doit également être utilisée pour spécifier le chemin du fichier de sortie.
 Alternativement, pour suivre la taille du fichier de sortie (par ex. la taille d'un binaire) plutôt que son contenu, utilisez l'option [`--file-size`][file size option] pour indiquer le chemin du fichier.
 
 Si vous préférez que la commande ne soit pas exécutée dans un shell, vous pouvez utiliser l'option `--exec` ou simplement fournir des arguments supplémentaires à votre commande via `bencher run`.

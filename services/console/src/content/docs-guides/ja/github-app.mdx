@@ -1,9 +1,9 @@
 ---
-title: "自己ホスト型 GitHub アプリ"
-description: "Bencher 自己ホスト型が GitHub で認証するための GitHub アプリを作成します"
-heading: "自己ホスト型 GitHub アプリの作成方法"
+title: "セルフホスト型 GitHub アプリ"
+description: "Bencher Self-Hosted が GitHub で認証するための GitHub アプリを作成します"
+heading: "セルフホスト型 GitHub アプリの作成方法"
 published: "2023-10-27T08:40:00Z"
-modified: "2026-11-29T01:40:44Z"
+modified: "2026-12-22T15:07:00Z"
 sortOrder: 13
 ---
 
@@ -20,12 +20,12 @@ Bencher Self-Hostedを利用するには、サーバー上の少なくとも1つ
 
 - [GitHub アプリ](https://docs.github.com/ja/apps/creating-github-apps/registering-a-github-app/registering-a-github-app#registering-a-github-app)を作成します
 - GitHub アプリ名
-  - ユニークな名前を選びます (例：`My Enterprise のための Bencher`)
+  - ユニークな名前を選びます (例：`Bencher for My Enterprise`)
 - ホームページのURL
-  - これをBencher 自己ホスト型コンソールの URLに設定します (例：`https://bencher.example.com`)
+  - これをBencher Self-Hosted コンソールの URLに設定します (例：`https://bencher.example.com`)
 - ユーザの識別と認証
   - コールバック URL
-    - このコールバック URL を Bencher 自己ホスト型コンソールの URL に設定し、パスは `/auth/github` にします (例：`https://bencher.example.com/auth/github`)
+    - このコールバック URL を Bencher Self-Hosted コンソールの URL に設定し、パスは `/auth/github` にします (例：`https://bencher.example.com/auth/github`)
   - ✅ユーザー承認トークンの期限切れ
   - ✅インストール時にユーザー認証（OAuth）をリクエスト
   - ✅デバイスフローを有効化
@@ -33,7 +33,7 @@ Bencher Self-Hostedを利用するには、サーバー上の少なくとも1つ
   - ❌アクティブ - このボックスのチェックを外します
 - 権限設定
   - アカウント権限
-    - Eメールアドレス：`読み取り専用`
+    - Eメールアドレス：`Read-only`
 - この GitHub アプリはどこにインストールできますか？
   - 🔘任意のアカウント
 - `Create GitHub App` をクリックします
@@ -49,20 +49,21 @@ Bencher Self-Hostedを利用するには、サーバー上の少なくとも1つ
 ## GitHub アプリの設定
 
 ### コンソール UI
-`bencher-console` Docker イメージを実行するときに、環境変数 `GITHUB_CLIENT_ID` を設定します (例：`GITHUB_CLIENT_ID=Iv1.12864abcd1232048`)。クライアント ID が存在しない場合、UI では GitHub ボタンが表示されません。
+`bencher-console` Docker イメージを実行するときに、環境変数 `OAUTH_GITHUB` を `true` に設定します (例：`OAUTH_GITHUB=true`)。
+この変数が `true` でない場合、UI に GitHub ボタンは表示されません。
 
 ### API サーバー
 サーバー設定の [`plus.github` セクション](/ja/docs/reference/server-config/#plusgithub) に `client_id` と `client_secret` を追加します。GitHub セクションが存在しない場合、サーバーは GitHub の認証リクエストすべてに対して失敗します。
 
 ## リンクされたリポジトリ
 
-これらの設定には、`v0.6.18` 以降の Bencher 自己ホスト型 API サーバーとコンソールが必要です。
+これらの設定には、`v0.6.18` 以降の Bencher Self-Hosted API サーバーとコンソールが必要です。
 
 プロジェクトがデタッチした実行のために[GitHubリポジトリをリンク][linked repository]できるようにするには、GitHub アプリに次の設定も行います。
 
 - ユーザの識別と認証
   - コールバック URL
-    - 最初のコールバック URL を Bencher 自己ホスト型コンソールの URL に設定し、パスは `/console/github` にします (例：`https://bencher.example.com/console/github`)。
+    - 最初のコールバック URL を Bencher Self-Hosted コンソールの URL に設定し、パスは `/console/github` にします (例：`https://bencher.example.com/console/github`)。
       GitHub は、アプリをインストールしたユーザーを最初のコールバック URL に送ります。
     - その後ろに、サインイン用のパス `/auth/github` のコールバック URL を残します (例：`https://bencher.example.com/auth/github`)。
       GitHub は、コールバック URL が一覧にないサインインを拒否します。
@@ -70,27 +71,27 @@ Bencher Self-Hostedを利用するには、サーバー上の少なくとも1つ
 - Webhook
   - ✅アクティブ - このボックスにチェックを入れます
   - Webhook URL
-    - Bencher 自己ホスト型 API サーバーの URL に設定し、パスは `/v0/github/webhook` にします (例：`https://api.bencher.example.com/v0/github/webhook`)
+    - Bencher Self-Hosted API サーバーの URL に設定し、パスは `/v0/github/webhook` にします (例：`https://api.bencher.example.com/v0/github/webhook`)
   - Webhook シークレット
     - ランダムなシークレットを入力し、メモしておきます (例：`0123456789abcdef0123456789abcdef`)
 - 権限設定
   - リポジトリの権限
-    - チェック：`読み取りと書き込み`
-    - コンテンツ：`読み取り専用`
-    - プルリクエスト：`読み取りと書き込み`
+    - チェック：`Read and write`
+    - コンテンツ：`Read-only`
+    - プルリクエスト：`Read and write`
   - イベントのサブスクライブ
     - すべてのイベントのチェックを外したままにします
 - アプリのスラッグ（公開ページの URL の最後の部分）をメモしておきます (例：`https://github.com/apps/my-bencher-app` の `my-bencher-app`)
 
 スラッグ、プライベートキー、Webhook シークレットを、サーバー設定の [`plus.github` セクション](/ja/docs/reference/server-config/#plusgithub) に `app` として追加します。
 
-以前のバージョンでコンテンツ：`読み取りと書き込み` に設定したアプリを更新するには：
+以前のバージョンでコンテンツ：`Read and write` に設定したアプリを更新するには：
 
 1. アップグレードの前に、チェックとプルリクエストを追加します。
    GitHub は各インストールの所有者に承認を求めます。
 2. API サーバーとコンソールを `v0.6.18` 以降にアップグレードします。
    アップグレード後、インストールが新しい権限を承認していないリポジトリはリンクできず、Bencher はそこに投稿できません。
-3. 別の変更として、コンテンツを `読み取り専用` に変更します。
+3. 別の変更として、コンテンツを `Read-only` に変更します。
 
 ## GitHub Enterprise Server
 
@@ -107,7 +108,10 @@ Bencher がデタッチされた実行の結果を投稿するのは、そのワ
 
 [linked repository]: /ja/docs/guides/github-actions/#ベアメタル上のプルリクエスト
 
+<br/>
+
 > 🐰 おめでとうございます！ GitHub アプリの設定方法を学びました！ 🎉
 
-## ガイドの次のステップ
+<br/>
+
 <h2><a href="/ja/docs/guides/github-actions/">GitHub Actions に Bencher を追加する ➡</a></h2>

@@ -1,0 +1,77 @@
+---
+title: "레지스트리"
+description: "프로젝트 베어 메탈 이미지를 위한 Bencher OCI 레지스트리"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Bencher에는 자체 OCI 레지스트리가 있습니다.
+레지스트리는 [베어 메탈 러너](/ko/docs/concepts/bare-metal/)가 실행하는 [이미지](/ko/docs/concepts/images/)를 저장하며, 각 프로젝트는 자체 이미지를 보관합니다.
+`docker push`로 이미지를 푸시한 다음, `bencher run --image`로 실행하세요.
+전체 과정은 [베어 메탈 빠른 시작](/ko/docs/start/bare-metal/)을 참조하세요.
+
+Bencher Cloud에서 레지스트리는 `registry.bencher.dev`에 있습니다.
+[Bencher Self-Hosted](/ko/docs/concepts/bencher-self-hosted/)에서는 API 서버의 URL에 있습니다. 예를 들어 `localhost:6610`입니다.
+
+## 저장소
+
+프로젝트는 저장소를 몇 개든 가질 수 있습니다:
+
+- `<project>`: 프로젝트 자체의 저장소. 예: `registry.bencher.dev/my-project:v1`
+- `<project>/<name>`: 프로젝트 안에서 이름을 붙인 저장소. 예: `registry.bencher.dev/my-project/client:v1`
+
+`<project>`는 프로젝트의 슬러그 또는 UUID입니다.
+`<name>`은 소문자와 숫자로 이루어진 단일 경로 구성 요소이며, `.`, `_`, `__` 또는 `-`로 연결됩니다.
+각 저장소에는 자체 태그가 있으며, `bencher run --image`는 두 형식을 모두 받습니다.
+
+## 엔드포인트
+
+레지스트리는 [OCI Distribution spec](https://github.com/opencontainers/distribution-spec/blob/main/spec.md)을 따릅니다.
+각 경로에서 `<name>`은 저장소입니다. 예를 들어 `my-project` 또는 `my-project/client`입니다.
+
+| 메서드 | 경로 | 용도 |
+| :----- | :--- | :------ |
+| `GET` | `/v2/` | 레지스트리에 연결할 수 있고 토큰이 작동하는지 확인합니다 |
+| `HEAD` | `/v2/<name>/blobs/<digest>` | blob이 존재하는지 확인합니다 |
+| `GET` | `/v2/<name>/blobs/<digest>` | blob을 다운로드합니다 |
+| `DELETE` | `/v2/<name>/blobs/<digest>` | blob을 삭제합니다 |
+| `POST` | `/v2/<name>/blobs/uploads/` | blob 업로드를 시작합니다 |
+| `PUT` | `/v2/<name>/blobs/uploads/?digest=<digest>` | blob 전체를 한 번의 요청으로 업로드합니다 |
+| `GET` | `/v2/<name>/blobs/uploads/<session>` | 서버가 업로드를 얼마나 보관하고 있는지 봅니다 |
+| `PATCH` | `/v2/<name>/blobs/uploads/<session>` | blob의 청크를 업로드합니다 |
+| `PUT` | `/v2/<name>/blobs/uploads/<session>?digest=<digest>` | 업로드를 끝냅니다 |
+| `DELETE` | `/v2/<name>/blobs/uploads/<session>` | 업로드를 취소합니다 |
+| `HEAD` | `/v2/<name>/manifests/<reference>` | 태그 또는 다이제스트로 매니페스트가 존재하는지 확인합니다 |
+| `GET` | `/v2/<name>/manifests/<reference>` | 태그 또는 다이제스트로 매니페스트를 다운로드합니다 |
+| `PUT` | `/v2/<name>/manifests/<reference>` | 매니페스트를 업로드하고, 참조가 태그이면 태그를 붙입니다 |
+| `DELETE` | `/v2/<name>/manifests/<reference>` | 태그를 삭제하거나, 다이제스트로 매니페스트를 삭제합니다 |
+| `GET` | `/v2/<name>/tags/list` | 저장소의 태그를 나열합니다. `n`과 `last`로 페이지를 나눕니다 |
+| `GET` | `/v2/<name>/referrers/<digest>` | 매니페스트를 참조하는 매니페스트를 나열합니다. `artifactType`으로 필터링합니다 |
+
+## 인증
+
+`docker login`으로 로그인하고, 비밀번호로 Bencher API 키를 사용하세요.
+Docker는 이 키를 `/v0/auth/oci/token`에서 수명이 짧은 토큰으로 교환하고, 필요할 때 토큰을 갱신합니다.
+
+사용자 API 키(`bencher_user_*`)를 사용하면 사용자 이름은 이메일입니다:
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username you@example.com --password-stdin
+```
+
+프로젝트 API 키(`bencher_run_*`)를 사용하면 사용자 이름은 프로젝트의 슬러그 또는 UUID입니다:
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username my-project --password-stdin
+```
+
+Bencher Console에서 [사용자 API 키](/ko/docs/guides/claim/#api-키-생성하기) 또는 [프로젝트 API 키](/ko/docs/guides/claim/#project-api-key)를 생성하세요.
+프로젝트 API 키는 자기 프로젝트의 저장소에서만 작동합니다.
+
+소유권이 주장된 조직의 프로젝트에 푸시하려면, 프로젝트에서 생성할 수 있는 사용자로 로그인하거나 프로젝트의 API 키로 로그인하세요.
+소유권이 주장되지 않은 조직의 프로젝트에 푸시할 때는 로그인할 필요가 없습니다.
+아직 존재하지 않는 프로젝트 슬러그로 푸시하면 프로젝트가 생성됩니다.
+로그인한 사용자가 소유권이 주장되지 않은 조직에 푸시하면 그 사용자가 조직의 소유권을 주장하게 됩니다.
+
+베어 메탈 러너는 자체 토큰으로 작업의 이미지를 가져옵니다.
+이미지를 단독으로 가져오려면 서버 관리자이거나, 소유권이 주장되지 않은 조직의 프로젝트여야 합니다.
+프로젝트 API 키로는 이미지를 단독으로 가져올 수 없습니다.

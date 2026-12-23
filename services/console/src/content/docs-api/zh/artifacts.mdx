@@ -1,0 +1,13 @@
+---
+title: "工件"
+description: "报告工件的 Bencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+工件是一次运行的输出文件，与其报告一起存储。
+[`bencher run --artifact`](/zh/docs/reference/cli/run/) 为本地运行存储工件，
+而[裸机 Runner](/zh/docs/concepts/bare-metal/#runner) 为 Job 上传工件。
+
+工件通过上传进行传输。
+当一个组织的工件超过其计划的限制时，最旧的工件会被驱逐，
+被驱逐的工件将无法再下载。

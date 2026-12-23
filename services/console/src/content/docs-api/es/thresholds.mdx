@@ -1,0 +1,13 @@
+---
+title: "Umbrales"
+description: "La REST API de Bencher para los umbrales de un proyecto"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Un [umbral](/es/docs/concepts/thresholds/) detecta regresiones de rendimiento.
+Comprueba las métricas de una rama, un banco de pruebas y una medida,
+y puede acotarlas por parámetros y por nombre de métrica.
+Su modelo contiene el test estadístico y sus límites,
+y cada métrica que no pasa el test crea una alerta.
+
+Un umbral también puede tener un modelo de changepoint, que encuentra [changepoints](/es/docs/concepts/changepoints/) a posteriori.

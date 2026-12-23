@@ -1,0 +1,13 @@
+---
+title: "Varianten"
+description: "Die Bencher REST API für die Varianten eines Benchmarks"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Eine Variante ist ein [Benchmark](/de/docs/concepts/benchmarking/#benchmark) mit einem Satz von [Parametern](/de/docs/concepts/benchmarking/#parameters),
+etwa `{"size": 64}`.
+Bencher verfolgt die Metriken jeder Variante auf einer eigenen Linie.
+
+Jeder Benchmark hat eine leere Variante ohne Parameter, die nicht gelöscht werden kann.
+Ein Lauf erstellt eine Variante, wenn er sie zum ersten Mal meldet.
+Archivieren Sie eine Variante, um sie auszublenden, ohne ihre Historie zu verlieren.

@@ -4,7 +4,7 @@ import ExecExample from "../exec-example.mdx";
 import ExecJsonExample from "../exec-json-example.mdx";
 
 Wenn Sie ein Skript unter `./my_build_script.sh` hätten, das Ihr Binary baut,
-könnten Sie die Bauzeit dieses Binaries mit
+könnten Sie die Build-Zeit dieses Binaries mit
 <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code>
 und [dem `json` Adapter][json adapter] verfolgen.
 Das `--build-time` Flag erfordert [einen Benchmark-Befehl][bencher run].
@@ -38,9 +38,9 @@ Die Build Time Measure wird nicht standardmäßig für alle Projekte erstellt.
 Wenn Sie jedoch die Build Time Measure verwenden,
 wird sie automatisch für Ihr Projekt erstellt.
 Das Build Time Measure-Objekt enthält die `value`-[Metrik][metric]
-mit der Bauzeit in Sekunden, `87.0` und `86.98` in unseren Beispielen.
+mit der Build-Zeit in Sekunden, `87.0` und `86.98` in unseren Beispielen.
 
-Die Bauzeit wird immer auf die nächsten zwei Dezimalstellen gerundet.
+Die Build-Zeit wird immer auf die nächsten zwei Dezimalstellen gerundet.
 Das heißt, sie wird _niemals_ eine lange Dezimalzahl wie `42.666666` sein.
 
 [json adapter]: /de/docs/harnesses/custom/bmf-json/

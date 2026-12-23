@@ -4,10 +4,10 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 ## Pull Requests
 
 Afin de détecter une régression de performance dans les Pull Requests, vous devrez exécuter vos benchmarks sur les PRs.
-Si vous vous attendez uniquement à recevoir des PRs à partir de branches au sein du même dépôt,
+Si vous vous attendez uniquement à recevoir des PRs à partir de branches au sein du **même** dépôt,
 alors vous pouvez simplement créer un autre workflow pour fonctionner avec des événements `on` `pull_request` du même dépôt.
 
-> ⚠️ Cette solution ne fonctionne que si toutes les PRs proviennent du même dépôt !
+> ⚠️ Cette solution ne fonctionne que si toutes les PRs proviennent du **même** dépôt !
 > Voir [Pull Requests depuis des Forks][pull requests from forks] ci-dessous.
 
 <PullRequestsCode />
@@ -91,7 +91,7 @@ alors vous pouvez simplement créer un autre workflow pour fonctionner avec des 
 17. Définissez le drapeau `--error-on-alert` pour échouer la commande si une Alerte est générée.
    Voir [la documentation `--error-on-alert`][alert err] pour un aperçu complet.
    (ex : `--error-on-alert`)
-18. Définissez l'option `--adapter` sur le Format de Métrique Bencher JSON (`json`) généré par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+18. Définissez l'option `--adapter` sur le [Bencher Metric Format JSON (`json`)][bmf] généré par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
    Voir [les adaptateurs de harnais de benchmark][adapter json] pour un aperçu complet.
    (ex : `--adapter json`)
 19. Définissez l'option `--github-actions` sur le token d'authentification de l'API GitHub pour poster les résultats en tant que vérification GitHub et commentaire sur la Pull Request en utilisant
@@ -130,4 +130,4 @@ alors vous pouvez simplement créer un autre workflow pour fonctionner avec des 
 [github actions option]: /fr/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /fr/docs/concepts/bencher-run/#benchmark-command
 
-[pull requests from forks]: #pull-requests-from-forks
+[pull requests from forks]: #pull-requests-depuis-des-forks

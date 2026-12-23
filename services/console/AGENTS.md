@@ -190,6 +190,14 @@ goes through `LearnLayout` into the same shell, with no tab row and no sidebar.
 A self-hosted build serves the docs and sends a learn post's reader to
 bencher.dev (`src/next/docs/html.ts`).
 
+To add to the docs, in all 9 languages (`src/next/docs/locales.test.ts` names what is missing):
+
+- A written page: `src/content/docs-<section>/<lang>/`, and a moved one also in `src/next/docs/moves.json`.
+- A harness: its page in `src/content/docs-harnesses/<lang>/<group>/` and how its output reads in `src/content/docs-harness-reads/<lang>/<group>/`.
+- An API operation: `src/next/docs/reference/operations.json`.
+- An error code: how to fix it in `src/i18n/errors/<lang>.json`.
+- A string of the CLI, the API, the harnesses, or the errors: its translation in `src/i18n/source/<lang>/`.
+
 Every account page under `src/pages/console/users/[user]/`, Organizations
 (`organizations.astro`) and its New organization form (`organizations/add.astro`)
 among them, is served by `src/next/astro/AccountPage.astro`, and an

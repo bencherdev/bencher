@@ -17,7 +17,7 @@ In diesem Beispiel gibt es drei Benchmarks:
 - `benchmark_name` Benchmark mit zwei Varianten, `size` `64` und `size` `512`, jede mit zwei Measures:
   - Latency (`latency`) mit den Metriken `median`, `mean` und `p99`
   - Throughput (`throughput`) mit der Metrik `mean`
-- `/bin/sh -c ./my_build_script.sh` Benchmark mit einer Variante und einer Measure zur [Verfolgung der Bauzeit][track build time] (`build-time`), mit der Metrik `value`
+- `/bin/sh -c ./my_build_script.sh` Benchmark mit einer Variante und einer Measure zur [Verfolgung der Build-Zeit][track build time] (`build-time`), mit der Metrik `value`
 - `my_binary` Benchmark mit einer Variante und einer Measure zur [Verfolgung der Dateigröße][track file size] (`file-size`), mit der Metrik `value`
 
 Zwei Einträge mit gleichen Parametern sind eine Variante, und ihre Metriken werden zusammengeführt.
@@ -31,10 +31,10 @@ benennen Sie daher jede Statistik mit ihrem kanonischen Namen:
 `mean`, `median`, `min`, `max`, `std_dev` und die Perzentile `p25`, `p75`, `p90`, `p95`, `p99` und `p99_9`.
 Benennen Sie ein Konfidenzintervall nach der Statistik, die es begrenzt, zum Beispiel `mean_ci_lower` und `mean_ci_upper`,
 und fügen Sie sein Niveau hinzu, wenn Sie es kennen, zum Beispiel `mean_ci95_lower`.
-Benennen Sie eine einzelne Zahl, die keine Statistik ist, etwa eine Anzahl oder eine Bauzeit, `value`.
+Benennen Sie eine einzelne Zahl, die keine Statistik ist, etwa eine Anzahl oder eine Build-Zeit, `value`.
 
 Wenn kein [Schwellenwert][threshold] eine Measure prüft, zeigen der Pull-Request-Kommentar und die Ausgabe von `bencher run` ihre Standardmetrik:
-`value`, dann `median`, dann `mean`, dann den alphabetisch ersten Namen.
+`value`, dann `median`, dann `mean`, dann `window_mean`, dann den alphabetisch ersten Namen.
 Der Name eines Konfidenzintervalls kommt nach allen anderen Namen.
 
 [benchmark]: /de/docs/concepts/benchmarking/#benchmark

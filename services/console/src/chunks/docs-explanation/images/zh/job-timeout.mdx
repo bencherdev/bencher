@@ -2,10 +2,19 @@
 
 <br />
 
-设置 Job 的最大执行时间（以秒为单位）。
-有关更多详细信息，请参阅 [Job 文档][job]。
+请求 [Job][job] 的最大执行时间（以秒为单位）。
+但是，始终会强制执行以下 Job 超时以及相应的并发限制：
+
+| [层级][pricing] | Job 超时              | Job 并发数       |
+| --------------- | --------------------- | ---------------- |
+| Unclaimed       | 1 分钟                | 每个源 IP 1 个   |
+| Free            | 5 分钟                | 每个组织 1 个    |
+| Pro             | 无限制（默认：60 分钟） | 无限制           |
+| Enterprise      | 无限制（默认：60 分钟） | 无限制           |
+
 此选项要求设置 [`--image` 选项][image]或 [`--job` 选项][job option]。
 
 [job]: /zh/docs/concepts/bare-metal/#job
+[pricing]: /pricing
 [image]: #--image-image
 [job option]: #--job-uuid

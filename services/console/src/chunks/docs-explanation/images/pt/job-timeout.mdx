@@ -2,10 +2,19 @@
 
 <br />
 
-Define o tempo máximo de execução do job em segundos.
-Veja [a documentação do Job][job] para mais detalhes.
+Solicita um tempo máximo de execução do [Job][job] em segundos.
+No entanto, os seguintes timeouts de Job são sempre aplicados, com os limites de concorrência indicados:
+
+| [Plano][pricing] | Timeout do Job                 | Concorrência de Jobs |
+| ---------------- | ------------------------------ | -------------------- |
+| Unclaimed        | 1 minuto                       | 1 por IP de origem   |
+| Free             | 5 minutos                      | 1 por Organização    |
+| Pro              | Ilimitado (padrão: 60 minutos) | Ilimitada            |
+| Enterprise       | Ilimitado (padrão: 60 minutos) | Ilimitada            |
+
 Esta opção requer que [a opção `--image`][image] ou [a opção `--job`][job option] esteja definida.
 
 [job]: /pt/docs/concepts/bare-metal/#job
+[pricing]: /pricing
 [image]: #--image-image
 [job option]: #--job-uuid

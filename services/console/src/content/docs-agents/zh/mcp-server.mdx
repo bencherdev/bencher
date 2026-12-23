@@ -1,9 +1,9 @@
 ---
 title: "Bencher MCP"
-description: "通过托管的 MCP 服务器将 AI 代理和助手连接到 Bencher，以查询基准测试数据并提交结果"
+description: "通过托管的 MCP 服务器将 AI 智能体和助手连接到 Bencher，以查询基准测试数据并提交结果"
 heading: "如何使用 Bencher MCP"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-13T23:14:00Z"
+modified: "2026-12-22T15:07:00Z"
 sortOrder: 1
 ---
 
@@ -12,7 +12,7 @@ import McpClaudeCodeKey from "../../../chunks/docs-how-to/mcp/mcp-claude-code-ke
 import McpJson from "../../../chunks/docs-how-to/mcp/mcp-json.mdx";
 
 Bencher MCP 是一个托管的 [Model Context Protocol](https://modelcontextprotocol.io)（MCP）服务器。
-它让 AI 代理和助手无需安装 `bencher` CLI 即可查询基准测试数据并提交基准测试结果。
+它让 AI 智能体和助手无需安装 `bencher` CLI 即可查询基准测试数据并提交基准测试结果。
 
 当 `bencher` CLI 可用时，它仍然是使用 Bencher 的推荐方式。
 [`bencher run`](/zh/docs/concepts/bencher-run/) 负责处理基准测试工具适配器、迭代运行和 CI 集成。
@@ -101,7 +101,7 @@ ChatGPT 和 claude.ai 需要能从互联网访问该服务器。
 
 Bencher MCP 也接受与 Bencher API 相同的 `Authorization: Bearer` 凭据：
 项目 API 密钥（`bencher_run_*`）或用户 API 密钥（`bencher_user_*`）。
-项目 API 密钥的权限范围限定在单个项目内，因此是大多数代理的最佳选择。
+项目 API 密钥的权限范围限定在单个项目内，因此是大多数智能体的最佳选择。
 用户 API 密钥可以访问该用户的所有项目。
 无效的凭据在每个请求中都会被拒绝，绝不会被当作匿名访问。
 

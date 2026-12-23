@@ -17,13 +17,13 @@ import WindowsOnly from "../../../../components/os/WindowsOnly.astro";
 Снова, это нормально, если ваш вывод отличается. Важно, чтобы эта команда работала.
 
 > 🐰 Если вы получите ошибку от `ghcr.io`, говоря:
-> `"требуется аутентификация"`
+> `"authentication required"`
 > Попробуйте выполнить: `docker logout ghcr.io`
 
 <WindowsOnly>
     <blockquote>
         🐰 На Windows, если возникает ошибка с текстом:
-        <code>{'образ операционной системы "linux" не может быть использован на этой платформе: операционная система не поддерживается'}</code>
+        <code>{'image operating system "linux" cannot be used on this platform: operating system is not supported'}</code>
         Попробуйте выполнить: <code>{"& 'C:\\Program Files\\Docker\\Docker\\DockerCli.exe' -SwitchLinuxEngine"}</code>
     </blockquote>
 </WindowsOnly>

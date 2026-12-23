@@ -2,7 +2,7 @@
 
 [Spec][spec]은 Runner가 제공하는 하드웨어를 설명합니다:
 운영 체제, CPU 아키텍처, [Sandbox][sandbox] 유형, CPU 개수, 메모리, 디스크, 네트워크 액세스.
-Job은 필요한 Spec을 선언하고, Runner는 자신이 지원하는 Spec의 Job만 청구(claim)합니다.
+Job은 필요한 Spec을 선언하고, Runner는 자신이 지원하는 Spec의 Job만 가져옵니다.
 
 [`bencher` CLI][bencher spec cli],
 [Specs REST API][specs api],
@@ -24,7 +24,7 @@ bencher spec create \
 이 Spec의 Job에 네트워크 액세스를 허용하려면 `--network`를 전달하세요.
 메모리와 디스크는 바이트 단위로 지정합니다.
 Spec에 대한 자세한 내용과 [Testbed][testbeds]가 각 Report에 사용된 Spec을 어떻게 기록하는지는
-[Testbed & Spec][testbeds]을 참고하세요.
+[테스트베드 & 스펙][testbeds]을 참고하세요.
 
 [spec]: /ko/docs/concepts/bare-metal/#spec
 [sandbox]: /ko/docs/concepts/bare-metal/#sandbox

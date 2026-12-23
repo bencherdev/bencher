@@ -1,0 +1,12 @@
+---
+title: "Alertas"
+description: "A REST API do Bencher para os alertas de um projeto"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Um alerta é criado quando uma nova métrica falha no teste de um [limiar](/pt/docs/concepts/thresholds/),
+ao ficar abaixo do seu limite de fronteira inferior ou acima do seu limite de fronteira superior.
+Cada alerta aponta para o relatório, o benchmark e a métrica que o dispararam.
+
+Um alerta continua ativo até que um usuário o descarte, ou até que o Bencher o silencie.
+Todos os dias, o Bencher envia por e-mail os novos alertas aos membros da organização em um [resumo de alertas](/pt/docs/concepts/alert-digest/).

@@ -2,7 +2,7 @@
 
 <br />
 
-Use o hash completo do Git especificado como o [Ponto de Início][start point] para a opção `branch`. Esta opção requer que a [opção `--start-point`][start point option] seja definida.
+Use o hash completo do Git especificado como o [Ponto de Partida][start point] para a opção `branch`. Esta opção requer que a [opção `--start-point`][start point option] seja definida.
 
 - Se `branch` não existir, ele será criado a partir de `start-point` no hash especificado.
 - Se `branch` existir e tanto `start-point` quanto o hash especificado forem os mesmos, então esta opção é ignorada.
@@ -12,9 +12,9 @@ Use o hash completo do Git especificado como o [Ponto de Início][start point] p
 - Se `branch` existir e o `start-point` não existir no hash especificado, um novo [Cabeçalho][head] de `branch` será criado a partir da versão mais recente de `start-point`.
   Se `start-point` não existir, então esta opção é ignorada.
 
-Se um novo `branch` for criado com um Ponto de Início, todos os dados mais recentes e, opcionalmente, Limiares do `start-point` no hash especificado serão copiados. Veja a [opção `--start-point-max-versions`][start point max version option] e a [opção `--start-point-clone-thresholds`][start point clone thresholds option] para mais detalhes.
+Se um novo `branch` for criado com um Ponto de Partida, todos os dados mais recentes e, opcionalmente, Limiares do `start-point` no hash especificado serão copiados. Veja a [opção `--start-point-max-versions`][start point max version option] e a [opção `--start-point-clone-thresholds`][start point clone thresholds option] para mais detalhes.
 
-Por exemplo, se `feature_branch` existir com seu Ponto de Início sendo a `main` Branch no hash `32aea434d751648726097ed3ac760b57107edd8b`, então usar `--branch feature_branch --start-point main --start-point-hash 68b12758509ca5e2b1e3983525625e532eb5f562` faria:
+Por exemplo, se `feature_branch` existir com seu Ponto de Partida sendo o Branch `main` no hash `32aea434d751648726097ed3ac760b57107edd8b`, então usar `--branch feature_branch --start-point main --start-point-hash 68b12758509ca5e2b1e3983525625e532eb5f562` faria:
 
 1. Removeria o antigo [Cabeçalho][head] de `feature_branch`
 2. Criaria um novo Cabeçalho de `feature_branch`
@@ -24,6 +24,6 @@ Por exemplo, se `feature_branch` existir com seu Ponto de Início sendo a `main`
 [start point]: /pt/docs/concepts/benchmarking/#start-point
 [head]: /pt/docs/concepts/benchmarking/#head
 
-[start point option]: #--branch-start-point-branch
+[start point option]: #--start-point-branch
 [start point max version option]: #--start-point-max-versions-count
 [start point clone thresholds option]: #--start-point-clone-thresholds

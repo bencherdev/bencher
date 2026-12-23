@@ -1,4 +1,4 @@
-セルフホスト型 Runner とは、Bencher が管理する On-Demand または Dedicated Runner を使う代わりに、
+セルフホスト型ランナーとは、Bencher が管理する On-Demand または Dedicated Runner を使う代わりに、
 自分自身で実行・管理する [Bare Metal Runner][bare metal] です。
 `runner` バイナリを Bencher API サーバーに向けると、
 自分自身のハードウェア上で [Job][job] を要求して実行します。
@@ -12,7 +12,7 @@ Runner のセルフホストは、次のような場合に適しています。
 このガイドでは、Runner の登録、[Spec][spec] によるそのハードウェアの記述、両者の連携、
 そして `runner` バイナリの起動までを順に説明します。
 Runner、Spec、Sandbox、Job がどのように組み合わさるかの概念的な概要については、
-[Bare Metal の概要][bare metal] を参照してください。
+[ベアメタルの概要][bare metal] を参照してください。
 
 > 🐰 Firecracker のサンドボックス化には、[KVM][kvm] が有効で、`/sys/fs/cgroup` に書き込み可能な cgroup v2 階層がある Linux 5.14 以降が必要で、
 > Runner は `root` として実行する必要があります。

@@ -1,0 +1,13 @@
+---
+title: "Uploads"
+description: "A REST API do Bencher para enviar os artefatos de um relatório"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Um upload envia um artefato a um relatório em blocos.
+Inicie o upload, envie cada bloco no offset do upload,
+depois conclua-o com o digest do arquivo.
+Um bloco que falha deixa o upload como estava, então veja o upload para descobrir onde retomar.
+
+[`bencher run --artifact`](/pt/docs/reference/cli/run/) faz tudo isso por você.
+A organização do projeto precisa estar [reivindicada](/pt/docs/guides/claim/) para enviar.

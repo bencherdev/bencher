@@ -1,0 +1,13 @@
+---
+title: "上传"
+description: "用于上传报告工件的 Bencher REST API"
+modified: "2026-12-22T14:00:00Z"
+---
+
+上传以数据块的形式将一个工件发送到报告。
+开始上传，在上传的偏移量处发送每个数据块，
+然后使用文件的摘要完成上传。
+失败的数据块不会改变上传的状态，因此请查看上传以找到从何处继续。
+
+[`bencher run --artifact`](/zh/docs/reference/cli/run/) 会为你完成所有这些步骤。
+要上传，项目所属的组织必须已被[认领](/zh/docs/guides/claim/)。
