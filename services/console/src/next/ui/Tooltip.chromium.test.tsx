@@ -2,7 +2,7 @@ import "@bencherdev/ui/styles.css";
 import Tooltip from "@bencherdev/ui/Tooltip";
 import { createSignal, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 let dispose: (() => void) | undefined;
@@ -14,11 +14,14 @@ beforeEach(async () => {
 afterEach(() => {
 	dispose?.();
 	dispose = undefined;
+	vi.useRealTimers();
 	document.body.replaceChildren();
 });
 
 // Longer than the moment the tooltip waits for the pointer to reach it.
-const pastGrace = () => new Promise((resolve) => setTimeout(resolve, 400));
+const PAST_GRACE = 400;
+const pastGrace = () =>
+	new Promise((resolve) => setTimeout(resolve, PAST_GRACE));
 
 const mount = (
 	style = "",
@@ -55,6 +58,7 @@ const mount = (
 
 // Kills a tooltip shown after a delay or never, one no screen reader hears, one gone before the pointer can reach it, and one left up once the pointer has gone.
 test("shows at once on hover, describes its control, and hides a moment after the pointer leaves", async () => {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 	const { button, next, open } = mount();
 	await expect.element(button).toHaveAccessibleDescription("Hides the line");
 	expect(open()).toBe(false);
@@ -64,7 +68,8 @@ test("shows at once on hover, describes its control, and hides a moment after th
 
 	await next.hover();
 	expect(open()).toBe(true);
-	await expect.poll(open).toBe(false);
+	vi.advanceTimersByTime(PAST_GRACE);
+	expect(open()).toBe(false);
 });
 
 // Kills a tooltip the pointer cannot move onto, or one that hides while the pointer is on it.

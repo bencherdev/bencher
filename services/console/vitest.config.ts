@@ -4,7 +4,7 @@ import { getViteConfig } from "astro/config";
 import solid from "vite-plugin-solid";
 import { configDefaults } from "vitest/config";
 import type { CDPSession } from "playwright";
-import type { BrowserCommand } from "vitest/node";
+import type { BrowserCommand, BrowserCommandContext } from "vitest/node";
 
 const CHROMIUM_TESTS = "src/**/*.chromium.test.{ts,tsx}";
 
@@ -37,7 +37,41 @@ const touch: BrowserCommand<
 		type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
 		points: { id: number; x: number; y: number }[],
 	]
-> = async ({ page, frame }, type, points) => {
+> = async (context, type, points) => {
+	const { session, place } = await touchscreen(context);
+	await session.send("Input.dispatchTouchEvent", {
+		type,
+		touchPoints: points.map(place),
+	});
+};
+
+/**
+ * 1 finger's tap at a point in the test page's CSS pixels. `at`, in
+ * milliseconds since the epoch, is the time the browser gives its events, so
+ * how far apart 2 taps land is the test's to say. Its 2 events leave together:
+ * a finger a busy machine holds down for longer becomes a long press.
+ */
+const tap: BrowserCommand<
+	[point: { id: number; x: number; y: number }, at: number]
+> = async (context, point, at) => {
+	const { session, place } = await touchscreen(context);
+	const timestamp = at / 1000;
+	await Promise.all([
+		session.send("Input.dispatchTouchEvent", {
+			type: "touchStart",
+			touchPoints: [place(point)],
+			timestamp,
+		}),
+		session.send("Input.dispatchTouchEvent", {
+			type: "touchEnd",
+			touchPoints: [],
+			timestamp,
+		}),
+	]);
+};
+
+/** The page's touch input, and where a point in the test page's CSS pixels sits on it. */
+const touchscreen = async ({ page, frame }: BrowserCommandContext) => {
 	const inner = await frame();
 	const box = await (await inner.frameElement()).boundingBox();
 	const width = await inner.evaluate(() => window.innerWidth);
@@ -47,14 +81,14 @@ const touch: BrowserCommand<
 		session = await page.context().newCDPSession(page);
 		sessions.set(page, session);
 	}
-	await session.send("Input.dispatchTouchEvent", {
-		type,
-		touchPoints: points.map(({ id, x, y }) => ({
+	return {
+		session,
+		place: ({ id, x, y }: { id: number; x: number; y: number }) => ({
 			id,
 			x: (box?.x ?? 0) + x * scale,
 			y: (box?.y ?? 0) + y * scale,
-		})),
-	});
+		}),
+	};
 };
 // The browser holds the fingers down per session, so every touch of a page goes through one.
 const sessions = new WeakMap<object, CDPSession>();
@@ -102,7 +136,14 @@ export default getViteConfig({
 						provider: playwright(),
 						headless: true,
 						instances: [{ browser: "chromium" }],
-						commands: { restPointer, mouseDown, mouseUp, touch, ariaSnapshot },
+						commands: {
+							restPointer,
+							mouseDown,
+							mouseUp,
+							touch,
+							tap,
+							ariaSnapshot,
+						},
 					},
 				},
 			},

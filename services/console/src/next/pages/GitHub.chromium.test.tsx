@@ -9,7 +9,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { Suspense } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { page } from "vitest/browser";
 import {
 	GitHubInstallationPermission,
@@ -34,13 +34,12 @@ import { type Sent, bootstrapOf, fakeApi } from "../settings/testing";
 import GitHub from "./GitHub";
 
 let dispose: (() => void) | undefined;
-const RECHECK = recheck.after;
 
 afterEach(() => {
 	dispose?.();
 	dispose = undefined;
 	hold(undefined);
-	recheck.after = RECHECK;
+	vi.useRealTimers();
 	Reflect.deleteProperty(window, RETURN_KEY);
 	localStorage.clear();
 	sessionStorage.clear();
@@ -309,7 +308,7 @@ test("a return reads the link again rather than the one cached before it", async
 // the installation, which can land seconds after the reader is back, and a
 // card that keeps reading it after that once.
 test("a link the API reconnects soon after the return shows as connected", async () => {
-	recheck.after = 250;
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 	let reads = 0;
 	open(
 		{ code: CODE, state: STATE },
@@ -325,9 +324,10 @@ test("a link the API reconnects soon after the return shows as connected", async
 		},
 	);
 	await expect.element(card()).toHaveTextContent("Disconnected");
+	expect(reads).toBe(1);
+	await vi.advanceTimersByTimeAsync(4 * recheck.after);
 	await expect.element(card()).not.toHaveTextContent("Disconnected");
 	await expect.element(card()).toHaveTextContent("Connected");
-	await new Promise((resolve) => setTimeout(resolve, 3 * recheck.after));
 	expect(reads).toBe(2);
 });
 
