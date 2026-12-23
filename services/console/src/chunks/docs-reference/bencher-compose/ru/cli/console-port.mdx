@@ -1,8 +1,9 @@
 ### `--console-port <PORT>`
 
-Укажите номер порта для контейнера сервера Console.
+Задает порт на хосте для сервера Console.
 По умолчанию используется порт `3000`.
-Аналогично форме, задающей только порт, у [опции `--expose`][docker run expose] для `docker run`.
+Это то же самое, что [`docker run --publish <PORT>:3000`][docker run publish].
+Контейнер сохраняет порт `3000`.
 
 Если вы укажете опцию `--console-port`,
 вам также необходимо обновить [конфигурацию API‑сервера `console.url`][console url],
@@ -13,7 +14,7 @@
 [api env]: #--api-env-key_value
 [api volume]: #--api-volume-host_container
 
-[other ports]: /ru/docs/concepts/bencher-self-hosted/#другие-порты
+[other ports]: /ru/docs/reference/bencher-compose/#другие-порты
 [console url]: /ru/docs/reference/server-config/#console
 
-[docker run expose]: https://docs.docker.com/reference/cli/docker/container/run/#publish
+[docker run publish]: https://docs.docker.com/reference/cli/docker/container/run/#publish

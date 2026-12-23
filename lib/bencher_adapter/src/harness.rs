@@ -7,7 +7,7 @@ use bencher_json::{
     project::{measure::built_in, report::Adapter},
 };
 
-use crate::{Adaptable as _, Settings};
+use crate::{Adaptable as _, Settings, v0_parser};
 
 /// Where each harness's sample is, from the workspace root.
 pub const TOOL_OUTPUT: &str = "lib/bencher_adapter/tool_output";
@@ -157,6 +157,15 @@ impl Family {
 }
 
 impl Harness {
+    /// The BMF versions the adapter reads results at.
+    pub fn bmf_versions(&self) -> &'static [BmfVersion] {
+        if v0_parser(self.adapter).is_some() {
+            &[BmfVersion::V0, BmfVersion::V1]
+        } else {
+            &[BmfVersion::V1]
+        }
+    }
+
     /// Each measure and metric the adapter reads from `output` at BMF version 1, or `None` if
     /// it reads nothing.
     pub fn measures(&self, output: &str) -> Option<MeasureMetrics> {
@@ -666,9 +675,13 @@ pub const HARNESSES: &[Harness] = &[
 
 #[cfg(test)]
 mod tests {
-    use bencher_json::project::{measure::built_in, report::Adapter};
+    use bencher_json::{
+        BmfVersion,
+        project::{measure::built_in, report::Adapter},
+    };
 
     use super::{Family, HARNESSES};
+    use crate::{AdapterError, AdapterResultsArray, Settings};
 
     /// Every adapter, from the JSON schema its derive writes, so a new variant is in it.
     fn every_adapter() -> Vec<Adapter> {
@@ -758,6 +771,32 @@ mod tests {
                 harness.name,
                 harness.threshold.measure
             );
+        }
+    }
+
+    // Kills a harness listed at a BMF version that refuses its adapter, and one that leaves out
+    // a version its adapter reads.
+    #[test]
+    fn each_adapter_refuses_the_versions_not_listed() {
+        for harness in HARNESSES {
+            let output =
+                std::fs::read_to_string(format!("./tool_output/{}", harness.sample)).unwrap();
+            for bmf_version in [BmfVersion::V0, BmfVersion::V1] {
+                let refused = matches!(
+                    AdapterResultsArray::new(
+                        &[&output],
+                        harness.adapter,
+                        Settings::new(None, bmf_version)
+                    ),
+                    Err(AdapterError::V1Only(_))
+                );
+                assert_eq!(
+                    refused,
+                    !harness.bmf_versions().contains(&bmf_version),
+                    "{} at version {bmf_version}",
+                    harness.name
+                );
+            }
         }
     }
 

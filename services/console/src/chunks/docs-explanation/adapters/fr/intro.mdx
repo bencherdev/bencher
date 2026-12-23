@@ -1,9 +1,23 @@
+import HarnessTable from "../../../../next/docs/harnesses/HarnessTable.astro";
+
 Les adaptateurs convertissent la sortie d'un harnais de benchmark en [Bencher Metric Format (BMF) JSON][bmf].
 Les adaptateurs sont exécutés sur le serveur API lorsqu'un nouveau rapport est reçu.
 Voir [l'aperçu du benchmarking][benchmarking overview] pour plus de détails.
 Un adaptateur peut être spécifié pour [la sous-commande CLI `bencher run`][bencher run]
 avec l'option `--adapter`.
 Si aucun adaptateur n'est spécifié, [l'adaptateur `magic`][magic adapter] est utilisé par défaut.
+
+## Harnesses de benchmark
+
+La page de chaque harness contient son adaptateur, ses mesures et un workflow GitHub Actions.
+La colonne « Premier seuil » indique la Mesure et la Métrique à vérifier en premier, pour `--threshold-measure` et `--threshold-metric`.
+En version 0 de BMF, omettez `--threshold-metric` : le Seuil vérifie `value`.
+
+<HarnessTable />
+
+Un adaptateur qui n'a que `1` dans la colonne « Version de BMF » refuse un Rapport en version 0 de BMF.
+
+## Ce qu'écrit un adaptateur
 
 Chaque adaptateur écrit ses résultats dans la version de BMF du Rapport,
 qui est la version de BMF du Projet, sauf si le Rapport en déclare une.
@@ -24,7 +38,6 @@ ou, à défaut, sa `median`, sa `mean`, sa `window_mean` ou la première autre M
 Les options `--average` et `--fold` ne concernent que la version 0 de BMF.
 En version 1 de BMF, les deux sont ignorées avec un avertissement dans le Rapport.
 
-Les adaptateurs C++ nanobench, Haskell criterion, JavaScript Deno, JavaScript mitata, JavaScript Reassure, JavaScript tinybench, Kotlin kotlinx-benchmark, PHP PHPBench, Python pyperf, Ruby benchmark-ips, Rust Divan, Shell time, Swift package-benchmark, HTTP, gRPC, Network, Storage et Web ne lisent les résultats qu'en version 1 de BMF.
 Le nom d'un Benchmark en version 1 de BMF peut différer de son nom en version 0 de BMF,
 donc un Projet qui passe de la version 0 de BMF à la version 1 de BMF peut recommencer certains de ses Benchmarks à zéro.
 

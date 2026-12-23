@@ -50,7 +50,7 @@ const PAGE = `<!doctype html><html lang="en"><head>
 <div class="dz-fields"><div class="dz-field"><div class="dz-field-head"><code>models</code> <span class="dz-field-type">array | object</span></div><details><summary>Properties of <code>models</code></summary><div class="dz-form"><p class="dz-eyebrow">Form 1 of 2</p><p>By measure.</p><div class="dz-fields"><div class="dz-field"><div class="dz-field-head"><code>latency</code> <span class="dz-field-type">object</span></div></div></div></div><div class="dz-form"><p class="dz-eyebrow">Form 2 of 2</p><div class="dz-fields"><div class="dz-field"><div class="dz-field-head"><code>metric</code> <span class="dz-field-type">string</span></div></div></div></div></details></div></div>
 <div class="dz-fields"><div class="dz-field"><h3 class="dz-field-head dz-flag" id="--key"><code>--key &lt;KEY&gt;</code> <span class="dz-field-type">repeatable</span></h3><p>The key.</p><dl class="dz-facts"><dt>Environment variable</dt><dd><code>BENCHER_API_KEY</code></dd><dt>Default</dt><dd><code>none</code></dd></dl></div></div>
 <div class="dz-fields"><div class="dz-field"><div class="dz-field-head"><a href="/docs/reference/cli/run/"><code>bencher run</code></a></div><p>Run benchmarks</p></div></div>
-<div class="dz-hindex"><a class="dz-hcard" href="/docs/harnesses/rust/criterion/"><b>Criterion</b> <code>rust_criterion</code></a> <a class="dz-hcard" href="/docs/harnesses/rust/iai/"><b>Iai</b> <code>rust_iai</code></a></div>
+<div class="dz-hindex"><a class="dz-hcard" href="/docs/harnesses/rust/criterion/"><b>Criterion</b> <code>rust_criterion</code> <span class="dz-hfirst">First Threshold: <code>latency</code> <code>typical</code></span></a> <a class="dz-hcard" href="/docs/harnesses/rust/iai/"><b>Iai</b> <code>rust_iai</code> <span class="dz-hfirst">First Threshold: <code>instructions</code> <code>value</code></span></a></div>
 <input type="search" class="ui-input dz-filter" placeholder="Filter by code or cause">
 <div id="dz-errors"><section class="dz-errors"><h2 id="not-found">Not Found</h2><ul class="dz-fields"><li class="dz-error"><a href="/docs/reference/errors/gone/"><code>gone</code></a> <span class="dz-field-type">404 Not Found · API</span> <span>It is <code>gone</code>.</span></li></ul></section><p data-filter-none hidden>No error matches.</p></div>
 <figure class="mermaid-diagram" data-diagram="bare-metal"><svg role="img" aria-label="The flow"><text>Runner</text></svg></figure>
@@ -257,7 +257,7 @@ describe("pageTwin", () => {
 			"- [`bencher run`](https://bencher.dev/docs/reference/cli/run.md): Run benchmarks",
 		);
 		expect(twin.markdown).toContain(
-			"- [Criterion](https://bencher.dev/docs/harnesses/rust/criterion.md) (`rust_criterion`)\n- [Iai](https://bencher.dev/docs/harnesses/rust/iai.md) (`rust_iai`)",
+			"- [Criterion](https://bencher.dev/docs/harnesses/rust/criterion.md) (`rust_criterion`). First Threshold: `latency` `typical`\n- [Iai](https://bencher.dev/docs/harnesses/rust/iai.md) (`rust_iai`). First Threshold: `instructions` `value`",
 		);
 	});
 
@@ -312,6 +312,10 @@ describe("pageTwin", () => {
 		],
 		[
 			'<div class="dz-hindex"><a class="dz-hcard" href="/x/">Lost</a></div>',
+			/dz-hcard/,
+		],
+		[
+			'<div class="dz-hindex"><a class="dz-hcard" href="/x/"><b>Lost</b> <code>x</code></a></div>',
 			/dz-hcard/,
 		],
 		['<div class="dz-fields"><p>Lost</p></div>', /dz-fields/],

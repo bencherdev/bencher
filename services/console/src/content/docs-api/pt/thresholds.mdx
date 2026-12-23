@@ -1,7 +1,7 @@
 ---
 title: "Limiares"
 description: "A REST API do Bencher para os limiares de um projeto"
-modified: "2026-12-22T17:41:00Z"
+modified: "2026-12-23T03:00:00Z"
 ---
 
 Um [limiar](/pt/docs/concepts/thresholds/) detecta regressões de desempenho.
@@ -9,6 +9,8 @@ Ele verifica as métricas de um branch, um testbed e uma medida,
 e pode restringi-las por parâmetros e nome da métrica.
 Seu modelo guarda o teste estatístico e os seus limites,
 e cada métrica que falha no teste cria um alerta.
+
+O que um limite significa depende do `test`: veja [cada teste e seus limites](/pt/docs/concepts/thresholds/#--threshold-test-test).
 
 O campo `metric` é o nome da métrica a verificar, como `p99`, e não um UUID.
 Sem esse campo, o limiar verifica `value`, e a maioria dos harnesses de benchmark não escreve `value`:

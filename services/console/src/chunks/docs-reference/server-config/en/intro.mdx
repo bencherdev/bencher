@@ -6,10 +6,12 @@ The configuration can be provided three ways:
 - `BENCHER_CONFIG_PATH` environment variable: The value should be set to the path of a file containing the JSON configuration
 - `/etc/bencher/bencher.json` file: A file at this location containing the JSON configuration
 
-If no configuration is found, then a default configuration is loaded.
-A configuration that you provide replaces the whole default.
+Whichever way you use, your configuration replaces the whole default configuration.
+`BENCHER_CONFIG` is not merged with it, so a value with only some of the fields is not enough.
 If a required field is missing, the server stops at startup with an error that names the field.
-To move the ports, copy [the complete example](/docs/concepts/bencher-self-hosted/#other-ports).
+To move the ports, copy [the complete example](/docs/reference/bencher-compose/#other-ports).
+
+If no configuration is found, then a default configuration is loaded.
 
 Example JSON configuration:
 

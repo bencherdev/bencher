@@ -667,6 +667,58 @@ export const adapterLabel = label({
 	[Language.zh]: "适配器",
 });
 
+/** The harness table's first column. */
+export const languageOrDomain = label({
+	[Language.en]: "Language or Domain",
+	[Language.de]: "Sprache oder Bereich",
+	[Language.es]: "Lenguaje o dominio",
+	[Language.fr]: "Langage ou domaine",
+	[Language.ja]: "言語または分野",
+	[Language.ko]: "언어 또는 분야",
+	[Language.pt]: "Linguagem ou domínio",
+	[Language.ru]: "Язык или область",
+	[Language.zh]: "语言或领域",
+});
+
+/** The harness table's column of names. */
+export const harnessLabel = label({
+	[Language.en]: "Harness",
+	[Language.de]: "Harness",
+	[Language.es]: "Harness",
+	[Language.fr]: "Harness",
+	[Language.ja]: "ハーネス",
+	[Language.ko]: "하네스",
+	[Language.pt]: "Harness",
+	[Language.ru]: "Харнесс",
+	[Language.zh]: "基准测试框架",
+});
+
+/** The measure and the metric of the threshold to set first. */
+export const firstThreshold = label({
+	[Language.en]: "First Threshold",
+	[Language.de]: "Erster Schwellenwert",
+	[Language.es]: "Primer umbral",
+	[Language.fr]: "Premier seuil",
+	[Language.ja]: "最初のしきい値",
+	[Language.ko]: "첫 임계값",
+	[Language.pt]: "Primeiro limiar",
+	[Language.ru]: "Первый порог",
+	[Language.zh]: "首个阈值",
+});
+
+/** The harness table's column of the BMF versions an adapter reads results at. */
+export const bmfVersion = label({
+	[Language.en]: "BMF Version",
+	[Language.de]: "BMF Version",
+	[Language.es]: "Versión de BMF",
+	[Language.fr]: "Version de BMF",
+	[Language.ja]: "BMF バージョン",
+	[Language.ko]: "BMF 버전",
+	[Language.pt]: "Versão do BMF",
+	[Language.ru]: "Версия BMF",
+	[Language.zh]: "BMF 版本",
+});
+
 /** The adapter section's sentence: {name} is the harness, {adapter} its adapter. */
 export const adapterReads = label({
 	[Language.en]: "The {name} adapter (`{adapter}`) reads {name} output.",

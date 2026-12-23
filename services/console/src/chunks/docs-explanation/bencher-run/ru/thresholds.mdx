@@ -1,5 +1,13 @@
 ### `--threshold-measure <MEASURE>`
+
+Опции от `--threshold-measure` до `--error-on-alert`: см. [пороги и оповещения](/ru/docs/concepts/thresholds/).
+
 ### `--threshold-metric <METRIC>`
+
+В BMF версии 1 Порог проверяет одну Метрику Измерения, которую задает `--threshold-metric`.
+`--threshold-measure` вовсе без `--threshold-metric` не задает Порог:
+запуск все равно сохраняется, а его Отчет выдает замечание о том, что Порог пропущен, с подсказкой использовать `--threshold-metric`.
+
 ### `--threshold-parameters <PARAMETERS>`
 ### `--threshold-test <TEST>`
 ### `--threshold-min-sample-size <SAMPLE_SIZE>`
@@ -9,11 +17,3 @@
 ### `--threshold-upper-boundary <BOUNDARY>`
 ### `--thresholds-reset`
 ### `--error-on-alert`
-
-<br />
-
-В BMF версии 1 Порог проверяет одну Метрику Измерения, которую задает `--threshold-metric`.
-`--threshold-measure` вовсе без `--threshold-metric` не задает Порог:
-запуск все равно сохраняется, а его Отчет выдает замечание о том, что Порог пропущен, с подсказкой использовать `--threshold-metric`.
-
-Смотрите [пороги и оповещения](/ru/docs/concepts/thresholds/) для полного обзора.

@@ -136,6 +136,10 @@ pub struct CliReportCreate {
     pub backend: CliBackend,
 }
 
+#[expect(
+    clippy::doc_markdown,
+    reason = "doc contains the URL of the benchmark harnesses"
+)]
 #[derive(Args, Debug)]
 #[command(next_help_heading = "Thresholds")]
 pub struct CliReportThresholds {
@@ -148,6 +152,9 @@ pub struct CliReportThresholds {
     pub threshold_measure: Vec<MeasureNameId>,
 
     /// Threshold metric name, such as `median`, not a benchmark name (BMF version 1)
+    ///
+    /// At BMF version 1, a Threshold without a metric is skipped with a warning, so it generates no Alerts. With the `changepoint` test, it is an error.
+    /// The metric depends on the benchmark harness. Its page names the one to use first: https://bencher.dev/docs/harnesses/
     ///
     /// Once any Threshold has a metric or parameters, every Threshold needs a metric.
     /// Refused at BMF version 0.

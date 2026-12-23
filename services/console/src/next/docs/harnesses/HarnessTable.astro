@@ -1,0 +1,44 @@
+---
+import { Language, defaultLang } from "../../../i18n/ui";
+import {
+	adapterLabel,
+	bmfVersion,
+	firstThreshold,
+	harnessLabel,
+	languageOrDomain,
+} from "../labels";
+import { translate } from "../reference/source";
+import { harnessHref, orderedHarnesses } from "./harnesses";
+
+// Every harness an adapter reads, with its page, its adapter, the
+// threshold to set first, and the BMF versions the adapter reads results at.
+const lang =
+	Object.values(Language).find((each) => each === Astro.currentLocale) ??
+	defaultLang;
+const t = translate(lang, "harnesses");
+---
+
+<div class="ui-table-scroll dz-table" tabindex="0">
+  <table class="ui-table">
+    <thead>
+      <tr>
+        <th>{languageOrDomain(lang)}</th>
+        <th>{harnessLabel(lang)}</th>
+        <th>{adapterLabel(lang)}</th>
+        <th>{firstThreshold(lang)}</th>
+        <th>{bmfVersion(lang)}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {orderedHarnesses().map((harness) => (
+        <tr>
+          <td>{t(harness.family_name)}</td>
+          <td><a href={harnessHref(harness, lang)}>{harness.name}</a></td>
+          <td><code>{harness.flag ?? harness.adapter}</code></td>
+          <td><code>{harness.threshold.measure}</code> <code>{harness.threshold.metric}</code></td>
+          <td>{harness.bmf_versions.join(", ")}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>

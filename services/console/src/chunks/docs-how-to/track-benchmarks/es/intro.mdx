@@ -2,7 +2,7 @@ La mayoría de los resultados de los benchmarks son efímeros.
 Desaparecen tan pronto como tu terminal alcanza su límite de retroceso.
 Algunos entornos de benchmarks te permiten almacenar resultados en caché, pero la mayoría solo lo hace localmente.
 Bencher te permite rastrear tus benchmarks de ejecuciones locales y de CI y comparar los resultados,
-mientras sigues usando [tu entorno de benchmarks favorito][adapters].
+mientras sigues usando [tu entorno de benchmarks favorito][harnesses].
 
 Hay tres formas populares de comparar resultados de benchmarks cuando se [realizan benchmarks continuos][continuous benchmarking], es decir, benchmarks en CI:
 
@@ -21,7 +21,7 @@ Hay tres formas populares de comparar resultados de benchmarks cuando se [realiz
   2. Usar un algoritmo de detección de changepoints para detectar regresiones de rendimiento.
   3. Usar bisección para encontrar el commit que introdujo la regresión de rendimiento.
 
-[adapters]: /es/docs/concepts/adapters/
+[harnesses]: /es/docs/harnesses/
 [continuous benchmarking]: /es/docs/concepts/continuous-benchmarking/
 [thresholds]: /es/docs/concepts/thresholds/
 [percentage thresholds]: /es/docs/concepts/thresholds/#porcentaje

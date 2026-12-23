@@ -1,9 +1,23 @@
+import HarnessTable from "../../../../next/docs/harnesses/HarnessTable.astro";
+
 어댑터는 벤치마크 하네스 출력을 [Bencher Metric Format (BMF) JSON][bmf]으로 변환합니다.
 어댑터는 새 보고서가 수신될 때 API 서버에서 실행됩니다.
 자세한 내용은 [벤치마킹 개요][benchmarking overview]를 참조하세요.
 어댑터는 [`bencher run` CLI 서브커맨드][bencher run]에서
 `--adapter` 옵션으로 지정할 수 있습니다.
 어댑터를 지정하지 않으면 기본적으로 [`magic` 어댑터][magic adapter]가 사용됩니다.
+
+## 벤치마크 하네스
+
+각 하네스의 페이지에는 어댑터, 측정, GitHub Actions 워크플로가 있습니다.
+'첫 임계값' 열은 먼저 검사할 측정과 메트릭을 알려 줍니다. `--threshold-measure`와 `--threshold-metric`에 지정하세요.
+BMF 버전 0에서는 `--threshold-metric`을 빼세요. 임계값은 `value`를 검사합니다.
+
+<HarnessTable />
+
+'BMF 버전' 열에 `1`만 있는 어댑터는 BMF 버전 0의 보고서를 거부합니다.
+
+## 어댑터가 기록하는 내용
 
 모든 어댑터는 보고서의 BMF 버전으로 결과를 기록하며,
 보고서가 버전을 선언하지 않는 한 이는 프로젝트의 BMF 버전입니다.
@@ -24,7 +38,6 @@ API 서버는 보고서를 저장하기 전에 나머지 모든 측정을 버립
 `--average` 및 `--fold` 옵션은 BMF 버전 0 전용입니다.
 BMF 버전 1에서는 둘 다 무시되며 보고서에 warning이 남습니다.
 
-C++ nanobench, Haskell criterion, JavaScript Deno, JavaScript mitata, JavaScript Reassure, JavaScript tinybench, Kotlin kotlinx-benchmark, PHP PHPBench, Python pyperf, Ruby benchmark-ips, Rust Divan, Shell time, Swift package-benchmark, HTTP, gRPC, Network, Storage, Web 어댑터는 BMF 버전 1에서만 결과를 읽습니다.
 BMF 버전 1의 벤치마크 이름은 BMF 버전 0의 이름과 다를 수 있으므로,
 BMF 버전 0에서 BMF 버전 1로 옮기는 프로젝트는 일부 벤치마크를 새로 시작할 수 있습니다.
 

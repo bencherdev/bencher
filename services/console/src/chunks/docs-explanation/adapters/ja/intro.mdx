@@ -1,9 +1,23 @@
+import HarnessTable from "../../../../next/docs/harnesses/HarnessTable.astro";
+
 アダプターは、ベンチマークハーネスの出力を [Bencher Metric Format (BMF) JSON][bmf] に変換します。
 アダプターは、新しいレポートを受け取ったときに API サーバー上で実行されます。
 詳細については、[ベンチマークの概要][benchmarking overview]を参照してください。
 アダプターは、[`bencher run` CLI サブコマンド][bencher run]の
 `--adapter` オプションで指定できます。
 アダプターを指定しない場合は、デフォルトで [`magic` アダプター][magic adapter]が使用されます。
+
+## ベンチマークハーネス
+
+各ハーネスのページには、アダプター、メジャー、GitHub Actions ワークフローが載っています。
+「最初のしきい値」列は、最初にチェックするメジャーとメトリックを示します。`--threshold-measure` と `--threshold-metric` に指定してください。
+BMF バージョン 0 では `--threshold-metric` を省略してください。しきい値は `value` をチェックします。
+
+<HarnessTable />
+
+「BMF バージョン」列が `1` だけのアダプターは、BMF バージョン 0 のレポートを拒否します。
+
+## アダプターが書き込む内容
 
 すべてのアダプターは、レポートの BMF バージョンで結果を書き込みます。
 レポートがバージョンを宣言しない限り、それはプロジェクトの BMF バージョンです。
@@ -24,7 +38,6 @@ API サーバーは、レポートを保存する前にそれ以外のすべて�
 `--average` と `--fold` オプションは BMF バージョン 0 専用です。
 BMF バージョン 1 では、どちらもレポート内の警告とともに無視されます。
 
-C++ nanobench、Haskell criterion、JavaScript Deno、JavaScript mitata、JavaScript Reassure、JavaScript tinybench、Kotlin kotlinx-benchmark、PHP PHPBench、Python pyperf、Ruby benchmark-ips、Rust Divan、Shell time、Swift package-benchmark、HTTP、gRPC、Network、Storage、Web の各アダプターは、BMF バージョン 1 の結果のみを読み取ります。
 BMF バージョン 1 でのベンチマーク名は BMF バージョン 0 での名前と異なる場合があるため、
 BMF バージョン 0 から BMF バージョン 1 に移行するプロジェクトでは、一部のベンチマークが新しく始まることがあります。
 

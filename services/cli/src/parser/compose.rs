@@ -27,15 +27,16 @@ pub struct CliUp {
     #[clap(long, default_value = CLI_VERSION_TAG.as_str())]
     pub tag: String,
 
-    /// Specify a port number for the Console container.
-    /// Similar to the `--expose` option for `docker run`.
+    /// Specify the port on the host for the Console server.
+    /// The same as `docker run --publish <PORT>:3000`.
     /// The API server's `console.url` must name the same port.
     #[clap(long, value_name = "PORT", default_value = "3000")]
     pub console_port: u16,
 
-    /// Specify a port number for the API container.
-    /// Similar to the `--expose` option for `docker run`.
-    /// The Console's `BENCHER_API_URL` must name the same port.
+    /// Specify the port on the host for the API server.
+    /// The same as `docker run --publish <PORT>:6610`.
+    /// The Console's `BENCHER_API_URL` and the API server's `plus.registry.url` must name the same port.
+    /// The API server's `server.bind_address` keeps port `6610`.
     #[clap(long, value_name = "PORT", default_value = "6610")]
     pub api_port: u16,
 

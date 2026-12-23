@@ -1,31 +1,5 @@
-import OtherPortsConfig from "../other-ports-config.mdx";
-import OtherPortsUp from "../other-ports-up.mdx";
-import OtherPortsRun from "../other-ports-run.mdx";
+import OtherPortsLink from "../../../docs-reference/bencher-compose/en/other-ports-link.mdx";
 
 ## Other Ports
 
-By default, the Console server uses port `3000` and the API server uses port `6610`.
-To move them, change 5 values together: each of the 2 ports, the API server's URL in the Console server,
-and the Console server's URL and [the registry's URL][registry config] in the API server.
-
-First, write [the API server's whole configuration][server config] to a file,
-with `console.url` at the Console server's new port.
-`BENCHER_CONFIG` replaces the whole default configuration, and is not merged with it, so keep every field below.
-`server.bind_address` keeps port `6610`, which is the port inside the container.
-Replace `secret_key` with a long random secret of your own, and keep it: a new one signs everyone out.
-
-<OtherPortsConfig />
-
-Then start both servers:
-
-<OtherPortsUp />
-
-Then give each `bencher` command the API server's new URL:
-
-<OtherPortsRun />
-
-If one of the fields above is missing, the API server stops at startup, and `docker logs bencher_api` names the field.
-The registry's URL is the exception: without it, the API server starts, but `docker login` and `docker push` still go to port `6610`.
-
-[server config]: /docs/reference/server-config/
-[registry config]: /docs/reference/server-config/#plusregistry
+<OtherPortsLink />

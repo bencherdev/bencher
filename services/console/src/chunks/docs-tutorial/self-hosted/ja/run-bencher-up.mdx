@@ -1,6 +1,7 @@
 import TerminalCommand from "../../../../components/os/TerminalCommand.astro";
 import BencherUpOutput from "../bencher-up-output.mdx";
 import WindowsOnly from "../../../../components/os/WindowsOnly.astro";
+import OtherPortsLink from "../../../docs-reference/bencher-compose/ja/other-ports-link.mdx";
 
 ## `bencher up` を実行する
 
@@ -14,6 +15,8 @@ import WindowsOnly from "../../../../components/os/WindowsOnly.astro";
 <BencherUpOutput />
 
 再度、出力が異なっていても問題ありません。このコマンドが機能することが重要です。
+
+<OtherPortsLink />
 
 > 🐰 `ghcr.io` から `"authentication required"` というエラーが表示される場合:
 > `docker logout ghcr.io` を実行してみてください

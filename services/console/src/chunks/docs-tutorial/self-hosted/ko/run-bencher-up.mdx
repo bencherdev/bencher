@@ -1,6 +1,7 @@
 import TerminalCommand from "../../../../components/os/TerminalCommand.astro";
 import BencherUpOutput from "../bencher-up-output.mdx";
 import WindowsOnly from "../../../../components/os/WindowsOnly.astro";
+import OtherPortsLink from "../../../docs-reference/bencher-compose/ko/other-ports-link.mdx";
 
 ## `bencher up` 실행
 
@@ -14,6 +15,8 @@ import WindowsOnly from "../../../../components/os/WindowsOnly.astro";
 <BencherUpOutput />
 
 출력이 다르게 나타나는 것은 괜찮습니다. 중요한 것은 이 명령어가 작동하는 것입니다.
+
+<OtherPortsLink />
 
 > 🐰 `ghcr.io`에서 `"authentication required"`라는 오류가 발생하면
 > `docker logout ghcr.io`를 실행해보세요.

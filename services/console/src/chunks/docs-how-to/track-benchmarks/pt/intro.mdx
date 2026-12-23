@@ -1,4 +1,4 @@
-A maioria dos resultados de benchmark são efêmeros. Eles desaparecem assim que seu terminal atinge o limite de rolagem. Alguns frameworks de benchmark permitem armazenar em cache os resultados, mas a maioria apenas os faz localmente. O Bencher permite que você acompanhe seus benchmarks tanto de execuções locais quanto de CI e compare os resultados, enquanto ainda utiliza [seu harness de benchmark favorito][adapters].
+A maioria dos resultados de benchmark são efêmeros. Eles desaparecem assim que seu terminal atinge o limite de rolagem. Alguns frameworks de benchmark permitem armazenar em cache os resultados, mas a maioria apenas os faz localmente. O Bencher permite que você acompanhe seus benchmarks tanto de execuções locais quanto de CI e compare os resultados, enquanto ainda utiliza [seu harness de benchmark favorito][harnesses].
 
 Existem três maneiras populares de comparar resultados de benchmark quando [Benchmarking Contínuo][continuous benchmarking], ou seja, benchmarking em CI:
 
@@ -17,7 +17,7 @@ Existem três maneiras populares de comparar resultados de benchmark quando [Ben
   2. Use um algoritmo de detecção de ponto de mudança para detectar regressões de desempenho
   3. Faça bissecção para encontrar o commit que introduziu a regressão de desempenho
 
-[adapters]: /pt/docs/concepts/adapters/
+[harnesses]: /pt/docs/harnesses/
 [continuous benchmarking]: /pt/docs/concepts/continuous-benchmarking/
 [thresholds]: /pt/docs/concepts/thresholds/
 [percentage thresholds]: /pt/docs/concepts/thresholds/#porcentagem

@@ -1,7 +1,7 @@
 ---
 import type { Language } from "../../../i18n/ui";
 import DocsShell from "../DocsShell.astro";
-import { benchmarkHarnesses } from "../labels";
+import { benchmarkHarnesses, firstThreshold } from "../labels";
 import { translate } from "../reference/source";
 import { groupSlug, harnessGroups, harnessHref } from "./harnesses";
 
@@ -31,7 +31,11 @@ const t = translate(lang, "harnesses");
           <>
             <a class="dz-hcard" href={harnessHref(harness, lang)}>
               <b>{harness.name}</b>{" "}
-              <code>{harness.flag ?? harness.adapter}</code>
+              <code>{harness.flag ?? harness.adapter}</code>{" "}
+              <span class="dz-hfirst">
+                {firstThreshold(lang)}: <code>{harness.threshold.measure}</code>{" "}
+                <code>{harness.threshold.metric}</code>
+              </span>
             </a>{" "}
           </>
         ))}

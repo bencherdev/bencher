@@ -94,6 +94,36 @@ describe("redirectOf", () => {
 		);
 	});
 
+	// Kills a page left unfound under the section where a reader looks for it.
+	test("lands a page guessed under another section", () => {
+		expect(redirectOf("/docs/reference/harnesses/")).toBe("/docs/harnesses/");
+		expect(redirectOf("/ja/docs/concepts/harnesses.md")).toBe(
+			"/ja/docs/harnesses.md",
+		);
+		expect(redirectOf("/docs/how-to/bencher-compose/")).toBe(
+			"/docs/reference/bencher-compose/",
+		);
+		expect(redirectOf("/de/docs/reference/bencher-self-hosted/")).toBe(
+			"/de/docs/concepts/bencher-self-hosted/",
+		);
+		expect(redirectOf("/docs/start/self-hosted/")).toBe(
+			"/docs/start/bencher-self-hosted/",
+		);
+	});
+
+	// Kills a task left unfound at the how-to path that a reader makes of it.
+	test("lands a task asked for as a how-to page on the page that has it", () => {
+		expect(redirectOf("/docs/how-to/start-bencher-self-hosted/")).toBe(
+			"/docs/start/bencher-self-hosted/",
+		);
+		expect(redirectOf("/ko/docs/how-to/install-docker.md")).toBe(
+			"/ko/docs/start/bencher-self-hosted.md",
+		);
+		expect(redirectOf("/docs/how-to/run-benchmarks/")).toBe(
+			"/docs/concepts/bencher-run/",
+		);
+	});
+
 	// Kills a page removed with nowhere to land, and Talks left in the docs.
 	test("lands the removed and the relocated pages", () => {
 		expect(redirectOf("/docs/reference/roadmap/")).toBe(

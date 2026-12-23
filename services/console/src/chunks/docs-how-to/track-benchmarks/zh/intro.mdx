@@ -1,7 +1,7 @@
 大多数基准测试结果是短暂的。
 它们会在终端达到其滚动限制时消失。
 一些基准测试工具允许您缓存结果，但大多数仅在本地进行。
-Bencher 使您能够追踪本地和 CI 运行的基准测试并比较结果，同时仍然使用[您喜欢的基准测试工具][adapters]。
+Bencher 使您能够追踪本地和 CI 运行的基准测试并比较结果，同时仍然使用[您喜欢的基准测试工具][harnesses]。
 
 在[持续基准测试][continuous benchmarking]中，也就是 CI 中的基准测试，有三种比较基准测试结果的流行方法：
 
@@ -20,7 +20,7 @@ Bencher 使您能够追踪本地和 CI 运行的基准测试并比较结果，�
   2. 使用变点检测算法来检测性能回归
   3. 使用二分法查找引入性能回归的提交
 
-[adapters]: /zh/docs/concepts/adapters/
+[harnesses]: /zh/docs/harnesses/
 [continuous benchmarking]: /zh/docs/concepts/continuous-benchmarking/
 [thresholds]: /zh/docs/concepts/thresholds/
 [percentage thresholds]: /zh/docs/concepts/thresholds/#百分比

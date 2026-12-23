@@ -1,5 +1,13 @@
 ### `--threshold-measure <MEASURE>`
+
+Para as opções de `--threshold-measure` a `--error-on-alert`, veja [limiares e alertas](/pt/docs/concepts/thresholds/).
+
 ### `--threshold-metric <METRIC>`
+
+Na versão 1 do BMF, um Limiar verifica uma Métrica de uma Medida, que `--threshold-metric` nomeia.
+Um `--threshold-measure` sem nenhum `--threshold-metric` não define nenhum Limiar:
+a execução ainda é registrada, e seu Relatório avisa que o Limiar foi ignorado, com uma dica para usar `--threshold-metric`.
+
 ### `--threshold-parameters <PARAMETERS>`
 ### `--threshold-test <TEST>`
 ### `--threshold-min-sample-size <SAMPLE_SIZE>`
@@ -9,11 +17,3 @@
 ### `--threshold-upper-boundary <BOUNDARY>`
 ### `--thresholds-reset`
 ### `--error-on-alert`
-
-<br />
-
-Na versão 1 do BMF, um Limiar verifica uma Métrica de uma Medida, que `--threshold-metric` nomeia.
-Um `--threshold-measure` sem nenhum `--threshold-metric` não define nenhum Limiar:
-a execução ainda é registrada, e seu Relatório avisa que o Limiar foi ignorado, com uma dica para usar `--threshold-metric`.
-
-Veja [limiares e alertas](/pt/docs/concepts/thresholds/) para uma visão geral completa.

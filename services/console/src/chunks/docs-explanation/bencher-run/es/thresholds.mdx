@@ -1,5 +1,13 @@
 ### `--threshold-measure <MEASURE>`
+
+Para las opciones de `--threshold-measure` a `--error-on-alert`, consulta [umbrales y alertas](/es/docs/concepts/thresholds/).
+
 ### `--threshold-metric <METRIC>`
+
+En la versión 1 de BMF, un Umbral comprueba una Métrica de una Medida, que `--threshold-metric` nombra.
+Un `--threshold-measure` sin ningún `--threshold-metric` no establece ningún Umbral:
+la ejecución se registra igualmente, y su Informe advierte que el Umbral se omitió, con una sugerencia para usar `--threshold-metric`.
+
 ### `--threshold-parameters <PARAMETERS>`
 ### `--threshold-test <TEST>`
 ### `--threshold-min-sample-size <SAMPLE_SIZE>`
@@ -9,11 +17,3 @@
 ### `--threshold-upper-boundary <BOUNDARY>`
 ### `--thresholds-reset`
 ### `--error-on-alert`
-
-<br />
-
-En la versión 1 de BMF, un Umbral comprueba una Métrica de una Medida, que `--threshold-metric` nombra.
-Un `--threshold-measure` sin ningún `--threshold-metric` no establece ningún Umbral:
-la ejecución se registra igualmente, y su Informe advierte que el Umbral se omitió, con una sugerencia para usar `--threshold-metric`.
-
-Consulta [umbrales y alertas](/es/docs/concepts/thresholds/) para una descripción completa.

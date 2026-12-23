@@ -22,6 +22,8 @@ export interface Harness {
 	language: string | null;
 	/** The `bencher run` flag that stands for the adapter, as `--build-time`. */
 	flag: string | null;
+	/** The BMF versions the adapter reads results at. */
+	bmf_versions: number[];
 	user_defined_measures: boolean;
 	measures: HarnessMeasure[];
 	/** The measure and metric to threshold first. */

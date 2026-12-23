@@ -11,5 +11,6 @@ export const COMPONENTS = [
 	"components/docs/img/DocsImg.astro",
 	"components/os/TerminalCommand.astro",
 	"components/os/WindowsOnly.astro",
+	"next/docs/harnesses/HarnessTable.astro",
 	"next/learn/LearnCta.astro",
 ];

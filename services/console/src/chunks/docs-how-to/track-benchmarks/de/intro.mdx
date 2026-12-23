@@ -2,7 +2,7 @@ Die meisten Benchmark-Ergebnisse sind flüchtig.
 Sie verschwinden, sobald Ihr Terminal seine Scrollback-Grenze erreicht.
 Einige Benchmark-Frameworks erlauben es Ihnen, Ergebnisse zu zwischenspeichern, aber die meisten tun dies nur lokal.
 Bencher ermöglicht es Ihnen, Ihre Benchmarks sowohl von lokalen als auch von CI-Läufen zu verfolgen und die Ergebnisse zu vergleichen,
-während Sie weiterhin [Ihr bevorzugtes Benchmark-Framework][adapters] verwenden.
+während Sie weiterhin [Ihr bevorzugtes Benchmark-Framework][harnesses] verwenden.
 
 Es gibt drei beliebte Methoden, um Benchmark-Ergebnisse beim [Kontinuierlichen Benchmarking][continuous benchmarking] zu vergleichen, also beim Benchmarking in der CI:
 
@@ -21,7 +21,7 @@ Es gibt drei beliebte Methoden, um Benchmark-Ergebnisse beim [Kontinuierlichen B
   2. Verwenden Sie einen Changepoint-Erkennungsalgorithmus, um Leistungsregressionen zu erkennen
   3. Führen Sie eine Bisektion durch, um den Commit zu finden, der die Leistungsregression eingeführt hat
 
-[adapters]: /de/docs/concepts/adapters/
+[harnesses]: /de/docs/harnesses/
 [continuous benchmarking]: /de/docs/concepts/continuous-benchmarking/
 [thresholds]: /de/docs/concepts/thresholds/
 [percentage thresholds]: /de/docs/concepts/thresholds/#prozentsatz

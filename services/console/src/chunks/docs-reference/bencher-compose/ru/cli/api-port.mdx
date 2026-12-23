@@ -1,15 +1,20 @@
 ### `--api-port <PORT>`
 
-Укажите номер порта для контейнера сервера API.
+Задает порт на хосте для сервера API.
 По умолчанию используется порт `6610`.
-Эквивалентно форме указания только порта опции [`--expose`][docker run expose] для `docker run`.
+Это то же самое, что [`docker run --publish <PORT>:6610`][docker run publish].
+Контейнер сохраняет порт `6610`, поэтому не меняйте вместе с ним [`server.bind_address`][bind address].
 
-Если вы указываете опцию `--api-port`, вы также должны обновить [переменную окружения Console Server `BENCHER_API_URL`][console server], чтобы она соответствовала новому порту, используя [опцию `--console-env`][console env].
+Если вы указываете опцию `--api-port`, вы также должны обновить [`BENCHER_API_URL` сервера Console][console server] с помощью [опции `--console-env`][console env]
+и [URL реестра][registry config] в конфигурации сервера API с помощью [опции `--api-env`][api env], чтобы они соответствовали новому порту.
 Полный пример см. в разделе [Другие порты][other ports].
 
 [console env]: #--console-env-key_value
+[api env]: #--api-env-key_value
 
-[other ports]: /ru/docs/concepts/bencher-self-hosted/#другие-порты
+[other ports]: /ru/docs/reference/bencher-compose/#другие-порты
 [console server]: /ru/docs/reference/console-config/
 
-[docker run expose]: https://docs.docker.com/reference/cli/docker/container/run/#publish
+[registry config]: /ru/docs/reference/server-config/#plusregistry
+[bind address]: /ru/docs/reference/server-config/#server
+[docker run publish]: https://docs.docker.com/reference/cli/docker/container/run/#publish

@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
+import { adapterCommand } from "../../components/adapter/name";
 import { Language } from "../../i18n/ui";
 import { recommendedBoundary } from "../thresholds/boundary";
+import { SAMPLE_PROJECT } from "./build/code.mjs";
 import { orderedHarnesses } from "./harnesses/harnesses";
 import { apiGroups, openapiOperation, requestExample } from "./reference/api";
 
@@ -232,6 +234,20 @@ describe("the samples a reader copies", () => {
 				}
 			}
 		}
+	});
+
+	// Kills a self-hosted sample with a made-up project beside the other pages' example project.
+	test("name the docs' example project on a self-hosted server", () => {
+		const projects = [
+			...samples.map(({ code }) => code),
+			adapterCommand(false, null),
+		].flatMap((code) =>
+			/--host http:\/\/localhost:/.test(code)
+				? [...code.matchAll(/--project (\S+)/g)].map(([, project]) => project)
+				: [],
+		);
+		expect(projects.length).toBeGreaterThan(1);
+		expect(new Set(projects)).toEqual(new Set([SAMPLE_PROJECT]));
 	});
 
 	// Kills an API key in the flag for a deprecated token, which the CLI refuses.
