@@ -1,25 +1,13 @@
-import { readFileSync } from "node:fs";
 import type { APIRequestContext } from "@playwright/test";
 import MOVES from "../src/next/docs/moves.json" with { type: "json" };
+import { redirectOf } from "../src/next/docs/redirects";
+import { SERVED, isDocs, twins } from "./docs";
 import { expect, test } from "./fixtures";
-
-/**
- * Every path the site served before the docs moved: the sitemap, in all nine
- * locales, and the old paths that already redirected. Captured from a build
- * before the move, and never regenerated from a later one.
- */
-const SERVED: { sitemap: string[]; legacy: string[] } = JSON.parse(
-	readFileSync(new URL("./served-paths.json", import.meta.url), "utf8"),
-);
 
 /** A move answers permanently; a page such as `/auth/` may send a reader on. */
 const REDIRECT = [301, 302, 303, 307, 308];
 const MAX_HOPS = 3;
 const BATCH = 32;
-
-/** The docs and the learn posts. */
-const isDocs = (path: string) =>
-	/^(?:\/(?:de|es|fr|ja|ko|pt|ru|zh))?\/(?:docs|learn)\//.test(path);
 
 interface Landing {
 	path: string;
@@ -64,20 +52,15 @@ const inBatches = async <T, U>(
 
 test.describe.configure({ timeout: 300_000 });
 
-// Kills a move that strands an old link: a page that no longer answers, a
-// redirect to a page that does not exist, and a docs or learn path that takes
-// more than one hop to land.
-test("every path the site served before the move lands on a page", async ({
+// Kills a page outside the docs, such as `/auth/github/`, that no longer answers.
+test("every other path the site served before the docs moved lands on a page", async ({
 	request,
 }) => {
-	const paths = [...SERVED.sitemap, ...SERVED.legacy];
+	const paths = SERVED.sitemap.filter((path) => !isDocs(path));
+	expect(paths.length).toBeGreaterThan(20);
 	const landings = await inBatches(paths, (path) => land(request, path));
 	const stranded = landings
-		.filter(
-			(landing) =>
-				landing.status !== 200 ||
-				(isDocs(landing.path) && landing.hops.length > 1),
-		)
+		.filter(({ status }) => status !== 200)
 		.map(
 			({ path, hops, status }) =>
 				`${path} -> ${[...hops, String(status)].join(" -> ")}`,
@@ -85,78 +68,50 @@ test("every path the site served before the move lands on a page", async ({
 	expect(stranded).toEqual([]);
 });
 
-/** The Markdown twin of a page's path, in both of its forms. */
-const twins = (path: string) => [
-	`${path.replace(/\/$/, "")}.md`,
-	`${path}index.md`,
-];
+/** The locales that take the rows of the table in turn. */
+const OTHERS = ["/es", "/fr", "/ja", "/ko", "/pt", "/ru", "/zh"];
 
-/** Where a path redirects in one hop, if it does. */
-const hop = async (request: APIRequestContext, path: string) => {
-	const response = await request.get(path, { maxRedirects: 0 });
-	const location = response.headers().location;
-	return REDIRECT.includes(response.status()) && location
-		? new URL(location, "http://localhost").pathname
-		: undefined;
+/** An old path, and exactly where it moved. */
+type Move = [from: string, to: string | undefined];
+
+/** The requests for a row of the table. */
+const requestsFor = ([from, to]: [string, string], row: number): Move[] => {
+	const html = (lang: string): Move => [`${lang}${from}`, `${lang}${to}`];
+	const twin = (lang: string, form: 0 | 1): Move => [
+		twins(`${lang}${from}`)[form],
+		twins(`${lang}${to}`)[form],
+	];
+	const other = OTHERS[row % OTHERS.length] ?? "";
+	return [
+		html(""),
+		twin("", 0),
+		twin("", 1),
+		html("/de"),
+		html(other),
+		twin(other, row % 2 === 0 ? 0 : 1),
+	];
 };
 
-// Kills a redirect that drops the twin: an old docs or learn path asked for
-// as Markdown must land on the new page's Markdown, in the same form, and a
-// path that did not move must not redirect as Markdown.
-test("every moved docs and learn path redirects its Markdown twin to the new page's twin", async ({
+// Kills a server that never reaches the redirect for a path, whether another
+// route claims it, it asks for Markdown, or it is in another language, and one
+// that answers with another status or drops the anchor. `npm run built` checks
+// that each target is a page, in every locale.
+test("the server redirects every move in the table, permanently and to the exact place", async ({
 	request,
 }) => {
-	const pages = SERVED.sitemap.filter(isDocs);
-	const moves = await inBatches(pages, async (path) => ({
-		path,
-		to: await hop(request, path),
-	}));
-	const pairs = moves.flatMap(({ path, to }) =>
-		twins(path).map((twin, form) => ({
-			twin,
-			expected: to === undefined ? undefined : twins(to)[form],
-		})),
-	);
+	const moves = Object.entries(MOVES).flatMap(requestsFor);
+	const german = SERVED.legacy
+		.filter((path) => /^\/(?:docs|learn)\/de\//.test(path))
+		.map((path): Move => [path, redirectOf(path)]);
+	expect(moves.length).toBeGreaterThan(600);
+	expect(german.length).toBeGreaterThan(40);
 	const wrong = (
-		await inBatches(pairs, async ({ twin, expected }) => {
-			const at = await hop(request, twin);
-			return at === expected
+		await inBatches([...moves, ...german], async ([from, to]) => {
+			const response = await request.get(from, { maxRedirects: 0 });
+			const { location } = response.headers();
+			return response.status() === 301 && location === to
 				? undefined
-				: `${twin} -> ${at ?? "no redirect"}, expected ${expected ?? "no redirect"}`;
-		})
-	).filter((line) => line !== undefined);
-	expect(wrong).toEqual([]);
-});
-
-const LOCALES = ["", "/de", "/es", "/fr", "/ja", "/ko", "/pt", "/ru", "/zh"];
-
-// Kills a row of the table, such as a path that a reader guesses, that sends
-// any locale's reader to a page or an anchor that does not exist, or takes more
-// than one hop to land.
-test("every move in the table lands on a page and its anchor, in every locale", async ({
-	request,
-}) => {
-	const moves = LOCALES.flatMap((lang) =>
-		Object.entries(MOVES).map(([from, to]) => ({
-			from: `${lang}${from}`,
-			to: `${lang}${to}`,
-		})),
-	);
-	const wrong = (
-		await inBatches(moves, async ({ from, to }) => {
-			const moved = await request.get(from, { maxRedirects: 0 });
-			const { location } = moved.headers();
-			if (!(REDIRECT.includes(moved.status()) && location === to)) {
-				return `${from} -> ${location ?? moved.status()}, expected ${to}`;
-			}
-			const [path = "", anchor] = to.split("#");
-			const landed = await request.get(path, { maxRedirects: 0 });
-			if (landed.status() !== 200) {
-				return `${from} -> ${to} -> ${landed.status()}`;
-			}
-			return anchor && !(await landed.text()).includes(` id="${anchor}"`)
-				? `${from} -> ${to} (no anchor)`
-				: undefined;
+				: `${from} -> ${response.status()} ${location}, expected 301 ${to}`;
 		})
 	).filter((line) => line !== undefined);
 	expect(wrong).toEqual([]);

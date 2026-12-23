@@ -71,6 +71,16 @@ The `*.browser.test.ts` files are happy-dom tests in the `unit` project, not bro
 Every frame budget in a browser test goes through `budget` in `src/next/budget.ts`,
 which scales it by `BENCHER_SPEED_FACTOR` (1 when unset; the CI job sets it for its slower runners).
 
+### Built docs
+
+```bash
+npm run built
+```
+
+Run it after any console build, and after any change to the docs: `built/*.built.ts` reads every page in `dist/client`
+for broken links and anchors, old paths that land nowhere, twins and indexes that lost something, and raw Markdown.
+CI runs it on the Cloudflare build, before it uploads it. `e2e/docs-*.e2e.ts` keeps what needs the server or a browser.
+
 ### End to end
 
 ```bash

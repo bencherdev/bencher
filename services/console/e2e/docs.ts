@@ -1,34 +1,38 @@
-import type { APIRequestContext } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
-/** A docs or learn page's path, in any locale. */
-export const AGENT_PAGE = /^\/(?:[a-z]{2}\/)?(?:docs|learn)\/(?:.*\/)?$/;
-/** The fields of a twin's frontmatter, in order. */
-export const FRONTMATTER = [
-	"title",
-	"description",
-	"url",
-	"locale",
-	"modified",
-];
+// What the served docs tests and the checks of the built docs (`built/`) share.
 
-/** Every docs and learn page the sitemap lists, in every locale. */
-export const sitemapPages = async (request: APIRequestContext) => {
-	const index = await (await request.get("/sitemap-index.xml")).text();
-	const pages: string[] = [];
-	for (const [, sitemap] of index.matchAll(/<loc>([^<]+)<\/loc>/g)) {
-		const xml = await (
-			await request.get(new URL(sitemap ?? "").pathname)
-		).text();
-		for (const [, loc] of xml.matchAll(/<loc>([^<]+)<\/loc>/g)) {
-			const path = new URL(loc ?? "").pathname;
-			if (AGENT_PAGE.test(path)) {
-				pages.push(path);
-			}
-		}
-	}
-	return pages;
+/**
+ * Every path the site served before the docs moved: the sitemap, in all nine
+ * locales, and the old paths that already redirected. Captured from a build
+ * before the move, and never regenerated from a later one.
+ */
+export const SERVED: { sitemap: string[]; legacy: string[] } = JSON.parse(
+	readFileSync(new URL("./served-paths.json", import.meta.url), "utf8"),
+);
+
+/** The docs and the learn posts. */
+export const isDocs = (path: string) =>
+	/^(?:\/(?:de|es|fr|ja|ko|pt|ru|zh))?\/(?:docs|learn)\//.test(path);
+
+/** The Markdown twin of a page's path, in both of its forms. A twin has no anchor. */
+export const twins = (path: string): [string, string] => {
+	const [page = ""] = path.split("#");
+	return [`${page.replace(/\/$/, "")}.md`, `${page}index.md`];
 };
 
-/** Whether a built page only sends the reader on, with no body and no twin of its own. */
-export const isRedirectPage = (html: string) =>
-	/<meta\s+http-equiv="refresh"/i.test(html.slice(0, 1024));
+/**
+ * A link in an index, as a path on the server: a Bencher Cloud build's links
+ * name the site it deploys to, and a self-hosted build's are root-relative.
+ */
+export const local = (link: string) => {
+	const url = new URL(link, "http://x");
+	return `${url.pathname}${url.search}`;
+};
+
+/** The section indexes in `/llms.txt`, under `## Docs`. */
+export const sectionIndexes = (index: string) =>
+	index.split("## Docs")[1]?.split("## Discovery")[0] ?? "";
+
+export const links = (markdown: string) =>
+	[...markdown.matchAll(/\]\(([^)\s]+)\)/g)].map(([, link]) => link ?? "");
