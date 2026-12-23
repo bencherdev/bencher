@@ -841,6 +841,28 @@ async fn mcp_threshold_changepoint_model() {
     let testbed = tool_content(&call("create_testbed", json!({"name": "localhost"})).await);
     let measure =
         tool_content(&call("create_measure", json!({"name": "latency", "units": "ns"})).await);
+    let create = async |mut arguments: Value| {
+        arguments["branch"] = branch["uuid"].clone();
+        arguments["testbed"] = testbed["uuid"].clone();
+        arguments["measure"] = measure["uuid"].clone();
+        call("create_threshold", arguments).await
+    };
+    // Neither model is refused with the API's own code and text, and either is enough.
+    let refused = create(json!({})).await;
+    assert!(
+        tool_error(&refused).contains(
+            "A threshold needs a model, a changepoint model, or both: set `test`, `changepoint_model`, or both."
+        ),
+        "{refused}"
+    );
+    assert!(
+        tool_error(&refused).contains("/errors/threshold_model_invalid/"),
+        "{refused}"
+    );
+    let line =
+        tool_content(&create(json!({"metric": "p99", "changepoint_model": changepoint})).await);
+    assert_eq!(line["model"], Value::Null, "{line}");
+    assert_eq!(line["changepoint_model"]["test"], "changepoint", "{line}");
     let threshold = tool_content(
         &call(
             "create_threshold",

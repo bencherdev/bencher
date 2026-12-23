@@ -90,6 +90,7 @@
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`)": "Parameterfilter des Schwellenwerts, als JSON-Objekt der Parameter, die eine Variante haben muss (BMF-Version 1) Um diese Option bei mehreren Schwellenwerten zu ignorieren, verwenden Sie einen Unterstrich (`_`)",
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`).\n\nRefused at BMF version 0.": "Parameterfilter des Schwellenwerts, als JSON-Objekt der Parameter, die eine Variante haben muss (BMF-Version 1) Um diese Option bei mehreren Schwellenwerten zu ignorieren, verwenden Sie einen Unterstrich (`_`).\n\nIn BMF-Version 0 abgelehnt.",
 	"Threshold model test": "Test des Schwellenwert-Modells",
+	"Threshold model test, required without `--changepoint-test`": "Test des Schwellenwert-Modells, erforderlich ohne `--changepoint-test`",
 	"Static value": "Statischer Wert",
 	"Percentage change from mean": "Prozentuale Änderung gegenüber dem Mittelwert",
 	"z-score (normal distribution)": "z-score (Normalverteilung)",

@@ -90,6 +90,7 @@
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`)": "Filtro de parámetros del Umbral, como un objeto JSON con los parámetros que debe tener una variante (versión 1 de BMF) Para ignorar esta opción al especificar múltiples Umbrales, use un guion bajo (`_`)",
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`).\n\nRefused at BMF version 0.": "Filtro de parámetros del Umbral, como un objeto JSON con los parámetros que debe tener una variante (versión 1 de BMF) Para ignorar esta opción al especificar múltiples Umbrales, use un guion bajo (`_`).\n\nSe rechaza en la versión 0 de BMF.",
 	"Threshold model test": "Test del modelo del Umbral",
+	"Threshold model test, required without `--changepoint-test`": "Test del modelo del Umbral, obligatorio sin `--changepoint-test`",
 	"Static value": "Valor estático",
 	"Percentage change from mean": "Cambio porcentual respecto a la media",
 	"z-score (normal distribution)": "Puntuación z (distribución normal)",

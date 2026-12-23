@@ -101,28 +101,28 @@ pub struct CliThresholdCreate {
 
 #[derive(Parser, Debug)]
 pub struct CliModel {
-    /// Threshold model test
+    /// Threshold model test, required without `--changepoint-test`
     #[clap(value_enum, long)]
-    pub test: CliModelTest,
+    pub test: Option<CliModelTest>,
 
     /// Min historical sample size
-    #[clap(long, value_name = "SAMPLE_SIZE")]
+    #[clap(long, requires = "test", value_name = "SAMPLE_SIZE")]
     pub min_sample_size: Option<SampleSize>,
 
     /// Max historical sample size
-    #[clap(long, value_name = "SAMPLE_SIZE")]
+    #[clap(long, requires = "test", value_name = "SAMPLE_SIZE")]
     pub max_sample_size: Option<SampleSize>,
 
     /// Window size (seconds)
-    #[clap(long, value_name = "SECONDS")]
+    #[clap(long, requires = "test", value_name = "SECONDS")]
     pub window: Option<Window>,
 
     /// Lower boundary
-    #[clap(long, value_name = "BOUNDARY")]
+    #[clap(long, requires = "test", value_name = "BOUNDARY")]
     pub lower_boundary: Option<Boundary>,
 
     /// Upper boundary
-    #[clap(long, value_name = "BOUNDARY")]
+    #[clap(long, requires = "test", value_name = "BOUNDARY")]
     pub upper_boundary: Option<Boundary>,
 }
 

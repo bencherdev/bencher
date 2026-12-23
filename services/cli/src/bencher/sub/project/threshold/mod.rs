@@ -26,6 +26,10 @@ pub enum ThresholdError {
         "Invalid threshold model: the {0} test checks a line, so set it with `--changepoint-test`, not `--test`"
     )]
     LineTest(bencher_json::ModelTest),
+    #[error(
+        "A threshold needs a model, a changepoint model, or both: set `--test`, `--changepoint-test`, or both."
+    )]
+    NoModel,
 }
 
 impl ThresholdError {
@@ -35,7 +39,7 @@ impl ThresholdError {
 
         use crate::code::CliCode;
         match self {
-            Self::BadModel(..) | Self::LineTest(..) => {
+            Self::BadModel(..) | Self::LineTest(..) | Self::NoModel => {
                 CliCode::Cli(CliErrorCode::Api(ErrorCode::ThresholdModelInvalid))
             },
             Self::BadParameters(..) => CliCode::Cli(CliErrorCode::ParametersInvalid),

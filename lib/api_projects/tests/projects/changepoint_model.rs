@@ -73,13 +73,25 @@ struct Fixture {
 
 impl Fixture {
     async fn new(server: &TestServer, label: &str) -> Self {
+        let mut fixture = Self::empty(server, label, 1).await;
+        let (status, threshold) = fixture.create(server, &new_threshold(None)).await;
+        assert_eq!(status, StatusCode::CREATED, "{threshold}");
+        fixture.threshold = threshold;
+        fixture
+    }
+
+    /// The project at a BMF version, with no threshold yet.
+    async fn empty(server: &TestServer, label: &str, bmf_version: u8) -> Self {
         let user = server
             .signup("Test User", &format!("cp{label}@example.com"))
             .await;
         let org = server.create_org(&user, &format!("CP Org {label}")).await;
-        let project = server
-            .create_project(&user, &org, &format!("CP Project {label}"))
-            .await;
+        let name = format!("CP Project {label}");
+        let project = if bmf_version == 0 {
+            server.create_v0_project(&user, &org, &name).await
+        } else {
+            server.create_project(&user, &org, &name).await
+        };
         let slug = project.slug.to_string();
         for (resource, body) in [
             ("branches", json!({ "name": "cp-branch" })),
@@ -93,15 +105,11 @@ impl Fixture {
             let (status, body) = send(server, &user, Method::POST, &path, Some(&body)).await;
             assert_eq!(status, StatusCode::CREATED, "{resource}: {body}");
         }
-        let mut fixture = Self {
+        Self {
             user,
             slug,
             threshold: Value::Null,
-        };
-        let (status, threshold) = fixture.create(server, &new_threshold(None)).await;
-        assert_eq!(status, StatusCode::CREATED, "{threshold}");
-        fixture.threshold = threshold;
-        fixture
+        }
     }
 
     fn thresholds(&self) -> String {
@@ -213,6 +221,150 @@ async fn a_threshold_carries_an_empty_changepoint_model() {
         .await;
     assert_eq!(status, StatusCode::OK, "{threshold}");
     assert_eq!(threshold.get("changepoint_model"), Some(&Value::Null));
+}
+
+/// The fixture's branch, testbed, and measure, and the metric, with no model.
+fn bare(metric: &str) -> Value {
+    json!({
+        "branch": "cp-branch",
+        "testbed": "cp-testbed",
+        "measure": "latency",
+        "metric": metric,
+    })
+}
+
+// A create takes a model, a changepoint model, or both, with an absent or null `test` for none, and
+// a report then reads the threshold: only one with a model gives the metric a boundary.
+#[tokio::test]
+async fn a_threshold_is_created_with_a_model_in_either_slot() {
+    let server = TestServer::new().await;
+    for bmf_version in [0, 1] {
+        let f = Fixture::empty(&server, &format!("slots{bmf_version}"), bmf_version).await;
+        let model = json!({ "test": "percentage", "upper_boundary": 0.2 });
+        let changepoint = json!({ "changepoint_model": changepoint_model() });
+        let null = json!({ "test": null, "upper_boundary": null });
+        for (case, body, has_model, has_changepoint_model) in [
+            ("model", model.clone(), true, false),
+            ("changepoint", changepoint.clone(), false, true),
+            ("null", merge(null, &changepoint), false, true),
+            ("both", merge(model, &changepoint), true, true),
+        ] {
+            let at = format!("{case} at version {bmf_version}");
+            let (status, created) = f.create(&server, &merge(bare("value"), &body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{at}: {created}");
+            let path = format!("{}/{}", f.thresholds(), uuid(&created));
+            let (_, read) = f.get(&server, &path).await;
+            for threshold in [&created, &read] {
+                assert_eq!(
+                    !threshold["model"].is_null(),
+                    has_model,
+                    "{at}: {threshold}"
+                );
+                assert_eq!(
+                    !threshold["changepoint_model"].is_null(),
+                    has_changepoint_model,
+                    "{at}: {threshold}"
+                );
+            }
+            let (status, listed) = f
+                .get(
+                    &server,
+                    &format!("/v0/console/projects/{}/thresholds", f.slug),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{at}: {listed}");
+            assert_eq!(listed["total"], 1, "{at}: {listed}");
+            assert_eq!(
+                listed["thresholds"][0].get("model").is_some(),
+                has_model,
+                "{at}: {listed}"
+            );
+
+            let report = post_report(&server, &f, 1, 1.0, bmf_version, None).await;
+            let boundaries = &report["results"][0][0]["measures"][0]["metrics"][0]["boundaries"];
+            assert_eq!(
+                boundaries.as_array().map(Vec::len),
+                Some(usize::from(has_model)),
+                "{at}: {report}"
+            );
+            assert_eq!(report["alerts"], json!([]), "{at}: {report}");
+            assert_eq!(
+                f.create(&server, &merge(bare("value"), &body)).await.0,
+                StatusCode::CONFLICT,
+                "{at}: the threshold holds its dimensions"
+            );
+            let (status, deleted) = remove(&server, &f, &path).await;
+            assert_eq!(status, StatusCode::NO_CONTENT, "{at}: {deleted}");
+        }
+    }
+}
+
+/// Delete the reports, which hold a threshold's boundaries, and then the threshold.
+async fn remove(server: &TestServer, f: &Fixture, threshold: &str) -> (StatusCode, Value) {
+    let reports = format!("/v0/projects/{}/reports", f.slug);
+    let (_, listed) = f.get(server, &reports).await;
+    for report in listed.as_array().expect("a list of reports") {
+        let path = format!("{reports}/{}", uuid(report));
+        send(server, &f.user, Method::DELETE, &path, None).await;
+    }
+    send(server, &f.user, Method::DELETE, threshold, None).await
+}
+
+/// What the API says when a create names no model for either slot.
+const NO_MODEL: &str = "A threshold needs a model, a changepoint model, or both: set `test`, `changepoint_model`, or both.";
+
+// A create with no model in either slot is refused, and so is an option of a model without its
+// test, so a misspelled `test` never makes a threshold that checks nothing.
+#[tokio::test]
+async fn a_create_without_a_test_for_its_options_is_refused() {
+    let server = TestServer::new().await;
+    for bmf_version in [0, 1] {
+        let f = Fixture::empty(&server, &format!("none{bmf_version}"), bmf_version).await;
+        let needs_test = |option: &str| {
+            format!("The model's `{option}` needs a `test`: set `test`, or leave out `{option}`.")
+        };
+        for (body, message) in [
+            (json!({}), NO_MODEL.to_owned()),
+            (
+                json!({ "test": null, "changepoint_model": null }),
+                NO_MODEL.to_owned(),
+            ),
+            (json!({ "tset": "percentage" }), NO_MODEL.to_owned()),
+            (
+                json!({ "tset": "percentage", "upper_boundary": 0.2 }),
+                needs_test("upper_boundary"),
+            ),
+            (
+                json!({
+                    "tset": "percentage",
+                    "upper_boundary": 0.2,
+                    "changepoint_model": changepoint_model(),
+                }),
+                needs_test("upper_boundary"),
+            ),
+        ] {
+            let (status, refused) = f.create(&server, &merge(bare("value"), &body)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {refused}");
+            assert_eq!(
+                refused["error_code"], "threshold_model_invalid",
+                "{body}: {refused}"
+            );
+            let text = refused["message"].as_str().expect("a message");
+            assert_eq!(text.lines().next(), Some(message.as_str()), "{body}");
+        }
+        // The changepoint model's options need its own test.
+        let mut misspelled = changepoint_model();
+        let fields = misspelled.as_object_mut().expect("a model");
+        let test = fields.remove("test").expect("a test");
+        fields.insert("tset".to_owned(), test);
+        let body = merge(bare("value"), &json!({ "changepoint_model": misspelled }));
+        let (status, refused) = f.create(&server, &body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(refused.to_string().contains("test"), "{refused}");
+
+        let (_, thresholds) = f.get(&server, &f.thresholds()).await;
+        assert_eq!(thresholds, json!([]), "no refused create made a threshold");
+    }
 }
 
 // A model whose test checks a metric goes in `model`, so the changepoint slot refuses it on a

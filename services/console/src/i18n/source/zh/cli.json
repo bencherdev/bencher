@@ -90,6 +90,7 @@
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`)": "阈值参数过滤器，形式为一个 JSON 对象，包含变体必须具有的参数（BMF 版本 1） 指定多个阈值时，要忽略此选项，请使用下划线（`_`）",
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`).\n\nRefused at BMF version 0.": "阈值参数过滤器，形式为一个 JSON 对象，包含变体必须具有的参数（BMF 版本 1） 指定多个阈值时，要忽略此选项，请使用下划线（`_`）。\n\n在 BMF 版本 0 中会被拒绝。",
 	"Threshold model test": "阈值模型测试",
+	"Threshold model test, required without `--changepoint-test`": "阈值模型测试，没有 `--changepoint-test` 时必需",
 	"Static value": "静态值",
 	"Percentage change from mean": "相对平均值的百分比变化",
 	"z-score (normal distribution)": "z-score（正态分布）",

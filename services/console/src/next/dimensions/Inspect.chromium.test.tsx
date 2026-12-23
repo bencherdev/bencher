@@ -74,6 +74,14 @@ const threshold = (testbed: string): JsonThreshold =>
 		model: { test: "t_test", upper_boundary: 0.99, max_sample_size: 64 },
 	}) as unknown as JsonThreshold;
 
+/** A threshold with only a changepoint model. */
+const watching = (testbed: string) =>
+	({
+		...threshold(testbed),
+		model: null,
+		changepoint_model: { test: "changepoint", upper_boundary: 0.05 },
+	}) as unknown as JsonThreshold;
+
 const RUN = runFixture(0, {
 	branch: {
 		uuid: "branch-uuid",
@@ -175,7 +183,7 @@ const branchApi = (
 			if (path === "/v0/projects/hashbrown/thresholds") {
 				return archivedRows === archived
 					? {
-							data: [threshold("linux-x86-64"), threshold("macos-arm64")],
+							data: [threshold("linux-x86-64"), watching("macos-arm64")],
 							total: 2,
 						}
 					: { data: [], total: 0 };
@@ -262,6 +270,9 @@ test("a branch's page shows its start point, head, recent runs, and thresholds",
 	await expect
 		.element(thresholds.getByRole("row").nth(1))
 		.toHaveTextContent("t_test · upper_boundary 0.99 · max_sample_size 64");
+	await expect
+		.element(thresholds.getByRole("row").nth(2))
+		.toHaveTextContent("changepoint · upper_boundary 0.05");
 	const recent = page.getByRole("table", { name: "Recent runs" });
 	const run = recent.getByRole("link", {
 		name: /, run 9c1f2e4 on 412\/merge, 2 reports$/,
