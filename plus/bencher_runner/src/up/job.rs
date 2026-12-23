@@ -103,9 +103,13 @@ pub fn execute_job(
     run.finish(canceled)
 }
 
+/// Why an execution that takes the job's profile leaves none.
+const NO_PROFILER: &str = "This runner has no profiler";
+
 /// Pulls the Job's image and runs it once, since the server sends each of a
 /// Job's iterations as a Job of its own, and returns the run with its
-/// artifacts.
+/// artifacts: those the Job declared, or for the execution that takes the
+/// Job's profile, the profile alone.
 fn run_job(
     log: &Logger,
     job: &JsonClaimedJob,
@@ -129,8 +133,10 @@ fn run_job(
         None
     };
 
+    let take_profile = job.take_profile.unwrap_or_default();
+    // A profile's VM is never counted, so its shape needs no baseline.
     #[cfg(target_os = "linux")]
-    if job_config.sandbox.is_some() {
+    if job_config.sandbox.is_some() && !take_profile {
         crate::vm::note_new_shape(job_config, host);
     }
 
@@ -151,6 +157,12 @@ fn run_job(
             bmf_version,
         ))
     });
+    if take_profile {
+        artifacts = vec![ArtifactFile {
+            path: Utf8PathBuf::from(String::from(bencher_json::ArtifactPath::profile())),
+            contents: Err(NO_PROFILER.to_owned()),
+        }];
+    }
     (run, artifacts)
 }
 
@@ -1465,7 +1477,7 @@ pub(crate) mod tests {
 
     // Kills a runner that waits for a job that asks for its counts before it takes a shape's first
     // baseline, one that forgets the shape of such a job that ends before it has any, and one that
-    // calibrates for a job with no VM.
+    // calibrates for a job with no VM, or for the profile's, whose VM is never counted.
     #[cfg(target_os = "linux")]
     #[test]
     fn every_sandboxed_job_notes_its_shape_at_its_start() {
@@ -1477,14 +1489,16 @@ pub(crate) mod tests {
             ..test_up_config()
         };
         let sandbox = Some(bencher_json::Sandbox::Firecracker);
-        for (sandbox, profile, noted) in [
-            (sandbox, false, true),
-            (sandbox, true, true),
-            (None, false, false),
+        for (sandbox, profile, take_profile, noted) in [
+            (sandbox, false, None, true),
+            (sandbox, true, None, true),
+            (sandbox, false, Some(true), false),
+            (None, false, None, false),
         ] {
             let mut job = test_job(2, mib_to_bytes(512), mib_to_bytes(1024), 300, false);
             job.spec.sandbox = sandbox;
             job.config.profile = Some(profile);
+            job.take_profile = take_profile;
             let config = build_config_from_job(&up_config, &job).unwrap();
             let mut host = crate::jail::HostPreparation::new();
             host.counting().host(|| Ok(DiskDigests::default())).unwrap();
@@ -1504,7 +1518,7 @@ pub(crate) mod tests {
             assert_eq!(
                 host.counting().next_uncalibrated(),
                 shape,
-                "sandbox: {sandbox:?}, profile: {profile}"
+                "sandbox: {sandbox:?}, profile: {profile}, take_profile: {take_profile:?}"
             );
         }
     }
@@ -2345,6 +2359,63 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(failed, ["missing.bin"]);
         assert_eq!(results[0].stdout.as_deref(), Some("ran\n"));
+    }
+
+    #[test]
+    fn a_profile_run_leaves_only_why_it_has_no_profile() {
+        // Kills a runner that takes the marker for an iteration and says nothing of the profile,
+        // and one that uploads anything else.
+        let registry = TestRegistry::serve(None, b"#!/bin/sh\necho ran\n", Duration::ZERO);
+        let uploads = super::super::artifact::tests::TestServer::start(
+            super::super::artifact::tests::Faults::default(),
+        );
+        let mut job = registry.job(false);
+        job.take_profile = Some(true);
+        job.artifacts = Some(super::super::artifact::tests::TestServer::claimed());
+        let up_config = UpConfig {
+            host: uploads.host().clone(),
+            cpu_layout: None,
+            ..test_up_config()
+        };
+        let cancel_flag = AtomicBool::new(false);
+        let deadline = JobDeadline::start(Duration::from_mins(1));
+
+        let (mut run, artifacts) = run_job(
+            &discard(),
+            &job,
+            &build_config_from_job(&up_config, &job).unwrap(),
+            &mut crate::jail::HostPreparation::new(),
+            deadline,
+            &cancel_flag,
+        );
+        run.upload_artifacts(
+            &discard(),
+            &up_config,
+            &job,
+            artifacts,
+            &cancel_flag,
+            deadline,
+        );
+        let outcome = run.finish(false);
+
+        registry.stop();
+        assert_eq!(uploads.stored(), Vec::new());
+        let JobFinishResult::Completed { results, .. } = outcome else {
+            panic!("a run with no profile still completes: {outcome:?}");
+        };
+        let failed: Vec<_> = results[0]
+            .failed_artifacts
+            .iter()
+            .flatten()
+            .map(|failed| (failed.path.clone(), failed.reason))
+            .collect();
+        assert_eq!(
+            failed,
+            [(
+                bencher_json::ArtifactPath::profile(),
+                Some(bencher_json::runner::ArtifactFailureReason::NoFile)
+            )]
+        );
     }
 
     fn host_config(job: &JsonClaimedJob) -> crate::Config {

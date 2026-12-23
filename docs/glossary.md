@@ -142,7 +142,7 @@ Glossary of terms for Bencher concepts.
   Processed, failed, and canceled are terminal.
 - **Execution**:
   One run of one Image in one fresh microVM on one Runner, and the unit a Runner is given.
-  A Job's iteration is 1 Execution.
+  A Job's iteration is 1 Execution, and a Job that asks for a Profile has 1 more.
 - **Iteration**:
   What `--iter` counts.
   For a Job, 1 Execution.
@@ -165,6 +165,8 @@ Glossary of terms for Bencher concepts.
 - **Counter**:
   A hardware event count, such as instructions or cycles, that the runner reads from outside the microVM for the whole VM, less the count of an empty VM.
   The job cannot see or change it.
+- **Profile**:
+  Samples of where a job spent its time, taken by Bencher in an execution of its own whose results enter no report, and stored as a `.pprof` artifact.
 - **Callback**:
   An HTTP request Bencher sends once when a bare metal Job reaches a terminal state, supplied with the Run.
   A Callback operates like a per-Run webhook.

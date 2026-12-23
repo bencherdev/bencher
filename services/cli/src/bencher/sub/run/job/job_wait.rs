@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use bencher_json::{JobStatus, JsonJob, PollTimeout, ReportUuid, Timeout, runner::JsonJobOutput};
+use bencher_json::{
+    JobStatus, JsonJob, PollTimeout, ReportUuid, Timeout,
+    runner::{JOB_WAIT_TIMEOUTS, JsonJobOutput},
+};
 use tokio::time::{Instant, sleep};
 
 use crate::{BackendError, cli_eprintln_quietable};
@@ -8,8 +11,6 @@ use crate::{BackendError, cli_eprintln_quietable};
 use super::RunError;
 
 const DEFAULT_JOB_TIMEOUT: u64 = Timeout::PLUS_DEFAULT.as_secs();
-// The wait allows for queue time on top of the job's own timeout.
-const CLI_TIMEOUT_MULTIPLE: u64 = 2;
 
 /// How `bencher run` waits for a remote job to reach a terminal state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +25,7 @@ impl JobWait {
         let job_timeout = timeout.map_or(DEFAULT_JOB_TIMEOUT, Timeout::as_secs);
         Self {
             poll_interval,
-            budget: WaitBudget::Secs(job_timeout.saturating_mul(CLI_TIMEOUT_MULTIPLE)),
+            budget: WaitBudget::Secs(job_timeout.saturating_mul(u64::from(JOB_WAIT_TIMEOUTS))),
         }
     }
 
@@ -38,6 +39,7 @@ impl JobWait {
         }
     }
 
+    /// Poll the job at each interval, and a last time when the budget ends.
     pub async fn until_finished<F, Fut>(
         self,
         log: bool,
@@ -58,14 +60,12 @@ impl JobWait {
 
         loop {
             let json_job = get_job().await.map_err(RunError::PollJob)?;
-            if budget_secs.is_none() {
-                budget_secs = Some(
-                    json_job
-                        .timeout
-                        .as_secs()
-                        .saturating_mul(CLI_TIMEOUT_MULTIPLE),
-                );
-            }
+            let budget_secs = *budget_secs.get_or_insert_with(|| {
+                json_job
+                    .timeout
+                    .as_secs()
+                    .saturating_mul(u64::from(JOB_WAIT_TIMEOUTS))
+            });
 
             let status = json_job.status;
             // Print status changes
@@ -78,12 +78,11 @@ impl JobWait {
                 return Ok(finished);
             }
 
-            sleep(poll_interval).await;
-            if let Some(budget_secs) = budget_secs
-                && start.elapsed().as_secs() > budget_secs
-            {
+            let left = Duration::from_secs(budget_secs).saturating_sub(start.elapsed());
+            if left.is_zero() {
                 return Err(RunError::JobTimeout(budget_secs));
             }
+            sleep(poll_interval.min(left)).await;
         }
     }
 }
@@ -255,7 +254,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, RunError::JobTimeout(6)), "{err:?}");
-        assert_eq!(start.elapsed(), std::time::Duration::from_secs(7));
+        assert_eq!(start.elapsed(), std::time::Duration::from_secs(6));
         assert_eq!(polls, 7);
     }
 
@@ -268,7 +267,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, RunError::JobTimeout(4)), "{err:?}");
-        assert_eq!(start.elapsed(), std::time::Duration::from_secs(5));
+        assert_eq!(start.elapsed(), std::time::Duration::from_secs(4));
         assert_eq!(polls, 5);
     }
 
@@ -295,7 +294,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, RunError::JobTimeout(6)), "{err:?}");
-        assert_eq!(start.elapsed(), std::time::Duration::from_secs(7));
+        assert_eq!(start.elapsed(), std::time::Duration::from_secs(6));
         assert_eq!(polls, 7);
     }
 
@@ -308,6 +307,29 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, RunError::JobTimeout(7200)), "{err:?}");
         assert_eq!(polls, 9);
+    }
+
+    // Kills a wait that sleeps past its budget and gives up on a job that ended within it.
+    #[tokio::test(start_paused = true)]
+    async fn the_last_poll_comes_at_the_end_of_the_budget() {
+        // The job ends 100 seconds into a wait of 120.
+        for (interval, found) in [(5, 100), (90, 120), (900, 120)] {
+            let start = tokio::time::Instant::now();
+            let get_job = || {
+                let status = if start.elapsed().as_secs() < 100 {
+                    JobStatus::Running
+                } else {
+                    JobStatus::Processed
+                };
+                ready(Ok(json_job(status, 60, None)))
+            };
+            let finished = JobWait::submitted(poll_interval(interval), Some(timeout(60)))
+                .until_finished(false, get_job)
+                .await
+                .unwrap();
+            assert_eq!(finished.outcome, JobOutcome::Processed);
+            assert_eq!(start.elapsed().as_secs(), found, "every {interval}s");
+        }
     }
 
     #[test]

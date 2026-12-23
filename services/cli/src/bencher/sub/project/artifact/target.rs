@@ -311,6 +311,7 @@ mod tests {
             path,
             size: size.try_into().unwrap(),
             digest,
+            profile: None,
             created: DateTime::now(),
             evicted: None,
         }

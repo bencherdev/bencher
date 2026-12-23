@@ -831,6 +831,14 @@ fn remote_scenarios(require_counters: bool) -> Vec<Scenario> {
             ..Scenario::default()
         },
         Scenario {
+            name: "profile_run",
+            description: "A remote job that asks for a profile runs its image once more after its iterations, which leaves no result and none of the job's declared artifacts, and the job is processed with why it has no profile",
+            dockerfile: super::remote::ARTIFACTS_DOCKERFILE,
+            remote_job: Some(RemoteJob::Profile),
+            validate: checked,
+            ..Scenario::default()
+        },
+        Scenario {
             name: "guest_counters",
             description: "`runner up` counts the guest's instructions and cycles from the host, calibrates a new shape with empty VMs before its next job, and reports the counts less theirs, calibrates another runner's shape before its first job, on a channel that outlasts the server's heartbeat timeout, or says once why it cannot count",
             dockerfile: super::remote::COUNTERS_DOCKERFILE,
@@ -878,6 +886,8 @@ fn remote_scenarios(_require_counters: bool) -> Vec<Scenario> {
 pub(super) enum RemoteJob {
     /// The artifacts each execution uploads.
     Artifacts,
+    /// A job that asks for a profile too.
+    Profile,
     /// The guest's counts of an execution after the runner calibrated its shape, and of every one
     /// under a runner that starts on another runner's baseline.
     Counters { required: bool },

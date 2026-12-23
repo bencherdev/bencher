@@ -10,7 +10,11 @@ use bencher_json::BENCHER_API_VERSION;
 #[cfg(feature = "plus")]
 use bencher_json::system::config::JsonDisasterRecovery;
 use bencher_schema::context::ApiContext;
+#[cfg(feature = "plus")]
+use bencher_schema::model::runner::settle_until_shutdown;
 use dropshot::HttpServer;
+#[cfg(feature = "plus")]
+use futures_concurrency::future::Join as _;
 use futures_concurrency::future::Race as _;
 use futures_util::FutureExt as _;
 #[cfg(all(feature = "plus", unix))]
@@ -137,7 +141,8 @@ async fn run(
     serve_until_stopped(log, server, std::future::pending()).await
 }
 
-/// Serve until the stop signal, the server stopping, or `until`, then shut the server down.
+/// Serve until the stop signal, the server stopping, or `until`, then shut the server down. Until
+/// then, settle the jobs that wait on the clock alone.
 async fn serve_until_stopped<F>(
     log: &Logger,
     server: HttpServer<ApiContext>,
@@ -147,13 +152,25 @@ where
     F: Future<Output = Result<(), ApiError>>,
 {
     let shutdown_wait = server.wait_for_shutdown();
-    let result = (
+    let stopped = (
         stop_signal(),
         until,
         shutdown_wait.map(|r| r.map_err(ApiError::RunServer)),
     )
-        .race()
-        .await;
+        .race();
+    #[cfg(feature = "plus")]
+    let result = {
+        let context = server.app_private();
+        let stopped = async {
+            let result = stopped.await;
+            context.shutdown.cancel();
+            result
+        };
+        let (result, ()) = (stopped, settle_until_shutdown(log, context)).join().await;
+        result
+    };
+    #[cfg(not(feature = "plus"))]
+    let result = stopped.await;
 
     shutdown(log, server).await;
 
@@ -625,6 +642,112 @@ mod tests {
     #[tokio::test]
     async fn sighup_shuts_down_a_server_without_disaster_recovery() {
         shuts_down_on(SignalKind::hangup(), Signal::SIGHUP).await;
+    }
+
+    // Fails if a server that serves does not settle the jobs that wait on the clock alone, or if
+    // that work outlives the stop.
+    #[cfg(feature = "plus")]
+    #[tokio::test(start_paused = true)]
+    async fn a_serving_server_settles_a_job_no_runner_asks_about() {
+        use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+
+        use bencher_json::{JobStatus, JobUuid};
+        use bencher_schema::schema;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut json = bencher_config::Config::default().into_inner();
+        json.server.bind_address = "127.0.0.1:0".parse().unwrap();
+        json.database.file = dir.path().join("bencher.db");
+        let server = super::create_api_server(json.into()).await.unwrap();
+        let connection = server.app_private().database.connection.clone();
+        let job = JobUuid::new();
+        insert_job_past_its_wait(&mut *connection.lock().await, job);
+        let status = async || {
+            schema::job::table
+                .filter(schema::job::uuid.eq(job))
+                .select(schema::job::status)
+                .first::<JobStatus>(&mut *connection.lock().await)
+                .unwrap()
+        };
+        let until = async {
+            for _ in 0..60 {
+                if status().await != JobStatus::Running {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            Ok(())
+        };
+
+        let log = slog::Logger::root(slog::Discard, slog::o!());
+        tokio::time::timeout(
+            std::time::Duration::from_mins(5),
+            super::serve_until_stopped(&log, server, until),
+        )
+        .await
+        .expect("the server did not stop")
+        .unwrap();
+
+        // Its iteration failed, which ends it with no report to process.
+        assert_eq!(status().await, JobStatus::Failed);
+    }
+
+    /// A job in progress whose 1 iteration failed, and which waits for no runner. It stands alone,
+    /// with none of the rows it refers to.
+    #[cfg(feature = "plus")]
+    fn insert_job_past_its_wait(
+        conn: &mut bencher_schema::context::DbConnection,
+        job: bencher_json::JobUuid,
+    ) {
+        use diesel::{ExpressionMethods as _, RunQueryDsl as _};
+
+        use bencher_json::{JobStatus, JobUuid, Priority};
+        use bencher_schema::schema;
+
+        let config = serde_json::json!({
+            "registry": "https://registry.bencher.dev",
+            "project": "00000000-0000-0000-0000-000000000001",
+            "digest": format!("sha256:{}", "0".repeat(64)),
+            "timeout": 3600,
+        });
+        diesel::sql_query("PRAGMA foreign_keys = OFF")
+            .execute(conn)
+            .unwrap();
+        diesel::insert_into(schema::job::table)
+            .values((
+                schema::job::id.eq(1),
+                schema::job::uuid.eq(job),
+                schema::job::report_id.eq(1),
+                schema::job::project_id.eq(1),
+                schema::job::organization_id.eq(1),
+                schema::job::source_ip.eq("127.0.0.1"),
+                schema::job::spec_id.eq(1),
+                schema::job::config.eq(config.to_string()),
+                schema::job::timeout.eq(3600),
+                schema::job::priority.eq(Priority::Plus),
+                schema::job::status.eq(JobStatus::Running),
+                schema::job::created.eq(0),
+                schema::job::modified.eq(0),
+            ))
+            .execute(conn)
+            .unwrap();
+        diesel::insert_into(schema::job_execution::table)
+            .values((
+                schema::job_execution::uuid.eq(JobUuid::new()),
+                schema::job_execution::job_id.eq(1),
+                schema::job_execution::report_id.eq(1),
+                schema::job_execution::iteration.eq(0),
+                schema::job_execution::runner_id.eq(1),
+                schema::job_execution::timeout.eq(3600),
+                // Failed
+                schema::job_execution::status.eq(3),
+                schema::job_execution::sent.eq(0),
+                schema::job_execution::started.eq(Some(0)),
+                schema::job_execution::ended.eq(Some(1)),
+                schema::job_execution::last_heartbeat.eq(0),
+            ))
+            .execute(conn)
+            .unwrap();
     }
 
     // Fails if a normal stop kills the replica, which cuts Litestream's last sync, rather than

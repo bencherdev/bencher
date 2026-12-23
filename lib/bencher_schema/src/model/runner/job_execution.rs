@@ -2,9 +2,13 @@
 //!
 //! An iteration of a job is 1 execution. The server sends a job's executions one at a time, and
 //! the next only once none is in flight, so its iterations may run on different runners, one after
-//! another, and between other jobs' executions.
+//! another, and between other jobs' executions. A job that asks for a profile has 1 execution more,
+//! after its iterations, whose rules are in [`job_profile`](super::job_profile).
 
-use bencher_json::{DateTime, JobStatus, JobUuid, Timeout};
+use bencher_json::{
+    DateTime, JobStatus, JobUuid, Priority, Timeout,
+    runner::{JOB_WAIT_TIMEOUTS, MissingProfileReason},
+};
 use diesel::{
     BoolExpressionMethods as _, Connection as _, ExpressionMethods as _, QueryDsl as _,
     RunQueryDsl as _, result::QueryResult,
@@ -146,6 +150,13 @@ impl QueryJobExecution {
         self.uuid == job.uuid
     }
 
+    /// Whether it takes the job's profile, rather than run one of its iterations.
+    pub fn is_profile(&self, job: &QueryJob) -> bool {
+        job.config
+            .profile_iteration()
+            .is_some_and(|iteration| usize::try_from(self.iteration) == Ok(iteration))
+    }
+
     /// Whether its budget and the grace period have run out, counted from its start, or from
     /// when it was sent if it never started.
     pub fn is_past_deadline(&self, now: DateTime, grace_period: std::time::Duration) -> bool {
@@ -164,6 +175,14 @@ impl QueryJobExecution {
         u64::try_from(limit - elapsed)
             .ok()
             .map(std::time::Duration::from_secs)
+    }
+
+    /// Whether its runner has been silent too long to wait for its result: for [`LONGEST_WAIT`], or
+    /// since its budget ran out.
+    fn is_lost(&self, now: DateTime) -> bool {
+        let silent = now.timestamp() - self.last_heartbeat.timestamp();
+        silent >= i64::from(u32::from(LONGEST_WAIT))
+            || (silent >= SILENT_SECS && self.is_past_deadline(now, std::time::Duration::ZERO))
     }
 }
 
@@ -247,6 +266,23 @@ impl UpdateJobExecution {
     }
 }
 
+/// The longest a job whose iterations are done waits for a runner to take its profile, and then for
+/// a runner that went silent with it, since its results wait too, and neither runner may exist.
+///
+/// It is the longest a Free job runs, so a runner that is busy with one when the job's last
+/// iteration ends is free in time. A runner that a job of a higher tier takes, or a longer job
+/// holds, may not be.
+const LONGEST_WAIT: Timeout = Timeout::FREE_MAX;
+
+/// The silence after which a runner that sends a heartbeat every second is lost with a profile whose
+/// budget ran out.
+const SILENT_SECS: i64 = 5;
+
+/// How long before `bencher run` gives up on a job its profile's time ends. It covers a runner lost
+/// at the last moment, the server's next look at the job, and the next question of `bencher run`,
+/// which take 5 seconds each, and the processing of the results.
+const RESULTS_MARGIN_SECS: i64 = 20;
+
 /// A job and its executions, read together.
 #[derive(Debug, Clone)]
 pub struct JobExecutions {
@@ -257,9 +293,9 @@ pub struct JobExecutions {
 /// What a job with nothing in flight does next.
 #[derive(Debug, PartialEq, Eq)]
 pub enum JobStep {
-    /// It waits: for a result, for a runner to take its next iteration, or for nothing at all.
+    /// It waits: for a result, for a runner to take its next execution, or for nothing at all.
     Wait,
-    /// Every iteration has its outcome.
+    /// Every iteration has its outcome, and the job waits for no profile.
     Complete,
     /// It has iterations left and no time to run them.
     OutOfTime(String),
@@ -277,13 +313,12 @@ impl JobExecutions {
         })
     }
 
-    /// How many iterations the job runs: its `iter`, and at least 1, so a job is always sent.
-    pub fn iterations(&self) -> usize {
-        self.job
-            .config
-            .iter
-            .map_or(1, bencher_json::Iteration::as_usize)
-            .max(1)
+    /// The executions that ran the job's iterations, which are all but the one that takes its
+    /// profile.
+    pub fn measured(&self) -> impl Iterator<Item = &QueryJobExecution> {
+        self.executions
+            .iter()
+            .filter(|execution| !execution.is_profile(&self.job))
     }
 
     /// Seconds of the job's timeout its executions have used, finished and in flight.
@@ -294,9 +329,56 @@ impl JobExecutions {
             .sum()
     }
 
-    /// Seconds left of the job's timeout, which is the budget of its next execution.
-    pub fn budget_secs(&self, now: DateTime) -> i64 {
+    /// Seconds left of the job's timeout.
+    fn budget_secs(&self, now: DateTime) -> i64 {
         i64::from(u32::from(self.job.timeout)) - self.used_secs(now)
+    }
+
+    /// Seconds to bill: those its executions have used, with a profile in flight counted to its last
+    /// heartbeat, where it ends if its runner is lost.
+    pub fn billable_secs(&self, now: DateTime) -> i64 {
+        self.executions
+            .iter()
+            .map(|execution| {
+                execution.elapsed_secs(if execution.is_profile(&self.job) {
+                    execution.last_heartbeat
+                } else {
+                    now
+                })
+            })
+            .sum()
+    }
+
+    /// The budget of the job's next execution, in seconds: what is left of the job's timeout, and
+    /// for its profile no more than ends by [`results_due`](Self::results_due).
+    pub fn next_budget_secs(&self, now: DateTime) -> i64 {
+        let left = self.budget_secs(now);
+        if self.is_measured() {
+            left.min(self.results_due() - now.timestamp())
+        } else {
+            left
+        }
+    }
+
+    /// When the job's results no longer wait for its profile, however long the job was in the queue,
+    /// so that `bencher run`, by default, never gives up on a job with its iterations done.
+    fn results_due(&self) -> i64 {
+        let wait = i64::from(u32::from(self.job.timeout)) * i64::from(JOB_WAIT_TIMEOUTS);
+        self.job.created.timestamp() + wait - RESULTS_MARGIN_SECS
+    }
+
+    /// Whether the server gives up on this execution of the job, which is in flight: it or the job
+    /// ran past its timeout and the grace period, or it takes the job's profile and its runner is
+    /// lost.
+    pub fn is_overdue(
+        &self,
+        execution: &QueryJobExecution,
+        now: DateTime,
+        grace_period: std::time::Duration,
+    ) -> bool {
+        self.is_past_deadline(now, grace_period)
+            || execution.is_past_deadline(now, grace_period)
+            || (execution.is_profile(&self.job) && execution.is_lost(now))
     }
 
     /// Whether the job's executions have run past its timeout and the grace period.
@@ -304,10 +386,22 @@ impl JobExecutions {
         self.used_secs(now) > timeout_limit(self.job.timeout, grace_period)
     }
 
-    fn has_in_flight(&self) -> bool {
+    pub(super) fn has_in_flight(&self) -> bool {
         self.executions
             .iter()
             .any(|execution| execution.status.is_in_flight())
+    }
+
+    /// Whether an older server sent the job whole, as 1 execution.
+    pub fn is_sent_whole(&self) -> bool {
+        self.executions
+            .iter()
+            .any(|execution| execution.is_whole_job(&self.job))
+    }
+
+    /// Whether every iteration of the job was sent.
+    fn is_measured(&self) -> bool {
+        self.measured().count() >= self.job.config.iterations()
     }
 
     fn allow_failure(&self) -> bool {
@@ -320,29 +414,79 @@ impl JobExecutions {
         }
         if !self.allow_failure()
             && let Some(failed) = self
-                .executions
-                .iter()
+                .measured()
                 .find(|execution| execution.status == ExecutionStatus::Failed)
         {
             return JobStep::Fail(format!("Iteration {} failed", failed.iteration + 1));
         }
-        let iterations = self.iterations();
-        let ran = self.executions.len();
-        if ran >= iterations
-            || self
-                .executions
-                .iter()
-                .any(|execution| execution.is_whole_job(&self.job))
-        {
+        if self.is_sent_whole() {
             return JobStep::Complete;
+        }
+        if self.is_measured() {
+            return if self.awaits_profile(now) {
+                JobStep::Wait
+            } else {
+                JobStep::Complete
+            };
         }
         if self.budget_secs(now) <= 0 {
             return JobStep::OutOfTime(format!(
-                "Job timed out after {}s, with {ran} of {iterations} iterations run",
-                u32::from(self.job.timeout)
+                "Job timed out after {}s, with {} of {} iterations run",
+                u32::from(self.job.timeout),
+                self.measured().count(),
+                self.job.config.iterations()
             ));
         }
         JobStep::Wait
+    }
+
+    /// Whether the job, with its iterations done and nothing in flight, waits for a runner to take
+    /// its profile.
+    fn awaits_profile(&self, now: DateTime) -> bool {
+        self.job.config.profile_iteration().is_some()
+            && self.profile().is_none()
+            && self.not_taken(now).is_none()
+    }
+
+    /// The execution that takes the job's profile, once one was sent.
+    pub(super) fn profile(&self) -> Option<&QueryJobExecution> {
+        self.executions
+            .iter()
+            .find(|execution| execution.is_profile(&self.job))
+    }
+
+    /// Why the job, with its iterations done, no longer waits for its profile, though no runner has
+    /// taken it, or `None` while it does.
+    ///
+    /// The wait is at most the time the profile had when the iterations ended, so the answer is the
+    /// same at any time after it.
+    pub(super) fn not_taken(&self, now: DateTime) -> Option<MissingProfileReason> {
+        if self.job.priority < Priority::Free {
+            return Some(MissingProfileReason::Unclaimed);
+        }
+        if !self
+            .measured()
+            .any(|execution| execution.status == ExecutionStatus::Completed)
+        {
+            return Some(MissingProfileReason::IterationsFailed);
+        }
+        let ended = self.measured_end().unwrap_or(now);
+        let time_left = self.next_budget_secs(ended);
+        let wait = time_left.min(i64::from(u32::from(LONGEST_WAIT)));
+        if time_left <= 0 {
+            Some(MissingProfileReason::NoTimeLeft)
+        } else if now.timestamp() - ended.timestamp() >= wait {
+            Some(MissingProfileReason::NoRunner)
+        } else {
+            None
+        }
+    }
+
+    /// When the last of the job's iterations ended.
+    pub fn measured_end(&self) -> Option<DateTime> {
+        self.measured()
+            .filter_map(|execution| execution.ended)
+            .max_by_key(DateTime::timestamp)
     }
 
     /// The status of a job in progress: `Unknown` while an execution is silent and none other is
@@ -368,20 +512,16 @@ impl JobExecutions {
         }
     }
 
-    /// The start and end of the job's report, and the seconds of its executions: the first
-    /// execution's start, the last execution's end, and their sum. A job with no execution, which
-    /// an older server ran whole, keeps its own start and ends at `now`.
+    /// The start and end of the job's report, and the billed seconds of its executions: the first
+    /// iteration's start, the last iteration's end, and the sum of every execution, the profile's
+    /// among them. A job with no execution, which an older server ran whole, keeps its own start and
+    /// ends at `now`.
     pub fn clock(&self, now: DateTime) -> (DateTime, DateTime, i64) {
         let start = self
-            .executions
-            .iter()
+            .measured()
             .filter_map(|execution| execution.started)
             .min_by_key(DateTime::timestamp);
-        let end = self
-            .executions
-            .iter()
-            .filter_map(|execution| execution.ended)
-            .max_by_key(DateTime::timestamp);
+        let end = self.measured_end();
         if let (Some(start), Some(end)) = (start, end) {
             return (start, end, self.used_secs(now));
         }
@@ -398,18 +538,8 @@ pub fn is_in_progress(status: JobStatus) -> bool {
     )
 }
 
-/// [`end_job`] under the write lock, at the time the lock is taken, so a heartbeat that held the
-/// lock never billed the job to a later time than its executions end.
-pub async fn end_job_now(
-    context: &ApiContext,
-    job_id: JobId,
-    status: JobStatus,
-) -> QueryResult<bool> {
-    let conn = write_conn!(context);
-    end_job(conn, job_id, status, context.clock.now())
-}
-
-/// [`end_job_failed`] under the write lock, at the time the lock is taken, as [`end_job_now`].
+/// [`end_job_failed`] under the write lock, at the time the lock is taken, so a heartbeat that held
+/// the lock never billed the job to a later time than its executions end.
 pub async fn end_job_failed_now(
     context: &ApiContext,
     job_id: JobId,
@@ -417,6 +547,60 @@ pub async fn end_job_failed_now(
 ) -> QueryResult<bool> {
     let conn = write_conn!(context);
     end_job_failed(conn, job_id, error, context.clock.now())
+}
+
+/// What [`cancel_execution`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Canceled {
+    /// Nothing: the execution's job already had its outcome.
+    Nothing,
+    /// The execution and its job.
+    Job,
+    /// Only the execution, which takes its job's profile, so the job goes on to its outcome.
+    Profile,
+}
+
+/// End an execution that will give no result, as one past its deadline or canceled by its runner,
+/// as `Canceled`, and its job with it, unless the execution takes the job's profile.
+///
+/// A profile's execution ends at its last sign of life, so the job, whose results are processed, is
+/// never billed for a lost runner's silence.
+pub fn cancel_execution(
+    conn: &mut DbConnection,
+    execution_id: JobExecutionId,
+    now: DateTime,
+) -> QueryResult<Canceled> {
+    let execution = QueryJobExecution::get(conn, execution_id)?;
+    let job = schema::job::table
+        .filter(schema::job::id.eq(execution.job_id))
+        .first(conn)?;
+    if !execution.is_profile(&job) {
+        let ended = end_job(conn, job.id, JobStatus::Canceled, now)?;
+        return Ok(if ended {
+            Canceled::Job
+        } else {
+            Canceled::Nothing
+        });
+    }
+    conn.transaction(|conn| {
+        let ended = UpdateJobExecution::end(ExecutionStatus::Canceled, execution.last_heartbeat)
+            .execute_if_any_status(conn, execution_id, &ExecutionStatus::IN_FLIGHT)?;
+        sync_job_status(conn, job.id, now)?;
+        Ok(if ended > 0 && is_in_progress(job.status) {
+            Canceled::Profile
+        } else {
+            Canceled::Nothing
+        })
+    })
+}
+
+/// [`cancel_execution`] under the write lock, at the time the lock is taken.
+pub async fn cancel_execution_now(
+    context: &ApiContext,
+    execution_id: JobExecutionId,
+) -> QueryResult<Canceled> {
+    let conn = write_conn!(context);
+    cancel_execution(conn, execution_id, context.clock.now())
 }
 
 /// Give a job its outcome, if it has none yet, and end its executions in flight, whose results
@@ -494,6 +678,50 @@ pub fn in_flight_executions(conn: &mut DbConnection) -> QueryResult<Vec<QueryJob
                 .or(schema::job_execution::status.eq(ExecutionStatus::Unknown)),
         )
         .load(conn)
+}
+
+/// Every profile in flight that the server gives up on, as [`JobExecutions::is_overdue`] says.
+pub fn overdue_profiles(
+    conn: &mut DbConnection,
+    now: DateTime,
+    grace_period: std::time::Duration,
+) -> QueryResult<Vec<QueryJobExecution>> {
+    let mut overdue = Vec::new();
+    for execution in in_flight_executions(conn)? {
+        if is_overdue_profile(conn, &execution, now, grace_period)? {
+            overdue.push(execution);
+        }
+    }
+    Ok(overdue)
+}
+
+/// [`cancel_execution`] for a profile that is still in flight and overdue under the write lock, at
+/// the time the lock is taken.
+pub async fn cancel_overdue_profile_now(
+    context: &ApiContext,
+    execution_id: JobExecutionId,
+) -> QueryResult<Canceled> {
+    let conn = write_conn!(context);
+    let now = context.clock.now();
+    let execution = QueryJobExecution::get(conn, execution_id)?;
+    if execution.status.is_in_flight()
+        && is_overdue_profile(conn, &execution, now, context.job_timeout_grace_period)?
+    {
+        cancel_execution(conn, execution_id, now)
+    } else {
+        Ok(Canceled::Nothing)
+    }
+}
+
+fn is_overdue_profile(
+    conn: &mut DbConnection,
+    execution: &QueryJobExecution,
+    now: DateTime,
+    grace_period: std::time::Duration,
+) -> QueryResult<bool> {
+    let job_executions = JobExecutions::get(conn, execution.job_id)?;
+    Ok(execution.is_profile(&job_executions.job)
+        && job_executions.is_overdue(execution, now, grace_period))
 }
 
 /// Every job in progress with nothing in flight: between its executions, or done with them.
@@ -586,7 +814,7 @@ pub fn mark_orphaned_sent_executions_unknown(
 
 #[cfg(test)]
 mod tests {
-    use bencher_json::{JobUuid, Priority};
+    use bencher_json::JobUuid;
     use diesel::connection::SimpleConnection as _;
     use pretty_assertions::assert_eq;
 
@@ -728,6 +956,235 @@ mod tests {
         }
     }
 
+    /// The job, asked for a profile.
+    fn profiled(mut job: QueryJob) -> QueryJob {
+        job.config.profile = Some(true);
+        job
+    }
+
+    /// Kills: a wait past the job's own time or past 5 minutes, no wait at all, and a wait for the
+    /// profile of a job with no time left, of an unclaimed project, or sent whole.
+    #[test]
+    fn a_measured_job_waits_for_its_profile_and_completes_without_it() {
+        let completed = |iteration, ended| {
+            execution(iteration, ExecutionStatus::Completed, Some(0), Some(ended))
+        };
+        let unclaimed = QueryJob {
+            priority: Priority::Unclaimed,
+            ..profiled(job(100, 1, false))
+        };
+        let whole = {
+            let job = profiled(job(100, 1, false));
+            let mut execution = completed(0, 10);
+            execution.uuid = job.uuid;
+            (job, execution)
+        };
+        for (job, executions, now, step) in [
+            (
+                profiled(job(100, 2, false)),
+                vec![completed(0, 10)],
+                10,
+                JobStep::Wait,
+            ),
+            (
+                profiled(job(100, 1, false)),
+                vec![completed(0, 10)],
+                10,
+                JobStep::Wait,
+            ),
+            // As long as its 90 seconds left.
+            (
+                profiled(job(100, 1, false)),
+                vec![completed(0, 10)],
+                99,
+                JobStep::Wait,
+            ),
+            (
+                profiled(job(100, 1, false)),
+                vec![completed(0, 10)],
+                100,
+                JobStep::Complete,
+            ),
+            // And 5 minutes at most.
+            (
+                profiled(job(3600, 1, false)),
+                vec![completed(0, 10)],
+                309,
+                JobStep::Wait,
+            ),
+            (
+                profiled(job(3600, 1, false)),
+                vec![completed(0, 10)],
+                310,
+                JobStep::Complete,
+            ),
+            (
+                profiled(job(10, 1, false)),
+                vec![completed(0, 10)],
+                10,
+                JobStep::Complete,
+            ),
+            (unclaimed, vec![completed(0, 10)], 10, JobStep::Complete),
+            (whole.0, vec![whole.1], 10, JobStep::Complete),
+        ] {
+            let job_executions = job_executions(job, executions);
+            assert_eq!(job_executions.step(at(now)), step, "{job_executions:?}");
+        }
+    }
+
+    /// The results of a job that was long in the queue wait for its profile only until just before
+    /// `bencher run` gives up on them, and its profile's budget ends then too.
+    ///
+    /// Kills: a wait and a budget that go by the job's timeout alone.
+    #[test]
+    fn a_job_long_in_the_queue_has_less_time_for_its_profile() {
+        let completed = execution(0, ExecutionStatus::Completed, Some(0), Some(10));
+        let queued = |secs: i64| {
+            job_executions(
+                QueryJob {
+                    created: at(-secs),
+                    ..profiled(job(100, 1, false))
+                },
+                vec![completed.clone()],
+            )
+        };
+        // `bencher run` waits until 200 seconds after the submit.
+        let job = queued(150);
+        assert_eq!(job.next_budget_secs(at(10)), 20);
+        assert_eq!(job.step(at(29)), JobStep::Wait);
+        assert_eq!(job.step(at(30)), JobStep::Complete);
+        assert_eq!(job.not_taken(at(30)), Some(MissingProfileReason::NoRunner));
+        let job = queued(170);
+        assert_eq!(job.step(at(10)), JobStep::Complete);
+        for now in [10, 10_000] {
+            assert_eq!(
+                job.not_taken(at(now)),
+                Some(MissingProfileReason::NoTimeLeft)
+            );
+        }
+        // With no time in the queue and none used, 10 seconds are too few.
+        for (timeout, not_taken) in [(10, Some(MissingProfileReason::NoTimeLeft)), (11, None)] {
+            let job = job_executions(
+                profiled(self::job(timeout, 1, false)),
+                vec![execution(0, ExecutionStatus::Completed, Some(0), Some(0))],
+            );
+            assert_eq!(job.not_taken(at(0)), not_taken, "a timeout of {timeout}s");
+        }
+    }
+
+    /// The queue takes nothing from an iteration, whose budget is what is left of the job's timeout.
+    #[test]
+    fn a_job_long_in_the_queue_keeps_its_iterations_time() {
+        let job = QueryJob {
+            created: at(-10_000),
+            ..profiled(job(100, 2, false))
+        };
+        let completed = execution(0, ExecutionStatus::Completed, Some(0), Some(10));
+        assert_eq!(
+            job_executions(job, vec![completed]).next_budget_secs(at(10)),
+            90
+        );
+    }
+
+    /// The server gives up on a silent profile 5 minutes after its last heartbeat, or once its budget
+    /// ran out, and on a silent iteration only after the grace period, as on a profile that lives.
+    ///
+    /// Kills: an iteration given up on as a profile is, a profile that lives given up on, and a
+    /// profile lost for a heartbeat that is late.
+    #[test]
+    fn a_silent_profile_is_given_up_on_before_a_silent_iteration() {
+        let grace_period = std::time::Duration::from_mins(1);
+        let iteration = profiled(job(4000, 2, false));
+        let profile = profiled(job(4000, 1, false));
+        // The execution's budget, its last heartbeat, and the first second it is given up on.
+        for (job, timeout, last_heartbeat, given_up) in [
+            (&profile, 1000, 0, 300),
+            (&profile, 1000, 500, 800),
+            (&profile, 100, 50, 101),
+            (&profile, 100, 100, 105),
+            (&profile, 100, 130, 135),
+            (&profile, 100, 159, 161),
+            (&iteration, 1000, 0, 1061),
+            (&iteration, 100, 50, 161),
+        ] {
+            let execution = QueryJobExecution {
+                timeout: Timeout::try_from(timeout).unwrap(),
+                last_heartbeat: at(last_heartbeat),
+                ..execution(1, ExecutionStatus::Running, Some(0), None)
+            };
+            let job_executions = job_executions(job.clone(), vec![execution.clone()]);
+            let overdue = |now| job_executions.is_overdue(&execution, at(now), grace_period);
+            assert_eq!(
+                (overdue(given_up - 1), overdue(given_up)),
+                (false, true),
+                "{timeout}s, last heard at {last_heartbeat}s"
+            );
+        }
+    }
+
+    /// Kills: a profile of a failed job or of one with every iteration failed, and one whose own end
+    /// fails its job, starts another, or runs it out of time.
+    #[test]
+    fn a_failure_costs_a_profile_and_a_profile_costs_nothing() {
+        let completed = |iteration, ended| {
+            execution(iteration, ExecutionStatus::Completed, Some(0), Some(ended))
+        };
+        let ended = |iteration, status| execution(iteration, status, Some(10), Some(20));
+        for (job, executions, now, step) in [
+            (
+                profiled(job(100, 1, false)),
+                vec![execution(0, ExecutionStatus::Failed, Some(0), Some(10))],
+                10,
+                JobStep::Fail("Iteration 1 failed".to_owned()),
+            ),
+            (
+                profiled(job(100, 1, true)),
+                vec![execution(0, ExecutionStatus::Failed, Some(0), Some(10))],
+                10,
+                JobStep::Complete,
+            ),
+            (
+                profiled(job(100, 2, true)),
+                vec![
+                    execution(0, ExecutionStatus::Failed, Some(0), Some(10)),
+                    completed(1, 10),
+                ],
+                10,
+                JobStep::Wait,
+            ),
+            (
+                profiled(job(100, 1, false)),
+                vec![
+                    completed(0, 10),
+                    execution(1, ExecutionStatus::Running, Some(10), None),
+                ],
+                500,
+                JobStep::Wait,
+            ),
+            (
+                profiled(job(100, 1, false)),
+                vec![completed(0, 10), ended(1, ExecutionStatus::Completed)],
+                20,
+                JobStep::Complete,
+            ),
+            (
+                profiled(job(100, 1, false)),
+                vec![completed(0, 10), ended(1, ExecutionStatus::Failed)],
+                20,
+                JobStep::Complete,
+            ),
+            (
+                profiled(job(15, 1, false)),
+                vec![completed(0, 10), ended(1, ExecutionStatus::Canceled)],
+                20,
+                JobStep::Complete,
+            ),
+        ] {
+            let job_executions = job_executions(job, executions);
+            assert_eq!(job_executions.step(at(now)), step, "{job_executions:?}");
+        }
+    }
+
     /// A job an older server sent whole completes with its 1 execution, whatever its `iter`.
     #[test]
     fn a_job_sent_whole_completes_with_its_one_execution() {
@@ -772,6 +1229,23 @@ mod tests {
         assert_eq!(
             (start.timestamp(), end.timestamp(), secs),
             (at(10).timestamp(), at(50).timestamp(), 50)
+        );
+    }
+
+    /// Kills: a report that ends with the profile, and seconds that leave the profile out.
+    #[test]
+    fn the_report_ends_with_the_last_iteration_and_the_seconds_count_the_profile() {
+        let job_executions = job_executions(
+            profiled(job(100, 1, false)),
+            vec![
+                execution(0, ExecutionStatus::Completed, Some(10), Some(40)),
+                execution(1, ExecutionStatus::Completed, Some(50), Some(70)),
+            ],
+        );
+        let (start, end, secs) = job_executions.clock(at(1000));
+        assert_eq!(
+            (start.timestamp(), end.timestamp(), secs),
+            (at(10).timestamp(), at(40).timestamp(), 50)
         );
     }
 

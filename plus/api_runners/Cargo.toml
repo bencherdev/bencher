@@ -23,6 +23,7 @@ plus = [
     "dep:reqwest",
     "dep:url",
     "dep:schemars",
+    "dep:semver",
     "dep:serde",
     "dep:serde_json",
     "dep:slog",
@@ -47,6 +48,7 @@ dropshot = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
+semver = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 sentry = { workspace = true, optional = true }
@@ -66,6 +68,7 @@ camino.workspace = true
 diesel.workspace = true
 futures.workspace = true
 futures-concurrency.workspace = true
+hegeltest.workspace = true
 http.workspace = true
 reqwest.workspace = true
 serde.workspace = true

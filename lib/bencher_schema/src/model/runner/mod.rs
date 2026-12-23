@@ -30,6 +30,7 @@ pub mod job_callback;
 pub mod job_execution;
 pub mod job_github;
 pub mod job_outcome;
+pub mod job_profile;
 pub mod runner_spec;
 mod source_ip;
 pub mod status;
@@ -42,13 +43,17 @@ pub use job_callback::{
     CallbackOutcome, HttpStatus, InsertJobCallback, QueryJobCallback, QueryJobCallbackView,
 };
 pub use job_execution::{
-    ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions, QueryJobExecution,
-    UpdateJobExecution, end_job, end_job_failed, end_job_failed_now, end_job_now,
-    in_flight_executions, jobs_between_executions, mark_orphaned_sent_executions_unknown,
+    Canceled, ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions, JobStep,
+    QueryJobExecution, UpdateJobExecution, cancel_execution, cancel_execution_now,
+    cancel_overdue_profile_now, end_job, end_job_failed, end_job_failed_now, in_flight_executions,
+    jobs_between_executions, mark_orphaned_sent_executions_unknown, overdue_profiles,
     sync_job_status,
 };
 pub use job_github::{InsertJobGitHub, PostOutcome, QueryJobGitHub, QueryJobGitHubView};
-pub use job_outcome::{execution_runs, finish_failed_job, settle_job, settle_job_at_startup};
+pub use job_outcome::{
+    execution_runs, finish_failed_job, settle_between_executions, settle_job,
+    settle_job_at_startup, settle_until_shutdown,
+};
 pub use runner_spec::{InsertRunnerSpec, QueryRunnerSpec, RunnerSpecId};
 pub use source_ip::SourceIp;
 pub use status::{PAUSE_NOTICE_HOURS, QueryRunnerStatus, RunnerNotice, RunnerReport, StatusChange};

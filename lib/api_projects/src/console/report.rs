@@ -636,12 +636,7 @@ fn first_batch_artifacts(
         return Ok(None);
     }
     let artifacts = QueryArtifact::for_report(conn, report.id)?;
-    Ok((!artifacts.is_empty()).then(|| {
-        artifacts
-            .into_iter()
-            .map(QueryArtifact::into_json)
-            .collect()
-    }))
+    Ok((!artifacts.is_empty()).then_some(artifacts))
 }
 
 /// The report's run and its warnings, which the page reads from its first batch alone.

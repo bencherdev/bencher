@@ -46,10 +46,10 @@ use crate::{
             InsertJobCallback, InsertJobGitHub, QueryJobCallbackView, QueryJobGitHubView,
             QueryRunner, RunnerId, SourceIp,
             job_execution::{
-                ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions,
-                QueryJobExecution, UpdateJobExecution, end_job, sync_job_status,
+                Canceled, ExecutionStatus, InsertJobExecution, JobExecutionId, JobExecutions,
+                QueryJobExecution, UpdateJobExecution, cancel_execution, sync_job_status,
             },
-            job_outcome::{AssembleError, assemble_results, is_unparsable},
+            job_outcome::{AssembleError, assemble_output, is_unparsable},
         },
         spec::{QuerySpec, SpecId},
         user::{actor::ApiActor, public::PublicUser},
@@ -323,8 +323,8 @@ impl QueryJob {
         Ok(())
     }
 
-    /// The report spans the job's first execution's start to its last execution's end, and the
-    /// job's duration is the sum of its executions, not the time between them.
+    /// The report spans the job's first iteration's start to its last iteration's end, and the job's
+    /// duration is the sum of its executions, the profile's among them, not the time between them.
     async fn clock(
         &self,
         context: &ApiContext,
@@ -1851,8 +1851,9 @@ impl JobTimeout {
     /// Also enforces the job's timeout: once its executions have run longer than its `timeout`
     /// plus the grace period, or this execution longer than its own budget plus the grace period,
     /// the job is marked as Canceled so its runner receives a Cancel on its next heartbeat. An
-    /// unknown execution hears no heartbeats, so the task then waits for its deadline and checks
-    /// again.
+    /// execution that takes the job's profile is canceled alone, also once its runner is lost, and
+    /// [`settle_until_shutdown`](super::settle_until_shutdown) then completes the job. An unknown
+    /// execution hears no heartbeats, so the task then waits for its deadline and checks again.
     pub fn spawn(
         self,
         log: Logger,
@@ -1895,20 +1896,18 @@ impl JobTimeout {
                     return;
                 }
 
-                if job_executions.is_past_deadline(now, grace_period)
-                    || execution.is_past_deadline(now, grace_period)
-                {
+                if job_executions.is_overdue(&execution, now, grace_period) {
                     let job_id = execution.job_id;
                     slog::warn!(log, "Job timeout exceeded, marking as canceled"; "job_id" => ?job_id, "execution_id" => ?execution_id);
-                    match end_job(&mut conn, job_id, JobStatus::Canceled, now) {
-                        Ok(true) => {
+                    match cancel_execution(&mut conn, execution_id, now) {
+                        Ok(Canceled::Job) => {
                             callbacks.fire(&log, job_id);
                             #[cfg(feature = "otel")]
                             bencher_otel::ApiMeter::increment(
                                 bencher_otel::ApiCounter::RunnerJobTimeout,
                             );
                         },
-                        Ok(false) => {},
+                        Ok(Canceled::Profile | Canceled::Nothing) => {},
                         Err(e) => {
                             slog::error!(log, "Failed to cancel timed-out job"; "job_id" => ?job_id, "error" => %e);
                         },
@@ -2154,12 +2153,8 @@ async fn completed_output(
             Some(e)
         },
     };
-    let rebuilt = match rebuild_results(context, job).await {
-        Ok(Some(results)) => {
-            let output = JsonJobOutput {
-                results,
-                error: None,
-            };
+    let rebuilt = match rebuild_output(log, context, job).await {
+        Ok(Some(output)) => {
             store_output(log, context, job, &output).await;
             return Some(output);
         },
@@ -2187,6 +2182,7 @@ async fn completed_output(
                 let output = JsonJobOutput {
                     results: Vec::new(),
                     error: Some(error),
+                    missing_profile: None,
                 };
                 store_output(log, context, job, &output).await;
             },
@@ -2358,12 +2354,13 @@ fn results_error(error: &HttpError) -> Option<String> {
     .then(|| error.external_message.clone())
 }
 
-/// The results of a Completed job with executions, from each execution's stored output, or
-/// `None` for a job that an older server ran whole.
-async fn rebuild_results(
+/// The output of a Completed job with executions, from each execution's stored output, or `None`
+/// for a job that an older server ran whole.
+async fn rebuild_output(
+    log: &Logger,
     context: &ApiContext,
     job: &QueryJob,
-) -> Result<Option<Vec<JsonIterationOutput>>, RebuildError> {
+) -> Result<Option<JsonJobOutput>, RebuildError> {
     let executions = QueryJobExecution::of_job(auth_conn!(context), job.id).map_err(|e| {
         issue_error(
             "Failed to read a job's executions",
@@ -2378,7 +2375,7 @@ async fn rebuild_results(
         job: job.clone(),
         executions,
     };
-    Ok(Some(assemble_results(context, &job_executions).await?))
+    Ok(Some(assemble_output(log, context, &job_executions).await?))
 }
 
 /// Why a job's output could not be rebuilt from its executions.

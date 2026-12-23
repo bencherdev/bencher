@@ -26,7 +26,16 @@ pub struct ArtifactPath(String);
 #[cfg(feature = "db")]
 crate::typed_string!(ArtifactPath);
 
+/// Where Bencher stores the profile it takes of a job.
+const PROFILE_PATH: &str = "profile.pprof";
+
 impl ArtifactPath {
+    /// The path of the profile that Bencher takes of a job.
+    #[must_use]
+    pub fn profile() -> Self {
+        Self(PROFILE_PATH.to_owned())
+    }
+
     /// The kind of the file: its extension, in lowercase, or empty when it has none.
     #[must_use]
     pub fn kind(&self) -> ArtifactKind {

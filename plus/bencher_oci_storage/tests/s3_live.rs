@@ -451,6 +451,7 @@ async fn job_output(storage: &OciStorage, path: &str, project: &bencher_oci_stor
             counters: None,
         }],
         error: None,
+        missing_profile: None,
     };
 
     storage

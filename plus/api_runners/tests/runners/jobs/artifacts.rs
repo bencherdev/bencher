@@ -659,6 +659,7 @@ async fn the_limit_per_run_counts_every_execution_and_a_failed_upload_keeps_the_
     let failed = JsonFailedArtifact {
         path: "a.bin".parse().expect("Path"),
         error: body,
+        reason: None,
     };
     runner
         .complete(second.uuid, Some(vec![failed.clone()]))
@@ -685,6 +686,7 @@ async fn a_gap_keeps_its_failed_artifacts() {
     let failed = JsonFailedArtifact {
         path: "a.bin".parse().expect("Path"),
         error: "The guest left no copy of the file".to_owned(),
+        reason: None,
     };
 
     let first = runner.claim().await;
@@ -760,6 +762,7 @@ async fn a_runners_failure_list_keeps_each_declared_unstored_path_once() {
     let failed = |path: &str, error: String| JsonFailedArtifact {
         path: path.parse().expect("Path"),
         error,
+        reason: None,
     };
     runner
         .complete(
@@ -854,6 +857,7 @@ async fn a_finish_racing_the_completion_is_stored_or_failed_never_both() {
                             path: "a.bin".parse().expect("Path"),
                             error: "The execution's time ran out before the file was stored"
                                 .to_owned(),
+                            reason: None,
                         }]),
                     )
                     .await;
@@ -945,6 +949,7 @@ fn listed_a_bin() -> Vec<JsonFailedArtifact> {
     vec![JsonFailedArtifact {
         path: "a.bin".parse().expect("Path"),
         error: "The execution's time ran out before the file was stored".to_owned(),
+        reason: None,
     }]
 }
 

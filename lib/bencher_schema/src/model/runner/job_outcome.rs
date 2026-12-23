@@ -1,29 +1,37 @@
 //! A job's outcome, once its executions have theirs: the server assembles the job's output from
 //! each execution's stored output, in iteration order, and processes it once, or fails the job.
 
+use std::time::Duration;
+
 use bencher_json::{
     ArtifactPath, DateTime, JobStatus,
     runner::{JsonFailedArtifact, JsonIterationOutput, JsonJobOutput},
 };
+use diesel::result::QueryResult;
 use dropshot::HttpError;
 use slog::Logger;
 
 use crate::{
     auth_conn,
-    context::ApiContext,
+    context::{ApiContext, DbConnection},
     error::issue_error,
     model::runner::{
         JobId, ProcessResultsError, QueryJob, UpdateJob,
         job::finish_processing,
         job_execution::{
-            ExecutionStatus, JobExecutions, JobStep, QueryJobExecution, end_job_failed_now,
+            ExecutionStatus, JobExecutions, JobStep, QueryJobExecution, cancel_overdue_profile_now,
+            end_job_failed_now, jobs_between_executions, overdue_profiles,
         },
+        job_profile::missing_profile,
     },
     write_conn,
 };
 
-/// Move a job with nothing in flight to its outcome, if it has one: complete it once every
-/// iteration has its outcome, or fail it when it has no time left or an execution failed.
+/// Move a job with nothing in flight to its outcome, if it has one.
+///
+/// It completes once every iteration has its outcome and it waits for no profile, and fails when it
+/// has no time left for an iteration or one failed. A job whose executions' outputs the store could
+/// not read stays in progress, for [`settle_until_shutdown`] to try again.
 pub async fn settle_job(
     log: &Logger,
     context: &ApiContext,
@@ -32,7 +40,7 @@ pub async fn settle_job(
     settle_job_from(log, context, job_id, Settle::Live).await
 }
 
-/// [`settle_job`] from the recovery at startup, which never fails a job for a brief outage.
+/// [`settle_job`] from the recovery at startup.
 ///
 /// A store that could not be read completes the job without its output: the recovery of
 /// `Completed` jobs, which runs next, reads its output with the same rule, or leaves it
@@ -45,10 +53,96 @@ pub async fn settle_job_at_startup(
     settle_job_from(log, context, job_id, Settle::Startup).await
 }
 
+/// How often the server looks at its jobs in progress.
+const SETTLE_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Run [`settle_between_executions`] every [`SETTLE_INTERVAL`] until the server's shutdown.
+///
+/// This is for a job that no runner's message or claim settles: one whose wait for its profile ended
+/// with no runner to claim it, whose runner was lost with its profile, or whose outputs the store
+/// could not read.
+///
+/// It reads the jobs anew each time, so a restart leaves nothing to arm again, and at the shutdown it
+/// finishes the job in hand and begins no other.
+pub async fn settle_until_shutdown(log: &Logger, context: &ApiContext) {
+    while context
+        .shutdown
+        .run_until_cancelled(tokio::time::sleep(SETTLE_INTERVAL))
+        .await
+        .is_some()
+    {
+        settle_between_executions(log, context).await;
+    }
+}
+
+/// End each profile in flight that the server gives up on, then [`settle_job`] each job in progress
+/// with nothing in flight.
+///
+/// It ends no iteration, however long past its deadline, since the iteration's runner may be on its
+/// way back with the result. Only what watches an iteration ends it: its runner's channel, or once
+/// that is gone, the [`JobTimeout`](super::JobTimeout) armed at its end or at the server's start.
+pub async fn settle_between_executions(log: &Logger, context: &ApiContext) {
+    end_overdue_profiles(log, context).await;
+    let jobs = async {
+        jobs_between_executions(auth_conn!(context)).map_err(|e| {
+            issue_error(
+                "Failed to read the jobs between executions",
+                "Failed to read the jobs between their executions.",
+                e,
+            )
+        })
+    };
+    let jobs = match jobs.await {
+        Ok(jobs) => jobs,
+        Err(e) => {
+            slog::error!(log, "Failed to read the jobs between executions"; "error" => %e);
+            return;
+        },
+    };
+    for job_id in jobs {
+        if context.shutdown.is_cancelled() {
+            return;
+        }
+        if let Err(e) = settle_job(log, context, job_id).await {
+            slog::error!(log, "Failed to settle a job between its executions"; "job_id" => ?job_id, "error" => %e);
+        }
+    }
+}
+
+/// End each profile in flight that the server gives up on, so that its job's results wait for it no
+/// longer.
+async fn end_overdue_profiles(log: &Logger, context: &ApiContext) {
+    let now = context.clock.now();
+    let overdue = async {
+        overdue_profiles(auth_conn!(context), now, context.job_timeout_grace_period).map_err(|e| {
+            issue_error(
+                "Failed to read the overdue profiles",
+                "Failed to read the profiles past their time.",
+                e,
+            )
+        })
+    };
+    let overdue = match overdue.await {
+        Ok(overdue) => overdue,
+        Err(e) => {
+            slog::error!(log, "Failed to read the overdue profiles"; "error" => %e);
+            return;
+        },
+    };
+    for execution in overdue {
+        let job_id = execution.job_id;
+        slog::warn!(log, "Profile is overdue, marking its execution as canceled"; "job_id" => ?job_id, "execution_id" => ?execution.id);
+        if let Err(e) = cancel_overdue_profile_now(context, execution.id).await {
+            slog::error!(log, "Failed to cancel an overdue profile"; "job_id" => ?job_id, "execution_id" => ?execution.id, "error" => %e);
+        }
+    }
+}
+
 /// Where a job is settled from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Settle {
-    /// A runner's result, or a claim that finds the job out of time.
+    /// A runner's result, a claim that finds the job with nothing left to send, or the server's
+    /// own look at the jobs between executions.
     Live,
     /// The recovery at startup.
     Startup,
@@ -129,6 +223,7 @@ pub async fn finish_failed_job(
     let output = JsonJobOutput {
         results,
         error: Some(error),
+        missing_profile: None,
     };
     if let Err(e) = context
         .oci_storage()
@@ -143,8 +238,9 @@ pub async fn finish_failed_job(
     context.callbacks.fire(log, job.id);
 }
 
-/// Complete a job whose iterations all have their outcome: store its assembled output where a
-/// job's output is stored, then process it once.
+/// Complete a job whose iterations all have their outcome, and which waits for no profile: store its
+/// assembled output where a job's output is stored, then process it once. The job stays in progress
+/// if the store could not read its executions' outputs, or if a claim sent its profile meanwhile.
 ///
 /// At startup, a job whose own stored output can be read, or whose executions' outputs the store
 /// could not read, completes unprocessed, for the recovery of `Completed` jobs, which runs next in
@@ -161,15 +257,16 @@ async fn complete_job(
         slog::info!(log, "Job's stored output is readable at startup, completing it unprocessed"; "job_id" => ?job.id);
         None
     } else {
-        match assemble_results(context, job_executions).await {
-            Ok(results) => Some(JsonJobOutput {
-                results,
-                error: None,
-            }),
+        match assemble_output(log, context, job_executions).await {
+            Ok(output) => Some(output),
             Err(e) => {
-                if from == Settle::Live || e.is_lost() {
+                if e.is_lost() {
                     slog::error!(log, "Failed to assemble a job's output"; "job_id" => ?job.id, "error" => %e);
                     return fail_job(log, context, job_executions, e.to_string()).await;
+                }
+                if from == Settle::Live {
+                    slog::error!(log, "Failed to read a job's output, leaving it in progress"; "job_id" => ?job.id, "error" => %e);
+                    return Ok(());
                 }
                 slog::error!(log, "Failed to read a job's output at startup, completing it unprocessed"; "job_id" => ?job.id, "error" => %e);
                 None
@@ -189,21 +286,15 @@ async fn complete_job(
         slog::error!(log, "Failed to store job output"; "job_id" => ?job.id, "error" => %e);
     }
 
-    let updated = UpdateJob::terminate(JobStatus::Completed, now)
-        .execute_if_any_status(
-            write_conn!(context),
-            job.id,
-            &[JobStatus::Claimed, JobStatus::Running],
+    let completed = complete_if_idle(write_conn!(context), job.id, now).map_err(|e| {
+        issue_error(
+            "Failed to complete a job",
+            &format!("Failed to complete job ({}).", job.id),
+            e,
         )
-        .map_err(|e| {
-            issue_error(
-                "Failed to complete a job",
-                &format!("Failed to complete job ({}).", job.id),
-                e,
-            )
-        })?;
-    if updated == 0 {
-        slog::debug!(log, "Job already has its outcome"; "job_id" => ?job.id);
+    })?;
+    if !completed {
+        slog::debug!(log, "Job already has its outcome, or an execution in flight"; "job_id" => ?job.id);
         return Ok(());
     }
     slog::info!(log, "Job completed"; "job_id" => ?job.id, "iterations" => output.as_ref().map(|output| output.results.len()));
@@ -223,6 +314,17 @@ async fn complete_job(
         return Ok(());
     };
     process_completed(log, context, job, output, now).await
+}
+
+/// Move a job in progress to `Completed`, unless one of its executions is in flight. Returns whether
+/// this call completed it.
+fn complete_if_idle(conn: &mut DbConnection, job_id: JobId, now: DateTime) -> QueryResult<bool> {
+    if JobExecutions::get(conn, job_id)?.has_in_flight() {
+        return Ok(false);
+    }
+    UpdateJob::terminate(JobStatus::Completed, now)
+        .execute_if_any_status(conn, job_id, &[JobStatus::Claimed, JobStatus::Running])
+        .map(|updated| updated > 0)
 }
 
 /// Process a `Completed` job's results into its report, and move it to `Processed`, or to
@@ -302,17 +404,23 @@ pub fn is_unparsable(error: &bencher_oci_storage::OciStorageError) -> bool {
     matches!(error, bencher_oci_storage::OciStorageError::Json(_))
 }
 
-/// The job's results to process, from each execution's stored output in iteration order.
-pub async fn assemble_results(
+/// The job's output, with its results to process from each iteration's stored output, in order, and
+/// why it has no profile, if it asked for one.
+pub async fn assemble_output(
+    log: &Logger,
     context: &ApiContext,
     job_executions: &JobExecutions,
-) -> Result<Vec<JsonIterationOutput>, AssembleError> {
+) -> Result<JsonJobOutput, AssembleError> {
     let job = &job_executions.job;
     let mut results = Vec::with_capacity(job_executions.executions.len());
     for (execution, output) in stored_outputs(context, job_executions).await? {
         results.extend(execution_runs(job, execution, execution.status, output));
     }
-    Ok(results)
+    Ok(JsonJobOutput {
+        results,
+        error: None,
+        missing_profile: missing_profile(log, context, job_executions).await,
+    })
 }
 
 /// A failed job's results, which are never processed. Each execution before the last holds its
@@ -334,14 +442,14 @@ async fn failed_job_results(
     Ok(results)
 }
 
-/// Each execution that ran to a result, with its stored output, in iteration order.
+/// Each iteration's execution that ran to a result, with its stored output, in order.
 async fn stored_outputs<'a>(
     context: &ApiContext,
     job_executions: &'a JobExecutions,
 ) -> Result<Vec<(&'a QueryJobExecution, JsonJobOutput)>, AssembleError> {
     let job = &job_executions.job;
     let mut outputs = Vec::with_capacity(job_executions.executions.len());
-    for execution in &job_executions.executions {
+    for execution in job_executions.measured() {
         if !matches!(
             execution.status,
             ExecutionStatus::Completed | ExecutionStatus::Failed
@@ -388,7 +496,11 @@ pub fn execution_runs(
 /// The 1 iteration of a run that failed under `allow_failure`: its non-zero exit code and standard
 /// error, or exit code 1 and the error for a run with no result, with no output to process.
 fn gap(output: JsonJobOutput, declared: &[ArtifactPath]) -> JsonIterationOutput {
-    let JsonJobOutput { results, error } = output;
+    let JsonJobOutput {
+        results,
+        error,
+        missing_profile: _,
+    } = output;
     // The artifacts that failed to upload are named whether or not the run counts, and an
     // execution with no run stored none of its declared artifacts.
     let failed_artifacts: Vec<_> = if results.is_empty() {
@@ -397,6 +509,7 @@ fn gap(output: JsonJobOutput, declared: &[ArtifactPath]) -> JsonIterationOutput 
             .map(|path| JsonFailedArtifact {
                 path: path.clone(),
                 error: "The execution left no run, so the file was not stored.".to_owned(),
+                reason: None,
             })
             .collect()
     } else {

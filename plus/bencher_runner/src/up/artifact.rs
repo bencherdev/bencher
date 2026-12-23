@@ -11,9 +11,9 @@ use std::io::Read as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use bencher_json::runner::JsonFailedArtifact;
+use bencher_json::runner::{ArtifactFailureReason, JsonFailedArtifact};
 use bencher_json::{
-    ArtifactDigest, ArtifactPath, ArtifactSize, ArtifactUuid, Iteration, JsonArtifact,
+    ArtifactDigest, ArtifactPath, ArtifactSize, ArtifactUuid, ErrorCode, Iteration, JsonArtifact,
     JsonArtifactFinish, JsonArtifactUpload, JsonClaimedArtifacts, JsonNewArtifact, ProjectUuid,
 };
 use serde::de::DeserializeOwned;
@@ -111,6 +111,7 @@ pub(super) fn upload_artifacts(
                     );
                     Some(JsonFailedArtifact {
                         path,
+                        reason: Some(error.reason()),
                         error: error.to_string(),
                     })
                 },
@@ -133,7 +134,12 @@ enum UploadError {
     #[error("Failed to reach the server: {0}")]
     Transport(ureq::Error),
     #[error("The server answered {status}: {message}")]
-    Refused { status: u16, message: String },
+    Refused {
+        status: u16,
+        message: String,
+        /// The stable code of the server's error, if it gave one.
+        code: Option<String>,
+    },
     #[error("Failed to read the server's answer: {0}")]
     Answer(serde_json::Error),
     #[error("The job was canceled")]
@@ -158,6 +164,25 @@ impl UploadError {
             | Self::Canceled
             | Self::Stalled(_)
             | Self::TimeRanOut => false,
+        }
+    }
+
+    /// The kind of the failure, for the server and the user.
+    fn reason(&self) -> ArtifactFailureReason {
+        match self {
+            Self::Missing(_) => ArtifactFailureReason::NoFile,
+            Self::Refused {
+                code: Some(code), ..
+            } if *code == ErrorCode::ArtifactLimit.code() => ArtifactFailureReason::ArtifactLimit,
+            Self::Refused { .. }
+            | Self::Transport(_)
+            | Self::Read(_)
+            | Self::Size(_)
+            | Self::Request(_)
+            | Self::Answer(_)
+            | Self::Canceled
+            | Self::Stalled(_)
+            | Self::TimeRanOut => ArtifactFailureReason::UploadFailed,
         }
     }
 
@@ -422,13 +447,12 @@ where
     if status.is_success() {
         serde_json::from_str(&body).map_err(UploadError::Answer)
     } else {
-        let message = serde_json::from_str::<serde_json::Value>(&body)
-            .ok()
-            .and_then(|json| json.get("message")?.as_str().map(ToOwned::to_owned))
-            .unwrap_or(body);
+        let json = serde_json::from_str::<serde_json::Value>(&body).unwrap_or_default();
+        let field = |name: &str| json.get(name)?.as_str().map(ToOwned::to_owned);
         Err(UploadError::Refused {
             status: status.as_u16(),
-            message,
+            code: field("error_code"),
+            message: field("message").unwrap_or(body),
         })
     }
 }
@@ -630,7 +654,15 @@ pub(super) mod tests {
                 if let Some((refused, status, message)) = &faults.refuse_start
                     && *refused == artifact_path
                 {
-                    (*status, serde_json::json!({ "message": message }))
+                    let code = if *status == 413 {
+                        "artifact_limit"
+                    } else {
+                        "upload_invalid"
+                    };
+                    (
+                        *status,
+                        serde_json::json!({ "message": message, "error_code": code }),
+                    )
                 } else {
                     let upload = ArtifactUuid::new().to_string();
                     seen.uploads
@@ -912,6 +944,32 @@ pub(super) mod tests {
             server.stored(),
             [("small.bin".to_owned(), b"fits".to_vec())]
         );
+    }
+
+    #[test]
+    fn a_failure_names_its_kind() {
+        // Kills a runner that does not tell a file with no room, a file with no bytes, and an
+        // upload that failed apart.
+        for (status, reason) in [
+            (413, ArtifactFailureReason::ArtifactLimit),
+            (400, ArtifactFailureReason::UploadFailed),
+        ] {
+            let server = TestServer::start(Faults {
+                refuse_start: Some(("a.bin".to_owned(), status, "refused".to_owned())),
+                ..Faults::default()
+            });
+
+            let failed = server.upload(vec![
+                artifact("a.bin", b"bytes"),
+                ArtifactFile {
+                    path: "gone.bin".into(),
+                    contents: Err("The guest left no copy of the file".to_owned()),
+                },
+            ]);
+
+            let reasons: Vec<_> = failed.iter().map(|failed| failed.reason).collect();
+            assert_eq!(reasons, [Some(reason), Some(ArtifactFailureReason::NoFile)]);
+        }
     }
 
     #[test]

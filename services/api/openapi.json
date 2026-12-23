@@ -12568,6 +12568,39 @@
         "description": "The SHA-256 digest of an artifact's bytes, as `sha256:` and 64 lowercase hex digits.",
         "type": "string"
       },
+      "ArtifactFailureReason": {
+        "description": "The kinds of why an artifact was not stored.",
+        "oneOf": [
+          {
+            "description": "The run left no file to upload.",
+            "type": "string",
+            "enum": [
+              "no_file"
+            ]
+          },
+          {
+            "description": "The file does not fit in the plan's limit on the artifacts of 1 run.",
+            "type": "string",
+            "enum": [
+              "artifact_limit"
+            ]
+          },
+          {
+            "description": "The upload of the file failed.",
+            "type": "string",
+            "enum": [
+              "upload_failed"
+            ]
+          },
+          {
+            "description": "A reason this version does not know.",
+            "type": "string",
+            "enum": [
+              "other"
+            ]
+          }
+        ]
+      },
       "ArtifactKind": {
         "description": "The kind of an artifact: the extension of its path, in lowercase.",
         "type": "string"
@@ -13132,6 +13165,11 @@
           },
           "path": {
             "$ref": "#/components/schemas/ArtifactPath"
+          },
+          "profile": {
+            "nullable": true,
+            "description": "Present and true only for the profile that Bencher took of the report's job. A file that a job or a user stores is never marked, whatever its path.",
+            "type": "boolean"
           },
           "size": {
             "$ref": "#/components/schemas/ArtifactSize"
@@ -13938,6 +13976,15 @@
                 "$ref": "#/components/schemas/ArtifactPath"
               }
             ]
+          },
+          "reason": {
+            "nullable": true,
+            "description": "The kind of the failure, absent when its runner did not say",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ArtifactFailureReason"
+              }
+            ]
           }
         },
         "required": [
@@ -14604,7 +14651,7 @@
           },
           "profile": {
             "nullable": true,
-            "description": "Count each measured execution: the runner reads the hardware counts of a sandboxed execution's guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of the same shape yet, reports none",
+            "description": "Count each iteration and take a profile of the job. The runner reads the hardware counts of each sandboxed iteration's guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of the same shape yet, reports none. After the last iteration, the job runs once more to take its profile, stored as the report's artifact `profile.pprof`. That run goes before the other jobs of its tier that wait for a runner, its results enter no report, and it is billed as any other. It uses what is left of the job's timeout, and must also end 20 seconds before twice the timeout has passed since the job was submitted. The command must end within that time, or the job has no profile, so set a timeout with room for 1 run more. The time in the queue counts, so a job that was long in the queue has less time for its profile or takes none, and a job with a timeout of 10 seconds or less never takes one. If the job has no profile, its results stand, and its output says why",
             "type": "boolean"
           },
           "project": {
@@ -14684,6 +14731,15 @@
             "nullable": true,
             "description": "Error message (present when the job failed).",
             "type": "string"
+          },
+          "missing_profile": {
+            "nullable": true,
+            "description": "Why the job has no profile, present only when it asked for one with `profile` and none is stored",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonMissingProfile"
+              }
+            ]
           },
           "results": {
             "description": "Per-iteration results",
@@ -15219,6 +15275,23 @@
         "required": [
           "uuid",
           "value"
+        ]
+      },
+      "JsonMissingProfile": {
+        "description": "Why a job that asked for a profile has none.",
+        "type": "object",
+        "properties": {
+          "error": {
+            "nullable": true,
+            "description": "What went wrong, or what to do about it, where there is more to say than the reason",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/MissingProfileReason"
+          }
+        },
+        "required": [
+          "reason"
         ]
       },
       "JsonModel": {
@@ -16208,7 +16281,7 @@
           },
           "profile": {
             "nullable": true,
-            "description": "Count each measured execution: the runner reads the hardware counts of a sandboxed execution's guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of the same shape yet, reports none",
+            "description": "Count each iteration and take a profile of the job. The runner reads the hardware counts of each sandboxed iteration's guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of the same shape yet, reports none. After the last iteration, the job runs once more to take its profile, stored as the report's artifact `profile.pprof`. That run goes before the other jobs of its tier that wait for a runner, its results enter no report, and it is billed as any other. It uses what is left of the job's timeout, and must also end 20 seconds before twice the timeout has passed since the job was submitted. The command must end within that time, or the job has no profile, so set a timeout with room for 1 run more. The time in the queue counts, so a job that was long in the queue has less time for its profile or takes none, and a job with a timeout of 10 seconds or less never takes one. If the job has no profile, its results stand, and its output says why",
             "type": "boolean"
           },
           "spec": {
@@ -21830,6 +21903,67 @@
       "MetricUuid": {
         "type": "string",
         "format": "uuid"
+      },
+      "MissingProfileReason": {
+        "description": "The reasons a job that asked for a profile has none.",
+        "oneOf": [
+          {
+            "description": "The project is not claimed, so it stores no artifacts.",
+            "type": "string",
+            "enum": [
+              "unclaimed"
+            ]
+          },
+          {
+            "description": "Every iteration of the job failed.",
+            "type": "string",
+            "enum": [
+              "iterations_failed"
+            ]
+          },
+          {
+            "description": "No time was left to take it: the iterations used the job's timeout, or, with the time in the queue, less than 20 seconds were left until twice the timeout had passed since the job was submitted.",
+            "type": "string",
+            "enum": [
+              "no_time_left"
+            ]
+          },
+          {
+            "description": "No runner that takes profiles was free soon enough.",
+            "type": "string",
+            "enum": [
+              "no_runner"
+            ]
+          },
+          {
+            "description": "The execution that takes the profile failed, or gave none.",
+            "type": "string",
+            "enum": [
+              "execution_failed"
+            ]
+          },
+          {
+            "description": "The upload of the profile failed.",
+            "type": "string",
+            "enum": [
+              "upload_failed"
+            ]
+          },
+          {
+            "description": "The profile does not fit in the plan's limit on the artifacts of 1 run.",
+            "type": "string",
+            "enum": [
+              "artifact_limit"
+            ]
+          },
+          {
+            "description": "A reason this version does not know.",
+            "type": "string",
+            "enum": [
+              "other"
+            ]
+          }
+        ]
       },
       "Model": {
         "type": "object",

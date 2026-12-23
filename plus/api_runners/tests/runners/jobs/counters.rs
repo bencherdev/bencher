@@ -1111,6 +1111,7 @@ impl Project {
                 &JsonJobOutput {
                     results,
                     error: None,
+                    missing_profile: None,
                 },
             )
             .await
