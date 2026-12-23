@@ -133,7 +133,7 @@ For on-prem deployments, check out the [Bencher Self-Hosted Quickstart](https://
   - [REST API](https://bencher.dev/docs/api/)
   - [Bencher Metric Format](https://bencher.dev/docs/reference/bencher-metric-format/)
   - [Bencher Compose](https://bencher.dev/docs/reference/bencher-compose/)
-  - [`bencher noise`](https://bencher.dev/docs/reference/bencher-noise/)
+  - [`bencher noise`](https://bencher.dev/docs/reference/cli/noise/)
   - [Console Server Config](https://bencher.dev/docs/reference/console-config/)
   - [API Server Config](https://bencher.dev/docs/reference/server-config/)
   - [Changelog](https://bencher.dev/docs/reference/changelog/)

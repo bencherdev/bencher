@@ -29,6 +29,8 @@ pub struct CliMock {
     pub bmf_version: BmfVersion,
 
     /// The power of 10 to use for the mock metrics
+    ///
+    /// Use a higher power than in earlier runs to show a regression.
     #[clap(long)]
     pub pow: Option<i32>,
 
