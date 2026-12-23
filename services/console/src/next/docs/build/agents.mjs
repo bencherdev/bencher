@@ -24,6 +24,7 @@ import {
 	railOf,
 	sectionIndex,
 } from "./llms.mjs";
+import { hasTwin } from "./paths.mjs";
 import { LOCALES, SECTIONS } from "./search.mjs";
 import { pageSections } from "./sections.mjs";
 import {
@@ -43,9 +44,6 @@ const diagram = (name) =>
 	/^[a-z-]+$/.test(name)
 		? readFileSync(new URL(`${name}.mmd`, DIAGRAMS), "utf8")
 		: "";
-
-/** Whether a built page's path is a docs or learn page, in any locale. */
-const AGENT_PAGE = /^\/(?:[a-z]{2}\/)?(?:docs|learn)\/(?:.*\/)?$/;
 
 /**
  * Where a twin's links start: the site a Bencher Cloud build deploys to, its
@@ -142,7 +140,7 @@ const agentLayer = () => {
 				const redirects = new Map();
 				for (const file of await htmlFiles(client)) {
 					const path = `/${relative(client, dirname(file)).split(sep).join("/")}/`;
-					if (!AGENT_PAGE.test(path)) {
+					if (!hasTwin(path)) {
 						continue;
 					}
 					const html = await readFile(file, "utf8");

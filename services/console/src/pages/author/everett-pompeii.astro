@@ -3,6 +3,7 @@ export const prerender = true;
 
 import { AUTHORS, Author } from "../../components/docs/author";
 import LearnLayout from "../../layouts/docs/LearnLayout.astro";
+import Glyph from "../../next/docs/Glyph.astro";
 import { BENCHER_GITHUB_URL } from "../../util/ext";
 
 const { picture } = AUTHORS[Author.everett];
@@ -13,20 +14,13 @@ const { picture } = AUTHORS[Author.everett];
   titleFmt={(_title) => "📝 Everett Pompeii"}
   description="Everett Pompeii is a staff Rust software engineer. He is the founder and maintainer of Bencher."
   published="2023-11-07T06:05:00Z"
-  modified="2026-10-04T03:42:56Z"
+  modified="2026-12-23T16:16:00Z"
 >
-<div class="content">
+<div style="display: flex; align-items: center; gap: 16px;">
+    <img src={picture?.small.src} srcset={`${picture?.large.src} 2x`} style="border-radius: 50%;" width="64" height="64" alt="" />
+    <h1>Everett Pompeii</h1>
+</div>
 
-<nav class="level">
-    <div class="level-left">
-        <div class="level-item">
-            <img src={picture?.small.src} srcset={`${picture?.large.src} 2x`} style="border-radius: 50%;" width="64" height="64" alt="" />
-        </div>
-        <div class="level-item">
-            <h1 class="title is-1">Everett Pompeii</h1>
-        </div>
-    </div>
-</nav>
 <hr />
 
 <p>
@@ -54,43 +48,20 @@ const { picture } = AUTHORS[Author.everett];
     Previously, he worked on Runtime Application Self-Protection libraries using{" "}
     <a href="http://langsec.org/">LangSec</a> principles with{" "}
     <a href="https://isovalent-9197153.hs-sites.com/echo-news-episode-59-cilium-case-studies.-ebpf-for-the-next-10-years">eBPF</a> and other Linux Kernel primitives.
-    He has lead ground braking research on{" "}
+    He has led groundbreaking research on{" "}
     <a href="https://www.darpa.mil/program/intent-defined-adaptive-software">DARPA IDAS</a>.
-    While working on Cross Domain Solutions, Everett co-lead the design and development of a new product{" "}
+    While working on Cross Domain Solutions, Everett co-led the design and development of a new product{" "}
     <a href="https://www.nsa.gov/Cybersecurity/Partnership/National-Cross-Domain-Strategy-Management-Office/">secure enough to meet NSA standards</a>.
 </p>
-</div>
 
-<div class="columns is-centered">
-    <div class="column is-narrow">
-        <nav class="level is-mobile">
-            <div class="level-item has-text-centered">
-                <a
-                    class="navbar-item"
-                    href="https://github.com/epompeii"
-                    target="_blank"
-                    aria-label="GitHub"
-                    rel="noreferrer"
-                >
-                    <span class="icon has-text-primary">
-                        <i class="fab fa-github fa-2x" />
-                    </span>
-                </a>
-            </div>
-            <div class="level-item has-text-centered">
-                <a
-                    class="navbar-item"
-                    href="https://www.linkedin.com/in/epompeii/"
-                    target="_blank"
-                    aria-label="LinkedIn"
-                    rel="noreferrer"
-                >
-                    <span class="icon has-text-primary">
-                        <i class="fab fa-linkedin fa-2x" />
-                    </span>
-                </a>
-            </div>
-        </nav>
-    </div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px;">
+    <a class="ui-button" data-variant="secondary" href="https://github.com/epompeii" target="_blank" rel="noreferrer">
+        <Glyph name="github" />
+        GitHub
+    </a>
+    <a class="ui-button" data-variant="secondary" href="https://www.linkedin.com/in/epompeii/" target="_blank" rel="noreferrer">
+        <Glyph name="linkedin" />
+        LinkedIn
+    </a>
 </div>
 </LearnLayout>

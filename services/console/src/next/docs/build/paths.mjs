@@ -1,6 +1,15 @@
 // Where a page's Markdown twin is. Plain JavaScript, shared by the build's
 // integration and the page actions that link to the twin.
 
+/**
+ * Whether a page has a twin and translations: a docs or learn page, in any
+ * locale.
+ *
+ * @param {string} path
+ */
+export const hasTwin = (path) =>
+	/^\/(?:[a-z]{2}\/)?(?:docs|learn)(?:\/|$)/.test(path);
+
 /** A page's twin, beside it: `/docs/x/` is `/docs/x.md`. @param {string} path */
 export const twinPath = (path) => `${path.replace(/\/$/, "")}.md`;
 
