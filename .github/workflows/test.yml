@@ -19,8 +19,6 @@ on:
     secrets:
       TEST_BILLING_KEY:
         required: true
-      BENCHER_API_KEY:
-        required: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -107,77 +105,6 @@ jobs:
         env:
           RUST_BACKTRACE: full
         run: cargo test-api smoke ci
-
-  bench_image:
-    name: Bench Image
-    if: ${{ !inputs.is-draft }}
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build Docker image
-        env:
-          INPUTS_MOLD_VERSION: ${{ inputs.mold-version }}
-        run: |
-          docker build \
-            --build-arg "MOLD_VERSION=$INPUTS_MOLD_VERSION" \
-            -t bench:ci \
-            -f docker/bench.Dockerfile \
-            .
-      - name: Save image as tarball
-        run: docker save bench:ci -o bench_image.tar
-      - name: Upload image tarball
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bench_image.tar
-          path: ./bench_image.tar
-      - name: Upload GitHub Pull Request Event
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: event.json
-          path: ${{ github.event_path }}
-
-  bencher_noise:
-    name: Bencher Noise
-    if: ${{ github.ref == 'refs/heads/devel' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, macos-15, windows-2022]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust
-        if: matrix.os == 'ubuntu-22.04'
-        with:
-          cache-key: noise
-          mold-version: ${{ inputs.mold-version }}
-      - name: Run bencher noise (Unix)
-        if: matrix.os != 'windows-2022'
-        run: cargo run -p bencher_cli -- noise --format json --bmf-version 0 --quiet > noise_results_${{ matrix.os }}.json
-      - name: Run bencher noise (Windows)
-        if: matrix.os == 'windows-2022'
-        run: cargo run -p bencher_cli -- noise --format json --bmf-version 0 --quiet | Out-File -FilePath noise_results_${{ matrix.os }}.json -Encoding utf8
-      - name: Upload Noise Results
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: noise_results_${{ matrix.os }}
-          path: ./noise_results_${{ matrix.os }}.json
-          if-no-files-found: error
-
-  track_benchmarks:
-    name: Track Benchmarks
-    permissions:
-      contents: read
-      checks: write
-    if: ${{ github.ref == 'refs/heads/devel' }}
-    needs: [bench_image, bencher_noise]
-    uses: ./.github/workflows/track_benchmarks.yml
-    secrets:
-      BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
 
   foss_cargo_check:
     name: Cargo Check Workspace (not(plus))

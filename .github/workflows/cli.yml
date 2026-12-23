@@ -3,6 +3,11 @@ name: CLI
 on:
   workflow_call:
     inputs:
+      # A JSON array of runners: only macOS, or all of the others.
+      # The caller makes one call for each, so that a job can need the others without macOS.
+      os:
+        type: string
+        required: true
       mold-version:
         type: string
         required: true
@@ -40,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-15, windows-2022]
+        os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: bencherdev/bencher@main # zizmor: ignore[unpinned-uses] first-party action; intentionally tracks @main to exercise the latest released CLI
@@ -53,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-15, windows-2022]
+        os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
     # This is expected to fail when tagging a new release
     continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
@@ -68,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-15, windows-2022]
+        os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Unix CLI Download Install Script
@@ -88,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-15, windows-2022]
+        os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,7 +114,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-15, windows-2022]
+        os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
     # This is expected to fail when tagging a new release
     continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
@@ -132,7 +137,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-15, windows-2022]
+        os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
     # This is expected to fail when tagging a new release
     continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
@@ -148,7 +153,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-15, windows-2022]
+        os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
     # This is expected to fail when tagging a new release
     continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
@@ -164,25 +169,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - build: linux-x86-64
-            os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - build: linux-arm-64
-            os: ubuntu-22.04
-            target: aarch64-unknown-linux-gnu
-          - build: macos-x86-64
-            os: macos-15
-            target: x86_64-apple-darwin
-          - build: macos-arm-64
-            os: macos-15
-            target: aarch64-apple-darwin
-          - build: windows-x86-64
-            os: windows-2022
-            target: x86_64-pc-windows-msvc
-          - build: windows-arm-64
-            os: windows-2022
-            target: aarch64-pc-windows-msvc
+        include: >-
+          ${{ fromJSON(contains(inputs.os, 'macos-15') && '[
+          {"build": "macos-x86-64", "os": "macos-15", "target": "x86_64-apple-darwin"},
+          {"build": "macos-arm-64", "os": "macos-15", "target": "aarch64-apple-darwin"}
+          ]' || '[
+          {"build": "linux-x86-64", "os": "ubuntu-22.04", "target": "x86_64-unknown-linux-gnu"},
+          {"build": "linux-arm-64", "os": "ubuntu-22.04", "target": "aarch64-unknown-linux-gnu"},
+          {"build": "windows-x86-64", "os": "windows-2022", "target": "x86_64-pc-windows-msvc"},
+          {"build": "windows-arm-64", "os": "windows-2022", "target": "aarch64-pc-windows-msvc"}
+          ]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -255,7 +251,7 @@ jobs:
 
   package_cli:
     name: Package CLI
-    if: ${{ inputs.build-cli }}
+    if: ${{ inputs.build-cli && contains(inputs.os, 'ubuntu-22.04') }}
     needs: build_cli
     strategy:
       fail-fast: false
