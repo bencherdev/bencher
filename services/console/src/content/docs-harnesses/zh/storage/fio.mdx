@@ -3,7 +3,7 @@ description: "使用 Bencher 在 CI 中跟踪 fio 存储基准测试，并在合
 command: "fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json"
 setup: |
   - run: sudo apt-get update && sudo apt-get install -y fio
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-23T19:11:00Z"
 ---
 
 [fio](https://fio.readthedocs.io/) 是灵活的 I/O 测试器（flexible I/O tester），一个存储基准测试工具，运行您以作业形式描述的 I/O 负载。

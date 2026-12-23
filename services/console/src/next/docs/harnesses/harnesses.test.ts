@@ -163,7 +163,6 @@ describe("the harnesses", () => {
 		const base = baseWorkflow(criterion, { command: "cargo bench" });
 		expect(base).toContain("--adapter rust_criterion \\");
 		expect(base).toContain("--threshold-metric typical \\");
-		expect(base).toContain("--thresholds-reset \\");
 		expect(base).toContain(`--key '\${{ secrets.BENCHER_API_KEY }}' \\`);
 		expect(base.trimEnd().endsWith('"cargo bench"')).toBe(true);
 		const pull = pullWorkflow(criterion, {
@@ -171,7 +170,6 @@ describe("the harnesses", () => {
 			setup: "- uses: dtolnay/rust-toolchain@stable",
 		});
 		expect(pull).toContain("      - uses: dtolnay/rust-toolchain@stable");
-		expect(pull).toContain("--start-point-clone-thresholds \\");
 		expect(
 			adapterCommand(byName("k6"), {
 				command: "k6 run --summary-export summary.json script.js",
@@ -194,22 +192,47 @@ describe("the harnesses", () => {
 	});
 
 	// Kills a workflow on a shared runner held to 5%, which its noise crosses, an
-	// exact metric allowed 20%, and a workflow that does not say why.
-	test("take the boundary from the runner and the metric", () => {
+	// exact metric allowed 20%, a workflow that does not say why, and a base branch
+	// that watches another metric, or the other side, than the pull request checks.
+	test("watch the base branch, and check each pull request on its own", () => {
 		const exact = ["File Size", "Gungraun", "Iai"];
+		// Each measures how fast, not how long, so a smaller value is worse.
+		const LOWER = ["JMH", "Benchmark.js", "benchmark-ips", "iperf3"];
 		for (const harness of orderedHarnesses()) {
 			const boundary = exact.includes(harness.name) ? "0.05" : "0.20";
-			const base = baseWorkflow(harness, {
-				command: "bench",
-				file: "results.json",
+			const run = { command: "bench", file: "results.json" };
+			const [base = [], pull = []] = [
+				baseWorkflow(harness, run),
+				pullWorkflow(harness, run),
+			].map((workflow) => {
+				expect(workflow, harness.name).toContain("runs-on: ubuntu-latest");
+				return workflow
+					.split("\n")
+					.map((line) => line.trim().replace(/ \\$/, ""))
+					.filter((line) => /^(?:--threshold|# )/.test(line));
 			});
-			expect(base, harness.name).toContain("runs-on: ubuntu-latest");
-			expect(base, harness.name).toMatch(
-				new RegExp(
-					`--threshold-(?:upper|lower)-boundary ${boundary.replace(".", "\\.")} `,
-				),
-			);
-			expect(base, harness.name).toContain(`# Alerts at ${boundary}: `);
+			const side = LOWER.includes(harness.name) ? "lower" : "upper";
+			const { measure, metric } = harness.threshold;
+			const same = [
+				`--threshold-measure ${measure}`,
+				`--threshold-metric ${metric}`,
+			];
+			expect(base, harness.name).toEqual([
+				"# Finds a step after the merge. It never fails this job.",
+				...same,
+				"--threshold-test changepoint",
+				"--threshold-max-sample-size 64",
+				`--threshold-${side}-boundary 0.05`,
+				"--threshold-significance 0.001",
+			]);
+			expect(pull, harness.name).toEqual([
+				"# DO NOT REMOVE: For handling Fork PRs see Pull Requests from Forks",
+				expect.stringContaining(`# Alerts at ${boundary}: `),
+				...same,
+				"--threshold-test percentage",
+				"--threshold-max-sample-size 30",
+				`--threshold-${side}-boundary ${boundary}`,
+			]);
 		}
 	});
 
@@ -228,8 +251,12 @@ describe("the harnesses", () => {
 		for (const workflow of [base, pull]) {
 			expect(workflow).toContain("contents: read");
 			expect(workflow).toContain("checks: write");
-			expect(workflow).toContain("--error-on-alert \\");
+			expect(workflow).not.toContain("--start-point-clone-thresholds");
+			expect(workflow).not.toContain("--thresholds-reset");
 		}
+		// The base branch has nothing that could fail its job.
+		expect(base).not.toContain("--error-on-alert");
+		expect(pull).toContain("--error-on-alert \\");
 		expect(pull).toContain("pull-requests: write");
 		expect(pull).toContain('--branch "$GITHUB_HEAD_REF" \\');
 		expect(pull).toContain('--start-point "$GITHUB_BASE_REF" \\');
