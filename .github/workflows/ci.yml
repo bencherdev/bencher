@@ -64,6 +64,8 @@ jobs:
               - 'services/action/**'
               - 'services/api/openapi.json'
             cli:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
               - 'rust-toolchain.toml'
               - 'services/cli/**'
               - 'lib/bencher_adapter/**'
@@ -82,6 +84,8 @@ jobs:
               - 'packages/**'
               - 'docker/**'
             runner:
+              - 'Cargo.toml'
+              - 'Cargo.lock'
               - 'rust-toolchain.toml'
               - 'lib/api_projects/**'
               - 'lib/bencher_context/**'
