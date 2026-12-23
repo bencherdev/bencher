@@ -106,8 +106,8 @@ jobs:
         env:
           INPUTS_ZIG_BUILD_VERSION: ${{ inputs.zig-build-version }}
         run: cargo install --version "$INPUTS_ZIG_BUILD_VERSION" --locked --force cargo-zigbuild
-      - name: Build bencher-init (static musl)
-        run: cargo zigbuild --release --target ${{ matrix.init-target }} -p bencher_init
+      - name: Build bencher-init and bencher-profiler (static musl)
+        run: cargo zigbuild --release --target ${{ matrix.init-target }} -p bencher_init -p bencher_profiler
       - name: Build bencher-runner (release)
         run: cargo zigbuild --release --target ${{ matrix.target }} -p bencher_runner_cli --features plus
       - name: Rename Runner binary

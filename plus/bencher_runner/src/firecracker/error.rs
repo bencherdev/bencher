@@ -87,6 +87,12 @@ pub enum FirecrackerError {
         source: std::io::Error,
     },
 
+    #[error("Failed to create the drive of the profile's helper {path}: {source}")]
+    CreateProfilerDrive {
+        path: camino::Utf8PathBuf,
+        source: std::io::Error,
+    },
+
     #[error("Failed to wait for the VMM to exit: {0}")]
     WaitVmm(#[source] std::io::Error),
 

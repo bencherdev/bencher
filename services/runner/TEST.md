@@ -73,7 +73,7 @@ gcloud compute ssh bencher-vmm-test --zone=us-central1-a --project=bencher-41131
   --command="cd bencher && sudo BENCHER_RUNNER_BIN=./target/debug/runner ./target/debug/test_runner scenarios 2>&1"
 ```
 
-The first builds `bencher-init` (musl, statically linked) and the runner CLI; the second runs all integration scenarios as root. Each scenario builds a Docker image, converts it to OCI format, and runs it inside a Firecracker microVM. Expect this to take several minutes.
+The first builds `bencher-init` and `bencher-profiler` (musl, statically linked) and the runner CLI; the second runs all integration scenarios as root. Each scenario builds a Docker image, converts it to OCI format, and runs it inside a Firecracker microVM. Expect this to take several minutes.
 
 ### The tuning scenario
 
@@ -99,7 +99,7 @@ gcloud compute ssh bencher-vmm-test --zone=us-central1-a --project=bencher-41131
 
 | Command                                                                                                | Description                                           |
 | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| `cargo test-runner scenarios --build-only`                                                             | Build `bencher-init`, the runner CLI, and the harness |
+| `cargo test-runner scenarios --build-only`                                                             | Build `bencher-init`, `bencher-profiler`, the runner CLI, and the harness |
 | `sudo BENCHER_RUNNER_BIN=./target/debug/runner ./target/debug/test_runner scenarios`                   | Run all integration test scenarios, as root           |
 | `sudo BENCHER_RUNNER_BIN=./target/debug/runner ./target/debug/test_runner scenarios --scenario <name>` | Run a single scenario by name, as root                |
 | `sudo BENCHER_RUNNER_BIN=./target/debug/runner ./target/debug/test_runner scenarios --require-counters` | Run all scenarios, and fail the ones that count a guest on a host that cannot |
@@ -107,7 +107,7 @@ gcloud compute ssh bencher-vmm-test --zone=us-central1-a --project=bencher-41131
 
 ## Typical Workflow
 
-1. Make changes locally (to crates under `plus/bencher_runner/`, `plus/bencher_oci/`, `plus/bencher_init/`, `services/runner/`, `tasks/test_runner/`, etc.)
+1. Make changes locally (to crates under `plus/bencher_runner/`, `plus/bencher_oci/`, `plus/bencher_init/`, `plus/bencher_profiler/`, `services/runner/`, `tasks/test_runner/`, etc.)
 2. Run local unit tests: `cargo test -p bencher_oci --features plus`, `cargo test -p bencher_runner --features plus`
 3. Transfer code to VM via patch (see above)
 4. Run scenarios: `cargo test-runner scenarios --build-only`, then `sudo BENCHER_RUNNER_BIN=./target/debug/runner ./target/debug/test_runner scenarios`
@@ -121,6 +121,7 @@ gcloud compute ssh bencher-vmm-test --zone=us-central1-a --project=bencher-41131
 | `bencher_runner`          | `plus/bencher_runner/`          | Core runner library (Firecracker VM management, jail, metrics)        |
 | `bencher_runner_cli`      | `services/runner/`              | Runner CLI binary (`runner run`, `runner up`)                         |
 | `bencher_init`            | `plus/bencher_init/`            | Statically linked init binary that runs inside the VM guest           |
+| `bencher_profiler`        | `plus/bencher_profiler/`        | Statically linked helper that names a profile's addresses in the guest |
 | `bencher_oci`             | `plus/bencher_oci/`             | OCI image parsing and layer extraction                                |
 | `bencher_rootfs`          | `plus/bencher_rootfs/`          | Rootfs creation (ext4 image from OCI layers)                          |
 | `bencher_output_protocol` | `plus/bencher_output_protocol/` | The guest's results record and its multi-file output protocol         |

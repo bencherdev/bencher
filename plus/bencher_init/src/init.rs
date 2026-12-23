@@ -16,6 +16,8 @@ use bencher_output_protocol::results::{self, Record};
 use camino::{Utf8Path, Utf8PathBuf};
 use serde::Deserialize;
 
+use crate::profile::{self, Profiler, Watch};
+
 /// Config file path.
 const CONFIG_PATH: &str = "/etc/bencher/config.json";
 
@@ -23,7 +25,7 @@ const CONFIG_PATH: &str = "/etc/bencher/config.json";
 const RESULTS_DRIVE: &str = "/dev/vdb";
 
 /// The drive after the results drive, which the host adds only for a job that declares artifacts.
-const ARTIFACTS_DRIVE: &str = "/dev/vdc";
+pub(crate) const ARTIFACTS_DRIVE: &str = "/dev/vdc";
 
 /// Signal flag for graceful shutdown.
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -52,6 +54,8 @@ struct Config {
     /// Maximum size in bytes for collected stdout, stderr, and output files.
     #[serde(default = "default_max_output_size")]
     max_output_size: usize,
+    /// Only in a profile VM.
+    profile: Option<profile::Settings>,
 }
 
 fn default_workdir() -> Utf8PathBuf {
@@ -60,7 +64,7 @@ fn default_workdir() -> Utf8PathBuf {
 
 /// Write a message to the console for debugging.
 /// Uses direct serial port I/O on `x86_64` for reliable early boot output.
-fn console_log(msg: &str) {
+pub(crate) fn console_log(msg: &str) {
     let formatted = format!("[bencher-init] {msg}\n");
     let bytes = formatted.as_bytes();
 
@@ -233,7 +237,13 @@ fn run_init() -> Result<Record, InitError> {
         return Ok(Record::no_command());
     }
     console_log(&format!("running benchmark: {}", config.command.join(" ")));
-    let result = run_benchmark(&config)?;
+    let (result, profiler) = match &config.profile {
+        None => (run_benchmark(&config, &mut ())?, None),
+        Some(settings) => {
+            let mut profiler = Profiler::start(settings)?;
+            (run_benchmark(&config, &mut profiler)?, Some(profiler))
+        },
+    };
     console_log(&format!(
         "benchmark finished: exit_code={}, stdout_len={}, stderr_len={}",
         result.exit_code,
@@ -255,6 +265,12 @@ fn run_init() -> Result<Record, InitError> {
             Ok(()) => console_log("artifacts written"),
             Err(e) => console_log(&format!("artifacts not written: {e}")),
         }
+    }
+
+    if let Some(profiler) = profiler
+        && let Err(e) = profiler.finish()
+    {
+        console_log(&format!("profile not finished: {e}"));
     }
 
     Ok(Record {
@@ -368,7 +384,7 @@ fn is_mounted(path: &str) -> bool {
 }
 
 /// Wrapper around mount(2).
-fn mount(
+pub(crate) fn mount(
     source: &str,
     target: &str,
     fstype: &str,
@@ -466,8 +482,11 @@ struct BenchmarkResult {
     duration: Duration,
 }
 
-/// Run the benchmark command.
-fn run_benchmark(config: &Config) -> Result<BenchmarkResult, InitError> {
+/// Run the benchmark command, beside `watch`.
+fn run_benchmark<W>(config: &Config, watch: &mut W) -> Result<BenchmarkResult, InitError>
+where
+    W: Watch,
+{
     // Create pipes for stdout/stderr
     let (stdout_read, stdout_write) = pipe()?;
     let (stderr_read, stderr_write) = pipe()?;
@@ -586,6 +605,7 @@ fn run_benchmark(config: &Config) -> Result<BenchmarkResult, InitError> {
                 stdout_read,
                 stderr_read,
                 config.max_output_size,
+                watch,
             ))
         },
     }
@@ -608,7 +628,7 @@ fn pipe() -> Result<(RawFd, RawFd), InitError> {
 ///
 /// # Safety
 /// `fd` must be a valid, open file descriptor.
-unsafe fn set_nonblocking(fd: RawFd, label: &str) {
+pub(crate) unsafe fn set_nonblocking(fd: RawFd, label: &str) {
     // SAFETY: Caller guarantees `fd` is a valid, open file descriptor.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
     if flags == -1 {
@@ -639,14 +659,18 @@ fn drain_pipe(file: &mut File, buf: &mut Vec<u8>, max_output_size: usize) {
     }
 }
 
-/// Wait for child process, collecting output and reaping zombies.
-fn wait_for_child(
+/// Wait for child process, collecting output and reaping zombies, beside `watch`.
+fn wait_for_child<W>(
     child_pid: libc::pid_t,
     spawned: Instant,
     stdout_fd: RawFd,
     stderr_fd: RawFd,
     max_output_size: usize,
-) -> BenchmarkResult {
+    watch: &mut W,
+) -> BenchmarkResult
+where
+    W: Watch,
+{
     use std::os::unix::io::FromRawFd as _;
 
     #[expect(
@@ -670,6 +694,8 @@ fn wait_for_child(
     let mut sent_sigterm = false;
 
     loop {
+        watch.poll();
+
         // Check for shutdown signal — send SIGTERM only once
         if !sent_sigterm && SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
             // SAFETY: child_pid is a valid process ID from fork().
@@ -732,6 +758,7 @@ fn wait_for_child(
         // If we have exit code, do one more read to drain pipes
         if let Some(exit_code) = exit_code {
             let duration = spawned.elapsed();
+            watch.ended(duration);
             drain_pipe(&mut stdout_file, &mut stdout_buf, max_output_size);
             drain_pipe(&mut stderr_file, &mut stderr_buf, max_output_size);
             return BenchmarkResult {
@@ -777,7 +804,7 @@ fn encode_output_files(paths: &[Utf8PathBuf]) -> Vec<u8> {
 
 /// Init errors.
 #[derive(Debug, thiserror::Error)]
-enum InitError {
+pub(crate) enum InitError {
     #[error("mount: {0}")]
     Mount(String),
     #[error("signal: {0}")]
@@ -788,4 +815,6 @@ enum InitError {
     Fork(String),
     #[error("io: {0}")]
     Io(String),
+    #[error("profile: {0}")]
+    Profile(#[from] profile::ProfileError),
 }

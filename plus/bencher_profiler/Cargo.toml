@@ -1,0 +1,45 @@
+[package]
+name = "bencher_profiler"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish = false
+description = "Names the addresses of a profile inside a Bencher benchmark VM"
+
+[[bin]]
+name = "bencher-profiler"
+path = "src/main.rs"
+
+[features]
+default = []
+plus = []
+
+# The helper runs only in the guest
+[target.'cfg(target_os = "linux")'.dependencies]
+bencher_output_protocol.workspace = true
+cpp_demangle.workspace = true
+flate2.workspace = true
+gimli.workspace = true
+hex.workspace = true
+memmap2.workspace = true
+nix = { workspace = true, features = ["resource"] }
+object.workspace = true
+rustc-demangle.workspace = true
+ruzstd.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+addr2line.workspace = true
+bencher_output_protocol = { workspace = true, features = ["test-pprof"] }
+hegeltest.workspace = true
+nix = { workspace = true, features = ["fs"] }
+object = { workspace = true, features = ["read"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true
+
+# For static builds, use: cargo build --release --target x86_64-unknown-linux-musl

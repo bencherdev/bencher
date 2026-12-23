@@ -9,7 +9,9 @@ use bencher_json::Iteration;
 use bencher_oci::BlobStore;
 
 use crate::JobDeadline;
+use crate::artifact::FileRegion;
 use crate::error::RunnerError;
+use crate::profile::{GuestProfile, NoProfile};
 use crate::tuning::{TuningConfig, preflight};
 
 /// Output from a benchmark run.
@@ -63,8 +65,11 @@ pub struct RunArgs {
     pub env: Option<HashMap<String, String>>,
     /// Whether to enable network access in the VM.
     pub network: bool,
-    /// Whether to count the guest of each sandboxed iteration.
+    /// Whether to count the guest of each sandboxed iteration, and to run the image once more after
+    /// them to profile it.
     pub profile: bool,
+    /// Where to write the profile.
+    pub profile_output: Utf8PathBuf,
     /// Number of benchmark iterations.
     pub iter: Iteration,
     /// Allow benchmark failure without short-circuiting iterations. Running out
@@ -196,6 +201,7 @@ pub fn run_with_args(log: &Logger, args: &RunArgs) -> Result<(), RunnerError> {
         Some(crate::signal::stop_flag()),
         deadline,
     )?;
+    let mut has_passed = false;
     for iteration in 0..iter_count {
         if crate::signal::stop_requested() {
             return Err(
@@ -231,6 +237,7 @@ pub fn run_with_args(log: &Logger, args: &RunArgs) -> Result<(), RunnerError> {
                 if output.exit_code != 0 && !args.allow_failure {
                     return Err(RunnerError::NonZeroExitCode(output.exit_code));
                 }
+                has_passed |= output.exit_code == 0;
             },
             Err(e) => {
                 // A failure with no time left ends the run, since no later
@@ -250,7 +257,62 @@ pub fn run_with_args(log: &Logger, args: &RunArgs) -> Result<(), RunnerError> {
             },
         }
     }
+    if args.profile {
+        if has_passed {
+            run_profile(log, args, &image, &config, &mut host, deadline);
+        } else {
+            warn!(log, "No profile"; "reason" => %NoProfile::NoPass);
+        }
+    }
     Ok(())
+}
+
+/// Run the image once more for its profile. A run without one still succeeds, since its iterations
+/// have their results, which a profile only explains.
+fn run_profile(
+    log: &Logger,
+    args: &RunArgs,
+    image: &PreparedImage,
+    config: &crate::Config,
+    host: &mut crate::jail::HostPreparation,
+    deadline: JobDeadline,
+) {
+    let cancel_flag = Some(crate::signal::stop_flag());
+    let path = args.profile_output.as_path();
+    let profiled = image
+        .profile(log, config, host, cancel_flag, deadline)
+        .and_then(|GuestProfile { pprof, exit_code }| {
+            Ok((write_profile(&pprof, path)?, exit_code))
+        });
+    let exit_code = match profiled {
+        Ok((bytes, exit_code)) => {
+            info!(log, "Profile written"; "path" => path.as_str(), "bytes" => bytes);
+            exit_code
+        },
+        Err(reason) => {
+            warn!(log, "No profile"; "reason" => %reason);
+            return;
+        },
+    };
+    match exit_code {
+        Ok(0) => {},
+        Ok(exit_code) => warn!(log, "The profiled command failed"; "exit_code" => exit_code),
+        Err(reason) => {
+            warn!(log, "The profiled command may not have finished"; "reason" => %reason);
+        },
+    }
+}
+
+/// Writes the profile to a new file at `path`, or over the one there, and returns its length.
+fn write_profile(profile: &FileRegion, path: &Utf8Path) -> Result<u64, NoProfile> {
+    let write = || {
+        let mut file = std::fs::File::create(path)?;
+        std::io::copy(&mut profile.reader(0, profile.len()), &mut file)
+    };
+    write().map_err(|source| NoProfile::Write {
+        path: path.to_owned(),
+        source,
+    })
 }
 
 /// A run chose its moment, so it warns but runs through a RAID sync or a
@@ -374,6 +436,33 @@ impl PreparedImage {
             "duration_ms" => u64::try_from(output.duration.as_millis()).unwrap_or(u64::MAX),
         );
         Ok(output)
+    }
+
+    /// Runs the image once more to profile its guest, within what is left of `deadline`. No result of
+    /// that run is kept, and nothing that goes wrong with it says anything of another run.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(
+            unused_variables,
+            clippy::needless_pass_by_ref_mut,
+            reason = "host preparation is Linux-only, as is the VM executor it prepares for"
+        )
+    )]
+    pub(crate) fn profile(
+        &self,
+        log: &Logger,
+        config: &crate::Config,
+        host: &mut crate::jail::HostPreparation,
+        cancel_flag: Option<&AtomicBool>,
+        deadline: JobDeadline,
+    ) -> Result<GuestProfile, NoProfile> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Sandboxed(tree) => {
+                crate::vm::vm_profile(log, config, tree, host, cancel_flag, deadline)
+            },
+            Self::Local(_) => Err(NoProfile::NoSandbox),
+        }
     }
 }
 

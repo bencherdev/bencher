@@ -19,10 +19,15 @@ plus = []
 [target.'cfg(target_os = "linux")'.dependencies]
 bencher_output_protocol.workspace = true
 camino.workspace = true
+hex.workspace = true
 libc.workspace = true
 thiserror.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+hegeltest.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

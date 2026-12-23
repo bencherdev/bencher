@@ -15,7 +15,11 @@
 //! ```
 
 pub mod artifacts;
+pub mod kallsyms;
+pub mod pprof;
+pub mod profile;
 pub mod results;
+pub mod stacks;
 
 use camino::{Utf8Path, Utf8PathBuf};
 
