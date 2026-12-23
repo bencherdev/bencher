@@ -18,7 +18,7 @@ pub enum CliTestbed {
     /// View a testbed
     #[clap(alias = "get")]
     View(CliTestbedView),
-    // Update a testbed
+    /// Update a testbed
     #[clap(alias = "edit")]
     Update(CliTestbedUpdate),
     /// Delete a testbed

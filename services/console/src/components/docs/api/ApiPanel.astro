@@ -1,5 +1,5 @@
 ---
-import ApiLayout from "../../../layouts/docs/ApiLayout.astro";
+import DocsShell from "../../../next/docs/DocsShell.astro";
 import { Language, defaultLang } from "../../../i18n/ui";
 import DocsMap from "../../../next/docs/DocsMap.astro";
 import { API_DOCS_MODIFIED, API_DOCS_PUBLISHED } from "../../../i18n/utils";
@@ -56,13 +56,16 @@ const description = () => {
 };
 ---
 
-<ApiLayout
+<DocsShell
   title={title()}
+  titleFmt={(title) => `🧑‍💻 ${title}`}
   description={description()}
   heading={title()}
   published={API_DOCS_PUBLISHED}
   modified={API_DOCS_MODIFIED}
   lang={lang}
+  section="api"
+  layout="wide"
 >
   <DocsMap lang={lang} section="api" />
-</ApiLayout>
+</DocsShell>

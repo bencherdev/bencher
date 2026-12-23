@@ -3,7 +3,8 @@ import { IS_BENCHER_CLOUD } from "astro:env/client";
 
 import { DocsTab, DocsMenuId } from "./docs_tab.tsx";
 import { type Language, defaultLang } from "../../../i18n/ui.ts";
-import { getEnOnlyCollection, getLangCollection } from "../../../i18n/utils.ts";
+import { getLangCollection } from "../../../i18n/utils.ts";
+import { apiGroups } from "../../../next/docs/reference/api.ts";
 import LangButton from "../../../i18n/LangButton.astro";
 import Collection from "../../../util/collection.ts";
 import DocsList from "./DocsList.astro";
@@ -29,15 +30,7 @@ const docsReferenceCollection = await getLangCollection(
 );
 
 // Api
-const apiRunCollection = await getEnOnlyCollection(Collection.api_run);
-const apiOrganizationsCollection = await getEnOnlyCollection(
-	Collection.api_organizations,
-);
-const apiProjectsCollection = await getEnOnlyCollection(
-	Collection.api_projects,
-);
-const apiUsersCollection = await getEnOnlyCollection(Collection.api_users);
-const apiServerCollection = await getEnOnlyCollection(Collection.api_server);
+const apiGroupCount = apiGroups().length;
 
 // Learn
 const benchmarkingCppCollection = await getLangCollection(
@@ -105,18 +98,7 @@ const displayStyle = (menu: DocsMenuId, tab: DocsTab) => {
 					docsAgentsCollection[lang]?.length
 				);
 			case DocsMenuId.Api:
-				return (
-					1 +
-					apiRunCollection?.length +
-					1 +
-					apiOrganizationsCollection?.length +
-					1 +
-					apiProjectsCollection?.length +
-					1 +
-					apiUsersCollection?.length +
-					1 +
-					apiServerCollection?.length
-				);
+				return 1 + apiGroupCount;
 			case DocsMenuId.Learn:
 				return (
 					1 +

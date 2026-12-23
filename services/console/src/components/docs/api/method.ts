@@ -1,5 +1,3 @@
-import openapi from "../../../../public/download/openapi.json";
-
 export enum MethodKind {
 	Get = "get",
 	Post = "post",
@@ -31,23 +29,3 @@ export class Method {
 		}
 	}
 }
-
-export enum HeadersKind {
-	Pub = "pub",
-	Auth = "auth",
-	Svg = "svg",
-}
-
-export const getSchema = (schema) => getRef(parseSchemaRef(schema));
-
-export const parseSchemaRef = (schema) => schema?.$ref?.split("/")?.pop();
-
-export const getRef = (ref) => openapi?.components?.schemas?.[ref];
-
-export const getSchemaRecursive = (schema) => {
-	const ref = getSchema(schema);
-	if (parseSchemaRef(ref)) {
-		return getSchemaRecursive(ref);
-	}
-	return ref;
-};

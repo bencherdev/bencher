@@ -1,0 +1,124 @@
+---
+import type { Language } from "../../../i18n/ui";
+import DocsShell from "../DocsShell.astro";
+import {
+	defaultValue,
+	envVar,
+	linkToSection,
+	options,
+	possibleValues,
+	repeatable,
+	required,
+	subcommands,
+	usage,
+} from "../labels";
+import Glyph from "../Glyph.astro";
+import CodeFrame from "./CodeFrame.astro";
+import Prose from "./Prose.astro";
+import {
+	type CliCommand,
+	argAnchor,
+	argGroups,
+	argSyntax,
+	commandHref,
+} from "./cli";
+import { translate } from "./source";
+import { headingId } from "./ids";
+
+// One command's page, generated from the CLI's own definitions: its usage,
+// its subcommands, and each flag under its heading, with an anchor of its own.
+interface Props {
+	lang: Language;
+	command: CliCommand;
+}
+
+const { lang, command } = Astro.props;
+const t = translate(lang, "cli");
+const name = command.path.join(" ");
+const about = command.about ? t(command.about) : "";
+const groups = argGroups(command);
+---
+
+<DocsShell
+  title={name}
+  titleFmt={(title) => `📖 ${title}`}
+  description={about || name}
+  heading={`\`${name}\``}
+  lang={lang}
+  section="reference"
+  tocDepth={2}
+>
+  {command.long_about ? <Prose text={t(command.long_about)} /> : about && <Prose text={about} />}
+  <CodeFrame code={command.usage} title={usage(lang)} />
+  {
+    (command.subcommands ?? []).length > 0 && (
+      <>
+        <h2 id="subcommands">{subcommands(lang)}</h2>
+        <div class="dz-fields">
+          {(command.subcommands ?? []).map((sub) => (
+            <div class="dz-field">
+              <div class="dz-field-head">
+                <a href={commandHref(sub, lang)}><code>{sub.path.join(" ")}</code></a>
+              </div>
+              {sub.about && <Prose text={t(sub.about)} />}
+            </div>
+          ))}
+        </div>
+      </>
+    )
+  }
+  {
+    groups.map((group) => (
+      <>
+        <h2 id={headingId(group.heading ?? "options")}>
+          {group.heading ? t(group.heading) : options(lang)}
+        </h2>
+        <div class="dz-fields">
+          {group.args.map((arg) => (
+            <div class="dz-field">
+              <h3 class="dz-field-head dz-flag" id={argAnchor(arg)}>
+                <code>{argSyntax(arg)}</code>
+                {arg.required && <>{" "}<span class="dz-field-req">{required(lang)}</span></>}
+                {arg.repeatable && <>{" "}<span class="dz-field-type">{repeatable(lang)}</span></>}
+                <a class="anchor" href={`#${argAnchor(arg)}`}>
+                  <Glyph name="link" />
+                  <span class="sr-only">{linkToSection(lang)}</span>
+                </a>
+              </h3>
+              <Prose text={t(arg.long_help ?? arg.help ?? "")} />
+              {(arg.env || (arg.default_values ?? []).length > 0) && (
+                <dl class="dz-facts">
+                  {arg.env && (
+                    <>
+                      <dt>{envVar(lang)}</dt>
+                      <dd><code>{arg.env}</code></dd>
+                    </>
+                  )}
+                  {(arg.default_values ?? []).length > 0 && (
+                    <>
+                      <dt>{defaultValue(lang)}</dt>
+                      <dd><code>{(arg.default_values ?? []).join(", ")}</code></dd>
+                    </>
+                  )}
+                </dl>
+              )}
+              {(arg.possible_values ?? []).length > 0 && (
+                <details>
+                  <summary>{possibleValues(lang)}</summary>
+                  <ul>
+                    {(arg.possible_values ?? []).map((value) => (
+                      <li>
+                        <code>{value.name}</code>
+                        {value.help && <>: <Prose text={t(value.help)} inline /></>}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          ))}
+        </div>
+      </>
+    ))
+  }
+</DocsShell>

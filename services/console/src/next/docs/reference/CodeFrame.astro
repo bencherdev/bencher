@@ -1,0 +1,22 @@
+---
+import DocsLabel from "../DocsLabel.astro";
+
+// A code block drawn as the docs' Markdown draws one: its frame, its title,
+// and its copy control in the page's language.
+interface Props {
+	code: string;
+	title?: string | undefined;
+}
+
+const { code, title } = Astro.props;
+---
+
+<div class="dz-code">
+	<div class="dz-code-head">
+		{title && <span class="dz-code-title">{title}</span>}
+		<button type="button" class="dz-copy" data-copy>
+			<DocsLabel name="copy" />
+		</button>
+	</div>
+	<pre tabindex="0"><code>{code}</code></pre>
+</div>

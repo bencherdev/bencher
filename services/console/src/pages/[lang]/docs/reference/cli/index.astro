@@ -1,0 +1,14 @@
+---
+export const prerender = true;
+
+import { type Language, otherLanguages } from "../../../../../i18n/ui";
+import CliIndex from "../../../../../next/docs/reference/CliIndex.astro";
+
+export function getStaticPaths() {
+	return otherLanguages.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Language;
+---
+
+<CliIndex lang={lang} />

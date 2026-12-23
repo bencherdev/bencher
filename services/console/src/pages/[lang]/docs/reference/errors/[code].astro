@@ -1,0 +1,16 @@
+---
+export const prerender = true;
+
+import type { Language } from "../../../../../i18n/ui";
+import ErrorPage from "../../../../../next/docs/reference/ErrorPage.astro";
+import { errorPaths } from "../../../../../next/docs/reference/paths";
+
+export function getStaticPaths() {
+	return errorPaths(false);
+}
+
+const { entry } = Astro.props;
+const lang = Astro.params.lang as Language;
+---
+
+<ErrorPage lang={lang} entry={entry} />

@@ -1,0 +1,17 @@
+---
+title: "Run"
+description: "The Bencher REST API for submitting a benchmark run"
+modified: "2026-12-22T14:00:00Z"
+---
+
+A run sends the results of one benchmark execution to Bencher in a single request.
+The [`bencher run`](/docs/concepts/bencher-run/) CLI subcommand uses this endpoint.
+The run finds or creates the branch, testbed, benchmarks, and measures that its results name,
+and stores the results as a [report](/docs/concepts/benchmarking/#report).
+Bencher then checks each new metric against the project's [thresholds](/docs/concepts/thresholds/).
+
+A run needs no account.
+When the project does not exist yet, `bencher run` creates it, and you can [claim](/docs/guides/claim/) it later.
+A request of your own must also send `context`, whose `bencher.dev/v0/repo/name` names the new project.
+When the project is claimed, also send an API key in the `Authorization` header.
+A run with a job executes on a [bare metal runner](/docs/concepts/bare-metal/) instead of locally.

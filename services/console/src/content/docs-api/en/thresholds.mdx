@@ -1,0 +1,13 @@
+---
+title: "Thresholds"
+description: "The Bencher REST API for a project's thresholds"
+modified: "2026-12-22T14:00:00Z"
+---
+
+A [threshold](/docs/concepts/thresholds/) catches performance regressions.
+It checks the metrics for a branch, testbed, and measure,
+and can narrow them by parameters and metric name.
+Its model holds the statistical test and its boundaries,
+and each metric that fails the test creates an alert.
+
+A threshold can also have a changepoint model, which finds [changepoints](/docs/concepts/changepoints/) after the fact.

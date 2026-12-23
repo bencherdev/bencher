@@ -17,7 +17,7 @@ pub enum CliThreshold {
     /// View a threshold
     #[clap(alias = "get")]
     View(CliThresholdView),
-    // Update a threshold
+    /// Update a threshold
     #[clap(alias = "edit")]
     Update(CliThresholdUpdate),
     /// Delete a threshold

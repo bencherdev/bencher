@@ -262,7 +262,7 @@ impl QueryProject {
                 return Err(InsertRefusal::Refused(api_error(
                     ErrorCode::AuthenticationRequired,
                     format!(
-                        "This project ({project_slug}) has already been claimed. Provide a valid API token (`--token`) or project key (`--key`) to authenticate."
+                        "This project ({project_slug}) has already been claimed. Provide an API key with `--key` or `BENCHER_API_KEY`, or sign in with `bencher auth login`."
                     ),
                 )));
             },

@@ -7,13 +7,15 @@ pub mod key;
 
 #[derive(Subcommand, Debug)]
 pub enum CliUser {
-    /// List tokens
+    /// List users
     #[clap(alias = "ls")]
     List(CliUserList),
     /// View a user
     #[clap(alias = "get")]
     View(CliUserView),
-    // Update a user
+    /// Update a user
+    ///
+    /// The API changes an email, an admin, or a lock only from a browser session and refuses an API key: use the Bencher Console.
     #[clap(alias = "edit")]
     Update(CliUserUpdate),
     /// Manage user API keys

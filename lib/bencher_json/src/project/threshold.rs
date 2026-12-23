@@ -395,6 +395,7 @@ impl JsonUpdateThreshold {
     }
 }
 
+/// The model to set.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct JsonUpdateModel {
@@ -402,16 +403,20 @@ pub struct JsonUpdateModel {
     pub model: Model,
     /// The changepoint model, whose test checks a line.
     /// If not set, the changepoint model does not change.
+    /// Set to `null` to remove it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changepoint_model: Option<Model>,
 }
 
+/// No model: the threshold stays, and its model is removed.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct JsonRemoveModel {
+    /// Set to `null` to remove the model.
     pub test: (),
     /// The changepoint model, whose test checks a line.
     /// If not set, the changepoint model does not change.
+    /// Set to `null` to remove it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changepoint_model: Option<Model>,
 }

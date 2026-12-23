@@ -103,7 +103,12 @@
 	background: var(--color-overlay-hover);
 	color: var(--color-text-primary);
 }
-.console .dz-nav a[aria-current="page"] {
+.console
+	.dz-nav
+	a:is(
+		[aria-current="true"],
+		[aria-current="page"]:not(:has(~ [aria-current="true"]))
+	) {
 	background: var(--color-accent-muted);
 	border-color: var(--color-border-accent);
 	color: var(--color-text-primary);
@@ -120,6 +125,58 @@
 }
 .dz-group:first-child {
 	padding-top: 0;
+}
+
+/* A folded group: its own page as its label, open while the page on screen is in it. */
+.dz-fold {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.dz-fold > summary {
+	display: flex;
+	align-items: center;
+	list-style: none;
+	cursor: pointer;
+}
+.dz-fold > summary::-webkit-details-marker {
+	display: none;
+}
+.dz-fold > summary::after {
+	content: "";
+	flex: none;
+	width: 6px;
+	height: 6px;
+	margin: 0 12px 0 auto;
+	border-right: 1.5px solid var(--color-text-muted);
+	border-bottom: 1.5px solid var(--color-text-muted);
+	transform: rotate(-45deg);
+}
+.dz-fold[open] > summary::after {
+	transform: rotate(45deg);
+}
+.dz-fold > summary {
+	min-height: 34px;
+	padding: 6px 0 6px 12px;
+	border-radius: var(--radius-element);
+	color: var(--color-text-primary);
+	font-size: 13.5px;
+	font-weight: var(--font-weight-semibold);
+}
+.dz-fold > summary:hover {
+	background: var(--color-overlay-hover);
+}
+.console .dz-fold > a {
+	padding-left: 24px;
+}
+/* An operation's method, each badge the same width. */
+.dz-method {
+	flex: none;
+	justify-content: center;
+	width: 52px;
+	margin-right: 8px;
+	font-family: var(--font-family-code);
+	font-size: 10.5px;
 }
 
 .dz-toc {
@@ -261,6 +318,9 @@
 	color: var(--color-text-primary);
 	font-size: 0.875em;
 }
+.dz-prose code.dz-flagname {
+	white-space: nowrap;
+}
 .dz-prose :is(h1, h2, h3, h4) code {
 	padding: 0;
 	background: none;
@@ -328,11 +388,22 @@
 	align-items: center;
 	gap: 8px;
 }
+.dz-prose pre {
+	overflow-x: auto;
+}
+.dz-op-cli > pre {
+	margin: 0;
+	padding: 12px 14px;
+	color: var(--color-text-primary);
+	font: 13px / 1.6 var(--font-family-code);
+}
+.dz-prose .dz-error code,
 .dz-prose .dz-op-path code {
 	overflow-wrap: anywhere;
 }
-.dz-prose pre {
-	overflow-x: auto;
+.dz-op-side .dz-code pre {
+	max-height: 420px;
+	overflow: auto;
 }
 .dz-op-cli {
 	overflow: hidden;
@@ -344,18 +415,18 @@
 	padding: 10px 14px;
 	border-bottom: var(--border-width) solid var(--color-border);
 }
-.dz-op-cli > pre {
-	margin: 0;
-	padding: 12px 14px;
-	color: var(--color-text-primary);
-	font: 13px / 1.6 var(--font-family-code);
-}
 
 /* A field table: each field's name, type, and whether it is required, over what it is. */
 .dz-fields {
 	display: flex;
 	flex-direction: column;
 	border-top: var(--border-width) solid var(--color-border);
+}
+.dz-form {
+	margin-top: 16px;
+}
+.dz-form > .dz-fields {
+	margin-top: 12px;
 }
 .dz-field {
 	padding: 12px 0;
@@ -382,10 +453,44 @@
 .dz-field details {
 	padding-left: 16px;
 }
+.dz-prose .dz-field-head:hover .anchor {
+	opacity: 1;
+}
+
+/* The error codes by kind, each a row on a desktop and a stack on a phone, under the field that narrows them. */
+.dz-filter {
+	width: 100%;
+	max-width: 420px;
+}
+.dz-prose ul.dz-fields {
+	margin-top: 16px;
+	padding: 0;
+	list-style: none;
+}
+.dz-error {
+	display: grid;
+	grid-template-columns: minmax(264px, 5fr) minmax(0, 4fr) minmax(0, 9fr);
+	gap: 4px 20px;
+	padding: 12px 0;
+	border-bottom: var(--border-width) solid var(--color-border);
+}
+.dz-prose li.dz-error + li.dz-error {
+	margin-top: 0;
+}
+/* Beside the sidebar, a narrow page has no room for 3 columns. */
+@media (max-width: 1080px) {
+	.dz-error {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+.dz-error[hidden] {
+	display: none;
+}
 
 /* The title, with the page's actions on its own line on a page with no third column. */
 .dz-title {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: flex-start;
 	justify-content: space-between;
 	gap: 16px;
@@ -579,6 +684,10 @@
 	[data-layout="page"] .dz-sub .dz-acts-icons {
 		display: flex;
 	}
+	/* A tablet's wide page keeps its sidebar and its actions, so its row would be empty. */
+	[data-layout="wide"] .dz-sub {
+		display: none;
+	}
 	.dz-map {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
@@ -601,6 +710,9 @@
 	}
 	.dz-rail {
 		display: none;
+	}
+	[data-layout="wide"] .dz-sub {
+		display: flex;
 	}
 	.dz-navbtn {
 		display: inline-flex;
@@ -627,6 +739,36 @@
 	}
 	.dz-map {
 		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* On paper: the page alone, in dark ink, with its long lines of code wrapped. */
+@media print {
+	.dz-head,
+	.dz-rail,
+	.dz-side,
+	.dz-acts,
+	.dz-copy,
+	.dz-kg,
+	.dz-end > .ui-button {
+		display: none;
+	}
+	.dz,
+	.dz[data-layout="wide"] {
+		display: block;
+		padding: 0;
+	}
+	.dz-body {
+		color-scheme: light;
+		background: none;
+	}
+	.dz-prose,
+	.dz-prose :is(h1, h2, h3, h4, strong, code, pre, td, th) {
+		color: CanvasText;
+	}
+	.dz-prose pre {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 }
 
@@ -797,3 +939,29 @@
 	stroke: var(--color-text-secondary) !important;
 }
 /* biome-ignore-end lint/complexity/noImportantStyles: the Mermaid overrides end here */
+
+/* A generated flag: its syntax as its heading, then its env var and default. */
+.dz-prose h3.dz-flag {
+	margin: 0;
+	font-size: inherit;
+}
+.dz-facts {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 2px 12px;
+	margin: 0;
+	color: var(--color-text-muted);
+	font-size: 13px;
+}
+.dz-facts > dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+	color: var(--color-text-primary);
+}
+
+/* An error's facts: its status and where it is raised. */
+.dz-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}

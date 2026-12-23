@@ -1,0 +1,15 @@
+---
+export const prerender = true;
+
+import { defaultLang } from "../../../../i18n/ui";
+import CliPage from "../../../../next/docs/reference/CliPage.astro";
+import { commandPaths } from "../../../../next/docs/reference/paths";
+
+export function getStaticPaths() {
+	return commandPaths(true);
+}
+
+const { command } = Astro.props;
+---
+
+<CliPage lang={defaultLang} command={command} />

@@ -16,9 +16,12 @@ const TEST = /\.test\.[jt]sx?$/;
 // A self-hosted install without internet serves its own docs, so no link is
 // built from bencher.dev's address.
 const ABSOLUTE_SITE = /(?:https?:)?\/\/(?:www\.)?bencher\.dev\b/;
-// The wordmark in an embedded plot's key opens the product's home, not its docs: that one link, whole, is the only one allowed.
+// The wordmark in an embedded plot's key opens the product's home, not its docs. Only the lines below, whole, are allowed.
 const HOME_LINKS: Readonly<Record<string, string>> = {
 	"src/next/plot/Mark.tsx": 'href="https://bencher.dev"',
+	// A self-hosted install sends a link to what Bencher Cloud alone serves there: its posts, its pricing, its public plots.
+	"src/next/docs/html.ts":
+		'export const BENCHER_CLOUD = "https://bencher.dev";',
 };
 
 const walk = (dir: string): string[] =>

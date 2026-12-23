@@ -117,6 +117,8 @@ export const plain = (markdown) =>
 		.trim();
 
 const B = 0.75;
+/** The generated reference pages, whose sections are many and short. */
+const GENERATED = /\/docs\/reference\/(?:cli|errors)\//;
 
 /**
  * The fields of a section, each weighed against the text: a page's title in
@@ -158,10 +160,13 @@ export const buildIndex = (sections, lang = "en") => {
 			text: counted(plain(section.m)),
 		};
 	});
-	// Each field's average length is over the sections that have it.
+	// Each field's average length is over the sections that have it, leaving
+	// out the generated CLI and error pages: their many short sections would
+	// otherwise move the written pages' ranking among themselves.
 	const average = Object.fromEntries(
 		FIELDS.map((field) => {
 			const lengths = fields
+				.filter((_each, index) => !GENERATED.test(sections[index]?.u ?? ""))
 				.map((each) => each[field].length)
 				.filter((length) => length > 0);
 			return [

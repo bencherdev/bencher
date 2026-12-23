@@ -363,6 +363,11 @@ macro_rules! error_codes {
                 }
             }
 
+            /// The line that ends the error's message with its page.
+            pub fn docs_line(self) -> String {
+                docs_line(&self.code())
+            }
+
             /// Why the error happens.
             pub fn cause(self) -> String {
                 match self {
@@ -370,7 +375,7 @@ macro_rules! error_codes {
                         "The {resource} does not exist, or it is private and the request has no credential that can view it."
                     ),
                     Self::Conflict(resource) => format!(
-                        "The write conflicts with a {resource} that already exists, such as one with the same name or slug."
+                        "The write conflicts with an existing {resource}."
                     ),
                     Self::SignIn(refusal) => refusal.cause().to_owned(),
                     $(Self::$variant => $cause.to_owned(),)*
@@ -448,7 +453,7 @@ error_codes! {
     LastLeader = "last_leader", 409, "The organization's last leader cannot leave or lose the role.";
     AlreadyClaimed = "already_claimed", 409, "The organization has already been claimed.";
     UploadDeleted = "upload_deleted", 409, "The upload's bytes were deleted before it finished. Upload the file again.";
-    DetachedRunCannotPost = "detached_run_cannot_post", 409, "The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or is linked to another one.";
+    DetachedRunCannotPost = "detached_run_cannot_post", 409, "The server cannot post the detached run's check and pull request comment: the project is not claimed, has no linked repository, or its link is disconnected or names another repository.";
     RunnerArchived = "runner_archived", 409, "The runner is archived, so its key cannot be rotated.";
     OAuthRequestAnswered = "oauth_request_answered", 409, "The request to connect was already answered.";
     RateLimited = "rate_limited", 429, "The request is over a rate limit that a wait clears. The message names the limit.";
@@ -565,6 +570,19 @@ cli_error_codes! {
 impl CliErrorCode {
     /// The API codes whose cause and fix the CLI shares.
     pub const SHARED: &[Self] = &[Self::Api(ErrorCode::ThresholdModelInvalid)];
+
+    /// The line that ends the error's message with its page.
+    pub fn docs_line(self) -> String {
+        docs_line(&self.code())
+    }
+}
+
+/// Where each code's page lives: its cause and its fix.
+pub const ERROR_DOCS_URL: &str = "https://bencher.dev/docs/reference/errors/";
+
+/// The line that ends an error's message with its code's page.
+pub fn docs_line(code: &str) -> String {
+    format!("Docs: {ERROR_DOCS_URL}{code}/")
 }
 
 impl fmt::Display for ErrorCode {

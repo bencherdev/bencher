@@ -1,0 +1,13 @@
+---
+title: "Uploads"
+description: "The Bencher REST API for uploading a report's artifacts"
+modified: "2026-12-22T14:00:00Z"
+---
+
+An upload sends one artifact to a report in chunks.
+Start the upload, send each chunk at the upload's offset,
+then finish it with the digest of the file.
+A chunk that fails leaves the upload as it was, so view the upload to find where to resume.
+
+[`bencher run --artifact`](/docs/reference/cli/run/) does all of this for you.
+The project's organization must be [claimed](/docs/guides/claim/) to upload.

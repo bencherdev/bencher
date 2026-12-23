@@ -9,11 +9,15 @@ pub enum CliMember {
     #[clap(alias = "ls")]
     List(CliMemberList),
     /// Invite an organization member
+    ///
+    /// The API takes this only from a browser session and refuses an API key: use the Bencher Console.
     Invite(CliMemberInvite),
     /// View an organization member
     #[clap(alias = "get")]
     View(CliMemberView),
     /// Update an organization member
+    ///
+    /// The API changes a role only from a browser session and refuses an API key: use the Bencher Console.
     #[clap(alias = "edit")]
     Update(CliMemberUpdate),
     /// Remove an organization member

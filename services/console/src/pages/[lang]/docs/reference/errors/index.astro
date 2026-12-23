@@ -1,0 +1,14 @@
+---
+export const prerender = true;
+
+import { type Language, otherLanguages } from "../../../../../i18n/ui";
+import ErrorIndex from "../../../../../next/docs/reference/ErrorIndex.astro";
+
+export function getStaticPaths() {
+	return otherLanguages.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Language;
+---
+
+<ErrorIndex lang={lang} />

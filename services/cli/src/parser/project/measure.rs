@@ -13,7 +13,7 @@ pub enum CliMeasure {
     /// Create a measure
     #[clap(alias = "add")]
     Create(CliMeasureCreate),
-    // Update a measure
+    /// Update a measure
     #[clap(alias = "edit")]
     Update(CliMeasureUpdate),
     /// View a measure

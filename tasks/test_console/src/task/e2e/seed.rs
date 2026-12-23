@@ -696,9 +696,28 @@ impl Seed {
                 "/docs/concepts/thresholds/".to_owned(),
                 Marker::heading("Thresholds & Alerts with bencher run"),
             ),
+            // An API group, with its request and response samples.
             (
-                "/docs/api/projects/thresholds/".to_owned(),
-                Marker::heading("Project Thresholds REST API"),
+                "/docs/api/thresholds/".to_owned(),
+                Marker::text("main h1", "Thresholds"),
+            ),
+            // The CLI: its index, then a command.
+            (
+                "/docs/reference/cli/".to_owned(),
+                Marker::text("main h1", "bencher CLI"),
+            ),
+            (
+                "/docs/reference/cli/run/".to_owned(),
+                Marker::text("main h1", "bencher run"),
+            ),
+            // The error codes: their index, with its filter, then a code.
+            (
+                "/docs/reference/errors/".to_owned(),
+                Marker::element("main #dz-errors"),
+            ),
+            (
+                "/docs/reference/errors/project_not_found/".to_owned(),
+                Marker::text("main h1", "project_not_found"),
             ),
             // The tabs of each operating system, and the harness picker.
             (

@@ -1,0 +1,37 @@
+---
+import type { Language } from "../../../i18n/ui";
+import DocsShell from "../DocsShell.astro";
+import { cause, fix } from "../labels";
+import Prose from "./Prose.astro";
+import { type ErrorEntry, fixOf, statusText } from "./errors";
+import { translate } from "./source";
+
+// One error code's page, generated from the catalog: its status, where it is
+// raised, its cause, and its fix.
+interface Props {
+	lang: Language;
+	entry: ErrorEntry;
+}
+
+const { lang, entry } = Astro.props;
+const t = translate(lang, "errors");
+const why = t(entry.cause);
+---
+
+<DocsShell
+  title={entry.code}
+  titleFmt={(title) => `📖 ${title}`}
+  description={why}
+  heading={`\`${entry.code}\``}
+  lang={lang}
+  section="reference"
+>
+  <p class="dz-chips">
+    {entry.status !== null && <span class="ui-token" data-variant="soft">{statusText(entry.status)}</span>}
+    {entry.raised_by.map((by) => <>{" "}<span class="ui-token" data-tone="blue" data-variant="soft">{by.toUpperCase()}</span></>)}
+  </p>
+  <h2 id="cause">{cause(lang)}</h2>
+  <Prose text={why} />
+  <h2 id="fix">{fix(lang)}</h2>
+  <Prose text={fixOf(lang, entry.code)} />
+</DocsShell>

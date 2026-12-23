@@ -1,0 +1,17 @@
+---
+export const prerender = true;
+
+import type { Language } from "../../../../i18n/ui";
+import ApiGroupPage from "../../../../next/docs/reference/ApiGroupPage.astro";
+import { groupPaths } from "../../../../next/docs/reference/paths";
+
+export function getStaticPaths() {
+	return groupPaths(false);
+}
+
+const { group } = Astro.props;
+const lang = Astro.params.lang as Language;
+const tag = Astro.params.group as string;
+---
+
+<ApiGroupPage lang={lang} tag={tag} group={group} />

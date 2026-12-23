@@ -1,0 +1,557 @@
+{
+	"run_post": {
+		"auth": "pub",
+		"cli": "run",
+		"mcp": "submit_run"
+	},
+	"organizations_get": {
+		"auth": "key",
+		"cli": "organization list",
+		"mcp": null
+	},
+	"organization_post": {
+		"auth": "key",
+		"cli": "organization create",
+		"mcp": null
+	},
+	"organization_get": {
+		"auth": "key",
+		"cli": "organization view ORGANIZATION",
+		"mcp": null
+	},
+	"organization_patch": {
+		"auth": "key",
+		"cli": "organization update ORGANIZATION",
+		"mcp": null
+	},
+	"organization_delete": {
+		"auth": "key",
+		"cli": "organization delete ORGANIZATION",
+		"mcp": null
+	},
+	"org_usage_get": {
+		"auth": "key",
+		"cli": "organization usage ORGANIZATION",
+		"mcp": null
+	},
+	"org_members_get": {
+		"auth": "key",
+		"cli": "member list ORGANIZATION",
+		"mcp": null
+	},
+	"org_member_post": {
+		"auth": "session",
+		"cli": "member invite ORGANIZATION",
+		"mcp": null
+	},
+	"org_member_get": {
+		"auth": "key",
+		"cli": "member view ORGANIZATION USER",
+		"mcp": null
+	},
+	"org_member_patch": {
+		"auth": "session",
+		"cli": "member update ORGANIZATION USER",
+		"mcp": null
+	},
+	"org_member_delete": {
+		"auth": "key",
+		"cli": "member remove ORGANIZATION USER",
+		"mcp": null
+	},
+	"org_invites_get": {
+		"auth": "key",
+		"cli": null,
+		"mcp": null
+	},
+	"org_invite_delete": {
+		"auth": "key",
+		"cli": null,
+		"mcp": null
+	},
+	"org_invite_resend_post": {
+		"auth": "session",
+		"cli": null,
+		"mcp": null
+	},
+	"org_ssos_get": {
+		"auth": "key",
+		"cli": "sso list ORGANIZATION",
+		"mcp": null
+	},
+	"org_sso_post": {
+		"auth": "key",
+		"cli": "sso create ORGANIZATION",
+		"mcp": null
+	},
+	"org_sso_get": {
+		"auth": "key",
+		"cli": "sso view ORGANIZATION SSO",
+		"mcp": null
+	},
+	"org_sso_delete": {
+		"auth": "key",
+		"cli": "sso delete ORGANIZATION SSO",
+		"mcp": null
+	},
+	"org_projects_get": {
+		"auth": "key",
+		"cli": "project list ORGANIZATION",
+		"mcp": "list_projects"
+	},
+	"org_project_post": {
+		"auth": "key",
+		"cli": "project create ORGANIZATION",
+		"mcp": null
+	},
+	"project_get": {
+		"auth": "pub",
+		"cli": "project view PROJECT",
+		"mcp": "view_project"
+	},
+	"project_patch": {
+		"auth": "key",
+		"cli": "project update PROJECT",
+		"mcp": null
+	},
+	"project_delete": {
+		"auth": "key",
+		"cli": "project delete PROJECT",
+		"mcp": null
+	},
+	"proj_badge_get": {
+		"auth": "pub",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_perf_get": {
+		"auth": "pub",
+		"cli": "perf PROJECT",
+		"mcp": "query_perf"
+	},
+	"proj_alerts_get": {
+		"auth": "pub",
+		"cli": "alert list PROJECT",
+		"mcp": "list_alerts"
+	},
+	"proj_alert_get": {
+		"auth": "pub",
+		"cli": "alert view PROJECT ALERT",
+		"mcp": "view_alert"
+	},
+	"proj_alert_patch": {
+		"auth": "key",
+		"cli": "alert update PROJECT ALERT",
+		"mcp": "update_alert"
+	},
+	"proj_benchmarks_get": {
+		"auth": "pub",
+		"cli": "benchmark list PROJECT",
+		"mcp": "list_benchmarks"
+	},
+	"proj_benchmark_post": {
+		"auth": "key",
+		"cli": "benchmark create PROJECT",
+		"mcp": "create_benchmark"
+	},
+	"proj_benchmark_get": {
+		"auth": "pub",
+		"cli": "benchmark view PROJECT BENCHMARK",
+		"mcp": "view_benchmark"
+	},
+	"proj_benchmark_patch": {
+		"auth": "key",
+		"cli": "benchmark update PROJECT BENCHMARK",
+		"mcp": "update_benchmark"
+	},
+	"proj_benchmark_delete": {
+		"auth": "key",
+		"cli": "benchmark delete PROJECT BENCHMARK",
+		"mcp": null
+	},
+	"proj_variants_get": {
+		"auth": "pub",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_variant_post": {
+		"auth": "key",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_variant_get": {
+		"auth": "pub",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_variant_patch": {
+		"auth": "key",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_variant_delete": {
+		"auth": "key",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_branches_get": {
+		"auth": "pub",
+		"cli": "branch list PROJECT",
+		"mcp": "list_branches"
+	},
+	"proj_branch_post": {
+		"auth": "key",
+		"cli": "branch create PROJECT",
+		"mcp": "create_branch"
+	},
+	"proj_branch_get": {
+		"auth": "pub",
+		"cli": "branch view PROJECT BRANCH",
+		"mcp": "view_branch"
+	},
+	"proj_branch_patch": {
+		"auth": "key",
+		"cli": "branch update PROJECT BRANCH",
+		"mcp": "update_branch"
+	},
+	"proj_branch_delete": {
+		"auth": "key",
+		"cli": "branch delete PROJECT BRANCH",
+		"mcp": null
+	},
+	"proj_changepoints_get": {
+		"auth": "pub",
+		"cli": "changepoint list PROJECT",
+		"mcp": "list_changepoints"
+	},
+	"proj_changepoint_get": {
+		"auth": "pub",
+		"cli": "changepoint view PROJECT CHANGEPOINT",
+		"mcp": "view_changepoint"
+	},
+	"proj_changepoint_patch": {
+		"auth": "key",
+		"cli": "changepoint update PROJECT CHANGEPOINT",
+		"mcp": "update_changepoint"
+	},
+	"proj_jobs_get": {
+		"auth": "pub",
+		"cli": "job list PROJECT",
+		"mcp": "list_jobs"
+	},
+	"proj_job_get": {
+		"auth": "pub",
+		"cli": "job view PROJECT JOB",
+		"mcp": "view_job"
+	},
+	"proj_keys_get": {
+		"auth": "session",
+		"cli": "project key list PROJECT",
+		"mcp": null
+	},
+	"proj_key_post": {
+		"auth": "session",
+		"cli": "project key create PROJECT",
+		"mcp": null
+	},
+	"proj_key_get": {
+		"auth": "session",
+		"cli": "project key view PROJECT KEY",
+		"mcp": null
+	},
+	"proj_key_patch": {
+		"auth": "session",
+		"cli": "project key update PROJECT KEY",
+		"mcp": null
+	},
+	"proj_key_delete": {
+		"auth": "session",
+		"cli": "project key revoke PROJECT KEY",
+		"mcp": null
+	},
+	"user_keys_get": {
+		"auth": "session",
+		"cli": "user key list USER",
+		"mcp": null
+	},
+	"user_key_post": {
+		"auth": "session",
+		"cli": "user key create USER",
+		"mcp": null
+	},
+	"user_key_get": {
+		"auth": "session",
+		"cli": "user key view USER KEY",
+		"mcp": null
+	},
+	"user_key_patch": {
+		"auth": "session",
+		"cli": "user key update USER KEY",
+		"mcp": null
+	},
+	"user_key_delete": {
+		"auth": "session",
+		"cli": "user key revoke USER KEY",
+		"mcp": null
+	},
+	"proj_measures_get": {
+		"auth": "pub",
+		"cli": "measure list PROJECT",
+		"mcp": "list_measures"
+	},
+	"proj_measure_post": {
+		"auth": "key",
+		"cli": "measure create PROJECT",
+		"mcp": "create_measure"
+	},
+	"proj_measure_get": {
+		"auth": "pub",
+		"cli": "measure view PROJECT MEASURE",
+		"mcp": "view_measure"
+	},
+	"proj_measure_patch": {
+		"auth": "key",
+		"cli": "measure update PROJECT MEASURE",
+		"mcp": "update_measure"
+	},
+	"proj_measure_delete": {
+		"auth": "key",
+		"cli": "measure delete PROJECT MEASURE",
+		"mcp": null
+	},
+	"proj_metric_get": {
+		"auth": "pub",
+		"cli": "metric view PROJECT METRIC",
+		"mcp": null
+	},
+	"proj_plots_get": {
+		"auth": "pub",
+		"cli": "plot list PROJECT",
+		"mcp": "list_plots"
+	},
+	"proj_plot_post": {
+		"auth": "key",
+		"cli": "plot create PROJECT",
+		"mcp": "create_plot"
+	},
+	"proj_plot_get": {
+		"auth": "pub",
+		"cli": "plot view PROJECT PLOT",
+		"mcp": "view_plot"
+	},
+	"proj_plot_patch": {
+		"auth": "key",
+		"cli": "plot update PROJECT PLOT",
+		"mcp": "update_plot"
+	},
+	"proj_plot_delete": {
+		"auth": "key",
+		"cli": "plot delete PROJECT PLOT",
+		"mcp": null
+	},
+	"proj_reports_get": {
+		"auth": "pub",
+		"cli": "report list PROJECT",
+		"mcp": "list_reports"
+	},
+	"proj_report_post": {
+		"auth": "key",
+		"cli": "report create PROJECT",
+		"mcp": "create_report"
+	},
+	"proj_report_get": {
+		"auth": "pub",
+		"cli": "report view PROJECT REPORT",
+		"mcp": "view_report"
+	},
+	"proj_report_delete": {
+		"auth": "key",
+		"cli": "report delete PROJECT REPORT",
+		"mcp": null
+	},
+	"proj_artifact_get": {
+		"auth": "key",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_artifact_upload_post": {
+		"auth": "key",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_artifact_upload_get": {
+		"auth": "key",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_artifact_upload_patch": {
+		"auth": "key",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_artifact_upload_put": {
+		"auth": "key",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_artifact_upload_delete": {
+		"auth": "key",
+		"cli": null,
+		"mcp": null
+	},
+	"proj_testbeds_get": {
+		"auth": "pub",
+		"cli": "testbed list PROJECT",
+		"mcp": "list_testbeds"
+	},
+	"proj_testbed_post": {
+		"auth": "key",
+		"cli": "testbed create PROJECT",
+		"mcp": "create_testbed"
+	},
+	"proj_testbed_get": {
+		"auth": "pub",
+		"cli": "testbed view PROJECT TESTBED",
+		"mcp": "view_testbed"
+	},
+	"proj_testbed_patch": {
+		"auth": "key",
+		"cli": "testbed update PROJECT TESTBED",
+		"mcp": "update_testbed"
+	},
+	"proj_testbed_delete": {
+		"auth": "key",
+		"cli": "testbed delete PROJECT TESTBED",
+		"mcp": null
+	},
+	"proj_thresholds_get": {
+		"auth": "pub",
+		"cli": "threshold list PROJECT",
+		"mcp": "list_thresholds"
+	},
+	"proj_threshold_post": {
+		"auth": "key",
+		"cli": "threshold create PROJECT",
+		"mcp": "create_threshold"
+	},
+	"proj_threshold_get": {
+		"auth": "pub",
+		"cli": "threshold view PROJECT THRESHOLD",
+		"mcp": "view_threshold"
+	},
+	"proj_threshold_put": {
+		"auth": "key",
+		"cli": "threshold update PROJECT THRESHOLD",
+		"mcp": "update_threshold"
+	},
+	"proj_threshold_delete": {
+		"auth": "key",
+		"cli": "threshold delete PROJECT THRESHOLD",
+		"mcp": null
+	},
+	"users_get": {
+		"auth": "key",
+		"cli": "user list",
+		"mcp": null
+	},
+	"user_get": {
+		"auth": "key",
+		"cli": "user view USER",
+		"mcp": null
+	},
+	"user_patch": {
+		"auth": "key",
+		"cli": "user update USER",
+		"mcp": null
+	},
+	"runners_get": {
+		"auth": "key",
+		"cli": "runner list",
+		"mcp": null
+	},
+	"runners_post": {
+		"auth": "key",
+		"cli": "runner create",
+		"mcp": null
+	},
+	"runner_get": {
+		"auth": "key",
+		"cli": "runner view RUNNER",
+		"mcp": null
+	},
+	"runner_patch": {
+		"auth": "key",
+		"cli": "runner update RUNNER",
+		"mcp": null
+	},
+	"runner_key_post": {
+		"auth": "key",
+		"cli": "runner key RUNNER",
+		"mcp": null
+	},
+	"specs_get": {
+		"auth": "key",
+		"cli": "spec list",
+		"mcp": null
+	},
+	"specs_post": {
+		"auth": "key",
+		"cli": "spec create",
+		"mcp": null
+	},
+	"spec_get": {
+		"auth": "key",
+		"cli": "spec view SPEC",
+		"mcp": null
+	},
+	"spec_patch": {
+		"auth": "key",
+		"cli": "spec update SPEC",
+		"mcp": null
+	},
+	"spec_delete": {
+		"auth": "key",
+		"cli": "spec delete SPEC",
+		"mcp": null
+	},
+	"runner_specs_get": {
+		"auth": "key",
+		"cli": "runner spec list RUNNER",
+		"mcp": null
+	},
+	"runner_specs_post": {
+		"auth": "key",
+		"cli": "runner spec add RUNNER",
+		"mcp": null
+	},
+	"runner_spec_delete": {
+		"auth": "key",
+		"cli": "runner spec remove RUNNER SPEC",
+		"mcp": null
+	},
+	"server_config_get": {
+		"auth": "key",
+		"cli": "server config view",
+		"mcp": null
+	},
+	"server_config_console_get": {
+		"auth": "pub",
+		"cli": "server config console",
+		"mcp": null
+	},
+	"server_health_get": {
+		"auth": "pub",
+		"cli": null,
+		"mcp": null
+	},
+	"server_spec_get": {
+		"auth": "pub",
+		"cli": "server spec",
+		"mcp": null
+	},
+	"server_version_get": {
+		"auth": "pub",
+		"cli": "server version",
+		"mcp": null
+	}
+}

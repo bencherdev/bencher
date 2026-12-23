@@ -58,7 +58,7 @@ pub mod user;
 pub use bencher_valid::{Architecture, OperatingSystem, Sandbox, Sha256, UpdateChannel};
 pub use big_int::BigInt;
 pub use clock::Clock;
-pub use error::{BencherResource, CliErrorCode, ErrorCode};
+pub use error::{BencherResource, CliErrorCode, ERROR_DOCS_URL, ErrorCode};
 #[cfg(feature = "plus")]
 pub use oauth::{
     authorization::{

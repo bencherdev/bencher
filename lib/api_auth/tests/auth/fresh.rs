@@ -26,7 +26,6 @@ use bencher_json::{
 };
 use bencher_schema::{
     context::RateLimiting,
-    error::INVALID_CREDENTIAL,
     model::user::session::cookie::{PendingCookie, ProviderCookie, SessionCookie},
     schema,
 };
@@ -277,7 +276,11 @@ async fn old_session_jwt_is_refused() {
     for action in Action::ALL {
         let resp = action.send(&server, &user, &org, &project, &jwt).await;
         assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{action:?}");
-        assert_eq!(error(resp).await.1, INVALID_CREDENTIAL, "{action:?}");
+        assert_eq!(
+            error(resp).await.1,
+            invalid_credential_message(),
+            "{action:?}"
+        );
         action.assert_undone(&server, &user, &org, &project);
     }
 }
@@ -1694,4 +1697,9 @@ impl Harness {
         }))
         .await
     }
+}
+
+/// The message every refused credential gets: one line, then the code's page.
+fn invalid_credential_message() -> String {
+    bencher_schema::error::invalid_credential().external_message
 }

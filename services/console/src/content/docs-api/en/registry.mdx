@@ -1,0 +1,77 @@
+---
+title: "Registry"
+description: "The Bencher OCI registry for a project's bare metal images"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Bencher has its own OCI registry.
+It stores the [images](/docs/concepts/images/) that [bare metal runners](/docs/concepts/bare-metal/) run, and each project keeps its own.
+Push an image with `docker push`, then run it with `bencher run --image`.
+See the [bare metal quick start](/docs/start/bare-metal/) for a full walkthrough.
+
+On Bencher Cloud, the registry is at `registry.bencher.dev`.
+On [Bencher Self-Hosted](/docs/concepts/bencher-self-hosted/), it is at the API server's URL, such as `localhost:6610`.
+
+## Repositories
+
+A project holds any number of repositories:
+
+- `<project>`: the project's own repository, such as `registry.bencher.dev/my-project:v1`
+- `<project>/<name>`: a repository named inside the project, such as `registry.bencher.dev/my-project/client:v1`
+
+`<project>` is the project's slug or UUID.
+`<name>` is a single path component of lowercase letters and digits, joined by `.`, `_`, `__`, or `-`.
+Each repository has its own tags, and `bencher run --image` takes either form.
+
+## Endpoints
+
+The registry follows the [OCI Distribution spec](https://github.com/opencontainers/distribution-spec/blob/main/spec.md).
+In each path, `<name>` is a repository, such as `my-project` or `my-project/client`.
+
+| Method | Path | Purpose |
+| :----- | :--- | :------ |
+| `GET` | `/v2/` | Check that the registry is reachable and the token works |
+| `HEAD` | `/v2/<name>/blobs/<digest>` | Check that a blob exists |
+| `GET` | `/v2/<name>/blobs/<digest>` | Download a blob |
+| `DELETE` | `/v2/<name>/blobs/<digest>` | Delete a blob |
+| `POST` | `/v2/<name>/blobs/uploads/` | Start a blob upload |
+| `PUT` | `/v2/<name>/blobs/uploads/?digest=<digest>` | Upload a whole blob in one request |
+| `GET` | `/v2/<name>/blobs/uploads/<session>` | View how much of an upload the server holds |
+| `PATCH` | `/v2/<name>/blobs/uploads/<session>` | Upload a chunk of a blob |
+| `PUT` | `/v2/<name>/blobs/uploads/<session>?digest=<digest>` | Finish an upload |
+| `DELETE` | `/v2/<name>/blobs/uploads/<session>` | Cancel an upload |
+| `HEAD` | `/v2/<name>/manifests/<reference>` | Check that a manifest exists, by tag or digest |
+| `GET` | `/v2/<name>/manifests/<reference>` | Download a manifest, by tag or digest |
+| `PUT` | `/v2/<name>/manifests/<reference>` | Upload a manifest, and tag it when the reference is a tag |
+| `DELETE` | `/v2/<name>/manifests/<reference>` | Delete a tag, or a manifest by digest |
+| `GET` | `/v2/<name>/tags/list` | List the repository's tags, paged with `n` and `last` |
+| `GET` | `/v2/<name>/referrers/<digest>` | List the manifests that refer to a manifest, filtered with `artifactType` |
+
+## Authentication
+
+Log in with `docker login` and a Bencher API key as the password.
+Docker trades it for a short-lived token at `/v0/auth/oci/token`, and renews the token as it needs.
+
+With a user API key (`bencher_user_*`), the username is your email:
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username you@example.com --password-stdin
+```
+
+With a project API key (`bencher_run_*`), the username is the project's slug or UUID:
+
+```bash
+echo "$BENCHER_API_KEY" | docker login registry.bencher.dev --username my-project --password-stdin
+```
+
+Create a [user API key](/docs/guides/claim/#create-an-api-key) or a [project API key](/docs/guides/claim/#project-api-key) in the Bencher Console.
+A project API key only works for the repositories of its own project.
+
+To push to a project in a claimed organization, log in as a user who can create in the project, or with the project's API key.
+To push to a project in an unclaimed organization, you do not need to log in.
+A push to a project slug that does not exist yet creates the project.
+A push as a logged in user to an unclaimed organization claims it for that user.
+
+Bare metal runners pull the images for their jobs with tokens of their own.
+Pulling an image on its own takes a server admin, or a project in an unclaimed organization.
+A project API key cannot pull on its own.

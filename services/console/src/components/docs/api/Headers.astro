@@ -1,49 +1,54 @@
 ---
-import { HeadersKind } from "./method";
+import type { Language } from "../../../i18n/ui";
+import {
+	authHeader,
+	claimedNeedsKey,
+	headersLabel,
+	privateNeedsKey,
+	required,
+	setTo,
+} from "../../../next/docs/labels";
+import type { OperationExtra } from "../../../next/docs/reference/api";
+import Prose from "../../../next/docs/reference/Prose.astro";
 
 interface Props {
-	headers: HeadersKind;
+	lang: Language;
+	auth: Exclude<OperationExtra["auth"], "session">;
+	/** The body's content type, when the operation takes a body. */
+	contentType?: string | undefined;
+	path: string;
 }
 
-const { headers } = Astro.props;
+const { lang, auth, contentType, path } = Astro.props;
 
-const contentType = () => {
-	switch (headers) {
-		case HeadersKind.Pub:
-		case HeadersKind.Auth:
-			return "application/json";
-		case HeadersKind.Svg:
-			return "image/svg+xml";
-	}
-};
-
-const authBearerRequired = () => {
-	switch (headers) {
-		case HeadersKind.Auth:
-			return true;
-		case HeadersKind.Pub:
-		case HeadersKind.Svg:
-			return false;
-	}
-};
+// Who needs the key where not everyone does. What belongs to no project, such as the server's version, takes none.
+const needsKey =
+	path === "/v0/run"
+		? claimedNeedsKey(lang)
+		: path.includes("{project}")
+			? privateNeedsKey(lang)
+			: undefined;
+const takesKey = auth === "key" || needsKey !== undefined;
 ---
 
-<h3>Headers</h3>
-<div class="dz-fields">
-  <div class="dz-field">
-    <div class="dz-field-head">
-      <code>Content-Type</code>
-      <span class="dz-field-type">string</span>
-      <span class="dz-field-req">Required</span>
+{(contentType || takesKey) && <h3>{headersLabel(lang)}</h3>}
+{(contentType || takesKey) && <div class="dz-fields">
+  {contentType && (
+    <div class="dz-field">
+      <div class="dz-field-head">
+        <code>Content-Type</code>
+        {" "}<span class="dz-field-type">string</span>
+        {" "}<span class="dz-field-req">{required(lang)}</span>
+      </div>
+      <Prose text={setTo(lang).replace("{value}", `\`${contentType}\``)} />
     </div>
-    <p>Set to <code>{contentType()}</code>.</p>
-  </div>
-  <div class="dz-field">
+  )}
+  {takesKey && <div class="dz-field">
     <div class="dz-field-head">
       <code>Authorization</code>
-      <span class="dz-field-type">string</span>
-      { authBearerRequired() && <span class="dz-field-req">Required</span>}
+      {" "}<span class="dz-field-type">string</span>
+      {auth === "key" && <>{" "}<span class="dz-field-req">{required(lang)}</span></>}
     </div>
-    <p>Set to <code>Bearer BENCHER_API_KEY</code>, where <code>BENCHER_API_KEY</code> is a valid Bencher API key (or a deprecated API token).</p>
-  </div>
-</div>
+    <Prose text={auth === "key" ? authHeader(lang) : `${authHeader(lang)} ${needsKey}`} />
+  </div>}
+</div>}

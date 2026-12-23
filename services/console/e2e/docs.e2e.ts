@@ -3,7 +3,7 @@ import { THEME_KEY, expect, signedOut, test } from "./fixtures";
 
 // A Concepts page.
 const CONCEPT = "/docs/concepts/thresholds/";
-const API = "/docs/api/projects/thresholds/";
+const API = "/docs/api/thresholds/";
 const HOME = "/docs/";
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
@@ -121,16 +121,19 @@ test.describe("desktop", () => {
 			"page",
 		);
 		await expect(page.locator(".dz-side")).toHaveCount(0);
-		await expect(sidebar(page, "API").locator(".dz-group")).toHaveText([
-			"Run",
-			"Organizations",
-			"Projects",
-			"Users",
-			"Server",
-		]);
+		const groups = sidebar(page, "API").locator(".dz-fold > summary");
+		await expect(groups.first()).toHaveText("Run");
+		await expect(groups).toHaveCount(25);
+		// The current group is open, its own page marked, and its operations listed by method.
+		const current = sidebar(page, "API").locator(".dz-fold[open]");
+		await expect(current).toHaveCount(1);
+		await expect(current.locator("summary")).toHaveText("Thresholds");
 		await expect(
-			sidebar(page, "API").getByRole("link", { name: "Project Thresholds" }),
+			current.getByRole("link", { name: "Overview" }),
 		).toHaveAttribute("aria-current", "page");
+		await expect(
+			current.getByRole("link", { name: /^GET List thresholds/ }),
+		).toHaveAttribute("href", "/docs/api/thresholds/#proj-thresholds-get");
 	});
 
 	// Kills a docs home that marks a section current, or drops one from its map.
@@ -233,13 +236,11 @@ test.describe("desktop", () => {
 		).toHaveAccessibleName("Link zu diesem Abschnitt");
 		await expect(page.locator(".dz-group")).toHaveCount(0);
 		await page.goto(`/de${API}`);
-		await expect(page.locator(".dz-rail .dz-group")).toHaveText([
-			"Lauf",
-			"Organisationen",
-			"Projekte",
-			"Benutzer",
-			"Server",
-		]);
+		await expect(
+			page.locator(".dz-rail .dz-fold[open]").getByRole("link", {
+				name: "Übersicht",
+			}),
+		).toHaveAttribute("href", "/de/docs/api/thresholds/");
 	});
 });
 

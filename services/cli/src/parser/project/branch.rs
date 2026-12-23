@@ -17,7 +17,7 @@ pub enum CliBranch {
     /// View a branch
     #[clap(alias = "get")]
     View(CliBranchView),
-    // Update a branch
+    /// Update a branch
     #[clap(alias = "edit")]
     Update(CliBranchUpdate),
     /// Delete a branch

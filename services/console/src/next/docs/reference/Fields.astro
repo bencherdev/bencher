@@ -1,0 +1,79 @@
+---
+import type { Language } from "../../../i18n/ui";
+import { langPath } from "../../../i18n/utils";
+import {
+	defaultValue,
+	formOf,
+	oneOf,
+	propertiesOf,
+	required,
+	seeThresholds,
+} from "../labels";
+import Prose from "./Prose.astro";
+import type { Shape } from "./fields";
+import { translate } from "./source";
+
+// What a request or a response holds, generated from the OpenAPI spec: each
+// field's name, types, and description, and what is inside it, folded. An object
+// that takes several forms shows each form's own fields.
+interface Props {
+	lang: Language;
+	shape: Shape;
+	/** A default that the spec does not state, by the field's name. */
+	fallbacks?: Readonly<Record<string, string>>;
+	/** A response holds each field, so none is marked as required. */
+	response?: boolean;
+}
+
+const { lang, shape, fallbacks = {}, response = false } = Astro.props;
+const t = translate(lang, "api");
+const docs = `/${langPath(lang)}docs`;
+
+/** A longer list of values, such as the adapters, is folded. */
+const SHOWN = 12;
+
+/** The docs that explain what a field holds. */
+const SEE: Readonly<Record<string, string>> = {
+	models: seeThresholds(lang).replace("{href}", `${docs}/concepts/thresholds/`),
+};
+---
+
+{shape.forms.map(({ description, fields }, index) => (
+  <div class="dz-form">
+    <p class="dz-eyebrow">{formOf(lang).replace("{form}", String(index + 1)).replace("{forms}", String(shape.forms.length))}</p>
+    {description && <Prose text={t(description)} />}
+    <Astro.self lang={lang} shape={{ fields, forms: [] }} fallbacks={fallbacks} response={response} />
+  </div>
+))}
+{shape.fields.length > 0 && <div class="dz-fields">
+  {shape.fields.map((field) => {
+    const fallback = field.fallback ?? fallbacks[field.name];
+    return (
+      <div class="dz-field">
+        <div class="dz-field-head">
+          <code>{field.name}</code>
+          {" "}<span class="dz-field-type">{field.types.join(" | ")}</span>
+          {!response && field.required && <>{" "}<span class="dz-field-req">{required(lang)}</span></>}
+        </div>
+        {field.description && <Prose text={t(field.description)} />}
+        {!response && fallback !== undefined && <p>{defaultValue(lang)}: <code>{fallback}</code></p>}
+        {field.oneOf.length > 0 && field.oneOf.length <= SHOWN && (
+          <p>{oneOf(lang)}: {field.oneOf.map((value, index) => <>{index > 0 && ", "}<code>{value}</code></>)}</p>
+        )}
+        {field.oneOf.length > SHOWN && (
+          <details>
+            <summary>{oneOf(lang)}</summary>
+            <p>{field.oneOf.map((value, index) => <>{index > 0 && ", "}<code>{value}</code></>)}</p>
+          </details>
+        )}
+        {SEE[field.name] && <Prose text={SEE[field.name]} />}
+        {field.fields.length + field.forms.length > 0 && (
+          <details>
+            <summary>{propertiesOf(lang)} <code>{field.name}</code></summary>
+            <Astro.self lang={lang} shape={field} response={response} />
+          </details>
+        )}
+      </div>
+    );
+  })}
+</div>}

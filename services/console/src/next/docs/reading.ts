@@ -5,10 +5,9 @@ export const currentHeading = (
 ): number | undefined => {
 	let current: number | undefined;
 	for (const [index, top] of tops.entries()) {
-		if (top > viewport / 3) {
-			break;
+		if (top <= viewport / 3) {
+			current = index;
 		}
-		current = index;
 	}
 	return current;
 };

@@ -1,33 +1,64 @@
 ---
-import type { NavGroup } from "./sidebar";
+import { Method, type MethodKind } from "../../components/docs/api/method";
+import type { Language } from "../../i18n/ui";
+import { overview } from "./labels";
+import { currentLink, holdsPage, type NavGroup } from "./sidebar";
 
 interface Props {
+	lang: Language;
 	class: string;
 	groups: readonly NavGroup[];
 	/** The section's name, which names the navigation. */
 	label: string;
 }
 
-const { class: className, groups, label } = Astro.props;
+const { class: className, groups, label, lang } = Astro.props;
 const here = Astro.url.pathname.endsWith("/")
 	? Astro.url.pathname
 	: `${Astro.url.pathname}/`;
+// A page with no link of its own, such as an error code's, marks the link it is under.
+const under = currentLink(groups, here)?.href;
+const current = (href: string) => {
+	if (href === here) {
+		return "page";
+	}
+	return href === under ? "true" : undefined;
+};
 ---
 
 <nav class={className} aria-label={label}>
 	{
-		groups.map((group) => (
-			<>
-				{group.label && <div class="dz-group">{group.label}</div>}
-				{group.links.map((link) => (
-					<a
-						href={link.href}
-						aria-current={link.href === here ? "page" : undefined}
-					>
-						{link.label}
-					</a>
-				))}
-			</>
-		))
+		groups.map((group) => {
+			const links = group.links.map((link) => (
+				<a href={link.href} aria-current={current(link.href)}>
+					{link.method && (
+						<span
+							class="ui-token dz-method"
+							data-tone={new Method(link.method.toLowerCase() as MethodKind).tone()}
+							data-variant="soft"
+						>
+							{link.method.toUpperCase()}
+						</span>
+					)}
+					{link.label}
+				</a>
+			));
+			return group.fold && group.href ? (
+				<details class="dz-fold" open={holdsPage(group, here)}>
+					<summary>{group.label}</summary>
+					{!group.href.includes("#") && (
+						<a href={group.href} aria-current={current(group.href)}>
+							{overview(lang)}
+						</a>
+					)}
+					{links}
+				</details>
+			) : (
+				<>
+					{group.label && <div class="dz-group">{group.label}</div>}
+					{links}
+				</>
+			);
+		})
 	}
 </nav>

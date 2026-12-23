@@ -111,7 +111,8 @@ const ranked = async (
 // Kills a search that ranks a learn post, the changelog, or a passing mention
 // over the docs page a query names.
 test("a query finds the docs page it names first", async ({ request }) => {
-	expect((await ranked(request, "threshold"))[0]).toBe(
+	// The page counts, whichever of its sections ranks first.
+	expect((await ranked(request, "threshold"))[0]?.split("#")[0]).toBe(
 		"/docs/concepts/thresholds/",
 	);
 	const run = await ranked(request, "bencher run");

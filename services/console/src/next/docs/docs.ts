@@ -29,6 +29,7 @@ const sheets = () => {
 		button.addEventListener("click", () => {
 			sheet.showModal();
 			button.setAttribute("aria-expanded", "true");
+			openAtPage(sheet.querySelector<HTMLElement>(".ui-sheet-body"));
 		});
 		sheet.addEventListener("close", () =>
 			button.setAttribute("aria-expanded", "false"),
@@ -47,11 +48,22 @@ const sheets = () => {
 	}
 };
 
-/** Marks the table of contents' entry for the section on screen. */
+/**
+ * Marks the link for the section on screen: in the table of contents, or, on
+ * an API group's page, which has none, its operation in the sidebar.
+ */
 const followReading = () => {
-	const links = [
+	const toc = [
 		...document.querySelectorAll<HTMLAnchorElement>('.dz-toc a[href^="#"]'),
 	];
+	const links =
+		toc.length > 0
+			? toc
+			: [
+					...document.querySelectorAll<HTMLAnchorElement>(
+						".dz-nav a[href*='#']",
+					),
+				].filter((link) => link.pathname === location.pathname);
 	const ids = [
 		...new Set(links.map((link) => decodeURIComponent(link.hash.slice(1)))),
 	];
@@ -82,7 +94,9 @@ const followReading = () => {
 				link.removeAttribute("aria-current");
 			}
 		}
-		const side = document.querySelector(".dz-side");
+		const side = document.querySelector<HTMLElement>(
+			toc.length > 0 ? ".dz-side" : ".dz-rail",
+		);
 		const shown = side?.querySelector<HTMLElement>('[aria-current="true"]');
 		if (side && shown) {
 			const top = shown.offsetTop - side.clientHeight / 2;
@@ -100,15 +114,58 @@ const followReading = () => {
 	mark();
 };
 
-/** Brings the sidebar's current page into its own view, without moving the page. */
-const openAtPage = () => {
-	const rail = document.querySelector<HTMLElement>(".dz-rail");
-	const current = rail?.querySelector<HTMLElement>('[aria-current="page"]');
-	if (rail && current && rail.scrollHeight > rail.clientHeight) {
-		rail.scrollTop = Math.max(
-			0,
-			current.offsetTop - rail.clientHeight / 2 + current.offsetHeight / 2,
-		);
+/** Brings a sidebar's current page into its own view, without moving the page. */
+const openAtPage = (sidebar: HTMLElement | null) => {
+	const current = sidebar?.querySelector<HTMLElement>("[aria-current]");
+	if (sidebar && current) {
+		const row = current.getBoundingClientRect();
+		sidebar.scrollTop +=
+			row.top -
+			sidebar.getBoundingClientRect().top -
+			(sidebar.clientHeight - row.height) / 2;
+	}
+};
+
+/** Paper is light: a page prints in the light theme, then takes the reader's back. */
+const printing = () => {
+	const root = document.documentElement;
+	let theme: string | undefined;
+	window.addEventListener("beforeprint", () => {
+		theme = root.dataset.theme;
+		root.dataset.theme = "light";
+	});
+	window.addEventListener("afterprint", () => {
+		if (theme === undefined) {
+			delete root.dataset.theme;
+		} else {
+			root.dataset.theme = theme;
+		}
+	});
+};
+
+/** A field that narrows a page's list to the entries that hold what it says. */
+const filters = () => {
+	for (const field of document.querySelectorAll<HTMLInputElement>(
+		"[data-filter]",
+	)) {
+		const list = document.getElementById(field.dataset.filter ?? "");
+		const none = list?.querySelector<HTMLElement>("[data-filter-none]");
+		field.addEventListener("input", () => {
+			const wanted = field.value.trim().toLowerCase();
+			let found = false;
+			for (const group of list?.querySelectorAll("section") ?? []) {
+				let any = false;
+				for (const entry of group.querySelectorAll("li")) {
+					entry.hidden = !entry.textContent.toLowerCase().includes(wanted);
+					any ||= !entry.hidden;
+				}
+				group.hidden = !any;
+				found ||= any;
+			}
+			if (none) {
+				none.hidden = found;
+			}
+		});
 	}
 };
 
@@ -317,6 +374,8 @@ void document.fonts.ready.then(() => centerSection(document));
 followReading();
 harnesses();
 actions();
-openAtPage();
+openAtPage(document.querySelector<HTMLElement>(".dz-rail"));
+filters();
+printing();
 tabs();
 copies();

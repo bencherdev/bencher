@@ -173,8 +173,8 @@ Feedback opens `FeedbackDialog`, which reads no console context; the console's
 opens `AccountFeedback`, which offers the reader's email.
 
 Every docs page (each section's pages, the API reference, and the docs home)
-is drawn by `src/next/docs/DocsShell.astro`, through `DocsLayout` and
-`ApiLayout`, without Bulma: one stylesheet (`src/next/docs/docs.css`), the
+is drawn by `src/next/docs/DocsShell.astro`, a written page through
+`DocsLayout`, without Bulma: one stylesheet (`src/next/docs/docs.css`), the
 public bar, a tab row of the sections, the section's sidebar, the page, and
 the page actions with On this page. The shell renders the page's slot once to
 fill On this page from its headings, labels each code block's copy control in

@@ -1,0 +1,13 @@
+---
+title: "Organizations"
+description: "The Bencher REST API for organizations"
+modified: "2026-12-22T14:00:00Z"
+---
+
+An organization is a group of users and the projects they share.
+Every project belongs to one organization,
+and each [member](/docs/reference/cli/member/) of the organization has a role that sets what they can do with its projects.
+
+A run without an account creates its project in an unclaimed organization,
+and a user can [claim](/docs/guides/claim/) that organization later.
+The usage endpoint reports the organization's active benchmark series and bare metal runner minutes.

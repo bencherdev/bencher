@@ -18,6 +18,22 @@ impl CliCode {
     pub fn line(&self) -> String {
         format!("Error Code: {self}")
     }
+
+    /// The line that names the code's page: its cause and its fix.
+    pub fn docs_line(&self) -> String {
+        bencher_json::error::docs_line(&self.to_string())
+    }
+}
+
+/// What the CLI prints for an error: its message, its code, and its code's page, which an API
+/// error's message names already.
+pub fn report(message: &str, code: &CliCode) -> String {
+    let docs = code.docs_line();
+    if message.contains(&docs) {
+        format!("{message}\n{}", code.line())
+    } else {
+        format!("{message}\n{}\n{docs}", code.line())
+    }
 }
 
 impl fmt::Display for CliCode {
@@ -76,7 +92,7 @@ mod tests {
     use bencher_json::CliErrorCode;
     use clap::Parser as _;
 
-    use super::{CliCode, client_code};
+    use super::{CliCode, client_code, report};
     use crate::{BackendError, CliError, RunError, parser::CliBencher};
 
     fn response(error_code: Option<&str>) -> ClientError {
@@ -126,6 +142,23 @@ mod tests {
         assert_eq!(
             CliError::Backend(BackendError::NoCredential).code(),
             CliCode::Cli(CliErrorCode::CredentialMissing)
+        );
+    }
+
+    // Kills an error that does not name its page, and an API error that names it twice.
+    #[test]
+    fn errors_end_with_their_page() {
+        let code = CliCode::Cli(CliErrorCode::AlertsDetected);
+        assert_eq!(
+            report("2 alerts", &code),
+            "2 alerts\nError Code: alerts_detected\nDocs: https://bencher.dev/docs/reference/errors/alerts_detected/"
+        );
+        let code = CliCode::Api("project_not_found".to_owned());
+        let message =
+            "Project not found\nDocs: https://bencher.dev/docs/reference/errors/project_not_found/";
+        assert_eq!(
+            report(message, &code),
+            format!("{message}\nError Code: project_not_found")
         );
     }
 

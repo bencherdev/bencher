@@ -14,7 +14,7 @@ pub enum CliBenchmark {
     /// View a benchmark
     #[clap(alias = "get")]
     View(CliBenchmarkView),
-    // Update a benchmark
+    /// Update a benchmark
     #[clap(alias = "edit")]
     Update(CliBenchmarkUpdate),
     /// Delete a benchmark
