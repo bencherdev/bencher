@@ -16,8 +16,9 @@ With another benchmark harness, take the `--adapter` and the benchmark command f
    See the [Buildkite command step documentation][buildkite command step] for a full overview.
    (ex: `label: "Track pull request benchmarks with Bencher"`)
 3. Run the step `if` the build is for a pull request.
+   The second condition leaves out a pull request from a fork, because its branch can have the name of one of yours, such as `main`.
    See the [Buildkite conditionals documentation][buildkite conditionals] for a full overview.
-   (ex: `if: build.pull_request.id != null`)
+   (ex: `if: ...`)
 4. Install the Bencher CLI using [the convenience script][install bencher cli],
    and add it to the `PATH`.
    Buildkite interpolates environment variables when the pipeline is uploaded,

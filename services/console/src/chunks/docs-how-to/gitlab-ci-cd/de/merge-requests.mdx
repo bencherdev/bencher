@@ -16,6 +16,7 @@ Diese Pipeline führt Benchmarks mit [Criterion][criterion] aus.
 2. Erstellen Sie einen GitLab CI/CD-Job.
    (z.B.: `benchmark_mr_branch`)
 3. Führen Sie `if` aus, wenn die Pipeline durch ein `merge_request_event` ausgelöst wurde.
+   Die zweite Bedingung schließt einen MR aus einem Fork aus, denn dessen Branch kann so heißen wie einer von Ihren, zum Beispiel `main`.
    Siehe die [GitLab CI/CD `rules` Dokumentation][gitlab ci cd rules]
    und [GitLab CI/CD vordefinierte Variablen Dokumentation][gitlab ci cd redefined variables] für einen vollständigen Überblick.
    (z.B.: `rules: if: ...`)

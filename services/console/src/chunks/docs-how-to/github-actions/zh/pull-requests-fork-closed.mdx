@@ -31,7 +31,7 @@ import PullRequestsForkClosedCode from "../pull-requests-fork-closed-code.mdx";
     查看[`--key` 文档][key option] 以获取更多详情。
     （例如：`--key '${{ secrets.BENCHER_API_KEY }}'`）
 11. 设置 `--branch` 选项为 PR 分支名称，使用[GitHub Actions `GITHUB_HEAD_REF` 默认环境变量][github default environment variables]。
-    （例如：`--branch "$GITHUB_HEAD_REF"`）
+    （例如：`--branch "fork/$GITHUB_HEAD_REF"`）
 
 [github actions on]: https://docs.github.com/zh/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request_target]: https://docs.github.com/zh/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#pull_request_target

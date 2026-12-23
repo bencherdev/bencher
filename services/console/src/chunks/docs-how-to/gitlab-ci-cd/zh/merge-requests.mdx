@@ -16,6 +16,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 2. 创建一个 GitLab CI/CD 任务。
    (例如：`benchmark_mr_branch`)
 3. 当管道是由`merge_request_event`触发时运行`if`。
+   第二个条件会排除来自 fork 的 MR，因为其分支可能与您的某个分支同名，例如 `main`。
    请参阅 [GitLab CI/CD `rules` 文档][gitlab ci cd rules]
    和 [GitLab CI/CD 预定义变量文档][gitlab ci cd redefined variables]了解完整概览。
    (例如：`rules: if: ...`)

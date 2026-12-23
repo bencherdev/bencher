@@ -1,7 +1,7 @@
 ```yaml title=".buildkite/pipeline.yml"
 steps:
   - label: "Track pull request benchmarks with Bencher"
-    if: build.pull_request.id != null
+    if: build.pull_request.id != null && build.pull_request.repository.fork == false
     command: |
       curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
       export PATH="$$HOME/.cargo/bin:$$PATH"

@@ -16,8 +16,9 @@ Pull Requests에서 성능 회귀를 잡으려면 PR에서 벤치마크를 실�
    전체 개요는 [Buildkite 커맨드 스텝 문서][buildkite command step]를 참조하십시오.
    (예: `label: "Track pull request benchmarks with Bencher"`)
 3. 빌드가 풀 리퀘스트에 대한 것인 경우(`if`)에 스텝을 실행합니다.
+   두 번째 조건은 포크에서 온 풀 리퀘스트를 제외합니다. 포크의 브랜치가 `main`처럼 자신의 브랜치와 같은 이름일 수 있기 때문입니다.
    전체 개요는 [Buildkite 조건문 문서][buildkite conditionals]를 참조하십시오.
-   (예: `if: build.pull_request.id != null`)
+   (예: `if: ...`)
 4. [편리한 스크립트][install bencher cli]를 사용하여 Bencher CLI를 설치하고 `PATH`에 추가합니다.
    Buildkite는 파이프라인을 업로드할 때 환경 변수를 보간하므로, 스텝 실행 시 셸이 읽어야 하는 각 변수는 `$$`로 이스케이프합니다.
    전체 개요는 [Buildkite 환경 변수 문서][buildkite variables]를 참조하십시오.

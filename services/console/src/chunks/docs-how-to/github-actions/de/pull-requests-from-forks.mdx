@@ -33,6 +33,10 @@ Siehe [Verwenden von Daten aus dem auslösenden Workflow][github actions trigger
 
 <PullRequestsForkRun />
 
+Das `fork/` vor dem Branch-Namen trennt den Branch eines Forks von Ihren eigenen: Ohne es würde der `main` eines Forks Ihren `main` in Bencher zurücksetzen, und das Schließen seines Pull-Requests würde ihn archivieren.
+Wenn Sie diese Workflows schon ohne `fork/` verwenden, ändern Sie den Workflow, der verfolgt, und den, der archiviert, gemeinsam, damit jeder Branch unter dem Namen archiviert wird, unter dem er verfolgt wurde.
+Ein Pull-Request, der während der Änderung offen ist, behält seinen Branch unter dem alten Namen. Archivieren Sie diesen selbst mit `bencher archive`, außer er ist einer Ihrer eigenen Branches.
+
 <PullRequestsForkTrack />
 
 <PullRequestsForkClosed />

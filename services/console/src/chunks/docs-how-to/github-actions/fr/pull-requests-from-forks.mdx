@@ -17,6 +17,10 @@ Voici la manière sûre et suggérée pour ajouter [le benchmarking continu][con
 
 <PullRequestsForkRun />
 
+Le `fork/` devant le nom de la branche sépare la branche d'un fork des vôtres : sans lui, la `main` d'un fork réinitialiserait votre `main` dans Bencher, et la fermeture de sa pull request l'archiverait.
+Si vous utilisez déjà ces workflows sans `fork/`, modifiez ensemble celui qui suit et celui qui archive, afin que chaque Branche soit archivée sous le nom avec lequel elle a été suivie.
+Une pull request ouverte pendant la modification garde sa Branche sous l'ancien nom : archivez-la donc vous-même avec `bencher archive`, sauf si c'est l'une de vos propres branches.
+
 <PullRequestsForkTrack />
 
 <PullRequestsForkClosed />

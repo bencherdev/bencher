@@ -31,7 +31,7 @@ import PullRequestsForkClosedCode from "../pull-requests-fork-closed-code.mdx";
     Подробнее см. в [документации по `--key`][key option].
     (например, `--key '${{ secrets.BENCHER_API_KEY }}'`)
 11. Установите опцию `--branch` на имя ветки PR, используя [переменную среды по умолчанию `GITHUB_HEAD_REF` для GitHub Actions][github default environment variables].
-    (например, `--branch "$GITHUB_HEAD_REF"`)
+    (например, `--branch "fork/$GITHUB_HEAD_REF"`)
 
 [github actions on]: https://docs.github.com/ru/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request_target]: https://docs.github.com/ru/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#pull_request_target

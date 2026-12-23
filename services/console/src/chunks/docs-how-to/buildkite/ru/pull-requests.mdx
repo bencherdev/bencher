@@ -16,8 +16,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
    Смотрите [документацию по командному шагу Buildkite][buildkite command step] для полного обзора.
    (например, `label: "Track pull request benchmarks with Bencher"`)
 3. Запускайте шаг, `if` сборка выполняется для pull request.
+   Второе условие исключает pull request из форка, потому что его ветка может называться так же, как одна из ваших, например `main`.
    Смотрите [документацию по условиям Buildkite][buildkite conditionals] для полного обзора.
-   (например, `if: build.pull_request.id != null`)
+   (например, `if: ...`)
 4. Установите Bencher CLI с помощью [скрипта установки][install bencher cli] и добавьте его в `PATH`.
    Buildkite подставляет переменные окружения при загрузке pipeline,
    поэтому экранируйте с помощью `$$` каждую переменную, которую оболочка должна прочитать при выполнении шага.

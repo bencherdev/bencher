@@ -236,6 +236,62 @@ describe("the samples a reader copies", () => {
 		}
 	});
 
+	// Kills a job that gives a fork's branch the name of one of the project's own.
+	test("keep a fork's branch apart from the project's own", () => {
+		/** A pull request's branch by name, in each spelling of each CI system. */
+		const NAME =
+			/github\.head_ref|pull_request\.head\.ref|\$\{?(?:GITHUB_HEAD_REF|CI_COMMIT_REF_NAME|CI_MERGE_REQUEST_SOURCE_BRANCH_NAME|BUILDKITE_BRANCH|CIRCLE_BRANCH)\b/g;
+		const PREFIX =
+			/\bfork\/(?:\$\{\{ *(?:github\.event\.)?|\$\{prEvent\.|\$)?$/;
+		const SAME_REPOSITORY =
+			/head\.repo\.full_name == github\.repository|SOURCE_PROJECT_ID == \$CI_MERGE_REQUEST_PROJECT_ID|repository\.fork == false/;
+		/** A workflow's jobs, a pipeline's steps, or a GitLab file's jobs. */
+		const jobsOf = (code: string) =>
+			code.split(
+				/^jobs:/m.test(code)
+					? /^(?= {2}[\w-]+:\s*$)/m
+					: /^steps:/m.test(code)
+						? /^(?= {2}- )/m
+						: /^(?=[\w-]+:\s*$)/m,
+			);
+		/** Whether each condition that a pull request meets leaves out a fork's. */
+		const guarded = (job: string) => {
+			const conditions =
+				job.match(/^.*\bif: .*(?:pull|merge)_request.*$/gm) ?? [];
+			return (
+				conditions.length > 0 &&
+				conditions.every((condition) => SAME_REPOSITORY.test(condition))
+			);
+		};
+		const uses = samples
+			.filter(({ language }) => /^ya?ml$/.test(language))
+			.flatMap(({ file, code }) =>
+				jobsOf(code).flatMap((job) =>
+					[...job.matchAll(NAME)].map(({ 0: name, index }) => ({
+						file,
+						apart:
+							guarded(job) ||
+							PREFIX.test(job.slice(0, index)) ||
+							// CircleCI itself names a fork's branch `pull/<number>`.
+							name.includes("CIRCLE_BRANCH"),
+					})),
+				),
+			);
+		const files = new Set(uses.map(({ file }) => file));
+		for (const known of [
+			"github-actions/pull-requests-fork-track-code.mdx",
+			"github-actions/pull-requests-fork-closed-code.mdx",
+			"gitlab-ci-cd/merge-requests-code.mdx",
+			"gitlab-ci-cd/merge-requests-closed-code.mdx",
+			"circleci/pull-requests-code.mdx",
+			"buildkite/pull-requests-code.mdx",
+			"bencher/ci.md",
+		]) {
+			expect([...files].filter((file) => file.endsWith(known))).toHaveLength(1);
+		}
+		expect(uses.filter(({ apart }) => !apart)).toEqual([]);
+	});
+
 	// Kills a self-hosted sample with a made-up project beside the other pages' example project.
 	test("name the docs' example project on a self-hosted server", () => {
 		const projects = [

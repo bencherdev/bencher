@@ -47,11 +47,16 @@ jobs:
       - name: Read PR Event Data
         if: steps.download_bench.outputs.found_artifact == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          # GitHub says which repository the run came from; the event file is the run's own.
+          IS_FORK: ${{ github.event.workflow_run.head_repository.full_name != github.repository }}
         with:
           script: |
             const fs = require('fs');
             const prEvent = JSON.parse(fs.readFileSync(process.env.PR_EVENT, 'utf8'));
-            core.exportVariable('PR_HEAD', prEvent.pull_request.head.ref);
+            // A fork's branch has a name of its own in Bencher, apart from this repository's branches.
+            const prefix = process.env.IS_FORK === 'false' ? '' : 'fork/';
+            core.exportVariable('PR_HEAD', `${prefix}${prEvent.pull_request.head.ref}`);
             core.exportVariable('PR_HEAD_SHA', prEvent.pull_request.head.sha);
             core.exportVariable('PR_BASE', prEvent.pull_request.base.ref);
             core.exportVariable('PR_BASE_SHA', prEvent.pull_request.base.sha);

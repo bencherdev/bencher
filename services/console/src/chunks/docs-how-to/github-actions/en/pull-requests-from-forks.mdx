@@ -33,6 +33,10 @@ See [using data from the triggering workflow][github actions trigger workflow] f
 
 <PullRequestsForkRun />
 
+The `fork/` before the branch name keeps a fork's branch apart from your own: without it, a fork's `main` would reset your `main` in Bencher, and closing its pull request would archive it.
+If you already use these workflows without `fork/`, change the one that tracks and the one that archives together, so that each Branch is archived under the name it was tracked with.
+A pull request that is open during the change keeps its Branch under the old name, so archive that one yourself with `bencher archive`, unless it is one of your own branches.
+
 <PullRequestsForkTrack />
 
 <PullRequestsForkClosed />

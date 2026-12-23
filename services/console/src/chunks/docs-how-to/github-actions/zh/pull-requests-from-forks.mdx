@@ -17,6 +17,10 @@ import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
 
 <PullRequestsForkRun />
 
+分支名称前的 `fork/` 将 fork 的分支与您自己的分支区分开：没有它，fork 的 `main` 会重置您在 Bencher 中的 `main`，而关闭其拉取请求会将它归档。
+如果您已经在使用没有 `fork/` 的这些工作流，请同时更改负责跟踪和负责归档的工作流，以便每个分支都以其被跟踪时的名称归档。
+在更改期间处于打开状态的拉取请求，其分支仍使用旧名称。除非它是您自己的分支，否则请使用 `bencher archive` 自行归档。
+
 <PullRequestsForkTrack />
 
 <PullRequestsForkClosed />

@@ -223,7 +223,8 @@ Add `report` after `benchmark` in your `stages:`.
 benchmark_mr:
   stage: benchmark
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    # Leaves out an MR from a fork, whose branch can have the name of one of yours.
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID
   script:
     - |
       bencher run \
@@ -246,8 +247,8 @@ benchmark_mr:
       - report.html
 ```
 
-Post it from a `post_mr_report` job in the `report` stage that runs on
-`merge_request_event` with `when: always`, takes `report.html` from `benchmark_mr`
+Post it from a `post_mr_report` job in the `report` stage that has the same `if`
+and `when: always`, takes `report.html` from `benchmark_mr`
 through `dependencies:`, sets `GIT_STRATEGY: none` so it never checks out the MR,
 and runs in the `mr-report` environment with `action: prepare`. It exits early when
 `report.html` is missing or empty, and otherwise POSTs `report.html` as the note body

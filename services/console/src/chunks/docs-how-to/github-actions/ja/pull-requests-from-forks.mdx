@@ -29,6 +29,10 @@ import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
 
 <PullRequestsForkRun />
 
+ブランチ名の前の`fork/`は、フォークのブランチを自分のブランチと区別します。これがないと、フォークの`main`がBencher上の自分の`main`をリセットし、そのプルリクエストを閉じると`main`がアーカイブされてしまいます。
+これらのワークフローをすでに`fork/`なしで使っている場合は、追跡するワークフローとアーカイブするワークフローを一緒に変更してください。そうすれば、各ブランチは追跡時と同じ名前でアーカイブされます。
+変更時に開いているプルリクエストのブランチは、古い名前のまま残ります。自分のブランチでない限り、`bencher archive`で自分でアーカイブしてください。
+
 <PullRequestsForkTrack />
 
 <PullRequestsForkClosed />

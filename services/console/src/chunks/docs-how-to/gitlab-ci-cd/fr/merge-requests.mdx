@@ -16,6 +16,7 @@ Avec un autre harnais de benchmark, reprenez `--adapter` et la commande de bench
 2. Créez un travail GitLab CI/CD.
    (ex : `benchmark_mr_branch`)
 3. Exécutez `if` (si) le pipeline a été déclenché par un `merge_request_event`.
+   La seconde condition exclut une MR venant d'un fork, car sa branche peut porter le nom de l'une des vôtres, par exemple `main`.
    Consultez la [documentation de `rules` GitLab CI/CD][gitlab ci cd rules]
    et la [documentation des variables prédéfinies GitLab CI/CD][gitlab ci cd redefined variables] pour un aperçu complet.
    (ex : `rules: if: ...`)

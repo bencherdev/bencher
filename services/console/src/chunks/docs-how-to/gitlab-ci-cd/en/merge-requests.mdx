@@ -16,6 +16,7 @@ With another benchmark harness, take the `--adapter` and the benchmark command f
 2. Create a GitLab CI/CD job.
    (ex: `benchmark_mr_branch`)
 3. Run `if` the pipeline was triggered by a `merge_request_event`.
+   The second condition leaves out an MR from a fork, because its branch can have the name of one of yours, such as `main`.
    See the [GitLab CI/CD `rules` documentation][gitlab ci cd rules]
    and [GitLab CI/CD predefined variables documentation][gitlab ci cd redefined variables] for a full overview.
    (ex: `rules: if: ...`)

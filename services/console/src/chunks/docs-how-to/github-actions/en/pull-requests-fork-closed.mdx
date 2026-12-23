@@ -36,7 +36,7 @@ This workflow will archive the fork PR branch using the `bencher archive` comman
     (ex: `--key '${{ secrets.BENCHER_API_KEY }}'`)
 11. Set the `--branch` option to the PR branch name
     using [the GitHub Actions `GITHUB_HEAD_REF` default environment variable][github default environment variables].
-    (ex: `--branch "$GITHUB_HEAD_REF"`)
+    (ex: `--branch "fork/$GITHUB_HEAD_REF"`)
 
 [github actions on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request_target]: https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#pull_request_target
