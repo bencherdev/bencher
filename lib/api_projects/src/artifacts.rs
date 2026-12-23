@@ -297,11 +297,11 @@ async fn finish_upload(
         upload,
         execution,
     } = upload;
-    let Ready { session, finishing } =
-        match artifact::begin_finish(context, query_project, report, upload, execution).await? {
-            Finish::Written(json) => return Ok(*json),
-            Finish::Ready(ready) => *ready,
-        };
+    let finish = artifact::begin_finish(context, query_project, report, upload, execution).await?;
+    let Ready { session, finishing } = match finish {
+        Finish::Written(json) => return Ok(*json),
+        Finish::Ready(ready) => *ready,
+    };
     let storage_digest = digest
         .as_ref()
         .parse()

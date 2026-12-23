@@ -579,7 +579,8 @@ pub async fn begin_finish(
     execution: Option<JobUuid>,
 ) -> Result<Finish, HttpError> {
     let report_id = report_id(auth_conn!(context), query_project, report)?;
-    if let Some(row) = row_of_upload(auth_conn!(context), report_id, upload)? {
+    let row = row_of_upload(auth_conn!(context), report_id, upload)?;
+    if let Some(row) = row {
         // A restart after the row and before its session ended leaves the session for this.
         end_session(context, upload).await;
         let json = finished_json(auth_conn!(context), row)?;

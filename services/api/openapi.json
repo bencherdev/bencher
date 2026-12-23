@@ -19187,7 +19187,7 @@
             ]
           },
           "upload_timeout": {
-            "description": "Upload session timeout in seconds. Uploads older than this are cleaned up when new uploads start. Defaults to 3600 (1 hour).",
+            "description": "Upload session timeout in seconds. Uploads older than this that no request uses are cleaned up when new uploads start. Defaults to 3600 (1 hour).",
             "default": 3600,
             "type": "integer",
             "format": "uint64",

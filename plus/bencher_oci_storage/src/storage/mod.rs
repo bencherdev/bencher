@@ -49,7 +49,9 @@ mod upload;
 mod upload_tests;
 
 pub use session::{ArtifactUpload, UploadSession};
-use session::{Destination, GENERATION_DIGITS, HashState, Phase, Progress, SessionState};
+use session::{
+    Destination, GENERATION_DIGITS, HashState, Phase, Progress, SessionLocks, SessionState,
+};
 use upload::Uploads;
 pub use upload::{Appended, Completed, UploadWriteError};
 
@@ -126,6 +128,8 @@ pub struct OciStorage {
     chunk_size: usize,
     /// Memory for upload part buffers, shared by every request
     buffers: BufferPool,
+    /// The upload sessions that requests use, which the sweep leaves alone
+    session_locks: SessionLocks,
     /// Logger for error/warning reporting
     log: Logger,
     /// Concurrency limit for parallel referrer and tag fetches
@@ -295,6 +299,7 @@ impl OciStorage {
                 max_upload_memory.unwrap_or(DEFAULT_MAX_UPLOAD_MEMORY),
                 part_size(chunk_size, max_body_size) as u64,
             ),
+            session_locks: SessionLocks::default(),
             log,
             concurrency,
             sweep: Mutex::default(),
@@ -772,6 +777,7 @@ impl OciStorage {
             store: Arc::clone(&self.store),
             multipart: Arc::clone(&self.multipart),
             root: self.root(),
+            session_locks: self.session_locks.clone(),
             upload_timeout: self.upload_timeout,
             clock: self.clock.clone(),
         }
@@ -1699,12 +1705,14 @@ pub(crate) struct Sweeper {
     store: Arc<RecordingStore>,
     multipart: Arc<RecordingMultipart>,
     root: Path,
+    session_locks: SessionLocks,
     upload_timeout: u64,
     clock: Clock,
 }
 
 impl Sweeper {
-    /// Removes every upload session that has outlived the timeout, in any phase.
+    /// Removes every upload session that has outlived the timeout, in any phase, unless a
+    /// request uses it.
     ///
     /// The sweep never finishes an upload: it aborts the uploads that a session's
     /// newest state saved, which never touches a completed object, and deletes the
@@ -1728,14 +1736,17 @@ impl Sweeper {
             let Some(upload_id) = upload_prefix.filename() else {
                 continue;
             };
-            if upload_id.parse::<UploadId>().is_err() {
+            let Ok(upload_id) = upload_id.parse::<UploadId>() else {
                 report_cleanup_error(
                     &self.log,
                     "stale_upload: parse upload ID",
                     &OciStorageError::InvalidContent(format!("Invalid upload ID: {upload_id}")),
                 );
                 continue;
-            }
+            };
+            let Some(_alone) = self.session_locks.take(&upload_id) else {
+                continue;
+            };
 
             let objects = match self
                 .store
@@ -1938,7 +1949,8 @@ mod tests {
         BufferPool, Clock, DEFAULT_CHUNK_SIZE, DEFAULT_MAX_BODY_SIZE, DEFAULT_MAX_UPLOAD_MEMORY,
         Digest, ListReferrersResult, ListTagsResult, MAX_CHUNK_SIZE, MAX_PARTS, MAX_REFERRERS,
         MIN_CHUNK_SIZE, OciStorage, OciStorageError, ProjectUuid, READ_TIMEOUT, RecordingMultipart,
-        RecordingStore, RegistryStorage, Repository, StoredArtifact, Sweep, UploadId, part_size,
+        RecordingStore, RegistryStorage, Repository, SessionLocks, StoredArtifact, Sweep, UploadId,
+        part_size,
     };
     use crate::ArtifactUpload;
     use crate::mock_s3::{self, Request, Response};
@@ -1993,6 +2005,7 @@ mod tests {
             max_body_size: DEFAULT_MAX_BODY_SIZE,
             chunk_size: default_chunk_size(),
             buffers: BufferPool::new(DEFAULT_MAX_UPLOAD_MEMORY, DEFAULT_CHUNK_SIZE),
+            session_locks: SessionLocks::default(),
             log: log(),
             concurrency: 4,
             sweep: Mutex::new(Sweep {

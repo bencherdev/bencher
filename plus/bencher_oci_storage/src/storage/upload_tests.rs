@@ -26,7 +26,7 @@ use object_store::{
 use slog::Logger;
 use tokio::sync::{Barrier, Semaphore};
 
-use super::session::{Phase, Promotion, UploadSession};
+use super::session::{Phase, Promotion, SessionLocks, UploadSession};
 use super::{
     Appended, BufferPool, Clock, DEFAULT_MAX_BODY_SIZE, Digest, FileMultipart, MAX_PARTS,
     OciStorage, OciStorageError, ProjectUuid, RecordingMultipart, RecordingStore, Sweep, UploadId,
@@ -460,6 +460,41 @@ async fn a_cancel_of_an_open_session_aborts_and_removes_it(backend: Backend) {
     assert_swept(&fixture, &upload_id, &[staging]).await;
 }
 
+/// The sweep leaves a session alone while a request uses it, however old it is.
+async fn a_sweep_leaves_a_session_in_use(backend: Backend) {
+    let fixture = fixture(backend);
+    let upload_id = start(&fixture.storage).await;
+    let blob = blob_bytes(4 * PART + HALF_PART);
+    patch(&fixture.storage, &upload_id, &blob[..FIRST_PATCH]).await;
+    let session = fixture.storage.uploads().load(&upload_id).await.unwrap();
+
+    sweep_stale(&fixture).await;
+
+    let appended = append(&fixture.storage, session, &blob[FIRST_PATCH..]).await;
+    assert!(appended.committed);
+    finish_and_check(&fixture, &upload_id, &blob).await;
+}
+
+/// A session stays in use after a commit of its request, since a finish goes on from the state
+/// that it committed.
+async fn a_sweep_leaves_a_session_in_use_after_a_commit(backend: Backend) {
+    let fixture = fixture(backend);
+    let upload_id = start(&fixture.storage).await;
+    let blob = blob_bytes(4 * PART + HALF_PART);
+    patch(&fixture.storage, &upload_id, &blob[..FIRST_PATCH]).await;
+    let uploads = fixture.storage.uploads();
+    let loaded = uploads.load(&upload_id).await.unwrap();
+    let state = loaded.state().clone();
+    let committed = uploads.commit(&loaded, state).await.unwrap().unwrap();
+    drop(loaded);
+
+    sweep_stale(&fixture).await;
+
+    let appended = append(&fixture.storage, committed, &blob[FIRST_PATCH..]).await;
+    assert!(appended.committed);
+    finish_and_check(&fixture, &upload_id, &blob).await;
+}
+
 macro_rules! on_both_backends {
     ($($name:ident),* $(,)?) => {
         mod in_memory {
@@ -504,6 +539,8 @@ on_both_backends!(
     overlapping_finalizes_never_break_the_winner,
     a_cancel_leaves_a_finishing_session_for_its_retry,
     a_cancel_of_an_open_session_aborts_and_removes_it,
+    a_sweep_leaves_a_session_in_use,
+    a_sweep_leaves_a_session_in_use_after_a_commit,
 );
 
 /// On the file store a PATCH that replaces the winner's part fails the
@@ -660,6 +697,7 @@ async fn the_sweep_aborts_both_saved_uploads_and_deletes_states_last() {
         .await
         .unwrap()
         .unwrap();
+    drop(session);
     fixture.faults.clear_calls();
 
     sweep_stale(&fixture).await;
@@ -707,6 +745,39 @@ async fn the_sweep_aborts_both_saved_uploads_and_deletes_states_last() {
     assert!(
         deletes[first_state..].is_sorted(),
         "the states go in generation order: {deletes:?}"
+    );
+    assert_session_gone(&fixture, &upload_id).await;
+}
+
+/// A request that comes while the sweep removes its session learns that the session is unknown,
+/// before it sends bytes that the sweep would take from it.
+#[tokio::test(start_paused = true)]
+async fn a_request_waits_while_the_sweep_removes_its_session() {
+    let fixture = fixture(Backend::Memory);
+    let upload_id = start(&fixture.storage).await;
+    let gate = fixture.faults.hold_reads("/states/");
+    let states = fixture.storage.upload_states_prefix(&upload_id);
+    let looks = Call::List(states.to_string());
+
+    let ((), size, ()) = tokio::join!(
+        sweep_stale(&fixture),
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            fixture.storage.get_upload_size(&upload_id).await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert!(
+                !fixture.faults.calls().contains(&looks),
+                "the request waits"
+            );
+            gate.add_permits(1);
+        }
+    );
+
+    assert!(
+        matches!(size, Err(OciStorageError::UploadNotFound(_))),
+        "{size:?}"
     );
     assert_session_gone(&fixture, &upload_id).await;
 }
@@ -1013,7 +1084,7 @@ async fn a_slow_tail_read_back_counts_against_no_deadline() {
             .await
             .committed
     );
-    let gate = fixture.faults.hold_tail_reads();
+    let gate = fixture.faults.hold_reads("/tail/");
     let session = fixture.storage.uploads().load(&upload_id).await.unwrap();
     // The first frame takes the buffer and reads the tail back; the second fills the part.
     let (first, rest) = blob[HALF_PART..].split_at(1);
@@ -1341,6 +1412,7 @@ fn fixture(backend: Backend) -> Fixture {
         chunk_size: PART,
         // One part's worth, so a second request waits while one part uploads
         buffers: BufferPool::new(0, PART as u64),
+        session_locks: SessionLocks::default(),
         log: log(),
         concurrency: 4,
         sweep: Mutex::new(Sweep {
@@ -1415,7 +1487,7 @@ struct Faults {
     trigger: Mutex<Option<Trigger>>,
     crashed: AtomicBool,
     parts: Mutex<Option<Arc<Semaphore>>>,
-    tails: Mutex<Option<Arc<Semaphore>>>,
+    reads: Mutex<Option<(&'static str, Arc<Semaphore>)>>,
     commits: Mutex<Option<Arc<Barrier>>>,
 }
 
@@ -1453,10 +1525,11 @@ impl Faults {
         gate
     }
 
-    /// Holds each read of a committed tail until the test adds a permit to the gate it returns.
-    fn hold_tail_reads(&self) -> Arc<Semaphore> {
+    /// Holds each read of a key with this part until the test adds a permit to the gate it
+    /// returns.
+    fn hold_reads(&self, infix: &'static str) -> Arc<Semaphore> {
         let gate = Arc::new(Semaphore::new(0));
-        *self.tails.lock().unwrap() = Some(Arc::clone(&gate));
+        *self.reads.lock().unwrap() = Some((infix, Arc::clone(&gate)));
         gate
     }
 
@@ -1593,13 +1666,12 @@ impl ObjectStore for Faulty {
         } else {
             Call::Get(location.to_string())
         };
+        let gate = self.faults.reads.lock().unwrap().clone();
         if let Call::Get(key) = &call
-            && key.contains("/tail/")
+            && let Some((infix, gate)) = gate
+            && key.contains(infix)
         {
-            let gate = self.faults.tails.lock().unwrap().clone();
-            if let Some(gate) = gate {
-                gate.acquire().await.unwrap().forget();
-            }
+            gate.acquire().await.unwrap().forget();
         }
         self.faults
             .call(call, self.store.get_opts(location, options))

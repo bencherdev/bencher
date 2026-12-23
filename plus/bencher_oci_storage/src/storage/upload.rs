@@ -97,6 +97,7 @@ impl<'a> Uploads<'a> {
         &self,
         upload_id: &UploadId,
     ) -> Result<UploadSession, OciStorageError> {
+        let in_use = self.storage.session_locks.share(upload_id).await;
         let unknown = || OciStorageError::UploadNotFound(upload_id.to_string());
         let states = self
             .storage
@@ -114,7 +115,12 @@ impl<'a> Uploads<'a> {
         {
             return Err(unknown());
         }
-        Ok(UploadSession::new(upload_id.clone(), generation, state))
+        Ok(UploadSession::new(
+            upload_id.clone(),
+            generation,
+            state,
+            in_use,
+        ))
     }
 
     /// Creates a session's first state.
@@ -140,14 +146,11 @@ impl<'a> Uploads<'a> {
         session: &UploadSession,
         state: SessionState,
     ) -> Result<Option<UploadSession>, OciStorageError> {
-        let generation = session.generation() + 1;
+        let next = session.next(state);
         let key = self
             .storage
-            .upload_state_generation_key(session.id(), generation);
-        Ok(self
-            .put_state(&key, &state)
-            .await?
-            .then(|| UploadSession::new(session.id().clone(), generation, state)))
+            .upload_state_generation_key(next.id(), next.generation());
+        Ok(self.put_state(&key, next.state()).await?.then_some(next))
     }
 
     /// Puts a state at `key` only if no state is there, and returns whether the
@@ -416,7 +419,8 @@ impl<'a> Uploads<'a> {
             }),
             ..session.state().clone()
         };
-        let next = match writer.commit(&session, state).await? {
+        let committed = writer.commit(&session, state).await?;
+        let next = match committed {
             Some(next) => next,
             None => self.load(session.id()).await?,
         };
@@ -512,7 +516,8 @@ impl<'a> Uploads<'a> {
             }),
             ..session.state().clone()
         };
-        if let Some(next) = self.commit(&session, state).await? {
+        let committed = self.commit(&session, state).await?;
+        if let Some(next) = committed {
             return Ok(Step::Next(Box::new(next)));
         }
         if let (Some(part_copy), Some(destination)) = (&self.storage.part_copy, &destination) {
@@ -628,7 +633,8 @@ impl<'a> Uploads<'a> {
             }),
             ..session.state().clone()
         };
-        if let Some(next) = self.commit(&session, state).await? {
+        let committed = self.commit(&session, state).await?;
+        if let Some(next) = committed {
             return Ok(Step::Next(Box::new(next)));
         }
         self.abort_destination(part_copy, blob_key, &destination)

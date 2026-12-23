@@ -39,7 +39,7 @@ pub struct JsonRegistry {
     /// Defaults to local filesystem storage if not provided.
     pub storage: Option<RegistryStorage>,
     /// Upload session timeout in seconds.
-    /// Uploads older than this are cleaned up when new uploads start.
+    /// Uploads older than this that no request uses are cleaned up when new uploads start.
     /// Defaults to 3600 (1 hour).
     #[serde(default = "default_upload_timeout")]
     pub upload_timeout: u64,
