@@ -2,7 +2,7 @@ Most benchmark results are ephemeral.
 They disappear as soon as your terminal reaches its scrollback limit.
 Some benchmark harnesses let you cache results, but most only do so locally.
 Bencher allows you to track your benchmarks from both local and CI runs and compare the results,
-while still using [your favorite benchmark harness][adapters].
+while still using [your favorite benchmark harness][harnesses].
 
 There are three popular ways to compare benchmark results when [Continuous Benchmarking][continuous benchmarking], that is benchmarking in CI:
 
@@ -21,7 +21,7 @@ There are three popular ways to compare benchmark results when [Continuous Bench
   2. Use a change point detection algorithm to detect performance regressions
   3. Bisect to find the commit that introduced the performance regression
 
-[adapters]: /docs/concepts/adapters/
+[harnesses]: /docs/harnesses/
 [continuous benchmarking]: /docs/concepts/continuous-benchmarking/
 [thresholds]: /docs/concepts/thresholds/
 [percentage thresholds]: /docs/concepts/thresholds/#percentage

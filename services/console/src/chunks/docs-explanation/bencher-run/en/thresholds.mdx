@@ -1,5 +1,13 @@
 ### `--threshold-measure <MEASURE>`
+
+For the options from `--threshold-measure` to `--error-on-alert`, see [thresholds and alerts](/docs/concepts/thresholds/).
+
 ### `--threshold-metric <METRIC>`
+
+At BMF version 1, a Threshold checks one Metric of a Measure, which `--threshold-metric` names.
+A `--threshold-measure` with no `--threshold-metric` at all sets no Threshold:
+the run still lands, and its Report warns that the Threshold was skipped, with a hint to use `--threshold-metric`.
+
 ### `--threshold-parameters <PARAMETERS>`
 ### `--threshold-test <TEST>`
 ### `--threshold-min-sample-size <SAMPLE_SIZE>`
@@ -9,11 +17,3 @@
 ### `--threshold-upper-boundary <BOUNDARY>`
 ### `--thresholds-reset`
 ### `--error-on-alert`
-
-<br />
-
-At BMF version 1, a Threshold checks one Metric of a Measure, which `--threshold-metric` names.
-A `--threshold-measure` with no `--threshold-metric` at all sets no Threshold:
-the run still lands, and its Report warns that the Threshold was skipped, with a hint to use `--threshold-metric`.
-
-See [thresholds and alerts](/docs/concepts/thresholds/) for a full overview.

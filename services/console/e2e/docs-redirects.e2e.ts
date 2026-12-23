@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { APIRequestContext } from "@playwright/test";
+import MOVES from "../src/next/docs/moves.json" with { type: "json" };
 import { expect, test } from "./fixtures";
 
 /**
@@ -122,6 +123,40 @@ test("every moved docs and learn path redirects its Markdown twin to the new pag
 			return at === expected
 				? undefined
 				: `${twin} -> ${at ?? "no redirect"}, expected ${expected ?? "no redirect"}`;
+		})
+	).filter((line) => line !== undefined);
+	expect(wrong).toEqual([]);
+});
+
+const LOCALES = ["", "/de", "/es", "/fr", "/ja", "/ko", "/pt", "/ru", "/zh"];
+
+// Kills a row of the table, such as a path that a reader guesses, that sends
+// any locale's reader to a page or an anchor that does not exist, or takes more
+// than one hop to land.
+test("every move in the table lands on a page and its anchor, in every locale", async ({
+	request,
+}) => {
+	const moves = LOCALES.flatMap((lang) =>
+		Object.entries(MOVES).map(([from, to]) => ({
+			from: `${lang}${from}`,
+			to: `${lang}${to}`,
+		})),
+	);
+	const wrong = (
+		await inBatches(moves, async ({ from, to }) => {
+			const moved = await request.get(from, { maxRedirects: 0 });
+			const { location } = moved.headers();
+			if (!(REDIRECT.includes(moved.status()) && location === to)) {
+				return `${from} -> ${location ?? moved.status()}, expected ${to}`;
+			}
+			const [path = "", anchor] = to.split("#");
+			const landed = await request.get(path, { maxRedirects: 0 });
+			if (landed.status() !== 200) {
+				return `${from} -> ${to} -> ${landed.status()}`;
+			}
+			return anchor && !(await landed.text()).includes(` id="${anchor}"`)
+				? `${from} -> ${to} (no anchor)`
+				: undefined;
 		})
 	).filter((line) => line !== undefined);
 	expect(wrong).toEqual([]);

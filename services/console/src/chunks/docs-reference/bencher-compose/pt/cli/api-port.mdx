@@ -1,18 +1,22 @@
 ### `--api-port <PORT>`
 
-Especifique um número de porta para o container do servidor de API.
+Especifica a porta do host para o servidor da API.
 Por padrão, a porta `6610` é usada.
-Semelhante à forma que especifica apenas a porta da opção [a `--expose`][docker run expose] do `docker run`.
+Equivale a [`docker run --publish <PORT>:6610`][docker run publish].
+O contêiner mantém a porta `6610`, então não altere [`server.bind_address`][bind address] com ela.
 
 Se você especificar a opção `--api-port`,
-também deverá atualizar [a variável de ambiente `BENCHER_API_URL` do Console Server][console server]
-para corresponder à nova porta,
-usando [a opção `--console-env`][console env].
+também deverá atualizar [a `BENCHER_API_URL` do servidor Console][console server] com [a opção `--console-env`][console env]
+e [a URL do registro][registry config] na configuração do servidor da API com [a opção `--api-env`][api env]
+para corresponder à nova porta.
 Veja [Outras portas][other ports] para um exemplo completo.
 
 [console env]: #--console-env-key_value
+[api env]: #--api-env-key_value
 
-[other ports]: /pt/docs/concepts/bencher-self-hosted/#outras-portas
+[other ports]: /pt/docs/reference/bencher-compose/#outras-portas
 [console server]: /pt/docs/reference/console-config/
 
-[docker run expose]: https://docs.docker.com/reference/cli/docker/container/run/#publish
+[registry config]: /pt/docs/reference/server-config/#plusregistry
+[bind address]: /pt/docs/reference/server-config/#server
+[docker run publish]: https://docs.docker.com/reference/cli/docker/container/run/#publish

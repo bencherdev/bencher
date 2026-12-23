@@ -1,9 +1,23 @@
+import HarnessTable from "../../../../next/docs/harnesses/HarnessTable.astro";
+
 适配器将基准测试工具的输出转换为 [Bencher Metric Format (BMF) JSON][bmf]。
 当 API 服务器收到新的报告时，适配器会在服务器上运行。
 更多详情请参见[基准测试概述][benchmarking overview]。
 可以为 [`bencher run` CLI 子命令][bencher run]
 通过 `--adapter` 选项指定适配器。
 如果未指定适配器，则默认使用 [`magic` 适配器][magic adapter]。
+
+## 基准测试框架
+
+每个基准测试框架的页面都包含其适配器、度量和 GitHub Actions 工作流。
+“首个阈值”列给出应首先检查的度量和指标，用于 `--threshold-measure` 和 `--threshold-metric`。
+在 BMF 版本 0 中，请省略 `--threshold-metric`：阈值会检查 `value`。
+
+<HarnessTable />
+
+“BMF 版本”列只有 `1` 的适配器会拒绝 BMF 版本 0 的报告。
+
+## 适配器写入的内容
 
 每个适配器都按照报告的 BMF 版本写入结果，
 除非报告声明了版本，否则即为项目的 BMF 版本。
@@ -24,7 +38,6 @@ API 服务器会在存储报告之前丢弃所有其他度量。
 `--average` 和 `--fold` 选项仅适用于 BMF 版本 0。
 在 BMF 版本 1 中，两者都会被忽略，并在报告中给出警告。
 
-C++ nanobench、Haskell criterion、JavaScript Deno、JavaScript mitata、JavaScript Reassure、JavaScript tinybench、Kotlin kotlinx-benchmark、PHP PHPBench、Python pyperf、Ruby benchmark-ips、Rust Divan、Shell time、Swift package-benchmark、HTTP、gRPC、Network、Storage 和 Web 适配器仅读取 BMF 版本 1 的结果。
 基准测试在 BMF 版本 1 中的名称可能与其在 BMF 版本 0 中的名称不同，
 因此从 BMF 版本 0 迁移到 BMF 版本 1 的项目，其部分基准测试可能会重新开始。
 

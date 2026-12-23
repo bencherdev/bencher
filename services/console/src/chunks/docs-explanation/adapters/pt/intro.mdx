@@ -1,9 +1,23 @@
+import HarnessTable from "../../../../next/docs/harnesses/HarnessTable.astro";
+
 Os adaptadores convertem a saída de um harness de benchmark em [Bencher Metric Format (BMF) JSON][bmf].
 Os adaptadores são executados no servidor da API quando um novo relatório é recebido.
 Veja [a visão geral de benchmarking][benchmarking overview] para mais detalhes.
 Um adaptador pode ser especificado para [o subcomando CLI `bencher run`][bencher run]
 com a opção `--adapter`.
 Se nenhum adaptador for especificado, [o adaptador `magic`][magic adapter] é usado por padrão.
+
+## Harnesses de benchmark
+
+A página de cada harness tem seu adaptador, suas medidas e um workflow do GitHub Actions.
+A coluna “Primeiro limiar” indica a Medida e a Métrica a verificar primeiro, para `--threshold-measure` e `--threshold-metric`.
+Na versão 0 do BMF, omita `--threshold-metric`: o Limiar verifica `value`.
+
+<HarnessTable />
+
+Um adaptador com apenas `1` na coluna “Versão do BMF” recusa um Relatório na versão 0 do BMF.
+
+## O que um adaptador escreve
 
 Cada adaptador escreve seus resultados na versão do BMF do Relatório,
 que é a versão do BMF do Projeto, a menos que o Relatório declare uma.
@@ -24,7 +38,6 @@ ou, na falta dele, seu `median`, seu `mean`, seu `window_mean` ou a primeira das
 As opções `--average` e `--fold` são apenas para a versão 0 do BMF.
 Na versão 1 do BMF, ambas são ignoradas com um aviso no Relatório.
 
-Os adaptadores C++ nanobench, Haskell criterion, JavaScript Deno, JavaScript mitata, JavaScript Reassure, JavaScript tinybench, Kotlin kotlinx-benchmark, PHP PHPBench, Python pyperf, Ruby benchmark-ips, Rust Divan, Shell time, Swift package-benchmark, HTTP, gRPC, Network, Storage e Web leem resultados apenas na versão 1 do BMF.
 O nome de um Benchmark na versão 1 do BMF pode ser diferente do seu nome na versão 0 do BMF,
 então um Projeto que passa da versão 0 do BMF para a versão 1 do BMF pode recomeçar alguns dos seus Benchmarks do zero.
 

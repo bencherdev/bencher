@@ -292,6 +292,11 @@
 	white-space: normal;
 	vertical-align: top;
 }
+/* A long header wraps, so the columns fit the page. */
+.dz-table th {
+	white-space: normal;
+	vertical-align: bottom;
+}
 
 /* Numbered steps: each step of a page's ordered lists. */
 .dz-prose > ol,

@@ -999,7 +999,8 @@
 .console .dz-hcard:hover {
 	background: var(--color-overlay-hover);
 }
-.console .dz-hcard > code {
+.console .dz-hcard > code,
+.console .dz-hfirst {
 	color: var(--color-text-muted);
 	font-size: 12px;
 }

@@ -1,7 +1,10 @@
 //! The benchmark harnesses as JSON, for their reference docs.
 
 use bencher_adapter::harness::{HARNESSES, Harness, MeasuresFrom, TOOL_OUTPUT};
-use bencher_json::project::measure::{MeasureBetter, built_in};
+use bencher_json::{
+    BmfVersion,
+    project::measure::{MeasureBetter, built_in},
+};
 use serde::Serialize;
 
 /// Where the harnesses are checked in, from the workspace root.
@@ -17,6 +20,8 @@ pub struct JsonHarness {
     pub family_name: &'static str,
     pub language: Option<&'static str>,
     pub flag: Option<&'static str>,
+    /// The BMF versions the adapter reads results at.
+    pub bmf_versions: &'static [BmfVersion],
     /// The sample output, from the workspace root.
     pub sample: String,
     /// Whether the results name their own measures, so the harness has no measures of its own.
@@ -84,6 +89,7 @@ fn json_harness(root: &str, harness: &Harness) -> anyhow::Result<JsonHarness> {
         family_name: harness.family.name(),
         language: harness.family.language(),
         flag: harness.flag,
+        bmf_versions: harness.bmf_versions(),
         sample,
         user_defined_measures: harness.measures == MeasuresFrom::UserDefined,
         measures,
@@ -113,7 +119,7 @@ fn outputs(sample: &str) -> anyhow::Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use bencher_json::project::measure::MeasureBetter;
+    use bencher_json::{BmfVersion, project::measure::MeasureBetter};
 
     use super::{HARNESSES_JSON_PATH, harnesses_json, harnesses_reference};
 
@@ -146,6 +152,7 @@ mod tests {
         );
         assert_eq!((criterion.family, criterion.family_name), ("rust", "Rust"));
         assert_eq!(criterion.language, Some("Rust"));
+        assert_eq!(criterion.bmf_versions, [BmfVersion::V0, BmfVersion::V1]);
         assert!(
             criterion
                 .sample
@@ -172,6 +179,7 @@ mod tests {
             (k6.family, k6.family_name, k6.language),
             ("http", "HTTP", None)
         );
+        assert_eq!(k6.bmf_versions, [BmfVersion::V1]);
         let throughput = k6
             .measures
             .iter()

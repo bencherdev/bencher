@@ -1,9 +1,23 @@
+import HarnessTable from "../../../../next/docs/harnesses/HarnessTable.astro";
+
 Adapter konvertieren die Ausgabe eines Benchmark-Harness in [Bencher Metric Format (BMF) JSON][bmf].
 Die Adapter werden auf dem API-Server ausgeführt, wenn ein neuer Bericht eingeht.
 Weitere Details finden Sie in [der Übersicht über das Benchmarking][benchmarking overview].
 Ein Adapter kann für [den `bencher run` CLI-Unterbefehl][bencher run]
 mit der Option `--adapter` angegeben werden.
 Wenn kein Adapter angegeben wird, wird standardmäßig [der `magic` Adapter][magic adapter] verwendet.
+
+## Benchmark-Harnesses
+
+Die Seite jedes Harness enthält seinen Adapter, seine Measures und einen GitHub Actions-Workflow.
+Die Spalte „Erster Schwellenwert“ nennt die Measure und die Metrik, die Sie zuerst prüfen sollten, für `--threshold-measure` und `--threshold-metric`.
+Lassen Sie `--threshold-metric` in BMF Version 0 weg: Der Schwellenwert prüft dann `value`.
+
+<HarnessTable />
+
+Ein Adapter, der in der Spalte „BMF Version“ nur `1` hat, lehnt einen Bericht in BMF Version 0 ab.
+
+## Was ein Adapter schreibt
 
 Jeder Adapter schreibt seine Ergebnisse in der BMF-Version des Berichts,
 also in der BMF-Version des Projekts, sofern der Bericht keine eigene angibt.
@@ -24,7 +38,6 @@ sonst ihren `median`, ihren `mean`, ihren `window_mean` oder die alphabetisch er
 Die Optionen `--average` und `--fold` gelten nur für BMF Version 0.
 In BMF Version 1 werden beide mit einer Warnung im Bericht ignoriert.
 
-Die Adapter C++ nanobench, Haskell criterion, JavaScript Deno, JavaScript mitata, JavaScript Reassure, JavaScript tinybench, Kotlin kotlinx-benchmark, PHP PHPBench, Python pyperf, Ruby benchmark-ips, Rust Divan, Shell time, Swift package-benchmark, HTTP, gRPC, Network, Storage und Web lesen Ergebnisse nur in BMF Version 1.
 Der Name eines Benchmarks in BMF Version 1 kann sich von seinem Namen in BMF Version 0 unterscheiden,
 sodass ein Projekt, das von BMF Version 0 auf BMF Version 1 wechselt, einige seiner Benchmarks neu beginnen kann.
 

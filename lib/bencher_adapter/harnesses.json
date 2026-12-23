@@ -10,6 +10,10 @@
     "family_name": "Custom",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/json/report_v1_latency.json",
     "user_defined_measures": true,
     "measures": [],
@@ -26,6 +30,10 @@
     "family_name": "Custom",
     "language": null,
     "flag": "--build-time",
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/json/report_v1_build_time.json",
     "user_defined_measures": false,
     "measures": [
@@ -52,6 +60,10 @@
     "family_name": "Custom",
     "language": null,
     "flag": "--file-size",
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/json/report_v1_file_size.json",
     "user_defined_measures": false,
     "measures": [
@@ -78,6 +90,10 @@
     "family_name": "C#",
     "language": "C#",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/c_sharp/dot_net/two.json",
     "user_defined_measures": false,
     "measures": [
@@ -164,6 +180,10 @@
     "family_name": "C++",
     "language": "C++",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/cpp/catch2/two.txt",
     "user_defined_measures": false,
     "measures": [
@@ -203,6 +223,10 @@
     "family_name": "C++",
     "language": "C++",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/cpp/google/threads_argument.json",
     "user_defined_measures": false,
     "measures": [
@@ -284,6 +308,9 @@
     "family_name": "C++",
     "language": "C++",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/cpp/nanobench/json_single.json",
     "user_defined_measures": false,
     "measures": [
@@ -385,6 +412,10 @@
     "family_name": "Dart",
     "language": "Dart",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/dart/benchmark_harness/bench.txt",
     "user_defined_measures": false,
     "measures": [
@@ -432,6 +463,10 @@
     "family_name": "Go",
     "language": "Go",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/go/bench/five.txt",
     "user_defined_measures": false,
     "measures": [
@@ -501,6 +536,9 @@
     "family_name": "Haskell",
     "language": "Haskell",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/haskell/criterion/bench_single.json",
     "user_defined_measures": false,
     "measures": [
@@ -602,6 +640,10 @@
     "family_name": "Java",
     "language": "Java",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/java/jmh/throughput.json",
     "user_defined_measures": false,
     "measures": [
@@ -779,6 +821,10 @@
     "family_name": "JavaScript",
     "language": "JavaScript",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/js/benchmark/four.txt",
     "user_defined_measures": false,
     "measures": [
@@ -807,6 +853,10 @@
     "family_name": "JavaScript",
     "language": "JavaScript",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/js/time/four.txt",
     "user_defined_measures": false,
     "measures": [
@@ -833,6 +883,9 @@
     "family_name": "JavaScript",
     "language": "JavaScript",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/js/deno/single.json",
     "user_defined_measures": false,
     "measures": [
@@ -865,6 +918,9 @@
     "family_name": "JavaScript",
     "language": "JavaScript",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/js/mitata/counters_unprivileged.json",
     "user_defined_measures": false,
     "measures": [
@@ -975,6 +1031,9 @@
     "family_name": "JavaScript",
     "language": "JavaScript",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/js/reassure/baseline.perf",
     "user_defined_measures": false,
     "measures": [
@@ -1012,6 +1071,9 @@
     "family_name": "JavaScript",
     "language": "JavaScript",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/js/tinybench/shapes.json",
     "user_defined_measures": false,
     "measures": [
@@ -1078,6 +1140,10 @@
     "family_name": "JavaScript",
     "language": "JavaScript",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/js/vitest/two.json",
     "user_defined_measures": false,
     "measures": [
@@ -1141,6 +1207,9 @@
     "family_name": "Kotlin",
     "language": "Kotlin",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/kotlin/kotlinx/one_linuxX64.json",
     "user_defined_measures": false,
     "measures": [
@@ -1198,6 +1267,9 @@
     "family_name": "PHP",
     "language": "PHP",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/php/phpbench/baseline.xml",
     "user_defined_measures": false,
     "measures": [
@@ -1253,6 +1325,10 @@
     "family_name": "Python",
     "language": "Python",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/python/asv/kinds.json",
     "user_defined_measures": false,
     "measures": [
@@ -1302,6 +1378,9 @@
     "family_name": "Python",
     "language": "Python",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/python/pyperf/two_values.json",
     "user_defined_measures": false,
     "measures": [
@@ -1359,6 +1438,10 @@
     "family_name": "Python",
     "language": "Python",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/python/pytest/two.json",
     "user_defined_measures": false,
     "measures": [
@@ -1404,6 +1487,10 @@
     "family_name": "Ruby",
     "language": "Ruby",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/ruby/benchmark/bm.txt",
     "user_defined_measures": false,
     "measures": [
@@ -1457,6 +1544,9 @@
     "family_name": "Ruby",
     "language": "Ruby",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/ruby/benchmark_ips/fast_slow.json",
     "user_defined_measures": false,
     "measures": [
@@ -1489,6 +1579,10 @@
     "family_name": "Rust",
     "language": "Rust",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/rust/criterion/many.txt",
     "user_defined_measures": false,
     "measures": [
@@ -1576,6 +1670,9 @@
     "family_name": "Rust",
     "language": "Rust",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/rust/divan/edge_default.txt",
     "user_defined_measures": false,
     "measures": [
@@ -1776,6 +1873,10 @@
     "family_name": "Rust",
     "language": "Rust",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/rust/gungraun/delta.txt",
     "user_defined_measures": false,
     "measures": [
@@ -2390,6 +2491,10 @@
     "family_name": "Rust",
     "language": "Rust",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/rust/iai/two.txt",
     "user_defined_measures": false,
     "measures": [
@@ -2455,6 +2560,10 @@
     "family_name": "Rust",
     "language": "Rust",
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/rust/bench/many.txt",
     "user_defined_measures": false,
     "measures": [
@@ -2494,6 +2603,10 @@
     "family_name": "Shell",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      0,
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/shell/hyperfine/v2_two.json",
     "user_defined_measures": false,
     "measures": [
@@ -2644,6 +2757,9 @@
     "family_name": "Shell",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/shell/time/bash_default.txt",
     "user_defined_measures": false,
     "measures": [
@@ -2763,6 +2879,9 @@
     "family_name": "Swift",
     "language": "Swift",
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/swift/benchmark/text_time_units_us.txt",
     "user_defined_measures": false,
     "measures": [
@@ -3170,6 +3289,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/artillery/basic.json",
     "user_defined_measures": false,
     "measures": [
@@ -3451,6 +3573,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/autocannon/fast.json",
     "user_defined_measures": false,
     "measures": [
@@ -3693,6 +3818,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/bombardier/count.json",
     "user_defined_measures": false,
     "measures": [
@@ -3805,6 +3933,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/fortio/fast.json",
     "user_defined_measures": false,
     "measures": [
@@ -4005,6 +4136,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/gatling/fast_3.16.0.txt",
     "user_defined_measures": false,
     "measures": [
@@ -4067,6 +4201,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/hey/fast.txt",
     "user_defined_measures": false,
     "measures": [
@@ -4310,6 +4447,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/jmeter/fast.statistics.json",
     "user_defined_measures": false,
     "measures": [
@@ -4390,6 +4530,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/k6/export_simple.json",
     "user_defined_measures": false,
     "measures": [
@@ -4679,6 +4822,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/locust/basic_stats.csv",
     "user_defined_measures": false,
     "measures": [
@@ -4759,6 +4905,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/oha/fast.json",
     "user_defined_measures": false,
     "measures": [
@@ -5016,6 +5165,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/vegeta/fast.json",
     "user_defined_measures": false,
     "measures": [
@@ -5201,6 +5353,9 @@
     "family_name": "HTTP",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/http/wrk/fast.txt",
     "user_defined_measures": false,
     "measures": [
@@ -5338,6 +5493,9 @@
     "family_name": "gRPC",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/grpc/ghz/ok_summary.txt",
     "user_defined_measures": false,
     "measures": [
@@ -5553,6 +5711,9 @@
     "family_name": "Network",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/network/iperf3/tcp.json",
     "user_defined_measures": false,
     "measures": [
@@ -5665,6 +5826,9 @@
     "family_name": "Storage",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/storage/fio/randread_3.36.json",
     "user_defined_measures": false,
     "measures": [
@@ -5823,6 +5987,9 @@
     "family_name": "Web",
     "language": null,
     "flag": null,
+    "bmf_versions": [
+      1
+    ],
     "sample": "lib/bencher_adapter/tool_output/web/lighthouse/perf_only.json",
     "user_defined_measures": false,
     "measures": [

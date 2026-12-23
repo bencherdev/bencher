@@ -255,3 +255,220 @@ test.describe("at the page", () => {
 		await expect(root).toHaveAttribute("data-theme", "dark");
 	});
 });
+
+interface HarnessRow {
+	name: string;
+	adapter: string;
+	flag: string | null;
+	bmf_versions: number[];
+	threshold: { measure: string; metric: string };
+}
+
+const decode = (text: string) =>
+	text
+		.replaceAll("&#39;", "'")
+		.replaceAll("&quot;", '"')
+		.replaceAll("&#34;", '"')
+		.replaceAll("&lt;", "<")
+		.replaceAll("&gt;", ">")
+		.replaceAll("&amp;", "&");
+
+/** A page's own text, on 1 line. */
+const plain = (html: string) =>
+	decode(html.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ");
+
+const twin = (path: string) => readFileSync(`${CLIENT}${path}.md`, "utf8");
+
+// Kills a harness left off the harnesses' index or the adapters page, one with
+// the wrong page, adapter, first threshold, or BMF versions, in any locale, and
+// a twin that loses any of them.
+test("the harnesses' 2 lists give each harness's page, adapter, and first threshold", () => {
+	for (const lang of LOCALES) {
+		const cards = [
+			...(page(`${lang}docs/harnesses/`) ?? "").matchAll(
+				/<a class="dz-hcard" href="([^"]+)">([\s\S]*?)<\/a>/g,
+			),
+		].map(([, href = "", card = ""]) => ({ href, text: plain(card).trim() }));
+		expect(cards, lang).toHaveLength(HARNESSES.length);
+		const rows = [
+			...(page(`${lang}docs/concepts/adapters/`) ?? "").matchAll(
+				/<tr>\s*<td>[^<]+<\/td>([\s\S]*?)<\/tr>/g,
+			),
+		].flatMap(([, row = ""]) => {
+			const [, href] = /<a href="([^"]+)"/.exec(row) ?? [];
+			return href
+				? [
+						[
+							href,
+							...[...row.matchAll(/<td>([\s\S]*?)<\/td>/g)].map(
+								([, cell = ""]) => plain(cell).trim(),
+							),
+						],
+					]
+				: [];
+		});
+		const index = twin(`${lang}docs/harnesses`).split("\n");
+		const adapters = twin(`${lang}docs/concepts/adapters`);
+		expect(rows, lang).toEqual(
+			HARNESSES.map((harness: HarnessRow, at: number) => [
+				cards[at]?.href,
+				harness.name,
+				harness.flag ?? harness.adapter,
+				`${harness.threshold.measure} ${harness.threshold.metric}`,
+				harness.bmf_versions.join(", "),
+			]),
+		);
+		for (const [at, harness] of (HARNESSES as HarnessRow[]).entries()) {
+			const { href = "", text = "" } = cards[at] ?? {};
+			const adapter = harness.flag ?? harness.adapter;
+			const { measure, metric } = harness.threshold;
+			expect(text, lang).toMatch(/^.+ \S+ .+: \S+ \S+$/);
+			expect(text.startsWith(`${harness.name} ${adapter} `), text).toBe(true);
+			expect(text.endsWith(`: ${measure} ${metric}`), text).toBe(true);
+			const link = `[${harness.name}](https://bencher.dev${href.replace(/\/$/, "")}.md)`;
+			expect(
+				index.filter(
+					(line) =>
+						line.startsWith(`- ${link} (\`${adapter}\`). `) &&
+						line.endsWith(`: \`${measure}\` \`${metric}\``),
+				),
+				`${lang}${harness.name}`,
+			).toHaveLength(1);
+			expect(adapters, lang).toContain(
+				`| ${link} | \`${adapter}\` | \`${measure}\` \`${metric}\` | ${harness.bmf_versions.join(", ")} |`,
+			);
+		}
+	}
+});
+
+/** The part of a page's prose before a heading. */
+const before = (html: string, id: string) => {
+	const from = html.indexOf("data-search-body");
+	const to = html.indexOf(` id="${id}"`, from);
+	return from === -1 || to === -1 ? "" : html.slice(from, to);
+};
+
+/** Each locale's heading of the example that moves the ports, as its anchor. */
+const OTHER_PORTS: Record<string, string> = {
+	"": "other-ports",
+	"de/": "andere-ports",
+	"es/": "otros-puertos",
+	"fr/": "autres-ports",
+	"ja/": "他のポート",
+	"ko/": "다른-포트",
+	"pt/": "outras-portas",
+	"ru/": "другие-порты",
+	"zh/": "其他端口",
+};
+
+// Kills the example away from the options that need it, a second copy of it, a
+// link to the example's old place that no longer lands, and an option, a
+// configuration page, or the quickstart that does not lead to it.
+test("the Compose page holds the example that moves the ports", () => {
+	const example = /"bind_address"[\s\S]*?--console-port[\s\S]*?3001/;
+	for (const lang of LOCALES) {
+		const anchor = OTHER_PORTS[lang] ?? "";
+		const compose = page(`${lang}docs/reference/bencher-compose/`) ?? "";
+		const concept = page(`${lang}docs/concepts/bencher-self-hosted/`) ?? "";
+		const links = (html: string) =>
+			[...html.matchAll(/\shref="([^"]+)"/g)].map(([, href]) =>
+				decodeURIComponent(href ?? ""),
+			);
+		const to = `/${lang}docs/reference/bencher-compose/#${anchor}`;
+		expect(ids(compose), lang).toContain(anchor);
+		expect(plain(compose), lang).toMatch(example);
+		// The 2 options link the example from both pages that show them.
+		for (const html of [compose, concept]) {
+			const options = links(before(html, anchor));
+			expect(
+				options.filter((href) => href === to),
+				lang,
+			).toHaveLength(2);
+			expect(options, lang).not.toContain(`#${anchor}`);
+		}
+		expect(ids(concept), lang).toContain(anchor);
+		expect(plain(concept), lang).not.toMatch(example);
+		expect(links(concept), lang).toContain(to);
+		for (const path of [
+			"docs/reference/server-config/",
+			"docs/reference/console-config/",
+			"docs/start/bencher-self-hosted/",
+		]) {
+			expect(links(page(`${lang}${path}`) ?? ""), `${lang}${path}`).toContain(
+				to,
+			);
+		}
+		const [, bind] =
+			/<td\b[^>]*>bind_address<\/td>([\s\S]*?)<\/tr>/.exec(
+				page(`${lang}docs/reference/server-config/`) ?? "",
+			) ?? [];
+		expect(links(bind ?? ""), lang).toEqual([to]);
+	}
+});
+
+/** What a page says under a heading, up to the next one. */
+const under = (html: string, id: string) => {
+	const from = html.indexOf(` id="${id}"`, html.indexOf("data-search-body"));
+	return from === -1 ? "" : (html.slice(from).split(/<\/h\d>|<h\d\b/)[1] ?? "");
+};
+
+/** The options of `bencher run` that 1 other page explains, by their first option's heading. */
+const OPTION_GROUPS = {
+	"--image-image": "images",
+	"--branch-branch": "branches",
+	"--testbed-testbed": "testbeds",
+	"--threshold-measure-measure": "thresholds",
+	"--adapter-adapter": "adapters",
+};
+
+// Kills a link in another option's section than those that it explains, a
+// CI guide that names its harnesses late, and a thresholds API page that does
+// not lead to what its tests mean, in any locale.
+test("a page links what explains it before the reader needs it", () => {
+	for (const lang of LOCALES) {
+		const run = page(`${lang}docs/concepts/bencher-run/`) ?? "";
+		for (const [id, concept] of Object.entries(OPTION_GROUPS)) {
+			expect(under(run, id), `${lang}${id}`).toContain(
+				`href="/${lang}docs/concepts/${concept}/"`,
+			);
+		}
+		expect(under(run, "--file-file"), lang).toContain(
+			'href="#benchmark-command"',
+		);
+		const track = page(`${lang}docs/guides/track-benchmarks/`) ?? "";
+		const [intro = ""] = track
+			.slice(track.indexOf("data-search-body"))
+			.split("<h2");
+		expect(intro, lang).toContain(`href="/${lang}docs/harnesses/"`);
+		expect(page(`${lang}docs/api/thresholds/`), lang).toContain(
+			`href="/${lang}docs/concepts/thresholds/#--threshold-test-test"`,
+		);
+	}
+});
+
+// Kills a header too long for its column, which the table's edge cuts, in any locale.
+test("the harness table fits a desktop, and a phone cuts no header", async ({
+	page: tab,
+}) => {
+	for (const [width, height] of [
+		[1440, 900],
+		[390, 844],
+	] as const) {
+		await tab.setViewportSize({ width, height });
+		for (const lang of LOCALES) {
+			await tab.goto(`/${lang}docs/concepts/adapters/`);
+			const table = tab.locator(".dz-table").first();
+			await expect(table).toBeVisible();
+			const { over, cut } = await table.evaluate((track) => ({
+				over: track.scrollWidth - track.clientWidth,
+				cut: [...track.querySelectorAll("th")]
+					.filter((cell) => cell.scrollWidth > cell.clientWidth)
+					.map((cell) => cell.textContent),
+			}));
+			expect(cut, `${lang}${width}`).toEqual([]);
+			if (width === 1440) {
+				expect(over, lang).toBeLessThanOrEqual(0);
+			}
+		}
+	}
+});

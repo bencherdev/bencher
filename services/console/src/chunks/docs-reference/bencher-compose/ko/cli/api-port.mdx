@@ -1,15 +1,19 @@
 ### `--api-port <PORT>`
 
-API 서버 컨테이너에 대한 포트 번호를 지정합니다.
+API 서버에 사용할 호스트의 포트를 지정합니다.
 기본적으로 포트 `6610`이 사용됩니다.
-이는 `docker run`의 [`--expose` 옵션][docker run expose]의 포트 전용 형태와 유사합니다.
+이는 [`docker run --publish <PORT>:6610`][docker run publish]과 같습니다.
+컨테이너 안의 포트는 그대로 `6610`이므로, [`server.bind_address`][bind address]는 함께 변경하지 마세요.
 
-`--api-port` 옵션을 지정하는 경우, [Console Server의 `BENCHER_API_URL` 환경 변수][console server]도 새 포트에 맞게 [`--console-env` 옵션][console env]으로 업데이트해야 합니다.
+`--api-port` 옵션을 지정하는 경우, [Console 서버의 `BENCHER_API_URL`][console server]은 [`--console-env` 옵션][console env]으로, API 서버 구성의 [레지스트리 URL][registry config]은 [`--api-env` 옵션][api env]으로 새 포트에 맞게 업데이트해야 합니다.
 전체 예시는 [다른 포트][other ports]를 참조하세요.
 
 [console env]: #--console-env-key_value
+[api env]: #--api-env-key_value
 
-[other ports]: /ko/docs/concepts/bencher-self-hosted/#다른-포트
+[other ports]: /ko/docs/reference/bencher-compose/#다른-포트
 [console server]: /ko/docs/reference/console-config/
 
-[docker run expose]: https://docs.docker.com/reference/cli/docker/container/run/#publish
+[registry config]: /ko/docs/reference/server-config/#plusregistry
+[bind address]: /ko/docs/reference/server-config/#server
+[docker run publish]: https://docs.docker.com/reference/cli/docker/container/run/#publish

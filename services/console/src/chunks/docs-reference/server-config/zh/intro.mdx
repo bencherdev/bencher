@@ -6,10 +6,12 @@ Bencher API 服务器在启动时需要一个 JSON 配置。
 - `BENCHER_CONFIG_PATH` 环境变量：该值应设置为包含 JSON 配置文件的路径
 - `/etc/bencher/bencher.json` 文件：此位置的文件包含 JSON 配置
 
-如果没有找到配置，则加载默认配置。
-您提供的配置会替换整个默认配置。
+无论使用哪种方式，您提供的配置都会替换整个默认配置。
+`BENCHER_CONFIG` 不会与默认配置合并，因此只包含部分字段的值是不够的。
 如果缺少必填字段，服务器会在启动时停止，并给出指明该字段的错误。
-要更改端口，请复制[完整示例](/zh/docs/concepts/bencher-self-hosted/#其他端口)。
+要更改端口，请复制[完整示例](/zh/docs/reference/bencher-compose/#其他端口)。
+
+如果没有找到配置，则加载默认配置。
 
 示例 JSON 配置：
 

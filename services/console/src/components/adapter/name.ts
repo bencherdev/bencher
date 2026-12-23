@@ -3,6 +3,7 @@ import {
 	harnessPath,
 	orderedHarnesses,
 } from "../../next/docs/harnesses/harnesses";
+import { SAMPLE_PROJECT } from "../../next/docs/build/code.mjs";
 import { Adapter } from "../../types/bencher";
 
 export const adapterName = (adapter: Adapter): string => {
@@ -146,7 +147,7 @@ export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
 	// A first run on a self-hosted server: its project is created by name, with no account.
 	const host = isConsole
 		? ""
-		: " --host http://localhost:6610 --project first-run";
+		: ` --host http://localhost:6610 --project ${SAMPLE_PROJECT}`;
 
 	switch (adapter) {
 		case Adapter.RustBench:

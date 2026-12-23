@@ -1,8 +1,9 @@
 ### `--console-port <PORT>`
 
-Console サーバーコンテナのポート番号を指定します。
+Console サーバーに使うホスト側のポートを指定します。
 デフォルトではポート `3000` が使用されます。
-これは `docker run` の [`--expose` option][docker run expose] のポートのみの形式に似ています。
+これは [`docker run --publish <PORT>:3000`][docker run publish] と同じです。
+コンテナ内のポートは `3000` のままです。
 
 `--console-port` オプションを指定した場合は、[API サーバーの `console.url` 設定][console url]を新しいポートに合わせて更新する必要があります。更新は [`--api-env` option][api env] または [`--api-volume` option][api volume] のいずれかを使用して行ってください。
 完全な例は[他のポート][other ports]を参照してください。
@@ -10,7 +11,7 @@ Console サーバーコンテナのポート番号を指定します。
 [api env]: #--api-env-key_value
 [api volume]: #--api-volume-host_container
 
-[other ports]: /ja/docs/concepts/bencher-self-hosted/#他のポート
+[other ports]: /ja/docs/reference/bencher-compose/#他のポート
 [console url]: /ja/docs/reference/server-config/#console
 
-[docker run expose]: https://docs.docker.com/reference/cli/docker/container/run/#publish
+[docker run publish]: https://docs.docker.com/reference/cli/docker/container/run/#publish

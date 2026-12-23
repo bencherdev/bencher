@@ -1,5 +1,13 @@
 ### `--threshold-measure <MEASURE>`
+
+`--threshold-measure` から `--error-on-alert` までのオプションについては、[しきい値とアラート](/ja/docs/concepts/thresholds/)をご覧ください。
+
 ### `--threshold-metric <METRIC>`
+
+BMF バージョン 1 では、しきい値はメジャーの1つのメトリックをチェックし、そのメトリックは `--threshold-metric` で指定します。
+`--threshold-metric` がまったくない `--threshold-measure` はしきい値を設定しません。
+その実行は引き続き記録され、そのレポートはしきい値がスキップされたことを `--threshold-metric` を使うようにというヒントとともに警告します。
+
 ### `--threshold-parameters <PARAMETERS>`
 ### `--threshold-test <TEST>`
 ### `--threshold-min-sample-size <SAMPLE_SIZE>`
@@ -9,11 +17,3 @@
 ### `--threshold-upper-boundary <BOUNDARY>`
 ### `--thresholds-reset`
 ### `--error-on-alert`
-
-<br />
-
-BMF バージョン 1 では、しきい値はメジャーの1つのメトリックをチェックし、そのメトリックは `--threshold-metric` で指定します。
-`--threshold-metric` がまったくない `--threshold-measure` はしきい値を設定しません。
-その実行は引き続き記録され、そのレポートはしきい値がスキップされたことを `--threshold-metric` を使うようにというヒントとともに警告します。
-
-詳しくは、[しきい値とアラート](/ja/docs/concepts/thresholds/)をご覧ください。

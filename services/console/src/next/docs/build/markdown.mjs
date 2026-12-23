@@ -118,6 +118,7 @@ const KNOWN = new Set([
 	"dz-harness-language",
 	"dz-hindex",
 	"dz-hcard",
+	"dz-hfirst",
 	"dz-first",
 	"dz-plot",
 	"dz-cta",
@@ -414,7 +415,7 @@ const twinBlock = (node, options) => {
 				.join(", "),
 		];
 	}
-	// The Harnesses index: each harness's page, with its adapter.
+	// The Harnesses index: each harness's page, with its adapter and its first threshold.
 	if (has(node, "dz-hindex")) {
 		const cards = children.filter((child) => child.type === "element");
 		return [
@@ -422,12 +423,13 @@ const twinBlock = (node, options) => {
 				.map((card) => {
 					const name = byTag(card, "b");
 					const adapter = byTag(card, "code");
+					const first = byClass(card, "dz-hfirst");
 					const href = card.properties?.href;
-					if (!(name && adapter && typeof href === "string")) {
+					if (!(name && adapter && first && typeof href === "string")) {
 						options.unknown("dz-hcard");
 						return "";
 					}
-					return `- [${plain(name, options)}](${options.link(href)}) (${inline([adapter], options)})`;
+					return `- [${plain(name, options)}](${options.link(href)}) (${inline([adapter], options)}). ${inline([first], options).trim()}`;
 				})
 				.join("\n"),
 		];

@@ -169,5 +169,20 @@
 	"/docs/cli/": "/docs/reference/cli/",
 	"/docs/reference/cli/bencher-run/": "/docs/reference/cli/run/",
 	"/docs/reference/bencher-run/": "/docs/reference/cli/run/",
-	"/docs/reference/bencher-api/": "/docs/api/"
+	"/docs/reference/bencher-api/": "/docs/api/",
+	"/docs/reference/harnesses/": "/docs/harnesses/",
+	"/docs/concepts/harnesses/": "/docs/harnesses/",
+	"/docs/how-to/bencher-compose/": "/docs/reference/bencher-compose/",
+	"/docs/reference/bencher-self-hosted/": "/docs/concepts/bencher-self-hosted/",
+	"/docs/how-to/start-bencher-self-hosted/": "/docs/start/bencher-self-hosted/",
+	"/docs/how-to/install-docker/": "/docs/start/bencher-self-hosted/",
+	"/docs/start/self-hosted/": "/docs/start/bencher-self-hosted/",
+	"/docs/how-to/run-benchmarks/": "/docs/concepts/bencher-run/",
+	"/docs/how-to/start-self-hosted/": "/docs/start/bencher-self-hosted/",
+	"/docs/how-to/install-self-hosted/": "/docs/start/bencher-self-hosted/",
+	"/docs/explanation/bencher-compose/": "/docs/reference/bencher-compose/",
+	"/docs/how-to/start-bencher-compose/": "/docs/reference/bencher-compose/",
+	"/docs/explanation/bare-metal-images/": "/docs/concepts/images/",
+	"/docs/reference/rest-api/": "/docs/api/",
+	"/docs/tutorial/bare-metal-quickstart/": "/docs/start/bare-metal/"
 }

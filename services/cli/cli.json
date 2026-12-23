@@ -587,7 +587,7 @@
             "takes_value": true,
             "repeatable": true,
             "help": "Threshold metric name, such as `median`, not a benchmark name (BMF version 1)",
-            "long_help": "Threshold metric name, such as `median`, not a benchmark name (BMF version 1)\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
+            "long_help": "Threshold metric name, such as `median`, not a benchmark name (BMF version 1)\n\nAt BMF version 1, a Threshold without a metric is skipped with a warning, so it generates no Alerts. With the `changepoint` test, it is an error. The metric depends on the benchmark harness. Its page names the one to use first: https://bencher.dev/docs/harnesses/\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
           },
           {
             "id": "threshold_parameters",
@@ -1492,7 +1492,7 @@
             "default_values": [
               "3000"
             ],
-            "help": "Specify a port number for the Console container. Similar to the `--expose` option for `docker run`. The API server's `console.url` must name the same port"
+            "help": "Specify the port on the host for the Console server. The same as `docker run --publish <PORT>:3000`. The API server's `console.url` must name the same port"
           },
           {
             "id": "api_port",
@@ -1504,7 +1504,7 @@
             "default_values": [
               "6610"
             ],
-            "help": "Specify a port number for the API container. Similar to the `--expose` option for `docker run`. The Console's `BENCHER_API_URL` must name the same port"
+            "help": "Specify the port on the host for the API server. The same as `docker run --publish <PORT>:6610`. The Console's `BENCHER_API_URL` and the API server's `plus.registry.url` must name the same port. The API server's `server.bind_address` keeps port `6610`"
           },
           {
             "id": "console_env",
@@ -3750,7 +3750,7 @@
                 "takes_value": true,
                 "repeatable": true,
                 "help": "Threshold metric name, such as `median`, not a benchmark name (BMF version 1)",
-                "long_help": "Threshold metric name, such as `median`, not a benchmark name (BMF version 1)\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
+                "long_help": "Threshold metric name, such as `median`, not a benchmark name (BMF version 1)\n\nAt BMF version 1, a Threshold without a metric is skipped with a warning, so it generates no Alerts. With the `changepoint` test, it is an error. The metric depends on the benchmark harness. Its page names the one to use first: https://bencher.dev/docs/harnesses/\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
               },
               {
                 "id": "threshold_parameters",

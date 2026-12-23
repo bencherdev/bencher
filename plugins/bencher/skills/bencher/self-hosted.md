@@ -54,7 +54,7 @@ The 2 port flags alone do not move the servers: the Console still calls the API 
 the API still names port `3000` for the Console and `6610` for its registry. Also pass
 `--console-env BENCHER_API_URL=http://localhost:8080`, and a whole `BENCHER_CONFIG` with
 `console.url` and `plus.registry.url`. For the complete example, see
-https://bencher.dev/docs/concepts/bencher-self-hosted/#other-ports
+https://bencher.dev/docs/reference/bencher-compose/#other-ports
 
 ### Logs
 

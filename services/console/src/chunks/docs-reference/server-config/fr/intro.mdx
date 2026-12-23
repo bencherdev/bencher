@@ -6,10 +6,12 @@ La configuration peut être fournie de trois manières :
 - Variable d'environnement `BENCHER_CONFIG_PATH` : La valeur doit être définie sur le chemin d'un fichier contenant la configuration JSON
 - Fichier `/etc/bencher/bencher.json` : Un fichier à cet emplacement contenant la configuration JSON
 
-Si aucune configuration n'est trouvée, une configuration par défaut est chargée.
-Une configuration que vous fournissez remplace toute la configuration par défaut.
+Quelle que soit la manière choisie, votre configuration remplace toute la configuration par défaut.
+`BENCHER_CONFIG` n'est pas fusionnée avec elle : une valeur qui ne contient que certains champs ne suffit donc pas.
 Si un champ requis manque, le serveur s'arrête au démarrage avec une erreur qui nomme le champ.
-Pour changer les ports, copiez [l'exemple complet](/fr/docs/concepts/bencher-self-hosted/#autres-ports).
+Pour changer les ports, copiez [l'exemple complet](/fr/docs/reference/bencher-compose/#autres-ports).
+
+Si aucune configuration n'est trouvée, une configuration par défaut est chargée.
 
 Exemple de configuration JSON :
 
