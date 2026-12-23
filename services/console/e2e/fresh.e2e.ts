@@ -5,7 +5,6 @@ import type {
 } from "@playwright/test";
 import type { JsonOrganization } from "../src/types/bencher";
 import { createOwnProject, unique } from "./api";
-import { axeInBothThemes } from "./axe";
 import { typeCode } from "./door";
 import {
 	RELAY,
@@ -303,27 +302,5 @@ test.describe("Sign in again", () => {
 				.getByRole("table", { name: "Pending invites" })
 				.getByRole("row", { name: new RegExp(email) }),
 		).toHaveCount(1);
-	});
-
-	// Kills a dialog, or its code step, that fails axe in either theme.
-	test("Sign in again passes axe in both themes", async ({
-		allowErrors,
-		newContext,
-	}) => {
-		allowErrors(/^403 POST \/api\/v0\/users\/[^/]+\/keys$/);
-		const { reader, page } = await stale(newContext);
-		await axeInBothThemes(
-			page,
-			keysPath(reader),
-			async () => {
-				await expect(
-					again(page).getByRole("textbox", { name: "Digit 1" }),
-				).toBeVisible();
-			},
-			async () => {
-				await createKey(page, reader, unique("axe-key"));
-				await again(page).getByRole("button", { name: "Email a code" }).click();
-			},
-		);
 	});
 });

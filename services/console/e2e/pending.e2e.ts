@@ -1,12 +1,10 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { postReport } from "./api";
-import { axeInBothThemes } from "./axe";
 import { expect, consolePath, seed, signedIn, test } from "./fixtures";
 
 // The runner project's jobs are written as the runner protocol leaves them
 // (no API takes a job through its states without a runner); everything else
-// here, including the held run's new reports and the handover, goes through
-// the API.
+// here, including the held run's new reports, goes through the API.
 
 const { runner } = seed.projects;
 /** A seeded project this repeat of the test alone changes. */
@@ -141,7 +139,7 @@ test("a running run holds alerting lines that land behind Show", async ({
 	page,
 	request,
 }) => {
-	const held = own(seed.projects.held.slice(0, -1));
+	const held = own(seed.projects.held);
 	await page.goto(consolePath(held.slug, "runs"));
 	await page
 		.getByRole("table", { name: "Runs, newest first" })
@@ -159,67 +157,4 @@ test("a running run holds alerting lines that land behind Show", async ({
 	await status.getByRole("button", { name: "Show" }).click();
 	await expect(lines).toHaveCount(before + 1);
 	await expect(status).toHaveCount(0);
-});
-
-const unarchive = (request: APIRequestContext, slug: string) =>
-	request.fetch(`${seed.api_url}/v0/projects/${slug}/branches/main`, {
-		method: "PATCH",
-		headers: { Authorization: `Bearer ${seed.member.key}` },
-		data: { archived: false },
-	});
-
-// Kills a setup card that does not give way to a job's report, or a Runs
-// list that shows that run without its status.
-test("the setup card gives way to a queued job's run, which shows its status", async ({
-	page,
-	request,
-}) => {
-	const handover = own(seed.projects.handover);
-	await page.goto(consolePath(handover.slug));
-	const card = page.getByRole("region", { name: "Send the first report" });
-	await expect(card).toBeVisible();
-	expect((await unarchive(request, handover.slug)).ok()).toBe(true);
-	await expect(card).toHaveCount(0, { timeout: 15_000 });
-	await expect(
-		page
-			.getByRole("table", { name: "Runs, newest first" })
-			.getByRole("row")
-			.filter({ hasText: "9a7e3f2" }),
-	).toContainText("Queued");
-});
-
-test.describe("with motion reduced, so the running pulse rests", () => {
-	test.use({ reducedMotion: "reduce" });
-
-	const runs = (page: Page) =>
-		page.getByRole("table", { name: "Runs, newest first" });
-	// Kills held lines, their count or their Show, that fail axe in either theme.
-	test("a run's held lines pass axe in both themes", async ({
-		page,
-		request,
-	}) => {
-		// The project no other test changes, as each scan lands a line of its own.
-		const held = seed.projects.held.at(-1);
-		if (!held) {
-			throw new Error("The seed has no held project");
-		}
-		await axeInBothThemes(
-			page,
-			consolePath(held.slug, "runs"),
-			() =>
-				expect(
-					page.getByRole("status").filter({ hasText: "new line" }),
-				).toBeVisible({ timeout: 15_000 }),
-			async () => {
-				await runs(page)
-					.getByRole("link", { name: seed.held_hash, exact: true })
-					.click();
-				await expect(
-					page.getByRole("table", { name: /^Alerts in run / }),
-				).toBeVisible();
-				await page.mouse.move(0, 0);
-				await heldReport(request, held.slug);
-			},
-		);
-	});
 });

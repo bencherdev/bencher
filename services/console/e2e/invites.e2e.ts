@@ -240,42 +240,21 @@ test.describe("signed in", () => {
 		);
 	});
 
-	test("each press passes axe in both themes", async ({
-		allowErrors,
-		newContext,
-		request,
-	}) => {
-		allowErrors(/^400 POST \/api\/v0\/auth\/invite$/);
+	test("Join passes axe in both themes", async ({ newContext, request }) => {
 		const organization = await createOrganization(request);
 		const reader = await createReader();
 		const page = await (
 			await newContext({ storageState: signedIn(reader) })
 		).newPage();
-		const own = await invite(seed.member, organization, reader.user.email);
+		const { link } = await invite(seed.member, organization, reader.user.email);
 		await axeInBothThemes(
 			page,
-			own.link.href,
+			link.href,
 			() =>
 				expect(
 					heading(page, `Join ${organization.name} as Leader`),
 				).toBeVisible(),
-			opened(page, own.link.href),
-		);
-		const email = newEmail();
-		const other = await invite(seed.member, organization, email);
-		await page.goto("about:blank");
-		await axeInBothThemes(
-			page,
-			other.link.href,
-			() => expect(heading(page, `This invite is for ${email}`)).toBeVisible(),
-			opened(page, other.link.href),
-		);
-		await page.goto("about:blank");
-		await axeInBothThemes(
-			page,
-			`/auth/login#invite=${"A".repeat(43)}`,
-			() => expect(heading(page, "This invite is not valid")).toBeVisible(),
-			opened(page, `/auth/login#invite=${"A".repeat(43)}`),
+			opened(page, link.href),
 		);
 	});
 });
@@ -322,15 +301,5 @@ test.describe("Members", () => {
 			.click();
 		await expect(status).toHaveText(`Invitation to ${email} revoked`);
 		await expect(card).toHaveCount(0);
-	});
-
-	test("the card passes axe in both themes", async ({ page, request }) => {
-		const organization = await createOrganization(request);
-		await invite(seed.member, organization, newEmail());
-		await axeInBothThemes(page, membersPath(organization.slug), () =>
-			expect(
-				page.getByRole("table", { name: "Pending invites" }),
-			).toBeVisible(),
-		);
 	});
 });

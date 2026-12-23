@@ -22,6 +22,7 @@ import {
 } from "../../types/bencher";
 import { alertId, alertsFixture, reportId } from "../alerts/testing";
 import { type Api, ApiError } from "../api";
+import { axeInBothThemes } from "../axe/testing";
 import { createQueryClient } from "../cache";
 import { PROJECTS_PATH } from "../paths";
 import { ProjectContext } from "../project";
@@ -1140,6 +1141,32 @@ test("a run still taking results holds new alerting lines behind Show once its t
 	await held.getByRole("button", { name: "Show" }).click();
 	await expect.element(held).not.toBeInTheDocument();
 	expect(rows()).toBe(2);
+});
+
+// Kills held lines, their count or their Show, that fail axe in either theme.
+test("a run's held lines pass axe in both themes", async () => {
+	await axeInBothThemes(async () => {
+		let count = 1;
+		const { api } = fakeApi(() => ({ data: alertingSoFar(count) }));
+		mount(api);
+		await expect.element(alerts()).toBeVisible();
+		count = 2;
+		await queryClient.refetchQueries();
+		await expect
+			.element(page.getByRole("status").filter({ hasText: "new line" }))
+			.toBeVisible();
+		// The running pulse never ends, and the scan waits for animations that run.
+		for (const pulse of document.querySelectorAll(".rn-pulse")) {
+			for (const animation of pulse.getAnimations()) {
+				animation.pause();
+			}
+		}
+		return () => {
+			dispose?.();
+			dispose = undefined;
+			document.body.replaceChildren();
+		};
+	});
 });
 
 // Kills an empty table that holds the first lines to land behind Show.

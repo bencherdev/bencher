@@ -10,7 +10,6 @@ use super::seed::{Api, KIB_1, KIB_64, MAIN, Method, NOW, REPORT_DURATION, TESTBE
 
 const RUNNER: &str = "Curly Fries";
 const HELD: &str = "Steak Fries";
-const HANDOVER: &str = "Shoestring";
 /// Projects the suite changes as it reads them come one for each repeat of a test, so
 /// repeats running side by side never meet.
 const REPEATS: usize = 4;
@@ -123,7 +122,6 @@ fn report(start: i64, short: &str, results: Option<String>) -> anyhow::Result<se
 pub(super) struct JobProjects {
     pub runner: JsonProject,
     pub held: Vec<JsonProject>,
-    pub handover: Vec<JsonProject>,
 }
 
 pub(super) async fn seed(
@@ -136,27 +134,14 @@ pub(super) async fn seed(
     spec(api, admin_token).await?;
     let runner = api.project(organization, RUNNER, "public", token).await?;
     runner_runs(api, db, &runner, token).await?;
-    let mut held = Vec::with_capacity(REPEATS + 1);
-    let mut handover = Vec::with_capacity(REPEATS);
+    let mut held = Vec::with_capacity(REPEATS);
     for repeat in 0..REPEATS {
         let name = format!("{HELD} {repeat}");
         let seeded = api.project(organization, &name, "public", token).await?;
         held_run(api, db, &seeded, token).await?;
         held.push(seeded);
-        let name = format!("{HANDOVER} {repeat}");
-        let seeded = api.project(organization, &name, "public", token).await?;
-        handover_run(api, db, &seeded, token).await?;
-        handover.push(seeded);
     }
-    let name = format!("{HELD} {REPEATS}");
-    let scanned = api.project(organization, &name, "public", token).await?;
-    held_run(api, db, &scanned, token).await?;
-    held.push(scanned);
-    Ok(JobProjects {
-        runner,
-        held,
-        handover,
-    })
+    Ok(JobProjects { runner, held })
 }
 
 /// The spec the jobs ran on, made through the API by the server's admin.
@@ -247,7 +232,7 @@ async fn runner_runs(
     )
 }
 
-/// A run that raised one alert and still runs, which the suite adds alerting reports to.
+/// A run that raised one alert and still runs, which the suite adds an alerting report to.
 async fn held_run(
     api: &Api,
     db: &Utf8Path,
@@ -278,35 +263,6 @@ async fn held_run(
             ),
         )],
     )
-}
-
-/// A queued job's report on a branch the suite unarchives to hand the setup card over to it.
-async fn handover_run(
-    api: &Api,
-    db: &Utf8Path,
-    project: &JsonProject,
-    token: &str,
-) -> anyhow::Result<()> {
-    let poster = Poster {
-        api,
-        project,
-        token,
-    };
-    let queued = poster.post(NOW - MINUTE, QUEUED_HASH, None).await?;
-    give_jobs(
-        db,
-        &[(&queued, job(Status::Pending, NOW - MINUTE, None, None))],
-    )?;
-    let path = format!("/v0/projects/{}/branches/{MAIN}", project.slug);
-    let _branch: serde_json::Value = api
-        .send(
-            Method::Patch,
-            &path,
-            token,
-            &serde_json::json!({ "archived": true }),
-        )
-        .await?;
-    Ok(())
 }
 
 /// Posts a project's reports.

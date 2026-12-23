@@ -12,6 +12,7 @@ import type {
 } from "../../types/bencher";
 import type { Failure } from "../auth/copy";
 import type { Answer, RefusalCode, Refused } from "../auth/request";
+import { axeInBothThemes } from "../axe/testing";
 import { signInAgain } from "./dialog";
 import FreshDialog, { type FreshEffects } from "./FreshDialog";
 
@@ -132,6 +133,20 @@ test("Email a code goes to the code, whose right code ends it proved", async () 
 	await userEvent.keyboard("123456");
 	expect(fx.prove).toHaveBeenCalledExactlyOnceWith("123456");
 	await expect.poll(() => done.mock.calls).toEqual([[true]]);
+});
+
+// Kills a code step, or the dialog around it, that fails axe in either theme.
+test("the code step passes axe in both themes", async () => {
+	await axeInBothThemes(async () => {
+		mount(effects().fx);
+		await page.getByRole("button", { name: "Email a code" }).click();
+		await expect.element(digit(1)).toBeVisible();
+		return () => {
+			dispose?.();
+			dispose = undefined;
+			document.body.replaceChildren();
+		};
+	});
 });
 
 // Kills a wrong code that ends the dialog, and one whose refusal it hides.

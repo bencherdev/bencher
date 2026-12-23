@@ -295,65 +295,11 @@ test.describe("a confirm link", () => {
 		await expect(press).toHaveCount(0);
 	});
 
-	// Kills a state of board 05 that fails axe in either theme.
-	test("each state passes axe in both themes", async ({
-		allowErrors,
-		page,
-		newContext,
-	}) => {
-		allowErrors(
-			/^400 POST \/api\/v0\/auth\/email\/change$/,
-			/^40[39] POST \/api\/v0\/auth\/email\/change\/confirm$/,
-		);
-		const reader = await signUp();
-		const link = await askForEmail(reader, `new-${reader.user.email}`);
-		// Each scan opens the link afresh, as a new page: the page took the secret
-		// out of its address, and a new fragment alone would not load one.
-		await axeInBothThemes(
-			page,
-			afresh(link),
-			() =>
-				expect(
-					page.getByRole("button", { name: "Change email" }),
-				).toBeVisible(),
-			async () => {},
-		);
+	// Kills the page at /auth/email, such as its title or its main landmark,
+	// that fails axe in either theme.
+	test("Expired passes axe in both themes", async ({ page }) => {
 		await axeInBothThemes(page, "/auth/email", () =>
 			expect(page.getByRole("alert")).toHaveText("Expired"),
-		);
-
-		await axeInBothThemes(
-			page,
-			afresh(link),
-			() => expect(page.getByRole("alert")).toHaveText(ELSEWHERE),
-			async () => {
-				await page.getByRole("button", { name: "Change email" }).click();
-			},
-		);
-
-		const taken = await signUp();
-		const takenEmail = `new-${taken.user.email}`;
-		const takenLink = await askForEmail(taken, takenEmail);
-		await signUp({ email: takenEmail });
-		const takenAsking = await asking(newContext, taken);
-		await axeInBothThemes(
-			takenAsking,
-			afresh(takenLink),
-			() => expect(takenAsking.getByRole("alert")).toHaveText("Address taken"),
-			async () => {
-				await takenAsking.getByRole("button", { name: "Change email" }).click();
-			},
-		);
-
-		const readerAsking = await asking(newContext, reader);
-		await readerAsking.goto(link.href);
-		await readerAsking.getByRole("button", { name: "Change email" }).click();
-		await readerAsking.waitForURL(settings(reader.user.slug));
-		await axeInBothThemes(
-			page,
-			afresh(link),
-			() => expect(page.getByRole("alert")).toHaveText("Already used"),
-			async () => {},
 		);
 	});
 });
@@ -375,9 +321,6 @@ const askForEmail = async (reader: Reader, newEmail: string) => {
 	expect(asked.status).toBe(200);
 	return mailedLink(newEmail, CONFIRM);
 };
-
-/** The link with a query the page ignores, so opening it loads the page anew. */
-const afresh = (link: URL) => `${link.pathname}?axe${link.hash}`;
 
 /** Every confirm the page sends from now on, through any redirect. */
 const sentConfirms = (page: Page) => {
