@@ -48,6 +48,12 @@ diesel::define_sql_function! {
 }
 
 diesel::define_sql_function! {
+    /// `SQLite` `length(x)` of a JSONB blob: its bytes, which are read from the row's header.
+    #[sql_name = "length"]
+    fn jsonb_length(x: diesel::sql_types::Nullable<diesel::sql_types::Jsonb>) -> diesel::sql_types::Nullable<diesel::sql_types::Integer>;
+}
+
+diesel::define_sql_function! {
     /// The SHA-256 of text in hex, which for a JWT is its [`bencher_json::JwtHash`].
     /// The migrations call it, on a connection [`crate::register_migration_functions`] gave it to.
     fn jwt_hash(jwt: diesel::sql_types::Text) -> diesel::sql_types::Text;

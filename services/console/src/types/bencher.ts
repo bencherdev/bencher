@@ -3491,6 +3491,11 @@ export interface JsonPerf {
 	start_time?: string;
 	/** The end of the window the query named, if it named one. */
 	end_time?: string;
+	/**
+	 * Whether the query may name more than one request reads. The metrics that a line has are
+	 * then its newest, by when their reports ended. Absent when nothing is left out.
+	 */
+	cut?: boolean;
 	results: JsonPerfLine[];
 }
 

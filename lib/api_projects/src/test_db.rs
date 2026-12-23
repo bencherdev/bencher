@@ -171,11 +171,13 @@ impl Plotted {
             branches,
             testbeds,
             benchmarks,
+            measures,
             ..
         } = &mut plotted.query.perf;
         branches.push(branch);
         testbeds.push(testbed);
         benchmarks.push(benchmark);
+        measures.push(measure);
         let formula = JsonFormula::of_measure(measure, None);
         plotted.query.formulas.push(formula);
         plotted

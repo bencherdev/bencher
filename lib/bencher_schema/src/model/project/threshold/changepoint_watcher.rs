@@ -155,7 +155,7 @@ impl ChangepointWatchers {
         for (line, watcher, filter) in thresholds {
             let MeasureWatchers { watchers, filters } = read.entry(line).or_default();
             watchers.push(watcher);
-            filters.push(filter);
+            filters.push(&filter);
         }
         self.watchers.extend(read);
         self.branches.extend(branches);
