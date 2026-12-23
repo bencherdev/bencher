@@ -509,7 +509,7 @@
 	min-width: 0;
 }
 
-/* The page's actions: a guide's Copy prompt, Connect the MCP, and the locale. */
+/* The page's actions: a guide's Copy prompt, Copy as Markdown, and the locale. */
 .dz-acts {
 	display: flex;
 	align-items: center;
@@ -573,6 +573,11 @@
 }
 .dz-menu .ui-menu-item {
 	text-decoration: none;
+}
+.dz-menu-sep {
+	margin: 4px 0;
+	border: 0;
+	border-top: var(--border-width) solid var(--color-border);
 }
 
 /* The page's end: when it last changed, and Edit on GitHub. */

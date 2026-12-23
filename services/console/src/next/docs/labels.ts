@@ -1435,3 +1435,78 @@ export const tailNote = label({
 	[Language.zh]:
 		"`{metric}` 这样的尾部指标波动可能更大：如果您的指标如此，请放宽边界。",
 });
+
+export const copyMarkdown = label({
+	[Language.en]: "Copy as Markdown",
+	[Language.de]: "Als Markdown kopieren",
+	[Language.es]: "Copiar como Markdown",
+	[Language.fr]: "Copier en Markdown",
+	[Language.ja]: "Markdown としてコピー",
+	[Language.ko]: "Markdown으로 복사",
+	[Language.pt]: "Copiar como Markdown",
+	[Language.ru]: "Копировать как Markdown",
+	[Language.zh]: "复制为 Markdown",
+});
+
+export const viewMarkdown = label({
+	[Language.en]: "View as Markdown",
+	[Language.de]: "Als Markdown anzeigen",
+	[Language.es]: "Ver como Markdown",
+	[Language.fr]: "Afficher en Markdown",
+	[Language.ja]: "Markdown で表示",
+	[Language.ko]: "Markdown으로 보기",
+	[Language.pt]: "Ver como Markdown",
+	[Language.ru]: "Открыть как Markdown",
+	[Language.zh]: "以 Markdown 查看",
+});
+
+/** `{tool}` is the tool's name, the same in every locale. */
+export const openIn = label({
+	[Language.en]: "Open in {tool}",
+	[Language.de]: "In {tool} öffnen",
+	[Language.es]: "Abrir en {tool}",
+	[Language.fr]: "Ouvrir dans {tool}",
+	[Language.ja]: "{tool} で開く",
+	[Language.ko]: "{tool}에서 열기",
+	[Language.pt]: "Abrir no {tool}",
+	[Language.ru]: "Открыть в {tool}",
+	[Language.zh]: "在 {tool} 中打开",
+});
+
+export const pageActions = label({
+	[Language.en]: "Page actions",
+	[Language.de]: "Seitenaktionen",
+	[Language.es]: "Acciones de la página",
+	[Language.fr]: "Actions de la page",
+	[Language.ja]: "ページ操作",
+	[Language.ko]: "페이지 작업",
+	[Language.pt]: "Ações da página",
+	[Language.ru]: "Действия со страницей",
+	[Language.zh]: "页面操作",
+});
+
+export const morePageActions = label({
+	[Language.en]: "More page actions",
+	[Language.de]: "Weitere Seitenaktionen",
+	[Language.es]: "Más acciones de la página",
+	[Language.fr]: "Autres actions de la page",
+	[Language.ja]: "その他のページ操作",
+	[Language.ko]: "페이지 작업 더 보기",
+	[Language.pt]: "Mais ações da página",
+	[Language.ru]: "Другие действия со страницей",
+	[Language.zh]: "更多页面操作",
+});
+
+/** A page's prompt for a chat: `{url}` is its Markdown twin's address, which the browser fills in. */
+export const askSentence = label({
+	[Language.en]: "Read {url} so I can ask questions about it.",
+	[Language.de]: "Lies {url}, damit ich dir Fragen dazu stellen kann.",
+	[Language.es]: "Lee {url} para que pueda hacerte preguntas sobre ella.",
+	[Language.fr]:
+		"Lis {url} pour que je puisse te poser des questions à son sujet.",
+	[Language.ja]: "{url} を読んでください。内容について質問します。",
+	[Language.ko]: "{url}을(를) 읽어 주세요. 그 내용에 대해 질문하겠습니다.",
+	[Language.pt]: "Leia {url} para que eu possa fazer perguntas sobre ela.",
+	[Language.ru]: "Прочитай {url}, чтобы я мог задать вопросы по ней.",
+	[Language.zh]: "阅读 {url}，以便我就其内容提问。",
+});

@@ -15,6 +15,7 @@ import {
 	docsCode,
 } from "./src/next/docs/build/code.mjs";
 import nextPreloads from "./src/next/build/preloads.mjs";
+import agentLayer from "./src/next/docs/build/agents.mjs";
 import searchIndex from "./src/next/docs/build/search.mjs";
 import { sentryEnvironment } from "./src/next/build/sentry.mjs";
 
@@ -213,6 +214,7 @@ export default defineConfig({
 		mdx(),
 		nextPreloads(),
 		searchIndex(),
+		agentLayer(),
 		// https://docs.astro.build/en/guides/integrations-guide/solid-js/
 		solidJs({
 			// https://docs.astro.build/en/guides/integrations-guide/solid-js/#devtools

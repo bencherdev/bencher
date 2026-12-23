@@ -1,6 +1,7 @@
 // A docs page's behavior: the page row's sheets, the table of contents that
 // follows the reading, and the sidebar that opens at the page on screen.
 import { VERSION_KEY } from "../memory";
+import { askHref } from "./ask";
 import { READER_KEY } from "../reader";
 import { copies } from "./copy";
 import { ADAPTER_KEY, paintHarness } from "./harness";
@@ -269,24 +270,64 @@ const write = async (control: HTMLElement, text: string) => {
 	sayCopied(control);
 };
 
+/** A prompt's sentence, in the page's language, with the twin's address at the reader's origin. */
+const filled = (sentence: string, twin: string) =>
+	sentence.replace("{url}", () => `${location.origin}${twin}`);
+
 /**
- * The page's actions: a guide's Copy prompt, which names the page and the
- * guide's task, the MCP command to copy, and the menus that open under their
+ * The page's Markdown twin, copied. Safari copies only within the click, so
+ * the clipboard is handed the fetch itself, where the browser can take one.
+ */
+const copyTwin = async (control: HTMLElement, twin: string) => {
+	const text = fetch(twin).then((response) => {
+		if (!response.ok) {
+			throw new Error(`${twin}: ${response.status}`);
+		}
+		return response.text();
+	});
+	try {
+		if (typeof ClipboardItem === "function") {
+			await navigator.clipboard.write([
+				new ClipboardItem({
+					"text/plain": text.then(
+						(markdown) => new Blob([markdown], { type: "text/plain" }),
+					),
+				}),
+			]);
+		} else {
+			await navigator.clipboard.writeText(await text);
+		}
+	} catch {
+		return;
+	}
+	sayCopied(control);
+};
+
+/**
+ * The page's actions: a guide's Copy prompt, which names the page's twin and
+ * the guide's task, Copy as Markdown, the chats that open with a prompt about
+ * the page, the MCP command to copy, and the menus that open under their
  * controls.
  */
 const actions = () => {
+	for (const link of document.querySelectorAll<HTMLAnchorElement>(
+		"a[data-ask]",
+	)) {
+		link.href = askHref(
+			link.href,
+			filled(link.dataset.ask ?? "", link.dataset.twin ?? ""),
+		);
+	}
 	document.addEventListener("click", (event) => {
 		const target = event.target as Element;
 		const prompt = target.closest<HTMLElement>("[data-prompt]");
 		if (prompt?.dataset.prompt) {
-			// The sentence is in the page's language; the page's address is the reader's.
-			write(
-				prompt,
-				prompt.dataset.prompt.replace(
-					"{url}",
-					() => `${location.origin}${location.pathname}`,
-				),
-			);
+			write(prompt, filled(prompt.dataset.prompt, prompt.dataset.twin ?? ""));
+			return;
+		}
+		const twin = target.closest<HTMLElement>("[data-copy-twin]");
+		if (twin?.dataset.copyTwin) {
+			copyTwin(twin, twin.dataset.copyTwin);
 			return;
 		}
 		const command = target.closest<HTMLElement>("[data-copy-text]");

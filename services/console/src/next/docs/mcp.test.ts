@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { ASK_TOOLS, askHref } from "./ask";
 import { MCP_CONNECTIONS } from "./mcp";
 
 const MCP = "https://mcp.bencher.dev/mcp";
@@ -34,4 +35,19 @@ test("each tool reaches Bencher Cloud's MCP server", () => {
 		href: "https://claude.ai/directory/bencher",
 		external: true,
 	});
+});
+
+// Kills an Open in item that reaches another chat, or loses the prompt or its page.
+test("each chat opens with the prompt that names the page's twin", () => {
+	expect(ASK_TOOLS.map(({ name }) => name)).toEqual(["Claude", "ChatGPT"]);
+	const prompt =
+		"Read https://bencher.dev/docs/x.md so I can ask questions about it.";
+	for (const tool of ASK_TOOLS) {
+		const url = new URL(askHref(tool.href, prompt));
+		expect(url.origin).toBe(new URL(tool.href).origin);
+		expect(url.searchParams.get("q")).toBe(prompt);
+	}
+	expect(askHref("https://claude.ai/new", "a & b")).toBe(
+		"https://claude.ai/new?q=a+%26+b",
+	);
 });
