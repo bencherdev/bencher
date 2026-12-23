@@ -49,15 +49,18 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    对于你自己的基准测试工具，请使用[该工具的页面][harnesses]建议首先设置阈值的指标。
    查看[关于`--threshold-metric`的文档][threshold metric option]以获取更多详情。
    （例如：`--threshold-metric value`）
-   3. 将`--threshold-test`选项设置为学生 t 检验（`t_test`）。
+   3. 将`--threshold-test`选项设置为均值的百分比（`percentage`）。
    查看[关于`--threshold-test`的文档][threshold test option]以获取完整概述。
-   （例如：`--threshold-test t_test`）
-   4. 设置`--threshold-max-sample-size`选项为最大样本大小`64`。
+   （例如：`--threshold-test percentage`）
+   4. 设置`--threshold-max-sample-size`选项为最大样本大小`30`。
    查看[关于`--threshold-max-sample-size`的文档][threshold max sample size]以获取更多详情。
-   （例如：`--threshold-max-sample-size 64`）
-   5. 设置`--threshold-upper-boundary`选项为上限`0.99`。
+   （例如：`--threshold-max-sample-size 30`）
+   5. 设置`--threshold-upper-boundary`选项为上限`0.20`，这样当结果比均值差 20% 时就会生成警报。
+   这个数值取决于机器：托管的 CI 运行器是共享的，因此其结果波动更大。
+   在[裸机][bare metal]上，请使用 `0.05`。
+   查看[如何选择边界][choose a boundary]。
    查看[关于`--threshold-upper-boundary`的文档][threshold upper boundary]以获取更多详情。
-   （例如：`--threshold-upper-boundary 0.99`）
+   （例如：`--threshold-upper-boundary 0.20`）
    6. 设置`--thresholds-reset`标志以仅激活指定的阈值。
    查看[关于`--thresholds-reset`的文档][thresholds reset]以获取完整概述。
    （例如：`--thresholds-reset`）
@@ -87,6 +90,8 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 [harnesses]: /zh/docs/harnesses/
 [threshold test option]: /zh/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /zh/docs/start/bare-metal/
+[choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
 [threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert

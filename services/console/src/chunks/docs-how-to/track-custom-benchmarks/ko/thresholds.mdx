@@ -10,12 +10,16 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 
 <ThresholdCmdExample />
 
+평균보다 20% 나빠지면 경고가 생성됩니다. 이 값은 공유 CI 러너와 내 컴퓨터에 적합합니다.
+베어 메탈에서는 `0.05`를 사용하세요. [경계를 선택하는 방법][choose a boundary]을 참조하세요.
+
 일부 [변형][variant]만 검사하려면,
 [`--threshold-parameters` 옵션][threshold parameters option]도
 그 변형들이 공유하는 [매개변수][parameters]의 JSON 객체로 설정하세요.
 (예: `--threshold-parameters '{"size": 64}'`)
 
 [threshold]: /ko/docs/concepts/thresholds/
+[choose a boundary]: /ko/docs/concepts/thresholds/#경계-선택하기
 [threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /ko/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /ko/docs/concepts/benchmarking/#parameters

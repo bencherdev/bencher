@@ -131,6 +131,7 @@ Shared Bare Metal Runners have no network access, so it downloads the dependenci
     See [the `--hash` docs][hash option] for a full overview.
     (ex: `--hash '${{ github.event.pull_request.head.sha }}'`)
 16. Set the Start Point for the PR Branch, as in [Pull Requests][pull requests] above.
+    It clones the Thresholds of the base Branch for the same Testbed: on Bare Metal, set their Boundary to `0.05`.
     See [the `--start-point` docs][start point] for a full overview.
     (ex: `--start-point "$GITHUB_BASE_REF"`)
 17. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].

@@ -21,7 +21,8 @@ export const runCommandV0 = (
 		"--adapter json",
 		"--file results.json",
 		"--threshold-measure latency",
-		"--threshold-test t_test",
+		"--threshold-test percentage",
 		"--threshold-max-sample-size 30",
-		"--threshold-upper-boundary 0.99",
+		// The reader's own computer, whose results move as a shared runner's do.
+		"--threshold-upper-boundary 0.20",
 	].join(" \\\n  ");

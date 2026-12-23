@@ -47,7 +47,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
     2. Установите опцию `--start-point-hash` на hash начальной точки ветки запроса на слияние `git`,
     используя [предопределенную переменную GitLab CI/CD][gitlab ci cd redefined variables].
     Просмотрите [документацию по `--start-point-hash`][start point hash] для полного обзора.
-    (например, `--start-point-hash "$CI_MERGE_REQUEST_TARGET_BRANCH_SHA"`)
+    (например, `--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`)
     3. Установите флаг `--start-point-clone-thresholds` для клонирования порогов из начальной точки.
     Просмотрите [документацию по `--start-point-clone-thresholds`][start point clone thresholds] для полного обзора.
     (например, `--start-point-clone-thresholds`)

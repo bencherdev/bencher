@@ -45,11 +45,11 @@ describe("thresholdSnippetV0", () => {
 			"--threshold-measure",
 			"latency",
 			"--threshold-test",
-			"t_test",
+			"percentage",
 			"--threshold-max-sample-size",
 			"30",
 			"--threshold-upper-boundary",
-			"0.99",
+			"0.20",
 			"--file",
 			"results.json",
 		]);

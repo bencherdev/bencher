@@ -210,7 +210,7 @@
 	"Organization license To remove the current license key without replacing it, use an underscore (`_`)": "Licence de l'organisation Pour retirer la clé de licence actuelle sans la remplacer, utilisez un tiret bas (`_`)",
 	"Delete an organization": "Supprimer une organisation",
 	"Hard delete the organization (requires server admin)": "Supprimer définitivement l'organisation (nécessite un administrateur du serveur)",
-	"Claim an organization": "Réclamer une organisation",
+	"Claim an organization": "Revendiquer une organisation",
 	"Check organization permission": "Vérifier une permission de l'organisation",
 	"Organization permission": "Permission de l'organisation",
 	"Check organization usage": "Vérifier l'utilisation de l'organisation",

@@ -43,9 +43,9 @@ describe("runCommand", () => {
 	// refuses (a boundary as a percentage), and one with no sample cap.
 	test("the threshold's values are ones the CLI and the API accept", () => {
 		const run = flags(runCommand("rosti", CLOUD));
-		expect(run.get("threshold-test")).toBe("t_test");
+		expect(run.get("threshold-test")).toBe("percentage");
 		expect(run.get("threshold-max-sample-size")).toBe("30");
-		expect(run.get("threshold-upper-boundary")).toBe("0.99");
+		expect(run.get("threshold-upper-boundary")).toBe("0.20");
 	});
 
 	// Kills a self-hosted console's run that reports to Bencher Cloud, and a

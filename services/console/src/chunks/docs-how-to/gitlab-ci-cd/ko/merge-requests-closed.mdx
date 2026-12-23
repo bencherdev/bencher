@@ -1,38 +1,47 @@
 import MergeRequestsClosedCode from "../merge-requests-closed-code.mdx";
 
-MR이 닫힌 후 MR 브랜치를 정리하려면,
-GitLab API를 사용하여 MR 상태를 조회하는 별도의 작업을 생성할 수 있습니다.
-상태가 `closed`인 경우, 이 작업은 `bencher archive` 명령을 사용하여 MR 브랜치를 아카이브할 것입니다.
+MR이 병합되거나 닫혀도 GitLab은 병합 요청 파이프라인을 실행하지 않습니다. 따라서 그 파이프라인의 작업만으로는 MR 브랜치를 아카이브할 수 없습니다.
+하지만 GitLab은 MR의 [환경][gitlab environment stop]을 중지하고, 그 환경이 `on_stop`에 지정한 작업을 시작합니다.
+그래서 다음 2개의 작업은 각 MR에 환경을 만들고, GitLab이 환경을 중지할 때 MR 브랜치를 아카이브합니다.
 
 <MergeRequestsClosedCode />
 
 1. GitLab CI/CD 파일을 업데이트합니다.
    (예: `.gitlab-ci.yml`)
-2. GitLab CI/CD 작업을 생성합니다.
+2. 각 병합 요청 파이프라인에서 환경을 시작하는 GitLab CI/CD 작업을 생성합니다.
+   경고가 있으면 실패하는 벤치마크 작업과 분리하세요. 이 작업은 성공해야 합니다.
+   (예: `track_mr_branch`)
+3. 환경의 이름을 MR 브랜치에 따라 정하고, `on_stop`을 브랜치를 아카이브하는 작업으로 설정합니다.
+   (예: `on_stop: archive_mr_branch`)
+4. 같은 환경 이름과 `action: stop`으로 그 작업을 생성합니다.
    (예: `archive_mr_branch`)
-3. 파이프라인이 `merge_request_event`에 의해 트리거될 때 `if` 실행합니다.
-   전체 개요는 [GitLab CI/CD `rules` 문서][gitlab ci cd rules]와 [GitLab CI/CD 사전 정의된 변수 문서][gitlab ci cd redefined variables]를 참조하세요.
-   (예: `rules: if: ...`)
-4. 작업이 실행될 `image`를 설정합니다.
+5. 두 작업에 같은 `rules`를 지정하고, 두 번째 작업에 `when: manual`과 `allow_failure: true`를 설정합니다.
+   그러면 작업은 GitLab이 환경을 중지할 때까지 기다리고, 파이프라인은 작업을 기다리지 않습니다.
+   두 작업을 같은 스테이지에 두세요.
+   (예: `when: manual`)
+6. 작업이 시작될 때 MR 브랜치가 이미 없을 수 있으므로 `GIT_STRATEGY`를 `none`으로 설정합니다.
+   (예: `GIT_STRATEGY: none`)
+7. 작업이 실행될 `image`를 설정합니다.
    전체 개요는 [GitLab CI/CD `image` 문서][gitlab ci cd image]를 참조하세요.
-   (예: `image: debian:bullseye`)
-5. 이미지에 포함되어 있지 않은 `curl`과 `jq`를 설치합니다.
+   (예: `image: debian:trixie`)
+8. 이미지에 포함되어 있지 않은 `curl`을 설치합니다.
    그런 다음 [편리한 스크립트][install bencher cli]를 사용하여 Bencher CLI를 설치하고 `PATH`에 추가합니다.
    (예: `before_script: curl ...`)
-6. GitLab API를 사용하여 MR 상태를 확인합니다.
-   (예: `before_script: MR_STATE=$(...)`)
-7. MR 상태가 `closed`인 경우 MR 브랜치를 아카이브하기 위해 `bencher archive` CLI 하위 명령을 사용합니다.
+9. `bencher archive` CLI 하위 명령을 사용하여 MR 브랜치를 아카이브합니다.
    (예: `bencher archive`)
-8. 프로젝트 슬러그에 `--project` 옵션을 설정합니다.
+10. 프로젝트 슬러그에 `--project` 옵션을 설정합니다.
    자세한 내용은 [`--project` 문서][project option]를 참조하세요.
    (예: `--project project-abc4567-wxyz123456789`)
-9. 마스크된 `BENCHER_API_KEY` 환경 변수에 `--key` 옵션을 설정합니다.
+11. 마스크된 `BENCHER_API_KEY` 환경 변수에 `--key` 옵션을 설정합니다.
    자세한 내용은 [`--key` 문서][key option]를 참조하세요.
    (예: `--key "$BENCHER_API_KEY"`)
-10. [GitLab CI/CD 사전 정의된 변수][gitlab ci cd redefined variables]를 사용하여 MR 브랜치 이름에 `--branch` 옵션을 설정합니다.
+12. [GitLab CI/CD 사전 정의된 변수][gitlab ci cd redefined variables]를 사용하여 MR 브랜치 이름에 `--branch` 옵션을 설정합니다.
     (예: `--branch "$CI_COMMIT_REF_NAME"`)
 
-[gitlab ci cd rules]: https://docs.gitlab.com/ee/ci/jobs/job_control.html#common-if-clauses-for-rules
+이 작업들이 포함된 첫 번째 병합 요청 파이프라인이 환경을 시작합니다.
+MR이 병합되거나 닫히면 GitLab이 `archive_mr_branch`를 시작합니다. 파이프라인에서 직접 시작할 수도 있습니다.
+
+[gitlab environment stop]: https://docs.gitlab.com/ci/environments/#stop-an-environment-when-a-merge-request-is-merged-or-closed
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 

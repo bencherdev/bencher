@@ -42,7 +42,7 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
     (예: `--start-point "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"`)
     2. [GitLab CI/CD 사전 정의 변수][gitlab ci cd redefined variables]를 사용하여 MR 브랜치의 시작 포인트 `git` 해시에 `--start-point-hash` 옵션 설정.
     전체 개요는 [`--start-point-hash` 문서][start point hash]를 참조하세요.
-    (예: `--start-point-hash "$CI_MERGE_REQUEST_TARGET_BRANCH_SHA"`)
+    (예: `--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`)
     3. 시작 지점에서 임계값을 복사하도록 `--start-point-clone-thresholds` 플래그 설정.
     전체 개요는 [`--start-point-clone-thresholds` 문서][start point clone thresholds]를 참조하세요.
     (예: `--start-point-clone-thresholds`)

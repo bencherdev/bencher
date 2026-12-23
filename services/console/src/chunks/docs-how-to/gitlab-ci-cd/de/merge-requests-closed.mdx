@@ -1,38 +1,48 @@
 import MergeRequestsClosedCode from "../merge-requests-closed-code.mdx";
 
-Um den MR-Branch nach dem Schließen seines MRs aufzuräumen, können Sie einen separaten Job erstellen, der den MR-Status über die GitLab-API abfragt. Wenn der Status `closed` ist, archiviert dieser Job den MR-Branch mit dem Befehl `bencher archive`.
+GitLab führt keine Merge-Request-Pipeline aus, wenn ein MR gemergt oder geschlossen wird. Ein Job in dieser Pipeline kann den MR-Branch also nicht von selbst archivieren.
+GitLab stoppt aber die [Umgebung][gitlab environment stop] des MRs und startet dann den Job, den die Umgebung in `on_stop` nennt.
+Diese 2 Jobs geben daher jedem MR eine Umgebung und archivieren den MR-Branch, wenn GitLab sie stoppt.
 
 <MergeRequestsClosedCode />
 
 1. Aktualisieren Sie die GitLab CI/CD-Datei.
    (z.B.: `.gitlab-ci.yml`)
-2. Erstellen Sie einen GitLab CI/CD-Job.
+2. Erstellen Sie einen GitLab CI/CD-Job, der in jeder Merge-Request-Pipeline eine Umgebung startet.
+   Trennen Sie ihn vom Benchmark-Job, der bei einem Alarm fehlschlägt: Dieser Job muss erfolgreich sein.
+   (z.B.: `track_mr_branch`)
+3. Benennen Sie die Umgebung nach dem MR-Branch und setzen Sie `on_stop` auf den Job, der ihn archiviert.
+   (z.B.: `on_stop: archive_mr_branch`)
+4. Erstellen Sie diesen Job mit demselben Umgebungsnamen und `action: stop`.
    (z.B.: `archive_mr_branch`)
-3. Führen Sie den Job nur aus (`if`), wenn die Pipeline durch ein `merge_request_event` ausgelöst wurde.
-   Siehe die [GitLab CI/CD `rules` Dokumentation][gitlab ci cd rules]
-   und die [GitLab CI/CD vordefinierte Variablen Dokumentation][gitlab ci cd redefined variables] für einen vollständigen Überblick.
-   (z.B.: `rules: if: ...`)
-4. Setzen Sie das `image`, in dem der Job ausgeführt wird.
+5. Geben Sie beiden Jobs dieselben `rules` und setzen Sie beim zweiten `when: manual` und `allow_failure: true`.
+   Der Job wartet dann, bis GitLab die Umgebung stoppt, und die Pipeline wartet nicht auf den Job.
+   Lassen Sie beide Jobs in derselben Stage.
+   (z.B.: `when: manual`)
+6. Setzen Sie `GIT_STRATEGY` auf `none`, denn der MR-Branch kann beim Start des Jobs schon gelöscht sein.
+   (z.B.: `GIT_STRATEGY: none`)
+7. Setzen Sie das `image`, in dem der Job ausgeführt wird.
    Siehe die [GitLab CI/CD `image` Dokumentation][gitlab ci cd image]
    für einen vollständigen Überblick.
-   (z.B.: `image: debian:bullseye`)
-5. Installieren Sie `curl` und `jq`, die nicht im Image enthalten sind.
+   (z.B.: `image: debian:trixie`)
+8. Installieren Sie `curl`, das nicht im Image enthalten ist.
    Installieren Sie dann die Bencher CLI mit [dem Installationsskript][install bencher cli] und fügen Sie sie dem `PATH` hinzu.
    (z.B.: `before_script: curl ...`)
-6. Überprüfen Sie den MR-Status über die GitLab-API.
-   (z.B.: `before_script: MR_STATE=$(...)`)
-7. Verwenden Sie das `bencher archive` CLI-Unterbefehl, um den MR-Branch zu archivieren, wenn der MR-Status `closed` ist.
+9. Verwenden Sie den CLI-Unterbefehl `bencher archive`, um den MR-Branch zu archivieren.
    (z.B.: `bencher archive`)
-8. Setzen Sie die `--project` Option auf den Projektslug.
+10. Setzen Sie die `--project` Option auf den Projektslug.
    Siehe [die `--project` Dokumentation][project option] für mehr Details.
    (z.B.: `--project project-abc4567-wxyz123456789`)
-9. Setzen Sie die `--key` Option auf die maskierte `BENCHER_API_KEY` Umgebungsvariable.
+11. Setzen Sie die `--key` Option auf die maskierte `BENCHER_API_KEY` Umgebungsvariable.
    Siehe [die `--key` Dokumentation][key option] für mehr Details.
    (z.B.: `--key "$BENCHER_API_KEY"`)
-10. Setzen Sie die `--branch` Option auf den MR-Branch-Namen, indem Sie [eine vordefinierte GitLab CI/CD-Variable][gitlab ci cd redefined variables] verwenden.
+12. Setzen Sie die `--branch` Option auf den MR-Branch-Namen, indem Sie [eine vordefinierte GitLab CI/CD-Variable][gitlab ci cd redefined variables] verwenden.
     (z.B.: `--branch "$CI_COMMIT_REF_NAME"`)
 
-[gitlab ci cd rules]: https://docs.gitlab.com/ee/ci/jobs/job_control.html#common-if-clauses-for-rules
+Die erste Merge-Request-Pipeline mit diesen Jobs startet die Umgebung.
+Wenn der MR gemergt oder geschlossen wird, startet GitLab `archive_mr_branch`. Sie können den Job auch von Hand in der Pipeline starten.
+
+[gitlab environment stop]: https://docs.gitlab.com/ci/environments/#stop-an-environment-when-a-merge-request-is-merged-or-closed
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 

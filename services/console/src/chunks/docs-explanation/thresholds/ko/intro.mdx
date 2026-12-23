@@ -24,9 +24,11 @@ changepoint model의 유의 수준은 각 라인을 따로 다루며, 패밀리�
 - 임계값이 존재하고 지정된 모델이 다를 경우, 임계값에 대해 새로운 모델이 생성됩니다.
 - 임계값이 존재하고 그것이 리셋될 경우, 현재 모델이 임계값에서 제거됩니다.
 
-예를 들어, [Student's t-test][t-test] 테스트를 사용하여 Latency 측정의 `value` 메트릭에만 임계값을 사용하고 최대 샘플 크기를 `64`로 설정하고 상한 경계를 `0.99`로 설정하려면 다음과 같이 작성할 수 있습니다:
+예를 들어, [퍼센트 테스트][percentage test]를 사용하여 Latency 측정의 `value` 메트릭에만 임계값을 사용하고 최대 샘플 크기를 `30`으로 설정하고 상한 경계를 `0.20`으로 설정하려면 다음과 같이 작성할 수 있습니다:
 
 <ThresholdCode />
+
+이 예는 내 컴퓨터에서 실행합니다. [경계는 머신에 맞게 선택하세요][choose a boundary]. 베어 메탈에서는 `0.05`를 사용하세요.
 
 > 🐰 기능 분기에서 작업할 때는 기본 [시작점][start point] 분기에서 기존의 임계값을 복사하고 싶을 수 있습니다.
 > 이는 [그 `--start-point-clone-thresholds` 플래그][start point clone thresholds flag]를 사용하여 가능합니다.
@@ -55,4 +57,5 @@ changepoint model의 유의 수준은 각 라인을 따로 다루며, 패밀리�
 [bmf versions]: /ko/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test
-[t-test]: #t-test
+[percentage test]: #퍼센트
+[choose a boundary]: #경계-선택하기

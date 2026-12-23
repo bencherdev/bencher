@@ -10,12 +10,16 @@ import ThresholdCmdExample from "../threshold-cmd-example.mdx";
 
 <ThresholdCmdExample />
 
+Оповещение создается, когда результат на 20% хуже среднего значения: это подходит для общего раннера CI и для вашего собственного компьютера.
+На Bare Metal используйте `0.05`: смотрите, [как выбрать границу][choose a boundary].
+
 Чтобы проверять только некоторые из ваших [Вариантов][variant],
 также установите [опцию `--threshold-parameters`][threshold parameters option]
 на JSON-объект общих для них [Параметров][parameters].
 (например: `--threshold-parameters '{"size": 64}'`)
 
 [threshold]: /ru/docs/concepts/thresholds/
+[choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
 [threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /ru/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /ru/docs/concepts/benchmarking/#parameters

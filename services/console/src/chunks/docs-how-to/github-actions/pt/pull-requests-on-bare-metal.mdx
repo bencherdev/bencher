@@ -131,6 +131,7 @@ Os Runners Bare Metal compartilhados não têm acesso à rede, então ele baixa 
     Veja [a documentação `--hash`][hash option] para uma visão geral completa.
     (ex: `--hash '${{ github.event.pull_request.head.sha }}'`)
 16. Defina o Ponto de Início para a Branch do PR, como em [Pull Requests][pull requests] acima.
+    Ele clona os Limiares da branch base para o mesmo Testbed: em Bare Metal, defina o Limite deles como `0.05`.
     Veja [a documentação `--start-point`][start point] para uma visão geral completa.
     (ex: `--start-point "$GITHUB_BASE_REF"`)
 17. Defina a opção `--adapter` para `rust_criterion`, o adaptador do [Criterion][criterion].

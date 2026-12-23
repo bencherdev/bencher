@@ -1,0 +1,22 @@
+## Escolher um Limite
+
+Comece com [um Teste de Porcentagem][percentage test]: um Alerta é gerado quando uma Métrica fica uma certa porcentagem pior que a média do seu histórico.
+Essa porcentagem depende da máquina:
+
+| Onde os benchmarks são executados | Limite |
+| :-------------------------------- | :----- |
+| [Bare Metal][bare metal] | `0.05` |
+| Um runner de CI compartilhado, ou o seu próprio computador | `0.20` |
+| Em qualquer lugar, para uma Métrica exata: o tamanho de um arquivo, ou as instruções que o Iai e o Gungraun contam | `0.05` |
+
+Uma máquina compartilhada executa outras tarefas ao lado dos seus benchmarks, então os resultados dela variam mais de uma execução para outra.
+Com um Limite menor em uma máquina assim, o ruído gera Alertas.
+Com um Limite maior em Bare Metal, uma regressão real passa despercebida.
+
+Um Teste de Porcentagem precisa de apenas 1 resultado anterior.
+Se você prefere um Limite de Fronteira que acompanhe o ruído de cada Linha, use [um Teste t][t-test]:
+o Limite de Fronteira dele é largo depois de um histórico ruidoso e estreito depois de um histórico calmo, e depois de um histórico que nunca varia, qualquer resultado pior gera um Alerta.
+
+[percentage test]: #porcentagem
+[t-test]: #t-test
+[bare metal]: /pt/docs/start/bare-metal/

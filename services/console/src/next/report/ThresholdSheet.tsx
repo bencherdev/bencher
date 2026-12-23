@@ -22,6 +22,8 @@ interface ThresholdSheetProps {
 	report: string;
 	branch: string;
 	testbed: string;
+	/** Whether a Bare Metal runner ran the report, which decides how far its results may move. */
+	bareMetal: boolean;
 	/** The adapter of the report, which the snippet names. */
 	adapter: Adapter;
 	version: BmfVersion | undefined;
@@ -54,6 +56,7 @@ const Snippets = (props: ThresholdSheetProps & { line: ReportLine }) => {
 			project: slug(),
 			branch: props.branch,
 			testbed: props.testbed,
+			bareMetal: props.bareMetal,
 			host: runHost(props.host),
 			adapter: props.adapter,
 		};

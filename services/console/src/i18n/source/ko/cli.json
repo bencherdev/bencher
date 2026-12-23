@@ -210,7 +210,7 @@
 	"Organization license To remove the current license key without replacing it, use an underscore (`_`)": "조직 라이선스. 현재 라이선스 키를 대체하지 않고 제거하려면 언더스코어(`_`)를 사용하세요",
 	"Delete an organization": "조직 삭제",
 	"Hard delete the organization (requires server admin)": "조직을 영구 삭제합니다 (서버 관리자 필요)",
-	"Claim an organization": "조직 소유권 주장",
+	"Claim an organization": "조직 클레임",
 	"Check organization permission": "조직 권한 확인",
 	"Organization permission": "조직 권한",
 	"Check organization usage": "조직 사용량 확인",

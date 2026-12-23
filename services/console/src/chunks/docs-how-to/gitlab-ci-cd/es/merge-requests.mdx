@@ -46,7 +46,7 @@ Con otro arnés de benchmark, toma de [la página del arnés][harnesses] `--adap
     2. Configura la opción `--start-point-hash` para el hash `git` del punto de inicio de la Rama MR
     utilizando [una variable predefinida de GitLab CI/CD][gitlab ci cd redefined variables].
     Consulta la documentación de [la opción `--start-point-hash`][start point hash] para una visión completa.
-    (ej: `--start-point-hash "$CI_MERGE_REQUEST_TARGET_BRANCH_SHA"`)
+    (ej: `--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`)
     3. Activa el indicador `--start-point-clone-thresholds` para clonar los Umbrales desde el punto de inicio.
     Consulta la documentación de [la opción `--start-point-clone-thresholds`][start point clone thresholds] para una visión completa.
     (ej: `--start-point-clone-thresholds`)

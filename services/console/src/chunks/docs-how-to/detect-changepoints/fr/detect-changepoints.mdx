@@ -15,7 +15,7 @@ Ajoutez un modèle de changepoint aux Seuils de votre Branche de base, là où a
 Donnez-lui son propre groupe d'options de Seuil dans le même
 <code><a href="/fr/docs/concepts/bencher-run/">bencher run</a></code> qui suit votre Branche de base.
 Dans cet exemple, la Branche de base est `main`,
-et la Métrique `value` de la Mesure `latency` a à la fois un Modèle de test t et un modèle de changepoint :
+et la Métrique `value` de la Mesure `latency` a à la fois un Modèle de pourcentage et un modèle de changepoint :
 
 <RunCode />
 
@@ -34,9 +34,10 @@ et la Métrique `value` de la Mesure `latency` a à la fois un Modèle de test t
 5. Ajoutez un groupe d'options de Seuil pour le Modèle qui vérifie chaque nouvelle Métrique :
    1. Définissez l'option `--threshold-measure` sur la Mesure (ex : `--threshold-measure latency`).
    2. Définissez l'option `--threshold-metric` sur la Métrique (ex : `--threshold-metric value`).
-   3. Définissez l'option `--threshold-test` sur un Test, ici un test t de Student (ex : `--threshold-test t_test`).
-   4. Définissez l'option `--threshold-max-sample-size` (ex : `--threshold-max-sample-size 64`).
-   5. Définissez l'option `--threshold-upper-boundary` (ex : `--threshold-upper-boundary 0.99`).
+   3. Définissez l'option `--threshold-test` sur un Test, ici un pourcentage de la moyenne (ex : `--threshold-test percentage`).
+   4. Définissez l'option `--threshold-max-sample-size` (ex : `--threshold-max-sample-size 30`).
+   5. Définissez l'option `--threshold-upper-boundary` (ex : `--threshold-upper-boundary 0.20`).
+      Ce nombre dépend de la machine : `0.20` convient à un runner partagé ou à votre propre ordinateur, et `0.05` convient à [Bare Metal][bare metal].
    6. Définissez l'option `--threshold-significance` sur `_`, car seul un modèle de changepoint accepte une signification.
       Chaque option de Seuil va avec la `--threshold-measure` à la même position,
       donc dès qu'un groupe donne une option, chaque groupe la donne.
@@ -126,6 +127,7 @@ un changepoint est `silenced` quand le Head de sa Branche est remplacé,
 et `withdrawn` quand son saut se déplace ou disparaît à mesure que de nouveaux points arrivent.
 Aucun des deux ne peut être changé à la main.
 
+[bare metal]: /fr/docs/start/bare-metal/
 [changepoint detection]: /fr/docs/concepts/changepoints/
 [bmf versions]: /fr/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /fr/docs/concepts/bencher-run/

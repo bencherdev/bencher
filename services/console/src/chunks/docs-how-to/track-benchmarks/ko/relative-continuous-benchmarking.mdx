@@ -83,8 +83,8 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
    (예: `--threshold-metric value`)
    3. 기본 비율(`percentage`)로 `--threshold-test` 옵션을 설정합니다. 이에 대한 전체 개요는 [`--threshold-test` 문서][threshold test option]를 참조하세요.
    (예: `--threshold-test percentage`)
-   4. `--threshold-upper-boundary` 옵션을 `0.25`의 상한값으로 설정합니다. 자세한 내용은 [`--threshold-upper-boundary` 문서][threshold upper boundary]를 참조하세요.
-   (예: `--threshold-upper-boundary 0.25`)
+   4. `--threshold-upper-boundary` 옵션을 `0.20`의 상한값으로 설정합니다. 그러면 기본 브랜치보다 20% 나빠질 때 경고가 생성됩니다. 이 숫자는 머신에 맞춥니다. 호스팅 CI 러너는 공유되므로 결과가 더 크게 달라집니다. [베어 메탈][bare metal]에서는 `0.05`를 사용하세요. 자세한 내용은 [`--threshold-upper-boundary` 문서][threshold upper boundary]를 참조하세요.
+   (예: `--threshold-upper-boundary 0.20`)
    5. 지정된 임계값만 활성 상태가 되도록 `--thresholds-reset` 플래그를 설정합니다. 이에 대한 전체 개요는 [`--thresholds-reset` 문서][thresholds reset]를 참조하세요.
    (예: `--thresholds-reset`)
 7. 경고가 생성되면 명령이 실패하도록 `--error-on-alert` 플래그를 설정합니다. 이에 대한 전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
@@ -102,6 +102,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 [threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /ko/docs/harnesses/
 [threshold test option]: /ko/docs/concepts/thresholds/#--threshold-test-test
+[bare metal]: /ko/docs/start/bare-metal/
 [threshold upper boundary]: /ko/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ko/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ko/docs/concepts/thresholds/#--error-on-alert

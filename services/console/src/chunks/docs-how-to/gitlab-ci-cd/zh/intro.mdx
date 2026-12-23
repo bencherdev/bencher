@@ -3,7 +3,7 @@
 - [目标分支](#目标分支)
 - [合并请求](#合并请求)
 
-确保在继续之前已创建[项目 API 密钥][project api key]并将其设置为名为 `BENCHER_API_KEY` 的屏蔽变量！导航到 `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`。变量键应为 `BENCHER_API_KEY`，变量值应为您的项目 API 密钥。勾选 `Protect variable` 和 `Mask variable` 这两个选项。
+确保在继续之前已创建[项目 API 密钥][project api key]并将其设置为名为 `BENCHER_API_KEY` 的屏蔽变量！导航到 `Your Repo -> Settings -> CI/CD -> Variables -> Expand -> Add variable`。变量键应为 `BENCHER_API_KEY`，变量值应为您的项目 API 密钥。勾选 `Mask variable`，并保持 `Protect variable` 不勾选：来自未受保护分支的合并请求流水线不会收到受保护的变量。
 
 [continuous benchmarking]: /zh/docs/concepts/continuous-benchmarking/
 [project api key]: /zh/docs/guides/claim/#project-api-key

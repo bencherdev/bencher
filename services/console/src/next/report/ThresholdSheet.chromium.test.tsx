@@ -45,12 +45,14 @@ const mount = ({
 	line = throughput,
 	lines = [latency, throughput],
 	host = CLOUD,
+	bareMetal = false,
 	api = countingApi().api,
 	version = () => 1,
 }: {
 	line?: ReportLine;
 	lines?: ReportLine[];
 	host?: string;
+	bareMetal?: boolean;
 	api?: Api;
 	version?: () => number | undefined;
 } = {}) => {
@@ -71,6 +73,7 @@ const mount = ({
 						report={REPORT}
 						branch="main"
 						testbed="ubuntu-latest"
+						bareMetal={bareMetal}
 						adapter={Adapter.RustCriterionJson}
 						version={version()}
 						host={host}
@@ -164,9 +167,9 @@ test("each Copy puts its own command on the clipboard", async () => {
 			"  --threshold-measure throughput \\",
 			"  --threshold-metric value \\",
 			`  --threshold-parameters '{"input_bytes": 65536, "simd": "avx2", "threads": 1}' \\`,
-			"  --threshold-test t_test \\",
+			"  --threshold-test percentage \\",
 			"  --threshold-max-sample-size 30 \\",
-			"  --threshold-lower-boundary 0.99 \\",
+			"  --threshold-lower-boundary 0.20 \\",
 			"  --file results.json",
 		].join("\n"),
 	);
@@ -237,7 +240,7 @@ test("a threshold guards the side the project already guards for that measure", 
 	mount({ line: unguarded, lines: [falling, unguarded] });
 	await expect
 		.element(exact())
-		.toHaveTextContent("--threshold-lower-boundary 0.99");
+		.toHaveTextContent("--threshold-lower-boundary 0.20");
 	await expect.element(exact()).not.toHaveTextContent("--threshold-upper");
 });
 

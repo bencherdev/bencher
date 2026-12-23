@@ -49,11 +49,13 @@ pode fazer isso com a flag `--thresholds-reset`.
 - Se um Limiar existir e for redefinido, então o Modelo atual é removido do Limiar.
 
 Por exemplo, para usar apenas um Limiar para a Métrica `value` da Medida Latency
-usando [um Teste t de Student][t-test]
-com um tamanho máximo de amostra de `64`
-e um Limite Superior de `0.99`, você poderia escrever algo assim:
+usando [um Teste de Porcentagem][percentage test]
+com um tamanho máximo de amostra de `30`
+e um Limite Superior de `0.20`, você poderia escrever algo assim:
 
 <ThresholdCode />
+
+Este exemplo é executado no seu próprio computador. [Escolha o Limite][choose a boundary] de acordo com a máquina: em Bare Metal, use `0.05`.
 
 > 🐰 Quando estiver trabalhando com branches de recursos, você pode querer copiar os Limiares existentes do Branch base, [Ponto de Partida][start point].
 > Isso é possível com [a flag `--start-point-clone-thresholds`][start point clone thresholds flag].
@@ -82,4 +84,5 @@ que nomeia `bencher project update --bmf-version 1` para mover o Projeto para a 
 [bmf versions]: /pt/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test
-[t-test]: #t-test
+[percentage test]: #porcentagem
+[choose a boundary]: #escolher-um-limite

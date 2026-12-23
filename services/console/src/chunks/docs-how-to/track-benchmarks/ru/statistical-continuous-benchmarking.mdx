@@ -49,15 +49,18 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    Для собственной оболочки бенчмаркинга используйте метрику, для которой [страница этой оболочки][harnesses] рекомендует задать порог в первую очередь.
    Подробнее смотрите в [документации по опции `--threshold-metric`][threshold metric option].
    (например: `--threshold-metric value`)
-   3. Установите опцию `--threshold-test` в тест Стьюдента (`t_test`).
+   3. Установите опцию `--threshold-test` на процент от среднего значения (`percentage`).
    Полный обзор смотрите в [документации по опции `--threshold-test`][threshold test option].
-   (например: `--threshold-test t_test`)
-   4. Установите опцию `--threshold-max-sample-size` на максимальный размер выборки `64`.
+   (например: `--threshold-test percentage`)
+   4. Установите опцию `--threshold-max-sample-size` на максимальный размер выборки `30`.
    Подробнее смотрите в [документации по опции `--threshold-max-sample-size`][threshold max sample size].
-   (например: `--threshold-max-sample-size 64`)
-   5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.99`.
+   (например: `--threshold-max-sample-size 30`)
+   5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.20`, чтобы предупреждение создавалось, когда результат на 20% хуже среднего значения.
+   Это число зависит от машины: размещенный раннер CI общий, поэтому результаты на нем колеблются сильнее.
+   На [Bare Metal][bare metal] используйте `0.05`.
+   Смотрите, [как выбрать границу][choose a boundary].
    Подробнее смотрите в [документации по опции `--threshold-upper-boundary`][threshold upper boundary].
-   (например: `--threshold-upper-boundary 0.99`)
+   (например: `--threshold-upper-boundary 0.20`)
    6. Установите флаг `--thresholds-reset`, чтобы только указанный порог был активен.
    Полный обзор смотрите в [документации по флагу `--thresholds-reset`][thresholds reset].
    (например: `--thresholds-reset`)
@@ -86,6 +89,8 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 [harnesses]: /ru/docs/harnesses/
 [threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /ru/docs/start/bare-metal/
+[choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
 [threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert

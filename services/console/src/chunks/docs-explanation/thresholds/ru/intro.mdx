@@ -49,11 +49,13 @@ import ThresholdCode from "../threshold-code.mdx";
 - Если порог существует и сброшен, текущая модель удаляется из порога.
 
 Например, чтобы использовать только порог для метрики `value` Измерения Latency,
-используя [тест Стьюдента][t-test]
-с максимальным размером выборки `64`
-и верхней границей `0.99`, вы можете написать что-то подобное:
+используя [тест на процентное соотношение][percentage test]
+с максимальным размером выборки `30`
+и верхней границей `0.20`, вы можете написать что-то подобное:
 
 <ThresholdCode />
+
+Этот пример выполняется на вашем собственном компьютере. [Выбирайте границу][choose a boundary] по машине: на Bare Metal используйте `0.05`.
 
 > 🐰 При работе с функциональными ветками вы можете захотеть скопировать существующие пороги из базовой, [начальной][start point] ветки.
 > Это возможно с помощью флага [`--start-point-clone-thresholds`][start point clone thresholds flag].
@@ -82,4 +84,5 @@ import ThresholdCode from "../threshold-code.mdx";
 [bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test
-[t-test]: #t-test
+[percentage test]: #процент
+[choose a boundary]: #выбор-границы

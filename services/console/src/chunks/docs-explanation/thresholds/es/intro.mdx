@@ -29,9 +29,11 @@ Luego puedes usar la opción `--threshold-test` para especificar el Test a usar 
 - Si el Umbral existe y el Modelo especificado es diferente, entonces se crea un nuevo Modelo para el Umbral.
 - Si un Umbral existe y se restablece, entonces el Modelo actual se elimina del Umbral.
 
-Por ejemplo, para usar solo un Umbral para la Métrica `value` de la Medida Latency utilizando [una Prueba t de Student][t-test] con un tamaño de muestra máximo de `64` y un Límite Superior de `0.99`, podrías escribir algo así:
+Por ejemplo, para usar solo un Umbral para la Métrica `value` de la Medida Latency utilizando [una Prueba de Porcentaje][percentage test] con un tamaño de muestra máximo de `30` y un Límite Superior de `0.20`, podrías escribir algo así:
 
 <ThresholdCode />
+
+Este ejemplo se ejecuta en tu propia máquina. [Elige el Límite][choose a boundary] según la máquina: en Bare Metal, usa `0.05`.
 
 > 🐰 Al trabajar con ramas de características, es posible que desees copiar los Umbrales existentes desde la rama base, [Punto de Inicio][start point].
 > Esto es posible con [el flag `--start-point-clone-thresholds`][start point clone thresholds flag].
@@ -60,4 +62,5 @@ que nombra `bencher project update --bmf-version 1` para pasar el Proyecto a la 
 [bmf versions]: /es/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test
-[t-test]: #t-test
+[percentage test]: #porcentaje
+[choose a boundary]: #elegir-un-límite

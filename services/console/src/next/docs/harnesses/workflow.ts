@@ -1,5 +1,10 @@
 import { SAMPLE_PROJECT } from "../build/code.mjs";
-import { type Harness, thresholdArgs } from "./harnesses";
+import {
+	type Harness,
+	exactHarness,
+	harnessBoundary,
+	thresholdArgs,
+} from "./harnesses";
 
 /** What a harness page writes by hand that its generated parts need. */
 export interface HarnessRun {
@@ -61,11 +66,17 @@ const setupSteps = (run: HarnessRun) =>
 			)
 		: [];
 
-const steps = (run: HarnessRun, name: string, bencher: readonly string[]) => [
+const steps = (
+	run: HarnessRun,
+	name: string,
+	bencher: readonly string[],
+	comment?: string,
+) => [
 	"    steps:",
 	"      - uses: actions/checkout@v6",
 	...setupSteps(run),
 	"      - uses: bencherdev/bencher@main",
+	...(comment ? [`      # ${comment}`] : []),
 	`      - name: ${name}`,
 	"        run: |",
 	...indent(bencher, 10),
@@ -81,6 +92,12 @@ const FORKS =
 	"    # DO NOT REMOVE: For handling Fork PRs see Pull Requests from Forks";
 const SAME_REPO =
 	"    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository";
+
+/** Why the base workflow's boundary is what it is, beside the command that holds it. */
+const why = (harness: Harness) =>
+	exactHarness(harness)
+		? `Alerts at ${harnessBoundary(harness)}: this metric is the same on every runner.`
+		: `Alerts at ${harnessBoundary(harness)}: this runner is shared. On Bare Metal, use 0.05.`;
 
 /** The workflow that tracks the base branch with a threshold. */
 export const baseWorkflow = (harness: Harness, run: HarnessRun) =>
@@ -115,6 +132,7 @@ export const baseWorkflow = (harness: Harness, run: HarnessRun) =>
 				],
 				run.command,
 			),
+			why(harness),
 		),
 	].join("\n");
 

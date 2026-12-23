@@ -50,15 +50,18 @@ import TargetBranchCode from "../target-branch-code.mdx";
     Для другой оболочки бенчмаркинга используйте метрику, для которой [страница этой оболочки][harnesses] рекомендует задать порог в первую очередь.
     Смотрите [документацию `--threshold-metric`][threshold metric option] для получения подробной информации.
     (например, `--threshold-metric typical`)
-    3. Установите опцию `--threshold-test` на критерий Стьюдента (`t_test`).
+    3. Установите опцию `--threshold-test` на процент от среднего значения (`percentage`).
     Смотрите [документацию `--threshold-test`][threshold test option] для полного обзора.
-    (например, `--threshold-test t_test`)
-    4. Установите опцию `--threshold-max-sample-size` на максимальный размер выборки `64`.
+    (например, `--threshold-test percentage`)
+    4. Установите опцию `--threshold-max-sample-size` на максимальный размер выборки `30`.
     Смотрите [документацию `--threshold-max-sample-size`][threshold max sample size] для получения подробной информации.
-    (например, `--threshold-max-sample-size 64`)
-    5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.99`.
+    (например, `--threshold-max-sample-size 30`)
+    5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.20`, чтобы предупреждение создавалось, когда результат на 20% хуже среднего значения.
+    Это число зависит от машины: раннер, размещённый в GitLab, общий, поэтому результаты на нём колеблются сильнее.
+    На [Bare Metal][bare metal] используйте `0.05`.
+    Смотрите, [как выбрать границу][choose a boundary].
     Смотрите [документацию `--threshold-upper-boundary`][threshold upper boundary] для получения подробной информации.
-    (например, `--threshold-upper-boundary 0.99`)
+    (например, `--threshold-upper-boundary 0.20`)
     6. Установите флаг `--thresholds-reset`, чтобы был активен только указанный порог.
     Смотрите [документацию `--thresholds-reset`][thresholds reset] для полного обзора.
     (например, `--thresholds-reset`)
@@ -88,6 +91,8 @@ import TargetBranchCode from "../target-branch-code.mdx";
 [harnesses]: /ru/docs/harnesses/
 [threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /ru/docs/start/bare-metal/
+[choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
 [threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert

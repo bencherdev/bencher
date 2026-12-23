@@ -1,6 +1,7 @@
 import HARNESSES from "../../../../../../lib/bencher_adapter/harnesses.json";
 import { type Language, defaultLang } from "../../../i18n/ui";
 import { langPath } from "../../../i18n/utils";
+import { isExact, recommendedBoundary } from "../../thresholds/boundary";
 
 /** A measure a harness's adapter writes. */
 export interface HarnessMeasure {
@@ -110,10 +111,17 @@ export const harnessHref = (
 export const adapterArgs = (harness: Pick<Harness, "adapter" | "flag">) =>
 	harness.flag ? [harness.flag] : ["--adapter", harness.adapter];
 
+/** How far the metric to threshold first may move on a shared runner or the reader's own computer. */
+export const harnessBoundary = (harness: Harness) =>
+	recommendedBoundary({
+		adapter: harness.adapter,
+		measure: harness.threshold.measure,
+	});
+
 /**
  * The `bencher run` flags that threshold the harness's first measure and
- * metric: an alert at 5% worse than the mean of its last 30 values. A
- * percentage needs one earlier value, and, unlike a test on the values' spread,
+ * metric against the mean of its last 30 values, by as much as a shared runner
+ * or the reader's own computer needs. A percentage needs one earlier value, and, unlike a test on the values' spread,
  * it still has a limit after a history of equal ones, as a file's size has.
  */
 export const thresholdArgs = (harness: Harness) => {
@@ -129,9 +137,13 @@ export const thresholdArgs = (harness: Harness) => {
 		["--threshold-metric", harness.threshold.metric],
 		["--threshold-test", "percentage"],
 		["--threshold-max-sample-size", "30"],
-		[boundary, "0.05"],
+		[boundary, harnessBoundary(harness)],
 	];
 };
+
+/** Whether the metric to threshold first is the same on every machine. */
+export const exactHarness = (harness: Harness) =>
+	isExact({ adapter: harness.adapter, measure: harness.threshold.measure });
 
 /** Every English string a harness page shows from the registry, which each locale translates. */
 export const harnessStrings = (): Set<string> => {

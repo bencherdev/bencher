@@ -1,5 +1,6 @@
 import type { Adapter } from "../../types/bencher";
 import type { Guard } from "../plot/format";
+import { recommendedBoundary } from "../thresholds/boundary";
 import { commandOf, json, quote } from "./command";
 import type { ParameterSet } from "./row";
 
@@ -18,6 +19,8 @@ export interface SnippetPlace {
 	testbed: string;
 	host?: string | undefined;
 	adapter: Adapter;
+	/** Whether a Bare Metal runner ran the report. */
+	bareMetal?: boolean | undefined;
 }
 
 interface Snippet<L> {
@@ -88,6 +91,7 @@ const snippet = (
 	parameters: ParameterSet | null,
 ) => {
 	const row = (text: string, flag = false) => ({ text, flag });
+	const boundary = recommendedBoundary({ ...place, measure: line.measure });
 	const rows = [
 		row("export BENCHER_API_KEY=bencher_run_..."),
 		row("bencher run"),
@@ -101,14 +105,14 @@ const snippet = (
 		...(parameters
 			? [row(`  --threshold-parameters ${quote(json(parameters))}`, true)]
 			: []),
-		row("  --threshold-test t_test", true),
+		row("  --threshold-test percentage", true),
 		row("  --threshold-max-sample-size 30", true),
 		...(guard === "upper"
 			? []
-			: [row("  --threshold-lower-boundary 0.99", true)]),
+			: [row(`  --threshold-lower-boundary ${boundary}`, true)]),
 		...(guard === "lower"
 			? []
-			: [row("  --threshold-upper-boundary 0.99", true)]),
+			: [row(`  --threshold-upper-boundary ${boundary}`, true)]),
 		row("  --file results.json"),
 	];
 	return commandOf(rows);

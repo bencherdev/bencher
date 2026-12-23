@@ -15,7 +15,7 @@ Fügen Sie den Schwellenwerten Ihres Basis-Branches, auf dem jeder Merge landet,
 Geben Sie ihm eine eigene Gruppe von Schwellenwert-Optionen im selben
 <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code>, der Ihren Basis-Branch verfolgt.
 In diesem Beispiel ist der Basis-Branch `main`,
-und die Metrik `value` der Measure `latency` hat sowohl ein t-Test-Modell als auch ein Changepoint-Modell:
+und die Metrik `value` der Measure `latency` hat sowohl ein Prozentsatz-Modell als auch ein Changepoint-Modell:
 
 <RunCode />
 
@@ -34,9 +34,10 @@ und die Metrik `value` der Measure `latency` hat sowohl ein t-Test-Modell als au
 5. Fügen Sie eine Gruppe von Schwellenwert-Optionen für das Modell hinzu, das jede neue Metrik prüft:
    1. Setzen Sie die Option `--threshold-measure` auf die Measure (z.B. `--threshold-measure latency`).
    2. Setzen Sie die Option `--threshold-metric` auf die Metrik (z.B. `--threshold-metric value`).
-   3. Setzen Sie die Option `--threshold-test` auf einen Test, hier einen Student-t-Test (z.B. `--threshold-test t_test`).
-   4. Setzen Sie die Option `--threshold-max-sample-size` (z.B. `--threshold-max-sample-size 64`).
-   5. Setzen Sie die Option `--threshold-upper-boundary` (z.B. `--threshold-upper-boundary 0.99`).
+   3. Setzen Sie die Option `--threshold-test` auf einen Test, hier einen Prozentsatz des Mittelwerts (z.B. `--threshold-test percentage`).
+   4. Setzen Sie die Option `--threshold-max-sample-size` (z.B. `--threshold-max-sample-size 30`).
+   5. Setzen Sie die Option `--threshold-upper-boundary` (z.B. `--threshold-upper-boundary 0.20`).
+      Die Zahl richtet sich nach der Maschine: `0.20` passt zu einem gemeinsam genutzten Runner oder Ihrem eigenen Rechner, `0.05` passt zu [Bare Metal][bare metal].
    6. Setzen Sie die Option `--threshold-significance` auf `_`, da nur ein Changepoint-Modell eine Signifikanz annimmt.
       Jede Schwellenwert-Option gehört zur `--threshold-measure` an derselben Stelle,
       sobald also eine Gruppe eine Option angibt, gibt jede Gruppe sie an.
@@ -126,6 +127,7 @@ ein Changepoint ist `silenced`, wenn der Head seines Branches ersetzt wird,
 und `withdrawn`, wenn sich sein Sprung mit neuen Punkten verschiebt oder verschwindet.
 Keiner der beiden kann von Hand geändert werden.
 
+[bare metal]: /de/docs/start/bare-metal/
 [changepoint detection]: /de/docs/concepts/changepoints/
 [bmf versions]: /de/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /de/docs/concepts/bencher-run/

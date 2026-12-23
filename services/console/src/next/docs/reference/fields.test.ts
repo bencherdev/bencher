@@ -187,7 +187,7 @@ describe("a request's example", () => {
 			{
 				measure: "latency",
 				metric: "value",
-				model: { test: "percentage", upper_boundary: 0.05 },
+				model: { test: "percentage", upper_boundary: 0.2 },
 			},
 		]);
 		expect(example.proj_threshold_post).toEqual({
@@ -196,7 +196,7 @@ describe("a request's example", () => {
 			metric: "value",
 			test: "percentage",
 			testbed: "ubuntu-latest",
-			upper_boundary: 0.05,
+			upper_boundary: 0.2,
 		});
 	});
 

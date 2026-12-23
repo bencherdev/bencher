@@ -47,7 +47,7 @@ Com outro harness de benchmark, copie o `--adapter` e o comando de benchmark da 
     2. Defina a opção `--start-point-hash` para o hash `git` do ponto de início do Branch SM
     usando [uma variável pré-definida do GitLab CI/CD][gitlab ci cd redefined variables].
     Veja [a documentação de `--start-point-hash`][start point hash] para uma visão completa.
-    (ex: `--start-point-hash "$CI_MERGE_REQUEST_TARGET_BRANCH_SHA"`)
+    (ex: `--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`)
     3. Defina o flag `--start-point-clone-thresholds` para clonar os Limiares do ponto de início.
     Veja [a documentação de `--start-point-clone-thresholds`][start point clone thresholds] para uma visão completa.
     (ex: `--start-point-clone-thresholds`)

@@ -210,7 +210,7 @@
 	"Organization license To remove the current license key without replacing it, use an underscore (`_`)": "Лицензия организации Чтобы удалить текущий лицензионный ключ без замены, используйте подчеркивание (`_`)",
 	"Delete an organization": "Удалить организацию",
 	"Hard delete the organization (requires server admin)": "Окончательно удалить организацию (требует администратора сервера)",
-	"Claim an organization": "Заявить организацию",
+	"Claim an organization": "Заявить права на организацию",
 	"Check organization permission": "Проверить разрешение организации",
 	"Organization permission": "Разрешение организации",
 	"Check organization usage": "Проверить использование организации",

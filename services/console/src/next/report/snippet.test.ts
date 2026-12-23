@@ -119,11 +119,11 @@ describe("thresholdSnippets", () => {
 			"--threshold-parameters",
 			'{"input_bytes": 65536, "simd": "avx2", "threads": 1}',
 			"--threshold-test",
-			"t_test",
+			"percentage",
 			"--threshold-max-sample-size",
 			"30",
 			"--threshold-upper-boundary",
-			"0.99",
+			"0.20",
 			"--file",
 			"results.json",
 		]);
@@ -140,11 +140,11 @@ describe("thresholdSnippets", () => {
 			"--threshold-metric",
 			"value",
 			"--threshold-test",
-			"t_test",
+			"percentage",
 			"--threshold-max-sample-size",
 			"30",
 			"--threshold-upper-boundary",
-			"0.99",
+			"0.20",
 			"--file",
 			"results.json",
 		]);
@@ -308,6 +308,27 @@ describe("thresholdSnippets", () => {
 			const { simple } = thresholdSnippets(PLACE, fast, [fast]);
 			expect(boundaries(simple)).toEqual(["--threshold-lower-boundary"]);
 		});
+	});
+
+	// Kills a Bare Metal report whose snippet lets a regression of 20% pass, and a
+	// shared or an unknown machine's held to 5%, which its noise crosses.
+	test("takes the boundary from the machine and the measure", () => {
+		const boundary = (
+			place: Parameters<typeof thresholdSnippets>[0],
+			of: TestLine,
+		) => {
+			const args = argv(thresholdSnippets(place, of, [of]).simple.text);
+			return args[args.indexOf("--threshold-upper-boundary") + 1];
+		};
+		expect(boundary(PLACE, THIS)).toBe("0.20");
+		expect(boundary({ ...PLACE, bareMetal: true }, THIS)).toBe("0.05");
+		expect(boundary(PLACE, line({}, { measure: "file-size" }))).toBe("0.05");
+		expect(
+			boundary(
+				{ ...PLACE, adapter: Adapter.RustGungraun },
+				line({}, { measure: "instructions" }),
+			),
+		).toBe("0.05");
 	});
 });
 

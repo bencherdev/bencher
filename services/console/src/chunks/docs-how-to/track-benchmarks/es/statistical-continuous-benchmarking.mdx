@@ -50,15 +50,18 @@ Primero, necesitamos crear y mantener una línea base histórica para nuestra ra
    Con tu propio arnés de benchmark, usa la Métrica en la que [la página del arnés][harnesses] recomienda poner un Umbral primero.
    Consulta [la documentación de `--threshold-metric`][threshold metric option] para más detalles.
    (ej: `--threshold-metric value`)
-   3. Establece la opción `--threshold-test` en una prueba t de Student (`t_test`).
+   3. Establece la opción `--threshold-test` en un porcentaje de la media (`percentage`).
    Consulta [la documentación de `--threshold-test`][threshold test option] para una descripción completa.
-   (ej: `--threshold-test t_test`)
-   4. Establece la opción `--threshold-max-sample-size` en el tamaño máximo de muestra de `64`.
+   (ej: `--threshold-test percentage`)
+   4. Establece la opción `--threshold-max-sample-size` en el tamaño máximo de muestra de `30`.
    Consulta [la documentación de `--threshold-max-sample-size`][threshold max sample size] para más detalles.
-   (ej: `--threshold-max-sample-size 64`)
-   5. Establece la opción `--threshold-upper-boundary` en el Límite Superior de `0.99`.
+   (ej: `--threshold-max-sample-size 30`)
+   5. Establece la opción `--threshold-upper-boundary` en el Límite Superior de `0.20`, así que se genera una Alerta en cuanto un valor es más de un 20% peor que la media.
+   El número depende de la máquina: un runner de CI alojado es compartido, así que sus resultados varían más.
+   En [Bare Metal][bare metal], usa `0.05`.
+   Consulta [cómo elegir un Límite][choose a boundary].
    Consulta la documentación de [`--threshold-upper-boundary`][threshold upper boundary] para más detalles.
-   (ej: `--threshold-upper-boundary 0.99`)
+   (ej: `--threshold-upper-boundary 0.20`)
    6. Establece la bandera `--thresholds-reset` para que solo el Umbral especificado esté activo.
    Consulta [la documentación de `--thresholds-reset`][thresholds reset] para una descripción completa.
    (ej: `--thresholds-reset`)
@@ -88,6 +91,8 @@ El Umbral especificado luego se usará para detectar regresiones de rendimiento.
 [harnesses]: /es/docs/harnesses/
 [threshold test option]: /es/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /es/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /es/docs/start/bare-metal/
+[choose a boundary]: /es/docs/concepts/thresholds/#elegir-un-límite
 [threshold upper boundary]: /es/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /es/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /es/docs/concepts/thresholds/#--error-on-alert

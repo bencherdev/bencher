@@ -119,9 +119,11 @@ Finalmente, estamos listos para ejecutar nuestros benchmarks de `feature-branch`
    3. Configura la opción `--threshold-test` a un porcentaje básico (`percentage`).
    Consulta [la documentación de `--threshold-test`][threshold test option] para una visión general completa.
    (ej: `--threshold-test percentage`)
-   4. Configura la opción `--threshold-upper-boundary` al Límite Superior de `0.25`.
+   4. Configura la opción `--threshold-upper-boundary` al Límite Superior de `0.20`, así que se genera una Alerta en cuanto un valor es más de un 20% peor que la rama base.
+   El número depende de la máquina: un corredor CI alojado es compartido, así que sus resultados varían más.
+   En [Bare Metal][bare metal], usa `0.05`.
    Consulta [la documentación de `--threshold-upper-boundary`][threshold upper boundary] para más detalles.
-   (ej: `--threshold-upper-boundary 0.25`)
+   (ej: `--threshold-upper-boundary 0.20`)
    5. Configura la bandera `--thresholds-reset` para que solo el Umbral especificado esté activo.
    Consulta [la documentación de `--thresholds-reset`][thresholds reset] para una visión general completa.
    (ej: `--thresholds-reset`)
@@ -145,6 +147,7 @@ El Umbral especificado se utiliza luego para detectar regresiones de rendimiento
 [threshold metric option]: /es/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /es/docs/harnesses/
 [threshold test option]: /es/docs/concepts/thresholds/#--threshold-test-test
+[bare metal]: /es/docs/start/bare-metal/
 [threshold upper boundary]: /es/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /es/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /es/docs/concepts/thresholds/#--error-on-alert

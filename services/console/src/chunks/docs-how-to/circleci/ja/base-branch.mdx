@@ -48,15 +48,18 @@ import BaseBranchCode from "../base-branch-code.mdx";
     別のベンチマークハーネスでは、[そのハーネスのページ][harnesses]が最初にしきい値を設定するよう推奨しているメトリックを使用してください。
     詳細については、[`--threshold-metric` ドキュメント][threshold metric option]をご覧ください。
     (例: `--threshold-metric typical`)
-    3. スチューデントのt検定(`t_test`)に`--threshold-test`オプションを設定します。
+    3. `--threshold-test`オプションを平均に対するパーセンテージ(`percentage`)に設定します。
     詳細については、[`--threshold-test` ドキュメント][threshold test option]をご覧ください。
-    (例: `--threshold-test t_test`)
-    4. 最大サンプルサイズ`64`に`--threshold-max-sample-size`オプションを設定します。
+    (例: `--threshold-test percentage`)
+    4. 最大サンプルサイズ`30`に`--threshold-max-sample-size`オプションを設定します。
     詳細については、[`--threshold-max-sample-size` ドキュメント][threshold max sample size]をご覧ください。
-    (例: `--threshold-max-sample-size 64`)
-    5. 上限境界`0.99`に`--threshold-upper-boundary`オプションを設定します。
+    (例: `--threshold-max-sample-size 30`)
+    5. `--threshold-upper-boundary`オプションを上限境界の`0.20`に設定します。平均より20%悪化するとアラートが生成されます。
+    この数値はマシンに合わせます。CircleCIのマシンは共有されているため、結果の変動が大きくなります。
+    [ベアメタル][bare metal]では`0.05`を使用してください。
+    [境界の選び方][choose a boundary]をご覧ください。
     詳細については、[`--threshold-upper-boundary` ドキュメント][threshold upper boundary]をご覧ください。
-    (例: `--threshold-upper-boundary 0.99`)
+    (例: `--threshold-upper-boundary 0.20`)
     6. 特定されたしきい値のみがアクティブであるように`--thresholds-reset`フラグを設定します。
     詳細については、[`--thresholds-reset` ドキュメント][thresholds reset]をご覧ください。
     (例: `--thresholds-reset`)
@@ -89,6 +92,8 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [harnesses]: /ja/docs/harnesses/
 [threshold test option]: /ja/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /ja/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /ja/docs/start/bare-metal/
+[choose a boundary]: /ja/docs/concepts/thresholds/#境界を選ぶ
 [threshold upper boundary]: /ja/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert

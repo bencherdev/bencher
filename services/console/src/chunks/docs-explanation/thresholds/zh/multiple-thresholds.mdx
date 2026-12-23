@@ -7,7 +7,7 @@ import MultipleThresholdsCode from "../multiple-thresholds-code.mdx";
 要忽略特定阈值的某个选项，请使用下划线 (`_`)。
 `--threshold-metric` 是个例外：每个阈值都需要自己的指标，因此不能用下划线跳过它。
 
-例如，如果您只想使用两个阈值，一个用于 Latency 度量，一个用于 Throughput 度量，那么您可能想为 Latency 度量设置上限，为 Throughput 度量设置下限。因此，您将为 Latency 度量使用 `--threshold-lower-boundary _`，为 Throughput 度量使用 `--threshold-upper-boundary _`。您可以这样写：
+例如，如果您只想使用两个阈值，一个用于 Latency 度量，一个用于 Throughput 度量，那么您可能想为 Latency 度量设置上限，为 Throughput 度量设置下限。因此，您将为 Latency 度量使用 `--threshold-lower-boundary _`，为 Throughput 度量使用 `--threshold-upper-boundary _`。您可以这样写，其中使用[适合共享运行器或您自己的电脑的边界](#选择边界)：
 
 <MultipleThresholdsCode />
 

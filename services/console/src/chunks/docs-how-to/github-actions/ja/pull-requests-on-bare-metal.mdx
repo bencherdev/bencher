@@ -123,6 +123,7 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
     全体を把握するために[`--hash`ドキュメント][hash option]を参照してください。
     (例: `--hash '${{ github.event.pull_request.head.sha }}'`)
 16. 上記の[プルリクエスト][pull requests]と同じように、PRブランチの開始ポイントを設定します。
+    同じTestbedに対するベースブランチのしきい値がクローンされます。ベアメタルでは、ベースブランチのしきい値の境界を`0.05`に設定してください。
     全体を把握するために[`--start-point`ドキュメント][start point]を参照してください。
     (例: `--start-point "$GITHUB_BASE_REF"`)
 17. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。

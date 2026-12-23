@@ -15,7 +15,7 @@ Añada un modelo de changepoint a los Umbrales de su Rama base, donde llega cada
 Dele su propio grupo de opciones de Umbral en el mismo
 <code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code> que sigue su Rama base.
 En este ejemplo, la Rama base es `main`,
-y la Métrica `value` de la Medida `latency` tiene a la vez un Modelo de prueba t y un modelo de changepoint:
+y la Métrica `value` de la Medida `latency` tiene a la vez un Modelo de porcentaje y un modelo de changepoint:
 
 <RunCode />
 
@@ -34,9 +34,10 @@ y la Métrica `value` de la Medida `latency` tiene a la vez un Modelo de prueba 
 5. Añada un grupo de opciones de Umbral para el Modelo que comprueba cada nueva Métrica:
    1. Establezca la opción `--threshold-measure` a la Medida (ej: `--threshold-measure latency`).
    2. Establezca la opción `--threshold-metric` a la Métrica (ej: `--threshold-metric value`).
-   3. Establezca la opción `--threshold-test` a una Prueba, aquí una prueba t de Student (ej: `--threshold-test t_test`).
-   4. Establezca la opción `--threshold-max-sample-size` (ej: `--threshold-max-sample-size 64`).
-   5. Establezca la opción `--threshold-upper-boundary` (ej: `--threshold-upper-boundary 0.99`).
+   3. Establezca la opción `--threshold-test` a una Prueba, aquí un porcentaje de la media (ej: `--threshold-test percentage`).
+   4. Establezca la opción `--threshold-max-sample-size` (ej: `--threshold-max-sample-size 30`).
+   5. Establezca la opción `--threshold-upper-boundary` (ej: `--threshold-upper-boundary 0.20`).
+      El número depende de la máquina: `0.20` es adecuado para un runner compartido o su propia máquina, y `0.05` para [Bare Metal][bare metal].
    6. Establezca la opción `--threshold-significance` a `_`, ya que solo un modelo de changepoint acepta una significancia.
       Cada opción de Umbral se empareja con la `--threshold-measure` en la misma posición,
       así que, en cuanto un grupo da una opción, todos los grupos la dan.
@@ -126,6 +127,7 @@ un changepoint es `silenced` cuando se reemplaza el Head de su Rama,
 y `withdrawn` cuando su salto se mueve o desaparece a medida que llegan puntos nuevos.
 Ninguno de los dos se puede cambiar a mano.
 
+[bare metal]: /es/docs/start/bare-metal/
 [changepoint detection]: /es/docs/concepts/changepoints/
 [bmf versions]: /es/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /es/docs/concepts/bencher-run/

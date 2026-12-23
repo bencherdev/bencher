@@ -47,7 +47,7 @@ Avec un autre harnais de benchmark, reprenez `--adapter` et la commande de bench
     2. Définissez l'option `--start-point-hash` sur le hash `git` du point de départ de la branche MR
     en utilisant [une variable prédéfinie GitLab CI/CD][gitlab ci cd redefined variables].
     Consultez [la documentation `--start-point-hash`][start point hash] pour un aperçu complet.
-    (ex : `--start-point-hash "$CI_MERGE_REQUEST_TARGET_BRANCH_SHA"`)
+    (ex : `--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`)
     3. Activez le drapeau `--start-point-clone-thresholds` pour cloner les Seuils du point de départ.
     Consultez [la documentation `--start-point-clone-thresholds`][start point clone thresholds] pour un aperçu complet.
     (ex : `--start-point-clone-thresholds`)

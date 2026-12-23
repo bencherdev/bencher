@@ -15,7 +15,7 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 Дайте ей свою группу опций Порога в том же
 <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>, который отслеживает вашу базовую Ветку.
 В этом примере базовая Ветка называется `main`,
-и у Метрики `value` Измерения `latency` есть и Модель t-теста, и модель точек изменения:
+и у Метрики `value` Измерения `latency` есть и процентная Модель, и модель точек изменения:
 
 <RunCode />
 
@@ -34,9 +34,10 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 5. Добавьте группу опций Порога для Модели, которая проверяет каждую новую Метрику:
    1. Установите опцию `--threshold-measure` в Измерение (например: `--threshold-measure latency`).
    2. Установите опцию `--threshold-metric` в Метрику (например: `--threshold-metric value`).
-   3. Установите опцию `--threshold-test` в Тест, здесь t-тест Стьюдента (например: `--threshold-test t_test`).
-   4. Установите опцию `--threshold-max-sample-size` (например: `--threshold-max-sample-size 64`).
-   5. Установите опцию `--threshold-upper-boundary` (например: `--threshold-upper-boundary 0.99`).
+   3. Установите опцию `--threshold-test` в Тест, здесь процент от среднего значения (например: `--threshold-test percentage`).
+   4. Установите опцию `--threshold-max-sample-size` (например: `--threshold-max-sample-size 30`).
+   5. Установите опцию `--threshold-upper-boundary` (например: `--threshold-upper-boundary 0.20`).
+      Это число зависит от машины: `0.20` подходит для общего раннера или вашего собственного компьютера, а `0.05` подходит для [Bare Metal][bare metal].
    6. Установите опцию `--threshold-significance` в `_`, так как значимость принимает только модель точек изменения.
       Каждая опция Порога относится к `--threshold-measure` на той же позиции,
       поэтому, как только одна группа даёт опцию, её дают все группы.
@@ -126,6 +127,7 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 и `withdrawn`, когда её скачок смещается или исчезает с приходом новых точек.
 Ни один из них нельзя изменить вручную.
 
+[bare metal]: /ru/docs/start/bare-metal/
 [changepoint detection]: /ru/docs/concepts/changepoints/
 [bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /ru/docs/concepts/bencher-run/

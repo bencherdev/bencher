@@ -611,6 +611,38 @@ test("the subtitle counts the report's lines unless a filter narrows them, and t
 	await expect.element(subtitle).not.toHaveTextContent(/\blines?\b/);
 });
 
+// Kills a Bare Metal report whose snippet recommends a shared runner's boundary.
+test("the no-threshold sheet takes its boundary from the report's machine", async () => {
+	const report = reportFixture(
+		[
+			lineFixture({}),
+			lineFixture({
+				variant: 1,
+				model: undefined,
+				baseline: undefined,
+				upper_limit: undefined,
+			}),
+		],
+		{ spec } as never,
+	);
+	const { api } = fakeApi((url) =>
+		isReport(url) ? { data: report } : { data: bootstrapOf() },
+	);
+	mount(api, impatient());
+	await page
+		.getByRole("button", {
+			name: `No threshold checks ${SMALL}. Show the run snippet that declares one.`,
+		})
+		.click();
+	await expect
+		.element(
+			page
+				.getByRole("dialog", { name: "No threshold checks this line" })
+				.getByRole("region", { name: "Exactly this line" }),
+		)
+		.toHaveTextContent("--threshold-upper-boundary 0.05");
+});
+
 // Kills a sheet given none of the report's lines, which guards the default side instead of the project's.
 test("the no-threshold sheet guards the side the report's other lines guard", async () => {
 	const report = reportFixture(
@@ -644,7 +676,7 @@ test("the no-threshold sheet guards the side the report's other lines guard", as
 		.getByRole("region", { name: "Exactly this line" });
 	await expect
 		.element(exact)
-		.toHaveTextContent("--threshold-lower-boundary 0.99");
+		.toHaveTextContent("--threshold-lower-boundary 0.20");
 	await expect.element(exact).not.toHaveTextContent("--threshold-upper");
 });
 

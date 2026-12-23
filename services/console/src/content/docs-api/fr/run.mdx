@@ -1,7 +1,7 @@
 ---
 title: "Exécution"
 description: "L'API REST de Bencher pour soumettre une exécution de benchmark"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-22T19:00:00Z"
 ---
 
 Une exécution envoie les résultats d'une exécution de benchmark à Bencher en une seule requête.
@@ -11,7 +11,7 @@ et stocke les résultats sous forme de [rapport](/fr/docs/concepts/benchmarking/
 Bencher vérifie ensuite chaque nouvelle métrique par rapport aux [seuils](/fr/docs/concepts/thresholds/) du projet.
 
 Une exécution ne nécessite aucun compte.
-Quand le projet n'existe pas encore, `bencher run` le crée, et vous pouvez le [réclamer](/fr/docs/guides/claim/) plus tard.
+Quand le projet n'existe pas encore, `bencher run` le crée, et vous pouvez le [revendiquer](/fr/docs/guides/claim/) plus tard.
 Une requête de votre part doit aussi envoyer `context`, dont `bencher.dev/v0/repo/name` nomme le nouveau projet.
-Quand le projet est réclamé, envoyez aussi une clé d'API dans l'en-tête `Authorization`.
+Quand le projet est revendiqué, envoyez aussi une clé d'API dans l'en-tête `Authorization`.
 Une exécution avec un job tourne sur un [runner bare metal](/fr/docs/concepts/bare-metal/) plutôt qu'en local.

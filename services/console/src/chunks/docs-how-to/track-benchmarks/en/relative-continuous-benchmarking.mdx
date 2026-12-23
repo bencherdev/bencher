@@ -119,9 +119,11 @@ Finally, we are ready to run our `feature-branch` benchmarks in CI:
    3. Set the `--threshold-test` option to a basic percentage (`percentage`).
    See [the `--threshold-test` docs][threshold test option] for a full overview.
    (ex: `--threshold-test percentage`)
-   4. Set the `--threshold-upper-boundary` option to the Upper Boundary of `0.25`.
+   4. Set the `--threshold-upper-boundary` option to the Upper Boundary of `0.20`, so an Alert starts at 20% worse than the base Branch.
+   The number follows the machine: a hosted CI runner is shared, so its results move more.
+   On [Bare Metal][bare metal], use `0.05`.
    See [the `--threshold-upper-boundary` docs][threshold upper boundary] for more details.
-   (ex: `--threshold-upper-boundary 0.25`)
+   (ex: `--threshold-upper-boundary 0.20`)
    5. Set the `--thresholds-reset` flag so that only the specified Threshold is active.
    See [the `--thresholds-reset` docs][thresholds reset] for a full overview.
    (ex: `--thresholds-reset`)
@@ -145,6 +147,7 @@ The specified Threshold is then used to detect performance regressions.
 [threshold metric option]: /docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /docs/harnesses/
 [threshold test option]: /docs/concepts/thresholds/#--threshold-test-test
+[bare metal]: /docs/start/bare-metal/
 [threshold upper boundary]: /docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /docs/concepts/thresholds/#--error-on-alert

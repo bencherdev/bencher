@@ -15,13 +15,30 @@ bencher run \
   --adapter rust_criterion \
   --threshold-measure latency \
   --threshold-metric typical \
-  --threshold-test t_test \
-  --threshold-upper-boundary 0.99 \
+  --threshold-test percentage \
+  --threshold-max-sample-size 30 \
+  --threshold-upper-boundary 0.20 \
   "cargo bench"
 ```
 
 This creates (or updates) a threshold for the `typical` metric of the `latency`
-measure using a Student's t-test with a 99% confidence upper boundary.
+measure that alerts at 20% worse than the mean of the last 30 results.
+
+## Choosing the Boundary
+
+Use the `percentage` test, and take its boundary from the machine that runs the
+benchmarks:
+
+| Machine | Boundary |
+|---------|----------|
+| Bare Metal | `0.05` |
+| Shared CI runner (GitHub's hosted runners, GitLab, CircleCI, Buildkite hosted agents), the user's own computer, or not known | `0.20` |
+| Any machine, for an exact metric: a file size, or the instructions that Iai and Gungraun count | `0.05` |
+
+A shared machine runs other work, so its results move more from run to run. The
+Boundary is `--threshold-upper-boundary` where lower is better, such as latency, and
+`--threshold-lower-boundary` where higher is better, such as throughput. A percentage
+test needs only 1 earlier result.
 
 ## Choosing the Metric
 
@@ -60,8 +77,9 @@ bencher run \
   --threshold-measure latency \
   --threshold-metric median \
   --threshold-parameters '{"size": 64}' \
-  --threshold-test t_test \
-  --threshold-upper-boundary 0.99 \
+  --threshold-test percentage \
+  --threshold-max-sample-size 30 \
+  --threshold-upper-boundary 0.20 \
   "pytest --benchmark-json results.json"
 ```
 
@@ -73,8 +91,9 @@ bencher run \
   --adapter rust_criterion \
   --threshold-measure latency \
   --threshold-metric typical \
-  --threshold-test t_test \
-  --threshold-upper-boundary 0.99 \
+  --threshold-test percentage \
+  --threshold-max-sample-size 30 \
+  --threshold-upper-boundary 0.20 \
   --error-on-alert \
   "cargo bench"
 ```
@@ -84,7 +103,7 @@ bencher run \
 | Model | Slug | Best For | Key Params |
 |-------|------|----------|------------|
 | Static | `static` | Fixed-value thresholds | `lower_boundary`, `upper_boundary` (absolute values) |
-| Percentage | `percentage` | Percentage change from mean | `upper_boundary` (e.g., 0.10 = 10% regression) |
+| Percentage | `percentage` | Percentage change from mean, the test to start with | `upper_boundary` (e.g., 0.20 = 20% regression) |
 | z-score | `z_score` (alias: `z`) | Normal distribution, large samples (>30) | `upper_boundary` (cumulative percentage, e.g., 0.99) |
 | Student's t-test | `t_test` (alias: `t`) | Normal distribution, small samples (<30) | `upper_boundary` (cumulative percentage, e.g., 0.99) |
 | Log Normal | `log_normal` | Log-normal distributions (common in latency) | `upper_boundary` (cumulative percentage) |
@@ -94,11 +113,11 @@ bencher run \
 
 ## Choosing a Model
 
-- **Latency benchmarks:** Use `t_test` (small sample) or `log_normal` (right-skewed data)
-- **Throughput benchmarks:** Use `t_test` or `z_score` (often normally distributed)
-- **Known fixed limits:** Use `static` with exact boundary values
-- **Noisy environments:** Use `iqr` or `delta_iqr` (outlier-robust)
-- **Percentage-based checks:** Use `percentage` (e.g., "alert if >10% slower")
+- **Start here:** `percentage`, with the boundary of the machine (see [Choosing the Boundary](#choosing-the-boundary))
+- **A limit that follows the noise:** `t_test`, whose limit is wide after a noisy history and narrow after a quiet one. After a history that never varies, any worse result alerts
+- **Right-skewed data:** `log_normal`
+- **Outliers:** `iqr` or `delta_iqr`
+- **Known fixed limits:** `static` with exact boundary values
 
 ## Boundary Configuration
 
@@ -106,14 +125,14 @@ Thresholds can have a lower boundary, upper boundary, or both:
 
 ```bash
 # Alert if latency increases (upper only, most common)
---threshold-measure latency --threshold-metric typical --threshold-test t --threshold-upper-boundary 0.99
+--threshold-measure latency --threshold-metric typical --threshold-test percentage --threshold-upper-boundary 0.20
 
 # Alert if throughput decreases (lower only)
---threshold-measure throughput --threshold-metric typical --threshold-test t --threshold-lower-boundary 0.99
+--threshold-measure throughput --threshold-metric typical --threshold-test percentage --threshold-lower-boundary 0.20
 
 # Alert on any change (both)
---threshold-measure latency --threshold-metric typical --threshold-test t_test \
-  --threshold-lower-boundary 0.95 --threshold-upper-boundary 0.95
+--threshold-measure latency --threshold-metric typical --threshold-test percentage \
+  --threshold-lower-boundary 0.20 --threshold-upper-boundary 0.20
 ```
 
 ## Sample Size, Window, and Reset
@@ -127,11 +146,11 @@ bencher run \
   --adapter rust_criterion \
   --threshold-measure latency \
   --threshold-metric typical \
-  --threshold-test t_test \
+  --threshold-test percentage \
   --threshold-min-sample-size 2 \
-  --threshold-max-sample-size 64 \
+  --threshold-max-sample-size 30 \
   --threshold-window 2592000 \
-  --threshold-upper-boundary 0.99 \
+  --threshold-upper-boundary 0.20 \
   "cargo bench"
 ```
 
@@ -162,7 +181,7 @@ bencher threshold view my-project <threshold-uuid>
 bencher threshold create my-project \
   --branch main --testbed localhost \
   --measure latency --metric median --parameters '{"size": 64}' \
-  --test t --upper-boundary 0.99
+  --test percentage --upper-boundary 0.20
 
 # Delete a threshold
 bencher threshold delete my-project <threshold-uuid>
@@ -192,13 +211,13 @@ bencher run \
   --adapter rust_criterion \
   --threshold-measure latency \
   --threshold-metric typical \
-  --threshold-test t_test \
+  --threshold-test percentage \
   --threshold-lower-boundary _ \
-  --threshold-upper-boundary 0.99 \
+  --threshold-upper-boundary 0.20 \
   --threshold-measure throughput \
   --threshold-metric typical \
-  --threshold-test t_test \
-  --threshold-lower-boundary 0.95 \
+  --threshold-test percentage \
+  --threshold-lower-boundary 0.20 \
   --threshold-upper-boundary _ \
   "cargo bench"
 ```
@@ -222,9 +241,9 @@ bencher run \
   --adapter rust_criterion \
   --threshold-measure latency \
   --threshold-metric typical \
-  --threshold-test t_test \
-  --threshold-upper-boundary 0.99 \
-  --threshold-max-sample-size 64 \
+  --threshold-test percentage \
+  --threshold-upper-boundary 0.20 \
+  --threshold-max-sample-size 30 \
   --threshold-significance _ \
   --threshold-measure latency \
   --threshold-metric typical \

@@ -124,6 +124,7 @@ Pull request는 같은 [테스트베드][testbed]에 대한 기본 브랜치의 
     전체 개요는 [`--hash` 문서][hash option]를 참조하세요.
     (예: `--hash '${{ github.event.pull_request.head.sha }}'`)
 16. 위의 [Pull Requests][pull requests]처럼 PR 브랜치의 시작점을 설정합니다.
+    같은 테스트베드에 대한 기본 브랜치의 임계값이 복제됩니다. 베어 메탈에서는 기본 브랜치의 임계값 경계를 `0.05`로 설정하세요.
     전체 개요는 [`--start-point` 문서][start point]를 참조하세요.
     (예: `--start-point "$GITHUB_BASE_REF"`)
 17. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.

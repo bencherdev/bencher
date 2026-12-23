@@ -47,15 +47,18 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
      자체 벤치마크 하네스를 사용하는 경우, [해당 하네스의 페이지][harnesses]가 먼저 임계값을 설정하도록 권장하는 메트릭을 사용하세요.
      자세한 내용은 [`--threshold-metric` 문서][threshold metric option]를 참조하세요.
      (예: `--threshold-metric value`)
-   3. `--threshold-test` 옵션을 스튜던트 t-테스트 (`t_test`)로 설정합니다.
+   3. `--threshold-test` 옵션을 평균에 대한 퍼센트(`percentage`)로 설정합니다.
      전체 개요는 [`--threshold-test` 문서][threshold test option]를 참조하세요.
-     (예: `--threshold-test t_test`)
-   4. `--threshold-max-sample-size` 옵션을 `64`의 최대 샘플 크기로 설정합니다.
+     (예: `--threshold-test percentage`)
+   4. `--threshold-max-sample-size` 옵션을 `30`의 최대 샘플 크기로 설정합니다.
      더 자세한 내용은 [`--threshold-max-sample-size` 문서][threshold max sample size]를 참조하세요.
-     (예: `--threshold-max-sample-size 64`)
-   5. `--threshold-upper-boundary` 옵션을 `0.99`의 상한으로 설정합니다.
+     (예: `--threshold-max-sample-size 30`)
+   5. `--threshold-upper-boundary` 옵션을 `0.20`의 상한으로 설정합니다. 그러면 평균보다 20% 나빠질 때 경고가 생성됩니다.
+     이 숫자는 머신에 맞춥니다. 호스팅 CI 러너는 공유되므로 결과가 더 크게 달라집니다.
+     [베어 메탈][bare metal]에서는 `0.05`를 사용하세요.
+     [경계를 선택하는 방법][choose a boundary]을 참조하세요.
      더 자세한 내용은 [`--threshold-upper-boundary` 문서][threshold upper boundary]를 참조하세요.
-     (예: `--threshold-upper-boundary 0.99`)
+     (예: `--threshold-upper-boundary 0.20`)
    6. 지정된 임계값만 활성화되도록 `--thresholds-reset` 플래그를 설정합니다.
      전체 개요는 [`--thresholds-reset` 문서][thresholds reset]를 참조하세요.
      (예: `--thresholds-reset`)
@@ -85,6 +88,8 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 [harnesses]: /ko/docs/harnesses/
 [threshold test option]: /ko/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /ko/docs/start/bare-metal/
+[choose a boundary]: /ko/docs/concepts/thresholds/#경계-선택하기
 [threshold upper boundary]: /ko/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ko/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ko/docs/concepts/thresholds/#--error-on-alert

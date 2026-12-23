@@ -9,6 +9,7 @@
 - Each `bencher` CLI command, API group, and [error code](/docs/reference/errors/) has a page of its own in the docs, and each API and CLI error message ends with a link to its page
 - Each [benchmark harness](/docs/harnesses/) has a page of its own in the docs, such as [Criterion](/docs/harnesses/rust/criterion/), with its adapter, its Measures and Metrics, and its GitHub Actions workflows
 - `bencher up` now prints the command for a first run on the new server, which needs no account and no API key
+- The docs, and the command that the Console shows for a line with no Threshold, now recommend a Percentage Test: a [Boundary](/docs/concepts/thresholds/#choose-a-boundary) of `0.05` on Bare Metal, and `0.20` on a shared runner
 
 ## `v0.6.21`
 - A Bare Metal Job that writes more than one output file now stores one iteration per run of the benchmark, not one per file

@@ -117,9 +117,11 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
    3. Установите опцию `--threshold-test` на основной процент (`percentage`).
    Смотрите [документацию по `--threshold-test`][threshold test option] для полного обзора.
    (например: `--threshold-test percentage`)
-   4. Установите опцию `--threshold-upper-boundary` на Верхнюю Границу `0.25`.
+   4. Установите опцию `--threshold-upper-boundary` на Верхнюю Границу `0.20`, чтобы предупреждение создавалось, когда результат на 20% хуже базовой ветки.
+   Это число зависит от машины: размещенный раннер CI общий, поэтому результаты на нем колеблются сильнее.
+   На [Bare Metal][bare metal] используйте `0.05`.
    Смотрите [документацию по `--threshold-upper-boundary`][threshold upper boundary] для более подробной информации.
-   (например: `--threshold-upper-boundary 0.25`)
+   (например: `--threshold-upper-boundary 0.20`)
    5. Установите флаг `--thresholds-reset`, так чтобы был активен только указанный Порог.
    Смотрите [документацию по `--thresholds-reset`][thresholds reset] для полного обзора.
    (например: `--thresholds-reset`)
@@ -143,6 +145,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 [threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /ru/docs/harnesses/
 [threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
+[bare metal]: /ru/docs/start/bare-metal/
 [threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert

@@ -15,7 +15,7 @@ Add a changepoint model to the Thresholds of your base Branch, where every merge
 Give it its own Threshold flag group in the same
 <code><a href="/docs/concepts/bencher-run/">bencher run</a></code> that tracks your base Branch.
 In this example, the base Branch is `main`,
-and the `value` Metric of the `latency` Measure has both a t-test Model and a changepoint model:
+and the `value` Metric of the `latency` Measure has both a percentage Model and a changepoint model:
 
 <RunCode />
 
@@ -34,9 +34,10 @@ and the `value` Metric of the `latency` Measure has both a t-test Model and a ch
 5. Add a Threshold flag group for the Model that checks each new Metric:
    1. Set the `--threshold-measure` option to the Measure (ex: `--threshold-measure latency`).
    2. Set the `--threshold-metric` option to the Metric (ex: `--threshold-metric value`).
-   3. Set the `--threshold-test` option to a Test, here a Student's t-test (ex: `--threshold-test t_test`).
-   4. Set the `--threshold-max-sample-size` option (ex: `--threshold-max-sample-size 64`).
-   5. Set the `--threshold-upper-boundary` option (ex: `--threshold-upper-boundary 0.99`).
+   3. Set the `--threshold-test` option to a Test, here a percentage of the mean (ex: `--threshold-test percentage`).
+   4. Set the `--threshold-max-sample-size` option (ex: `--threshold-max-sample-size 30`).
+   5. Set the `--threshold-upper-boundary` option (ex: `--threshold-upper-boundary 0.20`).
+      The number follows the machine: `0.20` suits a shared runner or your own computer, and `0.05` suits [Bare Metal][bare metal].
    6. Set the `--threshold-significance` option to `_`, since only a changepoint model takes a significance.
       Each Threshold option pairs with the `--threshold-measure` in the same place,
       so once one group gives an option, every group gives it.
@@ -126,6 +127,7 @@ a changepoint is `silenced` when its Branch's Head is replaced,
 and `withdrawn` when its step moves or vanishes as new points arrive.
 Neither can be changed by hand.
 
+[bare metal]: /docs/start/bare-metal/
 [changepoint detection]: /docs/concepts/changepoints/
 [bmf versions]: /docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /docs/concepts/bencher-run/

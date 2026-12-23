@@ -66,7 +66,7 @@ Enfin, nous sommes prêts à exécuter nos benchmarks de `feature-branch` dans C
    1. Définissez l'option `--threshold-measure` à la Mesure intégrée `latency` générée par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>. Voir [les détails des docs `--threshold-measure`][threshold measure option]. (ex : `--threshold-measure latency`)
    2. Définissez l'option `--threshold-metric` à la Métrique `value` générée par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>. Avec votre propre harnais de benchmark, utilisez la Métrique sur laquelle [la page du harnais][harnesses] recommande de placer un Seuil en premier. Voir [les détails des docs `--threshold-metric`][threshold metric option]. (ex : `--threshold-metric value`)
    3. Définissez l'option `--threshold-test` à un pourcentage de base (`percentage`). Voir [un aperçu complet des docs `--threshold-test`][threshold test option]. (ex : `--threshold-test percentage`)
-   4. Définissez l'option `--threshold-upper-boundary` à la Limite Supérieure de `0.25`. Voir [les détails des docs `--threshold-upper-boundary`][threshold upper boundary]. (ex : `--threshold-upper-boundary 0.25`)
+   4. Définissez l'option `--threshold-upper-boundary` à la Limite Supérieure de `0.20` : une Alerte est donc générée à partir d'un résultat 20 % moins bon que celui de la Branche de base. Ce nombre dépend de la machine : un exécuteur CI hébergé est partagé, donc ses résultats varient davantage. Sur [Bare Metal][bare metal], utilisez `0.05`. Voir [les détails des docs `--threshold-upper-boundary`][threshold upper boundary]. (ex : `--threshold-upper-boundary 0.20`)
    5. Définissez l'indicateur `--thresholds-reset` pour que seul le Seuil spécifié soit actif. Voir [un aperçu complet des docs `--thresholds-reset`][thresholds reset]. (ex : `--thresholds-reset`)
 7. Définissez l'indicateur `--error-on-alert` pour échouer à la commande si une Alerte est générée. Voir [un aperçu complet des docs `--error-on-alert`][alert err]. (ex : `--error-on-alert`)
 8. Définissez l'option `--adapter` au [Format de Métrique Bencher JSON (`json`)][bmf] généré par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>. Voir [un aperçu complet des adaptateurs de harnais de benchmark][adapter json]. (ex : `--adapter json`)
@@ -80,6 +80,7 @@ Chaque fois que cette commande est exécutée dans CI, elle compare les résulta
 [threshold metric option]: /fr/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /fr/docs/harnesses/
 [threshold test option]: /fr/docs/concepts/thresholds/#--threshold-test-test
+[bare metal]: /fr/docs/start/bare-metal/
 [threshold upper boundary]: /fr/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /fr/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /fr/docs/concepts/thresholds/#--error-on-alert

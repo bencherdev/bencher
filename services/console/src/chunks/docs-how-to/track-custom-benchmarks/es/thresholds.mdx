@@ -10,12 +10,16 @@ Este comando crea un Umbral para la Métrica `value` de la Medida `latency`:
 
 <ThresholdCmdExample />
 
+Se genera una Alerta en cuanto un valor es más de un 20% peor que la media, lo que es adecuado para un runner de CI compartido y para tu propia máquina.
+En Bare Metal, usa `0.05`: consulta [cómo elegir un Límite][choose a boundary].
+
 Para comprobar solo algunas de tus [Variantes][variant],
 establece también [la opción `--threshold-parameters`][threshold parameters option]
 en un objeto JSON con los [Parámetros][parameters] que comparten.
 (ej: `--threshold-parameters '{"size": 64}'`)
 
 [threshold]: /es/docs/concepts/thresholds/
+[choose a boundary]: /es/docs/concepts/thresholds/#elegir-un-límite
 [threshold metric option]: /es/docs/concepts/thresholds/#--threshold-metric-metric
 [threshold parameters option]: /es/docs/concepts/thresholds/#--threshold-parameters-parameters
 [parameters]: /es/docs/concepts/benchmarking/#parameters
