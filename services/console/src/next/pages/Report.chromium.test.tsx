@@ -2181,43 +2181,53 @@ test("a phone sub line ends with the report's warnings", async () => {
 // adapter name.
 test("the sub line keeps its warnings count whole beside every adapter name", async () => {
 	const long = { ...spec, name: `Standard ${"x".repeat(56)}` };
+	const { api } = fakeApi((url) => ({
+		data: isReport(url)
+			? reportFixture(undefined, { spec: long, warnings: WARNINGS })
+			: bootstrapOf(),
+	}));
+	const names = () =>
+		Array.from(
+			document.querySelectorAll(".rp-sub > *"),
+			(part) => part.textContent,
+		);
 	for (const [width, lines] of [
 		[390, 2],
 		[375, 2],
 		[768, 1],
 	] as const) {
 		await page.viewport(width, 844);
+		const client = impatient();
+		mount(api, client);
+		await expect
+			.element(page.getByRole("link", { name: "4 warnings" }))
+			.toBeVisible();
+		// One page draws every name in turn, as a new answer for its report would.
 		for (const adapter of Object.values(Adapter)) {
-			const { api } = fakeApi((url) =>
-				isReport(url)
-					? {
-							data: reportFixture(undefined, {
-								adapter,
-								spec: long,
-								warnings: WARNINGS,
-							}),
-						}
-					: { data: bootstrapOf() },
+			client.setQueriesData<{ report: JsonConsoleReport }>(
+				{ queryKey: ["console", "report"] },
+				(batch) => batch && { ...batch, report: { ...batch.report, adapter } },
 			);
-			mount(api, impatient());
-			const link = page.getByRole("link", { name: "4 warnings" });
-			await expect.element(link).toBeVisible();
+			await expect.poll(names, { interval: 1 }).toContain(adapter);
 			const sub = document.querySelector(".rp-sub") as HTMLElement;
 			const held = lines * Number.parseFloat(getComputedStyle(sub).lineHeight);
 			const line = sub.getBoundingClientRect();
-			const count = link.element() as HTMLElement;
+			const count = page
+				.getByRole("link", { name: "4 warnings" })
+				.element() as HTMLElement;
 			const { top, bottom, right } = count.getBoundingClientRect();
-			expect(line.height, adapter).toBeCloseTo(held, 0);
-			expect(top, adapter).toBeGreaterThanOrEqual(line.top);
-			expect(bottom, adapter).toBeLessThanOrEqual(line.bottom);
-			expect(right, adapter).toBeLessThanOrEqual(width);
-			expect(count.getClientRects(), adapter).toHaveLength(1);
-			expect(count.scrollWidth, adapter).toBeLessThanOrEqual(count.clientWidth);
-			dispose?.();
-			document.body.replaceChildren();
+			const at = `${adapter} at ${width} px`;
+			expect(line.height, at).toBeCloseTo(held, 0);
+			expect(top, at).toBeGreaterThanOrEqual(line.top);
+			expect(bottom, at).toBeLessThanOrEqual(line.bottom);
+			expect(right, at).toBeLessThanOrEqual(width);
+			expect(count.getClientRects(), at).toHaveLength(1);
+			expect(count.scrollWidth, at).toBeLessThanOrEqual(count.clientWidth);
 		}
+		dispose?.();
+		document.body.replaceChildren();
 	}
-}, 60_000);
+});
 
 // Kills a hold on a report with no warnings, whose lines would never load past
 // their first batch when its link names the warnings.

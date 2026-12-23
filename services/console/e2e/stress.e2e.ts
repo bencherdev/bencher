@@ -32,11 +32,11 @@ import { inSession, signUp } from "./session";
 // them), 256-byte slash branches, 1024-byte Rust paths, 16 parameter keys of
 // 64 bytes each, 1e300 and 1e-300 values, and 64 lines on one plot.
 
-const WIDTHS = [
-	{ width: 1440, height: 900 },
-	{ width: 768, height: 1024 },
-	{ width: 320, height: 568 },
-];
+const DESKTOP = { width: 1440, height: 900 };
+const TABLET = { width: 768, height: 1024 };
+const PHONE = { width: 320, height: 568 };
+// Widest first, so each narrower one also fails whatever keeps an earlier width.
+const WIDTHS = [DESKTOP, TABLET, PHONE];
 
 const HOUR = 60 * 60 * 1_000;
 const DAY = 24 * HOUR;
@@ -356,6 +356,8 @@ type State = readonly [
 	name: string,
 	path: string,
 	then?: (page: Page) => Promise<void>,
+	/** The widths that draw it, loaded at the first and resized to the rest: every one, unless `then` works only at some. */
+	widths?: readonly (typeof WIDTHS)[number][],
 ];
 
 // Each group is a test of its own, so the states spread across workers.
@@ -406,7 +408,13 @@ const groups = (
 			["Testbeds", project("testbeds")],
 			["Benchmarks", project("benchmarks")],
 			["Measures", project("measures")],
-			["Switcher", project(), openSwitcher],
+			["Switcher", project(), openSwitcher, [DESKTOP, TABLET]],
+			[
+				"Switcher, from the account menu",
+				project(),
+				openPhoneSwitcher,
+				[PHONE],
+			],
 		],
 		"project pages": [
 			["Run", project(`runs/${s.run}`)],
@@ -499,20 +507,46 @@ const showQuery = async (page: Page) => {
 	await expect(page.getByRole("button", { name: "Hide query" })).toBeVisible();
 };
 
+const switcherOpen = (page: Page) =>
+	expect(page.getByRole("dialog", { name: "Switch project" })).toBeVisible();
+
 // The crumb opens the switcher from 768 px; under it, the account menu does.
 const openSwitcher = async (page: Page) => {
-	if ((page.viewportSize()?.width ?? 0) >= 768) {
-		await crumb(page).click();
-	} else {
-		await page
-			.getByRole("banner")
-			.getByRole("button", { name: "Account" })
-			.click();
-		await page.getByRole("menuitem", { name: "Switch project" }).click();
-	}
-	await expect(
-		page.getByRole("dialog", { name: "Switch project" }),
-	).toBeVisible();
+	await crumb(page).click();
+	await switcherOpen(page);
+};
+
+const openPhoneSwitcher = async (page: Page) => {
+	await page
+		.getByRole("banner")
+		.getByRole("button", { name: "Account" })
+		.click();
+	await page.getByRole("menuitem", { name: "Switch project" }).click();
+	await switcherOpen(page);
+};
+
+/**
+ * Resize the page and wait until it has drawn itself for the new width: its
+ * media queries and resize observers answer in the frame that lays it out, a
+ * table that restacks its rows takes a frame or two more, and a taller screen
+ * may ask for more rows.
+ */
+const resize = async (page: Page, viewport: (typeof WIDTHS)[number]) => {
+	await page.setViewportSize(viewport);
+	await settle(page, 100);
+	await page.evaluate(
+		() =>
+			new Promise<void>((resolve) => {
+				const after = (frames: number): void => {
+					if (frames === 0) {
+						resolve();
+					} else {
+						requestAnimationFrame(() => after(frames - 1));
+					}
+				};
+				after(4);
+			}),
+	);
 };
 
 /** What widens the page or an open dialog past its own width, or nothing. */
@@ -602,36 +636,39 @@ test.beforeAll(async ({ playwright }) => {
 	await request.dispose();
 });
 
-// Kills any page or dialog that scrolls sideways once its names and values reach the caps.
-for (const viewport of WIDTHS) {
-	for (const group of GROUPS) {
-		test(`no ${group} scroll sideways at the caps at ${viewport.width} px`, async ({
-			allowErrors,
-			newContext,
-		}) => {
-			allowErrors(...REFUSED[group]);
-			test.setTimeout(120_000);
-			const s = seeded;
-			const reader =
-				group === "public pages" || group === "auth pages"
-					? undefined
-					: s.reader;
-			const context = await newContext({
-				viewport,
-				storageState: reader ? signedIn(reader) : signedOut,
-			});
-			if (reader) {
-				await legacyTokens(context, reader);
-				await linkedRepository(context, s);
-			}
-			const page = await context.newPage();
-			for (const [name, path, then] of groups(s)[group]) {
-				await page.goto(path);
-				await expect(
-					page.getByRole("heading", { level: 1 }).first(),
-				).toBeAttached();
-				await then?.(page);
-				await settle(page);
+// Kills any page or dialog that scrolls sideways once its names and values
+// reach the caps, at any of the widths, as loaded or once resized.
+for (const group of GROUPS) {
+	test(`no ${group} scroll sideways at the caps`, async ({
+		allowErrors,
+		newContext,
+	}) => {
+		allowErrors(...REFUSED[group]);
+		test.setTimeout(120_000);
+		const s = seeded;
+		const reader =
+			group === "public pages" || group === "auth pages" ? undefined : s.reader;
+		const context = await newContext({
+			storageState: reader ? signedIn(reader) : signedOut,
+		});
+		if (reader) {
+			await legacyTokens(context, reader);
+			await linkedRepository(context, s);
+		}
+		const page = await context.newPage();
+		for (const [name, path, then, widths = WIDTHS] of groups(s)[group]) {
+			for (const [index, viewport] of widths.entries()) {
+				if (index === 0) {
+					await page.setViewportSize(viewport);
+					await page.goto(path);
+					await expect(
+						page.getByRole("heading", { level: 1 }).first(),
+					).toBeAttached();
+					await then?.(page);
+					await settle(page);
+				} else {
+					await resize(page, viewport);
+				}
 				expect
 					.soft(await sideways(page), `${name} at ${viewport.width} px`)
 					.toBeUndefined();
@@ -639,8 +676,8 @@ for (const viewport of WIDTHS) {
 					.soft(await flatTitles(page), `${name} at ${viewport.width} px`)
 					.toEqual([]);
 			}
-		});
-	}
+		}
+	});
 }
 
 /** Two legacy tokens with 64-byte names, since no API makes one any more. */

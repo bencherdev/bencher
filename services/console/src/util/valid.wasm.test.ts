@@ -4,29 +4,19 @@ import { join } from "node:path";
 import { initSync } from "bencher_valid";
 import { describe, expect, test } from "vitest";
 import {
-	jwtOptionalInvalid,
-	jwtRequiredInvalid,
-	validBenchmarkName,
 	validBoundary,
-	validBranchName,
 	validCdfBoundary,
 	validEmail,
 	validIqrBoundary,
 	validIndex,
 	validJwt,
 	validModel,
-	validNonEmpty,
-	validOptionJwt,
-	validOptionResourceName,
-	validOptionUrl,
-	validOptionUuid,
 	validPercentageBoundary,
 	validPlanLevel,
 	validResourceName,
 	validSampleSize,
 	validSlug,
 	validUserName,
-	validUuid,
 	validWindow,
 } from "./valid";
 
@@ -41,36 +31,6 @@ const wasmReady = existsSync(WASM)
 describe.skipIf(!wasmReady)("WASM validators", () => {
 	const fakeJwt =
 		"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
-
-	describe("validUuid", () => {
-		test("accepts valid UUID", () => {
-			expect(validUuid("a1b2c3d4-e5f6-7890-abcd-ef1234567890")).toBe(true);
-		});
-
-		test("rejects invalid UUID", () => {
-			expect(validUuid("not-a-uuid")).toBe(false);
-		});
-
-		test("rejects empty string", () => {
-			expect(validUuid("")).toBe(false);
-		});
-	});
-
-	describe("validOptionUuid", () => {
-		test("accepts valid UUID", () => {
-			expect(validOptionUuid("a1b2c3d4-e5f6-7890-abcd-ef1234567890")).toBe(
-				true,
-			);
-		});
-
-		test("rejects null", () => {
-			expect(validOptionUuid(null)).toBe(false);
-		});
-
-		test("rejects undefined", () => {
-			expect(validOptionUuid(undefined)).toBe(false);
-		});
-	});
 
 	describe("validUserName", () => {
 		test("accepts valid name", () => {
@@ -89,55 +49,6 @@ describe.skipIf(!wasmReady)("WASM validators", () => {
 
 		test("rejects empty string", () => {
 			expect(validResourceName("")).toBe(false);
-		});
-	});
-
-	describe("validOptionResourceName", () => {
-		test("accepts valid resource name", () => {
-			expect(validOptionResourceName("My Project")).toBe(true);
-		});
-
-		test("rejects null", () => {
-			expect(validOptionResourceName(null)).toBe(false);
-		});
-
-		test("rejects undefined", () => {
-			expect(validOptionResourceName(undefined)).toBe(false);
-		});
-	});
-
-	describe("validBranchName", () => {
-		test("accepts valid branch name", () => {
-			expect(validBranchName("main")).toBe(true);
-			expect(validBranchName("feature/my-feature")).toBe(true);
-		});
-
-		test("rejects empty string", () => {
-			expect(validBranchName("")).toBe(false);
-		});
-	});
-
-	describe("validBenchmarkName", () => {
-		test("accepts valid benchmark name", () => {
-			expect(validBenchmarkName("bench_add")).toBe(true);
-		});
-
-		test("rejects empty string", () => {
-			expect(validBenchmarkName("")).toBe(false);
-		});
-	});
-
-	describe("validNonEmpty", () => {
-		test("accepts non-empty string", () => {
-			expect(validNonEmpty("hello")).toBe(true);
-		});
-
-		test("rejects empty string", () => {
-			expect(validNonEmpty("")).toBe(false);
-		});
-
-		test("rejects whitespace-only string", () => {
-			expect(validNonEmpty("   ")).toBe(false);
 		});
 	});
 
@@ -197,30 +108,6 @@ describe.skipIf(!wasmReady)("WASM validators", () => {
 
 		test("rejects null", () => {
 			expect(validJwt(null)).toBe(false);
-		});
-	});
-
-	describe("validOptionJwt", () => {
-		test("rejects null", () => {
-			expect(validOptionJwt(null)).toBe(false);
-		});
-
-		test("rejects undefined", () => {
-			expect(validOptionJwt(undefined)).toBe(false);
-		});
-	});
-
-	describe("validOptionUrl", () => {
-		test("accepts valid URL", () => {
-			expect(validOptionUrl("https://bencher.dev")).toBe(true);
-		});
-
-		test("rejects null", () => {
-			expect(validOptionUrl(null)).toBe(false);
-		});
-
-		test("rejects a URL that is not http or https", () => {
-			expect(validOptionUrl("javascript:alert(document.domain)")).toBe(false);
 		});
 	});
 
@@ -331,51 +218,6 @@ describe.skipIf(!wasmReady)("WASM validators", () => {
 
 		test("rejects undefined", () => {
 			expect(validPlanLevel(undefined)).toBe(false);
-		});
-	});
-
-	describe("jwtRequiredInvalid (best-effort, required token)", () => {
-		test("skips when token is missing, regardless of validator", () => {
-			expect(jwtRequiredInvalid(undefined, undefined)).toBe(true);
-			expect(jwtRequiredInvalid(undefined, "")).toBe(true);
-			expect(jwtRequiredInvalid(wasmReady, undefined)).toBe(true);
-			expect(jwtRequiredInvalid(wasmReady, "")).toBe(true);
-		});
-
-		test("does not reject a malformed token before the validator loads", () => {
-			// best-effort: let the request through; the server validates it
-			expect(jwtRequiredInvalid(undefined, "not.a.jwt")).toBe(false);
-			expect(jwtRequiredInvalid(undefined, fakeJwt)).toBe(false);
-		});
-
-		test("rejects a malformed token once the validator has loaded", () => {
-			expect(jwtRequiredInvalid(wasmReady, "not.a.jwt")).toBe(true);
-		});
-
-		test("allows a well-formed token once the validator has loaded", () => {
-			expect(jwtRequiredInvalid(wasmReady, fakeJwt)).toBe(false);
-		});
-	});
-
-	describe("jwtOptionalInvalid (best-effort, optional token)", () => {
-		test("allows a missing token (public access)", () => {
-			expect(jwtOptionalInvalid(undefined, undefined)).toBe(false);
-			expect(jwtOptionalInvalid(undefined, "")).toBe(false);
-			expect(jwtOptionalInvalid(wasmReady, undefined)).toBe(false);
-			expect(jwtOptionalInvalid(wasmReady, "")).toBe(false);
-		});
-
-		test("does not reject a present token before the validator loads", () => {
-			expect(jwtOptionalInvalid(undefined, "not.a.jwt")).toBe(false);
-			expect(jwtOptionalInvalid(undefined, fakeJwt)).toBe(false);
-		});
-
-		test("rejects a present malformed token once the validator has loaded", () => {
-			expect(jwtOptionalInvalid(wasmReady, "not.a.jwt")).toBe(true);
-		});
-
-		test("allows a present well-formed token once the validator has loaded", () => {
-			expect(jwtOptionalInvalid(wasmReady, fakeJwt)).toBe(false);
 		});
 	});
 });

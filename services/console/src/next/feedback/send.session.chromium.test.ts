@@ -14,6 +14,9 @@ const ALL: Attached[] = [
 	"email",
 ];
 
+/** Whether an envelope is the replay's. */
+const isReplay = (body: string) => body.includes('"type":"replay_event"');
+
 /** Changes the page every 200 ms for `ms`, so a replay has something to record. */
 const churn = async (ms: number) => {
 	const end = Date.now() + ms;
@@ -31,7 +34,15 @@ test("an unticked session link leaves the report out of the recording", async ()
 	Sentry.init({
 		dsn: "http://feedback@127.0.0.1:9/1",
 		replaysSessionSampleRate: 1,
-		integrations: [Sentry.replayIntegration({ useCompression: false })],
+		integrations: [
+			// The SDK holds an upload back for 5 s, and for a session shorter than that.
+			Sentry.replayIntegration({
+				useCompression: false,
+				flushMinDelay: 500,
+				flushMaxDelay: 600,
+				minReplayDuration: 0,
+			}),
+		],
 		transport: (options: Parameters<typeof Sentry.makeFetchTransport>[0]) =>
 			Sentry.createTransport(options, async ({ body }) => {
 				sent.push(
@@ -43,7 +54,7 @@ test("an unticked session link leaves the report out of the recording", async ()
 	await expect
 		.poll(() => Sentry.getReplay()?.getRecordingMode())
 		.toBe("session");
-	await churn(2_000);
+	await churn(500);
 
 	await send(
 		{ kind: "bug", message: "recorded", off: new Set(ALL) },
@@ -54,16 +65,24 @@ test("an unticked session link leaves the report out of the recording", async ()
 			build: "0",
 		},
 	);
-	await churn(7_000);
+	const at = sent.findIndex((body) => body.includes('"message":"recorded"'));
+	expect(at).toBeGreaterThanOrEqual(0);
+	// The first upload after the report may hold only what came before it.
+	await expect
+		.poll(
+			() => {
+				document.body.append(document.createElement("div"));
+				return sent.slice(at + 1).filter(isReplay).length;
+			},
+			{ timeout: 10_000 },
+		)
+		.toBeGreaterThan(1);
 
-	const report = sent.find((body) => body.includes("recorded"));
+	const report = sent[at];
 	const id = /"event_id":"([0-9a-f]{32})"/.exec(report ?? "")?.[1];
 	expect(id).toBeDefined();
 	expect(
 		sent.filter((body) => body !== report && body.includes(id ?? "")),
 	).toEqual([]);
-	expect(sent.some((body) => body.includes('"type":"replay_event"'))).toBe(
-		true,
-	);
 	expect(Sentry.getReplay()?.getRecordingMode()).toBe("session");
 }, 20_000);

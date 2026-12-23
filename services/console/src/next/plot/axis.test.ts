@@ -48,6 +48,8 @@ describe("axisTicks", () => {
 	test.each(["auto", "linear", "log"] as const)(
 		"every %s axis labels its ticks in twelve characters and one notation",
 		(mode) => {
+			// Collected in plain code: a matcher for every label would run tens of thousands of times.
+			const bad: string[] = [];
 			for (const [min, max] of PAIRS) {
 				for (const units of UNITS) {
 					for (const count of [3, 4, 5]) {
@@ -56,11 +58,10 @@ describe("axisTicks", () => {
 							continue;
 						}
 						const labels = formatTicks(drawn.ticks, drawn.step, drawn.tier);
-						const at = `${min} to ${max} ${units} ${count}: ${labels.join(" | ")}`;
-						for (const label of labels) {
-							expect(label.length, at).toBeLessThanOrEqual(NUMBER_MAX);
-							expect(label, at).not.toMatch(/NaN|Infinity/);
-						}
+						const readable = labels.every(
+							(label) =>
+								label.length <= NUMBER_MAX && !/NaN|Infinity/.test(label),
+						);
 						// One notation per axis: no tick in a power of ten, every tick in its own, or every one over a shared one.
 						const nonzero = drawn.ticks.flatMap((tick, index) => {
 							const label = labels[index] ?? "";
@@ -74,10 +75,15 @@ describe("axisTicks", () => {
 						const own = nonzero.every(
 							({ tick, label }) => label === powerOf(tick),
 						);
-						expect(own || suffixes.size <= 1, at).toBe(true);
+						if (!(readable && (own || suffixes.size <= 1))) {
+							bad.push(
+								`${min} to ${max} ${units} ${count}: ${labels.join(" | ")}`,
+							);
+						}
 					}
 				}
 			}
+			expect(bad).toEqual([]);
 		},
 	);
 });

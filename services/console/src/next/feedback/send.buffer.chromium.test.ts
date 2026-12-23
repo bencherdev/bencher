@@ -33,7 +33,15 @@ test("an unticked session link uploads no buffered replay", async () => {
 		dsn: "http://feedback@127.0.0.1:9/1",
 		replaysSessionSampleRate: 0,
 		replaysOnErrorSampleRate: 1,
-		integrations: [Sentry.replayIntegration({ useCompression: false })],
+		integrations: [
+			// The SDK holds an upload back for 5 s, and for a session shorter than that.
+			Sentry.replayIntegration({
+				useCompression: false,
+				flushMinDelay: 500,
+				flushMaxDelay: 600,
+				minReplayDuration: 0,
+			}),
+		],
 		transport: (options: Parameters<typeof Sentry.makeFetchTransport>[0]) =>
 			Sentry.createTransport(options, async ({ body }) => {
 				sent.push(
@@ -45,7 +53,7 @@ test("an unticked session link uploads no buffered replay", async () => {
 	await expect
 		.poll(() => Sentry.getReplay()?.getRecordingMode())
 		.toBe("buffer");
-	await churn(2_000);
+	await churn(500);
 
 	await send(
 		{ kind: "bug", message: "buffered", off: new Set(ALL) },
@@ -56,7 +64,8 @@ test("an unticked session link uploads no buffered replay", async () => {
 			build: "0",
 		},
 	);
-	await churn(6_000);
+	// Three times the SDK's delay, so an upload the report caused is in by now.
+	await churn(1_500);
 
 	expect(sent.some((body) => body.includes("buffered"))).toBe(true);
 	expect(sent.filter((body) => body.includes('"type":"replay_event"'))).toEqual(

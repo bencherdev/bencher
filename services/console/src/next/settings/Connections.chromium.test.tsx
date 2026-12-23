@@ -418,16 +418,18 @@ test("Unlink confirms, sends DELETE, and puts the link back on a refusal", async
 // the list does not stop.
 test("the card reads its link again only while a return's list stands", async () => {
 	const after = recheck.after;
-	recheck.after = 1000;
+	recheck.after = 250;
 	try {
 		const { reads } = open({}, { answer: async () => LINKED });
 		await expect.element(button("Link repository")).toBeVisible();
 		await new Promise((resolve) => setTimeout(resolve, 2 * recheck.after));
 		expect(reads).toEqual([]);
+		// Long enough that the press lands before the recheck does.
+		recheck.after = 1000;
 		hold(EXCHANGED);
 		await button("Link pompeii-llc/hashbrown").click();
 		await expect.element(card()).toHaveTextContent("Connected");
-		await new Promise((resolve) => setTimeout(resolve, 2 * recheck.after));
+		await new Promise((resolve) => setTimeout(resolve, 1.25 * recheck.after));
 		expect(reads).toEqual([]);
 	} finally {
 		recheck.after = after;

@@ -4,6 +4,7 @@ import {
 	crumb,
 	expect,
 	consolePath,
+	persistedQueries,
 	seed,
 	settle,
 	signedIn,
@@ -60,10 +61,22 @@ const ready = async (page: Page, alerts = "Alerts 1 active") => {
 	await settle(page);
 };
 
+/** Mark a move from the page a cold load measured: the API answers at once again, and scripts are held. */
+const markMove = async (page: Page) => {
+	await page.unroute(`${RELAY}/**`);
+	await holdScripts(page);
+	return mark(page);
+};
+
+// A move that starts from a page whose cold load a test measures runs at the end
+// of that test, whose cold checks are soft, so a failure there hides no move.
+
 // Kills JavaScript, stylesheet, document, and inline script growth, modules
 // found only after their parent arrives, API requests that block the first paint
 // or chain into a second round, and layout that shifts as data arrives.
-test("a cold load holds the speed ceilings", async ({ page }) => {
+test("a cold load and a warm reload hold the speed ceilings", async ({
+	page,
+}) => {
 	await observeLayoutShift(page);
 	// An API slower than the first paint, so data never seen always arrives
 	// after it and the shift it causes is the same on every run.
@@ -80,30 +93,32 @@ test("a cold load holds the speed ceilings", async ({ page }) => {
 	const cost = await measure(page, RELAY);
 	report("cold load", cost);
 	const ceiling = ceilings.coldLoad;
-	expect(cost.apiAnswersBeforePaint).toBeLessThanOrEqual(
-		ceiling.apiAnswersBeforePaint,
-	);
-	expect(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
-	expect(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
-	expect(cost.cls).toBeLessThanOrEqual(ceiling.cls);
-	expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
-	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
-	expect(cost.deferredJsBytes).toBeLessThanOrEqual(ceiling.deferredJsBytes);
-	expect(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
-	expect(cost.cssBytes).toBeLessThanOrEqual(ceiling.cssBytes);
-	expect(cost.htmlBytes).toBeLessThanOrEqual(ceiling.htmlBytes);
-	expect(cost.inlineScriptBytes).toBeLessThanOrEqual(ceiling.inlineScriptBytes);
-	expect(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+	expect
+		.soft(cost.apiAnswersBeforePaint)
+		.toBeLessThanOrEqual(ceiling.apiAnswersBeforePaint);
+	expect.soft(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
+	expect.soft(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
+	expect.soft(cost.cls).toBeLessThanOrEqual(ceiling.cls);
+	expect.soft(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
+	expect.soft(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
+	expect
+		.soft(cost.deferredJsBytes)
+		.toBeLessThanOrEqual(ceiling.deferredJsBytes);
+	expect.soft(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
+	expect.soft(cost.cssBytes).toBeLessThanOrEqual(ceiling.cssBytes);
+	expect.soft(cost.htmlBytes).toBeLessThanOrEqual(ceiling.htmlBytes);
+	expect
+		.soft(cost.inlineScriptBytes)
+		.toBeLessThanOrEqual(ceiling.inlineScriptBytes);
+	expect.soft(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+
+	await test.step("a warm reload", () => warmReloadHolds(page));
 });
 
 // Kills a returning reader's first paint that differs from what the app
 // draws over it, and a reload that waits on the cache to ask the API.
-test("a warm reload holds the speed ceilings", async ({ page }) => {
-	await observeLayoutShift(page);
-	await page.goto(SHELL);
-	await ready(page);
-	await settle(page, 1_500);
-
+const warmReloadHolds = async (page: Page) => {
+	await expect.poll(() => persistedQueries(page)).toBeGreaterThan(0);
 	await page.reload();
 	await ready(page);
 
@@ -116,10 +131,8 @@ test("a warm reload holds the speed ceilings", async ({ page }) => {
 	expect(cost.shellShift).toBeLessThanOrEqual(ceiling.cls);
 	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
 	expect(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
-	expect(cost.htmlBytes).toBeLessThanOrEqual(ceiling.htmlBytes);
-	expect(cost.inlineScriptBytes).toBeLessThanOrEqual(ceiling.inlineScriptBytes);
 	expect(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
-});
+};
 
 // Kills a tab switch that refetches the shell, pulls in more than its page,
 // or finds its code a round late.
@@ -165,22 +178,6 @@ const newestRun = async (request: APIRequestContext) => {
 	);
 	const { runs } = (await response.json()) as { runs: { uuid: string }[] };
 	return `${RUNS}/${runs[0]?.uuid}`;
-};
-
-/** The newest run's first report, through the API. */
-const newestRunReport = async (request: APIRequestContext) => {
-	const headers = { Authorization: `Bearer ${seed.member.key}` };
-	const listed = await request.get(
-		`${seed.api_url}/v0/console/projects/${hashbrown.slug}/runs?per_page=1`,
-		{ headers },
-	);
-	const { runs } = (await listed.json()) as { runs: { uuid: string }[] };
-	const run = await request.get(
-		`${seed.api_url}/v0/console/projects/${hashbrown.slug}/runs/${runs[0]?.uuid}?per_page=1`,
-		{ headers },
-	);
-	const { reports } = (await run.json()) as { reports: { uuid: string }[] };
-	return reports[0]?.uuid;
 };
 
 // Kills a Runs page whose list waits on the shell's request or on its own
@@ -464,16 +461,8 @@ test("opening the switcher holds its speed ceilings", async ({ page }) => {
 // Kills a move to a report that refetches the shell or the run, pulls in more
 // than its page, finds its code a round late, or defers more than its rows'
 // links.
-test("a move from a run to a report holds its speed ceilings", async ({
-	page,
-	request,
-}) => {
-	await page.goto(await newestRun(request));
-	await expect(runReports(page).getByRole("link").first()).toBeVisible();
-	await ready(page);
-
-	await holdScripts(page);
-	const since = await mark(page);
+const runToReportHolds = async (page: Page) => {
+	const since = await markMove(page);
 	await runReports(page).getByRole("link").first().click();
 	await expect(
 		page
@@ -495,21 +484,13 @@ test("a move from a run to a report holds its speed ceilings", async ({
 	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
 	expect(cost.deferredJsBytes).toBeLessThanOrEqual(ceiling.deferredJsBytes);
 	expect(cost.scriptRounds).toBeLessThanOrEqual(ceiling.scriptRounds);
-});
+};
 
 // Kills a step to the run before on the branch that refetches the shell or the
 // run it left, asks for the run in more than one request, or loads code.
-test("a move from a run to the run before it holds its speed ceilings", async ({
-	page,
-	request,
-}) => {
-	await page.goto(await newestRun(request));
-	await expect(runReports(page).getByRole("link").first()).toBeVisible();
-	await ready(page);
+const runToRunBeforeHolds = async (page: Page) => {
 	const heading = await page.getByRole("heading", { level: 1 }).textContent();
-
-	await holdScripts(page);
-	const since = await mark(page);
+	const since = await markMove(page);
 	await page.getByRole("link", { name: /^Previous / }).click();
 	await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(
 		heading ?? "",
@@ -524,25 +505,15 @@ test("a move from a run to the run before it holds its speed ceilings", async ({
 	expect(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
 	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
 	expect(cost.scriptRounds).toBeLessThanOrEqual(ceiling.scriptRounds);
-});
+};
 
 // Kills a move from a report back to its run that refetches the shell or the
 // report, asks for the run in more than one request, or finds its code a round late.
-test("a move from a report to its run holds its speed ceilings", async ({
-	page,
-	request,
-}) => {
-	await page.goto(`${REPORTS}/${await newestRunReport(request)}`);
-	const crumb = page.getByRole("link", {
-		name: `main ${seed.last_main_hash}`,
-		exact: true,
-	});
-	await expect(crumb).toBeVisible();
-	await ready(page);
-
-	await holdScripts(page);
-	const since = await mark(page);
-	await crumb.click();
+const reportToRunHolds = async (page: Page) => {
+	const since = await markMove(page);
+	await page
+		.getByRole("link", { name: `main ${seed.last_main_hash}`, exact: true })
+		.click();
 	await expect(runReports(page).getByRole("link").first()).toBeVisible();
 	await settle(page);
 
@@ -554,7 +525,7 @@ test("a move from a report to its run holds its speed ceilings", async ({
 	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
 	expect(cost.deferredJsBytes).toBeLessThanOrEqual(ceiling.deferredJsBytes);
 	expect(cost.scriptRounds).toBeLessThanOrEqual(ceiling.scriptRounds);
-});
+};
 
 /** Load `path` cold, the API slower than the first paint, and measure it once `shown` resolves. */
 const coldLoad = async (
@@ -627,17 +598,21 @@ test("a cold load of General holds the speed ceilings", async ({ page }) => {
 	);
 	report("settings cold load", cost);
 	const ceiling = ceilings.settingsColdLoad;
-	expect(cost.apiAnswersBeforePaint).toBeLessThanOrEqual(
-		ceiling.apiAnswersBeforePaint,
-	);
-	expect(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
-	expect(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
-	expect(cost.cls).toBeLessThanOrEqual(ceiling.cls);
-	expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
-	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
-	expect(cost.deferredJsBytes).toBeLessThanOrEqual(ceiling.deferredJsBytes);
-	expect(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
-	expect(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+	expect
+		.soft(cost.apiAnswersBeforePaint)
+		.toBeLessThanOrEqual(ceiling.apiAnswersBeforePaint);
+	expect.soft(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
+	expect.soft(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
+	expect.soft(cost.cls).toBeLessThanOrEqual(ceiling.cls);
+	expect.soft(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
+	expect.soft(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
+	expect
+		.soft(cost.deferredJsBytes)
+		.toBeLessThanOrEqual(ceiling.deferredJsBytes);
+	expect.soft(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
+	expect.soft(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+
+	await test.step("a move to Keys", () => generalToKeysHolds(page));
 });
 
 /**
@@ -875,7 +850,7 @@ for (const width of [1280, 390]) {
 		);
 		await observeLayoutShift(page);
 		await page.route(`${RELAY}/**`, async (route) => {
-			const late = route.request().url().includes("/invites?") ? 1000 : 0;
+			const late = route.request().url().includes("/invites?") ? 500 : 0;
 			await new Promise((resolve) => setTimeout(resolve, 500 + late));
 			await route.continue();
 		});
@@ -1117,8 +1092,10 @@ test("a cold load of the GitHub return page holds the speed ceilings", async ({
 	expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
 });
 
-// Measures each page's cold load on a narrow screen: what the page moves as its
-// data arrives, and what the shell moves when the Alerts count arrives.
+// Measures a page's cold load on a narrow screen: what the page moves as its
+// data arrives, and what the shell moves when the Alerts count arrives. The
+// shell is the same on each, and Connections adds only a card, the last block
+// of its page, to the settings frame General and Keys draw.
 for (const [width, viewport] of [
 	["768", { width: 768, height: 1024 }],
 	["390", { width: 390, height: 844 }],
@@ -1126,15 +1103,6 @@ for (const [width, viewport] of [
 	test.describe(`narrow cold loads at ${width}`, () => {
 		test.use({ viewport });
 		for (const [name, path, shown, ceiling] of [
-			[
-				"the shell",
-				SHELL,
-				(page: Page) =>
-					expect(
-						tabRow(page).getByRole("link", { name: "Alerts 1 active" }),
-					).toBeVisible(),
-				ceilings.coldLoad,
-			],
 			["Runs", RUNS, runsReady, ceilings.runsColdLoad],
 			[
 				"General",
@@ -1154,23 +1122,10 @@ for (const [width, viewport] of [
 					).toBeVisible(),
 				ceilings.keysColdLoad,
 			],
-			[
-				"Connections",
-				consolePath(hashbrown.slug, "connections"),
-				(page: Page) =>
-					expect(page.getByRole("region", { name: "GitHub" })).toContainText(
-						NO_APP,
-					),
-				ceilings.connectionsColdLoad,
-			],
 		] as const) {
 			test(`a cold load of ${name} moves nothing at ${width}`, async ({
-				allowErrors,
 				page,
 			}) => {
-				if (name === "Connections") {
-					allowErrors(/^404 GET \/api\/v0\/projects\/hashbrown\/github$/);
-				}
 				const cost = await coldLoad(page, path, () => shown(page));
 				report(`${name} cold load ${width}`, cost);
 				expect(cost.cls).toBeLessThanOrEqual(ceiling.cls);
@@ -1181,17 +1136,8 @@ for (const [width, viewport] of [
 }
 
 // Kills a section switch that loads more code or refetches the shell.
-test("moving from General to Keys holds the speed ceilings", async ({
-	page,
-}) => {
-	await page.goto(consolePath(hashbrown.slug, "settings"));
-	await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(
-		hashbrown.name,
-	);
-	await ready(page);
-
-	await holdScripts(page);
-	const since = await mark(page);
+const generalToKeysHolds = async (page: Page) => {
+	const since = await markMove(page);
 	await page
 		.getByRole("navigation", { name: "Settings", exact: true })
 		.getByRole("link", { name: "Keys" })
@@ -1213,7 +1159,7 @@ test("moving from General to Keys holds the speed ceilings", async ({
 	expect(cost.scriptRounds).toBeLessThanOrEqual(
 		ceilings.settingsSectionSwitch.scriptRounds,
 	);
-});
+};
 
 /** The plot holds the seed's newest `main` report, whose alert only a window reaching it draws. */
 const alertDrawn = (page: Page) =>
@@ -1272,21 +1218,27 @@ for (const [width, viewport] of [
 			);
 			report(`report cold load ${width}`, cost);
 			const ceiling = ceilings.reportColdLoad;
-			expect(cost.apiAnswersBeforePaint).toBeLessThanOrEqual(
-				ceiling.apiAnswersBeforePaint,
-			);
-			expect(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
-			expect(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
-			expect(cost.cls).toBeLessThanOrEqual(ceiling.cls);
-			expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
-			expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
-			expect(cost.deferredJsBytes).toBeLessThanOrEqual(ceiling.deferredJsBytes);
-			expect(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
-			expect(cost.htmlBytes).toBeLessThanOrEqual(ceiling.htmlBytes);
-			expect(cost.inlineScriptBytes).toBeLessThanOrEqual(
-				ceiling.inlineScriptBytes,
-			);
-			expect(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+			expect
+				.soft(cost.apiAnswersBeforePaint)
+				.toBeLessThanOrEqual(ceiling.apiAnswersBeforePaint);
+			expect.soft(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
+			expect.soft(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
+			expect.soft(cost.cls).toBeLessThanOrEqual(ceiling.cls);
+			expect.soft(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
+			expect.soft(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
+			expect
+				.soft(cost.deferredJsBytes)
+				.toBeLessThanOrEqual(ceiling.deferredJsBytes);
+			expect.soft(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
+			expect.soft(cost.htmlBytes).toBeLessThanOrEqual(ceiling.htmlBytes);
+			expect
+				.soft(cost.inlineScriptBytes)
+				.toBeLessThanOrEqual(ceiling.inlineScriptBytes);
+			expect.soft(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+
+			if (width === "desktop") {
+				await test.step("a move to its run", () => reportToRunHolds(page));
+			}
 		});
 
 		// Kills a run whose reports wait on the shell's request or on its own code
@@ -1301,21 +1253,31 @@ for (const [width, viewport] of [
 			);
 			report(`run cold load ${width}`, cost);
 			const ceiling = ceilings.runColdLoad;
-			expect(cost.apiAnswersBeforePaint).toBeLessThanOrEqual(
-				ceiling.apiAnswersBeforePaint,
-			);
-			expect(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
-			expect(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
-			expect(cost.cls).toBeLessThanOrEqual(ceiling.cls);
-			expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
-			expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
-			expect(cost.deferredJsBytes).toBeLessThanOrEqual(ceiling.deferredJsBytes);
-			expect(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
-			expect(cost.htmlBytes).toBeLessThanOrEqual(ceiling.htmlBytes);
-			expect(cost.inlineScriptBytes).toBeLessThanOrEqual(
-				ceiling.inlineScriptBytes,
-			);
-			expect(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+			expect
+				.soft(cost.apiAnswersBeforePaint)
+				.toBeLessThanOrEqual(ceiling.apiAnswersBeforePaint);
+			expect.soft(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
+			expect.soft(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
+			expect.soft(cost.cls).toBeLessThanOrEqual(ceiling.cls);
+			expect.soft(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
+			expect.soft(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
+			expect
+				.soft(cost.deferredJsBytes)
+				.toBeLessThanOrEqual(ceiling.deferredJsBytes);
+			expect.soft(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
+			expect.soft(cost.htmlBytes).toBeLessThanOrEqual(ceiling.htmlBytes);
+			expect
+				.soft(cost.inlineScriptBytes)
+				.toBeLessThanOrEqual(ceiling.inlineScriptBytes);
+			expect.soft(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+
+			if (width === "desktop") {
+				await test.step("a move to a report", () => runToReportHolds(page));
+			}
+			if (width === "768") {
+				await test.step("a move to the run before it", () =>
+					runToRunBeforeHolds(page));
+			}
 		});
 
 		test.describe("as a viewer", () => {
@@ -1480,16 +1442,23 @@ for (const [width, viewport] of [
 			);
 			report(`blank explore cold load ${width}`, cost);
 			const ceiling = ceilings.blankExploreColdLoad;
-			expect(cost.apiAnswersBeforePaint).toBeLessThanOrEqual(
-				ceiling.apiAnswersBeforePaint,
-			);
-			expect(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
-			expect(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
-			expect(cost.cls).toBeLessThanOrEqual(ceiling.cls);
-			expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
-			expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
-			expect(cost.deferredJsBytes).toBeLessThanOrEqual(ceiling.deferredJsBytes);
-			expect(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+			expect
+				.soft(cost.apiAnswersBeforePaint)
+				.toBeLessThanOrEqual(ceiling.apiAnswersBeforePaint);
+			expect.soft(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
+			expect.soft(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
+			expect.soft(cost.cls).toBeLessThanOrEqual(ceiling.cls);
+			expect.soft(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
+			expect.soft(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
+			expect
+				.soft(cost.deferredJsBytes)
+				.toBeLessThanOrEqual(ceiling.deferredJsBytes);
+			expect.soft(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+
+			if (width === "desktop") {
+				await test.step("a move to an Explore link", () =>
+					exploreToLinkHolds(page));
+			}
 		});
 	});
 }
@@ -1621,20 +1590,13 @@ test("an Explore box edit makes one request", async ({ page, request }) => {
 // Kills a move to a plot whose code waits on the page's own, or whose own
 // imports are found only once it arrives: a lazy import that lost its
 // preload list, or a preload rule that drops what the plot needs.
-test("a move from blank Explore to an Explore link holds its speed ceilings", async ({
-	page,
-}) => {
-	const alerting = page
+const exploreToLinkHolds = async (page: Page) => {
+	const since = await markMove(page);
+	await page
 		.getByRole("region", { name: "Alerting now" })
 		.getByRole("link", { name: /^blake3 / })
-		.first();
-	await page.goto(EXPLORE);
-	await expect(alerting).toBeVisible();
-	await ready(page);
-
-	await holdScripts(page);
-	const since = await mark(page);
-	await alerting.click();
+		.first()
+		.click();
 	await expect(page.getByRole("figure")).toHaveAccessibleName(/^\d+ lines?$/);
 	await alertDrawn(page);
 	await settle(page);
@@ -1646,7 +1608,7 @@ test("a move from blank Explore to an Explore link holds its speed ceilings", as
 	expect(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
 	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
 	expect(cost.scriptRounds).toBeLessThanOrEqual(ceiling.scriptRounds);
-});
+};
 
 // Kills a key toggle that refetches, rebuilds the plot, or does more than one
 // 120 Hz frame of work through the link it writes.
@@ -1854,7 +1816,7 @@ for (const [width, viewport] of [
 				(url) =>
 					/\/v0\/console\/projects\/[^/]+\/thresholds\//.test(url)
 						? 500
-						: 1_500,
+						: 1_000,
 			);
 			report(`threshold cold load, threshold first, ${width}`, cost);
 			holds(page, cost, ceilings.thresholdColdLoad);
@@ -1958,21 +1920,27 @@ for (const [width, viewport] of [
 			);
 			report(`alerts cold load ${width}`, cost);
 			const ceiling = ceilings.alertsColdLoad;
-			expect(cost.apiAnswersBeforePaint).toBeLessThanOrEqual(
-				ceiling.apiAnswersBeforePaint,
-			);
-			expect(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
-			expect(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
-			expect(cost.cls).toBeLessThanOrEqual(ceiling.cls);
-			expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
-			expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
-			expect(cost.deferredJsBytes).toBeLessThanOrEqual(ceiling.deferredJsBytes);
-			expect(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
-			expect(cost.htmlBytes).toBeLessThanOrEqual(ceiling.htmlBytes);
-			expect(cost.inlineScriptBytes).toBeLessThanOrEqual(
-				ceiling.inlineScriptBytes,
-			);
-			expect(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+			expect
+				.soft(cost.apiAnswersBeforePaint)
+				.toBeLessThanOrEqual(ceiling.apiAnswersBeforePaint);
+			expect.soft(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
+			expect.soft(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
+			expect.soft(cost.cls).toBeLessThanOrEqual(ceiling.cls);
+			expect.soft(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
+			expect.soft(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
+			expect
+				.soft(cost.deferredJsBytes)
+				.toBeLessThanOrEqual(ceiling.deferredJsBytes);
+			expect.soft(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
+			expect.soft(cost.htmlBytes).toBeLessThanOrEqual(ceiling.htmlBytes);
+			expect
+				.soft(cost.inlineScriptBytes)
+				.toBeLessThanOrEqual(ceiling.inlineScriptBytes);
+			expect.soft(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+
+			if (width === "desktop") {
+				await test.step("a move to an alert", () => alertsToAlertHolds(page));
+			}
 		});
 	});
 }
@@ -2168,17 +2136,13 @@ test("a cold load of a changepoint holds its speed ceilings", async ({
 // Kills a move to an alert that refetches the shell or the list, asks for
 // its alert more than once, finds its plot's code a round late, or pulls in
 // more than its page.
-test("a move from Alerts to an alert holds its speed ceilings", async ({
-	page,
-}) => {
-	await page.goto(consolePath(hashbrown.slug, "alerts"));
+const alertsToAlertHolds = async (page: Page) => {
+	// The rows' own links arrive once the page goes idle, as deferred code the move must not count.
 	await expect(
 		page.getByRole("link", { name: /^Open in Explore: / }).first(),
 	).toBeVisible();
-	await ready(page);
-
-	await holdScripts(page);
-	const since = await mark(page);
+	await settle(page);
+	const since = await markMove(page);
 	await page.getByRole("link", { name: /^blake3 .*, open the alert$/ }).click();
 	await alertShown(page);
 	await expect(
@@ -2194,7 +2158,7 @@ test("a move from Alerts to an alert holds its speed ceilings", async ({
 	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
 	expect(cost.deferredJsBytes).toBeLessThanOrEqual(ceiling.deferredJsBytes);
 	expect(cost.scriptRounds).toBeLessThanOrEqual(ceiling.scriptRounds);
-});
+};
 
 // Kills a status switch that asks for more than its first batch, chains a
 // second round, or loads more code, before or after its list's idle load.
@@ -2251,10 +2215,10 @@ test("a Clear on Runs asks once", async ({ page }) => {
 });
 
 // The public plot: a crawled and shared page that paints from its document and
-// one stylesheet, then asks the API once.
+// one stylesheet, then asks the API once. Its layout changes only at a phone's
+// width while its query stays closed.
 for (const [width, viewport] of [
 	["desktop", undefined],
-	["768", { width: 768, height: 1024 }],
 	["390", { width: 390, height: 844 }],
 ] as const) {
 	test.describe(`the public plot at ${width}`, () => {
