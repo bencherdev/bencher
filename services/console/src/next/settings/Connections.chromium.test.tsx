@@ -25,6 +25,7 @@ afterEach(() => {
 	dispose?.();
 	dispose = undefined;
 	hold(undefined);
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
 
@@ -417,23 +418,19 @@ test("Unlink confirms, sends DELETE, and puts the link back on a refusal", async
 // Kills a recheck armed with no return's list, and one a Link that spends
 // the list does not stop.
 test("the card reads its link again only while a return's list stands", async () => {
-	const after = recheck.after;
-	recheck.after = 250;
-	try {
-		const { reads } = open({}, { answer: async () => LINKED });
-		await expect.element(button("Link repository")).toBeVisible();
-		await new Promise((resolve) => setTimeout(resolve, 2 * recheck.after));
-		expect(reads).toEqual([]);
-		// Long enough that the press lands before the recheck does.
-		recheck.after = 1000;
-		hold(EXCHANGED);
-		await button("Link pompeii-llc/hashbrown").click();
-		await expect.element(card()).toHaveTextContent("Connected");
-		await new Promise((resolve) => setTimeout(resolve, 1.25 * recheck.after));
-		expect(reads).toEqual([]);
-	} finally {
-		recheck.after = after;
-	}
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	const { reads } = open({}, { answer: async () => LINKED });
+	await expect.element(button("Link repository")).toBeVisible();
+	await vi.advanceTimersByTimeAsync(2 * recheck.after);
+	expect(reads).toEqual([]);
+
+	hold(EXCHANGED);
+	const link = button("Link pompeii-llc/hashbrown");
+	await link.click();
+	await expect.element(link).not.toBeInTheDocument();
+	await vi.advanceTimersByTimeAsync(2 * recheck.after);
+	expect(reads).toEqual([]);
+	await expect.element(card()).toHaveTextContent("Connected");
 });
 
 // Kills an Unlink dialog that fails axe in either theme.

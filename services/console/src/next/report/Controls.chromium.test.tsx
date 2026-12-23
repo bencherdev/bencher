@@ -3,7 +3,7 @@ import "../styles/console.css";
 import "./report.css";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import Controls from "./Controls";
 import type { ReportView } from "./view";
@@ -21,6 +21,7 @@ let dispose: (() => void) | undefined;
 afterEach(() => {
 	dispose?.();
 	dispose = undefined;
+	vi.useRealTimers();
 	document.body.replaceChildren();
 });
 
@@ -53,16 +54,20 @@ const filter = () =>
 	page.getByRole("searchbox", {
 		name: "Filter lines by benchmark, parameter, measure, or metric",
 	});
-const pause = () => new Promise((resolve) => setTimeout(resolve, 400));
+/** Longer than the filter waits for the reader to stop typing. */
+const PAUSE = 400;
 
 // Kills a filter whose trimmed write comes back into the box and eats a typed space, and one that pushes history.
 test("the filter keeps a space typed before a pause", async () => {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 	const { writes } = mount();
 	await filter().click();
-	await userEvent.keyboard("blake3 ");
-	await pause();
+	await userEvent.keyboard("blake");
+	vi.advanceTimersByTime(PAUSE / 4);
+	await userEvent.keyboard("3 ");
+	vi.advanceTimersByTime(PAUSE);
 	await userEvent.keyboard("x");
-	await pause();
+	vi.advanceTimersByTime(PAUSE);
 	await expect.element(filter()).toHaveValue("blake3 x");
 	expect(writes.map(({ view, replace }) => [view.search, replace])).toEqual([
 		["blake3", true],

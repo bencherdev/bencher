@@ -16,6 +16,11 @@ declare module "vitest/browser" {
 			type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
 			points: { id: number; x: number; y: number }[],
 		) => Promise<void>;
+		/** 1 finger's tap, whose events the browser times at `at`, in milliseconds since the epoch. */
+		tap: (
+			point: { id: number; x: number; y: number },
+			at: number,
+		) => Promise<void>;
 	}
 }
 
