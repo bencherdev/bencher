@@ -9,7 +9,13 @@ import PublicBar from "../shell/PublicBar";
 import Glyph from "./Glyph.astro";
 import Sidebar from "./Sidebar.astro";
 import Toc from "./Toc.astro";
-import { docsLabel, done, onThisPage, skipToContent } from "./labels";
+import {
+	docsLabel,
+	done,
+	onThisPage,
+	searchLabel,
+	skipToContent,
+} from "./labels";
 import { inlineScript, STORAGE } from "./inline";
 import { type SectionId, SECTIONS, docsHome, servedSections } from "./sections";
 import { currentLink, type NavGroup, sidebarOf, tabHref } from "./sidebar";
@@ -105,8 +111,8 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 	<body class="console dz-body">
 		<a class="dz-skip" href="#dz-main">{skipToContent(lang)}</a>
 		<div class="dz-head">
-			<div id="public-bar" data-current="docs" data-docs={docsHome(lang)}>
-				<PublicBar current="docs" docs={docsHome(lang)} />
+			<div id="public-bar" data-current="docs" data-docs={docsHome(lang)} data-search={searchLabel(lang)}>
+				<PublicBar current="docs" docs={docsHome(lang)} search={searchLabel(lang)} />
 			</div>
 			<BarScript />
 			<nav class="tabs" aria-label={docsLabel(lang)}>
@@ -159,7 +165,7 @@ const selfHosted = !IS_BENCHER_CLOUD && section !== "api";
 				)
 			}
 			<main class="dz-main" id="dz-main" tabindex="-1">
-				<article class="dz-prose">
+				<article class="dz-prose" data-search-body={layout === "home" ? undefined : ""}>
 					{
 						heading && (
 							<h1>

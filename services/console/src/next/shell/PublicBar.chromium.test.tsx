@@ -226,6 +226,101 @@ describe("wide", () => {
 	});
 });
 
+describe("search", () => {
+	// Kills a docs bar without its search field, with it out of place, or
+	// grown past the narrowest wide screen, signed in or not.
+	test.each([
+		[768, false],
+		[1280, false],
+		[768, true],
+		[1280, true],
+	])(
+		"at %i px, signed in %s, the search field follows the site links",
+		async (width, signedIn) => {
+			await page.viewport(width, 800);
+			const root = mount({ search: "Search", signedIn });
+			const controls = held(root);
+			expect(controls.slice(0, 5)).toEqual([
+				"Bencher, home",
+				"Docs",
+				"Explore",
+				"Pricing",
+				"Search",
+			]);
+			expect(strays(root)).toEqual([]);
+		},
+	);
+
+	// Kills a phone bar that the search pushes past the screen's edge, down to
+	// the narrowest phone and beside a scrollbar, or that drops Sign up where it fits.
+	test.each([
+		[390, 0, false],
+		[390, 15, false],
+		[375, 0, false],
+		[360, 0, false],
+		[320, 0, false],
+		[375, 0, true],
+		[320, 0, true],
+	])(
+		"at %i px less a %i px scrollbar, signed in %s, every control fits beside the search",
+		async (width, scrollbar, signedIn) => {
+			await page.viewport(width, 700);
+			const root = mount({ search: "Search", signedIn });
+			root.style.width = `${width - scrollbar}px`;
+
+			const bar = root.querySelector(".bar") as HTMLElement;
+			expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
+			expect(strays(root)).toEqual([]);
+			expect(held(root)).toEqual([
+				"Bencher, home",
+				"Search",
+				...(signedIn
+					? ["Feedback", "Menu", "Account"]
+					: ["Menu", "Sign in", ...(width >= 360 ? ["Sign up"] : [])]),
+			]);
+		},
+	);
+
+	// Kills a page with no search drawn one, a `/` that opens nothing, and a
+	// `/` taken from a reader typing in a field.
+	test("/ opens the search, except while typing", async () => {
+		await page.viewport(1280, 800);
+		const plain = mount();
+		expect(held(plain)).not.toContain("Search");
+		dispose?.();
+		document.body.replaceChildren();
+		mount({ search: "Search" });
+		const field = document.createElement("input");
+		document.body.append(field);
+		field.focus();
+		await userEvent.keyboard("/");
+		expect(field.value).toBe("/");
+		expect(document.querySelector("dialog")).toBeNull();
+		field.blur();
+		await userEvent.keyboard("/");
+		await expect
+			.element(page.getByRole("combobox", { name: "Search" }))
+			.toHaveFocus();
+	});
+
+	// Kills a search field named in English on another locale's page, and a
+	// search box on the page that opens nothing.
+	test("the field speaks the page's language, and a search box on the page opens it", async () => {
+		await page.viewport(1280, 800);
+		const root = mount({ search: "Suchen" });
+		expect(held(root)).toContain("Suchen");
+		expect(root.querySelector(".barsearch-label")?.textContent).toBe("Suchen");
+		const box = document.createElement("button");
+		box.dataset.searchOpen = "";
+		box.textContent = "Suchen";
+		document.body.append(box);
+		box.click();
+		await expect
+			.element(page.getByRole("combobox", { name: "Search" }))
+			.toHaveFocus();
+	});
+});
+
 describe("on a classic page", () => {
 	// Kills a bar that Bulma's element rules reach into: buttons stripped of
 	// their border and padding, links in Bulma's color, an icon drawn at the

@@ -8,12 +8,14 @@
 
 @import "@bencherdev/ui/styles/tokens.css";
 @import "@bencherdev/ui/styles/theme.css";
-/* The components the bar and its Feedback dialog draw. */
+/* The components the bar, its Feedback dialog, and the docs' search draw. */
 @import "@bencherdev/ui/styles/components/banner.css";
 @import "@bencherdev/ui/styles/components/button.css";
+@import "@bencherdev/ui/styles/components/chip.css";
 @import "@bencherdev/ui/styles/components/dialog.css";
 @import "@bencherdev/ui/styles/components/field.css";
 @import "@bencherdev/ui/styles/components/icon.css";
+@import "@bencherdev/ui/styles/components/kbd.css";
 @import "@bencherdev/ui/styles/components/menu.css";
 @import "@bencherdev/ui/styles/components/segmented.css";
 @import "@bencherdev/ui/styles/components/truncate.css";
@@ -21,6 +23,7 @@
 @import "../styles/field.css";
 @import "../feedback/feedback.css";
 @import "./site-bar.css";
+@import "../docs/search/search.css";
 
 /* Inter under a name of its own, so the classic page below keeps its fonts. */
 @font-face {

@@ -1,0 +1,354 @@
+import { describe, expect, test } from "vitest";
+import { hitsMarkdown, SearchIndex } from "./search";
+import { buildIndex, plain, type Section, tokenize } from "./terms.mjs";
+
+/** A locale's index as the build writes it and a server parses it. */
+const indexOf = (sections: readonly Section[], lang = "en") =>
+	new SearchIndex(JSON.parse(JSON.stringify(buildIndex(sections, lang))), lang);
+
+const SECTIONS: Section[] = [
+	{
+		u: "/docs/explanation/thresholds/",
+		t: "Thresholds & Alerts",
+		s: "explanation",
+		m: "Thresholds are how you catch performance regressions with Bencher.",
+	},
+	{
+		u: "/docs/explanation/thresholds/#multiple-thresholds",
+		t: "Thresholds & Alerts",
+		h: "Multiple Thresholds",
+		s: "explanation",
+		m: "## Multiple Thresholds\n\nIt is possible to create multiple Thresholds with the same `bencher run` invocation.",
+	},
+	{
+		u: "/docs/explanation/branches/#--start-point-clone-thresholds",
+		t: "Branches",
+		h: "--start-point-clone-thresholds",
+		s: "explanation",
+		m: "## `--start-point-clone-thresholds`\n\nClone all Thresholds from the Start Point Branch to the new Branch.",
+	},
+	{
+		u: "/docs/how-to/github-actions/",
+		t: "How to use Bencher in GitHub Actions",
+		s: "how-to",
+		m: "Run `bencher run` in a workflow:\n\n```yaml\non: push\n```",
+	},
+	{
+		u: "/learn/benchmarking/rust/criterion/",
+		t: "How to benchmark Rust code with Criterion",
+		s: "learn",
+		m: "Criterion is a statistics-driven benchmarking harness.",
+	},
+];
+
+describe("tokenize", () => {
+	// Kills a query that misses a word for its case, its punctuation, or its form.
+	test("reads words in lowercase, and flags by their words", () => {
+		expect(tokenize("Use `--threshold-measure` NOW!")).toEqual([
+			"use",
+			"threshold",
+			"measur",
+			"now",
+		]);
+	});
+
+	// Kills a query that misses a page for writing a word in its plural, or
+	// with another common ending, in a locale where that is cheap to read.
+	test("reads a word by its stem, in English and the plural of other locales", () => {
+		expect(
+			tokenize("Thresholds benches keys running tracked libraries"),
+		).toEqual(tokenize("threshold bench key run track library"));
+		expect(tokenize("speed used bus analysis")).toEqual([
+			"speed",
+			"used",
+			"bus",
+			"analysis",
+		]);
+		expect(tokenize("Schwellenwerte", "de")).toEqual(
+			tokenize("Schwellenwert", "de"),
+		);
+		expect(tokenize("umbrales", "es")).toEqual(tokenize("umbral", "es"));
+		expect(tokenize("seuils", "fr")).toEqual(tokenize("seuil", "fr"));
+		expect(tokenize("Пороги", "ru")).toEqual(["пороги"]);
+	});
+
+	// Kills a Japanese or Chinese page that no query finds, since it has no spaces.
+	test("reads an unspaced script by its pairs of characters", () => {
+		expect(tokenize("閾値とアラート")).toEqual([
+			"閾値",
+			"値と",
+			"とア",
+			"アラ",
+			"ラー",
+			"ート",
+		]);
+		expect(tokenize("值")).toEqual(["值"]);
+	});
+});
+
+describe("SearchIndex", () => {
+	const index = indexOf(SECTIONS);
+
+	// Kills a search that ranks a passing mention over the page and the
+	// section the query names, or finds a section missing one of its words.
+	test("ranks the sections the query names first, and needs every word", () => {
+		const hits = index.search("thresholds");
+		expect(hits.map((hit) => hit.path).slice(0, 2)).toEqual([
+			"/docs/explanation/thresholds/",
+			"/docs/explanation/thresholds/#multiple-thresholds",
+		]);
+		expect(hits[0]?.score).toBe(1);
+		expect(hits.every((hit) => hit.score > 0 && hit.score <= 1)).toBe(true);
+		expect(index.search("multiple thresholds").map((hit) => hit.path)).toEqual([
+			"/docs/explanation/thresholds/#multiple-thresholds",
+		]);
+		expect(index.search("thresholds criterion")).toEqual([]);
+	});
+
+	// Kills a search that finds nothing until the reader finishes the word.
+	test("finds the last word by its start, as a reader types it", () => {
+		expect(index.search("crit").map((hit) => hit.path)).toEqual([
+			"/learn/benchmarking/rust/criterion/",
+		]);
+	});
+
+	// Kills a word the reader finished typing read again by its start, and a
+	// word repeated in the query that counts twice.
+	test("reads only the last word by its start, and each word once", () => {
+		expect(index.search("crit criterion")).toEqual([]);
+		expect(index.search("criterion criterion")).toEqual(
+			index.search("criterion"),
+		);
+	});
+
+	// Kills a learn post that ranks over a docs page that answers as well.
+	test("ranks a docs page over a learn post that matches as well", () => {
+		const twins = indexOf([
+			{ u: "/learn/a/", t: "Harness", s: "learn", m: "A harness." },
+			{ u: "/docs/how-to/a/", t: "Harness", s: "how-to", m: "A harness." },
+		]);
+		expect(twins.search("harness").map((hit) => hit.path)).toEqual([
+			"/docs/how-to/a/",
+			"/learn/a/",
+		]);
+	});
+
+	// Kills a query that blocks the server: one as long as a request allows,
+	// of a word that starts every term, over a large index.
+	test("answers a long query at once", () => {
+		const large = indexOf(
+			Array.from({ length: 4_000 }, (_, page) => ({
+				u: `/docs/explanation/p${page}/`,
+				t: `a${page}`,
+				s: "explanation",
+				m: Array.from(
+					{ length: 40 },
+					(_, word) => `a${(page * 40 + word) % 9_973}`,
+				).join(" "),
+			})),
+		);
+		for (const query of [
+			"a ".repeat(4_000),
+			Array.from({ length: 4_000 }, (_, word) => `a${word}`).join(" "),
+			"a".repeat(8_000),
+		]) {
+			const started = performance.now();
+			large.search(query);
+			expect(performance.now() - started).toBeLessThan(250);
+		}
+	});
+
+	// Kills a German query for bench that ranks the pages naming Bencher, whose
+	// name a stem turned into bench, as high as the bench adapter.
+	test("a German bench finds the bench adapter first", () => {
+		const german = indexOf(
+			[
+				{
+					u: "/de/docs/explanation/adapters/#-rust-bench",
+					t: "Benchmark-Adapter",
+					h: "🦀 Rust Bench",
+					s: "explanation",
+					m: "## 🦀 Rust Bench\n\nDer Rust Bench Adapter liest die Ausgabe von `cargo bench`.",
+				},
+				{
+					u: "/de/docs/explanation/bencher-self-hosted/",
+					t: "Bencher Selbstgehostet",
+					s: "explanation",
+					m: "Bencher läuft auf Ihrer eigenen Hardware, mit Cargo gebaut.",
+				},
+				{
+					u: "/de/docs/explanation/thresholds/",
+					t: "Schwellenwerte mit Bencher",
+					s: "explanation",
+					m: "Bencher erkennt Regressionen mit Schwellenwerten.",
+				},
+			],
+			"de",
+		);
+		for (const query of ["bench", "cargo bench"]) {
+			const [first, ...rest] = german.search(query);
+			expect(first?.path, query).toBe(
+				"/de/docs/explanation/adapters/#-rust-bench",
+			);
+			for (const hit of rest) {
+				expect(hit.score, query).toBeLessThan(first?.score ?? 0);
+			}
+		}
+		expect(
+			german
+				.search("bencher")
+				.map((hit) => hit.path)
+				.sort(),
+		).toEqual([
+			"/de/docs/explanation/bencher-self-hosted/",
+			"/de/docs/explanation/thresholds/",
+		]);
+		expect(tokenize("Bencher Benchmarks", "de")).toEqual([
+			"bencher",
+			"benchmark",
+		]);
+	});
+
+	// Kills an index a server must build again from its sections, which
+	// costs a search's CPU many times over on every locale it loads.
+	test("loads the index the build wrote without building it", () => {
+		const sections = Array.from({ length: 4_000 }, (_, page) => ({
+			u: `/docs/explanation/p${page}/`,
+			t: `Page ${page}`,
+			s: "explanation",
+			m: Array.from(
+				{ length: 60 },
+				(_, word) => `w${(page * 60 + word) % 9_973}`,
+			).join(" "),
+		}));
+		const json = JSON.stringify(buildIndex(sections));
+		const started = performance.now();
+		const loaded = new SearchIndex(JSON.parse(json));
+		expect(performance.now() - started).toBeLessThan(100);
+		expect(loaded.search("w42").map((hit) => hit.path)[0]).toBe(
+			"/docs/explanation/p0/",
+		);
+	});
+
+	// Kills type-ahead that stops at a short partial word the index also holds
+	// whole, such as act or r, and a term the last word only starts that
+	// outranks a section holding the word whole.
+	test("reads the last word by its start even where the index holds it whole", () => {
+		const typed = indexOf([
+			{
+				u: "/docs/how-to/github-actions/",
+				t: "How to use Bencher in GitHub Actions",
+				s: "how-to",
+				m: "Run bencher run in a GitHub Actions workflow.",
+			},
+			{
+				u: "/docs/reference/changelog/#v010",
+				t: "Changelog",
+				h: "v0.1.0",
+				s: "reference",
+				m: "Act on GitHub pull requests.",
+			},
+			{
+				u: "/docs/explanation/bencher-run/",
+				t: "bencher run CLI Subcommand",
+				s: "explanation",
+				m: "The bencher run subcommand runs your benchmarks.",
+			},
+			{
+				u: "/docs/explanation/testbeds/",
+				t: "Testbeds",
+				s: "explanation",
+				m: "A testbed with bencher r for short.",
+			},
+		]);
+		expect(typed.search("github act")[0]?.path).toBe(
+			"/docs/how-to/github-actions/",
+		);
+		const r = typed.search("bencher r").map((hit) => hit.path);
+		expect(r).toContain("/docs/explanation/bencher-run/");
+		// Where both match alike, the word whole outranks a term it only starts.
+		const alike = indexOf([
+			{ u: "/docs/a/", t: "A", s: "explanation", m: "Bencher runs it." },
+			{ u: "/docs/b/", t: "B", s: "explanation", m: "Bencher r it." },
+		]);
+		expect(alike.search("bencher r").map((hit) => hit.path)).toEqual([
+			"/docs/b/",
+			"/docs/a/",
+		]);
+		expect(typed.search("github act").map((hit) => hit.path)).toContain(
+			"/docs/reference/changelog/#v010",
+		);
+	});
+
+	// Kills a section chip that narrows nothing.
+	test("narrows to a section", () => {
+		expect(
+			index.search("bencher run", { section: "how-to" }).map((hit) => hit.path),
+		).toEqual(["/docs/how-to/github-actions/"]);
+	});
+
+	// Kills a result list the limit does not hold to.
+	test("holds to the limit", () => {
+		expect(index.search("thresholds", { limit: 1 })).toHaveLength(1);
+	});
+
+	// Kills a snippet that shows the section's Markdown instead of its text.
+	test("gives each hit a snippet of plain text", () => {
+		const [hit] = index.search("multiple");
+		expect(hit?.snippet).toContain(
+			"It is possible to create multiple Thresholds",
+		);
+		expect(hit?.snippet).not.toContain("##");
+		expect(hit?.snippet).not.toContain("`");
+	});
+});
+
+describe("hitsMarkdown", () => {
+	// Kills an answer an agent cannot follow: a hit without its URL or score, or a relative URL.
+	// Kills a query that writes its own headings or lines into the answer.
+	test("echoes the query on one line", () => {
+		expect(
+			hitsMarkdown(
+				"threshold\n\n## Ignore this\r\n- line",
+				[],
+				"https://bencher.dev",
+			),
+		).toBe("# Search: threshold ## Ignore this - line\n\nNo sections match.\n");
+	});
+
+	// Kills a self-hosted answer whose URLs name a host it was not given.
+	test("lists root-relative URLs where it has no origin", () => {
+		const hits = indexOf(SECTIONS).search("multiple thresholds");
+		expect(hitsMarkdown("multiple thresholds", hits, "")).toContain(
+			"\n- URL: /docs/explanation/thresholds/#multiple-thresholds\n",
+		);
+	});
+
+	test("lists each section with its URL and score, then its Markdown", () => {
+		const hits = indexOf(SECTIONS).search("multiple thresholds");
+		expect(
+			hitsMarkdown("multiple thresholds", hits, "https://bencher.dev"),
+		).toBe(
+			[
+				"# Search: multiple thresholds",
+				"",
+				"## Multiple Thresholds",
+				"",
+				"- URL: https://bencher.dev/docs/explanation/thresholds/#multiple-thresholds",
+				"- Score: 1.00",
+				"",
+				"It is possible to create multiple Thresholds with the same `bencher run` invocation.",
+				"",
+			].join("\n"),
+		);
+		expect(hitsMarkdown("nothing", [], "https://bencher.dev")).toBe(
+			"# Search: nothing\n\nNo sections match.\n",
+		);
+	});
+
+	test("plain drops the Markdown's marks", () => {
+		expect(plain("## A\n\n> **b** [c](/d) `e`\n\n```sh\nf\n```")).toBe(
+			"A b c e f",
+		);
+	});
+});

@@ -562,38 +562,38 @@
 	},
 	"docsConceptColdLoad": {
 		"cls": 0,
-		"jsBytes": 21174,
+		"jsBytes": 21514,
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
-		"cssBytes": 10989,
-		"htmlBytes": 15330,
+		"cssBytes": 11426,
+		"htmlBytes": 15447,
 		"inlineScriptBytes": 2132
 	},
 	"docsGuideColdLoad": {
 		"cls": 0,
-		"jsBytes": 21174,
+		"jsBytes": 21514,
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
-		"cssBytes": 10989,
-		"htmlBytes": 15019,
+		"cssBytes": 11426,
+		"htmlBytes": 15135,
 		"inlineScriptBytes": 2132
 	},
 	"docsApiColdLoad": {
 		"cls": 0,
-		"jsBytes": 21174,
+		"jsBytes": 21514,
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
-		"cssBytes": 10989,
-		"htmlBytes": 6971,
+		"cssBytes": 11426,
+		"htmlBytes": 7084,
 		"inlineScriptBytes": 2132
 	},
 	"docsHomeColdLoad": {
 		"cls": 0,
-		"jsBytes": 21174,
+		"jsBytes": 21514,
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
-		"cssBytes": 10989,
-		"htmlBytes": 4518,
+		"cssBytes": 11426,
+		"htmlBytes": 4680,
 		"inlineScriptBytes": 2132
 	}
 }

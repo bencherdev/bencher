@@ -1,0 +1,189 @@
+/* The docs' search: its field in the bar, and its dialog over the page. */
+.console .barsearch {
+	appearance: none;
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	width: 240px;
+	height: 36px;
+	padding: 0 6px 0 10px;
+	border: var(--border-width) solid var(--color-border-control);
+	border-radius: var(--radius-element);
+	background: var(--color-background-body);
+	color: var(--color-text-muted);
+	font: 13.5px var(--font-family-body);
+	cursor: pointer;
+}
+.console .barsearch:hover {
+	border-color: var(--color-text-muted);
+}
+.barsearch-label {
+	flex: 1;
+	text-align: start;
+}
+.barsearch > .ui-icon {
+	width: 16px;
+	height: 16px;
+}
+
+.dz-search.ui-dialog {
+	--ui-dialog-top: 72px;
+	width: min(680px, calc(100% - var(--spacing-8)));
+	padding: 0;
+	overflow: hidden;
+}
+.dz-search[open] {
+	display: flex;
+	flex-direction: column;
+}
+.dz-search-in {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 10px;
+	min-height: 56px;
+	padding: 0 8px 0 18px;
+	border-bottom: var(--border-width) solid var(--color-border);
+}
+.dz-search-in > .ui-icon {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	color: var(--color-text-muted);
+}
+.console .dz-search-in input {
+	flex: 1;
+	min-width: 0;
+	height: 44px;
+	border: 0;
+	background: none;
+	color: var(--color-text-primary);
+	font-size: var(--font-size-base);
+	outline: none;
+}
+.dz-search-in input::-webkit-search-cancel-button {
+	display: none;
+}
+.dz-search-chips {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 10px 14px;
+	border-bottom: var(--border-width) solid var(--color-border);
+}
+.dz-search-res {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	padding: 6px;
+	overflow-y: auto;
+}
+.dz-search-res .dz-eyebrow {
+	padding: 12px 12px 6px;
+	color: var(--color-text-eyebrow);
+	font-size: 11px;
+	font-weight: var(--font-weight-semibold);
+	letter-spacing: 0.15em;
+	text-transform: uppercase;
+}
+.console a.dz-hit {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 10px 12px;
+	border-radius: var(--radius-element);
+	color: var(--color-text-secondary);
+	font-size: 13.5px;
+	line-height: 1.45;
+}
+.console a.dz-hit[aria-selected="true"] {
+	background: var(--color-overlay-hover);
+	box-shadow: inset 2px 0 0 var(--color-stroke-accent);
+	color: var(--color-text-secondary);
+}
+.dz-hit b {
+	color: var(--color-text-primary);
+	font-size: 14.5px;
+	font-weight: var(--font-weight-semibold);
+}
+.dz-hit-where {
+	color: var(--color-text-muted);
+	font-size: 12.5px;
+}
+.dz-hit mark {
+	padding: 0 1px;
+	border-radius: 3px;
+	background: var(--color-accent-muted);
+	color: var(--color-text-primary);
+	box-shadow: inset 0 -1.5px 0 var(--color-stroke-accent);
+}
+.dz-search-empty {
+	padding: 40px 16px;
+	color: var(--color-text-muted);
+	text-align: center;
+}
+
+/* Beside the site links and the reader's controls, a narrower screen keeps the icon. */
+@media (max-width: 1099px) {
+	.console .barsearch {
+		justify-content: center;
+		width: 36px;
+		padding: 0;
+	}
+	.barsearch-label,
+	.barsearch > .ui-kbd {
+		display: none;
+	}
+}
+
+@media (max-width: 767px) {
+	.console .barsearch {
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		border-color: transparent;
+		background: none;
+	}
+	.barsearch > .ui-icon {
+		width: 20px;
+		height: 20px;
+	}
+	.dz-search.ui-dialog {
+		--ui-dialog-top: 0px;
+		width: 100%;
+		height: 100%;
+		max-height: none;
+		margin: 0;
+		border: 0;
+		border-radius: 0;
+	}
+	.dz-search-chips {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+	}
+}
+
+/*
+ * On a phone, the search leaves Sign in and Sign up less room than the bar's own rules count on.
+ * A scrollbar may take 15 px of these widths.
+ */
+@media (max-width: 402px) {
+	.bar:has(.barsearch) {
+		gap: 4px;
+	}
+	.bar:has(.barsearch) .signbtns {
+		gap: 4px;
+	}
+	.bar:has(.barsearch) .signbtns .ui-button {
+		padding-inline: 8px;
+	}
+}
+/* Here both do not fit beside the search, and Sign in's door signs a new reader up too. */
+@media (max-width: 359px) {
+	.bar:has(.barsearch) .signbtns .ui-button + .ui-button {
+		display: none;
+	}
+}
