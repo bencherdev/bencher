@@ -53,6 +53,18 @@ pub enum CliSub {
     /// Generate mock benchmark data
     Mock(CliMock),
     /// Measure environment noise
+    ///
+    /// Shows how reliable the benchmark results from this machine will be. It measures:
+    ///
+    /// Compute jitter: how much the time of the same arithmetic loop varies.
+    ///
+    /// Cache jitter: how much the time to go through a buffer that fits in the L3 cache varies.
+    ///
+    /// I/O jitter: how much the time to write and read a temporary file varies.
+    ///
+    /// CPU steal: on a Linux virtual machine, how much CPU time the hypervisor takes.
+    ///
+    /// Each jitter is a coefficient of variation (`CoV`), a percentage of the mean. The noise score puts them all on one scale, from 0 to 100 dB, where lower is quieter.
     Noise(CliNoise),
 
     /// Archive a dimension
@@ -132,6 +144,11 @@ pub enum CliSub {
 
     #[cfg(feature = "plus")]
     /// Sign the CLI in to a Bencher server through the browser
+    ///
+    /// Once you are signed in, each command that calls the API acts as you, without an API key.
+    /// In CI, use an API key with `--key` or `BENCHER_API_KEY` instead. An API key always goes before the sign-in.
+    ///
+    /// A sign-in cannot create API keys, invite members, or change an email, a plan, or a member's role. Do those in the Bencher Console.
     #[clap(subcommand)]
     Auth(CliAuth),
     /// Manage user

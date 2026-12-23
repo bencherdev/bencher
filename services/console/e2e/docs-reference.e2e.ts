@@ -16,10 +16,14 @@ const LOCALES = ["", "de/", "es/", "fr/", "ja/", "ko/", "pt/", "ru/", "zh/"];
 interface Arg {
 	id: string;
 	long?: string;
+	help?: string;
+	long_help?: string;
 }
 
 interface Command {
 	path: string[];
+	about?: string;
+	long_about?: string;
 	args?: Arg[];
 	backend?: string[];
 	subcommands?: Command[];
@@ -83,6 +87,50 @@ test("every command, operation, and error code has a page in each locale", () =>
 			const path = `${lang}docs/reference/errors/${code}/`;
 			if (!page(path)) {
 				missing.push(path);
+			}
+		}
+	}
+	expect(missing).toEqual([]);
+});
+
+/** Text without the marks that HTML and Markdown write it with. */
+const words = (text: string) =>
+	text
+		.replaceAll("&#39;", "'")
+		.replaceAll("&quot;", '"')
+		.replaceAll("&lt;", "<")
+		.replaceAll("&gt;", ">")
+		.replaceAll("&#38;", "&")
+		.replaceAll("&amp;", "&")
+		.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+		.replace(/[`\\<>]/g, "")
+		.replace(/\s+/g, " ");
+
+// Kills a command's page or twin that shows only the first line of the text
+// that `--help` prints, for the command or a flag, or that shows it in English.
+test("every command's page and twin say what its `--help` says, in each locale", () => {
+	const missing: string[] = [];
+	for (const lang of LOCALES) {
+		const strings = lang ? read(`../src/i18n/source/${lang}cli.json`) : {};
+		for (const command of commands(CLI.command)) {
+			const path = `${lang}docs/reference/cli/${command.path.slice(1).join("/")}`;
+			const html = words((page(`${path}/`) ?? "").replace(/<[^>]+>/g, ""));
+			const twin = words(readFileSync(`${CLIENT}${path}.md`, "utf8"));
+			const texts = [
+				command.long_about,
+				...(command.args ?? []).map((arg) => arg.long_help),
+			].filter((text) => text !== undefined);
+			for (const paragraph of texts.flatMap((text) =>
+				(lang ? strings[text] : text).split("\n\n"),
+			)) {
+				for (const [form, shown] of [
+					["html", html],
+					["md", twin],
+				] as const) {
+					if (!shown.includes(words(paragraph).trim())) {
+						missing.push(`${path} (${form}): ${paragraph}`);
+					}
+				}
 			}
 		}
 	}

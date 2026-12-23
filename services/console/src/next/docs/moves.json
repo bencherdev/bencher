@@ -169,6 +169,8 @@
 	"/docs/cli/": "/docs/reference/cli/",
 	"/docs/reference/cli/bencher-run/": "/docs/reference/cli/run/",
 	"/docs/reference/bencher-run/": "/docs/reference/cli/run/",
+	"/docs/reference/bencher-auth/": "/docs/reference/cli/auth/",
+	"/docs/reference/bencher-noise/": "/docs/reference/cli/noise/",
 	"/docs/reference/bencher-api/": "/docs/api/",
 	"/docs/reference/harnesses/": "/docs/harnesses/",
 	"/docs/concepts/harnesses/": "/docs/harnesses/",

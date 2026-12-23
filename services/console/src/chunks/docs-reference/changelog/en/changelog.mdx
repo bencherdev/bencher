@@ -14,6 +14,7 @@
 - Every docs page and learn post has a Markdown twin at its path with `.md` in place of the last `/`, which starts with a block for agents and is served for `Accept: text/markdown` on Bencher Cloud; `/llms.txt`, each section's `llms.txt`, and `/llms-full.txt` index them, and the page actions add Copy as Markdown, View as Markdown, Open in Claude, and Open in ChatGPT
 - The docs publish an index of the Bencher skill, an API catalog, an AI Catalog with the MCP server card, an Atom feed of the changelog, and content signals for agents
 - `bencher mock` now gives each Benchmark a steady value, with each run within 2% of it, so a Threshold with a Percentage Test at `0.05` no longer alerts on mock results once the earlier runs have left the Threshold's sample; a higher `--pow` still shows a regression
+- `bencher auth --help` and `bencher noise --help` now say what the docs pages of these commands said, and [`bencher auth`](/docs/reference/cli/auth/) and [`bencher noise`](/docs/reference/cli/noise/) in the CLI reference replace those pages
 
 ## `v0.6.21` (2026-12-18)
 - A Bare Metal Job that writes more than one output file now stores one iteration per run of the benchmark, not one per file

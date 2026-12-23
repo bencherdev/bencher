@@ -19,6 +19,16 @@ describe("redirectOf", () => {
 		);
 	});
 
+	// Kills the page of a CLI command that the CLI reference took over, left with no redirect.
+	test("sends a command's old page to the CLI reference", () => {
+		expect(redirectOf("/docs/reference/bencher-auth/")).toBe(
+			"/docs/reference/cli/auth/",
+		);
+		expect(redirectOf("/ko/docs/reference/bencher-noise.md")).toBe(
+			"/ko/docs/reference/cli/noise.md",
+		);
+	});
+
 	// Kills a guide that became a quickstart, sent to the concept page of the same name.
 	test("sends the bare metal quickstart to its own page", () => {
 		expect(redirectOf("/de/docs/tutorial/bare-metal/")).toBe(
