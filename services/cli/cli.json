@@ -6980,7 +6980,7 @@
               "threshold",
               "create"
             ],
-            "usage": "bencher threshold create [OPTIONS] --branch <BRANCH> --testbed <TESTBED> --measure <MEASURE> --test <TEST> <PROJECT>",
+            "usage": "bencher threshold create [OPTIONS] --branch <BRANCH> --testbed <TESTBED> --measure <MEASURE> <PROJECT>",
             "about": "Create a threshold",
             "args": [
               {
@@ -7047,7 +7047,6 @@
                   "TEST"
                 ],
                 "takes_value": true,
-                "required": true,
                 "possible_values": [
                   {
                     "name": "static",
@@ -7082,7 +7081,7 @@
                     "help": "Changepoint detection on a line"
                   }
                 ],
-                "help": "Threshold model test"
+                "help": "Threshold model test, required without `--changepoint-test`"
               },
               {
                 "id": "min_sample_size",

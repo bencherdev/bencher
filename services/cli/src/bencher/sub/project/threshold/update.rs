@@ -3,7 +3,7 @@ use bencher_client::types::{
 };
 use bencher_json::{ProjectResourceId, ThresholdUuid};
 
-use super::model::{Model, admit_flat_test, changepoint_model};
+use super::model::{self, Model, changepoint_model};
 use crate::{
     CliError,
     bencher::{backend::AuthBackend, sub::SubCmd},
@@ -48,21 +48,18 @@ impl TryFrom<CliThresholdUpdate> for Update {
             changepoint_remove,
             backend,
         } = update;
-        let model = if let Some(test) = test {
-            admit_flat_test(test)?;
-            let cli_model = CliModel {
-                test,
-                min_sample_size,
-                max_sample_size,
-                window,
-                lower_boundary,
-                upper_boundary,
-            };
-            Some(cli_model.try_into()?)
-        } else {
-            debug_assert!(remove_model, "model or remove_model must be set");
-            None
-        };
+        let model = model::model(&CliModel {
+            test,
+            min_sample_size,
+            max_sample_size,
+            window,
+            lower_boundary,
+            upper_boundary,
+        })?;
+        debug_assert!(
+            model.is_some() || remove_model,
+            "model or remove_model must be set"
+        );
         let changepoint_model = if changepoint_remove {
             ChangepointUpdate::Remove
         } else {

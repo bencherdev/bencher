@@ -90,6 +90,7 @@
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`)": "Filtro de parâmetros do limiar, como um objeto JSON dos parâmetros que uma variante deve ter (versão 1 do BMF) Para ignorar esta opção ao especificar vários Limiares, use um sublinhado (`_`)",
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`).\n\nRefused at BMF version 0.": "Filtro de parâmetros do limiar, como um objeto JSON dos parâmetros que uma variante deve ter (versão 1 do BMF) Para ignorar esta opção ao especificar vários Limiares, use um sublinhado (`_`).\n\nRecusado na versão 0 do BMF.",
 	"Threshold model test": "Teste do modelo do limiar",
+	"Threshold model test, required without `--changepoint-test`": "Teste do modelo do limiar, obrigatório sem `--changepoint-test`",
 	"Static value": "Valor estático",
 	"Percentage change from mean": "Variação percentual em relação à média",
 	"z-score (normal distribution)": "z-score (distribuição normal)",

@@ -47,20 +47,24 @@ impl TryFrom<bencher_json::Model> for Model {
     }
 }
 
-impl TryFrom<CliModel> for Model {
-    type Error = ThresholdError;
-
-    fn try_from(model: CliModel) -> Result<Self, Self::Error> {
-        let CliModel {
-            test,
-            min_sample_size,
-            max_sample_size,
-            window,
-            lower_boundary,
-            upper_boundary,
-        } = model;
+/// The model the flags give, if they give one. A test that belongs in the changepoint model is
+/// refused.
+pub fn model(model: &CliModel) -> Result<Option<Model>, ThresholdError> {
+    let CliModel {
+        test,
+        min_sample_size,
+        max_sample_size,
+        window,
+        lower_boundary,
+        upper_boundary,
+    } = *model;
+    test.map(|test| {
+        let test = bencher_json::ModelTest::from(test);
+        ModelSlot::Model
+            .admit(test)
+            .map_err(|_err| ThresholdError::LineTest(test))?;
         bencher_json::Model {
-            test: test.into(),
+            test,
             min_sample_size,
             max_sample_size,
             window,
@@ -70,7 +74,8 @@ impl TryFrom<CliModel> for Model {
             confirmations: None,
         }
         .try_into()
-    }
+    })
+    .transpose()
 }
 
 /// The changepoint model the flags give, if they give one.
@@ -98,14 +103,6 @@ pub fn changepoint_model(model: &CliChangepointModel) -> Result<Option<Model>, T
         .try_into()
     })
     .transpose()
-}
-
-/// The flat `--test` sets the model, so it refuses a test that belongs in the changepoint model.
-pub fn admit_flat_test(test: CliModelTest) -> Result<(), ThresholdError> {
-    let test = bencher_json::ModelTest::from(test);
-    ModelSlot::Model
-        .admit(test)
-        .map_err(|_err| ThresholdError::LineTest(test))
 }
 
 impl From<CliModelTest> for bencher_json::ModelTest {

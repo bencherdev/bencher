@@ -90,6 +90,7 @@
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`)": "しきい値のパラメータフィルター。バリアントが持つべきパラメータのJSONオブジェクトとして指定します (BMFバージョン1)。複数のしきい値を指定する際にこのオプションを無視するには、アンダースコア (`_`) を使用します",
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`).\n\nRefused at BMF version 0.": "しきい値のパラメータフィルター。バリアントが持つべきパラメータのJSONオブジェクトとして指定します (BMFバージョン1)。複数のしきい値を指定する際にこのオプションを無視するには、アンダースコア (`_`) を使用します。\n\nBMFバージョン0では拒否されます。",
 	"Threshold model test": "しきい値モデルのテスト",
+	"Threshold model test, required without `--changepoint-test`": "しきい値モデルのテスト（`--changepoint-test` がない場合は必須）",
 	"Static value": "静的な値",
 	"Percentage change from mean": "平均からの変化率",
 	"z-score (normal distribution)": "zスコア (正規分布)",

@@ -260,6 +260,7 @@ type BoxedQuery<'q> = diesel::internal::table_macro::BoxedSelectStatement<
 /// and a threshold that names no metric checks the conventional `value` name.
 /// Every threshold that matches a metric row runs: there is no winner among them.
 /// A branch, testbed, and measure can have at most 64 thresholds with a model in either slot.
+/// A new threshold needs a model, a changepoint model, or both.
 /// The model's test must check a metric, and the changepoint model's test must check a line.
 #[endpoint {
     method = POST,
@@ -298,9 +299,12 @@ pub async fn post_inner(
     api_actor: &ApiActor,
 ) -> Result<JsonThreshold, HttpError> {
     // Validate the new models
+    let (model, changepoint_model) = json_threshold
+        .models()
+        .map_err(|e| api_error(ErrorCode::ThresholdModelInvalid, e))?;
     let models = ThresholdSlots {
-        model: Some(json_threshold.model),
-        changepoint_model: json_threshold.changepoint_model,
+        model,
+        changepoint_model,
     };
     for slot in ModelSlot::ALL {
         if let Some(model) = models.get(slot) {

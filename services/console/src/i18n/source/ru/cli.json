@@ -90,6 +90,7 @@
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`)": "Фильтр параметров Порога в виде JSON-объекта параметров, которые должны быть у варианта (BMF версии 1) Чтобы игнорировать эту опцию при указании нескольких Порогов, используйте подчеркивание (`_`)",
 	"Threshold parameters filter, as a JSON object of the parameters a variant must have (BMF version 1) To ignore this option when specifying multiple Thresholds, use an underscore (`_`).\n\nRefused at BMF version 0.": "Фильтр параметров Порога в виде JSON-объекта параметров, которые должны быть у варианта (BMF версии 1) Чтобы игнорировать эту опцию при указании нескольких Порогов, используйте подчеркивание (`_`).\n\nОтклоняется в BMF версии 0.",
 	"Threshold model test": "Тест модели порога",
+	"Threshold model test, required without `--changepoint-test`": "Тест модели порога, обязателен без `--changepoint-test`",
 	"Static value": "Статическое значение",
 	"Percentage change from mean": "Процентное изменение от среднего",
 	"z-score (normal distribution)": "z-оценка (нормальное распределение)",

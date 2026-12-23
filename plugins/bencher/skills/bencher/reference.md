@@ -253,7 +253,7 @@ bencher alert view <project> <alert>
 bencher threshold list <project>
 bencher threshold view <project> <threshold>
 bencher threshold create <project> --branch <branch> --testbed <testbed> --measure <measure> --metric <metric> [--parameters '<json>'] --test <model> --upper-boundary <val>
-# A changepoint model beside the model (Bencher Plus); threshold update takes the same flags, and --changepoint-remove
+# A changepoint model beside the model, or alone when the model's flags are left out (Bencher Plus); threshold update takes the same flags, and --changepoint-remove
 bencher threshold create <project> --branch <branch> --testbed <testbed> --measure <measure> --metric <metric> --test <model> --upper-boundary <val> --changepoint-test changepoint --changepoint-max-sample-size 64 --changepoint-upper-boundary 0.05 --changepoint-significance 0.001
 
 # Changepoints (Bencher Plus); list shows active ones unless --status names another

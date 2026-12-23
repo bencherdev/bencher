@@ -3,7 +3,7 @@ use bencher_json::{BranchNameId, MeasureNameId, MetricName, ProjectResourceId, T
 
 use super::{
     ThresholdError,
-    model::{Model, admit_flat_test, changepoint_model},
+    model::{self, Model, changepoint_model},
 };
 use crate::{
     CliError,
@@ -22,7 +22,7 @@ pub struct Create {
     pub measure: MeasureNameId,
     pub metric: Option<MetricName>,
     pub parameters: Option<ParameterFilterInput>,
-    pub model: Model,
+    pub model: Option<Model>,
     pub changepoint_model: Option<Model>,
     pub backend: AuthBackend,
 }
@@ -38,7 +38,7 @@ impl TryFrom<CliThresholdCreate> for Create {
             measure,
             metric,
             parameters,
-            model,
+            model: cli_model,
             changepoint_model: cli_changepoint_model,
             backend,
         } = create;
@@ -46,7 +46,11 @@ impl TryFrom<CliThresholdCreate> for Create {
             .map(|set| parameter_filter(vec![set]))
             .transpose()
             .map_err(ThresholdError::BadParameters)?;
-        admit_flat_test(model.test)?;
+        let model = model::model(&cli_model)?;
+        let changepoint_model = changepoint_model(&cli_changepoint_model)?;
+        if model.is_none() && changepoint_model.is_none() {
+            return Err(ThresholdError::NoModel.into());
+        }
         Ok(Self {
             project,
             branch,
@@ -54,8 +58,8 @@ impl TryFrom<CliThresholdCreate> for Create {
             measure,
             metric,
             parameters,
-            model: model.try_into()?,
-            changepoint_model: changepoint_model(&cli_changepoint_model)?,
+            model,
+            changepoint_model,
             backend: backend.try_into()?,
         })
     }
@@ -73,22 +77,23 @@ impl From<Create> for JsonNewThreshold {
             model,
             ..
         } = create;
-        let Model {
-            test,
-            min_sample_size,
-            max_sample_size,
-            window,
-            lower_boundary,
-            upper_boundary,
-            significance,
-            confirmations,
-        } = model;
-        Self {
+        let threshold = Self {
             branch: branch.into(),
             testbed: testbed.into(),
             parameters,
             measure: measure.into(),
             metric: metric.map(Into::into),
+            test: None,
+            min_sample_size: None,
+            max_sample_size: None,
+            window: None,
+            lower_boundary: None,
+            upper_boundary: None,
+            significance: None,
+            confirmations: None,
+            changepoint_model: changepoint_model.map(Into::into),
+        };
+        let Some(Model {
             test,
             min_sample_size,
             max_sample_size,
@@ -97,7 +102,20 @@ impl From<Create> for JsonNewThreshold {
             upper_boundary,
             significance,
             confirmations,
-            changepoint_model: changepoint_model.map(Into::into),
+        }) = model
+        else {
+            return threshold;
+        };
+        Self {
+            test: Some(test),
+            min_sample_size,
+            max_sample_size,
+            window,
+            lower_boundary,
+            upper_boundary,
+            significance,
+            confirmations,
+            ..threshold
         }
     }
 }
@@ -126,10 +144,10 @@ mod tests {
     use serde_json::json;
 
     use super::Create;
-    use crate::parser::project::threshold::CliThresholdCreate;
+    use crate::{CliError, parser::project::threshold::CliThresholdCreate};
 
     const JWT: &str = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJhdXRoIiwiZXhwIjoxNjY5Mjk5NjExLCJpYXQiOjE2NjkyOTc4MTEsImlzcyI6ImJlbmNoZXIuZGV2Iiwic3ViIjoiYUBhLmNvIiwib3JnIjpudWxsfQ.jJmb_nCVJYLD5InaIxsQfS7x87fUsnCYpQK9SrWrKTc";
-    const THRESHOLD: [&str; 8] = [
+    const THRESHOLD: [&str; 7] = [
         "project",
         "--branch",
         "main",
@@ -137,7 +155,6 @@ mod tests {
         "localhost",
         "--measure",
         "latency",
-        "--test",
     ];
     const CHANGEPOINT: [&str; 8] = [
         "--changepoint-test",
@@ -155,6 +172,7 @@ mod tests {
     #[test]
     fn threshold_create_sends_its_metric_and_parameters() {
         let body = body(&[
+            "--test",
             "t_test",
             "--upper-boundary",
             "0.99",
@@ -176,7 +194,7 @@ mod tests {
     fn the_changepoint_flags_fill_the_changepoint_model() {
         let sent = body(
             &[
-                &["t_test", "--upper-boundary", "0.99"],
+                &["--test", "t_test", "--upper-boundary", "0.99"],
                 CHANGEPOINT.as_slice(),
             ]
             .concat(),
@@ -198,7 +216,7 @@ mod tests {
                 },
             })
         );
-        let sent = body(&["t_test", "--upper-boundary", "0.99"]).unwrap();
+        let sent = body(&["--test", "t_test", "--upper-boundary", "0.99"]).unwrap();
         assert_eq!(sent.get("changepoint_model"), None);
     }
 
@@ -208,7 +226,7 @@ mod tests {
     fn the_changepoint_confirmations_flag_sets_the_count() {
         let flags = |confirmations: &'static str| {
             [
-                &["t_test", "--upper-boundary", "0.99"],
+                &["--test", "t_test", "--upper-boundary", "0.99"],
                 CHANGEPOINT.as_slice(),
                 &["--changepoint-confirmations", confirmations],
             ]
@@ -227,6 +245,7 @@ mod tests {
     #[test]
     fn the_changepoint_model_needs_its_test_and_its_fields() {
         body(&[
+            "--test",
             "t_test",
             "--upper-boundary",
             "0.99",
@@ -237,7 +256,7 @@ mod tests {
         let without_window = [&CHANGEPOINT[..2], &CHANGEPOINT[4..]].concat();
         let err = body(
             &[
-                &["t_test", "--upper-boundary", "0.99"],
+                &["--test", "t_test", "--upper-boundary", "0.99"],
                 without_window.as_slice(),
             ]
             .concat(),
@@ -250,6 +269,7 @@ mod tests {
     #[test]
     fn the_model_refuses_a_line_test() {
         let err = body(&[
+            "--test",
             "changepoint",
             "--max-sample-size",
             "50",
@@ -263,14 +283,64 @@ mod tests {
         );
     }
 
-    /// The request body the flags send after the flat `--test`.
+    // Only the changepoint flags send no model, not even a null option of one.
+    #[test]
+    fn a_threshold_can_have_only_a_changepoint_model() {
+        assert_eq!(
+            body(&CHANGEPOINT).unwrap(),
+            json!({
+                "branch": "main",
+                "testbed": "localhost",
+                "measure": "latency",
+                "changepoint_model": {
+                    "test": "changepoint",
+                    "max_sample_size": 50,
+                    "upper_boundary": 0.05,
+                    "significance": 0.001,
+                },
+            })
+        );
+    }
+
+    // Neither test is refused with both flags named, under the API's code for it.
+    #[test]
+    fn a_threshold_needs_a_model_in_either_slot() {
+        let err = create(&[]).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "A threshold needs a model, a changepoint model, or both: set `--test`, `--changepoint-test`, or both."
+        );
+        assert_eq!(err.code().to_string(), "threshold_model_invalid");
+    }
+
+    // An option of the model needs `--test`, with a changepoint model beside it or without one.
+    #[test]
+    fn the_model_options_need_their_test() {
+        for option in [
+            ["--min-sample-size", "2"],
+            ["--max-sample-size", "64"],
+            ["--window", "3600"],
+            ["--lower-boundary", "0.2"],
+            ["--upper-boundary", "0.2"],
+        ] {
+            for flags in [option.to_vec(), [CHANGEPOINT.as_slice(), &option].concat()] {
+                let err = body(&flags).unwrap_err();
+                assert!(err.contains("--test <TEST>"), "{flags:?}: {err}");
+            }
+        }
+    }
+
+    /// The request body the flags send.
     fn body(flags: &[&str]) -> Result<serde_json::Value, String> {
+        let create = create(flags).map_err(|err| err.to_string())?;
+        serde_json::to_value(JsonNewThreshold::from(create)).map_err(|err| err.to_string())
+    }
+
+    fn create(flags: &[&str]) -> Result<Create, CliError> {
         let args = std::iter::once("bencher")
             .chain(THRESHOLD)
             .chain(flags.iter().copied())
             .chain(["--token", JWT]);
-        let cli = CliThresholdCreate::try_parse_from(args).map_err(|err| err.to_string())?;
-        let create = Create::try_from(cli).map_err(|err| err.to_string())?;
-        serde_json::to_value(JsonNewThreshold::from(create)).map_err(|err| err.to_string())
+        CliThresholdCreate::try_parse_from(args)?.try_into()
     }
 }

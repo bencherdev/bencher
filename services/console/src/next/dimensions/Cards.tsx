@@ -881,9 +881,9 @@ const ThresholdsCard = (props: {
 											<td
 												data-fold="hide"
 												class="mono ui-table-name"
-												title={modelText(threshold.model)}
+												title={modelText(shownModel(threshold))}
 											>
-												{modelText(threshold.model)}
+												{modelText(shownModel(threshold))}
 											</td>
 										</tr>
 									)}
@@ -902,6 +902,10 @@ const ThresholdsCard = (props: {
 		</Section>
 	);
 };
+
+/** A threshold with only a changepoint model shows it. */
+const shownModel = (threshold: JsonThreshold) =>
+	threshold.model ?? threshold.changepoint_model;
 
 const thresholdPath = (slug: string, uuid: string) =>
 	`${PROJECTS_PATH}/${slug}/thresholds/${uuid}`;

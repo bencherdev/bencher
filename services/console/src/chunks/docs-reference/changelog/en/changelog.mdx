@@ -19,6 +19,7 @@
 - [`bencher artifact download`](/docs/reference/cli/artifact/download/) downloads an artifact of a report to a file or to stdout, and checks its size and its digest
 - The warning for an invalid `SSL_CLIENT_CERT` now goes to stderr, not stdout
 - `bencher run --artifact` on an unclaimed Project now stores the results, skips the artifacts, and says how to claim the Project, where before a local run failed at the upload and a Bare Metal run did not say that its artifacts were not stored; a Bare Metal run with a project key on an unclaimed Project now has the limits of an unclaimed run
+- A Threshold can be created with only a changepoint model: `bencher threshold create` needs `--test`, `--changepoint-test`, or both, and `POST /v0/projects/{project}/thresholds` no longer requires `test` when it has a `changepoint_model`
 
 ## `v0.6.21` (2026-12-18)
 - A Bare Metal Job that writes more than one output file now stores one iteration per run of the benchmark, not one per file

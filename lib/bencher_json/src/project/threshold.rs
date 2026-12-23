@@ -43,11 +43,111 @@ pub struct JsonNewThreshold {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metric: Option<MetricName>,
     #[serde(flatten)]
-    pub model: Model,
+    pub model: JsonNewThresholdModel,
     /// The changepoint model, whose test checks a line, to check the threshold's lines with.
     /// If not set, the threshold has no changepoint model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changepoint_model: Option<Model>,
+}
+
+impl JsonNewThreshold {
+    /// The model and the changepoint model to create the threshold with, at least one of them.
+    pub fn models(&self) -> Result<(Option<Model>, Option<Model>), NewThresholdError> {
+        let model = self.model.into_model()?;
+        if model.is_none() && self.changepoint_model.is_none() {
+            return Err(NewThresholdError::NoModel);
+        }
+        Ok((model, self.changepoint_model))
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum NewThresholdError {
+    #[error(
+        "A threshold needs a model, a changepoint model, or both: set `test`, `changepoint_model`, or both."
+    )]
+    NoModel,
+    #[error("The model's `{0}` needs a `test`: set `test`, or leave out `{0}`.")]
+    NoTest(&'static str),
+}
+
+// Not a doc comment, which the OpenAPI spec would give to all of `JsonNewThreshold`: the model of a
+// new threshold, which has none when it names no test.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonNewThresholdModel {
+    /// The test used by the threshold model to calculate the baseline and boundary limits.
+    /// If not set, the threshold has no model, and it needs a changepoint model.
+    pub test: Option<ModelTest>,
+    /// The minimum number of historical samples required to perform the test.
+    /// If there are fewer historical samples, the test will not be performed.
+    /// The new Metric being tested is not counted towards this minimum.
+    pub min_sample_size: Option<SampleSize>,
+    /// The maximum number of historical samples used to perform the test.
+    /// Only the most recent samples will be used if there are more.
+    /// The new Metric being tested is not counted towards this maximum.
+    pub max_sample_size: Option<SampleSize>,
+    /// The window of time for samples used to perform the test, in seconds.
+    /// Samples outside of this window will be omitted.
+    pub window: Option<Window>,
+    /// The lower boundary used to calculate the lower boundary limit.
+    /// The requirements for this field depend on which `test` is selected.
+    pub lower_boundary: Option<Boundary>,
+    /// The upper boundary used to calculate the upper boundary limit.
+    /// The requirements for this field depend on which `test` is selected.
+    pub upper_boundary: Option<Boundary>,
+    /// The chance of a false alarm the test may take, for example `0.001`.
+    /// Required for the `changepoint` test, where it is the largest p value of a changepoint
+    /// on each scan, and refused for every other test.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub significance: Option<Significance>,
+    /// The number of scans of a line with new data that must find a changepoint before it is
+    /// confirmed, from 1 to 20.
+    /// Optional for the `changepoint` test, which stores 5 when it is not set, and refused for
+    /// every other test.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmations: Option<Confirmations>,
+}
+
+impl JsonNewThresholdModel {
+    /// The model, or none without a test. An option without its test is refused, since a
+    /// misspelled `test` would otherwise make a threshold that never alerts.
+    fn into_model(self) -> Result<Option<Model>, NewThresholdError> {
+        let Self {
+            test,
+            min_sample_size,
+            max_sample_size,
+            window,
+            lower_boundary,
+            upper_boundary,
+            significance,
+            confirmations,
+        } = self;
+        if let Some(test) = test {
+            return Ok(Some(Model {
+                test,
+                min_sample_size,
+                max_sample_size,
+                window,
+                lower_boundary,
+                upper_boundary,
+                significance,
+                confirmations,
+            }));
+        }
+        [
+            ("min_sample_size", min_sample_size.is_some()),
+            ("max_sample_size", max_sample_size.is_some()),
+            ("window", window.is_some()),
+            ("lower_boundary", lower_boundary.is_some()),
+            ("upper_boundary", upper_boundary.is_some()),
+            ("significance", significance.is_some()),
+            ("confirmations", confirmations.is_some()),
+        ]
+        .into_iter()
+        .find_map(|(option, set)| set.then_some(option))
+        .map_or(Ok(None), |option| Err(NewThresholdError::NoTest(option)))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -612,8 +712,103 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::JsonNewThreshold;
+    use bencher_valid::ModelTest;
+
+    use super::{JsonNewThreshold, NewThresholdError};
     use crate::MAX_PARAMETER_KEYS;
+
+    /// The tests of the models that a new threshold creates.
+    fn tests(
+        threshold: &JsonNewThreshold,
+    ) -> Result<(Option<ModelTest>, Option<ModelTest>), NewThresholdError> {
+        threshold.models().map(|(model, changepoint_model)| {
+            (
+                model.map(|model| model.test),
+                changepoint_model.map(|model| model.test),
+            )
+        })
+    }
+
+    /// A new threshold with the fields of `body`.
+    fn new_threshold(body: &serde_json::Value) -> JsonNewThreshold {
+        let mut threshold = serde_json::json!({
+            "branch": "main",
+            "testbed": "localhost",
+            "measure": "latency",
+        });
+        threshold
+            .as_object_mut()
+            .unwrap()
+            .extend(body.as_object().unwrap().clone());
+        serde_json::from_value(threshold).unwrap()
+    }
+
+    /// Kills a slot filled from the other, and a body with neither model taken.
+    #[test]
+    fn a_new_threshold_needs_a_model_in_either_slot() {
+        let changepoint = serde_json::json!({ "test": "changepoint" });
+        let (percentage, line) = (Some(ModelTest::Percentage), Some(ModelTest::Changepoint));
+        for (body, expected) in [
+            (
+                serde_json::json!({ "test": "percentage", "upper_boundary": 0.2 }),
+                Ok((percentage, None)),
+            ),
+            (
+                serde_json::json!({ "test": "percentage", "changepoint_model": changepoint }),
+                Ok((percentage, line)),
+            ),
+            (
+                serde_json::json!({ "changepoint_model": changepoint }),
+                Ok((None, line)),
+            ),
+            (
+                serde_json::json!({ "test": null, "upper_boundary": null, "changepoint_model": changepoint }),
+                Ok((None, line)),
+            ),
+            (serde_json::json!({}), Err(NewThresholdError::NoModel)),
+            (
+                serde_json::json!({ "test": null, "changepoint_model": null }),
+                Err(NewThresholdError::NoModel),
+            ),
+            (
+                serde_json::json!({ "tset": "percentage" }),
+                Err(NewThresholdError::NoModel),
+            ),
+        ] {
+            assert_eq!(tests(&new_threshold(&body)), expected, "{body}");
+        }
+    }
+
+    /// Kills an option of the model that is dropped when no test takes it, with a changepoint model
+    /// beside it or without one.
+    #[test]
+    fn a_new_thresholds_model_options_need_a_test() {
+        for (option, value) in [
+            ("min_sample_size", serde_json::json!(2)),
+            ("max_sample_size", serde_json::json!(64)),
+            ("window", serde_json::json!(3600)),
+            ("lower_boundary", serde_json::json!(0.2)),
+            ("upper_boundary", serde_json::json!(0.2)),
+            ("significance", serde_json::json!(0.001)),
+            ("confirmations", serde_json::json!(5)),
+        ] {
+            for changepoint_model in [
+                serde_json::Value::Null,
+                serde_json::json!({ "test": "changepoint" }),
+            ] {
+                let mut body = serde_json::json!({
+                    "tset": "percentage",
+                    "changepoint_model": changepoint_model,
+                });
+                body[option] = value.clone();
+                assert_eq!(
+                    tests(&new_threshold(&body)),
+                    Err(NewThresholdError::NoTest(option)),
+                    "{body}"
+                );
+            }
+        }
+    }
 
     /// Kills a new threshold that reads its filter without the input caps.
     #[test]

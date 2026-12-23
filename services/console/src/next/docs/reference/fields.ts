@@ -257,6 +257,7 @@ const USEFUL = new Set([
 	"thresholds",
 	"models",
 	"metric",
+	"test",
 	"upper_boundary",
 ]);
 /** What a request that requires nothing changes in its example: the first of these it takes. */

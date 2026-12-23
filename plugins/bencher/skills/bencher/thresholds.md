@@ -187,6 +187,13 @@ bencher threshold create my-project \
   --measure latency --metric median --parameters '{"size": 64}' \
   --test percentage --upper-boundary 0.20
 
+# Create a threshold with only a changepoint model, as for the base branch
+bencher threshold create my-project \
+  --branch main --testbed localhost \
+  --measure latency --metric median \
+  --changepoint-test changepoint --changepoint-max-sample-size 64 \
+  --changepoint-upper-boundary 0.05 --changepoint-significance 0.001
+
 # Delete a threshold
 bencher threshold delete my-project <threshold-uuid>
 ```
@@ -273,6 +280,8 @@ Outside `bencher run`, `bencher threshold create` and `bencher threshold update`
 `--changepoint-significance`, `--changepoint-upper-boundary`,
 `--changepoint-lower-boundary`, `--changepoint-min-sample-size`, and
 `--changepoint-confirmations`; `bencher threshold update --changepoint-remove` removes it.
+`bencher threshold create` needs `--test`, `--changepoint-test`, or both, and
+`bencher threshold update` needs `--test` or `--remove-model`.
 
 How it behaves:
 - A point of a line is a version, valued at the median of the line's metrics at that

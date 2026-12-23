@@ -93,6 +93,8 @@ pub fn create_tool(name: &'static str) -> Tool {
          so name the metric that the adapter's docs name to threshold first. \
          Every threshold that matches a metric row runs, so a row may earn several boundaries \
          and several alerts. \
+         A threshold needs a model, a changepoint model, or both: \
+         `test` sets the model, and each of the model's options needs it. \
          `changepoint_model` is the slot for a model whose test checks a line, `changepoint`: \
          `max_sample_size` is its window of points, from 2 to 1000, `lower_boundary` and \
          `upper_boundary` are relative changes, `significance` is the chance of a false \
