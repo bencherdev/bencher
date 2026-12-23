@@ -16,7 +16,6 @@ const SELF_HOSTED = "/docs/start/bencher-self-hosted/";
 const CLAIM = "/docs/guides/claim/";
 const CONFIG = "/docs/reference/server-config/";
 const SAMPLE = "project-abc4567-wxyz123456789";
-const LOCALES = ["", "/de", "/es", "/fr", "/ja", "/ko", "/pt", "/ru", "/zh"];
 const PHONE = { width: 390, height: 844 };
 const { hashbrown } = seed.projects;
 
@@ -235,43 +234,6 @@ test.describe("signed out", () => {
 		).toContainText("IMPORTANT:");
 	});
 
-	// Kills a 🐰 left in a docs page's text outside a callout, in any locale,
-	// whether its quote was written as Markdown or as JSX.
-	test("no docs page holds a 🐰 outside a callout", async ({ request }) => {
-		test.setTimeout(240_000);
-		const sitemap = await (await request.get("/sitemap-0.xml")).text();
-		const paths = [...sitemap.matchAll(/<loc>https:\/\/[^/]+(\/[^<]*)<\/loc>/g)]
-			.map(([, path]) => path)
-			.filter((path) => /^(?:\/[a-z]{2})?\/docs\//.test(path));
-		expect(paths.length).toBeGreaterThan(500);
-		const stray: string[] = [];
-		const changed: string[] = [];
-		for (const path of paths) {
-			const html = await (await request.get(path)).text();
-			const text = html
-				.replace(/<head>[\s\S]*?<\/head>/, "")
-				.replace(/<(script|style|pre|code)\b[\s\S]*?<\/\1>/g, "")
-				.replace(
-					/<div role="note" class="dz-callout"[\s\S]*?<\/div><\/div>/g,
-					"",
-				)
-				.replace(/<[^>]*>/g, "");
-			if (text.includes("🐰")) {
-				stray.push(path);
-			}
-			// A flag that typography rewrote does not run once copied.
-			for (const [code] of html
-				.replace(/<pre\b[\s\S]*?<\/pre>/g, "")
-				.matchAll(/<code\b[^>]*>[\s\S]*?<\/code>/g)) {
-				if (/[\u2013\u2014\u2060]/.test(code)) {
-					changed.push(`${path} ${code}`);
-				}
-			}
-		}
-		expect(stray).toEqual([]);
-		expect(changed).toEqual([]);
-	});
-
 	// Kills a page whose tabs and quickstart break when the browser refuses
 	// its storage, as a private window or blocked site data does.
 	test("a page works when the browser refuses its storage", async ({
@@ -328,31 +290,6 @@ test.describe("signed out", () => {
 		await expect(
 			prose(page).locator('[data-sample="project"]').first(),
 		).toHaveText(SAMPLE);
-	});
-
-	// Kills a page in any locale whose blocks fall back to the old components.
-	test("every locale draws the blocks", async ({ page }) => {
-		for (const locale of LOCALES) {
-			for (const path of [CONCEPT, QUICKSTART]) {
-				await page.goto(`${locale}${path}`);
-				await expect(
-					page.locator(".expressive-code, .notification, .card"),
-				).toHaveCount(0);
-				await expect(prose(page).locator(".dz-code").first()).toBeVisible();
-				expect(
-					await prose(page).evaluate((root) =>
-						[...root.querySelectorAll("p, li")].some((node) =>
-							node.textContent?.trim().startsWith("🐰"),
-						),
-					),
-					`${locale}${path}`,
-				).toBe(false);
-			}
-			await page.goto(`${locale}${CONCEPT}`);
-			await expect(prose(page).locator(".dz-congrats")).toHaveCount(1);
-			await expect(prose(page).locator(".dz-kg")).toHaveCount(1);
-			await expect(prose(page).locator(".dz-callout").first()).toBeVisible();
-		}
 	});
 });
 

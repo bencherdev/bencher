@@ -25,6 +25,7 @@
 		"adapter": "node adapter.js",
 		"deploy-target": "node deploy_target.js",
 		"wasm-hash": "node wasm_hash.js",
+		"built": "vitest run --config vitest.built.config.ts",
 		"node": "npm ci && npm run adapter node && npm run build",
 		"cloudflare": "npm ci && npm run adapter cloudflare && npm run build",
 		"mcp": "vite build --config vite.mcp.config.ts",
