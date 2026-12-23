@@ -7,6 +7,7 @@ Pour les options de `--threshold-measure` à `--error-on-alert`, voir [seuils et
 En version 1 de BMF, un Seuil vérifie une Métrique d'une Mesure, que `--threshold-metric` nomme.
 Un `--threshold-measure` sans aucun `--threshold-metric` ne définit aucun Seuil :
 l'exécution est tout de même enregistrée, et son Rapport avertit que le Seuil a été ignoré, avec une suggestion d'utiliser `--threshold-metric`.
+En revanche, avec le test `changepoint`, `bencher run` s'arrête avec une erreur.
 
 ### `--threshold-parameters <PARAMETERS>`
 ### `--threshold-test <TEST>`

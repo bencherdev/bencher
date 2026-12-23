@@ -14,6 +14,7 @@ Once any Threshold has a Metric or a parameters filter, every Threshold needs a 
 and `bencher run` stops with an error that names the Threshold that is missing its Metric.
 A `--threshold-measure` with no `--threshold-metric` at all sets no Threshold:
 the run still lands, and its Report warns that the Threshold was skipped, with a hint to use `--threshold-metric`.
+With the `changepoint` test, `bencher run` stops with an error instead.
 A Threshold on a Metric that the results do not hold checks nothing, and the run gives the same skipped warning.
 For example, the text that Criterion prints has `typical`, and no `value` or `median`.
 In [the API][api thresholds], the same option is the `metric` field of a Threshold.

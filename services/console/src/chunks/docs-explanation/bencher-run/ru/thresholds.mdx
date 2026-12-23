@@ -7,6 +7,7 @@
 В BMF версии 1 Порог проверяет одну Метрику Измерения, которую задает `--threshold-metric`.
 `--threshold-measure` вовсе без `--threshold-metric` не задает Порог:
 запуск все равно сохраняется, а его Отчет выдает замечание о том, что Порог пропущен, с подсказкой использовать `--threshold-metric`.
+А с тестом `changepoint` команда `bencher run` останавливается с ошибкой.
 
 ### `--threshold-parameters <PARAMETERS>`
 ### `--threshold-test <TEST>`

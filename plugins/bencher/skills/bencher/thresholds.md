@@ -48,14 +48,17 @@ and a threshold checks one of them. Name it with `--threshold-metric`: for the
 adapter's main measure, start with its **threshold first** metric from the adapter
 table in [local-runs.md](./local-runs.md#adapters); for another measure, the
 harness's page, which the [harnesses page](https://bencher.dev/docs/harnesses/) links,
-lists the metrics it writes. That metric is also the one the PR comment and the
-run output show while no threshold checks the measure.
+lists the metrics it writes. Take `value` if it is there, or else `median`, `mean`,
+`window_mean`, or the first other metric in alphabetical order that is not an
+interval bound, such as `typical_ci_lower`. The PR comment and the run output pick
+the metric they show in the same order while no threshold checks the measure.
 `bencher mock`, `--build-time`, `--file-size`, and BMF JSON that writes `value`
 take `--threshold-metric value`.
 
 At version 1, a threshold flag group without `--threshold-metric` creates no
 threshold: the run lands, and the run output and the PR comment show a
-skipped-threshold warning with a hint that names `--threshold-metric`. Once any
+skipped-threshold warning with a hint that names `--threshold-metric`. With the
+`changepoint` test, `bencher run` stops with an error instead. Once any
 group names a metric or parameters, every group needs a metric.
 
 At BMF version 0, `bencher run`'s threshold flags check `value`, and the CLI

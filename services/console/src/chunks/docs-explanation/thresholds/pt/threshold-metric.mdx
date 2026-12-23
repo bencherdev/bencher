@@ -14,6 +14,7 @@ Assim que qualquer Limiar tiver uma Métrica ou um filtro de parâmetros, todo L
 e o `bencher run` para com um erro que nomeia o Limiar ao qual falta sua Métrica.
 Um `--threshold-measure` sem nenhum `--threshold-metric` não define nenhum Limiar:
 a execução ainda é registrada, e seu Relatório avisa que o Limiar foi ignorado, com uma dica para usar `--threshold-metric`.
+Já com o teste `changepoint`, `bencher run` para com um erro.
 Um Limiar em uma Métrica que os resultados não contêm não verifica nada, e a execução dá o mesmo aviso.
 Por exemplo, o texto que o Criterion imprime tem `typical`, e não tem `value` nem `median`.
 Na [API][api thresholds], a mesma opção é o campo `metric` de um Limiar.

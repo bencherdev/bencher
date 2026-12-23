@@ -7,6 +7,7 @@
 BMF バージョン 1 では、しきい値はメジャーの1つのメトリックをチェックし、そのメトリックは `--threshold-metric` で指定します。
 `--threshold-metric` がまったくない `--threshold-measure` はしきい値を設定しません。
 その実行は引き続き記録され、そのレポートはしきい値がスキップされたことを `--threshold-metric` を使うようにというヒントとともに警告します。
+ただし、`changepoint` テストの場合、`bencher run` はエラーで停止します。
 
 ### `--threshold-parameters <PARAMETERS>`
 ### `--threshold-test <TEST>`

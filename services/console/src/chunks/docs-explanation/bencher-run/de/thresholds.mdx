@@ -7,6 +7,7 @@ Zu den Optionen von `--threshold-measure` bis `--error-on-alert` siehe [Schwelle
 In BMF Version 1 prüft ein Schwellenwert eine Metrik einer Measure, die `--threshold-metric` benennt.
 Ein `--threshold-measure` ganz ohne `--threshold-metric` legt keinen Schwellenwert fest:
 Der Lauf wird trotzdem gespeichert, und sein Bericht warnt, dass der Schwellenwert übersprungen wurde, mit dem Hinweis, `--threshold-metric` zu verwenden.
+Mit dem Test `changepoint` stoppt `bencher run` stattdessen mit einem Fehler.
 
 ### `--threshold-parameters <PARAMETERS>`
 ### `--threshold-test <TEST>`

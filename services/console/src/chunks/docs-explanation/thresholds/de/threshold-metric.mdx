@@ -14,6 +14,7 @@ Sobald irgendein Schwellenwert eine Metrik oder einen Parameterfilter hat, brauc
 und `bencher run` stoppt mit einem Fehler, der den Schwellenwert nennt, dem seine Metrik fehlt.
 Ein `--threshold-measure` ganz ohne `--threshold-metric` legt keinen Schwellenwert fest:
 Der Lauf wird trotzdem gespeichert, und sein Bericht warnt, dass der Schwellenwert übersprungen wurde, mit dem Hinweis, `--threshold-metric` zu verwenden.
+Mit dem Test `changepoint` stoppt `bencher run` stattdessen mit einem Fehler.
 Ein Schwellenwert für eine Metrik, die die Ergebnisse nicht enthalten, prüft nichts, und der Lauf gibt dieselbe Warnung aus.
 Zum Beispiel enthält der Text, den Criterion ausgibt, `typical` und weder `value` noch `median`.
 In [der API][api thresholds] ist dieselbe Option das Feld `metric` eines Schwellenwerts.

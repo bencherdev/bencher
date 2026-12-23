@@ -14,6 +14,7 @@ BMF 버전 1에서 임계값은 `median`, `p99` 또는 `value`처럼 이름으�
 `bencher run`은 메트릭이 빠진 임계값을 알려주는 오류와 함께 중지됩니다.
 `--threshold-metric`이 전혀 없는 `--threshold-measure`는 임계값을 설정하지 않습니다.
 실행은 그대로 기록되며, 해당 보고서는 임계값을 건너뛰었다는 warning을 남기고 `--threshold-metric`을 사용하라는 힌트를 제공합니다.
+단, `changepoint` 테스트에서는 `bencher run`이 오류와 함께 중지됩니다.
 결과에 없는 메트릭의 임계값은 아무것도 검사하지 않으며, 실행은 같은 warning을 남깁니다.
 예를 들어, Criterion이 출력하는 텍스트에는 `typical`이 있고 `value`나 `median`은 없습니다.
 [API][api thresholds]에서는 같은 옵션이 임계값의 `metric` 필드입니다.

@@ -14,6 +14,7 @@ En cuanto un Umbral tiene una Métrica o un filtro de parámetros, todos los Umb
 y `bencher run` se detiene con un error que nombra el Umbral al que le falta su Métrica.
 Un `--threshold-measure` sin ningún `--threshold-metric` no establece ningún Umbral:
 la ejecución se registra igualmente, y su Informe advierte que el Umbral se omitió, con una sugerencia para usar `--threshold-metric`.
+En cambio, con el test `changepoint`, `bencher run` se detiene con un error.
 Un Umbral sobre una Métrica que los resultados no contienen no comprueba nada, y la ejecución da la misma advertencia.
 Por ejemplo, el texto que imprime Criterion tiene `typical`, y no tiene `value` ni `median`.
 En [la API][api thresholds], la misma opción es el campo `metric` de un Umbral.

@@ -7,6 +7,7 @@ Para las opciones de `--threshold-measure` a `--error-on-alert`, consulta [umbra
 En la versión 1 de BMF, un Umbral comprueba una Métrica de una Medida, que `--threshold-metric` nombra.
 Un `--threshold-measure` sin ningún `--threshold-metric` no establece ningún Umbral:
 la ejecución se registra igualmente, y su Informe advierte que el Umbral se omitió, con una sugerencia para usar `--threshold-metric`.
+En cambio, con el test `changepoint`, `bencher run` se detiene con un error.
 
 ### `--threshold-parameters <PARAMETERS>`
 ### `--threshold-test <TEST>`
