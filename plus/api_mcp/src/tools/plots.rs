@@ -70,7 +70,13 @@ pub async fn list(
 pub fn create_tool(name: &'static str) -> Tool {
     Tool::new(
         name,
-        "Create a saved dashboard plot for a project. A project can have a maximum of 64 plots at a time.",
+        "Create a saved dashboard plot for a project. A project can have a maximum of 64 plots at a time. \
+         `formulas` is an array of what the plot draws, each with an `expression`, and its `units` unless it is only a measure, \
+         such as `{\"expression\": \"1e9 / latency\", \"units\": \"operations / second (ops/s)\"}`: \
+         a name in an expression reads the measure with that slug, or else the benchmark parameter with that key, \
+         with `_` for any other character than a lowercase letter or a digit, \
+         and `variables` binds a name to anything else. \
+         A plot needs `formulas`, the deprecated `measures`, or both.",
         json_schema::<CreatePlotInput>(),
     )
     .with_raw_output_schema(json_schema::<JsonPlot>())
@@ -108,7 +114,9 @@ pub async fn view(
 pub fn update_tool(name: &'static str) -> Tool {
     Tool::new(
         name,
-        "Update a saved dashboard plot. The `plot` argument is a plot UUID.",
+        "Update a saved dashboard plot. The `plot` argument is a plot UUID. \
+         `formulas` replaces everything the plot draws, its measures included, and is written as for `create_plot`. \
+         The deprecated `measures` alone replaces only the plot's measures and keeps its other formulas.",
         json_schema::<UpdatePlotInput>(),
     )
     .with_raw_output_schema(json_schema::<JsonPlot>())

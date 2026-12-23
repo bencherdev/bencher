@@ -470,6 +470,7 @@ diesel::table! {
         layout -> Nullable<Integer>,
         window -> BigInt,
         parameters -> Nullable<Jsonb>,
+        formulas -> Text,
         metrics -> Nullable<Text>,
         hidden -> Nullable<Text>,
         focus -> Nullable<Text>,
@@ -490,14 +491,6 @@ diesel::table! {
     plot_branch (plot_id, branch_id) {
         plot_id -> Integer,
         branch_id -> Integer,
-        rank -> BigInt,
-    }
-}
-
-diesel::table! {
-    plot_measure (plot_id, measure_id) {
-        plot_id -> Integer,
-        measure_id -> Integer,
         rank -> BigInt,
     }
 }
@@ -889,8 +882,6 @@ diesel::joinable!(plot_benchmark -> benchmark (benchmark_id));
 diesel::joinable!(plot_benchmark -> plot (plot_id));
 diesel::joinable!(plot_branch -> branch (branch_id));
 diesel::joinable!(plot_branch -> plot (plot_id));
-diesel::joinable!(plot_measure -> measure (measure_id));
-diesel::joinable!(plot_measure -> plot (plot_id));
 diesel::joinable!(plot_testbed -> plot (plot_id));
 diesel::joinable!(plot_testbed -> testbed (testbed_id));
 diesel::joinable!(project -> organization (organization_id));
@@ -969,7 +960,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     plot,
     plot_benchmark,
     plot_branch,
-    plot_measure,
     plot_testbed,
     project,
     project_key,

@@ -1,12 +1,15 @@
 #![expect(clippy::tests_outside_test_module, reason = "integration test file")]
-//! Integration tests for what a plot keeps of its view: the metrics it draws, the lines
-//! it hides, the line it focuses, and its layout.
+//! Integration tests for the formulas a plot draws, and for what it keeps of its view: the
+//! metrics it draws, the lines it hides, the line it focuses, and its layout.
 
 use bencher_api_tests::{
     TestServer, TestUser,
     helpers::{base_timestamp, create_empty_variant, get_project_id},
 };
-use bencher_json::{BenchmarkUuid, BranchUuid, JsonPlot, MeasureUuid, PlotUuid, TestbedUuid};
+use bencher_json::{
+    BenchmarkUuid, BranchUuid, JsonPlot, MeasureUuid, ParameterSet, PlotUuid, TestbedUuid,
+    VariantUuid,
+};
 use bencher_schema::{MIGRATIONS, context::DbConnection, schema};
 use diesel::{
     ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, connection::SimpleConnection as _,
@@ -18,12 +21,14 @@ use serde_json::{Value, json};
 const PLOT_VIEW_MIGRATION: &str = "20261008120000";
 const PLOT_CLASSIC_METRICS_MIGRATION: &str = "20261019120000";
 const PLOT_POINTS_MIGRATION: &str = "20261213120000";
+const PLOT_FORMULAS_MIGRATION: &str = "20261223100000";
 
-/// The fields a plot made before it could keep a view reads with.
-const CLASSIC_FIELDS: [&str; 16] = [
+/// The fields that every plot reads with, whatever it keeps of its view.
+const CLASSIC_FIELDS: [&str; 17] = [
     "benchmarks",
     "branches",
     "created",
+    "formulas",
     "lower_boundary",
     "lower_value",
     "measures",
@@ -247,6 +252,70 @@ impl Fixture {
             assert_eq!(view_of(body), *view, "{read}: {body}");
         }
     }
+
+    fn measure(&self, name: &str) -> MeasureUuid {
+        let project_id = get_project_id(&self.server, &self.project_slug);
+        insert_measure(&self.server, project_id, name)
+    }
+
+    /// A new benchmark whose one variant has `parameters`.
+    #[expect(clippy::expect_used, reason = "test helper seeding a benchmark")]
+    fn benchmark_with(&self, name: &str, parameters: &str) -> BenchmarkUuid {
+        let benchmark = BenchmarkUuid::new();
+        let now = base_timestamp();
+        let mut conn = self.server.db_conn();
+        diesel::insert_into(schema::benchmark::table)
+            .values((
+                schema::benchmark::uuid.eq(&benchmark),
+                schema::benchmark::project_id.eq(get_project_id(&self.server, &self.project_slug)),
+                schema::benchmark::name.eq(name),
+                schema::benchmark::slug.eq(name),
+                schema::benchmark::created.eq(&now),
+                schema::benchmark::modified.eq(&now),
+            ))
+            .execute(&mut conn)
+            .expect("Failed to insert a benchmark");
+        let benchmark_id: i32 = schema::benchmark::table
+            .filter(schema::benchmark::uuid.eq(&benchmark))
+            .select(schema::benchmark::id)
+            .first(&mut conn)
+            .expect("Failed to get the benchmark ID");
+        diesel::insert_into(schema::variant::table)
+            .values((
+                schema::variant::uuid.eq(VariantUuid::new()),
+                schema::variant::benchmark_id.eq(benchmark_id),
+                schema::variant::parameters.eq(parameters
+                    .parse::<ParameterSet>()
+                    .expect("Failed to parse the parameters")),
+                schema::variant::created.eq(&now),
+                schema::variant::modified.eq(&now),
+            ))
+            .execute(&mut conn)
+            .expect("Failed to insert a variant");
+        benchmark
+    }
+
+    #[expect(clippy::expect_used, reason = "test helper deleting a measure")]
+    fn delete_measure(&self, measure: MeasureUuid) {
+        let deleted =
+            diesel::delete(schema::measure::table.filter(schema::measure::uuid.eq(&measure)))
+                .execute(&mut self.server.db_conn())
+                .expect("Failed to delete a measure");
+        assert_eq!(deleted, 1, "a measure to delete");
+    }
+
+    /// Assert that every read of a plot carries exactly `formulas`, and `measures` beside them.
+    async fn assert_formulas(&self, plot: &Value, formulas: &Value, measures: &[MeasureUuid]) {
+        let (one, listed) = self.read(uuid_of(plot)).await;
+        for (read, body) in [("response", plot), ("get", &one), ("list", &listed)] {
+            assert_eq!(body.get("formulas"), Some(formulas), "{read}: {body}");
+            assert_eq!(
+                body.get("measures"),
+                Some(&json!(measures)),
+                "{read}: {body}"
+            );
+        }
+    }
 }
 
 #[expect(clippy::expect_used, reason = "test helper parsing a response")]
@@ -452,13 +521,12 @@ const COMPONENT_ROWS: &str =
     "SELECT json_array('branch', plot_id, branch_id, rank) AS row FROM plot_branch
     UNION ALL SELECT json_array('testbed', plot_id, testbed_id, rank) FROM plot_testbed
     UNION ALL SELECT json_array('benchmark', plot_id, benchmark_id, rank) FROM plot_benchmark
-    UNION ALL SELECT json_array('measure', plot_id, measure_id, rank) FROM plot_measure
     ORDER BY row";
 /// The table `plot` as written.
 const PLOT_TABLE: &str =
     "SELECT sql AS row FROM sqlite_master WHERE type = 'table' AND name = 'plot'";
-/// Every column `plot` had before it could keep a view, and every foreign key of `plot`.
-const PLOT_SCHEMA: &str = "SELECT json_array(name, type, \"notnull\", dflt_value, pk) AS row FROM pragma_table_info('plot') WHERE name NOT IN ('points', 'layout', 'metrics', 'hidden', 'focus')
+/// Every column `plot` had before it could keep a view or its formulas, and every foreign key of `plot`.
+const PLOT_SCHEMA: &str = "SELECT json_array(name, type, \"notnull\", dflt_value, pk) AS row FROM pragma_table_info('plot') WHERE name NOT IN ('points', 'formulas', 'layout', 'metrics', 'hidden', 'focus')
     UNION ALL SELECT json_array(\"table\", \"from\", \"to\", on_update, on_delete) FROM pragma_foreign_key_list('plot')
     ORDER BY row";
 /// Every row whose foreign key points nowhere.
@@ -546,6 +614,7 @@ async fn plot_create_keeps_at_most_64_plots() {
             schema::plot::y_axis.eq(0),
             schema::plot::points.eq(0),
             schema::plot::window.eq(604_800i64),
+            schema::plot::formulas.eq("[]"),
             schema::plot::created.eq(0i64),
             schema::plot::modified.eq(0i64),
         ))
@@ -599,7 +668,7 @@ async fn plot_view_migration_down_and_up_keeps_every_plot() {
     let table = raw_rows(&mut conn, PLOT_TABLE);
     let schema = raw_rows(&mut conn, PLOT_SCHEMA);
     assert_eq!(rows.len(), 3, "{rows:?}");
-    assert_eq!(components.len(), 12, "{components:?}");
+    assert_eq!(components.len(), 9, "{components:?}");
 
     revert_migration(&mut conn);
     assert_eq!(
@@ -694,6 +763,7 @@ fn insert_plot(
             schema::plot::y_axis.eq(0),
             schema::plot::points.eq(0),
             schema::plot::window.eq(604_800i64),
+            schema::plot::formulas.eq("[]"),
             schema::plot::metrics.eq(metrics),
             schema::plot::created.eq(0i64),
             schema::plot::modified.eq(0i64),
@@ -850,12 +920,12 @@ async fn plot_points_round_trip_and_patch() {
     }
 }
 
-/// One row per plot: every column but its Points.
+/// One row per plot: every column but its Points and its formulas.
 const UNPOINTED_ROWS: &str = "SELECT json_array(id, uuid, project_id, rank, title, lower_value, upper_value, lower_boundary, upper_boundary, x_axis, y_axis, layout, window, hex(parameters), metrics, hidden, focus, created, modified) AS row FROM plot ORDER BY id";
 /// One row per plot: its Points.
 const POINTS_ROWS: &str = "SELECT json_array(id, points) AS row FROM plot ORDER BY id";
-/// Every column of `plot` but its Points, and every foreign key of `plot`.
-const UNPOINTED_SCHEMA: &str = "SELECT json_array(name, type, \"notnull\", dflt_value, pk) AS row FROM pragma_table_info('plot') WHERE name != 'points'
+/// Every column of `plot` but its Points and its formulas, and every foreign key of `plot`.
+const UNPOINTED_SCHEMA: &str = "SELECT json_array(name, type, \"notnull\", dflt_value, pk) AS row FROM pragma_table_info('plot') WHERE name NOT IN ('points', 'formulas')
     UNION ALL SELECT json_array(\"table\", \"from\", \"to\", on_update, on_delete) FROM pragma_foreign_key_list('plot')
     ORDER BY row";
 /// The columns of `plot` in order.
@@ -961,4 +1031,556 @@ async fn plot_points_migration_down_and_up_keeps_every_plot() {
     drop(conn);
     assert_points(&f, &f.read(uuid_of(&reports)).await.0, None).await;
     assert_points(&f, &f.read(uuid_of(&median)).await.0, None).await;
+}
+
+/// Insert a measure named `name`, which is also its slug, into a project.
+#[expect(clippy::expect_used, reason = "test helper inserting a measure")]
+fn insert_measure(server: &TestServer, project_id: i32, name: &str) -> MeasureUuid {
+    let measure = MeasureUuid::new();
+    let now = base_timestamp();
+    diesel::insert_into(schema::measure::table)
+        .values((
+            schema::measure::uuid.eq(&measure),
+            schema::measure::project_id.eq(project_id),
+            schema::measure::name.eq(name),
+            schema::measure::slug.eq(name),
+            schema::measure::units.eq("nanoseconds (ns)"),
+            schema::measure::scale.eq("[]"),
+            schema::measure::created.eq(&now),
+            schema::measure::modified.eq(&now),
+        ))
+        .execute(&mut server.db_conn())
+        .expect("Failed to insert a measure");
+    measure
+}
+
+/// The formula that a plot's measure is.
+fn plain(measure: MeasureUuid) -> Value {
+    json!({ "expression": "m", "variables": { "m": { "measure": measure } } })
+}
+
+/// A formula over `t`, which reads `measure`.
+fn over(expression: &str, measure: MeasureUuid) -> Value {
+    json!({
+        "expression": expression,
+        "variables": { "t": { "measure": measure } },
+        "units": "operations / second (ops/s)",
+    })
+}
+
+/// The status, the code, and the message of a refusal.
+fn refusal((status, body): &(StatusCode, String)) -> String {
+    let error = parse(body);
+    let field = |field: &str| {
+        error
+            .get(field)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    format!(
+        "{} {}: {}",
+        status.as_u16(),
+        field("error_code"),
+        // The last line links the code's docs page.
+        field("message").lines().next().unwrap_or_default()
+    )
+}
+
+// Kills: formulas that a create drops, reorders, or puts before the measures, a name that is
+// not bound in the answer, a named metric or a named formula listed as a plain measure, and a
+// create that still needs measures.
+#[tokio::test]
+async fn plot_formulas_round_trip() {
+    let f = fixture("plotformulas").await;
+    let time = f.measure("wall-time");
+    let latency = f.dims.measure;
+    let p99 =
+        json!({ "expression": "t", "variables": { "t": { "measure": time, "metric": "p99" } } });
+    let named = json!({
+        "name": "Clock",
+        "expression": "(t)",
+        "variables": { "t": { "measure": latency } },
+    });
+    let rate = json!({ "name": "Rate", "expression": "1e9 / wall_time", "units": "ops" });
+    let bound = json!({
+        "name": "Rate",
+        "expression": "1e9 / wall_time",
+        "variables": { "wall_time": { "measure": time } },
+        "units": "ops",
+    });
+    let plain_time = json!({ "expression": "wall_time" });
+    let bound_time = json!({
+        "expression": "wall_time",
+        "variables": { "wall_time": { "measure": time } },
+    });
+
+    let both = f
+        .create(&json!({ "formulas": [rate, p99, plain_time] }))
+        .await;
+    f.assert_formulas(
+        &both,
+        &json!([plain(latency), bound, p99, bound_time]),
+        &[latency, time],
+    )
+    .await;
+
+    let mut alone = f.new_plot(&json!({ "formulas": [named, rate] }));
+    alone
+        .as_object_mut()
+        .expect("a plot")
+        .remove("measures")
+        .expect("the measures");
+    let (status, body) = f.send(Method::POST, f.plots_url(), Some(&alone)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    f.assert_formulas(&parse(&body), &json!([named, bound]), &[])
+        .await;
+}
+
+// Kills: a second formula that draws what one before it draws and is kept, or that wins over it,
+// and a limit that counts them.
+#[tokio::test]
+async fn plot_formulas_collapse_before_they_are_counted() {
+    let f = fixture("plotformulascollapse").await;
+    let latency = f.dims.measure;
+    let first = over("1 / t", latency);
+    let mut second = over("(1 / (t))", latency);
+    if let Some(second) = second.as_object_mut() {
+        second.insert("name".to_owned(), json!("Second"));
+    }
+    let mut formulas = vec![first.clone(), second, plain(latency)];
+    let mut kept = vec![plain(latency), first];
+    for number in 2..8 {
+        let formula = over(&format!("{number} / t"), latency);
+        formulas.push(formula.clone());
+        kept.push(formula);
+    }
+    let measures = vec![latency; 9];
+    let eight = json!({ "measures": measures, "formulas": formulas });
+    let plot = f.create(&eight).await;
+    f.assert_formulas(&plot, &json!(kept), &[latency]).await;
+    let other = uuid_of(&f.create(&json!({})).await);
+    f.assert_formulas(&f.patch(other, &eight).await, &json!(kept), &[latency])
+        .await;
+
+    formulas.push(over("8 / t", latency));
+    let nine = json!({ "measures": measures, "formulas": formulas });
+    for answer in [f.try_create(&nine).await, f.try_patch(other, &nine).await] {
+        assert_eq!(
+            refusal(&answer),
+            "400 plot_invalid: A plot may have at most 8 measures and formulas"
+        );
+    }
+}
+
+// Kills: a formula saved that cannot draw, on create or on patch, and a refusal with no code or
+// one that does not say which formula and why.
+#[tokio::test]
+async fn plot_formulas_that_cannot_draw_are_refused() {
+    let f = fixture("plotformulasrefused").await;
+    let latency = f.dims.measure;
+    let measures = (0..8)
+        .map(|index| f.measure(&format!("measure-{index}")))
+        .collect::<Vec<_>>();
+    let sum = json!({
+        "expression": "a + b + c + d + e + f + g + h",
+        "variables": "abcdefgh"
+            .chars()
+            .map(String::from)
+            .zip(measures.iter().map(|measure| json!({ "measure": measure })))
+            .collect::<serde_json::Map<_, _>>(),
+        "units": "x",
+    });
+    let t = json!({ "t": { "measure": latency } });
+    let plot = f.create(&json!({})).await;
+    for (view, expected) in [
+        (
+            json!({ "measures": [], "formulas": [] }),
+            "400 plot_invalid: A plot must have at least one measure or formula",
+        ),
+        (
+            json!({ "formulas": [over("1 / t", latency), { "expression": "1 / gone", "units": "x" }] }),
+            "400 plot_invalid: Formula 2: gone is not bound",
+        ),
+        (
+            json!({ "formulas": [{ "expression": "1 / t", "variables": t }] }),
+            "400 plot_invalid: Formula 1: no units",
+        ),
+        (
+            json!({ "formulas": [{ "expression": "1 + 2", "units": "x" }] }),
+            "400 plot_invalid: Formula 1: no measure",
+        ),
+        (
+            json!({ "formulas": [{ "expression": "t", "variables": t, "units": "seconds (s)" }], "measures": [] }),
+            "400 plot_invalid: A formula that is only a measure has the units of that measure, `nanoseconds`",
+        ),
+        (
+            json!({ "measures": [latency], "formulas": [sum] }),
+            "400 plot_invalid: The formulas of a plot may read at most 8 measures",
+        ),
+    ] {
+        for answer in [
+            f.try_create(&view).await,
+            f.try_patch(uuid_of(&plot), &view).await,
+        ] {
+            assert_eq!(refusal(&answer), expected, "{view}");
+        }
+    }
+    for formula in [
+        json!({ "expression": "log(t)", "variables": t, "units": "x" }),
+        json!({ "expression": "t", "variables": { "t": { "measure": latency, "parameters": {} } } }),
+    ] {
+        let view = json!({ "formulas": [formula] });
+        for answer in [
+            f.try_create(&view).await,
+            f.try_patch(uuid_of(&plot), &view).await,
+        ] {
+            assert_eq!(answer.0, StatusCode::BAD_REQUEST, "{view}: {}", answer.1);
+        }
+    }
+    f.assert_formulas(&plot, &json!([plain(latency)]), &[latency])
+        .await;
+}
+
+// Kills: `measures` alone that drops another formula, even for the measure it names, moves one
+// when nothing changed, keeps the order that the plot had, or is refused on a plot with none, and
+// `formulas` that keep what the plot had.
+#[tokio::test]
+async fn plot_measures_alone_replace_only_the_plain_measures() {
+    let f = fixture("plotmeasuresalone").await;
+    let latency = f.dims.measure;
+    let time = f.measure("wall-time");
+    let rate = over("1 / t", latency);
+    let clock = json!({
+        "name": "Clock",
+        "expression": "t",
+        "variables": { "t": { "measure": time } },
+    });
+    let bound = json!({ "expression": "t", "variables": { "t": { "measure": latency } } });
+    let saved = json!([rate, bound, clock]);
+    let plot = f
+        .create(&json!({ "measures": [], "formulas": saved }))
+        .await;
+    let uuid = uuid_of(&plot);
+    f.assert_formulas(&plot, &saved, &[latency]).await;
+
+    let same = f
+        .patch(
+            uuid,
+            &json!({ "measures": [latency], "title": "Round trip" }),
+        )
+        .await;
+    assert_eq!(same.get("title"), Some(&json!("Round trip")));
+    f.assert_formulas(&same, &saved, &[latency]).await;
+    let same = f
+        .patch(uuid, &json!({ "measures": vec![latency; 9] }))
+        .await;
+    f.assert_formulas(&same, &saved, &[latency]).await;
+
+    let changed = f
+        .patch(uuid, &json!({ "title": null, "measures": [time, latency] }))
+        .await;
+    f.assert_formulas(&changed, &json!([plain(latency), rate, clock]), &[latency])
+        .await;
+
+    let size = f.measure("size");
+    for measures in [[latency, size], [size, latency]] {
+        let ordered = f.patch(uuid, &json!({ "measures": measures })).await;
+        let [first, second] = measures.map(plain);
+        f.assert_formulas(&ordered, &json!([first, second, rate, clock]), &measures)
+            .await;
+    }
+
+    let none = f.patch(uuid, &json!({ "measures": [] })).await;
+    f.assert_formulas(&none, &json!([rate, clock]), &[]).await;
+    let same = f.patch(uuid, &json!({ "measures": [] })).await;
+    f.assert_formulas(&same, &json!([rate, clock]), &[]).await;
+
+    let replaced = f
+        .patch(
+            uuid,
+            &json!({ "measures": [time], "formulas": [over("2 / t", time)] }),
+        )
+        .await;
+    f.assert_formulas(
+        &replaced,
+        &json!([plain(time), over("2 / t", time)]),
+        &[time],
+    )
+    .await;
+    let replaced = f.patch(uuid, &json!({ "formulas": [rate] })).await;
+    f.assert_formulas(&replaced, &json!([rate]), &[]).await;
+    let untouched = f.patch(uuid, &json!({ "window": 604_800 })).await;
+    f.assert_formulas(&untouched, &json!([rate]), &[]).await;
+}
+
+// Kills: a list of measures that is worked through, however long it is, while no other request can
+// write: a refusal that waits for the write lock answers 503.
+#[tokio::test]
+async fn plot_measures_past_the_cap_are_refused_before_the_write() {
+    let f = fixture("plotmeasurescap").await;
+    let plot = f.create(&json!({})).await;
+    let measures = (0..9)
+        .map(|index| f.measure(&format!("measure-{index}")))
+        .collect::<Vec<_>>();
+
+    let lock = f.server.hold_the_write_lock();
+    let answer = f
+        .try_patch(uuid_of(&plot), &json!({ "measures": measures }))
+        .await;
+    drop(lock);
+    assert_eq!(
+        refusal(&answer),
+        "400 plot_invalid: A plot may have at most 8 measures and formulas"
+    );
+}
+
+// Kills: a name bound on a patch to a parameter of no benchmark, or of the benchmarks that the
+// same patch replaces.
+#[tokio::test]
+async fn plot_formulas_patch_binds_the_parameters_of_the_plots_benchmarks() {
+    let f = fixture("plotformulasparameters").await;
+    let sized = f.benchmark_with("sized", r#"{"input-size": 64}"#);
+    let threaded = f.benchmark_with("threaded", r#"{"threads": 4}"#);
+    let uuid = uuid_of(&f.create(&json!({ "benchmarks": [sized] })).await);
+    let formulas = |name: &str| {
+        json!([{
+            "expression": format!("{name} / t"),
+            "variables": { "t": { "measure": f.dims.measure } },
+            "units": "x",
+        }])
+    };
+    let binding = |plot: &Value, name: &str| {
+        plot.pointer(&format!("/formulas/0/variables/{name}"))
+            .cloned()
+    };
+
+    let kept = f
+        .patch(uuid, &json!({ "formulas": formulas("input_size") }))
+        .await;
+    assert_eq!(
+        binding(&kept, "input_size"),
+        Some(json!({ "parameter": "input-size" })),
+        "{kept}"
+    );
+    let moved = json!({ "benchmarks": [threaded], "formulas": formulas("input_size") });
+    assert_eq!(
+        refusal(&f.try_patch(uuid, &moved).await),
+        "400 plot_invalid: Formula 1: input_size is not bound"
+    );
+    let moved = json!({ "benchmarks": [threaded], "formulas": formulas("threads") });
+    let moved = f.patch(uuid, &moved).await;
+    assert_eq!(
+        binding(&moved, "threads"),
+        Some(json!({ "parameter": "threads" })),
+        "{moved}"
+    );
+}
+
+// Kills: a measure of another project, or of none, saved on a plot; a plot whose measure is gone
+// that cannot be saved again, or that loses its formula; a measure that is gone still listed;
+// and a measure that is gone taken on a plot that never read it.
+#[tokio::test]
+async fn plot_formulas_read_only_measures_the_project_has_or_the_plot_had() {
+    let f = fixture("plotformulasgone").await;
+    let org = f.server.create_org(&f.user, "Other Org").await;
+    let other = f.server.create_project(&f.user, &org, "Other").await;
+    let other_id = get_project_id(&f.server, other.slug.as_ref());
+    let theirs = insert_measure(&f.server, other_id, "theirs");
+    let latency = f.dims.measure;
+    let time = f.measure("wall-time");
+    let plot = f
+        .create(&json!({ "measures": [time, latency], "formulas": [over("1 / t", time)] }))
+        .await;
+    let uuid = uuid_of(&plot);
+
+    for unknown in [theirs, MeasureUuid::new()] {
+        for view in [
+            json!({ "measures": [latency, unknown] }),
+            json!({ "formulas": [plain(latency), over("1 / t", unknown)] }),
+        ] {
+            for answer in [f.try_create(&view).await, f.try_patch(uuid, &view).await] {
+                assert!(
+                    refusal(&answer).starts_with("404 measure_not_found: "),
+                    "{view}: {}",
+                    answer.1
+                );
+            }
+        }
+    }
+
+    f.delete_measure(time);
+    let saved = json!([plain(time), plain(latency), over("1 / t", time)]);
+    f.assert_formulas(&f.read(uuid).await.0, &saved, &[latency])
+        .await;
+    let again = f
+        .patch(uuid, &json!({ "window": 604_800, "formulas": saved }))
+        .await;
+    f.assert_formulas(&again, &saved, &[latency]).await;
+    let again = f.patch(uuid, &json!({ "measures": [latency] })).await;
+    f.assert_formulas(&again, &saved, &[latency]).await;
+    let again = f.patch(uuid, &json!({ "measures": [latency, time] })).await;
+    let reordered = json!([plain(latency), plain(time), over("1 / t", time)]);
+    f.assert_formulas(&again, &reordered, &[latency]).await;
+
+    let never = uuid_of(&f.create(&json!({})).await);
+    for answer in [
+        f.try_create(&json!({ "formulas": [over("1 / t", time)] }))
+            .await,
+        f.try_patch(never, &json!({ "formulas": [over("1 / t", time)] }))
+            .await,
+        f.try_patch(never, &json!({ "measures": [latency, time] }))
+            .await,
+    ] {
+        assert!(
+            refusal(&answer).starts_with("404 measure_not_found: "),
+            "{}",
+            answer.1
+        );
+    }
+}
+
+// Kills a read that validates a stored formula, which would fail every plot of the project.
+#[tokio::test]
+async fn plot_formulas_of_a_newer_server_fail_no_read() {
+    let f = fixture("plotformulasnewer").await;
+    let latency = f.dims.measure;
+    let plot = f.create(&json!({})).await;
+    let newer = json!([plain(latency), over("log2(t)", latency)]);
+    diesel::update(schema::plot::table)
+        .set(schema::plot::formulas.eq(newer.to_string()))
+        .execute(&mut f.server.db_conn())
+        .expect("Failed to store a newer formula");
+    f.assert_formulas(&f.read(uuid_of(&plot)).await.0, &newer, &[latency])
+        .await;
+}
+
+/// One row per plot: its formulas as stored.
+const FORMULA_ROWS: &str = "SELECT formulas AS row FROM plot ORDER BY id";
+/// One row per measure of a plot, in their order.
+const MEASURE_ROWS: &str = "SELECT json_array(plot_id, measure.uuid, rank) AS row FROM plot_measure
+    JOIN measure ON measure.id = measure_id ORDER BY plot_id, rank";
+/// The table `plot_measure` and its index, as written.
+const MEASURE_TABLE: &str = "SELECT sql AS row FROM sqlite_master WHERE tbl_name = 'plot_measure' AND sql IS NOT NULL ORDER BY name";
+
+/// What [`MEASURE_TABLE`] reads where plots have measures.
+const MEASURE_TABLES: [&str; 2] = [
+    "CREATE INDEX index_plot_measure_measure ON plot_measure(measure_id)",
+    "CREATE TABLE plot_measure (
+    plot_id INTEGER NOT NULL,
+    measure_id INTEGER NOT NULL,
+    rank BIGINT NOT NULL,
+    FOREIGN KEY (plot_id) REFERENCES plot (id) ON DELETE CASCADE,
+    FOREIGN KEY (measure_id) REFERENCES measure (id) ON DELETE CASCADE,
+    PRIMARY KEY (plot_id, measure_id)
+)",
+];
+
+// Kills: an up that loses a measure of a plot or their order, writes another formula than a new
+// plot does, or leaves a plot with no measures without a list; a down that keeps another formula
+// as a measure, trips on a measure that is there twice or is gone, or spaces the ranks unlike a
+// new plot; and either that changes the rest of a plot, or leaves its tables other than they were.
+#[tokio::test(flavor = "multi_thread")]
+async fn plot_formulas_migration_down_and_up_keeps_every_measure() {
+    let f = fixture("plotformulasmigration").await;
+    let latency = f.dims.measure;
+    let time = f.measure("wall-time");
+    let gone = f.measure("gone");
+    let spaces = ('\0'..=char::MAX)
+        .filter(|character| character.is_whitespace())
+        .collect::<String>();
+    let deleted = uuid_of(&f.create(&json!({})).await);
+    let two = f.create(&json!({ "measures": [time, latency] })).await;
+    let (status, body) = f.send(Method::DELETE, f.plot_url(deleted), None).await;
+    assert!(status.is_success(), "{body}");
+    let mixed = f
+        .create(&json!({
+            "measures": [],
+            "points": "median",
+            "metrics": ["value"],
+            "formulas": [
+                over("1 / t", latency),
+                { "expression": "( (t) )", "variables": { "t": { "measure": time, "metric": "p99" } } },
+                plain(gone),
+                { "expression": format!("(({spaces}t))"), "variables": { "t": { "measure": latency } } },
+                { "name": "Time", "expression": "t", "variables": { "t": { "measure": time } } },
+            ],
+        }))
+        .await;
+    let derived = f
+        .create(&json!({ "measures": [], "formulas": [over("1 / t", latency)] }))
+        .await;
+    f.delete_measure(gone);
+
+    let mut conn = f.server.db_conn();
+    let ids = raw_rows(
+        &mut conn,
+        "SELECT CAST(id AS TEXT) AS row FROM plot ORDER BY id",
+    );
+    let [two_id, mixed_id, _] = &ids[..] else {
+        panic!("3 plots: {ids:?}");
+    };
+    let rows = raw_rows(&mut conn, UNPOINTED_ROWS);
+    let points = raw_rows(&mut conn, POINTS_ROWS);
+    let components = raw_rows(&mut conn, COMPONENT_ROWS);
+    let indexes = raw_rows(&mut conn, PLOT_INDEXES);
+    let table = raw_rows(&mut conn, PLOT_TABLE);
+    let columns = raw_rows(&mut conn, PLOT_COLUMNS);
+    let place = columns
+        .iter()
+        .position(|column| column == "formulas")
+        .expect("the formulas");
+    assert_eq!(
+        columns[place - 1..=place + 1],
+        ["parameters", "formulas", "metrics"]
+    );
+    let kept = |conn: &mut DbConnection, way: &str| {
+        assert_eq!(raw_rows(conn, UNPOINTED_ROWS), rows, "{way} keeps a plot");
+        assert_eq!(raw_rows(conn, POINTS_ROWS), points, "{way} keeps Points");
+        assert_eq!(raw_rows(conn, COMPONENT_ROWS), components, "{way}");
+        assert_eq!(raw_rows(conn, PLOT_INDEXES), indexes, "{way}");
+        assert_eq!(raw_rows(conn, BROKEN_KEYS), Vec::<String>::new(), "{way}");
+    };
+
+    revert_through(&mut conn, PLOT_FORMULAS_MIGRATION);
+    kept(&mut conn, "down");
+    let third = 3_074_457_345_618_258_602i64;
+    let measures = vec![
+        format!(r#"[{two_id},"{time}",{third}]"#),
+        format!(r#"[{two_id},"{latency}",{}]"#, third * 2),
+        format!(r#"[{mixed_id},"{time}",{third}]"#),
+        format!(r#"[{mixed_id},"{latency}",{}]"#, third * 2),
+    ];
+    assert_eq!(raw_rows(&mut conn, MEASURE_ROWS), measures);
+    assert_eq!(raw_rows(&mut conn, MEASURE_TABLE), MEASURE_TABLES);
+    // Ranks may be against the order of the rows.
+    conn.batch_execute(&format!(
+        "UPDATE plot_measure SET rank = -rank WHERE plot_id = {mixed_id}"
+    ))
+    .expect("Failed to turn the measures around");
+
+    apply_migration(&mut conn);
+    kept(&mut conn, "up");
+    assert_eq!(raw_rows(&mut conn, PLOT_TABLE), table, "up");
+    assert_eq!(
+        raw_rows(&mut conn, FORMULA_ROWS),
+        [
+            json!([plain(time), plain(latency)]).to_string(),
+            json!([plain(latency), plain(time)]).to_string(),
+            "[]".to_owned(),
+        ]
+    );
+    assert_eq!(raw_rows(&mut conn, MEASURE_TABLE), Vec::<String>::new());
+    drop(conn);
+
+    let read = f.read(uuid_of(&two)).await.0;
+    assert_eq!(read, two, "a plot of measures reads as it did");
+    f.assert_formulas(
+        &f.read(uuid_of(&mixed)).await.0,
+        &json!([plain(latency), plain(time)]),
+        &[latency, time],
+    )
+    .await;
+    f.assert_formulas(&f.read(uuid_of(&derived)).await.0, &json!([]), &[])
+        .await;
 }

@@ -1912,6 +1912,24 @@ export enum PlotLayout {
 	Stacked = "stacked",
 }
 
+/** A calculation on a plot, with every variable bound. */
+export interface JsonFormula {
+	/**
+	 * The name of the formula.
+	 * Absent when it has none.
+	 */
+	name?: ResourceName;
+	/** The expression of the formula over its variables. */
+	expression: string;
+	/** What each variable of the expression reads. */
+	variables: Record<string, { measure: Uuid; metric?: string } | { parameter: string }>;
+	/**
+	 * The units of the values that the formula calculates.
+	 * Absent when the formula is only a measure, which has units of its own.
+	 */
+	units?: ResourceName;
+}
+
 export interface JsonPlot {
 	uuid: Uuid;
 	project: Uuid;
@@ -1941,7 +1959,13 @@ export interface JsonPlot {
 	 * Absent when the plot draws every variant.
 	 */
 	parameters?: Record<string, string | number | boolean>[];
+	/**
+	 * Deprecated. The measures among `formulas`: each one that the project still has
+	 * and that is a formula with no metric and no name of its own.
+	 */
 	measures: Uuid[];
+	/** The formulas this plot draws, in order. */
+	formulas: JsonFormula[];
 	/**
 	 * The metrics this plot draws, by name.
 	 * Absent when the plot draws every metric.
@@ -2602,29 +2626,6 @@ export interface JsonEmailSignIn {
 	turnstile?: NonEmpty;
 }
 
-/**
- * A calculation on a plot, with every variable bound.
- * 
- * Only [`JsonNewFormula`] validates, never a read: a stored formula that the grammar or a limit
- * refuses must not fail the list of plots it is in.
- */
-export interface JsonFormula {
-	/**
-	 * The name of the formula.
-	 * Absent when it has none.
-	 */
-	name?: ResourceName;
-	/** The expression of the formula over its variables. */
-	expression: string;
-	/** What each variable of the expression reads. */
-	variables: Record<string, { measure: Uuid; metric?: string } | { parameter: string }>;
-	/**
-	 * The units of the values that the formula calculates.
-	 * Absent when the formula is only a measure, which has units of its own.
-	 */
-	units?: ResourceName;
-}
-
 /** A provider a reader signs in with. */
 export enum SignInProvider {
 	Github = "github",
@@ -3020,10 +3021,18 @@ export interface JsonNewPlot {
 	 */
 	parameters?: Record<string, string | number | boolean>[];
 	/**
-	 * The measures to include in the plot.
-	 * At least one measure must be specified, and at most 8.
+	 * Deprecated. The measures to include in the plot, before `formulas`.
+	 * Each one is a formula that is only that measure.
 	 */
-	measures: Uuid[];
+	measures?: Uuid[];
+	/**
+	 * The formulas to include in the plot, such as `1e9 / latency` in `operations / second (ops/s)`.
+	 * A formula that is only a measure draws its lines, and any other draws lines calculated from
+	 * the metrics of each report.
+	 * Together with `measures`, at least one must be specified,
+	 * and at most 8 different ones that read at most 8 measures.
+	 */
+	formulas?: JsonNewFormula[];
 	/**
 	 * The metrics to draw, by name.
 	 * If not set, or set to an empty list, the plot draws every metric.

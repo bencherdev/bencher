@@ -5,9 +5,13 @@
 )]
 //! The console's pinned plots: `/v0/console/projects/{project}/plots`.
 
-use bencher_api_tests::{TestServer, helpers::grant_project_role};
+use bencher_api_tests::{
+    TestServer,
+    helpers::{get_project_id, grant_project_role},
+};
 use bencher_json::{
-    DateTime, DateTimeMillis, JsonPlot, JsonProjectKeyCreated, JsonReport, PlotUuid, ProjectSlug,
+    DateTime, DateTimeMillis, JsonPlot, JsonProjectKeyCreated, JsonReport, MeasureUuid, PlotUuid,
+    ProjectSlug,
     project::{
         Visibility,
         console::{JsonConsolePerf, JsonConsolePlots},
@@ -612,6 +616,90 @@ async fn console_plots_draw_each_plot_through_its_filters() {
             line("beta", "Latency"),
             line("beta", "Throughput"),
         ]
+    );
+}
+
+// Kills: a page that draws only a plot's measures, draws its formulas in another order or with
+// those of another plot, or fails when a measure of one is gone.
+#[tokio::test]
+async fn console_plots_draw_the_formulas_of_each_plot() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "formulas").await;
+    let report = history(&server, &fixture).await;
+    let latency = measure(&report);
+    let gone = MeasureUuid::new();
+    let now = server.now();
+    diesel::insert_into(schema::measure::table)
+        .values((
+            schema::measure::uuid.eq(&gone),
+            schema::measure::project_id.eq(get_project_id(&server, fixture.slug.as_ref())),
+            schema::measure::name.eq("gone"),
+            schema::measure::slug.eq("gone"),
+            schema::measure::units.eq("x"),
+            schema::measure::scale.eq("[]"),
+            schema::measure::created.eq(&now),
+            schema::measure::modified.eq(&now),
+        ))
+        .execute(&mut server.db_conn())
+        .expect("Failed to insert a measure");
+    let derived = pin(
+        &server,
+        &fixture,
+        &report,
+        "Derived",
+        "alpha",
+        7,
+        serde_json::json!({
+            "measures": [],
+            "formulas": [
+                { "expression": "gone" },
+                { "name": "Rate", "expression": "8 * size / latency", "units": "ops" },
+                { "expression": "latency" },
+            ],
+        }),
+    )
+    .await;
+    let stored = pin(
+        &server,
+        &fixture,
+        &report,
+        "Stored",
+        "beta",
+        7,
+        serde_json::json!({}),
+    )
+    .await;
+    diesel::delete(schema::measure::table.filter(schema::measure::uuid.eq(&gone)))
+        .execute(&mut server.db_conn())
+        .expect("Failed to delete the measure");
+
+    let response = plots(&server, &fixture, "").await;
+
+    let [stored_tile, derived_tile] = &response.plots[..] else {
+        panic!("two plots");
+    };
+    assert_eq!(stored_tile.plot.formulas, stored.formulas);
+    assert_eq!(derived_tile.plot.formulas, derived.formulas);
+    assert_eq!(
+        derived_tile
+            .plot
+            .measures
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        vec![latency],
+        "the measure that is gone is not listed"
+    );
+    let values = |perf: &JsonConsolePerf| {
+        perf.lines
+            .iter()
+            .map(|line| line.series.y.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(values(&stored_tile.perf), vec![vec![Some(8.0)]]);
+    assert_eq!(
+        values(&derived_tile.perf),
+        vec![vec![Some(2.0)], vec![Some(4.0)]]
     );
 }
 

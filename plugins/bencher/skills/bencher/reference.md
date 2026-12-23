@@ -273,8 +273,12 @@ bencher plot list <project>
 bencher plot view <project> <plot>
 # --metric and --parameters are repeatable; without --metric, the plot draws every metric
 bencher plot create <project> --x-axis date_time --window <secs> --branches <branch-uuid> --testbeds <testbed-uuid> --benchmarks <benchmark-uuid> --measures <measure-uuid> --metric <metric> [--parameters '<json>']
+# --formula, repeatable, draws a calculation beside --measures or in place of it; a name reads the measure with that slug, or else the parameter with that key
+bencher plot create <project> --x-axis date_time --window <secs> --branches <branch-uuid> --testbeds <testbed-uuid> --benchmarks <benchmark-uuid> --formula '{"expression": "1e9 / latency", "units": "operations / second (ops/s)"}'
 # Replaces only the sets given; --metric _ alone draws every metric again, --parameters '{}' every variant
 bencher plot update <project> <plot> --metric <metric> --parameters '<json>'
+# --formula replaces every measure and formula; --measures alone keeps the other formulas
+bencher plot update <project> <plot> --formula '<json>'
 
 # Jobs (Bencher Plus)
 bencher job list <project>

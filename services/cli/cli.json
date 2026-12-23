@@ -4782,7 +4782,7 @@
               "plot",
               "create"
             ],
-            "usage": "bencher plot create [OPTIONS] --x-axis <X_AXIS> --window <SECONDS> --branches <BRANCH> --testbeds <TESTBED> --benchmarks <BENCHMARK> --measures <MEASURE> <PROJECT>",
+            "usage": "bencher plot create [OPTIONS] --x-axis <X_AXIS> --window <SECONDS> --branches <BRANCH> --testbeds <TESTBED> --benchmarks <BENCHMARK> <PROJECT>",
             "about": "Create a plot",
             "args": [
               {
@@ -4956,8 +4956,17 @@
                 ],
                 "takes_value": true,
                 "repeatable": true,
-                "required": true,
-                "help": "The measures to include in the plot. At least one measure must be specified"
+                "help": "The measures to include in the plot, before its formulas. At least one measure or formula must be specified"
+              },
+              {
+                "id": "formula",
+                "long": "formula",
+                "value_names": [
+                  "JSON"
+                ],
+                "takes_value": true,
+                "repeatable": true,
+                "help": "The formulas to include in the plot, as a JSON object (ex: `{\"expression\": \"1e9 / latency\", \"units\": \"operations / second (ops/s)\"}`). A name in the expression reads the measure with that slug, or else the parameter with that key. To read anything else, bind the name in `variables` (ex: `{\"t\": {\"measure\": \"<UUID>\", \"metric\": \"p99\"}}`). Repeat the option to include more than one formula"
               },
               {
                 "id": "metric",
@@ -5250,7 +5259,17 @@
                 ],
                 "takes_value": true,
                 "repeatable": true,
-                "help": "The measures to include in the plot. Replaces the current measures for the plot. At least one measure must be specified"
+                "help": "The measures to include in the plot, before its formulas. Replaces the current measures for the plot, and keeps its other formulas unless `--formula` is set"
+              },
+              {
+                "id": "formula",
+                "long": "formula",
+                "value_names": [
+                  "JSON"
+                ],
+                "takes_value": true,
+                "repeatable": true,
+                "help": "The formulas to include in the plot, as a JSON object (ex: `{\"expression\": \"1e9 / latency\", \"units\": \"operations / second (ops/s)\"}`). Replaces the current measures and formulas for the plot. Repeat the option to include more than one formula"
               },
               {
                 "id": "metric",

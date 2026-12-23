@@ -19,7 +19,6 @@ pub enum BencherResource {
     PlotBranch,
     PlotTestbed,
     PlotBenchmark,
-    PlotMeasure,
     Branch,
     Head,
     Version,
@@ -72,7 +71,6 @@ impl BencherResource {
         Self::PlotBranch,
         Self::PlotTestbed,
         Self::PlotBenchmark,
-        Self::PlotMeasure,
         Self::Branch,
         Self::Head,
         Self::Version,
@@ -123,7 +121,6 @@ impl BencherResource {
         Self::PlotBranch,
         Self::PlotTestbed,
         Self::PlotBenchmark,
-        Self::PlotMeasure,
         Self::Branch,
         Self::Head,
         Self::Version,
@@ -214,7 +211,6 @@ impl BencherResource {
             Self::PlotBranch => "plot_branch",
             Self::PlotTestbed => "plot_testbed",
             Self::PlotBenchmark => "plot_benchmark",
-            Self::PlotMeasure => "plot_measure",
             Self::Branch => "branch",
             Self::Head => "head",
             Self::Version => "version",
@@ -269,7 +265,6 @@ impl fmt::Display for BencherResource {
             Self::PlotBranch => "Plot Branch",
             Self::PlotTestbed => "Plot Testbed",
             Self::PlotBenchmark => "Plot Benchmark",
-            Self::PlotMeasure => "Plot Measure",
             Self::Branch => "Branch",
             Self::Head => "Head",
             Self::Commit => "Commit",
@@ -431,7 +426,7 @@ error_codes! {
     ProjectUrlInvalid = "project_url_invalid", 400, "The project URL does not use http or https.";
     AdapterFailed = "adapter_failed", 400, "The adapter could not read the benchmark results.";
     ParameterKeyReserved = "parameter_key_reserved", 400, "A parameter key reads as if it starts with `bencher.`, and only Bencher writes such a key.";
-    PlotInvalid = "plot_invalid", 400, "The plot has too few or too many entries of a dimension.";
+    PlotInvalid = "plot_invalid", 400, "The plot has too few or too many entries of a dimension, or a formula that it cannot draw.";
     PlotLimit = "plot_limit", 400, "The project already has as many plots as it can.";
     ToolArgumentsInvalid = "tool_arguments_invalid", 400, "The arguments of the MCP tool call are not valid.";
     PlanRequired = "plan_required", 402, "The action needs a Bencher Plus plan, such as a private project or a bare metal run.";
@@ -547,6 +542,7 @@ cli_error_codes! {
     ThresholdNeedsBmfV1 = "threshold_needs_bmf_v1", "A threshold's metric, parameters, or changepoint model needs BMF version 1, but the report is read at version 0.";
     ThresholdOptionsMismatch = "threshold_options_mismatch", "There are more threshold options of one kind than thresholds to take them.";
     ParametersInvalid = "parameters_invalid", "The parameters filter is not valid JSON of parameters.";
+    PlotFormulaInvalid = "plot_formula_invalid", "A formula of the plot could not be written for the API.";
     PlotMetricInvalid = "plot_metric_invalid", "`--metric _` draws every metric, so it takes no metric name beside it.";
     DimensionMissing = "dimension_missing", "The command names no dimension to archive.";
     DimensionInvalid = "dimension_invalid", "A dimension's UUID, slug, or name is not valid.";

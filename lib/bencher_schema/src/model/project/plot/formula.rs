@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use bencher_json::{
     BenchmarkUuid, FormulaBinding, JsonFormula, JsonNewFormula, MeasureSlug, MeasureUuid,
-    ParameterSet, PlotFormulasError, ResourceName, VariableName,
+    ParameterSet, PlotFormulasError, ResourceName, VariableName, project::plot::PlotFormulas,
 };
 use diesel::{
     ExpressionMethods as _, JoinOnDsl as _, OptionalExtension as _, QueryDsl as _, RunQueryDsl as _,
@@ -11,10 +11,126 @@ use dropshot::HttpError;
 
 use crate::{
     context::DbConnection,
-    error::{ErrorCode, api_error, resource_not_found_err},
+    error::{
+        BencherResource, ErrorCode, api_error, resource_not_found_err, resource_not_found_error,
+    },
     model::project::{ProjectId, QueryProject},
     schema,
 };
+
+use super::PlotId;
+
+/// The formulas to save on a plot, as [`bind_formulas`] binds them.
+///
+/// A measure that the project does not have is refused, unless one of `saved`, which the plot has
+/// now, reads it too: a plot whose measure is gone can still be saved.
+pub(super) fn plot_formulas(
+    conn: &mut DbConnection,
+    query_project: &QueryProject,
+    benchmarks: &[BenchmarkUuid],
+    measures: &[MeasureUuid],
+    formulas: Vec<JsonNewFormula>,
+    saved: &[JsonFormula],
+) -> Result<Vec<JsonFormula>, HttpError> {
+    let formulas = bind_formulas(
+        conn,
+        query_project,
+        benchmarks,
+        measures,
+        formulas,
+        ErrorCode::PlotInvalid,
+    )?;
+    check_measures(conn, query_project, &formulas, saved)?;
+    Ok(formulas)
+}
+
+/// Each of `measures` once, refused when they are more than a plot may have.
+pub(super) fn plot_measures(measures: &[MeasureUuid]) -> Result<Vec<MeasureUuid>, HttpError> {
+    JsonFormula::distinct_measures(measures)
+        .map_err(|error| api_error(ErrorCode::PlotInvalid, error))
+}
+
+/// The formulas that the plot has now with `measures` in place of its plain measures, or as they
+/// are when those are the measures that it reads with.
+///
+/// This runs in a write transaction: `measures` are as [`plot_measures`] bounds them.
+pub(super) fn with_measures(
+    conn: &mut DbConnection,
+    query_project: &QueryProject,
+    plot_id: PlotId,
+    measures: &[MeasureUuid],
+) -> Result<Vec<JsonFormula>, HttpError> {
+    let PlotFormulas(saved) = schema::plot::table
+        .filter(schema::plot::id.eq(plot_id))
+        .select(schema::plot::formulas)
+        .first(conn)
+        .map_err(resource_not_found_err!(Plot, plot_id))?;
+    let known = known_measures(conn, query_project.id, &saved)
+        .map_err(resource_not_found_err!(Measure, query_project))?;
+    if plain_measures(&saved, &known).eq(measures.iter().copied()) {
+        return Ok(saved);
+    }
+    let formulas = JsonFormula::with_measures(&saved, measures)
+        .map_err(|error| api_error(ErrorCode::PlotInvalid, error))?;
+    check_measures(conn, query_project, &formulas, &saved)?;
+    Ok(formulas)
+}
+
+/// The measures that `formulas` read, of those that the project has.
+pub fn known_measures<'f, I>(
+    conn: &mut DbConnection,
+    project_id: ProjectId,
+    formulas: I,
+) -> diesel::QueryResult<HashSet<MeasureUuid>>
+where
+    I: IntoIterator<Item = &'f JsonFormula>,
+{
+    let measures = formulas
+        .into_iter()
+        .flat_map(JsonFormula::measures)
+        .collect::<HashSet<_>>();
+    Ok(schema::measure::table
+        .filter(schema::measure::project_id.eq(project_id))
+        .filter(schema::measure::uuid.eq_any(measures))
+        .select(schema::measure::uuid)
+        .load(conn)?
+        .into_iter()
+        .collect())
+}
+
+/// The plain measures among `formulas`, of those that are `known`.
+pub(super) fn plain_measures(
+    formulas: &[JsonFormula],
+    known: &HashSet<MeasureUuid>,
+) -> impl Iterator<Item = MeasureUuid> {
+    formulas
+        .iter()
+        .filter_map(JsonFormula::plain_measure)
+        .filter(|measure| known.contains(measure))
+}
+
+fn check_measures(
+    conn: &mut DbConnection,
+    query_project: &QueryProject,
+    formulas: &[JsonFormula],
+    saved: &[JsonFormula],
+) -> Result<(), HttpError> {
+    let mut known = known_measures(conn, query_project.id, formulas)
+        .map_err(resource_not_found_err!(Measure, query_project))?;
+    known.extend(saved.iter().flat_map(JsonFormula::measures));
+    if let Some(measure) = formulas
+        .iter()
+        .flat_map(JsonFormula::measures)
+        .find(|measure| !known.contains(measure))
+    {
+        return Err(resource_not_found_error(
+            BencherResource::Measure,
+            (query_project.id, measure),
+            diesel::result::Error::NotFound,
+        ));
+    }
+    Ok(())
+}
 
 /// The formulas of a plot of `benchmarks`: each of `measures`, then `formulas` with every variable
 /// bound, each calculation once.

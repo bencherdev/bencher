@@ -78,7 +78,14 @@ describe("a request's fields", () => {
 			);
 		});
 		expect(new Set(several)).toEqual(
-			new Set(["run_post", "proj_report_post", "proj_threshold_put"]),
+			new Set([
+				"run_post",
+				"proj_report_post",
+				"proj_threshold_put",
+				// What a variable of a formula reads: a metric of a measure, or a parameter.
+				"proj_plot_post",
+				"proj_plot_patch",
+			]),
 		);
 	});
 

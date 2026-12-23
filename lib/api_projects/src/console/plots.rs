@@ -1,9 +1,12 @@
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
 use bencher_json::{
-    BenchmarkUuid, BranchUuid, DateTime, JsonFormula, JsonPerfQuery, MeasureUuid,
-    ProjectResourceId, TestbedUuid,
+    BenchmarkUuid, BranchUuid, DateTime, JsonPerfQuery, MeasureUuid, ProjectResourceId,
+    TestbedUuid,
     project::console::{
         DEFAULT_CONSOLE_PLOTS_PER_PAGE, JsonConsolePerfQuery, JsonConsolePlot,
         JsonConsolePlotTitle, JsonConsolePlots, JsonConsolePlotsQueryParams, JsonConsoleWindow,
@@ -16,7 +19,7 @@ use bencher_schema::{
     model::{
         project::{
             QueryProject,
-            plot::{PlotId, QueryPlot},
+            plot::{PlotId, QueryPlot, known_measures},
         },
         user::actor::{ApiActor, PubProjectBearerToken},
     },
@@ -166,7 +169,6 @@ fn drawn_plot(
     let branches = dimensions.branches.remove(&plot.id).unwrap_or_default();
     let testbeds = dimensions.testbeds.remove(&plot.id).unwrap_or_default();
     let benchmarks = dimensions.benchmarks.remove(&plot.id).unwrap_or_default();
-    let measures = dimensions.measures.remove(&plot.id).unwrap_or_default();
     let query = JsonConsolePerfQuery {
         perf: JsonPerfQuery {
             heads: vec![None; branches.len()],
@@ -184,10 +186,7 @@ fn drawn_plot(
             start_time: None,
             end_time: None,
         },
-        formulas: measures
-            .iter()
-            .map(|measure| JsonFormula::of_measure(*measure, None))
-            .collect(),
+        formulas: plot.formulas.0.clone(),
         metrics: plot
             .metrics
             .as_ref()
@@ -202,17 +201,24 @@ fn drawn_plot(
     let window = Window::new(start_time, end_time);
     let perf = draw(conn, project, &query, window, echoed)?;
     Ok(JsonConsolePlot {
-        plot: plot.into_json_with(project, branches, testbeds, benchmarks, measures),
+        plot: plot.into_json_with(
+            project,
+            branches,
+            testbeds,
+            benchmarks,
+            &dimensions.measures,
+        ),
         perf,
     })
 }
 
-/// The dimensions of a page's plots, each plot's in its order, read once for the page.
+/// The dimensions of a page's plots, each plot's in its order, read once for the page, and every
+/// measure that their formulas read and the project has.
 struct Dimensions {
     branches: HashMap<PlotId, Vec<BranchUuid>>,
     testbeds: HashMap<PlotId, Vec<TestbedUuid>>,
     benchmarks: HashMap<PlotId, Vec<BenchmarkUuid>>,
-    measures: HashMap<PlotId, Vec<MeasureUuid>>,
+    measures: HashSet<MeasureUuid>,
 }
 
 impl Dimensions {
@@ -226,7 +232,7 @@ impl Dimensions {
                 branches: HashMap::new(),
                 testbeds: HashMap::new(),
                 benchmarks: HashMap::new(),
-                measures: HashMap::new(),
+                measures: HashSet::new(),
             });
         }
         let ids = plots.iter().map(|plot| plot.id).collect::<Vec<_>>();
@@ -261,15 +267,12 @@ impl Dimensions {
                     .load(conn)
                     .map_err(resource_not_found_err!(PlotBenchmark, project))?,
             ),
-            measures: grouped(
-                schema::plot_measure::table
-                    .inner_join(schema::measure::table)
-                    .filter(schema::plot_measure::plot_id.eq_any(&ids))
-                    .order((schema::plot_measure::plot_id, schema::plot_measure::rank))
-                    .select((schema::plot_measure::plot_id, schema::measure::uuid))
-                    .load(conn)
-                    .map_err(resource_not_found_err!(PlotMeasure, project))?,
-            ),
+            measures: known_measures(
+                conn,
+                project.id,
+                plots.iter().flat_map(|plot| &plot.formulas.0),
+            )
+            .map_err(resource_not_found_err!(Measure, project))?,
         })
     }
 }

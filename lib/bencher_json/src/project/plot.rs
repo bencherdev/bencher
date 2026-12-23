@@ -9,8 +9,8 @@ use serde::{
 };
 
 use crate::{
-    BenchmarkUuid, BranchUuid, MAX_METRIC_NAMES, MeasureUuid, ParameterFilter,
-    ParameterFilterInput, ProjectUuid, TestbedUuid,
+    BenchmarkUuid, BranchUuid, JsonFormula, JsonNewFormula, MAX_METRIC_NAMES, MeasureUuid,
+    ParameterFilter, ParameterFilterInput, ProjectUuid, TestbedUuid,
 };
 
 #[cfg(feature = "schema")]
@@ -80,10 +80,19 @@ pub struct JsonNewPlot {
     /// At most 8 entries may be specified.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<ParameterFilterInput>,
-    /// The measures to include in the plot.
-    /// At least one measure must be specified, and at most 8.
+    /// Deprecated. The measures to include in the plot, before `formulas`.
+    /// Each one is a formula that is only that measure.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "schema", schemars(length(max = "MAX_DIMENSION_ENTRIES")))]
     pub measures: Vec<MeasureUuid>,
+    /// The formulas to include in the plot, such as `1e9 / latency` in `operations / second (ops/s)`.
+    /// A formula that is only a measure draws its lines, and any other draws lines calculated from
+    /// the metrics of each report.
+    /// Together with `measures`, at least one must be specified,
+    /// and at most 8 different ones that read at most 8 measures.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "schema", schemars(length(max = "MAX_DIMENSION_ENTRIES")))]
+    pub formulas: Vec<JsonNewFormula>,
     /// The metrics to draw, by name.
     /// If not set, or set to an empty list, the plot draws every metric.
     /// At most 32 names may be specified.
@@ -139,7 +148,11 @@ pub struct JsonPlot {
     /// Absent when the plot draws every variant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<ParameterFilter>,
+    /// Deprecated. The measures among `formulas`: each one that the project still has
+    /// and that is a formula with no metric and no name of its own.
     pub measures: Vec<MeasureUuid>,
+    /// The formulas this plot draws, in order.
+    pub formulas: Vec<JsonFormula>,
     /// The metrics this plot draws, by name.
     /// Absent when the plot draws every metric.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -219,11 +232,17 @@ pub struct JsonPlotPatch {
     /// At most 8 entries may be specified.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parameters: Option<ParameterFilterInput>,
-    /// The measures to include in the plot.
-    /// Replaces the current measures for the plot.
-    /// At least one measure must be specified, and at most 8.
+    /// Deprecated. The measures to include in the plot, before its other formulas.
+    /// Without `formulas`, replaces the current `measures` for the plot and keeps every other formula.
     #[cfg_attr(feature = "schema", schemars(length(max = "MAX_DIMENSION_ENTRIES")))]
     pub measures: Option<Vec<MeasureUuid>>,
+    /// The formulas to include in the plot, such as `1e9 / latency` in `operations / second (ops/s)`.
+    /// Replaces every current formula for the plot, its measures included.
+    /// Together with `measures`, at least one must be specified,
+    /// and at most 8 different ones that read at most 8 measures.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(length(max = "MAX_DIMENSION_ENTRIES")))]
+    pub formulas: Option<Vec<JsonNewFormula>>,
     /// The metrics to draw, by name.
     /// Replaces the current metrics for the plot.
     /// Set to `null` or to an empty list to draw every metric again.
@@ -271,6 +290,9 @@ pub struct JsonPlotPatchNull {
     #[cfg_attr(feature = "schema", schemars(length(max = "MAX_DIMENSION_ENTRIES")))]
     pub measures: Option<Vec<MeasureUuid>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema", schemars(length(max = "MAX_DIMENSION_ENTRIES")))]
+    pub formulas: Option<Vec<JsonNewFormula>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metrics: Option<MetricFilter>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden: Option<LineKeys>,
@@ -301,6 +323,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
         const BENCHMARKS_FIELD: &str = "benchmarks";
         const PARAMETERS_FIELD: &str = "parameters";
         const MEASURES_FIELD: &str = "measures";
+        const FORMULAS_FIELD: &str = "formulas";
         const METRICS_FIELD: &str = "metrics";
         const HIDDEN_FIELD: &str = "hidden";
         const FOCUS_FIELD: &str = "focus";
@@ -321,6 +344,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
             BENCHMARKS_FIELD,
             PARAMETERS_FIELD,
             MEASURES_FIELD,
+            FORMULAS_FIELD,
             METRICS_FIELD,
             HIDDEN_FIELD,
             FOCUS_FIELD,
@@ -345,6 +369,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
             Benchmarks,
             Parameters,
             Measures,
+            Formulas,
             Metrics,
             Hidden,
             Focus,
@@ -380,6 +405,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
                 let mut benchmarks = None;
                 let mut parameters: Option<Option<ParameterFilterInput>> = None;
                 let mut measures = None;
+                let mut formulas = None;
                 let mut metrics: Option<Option<MetricFilter>> = None;
                 let mut hidden: Option<Option<LineKeys>> = None;
                 let mut focus = None;
@@ -482,6 +508,12 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
                             }
                             measures = Some(map.next_value()?);
                         },
+                        Field::Formulas => {
+                            if formulas.is_some() {
+                                return Err(de::Error::duplicate_field(FORMULAS_FIELD));
+                            }
+                            formulas = Some(map.next_value()?);
+                        },
                         Field::Metrics => {
                             if metrics.is_some() {
                                 return Err(de::Error::duplicate_field(METRICS_FIELD));
@@ -526,6 +558,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
                         benchmarks,
                         parameters,
                         measures,
+                        formulas,
                         metrics,
                         hidden,
                         focus,
@@ -547,6 +580,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
                         benchmarks,
                         parameters,
                         measures,
+                        formulas,
                         metrics,
                         hidden,
                         focus,
@@ -568,6 +602,7 @@ impl<'de> Deserialize<'de> for JsonUpdatePlot {
                         benchmarks,
                         parameters,
                         measures,
+                        formulas,
                         metrics,
                         hidden,
                         focus,
@@ -860,6 +895,12 @@ pub const MAX_HIDDEN_LINES: usize = 64;
 /// The most characters in a line key.
 pub const MAX_LINE_KEY_LEN: usize = 16;
 
+/// The formulas a plot draws, in order, as they are stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "db", derive(diesel::FromSqlRow, diesel::AsExpression))]
+#[cfg_attr(feature = "db", diesel(sql_type = diesel::sql_types::Text))]
+pub struct PlotFormulas(pub Vec<JsonFormula>);
+
 /// The metrics a plot draws, by name, in the order they were first named.
 ///
 /// The empty list draws every metric, so it is stored as `NULL`.
@@ -1046,7 +1087,7 @@ mod view_db {
         sqlite::{Sqlite, SqliteValue},
     };
 
-    use super::{LineKey, LineKeys, MetricFilter};
+    use super::{LineKey, LineKeys, MetricFilter, PlotFormulas};
 
     macro_rules! json_text {
         ($name:ident) => {
@@ -1065,6 +1106,7 @@ mod view_db {
         };
     }
 
+    json_text!(PlotFormulas);
     json_text!(MetricFilter);
     json_text!(LineKeys);
 
@@ -1142,6 +1184,7 @@ mod tests {
         assert!(patch.benchmarks.is_none());
         assert!(patch.parameters.is_none());
         assert!(patch.measures.is_none());
+        assert!(patch.formulas.is_none());
         assert!(patch.layout.is_none());
         assert!(patch.metrics.is_none());
         assert!(patch.hidden.is_none());
@@ -1351,9 +1394,33 @@ mod tests {
         assert_eq!(patch.layout, Some(Some(PlotLayout::Dual)));
     }
 
+    // Kills a patch of either kind that drops the formulas, and a `null` that leaves them as they
+    // are or clears them.
+    #[test]
+    fn deserialize_formulas_with_and_without_a_title() {
+        for title in [r#""title""#, "null"] {
+            let update: JsonUpdatePlot = serde_json::from_str(&format!(
+                r#"{{"title": {title}, "formulas": [{{"expression": "1 / t", "units": "x"}}]}}"#
+            ))
+            .unwrap();
+            let formulas = match update {
+                JsonUpdatePlot::Patch(patch) => patch.formulas,
+                JsonUpdatePlot::Null(patch) => patch.formulas,
+            };
+            let expressions = formulas
+                .expect("formulas was written")
+                .into_iter()
+                .map(|formula| String::from(formula.expression))
+                .collect::<Vec<_>>();
+            assert_eq!(expressions, ["1 / t"], "{title}");
+        }
+        serde_json::from_str::<JsonUpdatePlot>(r#"{"formulas": null}"#).unwrap_err();
+    }
+
     #[test]
     fn deserialize_duplicate_view_field_errors() {
         for body in [
+            r#"{"formulas": [], "formulas": []}"#,
             r#"{"metrics": [], "metrics": []}"#,
             r#"{"hidden": [], "hidden": []}"#,
             r#"{"focus": null, "focus": null}"#,

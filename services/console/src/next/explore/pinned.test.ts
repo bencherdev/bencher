@@ -47,6 +47,10 @@ const PLOT: JsonPlot = {
 	benchmarks: [uuid(5), uuid(6)],
 	parameters: [{ size: 64 }],
 	measures: [uuid(7), uuid(8)],
+	formulas: [7, 8].map((measure) => ({
+		expression: "m",
+		variables: { m: { measure: uuid(measure) } },
+	})),
 	metrics: ["value"],
 	hidden: ["k1"],
 	focus: "k2",

@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, HashSet};
+use std::{
+    collections::{BTreeMap, HashSet},
+    str::FromStr,
+};
 
 use bencher_valid::{Expression, MetricName, ParameterKey, ResourceName, VariableName};
 #[cfg(feature = "schema")]
@@ -38,10 +41,17 @@ pub struct JsonNewFormula {
     pub units: Option<ResourceName>,
 }
 
+impl FromStr for JsonNewFormula {
+    type Err = serde_json::Error;
+
+    fn from_str(formula: &str) -> Result<Self, Self::Err> {
+        serde_json::from_str(formula)
+    }
+}
+
 /// A calculation on a plot, with every variable bound.
-///
-/// Only [`JsonNewFormula`] validates, never a read: a stored formula that the grammar or a limit
-/// refuses must not fail the list of plots it is in.
+// Only `JsonNewFormula` validates, never a read: a stored formula that the grammar or a limit
+// refuses must not fail the list of plots it is in.
 #[typeshare::typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -86,23 +96,49 @@ impl JsonFormula {
         measures: &[MeasureUuid],
         formulas: Vec<JsonNewFormula>,
     ) -> Result<Vec<Self>, PlotFormulasError> {
-        let measures = measures
-            .iter()
-            .map(|measure| Ok(Self::of_measure(*measure, None)));
+        let measures = Self::distinct_measures(measures)?
+            .into_iter()
+            .map(|measure| Ok(Self::of_measure(measure, None)));
         let formulas = formulas.into_iter().zip(1..).map(|(formula, place)| {
             Self::try_from(formula).map_err(|error| PlotFormulasError::Formula(place, error))
         });
-        let mut plot = Vec::<Self>::new();
-        for formula in measures.chain(formulas) {
-            let formula = formula?;
-            if plot.iter().any(|kept| kept.calculates_as(&formula)) {
-                continue;
-            }
-            if plot.len() == MAX_DIMENSION_ENTRIES {
-                return Err(PlotFormulasError::Formulas);
-            }
-            plot.push(formula);
-        }
+        Self::distinct(measures.chain(formulas))
+    }
+
+    /// Each of `measures` once, in order, unless they are more than a plot may have.
+    pub fn distinct_measures(
+        measures: &[MeasureUuid],
+    ) -> Result<Vec<MeasureUuid>, PlotFormulasError> {
+        distinct(measures.iter().copied().map(Ok), |measure| Some(*measure))
+    }
+
+    /// The formulas of a plot of `formulas` with `measures` in place of its plain measures: each of
+    /// `measures`, then every other formula. A measure that another formula draws is that formula.
+    pub fn with_measures(
+        formulas: &[Self],
+        measures: &[MeasureUuid],
+    ) -> Result<Vec<Self>, PlotFormulasError> {
+        let others = formulas
+            .iter()
+            .filter(|formula| formula.plain_measure().is_none())
+            .collect::<Vec<_>>();
+        let drawn = others
+            .iter()
+            .filter_map(|formula| formula.whole_measure())
+            .collect::<HashSet<_>>();
+        let measures = measures
+            .iter()
+            .filter(|measure| !drawn.contains(measure))
+            .map(|measure| Self::of_measure(*measure, None));
+        Self::distinct(measures.chain(others.into_iter().cloned()).map(Ok))
+    }
+
+    /// Each calculation once, within the limits of a plot.
+    fn distinct<I>(formulas: I) -> Result<Vec<Self>, PlotFormulasError>
+    where
+        I: IntoIterator<Item = Result<Self, PlotFormulasError>>,
+    {
+        let plot = distinct(formulas, Self::calculation)?;
         if plot.is_empty() {
             return Err(PlotFormulasError::Empty);
         }
@@ -135,11 +171,15 @@ impl JsonFormula {
 
     /// The measure that the formula is, when it has no metric and no name of its own.
     pub fn plain_measure(&self) -> Option<MeasureUuid> {
+        self.whole_measure().filter(|_| self.name.is_none())
+    }
+
+    /// The measure that the formula is, with every metric and whatever its name.
+    fn whole_measure(&self) -> Option<MeasureUuid> {
         if let FormulaBinding::Measure {
             measure,
             metric: None,
         } = self.identity()?
-            && self.name.is_none()
         {
             Some(*measure)
         } else {
@@ -147,12 +187,17 @@ impl JsonFormula {
         }
     }
 
-    /// Whether 2 formulas draw the same, which their names and units do not decide.
-    fn calculates_as(&self, other: &Self) -> bool {
-        match (self.identity(), other.identity()) {
-            (None, None) => self.variables == other.variables && self.parsed() == other.parsed(),
-            (identity, other) => identity == other,
-        }
+    /// What the formula draws, unless this grammar cannot read it.
+    fn calculation(&self) -> Option<Calculation> {
+        let expression = self.parsed()?;
+        let only = expression
+            .identity()
+            .and_then(|variable| self.variables.get(variable.as_ref()))
+            .cloned();
+        Some(match only {
+            Some(binding) => Calculation::Only(binding),
+            None => Calculation::Of(expression, self.variables.clone()),
+        })
     }
 
     /// What the formula reads, when that is all of it.
@@ -163,6 +208,39 @@ impl JsonFormula {
     fn parsed(&self) -> Option<Expression> {
         self.expression.parse().ok()
     }
+}
+
+/// What a formula draws, which its name and units do not decide.
+#[derive(PartialEq)]
+enum Calculation {
+    /// What its 1 variable reads.
+    Only(FormulaBinding),
+    Of(Expression, BTreeMap<String, FormulaBinding>),
+}
+
+/// The first item of each key, and every item with no key, unless they are more than a plot may have.
+///
+/// Each key is made once and compared only with those that are kept: a request may repeat an item
+/// as often as its body has room for.
+fn distinct<T, K, I, F>(items: I, key: F) -> Result<Vec<T>, PlotFormulasError>
+where
+    K: PartialEq,
+    I: IntoIterator<Item = Result<T, PlotFormulasError>>,
+    F: Fn(&T) -> Option<K>,
+{
+    let mut kept = Vec::new();
+    for item in items {
+        let item = item?;
+        let key = key(&item);
+        if key.is_some() && kept.iter().any(|(other, _)| *other == key) {
+            continue;
+        }
+        if kept.len() == MAX_DIMENSION_ENTRIES {
+            return Err(PlotFormulasError::Formulas);
+        }
+        kept.push((key, item));
+    }
+    Ok(kept.into_iter().map(|(_, item)| item).collect())
 }
 
 /// Why the formulas of a plot are not ones to draw.
@@ -386,7 +464,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{FormulaBinding, JsonFormula, JsonNewFormula};
+    use super::{FormulaBinding, JsonFormula, JsonNewFormula, PlotFormulasError};
     use crate::MeasureUuid;
 
     const LATENCY: &str = "11111111-1111-1111-1111-111111111111";
@@ -666,6 +744,43 @@ mod tests {
             error(&[], json!([one, { "expression": "n / t", "units": "x" }])),
             "Formula 2: n is not bound"
         );
+    }
+
+    // Kills: another formula that goes with the measures, or that a measure it draws replaces, a
+    // measure placed after it, a formula with a name or a metric taken for a plain measure, and
+    // 2 formulas that this grammar cannot read taken for the same one.
+    #[test]
+    fn measures_replace_only_the_plain_measures() {
+        let measures = measures(9);
+        let [latency, size, ..] = measures[..] else {
+            panic!("9 measures");
+        };
+        let saved = serde_json::from_value::<Vec<JsonFormula>>(json!([
+            { "expression": "1 / t", "variables": { "t": { "measure": latency } }, "units": "x" },
+            { "expression": "(t)", "variables": { "t": { "measure": latency } } },
+            { "expression": "t", "variables": { "t": { "measure": latency, "metric": "p99" } } },
+            { "expression": "c", "variables": { "c": { "measure": size } }, "name": "Clock" },
+            { "expression": "log2(t)", "variables": { "t": { "measure": latency } }, "units": "x" },
+            { "expression": "abs(t)", "variables": { "t": { "measure": latency } }, "units": "x" },
+        ]))
+        .unwrap();
+        let other = measures[2];
+        let plot = JsonFormula::with_measures(&saved, &[other, size, latency]).unwrap();
+        assert_eq!(
+            expressions(&plot),
+            ["m", "m", "1 / t", "t", "c", "log2(t)", "abs(t)"]
+        );
+        assert_eq!(plot[0].plain_measure(), Some(other));
+        assert_eq!(plot[1].plain_measure(), Some(latency));
+        assert_eq!(plot[2..], [&saved[..1], &saved[2..]].concat());
+
+        let plain = [JsonFormula::of_measure(latency, None)];
+        let error = |formulas: &[JsonFormula], measures: &[MeasureUuid]| {
+            JsonFormula::with_measures(formulas, measures).unwrap_err()
+        };
+        assert_eq!(error(&plain, &[]), PlotFormulasError::Empty);
+        assert_eq!(error(&plain, &measures), PlotFormulasError::Formulas);
+        assert_eq!(error(&saved, &measures[2..6]), PlotFormulasError::Formulas);
     }
 
     // Kills a read that validates, which would fail every plot of a project for 1 formula.
