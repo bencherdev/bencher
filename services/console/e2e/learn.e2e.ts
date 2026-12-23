@@ -53,6 +53,26 @@ test.describe("a learn post", () => {
 		}
 	});
 
+	// Kills a post whose link preview names Bencher in place of its author, in any locale.
+	test("names its author in its link preview", async ({ page }) => {
+		for (const path of [POST, `/de${POST}`, `/ja${ENGINEERING}`]) {
+			await page.goto(path);
+			for (const [name, content] of [
+				["article:author", "Everett Pompeii"],
+				["article:section", "Technology"],
+				["article:tag", "Continuous Benchmarking"],
+				["twitter:creator", "@epompeii"],
+			] as const) {
+				await expect(
+					page.locator(
+						`meta:is([property="${name}"], [name="${name}"])[content="${content}"]`,
+					),
+					`${path} ${name}`,
+				).toHaveCount(1);
+			}
+		}
+	});
+
 	// Kills a call to action that forgets the post's harness, or names one on a post with none.
 	test("ends with a call to action for its harness, or for catching regressions", async ({
 		page,
@@ -84,6 +104,52 @@ test.describe("a learn post", () => {
 		);
 	});
 });
+
+// Kills an author page whose paragraphs run together, and one whose links to the
+// author's profiles show nothing.
+test("the author page spaces its paragraphs and shows its links", async ({
+	page,
+}) => {
+	await page.goto(AUTHOR);
+	const gaps = await page.locator("main article").evaluate((article) => {
+		const boxes = [...article.querySelectorAll("p")].map((paragraph) =>
+			paragraph.getBoundingClientRect(),
+		);
+		return boxes
+			.slice(1)
+			.map((box, index) => box.top - (boxes[index]?.bottom ?? 0));
+	});
+	expect(gaps.length).toBeGreaterThan(1);
+	expect(Math.min(...gaps)).toBeGreaterThanOrEqual(12);
+	for (const [name, href] of [
+		["GitHub", "https://github.com/epompeii"],
+		["LinkedIn", "https://www.linkedin.com/in/epompeii/"],
+	] as const) {
+		const link = page.locator("main").getByRole("link", { name, exact: true });
+		await expect(link).toHaveAttribute("href", href);
+		await expect(link).toBeVisible();
+		await expect(link.locator("svg")).toBeVisible();
+	}
+});
+
+// Kills a Copy as Markdown and a language menu on a page that has no twin and no
+// translations, and the empty row or column that they would leave behind.
+for (const [name, viewport] of [
+	["desktop", { width: 1440, height: 900 }],
+	["phone", { width: 390, height: 844 }],
+] as const) {
+	test.describe(`the author page on a ${name}`, () => {
+		test.use({ viewport });
+
+		test("shows no page actions", async ({ page }) => {
+			await page.goto(AUTHOR);
+			await expect(
+				page.getByRole("heading", { level: 1, name: "Everett Pompeii" }),
+			).toBeVisible();
+			await expect(page.locator(".dz-acts, .dz-sub, .dz-side")).toHaveCount(0);
+		});
+	});
+}
 
 // Kills a picture with no height, which pushes the page down when it lands.
 for (const [name, viewport] of [

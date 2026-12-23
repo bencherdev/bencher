@@ -1,5 +1,6 @@
 ---
 import { IS_BENCHER_CLOUD } from "astro:env/client";
+import type { Author } from "../../components/docs/author";
 import SiteHead from "../../layouts/SiteHead.astro";
 import { type Language, defaultLang } from "../../i18n/ui";
 import Head from "../Head.astro";
@@ -7,6 +8,7 @@ import BarScript from "../astro/BarScript.astro";
 import ReaderMark from "../astro/ReaderMark.astro";
 import PublicBar from "../shell/PublicBar";
 import Glyph from "./Glyph.astro";
+import { hasTwin } from "./build/paths.mjs";
 import PageActions from "./PageActions.astro";
 import PageEnd from "./PageEnd.astro";
 import Sidebar from "./Sidebar.astro";
@@ -48,7 +50,7 @@ interface Props {
 	author?:
 		| undefined
 		| {
-				name: string;
+				name: Author;
 				initials: string;
 				picture?: undefined | string;
 				href: string;
@@ -78,6 +80,8 @@ const {
 } = Astro.props;
 // A learn post has no section, no tab row, and no sidebar: a reading column and its contents.
 const post = layout === "post";
+// Every action needs the page's twin or its translations.
+const actions = hasTwin(Astro.url.pathname);
 const lang = (Astro.props.lang ?? defaultLang) as Language;
 
 const sidebars = new Map<SectionId, NavGroup[]>(
@@ -134,6 +138,7 @@ const painter = await inlineScript(
 			description={description}
 			published={published}
 			modified={modified}
+			author={author?.name}
 			canonical={canonical}
 		/>
 		{feed && <link rel="alternate" type="application/atom+xml" title={title} href={feed} />}
@@ -164,7 +169,7 @@ const painter = await inlineScript(
 				}
 			</nav>}
 			{
-				layout !== "home" && (
+				layout !== "home" && (!post || actions || toc.length > 0) && (
 					<div class="dz-sub">
 						{!post && <button
 							type="button"
@@ -176,7 +181,7 @@ const painter = await inlineScript(
 							<Glyph name="chevron-down" />
 						</button>}
 						<aside class="dz-subright">
-							<PageActions lang={lang} task={task} form="icons" />
+							{actions && <PageActions lang={lang} task={task} form="icons" />}
 							{toc.length > 0 && (
 								<button
 									type="button"
@@ -242,9 +247,9 @@ const painter = await inlineScript(
 				)}
 			</main>
 			{
-				(layout === "page" || post) && (
+				(layout === "page" || (post && (actions || toc.length > 0))) && (
 					<aside class="dz-side">
-						<PageActions lang={lang} task={task} form="column" />
+						{actions && <PageActions lang={lang} task={task} form="column" />}
 						{toc.length > 0 && (
 							<Toc class="dz-toc" entries={toc} label={onThisPage(lang)} />
 						)}
