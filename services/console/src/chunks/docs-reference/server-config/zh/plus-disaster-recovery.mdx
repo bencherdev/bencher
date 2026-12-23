@@ -26,7 +26,7 @@ API 服务器在启动时检查是否有有效许可证，
 - `sync_interval`: （可选）将帧推送到副本的频率。默认值为`1s`。增加频率可能显著增加云存储成本。
 - `checkpoint.interval`: （可选）Litestream执行非阻塞PASSIVE检查点的频率，不受页面数量影响。如果有活跃的读取器或写入器，Litestream将跳过检查点。默认值为`1m`。
 - `checkpoint.min_page_count`: （可选）触发非阻塞PASSIVE检查点前的最小WAL页面数（每页约4KB）。如果有活跃的读取器或写入器，Litestream将跳过检查点。默认值为`1000`（约4MB）。
-- `checkpoint.truncate_page_n`: （可选）阻塞TRUNCATE检查点的页面数阈值。当达到此阈值时，Litestream会执行阻塞检查点，等待所有读取器和写入器完成，这可能在负载下导致`database is locked`错误。**默认值为`0`（禁用）。** 仅在需要WAL文件大小上限并了解阻塞影响的情况下才设置为非零值。
+- `checkpoint.truncate_page_n`: （可选）阻塞TRUNCATE检查点的页面数阈值。当达到此阈值时，Litestream会执行阻塞检查点，等待所有读取器和写入器完成，这可能在负载下导致`database is locked`错误。Litestream每次启动时都会将磁盘上WAL文件的大小与此阈值进行比较。更大的WAL文件可能导致Litestream在此次启动时创建数据库的完整快照。阈值以约4KB的页面为单位计数，请将其设置为高于WAL文件所达到的最大大小。默认值为`0`，即使用Litestream的默认值`121359`页（约500MB）。
 
 |            名称            |   示例    | 默认值 | 是否必需 |                          描述                           |
 | :------------------------: | :-------: | :----: | :------: | :-----------------------------------------------------: |
@@ -37,4 +37,4 @@ API 服务器在启动时检查是否有有效许可证，
 |    validation.interval     |  `"6h"`   |  ---   |    否    | 恢复并验证副本数据与本地副本一致性的频率。默认禁用。 |
 |    checkpoint.interval     |  `"1m"`   |   1m   |    否    | 非阻塞PASSIVE检查点的执行频率。如果有活跃的读取器/写入器则跳过。 |
 | checkpoint.min_page_count  |   1000    |  1000  |    否    | PASSIVE检查点触发前的最小WAL页面数（每页约4KB）。如果有活跃的读取器/写入器则跳过。 |
-| checkpoint.truncate_page_n |     0     |   0    |    否    | 阻塞TRUNCATE检查点的页面阈值。**0为禁用。** 非零值可能在负载下导致`database is locked`。 |
+| checkpoint.truncate_page_n |     0     |   0    |    否    | 阻塞TRUNCATE检查点的页面阈值。`0`表示使用Litestream的默认值`121359`页（约500MB）。可能在负载下导致`database is locked`。 |
