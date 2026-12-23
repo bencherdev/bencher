@@ -6,7 +6,14 @@ import BaseBranchCode from "../base-branch-code.mdx";
 이 역사적 기준선은 풀 리퀘스트에서 성능 저하를 감지하는 데 사용될 수 있습니다.
 
 이 워크플로는 [Criterion][criterion]으로 벤치마크를 실행합니다.
-다른 벤치마크 하네스를 사용하는 경우, `--adapter`, `--threshold-metric`, 벤치마크 명령을 [해당 하네스의 페이지][harnesses]에서 가져오세요.
+다른 벤치마크 하네스를 사용하는 경우, `--adapter`, 임계값 옵션, 벤치마크 명령을, 그리고 있는 경우 `--file`, `--file-size`, `--build-time` 중 하나를 [해당 하네스의 페이지][harnesses]에 있는 기본 브랜치 워크플로에서 가져오세요.
+
+이 실행은 기본 브랜치에 [changepoint model][changepoint detection]도 설정합니다. 이것은 어떤 풀 리퀘스트 검사도 보지 못한 단계 변화를 찾습니다.
+changepoint model에는 [BMF 버전 1][bmf versions]이 필요합니다.
+이 워크플로를 실패시키지 않습니다. 단계 변화는 새 데이터로 한 5번의 스캔이 찾은 후, 즉 `main`에서 5번 이상 실행한 후에 changepoint가 됩니다.
+changepoint를 보려면 [Changepoints 탭][changepoints tab]을 열거나 매일 오는 [경고 다이제스트][alert digest]를 읽으세요.
+
+지금 풀 리퀘스트가 기본 브랜치의 임계값을 복제하고 있다면, 먼저 [옮기는 방법][move from cloned thresholds]을 참조하세요.
 
 <BaseBranchCode />
 
@@ -45,41 +52,34 @@ import BaseBranchCode from "../base-branch-code.mdx";
     이는 아마도 `runs-on`에 선택된 머신과 일치해야 합니다.
     자세한 내용은 [`--testbed` 문서][testbed option]를 참조하세요.
     (예: `--testbed ubuntu-latest`)
-14. `main` 브랜치, `ubuntu-latest` 테스트베드, `latency` 측정, `typical` 메트릭을 위한 임계값을 설정하세요:
+14. `main` 브랜치, `ubuntu-latest` 테스트베드, `latency` 측정, `typical` 메트릭을 위한 changepoint model을 설정하세요:
     1. `--threshold-measure` 옵션을 Criterion이 측정하는 기본 `latency` 측정으로 설정하세요.
-       자세한 내용은 [`--threshold-measure` 문서][threshold measure option]를 참조하세요.
-       (예: `--threshold-measure latency`)
+    자세한 내용은 [`--threshold-measure` 문서][threshold measure option]를 참조하세요.
+    (예: `--threshold-measure latency`)
     2. `--threshold-metric` 옵션을 Criterion 자체의 추정값인 `typical` 메트릭으로 설정하세요.
-       `cargo bench`가 출력하는 텍스트에는 `typical`이 있고 `median`이나 `value`는 없으므로, 그 둘에 설정한 임계값은 아무것도 검사하지 않습니다.
-       이 옵션이 없는 경우에도 임계값은 경고 메시지와 함께 건너뛰어지므로 아무것도 검사하지 않습니다.
-       다른 벤치마크 하네스를 사용하는 경우, [해당 하네스의 페이지][harnesses]가 먼저 임계값을 설정하도록 권장하는 메트릭을 사용하세요.
-       자세한 내용은 [`--threshold-metric` 문서][threshold metric option]를 참조하세요.
-       (예: `--threshold-metric typical`)
-    3. `--threshold-test` 옵션을 평균에 대한 퍼센트(`percentage`)로 설정하세요.
-       전체 개요는 [`--threshold-test` 문서][threshold test option]를 참조하세요.
-       (예: `--threshold-test percentage`)
-    4. `--threshold-max-sample-size` 옵션을 최대 샘플 크기 `30`으로 설정하세요.
-       자세한 내용은 [`--threshold-max-sample-size` 문서][threshold max sample size]를 참조하세요.
-       (예: `--threshold-max-sample-size 30`)
-    5. `--threshold-upper-boundary` 옵션을 `0.20`의 상한으로 설정하세요. 그러면 평균보다 20% 나빠질 때 경고가 생성됩니다.
-       이 숫자는 머신에 맞춥니다. GitHub의 `ubuntu-latest` 러너는 공유되므로 결과가 더 크게 달라집니다.
-       [베어 메탈][bare metal]에서는 `0.05`를 사용하세요.
-       [경계를 선택하는 방법][choose a boundary]을 참조하세요.
-       자세한 내용은 [`--threshold-upper-boundary` 문서][threshold upper boundary]를 참조하세요.
-       (예: `--threshold-upper-boundary 0.20`)
-    6. `--thresholds-reset` 플래그를 설정하여 지정된 임계값만 활성 상태가 되도록 하세요.
-       전체 개요는 [`--thresholds-reset` 문서][thresholds reset]를 참조하세요.
-       (예: `--thresholds-reset`)
-15. 경고가 생성되면 명령을 실패하도록 `--error-on-alert` 플래그를 설정하세요.
-   전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
-   (예: `--error-on-alert`)
-16. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정하세요.
+    `cargo bench`가 출력하는 텍스트에는 `typical`이 있고 `median`이나 `value`는 없으므로, 그 둘에 설정한 changepoint model은 아무것도 감시하지 않습니다.
+    자세한 내용은 [`--threshold-metric` 문서][threshold metric option]를 참조하세요.
+    (예: `--threshold-metric typical`)
+    3. `--threshold-test` 옵션을 `changepoint`로 설정하세요.
+    전체 개요는 [Changepoint 테스트][changepoint test]를 참조하세요.
+    (예: `--threshold-test changepoint`)
+    4. `--threshold-max-sample-size` 옵션을 윈도우, 즉 스캔의 각 윈도우에 있는 포인트 수로 설정하세요.
+    자세한 내용은 [`--threshold-max-sample-size` 문서][threshold max sample size]를 참조하세요.
+    (예: `--threshold-max-sample-size 64`)
+    5. `--threshold-upper-boundary` 옵션을 중요하게 볼 가장 작은 변화인 5%로 설정하세요.
+    유의 수준이 노이즈를 고려하므로 모든 머신에서 같습니다.
+    [경계를 선택하는 방법][choose a boundary]을 참조하세요.
+    (예: `--threshold-upper-boundary 0.05`)
+    6. `--threshold-significance` 옵션을 단계 변화의 가장 큰 p값으로 설정하세요.
+    전체 개요는 [`--threshold-significance` 문서][threshold significance]를 참조하세요.
+    (예: `--threshold-significance 0.001`)
+15. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정하세요.
    다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하세요.
    (예: `--adapter rust_criterion`)
-17. GitHub Checks 댓글로 결과를 게시하기 위해 [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]를 사용하여 GitHub API 인증 토큰을 `--github-actions` 옵션에 설정하세요.
+16. GitHub Checks 댓글로 결과를 게시하기 위해 [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]를 사용하여 GitHub API 인증 토큰을 `--github-actions` 옵션에 설정하세요.
     자세한 내용은 [`--github-actions` 문서][github actions option]를 참조하세요.
     (예: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-18. 벤치마크 명령 인수를 지정하세요.
+17. 벤치마크 명령 인수를 지정하세요.
    전체 개요는 [벤치마크 명령][command argument]를 참조하세요.
    (예: `"cargo bench"`)
 
@@ -91,6 +91,13 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [github token]: https://docs.github.com/ko/actions/security-guides/automatic-token-authentication
 
 [statistical continuous benchmarking]: /ko/docs/guides/track-benchmarks/#통계적-지속적-벤치마킹
+[changepoint test]: /ko/docs/concepts/thresholds/#changepoint
+[threshold significance]: /ko/docs/concepts/thresholds/#--threshold-significance-significance
+[changepoint detection]: /ko/docs/concepts/changepoints/
+[changepoints tab]: /ko/docs/concepts/changepoints/#changepoints-탭
+[alert digest]: /ko/docs/concepts/alert-digest/
+[bmf versions]: /ko/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /ko/docs/guides/detect-changepoints/#복제한-임계값에서-옮기기
 [bencher run]: /ko/docs/concepts/bencher-run/
 [project option]: /ko/docs/concepts/bencher-run/#--project-project
 [key option]: /ko/docs/concepts/bencher-run/#--key-key
@@ -99,13 +106,8 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [threshold measure option]: /ko/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /ko/docs/harnesses/
-[threshold test option]: /ko/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
-[bare metal]: /ko/docs/start/bare-metal/
 [choose a boundary]: /ko/docs/concepts/thresholds/#경계-선택하기
-[threshold upper boundary]: /ko/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ko/docs/concepts/thresholds/#--thresholds-reset
-[alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /ko/docs/harnesses/rust/criterion/
 [github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

@@ -51,9 +51,10 @@ Die Option sagt Bencher, für welchen Commit und welchen Pull Request es die Erg
 
 ### Basis-Branch auf Bare Metal
 
-Der Pull Request übernimmt seine Schwellenwerte von seinem Basis-Branch, für dasselbe [Testbed][testbed].
+Der Prozentsatz-Schwellenwert des Pull Requests vergleicht ihn mit den Ergebnissen seines Basis-Branches auf demselben [Testbed][testbed].
 Ohne die Option `--testbed` verwendet ein Bare-Metal-Lauf den Namen seiner Spec als Testbed. Die `ubuntu-latest`-Läufe des [Basis-Branches][base branch] oben zählen hier also nicht.
-Führen Sie auch den Basis-Branch auf Bare Metal aus. Sonst hat der Pull Request keinen Schwellenwert zum Klonen, und seine GitHub-Prüfung kann nicht fehlschlagen.
+Führen Sie auch den Basis-Branch auf Bare Metal aus, vor dem ersten Pull Request.
+Ohne ein früheres Ergebnis dort besteht der GitHub Check, ohne dass etwas verglichen wurde.
 
 Beide Workflows bauen dasselbe Image. Dieses `Dockerfile` ist für [Criterion][criterion].
 Gemeinsam genutzte Bare-Metal-Runner haben keinen Netzwerkzugriff. Daher lädt es die Abhängigkeiten herunter und baut die Benchmarks, wenn Sie das Image bauen.
@@ -71,9 +72,8 @@ Gemeinsam genutzte Bare-Metal-Runner haben keinen Netzwerkzugriff. Daher lädt e
 4. Setzen Sie die Option `--branch` auf den Basis-Branch und die Option `--hash` auf den gepushten Commit.
    Der Pull Request beginnt bei diesem Branch an seinem eigenen Basis-Commit.
    (z.B.: `--branch main`)
-5. Setzen Sie den Schwellenwert, den jeder Pull Request klont: einen Prozentsatz des Mittelwerts mit einer Obergrenze von `0.05`.
-   Bare-Metal-Ergebnisse schwanken von Lauf zu Lauf wenig, daher kann ein Alarm ab 5% schlechter als der Mittelwert beginnen.
-   (z.B.: `--threshold-upper-boundary 0.05`)
+5. Setzen Sie das Changepoint-Modell, mit denselben Optionen wie oben unter [dem Basis-Branch][base branch].
+   (z.B.: `--threshold-test changepoint`)
 6. Setzen Sie die Option `--image` auf das Image, das Sie gepusht haben.
    Lassen Sie die Option `--testbed` in beiden Workflows weg, damit beide den Namen der Spec verwenden.
    (z.B.: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
@@ -128,25 +128,28 @@ Gemeinsam genutzte Bare-Metal-Runner haben keinen Netzwerkzugriff. Daher lädt e
     Siehe [die `--hash` Dokumentation][hash option] für einen vollständigen Überblick.
     (z.B.: `--hash '${{ github.event.pull_request.head.sha }}'`)
 16. Setzen Sie den Startpunkt für den PR-Branch, wie oben unter [Pull Requests][pull requests].
-    Er klont die Schwellenwerte des Basis-Branches für dasselbe Testbed: Setzen Sie deren Grenze auf Bare Metal auf `0.05`.
     Siehe [die `--start-point` Dokumentation][start point] für einen vollständigen Überblick.
     (z.B.: `--start-point "$GITHUB_BASE_REF"`)
-17. Setzen Sie die `--adapter`-Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
+17. Setzen Sie den Schwellenwert für den PR-Branch, wie oben unter [Pull Requests][pull requests]: einen Prozentsatz des Mittelwerts, aber mit einer Obergrenze von `0.05`.
+    Bare-Metal-Ergebnisse schwanken von Lauf zu Lauf wenig, daher kann ein Alarm ab 5% schlechter als der Mittelwert beginnen.
+    Siehe [wie Sie eine Grenze wählen][choose a boundary].
+    (z.B.: `--threshold-upper-boundary 0.05`)
+18. Setzen Sie die `--adapter`-Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
     Siehe [die Seite Ihres Harness][harnesses] für den Adapter eines anderen Benchmark-Harness.
     (z.B.: `--adapter rust_criterion`)
-18. Setzen Sie die `--image`-Option auf das Image, das Sie gepusht haben.
+19. Setzen Sie die `--image`-Option auf das Image, das Sie gepusht haben.
     Siehe [die `--image` Dokumentation][image option] für einen vollständigen Überblick.
     (z.B.: `--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`)
-19. Setzen Sie das `--detach` Flag, um sich zu beenden, sobald der Job eingereicht ist.
+20. Setzen Sie das `--detach` Flag, um sich zu beenden, sobald der Job eingereicht ist.
     Ein abgelöster Lauf braucht trotzdem die Option `--github-actions`. Ohne sie veröffentlicht Bencher keine GitHub-Prüfung und keinen Kommentar.
     Siehe [die `--detach` Dokumentation][detach option] für weitere Details.
     (z.B.: `--detach`)
-20. Setzen Sie die `--github-actions`-Option auf die [GitHub Actions `GITHUB_TOKEN` Umgebungsvariable][github token].
+21. Setzen Sie die `--github-actions`-Option auf die [GitHub Actions `GITHUB_TOKEN` Umgebungsvariable][github token].
     Mit `--detach` sendet `bencher run` das Repository, den Head-Commit und die Nummer des Pull Requests
     aus dem GitHub Actions Ereignis mit dem Job und stellt mit dem Token keine Anfrage an GitHub.
     Siehe [die `--github-actions` Dokumentation][github actions option] für mehr Details.
     (z.B.: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-21. Lassen Sie den Benchmark-Befehl weg, denn der Entrypoint des Images führt die Benchmarks aus.
+22. Lassen Sie den Benchmark-Befehl weg, denn der Entrypoint des Images führt die Benchmarks aus.
     Ein Befehl nach den Optionen geht als Argumente an den Entrypoint,
     fügen Sie also nur dann einen hinzu, wenn Ihr Image ihn braucht (siehe [die Option `--entrypoint`][entrypoint option]).
     Siehe [Benchmark Befehl][command argument] für einen vollständigen Überblick.
@@ -205,6 +208,7 @@ erhält er für diese einen zweiten Kommentar, vom GitHub Actions Bot.
 [entrypoint option]: /de/docs/concepts/images/#--entrypoint-entrypoint
 [detach option]: /de/docs/concepts/images/#--detach
 [github actions option]: /de/docs/concepts/bencher-run/#--github-actions-github_token
+[choose a boundary]: /de/docs/concepts/thresholds/#eine-grenze-wählen
 [alert err]: /de/docs/concepts/thresholds/#--error-on-alert
 [command argument]: /de/docs/concepts/bencher-run/#benchmark-command
 

@@ -32,10 +32,10 @@ jobs:
           --hash '${{ github.sha }}' \
           --threshold-measure latency \
           --threshold-metric typical \
-          --threshold-test percentage \
-          --threshold-max-sample-size 30 \
+          --threshold-test changepoint \
+          --threshold-max-sample-size 64 \
           --threshold-upper-boundary 0.05 \
-          --thresholds-reset \
+          --threshold-significance 0.001 \
           --adapter rust_criterion \
           --image 'project-abc4567-wxyz123456789:${{ github.sha }}' \
           --detach \

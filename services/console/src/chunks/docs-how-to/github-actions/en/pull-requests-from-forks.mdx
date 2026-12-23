@@ -22,8 +22,8 @@ No secrets such as your `BENCHER_API_KEY` and the `GITHUB_TOKEN` are available t
 Then a second workflow downloads the cached benchmark results in the `workflow_run` context and uploads them to Bencher.
 This works because `workflow_run` runs in the context of the repository's default branch,
 where secrets such as your `BENCHER_API_KEY` and the `GITHUB_TOKEN` are available.
-The pull request number, head branch, and base branch used in the initial `pull_request` workflow
-must also be explicitly passed into the `workflow_run` workflow since they are not available there.
+For a fork, GitHub gives the `workflow_run` workflow the head branch and its commit, but not the pull request number or the base branch.
+So the first workflow must pass those two on, and the second one asks GitHub if the pull request is at that commit before it uploads anything.
 These workflows will only run if they exist on the _default_ branch.
 See [using data from the triggering workflow][github actions trigger workflow] for a full overview.
 

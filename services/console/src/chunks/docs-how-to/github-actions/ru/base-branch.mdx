@@ -7,7 +7,14 @@ import BaseBranchCode from "../base-branch-code.mdx";
 Этот исторический базовый уровень затем может быть использован для обнаружения ухудшений производительности в Pull Requests.
 
 Этот workflow запускает бенчмарки с помощью [Criterion][criterion].
-Для другой оболочки бенчмаркинга возьмите `--adapter`, `--threshold-metric` и команду бенчмарка на [ее странице][harnesses].
+Для другой оболочки бенчмаркинга возьмите `--adapter`, опцию `--file`, `--file-size` или `--build-time`, если она есть, опции порога и команду бенчмарка из рабочего процесса для базовой ветки на [ее странице][harnesses].
+
+Запуск также ставит на базовую ветку [модель точек изменения][changepoint detection], которая находит скачки, которых не увидела ни одна проверка pull request.
+Модели точек изменения нужна [BMF версии 1][bmf versions].
+Она никогда не проваливает этот рабочий процесс: скачок становится точкой изменения после того, как его нашли 5 сканирований с новыми данными, то есть после 5 или более запусков на `main`.
+Чтобы увидеть точки изменения, откройте [вкладку Changepoints][changepoints tab] или читайте ежедневную [сводку оповещений][alert digest].
+
+Если сейчас ваши pull request клонируют пороги базовой ветки, сначала прочитайте, [как перейти][move from cloned thresholds].
 
 <BaseBranchCode />
 
@@ -49,42 +56,35 @@ import BaseBranchCode from "../base-branch-code.mdx";
     Это, вероятно, должно соответствовать машине, выбранной в `runs-on`.
     См. [документацию о `--testbed`][testbed option] для получения более подробной информации.
     (например, `--testbed ubuntu-latest`)
-14. Установите порог для ветки `main`, тестового стенда `ubuntu-latest`, измерения `latency` и метрики `typical`:
+14. Установите модель точек изменения для ветки `main`, тестового стенда `ubuntu-latest`, измерения `latency` и метрики `typical`:
     1. Установите опцию `--threshold-measure` на встроенное измерение `latency`, которое измеряет Criterion.
     См. [документацию о `--threshold-measure`][threshold measure option] для получения более подробной информации.
     (например, `--threshold-measure latency`)
     2. Установите опцию `--threshold-metric` на метрику `typical`, собственную оценку Criterion.
-    Текст, который выводит `cargo bench`, содержит `typical`, но не содержит ни `median`, ни `value`, поэтому порог для одной из этих двух метрик ничего не проверяет.
-    Без этой опции порог пропускается с замечанием, поэтому он тоже ничего не проверяет.
-    Для другой оболочки бенчмаркинга используйте метрику, для которой [страница этой оболочки][harnesses] рекомендует задать порог в первую очередь.
+    Текст, который выводит `cargo bench`, содержит `typical`, но не содержит ни `median`, ни `value`, поэтому модель точек изменения для одной из этих двух метрик ни за чем не следит.
     См. [документацию о `--threshold-metric`][threshold metric option] для получения более подробной информации.
     (например, `--threshold-metric typical`)
-    3. Установите опцию `--threshold-test` на процент от среднего значения (`percentage`).
-    См. [документацию о `--threshold-test`][threshold test option] для получения полной информации.
-    (например, `--threshold-test percentage`)
-    4. Установите опцию `--threshold-max-sample-size` на максимальный размер выборки `30`.
+    3. Установите опцию `--threshold-test` в `changepoint`.
+    См. [описание Теста Changepoint][changepoint test] для получения полной информации.
+    (например, `--threshold-test changepoint`)
+    4. Установите опцию `--threshold-max-sample-size` на размер окна: число точек в каждом окне сканирования.
     См. [документацию о `--threshold-max-sample-size`][threshold max sample size] для получения более подробной информации.
-    (например, `--threshold-max-sample-size 30`)
-    5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.20`, чтобы предупреждение создавалось, когда результат на 20% хуже среднего значения.
-    Это число зависит от машины: раннер GitHub `ubuntu-latest` общий, поэтому результаты на нем колеблются сильнее.
-    На [Bare Metal][bare metal] используйте `0.05`.
+    (например, `--threshold-max-sample-size 64`)
+    5. Установите опцию `--threshold-upper-boundary` на наименьшее изменение, которое учитывается: 5%.
+    Оно одинаково для любой машины, так как значимость учитывает шум.
     См., [как выбрать границу][choose a boundary].
-    См. [документацию о `--threshold-upper-boundary`][threshold upper boundary] для получения более подробной информации.
-    (например, `--threshold-upper-boundary 0.20`)
-    6. Установите флаг `--thresholds-reset`, чтобы только указанное пороговое значение было активным.
-    См. [документацию о `--thresholds-reset`][thresholds reset] для получения полной информации.
-    (например, `--thresholds-reset`)
-15. Установите флаг `--error-on-alert`, чтобы команда завершалась с ошибкой, если будет сформировано предупреждение.
-    См. [документацию о `--error-on-alert`][alert err] для получения полной информации.
-    (например, `--error-on-alert`)
-16. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
+    (например, `--threshold-upper-boundary 0.05`)
+    6. Установите опцию `--threshold-significance` на наибольшее p-значение скачка.
+    См. [документацию о `--threshold-significance`][threshold significance] для получения полной информации.
+    (например, `--threshold-significance 0.001`)
+15. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
     Адаптер для другой оболочки бенчмаркинга указан на [ее странице][harnesses].
     (например, `--adapter rust_criterion`)
-17. Установите опцию `--github-actions` на токен аутентификации API GitHub, чтобы отправить результаты в виде комментария GitHub Checks, используя
+16. Установите опцию `--github-actions` на токен аутентификации API GitHub, чтобы отправить результаты в виде комментария GitHub Checks, используя
     [переменную окружения `GITHUB_TOKEN` для GitHub Actions][github token].
     См. [документацию о `--github-actions`][github actions option] для получения более подробной информации.
     (например, `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-18. Укажите аргументы для команды бенчмарков.
+17. Укажите аргументы для команды бенчмарков.
     См. [документацию о команде бенчмарков][command argument] для получения полной информации.
     (например, `"cargo bench"`)
 
@@ -96,6 +96,13 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [github token]: https://docs.github.com/ru/actions/security-guides/automatic-token-authentication
 
 [statistical continuous benchmarking]: /ru/docs/guides/track-benchmarks/#статистическое-непрерывное-тестирование-производительности
+[changepoint test]: /ru/docs/concepts/thresholds/#changepoint
+[threshold significance]: /ru/docs/concepts/thresholds/#--threshold-significance-significance
+[changepoint detection]: /ru/docs/concepts/changepoints/
+[changepoints tab]: /ru/docs/concepts/changepoints/#вкладка-changepoints
+[alert digest]: /ru/docs/concepts/alert-digest/
+[bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /ru/docs/guides/detect-changepoints/#перейти-с-клонированных-порогов
 [bencher run]: /ru/docs/concepts/bencher-run/
 [project option]: /ru/docs/concepts/bencher-run/#--project-project
 [key option]: /ru/docs/concepts/bencher-run/#--key-key
@@ -104,13 +111,8 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [threshold measure option]: /ru/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /ru/docs/harnesses/
-[threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
-[bare metal]: /ru/docs/start/bare-metal/
 [choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
-[threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
-[alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /ru/docs/harnesses/rust/criterion/
 [github actions option]: /ru/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command

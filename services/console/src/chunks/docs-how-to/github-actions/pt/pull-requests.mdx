@@ -11,7 +11,11 @@ então basta criar outro workflow para executar `on` eventos de `pull_request` d
 > Veja [Pull Requests de Forks][pull requests from forks] abaixo.
 
 Este workflow executa benchmarks com o [Criterion][criterion].
-Com outro harness de benchmark, copie o `--adapter` e o comando de benchmark da [página desse harness][harnesses].
+Com outro harness de benchmark, copie o `--adapter`, a opção `--file`, `--file-size` ou `--build-time`, se houver, as opções de Limiar e o comando de benchmark do workflow de pull request na [página desse harness][harnesses].
+
+Execute primeiro o workflow do [Branch base][base branch].
+Cada pull request é comparado com os resultados do seu Branch base no mesmo Testbed.
+Sem um resultado anterior ali, o GitHub Check passa sem ter comparado nada.
 
 <PullRequestsCode />
 
@@ -80,10 +84,7 @@ Com outro harness de benchmark, copie o `--adapter` e o comando de benchmark da 
     usando [o evento `pull_request` do GitHub Actions][github action pull_request].
     Veja [a documentação `--start-point-hash`][start point hash] para uma visão geral completa.
     (ex: `--start-point-hash '${{ github.event.pull_request.base.sha }}'`)
-    3. Defina o flag `--start-point-clone-thresholds` para clonar os Limiares do ponto de início.
-    Veja [a documentação `--start-point-clone-thresholds`][start point clone thresholds] para uma visão geral completa.
-    (ex: `--start-point-clone-thresholds`)
-    4. Defina o flag `--start-point-reset` para sempre redefinir a Branch do PR para o ponto de início.
+    3. Defina o flag `--start-point-reset` para sempre redefinir a Branch do PR para o ponto de início.
     Isso evitará deriva nos dados de benchmark.
     Veja [a documentação `--start-point-reset`][start point reset] para uma visão geral completa.
     (ex: `--start-point-reset`)
@@ -91,17 +92,37 @@ Com outro harness de benchmark, copie o `--adapter` e o comando de benchmark da 
     Isso deve provavelmente corresponder à máquina selecionada em `runs-on`.
     Veja [a documentação `--testbed`][testbed option] para mais detalhes.
     (ex: `--testbed ubuntu-latest`)
-17. Defina o flag `--error-on-alert` para falhar o comando se um Alerta for gerado.
+17. Configure o Limiar para a Branch do PR, Testbed `ubuntu-latest`, Medida `latency` e Métrica `typical`:
+    1. Configure a opção `--threshold-measure` para a medida `latency` embutida, que o Criterion mede.
+    Veja [os documentos de `--threshold-measure`][threshold measure option] para mais detalhes.
+    (ex: `--threshold-measure latency`)
+    2. Configure a opção `--threshold-metric` para a Métrica `typical`, que é a própria estimativa do Criterion.
+    O texto que o `cargo bench` imprime contém `typical`, mas não contém `median` nem `value`, então um Limiar em uma dessas duas Métricas não verifica nada.
+    Sem essa opção, o Limiar é ignorado com um aviso, então ele também não verifica nada.
+    Veja [os documentos de `--threshold-metric`][threshold metric option] para mais detalhes.
+    (ex: `--threshold-metric typical`)
+    3. Configure a opção `--threshold-test` para uma porcentagem da média (`percentage`).
+    Veja [os documentos de `--threshold-test`][threshold test option] para uma visão geral completa.
+    (ex: `--threshold-test percentage`)
+    4. Configure a opção `--threshold-max-sample-size` para o tamanho máximo da amostra de `30`.
+    Veja [os documentos de `--threshold-max-sample-size`][threshold max sample size] para mais detalhes.
+    (ex: `--threshold-max-sample-size 30`)
+    5. Configure a opção `--threshold-upper-boundary` para o Limite Superior de `0.20`, então um Alerta é gerado a partir de um resultado 20% pior que a média.
+    Esse número depende da máquina: o runner `ubuntu-latest` do GitHub é compartilhado, então os resultados dele variam mais.
+    Em [Bare Metal][bare metal], use `0.05`.
+    Veja [como escolher um Limite][choose a boundary].
+    (ex: `--threshold-upper-boundary 0.20`)
+18. Defina o flag `--error-on-alert` para falhar o comando se um Alerta for gerado.
    Veja [a documentação `--error-on-alert`][alert err] para uma visão geral completa.
    (ex: `--error-on-alert`)
-18. Defina a opção `--adapter` para `rust_criterion`, o adaptador do [Criterion][criterion].
+19. Defina a opção `--adapter` para `rust_criterion`, o adaptador do [Criterion][criterion].
    Veja [a página do seu harness][harnesses] para o adaptador de outro harness de benchmark.
    (ex: `--adapter rust_criterion`)
-19. Defina a opção `--github-actions` para o token de autenticação da API do GitHub para postar resultados como uma Verificação do GitHub e um comentário no Pull Request usando
+20. Defina a opção `--github-actions` para o token de autenticação da API do GitHub para postar resultados como uma Verificação do GitHub e um comentário no Pull Request usando
     [a variável de ambiente `GITHUB_TOKEN` do GitHub Actions][github token].
     Veja [a documentação `--github-actions`][github actions option] para mais detalhes.
     (ex: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-20. Especifique os argumentos do comando de benchmark.
+21. Especifique os argumentos do comando de benchmark.
     Veja [comando de benchmark][command argument] para uma visão geral completa.
     (ex: `"cargo bench"`)
 
@@ -117,6 +138,12 @@ Com outro harness de benchmark, copie o `--adapter` e o comando de benchmark da 
 [github default environment variables]: https://docs.github.com/pt/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/pt/actions/security-guides/automatic-token-authentication
 
+[threshold measure option]: /pt/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /pt/docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /pt/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /pt/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /pt/docs/start/bare-metal/
+[choose a boundary]: /pt/docs/concepts/thresholds/#escolher-um-limite
 [bencher run]: /pt/docs/concepts/bencher-run/
 [project option]: /pt/docs/concepts/bencher-run/#--project-project
 [key option]: /pt/docs/concepts/bencher-run/#--key-key
@@ -124,7 +151,6 @@ Com outro harness de benchmark, copie o `--adapter` e o comando de benchmark da 
 [hash option]: /pt/docs/concepts/branches/#--hash-hash
 [start point]: /pt/docs/concepts/branches/#--start-point-branch
 [start point hash]: /pt/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /pt/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /pt/docs/concepts/branches/#--start-point-reset
 [testbed option]: /pt/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /pt/docs/concepts/thresholds/#--error-on-alert
@@ -134,3 +160,4 @@ Com outro harness de benchmark, copie o `--adapter` e o comando de benchmark da 
 [command argument]: /pt/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests from forks]: #pull-requests-de-forks
+[base branch]: #branch-base

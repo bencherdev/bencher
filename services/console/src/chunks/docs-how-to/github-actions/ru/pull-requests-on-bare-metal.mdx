@@ -51,9 +51,10 @@ Bencher создает токен для связанного репозитор
 
 ### Базовая ветка на Bare Metal
 
-Pull Request берет пороги своей базовой ветки для того же [тестового стенда][testbed].
+Процентный порог pull request сравнивает его с результатами его базовой ветки на том же [тестовом стенде][testbed].
 Без опции `--testbed` запуск на Bare Metal использует имя своей Spec как тестовый стенд, поэтому запуски [основной ветки][base branch] на `ubuntu-latest` выше здесь не учитываются.
-Запускайте на Bare Metal и базовую ветку. Иначе у Pull Request не будет порога для клонирования, и его проверка GitHub не сможет завершиться неудачей.
+Запускайте на Bare Metal и базовую ветку, до первого pull request.
+Без более раннего результата там GitHub Check проходит, ничего не сравнив.
 
 Оба рабочих процесса собирают один и тот же образ. Этот `Dockerfile` предназначен для [Criterion][criterion].
 У общих раннеров Bare Metal нет доступа к сети, поэтому он загружает зависимости и собирает бенчмарки при сборке образа.
@@ -71,9 +72,8 @@ Pull Request берет пороги своей базовой ветки для
 4. Установите опцию `--branch` на базовую ветку, а опцию `--hash` на отправленный коммит.
    Pull Request начинается с этой ветки на своем собственном базовом коммите.
    (пример: `--branch main`)
-5. Задайте порог, который клонирует каждый Pull Request: процент от среднего с верхней границей `0.05`.
-   Результаты на Bare Metal мало меняются от запуска к запуску, поэтому оповещение может появляться уже при ухудшении на 5% относительно среднего.
-   (пример: `--threshold-upper-boundary 0.05`)
+5. Задайте модель точек изменения с теми же опциями, что и для [базовой ветки][base branch] выше.
+   (пример: `--threshold-test changepoint`)
 6. Установите опцию `--image` на отправленный образ.
    Не указывайте опцию `--testbed` в обоих рабочих процессах, чтобы оба использовали имя Spec.
    (пример: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
@@ -131,25 +131,28 @@ Pull Request берет пороги своей базовой ветки для
     См. [документацию `--hash`][hash option] для полного обзора.
     (пример: `--hash '${{ github.event.pull_request.head.sha }}'`)
 16. Установите начальную точку для ветки PR, как в разделе [Pull Requests][pull requests] выше.
-    Она клонирует пороги базовой ветки для того же тестового стенда: на Bare Metal установите для них границу `0.05`.
     См. [документацию `--start-point`][start point] для полного обзора.
     (пример: `--start-point "$GITHUB_BASE_REF"`)
-17. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
+17. Установите порог для ветки PR, как в разделе [Pull Requests][pull requests] выше: процент от среднего, но с верхней границей `0.05`.
+    Результаты на Bare Metal мало меняются от запуска к запуску, поэтому оповещение может появляться уже при ухудшении на 5% относительно среднего.
+    См. [как выбрать границу][choose a boundary].
+    (пример: `--threshold-upper-boundary 0.05`)
+18. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
     Адаптер для другой оболочки бенчмаркинга указан на [ее странице][harnesses].
     (пример: `--adapter rust_criterion`)
-18. Установите опцию `--image` на образ, который вы отправили.
+19. Установите опцию `--image` на образ, который вы отправили.
     См. [документацию `--image`][image option] для полного обзора.
     (пример: `--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`)
-19. Установите флаг `--detach`, чтобы завершиться сразу после отправки Job.
+20. Установите флаг `--detach`, чтобы завершиться сразу после отправки Job.
     Отсоединенному запуску все равно нужна опция `--github-actions`. Без нее Bencher не публикует ни проверку GitHub, ни комментарий.
     См. [документацию `--detach`][detach option] для подробностей.
     (пример: `--detach`)
-20. Установите опцию `--github-actions` на [переменную окружения `GITHUB_TOKEN` GitHub Actions][github token].
+21. Установите опцию `--github-actions` на [переменную окружения `GITHUB_TOKEN` GitHub Actions][github token].
     С `--detach` команда `bencher run` отправляет вместе с Job репозиторий, head-коммит и номер Pull Request
     из события GitHub Actions и не делает запросов к GitHub с этим токеном.
     См. [документацию `--github-actions`][github actions option] для подробностей.
     (пример: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-21. Не указывайте команду бенчмарка, потому что бенчмарки запускает точка входа образа.
+22. Не указывайте команду бенчмарка, потому что бенчмарки запускает точка входа образа.
     Команда после опций передается точке входа как ее аргументы,
     поэтому добавляйте ее, только если она нужна вашему образу (см. [опцию `--entrypoint`][entrypoint option]).
     См. [команду бенчмарка][command argument] для полного обзора.
@@ -208,6 +211,7 @@ Job без Pull Request, например от события `push`, получ
 [entrypoint option]: /ru/docs/concepts/images/#--entrypoint-entrypoint
 [detach option]: /ru/docs/concepts/images/#--detach
 [github actions option]: /ru/docs/concepts/bencher-run/#--github-actions-github_token
+[choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
 

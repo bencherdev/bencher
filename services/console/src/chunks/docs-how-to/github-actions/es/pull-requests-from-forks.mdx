@@ -22,8 +22,8 @@ No hay secretos como tu `BENCHER_API_KEY` y el `GITHUB_TOKEN` disponibles allí.
 Entonces, un segundo flujo de trabajo descarga los resultados del benchmark almacenados en caché en el contexto de `workflow_run` y los sube a Bencher.
 Esto funciona porque `workflow_run` se ejecuta en el contexto de la rama por defecto del repositorio,
 donde los secretos como tu `BENCHER_API_KEY` y el `GITHUB_TOKEN` están disponibles.
-El número de pull request, la rama principal y la rama base utilizada en el flujo de trabajo inicial `pull_request`
-también deben pasarse explícitamente al flujo de trabajo `workflow_run` ya que no están disponibles allí.
+Para un fork, GitHub da al flujo de trabajo `workflow_run` la rama head y su commit, pero no el número de pull request ni la rama base.
+Así que el primer flujo de trabajo debe pasar esos dos datos, y el segundo pregunta a GitHub si el pull request está en ese commit antes de subir nada.
 Estos flujos de trabajo solo se ejecutarán si existen en la rama _predeterminada_.
 Consulta [usando datos del flujo de trabajo desencadenante][github actions trigger workflow] para obtener una visión completa.
 

@@ -36,8 +36,12 @@ jobs:
           --hash '${{ github.event.pull_request.head.sha }}' \
           --start-point "$GITHUB_BASE_REF" \
           --start-point-hash '${{ github.event.pull_request.base.sha }}' \
-          --start-point-clone-thresholds \
           --start-point-reset \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test percentage \
+          --threshold-max-sample-size 30 \
+          --threshold-upper-boundary 0.05 \
           --adapter rust_criterion \
           --image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}' \
           --detach \

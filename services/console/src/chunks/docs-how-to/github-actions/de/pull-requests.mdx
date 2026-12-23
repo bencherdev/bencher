@@ -9,7 +9,11 @@ Um Performance-Regressionen in Pull Requests zu erfassen, müssen Sie Ihre Bench
 > Siehe unten [Pull Requests aus Forks][pull requests from forks].
 
 Dieser Workflow führt Benchmarks mit [Criterion][criterion] aus.
-Übernehmen Sie mit einem anderen Benchmark-Harness `--adapter` und den Benchmark-Befehl von [der Seite des Harness][harnesses].
+Übernehmen Sie mit einem anderen Benchmark-Harness `--adapter`, die Option `--file`, `--file-size` oder `--build-time`, falls es eine davon gibt, die Schwellenwert-Optionen und den Benchmark-Befehl aus dem Workflow für Pull Requests auf [der Seite des Harness][harnesses].
+
+Führen Sie zuerst den Workflow für [den Basis-Branch][base branch] aus.
+Jeder Pull Request wird mit den Ergebnissen seines Basis-Branches auf demselben Testbed verglichen.
+Ohne ein früheres Ergebnis dort besteht der GitHub Check, ohne dass etwas verglichen wurde.
 
 <PullRequestsCode />
 
@@ -65,25 +69,43 @@ Dieser Workflow führt Benchmarks mit [Criterion][criterion] aus.
     2. Setzen Sie die `--start-point-hash`-Option auf den `git` Hash des PR-Branch Startpunkts unter Verwendung [der GitHub Actions `pull_request` Ereignis][github action pull_request].
     Siehe [die `--start-point-hash` Dokumentation][start point hash] für einen vollständigen Überblick.
     (z.B.: `--start-point-hash '${{ github.event.pull_request.base.sha }}'`)
-    3. Setzen Sie das `--start-point-clone-thresholds` Flag, um die Thresholds vom Startpunkt zu klonen.
-    Siehe [die `--start-point-clone-thresholds` Dokumentation][start point clone thresholds] für einen vollständigen Überblick.
-    (z.B.: `--start-point-clone-thresholds`)
-    4. Setzen Sie das `--start-point-reset` Flag, um den PR-Branch immer auf den Startpunkt zurückzusetzen. Dies wird Datenverschiebungen bei Benchmarks verhindern.
+    3. Setzen Sie das `--start-point-reset` Flag, um den PR-Branch immer auf den Startpunkt zurückzusetzen. Dies wird Datenverschiebungen bei Benchmarks verhindern.
     Siehe [die `--start-point-reset` Dokumentation][start point reset] für einen vollständigen Überblick.
     (z.B.: `--start-point-reset`)
 16. Setzen Sie die `--testbed`-Option auf den Namen des Testbeds. Dies sollte wahrscheinlich auf die in `runs-on` ausgewählte Maschine abgestimmt sein.
     Siehe [die `--testbed` Dokumentation][testbed option] für mehr Details.
     (z.B.: `--testbed ubuntu-latest`)
-17. Setzen Sie das `--error-on-alert` Flag, um den Befehl zu beenden, wenn ein Alarm generiert wird.
+17. Setzen Sie den Schwellenwert für den PR-Branch, `ubuntu-latest` Testbed, die `latency` Measure und die `typical` Metrik:
+    1. Setzen Sie die `--threshold-measure`-Option auf die eingebaute `latency` Measure, die Criterion misst.
+    Siehe [die `--threshold-measure`-Dokumentation][threshold measure option] für weitere Details.
+    (z.B.: `--threshold-measure latency`)
+    2. Setzen Sie die `--threshold-metric`-Option auf die `typical` Metrik, die eigene Schätzung von Criterion.
+    Der Text, den `cargo bench` ausgibt, enthält `typical`, aber weder `median` noch `value`.
+    Ein Schwellenwert auf einer dieser Metriken prüft also nichts.
+    Ohne diese Option wird der Schwellenwert mit einer Warnung übersprungen, prüft also ebenfalls nichts.
+    Siehe [die `--threshold-metric`-Dokumentation][threshold metric option] für weitere Details.
+    (z.B.: `--threshold-metric typical`)
+    3. Setzen Sie die `--threshold-test`-Option auf einen Prozentsatz des Mittelwerts (`percentage`).
+    Siehe [die `--threshold-test`-Dokumentation][threshold test option] für einen vollständigen Überblick.
+    (z.B.: `--threshold-test percentage`)
+    4. Setzen Sie die `--threshold-max-sample-size`-Option auf die maximale Stichprobengröße von `30`.
+    Siehe [die `--threshold-max-sample-size`-Dokumentation][threshold max sample size] für weitere Details.
+    (z.B.: `--threshold-max-sample-size 30`)
+    5. Setzen Sie die `--threshold-upper-boundary`-Option auf die obere Grenze von `0.20`, sodass ein Alert ausgelöst wird, sobald ein Wert mehr als 20% schlechter als der Mittelwert ist.
+    Die Zahl richtet sich nach der Maschine: Der `ubuntu-latest`-Runner von GitHub wird gemeinsam genutzt, daher schwanken die Ergebnisse stärker.
+    Verwenden Sie auf [Bare Metal][bare metal] `0.05`.
+    Siehe [wie Sie eine Grenze wählen][choose a boundary].
+    (z.B.: `--threshold-upper-boundary 0.20`)
+18. Setzen Sie das `--error-on-alert` Flag, um den Befehl zu beenden, wenn ein Alarm generiert wird.
    Siehe [die `--error-on-alert` Dokumentation][alert err] für einen vollständigen Überblick.
    (z.B.: `--error-on-alert`)
-18. Setzen Sie die `--adapter`-Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
+19. Setzen Sie die `--adapter`-Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
    Siehe [die Seite Ihres Harness][harnesses] für den Adapter eines anderen Benchmark-Harness.
    (z.B.: `--adapter rust_criterion`)
-19. Setzen Sie die `--github-actions`-Option auf das GitHub API-Authentifizierungstoken, um Ergebnisse als GitHub-Prüfung und als Kommentar im Pull Request zu posten, unter Verwendung der [GitHub Actions `GITHUB_TOKEN` Umgebungsvariable][github token].
+20. Setzen Sie die `--github-actions`-Option auf das GitHub API-Authentifizierungstoken, um Ergebnisse als GitHub-Prüfung und als Kommentar im Pull Request zu posten, unter Verwendung der [GitHub Actions `GITHUB_TOKEN` Umgebungsvariable][github token].
     Siehe [die `--github-actions` Dokumentation][github actions option] für mehr Details.
     (z.B.: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-20. Geben Sie die Argumente für den Benchmark-Befehl an.
+21. Geben Sie die Argumente für den Benchmark-Befehl an.
     Siehe [Benchmark Befehl][command argument] für einen vollständigen Überblick.
     (z.B.: `"cargo bench"`)
 
@@ -99,6 +121,12 @@ Dieser Workflow führt Benchmarks mit [Criterion][criterion] aus.
 [github default environment variables]: https://docs.github.com/de/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/de/actions/security-guides/automatic-token-authentication
 
+[threshold measure option]: /de/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /de/docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /de/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /de/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /de/docs/start/bare-metal/
+[choose a boundary]: /de/docs/concepts/thresholds/#eine-grenze-wählen
 [bencher run]: /de/docs/concepts/bencher-run/
 [project option]: /de/docs/concepts/bencher-run/#--project-project
 [key option]: /de/docs/concepts/bencher-run/#--key-key
@@ -106,7 +134,6 @@ Dieser Workflow führt Benchmarks mit [Criterion][criterion] aus.
 [hash option]: /de/docs/concepts/branches/#--hash-hash
 [start point]: /de/docs/concepts/branches/#--start-point-branch
 [start point hash]: /de/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /de/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /de/docs/concepts/branches/#--start-point-reset
 [testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /de/docs/concepts/thresholds/#--error-on-alert
@@ -116,3 +143,4 @@ Dieser Workflow führt Benchmarks mit [Criterion][criterion] aus.
 [command argument]: /de/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests from forks]: #pull-requests-aus-forks
+[base branch]: #basis-branch

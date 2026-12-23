@@ -46,9 +46,10 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
 
 ### 裸机上的基础分支
 
-拉取请求沿用其基础分支在同一[测试平台][testbed]上的阈值。
+拉取请求的百分比阈值会将它与其基础分支在同一[测试平台][testbed]上的结果进行比较。
 如果没有 `--testbed` 选项，裸机运行会使用其 Spec 的名称作为测试平台，因此上面[基础分支][base branch]在 `ubuntu-latest` 上的运行在这里不算数。
-请同样在裸机上运行基础分支。否则，拉取请求没有可克隆的阈值，其 GitHub 检查也就不可能失败。
+请在第一个拉取请求之前，同样在裸机上运行基础分支。
+如果那里没有更早的结果，GitHub Check 会在没有比较任何东西的情况下通过。
 
 两个工作流构建相同的镜像。此 `Dockerfile` 适用于 [Criterion][criterion]。
 共享的裸机运行器没有网络访问权限，因此它会在您构建镜像时下载依赖并构建基准测试。
@@ -66,9 +67,8 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
 4. 将 `--branch` 选项设置为基础分支，将 `--hash` 选项设置为所推送的提交。
    拉取请求从该分支上它自己的基础提交开始。
    （例如：`--branch main`）
-5. 设置每个拉取请求都会克隆的阈值：平均值的百分比，上边界为 `0.05`。
-   裸机结果在各次运行之间变化很小，因此可以从比平均值差 5% 时开始生成警报。
-   （例如：`--threshold-upper-boundary 0.05`）
+5. 设置变点模型，其选项与上面[基础分支][base branch]中的相同。
+   （例如：`--threshold-test changepoint`）
 6. 将 `--image` 选项设置为您推送的镜像。
    在两个工作流中都省略 `--testbed` 选项，使两者都使用 Spec 的名称。
    （例如：`--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`）
@@ -123,24 +123,27 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
     查看 [`--hash` 文档][hash option] 以获取完整概览。
     （例如：`--hash '${{ github.event.pull_request.head.sha }}'`）
 16. 像上面的[拉取请求][pull requests]一样，设置 PR 分支的起点。
-    它会克隆基础分支在同一测试平台上的阈值：在裸机上，请将这些阈值的边界设置为 `0.05`。
     查看 [`--start-point` 文档][start point] 以获取完整概览。
     （例如：`--start-point "$GITHUB_BASE_REF"`）
-17. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+17. 像上面的[拉取请求][pull requests]一样，为 PR 分支设置阈值：均值的百分比，但上边界为 `0.05`。
+    裸机结果在各次运行之间变化很小，因此可以从比平均值差 5% 时开始生成警报。
+    请参见[如何选择边界][choose a boundary]。
+    （例如：`--threshold-upper-boundary 0.05`）
+18. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
     有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
     （例如：`--adapter rust_criterion`）
-18. 将 `--image` 选项设置为您推送的镜像。
+19. 将 `--image` 选项设置为您推送的镜像。
     查看 [`--image` 文档][image option] 以获取完整概览。
     （例如：`--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`）
-19. 设置 `--detach` 标志，以便在 Job 提交后立即退出。
+20. 设置 `--detach` 标志，以便在 Job 提交后立即退出。
     分离的运行仍然需要 `--github-actions`。没有它，Bencher 不会发布 GitHub 检查，也不会发布评论。
     查看 [`--detach` 文档][detach option] 以获取详细信息。
     （例如：`--detach`）
-20. 将 `--github-actions` 选项设置为 [GitHub Actions `GITHUB_TOKEN` 环境变量][github token]。
+21. 将 `--github-actions` 选项设置为 [GitHub Actions `GITHUB_TOKEN` 环境变量][github token]。
     使用 `--detach` 时，`bencher run` 会将 GitHub Actions 事件中的仓库、头提交和拉取请求编号随 Job 一起发送，并且不会使用该令牌向 GitHub 发出任何请求。
     查看 [`--github-actions` 文档][github actions option] 以获取详细信息。
     （例如：`--github-actions '${{ secrets.GITHUB_TOKEN }}'`）
-21. 省略基准测试命令，因为镜像的入口点会运行基准测试。
+22. 省略基准测试命令，因为镜像的入口点会运行基准测试。
     选项之后的命令会作为参数传给入口点，
     因此仅在您的镜像需要时才添加命令（参见 [`--entrypoint` 选项][entrypoint option]）。
     查看 [基准测试命令][command argument] 以获取完整概览。
@@ -193,6 +196,7 @@ Job 会记录该失败以及批准权限的链接，如果 `bencher run` 在退�
 [entrypoint option]: /zh/docs/concepts/images/#--entrypoint-entrypoint
 [detach option]: /zh/docs/concepts/images/#--detach
 [github actions option]: /zh/docs/concepts/bencher-run/#--github-actions-github_token
+[choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
 

@@ -11,7 +11,11 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 > См. [Pull Requests из Fork][pull requests from forks] ниже.
 
 Этот workflow запускает бенчмарки с помощью [Criterion][criterion].
-Для другой оболочки бенчмаркинга возьмите `--adapter` и команду бенчмарка на [ее странице][harnesses].
+Для другой оболочки бенчмаркинга возьмите `--adapter`, опцию `--file`, `--file-size` или `--build-time`, если она есть, опции порога и команду бенчмарка из рабочего процесса для pull request на [ее странице][harnesses].
+
+Сначала запустите рабочий процесс для [базовой ветки][base branch].
+Каждый pull request сравнивается с результатами своей базовой ветки на том же тестовом стенде.
+Без более раннего результата там GitHub Check проходит, ничего не сравнив.
 
 <PullRequestsCode />
 
@@ -80,10 +84,7 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     используя [событие `pull_request` GitHub Actions][github action pull_request].
     См. [документацию `--start-point-hash`][start point hash] для полного обзора.
     (пример: `--start-point-hash '${{ github.event.pull_request.base.sha }}'`)
-    3. Установите флаг `--start-point-clone-thresholds`, чтобы клонировать пороги из стартовой точки.
-    См. [документацию `--start-point-clone-thresholds`][start point clone thresholds] для полного обзора.
-    (пример: `--start-point-clone-thresholds`)
-    4. Установите флаг `--start-point-reset`, чтобы всегда сбрасывать ветку PR в стартовую точку.
+    3. Установите флаг `--start-point-reset`, чтобы всегда сбрасывать ветку PR в стартовую точку.
     Это предотвратит дрейф данных тестов производительности.
     См. [документацию `--start-point-reset`][start point reset] для полного обзора.
     (пример: `--start-point-reset`)
@@ -91,17 +92,37 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
     Это, вероятно, должно совпадать с машиной, выбранной в `runs-on`.
     См. [документацию `--testbed`][testbed option] для подробностей.
     (пример: `--testbed ubuntu-latest`)
-17. Установите флаг `--error-on-alert`, чтобы команда завершалась неудачей, если генерируется предупреждение.
+17. Установите порог для ветки PR, тестового стенда `ubuntu-latest`, измерения `latency` и метрики `typical`:
+    1. Установите опцию `--threshold-measure` на встроенное измерение `latency`, которое измеряет Criterion.
+    См. [документацию о `--threshold-measure`][threshold measure option] для получения более подробной информации.
+    (например, `--threshold-measure latency`)
+    2. Установите опцию `--threshold-metric` на метрику `typical`, собственную оценку Criterion.
+    Текст, который выводит `cargo bench`, содержит `typical`, но не содержит ни `median`, ни `value`, поэтому порог для одной из этих двух метрик ничего не проверяет.
+    Без этой опции порог пропускается с замечанием, поэтому он тоже ничего не проверяет.
+    См. [документацию о `--threshold-metric`][threshold metric option] для получения более подробной информации.
+    (например, `--threshold-metric typical`)
+    3. Установите опцию `--threshold-test` на процент от среднего значения (`percentage`).
+    См. [документацию о `--threshold-test`][threshold test option] для получения полной информации.
+    (например, `--threshold-test percentage`)
+    4. Установите опцию `--threshold-max-sample-size` на максимальный размер выборки `30`.
+    См. [документацию о `--threshold-max-sample-size`][threshold max sample size] для получения более подробной информации.
+    (например, `--threshold-max-sample-size 30`)
+    5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.20`, чтобы предупреждение создавалось, когда результат на 20% хуже среднего значения.
+    Это число зависит от машины: раннер GitHub `ubuntu-latest` общий, поэтому результаты на нем колеблются сильнее.
+    На [Bare Metal][bare metal] используйте `0.05`.
+    См., [как выбрать границу][choose a boundary].
+    (например, `--threshold-upper-boundary 0.20`)
+18. Установите флаг `--error-on-alert`, чтобы команда завершалась неудачей, если генерируется предупреждение.
    См. [документацию `--error-on-alert`][alert err] для полного обзора.
    (пример: `--error-on-alert`)
-18. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
+19. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
    Адаптер для другой оболочки бенчмаркинга указан на [ее странице][harnesses].
    (пример: `--adapter rust_criterion`)
-19. Установите опцию `--github-actions` на токен аутентификации API GitHub для публикации результатов как проверка GitHub и комментарий к Pull Request с использованием
+20. Установите опцию `--github-actions` на токен аутентификации API GitHub для публикации результатов как проверка GitHub и комментарий к Pull Request с использованием
     [переменной окружения `GITHUB_TOKEN`][github token].
     См. [документацию `--github-actions`][github actions option] для подробностей.
     (пример: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-20. Укажите аргументы команды теста производительности.
+21. Укажите аргументы команды теста производительности.
     См. [команду теста производительности][command argument] для полного обзора.
     (пример: `"cargo bench"`)
 
@@ -117,6 +138,12 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [github default environment variables]: https://docs.github.com/ru/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables
 [github token]: https://docs.github.com/ru/actions/security-guides/automatic-token-authentication
 
+[threshold measure option]: /ru/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /ru/docs/start/bare-metal/
+[choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
 [bencher run]: /ru/docs/concepts/bencher-run/
 [project option]: /ru/docs/concepts/bencher-run/#--project-project
 [key option]: /ru/docs/concepts/bencher-run/#--key-key
@@ -124,7 +151,6 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [hash option]: /ru/docs/concepts/branches/#--hash-hash
 [start point]: /ru/docs/concepts/branches/#--start-point-branch
 [start point hash]: /ru/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ru/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /ru/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
@@ -134,3 +160,4 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
 
 [pull requests from forks]: #запросы-на-вытягивание-из-форков
+[base branch]: #основная-ветка

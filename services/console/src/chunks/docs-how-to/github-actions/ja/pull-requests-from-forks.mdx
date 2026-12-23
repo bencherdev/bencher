@@ -19,7 +19,8 @@ import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
 そこでは `BENCHER_API_KEY` や `GITHUB_TOKEN` のようなシークレットは利用できません。
 次に、2番目のワークフローが `workflow_run` コンテキストでキャッシュされたベンチマーク結果をダウンロードし、それを Bencher にアップロードします。
 これは、`workflow_run` がシークレットである `BENCHER_API_KEY` や `GITHUB_TOKEN` が利用可能なリポジトリのデフォルトブランチのコンテキストで実行されるためです。
-元の `pull_request` ワークフローで使用されたプルリクエスト番号、ヘッドブランチ、ベースブランチも、`workflow_run` ワークフローに明示的に渡される必要があります。
+フォークの場合、GitHub は `workflow_run` ワークフローにヘッドブランチとそのコミットを渡しますが、プルリクエスト番号とベースブランチは渡しません。
+そのため、最初のワークフローがこの2つを渡す必要があり、2番目のワークフローは、何かをアップロードする前に、プルリクエストがそのコミットにあるかを GitHub に確認します。
 これらのワークフローは、_デフォルト_ ブランチに存在する場合にのみ実行されます。
 完全な概要については、[トリガーワークフローのデータの使用][github actions trigger workflow] を参照してください。
 

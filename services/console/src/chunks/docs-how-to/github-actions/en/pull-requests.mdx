@@ -11,7 +11,11 @@ then you can simply create another workflow to run `on` `pull_request` events fr
 > See [Pull Requests from Forks][pull requests from forks] below.
 
 This workflow benchmarks with [Criterion][criterion].
-With another benchmark harness, take the `--adapter` and the benchmark command from [its harness page][harnesses].
+With another benchmark harness, take the `--adapter`, the `--file`, `--file-size`, or `--build-time` option if it has one, the Threshold options, and the benchmark command from the pull request workflow on [its harness page][harnesses].
+
+Run [the Base Branch][base branch] workflow first.
+Each pull request is compared with the results of its base Branch on the same Testbed.
+Without an earlier result there, the GitHub Check passes with nothing compared.
 
 <PullRequestsCode />
 
@@ -80,10 +84,7 @@ With another benchmark harness, take the `--adapter` and the benchmark command f
     using [the GitHub Actions `pull_request` event][github action pull_request].
     See [the `--start-point-hash` docs][start point hash] for a full overview.
     (ex: `--start-point-hash '${{ github.event.pull_request.base.sha }}'`)
-    3. Set the `--start-point-clone-thresholds` flag to clone the Thresholds from the start point.
-    See [the `--start-point-clone-thresholds` docs][start point clone thresholds] for a full overview.
-    (ex: `--start-point-clone-thresholds`)
-    4. Set the `--start-point-reset` flag to always reset the PR Branch to the start point.
+    3. Set the `--start-point-reset` flag to always reset the PR Branch to the start point.
     This will prevent benchmark data drift.
     See [the `--start-point-reset` docs][start point reset] for a full overview.
     (ex: `--start-point-reset`)
@@ -91,17 +92,37 @@ With another benchmark harness, take the `--adapter` and the benchmark command f
     This should likely match the machine selected in `runs-on`.
     See [the `--testbed` docs][testbed option] for more details.
     (ex: `--testbed ubuntu-latest`)
-17. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
+17. Set the Threshold for the PR Branch, `ubuntu-latest` Testbed, `latency` Measure, and `typical` Metric:
+    1. Set the `--threshold-measure` option to the built-in `latency` Measure, which Criterion measures.
+    See [the `--threshold-measure` docs][threshold measure option] for more details.
+    (ex: `--threshold-measure latency`)
+    2. Set the `--threshold-metric` option to the `typical` Metric, which is Criterion's own estimate.
+    The text that `cargo bench` prints holds `typical` and no `median` or `value`, so a Threshold on one of those checks nothing.
+    Without this option, the Threshold is skipped with a warning, so it checks nothing too.
+    See [the `--threshold-metric` docs][threshold metric option] for more details.
+    (ex: `--threshold-metric typical`)
+    3. Set the `--threshold-test` option to a percentage of the mean (`percentage`).
+    See [the `--threshold-test` docs][threshold test option] for a full overview.
+    (ex: `--threshold-test percentage`)
+    4. Set the `--threshold-max-sample-size` option to the maximum sample size of `30`.
+    See [the `--threshold-max-sample-size` docs][threshold max sample size] for more details.
+    (ex: `--threshold-max-sample-size 30`)
+    5. Set the `--threshold-upper-boundary` option to the Upper Boundary of `0.20`, so an Alert starts at 20% worse than the mean.
+    The number follows the machine: GitHub's `ubuntu-latest` runner is shared, so its results move more.
+    On [Bare Metal][bare metal], use `0.05`.
+    See [how to choose a Boundary][choose a boundary].
+    (ex: `--threshold-upper-boundary 0.20`)
+18. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
    See [the `--error-on-alert` docs][alert err] for a full overview.
    (ex: `--error-on-alert`)
-18. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
+19. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
    See [your harness page][harnesses] for the adapter of another benchmark harness.
    (ex: `--adapter rust_criterion`)
-19. Set the `--github-actions` option to the GitHub API authentication token to post results as a GitHub Check and a comment on the Pull Request using
+20. Set the `--github-actions` option to the GitHub API authentication token to post results as a GitHub Check and a comment on the Pull Request using
     [the GitHub Actions `GITHUB_TOKEN` environment variable][github token].
     See [the `--github-actions` docs][github actions option] for more details.
     (ex: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-20. Specify the benchmark command arguments.
+21. Specify the benchmark command arguments.
     See [benchmark command][command argument] for a full overview.
     (ex: `"cargo bench"`)
 
@@ -124,9 +145,14 @@ With another benchmark harness, take the `--adapter` and the benchmark command f
 [hash option]: /docs/concepts/branches/#--hash-hash
 [start point]: /docs/concepts/branches/#--start-point-branch
 [start point hash]: /docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /docs/concepts/branches/#--start-point-reset
 [testbed option]: /docs/concepts/testbeds/#--testbed-testbed
+[threshold measure option]: /docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /docs/start/bare-metal/
+[choose a boundary]: /docs/concepts/thresholds/#choose-a-boundary
 [alert err]: /docs/concepts/thresholds/#--error-on-alert
 [criterion]: /docs/harnesses/rust/criterion/
 [harnesses]: /docs/harnesses/
@@ -134,3 +160,4 @@ With another benchmark harness, take the `--adapter` and the benchmark command f
 [command argument]: /docs/concepts/bencher-run/#benchmark-command
 
 [pull requests from forks]: #pull-requests-from-forks
+[base branch]: #base-branch
