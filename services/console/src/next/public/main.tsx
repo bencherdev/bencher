@@ -12,14 +12,23 @@ import type { Copied } from "../explore/Share";
 import { handOff } from "../handoff";
 import { rememberVersion } from "../memory";
 import { type ExploreQuery, decodeQuery, encodeQuery } from "../query/query";
-import { READER_KEY, readReader, signInHref } from "../reader";
+import { READER_KEY, signInHref, storedReader } from "../reader";
 import Public, { type PlotView } from "./Public";
 import { publicPlotPath } from "./query";
 import { type Refusal, reads } from "./read";
 
+/** Changes the browser's storage, or nothing where reaching it throws, as a blocked one does. */
+const keep = (change: (storage: Storage) => void) => {
+	try {
+		change(localStorage);
+	} catch {
+		// The plot draws the same without it.
+	}
+};
+
 export const boot = (mount: HTMLElement) => {
 	const { slug = "" } = mount.dataset;
-	const signedIn = readReader(localStorage) !== undefined;
+	const signedIn = storedReader() !== undefined;
 	// Read as no one first, so a public project draws the same for everyone;
 	// only a project that refuses everyone is read again as the reader.
 	let get = reads();
@@ -41,7 +50,7 @@ export const boot = (mount: HTMLElement) => {
 	const checkSession = () =>
 		get("/v0/auth/session").catch((error: Refusal) => {
 			if (error.status === 401) {
-				localStorage.removeItem(READER_KEY);
+				keep((storage) => storage.removeItem(READER_KEY));
 				document.documentElement.removeAttribute("data-reader");
 			}
 		});
@@ -49,7 +58,9 @@ export const boot = (mount: HTMLElement) => {
 	const readProject = (asReader: boolean): Promise<boolean> =>
 		get<JsonProject>(project).then(
 			(read) => {
-				rememberVersion(localStorage, slug, read.bmf_version === 1 ? 1 : 0);
+				keep((storage) =>
+					rememberVersion(storage, slug, read.bmf_version === 1 ? 1 : 0),
+				);
 				setTitle(read.name);
 				setUrl(read.url);
 				setEmbeddable(read.visibility === "public");

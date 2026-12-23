@@ -147,6 +147,18 @@ export const signedIn = (
 
 export const signedOut: StorageState = { cookies: [], origins: [] };
 
+/** Makes each page refuse its storage, as a browser that blocks a site's data does: reading it throws. */
+export const blockStorage = (page: Page) =>
+	page.addInitScript(() => {
+		for (const name of ["localStorage", "sessionStorage"]) {
+			Object.defineProperty(window, name, {
+				get() {
+					throw new DOMException("denied", "SecurityError");
+				},
+			});
+		}
+	});
+
 /** `reader` with a session cookie the API never began, as a browser holds one after its session ends. */
 export const ended = (reader: Reader): Reader => ({
 	...reader,

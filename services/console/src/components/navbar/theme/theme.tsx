@@ -42,7 +42,7 @@ const getColorScheme = () => {
 export const getTheme = () => getCachedTheme() ?? getColorScheme();
 
 const getCachedTheme = () => {
-	if (typeof localStorage !== "undefined") {
+	try {
 		const theme = localStorage.getItem(BENCHER_THEME_KEY);
 		switch (theme) {
 			case Theme.Light:
@@ -53,6 +53,8 @@ const getCachedTheme = () => {
 			default:
 				removeTheme();
 		}
+	} catch {
+		// Blocked storage keeps no theme.
 	}
 	return null;
 };
