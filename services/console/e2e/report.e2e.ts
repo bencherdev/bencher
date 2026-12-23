@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { createProject, createReport } from "./api";
+import { createProject, createReport, send } from "./api";
 import {
 	approach,
 	expect,
@@ -444,6 +444,60 @@ test("the no-threshold sheet offers the exact and the simpler threshold with the
 	await expect(simple).toContainText("--threshold-metric value");
 	await expect(simple).not.toContainText("--threshold-parameters");
 	await expect(simple).toContainText("18 lines in this report");
+});
+
+// Kills a line that only a changepoint model watches drawn as one with no threshold, a line beside it
+// that the model leaves out drawn as watched, and a link that does not open the threshold.
+test("a line only a changepoint model watches names it and opens its threshold", async ({
+	page,
+	request,
+}) => {
+	const project = await createProject(request);
+	const report = await createReport(request, project.slug, {
+		benchmarks: 1,
+		variants: 2,
+	});
+	const threshold = await send<{ uuid: string }>(
+		request,
+		"POST",
+		`/v0/projects/${project.slug}/thresholds`,
+		seed.member.key,
+		{
+			branch: "main",
+			testbed: "ubuntu-latest",
+			measure: "latency",
+			parameters: [{ n: 0 }],
+			test: "percentage",
+			upper_boundary: 0.2,
+			changepoint_model: {
+				test: "changepoint",
+				max_sample_size: 64,
+				upper_boundary: 0.05,
+				significance: 0.001,
+			},
+		},
+	);
+	await send(
+		request,
+		"PUT",
+		`/v0/projects/${project.slug}/thresholds/${threshold.uuid}`,
+		seed.member.key,
+		{ test: null },
+	);
+
+	await page.goto(reportPath(project.slug, report.uuid));
+	const watched = page.getByRole("link", {
+		name: /^A changepoint model watches .*n=0.*\. Open its threshold\.$/,
+	});
+	await expect(watched).toHaveText("changepoint model");
+	await expect(
+		table(page).getByRole("button", { name: /^No threshold checks / }),
+	).toHaveCount(1);
+	await watched.click();
+	await expect(page).toHaveURL(
+		new RegExp(`/projects/${project.slug}/thresholds/${threshold.uuid}$`),
+	);
+	await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 
 // Kills a missing report drawn as a failure to retry, or as an empty report.

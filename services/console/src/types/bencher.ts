@@ -561,6 +561,12 @@ export interface JsonReportMetric {
 	 * The order is not a ranking, and the first entry is not a winner.
 	 */
 	boundaries: JsonReportBoundary[];
+	/**
+	 * Every threshold whose changepoint model watches this metric's line, in UUID order,
+	 * omitted when none does.
+	 * Unlike `boundaries`, this is the state when the report is read, not when it was created.
+	 */
+	changepoint_thresholds?: Uuid[];
 }
 
 export interface JsonReportMeasure {
@@ -1172,6 +1178,12 @@ export interface JsonConsolePerfLine {
 	 * an index into `models`. Absent when no threshold checked it.
 	 */
 	model?: number;
+	/**
+	 * The changepoint model that watches the line now, an index into `models`, the first by
+	 * threshold UUID when several do.
+	 * Absent when a threshold checked the line or when no changepoint model watches it.
+	 */
+	changepoint_model?: number;
 	series: JsonConsoleSeries;
 	/**
 	 * The line's active and dismissed changepoints on a version it has a point at in the
@@ -1333,6 +1345,12 @@ export interface JsonConsoleReportLine {
 	 * Absent when no threshold checked it.
 	 */
 	model?: number;
+	/**
+	 * The changepoint model that watches the line now, an index into `models`, the first by
+	 * threshold UUID when several do.
+	 * Absent when a threshold checked the line or when no changepoint model watches it.
+	 */
+	changepoint_model?: number;
 	baseline?: number;
 	lower_limit?: number;
 	upper_limit?: number;

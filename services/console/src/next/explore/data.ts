@@ -51,6 +51,7 @@ export const plotData = (perf: JsonConsolePerf): PlotData => ({
 					({ status }) => status === AlertStatus.Active,
 				),
 				...(model && { model: modelText(model) }),
+				watched: line.changepoint_model !== undefined,
 				y: series.y,
 				...(series.baseline && { baseline: series.baseline }),
 				...(series.lower && { lower: series.lower }),

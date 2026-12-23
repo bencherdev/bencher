@@ -36,6 +36,7 @@ Depois, os resultados de cada Relatório seguem em um bloco recolhível (ex: `Re
 que fica aberto quando o Relatório tem Alertas.
 Cada linha dos resultados é uma [Variante][variant]: o Benchmark, seguido de seus Parâmetros como pares `key=value`.
 Cada Medida tem um grupo de colunas para cada Métrica que seus Limiares verificam,
+ou, caso contrário, para cada Métrica que um modelo de changepoint observa,
 ou, caso contrário, para sua Métrica padrão: `value`, depois `median`, depois `mean`, depois `window_mean` e depois o primeiro nome em ordem alfabética,
 com o nome de um intervalo de confiança como `mean_ci_lower` depois de todos os outros nomes.
 Se um Relatório tiver avisos, uma seção recolhida `⚠️ Warnings (N)` segue seus resultados, em que `N` é a contagem total deles.

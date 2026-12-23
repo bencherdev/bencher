@@ -18997,6 +18997,13 @@
               "$ref": "#/components/schemas/JsonReportBoundary"
             }
           },
+          "changepoint_thresholds": {
+            "description": "Every threshold whose changepoint model watches this metric's line, in UUID order, omitted when none does. Unlike `boundaries`, this is the state when the report is read, not when it was created.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThresholdUuid"
+            }
+          },
           "name": {
             "$ref": "#/components/schemas/MetricName"
           },

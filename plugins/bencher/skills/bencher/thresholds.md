@@ -50,8 +50,9 @@ table in [local-runs.md](./local-runs.md#adapters); for another measure, the
 harness's page, which the [harnesses page](https://bencher.dev/docs/harnesses/) links,
 lists the metrics it writes. Take `value` if it is there, or else `median`, `mean`,
 `window_mean`, or the first other metric in alphabetical order that is not an
-interval bound, such as `typical_ci_lower`. The PR comment and the run output pick
-the metric they show in the same order while no threshold checks the measure.
+interval bound, such as `typical_ci_lower`. While no threshold checks the measure,
+the PR comment and the run output show the metrics a changepoint model watches, or
+else pick the metric they show in the same order.
 `bencher mock`, `--build-time`, `--file-size`, and BMF JSON that writes `value`
 take `--threshold-metric value`.
 

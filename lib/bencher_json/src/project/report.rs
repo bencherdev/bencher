@@ -11,7 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize, de, de::Visitor};
 use crate::{
     BranchNameId, JsonAlert, JsonBenchmark, JsonBoundary, JsonBranch, JsonMeasure,
     JsonMetricTriple, JsonProject, JsonPubProjectKey, JsonPubUser, JsonTestbed, MeasureNameId,
-    MetricUuid, ParameterFilterInput, ParameterSet, TestbedNameId, VariantUuid,
+    MetricUuid, ParameterFilterInput, ParameterSet, TestbedNameId, ThresholdUuid, VariantUuid,
     urlencoded::{UrlEncodedError, from_urlencoded, to_urlencoded},
 };
 #[cfg(feature = "plus")]
@@ -1384,6 +1384,11 @@ pub struct JsonReportMetric {
     /// in UUID order: creation order for a `UUIDv7` and deterministic for all.
     /// The order is not a ranking, and the first entry is not a winner.
     pub boundaries: Vec<JsonReportBoundary>,
+    /// Every threshold whose changepoint model watches this metric's line, in UUID order,
+    /// omitted when none does.
+    /// Unlike `boundaries`, this is the state when the report is read, not when it was created.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changepoint_thresholds: Vec<ThresholdUuid>,
 }
 
 /// A threshold and the boundary it produced, together.
@@ -1867,6 +1872,21 @@ mod tests {
     #[test]
     fn as_usize() {
         assert_eq!(Iteration(42).as_usize(), 42usize);
+    }
+
+    // Kills a report from a server that predates `changepoint_thresholds` refused, and an empty list
+    // written to a client.
+    #[test]
+    fn a_metric_without_changepoint_thresholds_round_trips() {
+        let json = serde_json::json!({
+            "uuid": "99999999-9999-9999-9999-999999999999",
+            "name": "value",
+            "value": 1.0,
+            "boundaries": [],
+        });
+        let metric: JsonReportMetric = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(metric.changepoint_thresholds, Vec::new());
+        assert_eq!(serde_json::to_value(metric).unwrap(), json);
     }
 
     // A refused changepoint model keeps what was written and names the field its type or its rule

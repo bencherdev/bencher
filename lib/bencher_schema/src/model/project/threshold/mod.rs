@@ -55,6 +55,8 @@ pub mod changepoint;
 pub mod changepoint_pending;
 #[cfg(feature = "plus")]
 pub mod changepoint_scan;
+#[cfg(feature = "plus")]
+pub mod changepoint_watcher;
 pub mod model;
 
 crate::macros::typed_id::typed_id!(ThresholdId);

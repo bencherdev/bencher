@@ -58,6 +58,30 @@ describe("linesOf", () => {
 		]);
 	});
 
+	// Kills a watched line that names the wrong threshold, or one that loses it on the way to its plot.
+	test("names the threshold whose changepoint model watches a line", () => {
+		const batch = reportFixture([
+			lineFixture(),
+			lineFixture({ model: undefined, changepoint_model: 1 }),
+			lineFixture({ model: undefined }),
+		]);
+		const [model] = batch.models;
+		batch.models = [
+			model,
+			{ ...model, uuid: "watcher", threshold: "watching", test: "changepoint" },
+		] as never;
+		const lines = linesOf(batch);
+		expect(lines.map(({ watchedBy }) => watchedBy)).toEqual([
+			undefined,
+			"watching",
+			undefined,
+		]);
+		expect(lines[1]?.guard).toBeUndefined();
+		expect(
+			lines.map((line) => plotOf(line, "main", "localhost").lines[0]?.watched),
+		).toEqual([false, true, false]);
+	});
+
 	// Kills the iteration a row shows, its count, or its points' iterations lost on the way to the row.
 	test("keeps the iteration each row shows and its points' iterations", () => {
 		const [line] = linesOf(RUNS);

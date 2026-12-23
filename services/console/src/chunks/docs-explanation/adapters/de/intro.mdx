@@ -33,7 +33,8 @@ Nur die ersten 64 aufgelisteten Measures werden behalten, und der Bericht warnt 
 
 Die Seite jedes Harness nennt die Metrik, für die Sie zuerst einen Schwellenwert festlegen sollten.
 Geben Sie sie mit der Option `--threshold-metric` an, wenn Sie [einen Schwellenwert erstellen][thresholds].
-Für eine Measure, die noch kein Schwellenwert prüft, zeigen die Ausgabe des Laufs und der Pull-Request-Kommentar ihren `value`,
+Für eine Measure, die noch kein Schwellenwert prüft, zeigen die Ausgabe des Laufs und der Pull-Request-Kommentar jede Metrik, die ein Changepoint-Modell überwacht,
+sonst ihren `value`,
 sonst ihren `median`, ihren `mean`, ihren `window_mean` oder die alphabetisch erste andere Metrik.
 Die Optionen `--average` und `--fold` gelten nur für BMF Version 0.
 In BMF Version 1 werden beide mit einer Warnung im Bericht ignoriert.

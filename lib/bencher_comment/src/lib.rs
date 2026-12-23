@@ -1,6 +1,6 @@
 #![expect(clippy::format_push_string, reason = "todo")]
 
-use std::{collections::HashSet, fmt, ops::BitOr, time::Duration};
+use std::{collections::BTreeSet, fmt, ops::BitOr, time::Duration};
 
 use bencher_json::{
     AlertUuid, BenchmarkSlug, BmfVersion, BranchSlug, JsonAlert, JsonBenchmark, JsonMeasure,
@@ -59,7 +59,9 @@ pub struct ReportComment {
     public_links: bool,
     multiple_iterations: bool,
     benchmark_count: usize,
-    missing_threshold: HashSet<Measure>,
+    missing_threshold: BTreeSet<Measure>,
+    /// The measures that only a changepoint model watches.
+    watched: BTreeSet<Measure>,
     default_metrics: DefaultMetrics,
     json_report: JsonReport,
     sub_adapter: SubAdapter,
@@ -82,6 +84,8 @@ impl ReportComment {
         source: String,
     ) -> Self {
         let results = json_report.results.as_deref().unwrap_or_default();
+        let missing_threshold = Measure::missing_threshold(results);
+        let watched = Measure::watched(results, &missing_threshold);
         Self {
             api_url: api_url(&console_url),
             console_url,
@@ -89,7 +93,8 @@ impl ReportComment {
             public_links: json_report.project.visibility.is_public(),
             multiple_iterations: results.len() > 1,
             benchmark_count: results.iter().map(Vec::len).sum(),
-            missing_threshold: Measure::missing_threshold(&json_report),
+            missing_threshold,
+            watched,
             default_metrics: DefaultMetrics::new(results),
             json_report,
             sub_adapter,
@@ -346,6 +351,7 @@ impl ReportComment {
     fn html_benchmarks(&self, html: &mut String, require_threshold: bool, truncated: bool) {
         self.html_no_benchmarks(html, truncated);
         self.html_no_threshold(html, require_threshold, truncated);
+        self.html_watched(html, require_threshold, truncated);
         self.html_alerts(html, truncated);
         self.html_benchmark_details(html, require_threshold, truncated);
         if truncated {
@@ -395,6 +401,32 @@ impl ReportComment {
         }
 
         html.push_str("</blockquote>");
+    }
+
+    /// Where the changepoints of the measures that only a changepoint model watches will be, since
+    /// their scan runs after the report.
+    fn html_watched(&self, html: &mut String, require_threshold: bool, truncated: bool) {
+        if self.watched.is_empty() || require_threshold {
+            return;
+        }
+
+        let watched = if truncated {
+            "results in this Report".to_owned()
+        } else {
+            self.watched
+                .iter()
+                .map(|Measure { name, slug, units }| {
+                    let url = self.resource_url(Resource::Measure(slug.clone()));
+                    format!("<a href=\"{url}\">{name} ({units})</a>")
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        html.push_str(&format!(
+            "<blockquote><p>📈 <a href=\"https://bencher.dev/docs/concepts/changepoints/{utm}\">Changepoint detection</a> watches {watched}. It runs after the Report, and new changepoints arrive in the project's <a href=\"{url}\">Changepoints</a>.</p></blockquote>",
+            utm = self.utm_query(),
+            url = self.resource_url(Resource::Changepoints),
+        ));
     }
 
     fn html_alerts(&self, html: &mut String, truncated: bool) {
@@ -686,7 +718,14 @@ impl ReportComment {
         let value = report_metric.value;
         let baseline = boundary.and_then(|b| b.baseline);
 
-        self.html_iteration_table_view_cell(html, result, report_measure, check, alert, named);
+        self.html_iteration_table_view_cell(
+            html,
+            result,
+            (report_measure, report_metric),
+            check,
+            alert,
+            named,
+        );
         result_cell(html, value, factor, &units_symbol, alert.is_some());
         if group.limits.baseline {
             self.html_change_cell(
@@ -783,7 +822,7 @@ impl ReportComment {
         &self,
         html: &mut String,
         result: &JsonReportResult,
-        report_measure: &JsonReportMeasure,
+        (report_measure, report_metric): (&JsonReportMeasure, &JsonReportMetric),
         check: Option<&JsonReportBoundary>,
         alert: Option<&JsonAlert>,
         named: bool,
@@ -803,6 +842,11 @@ impl ReportComment {
                 } else {
                     String::new()
                 },
+            ));
+        } else if let Some(threshold) = report_metric.changepoint_thresholds.first() {
+            html.push_str(&format!(
+                "🚷 <a href=\"{url}\">view threshold (changepoint model)</a>",
+                url = self.resource_url(Resource::Threshold(*threshold)),
             ));
         } else {
             html.push_str("⚠️ NO THRESHOLD");
@@ -1084,6 +1128,7 @@ enum Resource {
     Measure(MeasureSlug),
     Threshold(ThresholdUuid),
     Alert(AlertUuid),
+    Changepoints,
 }
 
 impl Resource {
@@ -1098,6 +1143,7 @@ impl Resource {
             Self::Measure(slug) => Some(format!("measures/{slug}")),
             Self::Threshold(uuid) => Some(format!("thresholds/{uuid}")),
             Self::Alert(uuid) => Some(format!("alerts/{uuid}")),
+            Self::Changepoints => Some("alerts/changepoints".to_owned()),
         }
     }
 }
@@ -1175,21 +1221,37 @@ impl From<JsonMeasure> for Measure {
 }
 
 impl Measure {
-    fn missing_threshold(json_report: &JsonReport) -> HashSet<Self> {
-        json_report
-            .results
-            .as_deref()
-            .unwrap_or_default()
+    /// The measures that neither slot of a threshold covers in one or more results.
+    fn missing_threshold(results: &[JsonReportIteration]) -> BTreeSet<Self> {
+        Self::of_results(results, |report_measure| {
+            !is_checked(report_measure) && !is_watched(report_measure)
+        })
+    }
+
+    /// The measures that only a changepoint model watches in one or more results, less the ones
+    /// `missing_threshold` holds for another result.
+    fn watched(
+        results: &[JsonReportIteration],
+        missing_threshold: &BTreeSet<Self>,
+    ) -> BTreeSet<Self> {
+        Self::of_results(results, |report_measure| {
+            !is_checked(report_measure) && is_watched(report_measure)
+        })
+        .into_iter()
+        .filter(|measure| !missing_threshold.contains(measure))
+        .collect()
+    }
+
+    fn of_results<F>(results: &[JsonReportIteration], keep: F) -> BTreeSet<Self>
+    where
+        F: Fn(&JsonReportMeasure) -> bool,
+    {
+        results
             .iter()
-            .flat_map(|iteration| {
-                iteration.iter().flat_map(|result| {
-                    result
-                        .measures
-                        .iter()
-                        .filter(|&report_measure| !is_checked(report_measure))
-                        .map(|report_measure| Self::from(report_measure.measure.clone()))
-                })
-            })
+            .flatten()
+            .flat_map(|result| &result.measures)
+            .filter(|report_measure| keep(report_measure))
+            .map(|report_measure| Self::from(report_measure.measure.clone()))
             .collect()
     }
 }
@@ -1200,6 +1262,14 @@ fn is_checked(report_measure: &JsonReportMeasure) -> bool {
         .metrics
         .iter()
         .any(|metric| !metric.boundaries.is_empty())
+}
+
+/// Watched when a changepoint model watches the line of one of its metrics.
+fn is_watched(report_measure: &JsonReportMeasure) -> bool {
+    report_measure
+        .metrics
+        .iter()
+        .any(|metric| !metric.changepoint_thresholds.is_empty())
 }
 
 /// The measure's name, then its metrics when they are not just `value`.

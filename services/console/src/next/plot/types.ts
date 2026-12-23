@@ -32,6 +32,8 @@ export interface PlotLine {
 	alerting: boolean;
 	/** The threshold model behind the line's limits, as the boundary names it. */
 	model?: string;
+	/** Whether only a changepoint model watches the line. */
+	watched?: boolean;
 	/** Aligned to `x`, with null where the line has no point. */
 	y: readonly (number | null)[];
 	/** Where a report ran the line more than once, `y` at the one iteration of each report its line runs through. */

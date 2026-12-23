@@ -363,6 +363,7 @@ impl Row<'_> {
         html.push_str("</summary><br />");
         report.html_no_benchmarks(&mut html, false);
         report.html_no_threshold(&mut html, require_threshold, false);
+        report.html_watched(&mut html, require_threshold, false);
         if report.benchmark_count > 0 {
             report.html_iteration_tables(&mut html, require_threshold);
         }
@@ -1624,6 +1625,28 @@ mod tests {
         let strict = group.html(true, usize::MAX);
         assert!(!strict.contains("No Threshold found"), "{strict}");
         assert!(!strict.contains(">Latency</a></th>"), "{strict}");
+    }
+
+    // Kills a group comment that warns about a watched section, or that drops its line.
+    #[test]
+    fn details_say_what_a_changepoint_model_watches() {
+        let mut report = report_on(REPORT_A, MAIN, TESTBED_A);
+        let mut results = value_less_results();
+        for measure in results
+            .iter_mut()
+            .flatten()
+            .flat_map(|result| &mut result.measures)
+        {
+            for metric in &mut measure.metrics {
+                metric.changepoint_thresholds =
+                    vec!["cccccccc-cccc-cccc-cccc-cccccccccccc".parse().unwrap()];
+            }
+        }
+        report.results = Some(results);
+        let writer = report_comment_for(report);
+        let html = group(None, &writer, vec![section(Some("b"), 2, None)]).html(false, usize::MAX);
+        assert!(html.contains("Changepoint detection</a> watches"), "{html}");
+        assert!(!html.contains("No Threshold found"), "{html}");
     }
 
     // Kills a group comment that drops a section's warnings or shows them in another section.

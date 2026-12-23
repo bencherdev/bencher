@@ -36,6 +36,7 @@ Luego siguen los resultados de cada Informe en un bloque desplegable (ej: `Repor
 que está abierto cuando el Informe tiene Alertas.
 Cada fila de los resultados es una [Variante][variant]: el Benchmark, seguido de sus Parámetros como pares `key=value`.
 Cada Medida tiene un grupo de columnas por cada Métrica que comprueban sus Umbrales,
+o si no, por cada Métrica que vigila un modelo de changepoint,
 o si no, para su Métrica predeterminada: `value`, luego `median`, luego `mean`, luego `window_mean` y luego el primer nombre en orden alfabético,
 con el nombre de un intervalo de confianza como `mean_ci_lower` después de todos los demás nombres.
 Si un Informe tiene advertencias, una sección contraída `⚠️ Warnings (N)` sigue a sus resultados, donde `N` es su número total.

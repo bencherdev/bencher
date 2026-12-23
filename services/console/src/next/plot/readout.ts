@@ -229,7 +229,7 @@ const limitAt = (
 	units: string,
 ): string | undefined => {
 	if (!line.lower && !line.upper) {
-		return "no threshold";
+		return line.watched ? "changepoint model" : "no threshold";
 	}
 	const lower = line.lower?.[point];
 	const upper = line.upper?.[point];

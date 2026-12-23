@@ -22,7 +22,9 @@ use bencher_json::{
 #[cfg(feature = "plus")]
 use bencher_json::{ChangepointUuid, SpecUuid, project::console::JsonConsoleLineChangepoint};
 #[cfg(feature = "plus")]
-use bencher_schema::model::project::threshold::changepoint::ChangepointState;
+use bencher_schema::model::project::threshold::{
+    changepoint::ChangepointState, changepoint_watcher::ChangepointWatchers,
+};
 use bencher_schema::{
     actor_conn,
     context::{ApiContext, DbConnection},
@@ -237,6 +239,10 @@ pub(super) fn draw(
     let plot = plot
         .with_changepoints(conn, &boxes)
         .map_err(resource_not_found_err!(Changepoint, project))?;
+    #[cfg(feature = "plus")]
+    let plot = plot
+        .with_changepoint_models(conn, &boxes)
+        .map_err(resource_not_found_err!(Threshold, project))?;
     let models =
         plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
     let mut json = plot.into_json(&boxes, &models, window, total);
@@ -353,6 +359,9 @@ pub(super) fn draw_spec_line(
     let plot = Plot::new(&boxes, &series, &names, rows, &counterparts)
         .with_changepoints(conn, &boxes)
         .map_err(resource_not_found_err!(Changepoint, project))?;
+    let plot = plot
+        .with_changepoint_models(conn, &boxes)
+        .map_err(resource_not_found_err!(Threshold, project))?;
     let models =
         plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
     let mut json = plot.into_json(&boxes, &models, window, 1);
@@ -1038,8 +1047,8 @@ fn plot_row(row: PlotRowTuple) -> PlotRow {
     }
 }
 
-/// The models the drawn lines follow, each with its threshold.
-fn plot_models(
+/// The models, each with its threshold.
+pub(super) fn plot_models(
     conn: &mut DbConnection,
     model_ids: &[ModelId],
 ) -> diesel::QueryResult<HashMap<ModelId, JsonConsoleModel>> {
@@ -1161,6 +1170,8 @@ struct Plot {
     checks: Vec<Option<PointCheck>>,
     points: super::Points,
     series: Vec<SeriesBuilder>,
+    /// The changepoint model that watches each line no threshold checked, once read.
+    changepoint_models: Vec<Option<ModelId>>,
     /// Each line's changepoints, once read.
     #[cfg(feature = "plus")]
     changepoints: Vec<Vec<JsonConsoleLineChangepoint>>,
@@ -1241,13 +1252,70 @@ impl Plot {
             checks,
             points,
             series,
+            changepoint_models: Vec::new(),
             #[cfg(feature = "plus")]
             changepoints: Vec::new(),
         }
     }
 
     fn model_ids(&self) -> Vec<ModelId> {
-        unique(self.checks.iter().flatten().map(|check| check.model_id))
+        unique(
+            self.checks
+                .iter()
+                .flatten()
+                .map(|check| check.model_id)
+                .chain(self.changepoint_models.iter().flatten().copied()),
+        )
+    }
+
+    /// The plot with the changepoint model that watches each line no threshold checked, in one
+    /// read for all of them, and none when a threshold checked every line.
+    #[cfg(feature = "plus")]
+    fn with_changepoint_models(
+        self,
+        conn: &mut DbConnection,
+        boxes: &Boxes,
+    ) -> diesel::QueryResult<Self> {
+        let places = self
+            .lines
+            .iter()
+            .zip(&self.checks)
+            .map(|((series, _), check)| {
+                if check.is_some() {
+                    return None;
+                }
+                Some((boxes.head_id(*series)?, boxes.testbed(*series)?.testbed.0))
+            })
+            .collect::<Vec<_>>();
+        let heads = unique(places.iter().flatten().map(|(head_id, _)| *head_id));
+        if heads.is_empty() {
+            return Ok(self);
+        }
+        let testbeds = unique(places.iter().flatten().map(|(_, testbed_id)| *testbed_id));
+        let measures = boxes
+            .measures
+            .iter()
+            .map(|(measure_id, ..)| *measure_id)
+            .collect::<Vec<_>>();
+        let watchers = ChangepointWatchers::load(conn, &heads, &testbeds, Some(&measures))?;
+        let changepoint_models = self
+            .lines
+            .iter()
+            .zip(places)
+            .map(|((series, metric), place)| {
+                let (head_id, testbed_id) = place?;
+                let (_, _, parameters) = boxes.variant(*series)?;
+                let (_, measure, ..) = boxes.measure(*series)?;
+                watchers
+                    .of_line(head_id, testbed_id, *measure, parameters, metric)
+                    .next()
+                    .map(|watcher| watcher.model_id)
+            })
+            .collect();
+        Ok(Self {
+            changepoint_models,
+            ..self
+        })
     }
 
     /// The plot with each line's active and dismissed changepoints on a version it has a point
@@ -1329,9 +1397,11 @@ impl Plot {
             checks,
             points,
             series,
+            changepoint_models,
             #[cfg(feature = "plus")]
             changepoints,
         } = self;
+        let mut changepoint_models = changepoint_models.into_iter();
         #[cfg(feature = "plus")]
         let mut changepoints = changepoints.into_iter();
         let mut tables = Tables::default();
@@ -1344,7 +1414,8 @@ impl Plot {
             .zip(checks)
             .zip(series)
             .filter_map(|(((line, metric), check), series)| {
-                // Taken first, so a line left out below leaves its changepoints with it.
+                // Taken first, so a line left out below leaves its own with it.
+                let changepoint_model = changepoint_models.next().flatten();
                 #[cfg(feature = "plus")]
                 let changepoints = changepoints.next().unwrap_or_default();
                 let branch_head = boxes.branches.get(line.branch)?;
@@ -1383,6 +1454,9 @@ impl Plot {
                 let model = check
                     .and_then(|check| models.get(&check.model_id))
                     .map(|model| tables.model_json(*model));
+                let changepoint_model = changepoint_model
+                    .and_then(|model_id| models.get(&model_id))
+                    .map(|model| tables.model_json(*model));
                 Some(JsonConsolePerfLine {
                     branch,
                     testbed,
@@ -1391,6 +1465,7 @@ impl Plot {
                     measure,
                     metric,
                     model,
+                    changepoint_model,
                     series: series.build(),
                     #[cfg(feature = "plus")]
                     changepoints,

@@ -33,8 +33,8 @@ Solo se conservan las primeras 64 Medidas enumeradas, y el Informe advierte del 
 
 La página de cada harness indica la Métrica a la que poner un Umbral primero.
 Indícala con la opción `--threshold-metric` cuando [crees un Umbral][thresholds].
-Para una Medida que todavía no comprueba ningún Umbral, la salida de la ejecución y el comentario del pull request muestran su `value`
-o, en su defecto, su `median`, su `mean`, su `window_mean` o la primera de las demás Métricas en orden alfabético.
+Para una Medida que todavía no comprueba ningún Umbral, la salida de la ejecución y el comentario del pull request muestran cada Métrica que vigila un modelo de changepoint
+o, en su defecto, su `value`, su `median`, su `mean`, su `window_mean` o la primera de las demás Métricas en orden alfabético.
 Las opciones `--average` y `--fold` son solo para la versión 0 de BMF.
 En la versión 1 de BMF, ambas se ignoran con una advertencia en el Informe.
 

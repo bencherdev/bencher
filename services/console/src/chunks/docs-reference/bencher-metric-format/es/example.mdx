@@ -33,7 +33,7 @@ Nombre un intervalo de confianza según la estadística que acota, como `mean_ci
 y añada su nivel cuando lo conozca, como `mean_ci95_lower`.
 Nombre `value` a un número único que no sea una estadística, como un conteo o un tiempo de compilación.
 
-Cuando ningún [Umbral][threshold] comprueba una Medida, el comentario del pull request y la salida de `bencher run` muestran su Métrica predeterminada:
+Cuando ningún [Umbral][threshold] comprueba una Medida, el comentario del pull request y la salida de `bencher run` muestran cada Métrica que vigila un modelo de changepoint o, si no hay ninguna, su Métrica predeterminada:
 `value`, luego `median`, luego `mean`, luego `window_mean` y luego el primer nombre en orden alfabético.
 El nombre de un intervalo de confianza va después de todos los demás nombres.
 

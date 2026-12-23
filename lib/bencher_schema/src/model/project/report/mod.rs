@@ -44,7 +44,7 @@ use crate::model::{
         commit,
         series::count_active,
         testbed::{RunJob, RunTestbed},
-        threshold::changepoint_pending::PendingReport,
+        threshold::{changepoint_pending::PendingReport, changepoint_watcher::ChangepointWatchers},
     },
     runner::{JobId, PendingInsertJob, SourceIp, check_job_github, check_tokenless_dispatch},
 };
@@ -603,6 +603,9 @@ impl QueryReport {
         let (results, alerts, counts) = match mode {
             ReportMode::Full | ReportMode::Expanded => {
                 let results = get_report_results(log, conn, &query_project, id)?;
+                #[cfg(feature = "plus")]
+                let results = with_changepoint_thresholds(conn, results, head_id, testbed_id)
+                    .map_err(resource_not_found_err!(Threshold, uuid))?;
                 let alerts = get_report_alerts(
                     conn,
                     &query_project,
@@ -1030,6 +1033,33 @@ fn get_report_results(
         .map_err(resource_not_found_err!(ReportBenchmark, project))
 }
 
+/// The results, each metric with the thresholds whose changepoint models watch its line now.
+#[cfg(feature = "plus")]
+fn with_changepoint_thresholds(
+    conn: &mut DbConnection,
+    mut results: JsonReportResults,
+    head_id: HeadId,
+    testbed_id: TestbedId,
+) -> diesel::QueryResult<JsonReportResults> {
+    if results.is_empty() {
+        return Ok(results);
+    }
+    let watchers = ChangepointWatchers::load(conn, &[head_id], &[testbed_id], None)?;
+    for result in results.iter_mut().flatten() {
+        let parameters = &result.variant.parameters;
+        for report_measure in &mut result.measures {
+            let measure = report_measure.measure.uuid;
+            for metric in &mut report_measure.metrics {
+                metric.changepoint_thresholds = watchers
+                    .of_line(head_id, testbed_id, measure, parameters, &metric.name)
+                    .map(|watcher| watcher.threshold_uuid)
+                    .collect();
+            }
+        }
+    }
+    Ok(results)
+}
+
 /// The results query for one report, one row per metric.
 fn report_results_query(
     report_id: ReportId,
@@ -1204,6 +1234,7 @@ fn push_result_row(
             name,
             value: value.into(),
             boundaries: Vec::new(),
+            changepoint_thresholds: Vec::new(),
         });
     }
 

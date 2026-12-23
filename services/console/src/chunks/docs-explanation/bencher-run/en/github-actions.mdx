@@ -36,6 +36,7 @@ Then the results of each Report follow in a collapsible block (ex: `Report 2 (mi
 which is open when the Report has Alerts.
 Each row of the results is a [Variant][variant]: the Benchmark, followed by its Parameters as `key=value` pairs.
 Each Measure has a group of columns for each Metric that its Thresholds check,
+or else for each Metric that a changepoint model watches,
 or else for its default Metric: `value`, then `median`, then `mean`, then `window_mean`, then the first name in alphabetical order,
 with a confidence interval name such as `mean_ci_lower` after every other name.
 If a Report has warnings, a collapsed `⚠️ Warnings (N)` section follows its results, where `N` is their total count.

@@ -33,7 +33,7 @@ Nommez un intervalle de confiance d'après la statistique qu'il borne, comme `me
 et ajoutez son niveau quand vous le connaissez, comme `mean_ci95_lower`.
 Nommez `value` un nombre unique qui n'est pas une statistique, comme un décompte ou un temps de construction.
 
-Quand aucun [Seuil][threshold] ne vérifie une Mesure, le commentaire de pull request et la sortie de `bencher run` affichent sa Métrique par défaut :
+Quand aucun [Seuil][threshold] ne vérifie une Mesure, le commentaire de pull request et la sortie de `bencher run` affichent chaque Métrique qu'un modèle de changepoint surveille, ou sinon sa Métrique par défaut :
 `value`, puis `median`, puis `mean`, puis `window_mean`, puis le premier nom dans l'ordre alphabétique.
 Un nom d'intervalle de confiance vient après tous les autres noms.
 

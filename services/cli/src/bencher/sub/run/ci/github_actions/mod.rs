@@ -440,7 +440,10 @@ impl GitHubActions {
 
         // Today's comment, for this job alone.
         if self.ci_only_thresholds && !report.comment.has_threshold() {
-            cli_println_quietable!(log, "No thresholds set. Skipping pull request comment.");
+            cli_println_quietable!(
+                log,
+                "No threshold checked these results. Skipping pull request comment."
+            );
             return Ok(());
         }
         self.create_pull_request_comment(report.comment, log, &event_str, &event, issue_number)

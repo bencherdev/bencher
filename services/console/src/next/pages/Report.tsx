@@ -59,6 +59,7 @@ export { prefetchLinkedReport as prefetch } from "../report/query";
 import { slotsOf } from "../report/slots";
 import { declaresThresholdV0 } from "../report/snippetV0";
 import ThresholdSheet from "../report/ThresholdSheet";
+import { uncheckedCell } from "../report/unchecked";
 import { WarningRows, WarningsTable, warningsTotal } from "../report/Warnings";
 import {
 	type ReportView,
@@ -475,8 +476,18 @@ const Report = () => {
 								onExpand={expand}
 								selected={selectedKeys()}
 								onSelect={select}
-								onNoThreshold={setSheet}
-								declares={version() === 0 ? declaresThresholdV0 : undefined}
+								unchecked={(line, name) =>
+									uncheckedCell({
+										name,
+										watchedHref:
+											line.watchedBy &&
+											`${projectPath(slug(), "thresholds")}/${line.watchedBy}`,
+										onDeclare:
+											version() !== 0 || declaresThresholdV0(line)
+												? () => setSheet(line)
+												: undefined,
+									})
+								}
 								explore={explore()}
 								onExploreIntent={loadExplorer}
 								href={(line) =>
