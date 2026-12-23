@@ -7,7 +7,11 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 以下の例は、**同じ** リポジトリ内のブランチにのみ使用してください。
 
 このパイプラインは[Criterion][criterion]でベンチマークを実行します。
-別のベンチマークハーネスを使用する場合は、`--adapter`とベンチマークコマンドを[そのハーネスのページ][harnesses]のものに置き換えてください。
+別のベンチマークハーネスを使用する場合は、`--adapter`、しきい値のオプション、`--file`・`--file-size`・`--build-time`のいずれか（ある場合）、ベンチマークコマンドを、[そのハーネスのページ][harnesses]にあるプルリクエストのワークフローのものに置き換えてください。
+
+まず[ターゲットブランチ][target branch]のジョブを実行してください。
+各マージリクエストは、同じテストベッドでのターゲットブランチの結果と比較されます。
+そこに過去の結果がなければ、ジョブは何も比較せずに成功します。
 
 <MergeRequestsCode />
 
@@ -39,31 +43,48 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
    （例: `--branch "$CI_COMMIT_REF_NAME"`）
 10. MRブランチの開始ポイントを設定します：
     1. [GitLab CI/CD 定義済み変数][gitlab ci cd redefined variables] を使用して、`--start-point` オプションをMRブランチの開始ポイントに設定します。
-       [`--start-point` ドキュメント][start point] を参照して、全体像を確認してください。
-       （例: `--start-point "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"`）
+    [`--start-point` ドキュメント][start point] を参照して、全体像を確認してください。
+    （例: `--start-point "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"`）
     2. [GitLab CI/CD 定義済み変数][gitlab ci cd redefined variables] を使用して、`--start-point-hash` オプションをMRブランチの開始ポイントの `git` ハッシュに設定します。
-       [`--start-point-hash` ドキュメント][start point hash] を参照して、全体像を確認してください。
-       （例: `--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`）
-    3. 開始ポイントからしきい値をクローンするために `--start-point-clone-thresholds` フラグを設定します。
-       [`--start-point-clone-thresholds` ドキュメント][start point clone thresholds] を参照して、全体像を確認してください。
-       （例: `--start-point-clone-thresholds`）
-    4. ベンチマークデータのドリフトを防ぐため、常にMRブランチを開始ポイントにリセットするために `--start-point-reset` フラグを設定します。
-       [`--start-point-reset` ドキュメント][start point reset] を参照して、全体像を確認してください。
-       （例: `--start-point-reset`）
-    5. [GitLab CI/CD 定義済み変数][gitlab ci cd redefined variables] を使用して、`--start-point-idempotency-key` オプションをパイプライン ID に設定します。これにより、1つのパイプラインのすべてのジョブがMRブランチの1つの Head を共有します。
-       [`--start-point-idempotency-key` ドキュメント][start point idempotency key] を参照して、全体像を確認してください。
-       （例: `--start-point-idempotency-key "$CI_PIPELINE_ID"`）
+    [`--start-point-hash` ドキュメント][start point hash] を参照して、全体像を確認してください。
+    （例: `--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`）
+    3. ベンチマークデータのドリフトを防ぐため、常にMRブランチを開始ポイントにリセットするために `--start-point-reset` フラグを設定します。
+    [`--start-point-reset` ドキュメント][start point reset] を参照して、全体像を確認してください。
+    （例: `--start-point-reset`）
+    4. [GitLab CI/CD 定義済み変数][gitlab ci cd redefined variables] を使用して、`--start-point-idempotency-key` オプションをパイプライン ID に設定します。これにより、1つのパイプラインのすべてのジョブがMRブランチの1つの Head を共有します。
+    [`--start-point-idempotency-key` ドキュメント][start point idempotency key] を参照して、全体像を確認してください。
+    （例: `--start-point-idempotency-key "$CI_PIPELINE_ID"`）
 11. `--testbed` オプションをテストベッド名に設定します。
     これは、おそらく `image` で選択したマシンと一致する必要があります。
     [`--testbed` ドキュメント][testbed option] を参照してください。
     （例: `--testbed rust:1-bookworm`）
-12. アラートが発生した場合にコマンドを失敗させるために `--error-on-alert` フラグを設定します。
+12. MRブランチ、`rust:1-bookworm`テストベッド、`latency`メジャー、`typical`メトリックのしきい値を設定します：
+    1. `--threshold-measure`オプションを、Criterionが測定する組み込みの`latency`メジャーに設定します。
+    詳細については、[`--threshold-measure` ドキュメント][threshold measure option]を参照してください。
+    （例: `--threshold-measure latency`）
+    2. `--threshold-metric`オプションを、Criterion自身の推定値である`typical`メトリックに設定します。
+    `cargo bench`が出力するテキストには`typical`が含まれますが、`median`と`value`は含まれないため、この2つに設定したしきい値は何もチェックしません。
+    このオプションがない場合も、しきい値は警告とともにスキップされるため、何もチェックしません。
+    詳細については、[`--threshold-metric` ドキュメント][threshold metric option]を参照してください。
+    （例: `--threshold-metric typical`）
+    3. `--threshold-test`オプションを平均に対するパーセンテージ（`percentage`）に設定します。
+    詳細については、[`--threshold-test` ドキュメント][threshold test option]を参照してください。
+    （例: `--threshold-test percentage`）
+    4. `--threshold-max-sample-size`オプションを最大サンプルサイズである`30`に設定します。
+    詳細については、[`--threshold-max-sample-size` ドキュメント][threshold max sample size]を参照してください。
+    （例: `--threshold-max-sample-size 30`）
+    5. `--threshold-upper-boundary`オプションを上限の`0.20`に設定します。平均より20%悪化するとアラートが生成されます。
+    この数値はマシンに合わせます。GitLabのホスト型ランナーは共有されているため、結果の変動が大きくなります。
+    [ベアメタル][bare metal]では`0.05`を使用してください。
+    [境界の選び方][choose a boundary]を参照してください。
+    （例: `--threshold-upper-boundary 0.20`）
+13. アラートが発生した場合にコマンドを失敗させるために `--error-on-alert` フラグを設定します。
     [`--error-on-alert` ドキュメント][alert err] を参照して、全体像を確認してください。
     （例: `--error-on-alert`）
-13. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+14. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
     別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
     （例: `--adapter rust_criterion`）
-14. ベンチマークコマンド引数を指定します。
+15. ベンチマークコマンド引数を指定します。
     [ベンチマークコマンド][command argument] を参照して、全体像を確認してください。
     （例: `"cargo bench"`）
 
@@ -74,13 +95,18 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
 [install bencher cli]: /ja/docs/guides/install-cli/#install-cli-with-script
+[threshold measure option]: /ja/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ja/docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /ja/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ja/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /ja/docs/start/bare-metal/
+[choose a boundary]: /ja/docs/concepts/thresholds/#境界を選ぶ
 [bencher run]: /ja/docs/concepts/bencher-run/
 [project option]: /ja/docs/concepts/bencher-run/#--project-project
 [key option]: /ja/docs/concepts/bencher-run/#--key-key
 [branch option]: /ja/docs/concepts/branches/#--branch-branch
 [start point]: /ja/docs/concepts/branches/#--start-point-branch
 [start point hash]: /ja/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ja/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /ja/docs/concepts/branches/#--start-point-reset
 [start point idempotency key]: /ja/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
@@ -89,3 +115,4 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 [harnesses]: /ja/docs/harnesses/
 [github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
+[target branch]: #ターゲットブランチ

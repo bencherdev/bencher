@@ -7,7 +7,11 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 아래 예제는 **같은** 저장소 내의 브랜치에만 사용해야 합니다.
 
 이 파이프라인은 [Criterion][criterion]으로 벤치마크를 실행합니다.
-다른 벤치마크 하네스를 사용하는 경우, `--adapter`와 벤치마크 명령을 [해당 하네스의 페이지][harnesses]에서 가져오세요.
+다른 벤치마크 하네스를 사용하는 경우, `--adapter`, 임계값 옵션, 벤치마크 명령을, 그리고 있는 경우 `--file`, `--file-size`, `--build-time` 중 하나를 [해당 하네스의 페이지][harnesses]에 있는 풀 리퀘스트 워크플로에서 가져오세요.
+
+먼저 [타겟 브랜치][target branch] 작업을 실행하세요.
+각 병합 요청은 같은 테스트베드에서 나온 타겟 브랜치의 결과와 비교됩니다.
+그곳에 이전 결과가 없으면 작업은 아무것도 비교하지 않고 통과합니다.
 
 <MergeRequestsCode />
 
@@ -44,27 +48,44 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
     2. [GitLab CI/CD 사전 정의 변수][gitlab ci cd redefined variables]를 사용하여 MR 브랜치의 시작 포인트 `git` 해시에 `--start-point-hash` 옵션 설정.
     전체 개요는 [`--start-point-hash` 문서][start point hash]를 참조하세요.
     (예: `--start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA"`)
-    3. 시작 지점에서 임계값을 복사하도록 `--start-point-clone-thresholds` 플래그 설정.
-    전체 개요는 [`--start-point-clone-thresholds` 문서][start point clone thresholds]를 참조하세요.
-    (예: `--start-point-clone-thresholds`)
-    4. 항상 MR 브랜치를 시작 포인트로 재설정하도록 `--start-point-reset` 플래그 설정.
+    3. 항상 MR 브랜치를 시작 포인트로 재설정하도록 `--start-point-reset` 플래그 설정.
     이는 벤치마크 데이터 드리프트를 방지합니다.
     전체 개요는 [`--start-point-reset` 문서][start point reset]를 참조하세요.
     (예: `--start-point-reset`)
-    5. 하나의 파이프라인의 모든 작업이 MR 브랜치의 Head 하나를 공유하도록 [GitLab CI/CD 사전 정의 변수][gitlab ci cd redefined variables]를 사용하여 파이프라인 ID에 `--start-point-idempotency-key` 옵션 설정.
+    4. 하나의 파이프라인의 모든 작업이 MR 브랜치의 Head 하나를 공유하도록 [GitLab CI/CD 사전 정의 변수][gitlab ci cd redefined variables]를 사용하여 파이프라인 ID에 `--start-point-idempotency-key` 옵션 설정.
     전체 개요는 [`--start-point-idempotency-key` 문서][start point idempotency key]를 참조하세요.
     (예: `--start-point-idempotency-key "$CI_PIPELINE_ID"`)
 11. 테스트베드 이름에 `--testbed` 옵션 설정.
    이는 `image`에서 선택한 머신과 일치해야 할 것입니다.
    자세한 내용은 [`--testbed` 문서][testbed option]를 참조하세요.
    (예: `--testbed rust:1-bookworm`)
-12. 경고가 생성될 경우 명령을 실패하게 하는 `--error-on-alert` 플래그 설정.
+12. MR 브랜치, `rust:1-bookworm` 테스트베드, `latency` 측정, `typical` 메트릭을 위한 임계값을 설정하세요:
+    1. `--threshold-measure` 옵션을 Criterion이 측정하는 기본 `latency` 측정으로 설정하세요.
+    자세한 내용은 [`--threshold-measure` 문서][threshold measure option]를 참조하세요.
+    (예: `--threshold-measure latency`)
+    2. `--threshold-metric` 옵션을 Criterion 자체의 추정값인 `typical` 메트릭으로 설정하세요.
+    `cargo bench`가 출력하는 텍스트에는 `typical`이 있고 `median`이나 `value`는 없으므로, 그 둘에 설정한 임계값은 아무것도 검사하지 않습니다.
+    이 옵션이 없는 경우에도 임계값은 경고 메시지와 함께 건너뛰어지므로 아무것도 검사하지 않습니다.
+    자세한 내용은 [`--threshold-metric` 문서][threshold metric option]를 참조하세요.
+    (예: `--threshold-metric typical`)
+    3. `--threshold-test` 옵션을 평균에 대한 퍼센트(`percentage`)로 설정하세요.
+    전체 개요는 [`--threshold-test` 문서][threshold test option]를 참조하세요.
+    (예: `--threshold-test percentage`)
+    4. `--threshold-max-sample-size` 옵션을 최대 샘플 크기 `30`으로 설정하세요.
+    자세한 내용은 [`--threshold-max-sample-size` 문서][threshold max sample size]를 참조하세요.
+    (예: `--threshold-max-sample-size 30`)
+    5. `--threshold-upper-boundary` 옵션을 `0.20`의 상한으로 설정하세요. 그러면 평균보다 20% 나빠질 때 경고가 생성됩니다.
+    이 숫자는 머신에 맞춥니다. GitLab 호스팅 러너는 공유되므로 결과가 더 크게 달라집니다.
+    [베어 메탈][bare metal]에서는 `0.05`를 사용하세요.
+    [경계를 선택하는 방법][choose a boundary]을 참조하세요.
+    (예: `--threshold-upper-boundary 0.20`)
+13. 경고가 생성될 경우 명령을 실패하게 하는 `--error-on-alert` 플래그 설정.
    전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
    (예: `--error-on-alert`)
-13. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
+14. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
    다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하세요.
    (예: `--adapter rust_criterion`)
-14. 벤치마크 명령 인수 지정.
+15. 벤치마크 명령 인수 지정.
     전체 개요는 [벤치마크 명령][command argument]을 참조하세요.
     (예: `"cargo bench"`)
 
@@ -75,13 +96,18 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 [gitlab ci cd image]: https://docs.gitlab.com/ee/ci/yaml/index.html#image
 
 [install bencher cli]: /ko/docs/guides/install-cli/#install-cli-with-script
+[threshold measure option]: /ko/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ko/docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /ko/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ko/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /ko/docs/start/bare-metal/
+[choose a boundary]: /ko/docs/concepts/thresholds/#경계-선택하기
 [bencher run]: /ko/docs/concepts/bencher-run/
 [project option]: /ko/docs/concepts/bencher-run/#--project-project
 [key option]: /ko/docs/concepts/bencher-run/#--key-key
 [branch option]: /ko/docs/concepts/branches/#--branch-branch
 [start point]: /ko/docs/concepts/branches/#--start-point-branch
 [start point hash]: /ko/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ko/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /ko/docs/concepts/branches/#--start-point-reset
 [start point idempotency key]: /ko/docs/concepts/branches/#--start-point-idempotency-key-key
 [testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
@@ -90,3 +116,4 @@ Merge Requests에서 성능 회귀 문제를 잡기 위해서는, MRs에서 벤�
 [harnesses]: /ko/docs/harnesses/
 [github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command
+[target branch]: #타겟-브랜치

@@ -7,7 +7,14 @@ is having a historical baseline for your base branch.
 This historical baseline can then be used to detect performance regressions in Pull Requests.
 
 This pipeline benchmarks with [Criterion][criterion].
-With another benchmark harness, take the `--adapter`, the `--threshold-metric`, and the benchmark command from [its harness page][harnesses].
+With another benchmark harness, take the `--adapter`, the `--file`, `--file-size`, or `--build-time` option if it has one, the Threshold options, and the benchmark command from the base Branch workflow on [its harness page][harnesses].
+
+It also puts a [changepoint model][changepoint detection] on the base Branch, which finds the steps that no pull request check saw.
+A changepoint model needs [BMF version 1][bmf versions].
+It never fails this job: a step becomes a changepoint after 5 scans with new data find it, so after 5 or more runs on `main`.
+To see the changepoints, open [the Changepoints tab][changepoints tab] or read your daily [alert digest][alert digest].
+
+If your pull requests clone the Thresholds of your base Branch today, see [how to move][move from cloned thresholds] first.
 
 <BaseBranchCode />
 
@@ -44,38 +51,31 @@ With another benchmark harness, take the `--adapter`, the `--threshold-metric`, 
     This should likely match the agent the step runs on.
     See [the `--testbed` docs][testbed option] for more details.
     (ex: `--testbed buildkite-agent`)
-11. Set the Threshold for the `main` Branch, `buildkite-agent` Testbed, `latency` Measure, and `typical` Metric:
+11. Set the changepoint model for the `main` Branch, `buildkite-agent` Testbed, `latency` Measure, and `typical` Metric:
     1. Set the `--threshold-measure` option to the built-in `latency` Measure, which Criterion measures.
     See [the `--threshold-measure` docs][threshold measure option] for more details.
     (ex: `--threshold-measure latency`)
     2. Set the `--threshold-metric` option to the `typical` Metric, which is Criterion's own estimate.
-    The text that `cargo bench` prints holds `typical` and no `median` or `value`, so a Threshold on one of those checks nothing.
-    Without this option, the Threshold is skipped with a warning, so it checks nothing too.
-    With another benchmark harness, use the Metric that [its harness page][harnesses] recommends to threshold first.
+    The text that `cargo bench` prints holds `typical` and no `median` or `value`, so a changepoint model on one of those watches nothing.
     See [the `--threshold-metric` docs][threshold metric option] for more details.
     (ex: `--threshold-metric typical`)
-    3. Set the `--threshold-test` option to a percentage of the mean (`percentage`).
-    See [the `--threshold-test` docs][threshold test option] for a full overview.
-    (ex: `--threshold-test percentage`)
-    4. Set the `--threshold-max-sample-size` option to the maximum sample size of `30`.
+    3. Set the `--threshold-test` option to `changepoint`.
+    See [the Changepoint Test][changepoint test] for a full overview.
+    (ex: `--threshold-test changepoint`)
+    4. Set the `--threshold-max-sample-size` option to the window, the number of points in each window of a scan.
     See [the `--threshold-max-sample-size` docs][threshold max sample size] for more details.
-    (ex: `--threshold-max-sample-size 30`)
-    5. Set the `--threshold-upper-boundary` option to the Upper Boundary of `0.20`, so an Alert starts at 20% worse than the mean.
-    The number follows the machine: a Buildkite hosted agent is shared, so its results move more.
-    On [Bare Metal][bare metal], use `0.05`.
+    (ex: `--threshold-max-sample-size 64`)
+    5. Set the `--threshold-upper-boundary` option to the smallest change that counts, 5%.
+    It is the same on every machine, since the significance takes the noise into account.
     See [how to choose a Boundary][choose a boundary].
-    See [the `--threshold-upper-boundary` docs][threshold upper boundary] for more details.
-    (ex: `--threshold-upper-boundary 0.20`)
-    6. Set the `--thresholds-reset` flag so that only the specified Threshold is active.
-    See [the `--thresholds-reset` docs][thresholds reset] for a full overview.
-    (ex: `--thresholds-reset`)
-12. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
-    See [the `--error-on-alert` docs][alert err] for a full overview.
-    (ex: `--error-on-alert`)
-13. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
+    (ex: `--threshold-upper-boundary 0.05`)
+    6. Set the `--threshold-significance` option to the largest p value of a step.
+    See [the `--threshold-significance` docs][threshold significance] for more details.
+    (ex: `--threshold-significance 0.001`)
+12. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
     See [your harness page][harnesses] for the adapter of another benchmark harness.
     (ex: `--adapter rust_criterion`)
-14. Specify the benchmark command arguments.
+13. Specify the benchmark command arguments.
     See [benchmark command][command argument] for a full overview.
     (ex: `"cargo bench"`)
 
@@ -86,6 +86,13 @@ With another benchmark harness, take the `--adapter`, the `--threshold-metric`, 
 
 [statistical continuous benchmarking]: /docs/guides/track-benchmarks/#statistical-continuous-benchmarking
 [install bencher cli]: /docs/guides/install-cli/#install-cli-with-script
+[changepoint test]: /docs/concepts/thresholds/#changepoint
+[threshold significance]: /docs/concepts/thresholds/#--threshold-significance-significance
+[changepoint detection]: /docs/concepts/changepoints/
+[changepoints tab]: /docs/concepts/changepoints/#changepoints-tab
+[alert digest]: /docs/concepts/alert-digest/
+[bmf versions]: /docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /docs/guides/detect-changepoints/#move-from-cloned-thresholds
 [bencher run]: /docs/concepts/bencher-run/
 [project option]: /docs/concepts/bencher-run/#--project-project
 [key option]: /docs/concepts/bencher-run/#--key-key
@@ -94,12 +101,7 @@ With another benchmark harness, take the `--adapter`, the `--threshold-metric`, 
 [threshold measure option]: /docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /docs/harnesses/
-[threshold test option]: /docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
-[bare metal]: /docs/start/bare-metal/
 [choose a boundary]: /docs/concepts/thresholds/#choose-a-boundary
-[threshold upper boundary]: /docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /docs/concepts/thresholds/#--thresholds-reset
-[alert err]: /docs/concepts/thresholds/#--error-on-alert
 [criterion]: /docs/harnesses/rust/criterion/
 [command argument]: /docs/concepts/bencher-run/#benchmark-command

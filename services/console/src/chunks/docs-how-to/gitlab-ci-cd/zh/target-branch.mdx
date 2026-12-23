@@ -5,7 +5,14 @@ import TargetBranchCode from "../target-branch-code.mdx";
 [统计连续基准测试][statistical continuous benchmarking] 的基石是为目标分支建立历史基线。这个历史基线可以用于检测合并请求中的性能回归。
 
 此流水线使用 [Criterion][criterion] 进行基准测试。
-如果使用其他基准测试工具，请从[该工具的页面][harnesses]获取 `--adapter`、`--threshold-metric` 和基准测试命令。
+如果使用其他基准测试工具，请从[该工具的页面][harnesses]上的基础分支工作流中获取 `--adapter`、阈值选项和基准测试命令；如果有 `--file`、`--file-size` 或 `--build-time` 选项，也一并获取。
+
+这次运行还会在目标分支上设置一个[变点模型][changepoint detection]，它会找到任何合并请求检查都没有看到的阶跃。
+变点模型需要 [BMF 版本 1][bmf versions]。
+它从不会让这个作业失败：一次阶跃在被 5 次带有新数据的扫描找到之后，也就是在 `main` 上运行 5 次或更多次之后，才会成为变点。
+要查看变点，请打开 [Changepoints 标签页][changepoints tab]，或阅读每日的[警报摘要][alert digest]。
+
+如果您的合并请求目前克隆目标分支的阈值，请先参见[如何迁移][move from cloned thresholds]。
 
 <TargetBranchCode />
 
@@ -39,38 +46,31 @@ import TargetBranchCode from "../target-branch-code.mdx";
     这可能应与在 `image` 中选择的机器匹配。
     查看 [`--testbed` 文档][testbed option] 以获取更多详情。
     （例如：`--testbed rust:1-bookworm`）
-11. 为 `main` 分支、`rust:1-bookworm` 测试平台、`latency` 度量和 `typical` 指标设置阈值：
+11. 为 `main` 分支、`rust:1-bookworm` 测试平台、`latency` 度量和 `typical` 指标设置变点模型：
     1. 将 `--threshold-measure` 选项设置为 Criterion 所测量的内置 `latency` 度量。
-    查看 [`--threshold-measure` 文档][threshold measure option] 以获取更多详情。
-    （例如：`--threshold-measure latency`）
+    请参阅 [ `--threshold-measure` 文档][threshold measure option] 了解更多详情。
+    (例如：`--threshold-measure latency`)
     2. 将 `--threshold-metric` 选项设置为 `typical` 指标，即 Criterion 自己的估计值。
-    `cargo bench` 打印的文本包含 `typical`，但不包含 `median` 或 `value`，因此针对后两者之一的阈值不检查任何内容。
-    如果没有此选项，阈值会被跳过并给出警告，因此它同样不检查任何内容。
-    对于其他基准测试工具，请使用[该工具的页面][harnesses]建议首先设置阈值的指标。
-    查看 [`--threshold-metric` 文档][threshold metric option] 以获取更多详情。
-    （例如：`--threshold-metric typical`）
-    3. 将 `--threshold-test` 选项设置为均值的百分比（`percentage`）。
-    查看 [`--threshold-test` 文档][threshold test option] 以获取完整概述。
-    （例如：`--threshold-test percentage`）
-    4. 将 `--threshold-max-sample-size` 选项设置为最大样本大小 `30`。
-    查看 [`--threshold-max-sample-size` 文档][threshold max sample size] 以获取更多详情。
-    （例如：`--threshold-max-sample-size 30`）
-    5. 将 `--threshold-upper-boundary` 选项设置为上界 `0.20`，这样当结果比均值差 20% 时就会生成警报。
-    这个数值取决于机器：GitLab 托管的运行器是共享的，因此其结果波动更大。
-    在[裸机][bare metal]上，请使用 `0.05`。
-    查看[如何选择边界][choose a boundary]。
-    查看 [`--threshold-upper-boundary` 文档][threshold upper boundary] 以获取更多详情。
-    （例如：`--threshold-upper-boundary 0.20`）
-    6. 设置 `--thresholds-reset` 标志以确保只有指定的阈值处于活动状态。
-    查看 [`--thresholds-reset` 文档][thresholds reset] 以获取完整概述。
-    （例如：`--thresholds-reset`）
-12. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
-    查看 [`--error-on-alert` 文档][alert err] 以获取完整概述。
-    （例如：`--error-on-alert`）
-13. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+    `cargo bench` 打印的文本包含 `typical`，但不包含 `median` 或 `value`，因此针对后两者之一的变点模型不监视任何内容。
+    请参阅 [ `--threshold-metric` 文档][threshold metric option] 了解更多详情。
+    (例如：`--threshold-metric typical`)
+    3. 将 `--threshold-test` 选项设置为 `changepoint`。
+    请参阅 [Changepoint 测试][changepoint test] 了解完整概述。
+    (例如：`--threshold-test changepoint`)
+    4. 将 `--threshold-max-sample-size` 选项设置为窗口，即扫描的每个窗口中的点数。
+    请参阅 [ `--threshold-max-sample-size` 文档][threshold max sample size] 了解更多详情。
+    (例如：`--threshold-max-sample-size 64`)
+    5. 将 `--threshold-upper-boundary` 选项设置为计入的最小变化，即 5%。
+    它在每一种机器上都相同，因为显著性水平会考虑噪声。
+    请参阅[如何选择边界][choose a boundary]。
+    (例如：`--threshold-upper-boundary 0.05`)
+    6. 将 `--threshold-significance` 选项设置为阶跃的最大 p 值。
+    请参阅 [ `--threshold-significance` 文档][threshold significance] 了解完整概述。
+    (例如：`--threshold-significance 0.001`)
+12. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
     有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
     （例如：`--adapter rust_criterion`）
-14. 指定基准测试命令参数。
+13. 指定基准测试命令参数。
     查看 [基准测试命令][command argument] 以获取完整概述。
     （例如：`"cargo bench"`）
 
@@ -80,6 +80,13 @@ import TargetBranchCode from "../target-branch-code.mdx";
 
 [statistical continuous benchmarking]: /zh/docs/guides/track-benchmarks/#统计连续基准测试
 [install bencher cli]: /zh/docs/guides/install-cli/#install-cli-with-script
+[changepoint test]: /zh/docs/concepts/thresholds/#changepoint
+[threshold significance]: /zh/docs/concepts/thresholds/#--threshold-significance-significance
+[changepoint detection]: /zh/docs/concepts/changepoints/
+[changepoints tab]: /zh/docs/concepts/changepoints/#changepoints-标签页
+[alert digest]: /zh/docs/concepts/alert-digest/
+[bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /zh/docs/guides/detect-changepoints/#从克隆的阈值迁移
 [bencher run]: /zh/docs/concepts/bencher-run/
 [project option]: /zh/docs/concepts/bencher-run/#--project-project
 [key option]: /zh/docs/concepts/bencher-run/#--key-key
@@ -88,12 +95,7 @@ import TargetBranchCode from "../target-branch-code.mdx";
 [threshold measure option]: /zh/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /zh/docs/harnesses/
-[threshold test option]: /zh/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
-[bare metal]: /zh/docs/start/bare-metal/
 [choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
-[threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
-[alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /zh/docs/harnesses/rust/criterion/
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

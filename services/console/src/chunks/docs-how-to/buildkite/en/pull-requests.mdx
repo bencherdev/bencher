@@ -6,7 +6,11 @@ In order to catch performance regression in Pull Requests, you will need to run 
 The below example should only be used for branches within the **same** repository.
 
 This pipeline benchmarks with [Criterion][criterion].
-With another benchmark harness, take the `--adapter` and the benchmark command from [its harness page][harnesses].
+With another benchmark harness, take the `--adapter`, the `--file`, `--file-size`, or `--build-time` option if it has one, the Threshold options, and the benchmark command from the pull request workflow on [its harness page][harnesses].
+
+Run [the Base Branch][base branch] job first.
+Each pull request is compared with the results of its base Branch on the same Testbed.
+Without an earlier result there, the job passes with nothing compared.
 
 <PullRequestsCode />
 
@@ -50,10 +54,9 @@ With another benchmark harness, take the `--adapter` and the benchmark command f
     Buildkite does not have an environment variable for the base branch commit,
     so the pull request Branch starts from the latest version of the base Branch.
     See [the `--start-point-hash` docs][start point hash] for a full overview.
-    3. Set the `--start-point-clone-thresholds` flag to clone the Thresholds from the start point.
-    See [the `--start-point-clone-thresholds` docs][start point clone thresholds] for a full overview.
-    (ex: `--start-point-clone-thresholds`)
-    4. Set the `--start-point-reset` flag to always reset the pull request Branch to the start point.
+    After an improvement on the base Branch, a pull request that is behind it can look worse and alert.
+    Rebase it, and run its benchmarks again.
+    3. Set the `--start-point-reset` flag to always reset the pull request Branch to the start point.
     This will prevent benchmark data drift.
     See [the `--start-point-reset` docs][start point reset] for a full overview.
     (ex: `--start-point-reset`)
@@ -61,13 +64,33 @@ With another benchmark harness, take the `--adapter` and the benchmark command f
     This should likely match the agent the step runs on.
     See [the `--testbed` docs][testbed option] for more details.
     (ex: `--testbed buildkite-agent`)
-12. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
+12. Set the Threshold for the pull request Branch, `buildkite-agent` Testbed, `latency` Measure, and `typical` Metric:
+    1. Set the `--threshold-measure` option to the built-in `latency` Measure, which Criterion measures.
+    See [the `--threshold-measure` docs][threshold measure option] for more details.
+    (ex: `--threshold-measure latency`)
+    2. Set the `--threshold-metric` option to the `typical` Metric, which is Criterion's own estimate.
+    The text that `cargo bench` prints holds `typical` and no `median` or `value`, so a Threshold on one of those checks nothing.
+    Without this option, the Threshold is skipped with a warning, so it checks nothing too.
+    See [the `--threshold-metric` docs][threshold metric option] for more details.
+    (ex: `--threshold-metric typical`)
+    3. Set the `--threshold-test` option to a percentage of the mean (`percentage`).
+    See [the `--threshold-test` docs][threshold test option] for a full overview.
+    (ex: `--threshold-test percentage`)
+    4. Set the `--threshold-max-sample-size` option to the maximum sample size of `30`.
+    See [the `--threshold-max-sample-size` docs][threshold max sample size] for more details.
+    (ex: `--threshold-max-sample-size 30`)
+    5. Set the `--threshold-upper-boundary` option to the Upper Boundary of `0.20`, so an Alert starts at 20% worse than the mean.
+    The number follows the machine: a Buildkite hosted agent is shared, so its results move more.
+    On [Bare Metal][bare metal], use `0.05`.
+    See [how to choose a Boundary][choose a boundary].
+    (ex: `--threshold-upper-boundary 0.20`)
+13. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
     See [the `--error-on-alert` docs][alert err] for a full overview.
     (ex: `--error-on-alert`)
-13. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
+14. Set the `--adapter` option to `rust_criterion`, the adapter for [Criterion][criterion].
     See [your harness page][harnesses] for the adapter of another benchmark harness.
     (ex: `--adapter rust_criterion`)
-14. Specify the benchmark command arguments.
+15. Specify the benchmark command arguments.
     See [benchmark command][command argument] for a full overview.
     (ex: `"cargo bench"`)
 
@@ -77,13 +100,19 @@ With another benchmark harness, take the `--adapter` and the benchmark command f
 [buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
 
 [install bencher cli]: /docs/guides/install-cli/#install-cli-with-script
+[threshold measure option]: /docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /docs/start/bare-metal/
+[choose a boundary]: /docs/concepts/thresholds/#choose-a-boundary
+[base branch]: #base-branch
 [bencher run]: /docs/concepts/bencher-run/
 [project option]: /docs/concepts/bencher-run/#--project-project
 [key option]: /docs/concepts/bencher-run/#--key-key
 [branch option]: /docs/concepts/branches/#--branch-branch
 [start point]: /docs/concepts/branches/#--start-point-branch
 [start point hash]: /docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /docs/concepts/branches/#--start-point-reset
 [testbed option]: /docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /docs/concepts/thresholds/#--error-on-alert

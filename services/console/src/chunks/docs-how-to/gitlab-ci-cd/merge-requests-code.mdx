@@ -15,10 +15,14 @@ benchmark_mr_branch:
       --branch "$CI_COMMIT_REF_NAME" \
       --start-point "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" \
       --start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA" \
-      --start-point-clone-thresholds \
       --start-point-reset \
       --start-point-idempotency-key "$CI_PIPELINE_ID" \
       --testbed rust:1-bookworm \
+      --threshold-measure latency \
+      --threshold-metric typical \
+      --threshold-test percentage \
+      --threshold-max-sample-size 30 \
+      --threshold-upper-boundary 0.20 \
       --error-on-alert \
       --adapter rust_criterion \
       "cargo bench"

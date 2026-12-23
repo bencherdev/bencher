@@ -22,11 +22,10 @@ jobs:
             --testbed cimg/rust:1.100 \
             --threshold-measure latency \
             --threshold-metric typical \
-            --threshold-test percentage \
-            --threshold-max-sample-size 30 \
-            --threshold-upper-boundary 0.20 \
-            --thresholds-reset \
-            --error-on-alert \
+            --threshold-test changepoint \
+            --threshold-max-sample-size 64 \
+            --threshold-upper-boundary 0.05 \
+            --threshold-significance 0.001 \
             --adapter rust_criterion \
             "cargo bench"
 

@@ -6,7 +6,11 @@ Um Leistungsregressionen in Pull Requests zu erkennen, müssen Sie Ihre Benchmar
 Das untenstehende Beispiel sollte nur für Branches innerhalb **desselben** Repositorys verwendet werden.
 
 Diese Pipeline führt Benchmarks mit [Criterion][criterion] aus.
-Übernehmen Sie mit einem anderen Benchmark-Harness `--adapter` und das Benchmark-Kommando von [der Seite des Harness][harnesses].
+Übernehmen Sie mit einem anderen Benchmark-Harness `--adapter`, die Option `--file`, `--file-size` oder `--build-time`, falls es eine davon gibt, die Schwellenwert-Optionen und den Benchmark-Befehl aus dem Workflow für Pull Requests auf [der Seite des Harness][harnesses].
+
+Führen Sie zuerst den Job für [den Basis-Branch][base branch] aus.
+Jeder Pull Request wird mit den Ergebnissen seines Basis-Branches auf demselben Testbed verglichen.
+Ohne ein früheres Ergebnis dort besteht der Job, ohne dass etwas verglichen wurde.
 
 <PullRequestsCode />
 
@@ -49,10 +53,9 @@ Diese Pipeline führt Benchmarks mit [Criterion][criterion] aus.
     Buildkite hat keine Umgebungsvariable für den Commit des Basis-Branches,
     daher startet der Pull-Request-Branch mit der neuesten Version des Basis-Branches.
     Siehe [die `--start-point-hash`-Dokumentation][start point hash] für einen vollständigen Überblick.
-    3. Setzen Sie das `--start-point-clone-thresholds` Flag, um die Schwellenwerte vom Startpunkt zu klonen.
-    Siehe [die `--start-point-clone-thresholds` Dokumentation][start point clone thresholds] für einen vollständigen Überblick.
-    (z.B.: `--start-point-clone-thresholds`)
-    4. Setzen Sie das `--start-point-reset` Flag, um den Pull-Request-Branch immer auf den Startpunkt zurückzusetzen.
+    Nach einer Verbesserung auf dem Basis-Branch kann ein Pull Request, der hinter ihm liegt, schlechter aussehen und einen Alarm auslösen.
+    Rebasen Sie ihn, und führen Sie seine Benchmarks erneut aus.
+    3. Setzen Sie das `--start-point-reset` Flag, um den Pull-Request-Branch immer auf den Startpunkt zurückzusetzen.
     Dies verhindert ein Abdriften der Benchmark-Daten.
     Siehe [die `--start-point-reset` Dokumentation][start point reset] für einen vollständigen Überblick.
     (z.B.: `--start-point-reset`)
@@ -60,13 +63,34 @@ Diese Pipeline führt Benchmarks mit [Criterion][criterion] aus.
     Dies sollte wahrscheinlich mit dem Agent übereinstimmen, auf dem der Step läuft.
     Siehe [die `--testbed`-Dokumentation][testbed option] für weitere Details.
     (z.B.: `--testbed buildkite-agent`)
-12. Setzen Sie das `--error-on-alert`-Flag, um den Befehl zu beenden, wenn ein Alert generiert wird.
+12. Setzen Sie den Schwellenwert für den Pull-Request-Branch, `buildkite-agent` Testbed, die `latency` Measure und die `typical` Metrik:
+    1. Setzen Sie die `--threshold-measure`-Option auf die eingebaute `latency` Measure, die Criterion misst.
+    Siehe [die `--threshold-measure`-Dokumentation][threshold measure option] für weitere Details.
+    (z.B.: `--threshold-measure latency`)
+    2. Setzen Sie die `--threshold-metric`-Option auf die `typical` Metrik, die eigene Schätzung von Criterion.
+    Der Text, den `cargo bench` ausgibt, enthält `typical`, aber weder `median` noch `value`.
+    Ein Schwellenwert auf einer dieser Metriken prüft also nichts.
+    Ohne diese Option wird der Schwellenwert mit einer Warnung übersprungen, prüft also ebenfalls nichts.
+    Siehe [die `--threshold-metric`-Dokumentation][threshold metric option] für weitere Details.
+    (z.B.: `--threshold-metric typical`)
+    3. Setzen Sie die `--threshold-test`-Option auf einen Prozentsatz des Mittelwerts (`percentage`).
+    Siehe [die `--threshold-test`-Dokumentation][threshold test option] für einen vollständigen Überblick.
+    (z.B.: `--threshold-test percentage`)
+    4. Setzen Sie die `--threshold-max-sample-size`-Option auf die maximale Stichprobengröße von `30`.
+    Siehe [die `--threshold-max-sample-size`-Dokumentation][threshold max sample size] für weitere Details.
+    (z.B.: `--threshold-max-sample-size 30`)
+    5. Setzen Sie die `--threshold-upper-boundary`-Option auf die obere Grenze von `0.20`, sodass ein Alert ausgelöst wird, sobald ein Wert mehr als 20% schlechter als der Mittelwert ist.
+    Die Zahl richtet sich nach der Maschine: Ein von Buildkite gehosteter Agent wird gemeinsam genutzt, daher schwanken die Ergebnisse stärker.
+    Verwenden Sie auf [Bare Metal][bare metal] `0.05`.
+    Siehe [wie Sie eine Grenze wählen][choose a boundary].
+    (z.B.: `--threshold-upper-boundary 0.20`)
+13. Setzen Sie das `--error-on-alert`-Flag, um den Befehl zu beenden, wenn ein Alert generiert wird.
     Siehe [die `--error-on-alert`-Dokumentation][alert err] für einen vollständigen Überblick.
     (z.B.: `--error-on-alert`)
-13. Setzen Sie die `--adapter`-Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
+14. Setzen Sie die `--adapter`-Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
     Siehe [die Seite Ihres Harness][harnesses] für den Adapter eines anderen Benchmark-Harness.
     (z.B.: `--adapter rust_criterion`)
-14. Geben Sie die Argumente des Benchmark-Kommandos an.
+15. Geben Sie die Argumente des Benchmark-Kommandos an.
     Siehe [Benchmark-Kommando][command argument] für einen vollständigen Überblick.
     (z.B.: `"cargo bench"`)
 
@@ -76,16 +100,22 @@ Diese Pipeline führt Benchmarks mit [Criterion][criterion] aus.
 [buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
 
 [install bencher cli]: /de/docs/guides/install-cli/#install-cli-with-script
+[threshold measure option]: /de/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /de/docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /de/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /de/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /de/docs/start/bare-metal/
+[choose a boundary]: /de/docs/concepts/thresholds/#eine-grenze-wählen
 [bencher run]: /de/docs/concepts/bencher-run/
 [project option]: /de/docs/concepts/bencher-run/#--project-project
 [key option]: /de/docs/concepts/bencher-run/#--key-key
 [branch option]: /de/docs/concepts/branches/#--branch-branch
 [start point]: /de/docs/concepts/branches/#--start-point-branch
 [start point hash]: /de/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /de/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /de/docs/concepts/branches/#--start-point-reset
 [testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /de/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /de/docs/harnesses/rust/criterion/
 [harnesses]: /de/docs/harnesses/
 [command argument]: /de/docs/concepts/bencher-run/#benchmark-command
+[base branch]: #basis-branch
