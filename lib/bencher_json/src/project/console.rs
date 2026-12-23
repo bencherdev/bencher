@@ -4,6 +4,8 @@
 //! Dimensions and threshold models appear once per response in tables, and lines
 //! refer to them by index. Points are columns aligned to one shared x.
 
+use std::collections::BTreeMap;
+
 use bencher_valid::{
     BenchmarkName, BmfVersion, Boundary, BranchName, CommitTitle, DateTimeMillis, GitHash,
     MetricName, ModelTest, ResourceName, SampleSize, Scale, Window,
@@ -11,15 +13,16 @@ use bencher_valid::{
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 #[cfg(feature = "plus")]
 use bencher_valid::{Architecture, Cpu, Disk, Memory, OperatingSystem};
 
 use crate::{
-    AlertUuid, BenchmarkSlug, BenchmarkUuid, BranchNameId, BranchSlug, BranchUuid, HeadUuid,
-    JsonPerfQuery, MAX_METRIC_NAMES, MeasureBetter, MeasureSlug, MeasureUuid, ModelUuid,
-    ParameterSet, ReportUuid, TestbedNameId, TestbedSlug, TestbedUuid, ThresholdUuid, VariantUuid,
-    VersionUuid,
+    AlertUuid, BenchmarkSlug, BenchmarkUuid, BranchNameId, BranchSlug, BranchUuid, FormulaBinding,
+    HeadUuid, JsonFormula, JsonNewFormula, JsonPerfQuery, MAX_METRIC_NAMES, MeasureBetter,
+    MeasureSlug, MeasureUuid, ModelUuid, ParameterSet, ProjectSlug, ReportUuid, TestbedNameId,
+    TestbedSlug, TestbedUuid, ThresholdUuid, VariantUuid, VersionUuid,
     urlencoded::{UrlEncodedError, from_urlencoded, from_urlencoded_list},
 };
 #[cfg(feature = "plus")]
@@ -29,7 +32,7 @@ use super::{
     alert::AlertStatus,
     boundary::BoundaryLimit,
     head::{JsonVersion, VersionNumber},
-    perf::JsonPerfQueryParams,
+    perf::{JsonPerfQueryParams, perf_query},
     plot::{JsonPlot, PlotUuid},
     report::{
         Adapter, Iteration, JsonReportAlertsCounts, JsonReportWarning, ParseOutcome, ReportAlerts,
@@ -879,10 +882,12 @@ pub struct JsonUpdatedChangepoints {
 /// The most lines a plot draws.
 pub const MAX_CONSOLE_PLOT_LINES: usize = 64;
 
-/// The plot query: the perf query's boxes and the metric names to draw.
+/// The plot query: the perf query's boxes, the formulas, and the metric names to draw.
+///
+/// `F` is how the formulas arrive: text in a query string, and the formulas themselves in JSON.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
-pub struct JsonConsolePerfQueryParams {
+pub struct JsonConsolePerfQueryParams<F = String> {
     /// A comma separated list of branch UUIDs to query.
     /// Only the first 8 branches are queried.
     pub branches: String,
@@ -904,7 +909,14 @@ pub struct JsonConsolePerfQueryParams {
     pub parameters: Option<String>,
     /// A comma separated list of measure UUIDs to query.
     /// Only the first 8 measures are queried.
-    pub measures: String,
+    /// Required without `formulas`.
+    pub measures: Option<String>,
+    /// The formulas to draw after `measures`, such as `1e9 / latency` in `operations / second (ops/s)`.
+    /// A formula that is only a measure draws its lines, and any other draws lines calculated from
+    /// the metrics of each report.
+    /// Together with `measures`, at most 8 different ones that read at most 8 measures.
+    /// In a URL, a comma separated list of URL encoded JSON objects.
+    pub formulas: Option<F>,
     /// An optional comma separated list of URL encoded metric names to draw.
     /// Leaving this off draws each branch, testbed, variant, and measure with every
     /// metric name it reported in the window.
@@ -919,9 +931,13 @@ pub struct JsonConsolePerfQueryParams {
 }
 
 /// The validated plot query.
+///
+/// A formula is a [`JsonFormula`] once its variables are bound, and each of the query's measures
+/// is one then too.
 #[derive(Debug, Clone)]
-pub struct JsonConsolePerfQuery {
+pub struct JsonConsolePerfQuery<F = JsonNewFormula> {
     pub perf: JsonPerfQuery,
+    pub formulas: Vec<F>,
     /// `None` draws each branch, testbed, variant, and measure with every metric
     /// name it reported in the window.
     pub metrics: Option<Vec<MetricName>>,
@@ -939,11 +955,27 @@ impl TryFrom<JsonConsolePerfQueryParams> for JsonConsolePerfQuery {
             benchmarks,
             parameters,
             measures,
+            formulas,
             metrics,
             start_time,
             end_time,
         } = query_params;
-        let perf = JsonPerfQueryParams {
+        // An empty string is no list at all, the way the perf query reads its parameters.
+        let formulas = if let Some(formulas) = formulas.as_deref()
+            && !formulas.is_empty()
+        {
+            from_urlencoded_list::<String>(formulas)?
+                .iter()
+                .zip(1..)
+                .map(|(formula, place)| {
+                    serde_json::from_str(formula)
+                        .map_err(|error| UrlEncodedError::Formula(place, error))
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            Vec::new()
+        };
+        JsonConsolePerfQueryParams {
             branches,
             heads,
             testbeds,
@@ -951,10 +983,49 @@ impl TryFrom<JsonConsolePerfQueryParams> for JsonConsolePerfQuery {
             benchmarks,
             parameters,
             measures,
+            formulas: Some(formulas),
+            metrics,
             start_time,
             end_time,
         }
-        .try_into()?;
+        .try_into()
+    }
+}
+
+impl TryFrom<JsonConsolePerfQueryParams<Vec<JsonNewFormula>>> for JsonConsolePerfQuery {
+    type Error = UrlEncodedError;
+
+    fn try_from(
+        query_params: JsonConsolePerfQueryParams<Vec<JsonNewFormula>>,
+    ) -> Result<Self, Self::Error> {
+        let JsonConsolePerfQueryParams {
+            branches,
+            heads,
+            testbeds,
+            specs,
+            benchmarks,
+            parameters,
+            measures,
+            formulas,
+            metrics,
+            start_time,
+            end_time,
+        } = query_params;
+        let perf = perf_query(JsonPerfQueryParams {
+            branches,
+            heads,
+            testbeds,
+            specs,
+            benchmarks,
+            parameters,
+            measures: measures.unwrap_or_default(),
+            start_time,
+            end_time,
+        })?;
+        let formulas = formulas.unwrap_or_default();
+        if perf.measures.is_empty() && formulas.is_empty() {
+            return Err(UrlEncodedError::EmptyFormulas);
+        }
         // An empty string is no list at all, the way the perf query reads its parameters.
         let metrics = if let Some(metrics) = metrics.as_deref()
             && !metrics.is_empty()
@@ -965,7 +1036,42 @@ impl TryFrom<JsonConsolePerfQueryParams> for JsonConsolePerfQuery {
         } else {
             None
         };
-        Ok(Self { perf, metrics })
+        Ok(Self {
+            perf,
+            formulas,
+            metrics,
+        })
+    }
+}
+
+impl JsonConsolePerfQuery<JsonFormula> {
+    /// The console page that draws this query, as [`JsonPerfQuery::to_console_url`] writes it.
+    ///
+    /// The measures that come before any other formula are written as `measures`, which keeps the
+    /// link short, and each formula from there on is a pair of its own.
+    pub fn to_console_url(
+        &self,
+        console_url: &Url,
+        project: &ProjectSlug,
+        public: bool,
+    ) -> Result<Url, serde_json::Error> {
+        let measures = self
+            .formulas
+            .iter()
+            .map_while(JsonFormula::plain_measure)
+            .collect::<Vec<_>>();
+        let formulas = self.formulas.get(measures.len()..).unwrap_or_default();
+        let perf = JsonPerfQuery {
+            measures,
+            ..self.perf.clone()
+        };
+        let metrics = self.metrics.as_deref().unwrap_or_default();
+        let mut url = perf.to_console_url(console_url, project, public, metrics, None);
+        for formula in formulas {
+            url.query_pairs_mut()
+                .append_pair("formulas", &serde_json::to_string(formula)?);
+        }
+        Ok(url)
     }
 }
 
@@ -980,7 +1086,7 @@ pub struct JsonConsolePerf {
     /// More than `lines` holds when the line cap cut some off.
     pub total: u32,
     /// The lines in the order the boxes name them: branch, testbed, benchmark,
-    /// variant, measure, and metric. A line with no point in the window has only
+    /// variant, formula, and metric. A line with no point in the window has only
     /// nulls.
     pub lines: Vec<JsonConsolePerfLine>,
     pub points: JsonConsolePoints,
@@ -990,11 +1096,37 @@ pub struct JsonConsolePerf {
     pub benchmarks: Vec<JsonConsoleBenchmark>,
     pub variants: Vec<JsonConsoleVariant>,
     pub measures: Vec<JsonConsoleMeasure>,
+    /// What the plot draws, in order: each measure of the query as a formula that is only that
+    /// measure, then its formulas. One that reads a measure the project does not have is left
+    /// out, and so is a formula that is the same as one before it.
+    pub formulas: Vec<JsonConsoleFormula>,
     pub models: Vec<JsonConsoleModel>,
 }
 
+/// A formula as a plot draws it.
+#[typeshare::typeshare]
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct JsonConsoleFormula {
+    /// The name of the formula.
+    /// Absent when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<ResourceName>,
+    /// The expression of the formula over its variables.
+    pub expression: String,
+    /// What each variable of the expression reads.
+    #[typeshare(typescript(
+        type = "Record<string, { measure: Uuid; metric?: string } | { parameter: string }>"
+    ))]
+    pub variables: BTreeMap<String, FormulaBinding>,
+    /// The units of its lines, which are its measure's when it is only a measure.
+    pub units: ResourceName,
+    /// The units its lines print in besides `units`, or `[]` when there are none.
+    pub scale: Scale,
+}
+
 /// One line of a plot: one metric name of one measure of one variant, on one
-/// branch and one testbed.
+/// branch and one testbed, or what a formula calculates there.
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -1007,9 +1139,15 @@ pub struct JsonConsolePerfLine {
     pub benchmark: u32,
     /// An index into `variants`.
     pub variant: u32,
-    /// An index into `measures`.
-    pub measure: u32,
-    pub metric: MetricName,
+    /// An index into `formulas`.
+    pub formula: u32,
+    /// An index into `measures`. Absent when the line is calculated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<u32>,
+    /// The metric name the line reads. A calculated line has the one its measures are paired by,
+    /// or else the only one it reads, and none when it reads more than one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metric: Option<MetricName>,
     /// The model of the threshold that checked the line's latest checked point,
     /// an index into `models`. Absent when no threshold checked it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1353,8 +1491,14 @@ pub struct JsonConsoleRunReport {
 
 #[cfg(test)]
 mod tests {
+    use pretty_assertions::assert_eq;
+    use serde_json::json;
+
     use super::{JsonConsolePerfQuery, JsonConsolePerfQueryParams};
-    use crate::{BenchmarkUuid, BranchUuid, MAX_METRIC_NAMES, MeasureUuid, TestbedUuid};
+    use crate::{
+        BenchmarkUuid, BranchUuid, JsonFormula, MAX_METRIC_NAMES, MeasureUuid, TestbedUuid,
+        urlencoded::to_urlencoded_element_list,
+    };
 
     fn query_params(metrics: Option<String>) -> JsonConsolePerfQueryParams {
         JsonConsolePerfQueryParams {
@@ -1364,7 +1508,8 @@ mod tests {
             specs: None,
             benchmarks: BenchmarkUuid::new().to_string(),
             parameters: None,
-            measures: MeasureUuid::new().to_string(),
+            measures: Some(MeasureUuid::new().to_string()),
+            formulas: None,
             metrics,
             start_time: None,
             end_time: None,
@@ -1395,5 +1540,124 @@ mod tests {
             .expect("Failed to read the params");
 
         assert!(query.metrics.is_none());
+    }
+
+    #[test]
+    fn formulas_are_a_list_of_encoded_json() {
+        let formulas = [
+            json!({ "expression": "1e9 * n / t", "units": "bytes, really (B)", "name": "100%" }),
+            json!({ "expression": "t+1", "variables": { "t": { "parameter": "a,b" } } }),
+        ];
+        let query = JsonConsolePerfQuery::try_from(JsonConsolePerfQueryParams {
+            measures: None,
+            formulas: Some(to_urlencoded_element_list(&formulas)),
+            ..query_params(None)
+        })
+        .expect("Failed to read the params");
+
+        assert_eq!(query.perf.measures, []);
+        assert_eq!(
+            serde_json::to_value(query.formulas).unwrap(),
+            json!(formulas)
+        );
+    }
+
+    #[test]
+    fn a_formula_that_is_not_one_says_which_and_why() {
+        let formulas = [
+            json!({ "expression": "1 / t" }),
+            json!({ "expression": "1 / (t" }),
+        ];
+        let error = JsonConsolePerfQuery::try_from(JsonConsolePerfQueryParams {
+            formulas: Some(to_urlencoded_element_list(&formulas)),
+            ..query_params(None)
+        })
+        .expect_err("Read a formula with no end")
+        .to_string();
+
+        assert!(
+            error.starts_with("Formula 2: Failed to validate expression: unexpected end"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_query_needs_a_measure_or_a_formula() {
+        for (measures, formulas) in [(None, None), (Some(""), Some(""))] {
+            let error = JsonConsolePerfQuery::try_from(JsonConsolePerfQueryParams {
+                measures: measures.map(str::to_owned),
+                formulas: formulas.map(str::to_owned),
+                ..query_params(None)
+            })
+            .expect_err("Read a query of nothing");
+            assert_eq!(
+                error.to_string(),
+                "Empty `measures` and `formulas` parameters"
+            );
+        }
+    }
+
+    // Kills a plain measure that is lost after another formula, a `measures` pair for none, and a
+    // `+` that reads back as a space.
+    #[test]
+    fn console_url_carries_every_formula_in_order() {
+        let [latency, size, cycles] = [(); 3].map(|()| MeasureUuid::new());
+        let sum = json!({
+            "name": "Sum",
+            "expression": "t + n",
+            "variables": { "n": { "parameter": "a,b" }, "t": { "measure": latency } },
+            "units": "100% (x)",
+        });
+        let plain = |measure| JsonFormula::of_measure(measure, None);
+        let sum_formula = || serde_json::from_value::<JsonFormula>(sum.clone()).unwrap();
+        let written = |formulas: Vec<JsonFormula>| {
+            let JsonConsolePerfQuery { perf, metrics, .. } =
+                JsonConsolePerfQuery::try_from(query_params(None)).unwrap();
+            let url = JsonConsolePerfQuery {
+                perf,
+                formulas,
+                metrics,
+            }
+            .to_console_url(
+                &"https://bencher.example.com".parse().unwrap(),
+                &"my-project".parse().unwrap(),
+                true,
+            )
+            .unwrap();
+            url.query_pairs()
+                .filter(|(key, _)| key == "measures" || key == "formulas")
+                .map(|(key, value)| (key.into_owned(), value.into_owned()))
+                .collect::<Vec<_>>()
+        };
+        let formula = |value: &serde_json::Value| {
+            let formula = serde_json::from_value::<JsonFormula>(value.clone()).unwrap();
+            (
+                "formulas".to_owned(),
+                serde_json::to_string(&formula).unwrap(),
+            )
+        };
+
+        assert_eq!(
+            written(vec![
+                plain(latency),
+                plain(size),
+                sum_formula(),
+                plain(cycles)
+            ]),
+            [
+                ("measures".to_owned(), format!("{latency},{size}")),
+                formula(&sum),
+                formula(&json!({ "expression": "m", "variables": { "m": { "measure": cycles } } })),
+            ]
+        );
+        assert_eq!(written(vec![sum_formula()]), [formula(&sum)]);
+        // A measure with a name of its own keeps it.
+        let clock = json!({
+            "name": "Clock",
+            "expression": "m",
+            "variables": { "m": { "measure": cycles } },
+        });
+        let clock_formula = serde_json::from_value(clock.clone()).unwrap();
+        assert_eq!(written(vec![clock_formula]), [formula(&clock)]);
     }
 }

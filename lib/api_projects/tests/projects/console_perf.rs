@@ -13,13 +13,14 @@
 use bencher_api_tests::TestServer;
 use bencher_json::{
     BenchmarkUuid, BranchUuid, DateTime, DateTimeMillis, JsonReport, MeasureUuid, ModelTest,
-    ProjectSlug, ProjectUuid, TestbedUuid,
+    ProjectSlug, ProjectUuid, Scale, TestbedUuid,
     project::{
         Visibility,
         alert::AlertStatus,
         boundary::BoundaryLimit,
         console::{JsonConsolePerf, JsonConsolePerfLine, MAX_CONSOLE_PLOT_LINES},
     },
+    urlencoded::to_urlencoded_element_list,
 };
 #[cfg(feature = "plus")]
 use bencher_json::{ChangepointUuid, ParameterSet, project::changepoint::ChangepointStatus};
@@ -96,6 +97,8 @@ struct Post<'a> {
     testbed: &'a str,
     hash: String,
     results: String,
+    /// The results of every iteration after the first.
+    iterations: Vec<String>,
     thresholds: Option<serde_json::Value>,
 }
 
@@ -108,6 +111,7 @@ impl<'a> Post<'a> {
             testbed: "localhost",
             hash: format!("{:0>40x}", at(time).timestamp()),
             results,
+            iterations: Vec::new(),
             thresholds: None,
         }
     }
@@ -121,8 +125,10 @@ async fn post(server: &TestServer, fixture: &Fixture, post: Post<'_>) -> JsonRep
         testbed,
         hash,
         results,
+        mut iterations,
         thresholds,
     } = post;
+    iterations.insert(0, results);
     let start_time = at(time);
     let end_time = DateTime::try_from(start_time.timestamp() + 60).expect("Failed to end the run");
     let body = serde_json::json!({
@@ -132,7 +138,7 @@ async fn post(server: &TestServer, fixture: &Fixture, post: Post<'_>) -> JsonRep
         "hash": hash,
         "start_time": start_time,
         "end_time": end_time,
-        "results": [results],
+        "results": iterations,
         "bmf_version": 1,
         "thresholds": thresholds,
         "settings": { "adapter": "json" },
@@ -196,7 +202,7 @@ fn list<T: ToString>(items: &[T]) -> String {
 }
 
 /// The boxes of a plot query, spelled as its query string.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Query {
     branches: Vec<BranchUuid>,
     testbeds: Vec<TestbedUuid>,
@@ -206,6 +212,7 @@ struct Query {
     specs: Option<String>,
     metrics: Option<Vec<&'static str>>,
     parameters: Option<&'static str>,
+    formulas: Option<serde_json::Value>,
     start_time: Option<&'static str>,
     end_time: Option<&'static str>,
 }
@@ -216,8 +223,14 @@ impl Query {
             ("branches", list(&self.branches)),
             ("testbeds", list(&self.testbeds)),
             ("benchmarks", list(&self.benchmarks)),
-            ("measures", list(&self.measures)),
         ];
+        if !self.measures.is_empty() {
+            pairs.push(("measures", list(&self.measures)));
+        }
+        if let Some(formulas) = &self.formulas {
+            let formulas = formulas.as_array().expect("a list of formulas");
+            pairs.push(("formulas", to_urlencoded_element_list(formulas)));
+        }
         if let Some(heads) = &self.heads {
             pairs.push(("heads", heads.clone()));
         }
@@ -270,17 +283,25 @@ async fn console_perf(server: &TestServer, fixture: &Fixture, query: &Query) -> 
     serde_json::from_str(&text).expect("Failed to parse the console perf")
 }
 
-/// A line as its key names it.
+/// A line as its key names it: a calculated line by its expression, and one that reads more than
+/// one metric name with none.
 fn name(perf: &JsonConsolePerf, line: &JsonConsolePerfLine) -> String {
-    format!(
-        "{} {} {} {} {} {}",
+    let mut name = format!(
+        "{} {} {} {} {}",
         perf.branches[line.branch as usize].name,
         perf.testbeds[line.testbed as usize].name,
         perf.benchmarks[line.benchmark as usize].name,
         perf.variants[line.variant as usize].parameters,
-        perf.measures[line.measure as usize].name,
-        line.metric,
-    )
+        line.measure.map_or_else(
+            || perf.formulas[line.formula as usize].expression.clone(),
+            |measure| perf.measures[measure as usize].name.to_string()
+        ),
+    );
+    if let Some(metric) = &line.metric {
+        name.push(' ');
+        name.push_str(metric.as_ref());
+    }
+    name
 }
 
 fn names(perf: &JsonConsolePerf) -> Vec<String> {
@@ -1702,6 +1723,29 @@ async fn console_perf_spec_draws_only_its_runs() {
             r#"main localhost alpha {"size":2} Latency value"#,
         ]
     );
+
+    // A formula reads the runs of the entry its line is on.
+    let formula = console_perf(
+        &server,
+        &fixture,
+        &Query {
+            testbeds: vec![testbed(&elsewhere), testbed(&elsewhere)],
+            specs: Some(format!("{spec},")),
+            measures: Vec::new(),
+            formulas: Some(serde_json::json!([{ "expression": "2 * latency", "units": "x" }])),
+            start_time: Some("2024-02-01T00:00:00Z"),
+            ..alpha_latency(&elsewhere)
+        },
+    )
+    .await;
+    assert_eq!(
+        formula
+            .lines
+            .iter()
+            .map(|line| (line.testbed, line.series.y.clone()))
+            .collect::<Vec<_>>(),
+        vec![(0, vec![None, Some(6.0)]), (1, vec![Some(2.0), Some(6.0)])]
+    );
 }
 
 // Kills: a branch entry that names the branch's current head rather than the
@@ -2270,4 +2314,822 @@ async fn console_perf_changepoints_stay_on_their_metric() {
             ),
         ]
     );
+}
+
+/// Every line by its name after the benchmark, with its values.
+fn drawn(perf: &JsonConsolePerf) -> Vec<(String, Vec<Option<f64>>)> {
+    perf.lines
+        .iter()
+        .map(|line| {
+            let name = name(perf, line)
+                .strip_prefix("main localhost alpha ")
+                .expect("a line of alpha on main at localhost")
+                .to_owned();
+            (name, line.series.y.clone())
+        })
+        .collect()
+}
+
+fn expected(lines: &[(&str, &[Option<f64>])]) -> Vec<(String, Vec<Option<f64>>)> {
+    lines
+        .iter()
+        .map(|(name, values)| ((*name).to_owned(), values.to_vec()))
+        .collect()
+}
+
+/// A plot of `formulas` over `alpha`, with every metric name.
+fn plot(report: &JsonReport, formulas: serde_json::Value) -> Query {
+    Query {
+        branches: vec![branch(report)],
+        testbeds: vec![testbed(report)],
+        benchmarks: vec![benchmark(report, "alpha")],
+        formulas: Some(formulas),
+        start_time: Some("2024-02-01T00:00:00Z"),
+        ..Query::default()
+    }
+}
+
+fn alpha(size: u32, measures: serde_json::Value) -> (String, serde_json::Value) {
+    variant("alpha", serde_json::json!({ "size": size }), measures)
+}
+
+/// The status, code, and message of a query that is refused.
+async fn refusal(server: &TestServer, fixture: &Fixture, query: &Query) -> String {
+    let (status, text) = try_console_perf(server, &fixture.slug, query, Some(&fixture.token)).await;
+    let error: serde_json::Value = serde_json::from_str(&text).expect("Failed to parse the error");
+    format!(
+        "{} {}: {}",
+        status.as_u16(),
+        error["error_code"].as_str().unwrap_or_default(),
+        // The last line links the code's docs page.
+        error["message"]
+            .as_str()
+            .and_then(|message| message.lines().next())
+            .unwrap_or_default()
+    )
+}
+
+// Kills: any change to what a query of measures alone answers, to the byte.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_perf_measures_alone_answer_to_the_byte() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "golden").await;
+    let thresholds = serde_json::json!({ "models": [{
+        "measure": "throughput",
+        "metric": "value",
+        "model": { "test": "percentage", "lower_boundary": 0.25, "upper_boundary": 0.5 },
+    }]});
+    let run = |value: f64| {
+        results(&[
+            alpha(
+                2,
+                serde_json::json!({
+                    "latency": { "value": value, "p99": value * 2.0 },
+                    "throughput": { "value": 1.0 / value },
+                }),
+            ),
+            alpha(
+                10,
+                serde_json::json!({ "latency": { "value": value + 1.0 } }),
+            ),
+        ])
+    };
+    let mut reports = Vec::new();
+    for (time, branch, first, second) in [
+        ("2024-02-10T00:00:00Z", "main", 100.0, 101.5),
+        ("2024-02-11T00:00:00Z", "main", 102.0, 99.25),
+        ("2024-02-12T00:00:00Z", "feature", 97.0, 98.0),
+        ("2024-02-13T00:00:00Z", "main", 180.0, 100.1),
+    ] {
+        reports.push(
+            post(
+                &server,
+                &fixture,
+                Post {
+                    branch,
+                    iterations: vec![run(second)],
+                    thresholds: Some(thresholds.clone()),
+                    ..Post::main(time, run(first))
+                },
+            )
+            .await,
+        );
+    }
+    let last = &reports[3];
+    let line = changepoint_line(&server, &fixture, last, "alpha").await;
+    insert_changepoint(&server, &line, last, None, ChangepointState::Active, 3.0);
+
+    let query = Query {
+        branches: vec![branch(last), branch(&reports[2])],
+        measures: vec![measure(last, "throughput"), measure(last, "latency")],
+        metrics: None,
+        start_time: Some("2024-02-01T00:00:00Z"),
+        ..alpha_latency(last)
+    };
+    let mut answers = String::new();
+    for query in [
+        Query {
+            metrics: Some(vec!["p99", "value"]),
+            ..query.clone()
+        },
+        query,
+    ] {
+        let (status, text) =
+            try_console_perf(&server, &fixture.slug, &query, Some(&fixture.token)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        answers.push_str(&numbered(&text));
+        answers.push('\n');
+    }
+    assert_eq!(answers, include_str!("console_perf.jsonl"));
+}
+
+/// The text with each UUID replaced by its place among them.
+#[cfg(feature = "plus")]
+fn numbered(text: &str) -> String {
+    let mut uuids = Vec::new();
+    text.split('"')
+        .map(|part| {
+            if part.len() == 36 && part.matches('-').count() == 4 {
+                let place = uuids.iter().position(|uuid| *uuid == part);
+                let place = place.unwrap_or_else(|| {
+                    uuids.push(part);
+                    uuids.len() - 1
+                });
+                format!("uuid {place}")
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\"")
+}
+
+/// 3 reports of `alpha` at sizes 2 and 10. The second has 2 iterations, and only the first of
+/// those has instructions; the third has cycles alone.
+async fn cycles_and_instructions(server: &TestServer, fixture: &Fixture) -> Vec<JsonReport> {
+    let run = |cycles: serde_json::Value, instructions: Option<serde_json::Value>| {
+        let mut measures = serde_json::json!({ "cycles": cycles });
+        if let Some(instructions) = instructions {
+            measures["instructions"] = instructions;
+        }
+        results(&[alpha(2, measures.clone()), alpha(10, measures)])
+    };
+    vec![
+        post(
+            server,
+            fixture,
+            Post::main(
+                "2024-02-10T00:00:00Z",
+                run(
+                    serde_json::json!({ "value": 10.0, "p99": 20.0 }),
+                    Some(serde_json::json!({ "value": 30.0 })),
+                ),
+            ),
+        )
+        .await,
+        post(
+            server,
+            fixture,
+            Post {
+                iterations: vec![run(serde_json::json!({ "value": 12.0 }), None)],
+                ..Post::main(
+                    "2024-02-11T00:00:00Z",
+                    run(
+                        serde_json::json!({ "value": 20.0 }),
+                        Some(serde_json::json!({ "value": 10.0 })),
+                    ),
+                )
+            },
+        )
+        .await,
+        post(
+            server,
+            fixture,
+            Post::main(
+                "2024-02-12T00:00:00Z",
+                run(serde_json::json!({ "value": 15.0 }), None),
+            ),
+        )
+        .await,
+    ]
+}
+
+// Kills: values of 2 reports or iterations in 1 calculation, a point on x that no line has a value
+// at, a parameter read from another variant, and a stored line that a formula beside it changes.
+#[tokio::test]
+async fn console_perf_formulas_calculate_each_report_and_iteration() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "calculate").await;
+    let reports = cycles_and_instructions(&server, &fixture).await;
+    let cycles = serde_json::json!({ "measure": measure(&reports[0], "cycles") });
+    let instructions = serde_json::json!({ "measure": measure(&reports[0], "instructions") });
+    let ipc = serde_json::json!({
+        "name": "IPC",
+        "expression": "size * instructions / cycles",
+        "variables": {
+            "size": { "parameter": "size" },
+            "instructions": instructions,
+            "cycles": cycles,
+        },
+        "units": "operations / second (ops/s)",
+    });
+
+    let alone = console_perf(
+        &server,
+        &fixture,
+        &plot(&reports[0], serde_json::json!([ipc])),
+    )
+    .await;
+    assert_eq!(
+        drawn(&alone),
+        expected(&[
+            (
+                r#"{"size":2} size * instructions / cycles value"#,
+                &[Some(6.0), Some(1.0)]
+            ),
+            (
+                r#"{"size":10} size * instructions / cycles value"#,
+                &[Some(30.0), Some(5.0)]
+            ),
+        ])
+    );
+    assert_eq!(
+        x(&alone),
+        [
+            millis("2024-02-10T00:00:00Z"),
+            millis("2024-02-11T00:00:00Z")
+        ]
+    );
+    assert_eq!(alone.reports.len(), 2);
+    assert!(alone.measures.is_empty(), "no line draws a measure");
+    assert_eq!(
+        serde_json::to_value(&alone.formulas).expect("Failed to serialize"),
+        serde_json::json!([{
+            "name": "IPC",
+            "expression": "size * instructions / cycles",
+            "variables": ipc["variables"],
+            "units": "operations / second (ops/s)",
+            "scale": [
+                { "factor": 1e3, "units": "thousand operations / second (Kops/s)" },
+                { "factor": 1e6, "units": "million operations / second (Mops/s)" },
+                { "factor": 1e9, "units": "billion operations / second (Gops/s)" },
+            ],
+        }])
+    );
+
+    // Beside a stored line, x is every point that it has.
+    let query = Query {
+        measures: vec![measure(&reports[0], "cycles")],
+        metrics: Some(vec!["value"]),
+        parameters: Some(r#"{"size":2}"#),
+        ..plot(&reports[0], serde_json::json!([ipc]))
+    };
+    let beside = console_perf(&server, &fixture, &query).await;
+    assert_eq!(
+        drawn(&beside),
+        expected(&[
+            (
+                r#"{"size":2} Cycles value"#,
+                &[Some(10.0), Some(20.0), Some(12.0), Some(15.0)]
+            ),
+            (
+                r#"{"size":2} size * instructions / cycles value"#,
+                &[Some(6.0), Some(1.0), None, None]
+            ),
+        ])
+    );
+    assert_eq!(
+        beside
+            .lines
+            .iter()
+            .map(|line| line.formula)
+            .collect::<Vec<_>>(),
+        [0, 1]
+    );
+}
+
+// Kills: a formula that pairs a metric name only one of its measures reported, or a name the
+// `metrics` filter leaves out, or in another order than the stored lines beside it.
+#[tokio::test]
+async fn console_perf_formulas_pair_by_metric_name() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "pair").await;
+    let report = post(
+        &server,
+        &fixture,
+        Post::main(
+            "2024-02-10T00:00:00Z",
+            results(&[alpha(
+                2,
+                serde_json::json!({
+                    "cycles": { "p50": 1.0, "p90": 2.0, "p99": 4.0 },
+                    "instructions": { "p50": 10.0, "p99": 30.0, "max": 40.0 },
+                }),
+            )]),
+        ),
+    )
+    .await;
+    let cycles = measure(&report, "cycles");
+    let instructions = measure(&report, "instructions");
+    let formula = |expression: &str, i: Option<&str>, c: Option<&str>| {
+        let bound = |measure: MeasureUuid, metric: Option<&str>| {
+            metric.map_or_else(
+                || serde_json::json!({ "measure": measure }),
+                |metric| serde_json::json!({ "measure": measure, "metric": metric }),
+            )
+        };
+        serde_json::json!({
+            "expression": expression,
+            "variables": { "i": bound(instructions, i), "c": bound(cycles, c) },
+            "units": "x",
+        })
+    };
+    let paired = serde_json::json!([formula("i / c", None, None)]);
+
+    let every = console_perf(&server, &fixture, &plot(&report, paired.clone())).await;
+    assert_eq!(
+        drawn(&every),
+        expected(&[
+            (r#"{"size":2} i / c p50"#, &[Some(10.0)]),
+            (r#"{"size":2} i / c p99"#, &[Some(7.5)]),
+        ])
+    );
+    let filtered = Query {
+        metrics: Some(vec!["p99", "max", "p50"]),
+        measures: vec![cycles],
+        ..plot(&report, paired)
+    };
+    assert_eq!(
+        drawn(&console_perf(&server, &fixture, &filtered).await),
+        expected(&[
+            (r#"{"size":2} Cycles p99"#, &[Some(4.0)]),
+            (r#"{"size":2} Cycles max"#, &[None]),
+            (r#"{"size":2} Cycles p50"#, &[Some(1.0)]),
+            (r#"{"size":2} i / c p99"#, &[Some(7.5)]),
+            (r#"{"size":2} i / c p50"#, &[Some(10.0)]),
+        ])
+    );
+
+    // A variable that names its metric reads it on every line, whatever the filter.
+    let named = Query {
+        metrics: Some(vec!["p99"]),
+        ..plot(
+            &report,
+            serde_json::json!([
+                formula("i - c", None, Some("p90")),
+                formula("i + c", Some("max"), Some("p50")),
+                formula("i * c", Some("p50"), Some("p50")),
+                formula("c - i", Some("p90"), None),
+            ]),
+        )
+    };
+    let perf = console_perf(&server, &fixture, &named).await;
+    assert_eq!(perf.total, 3);
+    assert_eq!(
+        drawn(&perf),
+        expected(&[
+            (r#"{"size":2} i - c p99"#, &[Some(28.0)]),
+            (r#"{"size":2} i + c"#, &[Some(41.0)]),
+            (r#"{"size":2} i * c p50"#, &[Some(10.0)]),
+        ])
+    );
+}
+
+// Kills: a value that comes from another branch or testbed.
+#[tokio::test]
+async fn console_perf_formulas_stay_on_their_branch_and_testbed() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "stay").await;
+    let both = serde_json::json!({ "cycles": { "value": 2.0 }, "latency": { "value": 6.0 } });
+    let main = post(
+        &server,
+        &fixture,
+        Post::main("2024-02-10T00:00:00Z", results(&[alpha(2, both)])),
+    )
+    .await;
+    let feature = post(
+        &server,
+        &fixture,
+        Post {
+            branch: "feature",
+            ..Post::main("2024-02-11T00:00:00Z", results(&[alpha(2, latency(7.0))]))
+        },
+    )
+    .await;
+    let elsewhere = post(
+        &server,
+        &fixture,
+        Post {
+            testbed: "elsewhere",
+            ..Post::main(
+                "2024-02-12T00:00:00Z",
+                results(&[alpha(2, serde_json::json!({ "cycles": { "value": 8.0 } }))]),
+            )
+        },
+    )
+    .await;
+    let query = Query {
+        branches: vec![branch(&feature), branch(&main)],
+        testbeds: vec![testbed(&elsewhere), testbed(&main)],
+        ..plot(
+            &main,
+            serde_json::json!([{ "expression": "latency / cycles", "units": "x" }]),
+        )
+    };
+    let perf = console_perf(&server, &fixture, &query).await;
+    assert_eq!(perf.total, 1);
+    assert_eq!(
+        drawn(&perf),
+        expected(&[(r#"{"size":2} latency / cycles value"#, &[Some(3.0)])])
+    );
+}
+
+// Kills: a line for a variant whose parameter is missing or is no number, and one that takes a
+// place in `total`.
+#[tokio::test]
+async fn console_perf_formulas_need_a_number() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "number").await;
+    let report = post(
+        &server,
+        &fixture,
+        Post::main(
+            "2024-02-10T00:00:00Z",
+            results(
+                &[
+                    serde_json::json!({ "n": 4 }),
+                    serde_json::json!({ "n": "4" }),
+                    serde_json::json!({ "n": true }),
+                    serde_json::json!({ "m": 4 }),
+                    serde_json::json!({ "n": 0 }),
+                ]
+                .map(|parameters| variant("alpha", parameters, latency(2.0))),
+            ),
+        ),
+    )
+    .await;
+    let formulas = serde_json::json!([{ "expression": "latency / n", "units": "x" }]);
+    let perf = console_perf(&server, &fixture, &plot(&report, formulas)).await;
+    assert_eq!(perf.total, 2);
+    assert_eq!(
+        drawn(&perf),
+        // A result that is not finite is no value.
+        expected(&[
+            (r#"{"n":0} latency / n value"#, &[None]),
+            (r#"{"n":4} latency / n value"#, &[Some(0.5)]),
+        ])
+    );
+}
+
+// Kills: a name bound to a parameter before a measure, one that is not found when its slug or key
+// holds a `-`, a space, or a capital, and an answer that leaves a binding out.
+#[tokio::test]
+async fn console_perf_formulas_bind_by_name() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "bind").await;
+    let report = post(
+        &server,
+        &fixture,
+        Post::main(
+            "2024-02-10T00:00:00Z",
+            results(&[variant(
+                "alpha",
+                serde_json::json!({ "latency": 1000, "Input-size": 8 }),
+                serde_json::json!({ "latency": { "value": 2.0 }, "build-time": { "value": 3.0 } }),
+            )]),
+        ),
+    )
+    .await;
+    let formulas =
+        serde_json::json!([{ "expression": "_nput_size * build_time / latency", "units": "x" }]);
+    let perf = console_perf(&server, &fixture, &plot(&report, formulas)).await;
+    assert_eq!(perf.lines[0].series.y, [Some(12.0)]);
+    assert_eq!(
+        serde_json::to_value(&perf.formulas[0].variables).expect("Failed to serialize"),
+        serde_json::json!({
+            "_nput_size": { "parameter": "Input-size" },
+            "build_time": { "measure": measure(&report, "build-time") },
+            "latency": { "measure": measure(&report, "latency") },
+        })
+    );
+}
+
+// Kills: a refusal with no code or no fault, and a limit counted before the query is expanded.
+#[tokio::test]
+async fn console_perf_formulas_that_are_wrong_say_why() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "refuse").await;
+    let reports = two_variants(&server, &fixture).await;
+    let latency = measure(&reports[0], "latency");
+    let multiples = |count: usize| {
+        (0..count)
+            .map(|n| serde_json::json!({ "expression": format!("{n} * latency"), "units": "x" }))
+            .collect::<Vec<_>>()
+    };
+    for (formulas, refused) in [
+        (
+            serde_json::json!([{ "expression": "log(latency)", "units": "x" }]),
+            "400 invalid_query: Formula 1: Failed to validate expression: log is not a function \
+             at line 1 column 28",
+        ),
+        (
+            serde_json::json!([{ "expression": "latency" }, { "expression": "sizes / latency", "units": "x" }]),
+            "400 invalid_query: Formula 2: sizes is not bound",
+        ),
+        (
+            serde_json::json!([{ "expression": "1 / latency" }]),
+            "400 invalid_query: Formula 1: no units",
+        ),
+        (
+            serde_json::json!([{ "expression": "latency", "units": "seconds (s)" }]),
+            "400 invalid_query: A formula that is only a measure has the units of that measure, \
+             `nanoseconds (ns)`",
+        ),
+        (
+            serde_json::json!(multiples(9)),
+            "400 invalid_query: A plot may have at most 8 measures and formulas",
+        ),
+    ] {
+        let query = plot(&reports[0], formulas);
+        assert_eq!(refusal(&server, &fixture, &query).await, refused);
+    }
+    let query = Query {
+        measures: vec![latency],
+        ..plot(&reports[0], serde_json::json!(multiples(8)))
+    };
+    assert_eq!(
+        refusal(&server, &fixture, &query).await,
+        "400 invalid_query: A plot may have at most 8 measures and formulas"
+    );
+    let query = Query {
+        formulas: None,
+        ..plot(&reports[0], serde_json::Value::Null)
+    };
+    assert_eq!(
+        refusal(&server, &fixture, &query).await,
+        "400 invalid_query: Empty `measures` and `formulas` parameters"
+    );
+
+    let units = serde_json::json!([{ "expression": "latency", "units": "nanoseconds (ns)", "name": "Time" }]);
+    let perf = console_perf(&server, &fixture, &plot(&reports[0], units)).await;
+    assert_eq!(perf.total, 2, "its own units are no others");
+}
+
+// Kills: a formula of one measure that loses its name, or answers with the default scale for its
+// units, and a calculation in the same units that takes the measure's scale.
+#[tokio::test]
+async fn console_perf_formula_of_one_measure_has_its_name_and_scale() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "scale").await;
+    let reports = two_variants(&server, &fixture).await;
+    let latency = measure(&reports[0], "latency");
+    let own = serde_json::json!([{ "factor": 7.0, "units": "sevens (7s)" }]);
+    let scale = serde_json::from_value::<Scale>(own.clone()).expect("Failed to parse the scale");
+    diesel::update(schema::measure::table.filter(schema::measure::uuid.eq(latency)))
+        .set(schema::measure::scale.eq(scale))
+        .execute(&mut server.db_conn())
+        .expect("Failed to update the measure");
+
+    let units = "nanoseconds (ns)";
+    let formulas = serde_json::json!([
+        { "expression": "latency", "name": "Time" },
+        { "expression": "2 * latency", "name": "Twice", "units": units },
+    ]);
+    let perf = console_perf(&server, &fixture, &plot(&reports[0], formulas)).await;
+    let variables = serde_json::json!({ "latency": { "measure": latency } });
+    assert_eq!(
+        serde_json::to_value(&perf.formulas).expect("Failed to serialize"),
+        serde_json::json!([
+            {
+                "name": "Time",
+                "expression": "latency",
+                "variables": variables,
+                "units": units,
+                "scale": own,
+            },
+            {
+                "name": "Twice",
+                "expression": "2 * latency",
+                "variables": variables,
+                "units": units,
+                "scale": [
+                    { "factor": 1e3, "units": "microseconds (µs)" },
+                    { "factor": 1e6, "units": "milliseconds (ms)" },
+                    { "factor": 1e9, "units": "seconds (s)" },
+                    { "factor": 60e9, "units": "minutes (m)" },
+                    { "factor": 3600e9, "units": "hours (h)" },
+                ],
+            },
+        ])
+    );
+}
+
+// Kills: a query that fails for a formula of a measure the project does not have, and one that
+// draws such a formula, or lists it, though another project has the measure.
+#[tokio::test]
+async fn console_perf_formulas_of_a_measure_the_project_does_not_have_are_skipped() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let other = fixture(&server, "other").await;
+    let others = two_variants(&server, &other).await;
+    let fixture = fixture(&server, "skipped").await;
+    let reports = two_variants(&server, &fixture).await;
+    let latency = serde_json::json!({ "measure": measure(&reports[0], "latency") });
+    let gone = serde_json::json!({ "measure": MeasureUuid::new() });
+    let theirs = serde_json::json!({ "measure": measure(&others[0], "latency") });
+    let formulas = serde_json::json!([
+        { "expression": "gone", "variables": { "gone": gone } },
+        { "expression": "t / gone", "variables": { "t": latency, "gone": gone }, "units": "x" },
+        { "expression": "theirs", "variables": { "theirs": theirs } },
+        { "expression": "t / theirs", "variables": { "t": latency, "theirs": theirs }, "units": "x" },
+        { "expression": "2 * t", "variables": { "t": latency }, "units": "x" },
+    ]);
+    let query = Query {
+        parameters: Some(r#"{"size":2}"#),
+        ..plot(&reports[0], formulas)
+    };
+    let perf = console_perf(&server, &fixture, &query).await;
+    assert_eq!(perf.total, 1);
+    assert_eq!(perf.formulas.len(), 1);
+    assert_eq!(
+        drawn(&perf),
+        expected(&[(
+            r#"{"size":2} 2 * t value"#,
+            &[Some(200.0), Some(202.0), Some(204.0)]
+        )])
+    );
+}
+
+// Kills: a stored line drawn by 2 formulas, or by the second of them, and a line order in which
+// the formulas are not inside the variant.
+#[tokio::test]
+async fn console_perf_formulas_draw_a_stored_line_once() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "once").await;
+    let measures = serde_json::json!({ "latency": { "value": 1.0, "p99": 2.0 } });
+    let report = post(
+        &server,
+        &fixture,
+        Post::main(
+            "2024-02-10T00:00:00Z",
+            results(&[alpha(2, measures.clone()), alpha(10, measures)]),
+        ),
+    )
+    .await;
+    let latency = measure(&report, "latency");
+    let p99 = serde_json::json!({ "measure": latency, "metric": "p99" });
+    let formulas = serde_json::json!([
+        { "expression": "tail", "variables": { "tail": p99 }, "name": "Tail" },
+        { "expression": "2 * latency", "units": "x" },
+        { "expression": "latency" },
+        { "expression": "(t)", "variables": { "t": p99 } },
+    ]);
+    let perf = console_perf(&server, &fixture, &plot(&report, formulas.clone())).await;
+    let of_formula = |perf: &JsonConsolePerf| {
+        drawn(perf)
+            .into_iter()
+            .zip(&perf.lines)
+            .map(|((name, _), line)| (line.formula, name))
+            .collect::<Vec<_>>()
+    };
+    let lines = |lines: &[(u32, &str)]| {
+        lines
+            .iter()
+            .map(|(formula, name)| (*formula, (*name).to_owned()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(perf.total, 8);
+    assert_eq!(
+        of_formula(&perf),
+        lines(&[
+            (0, r#"{"size":2} Latency p99"#),
+            (1, r#"{"size":2} 2 * latency p99"#),
+            (1, r#"{"size":2} 2 * latency value"#),
+            (2, r#"{"size":2} Latency value"#),
+            (0, r#"{"size":10} Latency p99"#),
+            (1, r#"{"size":10} 2 * latency p99"#),
+            (1, r#"{"size":10} 2 * latency value"#),
+            (2, r#"{"size":10} Latency value"#),
+        ])
+    );
+    assert_eq!(perf.formulas.len(), 3, "the same formula twice is one");
+
+    // The measure comes first, so it draws the line that the formula names too. The filter leaves
+    // the formula's own metric in.
+    let query = Query {
+        measures: vec![latency],
+        parameters: Some(r#"{"size":2}"#),
+        ..plot(&report, serde_json::json!([formulas[0]]))
+    };
+    let first = console_perf(&server, &fixture, &query).await;
+    assert_eq!(
+        of_formula(&first),
+        lines(&[
+            (0, r#"{"size":2} Latency p99"#),
+            (0, r#"{"size":2} Latency value"#),
+        ])
+    );
+    let query = Query {
+        metrics: Some(vec!["value"]),
+        ..query
+    };
+    let filtered = console_perf(&server, &fixture, &query).await;
+    assert_eq!(
+        of_formula(&filtered),
+        lines(&[
+            (0, r#"{"size":2} Latency value"#),
+            (1, r#"{"size":2} Latency p99"#),
+        ])
+    );
+}
+
+// Kills: a total that counts only what is drawn, a cut in another order than the lines, and a
+// line inside the cap that is not read whole.
+#[tokio::test]
+async fn console_perf_formulas_count_past_the_cap() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "formulacap").await;
+    let variants = (0..40)
+        .map(|size| {
+            alpha(
+                size,
+                serde_json::json!({ "latency": { "value": 1.0 }, "cycles": { "value": f64::from(size) } }),
+            )
+        })
+        .collect::<Vec<_>>();
+    let report = post(
+        &server,
+        &fixture,
+        Post::main("2024-02-10T00:00:00Z", results(&variants)),
+    )
+    .await;
+    let query = Query {
+        measures: vec![measure(&report, "latency")],
+        ..plot(
+            &report,
+            serde_json::json!([
+                { "expression": "cycles / size", "units": "x" },
+                { "expression": "cycles + latency", "units": "x" },
+            ]),
+        )
+    };
+    let perf = console_perf(&server, &fixture, &query).await;
+    assert_eq!(perf.total, 120);
+    assert_eq!(perf.lines.len(), MAX_CONSOLE_PLOT_LINES);
+    let drawn = drawn(&perf);
+    assert_eq!(
+        drawn[61..],
+        expected(&[
+            (r#"{"size":20} cycles / size value"#, &[Some(1.0)]),
+            (r#"{"size":20} cycles + latency value"#, &[Some(21.0)]),
+            (r#"{"size":21} Latency value"#, &[Some(1.0)]),
+        ])
+    );
+}
+
+// Kills: a calculated line that carries its input's limits, baseline, model, alert, or changepoint.
+#[cfg(feature = "plus")]
+#[tokio::test]
+async fn console_perf_formulas_are_never_checked() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "unchecked").await;
+    let thresholds = serde_json::json!({ "models": [{
+        "measure": "throughput",
+        "metric": "value",
+        "model": { "test": "percentage", "upper_boundary": 0.25 },
+    }]});
+    let mut last = None;
+    for (time, value) in [
+        ("2024-02-10T00:00:00Z", 100.0),
+        ("2024-02-11T00:00:00Z", 100.0),
+        ("2024-02-12T00:00:00Z", 200.0),
+    ] {
+        let measures =
+            serde_json::json!({ "throughput": { "value": value }, "latency": { "value": value } });
+        let report = Post {
+            thresholds: Some(thresholds.clone()),
+            ..Post::main(time, results(&[alpha(2, measures)]))
+        };
+        last = Some(post(&server, &fixture, report).await);
+    }
+    let last = last.expect("a report");
+    assert_eq!(last.alerts.as_ref().map(Vec::len), Some(1));
+    let line = changepoint_line(&server, &fixture, &last, "alpha").await;
+    insert_changepoint(&server, &line, &last, None, ChangepointState::Active, 3.0);
+
+    let formulas = serde_json::json!([{ "expression": "throughput + latency", "units": "x" }]);
+    let perf = console_perf(&server, &fixture, &plot(&last, formulas)).await;
+    assert_eq!(
+        serde_json::to_value(&perf.lines).expect("Failed to serialize"),
+        serde_json::json!([{
+            "branch": 0,
+            "testbed": 0,
+            "benchmark": 0,
+            "variant": 0,
+            "formula": 0,
+            "metric": "value",
+            "series": { "y": [200.0, 200.0, 400.0], "alerts": [] },
+        }])
+    );
+    assert!(perf.models.is_empty());
 }

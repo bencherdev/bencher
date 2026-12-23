@@ -9,6 +9,7 @@
 //! model watches.
 
 use bencher_api_tests::{TestServer, TestUser};
+use bencher_json::urlencoded::to_urlencoded_element_list;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -152,13 +153,16 @@ fn metric<'r>(report: &'r Value, size: u8, measure: &str) -> &'r Value {
 /// model that watches it.
 type ConsoleLine = (String, bool, Option<(Value, Value)>);
 
-/// Each measure's line at a size, as a console response says it.
+/// Each measure's stored line at a size, as a console response says it.
 fn console_lines(console: &Value, size: u8) -> Vec<ConsoleLine> {
     let mut lines = console["lines"]
         .as_array()
         .expect("lines")
         .iter()
-        .filter(|line| at(console, line, "variant")["parameters"]["size"] == size)
+        .filter(|line| {
+            line.get("measure").is_some()
+                && at(console, line, "variant")["parameters"]["size"] == size
+        })
         .map(|line| {
             let watcher = line.get("changepoint_model").map(|_| {
                 let model = at(console, line, "changepoint_model");
@@ -188,7 +192,7 @@ fn at<'r>(console: &'r Value, line: &Value, field: &str) -> &'r Value {
     &console[&table][usize::try_from(index).expect("a small index")]
 }
 
-/// The plot of every measure's lines in a report.
+/// The plot of every measure's lines in a report, and of twice the watched measure's.
 async fn plot(server: &TestServer, f: &Fixture, report: &Value) -> Value {
     let uuid = |value: &Value| value["uuid"].as_str().expect("a UUID").to_owned();
     let result = &report["results"][0][0];
@@ -199,10 +203,13 @@ async fn plot(server: &TestServer, f: &Fixture, report: &Value) -> Value {
         .map(|measure| uuid(&measure["measure"]))
         .collect::<Vec<_>>()
         .join(",");
+    let formulas = json!({ "expression": "2 * changepoint_only", "units": "x" });
+    // Encoded as an element of the list, then as a value of the query string.
+    let formulas = to_urlencoded_element_list(&[to_urlencoded_element_list(&[formulas])]);
     f.get(
         server,
         &format!(
-            "/v0/console/projects/{slug}/perf?branches={branch}&testbeds={testbed}&benchmarks={benchmark}&measures={measures}&metrics=value&start_time=1704067200000&end_time=1706745600000",
+            "/v0/console/projects/{slug}/perf?branches={branch}&testbeds={testbed}&benchmarks={benchmark}&measures={measures}&formulas={formulas}&metrics=value&start_time=1704067200000&end_time=1706745600000",
             slug = f.slug,
             branch = uuid(&report["branch"]),
             testbed = uuid(&report["testbed"]),
@@ -214,7 +221,8 @@ async fn plot(server: &TestServer, f: &Fixture, report: &Value) -> Value {
 
 // Kills a report that names no watcher, that names one for a variant its filter leaves out or for a
 // threshold with a metric model alone, or that leaves it out where a threshold checks too, and a
-// console line that names a model for a checked line or the wrong one for an unchecked line.
+// console line that names a model for a checked line or a calculated one, or the wrong one for an
+// unchecked line.
 #[tokio::test]
 async fn each_response_says_which_lines_a_changepoint_model_watches() {
     let server = TestServer::new().await;
@@ -264,6 +272,14 @@ async fn each_response_says_which_lines_a_changepoint_model_watches() {
             "{response}"
         );
     }
+    let calculated = plot["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .filter(|line| line.get("measure").is_none())
+        .map(|line| line.get("changepoint_model"))
+        .collect::<Vec<_>>();
+    assert_eq!(calculated, [None, None], "{plot}");
 }
 
 // Kills a watcher stored with the report: a report from before the changepoint model is watched once

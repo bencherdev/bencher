@@ -38,8 +38,11 @@ use crate::{
 
 mod benchmark;
 mod branch;
+mod formula;
 mod measure;
 mod testbed;
+
+pub use formula::bind_formulas;
 
 use benchmark::{InsertPlotBenchmark, QueryPlotBenchmark};
 use branch::{InsertPlotBranch, QueryPlotBranch};

@@ -82,6 +82,13 @@ impl Expression {
     }
 }
 
+/// 2 expressions are equal when they calculate the same, whatever their spaces and parentheses.
+impl PartialEq for Expression {
+    fn eq(&self, other: &Self) -> bool {
+        self.root == other.root
+    }
+}
+
 impl TryFrom<String> for Expression {
     type Error = ValidError;
 
@@ -568,6 +575,16 @@ mod tests {
         }
         for expression in ["1 * latency", "-latency", "--latency", "1", "a - b"] {
             assert_eq!(parse(expression).identity(), None, "{expression}");
+        }
+    }
+
+    #[test]
+    fn expressions_are_equal_by_what_they_calculate() {
+        for same in ["1e9*n/t", " 1000000000 * n / t ", "((1e9 * (n)) / t)"] {
+            assert_eq!(parse(same), parse("1e9 * n / t"), "{same}");
+        }
+        for other in ["1e9 * (n / t)", "1e9 * t / n", "1e8 * n / t", "1e9 * n / s"] {
+            assert_ne!(parse(other), parse("1e9 * n / t"), "{other}");
         }
     }
 

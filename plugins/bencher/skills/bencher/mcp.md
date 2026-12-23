@@ -137,8 +137,18 @@ Notes:
   An optional comma-separated `metrics` list names the metric names to draw;
   without it, each branch, testbed, variant, and measure draws every metric
   name it reported in the window.
+  An optional `formulas` array draws calculations over the measures, beside them or
+  in place of them, such as
+  `{"expression": "1e9 / latency", "units": "operations / second (ops/s)"}`.
+  A name in an `expression` reads the measure with that slug, or else the benchmark
+  parameter with that key, with `_` for any character other than a lowercase letter
+  or a digit. `variables` binds a name to anything else:
+  `{"t": {"measure": "<uuid>", "metric": "p99"}}` or `{"n": {"parameter": "Input Size"}}`.
+  A formula draws a line for each metric name that every measure it reads reported,
+  and none for a variant where a parameter it reads is missing or is not a number.
+  No threshold checks its lines.
   It returns the plot the console draws: `lines` that index into tables of
-  branches, testbeds, benchmarks, variants, measures, and threshold models,
+  branches, testbeds, benchmarks, variants, measures, formulas, and threshold models,
   with values aligned to shared `points`. `points.x` holds each point's report
   start time in milliseconds, and `points.report` indexes into `reports`, which
   carry each report's version number, and its git hash and commit title when

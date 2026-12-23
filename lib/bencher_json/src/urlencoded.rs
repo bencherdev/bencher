@@ -21,6 +21,11 @@ pub enum UrlEncodedError {
     EmptyBenchmarks,
     #[error("Empty `measures` parameter")]
     EmptyMeasures,
+    #[error("Empty `measures` and `formulas` parameters")]
+    EmptyFormulas,
+    /// The formula at a place in the list, counting from 1.
+    #[error("Formula {0}: {1}")]
+    Formula(usize, serde_json::Error),
     #[error("Empty value in list: {0}")]
     EmptyValue(String),
     #[error("JSON: {0}")]

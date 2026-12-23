@@ -1916,6 +1916,79 @@ async fn mcp_query_perf_metrics_pick_the_lines() {
     );
 }
 
+// `formulas` is an array of formulas, never the console's encoded text; the tool says so, and the
+// link carries each one with its bindings
+#[tokio::test]
+async fn mcp_query_perf_draws_formulas() {
+    let server = TestServer::new_at(at(PLOT_NOW)).await;
+    let (user, project) = plot_project(&server, "formulas").await;
+    let mut arguments = seed_plot(&server, &user, &project).await;
+    let latency = arguments["measures"].take();
+    let query_perf = async |arguments: &Value| {
+        mcp_result(
+            &server,
+            Some(&user.token),
+            &call_tool_request("query_perf", arguments),
+        )
+        .await
+    };
+    arguments["metrics"] = json!("value");
+    arguments["formulas"] = json!([
+        { "expression": "latency" },
+        { "name": "Rate, total", "expression": "threads + 1e3 / latency", "units": "ops" },
+    ]);
+
+    let content = tool_content(&query_perf(&arguments).await);
+    assert_eq!(
+        plot_lines(&content),
+        [
+            ("value".to_owned(), vec![10.0, 20.0]),
+            ("value".to_owned(), vec![104.0, 54.0])
+        ],
+        "{content}"
+    );
+    let url = plot_link(&content);
+    assert_eq!(
+        link_values(&url, "measures"),
+        [latency.as_str().unwrap()],
+        "{url}"
+    );
+    let [formula] = &link_values(&url, "formulas")[..] else {
+        panic!("Expected 1 formula: {url}");
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(formula).expect("Failed to parse the formula"),
+        json!({
+            "name": "Rate, total",
+            "expression": "threads + 1e3 / latency",
+            "variables": { "latency": { "measure": latency }, "threads": { "parameter": "threads" } },
+            "units": "ops",
+        })
+    );
+
+    arguments["formulas"] = json!([{ "expression": "1 / (latency", "units": "ops" }]);
+    assert_eq!(
+        tool_error(&query_perf(&arguments).await),
+        "400: Invalid tool arguments: Failed to validate expression: unexpected end\n\
+         Docs: https://bencher.dev/docs/reference/errors/tool_arguments_invalid/\n\
+         Error Code: tool_arguments_invalid"
+    );
+
+    let tool = query_perf_tool(&server).await;
+    let input = &tool["inputSchema"];
+    let formulas = &input["properties"]["formulas"];
+    assert_eq!(formulas["type"], json!(["array", "null"]), "{formulas}");
+    assert_eq!(
+        formulas["items"]["required"],
+        json!(["expression"]),
+        "{formulas}"
+    );
+    let required = input["required"].as_array().expect("Missing required");
+    assert!(!required.contains(&json!("measures")), "{input}");
+    let description = tool["description"].as_str().unwrap_or_default();
+    assert!(description.contains("`formulas`"), "{description}");
+}
+
 // `points` names the view the widget draws, in the link that opens it, Reports by leaving it out;
 // the tool says so, and a view it does not know is refused
 #[tokio::test]

@@ -2,12 +2,13 @@ use std::{
     cmp::Ordering,
     collections::{BTreeSet, HashMap, HashSet},
     hash::Hash,
+    slice,
 };
 
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
 use bencher_json::{
-    BenchmarkUuid, BranchName, BranchSlug, BranchUuid, DateTime, GitHash, HeadUuid, JsonPerfQuery,
-    MeasureUuid, MetricName, ParameterSet, ProjectResourceId, ReportBenchmarkUuid, ReportUuid,
+    BenchmarkUuid, BranchName, BranchSlug, BranchUuid, DateTime, GitHash, HeadUuid, JsonFormula,
+    JsonPerfQuery, MetricName, ParameterSet, ProjectResourceId, ReportBenchmarkUuid, ReportUuid,
     ResourceName, TestbedSlug, TestbedUuid, ThresholdUuid,
     project::{
         console::{
@@ -34,6 +35,7 @@ use bencher_schema::{
             ProjectId, QueryProject,
             branch::{BranchId, head::HeadId},
             measure::MeasureId,
+            plot::bind_formulas,
             report::ReportId,
             testbed::TestbedId,
             threshold::{ThresholdId, model::ModelId},
@@ -55,9 +57,10 @@ use serde::Deserialize;
 #[cfg(feature = "plus")]
 use super::LineSteps;
 use super::{
-    AlertRow, BenchmarkRow, Counterparts, Limits, MEASURE_COLUMNS, MeasureRow, ModelRow,
-    PointReport, PointsBuilder, ReportOrder, SeriesBuilder, Tables, VariantRow, alert_json, before,
-    clamp_start, fill_titles, model_json, unique,
+    AlertRow, BenchmarkRow, Counterparts, Limits, MeasureRow, ModelRow, PointReport, PointsBuilder,
+    ReportOrder, SeriesBuilder, Tables, VariantRow, alert_json, before, clamp_start, fill_titles,
+    formula::{Draws, Formula, Point, formula_rows},
+    model_json, unique,
 };
 use crate::perf::DEFAULT_REPORT_HISTORY;
 
@@ -87,6 +90,9 @@ pub async fn proj_console_perf_options(
 /// benchmark that the `parameters` filter matches, measure, and metric name.
 /// With no metric names, each branch, testbed, variant, and measure draws the names it reported
 /// in the window.
+/// A formula takes the place of a measure. One that is more than a measure draws lines that are
+/// calculated from the metrics of each report, and none where one of its variables has no value in
+/// the window.
 /// Only the first 64 lines are drawn, and the response counts them all.
 /// If there is no `start_time`, then the four weeks before the end are queried.
 /// If the project is public, then the user does not need to be authenticated,
@@ -116,19 +122,26 @@ pub async fn proj_console_perf_get(
         bearer_token,
     )
     .await?;
-    let (_, json) = get_inner(rqctx.context(), path_params.into_inner(), query, &api_actor)
+    let (_, _, json) = get_inner(rqctx.context(), path_params.into_inner(), query, &api_actor)
         .await
         .map_err(with_auth_hint)?;
     Ok(Get::response_ok(json, api_actor.is_auth()))
 }
 
-/// The plot query and the project it read.
+/// The project the plot query read, the query with every formula bound, and the plot.
 pub async fn get_inner(
     context: &ApiContext,
     path_params: ProjConsolePerfParams,
     query: JsonConsolePerfQuery,
     api_actor: &ApiActor,
-) -> Result<(QueryProject, JsonConsolePerf), HttpError> {
+) -> Result<
+    (
+        QueryProject,
+        JsonConsolePerfQuery<JsonFormula>,
+        JsonConsolePerf,
+    ),
+    HttpError,
+> {
     let project = QueryProject::is_allowed_actor_pub(
         actor_conn!(context, api_actor),
         &context.rbac,
@@ -139,11 +152,16 @@ pub async fn get_inner(
     )?;
     let conn = actor_conn!(context, api_actor);
 
+    let JsonConsolePerfQuery {
+        perf,
+        formulas,
+        metrics,
+    } = query;
     let JsonPerfQuery {
         start_time,
         end_time,
         ..
-    } = query.perf;
+    } = perf;
     let end_time = end_time.unwrap_or_else(|| context.clock.now());
     if let Some(start_time) = start_time
         && start_time.timestamp() > end_time.timestamp()
@@ -163,19 +181,37 @@ pub async fn get_inner(
         clamped,
     };
     let read_window = Window::new(start_time, end_time);
-    let json = draw(conn, &project, query, read_window, window)?;
-    Ok((project, json))
+    let formulas = bind_formulas(
+        conn,
+        &project,
+        &perf.benchmarks,
+        &perf.measures,
+        formulas,
+        ErrorCode::InvalidQuery,
+    )?;
+    let query = JsonConsolePerfQuery {
+        perf,
+        formulas,
+        metrics,
+    };
+    let json = draw(conn, &project, &query, read_window, window)?;
+    Ok((project, query, json))
 }
 
-/// The lines of a plot query over a window already resolved, as `window` echoes it.
+/// The lines of a plot query over a window already resolved, as `window` echoes it. Its measures
+/// are among its formulas.
 pub(super) fn draw(
     conn: &mut DbConnection,
     project: &QueryProject,
-    query: JsonConsolePerfQuery,
+    query: &JsonConsolePerfQuery<JsonFormula>,
     read_window: Window,
     window: JsonConsoleWindow,
 ) -> Result<JsonConsolePerf, HttpError> {
-    let JsonConsolePerfQuery { perf, metrics } = query;
+    let JsonConsolePerfQuery {
+        perf,
+        formulas,
+        metrics,
+    } = query;
     let JsonPerfQuery {
         branches,
         heads,
@@ -184,57 +220,34 @@ pub(super) fn draw(
         specs,
         benchmarks,
         parameters,
-        measures,
         ..
     } = perf;
     let boxes = Boxes {
-        branches: branch_heads(conn, project, &branches, &heads)
+        branches: branch_heads(conn, project, branches, heads)
             .map_err(resource_not_found_err!(Branch, project))?,
         testbeds: testbed_specs(
             conn,
             project,
-            &testbeds,
+            testbeds,
             #[cfg(feature = "plus")]
-            &specs,
+            specs,
         )
         .map_err(resource_not_found_err!(Testbed, project))?,
-        benchmarks: benchmark_variants(conn, project, &benchmarks, parameters.as_deref())
+        benchmarks: benchmark_variants(conn, project, benchmarks, parameters.as_deref())
             .map_err(resource_not_found_err!(Benchmark, project))?,
-        measures: measure_rows(conn, project, &measures)
+        formulas: formula_rows(conn, project, formulas)
             .map_err(resource_not_found_err!(Measure, project))?,
     };
-    let series = boxes.series();
+    let (lines, total) = Names::read(conn, &boxes, metrics.as_deref(), read_window)
+        .map_err(resource_not_found_err!(Metric, project))?
+        .lines(&boxes);
+    let rows = plot_rows(conn, &boxes, &lines, read_window)
+        .map_err(resource_not_found_err!(Metric, project))?;
+    let drawn = DrawnRows::new(&boxes, &lines, rows);
 
-    let names = match metrics {
-        Some(metrics) => Names::Every(first_of_each(metrics, Clone::clone)),
-        None => Names::Reported(
-            reported_names(conn, &boxes, &series, read_window)
-                .map_err(resource_not_found_err!(Metric, project))?,
-        ),
-    };
-    let lines_of = |series: &Series| names.of(&boxes, *series).len();
-    let total = series.iter().map(lines_of).sum::<usize>();
-    // Only the series whose lines can be drawn are read.
-    let mut lines_before = 0;
-    let read = series
-        .iter()
-        .take_while(|series| {
-            let drawn = lines_before < MAX_CONSOLE_PLOT_LINES;
-            lines_before += lines_of(series);
-            drawn
-        })
-        .count();
-    let read_series = series.get(..read).unwrap_or_default();
-    let rows = if read_series.is_empty() {
-        Vec::new()
-    } else {
-        plot_rows(conn, &boxes, read_series, names.named(), read_window)
-            .map_err(resource_not_found_err!(Metric, project))?
-    };
-
-    let counterparts = Counterparts::read(conn, checked_thresholds(&rows))
+    let counterparts = Counterparts::read(conn, drawn.checked_thresholds())
         .map_err(resource_not_found_err!(Threshold, project))?;
-    let plot = Plot::new(&boxes, read_series, &names, rows, &counterparts);
+    let plot = Plot::new(lines, drawn, &counterparts);
     #[cfg(feature = "plus")]
     let plot = plot
         .with_changepoints(conn, &boxes)
@@ -245,7 +258,7 @@ pub(super) fn draw(
         .map_err(resource_not_found_err!(Threshold, project))?;
     let models =
         plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
-    let mut json = plot.into_json(&boxes, &models, window, total);
+    let mut json = plot.into_json(boxes, &models, window, total);
     fill_titles(conn, project.id, &mut json.reports)
         .map_err(resource_not_found_err!(Commit, project))?;
     Ok(json)
@@ -287,20 +300,20 @@ pub(super) fn draw_line(
             spec: None,
         }],
         benchmarks: vec![(benchmark, vec![variant])],
-        measures: vec![measure],
+        formulas: vec![Formula::line(measure, metric)],
     };
-    let series = boxes.series();
-    let names = Names::Every(vec![metric]);
-    let mut rows = plot_rows(conn, &boxes, &series, names.named(), read_window)
+    let (lines, total) = Names::default().lines(&boxes);
+    let mut rows = plot_rows(conn, &boxes, &lines, read_window)
         .map_err(resource_not_found_err!(Metric, project))?;
     let end = read_window.end_time.timestamp();
     rows.retain(|row| row.report.end_time.timestamp() < end || row.report.id <= report);
+    let drawn = DrawnRows::new(&boxes, &lines, rows);
     let counterparts = Counterparts::read(
         conn,
-        checked_thresholds(&rows).chain([followed.threshold_id]),
+        drawn.checked_thresholds().chain([followed.threshold_id]),
     )
     .map_err(resource_not_found_err!(Threshold, project))?;
-    let plot = Plot::following(&boxes, &series, &names, rows, &counterparts, |_, lines| {
+    let plot = Plot::following(lines, drawn, &counterparts, |_, lines| {
         vec![Some(followed); lines]
     });
     #[cfg(feature = "plus")]
@@ -309,7 +322,7 @@ pub(super) fn draw_line(
         .map_err(resource_not_found_err!(Changepoint, project))?;
     let models =
         plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
-    let mut json = plot.into_json(&boxes, &models, window, 1);
+    let mut json = plot.into_json(boxes, &models, window, total);
     fill_titles(conn, project.id, &mut json.reports)
         .map_err(resource_not_found_err!(Commit, project))?;
     Ok(json)
@@ -348,15 +361,15 @@ pub(super) fn draw_spec_line(
             spec: spec.map(|(_, uuid)| uuid),
         }],
         benchmarks: vec![(benchmark, vec![variant])],
-        measures: vec![measure],
+        formulas: vec![Formula::line(measure, metric)],
     };
-    let series = boxes.series();
-    let names = Names::Every(vec![metric]);
-    let rows = plot_rows(conn, &boxes, &series, names.named(), read_window)
+    let (lines, total) = Names::default().lines(&boxes);
+    let rows = plot_rows(conn, &boxes, &lines, read_window)
         .map_err(resource_not_found_err!(Metric, project))?;
-    let counterparts = Counterparts::read(conn, checked_thresholds(&rows))
+    let drawn = DrawnRows::new(&boxes, &lines, rows);
+    let counterparts = Counterparts::read(conn, drawn.checked_thresholds())
         .map_err(resource_not_found_err!(Threshold, project))?;
-    let plot = Plot::new(&boxes, &series, &names, rows, &counterparts)
+    let plot = Plot::new(lines, drawn, &counterparts)
         .with_changepoints(conn, &boxes)
         .map_err(resource_not_found_err!(Changepoint, project))?;
     let plot = plot
@@ -364,7 +377,7 @@ pub(super) fn draw_spec_line(
         .map_err(resource_not_found_err!(Threshold, project))?;
     let models =
         plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
-    let mut json = plot.into_json(&boxes, &models, window, 1);
+    let mut json = plot.into_json(boxes, &models, window, total);
     fill_titles(conn, project.id, &mut json.reports)
         .map_err(resource_not_found_err!(Commit, project))?;
     Ok(json)
@@ -397,42 +410,117 @@ impl Window {
     }
 }
 
-/// The metric names each series draws.
-enum Names {
-    /// Named by the query: every series draws each of them.
-    Every(Vec<MetricName>),
-    /// Not named: each series draws the names it reported in the window, in
-    /// name order.
-    Reported(HashMap<SeriesKey, Vec<MetricName>>),
+/// The metric names that the lines of a plot are drawn from.
+#[derive(Default)]
+struct Names {
+    /// The names in the query, or `None` where it draws every name reported in the window.
+    named: Option<Vec<MetricName>>,
+    /// The names that each measure reported in the window, in name order, for the measures whose
+    /// lines depend on them.
+    reported: HashMap<SeriesKey, Vec<MetricName>>,
 }
 
 impl Names {
-    fn of(&self, boxes: &Boxes, series: Series) -> &[MetricName] {
-        match self {
-            Self::Every(names) => names,
-            Self::Reported(names) => boxes
-                .key(series)
-                .and_then(|key| names.get(&key))
-                .map_or(&[], Vec::as_slice),
+    fn read(
+        conn: &mut DbConnection,
+        boxes: &Boxes,
+        named: Option<&[MetricName]>,
+        window: Window,
+    ) -> diesel::QueryResult<Self> {
+        let named = named.map(|named| first_of_each(named.to_vec(), Clone::clone));
+        let mut measures = Vec::new();
+        for formula in &boxes.formulas {
+            match &formula.draws {
+                Draws::Stored { measure, metric } => {
+                    if named.is_none() && metric.is_none() {
+                        measures.push(measure.0);
+                    }
+                },
+                Draws::Derived(derived) => measures.extend(derived.measures()),
+            }
         }
+        Ok(Self {
+            named,
+            reported: reported_names(conn, boxes, unique(measures.into_iter()), window)?,
+        })
     }
 
-    fn named(&self) -> Option<&[MetricName]> {
-        match self {
-            Self::Every(names) => Some(names),
-            Self::Reported(_) => None,
+    /// The lines that are drawn, and the number of lines that there are.
+    fn lines(&self, boxes: &Boxes) -> (Vec<Line>, usize) {
+        let mut lines = Vec::new();
+        let mut total = 0;
+        for series in boxes.series() {
+            let names = self.of(boxes, series);
+            total += names.len();
+            let left = MAX_CONSOLE_PLOT_LINES - lines.len();
+            lines.extend(names.into_iter().take(left).map(|metric| Line {
+                series,
+                metric: metric.cloned(),
+            }));
+        }
+        (lines, total)
+    }
+
+    /// The metric name of each line of a series, in order, as [`Line`] holds it.
+    fn of<'a>(&'a self, boxes: &'a Boxes, series: Series) -> Vec<Option<&'a MetricName>> {
+        let Some((formula, before)) = boxes
+            .formulas
+            .get(..=series.formula)
+            .and_then(<[_]>::split_last)
+        else {
+            return Vec::new();
+        };
+        let reported = |measure_id| {
+            boxes
+                .key(series, measure_id)
+                .and_then(|key| self.reported.get(&key))
+                .map_or(&[][..], Vec::as_slice)
+        };
+        let stored = |draws: &'a Draws| match draws {
+            Draws::Stored { measure, metric } => {
+                let names = match (metric, &self.named) {
+                    (Some(metric), _) => slice::from_ref(metric),
+                    (None, Some(named)) => named,
+                    (None, None) => reported(measure.0),
+                };
+                Some((measure.0, names))
+            },
+            Draws::Derived(_) => None,
+        };
+        match &formula.draws {
+            Draws::Stored { measure, .. } => {
+                // The first of the formulas that name a stored line draws it.
+                let drawn = before
+                    .iter()
+                    .filter_map(|formula| stored(&formula.draws))
+                    .filter(|(measure_id, _)| *measure_id == measure.0)
+                    .flat_map(|(_, names)| names)
+                    .collect::<Vec<_>>();
+                stored(&formula.draws)
+                    .into_iter()
+                    .flat_map(|(_, names)| names)
+                    .filter(|name| !drawn.contains(name))
+                    .map(Some)
+                    .collect()
+            },
+            Draws::Derived(derived) => {
+                boxes.variant(series).map_or_default(|(_, _, parameters)| {
+                    derived.names(parameters, self.named.as_deref(), reported)
+                })
+            },
         }
     }
 }
 
-/// Every name each series of the query reported in the window.
+/// Every name that each of `measures` reported in the window, on each branch, testbed, and variant
+/// of the query.
 fn reported_names(
     conn: &mut DbConnection,
     boxes: &Boxes,
-    series: &[Series],
+    measures: Vec<MeasureId>,
     window: Window,
 ) -> diesel::QueryResult<HashMap<SeriesKey, Vec<MetricName>>> {
-    if series.is_empty() {
+    if measures.is_empty() {
         return Ok(HashMap::new());
     }
     let Window {
@@ -459,15 +547,15 @@ fn reported_names(
             boxes.testbeds.iter().map(|testbed| testbed.testbed.0),
         )))
         .filter(schema::report_benchmark::variant_id.eq_any(unique(
-            series
+            boxes
+                .benchmarks
                 .iter()
-                .filter_map(|series| boxes.variant(*series).map(|variant| variant.0)),
+                .flat_map(|(_, variants)| variants)
+                .map(|variant| variant.0),
         )))
         // SQLite would otherwise drive the read off `index_metric_measure`,
         // which spans every report the measure was ever in.
-        .filter((schema::metric::measure_id + 0).eq_any(unique(
-            boxes.measures.iter().map(|measure| measure.0),
-        )))
+        .filter((schema::metric::measure_id + 0).eq_any(measures))
         .filter(schema::report::start_time.ge(start_time))
         .filter(schema::report::end_time.ge(start_time))
         .filter(schema::report::end_time.le(end_time))
@@ -485,12 +573,9 @@ fn reported_names(
         .load::<(HeadId, TestbedId, Option<SpecId>, VariantId, MeasureId, MetricName)>(conn)?;
     let mut names: HashMap<SeriesKey, BTreeSet<MetricName>> = HashMap::new();
     for (head_id, testbed_id, spec_id, variant_id, measure_id, name) in rows {
-        for testbed in boxes.testbeds.iter().filter(|testbed| {
-            testbed.testbed.0 == testbed_id
-                && testbed.spec_id.is_none_or(|spec| spec_id == Some(spec))
-        }) {
+        for testbed in boxes.testbeds_of(testbed_id, spec_id) {
             names
-                .entry((head_id, testbed_id, testbed.spec_id, variant_id, measure_id))
+                .entry((head_id, testbed, variant_id, measure_id))
                 .or_default()
                 .insert(name.clone());
         }
@@ -516,7 +601,7 @@ struct Boxes {
     branches: Vec<BranchHead>,
     testbeds: Vec<TestbedSpec>,
     benchmarks: Vec<(BenchmarkRow, Vec<VariantRow>)>,
-    measures: Vec<MeasureRow>,
+    formulas: Vec<Formula>,
 }
 
 pub(super) type BranchRow = (BranchId, BranchUuid, BranchName, BranchSlug);
@@ -528,6 +613,18 @@ struct BranchHead {
     head: HeadUuid,
 }
 
+impl BranchHead {
+    fn json(&self) -> JsonConsoleBranch {
+        let (_, uuid, name, slug) = self.branch.clone();
+        JsonConsoleBranch {
+            uuid,
+            name,
+            slug,
+            head: self.head,
+        }
+    }
+}
+
 struct TestbedSpec {
     testbed: TestbedRow,
     spec_id: Option<SpecId>,
@@ -535,14 +632,33 @@ struct TestbedSpec {
     spec: Option<SpecUuid>,
 }
 
-/// One branch, testbed, variant, and measure: a line for each metric name.
+impl TestbedSpec {
+    fn json(&self) -> JsonConsoleTestbed {
+        let (_, uuid, name, slug) = self.testbed.clone();
+        JsonConsoleTestbed {
+            uuid,
+            name,
+            slug,
+            #[cfg(feature = "plus")]
+            spec: self.spec,
+        }
+    }
+}
+
+/// One branch, testbed, variant, and formula: a line for each metric name.
 #[derive(Clone, Copy)]
 struct Series {
     branch: usize,
     testbed: usize,
     benchmark: usize,
     variant: usize,
-    measure: usize,
+    formula: usize,
+}
+
+/// One line of a series, by its metric name, which a derived line that reads more than one has not.
+struct Line {
+    series: Series,
+    metric: Option<MetricName>,
 }
 
 impl Boxes {
@@ -553,13 +669,13 @@ impl Boxes {
             for testbed in 0..self.testbeds.len() {
                 for (benchmark, (_, variants)) in self.benchmarks.iter().enumerate() {
                     for variant in 0..variants.len() {
-                        for measure in 0..self.measures.len() {
+                        for formula in 0..self.formulas.len() {
                             series.push(Series {
                                 branch,
                                 testbed,
                                 benchmark,
                                 variant,
-                                measure,
+                                formula,
                             });
                         }
                     }
@@ -585,25 +701,62 @@ impl Boxes {
             .and_then(|(_, variants)| variants.get(series.variant))
     }
 
+    /// The measure whose stored lines a series draws.
     fn measure(&self, series: Series) -> Option<&MeasureRow> {
-        self.measures.get(series.measure)
+        match &self.formulas.get(series.formula)?.draws {
+            Draws::Stored { measure, .. } => Some(measure),
+            Draws::Derived(_) => None,
+        }
     }
 
-    fn key(&self, series: Series) -> Option<SeriesKey> {
-        let testbed = self.testbed(series)?;
+    fn key(&self, series: Series, measure_id: MeasureId) -> Option<SeriesKey> {
         Some((
             self.head_id(series)?,
-            testbed.testbed.0,
-            testbed.spec_id,
+            series.testbed,
             self.variant(series)?.0,
-            self.measure(series)?.0,
+            measure_id,
         ))
+    }
+
+    /// Each metric that a line reads.
+    fn reads<'a>(&'a self, line: &'a Line) -> Vec<(SeriesKey, &'a MetricName)> {
+        let Line { series, metric } = line;
+        let metrics = match self
+            .formulas
+            .get(series.formula)
+            .map(|formula| &formula.draws)
+        {
+            Some(Draws::Stored { measure, .. }) => {
+                metric.iter().map(|metric| (measure.0, metric)).collect()
+            },
+            Some(Draws::Derived(derived)) => derived.reads(metric.as_ref()).collect::<Vec<_>>(),
+            None => Vec::new(),
+        };
+        metrics
+            .into_iter()
+            .filter_map(|(measure_id, metric)| Some((self.key(*series, measure_id)?, metric)))
+            .collect()
+    }
+
+    /// The testbed entries that a report on `testbed_id` under `spec_id` is drawn under.
+    fn testbeds_of(
+        &self,
+        testbed_id: TestbedId,
+        spec_id: Option<SpecId>,
+    ) -> impl Iterator<Item = usize> {
+        self.testbeds
+            .iter()
+            .enumerate()
+            .filter(move |(_, testbed)| {
+                testbed.testbed.0 == testbed_id
+                    && testbed.spec_id.is_none_or(|spec| spec_id == Some(spec))
+            })
+            .map(|(entry, _)| entry)
     }
 }
 
-/// A series by its head, testbed, the spec its testbed entry names, variant, and
-/// measure.
-type SeriesKey = (HeadId, TestbedId, Option<SpecId>, VariantId, MeasureId);
+/// A measure on one head, testbed entry, and variant.
+type SeriesKey = (HeadId, usize, VariantId, MeasureId);
 
 fn branch_heads(
     conn: &mut DbConnection,
@@ -798,27 +951,6 @@ fn benchmark_variants(
     .map(|benchmarks| first_of_each(benchmarks, |(benchmark, _)| benchmark.0))
 }
 
-fn measure_rows(
-    conn: &mut DbConnection,
-    project: &QueryProject,
-    measures: &[MeasureUuid],
-) -> diesel::QueryResult<Vec<MeasureRow>> {
-    let rows = schema::measure::table
-        .filter(schema::measure::project_id.eq(project.id))
-        .filter(schema::measure::uuid.eq_any(measures))
-        .select(MEASURE_COLUMNS)
-        .load::<MeasureRow>(conn)?;
-    Ok(measures
-        .iter()
-        .filter_map(|measure_uuid| {
-            rows.iter()
-                .find(|(_, uuid, ..)| uuid == measure_uuid)
-                .cloned()
-        })
-        .collect::<Vec<_>>())
-    .map(|measures| first_of_each(measures, |measure| measure.0))
-}
-
 type PlotRowTuple = (
     (
         ReportId,
@@ -886,36 +1018,35 @@ impl PointCheck {
     }
 }
 
-/// One statement for every read series: the window's reports on their heads and
-/// testbeds, crossed with their variants and measures.
+/// One statement for every line: the window's reports on their heads and
+/// testbeds, crossed with their variants, measures, and metric names.
 fn plot_rows(
     conn: &mut DbConnection,
     boxes: &Boxes,
-    series: &[Series],
-    metrics: Option<&[MetricName]>,
+    lines: &[Line],
     window: Window,
 ) -> diesel::QueryResult<Vec<PlotRow>> {
-    let head_ids = unique(series.iter().filter_map(|series| boxes.head_id(*series)));
+    if lines.is_empty() {
+        return Ok(Vec::new());
+    }
+    let reads = lines
+        .iter()
+        .flat_map(|line| boxes.reads(line))
+        .collect::<Vec<_>>();
+    let head_ids = unique(reads.iter().map(|((head_id, ..), _)| *head_id));
     let testbed_ids = unique(
-        series
+        lines
             .iter()
-            .filter_map(|series| boxes.testbed(*series).map(|testbed| testbed.testbed.0)),
+            .filter_map(|line| boxes.testbed(line.series).map(|testbed| testbed.testbed.0)),
     );
-    let variant_ids = unique(
-        series
-            .iter()
-            .filter_map(|series| boxes.variant(*series).map(|variant| variant.0)),
-    );
-    let measure_ids = unique(
-        series
-            .iter()
-            .filter_map(|series| boxes.measure(*series).map(|measure| measure.0)),
-    );
+    let variant_ids = unique(reads.iter().map(|((_, _, variant_id, _), _)| *variant_id));
+    let measure_ids = unique(reads.iter().map(|((.., measure_id), _)| *measure_id));
+    let metrics = unique(reads.iter().map(|(_, metric)| *metric));
     let Window {
         start_time,
         end_time,
     } = window;
-    let mut query = schema::report_benchmark::table
+    Ok(schema::report_benchmark::table
         .inner_join(schema::report::table.on(schema::report::id.eq(schema::report_benchmark::report_id)))
         .inner_join(
             schema::head_version::table
@@ -936,6 +1067,7 @@ fn plot_rows(
         // SQLite would otherwise drive the read off `index_metric_measure`,
         // which spans every report the measure was ever in.
         .filter((schema::metric::measure_id + 0).eq_any(measure_ids))
+        .filter(schema::metric::name.eq_any(metrics.into_iter().cloned()))
         .filter(schema::report::start_time.ge(start_time))
         // Implied by the start, and what bounds the index range from below.
         .filter(schema::report::end_time.ge(start_time))
@@ -980,21 +1112,10 @@ fn plot_rows(
             )
                 .nullable(),
         ))
-        .into_boxed();
-    if let Some(metrics) = metrics {
-        query = query.filter(schema::metric::name.eq_any(metrics.to_vec()));
-    }
-    Ok(query
         .load::<PlotRowTuple>(conn)?
         .into_iter()
         .map(plot_row)
         .collect())
-}
-
-/// The thresholds that drew a boundary on the rows.
-fn checked_thresholds(rows: &[PlotRow]) -> impl Iterator<Item = ThresholdId> {
-    rows.iter()
-        .filter_map(|row| row.check.map(|check| check.threshold_id))
 }
 
 fn plot_row(row: PlotRowTuple) -> PlotRow {
@@ -1072,62 +1193,87 @@ pub(super) fn plot_models(
         .collect())
 }
 
-/// Each row with the drawn line it belongs to: every line on its head, testbed,
-/// variant, measure, and name, where the line's spec, if it names one, matches.
-fn drawn_rows(
-    boxes: &Boxes,
-    lines: &[(Series, MetricName)],
-    rows: Vec<PlotRow>,
-) -> Vec<(usize, PlotRow)> {
-    let mut line_index: HashMap<_, Vec<usize>> = HashMap::new();
-    for (position, (series, name)) in lines.iter().enumerate() {
-        let (Some(head_id), Some(testbed), Some(variant), Some(measure)) = (
-            boxes.head_id(*series),
-            boxes.testbed(*series),
-            boxes.variant(*series),
-            boxes.measure(*series),
-        ) else {
-            continue;
-        };
-        line_index
-            .entry((
-                head_id,
-                testbed.testbed.0,
-                variant.0,
-                measure.0,
-                name.clone(),
-            ))
-            .or_default()
-            .push(position);
+/// What the rows hold of the drawn lines, each by its place among them.
+struct DrawnRows {
+    /// The rows of the stored lines.
+    stored: Vec<(usize, PlotRow)>,
+    /// The values of the derived lines.
+    derived: Vec<(usize, Point, f64)>,
+    /// Every report that a derived line reads.
+    reports: HashMap<ReportId, PointReport>,
+}
+
+impl DrawnRows {
+    fn new(boxes: &Boxes, lines: &[Line], rows: Vec<PlotRow>) -> Self {
+        let mut stored_lines: HashMap<_, Vec<usize>> = HashMap::new();
+        let mut inputs = HashMap::new();
+        for (position, line) in lines.iter().enumerate() {
+            for read in boxes.reads(line) {
+                if boxes.measure(line.series).is_some() {
+                    stored_lines.entry(read).or_default().push(position);
+                } else {
+                    let next = inputs.len();
+                    inputs.entry(read).or_insert(next);
+                }
+            }
+        }
+
+        let mut values = vec![HashMap::<Point, f64>::new(); inputs.len()];
+        let mut reports = HashMap::new();
+        let mut stored = Vec::new();
+        for row in rows {
+            for testbed in boxes.testbeds_of(row.testbed_id, row.spec_id) {
+                let series = (row.head_id, testbed, row.variant_id, row.measure_id);
+                let read = (series, &row.metric);
+                if let Some(values) = inputs.get(&read).and_then(|input| values.get_mut(*input)) {
+                    values.insert((row.report.id, row.iteration), row.value);
+                    reports
+                        .entry(row.report.id)
+                        .or_insert_with(|| row.report.clone());
+                }
+                stored.extend(
+                    stored_lines
+                        .get(&read)
+                        .into_iter()
+                        .flatten()
+                        .map(|position| (*position, row.clone())),
+                );
+            }
+        }
+
+        let mut derived = Vec::new();
+        for (position, Line { series, metric }) in lines.iter().enumerate() {
+            let (Some(formula), Some((_, _, parameters))) =
+                (boxes.formulas.get(series.formula), boxes.variant(*series))
+            else {
+                continue;
+            };
+            if let Draws::Derived(calculation) = &formula.draws {
+                let points =
+                    calculation.points(parameters, metric.as_ref(), |measure_id, metric| {
+                        let series = boxes.key(*series, measure_id)?;
+                        values.get(*inputs.get(&(series, metric))?)
+                    });
+                derived.extend(
+                    points
+                        .into_iter()
+                        .map(|(point, value)| (position, point, value)),
+                );
+            }
+        }
+        Self {
+            stored,
+            derived,
+            reports,
+        }
     }
-    rows.into_iter()
-        .flat_map(|row| {
-            let key = (
-                row.head_id,
-                row.testbed_id,
-                row.variant_id,
-                row.measure_id,
-                row.metric.clone(),
-            );
-            let spec_id = row.spec_id;
-            line_index
-                .get(&key)
-                .into_iter()
-                .flatten()
-                .copied()
-                .filter(move |position| {
-                    lines
-                        .get(*position)
-                        .and_then(|(series, _)| boxes.testbed(*series))
-                        .is_some_and(|testbed| {
-                            testbed
-                                .spec_id
-                                .is_none_or(|line_spec| spec_id == Some(line_spec))
-                        })
-                })
-                .map(move |position| (position, row.clone()))
-        })
-        .collect()
+
+    /// The thresholds that drew a boundary on the lines.
+    fn checked_thresholds(&self) -> impl Iterator<Item = ThresholdId> {
+        self.stored
+            .iter()
+            .filter_map(|(_, row)| row.check.map(|check| check.threshold_id))
+    }
 }
 
 /// The checks of a line's latest checked point, with where that point falls.
@@ -1159,7 +1305,7 @@ fn followed_checks(rows: &[(usize, PlotRow)], lines: usize) -> Vec<Option<PointC
 
 /// The drawn lines with their columns.
 struct Plot {
-    lines: Vec<(Series, MetricName)>,
+    lines: Vec<Line>,
     checks: Vec<Option<PointCheck>>,
     points: super::Points,
     series: Vec<SeriesBuilder>,
@@ -1171,45 +1317,36 @@ struct Plot {
 }
 
 impl Plot {
-    fn new(
-        boxes: &Boxes,
-        series: &[Series],
-        names: &Names,
-        rows: Vec<PlotRow>,
-        counterparts: &Counterparts,
-    ) -> Self {
-        Self::following(boxes, series, names, rows, counterparts, followed_checks)
+    fn new(lines: Vec<Line>, rows: DrawnRows, counterparts: &Counterparts) -> Self {
+        Self::following(lines, rows, counterparts, followed_checks)
     }
 
     /// The drawn lines, each following the threshold of the check that `follow`
     /// picks for it from the rows it draws, with the limits of that threshold's
     /// counterparts where it has none of its own.
     fn following<F>(
-        boxes: &Boxes,
-        series: &[Series],
-        names: &Names,
-        rows: Vec<PlotRow>,
+        lines: Vec<Line>,
+        rows: DrawnRows,
         counterparts: &Counterparts,
         follow: F,
     ) -> Self
     where
         F: FnOnce(&[(usize, PlotRow)], usize) -> Vec<Option<PointCheck>>,
     {
-        let lines = series
-            .iter()
-            .flat_map(|series| {
-                names
-                    .of(boxes, *series)
-                    .iter()
-                    .map(|name| (*series, name.clone()))
-            })
-            .take(MAX_CONSOLE_PLOT_LINES)
-            .collect::<Vec<_>>();
-        let rows = drawn_rows(boxes, &lines, rows);
+        let DrawnRows {
+            stored: rows,
+            derived,
+            reports,
+        } = rows;
 
         let mut points = PointsBuilder::default();
         for (_, row) in &rows {
             points.add(&row.report, row.iteration);
+        }
+        for (_, (report_id, iteration), _) in &derived {
+            if let Some(report) = reports.get(report_id) {
+                points.add(report, *iteration);
+            }
         }
         let points = points.build();
         let checks = follow(&rows, lines.len());
@@ -1239,6 +1376,13 @@ impl Plot {
                 builder.counterpart_limits(point, check.limits);
             }
         }
+        for (position, point, value) in derived {
+            if let (Some(point), Some(builder)) =
+                (points.index.get(&point), series.get_mut(position))
+            {
+                builder.value(*point, value);
+            }
+        }
 
         Self {
             lines,
@@ -1261,8 +1405,8 @@ impl Plot {
         )
     }
 
-    /// The plot with the changepoint model that watches each line no threshold checked, in one
-    /// read for all of them, and none when a threshold checked every line.
+    /// The plot with the changepoint model that watches each stored line no threshold checked, in
+    /// one read for all of them, and none when there is no such line.
     #[cfg(feature = "plus")]
     fn with_changepoint_models(
         self,
@@ -1273,34 +1417,38 @@ impl Plot {
             .lines
             .iter()
             .zip(&self.checks)
-            .map(|((series, _), check)| {
+            .map(|(Line { series, .. }, check)| {
                 if check.is_some() {
                     return None;
                 }
-                Some((boxes.head_id(*series)?, boxes.testbed(*series)?.testbed.0))
+                Some((
+                    boxes.head_id(*series)?,
+                    boxes.testbed(*series)?.testbed.0,
+                    boxes.measure(*series)?,
+                ))
             })
             .collect::<Vec<_>>();
-        let heads = unique(places.iter().flatten().map(|(head_id, _)| *head_id));
+        let heads = unique(places.iter().flatten().map(|(head_id, ..)| *head_id));
         if heads.is_empty() {
             return Ok(self);
         }
-        let testbeds = unique(places.iter().flatten().map(|(_, testbed_id)| *testbed_id));
-        let measures = boxes
-            .measures
-            .iter()
-            .map(|(measure_id, ..)| *measure_id)
-            .collect::<Vec<_>>();
+        let testbeds = unique(
+            places
+                .iter()
+                .flatten()
+                .map(|(_, testbed_id, _)| *testbed_id),
+        );
+        let measures = unique(places.iter().flatten().map(|(_, _, measure)| measure.0));
         let watchers = ChangepointWatchers::load(conn, &heads, &testbeds, Some(&measures))?;
         let changepoint_models = self
             .lines
             .iter()
             .zip(places)
-            .map(|((series, metric), place)| {
-                let (head_id, testbed_id) = place?;
+            .map(|(Line { series, metric }, place)| {
+                let (head_id, testbed_id, (_, measure, ..)) = place?;
                 let (_, _, parameters) = boxes.variant(*series)?;
-                let (_, measure, ..) = boxes.measure(*series)?;
                 watchers
-                    .of_line(head_id, testbed_id, *measure, parameters, metric)
+                    .of_line(head_id, testbed_id, *measure, parameters, metric.as_ref()?)
                     .next()
                     .map(|watcher| watcher.model_id)
             })
@@ -1335,7 +1483,7 @@ impl Plot {
             .lines
             .iter()
             .zip(&self.series)
-            .map(|((series, metric), builder)| {
+            .map(|(Line { series, metric }, builder)| {
                 let (Some(head_id), Some(testbed), Some(variant), Some(measure)) = (
                     boxes.head_id(*series),
                     boxes.testbed(*series),
@@ -1356,7 +1504,7 @@ impl Plot {
                                 && testbed.spec_id.is_none_or(|spec| *row_spec == Some(spec))
                                 && *row_variant == variant.0
                                 && *row_measure == measure.0
-                                && row_metric == metric
+                                && Some(row_metric) == metric.as_ref()
                         },
                     )
                     .filter_map(|(_, (uuid, version, mean_before, mean_after, state))| {
@@ -1380,7 +1528,7 @@ impl Plot {
 
     fn into_json(
         self,
-        boxes: &Boxes,
+        boxes: Boxes,
         models: &HashMap<ModelId, JsonConsoleModel>,
         window: JsonConsoleWindow,
         total: usize,
@@ -1406,7 +1554,11 @@ impl Plot {
             .into_iter()
             .zip(checks)
             .zip(series)
-            .filter_map(|(((line, metric), check), series)| {
+            .filter_map(|((line, check), series)| {
+                let Line {
+                    series: line,
+                    metric,
+                } = line;
                 // Taken first, so a line left out below leaves its own with it.
                 let changepoint_model = changepoint_models.next().flatten();
                 #[cfg(feature = "plus")]
@@ -1415,35 +1567,21 @@ impl Plot {
                 let testbed_spec = boxes.testbed(line)?;
                 let (benchmark, _) = boxes.benchmarks.get(line.benchmark)?;
                 let variant = boxes.variant(line)?;
-                let measure = boxes.measure(line)?;
                 let branch = *branch_index
                     .entry((branch_head.branch.0, branch_head.head_id))
                     .or_insert_with(|| {
-                        let (_, uuid, name, slug) = branch_head.branch.clone();
-                        branches.push(JsonConsoleBranch {
-                            uuid,
-                            name,
-                            slug,
-                            head: branch_head.head,
-                        });
+                        branches.push(branch_head.json());
                         super::to_index(branches.len() - 1)
                     });
                 let testbed = *testbed_index
                     .entry((testbed_spec.testbed.0, testbed_spec.spec_id))
                     .or_insert_with(|| {
-                        let (_, uuid, name, slug) = testbed_spec.testbed.clone();
-                        testbeds.push(JsonConsoleTestbed {
-                            uuid,
-                            name,
-                            slug,
-                            #[cfg(feature = "plus")]
-                            spec: testbed_spec.spec,
-                        });
+                        testbeds.push(testbed_spec.json());
                         super::to_index(testbeds.len() - 1)
                     });
                 let benchmark = tables.benchmark(benchmark);
                 let variant = tables.variant(variant, benchmark);
-                let measure = tables.measure(measure);
+                let measure = boxes.measure(line).map(|measure| tables.measure(measure));
                 let model = check
                     .and_then(|check| models.get(&check.model_id))
                     .map(|model| tables.model_json(*model));
@@ -1455,6 +1593,7 @@ impl Plot {
                     testbed,
                     benchmark,
                     variant,
+                    formula: super::to_index(line.formula),
                     measure,
                     metric,
                     model,
@@ -1483,6 +1622,11 @@ impl Plot {
             benchmarks,
             variants,
             measures,
+            formulas: boxes
+                .formulas
+                .into_iter()
+                .map(|formula| formula.json)
+                .collect(),
             models,
         }
     }
@@ -1494,10 +1638,16 @@ impl Plot {
 fn changepoint_rows(
     conn: &mut DbConnection,
     boxes: &Boxes,
-    lines: &[(Series, MetricName)],
+    lines: &[Line],
     (first, last): (VersionNumber, VersionNumber),
 ) -> diesel::QueryResult<Vec<ChangepointRow>> {
-    let series = || lines.iter().map(|(series, _)| *series);
+    // No changepoint is found on a derived line.
+    let series = || {
+        lines
+            .iter()
+            .map(|line| line.series)
+            .filter(|series| boxes.measure(*series).is_some())
+    };
     schema::changepoint::table
         .inner_join(
             schema::version::table.on(schema::version::id.eq(schema::changepoint::version_id)),
