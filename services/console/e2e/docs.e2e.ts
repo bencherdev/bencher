@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { THEME_KEY, expect, signedOut, test } from "./fixtures";
+import { THEME_KEY, blockStorage, expect, signedOut, test } from "./fixtures";
 
 // A Concepts page.
 const CONCEPT = "/docs/concepts/thresholds/";
@@ -300,13 +300,7 @@ test.describe("desktop", () => {
 	test("a page draws its bar when the browser refuses its storage", async ({
 		page,
 	}) => {
-		await page.addInitScript(() => {
-			Object.defineProperty(window, "localStorage", {
-				get() {
-					throw new DOMException("denied", "SecurityError");
-				},
-			});
-		});
+		await blockStorage(page);
 		await page.goto(CONCEPT);
 		await expect(
 			page.locator("#public-bar").getByRole("link", { name: "Sign in" }),

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import {
 	VERSION_KEY,
+	blockStorage,
 	expect,
 	consolePath,
 	seed,
@@ -146,5 +147,18 @@ test.describe("a reader who is not signed in", () => {
 			.poll(() => rootRendering(page))
 			.toEqual({ frame: true, paint: true, marketing: true });
 		await expect(page).toHaveURL("/");
+	});
+
+	// Kills a footer whose wordmark throws, so it never follows the theme, where
+	// the browser refuses its storage.
+	test("the footer draws its wordmark when the browser refuses its storage", async ({
+		page,
+	}) => {
+		await blockStorage(page);
+		await page.goto("/");
+		// An island keeps `ssr` until it hydrates, so one that throws keeps it.
+		const wordmark = page.locator("footer astro-island");
+		await expect(wordmark).toHaveCount(1);
+		await expect(page.locator("footer astro-island[ssr]")).toHaveCount(0);
 	});
 });

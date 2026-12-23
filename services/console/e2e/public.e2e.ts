@@ -15,6 +15,7 @@ import {
 	READER_KEY,
 	SESSION_COOKIE,
 	VERSION_KEY,
+	blockStorage,
 	ended,
 	expect,
 	consolePath,
@@ -95,6 +96,21 @@ test.describe("signed out", () => {
 
 		await page.getByRole("group", { name: area }).dblclick();
 		expect(await firstInView(page, area)).toBe(full);
+	});
+
+	// Kills a shared plot that never draws, or that never takes the project's
+	// name, where the browser refuses its storage.
+	test("the public plot draws when the browser refuses its storage", async ({
+		page,
+		request,
+	}) => {
+		const { project, search } = await twoRecentLines(request);
+		await blockStorage(page);
+		await page.goto(publicPath(project.slug, search));
+		await twoLinesDrawn(page);
+		await expect(
+			page.getByRole("heading", { level: 1, name: project.name }),
+		).toBeVisible();
 	});
 
 	// Kills a public page that draws nothing without a sign in, offers an

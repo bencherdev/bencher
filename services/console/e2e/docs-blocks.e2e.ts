@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import {
 	THEME_KEY,
 	VERSION_KEY,
+	blockStorage,
 	expect,
 	seed,
 	signedIn,
@@ -240,13 +241,7 @@ test.describe("signed out", () => {
 	test("a page works when the browser refuses its storage", async ({
 		page,
 	}) => {
-		await page.addInitScript(() => {
-			Object.defineProperty(window, "localStorage", {
-				get() {
-					throw new DOMException("denied", "SecurityError");
-				},
-			});
-		});
+		await blockStorage(page);
 		await page.goto(QUICKSTART);
 		const block = prose(page).locator('[data-tabs="os"]').first();
 		await block.getByRole("tab", { name: "Windows" }).click();
