@@ -75,7 +75,7 @@ und ein neuer `main` [Head][head] wird erstellt, ohne einen Startpunkt, vorhande
 [start point reset]: /de/docs/concepts/branches/#--start-point-reset
 [testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
 [bmf]: /de/docs/reference/bencher-metric-format/
-[adapter json]: /de/docs/concepts/adapters/#-json
+[adapter json]: /de/docs/harnesses/custom/bmf-json/
 [command argument]: /de/docs/concepts/bencher-run/#benchmark-command
 [head]: /de/docs/concepts/benchmarking/#head
 
@@ -113,7 +113,7 @@ Schließlich sind wir bereit, unsere `feature-branch` Benchmarks in CI auszufüh
    Siehe [die `--threshold-measure` Dokus][threshold measure option] für weitere Details.
    (z.B.: `--threshold-measure latency`)
    2. Setzen Sie die `--threshold-metric` Option auf die `value` Metrik, die von <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> generiert wird.
-   Verwenden Sie mit Ihrem eigenen Benchmark-Harness die Metrik, für die [sein Adapter][adapters] zuerst einen Schwellenwert empfiehlt.
+   Verwenden Sie mit Ihrem eigenen Benchmark-Harness die Metrik, für die [die Seite des Harness][harnesses] zuerst einen Schwellenwert empfiehlt.
    Siehe [die `--threshold-metric` Dokus][threshold metric option] für weitere Details.
    (z.B.: `--threshold-metric value`)
    3. Setzen Sie die `--threshold-test` Option auf einen einfachen Prozentsatz (`percentage`).
@@ -143,7 +143,7 @@ Der angegebene Schwellenwert wird dann verwendet, um Leistungsregressionen zu er
 [start point reset]: /de/docs/concepts/branches/#--start-point-reset
 [threshold measure option]: /de/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /de/docs/concepts/thresholds/#--threshold-metric-metric
-[adapters]: /de/docs/concepts/adapters/
+[harnesses]: /de/docs/harnesses/
 [threshold test option]: /de/docs/concepts/thresholds/#--threshold-test-test
 [threshold upper boundary]: /de/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /de/docs/concepts/thresholds/#--thresholds-reset

@@ -1,0 +1,80 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 k6 负载测试结果，并在合并前发现性能回归"
+command: "k6 run --summary-export summary.json script.js"
+file: "summary.json"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: grafana/setup-k6-action@v1
+modified: "2026-12-22T14:00:00Z"
+---
+
+[k6](https://grafana.com/docs/k6/latest/) 是 Grafana Labs 推出的负载测试工具，运行用 JavaScript 编写的测试脚本。
+使用 Homebrew 安装，其他平台请参阅 k6 文档：
+
+```sh
+brew install k6
+```
+
+针对 `http://localhost:8080/` 上的服务器编写一个最小测试：
+
+```js title="script.js"
+import http from "k6/http";
+import { check } from "k6";
+
+export const options = {
+    vus: 10,
+    duration: "5s",
+};
+
+export default function () {
+    const res = http.get("http://localhost:8080/");
+    check(res, { "status is 200": (r) => r.status === 200 });
+}
+```
+
+运行它，并将测试结束时的摘要以 JSON 格式导出到 `summary.json`：
+
+```sh
+k6 run --summary-export summary.json script.js
+```
+
+您应该会在 `summary.json` 中看到类似以下的内容（此处有删节）：
+
+```json
+{
+    "root_group": {
+        "checks": {
+            "status is 200": {
+                "passes": 242459,
+                "fails": 0,
+                "name": "status is 200",
+                "path": "::status is 200"
+            }
+        }
+    },
+    "metrics": {
+        "http_reqs": {
+            "count": 242459,
+            "rate": 48490.56790316015
+        },
+        "http_req_duration": {
+            "avg": 0.1569007204599524,
+            "min": 0.017878,
+            "med": 0.085963,
+            "max": 7.269975,
+            "p(90)": 0.3257330000000001,
+            "p(95)": 0.4789588999999998
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 242459,
+            "value": 0
+        },
+        "iterations": {
+            "count": 242459,
+            "rate": 48490.56790316015
+        }
+    }
+}
+```

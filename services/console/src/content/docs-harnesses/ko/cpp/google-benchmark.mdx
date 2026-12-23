@@ -1,0 +1,72 @@
+---
+description: "Bencher로 CI에서 Google Benchmark 결과를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "./benchmarks --benchmark_format=json"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y libbenchmark-dev
+  - run: g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp -lbenchmark -lpthread
+learn: "/learn/benchmarking/cpp/google-benchmark/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Google Benchmark](https://github.com/google/benchmark)는 C++용 마이크로벤치마킹 라이브러리입니다.
+설치하세요:
+
+```sh
+sudo apt-get install -y libbenchmark-dev
+```
+
+최소한의 벤치마크를 작성하세요:
+
+```cpp title="benchmarks.cpp"
+#include <benchmark/benchmark.h>
+
+static int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+
+static void BM_fib(benchmark::State &state) {
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(fib(state.range(0)));
+    }
+}
+
+BENCHMARK(BM_fib)->Arg(20);
+
+BENCHMARK_MAIN();
+```
+
+빌드하세요:
+
+```sh
+g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp -lbenchmark -lpthread
+```
+
+JSON 출력으로 실행하세요:
+
+```sh
+./benchmarks --benchmark_format=json
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```json
+{
+  "context": {
+    "executable": "./benchmarks",
+    "num_cpus": 16,
+    "library_build_type": "release",
+    "json_schema_version": 1
+  },
+  "benchmarks": [
+    {
+      "name": "BM_fib/20",
+      "run_name": "BM_fib/20",
+      "run_type": "iteration",
+      "repetitions": 1,
+      "threads": 1,
+      "iterations": 130774,
+      "real_time": 5.3561706990658600e+00,
+      "cpu_time": 5.3559558780797403e+00,
+      "time_unit": "us"
+    }
+  ]
+}
+```

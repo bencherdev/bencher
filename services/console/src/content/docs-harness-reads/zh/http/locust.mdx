@@ -1,0 +1,14 @@
+每个请求都是一个以其 `Name` 命名的基准测试，例如 `/fast`。
+HTTP 请求具有参数 `@type: http` 和 `@method`，任何其他请求则具有其 `@type`。
+`Aggregated` 行是整个测试：由 `--benchmark-prefix` 为其命名，否则为 `locust`。
+
+- 每秒失败数是变体 `@responses: failures` 上的 `throughput`。
+- `size-per-request` 位于变体 `@direction: received` 上。
+- `_stats.csv` 文件需要 Locust 1.1 或更高版本。
+- 从 Locust 2.14.1 开始，`--json` 的输出也会被读取。
+  它没有速率，也没有整个测试的结果，并且其百分位数可能略有不同。
+  因此请选定一种格式并坚持使用。
+
+也请为 `failed-requests` 设置阈值：`latency` 不会显示有多少请求失败。
+
+此适配器仅读取 BMF 版本 1 的结果。

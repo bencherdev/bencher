@@ -1,0 +1,51 @@
+---
+description: "通过打印 Bencher Metric Format JSON，使用 Bencher 在 CI 中跟踪任何自定义基准测试，并在合并前发现性能回归"
+command: "python3 benchmark.py"
+modified: "2026-12-22T14:00:00Z"
+---
+
+自定义基准测试工具是任何以 [Bencher Metric Format (BMF) JSON](/zh/docs/reference/bencher-metric-format/) 格式打印结果的程序。
+除了编写它所用的语言之外，无需安装任何东西。
+本示例使用 Python 3：
+
+```sh
+python3 --version
+```
+
+编写一个脚本，为您的代码计时，并为每个变体打印一个 BMF 条目：
+
+```python title="benchmark.py"
+import json
+import time
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+results = {"fib": []}
+for n in (10, 20):
+    start = time.perf_counter_ns()
+    fib(n)
+    elapsed = time.perf_counter_ns() - start
+    results["fib"].append(
+        {"parameters": {"n": n}, "measures": {"latency": {"value": elapsed}}}
+    )
+
+print(json.dumps(results))
+```
+
+运行它：
+
+```sh
+python3 benchmark.py
+```
+
+您应该会看到类似以下的内容：
+
+```json
+{"fib": [{"parameters": {"n": 10}, "measures": {"latency": {"value": 9542}}}, {"parameters": {"n": 20}, "measures": {"latency": {"value": 1063417}}}]}
+```
+
+不要向 `stdout` 打印任何其他内容，这样适配器读取的就只有 JSON。
+每个统计量都使用其规范名称命名，例如 `mean`、`median` 或 `p99`，并带有一个数值 `value`。

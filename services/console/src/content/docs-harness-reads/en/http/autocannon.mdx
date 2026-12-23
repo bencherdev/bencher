@@ -1,0 +1,12 @@
+Each Benchmark is named by its `--title`, or else by its URL, such as `http://localhost:8080/fast`.
+
+- The settings are Parameters: `@connections`, `@pipelining`, `@workers`, and `@sampleInt`.
+  So a change to one of them starts a new Variant.
+- The rates are per sample window, so their Metrics start with `window_`, such as `window_mean`.
+- `bytes-throughput` is on the Variant `@direction: received`.
+- With a warm-up (`-W`), only the main run is read.
+
+To threshold the request rate, use `window_mean` for `throughput`.
+Threshold `failed-requests` too: `latency` does not show how many requests failed.
+
+This adapter reads results at BMF version 1 only.

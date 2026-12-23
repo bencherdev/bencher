@@ -10,6 +10,7 @@ describe("the sections", () => {
 			"start",
 			"guides",
 			"concepts",
+			"harnesses",
 			"reference",
 			"api",
 			"agents",

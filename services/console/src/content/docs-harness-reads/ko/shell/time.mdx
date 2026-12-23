@@ -1,0 +1,15 @@
+GNU 또는 BusyBox `time`의 `-v` 보고서에서는 벤치마크의 이름이 `python3 mem.py` 같은 명령입니다.
+
+- 하나의 출력에 있는 여러 보고서는 여러 벤치마크입니다.
+  실패한 명령은 건너뛰며, 반복되는 명령도 건너뜁니다.
+- `cpu-utilization`은 `@cpu: total` 변형에 수집됩니다.
+- `block-io`는 `@direction: read` 변형과 `@direction: write` 변형에 수집됩니다.
+- `context-switches`는 자발적 전환과 비자발적 전환의 합입니다.
+
+어댑터는 셸 자체의 `time`과 `time -p`가 출력하는 `real`, `user`, `sys` 줄도 읽습니다.
+이 줄에는 명령이 없으므로 벤치마크의 이름은 `--benchmark-prefix`로 지정하며, 지정하지 않으면 `time`입니다.
+첫 번째 묶음만 읽습니다.
+
+메모리 회귀를 포착하려면 `latency`뿐만 아니라 `peak-memory`에도 임계값을 설정하세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

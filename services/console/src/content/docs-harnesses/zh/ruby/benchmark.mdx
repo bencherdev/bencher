@@ -1,0 +1,40 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Ruby Benchmark 模块的基准测试，并在合并前发现性能回归"
+command: "ruby benchmarks.rb"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Benchmark](https://github.com/ruby/benchmark) 是 Ruby 自带的基准测试模块。
+它随 Ruby 一起提供，因此无需安装其他东西：
+
+```sh
+ruby --version
+```
+
+编写一个最小基准测试，为每个报告加上标签：
+
+```ruby title="benchmarks.rb"
+require "benchmark"
+
+n = 50_000
+Benchmark.bm(7) do |x|
+  x.report("for:") { for i in 1..n; a = "1"; end }
+  x.report("times:") { n.times { a = "1" } }
+  x.report("upto:") { 1.upto(n) { a = "1" } }
+end
+```
+
+运行它：
+
+```sh
+ruby benchmarks.rb
+```
+
+您应该会看到类似以下的内容：
+
+```text
+              user     system      total        real
+for:      0.007336   0.000000   0.007336 (  0.007333)
+times:    0.006462   0.000000   0.006462 (  0.006464)
+upto:     0.006813   0.000000   0.006813 (  0.006813)
+```

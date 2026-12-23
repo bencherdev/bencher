@@ -47,7 +47,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
     詳細については、[`--threshold-measure` ドキュメント][threshold measure option]を参照してください。
     （例: `--threshold-measure latency`）
     2. `--threshold-metric`オプションを<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成される`value`メトリックに設定します。
-    独自のベンチマークハーネスでは、[そのアダプタ][adapters]が最初にしきい値を設定するよう推奨しているメトリックを使用してください。
+    独自のベンチマークハーネスでは、[そのハーネスのページ][harnesses]が最初にしきい値を設定するよう推奨しているメトリックを使用してください。
     詳細については、[`--threshold-metric` ドキュメント][threshold metric option]を参照してください。
     （例: `--threshold-metric value`）
     3. `--threshold-test`オプションをスチューデントのt検定（`t_test`）に設定します。
@@ -90,13 +90,13 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 [threshold measure option]: /ja/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /ja/docs/concepts/thresholds/#--threshold-metric-metric
-[adapters]: /ja/docs/concepts/adapters/
+[harnesses]: /ja/docs/harnesses/
 [threshold test option]: /ja/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /ja/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [threshold upper boundary]: /ja/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/concepts/adapters/#-json
+[adapter json]: /ja/docs/harnesses/custom/bmf-json/
 [github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command

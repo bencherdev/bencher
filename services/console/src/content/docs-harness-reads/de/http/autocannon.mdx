@@ -1,0 +1,12 @@
+Jeder Benchmark wird nach seinem `--title` benannt, oder andernfalls nach seiner URL, zum Beispiel `http://localhost:8080/fast`.
+
+- Die Einstellungen sind Parameter: `@connections`, `@pipelining`, `@workers` und `@sampleInt`.
+  Wenn Sie eine dieser Einstellungen ändern, beginnt also eine neue Variante.
+- Die Raten gelten pro Stichprobenfenster, daher beginnen ihre Metriken mit `window_`, zum Beispiel `window_mean`.
+- `bytes-throughput` steht in der Variante `@direction: received`.
+- Mit einer Aufwärmphase (`-W`) wird nur der Hauptlauf gelesen.
+
+Um für die Anfragerate einen Schwellenwert festzulegen, verwenden Sie `window_mean` für `throughput`.
+Legen Sie auch für `failed-requests` einen Schwellenwert fest: `latency` zeigt nicht, wie viele Anfragen fehlgeschlagen sind.
+
+Dieser Adapter liest Ergebnisse nur in BMF Version 1.

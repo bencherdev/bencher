@@ -1,0 +1,48 @@
+---
+description: "Locust-Lasttestergebnisse mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "locust -f locustfile.py --headless -u 10 -r 10 -t 10s -H http://localhost:8080 --only-summary --csv results"
+file: "results_stats.csv"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: actions/setup-python@v7
+    with:
+      python-version: "3.13"
+  - run: pip install locust
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Locust](https://locust.io/) ist ein Lasttest-Tool, das in einfachem Python geschriebenes Nutzerverhalten ausführt.
+Installieren Sie es mit pip:
+
+```sh
+pip install locust
+```
+
+Schreiben Sie einen minimalen Test.
+Jeder simulierte Nutzer ruft die Startseite des Hosts ab, den Sie Locust übergeben:
+
+```python title="locustfile.py"
+from locust import HttpUser, task
+
+
+class WebsiteUser(HttpUser):
+    @task
+    def home(self):
+        self.client.get("/")
+```
+
+Führen Sie ihn headless 10 Sekunden lang mit 10 Nutzern gegen einen Server auf `http://localhost:8080` aus.
+Schreiben Sie die Anfragestatistiken als CSV mit dem Präfix `results`, die Locust in `results_stats.csv` speichert:
+
+```sh
+locust -f locustfile.py --headless -u 10 -r 10 -t 10s -H http://localhost:8080 --only-summary --csv results
+```
+
+Sie sollten in `results_stats.csv` etwa Folgendes sehen:
+
+```text title="results_stats.csv"
+Type,Name,Request Count,Failure Count,Median Response Time,Average Response Time,Min Response Time,Max Response Time,Average Content Size,Requests/s,Failures/s,50%,66%,75%,80%,90%,95%,98%,99%,99.9%,99.99%,100%
+GET,/,4332,0,1,0.7369000997227663,0.18410400002721872,168.5989780000341,3.0,472.24552398292445,0.0,1,1,1,1,1,2,2,2,5,170,170
+,Aggregated,4332,0,1,0.7369000997227663,0.18410400002721872,168.5989780000341,3.0,472.24552398292445,0.0,1,1,1,1,1,2,2,2,5,170,170
+```

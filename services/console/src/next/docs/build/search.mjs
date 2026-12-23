@@ -6,7 +6,15 @@ import { buildIndex } from "../search/terms.mjs";
 import { pageSections } from "./sections.mjs";
 
 export const LOCALES = ["de", "en", "es", "fr", "ja", "ko", "pt", "ru", "zh"];
-const SECTIONS = ["start", "guides", "concepts", "reference", "api", "agents"];
+const SECTIONS = [
+	"start",
+	"guides",
+	"concepts",
+	"harnesses",
+	"reference",
+	"api",
+	"agents",
+];
 
 /** Where in the client build each locale's index is written, as `<lang>.json`. */
 export const SEARCH_DIR = "_search";

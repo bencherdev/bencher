@@ -2466,6 +2466,11 @@ for (const [who, state] of [
 			["docs home", "/docs/", "docsHomeColdLoad"],
 			["CLI page", "/docs/reference/cli/run/", "docsCliColdLoad"],
 			[
+				"harness page",
+				"/docs/harnesses/rust/criterion/",
+				"docsHarnessColdLoad",
+			],
+			[
 				"error page",
 				"/docs/reference/errors/project_not_found/",
 				"docsErrorColdLoad",

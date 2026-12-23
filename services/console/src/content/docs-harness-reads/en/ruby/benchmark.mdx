@@ -1,0 +1,11 @@
+Each Benchmark is named by its label, such as `up to:`.
+There are no Parameters, and a row without a label is skipped.
+
+- The reports of `Benchmark.bm`, `Benchmark.bmbm`, and `Benchmark.benchmark` are read.
+  The rehearsal of `bmbm` is not.
+- `latency` is Ruby's `real` column, `user-time` is `user`, `system-time` is `system`, and `cpu-time` is `total`.
+- Ruby prints a label, runs the block, and then prints the times.
+  So a block that prints splits its own row, and that row is skipped with a warning in the Report.
+  Print to `stderr` from inside a block.
+
+BMF version 0 reads only `latency`, with no bounds.

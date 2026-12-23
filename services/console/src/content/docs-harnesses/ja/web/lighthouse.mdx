@@ -1,0 +1,76 @@
+---
+description: "Bencher で CI 上の Lighthouse の Web パフォーマンススコアとメトリックを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "lighthouse http://localhost:8080/ --output=json --only-categories=performance --quiet --chrome-flags=--headless"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: actions/setup-node@v7
+    with:
+      node-version: "24"
+  - run: npm install -g lighthouse
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Lighthouse](https://developer.chrome.com/docs/lighthouse) は、Chrome で Web ページのパフォーマンス、アクセシビリティ、SEO を監査する Google のツールです。
+npm で CLI をインストールします。
+Node 22 以降と Google Chrome が必要です:
+
+```sh
+npm install -g lighthouse
+```
+
+監査したいページを `http://localhost:8080/` で配信します。
+次に、ヘッドレス Chrome でそのパフォーマンスを監査し、結果を JSON として出力します:
+
+```sh
+lighthouse http://localhost:8080/ --output=json --only-categories=performance --quiet --chrome-flags=--headless
+```
+
+次のような出力が表示されます（一部省略）:
+
+```json
+{
+  "lighthouseVersion": "13.6.0",
+  "requestedUrl": "http://localhost:8080/",
+  "finalDisplayedUrl": "http://localhost:8080/",
+  "audits": {
+    "first-contentful-paint": {
+      "id": "first-contentful-paint",
+      "title": "First Contentful Paint",
+      "score": 1,
+      "numericValue": 751.2555,
+      "numericUnit": "millisecond"
+    },
+    "largest-contentful-paint": {
+      "id": "largest-contentful-paint",
+      "title": "Largest Contentful Paint",
+      "score": 0.96,
+      "numericValue": 2101.2555,
+      "numericUnit": "millisecond"
+    },
+    "total-blocking-time": {
+      "id": "total-blocking-time",
+      "title": "Total Blocking Time",
+      "score": 0.29,
+      "numericValue": 953,
+      "numericUnit": "millisecond"
+    },
+    "cumulative-layout-shift": {
+      "id": "cumulative-layout-shift",
+      "title": "Cumulative Layout Shift",
+      "score": 0.83,
+      "numericValue": 0.12513588855952706,
+      "numericUnit": "unitless"
+    }
+  },
+  "categories": {
+    "performance": {
+      "id": "performance",
+      "title": "Performance",
+      "score": 0.73
+    }
+  }
+}
+```
+
+`--output=json` を指定して `--output-path` を指定しない場合、Lighthouse は結果を stdout に出力します。

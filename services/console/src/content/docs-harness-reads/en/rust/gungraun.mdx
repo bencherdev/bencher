@@ -1,0 +1,17 @@
+The 2 output formats name a Benchmark differently, so keep to one:
+
+- The text uses the whole first line, such as `gung::fib_group::bench_fib short:(10)`.
+- The JSON summaries, from `GUNGRAUN_OUTPUT_FORMAT=json`, use the module path, with the `id` as `@id`.
+  They are read first, and give the most Measures.
+  Schemas 6 and 7 are read.
+
+Each tool, such as `callgrind` or `dhat`, is its own Variant, with the `@tool` Parameter.
+Text with no tool header is `callgrind`.
+
+- Each counter is an exact count.
+  A `perf` event that is sampled has a `mean` instead of a `value`, so threshold the `mean`.
+- `profile-time`, the time of a tool's run, needs schema 7.
+- The time in system calls is skipped, because its unit is unknown.
+
+BMF version 0 reads the text and schema 6, and joins the `id` to the name with `::`.
+Without Variants, a counter that 2 tools share keeps one value.

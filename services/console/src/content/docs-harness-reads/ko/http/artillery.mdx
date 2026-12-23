@@ -1,0 +1,13 @@
+전체 테스트가 하나의 벤치마크입니다.
+이름은 `--benchmark-prefix`로 지정하며, 지정하지 않으면 `artillery`입니다.
+`metrics-by-endpoint` 플러그인을 사용하면 `/fast` 같은 각 엔드포인트도 벤치마크입니다.
+
+- 보고서의 `aggregate`만 읽으며, `intermediate` 기간은 읽지 않습니다.
+- 한 종류의 상태 코드에 대한 `latency`는 `@responses: 2xx` 같은 `@responses` 변형에 수집됩니다.
+- `throughput`은 `window_mean`입니다. Artillery가 보고 기간들에 걸쳐 요청 처리율의 평균을 내기 때문입니다.
+- 엔드포인트의 오류는 Artillery 2.0.8 이상이 필요합니다.
+- 각 사용자 정의 카운터는 그 카운터의 이름을 딴 측정입니다.
+
+`latency`는 실패한 요청이 몇 개인지 보여 주지 않으므로, `failed-requests`에도 임계값을 설정하세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

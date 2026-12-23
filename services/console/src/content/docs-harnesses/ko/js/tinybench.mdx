@@ -1,0 +1,42 @@
+---
+description: "Bencher로 CI에서 tinybench 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "node benchmarks.mjs"
+setup: |
+  - run: npm ci
+modified: "2026-12-22T14:00:00Z"
+---
+
+[tinybench](https://github.com/tinylibs/tinybench)는 JavaScript용 작은 벤치마킹 라이브러리입니다.
+설치하세요:
+
+```sh
+npm install --save-dev tinybench
+```
+
+tinybench는 자체 출력을 쓰지 않으므로, 실행 후 태스크를 JSON으로 출력하세요:
+
+```js title="benchmarks.mjs"
+import { Bench } from "tinybench";
+
+const data = Array.from({ length: 1000 }, () => Math.random());
+
+const bench = new Bench();
+bench.add("sort 1000", () => [...data].sort());
+await bench.run();
+
+console.log(JSON.stringify(bench.tasks.map((task) => ({ name: task.name, ...task.result }))));
+```
+
+실행하세요:
+
+```sh
+node benchmarks.mjs
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```json
+[{"name":"sort 1000","state":"completed","latency":{"mean":0.08428387205387454,"min":0.08033399999976609,"max":0.16149799999993775,"p50":0.08199100000001636,"p75":0.08389149999982237,"p99":0.1196200400000593,"samplesCount":594},"throughput":{"mean":11931.158530683306,"p50":12196.460632491879,"samplesCount":594},"runtime":"node","runtimeVersion":"24.21.0"}]
+```
+
+어댑터가 JSON만 읽도록 `stdout`에는 다른 것을 출력하지 마세요.

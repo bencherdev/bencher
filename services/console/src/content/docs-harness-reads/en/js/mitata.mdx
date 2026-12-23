@@ -1,0 +1,13 @@
+Each Benchmark is named by its group and its name, such as `parsing > json parse`.
+The name stays as you wrote it, and its `args` are Parameters.
+So `bench("fill $size", ...).args("size", [64, 128])` is the Benchmark `fill $size` with 2 Variants.
+
+- An argument that is not a string, a number, or a boolean is stored as compact JSON.
+- A run that throws an error is skipped, with a warning in the Report.
+- `heap` is mitata's estimate of the heap growth per iteration, and `gc-time` is the time of one garbage collection.
+- The hardware counters need `@mitata/counters`, and are per iteration.
+  `stall-cycles`, `loads-and-stores`, `l1-load-misses`, and `l1-store-misses` exist only on macOS.
+
+Only `latency` has a `median`: for every other Measure, threshold `mean`.
+
+This adapter reads results at BMF version 1 only.

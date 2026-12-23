@@ -42,7 +42,7 @@ import TargetBranchCode from "../target-branch-code.mdx";
     查看 [`--threshold-measure` 文档][threshold measure option] 以获取更多详情。
     （例如：`--threshold-measure latency`）
     2. 将 `--threshold-metric` 选项设置为由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成的 `value` 指标。
-    对于你自己的基准测试工具，请使用[其适配器][adapters]建议首先设置阈值的指标。
+    对于你自己的基准测试工具，请使用[该工具的页面][harnesses]建议首先设置阈值的指标。
     查看 [`--threshold-metric` 文档][threshold metric option] 以获取更多详情。
     （例如：`--threshold-metric value`）
     3. 将 `--threshold-test` 选项设置为学生 t 检验（`t_test`）。
@@ -80,12 +80,12 @@ import TargetBranchCode from "../target-branch-code.mdx";
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [threshold measure option]: /zh/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
-[adapters]: /zh/docs/concepts/adapters/
+[harnesses]: /zh/docs/harnesses/
 [threshold test option]: /zh/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/concepts/adapters/#-json
+[adapter json]: /zh/docs/harnesses/custom/bmf-json/
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

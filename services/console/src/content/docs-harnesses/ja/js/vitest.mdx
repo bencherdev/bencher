@@ -1,0 +1,74 @@
+---
+description: "Bencher で CI 上の Vitest ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "npx vitest bench --run --reporter=json --outputFile=results.json"
+setup: |
+  - uses: actions/setup-node@v7
+    with:
+      node-version: 24
+  - run: npm ci
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Vitest](https://vitest.dev/guide/benchmarking) は、テストと並べてベンチマークを実行します。
+インストールします:
+
+```sh
+npm install --save-dev vitest
+```
+
+`.bench.ts` で終わるファイルに、最小限のベンチマークを書きます:
+
+```ts title="math.bench.ts"
+import { describe, test } from "vitest";
+
+function fib(n: number): number {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+describe("math", () => {
+  test("fib(10)", async ({ bench }) => {
+    await bench("recursive", () => {
+      fib(10);
+    }).run();
+  });
+});
+```
+
+結果を `results.json` に書き出す JSON レポーターで実行します:
+
+```sh
+npx vitest bench --run --reporter=json --outputFile=results.json
+```
+
+`results.json` には次のような内容が書き込まれます:
+
+```json
+{
+  "testResults": [
+    {
+      "name": "/home/runner/work/example/example/math.bench.ts",
+      "assertionResults": [
+        {
+          "ancestorTitles": ["math"],
+          "title": "fib(10)",
+          "benchmarks": [
+            {
+              "name": "math > fib(10)",
+              "tasks": [
+                {
+                  "name": "recursive",
+                  "latency": { "mean": 0.0003620163341551075, "p50": 0.00032000000001630724, "p99": 0.0006329999999934444 },
+                  "throughput": { "mean": 2920170.458846045, "p50": 3124999.9998407494, "p99": 3225806.4517719937 }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Vitest 1 から 4 では、代わりに `npx vitest bench --run --outputJson results.json` で結果を書き出してください。

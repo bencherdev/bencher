@@ -1,0 +1,60 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 autocannon 负载测试结果，并在合并前发现性能回归"
+command: "autocannon -c 10 -d 3 --json http://localhost:8080/"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: npm install -g autocannon
+modified: "2026-12-22T14:00:00Z"
+---
+
+[autocannon](https://github.com/mcollina/autocannon) 是一个用 Node.js 编写的 HTTP 基准测试工具。
+使用 npm 安装：
+
+```sh
+npm install -g autocannon
+```
+
+在 `http://localhost:8080/` 上启动要测试的服务器。
+然后用 10 个连接对其运行 autocannon 3 秒，并以 JSON 格式打印结果：
+
+```sh
+autocannon -c 10 -d 3 --json http://localhost:8080/
+```
+
+您应该会看到类似以下的内容（此处有删节）：
+
+```json
+{
+  "url": "http://localhost:8080/",
+  "connections": 10,
+  "duration": 3.01,
+  "errors": 0,
+  "timeouts": 0,
+  "non2xx": 0,
+  "2xx": 216991,
+  "statusCodeStats": { "200": { "count": 216991 } },
+  "latency": {
+    "average": 0.03,
+    "mean": 0.03,
+    "stddev": 0.53,
+    "min": 1,
+    "max": 43,
+    "p50": 0,
+    "p90": 0,
+    "p99": 0,
+    "p99_9": 4
+  },
+  "requests": {
+    "average": 72330.67,
+    "mean": 72330.67,
+    "total": 216991,
+    "sent": 217001
+  },
+  "throughput": {
+    "average": 8607061.34,
+    "mean": 8607061.34,
+    "total": 25821929
+  }
+}
+```

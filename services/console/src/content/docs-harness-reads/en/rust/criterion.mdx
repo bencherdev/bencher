@@ -1,0 +1,15 @@
+Each Benchmark is named by its Criterion id, such as `checksum/fold/1024`.
+There are no Parameters.
+
+- `typical` is Criterion's own estimate: the `slope` when it computes one, and the `mean` otherwise.
+- `cargo criterion --message-format=json` gives the most Metrics, and is read before the text.
+- The text gives `typical` and its interval.
+  With `--verbose`, it also gives the interval bounds of the other statistics.
+- A throughput in bytes is `bytes-throughput`, and one in elements is `throughput`, each as `typical`.
+- A measurement plugin writes `cycles`, or a Measure named by its unit.
+- Changes against a saved baseline are not read.
+
+With the JSON messages, threshold `median` when outliers move `typical`.
+Run only one harness: Divan's output is tried before Criterion's text.
+
+BMF version 0 reads only the text's `latency`: the estimate, with its interval as the bounds.

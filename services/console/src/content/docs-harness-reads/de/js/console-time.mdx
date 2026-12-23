@@ -1,0 +1,10 @@
+Jeder Benchmark wird nach dem Label seines Timers benannt, zum Beispiel `benchmark_1`.
+Es gibt keine Parameter.
+
+- Die Timer von Node.js, Deno, Bun und Firefox werden gelesen.
+  Bun gibt seine Timer auf `stderr` aus, fügen Sie seinem Befehl also `2>&1` hinzu.
+- Wenn ein Label mehr als einmal ausgegeben wird, wie bei `console.timeLog`, wird nur seine letzte Zeile behalten.
+  Jede frühere Zeile wird mit einer Warnung im Bericht übersprungen.
+- Jede Zeile wie `retry in: 5s` wird als Timer gelesen, und ebenso können die zusätzlichen Daten gelesen werden, die `console.timeLog` in Bun ausgibt.
+
+BMF Version 0 liest nur die Zeilen von Firefox, zum Beispiel `label: 5ms - timer ended`, ohne Grenzen.

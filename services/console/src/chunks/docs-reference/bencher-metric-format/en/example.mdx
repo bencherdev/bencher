@@ -34,7 +34,7 @@ and add its level when you know it, such as `mean_ci95_lower`.
 Name a single number that is not a statistic, such as a count or a build time, `value`.
 
 When no [Threshold][threshold] checks a Measure, the pull request comment and the `bencher run` output show its default Metric:
-`value`, then `median`, then `mean`, then the first name in alphabetical order.
+`value`, then `median`, then `mean`, then `window_mean`, then the first name in alphabetical order.
 A confidence interval name comes after every other name.
 
 [benchmark]: /docs/concepts/benchmarking/#benchmark

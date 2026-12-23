@@ -1,0 +1,10 @@
+Chaque Benchmark est nommé d'après son `--command-name`, ou à défaut d'après sa commande, comme `sleep 0.1`.
+
+- Les valeurs de `--parameter-scan`, `--parameter-list` et `--env` sont des Paramètres, sous forme de chaînes.
+  Ainsi, `--command-name sleep --parameter-list n 1,2 'sleep 0.00{n}'` est le Benchmark `sleep` avec 2 Variantes.
+- Sans `--command-name`, chaque valeur de `--parameter-scan` ou de `--parameter-list` crée son propre Benchmark, car elle modifie la commande.
+- Une variable vide, comme `--env 'MODE='`, est une chaîne vide.
+- Les compteurs matériels nécessitent Hyperfine 2 et `--metrics all`.
+- Dans un export de Hyperfine 1, `user-time` et `system-time` n'ont qu'une `mean`, placez donc un Seuil sur celle-ci.
+
+En version 0 de BMF, seule `latency` est lue : la moyenne avec un écart type de chaque côté, ou la médiane avec `min` et `max` pour `--average median`.

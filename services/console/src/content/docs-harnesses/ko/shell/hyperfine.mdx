@@ -1,0 +1,61 @@
+---
+description: "Bencher로 CI에서 Hyperfine 명령줄 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "hyperfine --export-json results.json 'sleep 0.1'"
+setup: |
+  - run: |
+      wget https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine_2.0.0_amd64.deb
+      sudo dpkg -i hyperfine_2.0.0_amd64.deb
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Hyperfine](https://github.com/sharkdp/hyperfine)은 임의의 셸 명령을 여러 번 실행하는 명령줄 벤치마킹 도구입니다.
+Ubuntu에서는 릴리스 페이지에서 받아 설치하세요:
+
+```sh
+wget https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine_2.0.0_amd64.deb
+sudo dpkg -i hyperfine_2.0.0_amd64.deb
+```
+
+벤치마크는 전달하는 명령이며, 여기서는 `sleep 0.1`입니다.
+실행하고, 결과를 JSON으로 `results.json`에 기록하세요:
+
+```sh
+hyperfine --export-json results.json 'sleep 0.1'
+```
+
+`results.json`에서 다음과 비슷한 내용을 볼 수 있습니다:
+
+```json
+{
+  "schema_version": 2,
+  "primary_metric": "time_wall_clock",
+  "results": [
+    {
+      "command": "sleep 0.1",
+      "summary": {
+        "time_wall_clock": {
+          "unit": "second",
+          "count": 3,
+          "mean": 0.10104143966666668,
+          "stddev": 0.00019012524662004605,
+          "median": 0.101084345,
+          "min": 0.100833528,
+          "max": 0.101206446
+        },
+        "memory_peak_resident": {
+          "unit": "byte",
+          "count": 3,
+          "mean": 3407872.0,
+          "stddev": 0.0,
+          "median": 3407872.0,
+          "min": 3407872.0,
+          "max": 3407872.0
+        }
+      }
+    }
+  ]
+}
+```
+
+`--command-name`을 사용해 명령에 고정된 벤치마크 이름을 지정하세요.

@@ -1,0 +1,14 @@
+Cada Benchmark se nombra por su URL, como `http://localhost:8080/fast`.
+
+- Los ajustes son Parámetros: `@threads`, `@connections` y `@duration`.
+  Así que varias ejecuciones en una misma salida son varias Variantes, y una ejecución que repite una anterior se omite.
+- `bytes-throughput` está en la Variante `@direction: received`.
+- Un tiempo de espera agotado está en `timeouts`, no en `failed-requests`, porque wrk completa la solicitud de todos modos.
+- wrk2 corrige sus tiempos para compensar la omisión coordinada.
+  Con `--u_latency`, también da `uncorrected-latency`.
+- Lo que imprime el `done()` de un script se ignora.
+
+Sin `--latency`, no hay percentiles.
+Con esa opción, puede poner un Umbral a `p99` en lugar de a `mean`.
+
+Este adaptador solo lee resultados en la versión 1 de BMF.

@@ -45,7 +45,7 @@ Essa linha de base histórica pode então ser usada para detectar regressões de
     Veja a [documentação de `--threshold-measure`][threshold measure option] para mais detalhes.
     (ex: `--threshold-measure latency`)
     2. Defina a opção `--threshold-metric` para a Métrica `value` que é gerada por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    Com seu próprio harness de benchmark, use a Métrica na qual [o adaptador dele][adapters] recomenda definir um Limiar primeiro.
+    Com seu próprio harness de benchmark, use a Métrica na qual [a página do harness][harnesses] recomenda definir um Limiar primeiro.
     Veja a [documentação de `--threshold-metric`][threshold metric option] para mais detalhes.
     (ex: `--threshold-metric value`)
     3. Defina a opção `--threshold-test` para um teste t de Student (`t_test`).
@@ -83,12 +83,12 @@ Essa linha de base histórica pode então ser usada para detectar regressões de
 [testbed option]: /pt/docs/concepts/testbeds/#--testbed-testbed
 [threshold measure option]: /pt/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /pt/docs/concepts/thresholds/#--threshold-metric-metric
-[adapters]: /pt/docs/concepts/adapters/
+[harnesses]: /pt/docs/harnesses/
 [threshold test option]: /pt/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /pt/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [threshold upper boundary]: /pt/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /pt/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /pt/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /pt/docs/reference/bencher-metric-format/
-[adapter json]: /pt/docs/concepts/adapters/#-json
+[adapter json]: /pt/docs/harnesses/custom/bmf-json/
 [command argument]: /pt/docs/concepts/bencher-run/#benchmark-command

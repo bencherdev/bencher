@@ -1,0 +1,76 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 nanobench 基准测试，并在合并前发现性能回归"
+command: "./benchmarks"
+setup: |
+  - run: curl -LO https://raw.githubusercontent.com/martinus/nanobench/v4.3.11/src/include/nanobench.h
+  - run: g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp
+modified: "2026-12-22T14:00:00Z"
+---
+
+[nanobench](https://github.com/martinus/nanobench) 是一个单头文件的 C++ 微基准测试库。
+下载头文件：
+
+```sh
+curl -LO https://raw.githubusercontent.com/martinus/nanobench/v4.3.11/src/include/nanobench.h
+```
+
+编写一个最小基准测试。
+关闭 nanobench 的 markdown 表格，然后用其 JSON 模板将所有结果渲染一次：
+
+```cpp title="benchmarks.cpp"
+#define ANKERL_NANOBENCH_IMPLEMENT
+#include "nanobench.h"
+
+#include <iostream>
+#include <string>
+
+int main() {
+    ankerl::nanobench::Bench bench;
+    bench.title("Strings").output(nullptr);
+    bench.run("std::string append", [] {
+        std::string s;
+        s += "bencher";
+        ankerl::nanobench::doNotOptimizeAway(s);
+    });
+    bench.render(ankerl::nanobench::templates::json(), std::cout);
+}
+```
+
+构建它：
+
+```sh
+g++ -O2 -std=c++17 -o benchmarks benchmarks.cpp
+```
+
+运行它：
+
+```sh
+./benchmarks
+```
+
+您应该会看到类似以下的内容（此处有删节）：
+
+```json
+{
+    "results": [
+        {
+            "title": "Strings",
+            "name": "std::string append",
+            "unit": "op",
+            "batch": 1,
+            "complexityN": -1,
+            "epochs": 11,
+            "median(elapsed)": 1.1730550046968e-08,
+            "medianAbsolutePercentError(elapsed)": 0.0474183592909773,
+            "median(instructions)": 0,
+            "median(cpucycles)": 0,
+            "totalTime": 0.011861926,
+            "measurements": [
+                { "iterations": 84376, "elapsed": 1.24014648715274e-08 }
+            ]
+        }
+    ]
+}
+```
+
+不要向 `stdout` 打印任何其他内容，这样适配器读取的就只有 JSON。

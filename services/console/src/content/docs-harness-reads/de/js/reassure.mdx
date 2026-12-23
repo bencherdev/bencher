@@ -1,0 +1,14 @@
+Jeder Benchmark wird nach seinem Jest-Test benannt, zum Beispiel `List 100`.
+Es gibt keine Parameter.
+
+- `latency` ist die Dauer der Läufe des Tests.
+- `renders` ist die Anzahl der Renderings, und nur ein Render-Test hat diese Measure.
+  Ein Funktionstest hat nur `latency`.
+- Ein Test, der einen früheren Namen wiederholt, wird mit einer Warnung im Bericht übersprungen.
+
+Der Adapter liest `.reassure/current.perf`, nicht den Vergleich, den Reassure daneben schreibt.
+Bencher vergleicht die Läufe selbst, Sie brauchen also keine Baseline-Datei.
+
+Legen Sie sowohl für `renders` als auch für `latency` einen Schwellenwert fest: Der eigene Bericht von Reassure vergleicht beide.
+
+Dieser Adapter liest Ergebnisse nur in BMF Version 1.

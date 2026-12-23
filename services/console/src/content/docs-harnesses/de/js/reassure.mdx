@@ -1,0 +1,48 @@
+---
+description: "Reassure Performance-Tests mit Bencher in CI verfolgen und Performance-Regressionen in React und React Native erkennen, bevor sie gemergt werden"
+command: "npx reassure"
+setup: |
+  - uses: actions/setup-node@v7
+    with:
+      node-version: 24
+  - run: npm ci
+file: ".reassure/current.perf"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Reassure](https://oss.callstack.com/reassure/) misst auf Basis von Jest die Renderzeit von React und React Native Komponenten sowie die Laufzeit von Funktionen.
+Installieren Sie es in einem Projekt, das bereits Jest mit React Testing Library oder React Native Testing Library ausführt:
+
+```sh
+npm install --save-dev reassure
+```
+
+Schreiben Sie einen minimalen Performance-Test in eine Datei, die auf `.perf-test.js` oder `.perf-test.tsx` endet:
+
+```js title="fib.perf-test.js"
+import { measureFunction } from "reassure";
+
+function fib(n) {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+test("fib function", async () => {
+  await measureFunction(() => fib(20));
+});
+```
+
+Führen Sie ihn aus:
+
+```sh
+npx reassure
+```
+
+Reassure schreibt seine Ergebnisse nach `.reassure/current.perf`, eine JSON-Zeile pro Test.
+Sie sollten in dieser Datei etwa Folgendes sehen:
+
+```text
+{"metadata":{"creationDate":"2026-11-15T05:13:12.987Z"}}
+{"name":"fib function","type":"function","runs":10,"meanDuration":0.17714410000003228,"stdevDuration":0.05098842485951747,"meanCount":1,"stdevCount":0}
+```
+
+Geben Sie jedem Test einen eindeutigen Namen, da jeder Benchmark nach seinem Test benannt wird.

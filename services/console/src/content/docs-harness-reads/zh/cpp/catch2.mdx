@@ -1,0 +1,13 @@
+每个基准测试以其测试用例、各个 section 和自身名称命名，例如 `Fibonacci / Fibonacci 10`。
+没有参数。
+
+- XML 会注明其区间的置信水平，例如 `mean_ci95_lower`。
+- 控制台输出也会被尽力读取，但不注明水平，例如 `mean_ci_lower`。
+  如果您的程序在 Catch2 的表格中打印内容，相应的基准测试会被跳过，因此请打印到 `stderr`。
+  在宽度小于 59 列的控制台上，所有基准测试都会被跳过。
+- 使用 `--benchmark-no-analysis` 时，只有 `mean`。
+
+当基准测试失败时，Catch2 会以错误退出，此时 `bencher run` 也会失败。
+使用 `--allow-failure` 时，`bencher run` 会继续，但不会发送该次迭代的任何结果。
+
+BMF 版本 0 只读取控制台输出：平均值，以及其两侧各一个标准差。

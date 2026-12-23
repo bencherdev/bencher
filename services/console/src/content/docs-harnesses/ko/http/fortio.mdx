@@ -1,0 +1,61 @@
+---
+description: "Bencher로 CI에서 Fortio 부하 테스트 결과를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "fortio load -qps 500 -c 10 -t 3s -json - http://localhost:8080/"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: curl -sSL https://github.com/fortio/fortio/releases/download/v1.77.0/fortio-linux_amd64-1.77.0.tgz | sudo tar -C / -xzpf -
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Fortio](https://fortio.org/)는 Go로 작성된 HTTP, gRPC, TCP, UDP용 부하 테스트 도구입니다.
+Homebrew나 Go로 설치하세요:
+
+```sh
+brew install fortio
+# or
+go install fortio.org/fortio@latest
+```
+
+테스트할 서버를 `http://localhost:8080/`에서 시작하세요.
+그런 다음 연결 10개로 3초 동안 초당 쿼리 500개의 부하를 거세요.
+결과를 JSON으로 stdout에 출력하세요(`-json -`):
+
+```sh
+fortio load -qps 500 -c 10 -t 3s -json - http://localhost:8080/
+```
+
+다음과 비슷한 출력을 볼 수 있습니다(여기서는 줄였습니다):
+
+```json
+{
+  "RunType": "HTTP",
+  "Labels": "localhost:8080/ , localhost",
+  "RequestedQPS": "500",
+  "RequestedDuration": "3s",
+  "ActualQPS": 499.7802647762608,
+  "ActualDuration": 3001318991,
+  "NumThreads": 10,
+  "Version": "1.76.0",
+  "DurationHistogram": {
+    "Count": 1500,
+    "Min": 0.000022454,
+    "Max": 0.000956192,
+    "Avg": 0.000161671538,
+    "StdDev": 0.00013882420929718962,
+    "Percentiles": [
+      { "Percentile": 50, "Value": 0.0004890115463642428 },
+      { "Percentile": 75, "Value": 0.0007226017731821214 },
+      { "Percentile": 90, "Value": 0.0008627559092728486 },
+      { "Percentile": 99, "Value": 0.0009468483909272849 },
+      { "Percentile": 99.9, "Value": 0.0009552576390927285 }
+    ]
+  },
+  "RetCodes": {
+    "200": 1500
+  },
+  "URL": "http://localhost:8080/"
+}
+```
+
+Fortio는 로그를 stderr에 쓰므로, stdout에는 JSON만 남습니다.

@@ -1,0 +1,9 @@
+Chaque Benchmark est nommé tel que Benchmark.js l'affiche, comme `fib(10)`.
+Il n'y a pas de Paramètres, et les lignes sans taux en `ops/sec` ne sont pas prises en compte.
+
+- `mean` est le taux que Benchmark.js affiche.
+- `mean_ci95_lower` et `mean_ci95_upper` viennent de la marge d'erreur `±` à côté de ce taux.
+- Un benchmark d'une seule exécution n'a que sa `mean`.
+- Une ligne qui répète un nom précédent est ignorée, avec un avertissement dans le Rapport.
+
+En version 0 de BMF, le même taux est lu, avec la marge d'erreur en dessous et au-dessus de lui comme `lower_value` et `upper_value`.

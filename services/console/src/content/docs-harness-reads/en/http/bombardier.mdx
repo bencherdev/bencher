@@ -1,0 +1,14 @@
+Each Benchmark is named by its URL, such as `http://localhost:8080/fast`.
+
+- The settings are Parameters: `@method`, `@connections`, `@timeout`, `@client`, `@stream`, and `@duration` or `@requests`.
+  `-r` adds `@rate`.
+  So a change to one of them starts a new Variant.
+- `latency` has percentiles only with `-l`.
+- The request rates are per window, so their Metrics start with `window_`.
+- Status codes are read only by class, such as `responses-2xx`.
+- The headers, the body, and the certificates of the request are not read.
+
+Without `-l`, there is no `p99`: threshold `mean`.
+Threshold `failed-requests` too: `latency` does not show how many requests failed.
+
+This adapter reads results at BMF version 1 only.

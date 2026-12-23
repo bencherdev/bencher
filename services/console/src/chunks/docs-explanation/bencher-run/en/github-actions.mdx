@@ -28,14 +28,14 @@ apart from the comment of the jobs without `--detach`.
 With two or more rows, the comment shows a summary table of each Report with each of its Branch, Testbed, and Adapter that differs between the Reports, and its status (`Pending`, the number of Alerts, `No Alerts`, or `Failed`).
 The rows are in the order the Reports started, numbered from 1, as the Console lists the Reports of a run.
 Each row's label is its number, followed by the value of [the `--ci-id` option](#--ci-id-id) in parentheses if it is set (ex: `2 (microbench)`).
-The label links to the Report, a Testbed cell to its page in the Console, and an Adapter cell to its part of [the Adapters docs](/docs/concepts/adapters/).
+The label links to the Report, a Testbed cell to its page in the Console, and an Adapter cell to [its harness's page](/docs/harnesses/).
 A Branch, Testbed, or Adapter that every Report shares moves out of the summary table and into the table at the top of the comment, which links it the same way.
 Next, one table holds the Alerts of every Report, with a Report column.
 Then the results of each Report follow in a collapsible block (ex: `Report 2 (microbench): 14 benchmarks, 2 alerts`),
 which is open when the Report has Alerts.
 Each row of the results is a [Variant][variant]: the Benchmark, followed by its Parameters as `key=value` pairs.
 Each Measure has a group of columns for each Metric that its Thresholds check,
-or else for its default Metric: `value`, then `median`, then `mean`, then the first name in alphabetical order,
+or else for its default Metric: `value`, then `median`, then `mean`, then `window_mean`, then the first name in alphabetical order,
 with a confidence interval name such as `mean_ci_lower` after every other name.
 If a Report has warnings, a collapsed `⚠️ Warnings (N)` section follows its results, where `N` is their total count.
 It lists the Resource, Action, and Count of each warning,

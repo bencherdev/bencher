@@ -1,0 +1,12 @@
+Jeder Benchmark wird nach seinem Test benannt, zum Beispiel `tests::benchmark`.
+Es gibt keine Parameter.
+
+- `range` ist der `+/-` Wert von libtest: die Spanne zwischen der schnellsten und der langsamsten seiner Stichproben.
+- `bytes-throughput` erfordert `b.bytes`, die Bytes einer Iteration.
+- Das JSON von Nightly Rust wird vor dem Text gelesen.
+  Um es auszugeben, fügen Sie dem Befehl `-- -Z unstable-options --format json` hinzu.
+- Criterion gibt mit `--output-format bencher` dieselben Zeilen aus, daher liest dieser Adapter auch sie.
+  `range` ist dann die Standardabweichung von Criterion.
+- Ein ignorierter Test ist kein Benchmark.
+
+BMF Version 0 liest nur die `latency` aus dem Text: den Median, mit dem `+/-` Wert darunter und darüber als Grenzen.

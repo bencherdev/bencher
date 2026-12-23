@@ -1,0 +1,14 @@
+Each Benchmark is named by its Jest test, such as `List 100`.
+There are no Parameters.
+
+- `latency` is the duration of the test's runs.
+- `renders` is the number of renders, and only a render test has it.
+  A function test has only `latency`.
+- A test that repeats an earlier name is skipped, with a warning in the Report.
+
+The adapter reads `.reassure/current.perf`, not the comparison that Reassure writes beside it.
+Bencher compares the runs itself, so you need no baseline file.
+
+Threshold `renders` as well as `latency`: Reassure's own report compares both.
+
+This adapter reads results at BMF version 1 only.

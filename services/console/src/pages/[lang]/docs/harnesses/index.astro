@@ -1,0 +1,14 @@
+---
+export const prerender = true;
+
+import { type Language, otherLanguages } from "../../../../i18n/ui";
+import HarnessIndex from "../../../../next/docs/harnesses/HarnessIndex.astro";
+
+export function getStaticPaths() {
+	return otherLanguages.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Language;
+---
+
+<HarnessIndex lang={lang} />

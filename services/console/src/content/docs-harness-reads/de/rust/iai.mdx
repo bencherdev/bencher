@@ -1,0 +1,10 @@
+Jeder Benchmark wird nach seiner Funktion benannt, zum Beispiel `bench_fibonacci_short`.
+Es gibt keine Parameter.
+
+- Jeder Zähler ist eine exakte Anzahl aus einem Lauf, daher gibt es keine Streuung und kein Intervall.
+- Iai kann sehr kleine Änderungen erkennen, daher kann die Grenze eines Schwellenwerts ein kleiner Prozentsatz sein.
+  Auch ein Compiler-Detail, zum Beispiel die Reihenfolge der Funktionen im Speicher, kann eine Anzahl ändern.
+- Die Änderung seit dem letzten Lauf, die Iai in Klammern ausgibt, wird nicht gelesen.
+- `estimated-cycles` ist die eigene Schätzung von Iai aus den Cache- und RAM-Zugriffen.
+
+BMF Version 0 liest dieselben 5 Measures, jede als einen Wert ohne Grenzen.

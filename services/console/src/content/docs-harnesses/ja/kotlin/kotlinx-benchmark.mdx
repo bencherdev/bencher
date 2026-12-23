@@ -1,0 +1,93 @@
+---
+description: "Bencher で CI 上の Kotlin Native、JS、Wasm の kotlinx-benchmark の結果を追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "rm -rf build/reports/benchmarks && ./gradlew linuxX64Benchmark && cp build/reports/benchmarks/main/*/linuxX64.json results.json"
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[kotlinx-benchmark](https://github.com/Kotlin/kotlinx-benchmark) は Kotlin Multiplatform 用のベンチマークツールキットです。
+Gradle プラグインを適用し、ランタイムを追加して、Native ターゲットを登録します:
+
+```kotlin title="build.gradle.kts"
+plugins {
+    kotlin("multiplatform") version "2.2.0"
+    id("org.jetbrains.kotlinx.benchmark") version "0.5.0"
+}
+
+repositories {
+    mavenCentral()
+}
+
+kotlin {
+    linuxX64()
+    sourceSets {
+        commonMain {
+            dependencies {
+                implementation("org.jetbrains.kotlinx:kotlinx-benchmark-runtime:0.5.0")
+            }
+        }
+    }
+}
+
+benchmark {
+    configurations {
+        named("main") {
+            outputTimeUnit = "ns"
+            mode = "avgt"
+        }
+    }
+    targets {
+        register("linuxX64")
+    }
+}
+```
+
+最小限のベンチマークを書きます:
+
+```kotlin title="src/commonMain/kotlin/FibBenchmark.kt"
+package benchmarks
+
+import kotlinx.benchmark.*
+
+@State(Scope.Benchmark)
+class FibBenchmark {
+    private fun fib(n: Int): Int = if (n < 2) n else fib(n - 1) + fib(n - 2)
+
+    @Benchmark
+    fun fib20(): Int = fib(20)
+}
+```
+
+実行し、JSON レポートを `results.json` にコピーします。
+kotlinx-benchmark は、各レポートを実行時刻にちなんで名付けられたディレクトリの下に書き出すため、
+このコマンドは最初に以前の実行のレポートを削除します:
+
+```sh
+rm -rf build/reports/benchmarks && ./gradlew linuxX64Benchmark && cp build/reports/benchmarks/main/*/linuxX64.json results.json
+```
+
+`results.json` には次のような内容が書き込まれます（一部省略）:
+
+```json
+[
+  {
+    "benchmark" : "benchmarks.FibBenchmark.fib20",
+    "mode" : "avgt",
+    "params" : {},
+    "primaryMetric" : {
+       "score": 39950.32,
+       "scoreError": 180.11,
+       "scoreConfidence" : [ 39770.21, 40130.43 ],
+       "scorePercentiles" : {
+          "0.00" : 39731.05,
+          "50.00" : 39950.32,
+          "100.00" : 40176.88
+       },
+       "scoreUnit" : "ns/op"
+    }
+  }
+]
+```
+
+Native、JS、または Wasm のターゲットを実行してください。
+JVM ターゲットは JMH 自身のレポートを書き出すため、JMH ハーネスとして追跡してください。

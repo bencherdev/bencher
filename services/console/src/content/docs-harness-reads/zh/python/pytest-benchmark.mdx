@@ -1,0 +1,13 @@
+每个基准测试以其完整名称命名，例如 `bench.py::test_fib_10`。
+参数化测试会去掉其 `[param]` 后缀，其 `params` 就是参数。
+当某个值不是字符串、数字或布尔值，或者 `params` 多于 16 个时，它会保留其完整名称，并且没有参数。
+
+- `throughput` 是 pytest-benchmark 的 `ops`。
+- `sum` 是所有轮次的总时间。
+- 只有一轮的基准测试没有 `std_dev`。
+
+该文件不得超过 API 服务器的请求体限制，默认为 4 MiB。
+
+对于 `throughput`，请为 `mean` 设置阈值，这是它唯一的指标。
+
+BMF 版本 0 只读取 `latency`：平均值及其两侧各一个标准差；使用 `--average median` 时，则是中位数及其两侧各一个四分位距。

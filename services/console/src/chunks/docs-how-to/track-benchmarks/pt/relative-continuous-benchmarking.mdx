@@ -75,7 +75,7 @@ e um novo [Head][head] para o `main` será criado sem um ponto de início, dados
 [start point reset]: /pt/docs/concepts/branches/#--start-point-reset
 [testbed option]: /pt/docs/concepts/testbeds/#--testbed-testbed
 [bmf]: /pt/docs/reference/bencher-metric-format/
-[adapter json]: /pt/docs/concepts/adapters/#-json
+[adapter json]: /pt/docs/harnesses/custom/bmf-json/
 [command argument]: /pt/docs/concepts/bencher-run/#benchmark-command
 [head]: /pt/docs/concepts/benchmarking/#head
 
@@ -113,7 +113,7 @@ Por fim, estamos prontos para executar nossos benchmarks de `feature-branch` no 
    Veja [mais detalhes dos documentos da opção `--threshold-measure`][threshold measure option].
    (ex: `--threshold-measure latency`)
    2. Configure a opção `--threshold-metric` para a Métrica `value` que é gerada por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-   Com seu próprio harness de benchmark, use a Métrica na qual [o adaptador dele][adapters] recomenda definir um Limiar primeiro.
+   Com seu próprio harness de benchmark, use a Métrica na qual [a página do harness][harnesses] recomenda definir um Limiar primeiro.
    Veja [mais detalhes dos documentos da opção `--threshold-metric`][threshold metric option].
    (ex: `--threshold-metric value`)
    3. Configure a opção `--threshold-test` para uma porcentagem básica (`percentage`).
@@ -143,7 +143,7 @@ O Limiar especificado é então usado para detectar regressões de desempenho.
 [start point reset]: /pt/docs/concepts/branches/#--start-point-reset
 [threshold measure option]: /pt/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /pt/docs/concepts/thresholds/#--threshold-metric-metric
-[adapters]: /pt/docs/concepts/adapters/
+[harnesses]: /pt/docs/harnesses/
 [threshold test option]: /pt/docs/concepts/thresholds/#--threshold-test-test
 [threshold upper boundary]: /pt/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /pt/docs/concepts/thresholds/#--thresholds-reset

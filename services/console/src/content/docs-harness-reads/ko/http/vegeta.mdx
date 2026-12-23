@@ -1,0 +1,14 @@
+Vegeta는 이름을 출력하지 않으므로, 전체 공격(attack)이 하나의 벤치마크입니다.
+이름은 `--benchmark-prefix`로 지정하며, 지정하지 않으면 `vegeta`입니다.
+
+- Vegeta 12.8.0 이상의 JSON 보고서와 텍스트 보고서를 읽습니다.
+- `throughput`은 모든 요청을 셉니다.
+  `@responses: successful` 변형에서는 성공한 요청만 셉니다.
+- `size-per-request`는 `@direction: received` 변형과 `@direction: sent` 변형에 수집됩니다.
+- Vegeta가 코드 `0`으로 세는 응답 없는 요청은 `failed-requests`에 집계됩니다.
+- 히스토그램과 오류 집합은 읽지 않습니다.
+- `-every`의 출력은 여러 보고서를 담고 있으므로 거부됩니다.
+
+요청 속도는 지정한 `-rate`에 매우 가깝게 유지되므로, `throughput`이 아니라 `latency`와 `success-ratio`에 임계값을 설정하세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

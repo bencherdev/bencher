@@ -1,0 +1,13 @@
+Chaque libellé est un Benchmark, comme `fast`, et chaque Transaction Controller aussi.
+La ligne `Total` est le test entier : `--benchmark-prefix` le nomme, sinon il s'appelle `jmeter`.
+
+- JMeter n'écrit pas quels percentiles il a calculés, donc l'adaptateur les lit comme `p90`, `p95` et `p99`.
+  Ne modifiez pas `aggregate_rpt_pct1`, `aggregate_rpt_pct2` ni `aggregate_rpt_pct3`.
+- `median` nécessite JMeter 5.3 ou une version ultérieure.
+- `bytes-throughput` se trouve sur les Variantes `@direction: received` et `@direction: sent`.
+- Un Transaction Controller sans échantillons n'a pas de `latency`.
+
+Le fichier `.jtl` contient chaque échantillon et n'est pas lu.
+Placez aussi un Seuil sur `failure-ratio` : `latency` ne montre pas combien de requêtes ont échoué.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

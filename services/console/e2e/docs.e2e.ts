@@ -11,6 +11,7 @@ const SECTIONS = [
 	"Get started",
 	"Guides",
 	"Concepts",
+	"Harnesses",
 	"Reference",
 	"API",
 	"Agents",

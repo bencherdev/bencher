@@ -1,0 +1,68 @@
+---
+description: "Отслеживайте бенчмарки Iai в CI с помощью Bencher и находите регрессии производительности до слияния"
+command: "VALGRIND_OPTS=--cache-sim=yes cargo bench"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y valgrind
+learn: "/learn/benchmarking/rust/iai/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Iai](https://github.com/bheisler/iai) является библиотекой для однократного бенчмаркинга на Rust, которая считает инструкции с помощью Valgrind.
+Установите Valgrind, затем добавьте Iai как зависимость для разработки:
+
+```sh
+sudo apt-get install valgrind
+cargo add --dev iai
+```
+
+Затем отключите стандартную оболочку для цели вашего бенчмарка:
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+```
+
+Напишите минимальный бенчмарк:
+
+```rust title="benches/fib.rs"
+fn fib(n: u64) -> u64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn bench_fibonacci_short() -> u64 {
+    fib(iai::black_box(10))
+}
+
+fn bench_fibonacci_long() -> u64 {
+    fib(iai::black_box(30))
+}
+
+iai::main!(bench_fibonacci_short, bench_fibonacci_long);
+```
+
+Iai 0.1.1 паникует с Valgrind 3.21 и новее, если не включена симуляция кэша, поэтому запускайте его с `VALGRIND_OPTS=--cache-sim=yes`:
+
+```sh
+VALGRIND_OPTS=--cache-sim=yes cargo bench
+```
+
+Вы должны увидеть примерно следующее:
+
+```text
+bench_fibonacci_short
+  Instructions:                1735
+  L1 Accesses:                 2364
+  L2 Accesses:                    1
+  RAM Accesses:                   1
+  Estimated Cycles:            2404
+
+bench_fibonacci_long
+  Instructions:            26214735
+  L1 Accesses:             35638623
+  L2 Accesses:                    2
+  RAM Accesses:                   1
+  Estimated Cycles:        35638668
+```
+
+Удалите `target/iai` перед первым запуском с включенной симуляцией кэша.

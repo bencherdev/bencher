@@ -1,0 +1,14 @@
+每个基准测试以其去掉实参后的运行名称命名，这些实参会成为参数。
+因此 `BM_fib/20/repeats:3` 是基准测试 `BM_fib/repeats:3`，其 `@arg0` 设为 `20`。
+具名实参（例如 `size:1024`）保留其名称，`threads:N` 则为 `@threads`。
+
+- 对于单次运行，每个时间都是 `mean`，每个速率和计数器都是 `value`。
+- 使用 `--benchmark_repetitions` 时，只读取聚合值：`mean`、`median`、`std_dev`，以及您通过 `ComputeStatistics` 添加的时间统计量。
+  百分比（例如 `cv`）不会被读取。
+- 每个用户计数器都是以该计数器命名的度量。
+  内存管理器会添加 `max_bytes_used`、`total_allocated_bytes` 和 `net_heap_growth`。
+- BigO 行、RMS 行和出错的运行会被跳过。
+
+使用重复时，请为 `median` 而不是 `mean` 设置阈值。
+
+BMF 版本 0 只读取 `latency` 的平均值，并使用 Google Benchmark 打印的名称。

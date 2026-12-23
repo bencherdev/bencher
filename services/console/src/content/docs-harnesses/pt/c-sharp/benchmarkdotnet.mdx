@@ -1,0 +1,72 @@
+---
+description: "Acompanhe benchmarks do BenchmarkDotNet no CI com o Bencher e detecte regressões de desempenho antes que sejam mescladas"
+command: "dotnet run -c Release -- --exporters json --filter '*'"
+file: "BenchmarkDotNet.Artifacts/results/Benchmarks-report-full-compressed.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) é a biblioteca de benchmark padrão para .NET.
+Crie um projeto de console e adicione-a:
+
+```sh
+dotnet new console -o Benchmarks
+cd Benchmarks
+dotnet add package BenchmarkDotNet
+```
+
+Escreva um benchmark mínimo. `BenchmarkSwitcher` passa os argumentos da linha de comando para o BenchmarkDotNet:
+
+```csharp title="Program.cs"
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Running;
+
+BenchmarkSwitcher.FromAssembly(typeof(Benchmarks).Assembly).Run(args);
+
+[MemoryDiagnoser]
+public class Benchmarks
+{
+    [Params(10, 20)]
+    public int N;
+
+    [Benchmark]
+    public int Fib() => Fibonacci(N);
+
+    private static int Fibonacci(int n) => n < 2 ? n : Fibonacci(n - 1) + Fibonacci(n - 2);
+}
+```
+
+Execute-o com o exportador JSON:
+
+```sh
+dotnet run -c Release -- --exporters json --filter '*'
+```
+
+O BenchmarkDotNet grava seu JSON em `BenchmarkDotNet.Artifacts/results/Benchmarks-report-full-compressed.json`,
+nomeado a partir da classe de benchmark e do seu namespace.
+Você deve ver algo como isto nesse arquivo, resumido aqui:
+
+```json
+{
+  "Title": "Benchmarks-20261218-120000",
+  "Benchmarks": [
+    {
+      "Type": "Benchmarks",
+      "Method": "Fib",
+      "Parameters": "N=10",
+      "FullName": "Benchmarks.Fib(N: 10)",
+      "Statistics": {
+        "N": 15,
+        "Min": 166.81,
+        "Median": 168.42,
+        "Mean": 168.95,
+        "Max": 173.02,
+        "StandardDeviation": 1.62
+      },
+      "Memory": {
+        "Gen0Collections": 0,
+        "BytesAllocatedPerOperation": 0
+      }
+    }
+  ]
+}
+```

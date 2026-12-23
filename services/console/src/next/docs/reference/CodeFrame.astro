@@ -1,14 +1,18 @@
 ---
+import { Code } from "astro:components";
+import { BENCHER_THEME, docsCode } from "../build/code.mjs";
 import DocsLabel from "../DocsLabel.astro";
 
 // A code block drawn as the docs' Markdown draws one: its frame, its title,
-// and its copy control in the page's language.
+// and its copy control in the page's language, highlighted when it names its
+// language.
 interface Props {
 	code: string;
 	title?: string | undefined;
+	lang?: string | undefined;
 }
 
-const { code, title } = Astro.props;
+const { code, title, lang } = Astro.props;
 ---
 
 <div class="dz-code">
@@ -18,5 +22,16 @@ const { code, title } = Astro.props;
 			<DocsLabel name="copy" />
 		</button>
 	</div>
-	<pre tabindex="0"><code>{code}</code></pre>
+	{
+		lang ? (
+			<Code
+				code={code}
+				lang={lang as "sh"}
+				theme={BENCHER_THEME}
+				transformers={[docsCode()]}
+			/>
+		) : (
+			<pre tabindex="0"><code>{code}</code></pre>
+		)
+	}
 </div>

@@ -1,0 +1,14 @@
+Each Benchmark is named by its label, such as `sleep 1.5s`.
+A label that is not a string, such as a Hash, is named by its compact JSON.
+
+Every Benchmark has one Parameter, `@stats`, the statistics mode of the run:
+
+- `sd` is the default, and gives a `std_dev`.
+- `bootstrap`, from `x.config(stats: :bootstrap)`, gives `mean_ci_lower` and `mean_ci_upper`.
+
+So a change of mode starts new Variants.
+A label that repeats an earlier one is skipped, with a warning in the Report.
+
+The comparison that `x.compare!` prints is not read.
+
+This adapter reads results at BMF version 1 only.

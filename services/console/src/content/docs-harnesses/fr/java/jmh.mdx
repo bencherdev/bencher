@@ -1,0 +1,82 @@
+---
+description: "Suivez les benchmarks JMH en CI avec Bencher, et détectez les régressions de performance Java avant leur fusion"
+command: "java -jar target/benchmarks.jar -rf json -rff results.json"
+setup: |
+  - run: mvn clean verify
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Le [Java Microbenchmark Harness (JMH)](https://github.com/openjdk/jmh) est le harnais d'OpenJDK pour faire le benchmark de Java et d'autres langages de la JVM.
+Générez un projet de benchmark à partir de l'archétype Maven de JMH :
+
+```sh
+mvn archetype:generate \
+  -DinteractiveMode=false \
+  -DarchetypeGroupId=org.openjdk.jmh \
+  -DarchetypeArtifactId=jmh-java-benchmark-archetype \
+  -DgroupId=org.sample \
+  -DartifactId=benchmarks \
+  -Dversion=1.0
+cd benchmarks
+```
+
+Écrivez un benchmark minimal :
+
+```java title="src/main/java/org/sample/MyBenchmark.java"
+package org.sample;
+
+import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.Scope;
+import org.openjdk.jmh.annotations.State;
+
+@State(Scope.Benchmark)
+public class MyBenchmark {
+    int n = 20;
+
+    static int fib(int n) {
+        return n < 2 ? n : fib(n - 1) + fib(n - 2);
+    }
+
+    @Benchmark
+    public int fib20() {
+        return fib(n);
+    }
+}
+```
+
+Compilez le jar des benchmarks :
+
+```sh
+mvn clean verify
+```
+
+Exécutez-le, et écrivez les résultats en JSON dans `results.json` :
+
+```sh
+java -jar target/benchmarks.jar -rf json -rff results.json
+```
+
+Vous devriez voir quelque chose comme ceci dans `results.json` :
+
+```json
+[
+    {
+        "jmhVersion": "1.37",
+        "benchmark": "org.sample.MyBenchmark.fib20",
+        "mode": "thrpt",
+        "primaryMetric": {
+            "score": 37526.18,
+            "scoreError": 158.81,
+            "scoreConfidence": [37367.37, 37684.99],
+            "scorePercentiles": {
+                "0.0": 37511.42,
+                "50.0": 37529.07,
+                "100.0": 37538.05
+            },
+            "scoreUnit": "ops/s"
+        },
+        "secondaryMetrics": {}
+    }
+]
+```

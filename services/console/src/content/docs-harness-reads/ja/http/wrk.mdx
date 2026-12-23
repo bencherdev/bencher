@@ -1,0 +1,14 @@
+各ベンチマークは、`http://localhost:8080/fast` のような URL で命名されます。
+
+- 設定はパラメータになります: `@threads`、`@connections`、`@duration`。
+  そのため、一つの出力に含まれる複数の実行は複数のバリアントになり、以前の実行を繰り返す実行はスキップされます。
+- `bytes-throughput` はバリアント `@direction: received` に記録されます。
+- タイムアウトしても wrk はリクエストを完了させるため、タイムアウトは `failed-requests` ではなく `timeouts` に含まれます。
+- wrk2 は、協調的欠落（coordinated omission）を考慮して時間を補正します。
+  `--u_latency` を指定すると、`uncorrected-latency` も得られます。
+- スクリプトの `done()` が出力する内容は無視されます。
+
+`--latency` を指定しない場合、パーセンタイルはありません。
+指定した場合は、`mean` の代わりに `p99` にしきい値を設定できます。
+
+このアダプターは BMF バージョン 1 の結果のみを読み取ります。

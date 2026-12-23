@@ -1,0 +1,74 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Artillery 负载测试结果，并在合并前发现性能回归"
+command: "artillery run --output report.json script.yml"
+file: "report.json"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - uses: actions/setup-node@v7
+    with:
+      node-version: "24"
+  - run: npm install -g artillery
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Artillery](https://www.artillery.io/) 是一个负载测试工具，运行用 YAML 编写的测试脚本。
+使用 npm 安装：
+
+```sh
+npm install -g artillery
+```
+
+针对 `http://localhost:8080/` 上的服务器编写一个最小测试：
+
+```yaml title="script.yml"
+config:
+  target: http://localhost:8080
+  phases:
+    - duration: 10
+      arrivalRate: 40
+scenarios:
+  - name: browse
+    flow:
+      - get:
+          url: "/"
+```
+
+运行它，并将报告以 JSON 格式写入 `report.json`：
+
+```sh
+artillery run --output report.json script.yml
+```
+
+您应该会在 `report.json` 中看到类似以下的内容（此处有删节）：
+
+```json
+{
+  "aggregate": {
+    "counters": {
+      "http.requests": 400,
+      "http.codes.200": 400,
+      "http.responses": 400,
+      "http.downloaded_bytes": 3277400
+    },
+    "rates": {
+      "http.request_rate": 46
+    },
+    "summaries": {
+      "http.response_time": {
+        "min": 0,
+        "max": 52,
+        "count": 400,
+        "mean": 25.4,
+        "p50": 7.9,
+        "median": 7.9,
+        "p75": 50.9,
+        "p90": 50.9,
+        "p95": 50.9,
+        "p99": 51.9,
+        "p999": 51.9
+      }
+    }
+  }
+}
+```

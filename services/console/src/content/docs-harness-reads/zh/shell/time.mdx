@@ -1,0 +1,15 @@
+GNU 或 BusyBox `time` 的 `-v` 报告以被计时的命令为基准测试命名，例如 `python3 mem.py`。
+
+- 一个输出中的多个报告是多个基准测试。
+  失败的命令会被跳过，重复的命令也是如此。
+- `cpu-utilization` 位于变体 `@cpu: total` 上。
+- `block-io` 位于变体 `@direction: read` 和 `@direction: write` 上。
+- `context-switches` 是自愿和非自愿上下文切换次数之和。
+
+适配器还会读取 shell 自带的 `time` 以及 `time -p` 的 `real`、`user` 和 `sys` 行。
+它们不包含命令，因此由 `--benchmark-prefix` 为基准测试命名，否则为 `time`。
+只读取第一组。
+
+除了 `latency`，也请为 `peak-memory` 设置阈值，以发现内存回归。
+
+此适配器仅读取 BMF 版本 1 的结果。

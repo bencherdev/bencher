@@ -1,0 +1,15 @@
+Jeder Benchmark wird nach seiner Criterion-ID benannt, zum Beispiel `checksum/fold/1024`.
+Es gibt keine Parameter.
+
+- `typical` ist die eigene Schätzung von Criterion: die `slope`, wenn Criterion eine berechnet, und sonst der `mean`.
+- `cargo criterion --message-format=json` liefert die meisten Metriken und wird vor dem Text gelesen.
+- Der Text liefert `typical` und sein Intervall.
+  Mit `--verbose` liefert er auch die Intervallgrenzen der anderen Statistiken.
+- Ein Durchsatz in Bytes ist `bytes-throughput`, und einer in Elementen ist `throughput`, jeweils als `typical`.
+- Ein Messungs-Plugin schreibt `cycles` oder eine Measure, die nach seiner Einheit benannt ist.
+- Änderungen gegenüber einer gespeicherten Baseline werden nicht gelesen.
+
+Legen Sie bei den JSON-Nachrichten für `median` einen Schwellenwert fest, wenn Ausreißer `typical` verschieben.
+Führen Sie nur einen Harness aus: Die Ausgabe von Divan wird vor dem Text von Criterion versucht.
+
+BMF Version 0 liest nur die `latency` aus dem Text: die Schätzung, mit ihrem Intervall als Grenzen.

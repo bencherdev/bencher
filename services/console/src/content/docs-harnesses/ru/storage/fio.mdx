@@ -1,0 +1,69 @@
+---
+description: "Отслеживайте бенчмарки хранилища fio в CI с помощью Bencher и находите регрессии производительности ввода-вывода до слияния"
+command: "fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y fio
+modified: "2026-12-22T14:00:00Z"
+---
+
+[fio](https://fio.readthedocs.io/) является гибким тестером ввода-вывода (flexible I/O tester), инструментом для бенчмаркинга хранилищ, который запускает нагрузки ввода-вывода, описанные вами в виде заданий.
+Установите его с помощью Homebrew или с помощью apt в Debian и Ubuntu:
+
+```sh
+brew install fio
+# or
+sudo apt-get install fio
+```
+
+Задание может находиться в файле заданий или в командной строке.
+Это задание читает файл размером 32 MiB в текущем каталоге в случайном порядке, блоками по 4 KiB, не дольше 2 секунд.
+Выведите отчет в формате JSON:
+
+```sh
+fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json
+```
+
+Вы должны увидеть примерно следующее, здесь в сокращении:
+
+```json
+{
+  "fio version" : "fio-3.36",
+  "jobs" : [
+    {
+      "jobname" : "randread",
+      "groupid" : 0,
+      "error" : 0,
+      "job options" : {
+        "name" : "randread",
+        "rw" : "randread",
+        "bs" : "4k",
+        "size" : "32M",
+        "runtime" : "2",
+        "ioengine" : "psync"
+      },
+      "read" : {
+        "io_bytes" : 342687744,
+        "bw_bytes" : 171258242,
+        "bw" : 167244,
+        "iops" : 41811.094453,
+        "runtime" : 2001,
+        "total_ios" : 83664,
+        "lat_ns" : {
+          "min" : 13371,
+          "max" : 1089109,
+          "mean" : 23564.56544,
+          "stddev" : 7175.738277,
+          "N" : 83664
+        }
+      },
+      "usr_cpu" : 1.65,
+      "sys_cpu" : 21.3,
+      "ctx" : 83673,
+      "majf" : 0,
+      "minf" : 9
+    }
+  ]
+}
+```
+
+Адаптер также читает текстовый вывод fio по умолчанию, `normal`.

@@ -1,0 +1,14 @@
+每个基准测试以其报告名称命名，包含其分组，例如 `fib/10`。
+没有参数。
+
+- 每个区间以其置信水平命名。
+  默认为 `mean_ci95_lower`，使用 `-I 0.99` 则得到 `mean_ci99_lower`。
+- `slope` 是 criterion 对时间与迭代次数所做的回归。
+  您可以为它而不是 `mean` 设置阈值：criterion 的文档称它通常更准确。
+- 使用 `--regress` 时，响应变量 `cpuTime`、`cycles`、`allocated`、`bytesCopied` 和 `numGcs` 也是度量，但仅限于针对 `iters` 的回归。
+
+原始测量数据不会被读取。
+重复的名称会被跳过，由多个报告拼接而成的文件会被拒绝。
+适配器读取 criterion 1.1.4.0 及更高版本的报告。
+
+此适配器仅读取 BMF 版本 1 的结果。

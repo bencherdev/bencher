@@ -1,0 +1,37 @@
+---
+description: "Haga seguimiento de los temporizadores de console.time en CI con Bencher y detecte las regresiones de rendimiento antes de que se fusionen"
+command: "node benchmarks.js"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[`console.time`](https://developer.mozilla.org/en-US/docs/Web/API/console/time) y [`console.timeEnd`](https://developer.mozilla.org/en-US/docs/Web/API/console/timeEnd) miden el tiempo de un bloque de JavaScript e imprimen cuánto tardó.
+Vienen integrados en Node.js, Deno, Bun y el navegador, así que no hay nada que instalar:
+
+```sh
+node --version
+```
+
+Envuelva el código que desea medir en un temporizador con etiqueta:
+
+```js title="benchmarks.js"
+console.time("sum loop");
+let sum = 0;
+for (let i = 0; i < 1_000_000; i++) {
+  sum += i;
+}
+console.timeEnd("sum loop");
+```
+
+Ejecútelo:
+
+```sh
+node benchmarks.js
+```
+
+Debería ver algo así:
+
+```text
+sum loop: 2.682ms
+```
+
+Mantenga cualquier otra salida fuera de `stdout`, ya que una línea con la forma `label: duration` se lee como un temporizador.

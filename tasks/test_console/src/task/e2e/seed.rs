@@ -719,6 +719,15 @@ impl Seed {
                 "/docs/reference/errors/project_not_found/".to_owned(),
                 Marker::text("main h1", "project_not_found"),
             ),
+            // The harnesses: their index, then a harness, with its workflows.
+            (
+                "/docs/harnesses/".to_owned(),
+                Marker::element("main .dz-hcard"),
+            ),
+            (
+                "/docs/harnesses/rust/criterion/".to_owned(),
+                Marker::text("main h1", "Criterion"),
+            ),
             // The tabs of each operating system, and the harness picker.
             (
                 "/docs/start/bencher-cloud/".to_owned(),

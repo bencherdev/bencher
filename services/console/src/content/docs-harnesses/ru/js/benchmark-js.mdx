@@ -1,0 +1,43 @@
+---
+description: "Отслеживайте бенчмарки Benchmark.js в CI с помощью Bencher и находите регрессии производительности до слияния"
+command: "node benchmarks.js"
+setup: |
+  - run: npm ci
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Benchmark.js](https://github.com/bestiejs/benchmark.js) является библиотекой для бенчмаркинга на JavaScript.
+Установите его:
+
+```sh
+npm install --save-dev benchmark
+```
+
+Напишите минимальный бенчмарк, который печатает каждый результат по мере завершения:
+
+```js title="benchmarks.js"
+const Benchmark = require("benchmark");
+
+function fib(n) {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+new Benchmark.Suite()
+  .add("fib(10)", () => fib(10))
+  .add("fib(20)", () => fib(20))
+  .on("cycle", (event) => console.log(String(event.target)))
+  .run();
+```
+
+Запустите его:
+
+```sh
+node benchmarks.js
+```
+
+Вы должны увидеть примерно следующее:
+
+```text
+fib(10) x 1,431,759 ops/sec ±0.74% (93 runs sampled)
+fib(20) x 12,146 ops/sec ±0.32% (96 runs sampled)
+```

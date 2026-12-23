@@ -404,17 +404,22 @@ impl Columns {
 }
 
 fn adapter_link(report: &ReportComment) -> (&'static str, String) {
-    let (name, fragment) = adapter_docs(report.json_report.adapter);
+    let (name, harness) = adapter_docs(report.json_report.adapter);
+    let page = harness.map_or_else(
+        || "concepts/adapters/".to_owned(),
+        |harness| format!("harnesses/{harness}/"),
+    );
     let url = format!(
-        "https://bencher.dev/docs/explanation/adapters/{utm}#{fragment}",
+        "https://bencher.dev/docs/{page}{utm}",
         utm = report.utm_query(),
     );
     (name, url)
 }
 
-/// The name of an adapter and the id of its heading on the docs adapters page, percent encoded.
-/// The server stores a language-level adapter as Magic, and a format version takes its family's heading.
-fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
+/// The name of an adapter and its harness's page in the docs, under `/docs/harnesses/`.
+/// The server stores a language-level adapter as Magic, which reads every harness and so has no
+/// page of its own, and a format version takes its family's page.
+fn adapter_docs(adapter: Adapter) -> (&'static str, Option<&'static str>) {
     match adapter {
         Adapter::Magic
         | Adapter::Rust
@@ -426,81 +431,87 @@ fn adapter_docs(adapter: Adapter) -> (&'static str, &'static str) {
         | Adapter::Python
         | Adapter::Ruby
         | Adapter::Shell
-        | Adapter::Dart => ("Magic", "-magic-default"),
-        Adapter::Json | Adapter::JsonV0 | Adapter::JsonV1 => ("JSON", "-json"),
+        | Adapter::Dart => ("Magic", None),
+        Adapter::Json | Adapter::JsonV0 | Adapter::JsonV1 => ("JSON", Some("custom/bmf-json")),
         Adapter::RustBench | Adapter::RustBenchJson | Adapter::RustBenchText => {
-            ("Rust Bench", "-rust-bench")
+            ("Rust Bench", Some("rust/libtest-bench"))
         },
         Adapter::RustCriterion | Adapter::RustCriterionJson | Adapter::RustCriterionText => {
-            ("Rust Criterion", "-rust-criterion")
+            ("Rust Criterion", Some("rust/criterion"))
         },
-        Adapter::RustIai => ("Rust Iai", "-rust-iai"),
+        Adapter::RustIai => ("Rust Iai", Some("rust/iai")),
         Adapter::RustGungraun | Adapter::RustGungraunStdout | Adapter::RustGungraunJson => {
-            ("Rust Gungraun", "-rust-gungraun")
+            ("Rust Gungraun", Some("rust/gungraun"))
         },
-        Adapter::RustDivan => ("Rust Divan", "-rust-divan"),
-        Adapter::CppGoogle => ("C++ Google", "-c-google"),
+        Adapter::RustDivan => ("Rust Divan", Some("rust/divan")),
+        Adapter::CppGoogle => ("C++ Google", Some("cpp/google-benchmark")),
         Adapter::CppCatch2 | Adapter::CppCatch2Xml | Adapter::CppCatch2Text => {
-            ("C++ Catch2", "-c-catch2")
+            ("C++ Catch2", Some("cpp/catch2"))
         },
         Adapter::CppNanobench | Adapter::CppNanobenchJson | Adapter::CppNanobenchText => {
-            ("C++ nanobench", "-c-nanobench")
+            ("C++ nanobench", Some("cpp/nanobench"))
         },
-        Adapter::GoBench | Adapter::GoBenchJson | Adapter::GoBenchText => ("Go Bench", "-go-bench"),
-        Adapter::JavaJmh => ("Java JMH", "%EF%B8%8F-java-jmh"),
-        Adapter::CSharpDotNet => ("C# DotNet", "%EF%B8%8F%E2%83%A3-c-dotnet"),
-        Adapter::JsBenchmark => ("JavaScript Benchmark", "-javascript-benchmark"),
-        Adapter::JsTime => ("JavaScript Time", "-javascript-time"),
+        Adapter::GoBench | Adapter::GoBenchJson | Adapter::GoBenchText => {
+            ("Go Bench", Some("go/go-test-bench"))
+        },
+        Adapter::JavaJmh => ("Java JMH", Some("java/jmh")),
+        Adapter::CSharpDotNet => ("C# DotNet", Some("c-sharp/benchmarkdotnet")),
+        Adapter::JsBenchmark => ("JavaScript Benchmark", Some("js/benchmark-js")),
+        Adapter::JsTime => ("JavaScript Time", Some("js/console-time")),
         Adapter::JsVitest | Adapter::JsVitestV1 | Adapter::JsVitestV5 => {
-            ("JavaScript Vitest", "-javascript-vitest")
+            ("JavaScript Vitest", Some("js/vitest"))
         },
-        Adapter::JsDeno => ("JavaScript Deno", "-javascript-deno"),
-        Adapter::JsMitata => ("JavaScript mitata", "-javascript-mitata"),
-        Adapter::JsTinybench => ("JavaScript tinybench", "-javascript-tinybench"),
-        Adapter::JsReassure => ("JavaScript Reassure", "-javascript-reassure"),
+        Adapter::JsDeno => ("JavaScript Deno", Some("js/deno-bench")),
+        Adapter::JsMitata => ("JavaScript mitata", Some("js/mitata")),
+        Adapter::JsTinybench => ("JavaScript tinybench", Some("js/tinybench")),
+        Adapter::JsReassure => ("JavaScript Reassure", Some("js/reassure")),
         Adapter::PythonAsv | Adapter::PythonAsvJson | Adapter::PythonAsvText => {
-            ("Python ASV", "-python-asv")
+            ("Python ASV", Some("python/asv"))
         },
-        Adapter::PythonPytest => ("Python Pytest", "-python-pytest"),
-        Adapter::PythonPyperf => ("Python pyperf", "-python-pyperf"),
-        Adapter::RubyBenchmark => ("Ruby Benchmark", "%EF%B8%8F-ruby-benchmark"),
-        Adapter::RubyBenchmarkIps => ("Ruby benchmark-ips", "%EF%B8%8F-ruby-benchmark-ips"),
+        Adapter::PythonPytest => ("Python Pytest", Some("python/pytest-benchmark")),
+        Adapter::PythonPyperf => ("Python pyperf", Some("python/pyperf")),
+        Adapter::RubyBenchmark => ("Ruby Benchmark", Some("ruby/benchmark")),
+        Adapter::RubyBenchmarkIps => ("Ruby benchmark-ips", Some("ruby/benchmark-ips")),
         Adapter::ShellHyperfine | Adapter::ShellHyperfineV1 | Adapter::ShellHyperfineV2 => {
-            ("Shell Hyperfine", "_%EF%B8%8F-shell-hyperfine")
+            ("Shell Hyperfine", Some("shell/hyperfine"))
         },
-        Adapter::DartBenchmarkHarness => ("Dart benchmark_harness", "-dart-benchmark_harness"),
+        Adapter::DartBenchmarkHarness => ("Dart benchmark_harness", Some("dart/benchmark-harness")),
         Adapter::HttpK6 | Adapter::HttpK6Json | Adapter::HttpK6JsonSummary => {
-            ("HTTP k6", "-http-k6")
+            ("HTTP k6", Some("http/k6"))
         },
-        Adapter::HttpWrk => ("HTTP wrk", "-http-wrk"),
-        Adapter::HttpOha | Adapter::HttpOhaJson | Adapter::HttpOhaText => ("HTTP oha", "-http-oha"),
+        Adapter::HttpWrk => ("HTTP wrk", Some("http/wrk")),
+        Adapter::HttpOha | Adapter::HttpOhaJson | Adapter::HttpOhaText => {
+            ("HTTP oha", Some("http/oha"))
+        },
         Adapter::HttpVegeta | Adapter::HttpVegetaJson | Adapter::HttpVegetaText => {
-            ("HTTP Vegeta", "-http-vegeta")
+            ("HTTP Vegeta", Some("http/vegeta"))
         },
-        Adapter::HttpAutocannon => ("HTTP autocannon", "-http-autocannon"),
-        Adapter::HttpFortio => ("HTTP Fortio", "-http-fortio"),
-        Adapter::HttpBombardier => ("HTTP bombardier", "-http-bombardier"),
+        Adapter::HttpAutocannon => ("HTTP autocannon", Some("http/autocannon")),
+        Adapter::HttpFortio => ("HTTP Fortio", Some("http/fortio")),
+        Adapter::HttpBombardier => ("HTTP bombardier", Some("http/bombardier")),
         Adapter::HttpLocust | Adapter::HttpLocustCsv | Adapter::HttpLocustJson => {
-            ("HTTP Locust", "-http-locust")
+            ("HTTP Locust", Some("http/locust"))
         },
-        Adapter::HttpJmeter => ("HTTP JMeter", "-http-jmeter"),
-        Adapter::HttpArtillery => ("HTTP Artillery", "-http-artillery"),
-        Adapter::HttpGatling => ("HTTP Gatling", "-http-gatling"),
-        Adapter::HttpHey => ("HTTP hey", "-http-hey"),
-        Adapter::GrpcGhz | Adapter::GrpcGhzJson | Adapter::GrpcGhzText => ("gRPC ghz", "-grpc-ghz"),
+        Adapter::HttpJmeter => ("HTTP JMeter", Some("http/jmeter")),
+        Adapter::HttpArtillery => ("HTTP Artillery", Some("http/artillery")),
+        Adapter::HttpGatling => ("HTTP Gatling", Some("http/gatling")),
+        Adapter::HttpHey => ("HTTP hey", Some("http/hey")),
+        Adapter::GrpcGhz | Adapter::GrpcGhzJson | Adapter::GrpcGhzText => {
+            ("gRPC ghz", Some("grpc/ghz"))
+        },
         Adapter::StorageFio | Adapter::StorageFioJson | Adapter::StorageFioText => {
-            ("Storage fio", "-storage-fio")
+            ("Storage fio", Some("storage/fio"))
         },
-        Adapter::NetworkIperf3 => ("Network iperf3", "-network-iperf3"),
+        Adapter::NetworkIperf3 => ("Network iperf3", Some("network/iperf3")),
         Adapter::SwiftBenchmark | Adapter::SwiftBenchmarkInflux | Adapter::SwiftBenchmarkText => {
-            ("Swift package-benchmark", "-swift-package-benchmark")
+            ("Swift package-benchmark", Some("swift/package-benchmark"))
         },
-        Adapter::KotlinKotlinx => ("Kotlin kotlinx-benchmark", "-kotlin-kotlinx-benchmark"),
-        Adapter::PhpPhpbench => ("PHP PHPBench", "-php-phpbench"),
-        Adapter::HaskellCriterion => ("Haskell criterion", "-haskell-criterion"),
-        Adapter::WebLighthouse => ("Web Lighthouse", "-web-lighthouse"),
+        Adapter::KotlinKotlinx => ("Kotlin kotlinx-benchmark", Some("kotlin/kotlinx-benchmark")),
+        Adapter::PhpPhpbench => ("PHP PHPBench", Some("php/phpbench")),
+        Adapter::HaskellCriterion => ("Haskell criterion", Some("haskell/criterion")),
+        Adapter::WebLighthouse => ("Web Lighthouse", Some("web/lighthouse")),
         Adapter::ShellTime | Adapter::ShellTimeGnu | Adapter::ShellTimePosix => {
-            ("Shell time", "_%EF%B8%8F-shell-time")
+            ("Shell time", Some("shell/time"))
         },
     }
 }
@@ -885,28 +896,35 @@ mod tests {
         }
     }
 
-    // Kills an Adapter cell with the wrong name or docs heading for its adapter,
+    // Kills an Adapter cell with the wrong name or docs page for its adapter,
     // a language-level adapter shown as anything but Magic, as the server stores it,
     // and a harness adapter folded into Magic.
-    // The fragments are the heading ids on the docs adapters page.
     #[test]
-    fn adapter_cell_links_its_docs_heading() {
+    fn adapter_cell_links_its_docs_page() {
         let adapters = [
-            (Adapter::RustCriterion, "Rust Criterion", "-rust-criterion"),
+            (
+                Adapter::RustCriterion,
+                "Rust Criterion",
+                "harnesses/rust/criterion/",
+            ),
             (
                 Adapter::CSharpDotNet,
                 "C# DotNet",
-                "%EF%B8%8F%E2%83%A3-c-dotnet",
+                "harnesses/c-sharp/benchmarkdotnet/",
             ),
             (
                 Adapter::ShellHyperfineV2,
                 "Shell Hyperfine",
-                "_%EF%B8%8F-shell-hyperfine",
+                "harnesses/shell/hyperfine/",
             ),
-            (Adapter::CppGoogle, "C++ Google", "-c-google"),
-            (Adapter::JsonV1, "JSON", "-json"),
-            (Adapter::Rust, "Magic", "-magic-default"),
-            (Adapter::Python, "Magic", "-magic-default"),
+            (
+                Adapter::CppGoogle,
+                "C++ Google",
+                "harnesses/cpp/google-benchmark/",
+            ),
+            (Adapter::JsonV1, "JSON", "harnesses/custom/bmf-json/"),
+            (Adapter::Rust, "Magic", "concepts/adapters/"),
+            (Adapter::Python, "Magic", "concepts/adapters/"),
         ];
         let comments = adapters.map(|(adapter, ..)| {
             let mut report = json_report(Visibility::Public);
@@ -922,10 +940,10 @@ mod tests {
         let html = group(None, writer, others).html(false, usize::MAX);
         let rows = summary_rows(&html);
         assert_eq!(rows.len(), adapters.len(), "{html}");
-        for (row, (adapter, name, fragment)) in rows.iter().zip(adapters) {
+        for (row, (adapter, name, page)) in rows.iter().zip(adapters) {
             assert!(
                 row.contains(&format!(
-                    r#"<td><a href="https://bencher.dev/docs/explanation/adapters/#{fragment}">{name}</a></td>"#
+                    r#"<td><a href="https://bencher.dev/docs/{page}">{name}</a></td>"#
                 )),
                 "{adapter}: {row}"
             );
@@ -942,7 +960,7 @@ mod tests {
         let mut differs = report_on(REPORT_C, MAIN, TESTBED_B);
         differs.adapter = Adapter::RustCriterion;
         let differs = cloud(differs);
-        let link = r#"<a href="https://bencher.dev/docs/explanation/adapters/?utm_medium=referral&utm_source=cli&utm_content=comment&utm_campaign=pr+comments&utm_term=my-project#-magic-default">Magic</a>"#;
+        let link = r#"<a href="https://bencher.dev/docs/concepts/adapters/?utm_medium=referral&utm_source=cli&utm_content=comment&utm_campaign=pr+comments&utm_term=my-project">Magic</a>"#;
 
         let row =
             group(None, &writer, vec![section(None, 2, Some(&shared))]).html(false, usize::MAX);
@@ -979,7 +997,7 @@ mod tests {
         );
         let (header, summary) = html.split_once("</table>").unwrap();
         assert!(
-            header.ends_with(r#"<tr><td>Branch</td><td><a href="https://bencher.example.com/console/projects/my-project/branches/main">main</a></td></tr><tr><td>Adapter</td><td><a href="https://bencher.dev/docs/explanation/adapters/#-magic-default">Magic</a></td></tr><tr><td>Commit</td><td><code>0123456</code></td></tr>"#),
+            header.ends_with(r#"<tr><td>Branch</td><td><a href="https://bencher.example.com/console/projects/my-project/branches/main">main</a></td></tr><tr><td>Adapter</td><td><a href="https://bencher.dev/docs/concepts/adapters/">Magic</a></td></tr><tr><td>Commit</td><td><code>0123456</code></td></tr>"#),
             "{header}"
         );
         assert!(
@@ -1048,7 +1066,7 @@ mod tests {
         let project = "https://bencher.example.com/console/projects/my-project";
         assert!(
             header.ends_with(&format!(
-                r#"<table><tr><td>Project</td><td><a href="{project}">My Project</a></td></tr><tr><td>Branch</td><td><a href="{project}/branches/main">main</a></td></tr><tr><td>Testbed</td><td><a href="{project}/testbeds/testbed-a">testbed-a</a></td></tr><tr><td>Adapter</td><td><a href="https://bencher.dev/docs/explanation/adapters/#-magic-default">Magic</a></td></tr><tr><td>Commit</td><td><code>0123456</code></td></tr>"#
+                r#"<table><tr><td>Project</td><td><a href="{project}">My Project</a></td></tr><tr><td>Branch</td><td><a href="{project}/branches/main">main</a></td></tr><tr><td>Testbed</td><td><a href="{project}/testbeds/testbed-a">testbed-a</a></td></tr><tr><td>Adapter</td><td><a href="https://bencher.dev/docs/concepts/adapters/">Magic</a></td></tr><tr><td>Commit</td><td><code>0123456</code></td></tr>"#
             )),
             "{header}"
         );
@@ -1140,7 +1158,7 @@ mod tests {
             ),
             (
                 other(FEATURE, TESTBED_B, Adapter::Magic),
-                r#"<tr><td>Adapter</td><td><a href="https://bencher.dev/docs/explanation/adapters/#-magic-default">Magic</a></td></tr>"#.to_owned(),
+                r#"<tr><td>Adapter</td><td><a href="https://bencher.dev/docs/concepts/adapters/">Magic</a></td></tr>"#.to_owned(),
                 "<th>Report</th><th>Branch</th><th>Testbed</th><th>Status</th>",
             ),
         ];
@@ -1176,7 +1194,7 @@ mod tests {
         let (header, summary) = html.split_once("</table>").unwrap();
         assert!(
             header.contains(
-                r#"<tr><td>Adapter</td><td><a href="https://bencher.dev/docs/explanation/adapters/#-json">JSON</a></td></tr>"#
+                r#"<tr><td>Adapter</td><td><a href="https://bencher.dev/docs/harnesses/custom/bmf-json/">JSON</a></td></tr>"#
             ),
             "{header}"
         );

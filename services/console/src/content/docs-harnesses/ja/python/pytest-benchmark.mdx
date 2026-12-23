@@ -1,0 +1,62 @@
+---
+description: "Bencher で CI 上の pytest-benchmark ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "pytest --benchmark-max-time 0.02 --benchmark-json results.json benchmarks.py"
+setup: |
+  - uses: actions/setup-python@v7
+    with:
+      python-version: "3.13"
+  - run: pip install pytest pytest-benchmark
+learn: "/learn/benchmarking/python/pytest-benchmark/"
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[pytest-benchmark](https://github.com/ionelmc/pytest-benchmark) は、Python コードをベンチマークするための pytest のフィクスチャです。
+pytest と一緒にインストールします:
+
+```sh
+pip install pytest pytest-benchmark
+```
+
+最小限のベンチマークを書きます:
+
+```python title="benchmarks.py"
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+def test_fib_10(benchmark):
+    benchmark(fib, 10)
+```
+
+実行し、結果を JSON として保存します:
+
+```sh
+pytest --benchmark-max-time 0.02 --benchmark-json results.json benchmarks.py
+```
+
+JSON にはすべてのラウンドの時間が含まれるため、`--benchmark-max-time` でファイルを小さく保ちます。
+`results.json` には次のような内容が書き込まれます:
+
+```json
+{
+    "benchmarks": [
+        {
+            "group": null,
+            "name": "test_fib_10",
+            "fullname": "benchmarks.py::test_fib_10",
+            "params": null,
+            "stats": {
+                "min": 2.2067000000181025e-05,
+                "max": 0.0003125999999999962,
+                "mean": 2.408868133322941e-05,
+                "stddev": 6.175090189861328e-06,
+                "rounds": 38523,
+                "median": 2.2300000000363696e-05,
+                "iqr": 1.2670000003600634e-06,
+                "ops": 41513.24986612422
+            }
+        }
+    ]
+}
+```

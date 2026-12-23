@@ -1,0 +1,72 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 BenchmarkDotNet 基准测试，并在合并前发现性能回归"
+command: "dotnet run -c Release -- --exporters json --filter '*'"
+file: "BenchmarkDotNet.Artifacts/results/Benchmarks-report-full-compressed.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) 是 .NET 的标准基准测试库。
+创建一个控制台项目并添加它：
+
+```sh
+dotnet new console -o Benchmarks
+cd Benchmarks
+dotnet add package BenchmarkDotNet
+```
+
+编写一个最小基准测试。`BenchmarkSwitcher` 会将命令行参数传递给 BenchmarkDotNet：
+
+```csharp title="Program.cs"
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Running;
+
+BenchmarkSwitcher.FromAssembly(typeof(Benchmarks).Assembly).Run(args);
+
+[MemoryDiagnoser]
+public class Benchmarks
+{
+    [Params(10, 20)]
+    public int N;
+
+    [Benchmark]
+    public int Fib() => Fibonacci(N);
+
+    private static int Fibonacci(int n) => n < 2 ? n : Fibonacci(n - 1) + Fibonacci(n - 2);
+}
+```
+
+使用 JSON 导出器运行它：
+
+```sh
+dotnet run -c Release -- --exporters json --filter '*'
+```
+
+BenchmarkDotNet 将其 JSON 写入 `BenchmarkDotNet.Artifacts/results/Benchmarks-report-full-compressed.json`，
+文件名取自基准测试类及其命名空间。
+您应该会在该文件中看到类似以下的内容（此处有删节）：
+
+```json
+{
+  "Title": "Benchmarks-20261218-120000",
+  "Benchmarks": [
+    {
+      "Type": "Benchmarks",
+      "Method": "Fib",
+      "Parameters": "N=10",
+      "FullName": "Benchmarks.Fib(N: 10)",
+      "Statistics": {
+        "N": 15,
+        "Min": 166.81,
+        "Median": 168.42,
+        "Mean": 168.95,
+        "Max": 173.02,
+        "StandardDeviation": 1.62
+      },
+      "Memory": {
+        "Gen0Collections": 0,
+        "BytesAllocatedPerOperation": 0
+      }
+    }
+  ]
+}
+```

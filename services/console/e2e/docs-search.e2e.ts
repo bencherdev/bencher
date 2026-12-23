@@ -129,14 +129,18 @@ test("a query finds the docs page it names first", async ({ request }) => {
 });
 
 // Kills a German search for bench that ranks the pages naming Bencher first.
-test("a German bench finds the Rust bench adapter", async ({ request }) => {
-	for (const query of ["bench", "cargo bench"]) {
-		const hits = await ranked(request, query, "de");
-		expect(hits[0], query).toBe("/de/docs/concepts/adapters/#-rust-bench");
-	}
+test("a German bench finds the harnesses named bench", async ({ request }) => {
+	const page = async (query: string) =>
+		(await ranked(request, query, "de"))[0]?.split("#")[0];
+	expect(await page("bench")).toMatch(
+		/^\/de\/docs\/harnesses\/[^/]+\/[^/]+-bench\/$/,
+	);
+	expect(await page("cargo bench")).toBe(
+		"/de/docs/harnesses/rust/libtest-bench/",
+	);
 	const named = await ranked(request, "bencher", "de");
 	expect(named.length).toBeGreaterThan(0);
-	expect(named[0]).not.toContain("adapters");
+	expect(named[0]).not.toContain("harnesses");
 });
 
 // Kills type-ahead that stops at a partial word the index also holds whole.

@@ -1,0 +1,14 @@
+Cada Benchmark se nombra por su nombre en el informe, con sus grupos, como `fib/10`.
+No hay Parámetros.
+
+- Cada intervalo se nombra por su nivel de confianza.
+  El predeterminado es `mean_ci95_lower`, y `-I 0.99` da `mean_ci99_lower`.
+- `slope` es la regresión de criterion del tiempo sobre las iteraciones.
+  Puede ponerle un Umbral en lugar de ponérselo a `mean`: la documentación de criterion dice que suele ser más precisa.
+- Con `--regress`, las variables de respuesta `cpuTime`, `cycles`, `allocated`, `bytesCopied` y `numGcs` también son Medidas, pero solo frente a `iters`.
+
+Las mediciones sin procesar no se leen.
+Un nombre repetido se omite, y un archivo con varios informes unidos se rechaza.
+El adaptador lee los informes de criterion 1.1.4.0 y posteriores.
+
+Este adaptador solo lee resultados en la versión 1 de BMF.

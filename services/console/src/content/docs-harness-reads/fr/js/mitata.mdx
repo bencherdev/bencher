@@ -1,0 +1,13 @@
+Chaque Benchmark est nommé d'après son groupe et son nom, comme `parsing > json parse`.
+Le nom reste tel que vous l'avez écrit, et ses `args` sont des Paramètres.
+Ainsi, `bench("fill $size", ...).args("size", [64, 128])` est le Benchmark `fill $size` avec 2 Variantes.
+
+- Un argument qui n'est ni une chaîne, ni un nombre, ni un booléen est stocké sous forme de JSON compact.
+- Une exécution qui lève une erreur est ignorée, avec un avertissement dans le Rapport.
+- `heap` est l'estimation par mitata de la croissance du heap par itération, et `gc-time` est le temps d'un seul passage du ramasse-miettes.
+- Les compteurs matériels nécessitent `@mitata/counters`, et sont par itération.
+  `stall-cycles`, `loads-and-stores`, `l1-load-misses` et `l1-store-misses` n'existent que sur macOS.
+
+Seule `latency` a une `median` : pour toute autre Mesure, placez un Seuil sur `mean`.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

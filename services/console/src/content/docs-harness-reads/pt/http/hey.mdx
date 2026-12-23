@@ -1,0 +1,14 @@
+O hey não imprime nome, então a execução inteira é um único Benchmark.
+`--benchmark-prefix` dá nome a ele; sem essa opção, o nome é `hey`.
+Defina um prefixo quando testar mais de uma URL, ou os resultados delas compartilharão um único Benchmark.
+
+- Apenas o primeiro resumo é lido, então use um `bencher run` para cada comando hey.
+- `size-per-request` fica na Variante `@direction: received`.
+- Cada código de status é uma Medida, como `responses-200`, e cada classe também, como `responses-2xx`.
+- `dns-dialup-time` só tem `min` e `max` a partir do hey 0.1.5.
+
+O hey não imprime nenhuma configuração que o adaptador possa ler.
+Mantenha `-n`, `-c` e `-q` iguais de uma execução para outra.
+Defina um Limiar também para `failed-requests`: `latency` não mostra quantas requisições falharam.
+
+Este adaptador lê resultados apenas na versão 1 do BMF.

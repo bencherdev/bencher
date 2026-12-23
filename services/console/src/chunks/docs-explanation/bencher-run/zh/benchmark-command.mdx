@@ -42,6 +42,8 @@ Exec 表单：
   如果你确实多次指定了 <code>{"--file"}</code> 选项，
   则每个文件都将被视为基准命令的一个单独 <code>iteration</code>。
   在显示时，这些结果会在不同的表格中展示。
+  使用 <code>{"--image"}</code> 时，命令在裸机 Runner 上运行，此时一次运行的多个文件会改为合并为 1 次迭代。
+  当 2 个文件包含同一变体的同一指标时，会保留较后的 <code>{"--file"}</code> 的值，并在报告中给出警告。
 
   在 BMF 版本 0 中，如果你希望将这些结果合并为单个 <code>iteration</code>，
   可以将 <code>{"--iter"}</code> 选项设置为 <code>1</code>，

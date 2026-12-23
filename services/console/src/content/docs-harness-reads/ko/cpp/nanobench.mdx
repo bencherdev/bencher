@@ -1,0 +1,13 @@
+각 벤치마크의 이름은 `std::string append`처럼 `run`에 지정한 이름입니다.
+
+- 직접 설정한 `title`은 `@title` 매개변수이고, `complexityN`은 `@complexityN`입니다.
+- 모든 값은 단위당 값이므로, 이미 `batch`로 나눈 값입니다.
+- 단위가 `byte`이면 처리율은 `bytes-throughput`입니다.
+  그 밖의 단위이면 `throughput`입니다.
+
+어댑터는 `ankerl::nanobench::templates::json()`의 출력을 먼저 읽고, 그다음 nanobench의 기본 Markdown 표를 읽습니다.
+매개변수가 되는 `contextColumn()` 변수는 표에만 있으므로, 한 가지 형식을 계속 사용하세요.
+`err%`, `IPC`, `miss%`, `total`과 `compare()`의 구간은 읽지 않습니다.
+측정값이 없는 벤치마크는 건너뜁니다.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

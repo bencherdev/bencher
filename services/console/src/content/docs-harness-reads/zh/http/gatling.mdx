@@ -1,0 +1,15 @@
+整个运行是一个基准测试。
+由 `--benchmark-prefix` 为其命名，否则为 `gatling`。
+每个请求也是一个基准测试，其名称包含所属分组，例如 `checkout / create`。
+
+- 运行的统计数据来自 Gatling 的 `Global Information`。
+  其 `OK` 和 `KO` 列是变体 `@responses: ok` 和 `@responses: ko`。
+- 请求只有 `requests` 和 `failed-requests`，因为控制台不打印请求的延迟。
+- 关闭 Gatling 的报告时，只读取这些计数。
+- Maven、Gradle 和 sbt 的行会被忽略。
+- 被 Gatling 截断成相同文本的 2 个名称是同一个基准测试，其中第二个会被跳过。
+
+适配器读取 Gatling 3.13.4 及更高版本的控制台输出。
+它会拒绝包含 2 个模拟的输出。
+
+此适配器仅读取 BMF 版本 1 的结果。

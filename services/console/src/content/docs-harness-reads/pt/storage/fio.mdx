@@ -1,0 +1,15 @@
+Cada Benchmark é nomeado pelo seu job, como `randread`.
+As opções que você define, como `@rw`, `@bs` e `@iodepth`, são Parâmetros.
+O texto do fio não as contém, então escolha um formato e mantenha-o.
+
+- Cada direção é uma Variante, como `@direction: read`.
+- `cpu-utilization` fica em `@cpu: user` e `@cpu: system`.
+- Com `--numjobs`, os jobs que compartilham um nome recebem um índice `@job`.
+  `--group_reporting` os combina em um só.
+- Com `--status-interval`, apenas o último relatório é lido.
+- Um job que falhou é ignorado.
+- A saída do modo cliente/servidor do fio não é lida.
+
+`completion-latency` é o tempo entre o envio de uma operação de I/O e sua conclusão, e `latency` também inclui o tempo para enviá-la.
+
+Este adaptador lê resultados apenas na versão 1 do BMF.

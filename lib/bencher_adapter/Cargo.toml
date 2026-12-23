@@ -8,7 +8,7 @@ publish = false
 
 [features]
 default = []
-plus = ["bencher_json/plus"]
+plus = ["bencher_comment/plus", "bencher_json/plus"]
 
 [dependencies]
 bencher_json = { workspace = true, features = ["server"] }
@@ -26,6 +26,7 @@ strip-ansi-escapes.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+bencher_comment.workspace = true
 bencher_json = { workspace = true, features = ["schema"] }
 criterion.workspace = true
 hegeltest.workspace = true

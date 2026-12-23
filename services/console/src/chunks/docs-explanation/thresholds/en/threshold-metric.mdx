@@ -6,7 +6,7 @@ Use the specified [Metric][metric] name for a Threshold.
 At BMF version 1, a Threshold checks one Metric of its Measure, by name, such as `median`, `p99`, or `value`.
 For example, to use a Threshold for the median of the Latency Measure,
 you could write `--threshold-measure latency --threshold-metric median`.
-To choose which Metric to check first, see the Metrics that [each benchmark harness adapter][adapters] writes.
+To choose which Metric to check first, see [your benchmark harness's page][harnesses].
 The Metrics that a Measure's Thresholds check are its columns in [the pull request comment][github actions] and the `bencher run` output.
 
 Once any Threshold has a Metric or a parameters filter, every Threshold needs a Metric,
@@ -16,5 +16,5 @@ the run still lands, and its Report warns that the Threshold was skipped, with a
 At BMF version 0, `--threshold-metric` stops `bencher run` with an error before it sends anything.
 
 [metric]: /docs/concepts/benchmarking/#metric
-[adapters]: /docs/concepts/adapters/
+[harnesses]: /docs/harnesses/
 [github actions]: /docs/concepts/bencher-run/#--github-actions-github_token

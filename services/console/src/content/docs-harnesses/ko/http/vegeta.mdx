@@ -1,0 +1,58 @@
+---
+description: "Bencher로 CI에서 Vegeta 부하 테스트 결과를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "echo GET http://localhost:8080/ | vegeta attack -duration=3s -rate=1000 | vegeta report -type=json"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: curl -sSL https://github.com/tsenart/vegeta/releases/download/v12.13.0/vegeta_12.13.0_linux_amd64.tar.gz | sudo tar -xz -C /usr/local/bin vegeta
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Vegeta](https://github.com/tsenart/vegeta)는 일정한 속도로 요청을 보내는, Go로 작성된 HTTP 부하 테스트 도구입니다.
+Homebrew로 설치하거나, 릴리스 페이지에서 바이너리를 다운로드하세요:
+
+```sh
+brew install vegeta
+# or, on Linux
+curl -sSL https://github.com/tsenart/vegeta/releases/download/v12.13.0/vegeta_12.13.0_linux_amd64.tar.gz | sudo tar -xz -C /usr/local/bin vegeta
+```
+
+테스트할 서버를 `http://localhost:8080/`에서 시작하세요.
+그런 다음 초당 요청 1,000개로 3초 동안 공격하고, 결과를 JSON으로 보고하세요:
+
+```sh
+echo GET http://localhost:8080/ | vegeta attack -duration=3s -rate=1000 | vegeta report -type=json
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```json
+{
+  "latencies": {
+    "total": 273848642,
+    "mean": 91282,
+    "50th": 87336,
+    "90th": 136429,
+    "95th": 156196,
+    "99th": 227272,
+    "max": 742304,
+    "min": 24348
+  },
+  "bytes_in": { "total": 9000, "mean": 3 },
+  "bytes_out": { "total": 0, "mean": 0 },
+  "earliest": "2026-11-15T05:11:30.92943543Z",
+  "latest": "2026-11-15T05:11:33.928464159Z",
+  "end": "2026-11-15T05:11:33.928543783Z",
+  "duration": 2999028729,
+  "wait": 79624,
+  "requests": 3000,
+  "rate": 1000.3238618525418,
+  "throughput": 1000.2973040300822,
+  "success": 1,
+  "status_codes": { "200": 3000 },
+  "errors": []
+}
+```
+
+Vegeta는 이 보고서를 한 줄로 출력합니다.
+어댑터는 `vegeta report`의 기본 텍스트 보고서도 읽습니다.

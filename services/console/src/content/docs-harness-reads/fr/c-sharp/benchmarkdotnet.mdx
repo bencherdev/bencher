@@ -1,0 +1,15 @@
+Chaque Benchmark est nommé d'après son nom complet sans arguments, comme `BenchmarkDotNet.Samples.Memory.AllocEmptyList`.
+Un type imbriqué garde son `+`.
+
+- Chaque valeur de `[Params]` et `[Arguments]` est un Paramètre, sous forme de chaîne.
+  Une valeur qui contient `&Name=` est lue comme 2 Paramètres, et BenchmarkDotNet coupe les valeurs longues.
+- Le job est `@job`, comme `ShortRun`, et son runtime est `@runtime`.
+  Avant BenchmarkDotNet 0.15.2, un job sans Id démarre de nouvelles Variantes à chaque exécution : définissez son Id avec `WithId`.
+- Les autres métriques de l'export complet sont des Mesures nommées d'après leur id, chacune avec une `value`.
+- Un cas affiché à l'identique d'un cas précédent est ignoré.
+
+Pour les Mesures de mémoire, placez un Seuil sur `mean`, et pour les autres métriques de l'export complet, sur `value`.
+
+En version 0 de BMF, un Benchmark est nommé `Namespace.Method`.
+`latency` est la moyenne avec son écart type, ou la médiane avec son écart interquartile pour `--average median`.
+Chaque Mesure de mémoire est une seule valeur.

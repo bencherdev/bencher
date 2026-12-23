@@ -1,0 +1,10 @@
+Chaque Benchmark est nommé d'après sa fonction, comme `bench_fibonacci_short`.
+Il n'y a pas de Paramètres.
+
+- Chaque compteur est un compte exact d'une seule exécution, il n'y a donc ni dispersion ni intervalle.
+- Iai peut détecter de très petits changements, donc la limite d'un Seuil peut être un petit pourcentage.
+  Un détail du compilateur, comme l'ordre des fonctions en mémoire, peut aussi changer un compte.
+- Le changement depuis la dernière exécution, qu'Iai affiche entre parenthèses, n'est pas lu.
+- `estimated-cycles` est l'estimation propre à Iai à partir des accès au cache et à la RAM.
+
+En version 0 de BMF, les mêmes 5 Mesures sont lues, chacune comme une seule valeur sans bornes.

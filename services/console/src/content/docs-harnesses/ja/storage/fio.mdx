@@ -1,0 +1,69 @@
+---
+description: "Bencher で CI 上の fio ストレージベンチマークを追跡し、I/O パフォーマンスのリグレッションをマージ前に検出します"
+command: "fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y fio
+modified: "2026-12-22T14:00:00Z"
+---
+
+[fio](https://fio.readthedocs.io/) は flexible I/O tester で、ジョブとして記述した I/O ワークロードを実行するストレージベンチマークツールです。
+Homebrew で、または Debian と Ubuntu では apt でインストールします:
+
+```sh
+brew install fio
+# or
+sudo apt-get install fio
+```
+
+ジョブはジョブファイルにもコマンドラインにも書けます。
+この例では、カレントディレクトリにある 32 MiB のファイルを 4 KiB ブロック単位でランダムに、最大 2 秒間読み取ります。
+レポートを JSON として出力します:
+
+```sh
+fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json
+```
+
+次のような出力が表示されます（一部省略）:
+
+```json
+{
+  "fio version" : "fio-3.36",
+  "jobs" : [
+    {
+      "jobname" : "randread",
+      "groupid" : 0,
+      "error" : 0,
+      "job options" : {
+        "name" : "randread",
+        "rw" : "randread",
+        "bs" : "4k",
+        "size" : "32M",
+        "runtime" : "2",
+        "ioengine" : "psync"
+      },
+      "read" : {
+        "io_bytes" : 342687744,
+        "bw_bytes" : 171258242,
+        "bw" : 167244,
+        "iops" : 41811.094453,
+        "runtime" : 2001,
+        "total_ios" : 83664,
+        "lat_ns" : {
+          "min" : 13371,
+          "max" : 1089109,
+          "mean" : 23564.56544,
+          "stddev" : 7175.738277,
+          "N" : 83664
+        }
+      },
+      "usr_cpu" : 1.65,
+      "sys_cpu" : 21.3,
+      "ctx" : 83673,
+      "majf" : 0,
+      "minf" : 9
+    }
+  ]
+}
+```
+
+アダプターは fio のデフォルトの `normal` テキスト出力も読み取ります。

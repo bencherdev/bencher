@@ -1,0 +1,13 @@
+各ベンチマークは、`org.openjdk.jmh.samples.JMHSample_01_HelloWorld.wellHelloThere` のように、JMH が名付けたとおりに命名されます。
+各 `@Param` は文字列としてパラメータになり、モードは `@mode` になります。
+
+- スコアのメジャーはモードによって決まります: `thrpt` は `throughput`、`avgt` は `latency`、`sample` は `sample-time`、`ss` は `single-shot-time` です。
+- `@AuxCounters` の操作カウンターや `@Group` のメンバーは独自のバリアントになり、そのラベルが `@label` になります。
+- `-prof gc` によるものなど、その他の副次結果は、そのラベルにちなんで名付けられたメジャーになります。
+  JMH が合計する副次結果は `mean` の代わりに `sum` を持ち、有限の値を持たない副次結果は除外されます。
+- 1.19 より前の JMH のレポートは拒否されます。
+
+JMH のデフォルトのモードは `thrpt` であるため、デフォルトの実行は `throughput` に書き込みます。
+`-bm avgt` を指定した場合は、代わりに `latency` にしきい値を設定してください。
+
+BMF バージョン 0 では、`throughput` と `latency` のみを、信頼区間を境界とする平均として読み取ります。

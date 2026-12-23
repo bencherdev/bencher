@@ -1,0 +1,16 @@
+Der gesamte Test ist ein Benchmark.
+`--benchmark-prefix` benennt ihn, andernfalls heißt er `k6`.
+
+- Eine Sub-Metrik, für die Sie in k6 einen Schwellenwert festlegen, zum Beispiel `http_req_duration{method:GET}`, ist eine Variante.
+  Die eigenen Tags von k6 erhalten ein `@`, wie in `@method`, und Ihre Tags behalten ihre Namen.
+  Aus `status` und `expected_response` wird `@responses`, etwa `@responses: expected`.
+- Jeder Check ist eine Variante mit `@check` und mit einer `@group` wie `::checkout::cart`.
+- Eine eigene Kennzahl ist eine Measure, die nach der Kennzahl benannt ist.
+  Die `--summary-export` Datei gibt nicht an, ob ein Trend Zeiten enthält, daher erfordert ein eigener Trend oder Gauge `handleSummary`.
+- Die Perzentile sind die aus `summaryTrendStats`.
+  Der Standard enthält kein `p99`: Fügen Sie `p(99)` hinzu, um dafür statt für `p95` einen Schwellenwert festzulegen.
+- `--new-machine-readable-summary` wird ebenfalls gelesen, mit weniger Metriken.
+
+Legen Sie auch für den `value` von `failure-ratio` einen Schwellenwert fest.
+
+Dieser Adapter liest Ergebnisse nur in BMF Version 1.

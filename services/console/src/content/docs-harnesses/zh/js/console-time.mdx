@@ -1,0 +1,37 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 console.time 计时器，并在合并前发现性能回归"
+command: "node benchmarks.js"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[`console.time`](https://developer.mozilla.org/en-US/docs/Web/API/console/time) 和 [`console.timeEnd`](https://developer.mozilla.org/en-US/docs/Web/API/console/timeEnd) 为一段 JavaScript 代码计时，并打印其耗时。
+它们内置于 Node.js、Deno、Bun 和浏览器中，因此无需安装任何东西：
+
+```sh
+node --version
+```
+
+将要计时的代码包裹在一个带标签的计时器中：
+
+```js title="benchmarks.js"
+console.time("sum loop");
+let sum = 0;
+for (let i = 0; i < 1_000_000; i++) {
+  sum += i;
+}
+console.timeEnd("sum loop");
+```
+
+运行它：
+
+```sh
+node benchmarks.js
+```
+
+您应该会看到类似以下的内容：
+
+```text
+sum loop: 2.682ms
+```
+
+不要让其他输出进入 `stdout`，因为形如 `label: duration` 的行会被读取为计时器。

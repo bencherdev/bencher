@@ -1,0 +1,48 @@
+---
+description: "Dart benchmark_harness Benchmarks mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "dart run benchmark/benchmark.dart"
+setup: |
+  - uses: dart-lang/setup-dart@v1
+  - run: dart pub get
+modified: "2026-12-22T14:00:00Z"
+---
+
+[benchmark_harness](https://pub.dev/packages/benchmark_harness) ist das Benchmarking-Paket des Dart-Teams.
+Fügen Sie es Ihrem Dart-Paket als Entwicklungsabhängigkeit hinzu:
+
+```sh
+dart pub add dev:benchmark_harness
+```
+
+Schreiben Sie einen minimalen Benchmark:
+
+```dart title="benchmark/benchmark.dart"
+import 'package:benchmark_harness/benchmark_harness.dart';
+
+int fib(int n) => n < 2 ? n : fib(n - 1) + fib(n - 2);
+
+class FibBenchmark extends BenchmarkBase {
+  const FibBenchmark() : super('Fib');
+
+  @override
+  void run() {
+    fib(20);
+  }
+}
+
+void main() {
+  const FibBenchmark().report();
+}
+```
+
+Führen Sie ihn aus:
+
+```sh
+dart run benchmark/benchmark.dart
+```
+
+Sie sollten etwa Folgendes sehen:
+
+```text
+Fib(RunTime): 26.40625 us.
+```

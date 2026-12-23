@@ -1,0 +1,62 @@
+---
+description: "pytest-benchmark Benchmarks mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "pytest --benchmark-max-time 0.02 --benchmark-json results.json benchmarks.py"
+setup: |
+  - uses: actions/setup-python@v7
+    with:
+      python-version: "3.13"
+  - run: pip install pytest pytest-benchmark
+learn: "/learn/benchmarking/python/pytest-benchmark/"
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[pytest-benchmark](https://github.com/ionelmc/pytest-benchmark) ist eine pytest Fixture zum Benchmarken von Python-Code.
+Installieren Sie sie zusammen mit pytest:
+
+```sh
+pip install pytest pytest-benchmark
+```
+
+Schreiben Sie einen minimalen Benchmark:
+
+```python title="benchmarks.py"
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+def test_fib_10(benchmark):
+    benchmark(fib, 10)
+```
+
+Führen Sie ihn aus und speichern Sie die Ergebnisse als JSON:
+
+```sh
+pytest --benchmark-max-time 0.02 --benchmark-json results.json benchmarks.py
+```
+
+Das JSON enthält die Zeit jeder Runde, daher hält `--benchmark-max-time` die Datei klein.
+Sie sollten in `results.json` etwa Folgendes sehen:
+
+```json
+{
+    "benchmarks": [
+        {
+            "group": null,
+            "name": "test_fib_10",
+            "fullname": "benchmarks.py::test_fib_10",
+            "params": null,
+            "stats": {
+                "min": 2.2067000000181025e-05,
+                "max": 0.0003125999999999962,
+                "mean": 2.408868133322941e-05,
+                "stddev": 6.175090189861328e-06,
+                "rounds": 38523,
+                "median": 2.2300000000363696e-05,
+                "iqr": 1.2670000003600634e-06,
+                "ops": 41513.24986612422
+            }
+        }
+    ]
+}
+```

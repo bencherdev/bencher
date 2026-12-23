@@ -1,0 +1,48 @@
+---
+description: "Bencher で CI 上の Reassure パフォーマンステストを追跡し、React と React Native のパフォーマンスのリグレッションをマージ前に検出します"
+command: "npx reassure"
+setup: |
+  - uses: actions/setup-node@v7
+    with:
+      node-version: 24
+  - run: npm ci
+file: ".reassure/current.perf"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Reassure](https://oss.callstack.com/reassure/) は Jest の上で動き、React と React Native のコンポーネントのレンダリング時間と、関数の実行時間を計測します。
+React Testing Library または React Native Testing Library ですでに Jest を実行しているプロジェクトにインストールします:
+
+```sh
+npm install --save-dev reassure
+```
+
+`.perf-test.js` または `.perf-test.tsx` で終わるファイルに、最小限のパフォーマンステストを書きます:
+
+```js title="fib.perf-test.js"
+import { measureFunction } from "reassure";
+
+function fib(n) {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+test("fib function", async () => {
+  await measureFunction(() => fib(20));
+});
+```
+
+実行します:
+
+```sh
+npx reassure
+```
+
+Reassure は結果を `.reassure/current.perf` に、テストごとに 1 行の JSON として書き込みます。
+そのファイルには次のような内容が書き込まれます:
+
+```text
+{"metadata":{"creationDate":"2026-11-15T05:13:12.987Z"}}
+{"name":"fib function","type":"function","runs":10,"meanDuration":0.17714410000003228,"stdevDuration":0.05098842485951747,"meanCount":1,"stdevCount":0}
+```
+
+各ベンチマークはテストにちなんで名付けられるため、すべてのテストに一意の名前を付けてください。

@@ -1,0 +1,14 @@
+Each Benchmark is named by its report name, with its groups, such as `fib/10`.
+There are no Parameters.
+
+- Each interval is named by its confidence level.
+  The default is `mean_ci95_lower`, and `-I 0.99` gives `mean_ci99_lower`.
+- `slope` is criterion's regression of time on iterations.
+  You can threshold it instead of `mean`: criterion's docs call it usually more accurate.
+- With `--regress`, the responders `cpuTime`, `cycles`, `allocated`, `bytesCopied`, and `numGcs` are Measures too, but only against `iters`.
+
+The raw measurements are not read.
+A repeated name is skipped, and a file with several reports joined together is refused.
+The adapter reads the reports of criterion 1.1.4.0 and later.
+
+This adapter reads results at BMF version 1 only.

@@ -1,0 +1,51 @@
+---
+description: "Bencher Metric Format JSON을 출력하여 Bencher로 CI에서 모든 사용자 정의 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "python3 benchmark.py"
+modified: "2026-12-22T14:00:00Z"
+---
+
+사용자 정의 하네스는 결과를 [Bencher Metric Format (BMF) JSON](/ko/docs/reference/bencher-metric-format/)으로 출력하는 모든 프로그램입니다.
+작성에 사용하는 언어 외에는 설치할 것이 없습니다.
+이 예제는 Python 3를 사용합니다:
+
+```sh
+python3 --version
+```
+
+코드의 시간을 재고 변형마다 BMF 항목 하나를 출력하는 스크립트를 작성하세요:
+
+```python title="benchmark.py"
+import json
+import time
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+results = {"fib": []}
+for n in (10, 20):
+    start = time.perf_counter_ns()
+    fib(n)
+    elapsed = time.perf_counter_ns() - start
+    results["fib"].append(
+        {"parameters": {"n": n}, "measures": {"latency": {"value": elapsed}}}
+    )
+
+print(json.dumps(results))
+```
+
+실행하세요:
+
+```sh
+python3 benchmark.py
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```json
+{"fib": [{"parameters": {"n": 10}, "measures": {"latency": {"value": 9542}}}, {"parameters": {"n": 20}, "measures": {"latency": {"value": 1063417}}}]}
+```
+
+어댑터가 JSON만 읽도록 `stdout`에는 다른 것을 출력하지 마세요.
+각 통계는 `mean`, `median`, `p99` 같은 표준 이름으로 명명하고, 숫자 하나로 된 `value`를 지정하세요.

@@ -1,0 +1,40 @@
+---
+description: "Haga seguimiento de los tamaños de los binarios en CI con Bencher y detecte las regresiones del tamaño de archivo antes de que se fusionen"
+command: "cargo build --release"
+file: "target/release/example"
+modified: "2026-12-22T14:00:00Z"
+---
+
+`bencher run --file-size <path>` mide un archivo después de que su comando de compilación lo escriba, así que no hay ningún arnés que instalar.
+Sirve cualquier comando de compilación. Este ejemplo compila un binario de Rust:
+
+```sh
+cargo new example
+cd example
+```
+
+Ejecute la compilación:
+
+```sh
+cargo build --release
+```
+
+Debería ver algo así:
+
+```text
+   Compiling example v0.1.0 (/home/runner/work/example/example)
+    Finished `release` profile [optimized] target(s) in 1.02s
+```
+
+Luego pase la ruta del archivo compilado, aquí `target/release/example`, a `--file-size`.
+Bencher nombra el Benchmark según el archivo y registra su tamaño en bytes:
+
+```json
+{
+    "example": [
+        { "measures": { "file-size": { "value": 30171112.0 } } }
+    ]
+}
+```
+
+Use `--file-size` más de una vez para hacer seguimiento de más de un archivo.

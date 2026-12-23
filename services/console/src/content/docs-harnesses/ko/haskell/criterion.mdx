@@ -1,0 +1,70 @@
+---
+description: "Bencher로 CI에서 Haskell criterion 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "cabal bench --benchmark-options='--json results.json'"
+setup: |
+  - uses: haskell-actions/setup@v2
+    with:
+      ghc-version: latest
+      cabal-version: latest
+  - run: cabal update
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[criterion](https://hackage.haskell.org/package/criterion)은 Haskell용 벤치마킹 라이브러리입니다.
+Cabal 파일에 criterion에 의존하는 벤치마크 스위트를 추가하세요:
+
+```text title="example.cabal"
+benchmark fib
+  type:             exitcode-stdio-1.0
+  main-is:          Fib.hs
+  hs-source-dirs:   bench
+  build-depends:    base, criterion
+  default-language: Haskell2010
+```
+
+최소한의 벤치마크를 작성하세요:
+
+```haskell title="bench/Fib.hs"
+import Criterion.Main
+
+fib :: Int -> Int
+fib n = if n < 2 then n else fib (n - 1) + fib (n - 2)
+
+main :: IO ()
+main = defaultMain
+  [ bgroup "fib"
+      [ bench "10" $ whnf fib 10
+      , bench "20" $ whnf fib 20
+      ]
+  ]
+```
+
+실행하고, criterion의 JSON 보고서를 `results.json`에 기록하세요:
+
+```sh
+cabal bench --benchmark-options='--json results.json'
+```
+
+`results.json`에서 다음과 비슷한 내용을 볼 수 있습니다(여기서는 줄였습니다):
+
+```json
+["criterion", "1.6.5.0", [
+  {
+    "reportName": "fib/10",
+    "reportNumber": 0,
+    "reportAnalysis": {
+      "anMean": {
+        "estError": { "confIntCL": 0.05, "confIntLDX": 2.0702936679309627e-09, "confIntUDX": 1.2428140142197313e-09 },
+        "estPoint": 5.850628657108838e-08
+      },
+      "anStdDev": {
+        "estError": { "confIntCL": 0.05, "confIntLDX": 1.2351759956394519e-09, "confIntUDX": 1.6628017429264661e-09 },
+        "estPoint": 4.0690113239413244e-09
+      }
+    }
+  }
+]]
+```
+
+`bench` 명령줄 도구도 `--json` 옵션으로 같은 보고서를 쓰므로, 그 결과도 사용할 수 있습니다.

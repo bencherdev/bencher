@@ -43,7 +43,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 [start point reset]: /zh/docs/concepts/branches/#--start-point-reset
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/concepts/adapters/#-json
+[adapter json]: /zh/docs/harnesses/custom/bmf-json/
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
 [head]: /zh/docs/concepts/benchmarking/#head
 
@@ -64,7 +64,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 5. 将`--testbed`选项设置为 CI 运行器测试平台名称。有关详细信息，请参阅[`--testbed`文档][testbed option]。（例如：`--testbed ci-runner`）
 6. 设置`feature-branch`分支、`ci-runner`测试平台、`latency`度量和`value`指标的阈值：
    1. 将`--threshold-measure`选项设置为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的内置`latency`度量。有关详细信息，请参阅[`--threshold-measure`文档][threshold measure option]。（例如：`--threshold-measure latency`）
-   2. 将`--threshold-metric`选项设置为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的`value`指标。对于你自己的基准测试工具，请使用[其适配器][adapters]建议首先设置阈值的指标。有关详细信息，请参阅[`--threshold-metric`文档][threshold metric option]。（例如：`--threshold-metric value`）
+   2. 将`--threshold-metric`选项设置为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的`value`指标。对于你自己的基准测试工具，请使用[该工具的页面][harnesses]建议首先设置阈值的指标。有关详细信息，请参阅[`--threshold-metric`文档][threshold metric option]。（例如：`--threshold-metric value`）
    3. 将`--threshold-test`选项设置为基本百分比(`percentage`)。有关完整概述，请参阅[`--threshold-test`文档][threshold test option]。（例如：`--threshold-test percentage`）
    4. 将`--threshold-upper-boundary`选项设置为上限`0.25`。有关详细信息，请参阅[`--threshold-upper-boundary`文档][threshold upper boundary]。（例如：`--threshold-upper-boundary 0.25`）
    5. 设置`--thresholds-reset`标志，以便仅激活指定的阈值。有关完整概述，请参阅[`--thresholds-reset`文档][thresholds reset]。（例如：`--thresholds-reset`）
@@ -78,7 +78,7 @@ import RunFeatureRelative from "../run-feature-relative.mdx";
 [start point reset]: /zh/docs/concepts/branches/#--start-point-reset
 [threshold measure option]: /zh/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
-[adapters]: /zh/docs/concepts/adapters/
+[harnesses]: /zh/docs/harnesses/
 [threshold test option]: /zh/docs/concepts/thresholds/#--threshold-test-test
 [threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset

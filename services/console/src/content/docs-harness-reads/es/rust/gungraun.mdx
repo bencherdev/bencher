@@ -1,0 +1,17 @@
+Los 2 formatos de salida nombran un Benchmark de forma distinta, así que elija uno y manténgalo:
+
+- El texto usa la primera línea completa, como `gung::fib_group::bench_fib short:(10)`.
+- Los resúmenes JSON, de `GUNGRAUN_OUTPUT_FORMAT=json`, usan la ruta de módulo, con el `id` como `@id`.
+  Se leen primero y dan el mayor número de Medidas.
+  Se leen los esquemas 6 y 7.
+
+Cada herramienta, como `callgrind` o `dhat`, es su propia Variante, con el Parámetro `@tool`.
+El texto sin cabecera de herramienta es `callgrind`.
+
+- Cada contador es un conteo exacto.
+  Un evento `perf` que se muestrea tiene una `mean` en lugar de un `value`, así que ponga un Umbral a la `mean`.
+- `profile-time`, el tiempo de la ejecución de una herramienta, necesita el esquema 7.
+- El tiempo en llamadas al sistema se omite, porque su unidad es desconocida.
+
+La versión 0 de BMF lee el texto y el esquema 6, y une el `id` al nombre con `::`.
+Sin Variantes, un contador que comparten 2 herramientas conserva un solo valor.

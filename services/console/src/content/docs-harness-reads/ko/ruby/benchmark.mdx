@@ -1,0 +1,11 @@
+각 벤치마크의 이름은 `up to:` 같은 레이블입니다.
+매개변수는 없으며, 레이블이 없는 행은 건너뜁니다.
+
+- `Benchmark.bm`, `Benchmark.bmbm`, `Benchmark.benchmark`의 보고서를 읽습니다.
+  `bmbm`의 리허설은 읽지 않습니다.
+- `latency`는 Ruby의 `real` 열이고, `user-time`은 `user`, `system-time`은 `system`, `cpu-time`은 `total`입니다.
+- Ruby는 레이블을 출력하고, 블록을 실행한 다음, 시간을 출력합니다.
+  따라서 무언가를 출력하는 블록은 자신의 행을 둘로 나누며, 그 행은 건너뛰고 보고서에 warning이 남습니다.
+  블록 안에서는 `stderr`로 출력하세요.
+
+BMF 버전 0에서는 `latency`만 읽으며, 경계는 없습니다.

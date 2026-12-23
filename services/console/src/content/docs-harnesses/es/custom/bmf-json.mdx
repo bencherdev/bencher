@@ -1,0 +1,51 @@
+---
+description: "Haga seguimiento de cualquier benchmark personalizado en CI con Bencher imprimiendo JSON en Bencher Metric Format y detecte las regresiones de rendimiento antes de que se fusionen"
+command: "python3 benchmark.py"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Un arnés personalizado es cualquier programa que imprime sus resultados como [Bencher Metric Format (BMF) JSON](/es/docs/reference/bencher-metric-format/).
+No hay nada que instalar aparte del lenguaje en el que lo escriba.
+Este ejemplo usa Python 3:
+
+```sh
+python3 --version
+```
+
+Escriba un script que mida el tiempo de su código e imprima una entrada BMF por Variante:
+
+```python title="benchmark.py"
+import json
+import time
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+results = {"fib": []}
+for n in (10, 20):
+    start = time.perf_counter_ns()
+    fib(n)
+    elapsed = time.perf_counter_ns() - start
+    results["fib"].append(
+        {"parameters": {"n": n}, "measures": {"latency": {"value": elapsed}}}
+    )
+
+print(json.dumps(results))
+```
+
+Ejecútelo:
+
+```sh
+python3 benchmark.py
+```
+
+Debería ver algo así:
+
+```json
+{"fib": [{"parameters": {"n": 10}, "measures": {"latency": {"value": 9542}}}, {"parameters": {"n": 20}, "measures": {"latency": {"value": 1063417}}}]}
+```
+
+No imprima nada más en `stdout`, para que el adaptador solo lea el JSON.
+Nombre cada estadística con su nombre canónico, como `mean`, `median` o `p99`, con un único número como `value`.

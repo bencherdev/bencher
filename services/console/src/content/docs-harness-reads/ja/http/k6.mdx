@@ -1,0 +1,16 @@
+テスト全体が一つのベンチマークになります。
+その名前は `--benchmark-prefix` で指定し、指定しない場合は `k6` になります。
+
+- `http_req_duration{method:GET}` のように k6 でしきい値を設定したサブメトリックは、バリアントになります。
+  k6 自身のタグには `@method` のように `@` が付き、独自のタグはその名前を保持します。
+  `status` と `expected_response` は、`@responses: expected` のように `@responses` になります。
+- 各チェック（check）は、`@check` と、`::checkout::cart` のような `@group` を持つバリアントになります。
+- カスタムメトリックは、そのメトリックにちなんで名付けられたメジャーになります。
+  `--summary-export` のファイルには Trend が時間を保持するかどうかが記載されないため、カスタムの Trend や Gauge には `handleSummary` が必要です。
+- パーセンタイルは `summaryTrendStats` で指定されたものです。
+  そのデフォルトには `p99` がないため、`p95` ではなくそちらにしきい値を設定するには `p(99)` を追加してください。
+- `--new-machine-readable-summary` も読み取られますが、メトリックは少なくなります。
+
+`failure-ratio` の `value` にもしきい値を設定してください。
+
+このアダプターは BMF バージョン 1 の結果のみを読み取ります。

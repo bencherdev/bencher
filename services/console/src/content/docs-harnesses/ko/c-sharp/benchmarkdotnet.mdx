@@ -1,0 +1,72 @@
+---
+description: "Bencher로 CI에서 BenchmarkDotNet 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "dotnet run -c Release -- --exporters json --filter '*'"
+file: "BenchmarkDotNet.Artifacts/results/Benchmarks-report-full-compressed.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet)은 .NET의 표준 벤치마킹 라이브러리입니다.
+콘솔 프로젝트를 만들고 추가하세요:
+
+```sh
+dotnet new console -o Benchmarks
+cd Benchmarks
+dotnet add package BenchmarkDotNet
+```
+
+최소한의 벤치마크를 작성하세요. `BenchmarkSwitcher`는 명령줄 인수를 BenchmarkDotNet에 전달합니다:
+
+```csharp title="Program.cs"
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Running;
+
+BenchmarkSwitcher.FromAssembly(typeof(Benchmarks).Assembly).Run(args);
+
+[MemoryDiagnoser]
+public class Benchmarks
+{
+    [Params(10, 20)]
+    public int N;
+
+    [Benchmark]
+    public int Fib() => Fibonacci(N);
+
+    private static int Fibonacci(int n) => n < 2 ? n : Fibonacci(n - 1) + Fibonacci(n - 2);
+}
+```
+
+JSON 익스포터로 실행하세요:
+
+```sh
+dotnet run -c Release -- --exporters json --filter '*'
+```
+
+BenchmarkDotNet은 JSON을 `BenchmarkDotNet.Artifacts/results/Benchmarks-report-full-compressed.json`에 기록하며,
+파일 이름은 벤치마크 클래스와 그 네임스페이스를 따릅니다.
+그 파일에서 다음과 비슷한 내용을 볼 수 있습니다(여기서는 줄였습니다):
+
+```json
+{
+  "Title": "Benchmarks-20261218-120000",
+  "Benchmarks": [
+    {
+      "Type": "Benchmarks",
+      "Method": "Fib",
+      "Parameters": "N=10",
+      "FullName": "Benchmarks.Fib(N: 10)",
+      "Statistics": {
+        "N": 15,
+        "Min": 166.81,
+        "Median": 168.42,
+        "Mean": 168.95,
+        "Max": 173.02,
+        "StandardDeviation": 1.62
+      },
+      "Memory": {
+        "Gen0Collections": 0,
+        "BytesAllocatedPerOperation": 0
+      }
+    }
+  ]
+}
+```

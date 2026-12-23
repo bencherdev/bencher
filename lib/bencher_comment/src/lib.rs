@@ -36,6 +36,7 @@ pub use check_run::{
     BENCHER_REPORT, IN_PROGRESS_SUMMARY, MAX_LENGTH, branded_summary, check_run_id, check_run_name,
     truncate_id,
 };
+pub use column::metric_preference;
 pub use group::{GroupComment, Section};
 pub use tag::{CommentTag, group_tag};
 

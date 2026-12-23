@@ -44,6 +44,8 @@ const SECTION_WEIGHTS: Readonly<Record<string, number>> = {
  */
 const PAGE_WEIGHTS: readonly (readonly [RegExp, number])[] = [
 	[/\/docs\/reference\/(?:cli|errors)\//, 0.5],
+	// A section that every harness's page repeats, such as its GitHub Actions workflows.
+	[/\/docs\/harnesses\/[^/]+\/[^/]+\/#/, 0.9],
 ];
 
 const weightOf = (section: { s: string; u: string }) =>
@@ -150,9 +152,9 @@ export class SearchIndex {
 		const last = words.at(-1);
 		return words.map((word) => {
 			const at = this.#find(word);
-			const exact = [{ term: word, at, weight: 1 }];
+			const whole = { term: word, at, weight: 1 };
 			if (word !== last || UNSPACED.test(word)) {
-				return exact;
+				return [whole];
 			}
 			// The word as typed too, before its stem drops an ending it may not have yet.
 			const starts = new Set([
@@ -164,8 +166,10 @@ export class SearchIndex {
 			// completion, the one a reader is likeliest typing, ranks as a rare
 			// one does, and the word whole, held in fewer sections, outranks both.
 			const cap = this.#rarity([at, ...starts].filter((each) => each !== -1));
+			// One letter is a word just begun: whole, it is mostly a short flag
+			// such as `-r`, so it counts no rarer than the terms it starts.
 			return [
-				...exact,
+				[...word].length === 1 ? { ...whole, cap } : whole,
 				...[...starts].map((start) => ({
 					term: this.#terms[start] ?? "",
 					at: start,

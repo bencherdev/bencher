@@ -1,0 +1,68 @@
+---
+description: "Haga seguimiento de los benchmarks de Deno bench en CI con Bencher y detecte las regresiones de rendimiento antes de que se fusionen"
+command: "deno bench --json"
+setup: |
+  - uses: denoland/setup-deno@v2
+    with:
+      deno-version: v2.x
+modified: "2026-12-22T14:00:00Z"
+---
+
+[`deno bench`](https://docs.deno.com/runtime/reference/cli/bench/) es el ejecutor de benchmarks integrado en Deno.
+Instale Deno:
+
+```sh
+curl -fsSL https://deno.land/install.sh | sh
+```
+
+Escriba un benchmark mínimo en un archivo que termine en `_bench.ts`:
+
+```ts title="url_bench.ts"
+Deno.bench("noop", () => {});
+
+Deno.bench({
+  name: "url parse",
+  group: "parsing",
+  fn: () => {
+    new URL("https://deno.land");
+  },
+});
+```
+
+Ejecútelo con salida JSON:
+
+```sh
+deno bench --json
+```
+
+Debería ver algo así:
+
+```json
+{
+  "version": 1,
+  "runtime": "Deno/2.9.8 x86_64-unknown-linux-gnu",
+  "benches": [
+    {
+      "origin": "file:///home/runner/work/example/example/url_bench.ts",
+      "group": null,
+      "name": "noop",
+      "results": [
+        {
+          "ok": {
+            "n": 15830,
+            "min": 2.617,
+            "max": 12.6925,
+            "avg": 3.160624283006935,
+            "p75": 3.1678,
+            "p99": 4.1884,
+            "p995": 5.0137,
+            "p999": 6.1134
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+No imprima nada desde el nivel superior de un archivo de benchmark, para que el adaptador solo lea el JSON.

@@ -1,0 +1,16 @@
+Each Benchmark is named by its file, its `describe` blocks, its test, and its task, such as `sub/sort.bench.ts > sorting > arrays > normal`.
+A named group comes before the task.
+There are no Parameters.
+
+- In a Vitest 5 report, the file is relative to the directory that all the files share.
+  So a run of only some files can rename the Benchmarks.
+- When 2 Vitest projects run one file, only the first copy is kept.
+  Run a single project with `--project`.
+- In a Vitest 1 to 4 report, `throughput` has no `median`.
+  Vitest 1 has none for `latency` either.
+
+Where there is no `median`, threshold `mean`.
+
+BMF version 0 reads only Vitest 2 to 4.
+`latency` is the mean with its standard deviation, or the median alone for `--average median`.
+`throughput` has its margin of error as bounds.

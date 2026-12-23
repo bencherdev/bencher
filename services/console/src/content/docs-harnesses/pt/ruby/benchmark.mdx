@@ -1,0 +1,40 @@
+---
+description: "Acompanhe benchmarks do módulo Benchmark do Ruby no CI com o Bencher e detecte regressões de desempenho antes que sejam mescladas"
+command: "ruby benchmarks.rb"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Benchmark](https://github.com/ruby/benchmark) é o módulo de benchmark que vem com o Ruby.
+Ele vem com o Ruby, então não há mais nada para instalar:
+
+```sh
+ruby --version
+```
+
+Escreva um benchmark mínimo, com um rótulo para cada relatório:
+
+```ruby title="benchmarks.rb"
+require "benchmark"
+
+n = 50_000
+Benchmark.bm(7) do |x|
+  x.report("for:") { for i in 1..n; a = "1"; end }
+  x.report("times:") { n.times { a = "1" } }
+  x.report("upto:") { 1.upto(n) { a = "1" } }
+end
+```
+
+Execute-o:
+
+```sh
+ruby benchmarks.rb
+```
+
+Você deve ver algo como:
+
+```text
+              user     system      total        real
+for:      0.007336   0.000000   0.007336 (  0.007333)
+times:    0.006462   0.000000   0.006462 (  0.006464)
+upto:     0.006813   0.000000   0.006813 (  0.006813)
+```

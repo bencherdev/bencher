@@ -1,0 +1,69 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 fio 存储基准测试，并在合并前发现 I/O 性能回归"
+command: "fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y fio
+modified: "2026-12-22T14:00:00Z"
+---
+
+[fio](https://fio.readthedocs.io/) 是灵活的 I/O 测试器（flexible I/O tester），一个存储基准测试工具，运行您以作业形式描述的 I/O 负载。
+使用 Homebrew 安装，或在 Debian 和 Ubuntu 上使用 apt 安装：
+
+```sh
+brew install fio
+# or
+sudo apt-get install fio
+```
+
+作业可以写在作业文件中，也可以写在命令行上。
+这个作业以 4 KiB 的块随机读取当前目录中一个 32 MiB 的文件，最长 2 秒。
+以 JSON 格式打印报告：
+
+```sh
+fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json
+```
+
+您应该会看到类似以下的内容（此处有删节）：
+
+```json
+{
+  "fio version" : "fio-3.36",
+  "jobs" : [
+    {
+      "jobname" : "randread",
+      "groupid" : 0,
+      "error" : 0,
+      "job options" : {
+        "name" : "randread",
+        "rw" : "randread",
+        "bs" : "4k",
+        "size" : "32M",
+        "runtime" : "2",
+        "ioengine" : "psync"
+      },
+      "read" : {
+        "io_bytes" : 342687744,
+        "bw_bytes" : 171258242,
+        "bw" : 167244,
+        "iops" : 41811.094453,
+        "runtime" : 2001,
+        "total_ios" : 83664,
+        "lat_ns" : {
+          "min" : 13371,
+          "max" : 1089109,
+          "mean" : 23564.56544,
+          "stddev" : 7175.738277,
+          "N" : 83664
+        }
+      },
+      "usr_cpu" : 1.65,
+      "sys_cpu" : 21.3,
+      "ctx" : 83673,
+      "majf" : 0,
+      "minf" : 9
+    }
+  ]
+}
+```
+
+适配器也会读取 fio 默认的 `normal` 文本输出。

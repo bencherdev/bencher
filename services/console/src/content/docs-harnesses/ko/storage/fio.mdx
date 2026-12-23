@@ -1,0 +1,69 @@
+---
+description: "Bencher로 CI에서 fio 스토리지 벤치마크를 추적하고, 병합되기 전에 I/O 성능 회귀를 포착하세요"
+command: "fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y fio
+modified: "2026-12-22T14:00:00Z"
+---
+
+[fio](https://fio.readthedocs.io/)는 flexible I/O tester로, 작업(job)으로 기술한 I/O 워크로드를 실행하는 스토리지 벤치마킹 도구입니다.
+Homebrew로 설치하거나, Debian과 Ubuntu에서는 apt로 설치하세요:
+
+```sh
+brew install fio
+# or
+sudo apt-get install fio
+```
+
+작업은 작업 파일에 두거나 명령줄에 지정할 수 있습니다.
+이 작업은 현재 디렉터리의 32 MiB 파일을 4 KiB 블록 단위로 최대 2초 동안 무작위로 읽습니다.
+보고서를 JSON으로 출력하세요:
+
+```sh
+fio --name=randread --rw=randread --bs=4k --size=32M --runtime=2 --ioengine=psync --output-format=json
+```
+
+다음과 비슷한 출력을 볼 수 있습니다(여기서는 줄였습니다):
+
+```json
+{
+  "fio version" : "fio-3.36",
+  "jobs" : [
+    {
+      "jobname" : "randread",
+      "groupid" : 0,
+      "error" : 0,
+      "job options" : {
+        "name" : "randread",
+        "rw" : "randread",
+        "bs" : "4k",
+        "size" : "32M",
+        "runtime" : "2",
+        "ioengine" : "psync"
+      },
+      "read" : {
+        "io_bytes" : 342687744,
+        "bw_bytes" : 171258242,
+        "bw" : 167244,
+        "iops" : 41811.094453,
+        "runtime" : 2001,
+        "total_ios" : 83664,
+        "lat_ns" : {
+          "min" : 13371,
+          "max" : 1089109,
+          "mean" : 23564.56544,
+          "stddev" : 7175.738277,
+          "N" : 83664
+        }
+      },
+      "usr_cpu" : 1.65,
+      "sys_cpu" : 21.3,
+      "ctx" : 83673,
+      "majf" : 0,
+      "minf" : 9
+    }
+  ]
+}
+```
+
+어댑터는 fio의 기본 `normal` 텍스트 출력도 읽습니다.

@@ -1,0 +1,16 @@
+整个测试是一个基准测试。
+由 `--benchmark-prefix` 为其命名，否则为 `k6`。
+
+- 您在 k6 中设置了阈值的子指标（例如 `http_req_duration{method:GET}`）是一个变体。
+  k6 自己的标签会加上 `@`，例如 `@method`，您的标签则保留其名称。
+  `status` 和 `expected_response` 会变为 `@responses`，例如 `@responses: expected`。
+- 每个检查都是一个变体，带有 `@check`，以及 `::checkout::cart` 这样的 `@group`。
+- 自定义指标项是以该指标项命名的度量。
+  `--summary-export` 文件不会说明 Trend 是否包含时间，因此自定义 Trend 或 Gauge 需要 `handleSummary`。
+- 百分位数就是 `summaryTrendStats` 中的那些。
+  其默认值没有 `p99`：请添加 `p(99)`，以便为它而不是 `p95` 设置阈值。
+- `--new-machine-readable-summary` 也会被读取，但指标较少。
+
+也请为 `failure-ratio` 的 `value` 设置阈值。
+
+此适配器仅读取 BMF 版本 1 的结果。

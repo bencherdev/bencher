@@ -34,6 +34,8 @@ As opções `--file` e `--file-size` podem ser especificadas múltiplas vezes pa
   Se você especificar a opção <code>{"--file"}</code> várias vezes,
   cada arquivo será considerado uma <code>iteration</code> separada do comando de benchmark.
   Quando exibidos, esses resultados serão mostrados em tabelas separadas.
+  Já com <code>{"--image"}</code>, o comando é executado em um runner Bare Metal, e os arquivos de uma execução são mesclados em 1 iteração.
+  Quando 2 arquivos contêm a mesma Métrica da mesma Variante, o valor do <code>{"--file"}</code> posterior é mantido, com um aviso no Relatório.
 
   Na versão 0 do BMF, se você desejar combinar esses resultados em uma única <code>iteration</code>,
   então pode definir a opção <code>{"--iter"}</code> para <code>1</code>

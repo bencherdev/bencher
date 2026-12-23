@@ -1,0 +1,72 @@
+---
+description: "Отслеживайте бенчмарки BenchmarkDotNet в CI с помощью Bencher и находите регрессии производительности до слияния"
+command: "dotnet run -c Release -- --exporters json --filter '*'"
+file: "BenchmarkDotNet.Artifacts/results/Benchmarks-report-full-compressed.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) является стандартной библиотекой для бенчмаркинга в .NET.
+Создайте консольный проект и добавьте в него BenchmarkDotNet:
+
+```sh
+dotnet new console -o Benchmarks
+cd Benchmarks
+dotnet add package BenchmarkDotNet
+```
+
+Напишите минимальный бенчмарк. `BenchmarkSwitcher` передает аргументы командной строки в BenchmarkDotNet:
+
+```csharp title="Program.cs"
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Running;
+
+BenchmarkSwitcher.FromAssembly(typeof(Benchmarks).Assembly).Run(args);
+
+[MemoryDiagnoser]
+public class Benchmarks
+{
+    [Params(10, 20)]
+    public int N;
+
+    [Benchmark]
+    public int Fib() => Fibonacci(N);
+
+    private static int Fibonacci(int n) => n < 2 ? n : Fibonacci(n - 1) + Fibonacci(n - 2);
+}
+```
+
+Запустите его с экспортером JSON:
+
+```sh
+dotnet run -c Release -- --exporters json --filter '*'
+```
+
+BenchmarkDotNet записывает свой JSON в `BenchmarkDotNet.Artifacts/results/Benchmarks-report-full-compressed.json`,
+который назван по классу бенчмарка и его пространству имен.
+Вы должны увидеть в этом файле примерно следующее, здесь в сокращении:
+
+```json
+{
+  "Title": "Benchmarks-20261218-120000",
+  "Benchmarks": [
+    {
+      "Type": "Benchmarks",
+      "Method": "Fib",
+      "Parameters": "N=10",
+      "FullName": "Benchmarks.Fib(N: 10)",
+      "Statistics": {
+        "N": 15,
+        "Min": 166.81,
+        "Median": 168.42,
+        "Mean": 168.95,
+        "Max": 173.02,
+        "StandardDeviation": 1.62
+      },
+      "Memory": {
+        "Gen0Collections": 0,
+        "BytesAllocatedPerOperation": 0
+      }
+    }
+  ]
+}
+```

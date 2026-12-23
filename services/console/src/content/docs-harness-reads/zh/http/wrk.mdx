@@ -1,0 +1,14 @@
+每个基准测试以其 URL 命名，例如 `http://localhost:8080/fast`。
+
+- 各项设置都是参数：`@threads`、`@connections` 和 `@duration`。
+  因此一个输出中的多次运行是多个变体，重复先前运行的运行会被跳过。
+- `bytes-throughput` 位于变体 `@direction: received` 上。
+- 超时计入 `timeouts`，而不是 `failed-requests`，因为 wrk 仍会完成该请求。
+- wrk2 会针对协调遗漏（coordinated omission）校正其时间。
+  使用 `--u_latency` 时，它还会给出 `uncorrected-latency`。
+- 脚本的 `done()` 打印的内容会被忽略。
+
+没有 `--latency` 时，就没有百分位数。
+使用它时，您可以为 `p99` 而不是 `mean` 设置阈值。
+
+此适配器仅读取 BMF 版本 1 的结果。

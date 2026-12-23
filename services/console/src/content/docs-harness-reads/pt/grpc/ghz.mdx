@@ -1,0 +1,14 @@
+Cada Benchmark é nomeado por `--name`.
+Sem essa opção, o relatório JSON dá o host e o método, como `localhost:50051/helloworld.Greeter.SayHello`.
+O texto não dá nenhum dos dois, então `--benchmark-prefix` dá nome ao Benchmark ou, na falta dele, o nome é `ghz`.
+
+- O JSON também contém as configurações, como `@concurrency` e `@total`, e as suas `--tags`, como Parâmetros.
+  O texto não tem Parâmetros, então escolha um formato e mantenha-o.
+- Os percentis, `min` e `max` abrangem apenas as chamadas bem-sucedidas, a menos que você adicione `--count-errors`.
+  A `mean` abrange todas as chamadas.
+- Cada status é uma Medida, como `grpc-status-ok`.
+- Os `details` de cada chamada não são lidos.
+
+Defina um Limiar também para `failed-requests`, porque sem `--count-errors` uma chamada que falha não altera o `p99`.
+
+Este adaptador lê resultados apenas na versão 1 do BMF.

@@ -1,0 +1,43 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Benchmark.js 基准测试，并在合并前发现性能回归"
+command: "node benchmarks.js"
+setup: |
+  - run: npm ci
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Benchmark.js](https://github.com/bestiejs/benchmark.js) 是一个 JavaScript 基准测试库。
+安装它：
+
+```sh
+npm install --save-dev benchmark
+```
+
+编写一个最小基准测试，在每个结果完成时将其打印出来：
+
+```js title="benchmarks.js"
+const Benchmark = require("benchmark");
+
+function fib(n) {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+new Benchmark.Suite()
+  .add("fib(10)", () => fib(10))
+  .add("fib(20)", () => fib(20))
+  .on("cycle", (event) => console.log(String(event.target)))
+  .run();
+```
+
+运行它：
+
+```sh
+node benchmarks.js
+```
+
+您应该会看到类似以下的内容：
+
+```text
+fib(10) x 1,431,759 ops/sec ±0.74% (93 runs sampled)
+fib(20) x 12,146 ops/sec ±0.32% (96 runs sampled)
+```

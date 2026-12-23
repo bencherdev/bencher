@@ -1,0 +1,51 @@
+---
+description: "Bencher で CI 上の Rust の libtest bench ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "cargo +nightly bench"
+setup: |
+  - run: rustup toolchain install nightly
+learn: "/learn/benchmarking/rust/libtest-bench/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[libtest bench](https://doc.rust-lang.org/rustc/tests/index.html#benchmarks) は Rust のテストランナーに組み込まれたベンチマークハーネスです。
+nightly ツールチェーンが必要です:
+
+```sh
+rustup toolchain install nightly
+```
+
+最小限のベンチマークを書きます:
+
+```rust title="src/lib.rs"
+#![feature(test)]
+extern crate test;
+
+pub fn fib(n: u64) -> u64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+#[cfg(test)]
+mod benchmarks {
+    use test::Bencher;
+
+    #[bench]
+    fn bench_fib(b: &mut Bencher) {
+        b.iter(|| super::fib(std::hint::black_box(20)));
+    }
+}
+```
+
+実行します:
+
+```sh
+cargo +nightly bench
+```
+
+次のような出力が表示されます:
+
+```text
+running 1 test
+test benchmarks::bench_fib ... bench:      26,251 ns/iter (+/- 975)
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 1 measured; 0 filtered out; finished in 0.68s
+```

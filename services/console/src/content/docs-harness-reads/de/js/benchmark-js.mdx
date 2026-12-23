@@ -1,0 +1,9 @@
+Jeder Benchmark wird so benannt, wie Benchmark.js ihn ausgibt, zum Beispiel `fib(10)`.
+Es gibt keine Parameter, und jede Zeile ohne eine Rate in `ops/sec` wird ignoriert.
+
+- `mean` ist die Rate, die Benchmark.js ausgibt.
+- `mean_ci95_lower` und `mean_ci95_upper` stammen aus der `±` Fehlermarge neben dieser Rate.
+- Ein Benchmark mit einem einzelnen Lauf hat nur seinen `mean`.
+- Eine Zeile, die einen früheren Namen wiederholt, wird mit einer Warnung im Bericht übersprungen.
+
+BMF Version 0 liest dieselbe Rate, mit der Fehlermarge darunter und darüber als `lower_value` und `upper_value`.

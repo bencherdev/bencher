@@ -1,0 +1,61 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 Hyperfine 命令行基准测试，并在合并前发现性能回归"
+command: "hyperfine --export-json results.json 'sleep 0.1'"
+setup: |
+  - run: |
+      wget https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine_2.0.0_amd64.deb
+      sudo dpkg -i hyperfine_2.0.0_amd64.deb
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Hyperfine](https://github.com/sharkdp/hyperfine) 是一个命令行基准测试工具，可以多次运行任意 shell 命令。
+在 Ubuntu 上从其发布页面安装：
+
+```sh
+wget https://github.com/sharkdp/hyperfine/releases/download/v2.0.0/hyperfine_2.0.0_amd64.deb
+sudo dpkg -i hyperfine_2.0.0_amd64.deb
+```
+
+基准测试就是您传给它的命令，此处为 `sleep 0.1`。
+运行它，并将结果以 JSON 格式写入 `results.json`：
+
+```sh
+hyperfine --export-json results.json 'sleep 0.1'
+```
+
+您应该会在 `results.json` 中看到类似以下的内容：
+
+```json
+{
+  "schema_version": 2,
+  "primary_metric": "time_wall_clock",
+  "results": [
+    {
+      "command": "sleep 0.1",
+      "summary": {
+        "time_wall_clock": {
+          "unit": "second",
+          "count": 3,
+          "mean": 0.10104143966666668,
+          "stddev": 0.00019012524662004605,
+          "median": 0.101084345,
+          "min": 0.100833528,
+          "max": 0.101206446
+        },
+        "memory_peak_resident": {
+          "unit": "byte",
+          "count": 3,
+          "mean": 3407872.0,
+          "stddev": 0.0,
+          "median": 3407872.0,
+          "min": 3407872.0,
+          "max": 3407872.0
+        }
+      }
+    }
+  ]
+}
+```
+
+使用 `--command-name` 为命令指定一个稳定的基准测试名称。

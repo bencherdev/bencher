@@ -6,7 +6,7 @@
 BMF バージョン 1 では、しきい値は `median`、`p99`、`value` のように、名前でそのメジャーの1つのメトリックをチェックします。
 たとえば、Latency メジャーの中央値にしきい値を使用するには、
 `--threshold-measure latency --threshold-metric median` と書くことができます。
-最初にどのメトリックをチェックするかを選ぶには、[各ベンチマークハーネスアダプタ][adapters]が書き込むメトリックを参照してください。
+最初にどのメトリックをチェックするかを選ぶには、[使用しているベンチマークハーネスのページ][harnesses]を参照してください。
 メジャーのしきい値がチェックするメトリックは、[プルリクエストのコメント][github actions]と `bencher run` の出力におけるそのメジャーの列になります。
 
 いずれかのしきい値にメトリックまたはパラメータフィルタがある場合は、すべてのしきい値にメトリックが必要であり、
@@ -16,5 +16,5 @@ BMF バージョン 1 では、しきい値は `median`、`p99`、`value` のよ
 BMF バージョン 0 では、`--threshold-metric` は何かを送信する前にエラーで `bencher run` を停止させます。
 
 [metric]: /ja/docs/concepts/benchmarking/#metric
-[adapters]: /ja/docs/concepts/adapters/
+[harnesses]: /ja/docs/harnesses/
 [github actions]: /ja/docs/concepts/bencher-run/#--github-actions-github_token

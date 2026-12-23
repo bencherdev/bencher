@@ -1,0 +1,14 @@
+Jeder Benchmark wird nach seinem Pfad in Divans Baum benannt, zum Beispiel `shapes::generic_args::Vec<u32>::4`.
+Divan gibt Typen, Konstanten, Argumente und Thread-Anzahlen genauso aus wie Module.
+Daher bleiben sie alle im Namen, und es gibt keine Parameter.
+Der Name eines Typs kann sich mit der Rust-Toolchain ändern, und dann ändert sich auch der Name des Benchmarks.
+
+- `latency` hat `min` und `max`.
+  Jede andere Measure hat `fastest` und `slowest`: ihre Werte in der schnellsten und der langsamsten Stichprobe, nicht ihre eigenen niedrigsten und höchsten Werte.
+- `allocations` ist eine Anzahl, und `allocated` sind ihre Bytes.
+  Die anderen Allokations-Measures bilden auf dieselbe Weise Paare.
+- Eine Zeile im Baum, die Divan nicht ausgegeben hat, wird mit einer Warnung im Bericht übersprungen.
+
+Führen Sie pro `bencher run` nur einen Benchmark-Harness aus.
+
+Dieser Adapter liest Ergebnisse nur in BMF Version 1.

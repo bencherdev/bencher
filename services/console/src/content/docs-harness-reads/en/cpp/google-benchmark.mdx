@@ -1,0 +1,14 @@
+Each Benchmark is named by its run name without its arguments, which become Parameters.
+So `BM_fib/20/repeats:3` is the Benchmark `BM_fib/repeats:3` with `@arg0` set to `20`.
+A named argument, such as `size:1024`, keeps its name, and `threads:N` is `@threads`.
+
+- For a single run, each time is a `mean`, and each rate and counter is a `value`.
+- With `--benchmark_repetitions`, only the aggregates are read: `mean`, `median`, `std_dev`, and your own time statistics from `ComputeStatistics`.
+  A percentage, such as `cv`, is not read.
+- Each user counter is a Measure named by the counter.
+  A memory manager adds `max_bytes_used`, `total_allocated_bytes`, and `net_heap_growth`.
+- BigO rows, RMS rows, and runs with an error are skipped.
+
+With repetitions, threshold `median` instead of `mean`.
+
+BMF version 0 reads only the `latency` mean, under the name that Google Benchmark prints.

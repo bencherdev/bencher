@@ -1,0 +1,41 @@
+---
+import type { Language } from "../../../i18n/ui";
+import DocsShell from "../DocsShell.astro";
+import { benchmarkHarnesses } from "../labels";
+import { translate } from "../reference/source";
+import { groupSlug, harnessGroups, harnessHref } from "./harnesses";
+
+// The harnesses' own page: every harness an adapter reads, by group.
+interface Props {
+	lang: Language;
+}
+
+const { lang } = Astro.props;
+const t = translate(lang, "harnesses");
+---
+
+<DocsShell
+  title={benchmarkHarnesses(lang)}
+  titleFmt={(title) => `📖 ${title}`}
+  description={benchmarkHarnesses(lang)}
+  heading={benchmarkHarnesses(lang)}
+  lang={lang}
+  section="harnesses"
+  layout="wide"
+>
+  {harnessGroups().map((group) => (
+    <>
+      <h2 id={groupSlug(group.family)}>{t(group.name)}</h2>
+      <div class="dz-hindex">
+        {group.harnesses.map((harness) => (
+          <>
+            <a class="dz-hcard" href={harnessHref(harness, lang)}>
+              <b>{harness.name}</b>{" "}
+              <code>{harness.flag ?? harness.adapter}</code>
+            </a>{" "}
+          </>
+        ))}
+      </div>
+    </>
+  ))}
+</DocsShell>

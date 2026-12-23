@@ -1,0 +1,61 @@
+---
+description: "Bencher で CI 上の Fortio 負荷テストの結果を追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "fortio load -qps 500 -c 10 -t 3s -json - http://localhost:8080/"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: curl -sSL https://github.com/fortio/fortio/releases/download/v1.77.0/fortio-linux_amd64-1.77.0.tgz | sudo tar -C / -xzpf -
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Fortio](https://fortio.org/) は Go で書かれた、HTTP、gRPC、TCP、UDP 用の負荷テストツールです。
+Homebrew または Go でインストールします:
+
+```sh
+brew install fortio
+# or
+go install fortio.org/fortio@latest
+```
+
+テストしたいサーバーを `http://localhost:8080/` で起動します。
+次に、10 コネクションで毎秒 500 クエリの負荷を 3 秒間かけます。
+結果を JSON として stdout に出力します（`-json -`）:
+
+```sh
+fortio load -qps 500 -c 10 -t 3s -json - http://localhost:8080/
+```
+
+次のような出力が表示されます（一部省略）:
+
+```json
+{
+  "RunType": "HTTP",
+  "Labels": "localhost:8080/ , localhost",
+  "RequestedQPS": "500",
+  "RequestedDuration": "3s",
+  "ActualQPS": 499.7802647762608,
+  "ActualDuration": 3001318991,
+  "NumThreads": 10,
+  "Version": "1.76.0",
+  "DurationHistogram": {
+    "Count": 1500,
+    "Min": 0.000022454,
+    "Max": 0.000956192,
+    "Avg": 0.000161671538,
+    "StdDev": 0.00013882420929718962,
+    "Percentiles": [
+      { "Percentile": 50, "Value": 0.0004890115463642428 },
+      { "Percentile": 75, "Value": 0.0007226017731821214 },
+      { "Percentile": 90, "Value": 0.0008627559092728486 },
+      { "Percentile": 99, "Value": 0.0009468483909272849 },
+      { "Percentile": 99.9, "Value": 0.0009552576390927285 }
+    ]
+  },
+  "RetCodes": {
+    "200": 1500
+  },
+  "URL": "http://localhost:8080/"
+}
+```
+
+Fortio はログを stderr に書き込むため、stdout には JSON だけが出力されます。

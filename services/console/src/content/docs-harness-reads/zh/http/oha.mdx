@@ -1,0 +1,15 @@
+oha 不打印名称，因此整个运行是一个基准测试。
+由 `--benchmark-prefix` 为其命名，否则为 `oha`。
+
+- 首先读取 oha 1.8.0 及更高版本的 JSON，然后读取文本。
+  在 oha 1.9.0 之前，请使用 `-j` 打印 JSON。
+- `throughput` 以运行的速率作为 `mean`。
+  oha 的 10 ms 窗口的速率以 `window_` 开头。
+- `--stats-success-breakdown` 会添加变体 `@responses: successful` 和 `@responses: not_successful`。
+- `time-to-first-byte` 在 JSON 中需要 oha 1.13.0 或更高版本，在文本中需要 1.17.0。
+- 到达 `-z` 的截止时间时仍未完成的请求不算失败。
+- 第二个文本摘要会被跳过。
+
+也请为 `success-ratio` 的 `value` 设置阈值：`latency` 不会显示有多少请求失败。
+
+此适配器仅读取 BMF 版本 1 的结果。

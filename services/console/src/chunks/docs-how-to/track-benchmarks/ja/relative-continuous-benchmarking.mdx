@@ -66,7 +66,7 @@ CIでこのコマンドを初めて実行すると、存在しないため`main`
 [start point reset]: /ja/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 [bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/concepts/adapters/#-json
+[adapter json]: /ja/docs/harnesses/custom/bmf-json/
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 [head]: /ja/docs/concepts/benchmarking/#head
 
@@ -104,7 +104,7 @@ CIでこのコマンドを初めて実行すると、存在しないため`main`
    詳細は[`--threshold-measure`ドキュメント][threshold measure option]をご覧ください。
    (例: `--threshold-measure latency`)
    2. `--threshold-metric`オプションを<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成される`value`メトリックに設定します。
-   独自のベンチマークハーネスでは、[そのアダプタ][adapters]が最初にしきい値を設定するよう推奨しているメトリックを使用してください。
+   独自のベンチマークハーネスでは、[そのハーネスのページ][harnesses]が最初にしきい値を設定するよう推奨しているメトリックを使用してください。
    詳細は[`--threshold-metric`ドキュメント][threshold metric option]をご覧ください。
    (例: `--threshold-metric value`)
    3. `--threshold-test`オプションを基本的なパーセンテージ（`percentage`）に設定します。
@@ -133,7 +133,7 @@ CIでこのコマンドを実行するたびに、`feature-branch`の結果が`m
 [start point reset]: /ja/docs/concepts/branches/#--start-point-reset
 [threshold measure option]: /ja/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /ja/docs/concepts/thresholds/#--threshold-metric-metric
-[adapters]: /ja/docs/concepts/adapters/
+[harnesses]: /ja/docs/harnesses/
 [threshold test option]: /ja/docs/concepts/thresholds/#--threshold-test-test
 [threshold upper boundary]: /ja/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset

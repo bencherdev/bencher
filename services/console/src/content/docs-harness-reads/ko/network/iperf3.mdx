@@ -1,0 +1,14 @@
+각 벤치마크의 이름은 `--title`이며, 없으면 `localhost` 같은 서버의 호스트입니다.
+설정은 매개변수입니다: `@protocol`, `@parallel`, 그리고 `@time` 같은 테스트 길이.
+
+- 각 흐름은 2개의 변형 `@side: sender`와 `@side: receiver`를 가지며, 각각 `@direction`이 있습니다.
+  수신 측의 전송 속도가 실제로 도착한 속도입니다.
+- `cpu-utilization`은 `@cpu: user`, `@cpu: system`, `@cpu: total` 변형에 수집됩니다.
+  `@host: remote`는 서버의 값을 나타냅니다.
+- `intervals`는 읽지 않습니다.
+- 오류가 난 실행은 거부되며, 서버의 보고서도 거부됩니다.
+
+UDP의 경우 송신 측은 `-b`의 속도(기본값 1 Mbit/s)를 목표로 하므로, 송신 측의 전송 속도에는 회귀가 나타나지 않습니다.
+`packet-loss`와 `packet-jitter`의 `value`에도 임계값을 설정하세요.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

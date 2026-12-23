@@ -1,0 +1,62 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 airspeed velocity (asv) 基准测试，并在合并前发现性能回归"
+command: "asv run -E existing"
+setup: |
+  - uses: actions/setup-python@v7
+    with:
+      python-version: "3.13"
+  - run: pip install asv
+  - run: asv machine --yes
+modified: "2026-12-22T14:00:00Z"
+---
+
+[airspeed velocity (asv)](https://github.com/airspeed-velocity/asv) 是一个在 Python 包的整个生命周期中对其进行基准测试的工具。
+安装它：
+
+```sh
+pip install asv
+```
+
+在仓库根目录添加一个最小配置：
+
+```json title="asv.conf.json"
+{
+    "version": 1,
+    "project": "example",
+    "repo": ".",
+    "environment_type": "existing"
+}
+```
+
+编写一个最小基准测试：
+
+```python title="benchmarks/benchmarks.py"
+class TimeSuite:
+    def setup(self):
+        self.data = list(range(10_000, 0, -1))
+
+    def time_sort(self):
+        sorted(self.data)
+```
+
+先记录一次机器信息，这样 `asv run` 就不会提问：
+
+```sh
+asv machine --yes
+```
+
+使用当前的 Python 运行基准测试：
+
+```sh
+asv run -E existing
+```
+
+您应该会看到类似以下的内容：
+
+```text
+· Discovering benchmarks
+· Running 1 total benchmarks (1 commits * 1 environments * 1 benchmarks)
+[ 0.00%] ·· Benchmarking existing-py_usr_bin_python3
+[50.00%] ··· Running (benchmarks.TimeSuite.time_sort--).
+[100.00%] ··· benchmarks.TimeSuite.time_sort                       32.9±0.01μs
+```

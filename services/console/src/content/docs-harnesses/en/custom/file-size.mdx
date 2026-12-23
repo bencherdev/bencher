@@ -1,0 +1,40 @@
+---
+description: "Track binary sizes in CI with Bencher, and catch file size regressions before they merge"
+command: "cargo build --release"
+file: "target/release/example"
+modified: "2026-12-22T14:00:00Z"
+---
+
+`bencher run --file-size <path>` measures a file after your build command writes it, so there is no harness to install.
+Any build command works. This example builds a Rust binary:
+
+```sh
+cargo new example
+cd example
+```
+
+Run the build:
+
+```sh
+cargo build --release
+```
+
+You should see something like:
+
+```text
+   Compiling example v0.1.0 (/home/runner/work/example/example)
+    Finished `release` profile [optimized] target(s) in 1.02s
+```
+
+Then pass the path of the built file, here `target/release/example`, to `--file-size`.
+Bencher names the Benchmark after the file and records its size in bytes:
+
+```json
+{
+    "example": [
+        { "measures": { "file-size": { "value": 30171112.0 } } }
+    ]
+}
+```
+
+Use `--file-size` more than once to track more than one file.

@@ -1,0 +1,107 @@
+---
+description: "Haga seguimiento de los resultados de las pruebas de carga de Apache JMeter en CI con Bencher y detecte las regresiones de rendimiento antes de que se fusionen"
+command: "jmeter -n -t test.jmx -l results.jtl -f -e -o report"
+file: "report/statistics.json"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: |
+      curl -sSL https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz | tar -xz
+      echo "$PWD/apache-jmeter-5.6.3/bin" >> "$GITHUB_PATH"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Apache JMeter](https://jmeter.apache.org/) es una herramienta de pruebas de carga escrita en Java que ejecuta planes de prueba guardados como archivos `.jmx`.
+Instálelo con Homebrew, o descargue una versión y añada su directorio `bin` a su `PATH`:
+
+```sh
+brew install jmeter
+# or
+curl -sSL https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz | tar -xz
+export PATH="$PWD/apache-jmeter-5.6.3/bin:$PATH"
+```
+
+Escriba un plan de prueba mínimo contra un servidor en `http://localhost:8080/`.
+Ejecuta 10 hilos que envían solicitudes durante 10 segundos:
+
+```xml title="test.jmx"
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Test Plan"/>
+    <hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Users">
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <stringProp name="LoopController.loops">-1</stringProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">10</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">1</stringProp>
+        <boolProp name="ThreadGroup.scheduler">true</boolProp>
+        <stringProp name="ThreadGroup.duration">10</stringProp>
+      </ThreadGroup>
+      <hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="home">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+            <collectionProp name="Arguments.arguments"/>
+          </elementProp>
+          <stringProp name="HTTPSampler.domain">localhost</stringProp>
+          <stringProp name="HTTPSampler.port">8080</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.path">/</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree/>
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>
+```
+
+Ejecútelo en modo CLI y genere el panel de informes HTML en `report`.
+El panel escribe sus estadísticas como JSON en `report/statistics.json`.
+La opción `-f` borra los resultados y el informe de una ejecución anterior:
+
+```sh
+jmeter -n -t test.jmx -l results.jtl -f -e -o report
+```
+
+Debería ver algo así en `report/statistics.json`:
+
+```json
+{
+  "home" : {
+    "transaction" : "home",
+    "sampleCount" : 1746360,
+    "errorCount" : 0,
+    "errorPct" : 0.0,
+    "meanResTime" : 0.047163242401337555,
+    "medianResTime" : 0.0,
+    "minResTime" : 0.0,
+    "maxResTime" : 21.0,
+    "pct1ResTime" : 0.0,
+    "pct2ResTime" : 0.0,
+    "pct3ResTime" : 1.0,
+    "throughput" : 178637.47954173485,
+    "receivedKBytesPerSec" : 20759.62897018208,
+    "sentKBytesPerSec" : 21806.332951871933
+  },
+  "Total" : {
+    "transaction" : "Total",
+    "sampleCount" : 1746360,
+    "errorCount" : 0,
+    "errorPct" : 0.0,
+    "meanResTime" : 0.047163242401337555,
+    "medianResTime" : 0.0,
+    "minResTime" : 0.0,
+    "maxResTime" : 21.0,
+    "pct1ResTime" : 0.0,
+    "pct2ResTime" : 0.0,
+    "pct3ResTime" : 1.0,
+    "throughput" : 178637.47954173485,
+    "receivedKBytesPerSec" : 20759.62897018208,
+    "sentKBytesPerSec" : 21806.332951871933
+  }
+}
+```

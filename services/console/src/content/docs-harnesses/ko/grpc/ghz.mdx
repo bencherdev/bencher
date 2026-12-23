@@ -1,0 +1,91 @@
+---
+description: "Bencher로 CI에서 ghz gRPC 부하 테스트 결과를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "ghz --insecure --proto helloworld.proto --call helloworld.Greeter.SayHello -n 2000 -c 10 localhost:50051"
+setup: |
+  - uses: actions/setup-go@v7
+    with:
+      go-version: stable
+  - name: Start the gRPC server under test
+    run: |
+      git clone --depth 1 https://github.com/grpc/grpc-go.git
+      cp grpc-go/examples/helloworld/helloworld/helloworld.proto .
+      (cd grpc-go/examples && go build -o "$HOME/greeter_server" ./helloworld/greeter_server)
+      "$HOME/greeter_server" &
+  - run: curl -sSL https://github.com/bojand/ghz/releases/download/v0.121.0/ghz-linux-x86_64.tar.gz | sudo tar -xz -C /usr/local/bin ghz
+modified: "2026-12-22T14:00:00Z"
+---
+
+[ghz](https://ghz.sh/)는 Go로 작성된 gRPC 부하 테스트 도구입니다.
+Homebrew나 Go로 설치하세요:
+
+```sh
+brew install ghz
+# or
+go install github.com/bojand/ghz/cmd/ghz@latest
+```
+
+gRPC Go 예제의 greeter 서버처럼 `localhost:50051`에서 실행 중인 gRPC 서버를 대상으로 지정하세요.
+ghz는 서비스 정의를 `.proto` 파일에서 읽습니다:
+
+```protobuf title="helloworld.proto"
+syntax = "proto3";
+
+package helloworld;
+
+service Greeter {
+  rpc SayHello (HelloRequest) returns (HelloReply) {}
+}
+
+message HelloRequest {
+  string name = 1;
+}
+
+message HelloReply {
+  string message = 1;
+}
+```
+
+평문 연결로 워커 10개에서 `SayHello`를 2,000번 호출하세요:
+
+```sh
+ghz --insecure --proto helloworld.proto --call helloworld.Greeter.SayHello -n 2000 -c 10 localhost:50051
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```text
+Summary:
+  Count:	2000
+  Total:	157.02 ms
+  Slowest:	1.93 ms
+  Fastest:	0.06 ms
+  Average:	0.43 ms
+  Requests/sec:	12736.85
+
+Response time histogram:
+  0.059 [1]   |
+  0.247 [544] |∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎
+  0.434 [644] |∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎
+  0.621 [394] |∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎
+  0.809 [221] |∎∎∎∎∎∎∎∎∎∎∎∎∎∎
+  0.996 [122] |∎∎∎∎∎∎∎∎
+  1.183 [57]  |∎∎∎∎
+  1.371 [12]  |∎
+  1.558 [2]   |
+  1.745 [2]   |
+  1.933 [1]   |
+
+Latency distribution:
+  10 % in 0.16 ms 
+  25 % in 0.23 ms 
+  50 % in 0.37 ms 
+  75 % in 0.57 ms 
+  90 % in 0.80 ms 
+  95 % in 0.95 ms 
+  99 % in 1.17 ms 
+
+Status code distribution:
+  [OK]   2000 responses   
+```
+
+어댑터는 `-O json`의 JSON 보고서도 읽습니다.

@@ -1,0 +1,16 @@
+Le test entier est un seul Benchmark.
+`--benchmark-prefix` le nomme, sinon il s'appelle `k6`.
+
+- Une sous-métrique sur laquelle vous définissez un seuil dans k6, comme `http_req_duration{method:GET}`, est une Variante.
+  Les tags propres à k6 reçoivent un `@`, comme dans `@method`, et vos tags gardent leurs noms.
+  `status` et `expected_response` deviennent `@responses`, comme `@responses: expected`.
+- Chaque check est une Variante avec `@check`, et `@group` comme `::checkout::cart`.
+- Une métrique personnalisée est une Mesure nommée d'après la métrique.
+  Le fichier `--summary-export` n'indique pas si une Trend contient des temps, donc une Trend ou une Gauge personnalisée nécessite `handleSummary`.
+- Les percentiles sont ceux de `summaryTrendStats`.
+  Sa valeur par défaut n'a pas de `p99` : ajoutez `p(99)` pour placer un Seuil sur celui-ci plutôt que sur `p95`.
+- `--new-machine-readable-summary` est aussi lu, avec moins de Métriques.
+
+Placez aussi un Seuil sur la `value` de `failure-ratio`.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

@@ -1,0 +1,107 @@
+---
+description: "Bencher로 CI에서 Apache JMeter 부하 테스트 결과를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "jmeter -n -t test.jmx -l results.jtl -f -e -o report"
+file: "report/statistics.json"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: |
+      curl -sSL https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz | tar -xz
+      echo "$PWD/apache-jmeter-5.6.3/bin" >> "$GITHUB_PATH"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Apache JMeter](https://jmeter.apache.org/)는 `.jmx` 파일로 저장된 테스트 계획을 실행하는, Java로 작성된 부하 테스트 도구입니다.
+Homebrew로 설치하거나, 릴리스를 다운로드하고 그 `bin` 디렉터리를 `PATH`에 추가하세요:
+
+```sh
+brew install jmeter
+# or
+curl -sSL https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz | tar -xz
+export PATH="$PWD/apache-jmeter-5.6.3/bin:$PATH"
+```
+
+`http://localhost:8080/`의 서버를 대상으로 최소한의 테스트 계획을 작성하세요.
+이 계획은 10초 동안 요청을 보내는 스레드 10개를 실행합니다:
+
+```xml title="test.jmx"
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Test Plan"/>
+    <hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Users">
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <stringProp name="LoopController.loops">-1</stringProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">10</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">1</stringProp>
+        <boolProp name="ThreadGroup.scheduler">true</boolProp>
+        <stringProp name="ThreadGroup.duration">10</stringProp>
+      </ThreadGroup>
+      <hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="home">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+            <collectionProp name="Arguments.arguments"/>
+          </elementProp>
+          <stringProp name="HTTPSampler.domain">localhost</stringProp>
+          <stringProp name="HTTPSampler.port">8080</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.path">/</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree/>
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>
+```
+
+CLI 모드로 실행하고, `report`에 HTML 보고서 대시보드를 생성하세요.
+대시보드는 통계를 JSON으로 `report/statistics.json`에 기록합니다.
+`-f` 플래그는 이전 실행의 결과와 보고서를 지웁니다:
+
+```sh
+jmeter -n -t test.jmx -l results.jtl -f -e -o report
+```
+
+`report/statistics.json`에서 다음과 비슷한 내용을 볼 수 있습니다:
+
+```json
+{
+  "home" : {
+    "transaction" : "home",
+    "sampleCount" : 1746360,
+    "errorCount" : 0,
+    "errorPct" : 0.0,
+    "meanResTime" : 0.047163242401337555,
+    "medianResTime" : 0.0,
+    "minResTime" : 0.0,
+    "maxResTime" : 21.0,
+    "pct1ResTime" : 0.0,
+    "pct2ResTime" : 0.0,
+    "pct3ResTime" : 1.0,
+    "throughput" : 178637.47954173485,
+    "receivedKBytesPerSec" : 20759.62897018208,
+    "sentKBytesPerSec" : 21806.332951871933
+  },
+  "Total" : {
+    "transaction" : "Total",
+    "sampleCount" : 1746360,
+    "errorCount" : 0,
+    "errorPct" : 0.0,
+    "meanResTime" : 0.047163242401337555,
+    "medianResTime" : 0.0,
+    "minResTime" : 0.0,
+    "maxResTime" : 21.0,
+    "pct1ResTime" : 0.0,
+    "pct2ResTime" : 0.0,
+    "pct3ResTime" : 1.0,
+    "throughput" : 178637.47954173485,
+    "receivedKBytesPerSec" : 20759.62897018208,
+    "sentKBytesPerSec" : 21806.332951871933
+  }
+}
+```

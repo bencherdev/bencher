@@ -1,0 +1,14 @@
+Each request is a Benchmark named by its `Name`, such as `/fast`.
+An HTTP request has the Parameters `@type: http` and `@method`, and any other request has its `@type`.
+The `Aggregated` row is the whole test: `--benchmark-prefix` names it, or else it is `locust`.
+
+- Failures per second are `throughput` on the Variant `@responses: failures`.
+- `size-per-request` is on the Variant `@direction: received`.
+- The `_stats.csv` file needs Locust 1.1 or later.
+- The output of `--json` is read too, from Locust 2.14.1.
+  It has no rates and no whole test, and its percentiles can differ a little.
+  So keep to one format.
+
+Threshold `failed-requests` too: `latency` does not show how many requests failed.
+
+This adapter reads results at BMF version 1 only.

@@ -175,6 +175,38 @@ describe("SearchIndex", () => {
 		expect(order([...written, ...generated])).toEqual(order(written));
 	});
 
+	// Kills a one-letter last word that ranks the sections holding it whole, as
+	// a short flag such as -r, over the sections holding the words it starts.
+	test("reads a one-letter last word as a word begun", () => {
+		const index = indexOf([
+			...[
+				["cpp", "catch2"],
+				["http", "bombardier"],
+				["http", "locust"],
+			].flatMap(([group, slug]) =>
+				["Adapter", "Measures and Metrics", "GitHub Actions"].map((h) => ({
+					u: `/docs/harnesses/${group}/${slug}/#${h.toLowerCase().replaceAll(" ", "-")}`,
+					t: slug,
+					h,
+					s: "harnesses",
+					m: `## ${h}\n\nThe ${slug} adapter reads ${slug} output.\n\n\`\`\`sh\nbencher run \\\n--adapter ${slug} \\\n"./benchmarks -r xml"\n\`\`\``,
+				})),
+			),
+			{
+				u: "/docs/concepts/bencher-run/",
+				t: "bencher run CLI Subcommand",
+				s: "concepts",
+				m: "# `bencher run` CLI Subcommand\n\n`bencher run` is the most popular CLI subcommand. It is used to run benchmarks and report the results. As such, it is one of the most complicated subcommands. This page will explain the options, flags, and arguments that can be passed to `bencher run`.\n\n```plaintext\nbencher run [OPTIONS] [COMMAND] [ARGUMENTS...]\n```",
+			},
+		]);
+		expect(index.search("bencher r")[0]?.path).toBe(
+			"/docs/concepts/bencher-run/",
+		);
+		expect(index.search("bencher run")[0]?.path).toBe(
+			"/docs/concepts/bencher-run/",
+		);
+	});
+
 	// Kills a learn post that ranks over a docs page that answers as well.
 	test("ranks a docs page over a learn post that matches as well", () => {
 		const twins = indexOf([
@@ -218,7 +250,7 @@ describe("SearchIndex", () => {
 		const german = indexOf(
 			[
 				{
-					u: "/de/docs/concepts/adapters/#-rust-bench",
+					u: "/de/docs/harnesses/rust/libtest-bench/",
 					t: "Benchmark-Adapter",
 					h: "🦀 Rust Bench",
 					s: "concepts",
@@ -241,9 +273,7 @@ describe("SearchIndex", () => {
 		);
 		for (const query of ["bench", "cargo bench"]) {
 			const [first, ...rest] = german.search(query);
-			expect(first?.path, query).toBe(
-				"/de/docs/concepts/adapters/#-rust-bench",
-			);
+			expect(first?.path, query).toBe("/de/docs/harnesses/rust/libtest-bench/");
 			for (const hit of rest) {
 				expect(hit.score, query).toBeLessThan(first?.score ?? 0);
 			}
@@ -404,5 +434,9 @@ describe("hitsMarkdown", () => {
 		expect(plain("## A\n\n> **b** [c](/d) `e`\n\n```sh\nf\n```")).toBe(
 			"A b c e f",
 		);
+		// Kills a table whose rule reads as text in a hit.
+		expect(
+			plain("| Measure | Metrics |\n| --- | --- |\n| `latency` | mean |"),
+		).toBe("Measure Metrics latency mean");
 	});
 });

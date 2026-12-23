@@ -1,0 +1,14 @@
+Vegeta 不打印名称，因此整个攻击是一个基准测试。
+由 `--benchmark-prefix` 为其命名，否则为 `vegeta`。
+
+- 读取 Vegeta 12.8.0 及更高版本的 JSON 和文本报告。
+- `throughput` 统计每个请求。
+  在变体 `@responses: successful` 上，它只统计成功的请求。
+- `size-per-request` 位于变体 `@direction: received` 和 `@direction: sent` 上。
+- 没有响应的请求（Vegeta 将其计为状态码 `0`）计入 `failed-requests`。
+- 直方图和错误集合不会被读取。
+- `-every` 的输出包含多个报告，会被拒绝。
+
+请求速率会非常接近您的 `-rate`，因此请为 `latency` 和 `success-ratio` 设置阈值，而不是 `throughput`。
+
+此适配器仅读取 BMF 版本 1 的结果。

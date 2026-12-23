@@ -1,0 +1,16 @@
+---
+export const prerender = true;
+
+import type { Language } from "../../../../../i18n/ui";
+import HarnessPage from "../../../../../next/docs/harnesses/HarnessPage.astro";
+import { harnessPaths } from "../../../../../next/docs/harnesses/paths";
+
+export function getStaticPaths() {
+	return harnessPaths(false);
+}
+
+const { harness } = Astro.props;
+const lang = Astro.params.lang as Language;
+---
+
+<HarnessPage lang={lang} harness={harness} />

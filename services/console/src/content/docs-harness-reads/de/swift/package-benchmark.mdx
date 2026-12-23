@@ -1,0 +1,14 @@
+Jeder Benchmark wird nach seinem Target und seinem Namen benannt, zum Beispiel `Alpha:Insert`.
+Seine Tags, zum Beispiel `(count: 64, kind: set)`, sind Parameter.
+Eine Kennzahl mit einer Leseseite und einer Schreibseite hat den Parameter `@direction`.
+
+- Jede Measure hat 7 Perzentile.
+  Bei `throughput` sind größere Werte besser, daher sind die niedrigen Perzentile, zum Beispiel `p10` und `p1`, das langsame Ende.
+- Eine eigene Kennzahl ist eine Measure, die nach ihrem Label benannt ist.
+- Die Texttabelle ist gerundet.
+  Mit einem Skalierungsfaktor gelten ihre Werte pro innerer Iteration, die des Influx-Exports dagegen pro äußerer Iteration.
+  Die 2 Formate können also voneinander abweichen: Bleiben Sie bei einem.
+- Der Influx-Export erfordert package-benchmark 1.29.3 oder neuer.
+- Eine Ausgabe, die einen zweiten Bericht enthält, wird abgelehnt.
+
+Dieser Adapter liest Ergebnisse nur in BMF Version 1.

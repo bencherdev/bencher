@@ -1,0 +1,67 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 bombardier 负载测试结果，并在合并前发现性能回归"
+command: "bombardier -c 10 -n 5000 -l -p r -o json http://localhost:8080/"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: |
+      sudo curl -sSLo /usr/local/bin/bombardier https://github.com/codesenberg/bombardier/releases/download/v2.0.2/bombardier-linux-amd64
+      sudo chmod +x /usr/local/bin/bombardier
+modified: "2026-12-22T14:00:00Z"
+---
+
+[bombardier](https://github.com/codesenberg/bombardier) 是一个用 Go 编写的 HTTP 基准测试工具。
+使用 Go 安装，或从其发布页面获取二进制文件：
+
+```sh
+go install github.com/codesenberg/bombardier@latest
+```
+
+在 `http://localhost:8080/` 上启动要测试的服务器。
+然后通过 10 个连接向其发送 5,000 个请求。
+只打印结果（`-p r`），格式为 JSON（`-o json`），并包含延迟百分位数（`-l`）：
+
+```sh
+bombardier -c 10 -n 5000 -l -p r -o json http://localhost:8080/
+```
+
+您应该会看到类似以下的内容：
+
+```json
+{
+  "spec": {
+    "numberOfConnections": 10,
+    "testType": "number-of-requests",
+    "numberOfRequests": 5000,
+    "method": "GET",
+    "url": "http://localhost:8080/",
+    "timeoutSeconds": 2,
+    "client": "fasthttp"
+  },
+  "result": {
+    "bytesRead": 595000,
+    "bytesWritten": 330000,
+    "timeTakenSeconds": 0.029814689,
+    "req1xx": 0,
+    "req2xx": 5000,
+    "req3xx": 0,
+    "req4xx": 0,
+    "req5xx": 0,
+    "others": 0,
+    "latency": {
+      "mean": 57.4774,
+      "stddev": 26.958324582881037,
+      "max": 720,
+      "percentiles": { "50": 52, "75": 66, "90": 83, "95": 96, "99": 217 }
+    },
+    "rps": {
+      "mean": 169503.7246029872,
+      "stddev": 0,
+      "max": 174554.290774419
+    }
+  }
+}
+```
+
+保留 `-p r`。
+没有它，bombardier 会在 JSON 之前打印介绍和进度行。

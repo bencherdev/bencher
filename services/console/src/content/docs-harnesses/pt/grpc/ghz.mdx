@@ -1,0 +1,91 @@
+---
+description: "Acompanhe os resultados de testes de carga gRPC do ghz no CI com o Bencher e detecte regressões de desempenho antes que sejam mescladas"
+command: "ghz --insecure --proto helloworld.proto --call helloworld.Greeter.SayHello -n 2000 -c 10 localhost:50051"
+setup: |
+  - uses: actions/setup-go@v7
+    with:
+      go-version: stable
+  - name: Start the gRPC server under test
+    run: |
+      git clone --depth 1 https://github.com/grpc/grpc-go.git
+      cp grpc-go/examples/helloworld/helloworld/helloworld.proto .
+      (cd grpc-go/examples && go build -o "$HOME/greeter_server" ./helloworld/greeter_server)
+      "$HOME/greeter_server" &
+  - run: curl -sSL https://github.com/bojand/ghz/releases/download/v0.121.0/ghz-linux-x86_64.tar.gz | sudo tar -xz -C /usr/local/bin ghz
+modified: "2026-12-22T14:00:00Z"
+---
+
+[ghz](https://ghz.sh/) é uma ferramenta de teste de carga gRPC escrita em Go.
+Instale-o com o Homebrew ou com Go:
+
+```sh
+brew install ghz
+# or
+go install github.com/bojand/ghz/cmd/ghz@latest
+```
+
+Aponte-o para um servidor gRPC em `localhost:50051`, como o servidor greeter dos exemplos de gRPC em Go.
+O ghz lê o serviço a partir do arquivo `.proto` dele:
+
+```protobuf title="helloworld.proto"
+syntax = "proto3";
+
+package helloworld;
+
+service Greeter {
+  rpc SayHello (HelloRequest) returns (HelloReply) {}
+}
+
+message HelloRequest {
+  string name = 1;
+}
+
+message HelloReply {
+  string message = 1;
+}
+```
+
+Faça 2.000 chamadas para `SayHello` a partir de 10 workers por uma conexão em texto puro:
+
+```sh
+ghz --insecure --proto helloworld.proto --call helloworld.Greeter.SayHello -n 2000 -c 10 localhost:50051
+```
+
+Você deve ver algo como:
+
+```text
+Summary:
+  Count:	2000
+  Total:	157.02 ms
+  Slowest:	1.93 ms
+  Fastest:	0.06 ms
+  Average:	0.43 ms
+  Requests/sec:	12736.85
+
+Response time histogram:
+  0.059 [1]   |
+  0.247 [544] |∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎
+  0.434 [644] |∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎
+  0.621 [394] |∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎∎
+  0.809 [221] |∎∎∎∎∎∎∎∎∎∎∎∎∎∎
+  0.996 [122] |∎∎∎∎∎∎∎∎
+  1.183 [57]  |∎∎∎∎
+  1.371 [12]  |∎
+  1.558 [2]   |
+  1.745 [2]   |
+  1.933 [1]   |
+
+Latency distribution:
+  10 % in 0.16 ms 
+  25 % in 0.23 ms 
+  50 % in 0.37 ms 
+  75 % in 0.57 ms 
+  90 % in 0.80 ms 
+  95 % in 0.95 ms 
+  99 % in 1.17 ms 
+
+Status code distribution:
+  [OK]   2000 responses   
+```
+
+O adaptador também lê o relatório JSON de `-O json`.

@@ -1,0 +1,63 @@
+---
+description: "Suivez les benchmarks benchmark-ips en CI avec Bencher, et détectez les régressions de performance avant leur fusion"
+command: "ruby benchmarks.rb"
+setup: |
+  - uses: ruby/setup-ruby@v1
+    with:
+      ruby-version: "3.4"
+  - run: gem install benchmark-ips
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[benchmark-ips](https://github.com/evanphx/benchmark-ips) mesure combien d'itérations par seconde un bloc de Ruby exécute.
+Installez-le :
+
+```sh
+gem install benchmark-ips
+```
+
+Écrivez un benchmark minimal qui enregistre ses résultats en JSON avec `x.json!` :
+
+```ruby title="benchmarks.rb"
+require "benchmark/ips"
+
+Benchmark.ips do |x|
+  x.report("addition") { 1 + 2 }
+  x.report("multiplication") { 2 * 3 }
+  x.json! "results.json"
+end
+```
+
+Exécutez-le :
+
+```sh
+ruby benchmarks.rb
+```
+
+Vous devriez voir quelque chose comme ceci dans `results.json` :
+
+```json
+[
+  {
+    "name": "addition",
+    "central_tendency": 57319032.36103609,
+    "ips": 57319032.36103609,
+    "error": 2120663,
+    "stddev": 2120663,
+    "microseconds": 1011285.739000082,
+    "iterations": 57965920,
+    "cycles": 5796592
+  },
+  {
+    "name": "multiplication",
+    "central_tendency": 55120760.41467601,
+    "ips": 55120760.41467601,
+    "error": 1984562,
+    "stddev": 1984562,
+    "microseconds": 1026521.7009990215,
+    "iterations": 56580135,
+    "cycles": 5658013
+  }
+]
+```

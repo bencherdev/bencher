@@ -1,0 +1,37 @@
+---
+description: "Bencher で CI 上の console.time タイマーを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "node benchmarks.js"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[`console.time`](https://developer.mozilla.org/en-US/docs/Web/API/console/time) と [`console.timeEnd`](https://developer.mozilla.org/en-US/docs/Web/API/console/timeEnd) は、JavaScript のブロックの時間を計測し、かかった時間を出力します。
+これらは Node.js、Deno、Bun、ブラウザに組み込まれているため、インストールするものはありません:
+
+```sh
+node --version
+```
+
+計測したいコードをラベル付きのタイマーで囲みます:
+
+```js title="benchmarks.js"
+console.time("sum loop");
+let sum = 0;
+for (let i = 0; i < 1_000_000; i++) {
+  sum += i;
+}
+console.timeEnd("sum loop");
+```
+
+実行します:
+
+```sh
+node benchmarks.js
+```
+
+次のような出力が表示されます:
+
+```text
+sum loop: 2.682ms
+```
+
+`label: duration` の形の行はタイマーとして読み取られるため、それ以外の出力は `stdout` に出さないでください。

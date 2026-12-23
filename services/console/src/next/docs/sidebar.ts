@@ -2,7 +2,13 @@ import { type Language, architecture, schema } from "../../i18n/ui";
 import { getLangCollection, langPath } from "../../i18n/utils";
 import type Collection from "../../util/collection";
 import { collectionPath, fmtPageId } from "../../util/collection";
-import { cliLabel, errorsLabel, registry } from "./labels";
+import {
+	groupHref as harnessGroupHref,
+	harnessGroups,
+	harnessHref,
+	harnessesHref,
+} from "./harnesses/harnesses";
+import { benchmarkHarnesses, cliLabel, errorsLabel, registry } from "./labels";
 import {
 	REGISTRY,
 	apiGroups,
@@ -85,6 +91,25 @@ const apiSidebar = async (lang: Language): Promise<NavGroup[]> => {
 	];
 };
 
+/** The harnesses: their index, then each group, folded, the current one open. */
+const harnessSidebar = (lang: Language): NavGroup[] => {
+	const t = translate(lang, "harnesses");
+	return [
+		{
+			links: [{ href: harnessesHref(lang), label: benchmarkHarnesses(lang) }],
+		},
+		...harnessGroups().map((group) => ({
+			label: t(group.name),
+			href: harnessGroupHref(group.family, lang),
+			fold: true,
+			links: group.harnesses.map((harness) => ({
+				href: harnessHref(harness, lang),
+				label: harness.name,
+			})),
+		})),
+	];
+};
+
 /** The reference: the CLI's commands and the error codes, each folded, then the written pages. */
 const referenceSidebar = async (
 	section: Section,
@@ -135,6 +160,8 @@ export const sidebarOf = async (
 			return apiSidebar(lang);
 		case "reference":
 			return referenceSidebar(section, lang);
+		case "harnesses":
+			return harnessSidebar(lang);
 		default:
 			return [{ links: await writtenLinks(section, lang) }];
 	}
@@ -180,7 +207,7 @@ export const holdsPage = (group: NavGroup, path: string) => {
 	const here = withSlash(path);
 	return (
 		group.href !== undefined &&
-		(here.startsWith(group.href) ||
+		((!group.href.includes("#") && here.startsWith(group.href)) ||
 			group.links.some((link) => link.href.split("#")[0] === here))
 	);
 };

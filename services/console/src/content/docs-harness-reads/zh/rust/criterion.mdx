@@ -1,0 +1,15 @@
+每个基准测试以其 Criterion ID 命名，例如 `checksum/fold/1024`。
+没有参数。
+
+- `typical` 是 Criterion 自己的估计值：如果计算了 `slope` 就是它，否则为 `mean`。
+- `cargo criterion --message-format=json` 给出的指标最多，并且会先于文本读取。
+- 文本给出 `typical` 及其区间。
+  使用 `--verbose` 时，它还会给出其他统计量的区间边界。
+- 以字节为单位的吞吐量是 `bytes-throughput`，以元素为单位的吞吐量是 `throughput`，各自作为 `typical`。
+- 测量插件会写入 `cycles`，或写入以其单位命名的度量。
+- 相对于已保存基线的变化不会被读取。
+
+对于 JSON 消息，当离群值使 `typical` 发生偏移时，请为 `median` 设置阈值。
+请只运行一个基准测试工具：Divan 的输出会先于 Criterion 的文本被尝试。
+
+BMF 版本 0 只读取文本的 `latency`：估计值，并以其区间作为边界。

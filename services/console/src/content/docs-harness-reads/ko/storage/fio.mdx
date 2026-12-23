@@ -1,0 +1,15 @@
+각 벤치마크의 이름은 `randread` 같은 작업(job)의 이름입니다.
+`@rw`, `@bs`, `@iodepth`처럼 직접 설정한 옵션은 매개변수입니다.
+fio의 텍스트에는 이 옵션이 없으므로, 한 가지 형식을 계속 사용하세요.
+
+- 각 방향은 `@direction: read` 같은 변형입니다.
+- `cpu-utilization`은 `@cpu: user`와 `@cpu: system`에 수집됩니다.
+- `--numjobs`를 사용하면 이름이 같은 작업에 `@job` 인덱스가 붙습니다.
+  `--group_reporting`은 이들을 하나로 합칩니다.
+- `--status-interval`을 사용하면 마지막 보고서만 읽습니다.
+- 실패한 작업은 건너뜁니다.
+- fio의 클라이언트/서버 모드 출력은 읽지 않습니다.
+
+`completion-latency`는 I/O의 제출부터 완료까지의 시간이며, `latency`는 제출에 걸리는 시간도 포함합니다.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

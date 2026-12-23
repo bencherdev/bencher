@@ -1,0 +1,13 @@
+Cada Benchmark se nombra por su caso de prueba, sus secciones y su propio nombre, como `Fibonacci / Fibonacci 10`.
+No hay Parámetros.
+
+- El XML indica el nivel de confianza de sus intervalos, como en `mean_ci95_lower`.
+- También se lee la salida de consola, en la medida de lo posible, y no indica ningún nivel, como en `mean_ci_lower`.
+  Un benchmark se omite cuando su programa imprime dentro de la tabla de Catch2, así que imprima en `stderr`.
+  En una consola de menos de 59 columnas, se omiten todos los benchmarks.
+- Con `--benchmark-no-analysis`, solo hay una `mean`.
+
+Cuando falla un benchmark, Catch2 termina con un error, y `bencher run` también falla.
+Con `--allow-failure`, `bencher run` continúa, pero no envía ningún resultado de esa iteración.
+
+La versión 0 de BMF solo lee la salida de consola: la media, con una desviación estándar a cada lado.

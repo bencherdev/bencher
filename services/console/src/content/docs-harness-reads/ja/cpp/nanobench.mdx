@@ -1,0 +1,13 @@
+各ベンチマークは、`std::string append` のように、`run` に渡した名前で命名されます。
+
+- 設定した `title` は `@title` パラメータに、`complexityN` は `@complexityN` になります。
+- すべての値は単位あたりの値であるため、既に `batch` で割られています。
+- 単位が `byte` の場合、レートは `bytes-throughput` になります。
+  その他の単位の場合は `throughput` になります。
+
+アダプターは、まず `ankerl::nanobench::templates::json()` の出力を読み取り、次に nanobench のデフォルトの Markdown の表を読み取ります。
+パラメータになる `contextColumn()` の変数は表にしか含まれないため、どちらか一方の形式を使い続けてください。
+`err%`、`IPC`、`miss%`、`total`、および `compare()` の区間は読み取りません。
+測定値のないベンチマークはスキップされます。
+
+このアダプターは BMF バージョン 1 の結果のみを読み取ります。

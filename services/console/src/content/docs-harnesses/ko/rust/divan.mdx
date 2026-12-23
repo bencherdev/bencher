@@ -1,0 +1,53 @@
+---
+description: "Bencher로 CI에서 Divan 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "cargo bench"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Divan](https://github.com/nvzqz/divan)은 빠르고 간단한 Rust용 벤치마킹 라이브러리입니다.
+개발 의존성으로 추가하세요:
+
+```sh
+cargo add --dev divan
+```
+
+그런 다음 벤치마크 대상의 기본 하네스를 끄세요:
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+```
+
+최소한의 벤치마크를 작성하세요:
+
+```rust title="benches/fib.rs"
+fn main() {
+    divan::main();
+}
+
+#[divan::bench(args = [10, 20])]
+fn fib(n: u64) -> u64 {
+    fn fib(n: u64) -> u64 {
+        if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+    }
+    fib(divan::black_box(n))
+}
+```
+
+실행하세요:
+
+```sh
+cargo bench
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```text
+fib          fastest       │ slowest       │ median        │ mean          │ samples │ iters
+╰─ fib                     │               │               │               │         │
+   ├─ 10     163.2 ns      │ 191.7 ns      │ 164.5 ns      │ 166.1 ns      │ 100     │ 3200
+   ╰─ 20     20.12 µs      │ 23.48 µs      │ 20.31 µs      │ 20.54 µs      │ 100     │ 100
+```
+
+어댑터가 Divan의 트리만 읽도록 벤치마크 안에서는 `stdout`에 아무것도 출력하지 마세요.

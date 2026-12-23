@@ -1,0 +1,59 @@
+---
+description: "Suivez le temps d'exécution et la mémoire de n'importe quelle commande en CI avec Bencher et GNU time, et détectez les régressions de performance avant leur fusion"
+command: "/usr/bin/time -v python3 benchmark.py 2>&1"
+setup: |
+  - run: sudo apt-get update && sudo apt-get install -y time
+modified: "2026-12-22T14:00:00Z"
+---
+
+GNU [`time`](https://www.gnu.org/software/time/) exécute une commande et rapporte le temps et les ressources qu'elle a utilisés.
+Installez-le sur Ubuntu :
+
+```sh
+sudo apt-get install -y time
+```
+
+Le benchmark est n'importe quelle commande. Cet exemple chronomètre un court script Python :
+
+```python title="benchmark.py"
+total = sum(i * i for i in range(10_000_000))
+print(total)
+```
+
+Exécutez-le avec `-v` pour le rapport complet.
+`time` affiche son rapport sur `stderr`, donc redirigez-le vers `stdout` avec `2>&1` :
+
+```sh
+/usr/bin/time -v python3 benchmark.py 2>&1
+```
+
+Vous devriez voir quelque chose comme :
+
+```text
+333333283333335000000
+	Command being timed: "python3 benchmark.py"
+	User time (seconds): 0.51
+	System time (seconds): 0.02
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.53
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 9728
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 1086
+	Voluntary context switches: 1
+	Involuntary context switches: 3
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 0
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
+```
+
+La commande chronométrée donne son nom au Benchmark, et sa propre sortie est ignorée.

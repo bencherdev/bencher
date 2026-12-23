@@ -1,0 +1,37 @@
+---
+description: "Отслеживайте таймеры console.time в CI с помощью Bencher и находите регрессии производительности до слияния"
+command: "node benchmarks.js"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[`console.time`](https://developer.mozilla.org/en-US/docs/Web/API/console/time) и [`console.timeEnd`](https://developer.mozilla.org/en-US/docs/Web/API/console/timeEnd) замеряют время выполнения блока JavaScript и печатают, сколько он занял.
+Они встроены в Node.js, Deno, Bun и браузер, поэтому ничего устанавливать не нужно:
+
+```sh
+node --version
+```
+
+Оберните код, время которого вы хотите замерить, в таймер с меткой:
+
+```js title="benchmarks.js"
+console.time("sum loop");
+let sum = 0;
+for (let i = 0; i < 1_000_000; i++) {
+  sum += i;
+}
+console.timeEnd("sum loop");
+```
+
+Запустите его:
+
+```sh
+node benchmarks.js
+```
+
+Вы должны увидеть примерно следующее:
+
+```text
+sum loop: 2.682ms
+```
+
+Не выводите в `stdout` ничего другого, так как строка вида `label: duration` читается как таймер.

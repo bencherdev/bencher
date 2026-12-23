@@ -1,0 +1,37 @@
+---
+description: "console.time Timer mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "node benchmarks.js"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[`console.time`](https://developer.mozilla.org/en-US/docs/Web/API/console/time) und [`console.timeEnd`](https://developer.mozilla.org/en-US/docs/Web/API/console/timeEnd) messen die Zeit eines JavaScript-Blocks und geben aus, wie lange er gedauert hat.
+Sie sind in Node.js, Deno, Bun und den Browser eingebaut, daher müssen Sie nichts installieren:
+
+```sh
+node --version
+```
+
+Umschließen Sie den Code, dessen Zeit Sie messen möchten, mit einem benannten Timer:
+
+```js title="benchmarks.js"
+console.time("sum loop");
+let sum = 0;
+for (let i = 0; i < 1_000_000; i++) {
+  sum += i;
+}
+console.timeEnd("sum loop");
+```
+
+Führen Sie ihn aus:
+
+```sh
+node benchmarks.js
+```
+
+Sie sollten etwa Folgendes sehen:
+
+```text
+sum loop: 2.682ms
+```
+
+Halten Sie jede andere Ausgabe aus `stdout` heraus, da eine Zeile in der Form `label: duration` als Timer gelesen wird.

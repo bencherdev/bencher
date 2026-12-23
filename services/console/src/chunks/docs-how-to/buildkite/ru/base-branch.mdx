@@ -45,7 +45,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
     Смотрите [документацию `--threshold-measure`][threshold measure option] для получения подробной информации.
     (например, `--threshold-measure latency`)
     2. Установите опцию `--threshold-metric` на метрику `value`, которая создается <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    Для собственной оболочки бенчмаркинга используйте метрику, для которой [ее адаптер][adapters] рекомендует задать порог в первую очередь.
+    Для собственной оболочки бенчмаркинга используйте метрику, для которой [страница этой оболочки][harnesses] рекомендует задать порог в первую очередь.
     Смотрите [документацию `--threshold-metric`][threshold metric option] для получения подробной информации.
     (например, `--threshold-metric value`)
     3. Установите опцию `--threshold-test` на критерий Стьюдента (`t_test`).
@@ -84,12 +84,12 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
 [threshold measure option]: /ru/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
-[adapters]: /ru/docs/concepts/adapters/
+[harnesses]: /ru/docs/harnesses/
 [threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ru/docs/reference/bencher-metric-format/
-[adapter json]: /ru/docs/concepts/adapters/#-json
+[adapter json]: /ru/docs/harnesses/custom/bmf-json/
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command

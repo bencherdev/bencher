@@ -6,7 +6,7 @@ Use o nome da [Métrica][metric] especificada para um Limiar.
 Na versão 1 do BMF, um Limiar verifica uma Métrica de sua Medida, pelo nome, como `median`, `p99` ou `value`.
 Por exemplo, para usar um Limiar para a mediana da Medida Latency,
 você pode escrever `--threshold-measure latency --threshold-metric median`.
-Para escolher qual Métrica verificar primeiro, veja as Métricas que [cada adaptador de harness de benchmark][adapters] escreve.
+Para escolher qual Métrica verificar primeiro, veja [a página do seu harness de benchmark][harnesses].
 As Métricas que os Limiares de uma Medida verificam são suas colunas no [comentário do pull request][github actions] e na saída do `bencher run`.
 
 Assim que qualquer Limiar tiver uma Métrica ou um filtro de parâmetros, todo Limiar precisa de uma Métrica,
@@ -16,5 +16,5 @@ a execução ainda é registrada, e seu Relatório avisa que o Limiar foi ignora
 Na versão 0 do BMF, `--threshold-metric` interrompe o `bencher run` com um erro antes de enviar qualquer coisa.
 
 [metric]: /pt/docs/concepts/benchmarking/#metric
-[adapters]: /pt/docs/concepts/adapters/
+[harnesses]: /pt/docs/harnesses/
 [github actions]: /pt/docs/concepts/bencher-run/#--github-actions-github_token

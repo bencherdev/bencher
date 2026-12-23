@@ -1,0 +1,15 @@
+전체 실행이 하나의 벤치마크입니다.
+이름은 `--benchmark-prefix`로 지정하며, 지정하지 않으면 `gatling`입니다.
+각 요청도 벤치마크이며, 이름은 `checkout / create`처럼 그룹을 포함합니다.
+
+- 실행의 통계는 Gatling의 `Global Information`에서 옵니다.
+  그 `OK` 열과 `KO` 열은 `@responses: ok` 변형과 `@responses: ko` 변형입니다.
+- 콘솔은 요청의 지연 시간을 출력하지 않으므로, 요청에는 `requests`와 `failed-requests`만 있습니다.
+- Gatling의 보고서를 끄면 이 개수만 읽습니다.
+- Maven, Gradle, sbt의 줄은 무시됩니다.
+- Gatling이 같은 텍스트로 자른 이름 2개는 하나의 벤치마크이며, 두 번째는 건너뜁니다.
+
+어댑터는 Gatling 3.13.4 이상의 콘솔 출력을 읽습니다.
+시뮬레이션 2개의 출력은 거부합니다.
+
+이 어댑터는 BMF 버전 1에서만 결과를 읽습니다.

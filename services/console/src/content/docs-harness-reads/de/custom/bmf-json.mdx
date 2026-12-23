@@ -1,0 +1,15 @@
+Der Adapter liest die Nutzlast in der BMF-Version des Berichts.
+Das ist die BMF-Version des Projekts, sofern der Bericht keine eigene angibt:
+
+- `--adapter json_v1` gibt BMF Version 1 an.
+- `--adapter json_v0` gibt BMF Version 0 an.
+
+Eine Nutzlast der anderen Version wird abgelehnt.
+Mit `--adapter json` nennt der Fehler beide Versionen.
+Mit `json_v1` oder `json_v0` lautet er [`adapter_failed`](/de/docs/reference/errors/adapter_failed/).
+
+Wenn Ihre Measure keinen `value` hat, legen Sie für die erste dieser Metriken, die sie hat, einen Schwellenwert fest: `median`, `mean` oder `window_mean`.
+Wenn es keine dieser Metriken gibt, legen Sie einen Schwellenwert für den ersten Metriknamen in alphabetischer Reihenfolge fest, der keine Intervallgrenze wie `mean_ci_lower` ist.
+
+In BMF Version 0 enthält jede Measure einen `value`, mit optionalem `lower_value` und `upper_value`.
+Jeder andere Name in einer Measure wird ignoriert.

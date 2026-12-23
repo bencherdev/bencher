@@ -1,0 +1,10 @@
+Cada Benchmark se nombra por su función, como `bench_fibonacci_short`.
+No hay Parámetros.
+
+- Cada contador es un conteo exacto de una ejecución, así que no hay dispersión ni intervalo.
+- Iai puede detectar cambios muy pequeños, así que el límite de un Umbral puede ser un porcentaje pequeño.
+  Un detalle del compilador, como el orden de las funciones en la memoria, también puede cambiar un conteo.
+- El cambio desde la última ejecución, que Iai imprime entre paréntesis, no se lee.
+- `estimated-cycles` es la propia estimación de Iai a partir de los accesos a la caché y a la RAM.
+
+La versión 0 de BMF lee las mismas 5 Medidas, cada una como un solo valor sin límites.

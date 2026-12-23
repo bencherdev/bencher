@@ -1,0 +1,41 @@
+---
+description: "wrk-Lasttestergebnisse mit Bencher in CI verfolgen und Performance-Regressionen erkennen, bevor sie gemergt werden"
+command: "wrk -t2 -c10 -d3s http://localhost:8080/"
+setup: |
+  - name: Start the server under test
+    run: python3 -m http.server 8080 &
+  - run: sudo apt-get update && sudo apt-get install -y wrk
+modified: "2026-12-22T14:00:00Z"
+---
+
+[wrk](https://github.com/wg/wrk) ist ein HTTP-Benchmarking-Tool, das in C geschrieben ist.
+Installieren Sie es mit Homebrew oder unter Debian und Ubuntu mit apt:
+
+```sh
+brew install wrk
+# or
+sudo apt-get install wrk
+```
+
+Starten Sie den Server, den Sie testen möchten, auf `http://localhost:8080/`.
+Führen Sie dann wrk 3 Sekunden lang mit 2 Threads und 10 Verbindungen gegen ihn aus:
+
+```sh
+wrk -t2 -c10 -d3s http://localhost:8080/
+```
+
+Sie sollten etwa Folgendes sehen:
+
+```text
+Running 3s test @ http://localhost:8080/
+  2 threads and 10 connections
+  Thread Stats   Avg      Stdev     Max   +/- Stdev
+    Latency    38.27us   32.69us   1.29ms   93.99%
+    Req/Sec   132.33k     3.70k  139.67k    72.58%
+  815015 requests in 3.10s, 92.49MB read
+Requests/sec: 262949.71
+Transfer/sec:     29.84MB
+```
+
+Fügen Sie `--latency` hinzu, um auch Latenz-Perzentile auszugeben.
+Der Adapter liest sie, und er liest auch die Ausgabe von wrk2.

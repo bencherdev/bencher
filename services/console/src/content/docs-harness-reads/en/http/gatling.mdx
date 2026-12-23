@@ -1,0 +1,15 @@
+The whole run is one Benchmark.
+`--benchmark-prefix` names it, or else it is `gatling`.
+Each request is a Benchmark too, named with its groups, such as `checkout / create`.
+
+- The run's statistics come from Gatling's `Global Information`.
+  Its `OK` and `KO` columns are the Variants `@responses: ok` and `@responses: ko`.
+- A request has only `requests` and `failed-requests`, because the console prints no latency for it.
+- With Gatling's reports off, only these counts are read.
+- The lines of Maven, Gradle, and sbt are ignored.
+- 2 names that Gatling cuts to the same text are one Benchmark, and the second is skipped.
+
+The adapter reads the console of Gatling 3.13.4 and later.
+It refuses the output of 2 simulations.
+
+This adapter reads results at BMF version 1 only.

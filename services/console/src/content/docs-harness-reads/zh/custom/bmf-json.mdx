@@ -1,0 +1,15 @@
+适配器按照报告的 BMF 版本读取载荷。
+该版本即为项目的 BMF 版本，除非报告声明了版本：
+
+- `--adapter json_v1` 声明 BMF 版本 1。
+- `--adapter json_v0` 声明 BMF 版本 0。
+
+另一版本的载荷会被拒绝。
+使用 `--adapter json` 时，错误信息会指明两个版本。
+使用 `json_v1` 或 `json_v0` 时，错误为 [`adapter_failed`](/zh/docs/reference/errors/adapter_failed/)。
+
+如果您的度量没有 `value`，请为以下指标中它具有的第一个设置阈值：`median`、`mean` 或 `window_mean`。
+如果这些都没有，请为按字母顺序排列的第一个指标名称设置阈值，但不包括 `mean_ci_lower` 这样的区间边界。
+
+在 BMF 版本 0 中，每个度量包含一个 `value`，以及可选的 `lower_value` 和 `upper_value`。
+度量中的任何其他名称都会被忽略。

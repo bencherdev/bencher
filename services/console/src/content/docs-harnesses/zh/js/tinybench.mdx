@@ -1,0 +1,42 @@
+---
+description: "使用 Bencher 在 CI 中跟踪 tinybench 基准测试，并在合并前发现性能回归"
+command: "node benchmarks.mjs"
+setup: |
+  - run: npm ci
+modified: "2026-12-22T14:00:00Z"
+---
+
+[tinybench](https://github.com/tinylibs/tinybench) 是一个小型 JavaScript 基准测试库。
+安装它：
+
+```sh
+npm install --save-dev tinybench
+```
+
+tinybench 自身不输出任何内容，因此请在运行后将其任务以 JSON 格式打印出来：
+
+```js title="benchmarks.mjs"
+import { Bench } from "tinybench";
+
+const data = Array.from({ length: 1000 }, () => Math.random());
+
+const bench = new Bench();
+bench.add("sort 1000", () => [...data].sort());
+await bench.run();
+
+console.log(JSON.stringify(bench.tasks.map((task) => ({ name: task.name, ...task.result }))));
+```
+
+运行它：
+
+```sh
+node benchmarks.mjs
+```
+
+您应该会看到类似以下的内容：
+
+```json
+[{"name":"sort 1000","state":"completed","latency":{"mean":0.08428387205387454,"min":0.08033399999976609,"max":0.16149799999993775,"p50":0.08199100000001636,"p75":0.08389149999982237,"p99":0.1196200400000593,"samplesCount":594},"throughput":{"mean":11931.158530683306,"p50":12196.460632491879,"samplesCount":594},"runtime":"node","runtimeVersion":"24.21.0"}]
+```
+
+不要向 `stdout` 打印任何其他内容，这样适配器读取的就只有 JSON。

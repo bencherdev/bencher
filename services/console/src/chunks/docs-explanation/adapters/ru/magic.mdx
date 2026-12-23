@@ -4,35 +4,12 @@
 Поэтому он является адаптером по умолчанию для `bencher run`.
 Однако адаптер `magic` следует использовать только для ознакомления.
 
-В BMF версии 1 адаптер `magic` сначала пробует [адаптер `json`](#-json),
-затем каждый адаптер оболочки в порядке приведенного ниже списка,
+В BMF версии 1 адаптер `magic` сначала пробует [адаптер `json`](/ru/docs/harnesses/custom/bmf-json/),
+затем каждый адаптер оболочки,
 причем структурированный вывод оболочки читается раньше ее текстового вывода.
 Используется первый адаптер, который прочитал хоть какие-то результаты,
 поэтому запускайте только одну оболочку бенчмаркинга за один `bencher run`.
 Данные в BMF версии 0 для Проекта с BMF версией 1 отклоняются с ошибкой, в которой названы обе версии.
 
-Для лучших результатов следует указать адаптер оболочки бенчмаркинга:
-
-- [\{...\} JSON](#-json)
-- [#️⃣ C# BenchmarkDotNet](#%EF%B8%8F%E2%83%A3-c-dotnet)
-- [➕ C++ Catch2](#-c-catch2)
-- [➕ C++ Google Benchmark](#-c-google)
-- [🎯 Dart benchmark_harness](#-dart-benchmark_harness)
-- [🕳 Go test -bench](#-go-bench)
-- [☕️ Java Microbenchmark Harness (JMH)](#%EF%B8%8F-java-jmh)
-- [🕸 JavaScript Benchmark.js](#-javascript-benchmark)
-- [🕸 JavaScript console.time/console.timeEnd](#-javascript-time)
-- [🕸 JavaScript Vitest](#-javascript-vitest)
-- [🕸 JavaScript Deno bench](#-javascript-deno)
-- [🕸 JavaScript mitata](#-javascript-mitata)
-- [🕸 JavaScript tinybench](#-javascript-tinybench)
-- [🐍 Python airspeed velocity (asv)](#-python-asv)
-- [🐍 Python pytest-benchmark](#-python-pytest)
-- [♦️ Ruby Benchmark](#%EF%B8%8F-ruby-benchmark)
-- [♦️ Ruby benchmark-ips](#%EF%B8%8F-ruby-benchmark-ips)
-- [🦀 Rust libtest bench](#-rust-bench)
-- [🦀 Rust Divan](#-rust-divan)
-- [🦀 Rust Criterion](#-rust-criterion)
-- [🦀 Rust Iai](#-rust-iai)
-- [🦀 Rust Gungraun](#-rust-gungraun)
-- [❯_ Shell Hyperfine](#_%EF%B8%8F-shell-hyperfine)
+Для лучших результатов укажите собственный адаптер вашей оболочки:
+у каждой [оболочки бенчмаркинга](/ru/docs/harnesses/) есть страница, на которой он назван.

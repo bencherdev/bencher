@@ -1,0 +1,11 @@
+Cada Benchmark se nombra por su etiqueta, como `up to:`.
+No hay Parámetros, y una fila sin etiqueta se omite.
+
+- Se leen los informes de `Benchmark.bm`, `Benchmark.bmbm` y `Benchmark.benchmark`.
+  El ensayo de `bmbm` no se lee.
+- `latency` es la columna `real` de Ruby, `user-time` es `user`, `system-time` es `system` y `cpu-time` es `total`.
+- Ruby imprime una etiqueta, ejecuta el bloque y luego imprime los tiempos.
+  Así que un bloque que imprime algo parte en dos su propia fila, y esa fila se omite con una advertencia en el Informe.
+  Imprima en `stderr` desde dentro de un bloque.
+
+La versión 0 de BMF solo lee `latency`, sin límites.

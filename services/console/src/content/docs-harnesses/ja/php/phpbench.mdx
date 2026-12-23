@@ -1,0 +1,67 @@
+---
+description: "Bencher で CI 上の PHPBench ベンチマークを追跡し、PHP のパフォーマンスのリグレッションをマージ前に検出します"
+command: "vendor/bin/phpbench run tests/Benchmark --dump-file=results.xml"
+setup: |
+  - run: composer install
+file: "results.xml"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[PHPBench](https://github.com/phpbench/phpbench) は PHP 用のベンチマークフレームワークです。
+Composer で開発依存関係として追加します:
+
+```sh
+composer require --dev phpbench/phpbench
+```
+
+PHPBench が Composer のオートローダーを使うように設定します:
+
+```json title="phpbench.json"
+{
+    "runner.bootstrap": "vendor/autoload.php"
+}
+```
+
+最小限のベンチマークを書きます:
+
+```php title="tests/Benchmark/HashBench.php"
+<?php
+
+use PhpBench\Attributes as Bench;
+
+class HashBench
+{
+    #[Bench\Revs(1000)]
+    #[Bench\Iterations(5)]
+    public function benchMd5(): void
+    {
+        md5('hello world');
+    }
+}
+```
+
+実行し、結果を XML として `results.xml` にダンプします:
+
+```sh
+vendor/bin/phpbench run tests/Benchmark --dump-file=results.xml
+```
+
+`results.xml` には次のような内容が書き込まれます:
+
+```xml
+<?xml version="1.0"?>
+<phpbench version="1.7.0">
+  <suite tag="" date="2026-11-15T14:03:34+00:00">
+    <benchmark class="\HashBench">
+      <subject name="benchMd5">
+        <variant output-time-unit="microseconds" output-mode="time" revs="1000" warmup="1">
+          <parameter-set name=""/>
+          <iteration time-net="96" time-revs="1000" time-avg="0.096" mem-peak="661944"/>
+          <iteration time-net="92" time-revs="1000" time-avg="0.092" mem-peak="661944"/>
+          <stats max="0.097" mean="0.0948" min="0.092" mode="0.096090019569471" rstdev="2.0454345389942" stdev="0.0019390719429665"/>
+        </variant>
+      </subject>
+    </benchmark>
+  </suite>
+</phpbench>
+```

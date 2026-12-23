@@ -1,0 +1,12 @@
+各ベンチマークは、`tests::benchmark` のようなテスト名で命名されます。
+パラメータはありません。
+
+- `range` は libtest の `+/-` の値で、最も速いサンプルと最も遅いサンプルの差です。
+- `bytes-throughput` には、反復あたりのバイト数である `b.bytes` が必要です。
+- nightly Rust の JSON は、テキストよりも先に読み取られます。
+  これを出力するには、コマンドに `-- -Z unstable-options --format json` を追加してください。
+- Criterion の `--output-format bencher` は同じ行を出力するため、このアダプターで読み取られます。
+  その場合、`range` は Criterion の標準偏差です。
+- 無視された（ignored）テストはベンチマークになりません。
+
+BMF バージョン 0 では、テキストの `latency` のみを中央値として読み取り、そこから `+/-` の値の分だけ下と上の値を境界とします。

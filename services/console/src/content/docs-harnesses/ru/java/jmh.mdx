@@ -1,0 +1,82 @@
+---
+description: "Отслеживайте бенчмарки JMH в CI с помощью Bencher и находите регрессии производительности Java до слияния"
+command: "java -jar target/benchmarks.jar -rf json -rff results.json"
+setup: |
+  - run: mvn clean verify
+file: "results.json"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Java Microbenchmark Harness (JMH)](https://github.com/openjdk/jmh) является оболочкой OpenJDK для бенчмаркинга Java и других языков JVM.
+Сгенерируйте проект бенчмарков из архетипа Maven для JMH:
+
+```sh
+mvn archetype:generate \
+  -DinteractiveMode=false \
+  -DarchetypeGroupId=org.openjdk.jmh \
+  -DarchetypeArtifactId=jmh-java-benchmark-archetype \
+  -DgroupId=org.sample \
+  -DartifactId=benchmarks \
+  -Dversion=1.0
+cd benchmarks
+```
+
+Напишите минимальный бенчмарк:
+
+```java title="src/main/java/org/sample/MyBenchmark.java"
+package org.sample;
+
+import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.Scope;
+import org.openjdk.jmh.annotations.State;
+
+@State(Scope.Benchmark)
+public class MyBenchmark {
+    int n = 20;
+
+    static int fib(int n) {
+        return n < 2 ? n : fib(n - 1) + fib(n - 2);
+    }
+
+    @Benchmark
+    public int fib20() {
+        return fib(n);
+    }
+}
+```
+
+Соберите jar с бенчмарками:
+
+```sh
+mvn clean verify
+```
+
+Запустите его и запишите результаты в формате JSON в `results.json`:
+
+```sh
+java -jar target/benchmarks.jar -rf json -rff results.json
+```
+
+Вы должны увидеть в `results.json` примерно следующее:
+
+```json
+[
+    {
+        "jmhVersion": "1.37",
+        "benchmark": "org.sample.MyBenchmark.fib20",
+        "mode": "thrpt",
+        "primaryMetric": {
+            "score": 37526.18,
+            "scoreError": 158.81,
+            "scoreConfidence": [37367.37, 37684.99],
+            "scorePercentiles": {
+                "0.0": 37511.42,
+                "50.0": 37529.07,
+                "100.0": 37538.05
+            },
+            "scoreUnit": "ops/s"
+        },
+        "secondaryMetrics": {}
+    }
+]
+```

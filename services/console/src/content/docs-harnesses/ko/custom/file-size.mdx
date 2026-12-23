@@ -1,0 +1,40 @@
+---
+description: "Bencher로 CI에서 바이너리 크기를 추적하고, 병합되기 전에 파일 크기 회귀를 포착하세요"
+command: "cargo build --release"
+file: "target/release/example"
+modified: "2026-12-22T14:00:00Z"
+---
+
+`bencher run --file-size <path>`는 빌드 명령이 파일을 쓴 뒤 그 파일을 측정하므로, 설치할 하네스가 없습니다.
+어떤 빌드 명령이든 사용할 수 있습니다. 이 예제는 Rust 바이너리를 빌드합니다:
+
+```sh
+cargo new example
+cd example
+```
+
+빌드를 실행하세요:
+
+```sh
+cargo build --release
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```text
+   Compiling example v0.1.0 (/home/runner/work/example/example)
+    Finished `release` profile [optimized] target(s) in 1.02s
+```
+
+그런 다음 빌드된 파일의 경로(여기서는 `target/release/example`)를 `--file-size`에 전달하세요.
+Bencher는 파일의 이름을 따서 벤치마크 이름을 짓고, 그 크기를 바이트 단위로 기록합니다:
+
+```json
+{
+    "example": [
+        { "measures": { "file-size": { "value": 30171112.0 } } }
+    ]
+}
+```
+
+여러 파일을 추적하려면 `--file-size`를 여러 번 사용하세요.

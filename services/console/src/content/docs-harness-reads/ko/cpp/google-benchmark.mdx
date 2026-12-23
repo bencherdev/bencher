@@ -1,0 +1,14 @@
+각 벤치마크의 이름은 인수를 뺀 실행 이름이며, 인수는 매개변수가 됩니다.
+따라서 `BM_fib/20/repeats:3`은 `@arg0`이 `20`으로 설정된 벤치마크 `BM_fib/repeats:3`입니다.
+`size:1024`처럼 이름이 있는 인수는 그 이름을 유지하고, `threads:N`은 `@threads`입니다.
+
+- 단일 실행에서는 각 시간이 `mean`이고, 각 처리율과 카운터는 `value`입니다.
+- `--benchmark_repetitions`를 사용하면 집계값만 읽습니다: `mean`, `median`, `std_dev`, 그리고 `ComputeStatistics`로 직접 추가한 시간 통계입니다.
+  `cv` 같은 백분율은 읽지 않습니다.
+- 각 사용자 카운터는 그 카운터의 이름을 딴 측정입니다.
+  메모리 관리자를 사용하면 `max_bytes_used`, `total_allocated_bytes`, `net_heap_growth`가 추가됩니다.
+- BigO 행, RMS 행, 오류가 난 실행은 건너뜁니다.
+
+반복을 사용하는 경우에는 `mean` 대신 `median`에 임계값을 설정하세요.
+
+BMF 버전 0에서는 `latency` 평균만 읽으며, Google Benchmark가 출력한 이름을 그대로 사용합니다.

@@ -1,0 +1,14 @@
+每个基准测试以其包和函数命名，例如 `example.com/bench/fib.BenchmarkFib`。
+
+- `-N` 后缀是 `@gomaxprocs` 参数，当 Go 不打印后缀时为 `1`。
+  在 `GOMAXPROCS=1` 时，本身以 `-N` 结尾的名称会被读作带有该后缀。
+- 子基准测试名称中的每个 `key=value` 部分都是一个参数。
+  因此 `BenchmarkFib/n=10-16` 的 `n` 设为 `10`，`@gomaxprocs` 设为 `16`。
+- 每个 `b.ReportMetric` 单位都是以该单位命名的度量。
+  单位以 `/op` 结尾时为 `mean`，否则为 `value`。
+
+适配器首先读取 `-json` 事件，然后读取文本。
+使用 `-count` 时，每个变体的多次运行会合并为 `mean`、`median`、`min`、`max` 和 `std_dev`。
+此时请为 `median` 而不是 `mean` 设置阈值。
+
+BMF 版本 0 只读取文本中的 `ns/op`，并使用 Go 打印的名称。

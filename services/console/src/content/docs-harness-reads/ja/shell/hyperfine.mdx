@@ -1,0 +1,10 @@
+各ベンチマークは `--command-name`、それがない場合は `sleep 0.1` のようなコマンドで命名されます。
+
+- `--parameter-scan`、`--parameter-list`、`--env` の値は、文字列としてパラメータになります。
+  そのため、`--command-name sleep --parameter-list n 1,2 'sleep 0.00{n}'` は、2 つのバリアントを持つベンチマーク `sleep` になります。
+- `--command-name` がない場合は、`--parameter-scan` または `--parameter-list` の値がコマンドを変えるため、各値がそれぞれ独自のベンチマークになります。
+- `--env 'MODE='` のような空の変数は、空の文字列になります。
+- ハードウェアカウンターには、Hyperfine 2 と `--metrics all` が必要です。
+- Hyperfine 1 のエクスポートでは、`user-time` と `system-time` は `mean` のみを持つため、それにしきい値を設定してください。
+
+BMF バージョン 0 では、`latency` のみを読み取り、平均とその上下に標準偏差一つ分の範囲、または `--average median` の場合は中央値と `min` および `max` を収集します。

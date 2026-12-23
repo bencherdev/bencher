@@ -1,0 +1,17 @@
+Die 2 Ausgabeformate benennen einen Benchmark unterschiedlich, bleiben Sie also bei einem:
+
+- Der Text verwendet die gesamte erste Zeile, zum Beispiel `gung::fib_group::bench_fib short:(10)`.
+- Die JSON-Zusammenfassungen, aus `GUNGRAUN_OUTPUT_FORMAT=json`, verwenden den Modulpfad, mit der `id` als `@id`.
+  Sie werden zuerst gelesen und liefern die meisten Measures.
+  Die Schemas 6 und 7 werden gelesen.
+
+Jedes Werkzeug, zum Beispiel `callgrind` oder `dhat`, ist eine eigene Variante, mit dem Parameter `@tool`.
+Text ohne Werkzeug-Kopfzeile ist `callgrind`.
+
+- Jeder Zähler ist eine exakte Anzahl.
+  Ein `perf` Ereignis, das per Stichprobe erfasst wird, hat einen `mean` statt eines `value`, legen Sie also für den `mean` einen Schwellenwert fest.
+- `profile-time`, die Laufzeit eines Werkzeugs, erfordert Schema 7.
+- Die Zeit in Systemaufrufen wird übersprungen, weil ihre Einheit unbekannt ist.
+
+BMF Version 0 liest den Text und Schema 6 und verbindet die `id` durch `::` mit dem Namen.
+Ohne Varianten behält ein Zähler, den 2 Werkzeuge gemeinsam haben, nur einen Wert.

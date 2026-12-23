@@ -1,0 +1,15 @@
+每个基准测试以其 `-labels` 命名，否则以其目标命名，例如 `http://localhost:8080/mixed`。
+Fortio 的默认标签包含主机的名称，因此会用目标取代它。
+
+- 各项设置都是参数，例如 `@runType`、`@qps`、`@threads`，以及 `@duration` 或 `@exactly`。
+  因此更改其中一项会开始新的变体。
+- HTTP、TCP、UDP、gRPC ping 和 gRPC 健康检查的运行会被读取。
+  自定义 gRPC 方法的运行则不会。
+- 套接字错误计入 `failed-requests`，而不是作为状态码。
+- 中止的运行不会被读取。
+
+`-qps` 设置目标速率。
+只要服务器跟得上，`throughput` 显示的就是该目标，而不是服务器的极限。
+使用 `-qps 0` 时没有目标：也请为 `throughput` 的 `mean` 设置阈值。
+
+此适配器仅读取 BMF 版本 1 的结果。

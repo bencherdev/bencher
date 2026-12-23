@@ -1,0 +1,11 @@
+各ベンチマークは、`List.filled(100)` のように、出力されたとおりの名前で命名されます。
+アダプターは `PrintEmitter` と `PrintEmitterV2` の行を読み取ります。
+
+- `dart run benchmark_harness:bench` を使用すると、各フレーバーは独自のバリアントになります。
+  その `@flavor` パラメータは `jit`、`aot`、`js`、`wasm` のいずれかです。
+- `PerfBenchmarkBase` からは、`cycles`（`CpuCycles`）と `page-faults`（`MajorPageFaults`）も得られます。
+- 各値は、ベンチマークの一回の実行（exercise）あたりの `mean` です。
+
+次の行はスキップされ、レポートに警告が記載されます: `us.` 以外の単位の `RunTime`、その他の指標、以前の行の繰り返し。
+
+BMF バージョン 0 では、`PrintEmitter` の行のみを、それぞれ境界のない一つの `latency` の値として読み取ります。

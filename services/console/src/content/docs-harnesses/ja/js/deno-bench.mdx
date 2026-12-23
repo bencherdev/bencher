@@ -1,0 +1,68 @@
+---
+description: "Bencher で CI 上の Deno bench ベンチマークを追跡し、パフォーマンスのリグレッションをマージ前に検出します"
+command: "deno bench --json"
+setup: |
+  - uses: denoland/setup-deno@v2
+    with:
+      deno-version: v2.x
+modified: "2026-12-22T14:00:00Z"
+---
+
+[`deno bench`](https://docs.deno.com/runtime/reference/cli/bench/) は Deno に組み込まれたベンチマークランナーです。
+Deno をインストールします:
+
+```sh
+curl -fsSL https://deno.land/install.sh | sh
+```
+
+`_bench.ts` で終わるファイルに、最小限のベンチマークを書きます:
+
+```ts title="url_bench.ts"
+Deno.bench("noop", () => {});
+
+Deno.bench({
+  name: "url parse",
+  group: "parsing",
+  fn: () => {
+    new URL("https://deno.land");
+  },
+});
+```
+
+JSON 出力で実行します:
+
+```sh
+deno bench --json
+```
+
+次のような出力が表示されます:
+
+```json
+{
+  "version": 1,
+  "runtime": "Deno/2.9.8 x86_64-unknown-linux-gnu",
+  "benches": [
+    {
+      "origin": "file:///home/runner/work/example/example/url_bench.ts",
+      "group": null,
+      "name": "noop",
+      "results": [
+        {
+          "ok": {
+            "n": 15830,
+            "min": 2.617,
+            "max": 12.6925,
+            "avg": 3.160624283006935,
+            "p75": 3.1678,
+            "p99": 4.1884,
+            "p995": 5.0137,
+            "p999": 6.1134
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+アダプターが JSON だけを読み取るように、ベンチマークファイルのトップレベルからは何も出力しないでください。

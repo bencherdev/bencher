@@ -1,0 +1,12 @@
+每个基准测试以其 `--title` 命名，否则以其 URL 命名，例如 `http://localhost:8080/fast`。
+
+- 各项设置都是参数：`@connections`、`@pipelining`、`@workers` 和 `@sampleInt`。
+  因此更改其中一项会开始新的变体。
+- 速率按采样窗口计，因此其指标以 `window_` 开头，例如 `window_mean`。
+- `bytes-throughput` 位于变体 `@direction: received` 上。
+- 使用预热（`-W`）时，只读取主运行。
+
+要为请求速率设置阈值，请使用 `throughput` 的 `window_mean`。
+也请为 `failed-requests` 设置阈值：`latency` 不会显示有多少请求失败。
+
+此适配器仅读取 BMF 版本 1 的结果。

@@ -1,0 +1,15 @@
+Cada Benchmark é nomeado pela sua classe e seu subject, como `HashBench::benchMd5`.
+
+- Cada valor de um conjunto de parâmetros é um Parâmetro, com a sua própria chave.
+  Um `null` deixa sua chave de fora, e um array é armazenado como JSON compacto.
+- Todo tempo é por revolução.
+- `peak-memory` vem do pico de memória de cada iteração.
+- Com o modo de saída `throughput`, há também uma Medida `throughput`.
+- Um subject que lançou um erro é ignorado, com um aviso no Relatório.
+
+O adaptador lê o XML de `--dump-file` do PHPBench 1.x.
+
+`mode` vem antes de `mean` porque a documentação do PHPBench diz que, em geral, é o melhor preditor.
+Defina um Limiar para `max` em `peak-memory`.
+
+Este adaptador lê resultados apenas na versão 1 do BMF.

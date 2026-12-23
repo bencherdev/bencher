@@ -1,0 +1,43 @@
+---
+description: "Bencher로 CI에서 Benchmark.js 벤치마크를 추적하고, 병합되기 전에 성능 회귀를 포착하세요"
+command: "node benchmarks.js"
+setup: |
+  - run: npm ci
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Benchmark.js](https://github.com/bestiejs/benchmark.js)는 JavaScript용 벤치마킹 라이브러리입니다.
+설치하세요:
+
+```sh
+npm install --save-dev benchmark
+```
+
+각 결과가 끝날 때마다 출력하는 최소한의 벤치마크를 작성하세요:
+
+```js title="benchmarks.js"
+const Benchmark = require("benchmark");
+
+function fib(n) {
+  return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+new Benchmark.Suite()
+  .add("fib(10)", () => fib(10))
+  .add("fib(20)", () => fib(20))
+  .on("cycle", (event) => console.log(String(event.target)))
+  .run();
+```
+
+실행하세요:
+
+```sh
+node benchmarks.js
+```
+
+다음과 비슷한 출력을 볼 수 있습니다:
+
+```text
+fib(10) x 1,431,759 ops/sec ±0.74% (93 runs sampled)
+fib(20) x 12,146 ops/sec ±0.32% (96 runs sampled)
+```

@@ -1,0 +1,51 @@
+---
+description: "Отслеживайте любой собственный бенчмарк в CI с помощью Bencher, печатая JSON в формате Bencher Metric Format, и находите регрессии производительности до слияния"
+command: "python3 benchmark.py"
+modified: "2026-12-22T14:00:00Z"
+---
+
+Собственной оболочкой бенчмаркинга может быть любая программа, которая печатает свои результаты в виде [JSON в формате Bencher Metric Format (BMF)](/ru/docs/reference/bencher-metric-format/).
+Кроме языка, на котором вы ее пишете, ничего устанавливать не нужно.
+В этом примере используется Python 3:
+
+```sh
+python3 --version
+```
+
+Напишите скрипт, который замеряет время вашего кода и печатает по одной записи BMF на каждый Вариант:
+
+```python title="benchmark.py"
+import json
+import time
+
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+results = {"fib": []}
+for n in (10, 20):
+    start = time.perf_counter_ns()
+    fib(n)
+    elapsed = time.perf_counter_ns() - start
+    results["fib"].append(
+        {"parameters": {"n": n}, "measures": {"latency": {"value": elapsed}}}
+    )
+
+print(json.dumps(results))
+```
+
+Запустите его:
+
+```sh
+python3 benchmark.py
+```
+
+Вы должны увидеть примерно следующее:
+
+```json
+{"fib": [{"parameters": {"n": 10}, "measures": {"latency": {"value": 9542}}}, {"parameters": {"n": 20}, "measures": {"latency": {"value": 1063417}}}]}
+```
+
+Больше ничего не печатайте в `stdout`, чтобы адаптер читал только JSON.
+Называйте каждую статистику ее каноническим именем, например `mean`, `median` или `p99`, и задавайте ей одно число `value`.

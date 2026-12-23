@@ -17,16 +17,16 @@ To store only some of those Measures, list them with the `bencher run` CLI `--me
 The API server drops every other Measure before it stores the Report.
 Only the first 64 Measures listed are kept, and the Report warns of the rest.
 
-Each adapter below names the Metric to threshold first.
-It is the Metric that the run output and the pull request comment show for a Measure that no Threshold checks yet.
+Each harness's page names the Metric to threshold first.
 Name it with the `--threshold-metric` option when you [create a Threshold][thresholds].
+For a Measure that no Threshold checks yet, the run output and the pull request comment show its `value`,
+or else its `median`, its `mean`, its `window_mean`, or the first other Metric in alphabetical order.
 The `--average` and `--fold` options are for BMF version 0 only.
 At BMF version 1, both are ignored with a warning in the Report.
 
-The Rust Divan, JavaScript tinybench, JavaScript Deno, JavaScript mitata, and Ruby benchmark-ips adapters read results at BMF version 1 only.
+The C++ nanobench, Haskell criterion, JavaScript Deno, JavaScript mitata, JavaScript Reassure, JavaScript tinybench, Kotlin kotlinx-benchmark, PHP PHPBench, Python pyperf, Ruby benchmark-ips, Rust Divan, Shell time, Swift package-benchmark, HTTP, gRPC, Network, Storage, and Web adapters read results at BMF version 1 only.
 A Benchmark's name at BMF version 1 can differ from its name at BMF version 0,
 so a Project that moves from BMF version 0 to BMF version 1 can start some of its Benchmarks anew.
-Where an adapter also reads results at BMF version 0, its section ends with how it does.
 
 [bmf]: /docs/reference/bencher-metric-format/
 [benchmarking overview]: /docs/concepts/benchmarking/

@@ -1,0 +1,13 @@
+Chaque Benchmark est nommé d'après son fichier, son groupe et son nom, comme `main_bench.ts > parsing > json parse`.
+Il n'y a pas de Paramètres.
+
+- Le fichier est relatif au répertoire commun à tous les fichiers du rapport.
+  N'exécuter que certains fichiers peut donc renommer les Benchmarks.
+- Lorsque 2 benchmarks partagent un nom, Deno rapporte les deux sous le premier.
+  Seul le premier résultat est gardé.
+- Un benchmark qui échoue est ignoré, avec un avertissement dans le Rapport.
+- Seule la version 1 du format JSON de Deno est lue.
+
+Deno ne rapporte pas de médiane, la `mean` vient donc en premier.
+
+Cet adaptateur ne lit les résultats qu'en version 1 de BMF.

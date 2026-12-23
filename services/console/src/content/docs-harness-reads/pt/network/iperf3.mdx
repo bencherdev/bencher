@@ -1,0 +1,14 @@
+Cada Benchmark é nomeado pelo seu `--title` ou, na falta dele, pelo host do servidor, como `localhost`.
+As configurações são Parâmetros: `@protocol`, `@parallel` e a extensão do teste, como `@time`.
+
+- Cada fluxo tem 2 Variantes: `@side: sender` e `@side: receiver`, cada uma com seu `@direction`.
+  A taxa do receptor é a taxa que chegou.
+- `cpu-utilization` fica nas Variantes `@cpu: user`, `@cpu: system` e `@cpu: total`.
+  `@host: remote` marca as do servidor.
+- Os `intervals` não são lidos.
+- Uma execução com erro é recusada, e o relatório de um servidor também.
+
+Para UDP, o emissor busca atingir a taxa de `-b`, 1 Mbit/s por padrão, então a taxa dele não mostra uma regressão.
+Defina um Limiar também para o `value` de `packet-loss` e `packet-jitter`.
+
+Este adaptador lê resultados apenas na versão 1 do BMF.

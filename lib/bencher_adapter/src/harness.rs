@@ -255,7 +255,7 @@ pub const HARNESSES: &[Harness] = &[
         [],
         "c_sharp/dot_net/two.json",
         "latency",
-        "mean"
+        "median"
     ),
     harness!(
         Cpp,
@@ -271,7 +271,7 @@ pub const HARNESSES: &[Harness] = &[
         "Google Benchmark",
         CppGoogle,
         [],
-        "cpp/google/microseconds.json",
+        "cpp/google/threads_argument.json",
         "latency",
         "mean"
     ),
@@ -318,7 +318,7 @@ pub const HARNESSES: &[Harness] = &[
         [],
         "java/jmh/throughput.json",
         "throughput",
-        "mean"
+        "median"
     ),
     harness!(
         Js,
@@ -354,7 +354,7 @@ pub const HARNESSES: &[Harness] = &[
         [],
         "js/mitata/counters_unprivileged.json",
         "latency",
-        "mean"
+        "median"
     ),
     harness!(
         Js,
@@ -372,7 +372,7 @@ pub const HARNESSES: &[Harness] = &[
         [],
         "js/tinybench/shapes.json",
         "latency",
-        "mean"
+        "median"
     ),
     harness!(
         Js,
@@ -381,7 +381,7 @@ pub const HARNESSES: &[Harness] = &[
         [JsVitestV1, JsVitestV5],
         "js/vitest/two.json",
         "latency",
-        "mean"
+        "median"
     ),
     harness!(
         Kotlin,
@@ -390,7 +390,7 @@ pub const HARNESSES: &[Harness] = &[
         [],
         "kotlin/kotlinx/one_linuxX64.json",
         "latency",
-        "mean"
+        "median"
     ),
     harness!(
         Php,
@@ -417,7 +417,7 @@ pub const HARNESSES: &[Harness] = &[
         [],
         "python/pyperf/two_values.json",
         "latency",
-        "mean"
+        "median"
     ),
     harness!(
         Python,
@@ -426,7 +426,7 @@ pub const HARNESSES: &[Harness] = &[
         [],
         "python/pytest/two.json",
         "latency",
-        "mean"
+        "median"
     ),
     harness!(
         Ruby,
@@ -498,7 +498,7 @@ pub const HARNESSES: &[Harness] = &[
         [ShellHyperfineV1, ShellHyperfineV2],
         "shell/hyperfine/v2_two.json",
         "latency",
-        "mean"
+        "median"
     ),
     harness!(
         Shell,
@@ -757,6 +757,45 @@ mod tests {
                 "{}: {}",
                 harness.name,
                 harness.threshold.measure
+            );
+        }
+    }
+
+    /// The harnesses whose first threshold is not the metric that every view of a report shows
+    /// first, each with why.
+    fn threshold_exception(name: &str) -> Option<&'static str> {
+        Some(match name {
+            "Artillery" | "autocannon" | "bombardier" | "fio" | "Fortio" | "Gatling" | "ghz"
+            | "hey" | "JMeter" | "k6" | "Locust" | "oha" | "Vegeta" => {
+                "a load test is about its slowest requests, which a median hides"
+            },
+            "PHPBench" => "its docs call the mode the best predictor",
+            _ => return None,
+        })
+    }
+
+    // Kills a first threshold on a metric other than the one that the run output and the pull
+    // request comment show for the harness's own output, unless a reason is written down.
+    #[test]
+    fn each_first_threshold_is_the_default_metric() {
+        for harness in HARNESSES {
+            let output =
+                std::fs::read_to_string(format!("./tool_output/{}", harness.sample)).unwrap();
+            let measures = harness.measures(&output).unwrap();
+            let names = measures[harness.threshold.measure]
+                .iter()
+                .map(|name| name.parse().unwrap())
+                .collect::<Vec<bencher_json::MetricName>>();
+            let default = names
+                .iter()
+                .min_by_key(|&name| bencher_comment::metric_preference(name))
+                .unwrap();
+            assert_eq!(
+                default.as_ref() == harness.threshold.metric,
+                threshold_exception(harness.name).is_none(),
+                "{}: {} is first, and {default} is the default of {names:?}",
+                harness.name,
+                harness.threshold.metric,
             );
         }
     }

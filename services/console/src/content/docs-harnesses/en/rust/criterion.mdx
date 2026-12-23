@@ -1,0 +1,55 @@
+---
+description: "Track Criterion benchmarks in CI with Bencher, and catch performance regressions before they merge"
+command: "cargo bench"
+learn: "/learn/benchmarking/rust/criterion/"
+modified: "2026-12-22T14:00:00Z"
+---
+
+[Criterion](https://github.com/bheisler/criterion.rs) is a statistics-driven benchmarking library for Rust.
+Add it as a development dependency:
+
+```sh
+cargo add --dev criterion
+```
+
+Then turn off the default harness for your benchmark target:
+
+```toml title="Cargo.toml"
+[[bench]]
+name = "fib"
+harness = false
+```
+
+Write a minimal benchmark:
+
+```rust title="benches/fib.rs"
+use criterion::{criterion_group, criterion_main, Criterion};
+use std::hint::black_box;
+
+fn fib(n: u64) -> u64 {
+    if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+}
+
+fn bench_fib(c: &mut Criterion) {
+    c.bench_function("fib 20", |b| b.iter(|| fib(black_box(20))));
+}
+
+criterion_group!(benches, bench_fib);
+criterion_main!(benches);
+```
+
+Run it:
+
+```sh
+cargo bench
+```
+
+You should see something like:
+
+```text
+Benchmarking fib 20: Analyzing
+fib 20                  time:   [26.029 µs 26.251 µs 26.505 µs]
+Found 11 outliers among 100 measurements (11.00%)
+  6 (6.00%) high mild
+  5 (5.00%) high severe
+```
