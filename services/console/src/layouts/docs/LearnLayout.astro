@@ -1,5 +1,5 @@
 ---
-import type { Author } from "../../components/docs/author";
+import { AUTHORS, type Author } from "../../components/docs/author";
 import { IS_BENCHER_CLOUD } from "astro:env/client";
 import CloudPost from "../../next/docs/CloudPost.astro";
 import DocsShell from "../../next/docs/DocsShell.astro";
@@ -39,6 +39,7 @@ const byline = author
 				.split(" ")
 				.map((word) => word[0])
 				.join(""),
+			picture: AUTHORS[author].picture?.small.src,
 			href: `/author/${author.toLowerCase().replaceAll(" ", "-")}/`,
 		}
 	: undefined;

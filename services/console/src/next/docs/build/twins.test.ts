@@ -23,7 +23,7 @@ const PAGE = `<!doctype html><html lang="en"><head>
 <nav class="dz-nav dz-rail"><a href="/docs/concepts/benchmarking/">Benchmarking</a><a href="/docs/concepts/thresholds/" aria-current="page">Thresholds &amp; Alerts</a></nav>
 <main><article class="dz-prose" data-search-body>
 <div class="dz-title"><h1>Thresholds &amp; Alerts with <code>bencher run</code></h1><div class="dz-acts" data-search-skip><button>Copy as Markdown</button></div></div>
-<p class="dz-byline"><a href="/author/everett-pompeii/"><span class="dz-avatar" aria-hidden="true">EP</span>Everett Pompeii</a><time datetime="2026-04-30T00:00:00Z">April 30, 2026</time></p>
+<p class="dz-byline"><a href="/author/everett-pompeii/"><img class="dz-avatar" src="/assets/everett.webp" alt="" width="28" height="28"><span class="dz-avatar" aria-hidden="true">EP</span>Everett Pompeii</a><time datetime="2026-04-30T00:00:00Z">April 30, 2026</time></p>
 <p>A <a href="/docs/concepts/benchmarking/#branch">Branch</a>, a <a href="#t-test">Test</a>, a <a href="/docs/nope/">Page</a>, an <a href="https://bencher.dev/docs/explanation/adapters/#-rust-criterion">Adapter</a>, and <a href="/auth/signup">an account</a>.</p>
 <p>Be the <del>change</del> problem, with <code>\`</code> and <code>a \`b\` c</code>, in <code><a href="/docs/reference/cli/run/">bencher run</a></code>.</p>
 <p class="dz-chips"><span class="ui-token">Rust</span> <span class="ui-token" data-tone="blue">rust_criterion</span></p>

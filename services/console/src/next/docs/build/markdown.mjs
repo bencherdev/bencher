@@ -124,7 +124,7 @@ const KNOWN = new Set([
 	"dz-cta",
 ]);
 
-/** What a twin leaves out: the logo, an author's initials, and the reader's chosen harness. */
+/** What a twin leaves out: the logo, an author's picture or initials, and the reader's chosen harness. */
 const CHROME = ["dz-bun", "dz-avatar", "dz-chosen"];
 
 const RABBIT = "🐰";

@@ -1,7 +1,9 @@
 import { expect, signedOut, test } from "./fixtures";
+import { observeLayoutShift } from "./speed";
 
 const POST = "/learn/benchmarking/rust/criterion/";
 const ENGINEERING = "/learn/engineering/sqlite-performance-tuning/";
+const AUTHOR = "/author/everett-pompeii/";
 
 test.use({ storageState: signedOut });
 
@@ -30,6 +32,25 @@ test.describe("a learn post", () => {
 		await expect(
 			page.locator(".dz-end").getByRole("link", { name: "Edit on GitHub" }),
 		).toHaveCount(0);
+	});
+
+	// Kills a byline that shows an author's initials in place of their picture, in
+	// any locale, a picture of another host, and one that a screen reader names twice.
+	test("shows its author's picture from the site itself", async ({ page }) => {
+		for (const path of [POST, `/ja${ENGINEERING}`]) {
+			await page.goto(path);
+			const picture = page.locator(".dz-byline img");
+			await expect(picture).toHaveAttribute(
+				"src",
+				/^\/assets\/everett-pompeii-64\.[\w-]+\.webp$/,
+			);
+			await expect(picture).toHaveAttribute("alt", "");
+			await expect(picture).toHaveJSProperty("naturalWidth", 64);
+			expect(await picture.boundingBox()).toMatchObject({
+				width: 28,
+				height: 28,
+			});
+		}
 	});
 
 	// Kills a call to action that forgets the post's harness, or names one on a post with none.
@@ -63,3 +84,43 @@ test.describe("a learn post", () => {
 		);
 	});
 });
+
+// Kills a picture with no height, which pushes the page down when it lands.
+for (const [name, viewport] of [
+	["desktop", { width: 1440, height: 900 }],
+	["phone", { width: 390, height: 844 }],
+] as const) {
+	test.describe(`a slow picture on a ${name}`, () => {
+		test.use({ viewport });
+
+		for (const path of [AUTHOR, POST]) {
+			test(`moves nothing on ${path}`, async ({ page }) => {
+				await observeLayoutShift(page);
+				let land = () => {};
+				const landed = new Promise<void>((resolve) => {
+					land = resolve;
+				});
+				await page.route(/everett-pompeii/, async (route) => {
+					if (route.request().resourceType() === "image") {
+						await landed;
+					}
+					await route.continue();
+				});
+				await page.goto(path, { waitUntil: "commit" });
+				const picture = page.locator("main img").first();
+				await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+				await expect(picture).toHaveJSProperty("complete", false);
+				land();
+				await expect(picture).toHaveJSProperty("complete", true);
+				await expect(picture).not.toHaveJSProperty("naturalWidth", 0);
+				await page.evaluate(
+					() =>
+						new Promise((resolve) =>
+							requestAnimationFrame(() => requestAnimationFrame(resolve)),
+						),
+				);
+				expect(await page.evaluate(() => window.__layoutShift)).toBe(0);
+			});
+		}
+	});
+}

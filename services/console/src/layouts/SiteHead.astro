@@ -4,9 +4,9 @@ import { SEO } from "astro-seo";
 import { BENCHER_TITLE, BENCHER_DESCRIPTION } from "../util/resource";
 import { BENCHER_OG_IMAGE, BENCHER_SITE_URL } from "../util/ext";
 import {
+	AUTHORS,
 	type Author,
 	TWITTER_BENCHER,
-	twitter,
 } from "../components/docs/author";
 import GoogleAnalytics from "../components/site/GoogleAnalytics.astro";
 
@@ -121,7 +121,7 @@ const article = () => {
   twitter={{
     card: "summary_large_image",
     site: TWITTER_BENCHER,
-    creator: author ? twitter(author) : TWITTER_BENCHER,
+    creator: author ? AUTHORS[author].twitter : TWITTER_BENCHER,
     title: titleFmt ? titleFmt(title) : title,
     description: description ?? BENCHER_DESCRIPTION,
     image: BENCHER_OG_IMAGE,
