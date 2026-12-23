@@ -38,11 +38,15 @@ export interface Api {
 		signal?: AbortSignal,
 		read?: (response: Response) => Promise<T>,
 	): Promise<ApiResponse<T>>;
-	/** A change, with its body as JSON; an empty answer resolves to `undefined`. */
+	/**
+	 * A change, with its body as JSON; an empty answer resolves to `undefined`.
+	 * With `keepalive` it outlives the page, and its body has to be small.
+	 */
 	send<T>(
 		method: Method,
 		path: string,
 		body?: unknown,
+		options?: { keepalive: boolean },
 	): Promise<ApiResponse<T>>;
 }
 
@@ -67,6 +71,7 @@ export const createApi = ({
 			body?: unknown;
 			signal?: AbortSignal | undefined;
 			read?: ((response: Response) => Promise<T>) | undefined;
+			keepalive?: boolean;
 		},
 		asked = false,
 	): Promise<ApiResponse<T>> => {
@@ -86,6 +91,7 @@ export const createApi = ({
 				headers,
 				...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
 				signal: init.signal ?? null,
+				keepalive: init.keepalive ?? false,
 			});
 		} catch (error) {
 			if (error instanceof DOMException && error.name === "AbortError") {
@@ -117,7 +123,8 @@ export const createApi = ({
 	};
 	return {
 		get: (path, signal, read) => request(path, { signal, read }),
-		send: (method, path, body) => request(path, { method, body }),
+		send: (method, path, body, options) =>
+			request(path, { method, body, ...options }),
 	};
 };
 

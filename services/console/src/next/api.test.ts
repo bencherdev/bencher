@@ -47,6 +47,18 @@ describe("createApi", () => {
 		}
 	});
 
+	// Kills a change that ends with the page it was made on, though it asked to outlive it.
+	test("a change outlives its page where it asks to", async () => {
+		calls = [];
+		const client = api(respond(200, {}));
+		await client.send("PATCH", "/v0/x", {}, { keepalive: true });
+		await client.send("PATCH", "/v0/x", {});
+		expect(calls.map(({ init }) => init?.keepalive ?? false)).toEqual([
+			true,
+			false,
+		]);
+	});
+
 	// Kills errors that lose what went wrong, which decides retry and sign in.
 	test("names what went wrong", async () => {
 		const kinds = await Promise.all(

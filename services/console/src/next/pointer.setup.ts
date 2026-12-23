@@ -4,7 +4,7 @@ import { commands } from "vitest/browser";
 declare module "vitest/browser" {
 	interface BrowserCommands {
 		restPointer: () => Promise<void>;
-		mouseDown: () => Promise<void>;
+		mouseDown: (button?: "left" | "right") => Promise<void>;
 		mouseUp: () => Promise<void>;
 		/**
 		 * Real fingers, by difference from those already down: `touchStart`

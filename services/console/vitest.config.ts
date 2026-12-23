@@ -8,15 +8,19 @@ import type { BrowserCommand, BrowserCommandContext } from "vitest/node";
 
 const CHROMIUM_TESTS = "src/**/*.chromium.test.{ts,tsx}";
 
-/** Rest the mouse at the page's corner, where a fresh page has it, its button up. */
+/** Rest the mouse at the page's corner, where a fresh page has it, its buttons up. */
 const restPointer: BrowserCommand<[]> = async ({ page }) => {
 	await page.mouse.up();
+	await page.mouse.up({ button: "right" });
 	await page.mouse.move(0, 0);
 };
 
-/** Press the mouse's main button where the mouse is. */
-const mouseDown: BrowserCommand<[]> = async ({ page }) => {
-	await page.mouse.down();
+/** Press a button of the mouse, by default its main one, where the mouse is. */
+const mouseDown: BrowserCommand<[button?: "left" | "right"]> = async (
+	{ page },
+	button = "left",
+) => {
+	await page.mouse.down({ button });
 };
 
 /** Release the mouse's main button where the mouse is. */
