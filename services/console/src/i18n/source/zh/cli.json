@@ -115,7 +115,7 @@
 	"Shell command flag": "Shell 命令标志",
 	"Run as an executable not a shell command (default if args > 1)": "作为可执行文件而不是 shell 命令运行（当参数多于 1 个时为默认）",
 	"Benchmark command": "基准测试命令",
-	"Output file to store with the report, repeatable. Its extension names its kind. Each iteration stores its own copy of the file": "与报告一起存储的输出文件，可重复使用。其扩展名表示其类型。每次迭代都会存储该文件的一份副本",
+	"Output file to store with the report, repeatable, only for a claimed project. Its extension names its kind. Each iteration stores its own copy of the file": "与报告一起存储的输出文件，可重复使用，仅适用于已认领的项目。其扩展名表示其类型。每次迭代都会存储该文件的一份副本",
 	"Output": "输出",
 	"Format for the final Report": "最终报告的格式",
 	"Human": "人类可读",

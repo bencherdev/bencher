@@ -622,7 +622,8 @@ impl PendingInsertJob {
             env,
             timeout,
             file_paths,
-            artifact_paths,
+            // An unclaimed project stores no artifacts, so its runner collects none.
+            artifact_paths: artifact_paths.filter(|_paths| is_claimed),
             build_time,
             file_size,
             average: settings.average,

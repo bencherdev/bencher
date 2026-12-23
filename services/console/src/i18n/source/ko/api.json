@@ -9,7 +9,7 @@
 	"Optional idempotency key for deduplicating run submissions. If provided, a duplicate submission with the same key within the same project will return the existing report instead of creating a new one.": "실행 제출의 중복을 제거하기 위한 선택적 멱등성 키입니다. 지정하면 같은 프로젝트 안에서 같은 키로 중복 제출할 때 새 보고서를 생성하는 대신 기존 보고서를 반환합니다.",
 	"Runner job configuration. When present, the run is executed on a remote bare metal runner instead of locally.": "러너 작업 구성입니다. 이 값이 있으면 실행은 로컬 대신 원격 베어 메탈 러너에서 수행됩니다.",
 	"Allow benchmark failure without short-circuiting iterations": "반복을 조기 종료하지 않고 벤치마크 실패를 허용합니다",
-	"Output files in the VM to store with the report after each iteration": "각 반복 후 보고서와 함께 저장할 VM 안의 출력 파일",
+	"Output files in the VM to store with the report after each iteration, only for a claimed project": "각 반복 후 보고서와 함께 저장할 VM 안의 출력 파일입니다. 클레임된 프로젝트에만 해당합니다",
 	"Backdate the report start time": "보고서 시작 시간을 이전 날짜로 설정합니다",
 	"Track the build time of the benchmark command": "벤치마크 명령의 빌드 시간을 추적합니다",
 	"An HTTP request to send once the job finishes, only for a claimed project of an organization with a Bencher Plus plan": "작업이 끝나면 보낼 HTTP 요청입니다. Bencher Plus 요금제를 사용하는 조직의 클레임된 프로젝트에만 해당합니다",

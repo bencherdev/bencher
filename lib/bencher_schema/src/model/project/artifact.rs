@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use bencher_json::{
     ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize, ArtifactUuid, DateTime, JobUuid,
     JsonArtifact, JsonArtifactUpload, JsonNewArtifact, Jwt, PlanLevel, PlanStatus, ProjectUuid,
-    ReportUuid, project::report::Iteration, runner::JsonJobOutput,
+    ReportUuid, project::report::Iteration, runner::JsonJobOutput, unclaimed_artifacts,
 };
 use bencher_oci_storage::{
     ArtifactUpload, Digest, OciStorageError, UploadId, UploadSession, UploadWriteError,
@@ -891,14 +891,12 @@ pub fn check_claimed(
     if query_organization.is_claimed(conn)? {
         return Ok(());
     }
-    let mut claim_url = context.console_url.clone();
-    claim_url.set_path("/auth/signup");
-    claim_url.set_query(Some(&format!("claim={}", query_organization.uuid)));
     Err(api_error(
         ErrorCode::ArtifactsNeedClaim,
-        format!(
-            "Project ({slug}) is not claimed, so it cannot store artifacts. Claim the project: {claim_url}",
-            slug = query_project.slug
+        unclaimed_artifacts(
+            &query_project.slug,
+            query_organization.uuid,
+            Some(context.console_url.clone()),
         ),
     ))
 }

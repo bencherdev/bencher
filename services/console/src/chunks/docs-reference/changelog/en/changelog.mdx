@@ -18,6 +18,7 @@
 - A Measure that only a changepoint model watches no longer reads as having no Threshold: the check, the job summary, the pull request comment, and `--format html` say that Changepoint detection watches it and show the Metrics it watches in place of the default Metric, and the Console links its Threshold; each Metric of a report lists the Thresholds whose changepoint models watch it as `changepoint_thresholds`
 - [`bencher artifact download`](/docs/reference/cli/artifact/download/) downloads an artifact of a report to a file or to stdout, and checks its size and its digest
 - The warning for an invalid `SSL_CLIENT_CERT` now goes to stderr, not stdout
+- `bencher run --artifact` on an unclaimed Project now stores the results, skips the artifacts, and says how to claim the Project, where before a local run failed at the upload and a Bare Metal run did not say that its artifacts were not stored; a Bare Metal run with a project key on an unclaimed Project now has the limits of an unclaimed run
 
 ## `v0.6.21` (2026-12-18)
 - A Bare Metal Job that writes more than one output file now stores one iteration per run of the benchmark, not one per file

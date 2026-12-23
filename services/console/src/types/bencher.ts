@@ -2761,7 +2761,10 @@ export interface JsonNewRunJob {
 	timeout?: Timeout;
 	/** File paths to collect from the VM after job completion */
 	file_paths?: string[];
-	/** Output files in the VM to store with the report after each iteration */
+	/**
+	 * Output files in the VM to store with the report after each iteration, only for a claimed
+	 * project
+	 */
 	artifact_paths?: ArtifactPath[];
 	/** Track the build time of the benchmark command */
 	build_time?: boolean;

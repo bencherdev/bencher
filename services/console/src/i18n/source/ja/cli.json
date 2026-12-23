@@ -115,7 +115,7 @@
 	"Shell command flag": "シェルコマンドのフラグ",
 	"Run as an executable not a shell command (default if args > 1)": "シェルコマンドではなく実行ファイルとして実行します (引数が1つより多い場合のデフォルト)",
 	"Benchmark command": "ベンチマークコマンド",
-	"Output file to store with the report, repeatable. Its extension names its kind. Each iteration stores its own copy of the file": "レポートとともに保存する出力ファイル。繰り返し指定できます。拡張子がその種類を表します。各イテレーションはファイルのコピーをそれぞれ保存します",
+	"Output file to store with the report, repeatable, only for a claimed project. Its extension names its kind. Each iteration stores its own copy of the file": "レポートとともに保存する出力ファイル。繰り返し指定できます。取得済みのプロジェクトでのみ使用できます。拡張子がその種類を表します。各イテレーションはファイルのコピーをそれぞれ保存します",
 	"Output": "出力",
 	"Format for the final Report": "最終レポートの形式",
 	"Human": "人間向け",

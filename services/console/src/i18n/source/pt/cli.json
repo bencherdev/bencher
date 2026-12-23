@@ -115,7 +115,7 @@
 	"Shell command flag": "Flag do comando do shell",
 	"Run as an executable not a shell command (default if args > 1)": "Executar como um executável e não como um comando do shell (padrão se args > 1)",
 	"Benchmark command": "Comando de benchmark",
-	"Output file to store with the report, repeatable. Its extension names its kind. Each iteration stores its own copy of the file": "Arquivo de saída a armazenar com o relatório, repetível. Sua extensão define seu tipo. Cada iteração armazena sua própria cópia do arquivo",
+	"Output file to store with the report, repeatable, only for a claimed project. Its extension names its kind. Each iteration stores its own copy of the file": "Arquivo de saída a armazenar com o relatório, repetível, somente para um projeto reivindicado. Sua extensão define seu tipo. Cada iteração armazena sua própria cópia do arquivo",
 	"Output": "Saída",
 	"Format for the final Report": "Formato do Relatório final",
 	"Human": "Humano",

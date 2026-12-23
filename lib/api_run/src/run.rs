@@ -227,12 +227,17 @@ async fn post_inner_project_key(
 
     slog::info!(log, "New run via project key"; "project" => ?query_project.uuid);
 
+    // A server admin can make a key for an unclaimed project.
+    let is_claimed = query_project
+        .organization(auth_conn!(context))?
+        .is_claimed(auth_conn!(context))?;
+
     let api_actor = ApiActor::ProjectKey(project_key_actor);
     create_run_report(
         log,
         context,
         &query_project,
-        true,
+        is_claimed,
         &api_actor,
         #[cfg(feature = "plus")]
         headers,

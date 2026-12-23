@@ -9,7 +9,7 @@
 	"Optional idempotency key for deduplicating run submissions. If provided, a duplicate submission with the same key within the same project will return the existing report instead of creating a new one.": "Clave de idempotencia opcional para deduplicar los envíos de ejecuciones. Si se proporciona, un envío duplicado con la misma clave dentro del mismo proyecto devolverá el informe existente en lugar de crear uno nuevo.",
 	"Runner job configuration. When present, the run is executed on a remote bare metal runner instead of locally.": "Configuración del job del runner. Cuando está presente, la ejecución se realiza en un runner bare metal remoto en lugar de localmente.",
 	"Allow benchmark failure without short-circuiting iterations": "Permitir fallos del benchmark sin interrumpir las iteraciones",
-	"Output files in the VM to store with the report after each iteration": "Archivos de salida en la VM que se almacenan con el informe después de cada iteración",
+	"Output files in the VM to store with the report after each iteration, only for a claimed project": "Archivos de salida en la VM que se almacenan con el informe después de cada iteración, solo para un proyecto reclamado",
 	"Backdate the report start time": "Antedatar la hora de inicio del informe",
 	"Track the build time of the benchmark command": "Hacer seguimiento del tiempo de compilación del comando de benchmark",
 	"An HTTP request to send once the job finishes, only for a claimed project of an organization with a Bencher Plus plan": "Una solicitud HTTP que se envía cuando termina el job, solo para un proyecto reclamado de una organización con un plan Bencher Plus",

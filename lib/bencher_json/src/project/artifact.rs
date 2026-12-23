@@ -3,7 +3,8 @@ use bencher_valid::{ArtifactDigest, ArtifactKind, ArtifactPath, ArtifactSize, Da
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::report::Iteration;
+use super::{ProjectSlug, report::Iteration};
+use crate::OrganizationUuid;
 
 crate::typed_uuid::typed_uuid!(ArtifactUuid);
 
@@ -57,4 +58,20 @@ pub struct JsonArtifact {
     /// An evicted artifact keeps its row, and its bytes are gone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evicted: Option<DateTime>,
+}
+
+/// Why an unclaimed project stores no artifacts, with the link that claims it if the console's URL
+/// is known.
+pub fn unclaimed_artifacts(
+    project: &ProjectSlug,
+    organization: OrganizationUuid,
+    console_url: Option<url::Url>,
+) -> String {
+    let reason = format!("Project ({project}) is not claimed, so it cannot store artifacts.");
+    let Some(mut claim_url) = console_url else {
+        return format!("{reason} Claim the project to store them.");
+    };
+    claim_url.set_path("/auth/signup");
+    claim_url.set_query(Some(&format!("claim={organization}")));
+    format!("{reason} Claim the project: {claim_url}")
 }

@@ -103,7 +103,7 @@ pub struct CliRun {
     #[clap(flatten)]
     pub cmd: CliRunCommand,
 
-    /// Output file to store with the report, repeatable. Its extension names its kind.
+    /// Output file to store with the report, repeatable, only for a claimed project. Its extension names its kind.
     /// Each iteration stores its own copy of the file.
     #[cfg(feature = "plus")]
     #[clap(long, value_name = "PATH", help_heading = "Command Execution")]

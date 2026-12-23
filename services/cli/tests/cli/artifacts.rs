@@ -12,7 +12,7 @@ use bencher_api_tests::{
     ArtifactLimit, ArtifactLimits, TestProject, TestServer, TestServerOptions, TestUser,
 };
 use bencher_json::{
-    JobUuid, JsonArtifact, JsonReport, JsonReports, ReportUuid,
+    JobUuid, JsonArtifact, JsonProject, JsonReport, JsonReports, OrganizationUuid, ReportUuid,
     runner::{JsonFailedArtifact, JsonIterationOutput, JsonJobOutput},
 };
 use diesel::RunQueryDsl as _;
@@ -73,6 +73,19 @@ pub async fn fixture_with(label: &str, limits: ArtifactLimits) -> Fixture {
     }
 }
 
+/// A fixture whose project is unclaimed: its organization has no member.
+async fn unclaimed_fixture(label: &str) -> Fixture {
+    let fixture = fixture(label).await;
+    diesel::sql_query(
+        "DELETE FROM organization_role WHERE organization_id =
+            (SELECT organization_id FROM project WHERE uuid = ?)",
+    )
+    .bind::<diesel::sql_types::Text, _>(fixture.project.uuid.to_string())
+    .execute(&mut fixture.db_writer())
+    .expect("Failed to unclaim the project");
+    fixture
+}
+
 impl Fixture {
     fn write(&self, name: &str, data: &[u8]) {
         std::fs::write(self.dir.path().join(name), data).expect("Failed to write a file");
@@ -87,6 +100,23 @@ impl Fixture {
 
     /// `bencher run` as the project's user, with its output piped.
     fn command(&self, host: &str, args: &[&str]) -> Command {
+        let mut command = self.anonymous_command(host, args);
+        command.env("BENCHER_API_KEY", &self.user.token);
+        command
+    }
+
+    async fn anonymous_run(&self, args: &[&str]) -> Output {
+        tokio::time::timeout(
+            WAIT,
+            self.anonymous_command(&self.server.url, args).output(),
+        )
+        .await
+        .expect("The CLI never finished")
+        .expect("The CLI failed to run")
+    }
+
+    /// `bencher run` with no credential, with its output piped.
+    fn anonymous_command(&self, host: &str, args: &[&str]) -> Command {
         let slug: &str = self.project.slug.as_ref();
         let mut command = Command::new(BIN);
         command
@@ -99,8 +129,6 @@ impl Fixture {
                 "run",
                 "--host",
                 host,
-                "--key",
-                &self.user.token,
                 "--project",
                 slug,
                 "--branch",
@@ -213,6 +241,32 @@ impl Fixture {
         format!("localhost/{}@sha256:{}", self.project.slug, "a".repeat(64))
     }
 
+    /// `bencher run` with no credential but one in `args`, which submits a job of 2 iterations that
+    /// declares `a.bin`, and that job.
+    async fn anonymous_job(
+        &self,
+        host: &str,
+        args: &[&str],
+    ) -> (tokio::process::Child, bencher_json::JsonJob) {
+        let (image, spec) = (self.image(), self.spec());
+        let mut job_args = vec![
+            "--image",
+            &image,
+            "--spec",
+            &spec,
+            "--iter",
+            "2",
+            "--artifact",
+            "a.bin",
+        ];
+        job_args.extend(args);
+        let child = self
+            .anonymous_command(host, &job_args)
+            .spawn()
+            .expect("The CLI failed to start");
+        (child, self.pending_job().await)
+    }
+
     /// The project's newest job, once the CLI has submitted it.
     async fn pending_job(&self) -> bencher_json::JsonJob {
         let slug: &str = self.project.slug.as_ref();
@@ -275,6 +329,15 @@ impl Fixture {
         failed: Vec<Option<Vec<JsonFailedArtifact>>>,
     ) {
         self.upload(job.report, "a.bin", b"first!").await;
+        self.store_output(job, failed).await;
+    }
+
+    /// Ends the job with 1 clean run for each list of `failed` artifacts its runner sent.
+    async fn store_output(
+        &self,
+        job: &bencher_json::JsonJob,
+        failed: Vec<Option<Vec<JsonFailedArtifact>>>,
+    ) {
         let run = |failed: Option<Vec<JsonFailedArtifact>>| JsonIterationOutput {
             exit_code: 0,
             stdout: Some("{\"bench\": {\"latency\": {\"value\": 1.0}}}".to_owned()),
@@ -297,6 +360,61 @@ impl Fixture {
             .bind::<diesel::sql_types::Text, _>(job.uuid.to_string())
             .execute(&mut self.db_writer())
             .expect("Failed to end the job");
+    }
+
+    /// Claims the project's organization as the user.
+    async fn claim(&self) {
+        let organization = self.organization().await;
+        let resp = self
+            .server
+            .client
+            .post(
+                self.server
+                    .api_url(&format!("/v0/organizations/{organization}/claim")),
+            )
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&self.user.token),
+            )
+            .json(&serde_json::json!({}))
+            .send()
+            .await
+            .expect("Request failed");
+        assert!(resp.status().is_success(), "{}", resp.status());
+    }
+
+    async fn organization(&self) -> OrganizationUuid {
+        let slug: &str = self.project.slug.as_ref();
+        let project: JsonProject = self
+            .server
+            .client
+            .get(self.server.api_url(&format!("/v0/projects/{slug}")))
+            .send()
+            .await
+            .expect("Request failed")
+            .json()
+            .await
+            .expect("Failed to parse the project");
+        project.organization
+    }
+
+    /// Fails unless the output says that the unclaimed project stores no artifacts, with the link
+    /// that claims it, and names no artifact as failed.
+    async fn assert_skipped(&self, output: &Output) {
+        let text = all(output);
+        let slug = &self.project.slug;
+        assert!(
+            text.contains(&format!(
+                "Skipping artifacts: Project ({slug}) is not claimed, so it cannot store artifacts. Claim the project: "
+            )),
+            "{text}"
+        );
+        let organization = self.organization().await;
+        assert!(
+            text.contains(&format!("/auth/signup?claim={organization}")),
+            "{text}"
+        );
+        assert!(!text.contains("Failed to store artifact"), "{text}");
     }
 
     pub async fn upload(&self, report: ReportUuid, path: &str, data: &[u8]) -> JsonArtifact {
@@ -369,6 +487,13 @@ impl Fixture {
             .expect("The CLI never finished")
             .expect("The CLI failed to run")
     }
+}
+
+async fn finish(child: tokio::process::Child) -> Output {
+    tokio::time::timeout(WAIT, child.wait_with_output())
+        .await
+        .expect("The CLI never finished")
+        .expect("The CLI failed to run")
 }
 
 fn digest(data: &[u8]) -> String {
@@ -493,7 +618,7 @@ async fn a_large_file_goes_up_in_chunks_and_resumes_a_dropped_one() {
         .collect();
     fixture.write("large.bin", &data);
 
-    let proxy = DroppingProxy::start(&fixture.server.url).await;
+    let proxy = DroppingProxy::start(&fixture.server.url, "PATCH ", 1024 * 1024).await;
     let output = fixture
         .run(&proxy.url, &["--artifact", "large.bin", BMF])
         .await;
@@ -801,7 +926,100 @@ async fn an_attached_jobs_failed_upload_fails_the_command() {
     );
 }
 
-/// A proxy to the API that drops the connection part way through the first chunk upload.
+// Fails if a local run of an unclaimed project fails over its artifacts, one of them a file its
+// benchmark never wrote, stores no report, or does not say that they were skipped and how to claim
+// the project, or if the run that claims the project stores no artifact.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_local_run_skips_its_artifacts_unless_its_project_is_claimed() {
+    let fixture = unclaimed_fixture("local-unclaimed").await;
+    fixture.write("a.bin", b"bytes");
+    let output = fixture
+        .anonymous_run(&["--artifact", "a.bin", "--artifact", "missing.bin", BMF])
+        .await;
+    assert_success(&output);
+    fixture.assert_skipped(&output).await;
+    let report = fixture.only_report().await;
+    assert_eq!(fixture.artifacts(report).await, []);
+
+    let output = fixture
+        .run(&fixture.server.url, &["--artifact", "a.bin", BMF])
+        .await;
+    assert_success(&output);
+    let text = all(&output);
+    assert!(text.contains("a.bin (5 bytes)"), "{text}");
+    assert!(!text.contains("is not claimed"), "{text}");
+}
+
+// Fails if a remote job submitted to an unclaimed project fails the command over its artifacts, or
+// does not say that they were skipped and how to claim the project, also if an older server had
+// its runner try the upload, or if the project is claimed while the job runs. A project key reads
+// the job's output, which lists what its runner failed to store.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_job_skips_its_artifacts_if_its_project_was_unclaimed_at_submission() {
+    let fixture = unclaimed_fixture("remote-unclaimed").await;
+    let key = fixture
+        .server
+        .create_project_key(&fixture.user, &fixture.project, "ci")
+        .await;
+    let args = ["--key", key.key.as_ref(), "--job-poll-interval", "1"];
+    let (child, job) = fixture.anonymous_job(&fixture.server.url, &args).await;
+    let refused = JsonFailedArtifact {
+        path: "a.bin".parse().expect("Path"),
+        error: "refused".to_owned(),
+    };
+    fixture
+        .store_output(&job, vec![None, Some(vec![refused])])
+        .await;
+    let output = finish(child).await;
+    assert_success(&output);
+    fixture.assert_skipped(&output).await;
+
+    let (child, job) = fixture.anonymous_job(&fixture.server.url, &args).await;
+    fixture.claim().await;
+    fixture.store_output(&job, vec![None, None]).await;
+    let output = finish(child).await;
+    assert_success(&output);
+    fixture.assert_skipped(&output).await;
+}
+
+// Fails if a remote run does not wait for its job, or does not say that its artifacts were skipped,
+// since the console's URL, which the link to claim the project needs, could not be read.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_skip_without_the_consoles_url_goes_on_without_the_link() {
+    let fixture = unclaimed_fixture("no-console").await;
+    let proxy = DroppingProxy::start(&fixture.server.url, "/v0/server/config/console ", 0).await;
+    let (child, job) = fixture
+        .anonymous_job(&proxy.url, &["--job-poll-interval", "1", "--attempts", "1"])
+        .await;
+    fixture.store_output(&job, vec![None, None]).await;
+    let output = finish(child).await;
+    assert!(proxy.dropped(), "the console's URL was read");
+    assert_success(&output);
+    let text = all(&output);
+    assert!(
+        text.contains(&format!(
+            "Skipping artifacts: Project ({}) is not claimed, so it cannot store artifacts. Claim the project to store them.",
+            fixture.project.slug
+        )),
+        "{text}"
+    );
+}
+
+// Fails if a detached run of an unclaimed project does not say that its artifacts were skipped,
+// also under `--quiet`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_detached_run_says_its_artifacts_were_skipped() {
+    let fixture = unclaimed_fixture("detached-unclaimed").await;
+    let (child, _job) = fixture
+        .anonymous_job(&fixture.server.url, &["--detach", "--quiet"])
+        .await;
+    let output = finish(child).await;
+    assert_success(&output);
+    fixture.assert_skipped(&output).await;
+}
+
+/// A proxy to the API that drops the connection of the first request that holds `request`,
+/// `cut_after` bytes into it.
 struct DroppingProxy {
     url: String,
     dropped: watch::Receiver<bool>,
@@ -809,7 +1027,7 @@ struct DroppingProxy {
 }
 
 impl DroppingProxy {
-    async fn start(upstream: &str) -> Self {
+    async fn start(upstream: &str, request: &'static str, cut_after: usize) -> Self {
         let upstream = upstream.trim_start_matches("http://").to_owned();
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
@@ -826,7 +1044,7 @@ impl DroppingProxy {
                     let server = TcpStream::connect(&upstream)
                         .await
                         .expect("Failed to connect");
-                    relay(client, server, sender).await;
+                    relay(client, server, sender, request, cut_after).await;
                 });
             }
         });
@@ -842,9 +1060,15 @@ impl DroppingProxy {
     }
 }
 
-/// Relays both ways, and once, at the first `PATCH`, stops part way through its body and drops
-/// both sides.
-async fn relay(client: TcpStream, server: TcpStream, dropped: watch::Sender<bool>) {
+/// Relays both ways, and once, at the first `request`, stops `cut_after` bytes on and drops both
+/// sides.
+async fn relay(
+    client: TcpStream,
+    server: TcpStream,
+    dropped: watch::Sender<bool>,
+    request: &str,
+    cut_after: usize,
+) {
     let (mut client_read, mut client_write) = client.into_split();
     let (mut server_read, mut server_write) = server.into_split();
     let mut back = tokio::task::JoinSet::new();
@@ -852,19 +1076,21 @@ async fn relay(client: TcpStream, server: TcpStream, dropped: watch::Sender<bool
         let _copied = tokio::io::copy(&mut server_read, &mut client_write).await;
     });
     let mut buffer = vec![0; 64 * 1024];
-    let mut cut_after: Option<usize> = None;
+    let mut left: Option<usize> = None;
     while let Ok(read) = client_read.read(&mut buffer).await {
         if read == 0 {
             break;
         }
         let mut chunk = buffer.get(..read).expect("Short read");
-        if cut_after.is_none()
+        if left.is_none()
             && !*dropped.borrow()
-            && chunk.windows(6).any(|window| window == b"PATCH ")
+            && chunk
+                .windows(request.len())
+                .any(|window| window == request.as_bytes())
         {
-            cut_after = Some(1024 * 1024);
+            left = Some(cut_after);
         }
-        if let Some(left) = cut_after.as_mut() {
+        if let Some(left) = left.as_mut() {
             if chunk.len() >= *left {
                 chunk = chunk.get(..*left).expect("Short chunk");
                 let _sent = server_write.write_all(chunk).await;
