@@ -389,6 +389,11 @@ the twins have no Markdown form for: give a new component its form in
 `build/forms.mjs`, which a test checks. The page actions copy, view, or open a
 page's twin in a chat (`src/next/docs/PageActions.astro`).
 
+Each twin starts with the block for agents (`build/block.mjs`): search instead
+of crawl, the section's `llms.txt`, and what changed since a model's training,
+which is `src/next/docs/stale.md`. A release that changes a default changes
+that file.
+
 ### Changelog
 
 The changelog lives at [`services/console/src/chunks/docs-reference/changelog/en/changelog.mdx`](./src/chunks/docs-reference/changelog/en/changelog.mdx).

@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { siteOrigin } from "./agents.mjs";
+import { STALE, agentBlock } from "./block.mjs";
 import { COMPONENTS } from "./forms.mjs";
 import {
 	isRedirect,
@@ -512,5 +513,74 @@ describe("siteOrigin", () => {
 		expect(siteOrigin(SITE, true, "")).toBe(SITE);
 		expect(siteOrigin(SITE, true, "dev")).toBe("https://dev.bencher.dev");
 		expect(siteOrigin(SITE, false, "dev")).toBe("");
+	});
+});
+
+describe("agentBlock", () => {
+	const block = agentBlock({
+		path: "/docs/concepts/thresholds/",
+		origin: SITE,
+	});
+
+	// Kills a block that sends an agent to crawl, to another section's
+	// index, or to another locale's search, or that drops what changed
+	// since training.
+	test("points an agent at its section's index and search, then what changed", () => {
+		expect(block.split("\n")).toEqual([
+			"> **For agents.** This is the Markdown twin of a Bencher docs page.",
+			">",
+			"> - Search with 2 to 4 keywords, do not crawl: `https://bencher.dev/.well-known/search?q=<QUERY>`",
+			"> - Every page in this section: `https://bencher.dev/docs/concepts/llms.txt`",
+			"> - Read a page as Markdown: replace the `/` at the end of its path with `.md`, or send `Accept: text/markdown`.",
+			">",
+			"> **What changed since your training:**",
+			">",
+			...STALE.trim()
+				.split("\n")
+				.map((line) => `> ${line}`),
+		]);
+		expect(STALE).toContain("`BENCHER_API_KEY` replaces `BENCHER_API_TOKEN`.");
+		// The 2 traps that a run falls into with no error: a threshold that checks
+		// nothing, and a detached run that posts nothing.
+		expect(STALE).toContain(
+			"skips a threshold with no `--threshold-metric`, so nothing alerts.",
+		);
+		expect(STALE).toContain("(`--detach`) also needs `--github-actions`");
+		expect(STALE).toContain("`bencher auth login`");
+	});
+
+	// Kills a learn post sent to a docs section, a locale's search that
+	// answers in English, and a self-hosted server that offers negotiation
+	// or names an address it cannot know.
+	test("follows the page's area, locale, and server", () => {
+		const learn = agentBlock({
+			path: "/de/learn/benchmarking/rust/criterion/",
+			origin: "",
+		});
+		expect(learn).toContain(
+			"> **For agents.** This is the Markdown twin of a Bencher learn post.",
+		);
+		expect(learn).toContain("`/.well-known/search?q=<QUERY>&lang=de`");
+		expect(learn).toContain("Every post: `/learn/llms.txt`");
+		expect(learn).toContain(
+			"> - Read a page as Markdown: replace the `/` at the end of its path with `.md`.\n",
+		);
+		expect(agentBlock({ path: "/docs/", origin: SITE })).toContain(
+			"Every section: `https://bencher.dev/llms.txt`",
+		);
+	});
+
+	// Kills a twin that leaves the block out, or puts it anywhere but
+	// between the frontmatter and the page.
+	test("sits between a twin's frontmatter and its page", () => {
+		const { markdown } = pageTwin(PAGE, {
+			path: "/docs/concepts/thresholds/",
+			site: SITE,
+			origin: SITE,
+			pages: PAGES,
+			diagram: () => "",
+			block,
+		});
+		expect(markdown).toContain(`---\n\n${block}\n\n# Thresholds`);
 	});
 });

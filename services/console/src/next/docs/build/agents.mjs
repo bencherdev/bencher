@@ -5,6 +5,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnv } from "vite";
+import { agentBlock } from "./block.mjs";
 import {
 	isRedirect,
 	pageTwin,
@@ -54,7 +55,8 @@ const htmlFiles = async (dir) =>
 
 /**
  * Write each docs and learn page's Markdown twin beside it, in every locale,
- * as `<page>.md` and `<page>/index.md`. A twin is a static file: Bencher
+ * as `<page>.md` and `<page>/index.md`, each starting with the block for
+ * agents (`build/block.mjs`). A twin is a static file: Bencher
  * Cloud serves it from the Worker's assets, and a self-hosted server from
  * disk, with no code of its own. The build fails when a page has a
  * component with no Markdown form, or when a redirect hides a twin.
@@ -127,6 +129,7 @@ const agentLayer = () => {
 						diagram,
 						pages: twinned,
 						modified: metas.get(english(path))?.modified,
+						block: agentBlock({ path, origin }),
 					});
 					metas.set(path, meta);
 					for (const file of twinFiles(path)) {
