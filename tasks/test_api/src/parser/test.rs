@@ -57,6 +57,11 @@ pub enum TaskExample {
 pub struct TaskSmokeTest {
     /// Test environment
     pub environment: Option<TaskTestEnvironment>,
+    /// Run only the tests that push an image with Docker, and the setup they need (`ci` only).
+    /// These are the tests that Docker's image store can change.
+    #[cfg(feature = "plus")]
+    #[clap(long)]
+    pub docker_push: bool,
 }
 
 /// Template kind
