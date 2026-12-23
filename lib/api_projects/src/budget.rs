@@ -25,6 +25,8 @@ pub(crate) struct Budget {
     /// them.
     #[cfg(feature = "plus")]
     pub watchers: usize,
+    /// The alerts of one report that a page orders by the names of their lines.
+    pub alerts: usize,
 }
 
 impl Budget {
@@ -39,6 +41,7 @@ impl Budget {
         thresholds: 1 << 16,
         #[cfg(feature = "plus")]
         watchers: MAX_THRESHOLDS,
+        alerts: 1 << 18,
     };
 }
 

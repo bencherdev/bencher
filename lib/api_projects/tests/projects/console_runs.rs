@@ -115,7 +115,12 @@ fn one_line() -> String {
 
 /// One more `gamma` latency line than a page of alerts holds.
 fn many(latency: f64) -> String {
-    let variants = (1..=u32::from(MAX_CONSOLE_ALERTS_PER_PAGE) + 1)
+    sizes(u32::from(MAX_CONSOLE_ALERTS_PER_PAGE) + 1, latency)
+}
+
+/// `gamma` at each size up to `count`.
+fn sizes(count: u32, latency: f64) -> String {
+    let variants = (1..=count)
         .map(|size| {
             serde_json::json!({
                 "parameters": { "size": size },
@@ -1383,6 +1388,66 @@ async fn console_run_alerts_hold_at_most_a_page() {
         .map(|group| group.alerts.len())
         .sum::<usize>();
     assert_eq!(drawn, usize::from(MAX_CONSOLE_ALERTS_PER_PAGE));
+}
+
+// Kills: a report's total, or the run's by status, that counts only the alerts drawn, and a report
+// cut by when its alerts were raised rather than by the order its rows are drawn in.
+#[tokio::test]
+async fn console_run_alerts_cut_inside_a_report() {
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "cutalerts").await;
+    let of = |testbed, count, latency, time, hash| Post {
+        testbed,
+        iterations: vec![sizes(count, latency)],
+        ..Post::new(time, Some(hash))
+    };
+    for (time, hash) in [("2024-02-01T00:00:00Z", H1), ("2024-02-05T00:00:00Z", H2)] {
+        post(&server, &fixture, of("elsewhere", 3, STEADY, time, hash)).await;
+        post(&server, &fixture, of("localhost", 67, STEADY, time, hash)).await;
+    }
+    let small = of("elsewhere", 3, JUMP, "2024-02-20T00:00:00Z", SPLIT);
+    let small = post(&server, &fixture, small).await;
+    let large = of("localhost", 67, JUMP, "2024-02-20T01:00:00Z", SPLIT);
+    let large = post(&server, &fixture, large).await;
+    let mut conn = server.db_conn();
+    // Raised in the opposite order to the one their rows are drawn in, with one of each report's
+    // dismissed.
+    diesel::sql_query("UPDATE alert SET id = 1000 - id")
+        .execute(&mut conn)
+        .expect("Failed to reverse the alerts");
+    diesel::sql_query(
+        "UPDATE alert SET status = 1 WHERE id IN (SELECT min(id) FROM alert GROUP BY report_id)",
+    )
+    .execute(&mut conn)
+    .expect("Failed to dismiss an alert of each report");
+    drop(conn);
+
+    let alerting = run(&server, &fixture, version_of(&server, &large), "")
+        .await
+        .alerting
+        .expect("the first page holds the run's alerts");
+    assert_eq!(alerting.total, 70);
+    assert_eq!((alerting.counts.active, alerting.counts.dismissed), (68, 2));
+    assert_eq!(
+        alerting
+            .groups
+            .iter()
+            .map(|group| group.total)
+            .collect::<Vec<_>>(),
+        [3, 67]
+    );
+    let rows = |count: u32| {
+        (1..=count)
+            .map(|size| format!("gamma size={size} Latency"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        alert_groups(&alerting),
+        [
+            (Some(1), small.uuid, rows(3)),
+            (Some(2), large.uuid, rows(61))
+        ]
+    );
 }
 
 // Kills Previous and Next that never read past the window, that take the
