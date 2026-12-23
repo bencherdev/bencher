@@ -49,6 +49,13 @@ const PAGE_WEIGHTS: readonly (readonly [RegExp, number])[] = [
 	[/\/docs\/harnesses\/haskell\/criterion\//, 0.9],
 ];
 
+/** A command's own page, above the sections of its flags. */
+const COMMAND = /\/docs\/reference\/cli\/[^#]+$/;
+
+/** A text's words as typed, with no stem, since `threshold` is a command and `thresholds` is not. */
+const asTyped = (text: string) =>
+	` ${(text.normalize("NFKC").toLowerCase().match(WORD) ?? []).join(" ")} `;
+
 /** The weight of a section that every harness's page repeats, such as its GitHub Actions workflows. */
 const REPEATED: readonly [RegExp, number] = [
 	/\/docs\/harnesses\/[^/]+\/[^/]+\/#/,
@@ -56,23 +63,26 @@ const REPEATED: readonly [RegExp, number] = [
 ];
 
 /**
- * A section's weight, in full where the query's words name its kind of page,
- * and with no loss for a harness's section where they name the harness.
+ * A section's weight, in full where the query's words name its kind of page or
+ * hold its command's whole name, and with no loss for a harness's section where
+ * they name the harness.
  */
 const weightOf = (
 	section: { s: string; t: string; u: string },
-	words: ReadonlySet<string>,
+	query: string,
+	asked: readonly string[],
 ) =>
 	KINDS.some(
 		(kind) =>
 			kind.path.test(section.u) &&
-			tokenize(kind.words).some((word) => words.has(word)),
-	)
+			tokenize(kind.words).some((word) => asked.includes(word)),
+	) ||
+	(COMMAND.test(section.u) && asTyped(query).includes(asTyped(section.t)))
 		? 1
 		: (SECTION_WEIGHTS[section.s] ?? 1) *
 			(PAGE_WEIGHTS.find(([path]) => path.test(section.u))?.[1] ?? 1) *
 			(REPEATED[0].test(section.u) &&
-			!tokenize(section.t).every((word) => words.has(word))
+			!tokenize(section.t).every((word) => asked.includes(word))
 				? REPEATED[1]
 				: 1);
 
@@ -246,7 +256,8 @@ export class SearchIndex {
 				return [];
 			}
 		}
-		const words = new Set(tokenize(query.slice(0, MAX_QUERY)));
+		const read = query.slice(0, MAX_QUERY);
+		const asked = tokenize(read);
 		const ranked = [...(scores ?? [])]
 			.flatMap(([index, score]) => {
 				const section = this.#sections[index];
@@ -256,7 +267,7 @@ export class SearchIndex {
 				return [
 					{
 						section,
-						score: score * weightOf(section, words),
+						score: score * weightOf(section, read, asked),
 					},
 				];
 			})

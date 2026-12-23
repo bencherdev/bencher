@@ -126,7 +126,7 @@ describe("SearchIndex", () => {
 		const twins = indexOf([
 			{
 				u: "/docs/reference/cli/threshold/",
-				t: "Thresholds",
+				t: "bencher threshold",
 				s: "reference",
 				m: "Thresholds.",
 			},
@@ -177,6 +177,40 @@ describe("SearchIndex", () => {
 		expect(index.search("threshold metric")[0]?.path).toBe(
 			"/docs/concepts/thresholds/",
 		);
+	});
+
+	// Kills a command's name answered by a page that only explains it, a flag's
+	// section lifted with its command's page, and a page lifted by a part of its
+	// command's name, by the name's words in another order, or by a plural.
+	test("finds a command's page where the query holds its whole name", () => {
+		const section = (u: string, t: string, h?: string): Section => ({
+			u,
+			t,
+			...(h ? { h } : {}),
+			s: "reference",
+			m: "Run a benchmark image.",
+		});
+		// Each page is the other's twin, and a tie keeps this order: only a lower
+		// weight puts the command's page after the page that explains it.
+		const index = indexOf([
+			section("/docs/reference/cli/run/", "bencher run"),
+			section("/docs/reference/cli/run/#--image", "bencher run", "--image"),
+			section("/docs/concepts/bencher-run/", "bencher run"),
+			section("/docs/concepts/bencher-run/#--image", "bencher run", "--image"),
+		]);
+		const first = (query: string) => index.search(query)[0]?.path;
+		expect(first("bencher run")).toBe("/docs/reference/cli/run/");
+		expect(first("image Bencher Run benchmark")).toBe(
+			"/docs/reference/cli/run/",
+		);
+		expect(first("run")).toBe("/docs/concepts/bencher-run/");
+		expect(first("run bencher")).toBe("/docs/concepts/bencher-run/");
+		expect(first("bencher runs")).toBe("/docs/concepts/bencher-run/");
+		const flags = index
+			.search("bencher run image")
+			.map((hit) => hit.path)
+			.filter((path) => path.includes("#"));
+		expect(flags[0]).toBe("/docs/concepts/bencher-run/#--image");
 	});
 
 	// Kills a query that names a harness answered by a guide, and one that names
