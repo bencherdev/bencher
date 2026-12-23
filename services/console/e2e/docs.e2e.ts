@@ -100,6 +100,106 @@ test.describe("desktop", () => {
 		}
 	});
 
+	// Kills a sidebar that ends under the window's edge until the page scrolls,
+	// so its last entries stay out of reach.
+	test("a long sidebar scrolls to its last entry before the page scrolls", async ({
+		page,
+	}) => {
+		await page.goto("/docs/api/run/");
+		const rail = sidebar(page, "API");
+		await rail.evaluate((nav) => {
+			nav.scrollTop = nav.scrollHeight;
+		});
+		await expect(
+			rail.getByRole("link", { name: "Registry", exact: true }),
+		).toBeInViewport({ ratio: 1 });
+		expect(await page.evaluate(() => window.scrollY)).toBe(0);
+	});
+
+	// Kills a last entry that a reader reaches with Tab and cannot see.
+	test("Tab brings a long sidebar's last entry into view", async ({ page }) => {
+		await page.goto("/docs/api/run/");
+		const rail = sidebar(page, "API");
+		await rail
+			.locator("summary")
+			.last()
+			.evaluate((group: HTMLElement) => {
+				group.focus({ preventScroll: true });
+			});
+		await page.keyboard.press("Tab");
+		const last = rail.getByRole("link", { name: "Registry", exact: true });
+		await expect(last).toBeFocused();
+		await expect(last).toBeInViewport({ ratio: 1 });
+	});
+
+	// Kills a sidebar that opens at its top on a page whose entry is further down.
+	test("a long sidebar opens with the current page in view", async ({
+		page,
+	}) => {
+		for (const path of [
+			"/docs/api/registry/",
+			"/docs/reference/cli/user/view/",
+			"/docs/harnesses/web/lighthouse/",
+		]) {
+			await page.goto(path);
+			const current = page.locator(".dz-rail [aria-current]");
+			await expect(current, path).toBeInViewport({ ratio: 1 });
+			expect(
+				await page.locator(".dz-rail").evaluate((nav) => nav.scrollTop),
+				path,
+			).toBeGreaterThan(0);
+			expect(await page.evaluate(() => window.scrollY), path).toBe(0);
+		}
+	});
+
+	// Kills a column that leaves the window where the page starts or where it
+	// ends, and a `--dz-head` that is not the height of what stands over the page.
+	test("both columns stay inside the window wherever the page is scrolled", async ({
+		page,
+	}) => {
+		for (const [width, height] of [
+			[1440, 900],
+			[1280, 600],
+			// A 1920 by 1080 window at 200% zoom.
+			[960, 540],
+		] as const) {
+			await page.setViewportSize({ width, height });
+			for (const path of [
+				"/docs/api/run/",
+				"/docs/reference/cli/run/",
+				"/docs/harnesses/rust/criterion/",
+				CONCEPT,
+				"/learn/benchmarking/rust/criterion/",
+			]) {
+				await page.goto(path);
+				for (const at of [0, 0.5, 1]) {
+					const columns = await page.evaluate((at) => {
+						const page = document.documentElement;
+						const end = page.scrollHeight - window.innerHeight;
+						window.scrollTo({ top: end * at, behavior: "instant" });
+						return [
+							...document.querySelectorAll<HTMLElement>(".dz-rail, .dz-side"),
+						]
+							.filter((column) => column.checkVisibility())
+							.map((column) => {
+								const { top, bottom } = column.getBoundingClientRect();
+								const long = column.scrollHeight > column.clientHeight;
+								return { top, bottom, long };
+							});
+					}, at);
+					const where = `${path} ${width}x${height} at ${at}`;
+					for (const { top, bottom, long } of columns) {
+						expect(top, where).toBeGreaterThanOrEqual(0);
+						expect(bottom, where).toBeLessThanOrEqual(height);
+						if (at === 0 && long) {
+							expect(Math.round(bottom), where).toBe(height - 16);
+						}
+					}
+				}
+			}
+		}
+	});
+
 	// Kills a table of contents that never marks where the reader is, or marks two places.
 	test("the table of contents marks the section on screen", async ({
 		page,

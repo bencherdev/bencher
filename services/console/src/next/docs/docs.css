@@ -42,6 +42,8 @@
 
 /* The page: the section's sidebar, the reading column, and the table of contents. */
 .dz {
+	/* The height of what stands over it: the bar (56px) and the tab row (44px). */
+	--dz-head: 100px;
 	display: grid;
 	grid-template-columns: 256px minmax(0, 1fr) 224px;
 	gap: 48px;
@@ -65,12 +67,16 @@
 	max-width: 1080px;
 }
 
-/* The sidebar and the third column stay in view as the page scrolls, and scroll on their own. */
+/*
+ * The sidebar and the third column stay in view as the page scrolls, and scroll
+ * on their own. Before the page scrolls they start 28px under its head, and
+ * they still end 16px over the window's edge.
+ */
 .dz-rail,
 .dz-side {
 	position: sticky;
 	top: 16px;
-	max-height: calc(100vh - 32px);
+	max-height: calc(100dvh - var(--dz-head) - 44px);
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	scrollbar-width: thin;
@@ -682,6 +688,10 @@
 
 /* Below a wide screen the table of contents folds into the page row. */
 @media (max-width: 1199px) {
+	/* The page row (48px) joins the bar and the tab row. */
+	.dz[data-layout="page"] {
+		--dz-head: 148px;
+	}
 	.dz,
 	.dz[data-layout="wide"] {
 		grid-template-columns: 256px minmax(0, 1fr);
@@ -1015,6 +1025,8 @@
 
 /* A learn post: the reading column and its contents, with no sidebar. */
 .dz[data-layout="post"] {
+	/* The bar alone: a learn post has no tab row. */
+	--dz-head: 56px;
 	grid-template-columns: minmax(0, 720px) 224px;
 	justify-content: center;
 }
