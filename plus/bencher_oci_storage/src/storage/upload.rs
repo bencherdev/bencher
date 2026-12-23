@@ -41,6 +41,9 @@ const PARTS_IN_FLIGHT: usize = 4;
 /// Most times an object or a part is put when S3 gives it an `ETag` that is not its MD5
 const E_TAG_ATTEMPTS: u32 = 2;
 
+/// Bytes a part allocates first, so that a small blob takes little memory
+const FIRST_CHUNK: u64 = 64 * 1024;
+
 /// What a request body appended to an upload session.
 #[derive(Debug, Clone, Copy)]
 pub struct Appended {
@@ -855,9 +858,16 @@ struct CommittedTail {
 }
 
 /// The bytes of the part being filled, and their share of the buffer pool.
+///
+/// The bytes are copies, since a frame of the body holds the read buffer that it is a slice of.
+/// Each new chunk doubles what the part holds, up to the part size, and no chunk ever moves to
+/// grow, so the part never takes more memory than it was charged for.
 #[derive(Default)]
 struct PartBuffer {
+    /// The chunks before the last one
     chunks: Vec<Bytes>,
+    /// The last chunk, which fills up to its capacity
+    filling: Vec<u8>,
     length: u64,
     buffer: Option<Buffer>,
 }
@@ -943,8 +953,7 @@ impl<'a> PartWriter<'a> {
             if self.buffer.buffer.is_none() {
                 self.buffer.buffer = Some(self.uploads.storage.buffers.take(self.part_size).await?);
             }
-            let room = usize::try_from(self.part_size - self.buffer.length).unwrap_or(usize::MAX);
-            self.buffer.push(frame.split_to(room.min(frame.len())));
+            self.buffer.fill(&mut frame, self.part_size);
             if self.buffer.length == self.part_size {
                 self.start_part().await?;
             }
@@ -964,7 +973,9 @@ impl<'a> PartWriter<'a> {
             .await?;
         buffer.start_fill();
         self.buffer.buffer = Some(buffer);
-        self.buffer.push(data);
+        // The read made this chunk for the tail alone, so it needs no copy.
+        self.buffer.length = data.len() as u64;
+        self.buffer.chunks.push(data);
         Ok(())
     }
 
@@ -1084,18 +1095,37 @@ impl<'a> PartWriter<'a> {
 }
 
 impl PartBuffer {
-    fn push(&mut self, chunk: Bytes) {
-        self.length += chunk.len() as u64;
-        self.chunks.push(chunk);
+    /// Copies the bytes of a frame until the part is full, and leaves the rest in the frame.
+    fn fill(&mut self, frame: &mut Bytes, part_size: u64) {
+        while !frame.is_empty() && self.length < part_size {
+            let left = part_size - self.length;
+            if self.filling.len() == self.filling.capacity() {
+                let chunk = self.length.max(FIRST_CHUNK).min(left);
+                let chunk = Vec::with_capacity(usize::try_from(chunk).unwrap_or(usize::MAX));
+                let full = std::mem::replace(&mut self.filling, chunk);
+                if !full.is_empty() {
+                    self.chunks.push(full.into());
+                }
+            }
+            let room = self.filling.capacity() - self.filling.len();
+            let room = room.min(usize::try_from(left).unwrap_or(usize::MAX));
+            let copied = frame.split_to(room.min(frame.len()));
+            self.filling.extend_from_slice(&copied);
+            self.length += copied.len() as u64;
+        }
     }
 
     /// Takes the bytes and their buffer, and leaves the buffer empty.
     fn take(&mut self) -> (Vec<Bytes>, Option<Buffer>) {
         let Self {
-            chunks,
+            mut chunks,
+            filling,
             length: _,
             buffer,
         } = std::mem::take(self);
+        if !filling.is_empty() {
+            chunks.push(filling.into());
+        }
         (chunks, buffer)
     }
 }
@@ -1205,4 +1235,51 @@ fn finalize_outcome(error: &OciStorageError) -> FinalizeOutcome {
 
 fn state_json(state: &SessionState) -> Result<Vec<u8>, OciStorageError> {
     serde_json::to_vec(state).map_err(|e| OciStorageError::Json(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+
+    use super::{FIRST_CHUNK, PartBuffer};
+
+    /// No multiple of any chunk or frame below
+    const PART: u64 = 1024 * 1024 + 3;
+
+    /// Whatever its frames, a part allocates at most twice what it holds once past its first
+    /// chunk, and never more than its size, which is what the pool charged for it.
+    #[test]
+    fn a_part_allocates_no_more_than_its_size() {
+        for frame in [1, 1000, 100_000, 3_000_000] {
+            let mut frames = Bytes::from((0..251).cycle().take(3_000_000).collect::<Vec<u8>>());
+            let body = frames.clone();
+            let mut part = PartBuffer::default();
+            let mut rest = Bytes::new();
+
+            while rest.is_empty() {
+                rest = frames.split_to(frame);
+                part.fill(&mut rest, PART);
+
+                let chunks: usize = part.chunks.iter().map(Bytes::len).sum();
+                let allocated = (chunks + part.filling.capacity()) as u64;
+                assert!(
+                    allocated <= PART.min((2 * part.length).max(FIRST_CHUNK)),
+                    "{allocated} bytes for the {} the part holds",
+                    part.length
+                );
+            }
+
+            assert_eq!(part.length, PART);
+            let (chunks, _buffer) = part.take();
+            assert!(chunks.len() <= 6, "{} chunks", chunks.len());
+            let stored = chunks.concat();
+            assert_eq!(stored.len() as u64, PART);
+            assert!(body.starts_with(&stored), "the part holds the body's bytes");
+            assert_eq!(
+                body.slice(stored.len()..),
+                [rest, frames].concat(),
+                "the rest is left for the next part"
+            );
+        }
+    }
 }

@@ -7,7 +7,7 @@
 
 use std::convert::Infallible;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -794,6 +794,59 @@ async fn a_failed_part_gives_its_buffer_back() {
     .expect("the failed part's buffer is back in the pool");
 
     assert!(appended.committed);
+}
+
+// ==================== Part memory ====================
+
+/// A part copies the bytes out of each frame as it comes, so it keeps no frame, nor the
+/// read buffer that the frame is a slice of, and the parts and the tail hold the right bytes.
+#[tokio::test]
+async fn a_part_keeps_no_frame_of_its_body() {
+    struct ReadBuffer {
+        bytes: [u8; 64],
+        live: Arc<AtomicUsize>,
+    }
+
+    impl AsRef<[u8]> for ReadBuffer {
+        fn as_ref(&self) -> &[u8] {
+            &self.bytes
+        }
+    }
+
+    impl Drop for ReadBuffer {
+        fn drop(&mut self) {
+            self.live.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    let fixture = fixture(Backend::Memory);
+    let upload_id = start(&fixture.storage).await;
+    let session = fixture.storage.uploads().load(&upload_id).await.unwrap();
+    let blob = blob_bytes(2 * PART + HALF_PART);
+    let live = Arc::new(AtomicUsize::new(0));
+    let most = Arc::new(AtomicUsize::new(0));
+    let frames = stream::iter(blob.clone()).map(|byte| {
+        most.fetch_max(live.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        let buffer = ReadBuffer {
+            bytes: [byte; 64],
+            live: Arc::clone(&live),
+        };
+        Ok::<_, Infallible>(Bytes::from_owner(buffer).slice(..1))
+    });
+
+    let appended = fixture
+        .storage
+        .append_upload_body(session, frames)
+        .await
+        .unwrap();
+
+    assert!(appended.committed);
+    assert_eq!(
+        most.load(Ordering::SeqCst),
+        1,
+        "the most frames alive at once"
+    );
+    finish_and_check(&fixture, &upload_id, &blob).await;
 }
 
 // ==================== Manifest deletes ====================
