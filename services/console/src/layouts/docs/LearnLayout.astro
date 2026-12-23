@@ -1,12 +1,13 @@
 ---
-import { IS_BENCHER_CLOUD } from "astro:env/client";
-
-import InnerLayout from "./InnerLayout.astro";
-import { DocsTab } from "../../components/docs/menu/docs_tab";
 import type { Author } from "../../components/docs/author";
-import type Collection from "../../util/collection";
-import SelfHostedRedirect from "../../components/site/SelfHostedRedirct";
+import { IS_BENCHER_CLOUD } from "astro:env/client";
+import CloudPost from "../../next/docs/CloudPost.astro";
+import DocsShell from "../../next/docs/DocsShell.astro";
 
+// A learn post in the docs' reading layout: the post, its author and date,
+// and its contents. A published post keeps its text; only its frame changes.
+// Bencher Cloud alone serves the posts, so a self-hosted install sends their
+// readers there.
 interface Props {
 	title: string;
 	titleFmt?: undefined | ((title: string) => string);
@@ -15,8 +16,6 @@ interface Props {
 	published?: undefined | string;
 	modified?: undefined | string;
 	lang?: string;
-	collection?: undefined | Collection;
-	slug?: undefined | string;
 	author?: Author;
 	canonical?: undefined | string;
 }
@@ -29,27 +28,33 @@ const {
 	published,
 	modified,
 	lang,
-	collection,
-	slug,
 	author,
 	canonical,
 } = Astro.props;
+
+const byline = author
+	? {
+			name: author,
+			initials: author
+				.split(" ")
+				.map((word) => word[0])
+				.join(""),
+			href: `/author/${author.toLowerCase().replaceAll(" ", "-")}/`,
+		}
+	: undefined;
 ---
 
-<InnerLayout
-  title={title}
+{IS_BENCHER_CLOUD ? <DocsShell
+  title={heading?.replaceAll("`", "") ?? title}
   titleFmt={titleFmt ?? ((title) => `🐰 ${heading ?? title}`)}
   description={description}
   heading={heading}
   published={published}
   modified={modified}
-  tab={DocsTab.Learn}
   lang={lang}
-  collection={collection}
-  slug={slug}
-  author={author}
   canonical={canonical}
+  layout="post"
+  author={byline}
 >
-  <SelfHostedRedirect client:only="solid-js" isBencherCloud={IS_BENCHER_CLOUD} path="/docs/api" />
   <slot />
-</InnerLayout>
+</DocsShell> : <CloudPost title={title} lang={lang} />}

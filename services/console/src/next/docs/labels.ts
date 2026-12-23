@@ -920,6 +920,59 @@ export const keepGoing = label({
 	[Language.zh]: "继续",
 });
 
+/** A learn post's call to action: {name} is the post's harness. */
+export const ctaHarness = label({
+	[Language.en]: "Track your {name} benchmarks in CI",
+	[Language.de]: "Verfolgen Sie Ihre {name}-Benchmarks in CI",
+	[Language.es]: "Haga seguimiento de sus benchmarks de {name} en CI",
+	[Language.fr]: "Suivez vos benchmarks {name} en CI",
+	[Language.ja]: "{name} のベンチマークを CI で追跡する",
+	[Language.ko]: "CI에서 {name} 벤치마크 추적하기",
+	[Language.pt]: "Acompanhe seus benchmarks do {name} no CI",
+	[Language.ru]: "Отслеживайте бенчмарки {name} в CI",
+	[Language.zh]: "在 CI 中跟踪您的 {name} 基准测试",
+});
+
+/** A learn post's call to action, for a post with no harness. */
+export const ctaDefault = label({
+	[Language.en]: "Catch performance regressions before they merge",
+	[Language.de]:
+		"Erkennen Sie Performance-Regressionen, bevor sie gemergt werden",
+	[Language.es]: "Detecte regresiones de rendimiento antes de que se fusionen",
+	[Language.fr]: "Détectez les régressions de performance avant leur fusion",
+	[Language.ja]: "パフォーマンスのリグレッションをマージ前に検出する",
+	[Language.ko]: "병합되기 전에 성능 회귀를 잡아내세요",
+	[Language.pt]: "Detecte regressões de desempenho antes que sejam mescladas",
+	[Language.ru]: "Ловите регрессии производительности до слияния",
+	[Language.zh]: "在合并之前发现性能回归",
+});
+
+/** The call to action's sign-up button. */
+export const startForFree = label({
+	[Language.en]: "Start for free",
+	[Language.de]: "Kostenlos starten",
+	[Language.es]: "Comience gratis",
+	[Language.fr]: "Commencer gratuitement",
+	[Language.ja]: "無料で始める",
+	[Language.ko]: "무료로 시작하기",
+	[Language.pt]: "Comece grátis",
+	[Language.ru]: "Начать бесплатно",
+	[Language.zh]: "免费开始",
+});
+
+/** The call to action's link to the harness's page: {name} is the harness. */
+export const harnessDocs = label({
+	[Language.en]: "{name} docs",
+	[Language.de]: "{name}-Dokumentation",
+	[Language.es]: "Documentación de {name}",
+	[Language.fr]: "Documentation {name}",
+	[Language.ja]: "{name} のドキュメント",
+	[Language.ko]: "{name} 문서",
+	[Language.pt]: "Documentação do {name}",
+	[Language.ru]: "Документация {name}",
+	[Language.zh]: "{name} 文档",
+});
+
 /** The Bencher CLI's command for an API operation; a name, the same in every locale. */
 export const bencherCli = label({
 	[Language.en]: "Bencher CLI",

@@ -348,6 +348,9 @@
 	max-width: 100%;
 	height: auto;
 }
+.dz-prose iframe {
+	max-width: 100%;
+}
 
 /* A heading's own link, beside it on hover and when it has the focus. */
 .dz-prose .anchor {
@@ -1001,4 +1004,55 @@
 	height: 560px;
 	border: var(--border-width) solid var(--color-border);
 	border-radius: 10px;
+}
+
+/* A learn post: the reading column and its contents, with no sidebar. */
+.dz[data-layout="post"] {
+	grid-template-columns: minmax(0, 720px) 224px;
+	justify-content: center;
+}
+.dz[data-layout="post"] .dz-main {
+	max-width: 720px;
+}
+.dz-byline {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+	margin-top: 12px;
+	color: var(--color-text-muted);
+	font-size: 14px;
+}
+.console .dz-byline > a[href] {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--color-text-primary);
+	font-weight: var(--font-weight-medium);
+}
+.dz-avatar {
+	display: inline-grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	background: var(--color-accent-muted);
+	color: var(--color-text-primary);
+	font-size: 11px;
+	font-weight: var(--font-weight-semibold);
+}
+@media (max-width: 1199px) {
+	.dz[data-layout="post"] {
+		grid-template-columns: minmax(0, 720px);
+	}
+	[data-layout="post"] .dz-sub .dz-acts-icons {
+		display: flex;
+	}
+}
+@media (max-width: 767px) {
+	.dz[data-layout="post"] {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0;
+		padding: 16px 16px 40px;
+	}
 }

@@ -1,98 +1,66 @@
 ---
+import type { Language } from "../../../i18n/ui.ts";
 import { benchmarking, caseStudy, engineering } from "../../../i18n/ui.ts";
 import { getLangCollection, langPath } from "../../../i18n/utils.ts";
+import { talks } from "../../../next/docs/labels";
 import Collection, {
 	collectionPath,
 	fmtPageId,
 } from "../../../util/collection.ts";
 
+// The learn posts as the docs map draws its sections: a card for each series.
 interface Props {
 	lang: string;
 }
 
-// Learn
-const benchmarkingCppCollection = await getLangCollection(
-	Collection.benchmarking_cpp,
-);
-const benchmarkingPythonCollection = await getLangCollection(
-	Collection.benchmarking_python,
-);
-const benchmarkingRustCollection = await getLangCollection(
-	Collection.benchmarking_rust,
-);
-const caseStudyCollection = await getLangCollection(Collection.case_study);
-const engineeringCollection = await getLangCollection(Collection.engineering);
-const talksCollection = await getLangCollection(Collection.learn_talks);
+const lang = Astro.props.lang as Language;
 
-const { lang } = Astro.props;
-import { talks } from "../../../next/docs/labels";
+interface Page {
+	id: string;
+	data: { title: string };
+}
+
+const series = async (collection: Collection, title: string) => ({
+	title,
+	links: (
+		((await getLangCollection(collection)) as Record<string, Page[]>)[lang] ??
+		[]
+	).map((page) => ({
+		href: `/${langPath(lang)}learn/${collectionPath(collection)}/${fmtPageId(page.id)}/`,
+		label: page.data.title,
+	})),
+});
+
+const cards = await Promise.all([
+	series(Collection.benchmarking_cpp, `${benchmarking(lang)}: C++`),
+	series(Collection.benchmarking_python, `${benchmarking(lang)}: Python`),
+	series(Collection.benchmarking_rust, `${benchmarking(lang)}: Rust`),
+	series(Collection.case_study, caseStudy(lang)),
+	series(Collection.engineering, engineering(lang)),
+]);
+const talksPages =
+	((await getLangCollection(Collection.learn_talks)) as Record<string, Page[]>)[
+		lang
+	] ?? [];
+const all = [
+	...cards,
+	{
+		title: talks(lang),
+		links: talksPages.map((page) => ({
+			href: `/${langPath(lang)}learn/talks/`,
+			label: page.data.title,
+		})),
+	},
+];
 ---
 
-{[
-  {
-    label: benchmarking(lang),
-    sections: [
-    {
-        section: "C++",
-        collection: Collection.benchmarking_cpp,
-        content: benchmarkingCppCollection,
-      },
-      {
-        section: "Python",
-        collection: Collection.benchmarking_python,
-        content: benchmarkingPythonCollection,
-      },
-      {
-        section: "Rust",
-        collection: Collection.benchmarking_rust,
-        content: benchmarkingRustCollection,
-      }
-    ],
-  },
-  {
-    label: caseStudy(lang),
-    sections: [
-      {
-        section: null,
-        collection: Collection.case_study,
-        content: caseStudyCollection,
-      }
-    ],
-  },
-  {
-    label: engineering(lang),
-    sections: [
-      {
-        section: null,
-        collection: Collection.engineering,
-        content: engineeringCollection,
-      }
-    ],
-  },
-].map(({ label, sections }) => (
-  <p class="menu-label">{label}</p>
-  <div>
-  {sections.map(({ section, collection, content }) => (
-    <>{ section && <p>{section}</p>}</>
-    <ul class="menu-list">
-      {
-        content[lang]?.map((page) => (
-          <li>
-            <a href={`/${langPath(lang)}learn/${collectionPath(collection)}/${fmtPageId(page.id)}/`}>{page.data.title}</a>
-          </li>
-        ))
-      }
-    </ul>
-  ))}
-  </div>
-))}
-<p class="menu-label">{talks(lang)}</p>
-<ul class="menu-list">
-  {
-    talksCollection[lang]?.map((page) => (
-      <li>
-        <a href={`/${langPath(lang)}learn/talks/`}>{page.data.title}</a>
-      </li>
-    ))
-  }
-</ul>
+<div class="dz-map">
+	{all.map((card) => (
+		<section class="dz-mapcard">
+			<h2>{card.title}</h2>
+			{card.links.map((link) => (
+				<a class="dz-mappage" href={link.href}>{link.label}</a>
+			))}
+		</section>
+	))}
+</div>

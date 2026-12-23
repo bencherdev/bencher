@@ -43,7 +43,9 @@ interface Props {
 	 * A page with no third column: the API, whose operations take the width,
 	 * and the docs home, which has no sidebar either.
 	 */
-	layout?: undefined | "page" | "wide" | "home";
+	layout?: undefined | "page" | "wide" | "home" | "post";
+	/** A learn post's author, under its title. */
+	author?: undefined | { name: string; initials: string; href: string };
 	/** The page's source under the console's content, which Edit on GitHub opens. */
 	source?: undefined | string;
 	/** The deepest heading On this page lists: 2 lists a CLI page's flag groups alone. */
@@ -62,7 +64,10 @@ const {
 	layout = "page",
 	source,
 	tocDepth = 3,
+	author,
 } = Astro.props;
+// A learn post has no section, no tab row, and no sidebar: a reading column and its contents.
+const post = layout === "post";
 const lang = (Astro.props.lang ?? defaultLang) as Language;
 
 const sidebars = new Map<SectionId, NavGroup[]>(
@@ -91,7 +96,7 @@ const rendered = uniqueHeadings(
 );
 const html = IS_BENCHER_CLOUD ? rendered : cloudLinks(rendered);
 const toc =
-	layout === "page"
+	layout === "page" || post
 		? tocOf(html).filter((entry) => tocDepth >= entry.depth)
 		: [];
 const headingParts = heading?.split("`") ?? [];
@@ -130,11 +135,11 @@ const painter = await inlineScript(
 	<body class="console dz-body" data-layout={layout}>
 		<a class="dz-skip" href="#dz-main">{skipToContent(lang)}</a>
 		<div class="dz-head">
-			<div id="public-bar" data-current="docs" data-docs={docsHome(lang)} data-search={searchLabel(lang)}>
-				<PublicBar current="docs" docs={docsHome(lang)} search={searchLabel(lang)} />
+			<div id="public-bar" data-current={post ? undefined : "docs"} data-docs={docsHome(lang)} data-search={searchLabel(lang)}>
+				<PublicBar current={post ? undefined : "docs"} docs={docsHome(lang)} search={searchLabel(lang)} />
 			</div>
 			<BarScript />
-			<nav class="tabs" aria-label={docsLabel(lang)}>
+			{!post && <nav class="tabs" aria-label={docsLabel(lang)}>
 				{
 					SECTIONS.map((each) => (
 						<a
@@ -146,11 +151,11 @@ const painter = await inlineScript(
 						</a>
 					))
 				}
-			</nav>
+			</nav>}
 			{
 				layout !== "home" && (
 					<div class="dz-sub">
-						<button
+						{!post && <button
 							type="button"
 							class="dz-subbtn dz-navbtn"
 							aria-haspopup="dialog"
@@ -158,7 +163,7 @@ const painter = await inlineScript(
 						>
 							<b>{hereLabel ?? sectionLabel}</b>
 							<Glyph name="chevron-down" />
-						</button>
+						</button>}
 						<aside class="dz-subright">
 							<PageActions lang={lang} task={task} form="icons" />
 							{toc.length > 0 && (
@@ -180,7 +185,7 @@ const painter = await inlineScript(
 		</div>
 		<div class="dz" id="docs" data-layout={layout}>
 			{
-				layout !== "home" && (
+				layout !== "home" && !post && (
 					<Sidebar lang={lang} class="dz-nav dz-rail" groups={groups} label={sectionLabel} />
 				)
 			}
@@ -194,10 +199,25 @@ const painter = await inlineScript(
 										index % 2 === 0 ? part : <code>{part}</code>,
 									)}
 								</h1>
-								{layout !== "page" && (
+								{layout !== "page" && !post && (
 									<PageActions lang={lang} task={task} form="title" />
 								)}
 							</div>
+						)
+					}
+					{
+						author && (
+							<p class="dz-byline">
+								<a href={author.href}>
+									<span class="dz-avatar" aria-hidden="true">{author.initials}</span>
+									{author.name}
+								</a>
+								{published && (
+									<time datetime={published}>
+										{new Intl.DateTimeFormat(lang, { dateStyle: "long", timeZone: "UTC" }).format(new Date(published))}
+									</time>
+								)}
+							</p>
 						)
 					}
 					<Fragment set:html={html} />
@@ -207,7 +227,7 @@ const painter = await inlineScript(
 				)}
 			</main>
 			{
-				layout === "page" && (
+				(layout === "page" || post) && (
 					<aside class="dz-side">
 						<PageActions lang={lang} task={task} form="column" />
 						{toc.length > 0 && (
@@ -218,7 +238,7 @@ const painter = await inlineScript(
 			}
 		</div>
 		{
-			layout !== "home" && (
+			layout !== "home" && !post && (
 				<dialog class="ui-sheet dz-sheet" id="dz-nav-sheet" aria-labelledby="dz-nav-sheet-title">
 					<div class="ui-sheet-head">
 						<h2 id="dz-nav-sheet-title" class="ui-sheet-title">{sectionLabel}</h2>

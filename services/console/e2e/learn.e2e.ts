@@ -1,0 +1,65 @@
+import { expect, signedOut, test } from "./fixtures";
+
+const POST = "/learn/benchmarking/rust/criterion/";
+const ENGINEERING = "/learn/engineering/sqlite-performance-tuning/";
+
+test.use({ storageState: signedOut });
+
+test.describe("a learn post", () => {
+	test.use({ viewport: { width: 1440, height: 900 } });
+
+	// Kills a post still drawn with Bulma, a post with the docs' tab row or a
+	// sidebar, and a post that loses its author, its date, or its contents.
+	test("reads in one column with its author, its date, and its contents", async ({
+		page,
+	}) => {
+		await page.goto(POST);
+		await expect(page.locator('link[href*="bulma"]')).toHaveCount(0);
+		await expect(page.getByRole("navigation", { name: "Docs" })).toHaveCount(0);
+		await expect(page.locator(".dz-rail")).toHaveCount(0);
+		const byline = page.locator(".dz-byline");
+		await expect(
+			byline.getByRole("link", { name: /Everett Pompeii/ }),
+		).toHaveAttribute("href", "/author/everett-pompeii/");
+		await expect(byline.locator("time")).toHaveText("January 28, 2024");
+		const toc = page
+			.locator(".dz-side")
+			.getByRole("navigation", { name: "On this page" });
+		await expect(toc.getByRole("link").first()).toBeVisible();
+		await expect(page.locator(".dz-end time")).toBeVisible();
+		await expect(
+			page.locator(".dz-end").getByRole("link", { name: "Edit on GitHub" }),
+		).toHaveCount(0);
+	});
+
+	// Kills a call to action that forgets the post's harness, or names one on a post with none.
+	test("ends with a call to action for its harness, or for catching regressions", async ({
+		page,
+	}) => {
+		await page.goto(POST);
+		const cta = page.locator(".dz-cta");
+		await expect(cta).toContainText("Track your Criterion benchmarks in CI");
+		await expect(
+			cta.getByRole("link", { name: "Start for free" }),
+		).toHaveAttribute("href", "/auth/signup");
+		await expect(
+			cta.getByRole("link", { name: "Criterion docs" }),
+		).toHaveAttribute("href", "/docs/harnesses/rust/criterion/");
+
+		await page.goto(ENGINEERING);
+		await expect(page.locator(".dz-cta")).toContainText(
+			"Catch performance regressions before they merge",
+		);
+	});
+
+	// Kills a translated post that draws its byline or its call to action in
+	// English, or leaves out its date.
+	test("speaks its locale", async ({ page }) => {
+		await page.goto(`/de${POST}`);
+		await expect(page.locator(".dz-byline time")).toHaveText("28. Januar 2024");
+		await expect(page.locator(".dz-end time")).toBeVisible();
+		await expect(page.locator(".dz-cta")).toContainText(
+			"Verfolgen Sie Ihre Criterion-Benchmarks in CI",
+		);
+	});
+});

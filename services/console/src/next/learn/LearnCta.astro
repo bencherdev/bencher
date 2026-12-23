@@ -1,0 +1,53 @@
+---
+import { getCollection } from "astro:content";
+import { Language, defaultLang } from "../../i18n/ui";
+import { localeOf } from "../docs/sections";
+import {
+	harnessHref,
+	harnessPath,
+	orderedHarnesses,
+} from "../docs/harnesses/harnesses";
+import { fill } from "../docs/harnesses/localize";
+import {
+	ctaDefault,
+	ctaHarness,
+	harnessDocs,
+	startForFree,
+} from "../docs/labels";
+
+// The end of a learn post: track this post's harness in CI, or catch
+// regressions, with a way to start and the harness's page.
+const lang =
+	Object.values(Language).find((each) => each === Astro.currentLocale) ??
+	defaultLang;
+const here = Astro.url.pathname.replace(
+	new RegExp(`^/${localeOf(Astro.url.pathname)}(?=/)`),
+	"",
+);
+const path = here.endsWith("/") ? here : `${here}/`;
+const pages = await getCollection(
+	"docs_harnesses",
+	(entry) =>
+		entry.id.startsWith(`${defaultLang}/`) && entry.data.learn === path,
+);
+const written = pages[0]?.id.slice(`${defaultLang}/`.length);
+const harness = orderedHarnesses().find(
+	(each) => harnessPath(each) === written,
+);
+---
+
+<section class="dz-cta">
+	<p class="dz-cta-title">
+		{harness ? fill(ctaHarness(lang), lang, { name: harness.name }) : ctaDefault(lang)}
+	</p>
+	<p class="dz-cta-actions">
+		<a class="ui-button" data-variant="primary" data-size="md" href="/auth/signup">
+			{startForFree(lang)}
+		</a>
+		{harness && (
+			<a class="ui-button" data-variant="secondary" data-size="md" href={harnessHref(harness, lang)}>
+				{fill(harnessDocs(lang), lang, { name: harness.name })}
+			</a>
+		)}
+	</p>
+</section>
