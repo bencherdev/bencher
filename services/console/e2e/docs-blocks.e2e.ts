@@ -273,7 +273,8 @@ test.describe("signed out", () => {
 	});
 
 	// Kills a page whose tabs and quickstart break when the browser refuses
-	// its storage, as a private window or blocked site data does.
+	// its storage, as a private window or blocked site data does, and an island
+	// that throws there, however late it loads.
 	test("a page works when the browser refuses its storage", async ({
 		page,
 	}) => {
@@ -291,6 +292,9 @@ test.describe("signed out", () => {
 			"aria-selected",
 			"true",
 		);
+		// An island keeps `ssr` until it hydrates, so one that throws keeps it.
+		await expect(page.locator("astro-island")).not.toHaveCount(0);
+		await expect(page.locator("astro-island[ssr]")).toHaveCount(0);
 	});
 
 	// Kills a disclosure that will not open, and numbered steps without their numbers.

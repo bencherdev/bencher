@@ -36,6 +36,15 @@ export const readReader = (
 	}
 };
 
+/** The reader this browser's storage names, or none where reading it throws, as a blocked one does. */
+export const storedReader = (): Reader | undefined => {
+	try {
+		return readReader(localStorage);
+	} catch {
+		return undefined;
+	}
+};
+
 /** Keep `user` as the reader. */
 export const rememberReader = (
 	storage: Pick<Storage, "setItem">,

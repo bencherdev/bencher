@@ -1,6 +1,12 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import { decodeBase64 } from "../util/base64";
-import { READER_KEY, readReader, rememberReader, signInHref } from "./reader";
+import {
+	READER_KEY,
+	readReader,
+	rememberReader,
+	signInHref,
+	storedReader,
+} from "./reader";
 
 const user = {
 	uuid: "8c5b2b6e-4f3a-4c2d-9e1f-0a1b2c3d4e5f",
@@ -21,6 +27,33 @@ const memory = (entries: Record<string, string> = {}) => ({
 	removeItem: (key: string) => {
 		delete entries[key];
 	},
+});
+
+describe("storedReader", () => {
+	const storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+	const stub = (get: () => unknown) =>
+		Object.defineProperty(globalThis, "localStorage", {
+			configurable: true,
+			get,
+		});
+	afterEach(() => {
+		if (storage) {
+			Object.defineProperty(globalThis, "localStorage", storage);
+		} else {
+			Reflect.deleteProperty(globalThis, "localStorage");
+		}
+	});
+
+	// Kills a page that throws as it loads where the browser refuses its
+	// storage, and one that reads no reader at all.
+	test("names the reader, and none where storage is blocked", () => {
+		stub(() => memory({ [READER_KEY]: JSON.stringify(hint) }));
+		expect(storedReader()).toEqual(hint);
+		stub(() => {
+			throw new DOMException("denied", "SecurityError");
+		});
+		expect(storedReader()).toBeUndefined();
+	});
 });
 
 describe("readReader", () => {
