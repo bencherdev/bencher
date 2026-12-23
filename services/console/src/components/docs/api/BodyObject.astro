@@ -16,10 +16,5 @@ const properties = getSchema(propertyValue?.allOf?.[0])?.properties;
 
 <details>
   <summary>Properties of <code>{propertyKey}</code></summary>
-  <div class="columns">
-  <div class="column is-1"></div>
-  <div class="column">
   <BodyParametersInner schema={propertyValue} path={path} method={method} properties={properties}  />
-  </div>
-  </div>
 </details>

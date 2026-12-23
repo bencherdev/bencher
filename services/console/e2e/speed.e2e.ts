@@ -2449,3 +2449,36 @@ test("a cold load of a classic help page holds its byte ceilings", async ({
 	);
 	expect(cost.cssBytes).toBeLessThanOrEqual(ceiling.cssBytes);
 });
+
+// Kills a docs page that grows, that loads a second stylesheet or a module a
+// round late, that asks the API for anything, or that moves as it loads, for
+// a reader signed in or not.
+for (const [who, state] of [
+	["signed out", signedOut],
+	["signed in", signedIn(seed.member)],
+] as const) {
+	test.describe(`a docs page, ${who}`, () => {
+		test.use({ storageState: state });
+		for (const [name, path, key] of [
+			["Concepts page", "/docs/explanation/thresholds/", "docsConceptColdLoad"],
+			["guide", "/docs/how-to/github-actions/", "docsGuideColdLoad"],
+			["API page", "/docs/api/projects/thresholds/", "docsApiColdLoad"],
+			["docs home", "/docs/", "docsHomeColdLoad"],
+		] as const) {
+			test(`a cold load of a ${name} holds its speed ceilings`, async ({
+				page,
+			}) => {
+				await observeLayoutShift(page);
+				await page.goto(path);
+				await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+				await loadedAndIdle(page);
+				await settle(page);
+				const cost = await measure(page, RELAY);
+				report(`${key} ${who}`, cost);
+				expect(cost.apiRequests).toBe(0);
+				expect(cost.lateModules).toBe(0);
+				holds(cost, ceilings[key]);
+			});
+		}
+	});
+}

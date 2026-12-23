@@ -1,0 +1,130 @@
+---
+import { SEO } from "astro-seo";
+import { BENCHER_TITLE, BENCHER_DESCRIPTION } from "../util/resource";
+import { BENCHER_OG_IMAGE, BENCHER_SITE_URL } from "../util/ext";
+import {
+	type Author,
+	TWITTER_BENCHER,
+	twitter,
+} from "../components/docs/author";
+import GoogleAnalytics from "../components/site/GoogleAnalytics.astro";
+
+// The head every public page shares: the viewport, the icons, and the link
+// preview. A page adds its own stylesheets and scripts after it.
+interface Props {
+	title: string;
+	titleFmt?: undefined | ((title: string) => string);
+	description: string;
+	published?: undefined | string;
+	modified?: undefined | string;
+	author?: undefined | Author;
+	canonical?: undefined | string;
+	analytics?: undefined | boolean;
+	/** The page's address in link previews, instead of the address it was requested at. */
+	url?: undefined | string;
+}
+
+const {
+	title,
+	titleFmt,
+	description,
+	published,
+	modified,
+	author,
+	canonical,
+	analytics = true,
+	url,
+} = Astro.props;
+
+const BENCHER_OG_IMAGE_ALT = "🐰 Bencher";
+
+const image = {
+	url: BENCHER_OG_IMAGE,
+	type: "image/png",
+	width: 1200,
+	height: 630,
+	alt: BENCHER_OG_IMAGE_ALT,
+};
+
+const article = () => {
+	const article: {
+		publishedTime?: string;
+		modifiedTime?: string;
+		expirationTime?: string;
+		authors?: string[];
+		section?: string;
+		tags?: string[];
+	} = {};
+	if (published) {
+		article.publishedTime = published;
+	}
+	if (modified) {
+		article.modifiedTime = modified;
+	}
+	if (author) {
+		article.authors = [author];
+		article.section = "Technology";
+		article.tags = [
+			"Technology",
+			"Software",
+			"Programming",
+			"Benchmarks",
+			"Benchmarking",
+			"Performance",
+			"Continuous Integration",
+			"Continuous Benchmarking",
+		];
+	}
+	return article;
+};
+---
+
+<meta charset="UTF-8" />
+<meta
+  name="viewport"
+  content="width=device-width, initial-scale=1, shrink-to-fit=no"
+/>
+<slot />
+<!-- The browser's chrome takes the page's background in each theme. -->
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141517" />
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7f5" />
+<link rel="icon" href="/favicon.png" sizes="48x48" type="image/png" />
+<link rel="icon" href="/favicon.svg" sizes="any" type="image/svg+xml" />
+<link
+  rel="apple-touch-icon"
+  href="https://s3.amazonaws.com/public.bencher.dev/img/apple-touch-icon.png"
+/>
+<link rel="manifest" href="/site.webmanifest" />
+<link rel="sitemap" href="/sitemap-index.xml" />
+<meta name="generator" content={Astro.generator} />
+<SEO
+  title={title}
+  titleTemplate={title === BENCHER_TITLE ? "%s" : `%s | ${BENCHER_TITLE}`}
+  titleDefault={BENCHER_TITLE}
+  description={description ?? BENCHER_DESCRIPTION}
+  canonical={canonical ?? `${BENCHER_SITE_URL}${Astro.url.pathname}`}
+  openGraph={{
+    basic: {
+      title: titleFmt ? titleFmt(title) : title,
+      type: "website",
+      image: BENCHER_OG_IMAGE,
+      url,
+    },
+    optional: {
+      siteName: "🐰 Bencher",
+      description: description ?? BENCHER_DESCRIPTION,
+    },
+    image,
+    article: article(),
+  }}
+  twitter={{
+    card: "summary_large_image",
+    site: TWITTER_BENCHER,
+    creator: author ? twitter(author) : TWITTER_BENCHER,
+    title: titleFmt ? titleFmt(title) : title,
+    description: description ?? BENCHER_DESCRIPTION,
+    image: BENCHER_OG_IMAGE,
+    imageAlt: BENCHER_OG_IMAGE_ALT,
+  }}
+/>
+{analytics && <GoogleAnalytics />}

@@ -1,11 +1,18 @@
 // Plain JavaScript, since `astro.config.mjs` loads it before anything compiles.
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { access, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // The same placeholder `src/next/preloads.ts` holds; the speed ceilings fail
 // on modules a page finds late, so a mismatch cannot go unnoticed.
 const PLACEHOLDER = "@@BENCHER_NEXT_PRELOADS@@";
+
+// The one link a prerendered docs page carries in its head
+// (`src/next/docs/DocsShell.astro`), which the build swaps for a link to each
+// module the docs' script loads, since those pages render before the client's
+// graph is written into the server bundle.
+const DOCS_PLACEHOLDER =
+	'<link rel="modulepreload" href="@@BENCHER_DOCS_PRELOADS@@">';
 
 // A lazy import that carries no preload list, so every page that can open it
 // spares the names of chunks it seldom needs; they load when it opens.
@@ -27,6 +34,10 @@ const nextPreloads = () => {
 	let loadedBefore;
 	/** @type {Set<string> | undefined} */
 	let late;
+	/** @type {string[] | undefined} */
+	let docs;
+	/** @type {URL | undefined} */
+	let clientDir;
 
 	const collect = {
 		name: "bencher-next-preloads",
@@ -97,6 +108,8 @@ const nextPreloads = () => {
 			const perf = new Set();
 			/** @type {Set<string>} */
 			const embed = new Set();
+			/** @type {Set<string>} */
+			const docsEntry = new Set();
 			for (const chunk of chunks.values()) {
 				const isEmbed =
 					chunk.isEntry &&
@@ -123,7 +136,17 @@ const nextPreloads = () => {
 				if (isEmbed || isPageScript) {
 					closure(chunk.fileName, embed);
 				}
+				// A docs page's scripts: the public bar's, and the docs' own.
+				const isDocs =
+					chunk.isEntry &&
+					/\/src\/next\/(?:docs\/DocsShell|astro\/BarScript)\.astro\?/.test(
+						chunk.facadeModuleId ?? "",
+					);
+				if (isDocs || isPageScript) {
+					closure(chunk.fileName, docsEntry);
+				}
 			}
+			docs = [...docsEntry].map((file) => `/${file}`);
 			/** @type {(fileName: string, loaded?: Set<string>) => string[]} */
 			const own = (fileName, loaded = entry) =>
 				[...closure(fileName)]
@@ -178,8 +201,32 @@ const nextPreloads = () => {
 			},
 			"astro:config:done": ({ config }) => {
 				serverDir = config.build.server;
+				clientDir = config.build.client;
 			},
 			"astro:build:done": async () => {
+				if (docs && clientDir) {
+					const client = fileURLToPath(clientDir);
+					// A script small enough for Astro to inline has no file to preload.
+					const links = (
+						await Promise.all(
+							docs.map(async (href) =>
+								(await exists(join(client, href))) ? [href] : [],
+							),
+						)
+					)
+						.flat()
+						.map((href) => `<link rel="modulepreload" href="${href}">`)
+						.join("");
+					for (const file of await pages(client)) {
+						const html = await readFile(file, "utf8");
+						if (html.includes(DOCS_PLACEHOLDER)) {
+							await writeFile(
+								file,
+								html.replace(DOCS_PLACEHOLDER, () => links),
+							);
+						}
+					}
+				}
 				if (!(preloads && serverDir)) {
 					return;
 				}
@@ -206,3 +253,16 @@ const scripts = async (dir) =>
 	(await readdir(dir, { recursive: true, withFileTypes: true }))
 		.filter((entry) => entry.isFile() && /\.m?js$/.test(entry.name))
 		.map((entry) => join(entry.parentPath, entry.name));
+
+/** @param {string} dir */
+const pages = async (dir) =>
+	(await readdir(dir, { recursive: true, withFileTypes: true }))
+		.filter((entry) => entry.isFile() && entry.name.endsWith(".html"))
+		.map((entry) => join(entry.parentPath, entry.name));
+
+/** @param {string} file */
+const exists = (file) =>
+	access(file).then(
+		() => true,
+		() => false,
+	);

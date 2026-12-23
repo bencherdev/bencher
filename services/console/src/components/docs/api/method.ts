@@ -15,18 +15,19 @@ export class Method {
 		return this.method.toUpperCase();
 	}
 
-	public color() {
+	/** The design system's token tone for the method's badge. */
+	public tone() {
 		switch (this.method) {
 			case MethodKind.Get:
-				return "is-info";
+				return "blue";
 			case MethodKind.Post:
-				return "is-success";
+				return "green";
 			case MethodKind.Put:
-				return "is-primary";
+				return "purple";
 			case MethodKind.Patch:
-				return "is-warning";
+				return "yellow";
 			case MethodKind.Delete:
-				return "is-danger";
+				return "red";
 		}
 	}
 }

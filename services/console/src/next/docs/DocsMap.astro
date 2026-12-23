@@ -1,0 +1,74 @@
+---
+import { IS_BENCHER_CLOUD } from "astro:env/client";
+import {
+	type Language,
+	benchmarking,
+	caseStudy,
+	engineering,
+	trackInCi,
+} from "../../i18n/ui";
+import { langPath } from "../../i18n/utils";
+import { learn } from "./labels";
+import { type SectionId, servedSections } from "./sections";
+import { sidebarOf, tabHref } from "./sidebar";
+
+interface Props {
+	lang: Language;
+	/** One section's groups, each a card; every section, each a card, when undefined. */
+	section?: undefined | SectionId;
+}
+
+const { lang, section } = Astro.props;
+
+const cards = section
+	? (await sidebarOf(section, lang)).map((group) => ({
+			title: group.label ?? "",
+			href: group.links[0]?.href,
+			links: group.links,
+		}))
+	: await Promise.all(
+			servedSections(IS_BENCHER_CLOUD).map(async (each) => {
+				const groups = await sidebarOf(each.id, lang);
+				return {
+					title: each.label(lang),
+					href: tabHref(each.id, lang, groups),
+					links: groups.flatMap((group) => group.links),
+				};
+			}),
+		);
+// The docs home maps the learn posts too, which no tab holds.
+const learnPath = `/${langPath(lang)}learn/`;
+const map =
+	section || !IS_BENCHER_CLOUD
+		? cards
+		: [
+				...cards,
+				{
+					title: learn(lang),
+					href: learnPath,
+					links: [
+						{ href: `${learnPath}benchmarking/`, label: benchmarking(lang) },
+						{ href: `${learnPath}track-in-ci/`, label: trackInCi(lang) },
+						{ href: `${learnPath}case-study/`, label: caseStudy(lang) },
+						{ href: `${learnPath}engineering/`, label: engineering(lang) },
+					],
+				},
+			];
+---
+
+<div class="dz-map">
+	{
+		map.map((card) => (
+			<section class="dz-mapcard">
+				<h2>
+					<a href={card.href}>{card.title}</a>
+				</h2>
+				{card.links.map((link) => (
+					<a class="dz-mappage" href={link.href}>
+						{link.label}
+					</a>
+				))}
+			</section>
+		))
+	}
+</div>

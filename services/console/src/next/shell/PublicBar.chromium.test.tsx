@@ -175,6 +175,21 @@ describe("wide", () => {
 		},
 	);
 
+	// Kills a Docs link that leaves a translated page for the English docs, in
+	// the bar or in the phone's menu, and one that moves another site link.
+	test("on a page in German, both Docs links lead to the German docs", async () => {
+		await page.viewport(1280, 800);
+		const root = mount({ docs: "/de/docs/" });
+
+		const links = (within: string) =>
+			[...root.querySelectorAll(`${within} a[href^="/"]`)].map((link) =>
+				link.getAttribute("href"),
+			);
+		const site = ["/de/docs/", "/explore/", "/pricing/"];
+		expect(links(".sitelinks")).toEqual(site);
+		expect(links("#site-menu")).toEqual(site);
+	});
+
 	// Kills a GitHub link that replaces the page, and one that tells GitHub
 	// where the reader came from.
 	test("GitHub opens the repository in a new tab", async () => {
