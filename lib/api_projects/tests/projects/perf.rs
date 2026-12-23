@@ -2165,174 +2165,30 @@ async fn perf_no_head_id_set_on_branch() {
 // =============================================================================
 
 #[tokio::test]
-async fn perf_wrong_project_branch() {
+async fn perf_reads_only_its_own_project() {
     let server = perf_server().await;
     let user = server
-        .signup("Test User", "perfwrongprojbranch@example.com")
+        .signup("Test User", "perfwrongproject@example.com")
         .await;
-    let org = server.create_org(&user, "Perf WrongProjBranch Org").await;
-    let project_a = server.create_project(&user, &org, "Perf WrongProj A").await;
-    let project_b = server.create_project(&user, &org, "Perf WrongProj B").await;
-
-    let project_a_id = get_project_id(&server, project_a.slug.as_ref());
-    let data_a = create_perf_data(&server, project_a_id);
+    let org = server.create_org(&user, "Perf Wrong Project Org").await;
+    let project_a = server.create_project(&user, &org, "Perf Wrong A").await;
+    let project_b = server.create_project(&user, &org, "Perf Wrong B").await;
     let project_b_id = get_project_id(&server, project_b.slug.as_ref());
     let data_b = create_perf_data(&server, project_b_id);
 
-    // Use project_b's branch in project_a's query
-    let url = build_perf_url(
-        project_a.slug.as_ref(),
-        &[data_b.branch_uuid],
-        &[data_a.testbed_uuid],
-        &[data_a.benchmark_uuid],
-        &[data_a.measure_uuid],
-        "",
-    );
-    let resp = server
-        .client
-        .get(server.api_url(&url))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let perf: JsonPerf = resp.json().await.expect("parse response");
-    // Branch belongs to project_b, so project_id filter prevents match
-    assert!(perf.results.is_empty());
-}
-
-#[tokio::test]
-async fn perf_wrong_project_testbed() {
-    let server = perf_server().await;
-    let user = server
-        .signup("Test User", "perfwrongprojtestbed@example.com")
-        .await;
-    let org = server.create_org(&user, "Perf WrongProjTestbed Org").await;
-    let project_a = server
-        .create_project(&user, &org, "Perf WrongProjTb A")
-        .await;
-    let project_b = server
-        .create_project(&user, &org, "Perf WrongProjTb B")
-        .await;
-
-    let project_a_id = get_project_id(&server, project_a.slug.as_ref());
-    let data_a = create_perf_data(&server, project_a_id);
-    let project_b_id = get_project_id(&server, project_b.slug.as_ref());
-    let data_b = create_perf_data(&server, project_b_id);
-
-    // Use project_b's testbed in project_a's query
-    let url = build_perf_url(
-        project_a.slug.as_ref(),
-        &[data_a.branch_uuid],
-        &[data_b.testbed_uuid],
-        &[data_a.benchmark_uuid],
-        &[data_a.measure_uuid],
-        "",
-    );
-    let resp = server
-        .client
-        .get(server.api_url(&url))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let perf: JsonPerf = resp.json().await.expect("parse response");
-    assert!(perf.results.is_empty());
-}
-
-#[tokio::test]
-async fn perf_wrong_project_benchmark() {
-    let server = perf_server().await;
-    let user = server
-        .signup("Test User", "perfwrongprojbench@example.com")
-        .await;
-    let org = server.create_org(&user, "Perf WrongProjBench Org").await;
-    let project_a = server
-        .create_project(&user, &org, "Perf WrongProjBn A")
-        .await;
-    let project_b = server
-        .create_project(&user, &org, "Perf WrongProjBn B")
-        .await;
-
-    let project_a_id = get_project_id(&server, project_a.slug.as_ref());
-    let data_a = create_perf_data(&server, project_a_id);
-    let project_b_id = get_project_id(&server, project_b.slug.as_ref());
-    let data_b = create_perf_data(&server, project_b_id);
-
-    let url = build_perf_url(
-        project_a.slug.as_ref(),
-        &[data_a.branch_uuid],
-        &[data_a.testbed_uuid],
-        &[data_b.benchmark_uuid],
-        &[data_a.measure_uuid],
-        "",
-    );
-    let resp = server
-        .client
-        .get(server.api_url(&url))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let perf: JsonPerf = resp.json().await.expect("parse response");
-    assert!(perf.results.is_empty());
-}
-
-#[tokio::test]
-async fn perf_wrong_project_measure() {
-    let server = perf_server().await;
-    let user = server
-        .signup("Test User", "perfwrongprojmeasure@example.com")
-        .await;
-    let org = server.create_org(&user, "Perf WrongProjMeasure Org").await;
-    let project_a = server
-        .create_project(&user, &org, "Perf WrongProjMs A")
-        .await;
-    let project_b = server
-        .create_project(&user, &org, "Perf WrongProjMs B")
-        .await;
-
-    let project_a_id = get_project_id(&server, project_a.slug.as_ref());
-    let data_a = create_perf_data(&server, project_a_id);
-    let project_b_id = get_project_id(&server, project_b.slug.as_ref());
-    let data_b = create_perf_data(&server, project_b_id);
-
-    let url = build_perf_url(
-        project_a.slug.as_ref(),
-        &[data_a.branch_uuid],
-        &[data_a.testbed_uuid],
-        &[data_a.benchmark_uuid],
-        &[data_b.measure_uuid],
-        "",
-    );
-    let resp = server
-        .client
-        .get(server.api_url(&url))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let perf: JsonPerf = resp.json().await.expect("parse response");
-    assert!(perf.results.is_empty());
+    // Project B's dimensions have a line in project B alone.
+    for (project, lines) in [(&project_a, 0), (&project_b, 1)] {
+        let url = build_perf_url(
+            project.slug.as_ref(),
+            &[data_b.branch_uuid],
+            &[data_b.testbed_uuid],
+            &[data_b.benchmark_uuid],
+            &[data_b.measure_uuid],
+            "",
+        );
+        let perf = get_perf(&server, &user.token, &url).await;
+        assert_eq!(perf.results.len(), lines, "{}", project.slug);
+    }
 }
 
 // =============================================================================

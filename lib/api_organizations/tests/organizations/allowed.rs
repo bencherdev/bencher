@@ -1,105 +1,72 @@
-#![expect(
-    clippy::tests_outside_test_module,
-    clippy::uninlined_format_args,
-    reason = "integration test file"
-)]
+#![expect(clippy::tests_outside_test_module, reason = "integration test file")]
 //! Integration tests for organization permission endpoints.
 
-use bencher_api_tests::TestServer;
+use bencher_api_tests::{TestServer, TestUser, helpers::grant_organization_role};
 use bencher_json::JsonAllowed;
+use bencher_rbac::organization::Role;
 use http::StatusCode;
 
-// GET /v0/organizations/{organization}/allowed/{permission} - view permission
+const PERMISSIONS: [&str; 9] = [
+    "view",
+    "create",
+    "edit",
+    "delete",
+    "manage",
+    "view_role",
+    "create_role",
+    "edit_role",
+    "delete_role",
+];
+
+// GET /v0/organizations/{organization}/allowed/{permission} - each permission by the user's role
 #[tokio::test]
-async fn allowed_view() {
+async fn allowed_answers_by_role() {
     let server = TestServer::new().await;
-    let user = server.signup("Test User", "allowedview@example.com").await;
-    let org = server.create_org(&user, "Allowed Org").await;
-
-    let org_slug: &str = org.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/organizations/{}/allowed/view", org_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let allowed: JsonAllowed = resp.json().await.expect("Failed to parse response");
-    assert!(allowed.allowed);
-}
-
-// GET /v0/organizations/{organization}/allowed/{permission} - edit permission
-#[tokio::test]
-async fn allowed_edit() {
-    let server = TestServer::new().await;
-    let user = server.signup("Test User", "allowededit@example.com").await;
-    let org = server.create_org(&user, "Edit Allowed Org").await;
-
-    let org_slug: &str = org.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/organizations/{}/allowed/edit", org_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let allowed: JsonAllowed = resp.json().await.expect("Failed to parse response");
-    // Org creator should have edit permission
-    assert!(allowed.allowed);
-}
-
-// GET /v0/organizations/{organization}/allowed/{permission} - delete permission
-#[tokio::test]
-async fn allowed_delete() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("Test User", "alloweddelete@example.com")
+    // The first user is the server admin, who is allowed everything.
+    let _admin = server.signup("Admin", "allowedadmin@example.com").await;
+    let leader = server.signup("Leader", "allowedleader@example.com").await;
+    let org = server.create_org(&leader, "Allowed Org").await;
+    let member = server.signup("Member", "allowedmember@example.com").await;
+    grant_organization_role(&server, &member, &org, Role::Member);
+    let outsider = server
+        .signup("Outsider", "allowedoutsider@example.com")
         .await;
-    let org = server.create_org(&user, "Delete Allowed Org").await;
 
-    let org_slug: &str = org.slug.as_ref();
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/organizations/{}/allowed/delete", org_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let allowed: JsonAllowed = resp.json().await.expect("Failed to parse response");
-    // Org creator should have delete permission
-    assert!(allowed.allowed);
+    let rows: [(&str, &TestUser, &[&str]); 3] = [
+        ("leader", &leader, &PERMISSIONS),
+        ("member", &member, &["view", "view_role"]),
+        ("outsider", &outsider, &[]),
+    ];
+    let mut failures = Vec::new();
+    for (role, user, allowed) in rows {
+        for permission in PERMISSIONS {
+            let (status, body) = get_allowed(&server, user, org.slug.as_ref(), permission).await;
+            let answer = serde_json::from_str::<JsonAllowed>(&body)
+                .ok()
+                .map(|json| json.allowed);
+            if status != StatusCode::OK || answer != Some(allowed.contains(&permission)) {
+                failures.push(format!("{role} {permission}: {status} {body}"));
+            }
+        }
+    }
+    let (status, body) = get_allowed(&server, &leader, org.slug.as_ref(), "unknown").await;
+    if status != StatusCode::BAD_REQUEST {
+        failures.push(format!("an unknown permission: {status} {body}"));
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
-// GET /v0/organizations/{organization}/allowed/{permission} - invalid permission
-#[tokio::test]
-async fn allowed_invalid_permission() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("Test User", "allowedinvalid@example.com")
-        .await;
-    let org = server.create_org(&user, "Invalid Allowed Org").await;
-
-    let org_slug: &str = org.slug.as_ref();
+#[expect(clippy::expect_used, reason = "test helper reading a permission")]
+async fn get_allowed(
+    server: &TestServer,
+    user: &TestUser,
+    org_slug: &str,
+    permission: &str,
+) -> (StatusCode, String) {
     let resp = server
         .client
         .get(server.api_url(&format!(
-            "/v0/organizations/{}/allowed/invalid_permission",
-            org_slug
+            "/v0/organizations/{org_slug}/allowed/{permission}"
         )))
         .header(
             bencher_json::AUTHORIZATION,
@@ -108,7 +75,7 @@ async fn allowed_invalid_permission() {
         .send()
         .await
         .expect("Request failed");
-
-    // Invalid permission should return bad request
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let status = resp.status();
+    let body = resp.text().await.expect("Failed to read the response");
+    (status, body)
 }

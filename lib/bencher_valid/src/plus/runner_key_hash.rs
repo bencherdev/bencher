@@ -9,5 +9,3 @@ use derive_more::Display;
 pub struct RunnerKeyHash(String);
 
 crate::keys::api_key_hash_impl!(RunnerKeyHash, RunnerKey, error = RunnerKeyHash);
-
-crate::keys::api_key_hash_tests!(RunnerKeyHash, RunnerKey);

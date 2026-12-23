@@ -444,11 +444,20 @@ mod tests {
     }
 
     #[test]
-    fn a_path_past_its_cap_fails_the_read() {
-        // Kills a reader that allocates a path of any length the guest names.
+    fn a_path_at_its_cap_reads_back_and_one_past_it_fails_the_read() {
+        // Kills a reader that allocates a path of any length the guest names,
+        // and a cap one byte short.
         let (_dir, dir) = temp_dir();
         let mut file = drive(&dir, 1 << 20);
         put(&mut file, 0, &encode_header(1, HEADER_LEN + 8192));
+        let longest = "a".repeat(usize::try_from(MAX_PATH_LENGTH).unwrap());
+        put(
+            &mut file,
+            HEADER_LEN,
+            &raw_head(MAX_PATH_LENGTH, longest.as_bytes(), KIND_FILE, 0),
+        );
+        assert_eq!(read(&file, 1).unwrap().unwrap()[0].path.as_str(), longest);
+
         put(
             &mut file,
             HEADER_LEN,
@@ -462,15 +471,27 @@ mod tests {
     }
 
     #[test]
-    fn a_reason_past_its_cap_fails_the_read() {
-        // Kills a reader that allocates a reason of any length the guest names.
+    fn a_reason_at_its_cap_reads_back_and_one_past_it_fails_the_read() {
+        // Kills a reader that allocates a reason of any length the guest names,
+        // and a cap one byte short.
         let (_dir, dir) = temp_dir();
         let mut file = drive(&dir, 1 << 20);
+        let put_reason = |file: &mut File, reason: &str| {
+            let len = reason.len() as u64;
+            let mut entry = raw_head(1, b"a", KIND_MISSING, len);
+            entry.extend_from_slice(reason.as_bytes());
+            put(file, 0, &encode_header(1, HEADER_LEN + entry.len() as u64));
+            put(file, HEADER_LEN, &entry);
+        };
+        let longest = "r".repeat(usize::try_from(MAX_REASON_LENGTH).unwrap());
+        put_reason(&mut file, &longest);
+        assert_eq!(
+            read(&file, 1).unwrap().unwrap()[0].contents,
+            Err(longest.clone())
+        );
+
         let len = MAX_REASON_LENGTH + 1;
-        let head = raw_head(1, b"a", KIND_MISSING, len);
-        let end = HEADER_LEN + head.len() as u64 + len;
-        put(&mut file, 0, &encode_header(1, end));
-        put(&mut file, HEADER_LEN, &head);
+        put_reason(&mut file, &format!("{longest}r"));
 
         assert!(
             matches!(read(&file, 1), Err(ReadError::ReasonTooLong(too_long)) if too_long == len)

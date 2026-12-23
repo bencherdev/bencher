@@ -7,549 +7,473 @@
 )]
 //! Integration tests for project key authentication.
 
-use bencher_api_tests::{TestServer, helpers::seed_token};
+use bencher_api_tests::{TestServer, TestUser, helpers::seed_token};
 use bencher_json::{
-    BranchUuid, JsonBenchmark, JsonBranch, JsonBranches, JsonMeasure, JsonPlot, JsonPlots,
-    JsonProject, JsonProjectKey, JsonProjectKeyCreated, JsonProjectKeys, JsonReport, JsonTestbed,
-    JsonThreshold, ProjectKey, ProjectKeyUuid,
+    JsonAlerts, JsonBenchmark, JsonBenchmarks, JsonBranch, JsonBranches, JsonMeasure, JsonMeasures,
+    JsonPlot, JsonPlots, JsonProject, JsonProjectKey, JsonProjectKeyCreated, JsonProjectKeys,
+    JsonReport, JsonReports, JsonTestbed, JsonTestbeds, JsonThreshold, JsonThresholds, ProjectKey,
 };
-use http::{HeaderMap, StatusCode};
+use http::{HeaderMap, Method, StatusCode};
+use serde::de::DeserializeOwned;
 
-async fn setup() -> (TestServer, String, String, ProjectKey) {
+/// A server and a user with a project and its key, named `ci-key`.
+async fn setup() -> (TestServer, String, TestUser, ProjectKey) {
     let server = TestServer::new().await;
     let user = server.signup("Key User", "keyuser@example.com").await;
     let org = server.create_org(&user, "Key Org").await;
     let project = server.create_v0_project(&user, &org, "Key Project").await;
-
+    let key = server.create_project_key(&user, &project, "ci-key").await;
     let project_slug: &str = project.slug.as_ref();
     let project_slug = project_slug.to_owned();
-
-    // Create a project key
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/keys", project_slug)))
-        .headers(server.fresh_session(&user))
-        .json(&serde_json::json!({"name": "ci-key"}))
-        .send()
-        .await
-        .expect("Failed to create project key");
-
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let key_created: JsonProjectKeyCreated = resp.json().await.expect("Failed to parse key");
-
-    (server, project_slug, user.token, key_created.key)
+    (server, project_slug, user, key.key)
 }
 
-// GET /v0/projects/{project} - view project with key
-#[tokio::test]
-async fn project_key_get_project() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let project: JsonProject = resp.json().await.expect("Failed to parse response");
-    let slug: &str = project.slug.as_ref();
-    assert_eq!(slug, project_slug);
+/// A request with a project key, and the answer it must get.
+struct Row {
+    method: Method,
+    /// The path below `/v0/projects/`.
+    path: String,
+    body: Option<serde_json::Value>,
+    status: StatusCode,
+    /// Whether the answer's body is the expected one.
+    check: Box<dyn Fn(&str) -> bool>,
 }
 
-// GET /v0/projects/{project}/branches - list branches with key
-#[tokio::test]
-async fn project_key_list_branches() {
-    let (server, project_slug, _token, key) = setup().await;
+impl Row {
+    fn new(method: Method, path: String, status: StatusCode) -> Self {
+        Self {
+            method,
+            path,
+            body: None,
+            status,
+            check: Box::new(|_: &str| true),
+        }
+    }
 
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
+    fn body(mut self, body: serde_json::Value) -> Self {
+        self.body = Some(body);
+        self
+    }
 
-    assert_eq!(resp.status(), StatusCode::OK);
-    let _branches: JsonBranches = resp.json().await.expect("Failed to parse response");
+    /// The answer's body holds `text`.
+    fn holds(mut self, text: &str) -> Self {
+        let text = text.to_owned();
+        self.check = Box::new(move |body: &str| body.contains(&text));
+        self
+    }
+
+    /// The answer's body is a `T` that `check` accepts.
+    fn json<T: DeserializeOwned + 'static>(mut self, check: fn(&T) -> bool) -> Self {
+        self.check = Box::new(move |body: &str| {
+            serde_json::from_str::<T>(body).is_ok_and(|json| check(&json))
+        });
+        self
+    }
 }
 
-// GET /v0/projects/{project}/branches/{branch} - get single branch with key
-// This exercises the PubProjectBearerToken extractor path (different from list endpoints)
-#[tokio::test]
-async fn project_key_get_branch() {
-    let (server, project_slug, token, key) = setup().await;
-
-    // Create a branch with the user's key, not the project key
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "feature-branch", "slug": "feature-branch"}))
-        .send()
-        .await
-        .expect("Failed to create branch");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-
-    // GET the branch using the project key
-    let resp = server
-        .client
-        .get(server.api_url(&format!(
-            "/v0/projects/{}/branches/feature-branch",
-            project_slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let branch: JsonBranch = resp.json().await.expect("Failed to parse response");
-    let name: &str = branch.name.as_ref();
-    assert_eq!(name, "feature-branch");
+/// Send each row in order with the project key, and name every row that gets another answer.
+async fn failed_rows(server: &TestServer, key: &ProjectKey, rows: Vec<Row>) -> Vec<String> {
+    let mut failures = Vec::new();
+    for Row {
+        method,
+        path,
+        body,
+        status: expected,
+        check,
+    } in rows
+    {
+        let url = server.api_url(&format!("/v0/projects/{path}"));
+        let (status, text) = send(server, &method, &url, key.as_ref(), body.as_ref()).await;
+        if status != expected || !check(&text) {
+            failures.push(format!(
+                "{method} {path}: expected {expected}, got {status} {text}"
+            ));
+        }
+    }
+    failures
 }
 
-// GET /v0/projects/{project}/testbeds - list testbeds with key
-#[tokio::test]
-async fn project_key_list_testbeds() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/testbeds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// GET /v0/projects/{project}/benchmarks - list benchmarks with key
-#[tokio::test]
-async fn project_key_list_benchmarks() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/benchmarks", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// GET /v0/projects/{project}/measures - list measures with key
-#[tokio::test]
-async fn project_key_list_measures() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/measures", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// GET /v0/projects/{project}/thresholds - list thresholds with key
-#[tokio::test]
-async fn project_key_list_thresholds() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/thresholds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// GET /v0/projects/{project}/alerts - list alerts with key
-#[tokio::test]
-async fn project_key_list_alerts() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/alerts", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// GET /v0/projects/{project}/reports - list reports with key
-#[tokio::test]
-async fn project_key_list_reports() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/reports", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// GET /v0/projects/{project}/plots - list plots with key
-#[tokio::test]
-async fn project_key_list_plots() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/plots", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-#[tokio::test]
-async fn project_key_for_other_project_on_public_target_returns_403() {
-    let server = TestServer::new().await;
-    let user = server.signup("Key User", "keywrong@example.com").await;
-    let org = server.create_org(&user, "Key Wrong Org").await;
-    let project_a = server.create_project(&user, &org, "Project A").await;
-    let project_b = server.create_project(&user, &org, "Project B").await;
-
-    let slug_a: &str = project_a.slug.as_ref();
-    let slug_b: &str = project_b.slug.as_ref();
-
-    // Create key for project A
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/keys", slug_a)))
-        .headers(server.fresh_session(&user))
-        .json(&serde_json::json!({"name": "a-key"}))
-        .send()
-        .await
-        .expect("Failed to create key");
-
-    let key_created: JsonProjectKeyCreated = resp.json().await.expect("Failed to parse key");
-
-    // Try to access project B with project A's key
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/branches", slug_b)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key_created.key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    let body = resp.text().await.expect("Failed to read response body");
-    assert!(
-        body.contains("access denied"),
-        "Expected 'access denied' in body, got: {}",
-        body
+async fn send(
+    server: &TestServer,
+    method: &Method,
+    url: &str,
+    bearer: &str,
+    body: Option<&serde_json::Value>,
+) -> (StatusCode, String) {
+    let mut request = server.client.request(method.clone(), url).header(
+        bencher_json::AUTHORIZATION,
+        bencher_json::bearer_header(bearer),
     );
+    if let Some(body) = body {
+        request = request.json(body);
+    }
+    let resp = request.send().await.expect("Request failed");
+    let status = resp.status();
+    let text = resp.text().await.expect("Failed to read the response");
+    (status, text)
 }
 
-// Negative: project key cannot list keys (requires Manage permission)
-#[tokio::test]
-async fn project_key_cannot_list_keys() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .get(server.api_url(&format!("/v0/projects/{}/keys", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+/// Create a resource of a project with a user's credential.
+async fn create<T: DeserializeOwned>(
+    server: &TestServer,
+    path: &str,
+    bearer: &str,
+    body: &serde_json::Value,
+) -> T {
+    let url = server.api_url(&format!("/v0/projects/{path}"));
+    let (status, text) = send(server, &Method::POST, &url, bearer, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{path}: {text}");
+    serde_json::from_str(&text).expect("Failed to parse the new resource")
 }
 
-// POST /v0/projects/{project}/branches - create branch with key
+// A project key reads the project and its resources, creates and updates them, and neither renames
+// nor deletes them. Every endpoint picks its own credentials, so each one has a row.
 #[tokio::test]
-async fn project_key_can_create_branch() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"name": "key-branch"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let branch: JsonBranch = resp.json().await.expect("Failed to parse response");
-    let name: &str = branch.name.as_ref();
-    assert_eq!(name, "key-branch");
-}
-
-// POST /v0/projects/{project}/testbeds - create testbed with key
-#[tokio::test]
-async fn project_key_can_create_testbed() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/testbeds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"name": "key-testbed"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let testbed: JsonTestbed = resp.json().await.expect("Failed to parse response");
-    let name: &str = testbed.name.as_ref();
-    assert_eq!(name, "key-testbed");
-}
-
-// POST /v0/projects/{project}/benchmarks - create benchmark with key
-#[tokio::test]
-async fn project_key_can_create_benchmark() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/benchmarks", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"name": "key-benchmark"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let benchmark: JsonBenchmark = resp.json().await.expect("Failed to parse response");
-    let name: &str = benchmark.name.as_ref();
-    assert_eq!(name, "key-benchmark");
-}
-
-// POST /v0/projects/{project}/measures - create measure with key
-#[tokio::test]
-async fn project_key_can_create_measure() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/measures", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"name": "key-measure", "units": "ns/iter"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let measure: JsonMeasure = resp.json().await.expect("Failed to parse response");
-    let name: &str = measure.name.as_ref();
-    assert_eq!(name, "key-measure");
-}
-
-// POST /v0/projects/{project}/thresholds - create threshold with key
-#[tokio::test]
-async fn project_key_can_create_threshold() {
-    let (server, project_slug, token, key) = setup().await;
-
-    // Create branch, testbed, and measure with the user's key, not the project key
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "threshold-branch"}))
-        .send()
-        .await
-        .expect("Failed to create branch");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/testbeds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "threshold-testbed"}))
-        .send()
-        .await
-        .expect("Failed to create testbed");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/measures", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "threshold-measure", "units": "ns/iter"}))
-        .send()
-        .await
-        .expect("Failed to create measure");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-
-    // Create threshold using project key
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/thresholds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({
-            "branch": "threshold-branch",
-            "testbed": "threshold-testbed",
-            "measure": "threshold-measure",
+async fn project_key_permissions() {
+    let (server, project_slug, user, key) = setup().await;
+    // The key's rows act on a plot and a threshold that the user made, and on an alert that the
+    // key's own reports raised.
+    let plot = new_plot(&server, &project_slug, &user.token).await;
+    let created_plot: JsonPlot = create(
+        &server,
+        &format!("{project_slug}/plots"),
+        &user.token,
+        &plot,
+    )
+    .await;
+    let threshold: JsonThreshold = create(
+        &server,
+        &format!("{project_slug}/thresholds"),
+        &user.token,
+        &serde_json::json!({
+            "branch": "plot-branch",
+            "testbed": "plot-testbed",
+            "measure": "plot-measure",
             "test": "percentage",
             "upper_boundary": 0.25
-        }))
-        .send()
-        .await
-        .expect("Request failed");
+        }),
+    )
+    .await;
+    let report = spike(&server, &project_slug, key.as_ref()).await;
+    let alerts = report.alerts.as_deref().expect("Report missing alerts");
+    let alert = alerts
+        .first()
+        .expect("Expected at least one alert from the spike run");
 
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let _threshold: JsonThreshold = resp.json().await.expect("Failed to parse response");
+    let mut rows = view_rows(&project_slug);
+    rows.extend(create_rows(&project_slug, plot));
+    rows.extend(update_rows(
+        &project_slug,
+        &format!("plots/{}", created_plot.uuid),
+        &format!("thresholds/{}", threshold.uuid),
+        &format!("alerts/{}", alert.uuid),
+    ));
+    let failures = failed_rows(&server, &key, rows).await;
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
-// POST /v0/projects/{project}/reports - project key CAN create report
-#[tokio::test]
-async fn project_key_can_create_report() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/reports", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
+fn view_rows(project_slug: &str) -> Vec<Row> {
+    let get = |path: &str| {
+        Row::new(
+            Method::GET,
+            format!("{project_slug}/{path}"),
+            StatusCode::OK,
         )
-        .json(&serde_json::json!({
-            "branch": "main",
-            "testbed": "localhost",
-            "start_time": "2024-01-01T00:00:00Z",
-            "end_time": "2024-01-01T00:01:00Z",
-            "results": ["{\"bench_name\": {\"latency\": {\"value\": 100.0}}}"]
-        }))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let _report: JsonReport = resp.json().await.expect("Failed to parse response");
+    };
+    vec![
+        Row::new(Method::GET, project_slug.to_owned(), StatusCode::OK)
+            .json::<JsonProject>(|project| is(&project.slug, "key-project")),
+        get("branches").json::<JsonBranches>(|_| true),
+        // One branch takes another extractor than the list.
+        get("branches/plot-branch").json::<JsonBranch>(|branch| is(&branch.name, "plot-branch")),
+        get("testbeds").json::<JsonTestbeds>(|_| true),
+        get("benchmarks").json::<JsonBenchmarks>(|_| true),
+        get("measures").json::<JsonMeasures>(|_| true),
+        get("thresholds").json::<JsonThresholds>(|_| true),
+        get("alerts").json::<JsonAlerts>(|_| true),
+        get("reports").json::<JsonReports>(|_| true),
+        get("plots").json::<JsonPlots>(|_| true),
+        // The keys take a user session.
+        Row::new(
+            Method::GET,
+            format!("{project_slug}/keys"),
+            StatusCode::UNAUTHORIZED,
+        ),
+    ]
 }
 
-#[tokio::test]
-async fn project_key_cannot_create_in_wrong_project() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("Key User", "keycrosscreate@example.com")
-        .await;
-    let org = server.create_org(&user, "Cross Create Org").await;
-    let project_a = server.create_project(&user, &org, "Create A").await;
-    let project_b = server.create_project(&user, &org, "Create B").await;
+fn create_rows(project_slug: &str, plot: serde_json::Value) -> Vec<Row> {
+    let post = |path: &str, body: serde_json::Value| {
+        Row::new(
+            Method::POST,
+            format!("{project_slug}/{path}"),
+            StatusCode::CREATED,
+        )
+        .body(body)
+    };
+    vec![
+        post("branches", serde_json::json!({"name": "key-branch"}))
+            .json::<JsonBranch>(|branch| is(&branch.name, "key-branch")),
+        post("testbeds", serde_json::json!({"name": "key-testbed"}))
+            .json::<JsonTestbed>(|testbed| is(&testbed.name, "key-testbed")),
+        post("benchmarks", serde_json::json!({"name": "key-benchmark"}))
+            .json::<JsonBenchmark>(|benchmark| is(&benchmark.name, "key-benchmark")),
+        post(
+            "measures",
+            serde_json::json!({"name": "key-measure", "units": "ns/iter"}),
+        )
+        .json::<JsonMeasure>(|measure| is(&measure.name, "key-measure")),
+        // The report makes the branch and testbed that the threshold names.
+        post(
+            "reports",
+            serde_json::json!({
+                "branch": "main",
+                "testbed": "localhost",
+                "start_time": "2024-01-01T00:00:00Z",
+                "end_time": "2024-01-01T00:01:00Z",
+                "results": ["{\"bench_name\": {\"latency\": {\"value\": 100.0}}}"]
+            }),
+        )
+        .json::<JsonReport>(|_| true),
+        post(
+            "thresholds",
+            serde_json::json!({
+                "branch": "main",
+                "testbed": "localhost",
+                "measure": "plot-measure",
+                "test": "percentage",
+                "upper_boundary": 0.25
+            }),
+        )
+        .json::<JsonThreshold>(|_| true),
+        post("plots", plot).json::<JsonPlot>(|plot| {
+            plot.title
+                .as_ref()
+                .is_some_and(|title| is(title, "Key Plot"))
+        }),
+    ]
+}
 
+fn update_rows(project_slug: &str, plot: &str, threshold: &str, alert: &str) -> Vec<Row> {
+    let row = |method: Method, path: &str, status: StatusCode| {
+        Row::new(method, format!("{project_slug}/{path}"), status)
+    };
+    let mut rows: Vec<Row> = [
+        "branches/plot-branch",
+        "testbeds/plot-testbed",
+        "benchmarks/plot-benchmark",
+        "measures/plot-measure",
+    ]
+    .into_iter()
+    .map(|path| {
+        row(Method::PATCH, path, StatusCode::FORBIDDEN)
+            .body(serde_json::json!({"name": "new-name"}))
+    })
+    .collect();
+    rows.extend([
+        row(Method::PUT, threshold, StatusCode::OK)
+            .body(serde_json::json!({"test": "percentage", "upper_boundary": 0.50})),
+        row(Method::PATCH, alert, StatusCode::OK).body(serde_json::json!({"status": "dismissed"})),
+        // The plot is not deleted.
+        row(Method::DELETE, plot, StatusCode::UNAUTHORIZED),
+        row(Method::GET, plot, StatusCode::OK),
+        row(Method::PATCH, plot, StatusCode::OK)
+            .body(serde_json::json!({"title": "Retitled", "upper_boundary": false}))
+            .json::<JsonPlot>(|plot| {
+                !plot.upper_boundary
+                    && plot
+                        .title
+                        .as_ref()
+                        .is_some_and(|title| is(title, "Retitled"))
+            }),
+        // The archive is last, since the rows before it name the branch.
+        row(Method::PATCH, "branches/plot-branch", StatusCode::OK)
+            .body(serde_json::json!({"archived": true})),
+    ]);
+    rows
+}
+
+fn is<T: AsRef<str>>(value: &T, expected: &str) -> bool {
+    value.as_ref() == expected
+}
+
+/// Submit two baseline reports and one with a spike that raises an alert, on a branch and testbed
+/// of their own.
+async fn spike(server: &TestServer, project_slug: &str, bearer: &str) -> JsonReport {
+    let path = format!("{project_slug}/reports");
+    let report = |minute: u8, value: f64, thresholds: Option<serde_json::Value>| {
+        serde_json::json!({
+            "branch": "spike-branch",
+            "testbed": "spike-testbed",
+            "start_time": format!("2024-01-01T00:0{minute}:00Z"),
+            "end_time": format!("2024-01-01T00:0{minute}:30Z"),
+            "results": [serde_json::json!({"bench": {"latency": {"value": value}}}).to_string()],
+            "thresholds": thresholds
+        })
+    };
+    let thresholds = serde_json::json!({
+        "models": {
+            "latency": {
+                "test": "percentage",
+                "min_sample_size": 2,
+                "upper_boundary": 0.01
+            }
+        }
+    });
+    for body in [report(0, 100.0, Some(thresholds)), report(2, 100.0, None)] {
+        let _report: JsonReport = create(server, &path, bearer, &body).await;
+    }
+    create(server, &path, bearer, &report(4, 999_999.0, None)).await
+}
+
+// A key of project A neither reads nor writes project B, and a plot in project A does not take a
+// branch of project B.
+#[tokio::test]
+async fn project_key_stays_in_its_project() {
+    let server = TestServer::new().await;
+    let user = server.signup("Key User", "keycross@example.com").await;
+    let org = server.create_org(&user, "Cross Org").await;
+    let project_a = server.create_project(&user, &org, "Cross A").await;
+    let project_b = server.create_project(&user, &org, "Cross B").await;
     let slug_a: &str = project_a.slug.as_ref();
     let slug_b: &str = project_b.slug.as_ref();
-
-    // Create key for project A
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/keys", slug_a)))
-        .headers(server.fresh_session(&user))
-        .json(&serde_json::json!({"name": "cross-key"}))
-        .send()
+    let key_a = server
+        .create_project_key(&user, &project_a, "cross-key")
         .await
-        .expect("Failed to create key");
-    let key_created: JsonProjectKeyCreated = resp.json().await.expect("Failed to parse key");
+        .key;
+    let plot_a = new_plot(&server, slug_a, &user.token).await;
+    let plot_b = new_plot(&server, slug_b, &user.token).await;
+    let created_b: JsonPlot =
+        create(&server, &format!("{slug_b}/plots"), &user.token, &plot_b).await;
+    let branch_b = plot_b["branches"][0].as_str().expect("Branch UUID");
+    let mut foreign_plot = plot_a.clone();
+    foreign_plot["branches"] = serde_json::json!([branch_b]);
 
-    // Try to create a branch in project B with project A's key
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", slug_b)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key_created.key.as_ref()),
-        )
-        .json(&serde_json::json!({"name": "cross-branch"}))
-        .send()
-        .await
-        .expect("Request failed");
+    let retitle = serde_json::json!({"title": "Cross"});
+    let mut failures = failed_rows(
+        &server,
+        &key_a,
+        vec![
+            Row::new(
+                Method::GET,
+                format!("{slug_b}/branches"),
+                StatusCode::FORBIDDEN,
+            )
+            .holds("access denied"),
+            Row::new(
+                Method::POST,
+                format!("{slug_b}/branches"),
+                StatusCode::FORBIDDEN,
+            )
+            .body(serde_json::json!({"name": "cross-branch"}))
+            .holds("access denied"),
+            Row::new(
+                Method::POST,
+                format!("{slug_b}/plots"),
+                StatusCode::FORBIDDEN,
+            )
+            .body(plot_b.clone())
+            .holds("access denied"),
+            Row::new(
+                Method::PATCH,
+                format!("{slug_b}/plots/{}", created_b.uuid),
+                StatusCode::FORBIDDEN,
+            )
+            .body(retitle.clone())
+            .holds("access denied"),
+            // Nor does the key reach project B's plot through its own project.
+            Row::new(
+                Method::PATCH,
+                format!("{slug_a}/plots/{}", created_b.uuid),
+                StatusCode::NOT_FOUND,
+            )
+            .body(retitle),
+            Row::new(
+                Method::POST,
+                format!("{slug_a}/plots"),
+                StatusCode::NOT_FOUND,
+            )
+            .body(foreign_plot)
+            .holds(branch_b),
+            // No plot is created.
+            Row::new(Method::GET, format!("{slug_a}/plots"), StatusCode::OK)
+                .json::<JsonPlots>(|plots| plots.0.is_empty()),
+        ],
+    )
+    .await;
 
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    let body = resp.text().await.expect("Failed to read response body");
-    assert!(
-        body.contains("access denied"),
-        "Expected 'access denied' in body, got: {}",
-        body
+    let created_a: serde_json::Value =
+        create(&server, &format!("{slug_a}/plots"), key_a.as_ref(), &plot_a).await;
+    let path_a = format!(
+        "{slug_a}/plots/{}",
+        created_a["uuid"].as_str().expect("Plot UUID")
     );
+    failures.extend(
+        failed_rows(
+            &server,
+            &key_a,
+            vec![
+                Row::new(Method::PATCH, path_a.clone(), StatusCode::NOT_FOUND)
+                    .body(serde_json::json!({"title": "Foreign", "branches": [branch_b]}))
+                    .holds(branch_b),
+            ],
+        )
+        .await,
+    );
+    let plot_url = server.api_url(&format!("/v0/projects/{path_a}"));
+    let (status, text) = send(&server, &Method::GET, &plot_url, key_a.as_ref(), None).await;
+    let unchanged =
+        serde_json::from_str::<serde_json::Value>(&text).is_ok_and(|plot| plot == created_a);
+    if status != StatusCode::OK || !unchanged {
+        failures.push(format!("the plot changed: {status} {text}"));
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// A new plot body for a project, with a branch, testbed, benchmark, and measure created by `bearer`.
+async fn new_plot(server: &TestServer, project_slug: &str, bearer: &str) -> serde_json::Value {
+    let branch: JsonBranch = create(
+        server,
+        &format!("{project_slug}/branches"),
+        bearer,
+        &serde_json::json!({"name": "plot-branch"}),
+    )
+    .await;
+    let testbed: JsonTestbed = create(
+        server,
+        &format!("{project_slug}/testbeds"),
+        bearer,
+        &serde_json::json!({"name": "plot-testbed"}),
+    )
+    .await;
+    let benchmark: JsonBenchmark = create(
+        server,
+        &format!("{project_slug}/benchmarks"),
+        bearer,
+        &serde_json::json!({"name": "plot-benchmark"}),
+    )
+    .await;
+    let measure: JsonMeasure = create(
+        server,
+        &format!("{project_slug}/measures"),
+        bearer,
+        &serde_json::json!({"name": "plot-measure", "units": "ns"}),
+    )
+    .await;
+
+    serde_json::json!({
+        "title": "Key Plot",
+        "lower_value": false,
+        "upper_value": false,
+        "lower_boundary": false,
+        "upper_boundary": true,
+        "x_axis": "date_time",
+        "window": 2_592_000,
+        "branches": [branch.uuid],
+        "testbeds": [testbed.uuid],
+        "benchmarks": [benchmark.uuid],
+        "measures": [measure.uuid],
+    })
 }
 
 // Negative: revoked project key is rejected
@@ -615,926 +539,75 @@ async fn project_key_revoked() {
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
-// PATCH /v0/projects/{project}/branches/{branch} - project key cannot rename
+// Fails if a project key endpoint accepts a user API key or a deprecated user API token, or refuses
+// a user session.
 #[tokio::test]
-async fn project_key_cannot_rename_branch() {
-    let (server, project_slug, token, key) = setup().await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "rename-branch"}))
-        .send()
-        .await
-        .expect("Failed to create branch");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let branch: JsonBranch = resp.json().await.expect("Failed to parse branch");
-
-    let resp = server
-        .client
-        .patch(server.api_url(&format!(
-            "/v0/projects/{}/branches/{}",
-            project_slug, branch.slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"name": "new-name"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-}
-
-// PATCH /v0/projects/{project}/branches/{branch} - project key CAN archive
-#[tokio::test]
-async fn project_key_can_archive_branch() {
-    let (server, project_slug, token, key) = setup().await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "archive-branch"}))
-        .send()
-        .await
-        .expect("Failed to create branch");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let branch: JsonBranch = resp.json().await.expect("Failed to parse branch");
-
-    let resp = server
-        .client
-        .patch(server.api_url(&format!(
-            "/v0/projects/{}/branches/{}",
-            project_slug, branch.slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"archived": true}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// PATCH /v0/projects/{project}/benchmarks/{benchmark} - project key cannot rename
-#[tokio::test]
-async fn project_key_cannot_rename_benchmark() {
-    let (server, project_slug, token, key) = setup().await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/benchmarks", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "rename-benchmark"}))
-        .send()
-        .await
-        .expect("Failed to create benchmark");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let benchmark: JsonBenchmark = resp.json().await.expect("Failed to parse benchmark");
-
-    let resp = server
-        .client
-        .patch(server.api_url(&format!(
-            "/v0/projects/{}/benchmarks/{}",
-            project_slug, benchmark.slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"name": "new-name"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-}
-
-// PATCH /v0/projects/{project}/testbeds/{testbed} - project key cannot rename
-#[tokio::test]
-async fn project_key_cannot_rename_testbed() {
-    let (server, project_slug, token, key) = setup().await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/testbeds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "rename-testbed"}))
-        .send()
-        .await
-        .expect("Failed to create testbed");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let testbed: JsonTestbed = resp.json().await.expect("Failed to parse testbed");
-
-    let resp = server
-        .client
-        .patch(server.api_url(&format!(
-            "/v0/projects/{}/testbeds/{}",
-            project_slug, testbed.slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"name": "new-name"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-}
-
-// PATCH /v0/projects/{project}/measures/{measure} - project key cannot rename
-#[tokio::test]
-async fn project_key_cannot_rename_measure() {
-    let (server, project_slug, token, key) = setup().await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/measures", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "rename-measure", "units": "ns/iter"}))
-        .send()
-        .await
-        .expect("Failed to create measure");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let measure: JsonMeasure = resp.json().await.expect("Failed to parse measure");
-
-    let resp = server
-        .client
-        .patch(server.api_url(&format!(
-            "/v0/projects/{}/measures/{}",
-            project_slug, measure.slug
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"name": "new-name"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-}
-
-// PUT /v0/projects/{project}/thresholds/{threshold} - project key CAN update model
-#[tokio::test]
-async fn project_key_can_update_threshold() {
-    let (server, project_slug, token, key) = setup().await;
-
-    // Create branch, testbed, measure, and threshold with user token
-    server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "thresh-branch"}))
-        .send()
-        .await
-        .expect("Failed to create branch");
-
-    server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/testbeds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "thresh-testbed"}))
-        .send()
-        .await
-        .expect("Failed to create testbed");
-
-    server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/measures", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({"name": "thresh-measure", "units": "ns/iter"}))
-        .send()
-        .await
-        .expect("Failed to create measure");
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/thresholds", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&serde_json::json!({
-            "branch": "thresh-branch",
-            "testbed": "thresh-testbed",
-            "measure": "thresh-measure",
-            "test": "percentage",
-            "upper_boundary": 0.25
-        }))
-        .send()
-        .await
-        .expect("Failed to create threshold");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let threshold: JsonThreshold = resp.json().await.expect("Failed to parse threshold");
-
-    // PUT with project key to update model
-    let resp = server
-        .client
-        .put(server.api_url(&format!(
-            "/v0/projects/{}/thresholds/{}",
-            project_slug, threshold.uuid
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({
-            "test": "percentage",
-            "upper_boundary": 0.50
-        }))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// PATCH /v0/projects/{project}/alerts/{alert} - project key CAN dismiss alert
-#[tokio::test]
-async fn project_key_can_dismiss_alert() {
-    let (server, project_slug, _token, key) = setup().await;
-
-    // Submit a run with a tight threshold to generate an alert.
-    // First, submit a baseline run to establish metrics.
-    server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/reports", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({
-            "branch": "main",
-            "testbed": "localhost",
-            "thresholds": {
-                "models": {
-                    "latency": {
-                        "test": "percentage",
-                        "min_sample_size": 2,
-                        "upper_boundary": 0.01
-                    }
-                }
-            },
-            "start_time": "2024-01-01T00:00:00Z",
-            "end_time": "2024-01-01T00:01:00Z",
-            "results": ["{\"bench\": {\"latency\": {\"value\": 100.0}}}"]
-        }))
-        .send()
-        .await
-        .expect("Failed to submit baseline");
-
-    // Submit a second run with a much higher value to trigger an alert
-    server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/reports", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({
-            "branch": "main",
-            "testbed": "localhost",
-            "start_time": "2024-01-01T00:02:00Z",
-            "end_time": "2024-01-01T00:03:00Z",
-            "results": ["{\"bench\": {\"latency\": {\"value\": 100.0}}}"]
-        }))
-        .send()
-        .await
-        .expect("Failed to submit second run");
-
-    // Submit a third run with a spike to trigger an alert (need min_sample_size of 2)
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/reports", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({
-            "branch": "main",
-            "testbed": "localhost",
-            "start_time": "2024-01-01T00:04:00Z",
-            "end_time": "2024-01-01T00:05:00Z",
-            "results": ["{\"bench\": {\"latency\": {\"value\": 999999.0}}}"]
-        }))
-        .send()
-        .await
-        .expect("Failed to submit spike run");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let report: JsonReport = resp.json().await.expect("Failed to parse report");
-
-    // Check that an alert was generated
-    let alerts = report.alerts.as_deref().expect("Report missing alerts");
-    assert!(
-        !alerts.is_empty(),
-        "Expected at least one alert from the spike run"
-    );
-
-    let alert_uuid = alerts[0].uuid;
-
-    // Dismiss the alert with the project key
-    let resp = server
-        .client
-        .patch(server.api_url(&format!(
-            "/v0/projects/{}/alerts/{}",
-            project_slug, alert_uuid
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"status": "dismissed"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// POST /v0/projects/{project}/plots - create plot with key
-#[tokio::test]
-async fn project_key_can_create_plot() {
-    let (server, project_slug, _token, key) = setup().await;
-    let plot = new_plot(&server, &project_slug, key.as_ref()).await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/plots", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&plot)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let plot: JsonPlot = resp.json().await.expect("Failed to parse response");
-    let title: Option<&str> = plot.title.as_ref().map(AsRef::as_ref);
-    assert_eq!(title, Some("Key Plot"));
-}
-
-// PATCH /v0/projects/{project}/plots/{plot} - project key CAN update, title included
-#[tokio::test]
-async fn project_key_can_update_plot() {
-    let (server, project_slug, token, key) = setup().await;
-    let plot = new_plot(&server, &project_slug, &token).await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/plots", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&plot)
-        .send()
-        .await
-        .expect("Failed to create plot");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let plot: JsonPlot = resp.json().await.expect("Failed to parse plot");
-
-    let resp = server
-        .client
-        .patch(server.api_url(&format!(
-            "/v0/projects/{}/plots/{}",
-            project_slug, plot.uuid
-        )))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .json(&serde_json::json!({"title": "Retitled", "upper_boundary": false}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let plot: JsonPlot = resp.json().await.expect("Failed to parse response");
-    let title: Option<&str> = plot.title.as_ref().map(AsRef::as_ref);
-    assert_eq!(title, Some("Retitled"));
-    assert!(!plot.upper_boundary);
-}
-
-#[tokio::test]
-async fn project_key_cannot_create_or_update_plot_in_wrong_project() {
-    let server = TestServer::new().await;
-    let user = server.signup("Key User", "keycrossplot@example.com").await;
-    let org = server.create_org(&user, "Cross Plot Org").await;
-    let project_a = server.create_project(&user, &org, "Plot A").await;
-    let project_b = server.create_project(&user, &org, "Plot B").await;
-
-    let slug_a: &str = project_a.slug.as_ref();
-    let slug_b: &str = project_b.slug.as_ref();
-    let key_a = server
-        .create_project_key(&user, &project_a, "cross-plot-key")
-        .await;
-
-    let plot = new_plot(&server, slug_b, &user.token).await;
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/plots", slug_b)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&plot)
-        .send()
-        .await
-        .expect("Failed to create plot");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let plot_b: JsonPlot = resp.json().await.expect("Failed to parse plot");
-
-    // Try to create a plot in project B with project A's key
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/plots", slug_b)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key_a.key.as_ref()),
-        )
-        .json(&plot)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    let body = resp.text().await.expect("Failed to read response body");
-    assert!(
-        body.contains("access denied"),
-        "Expected 'access denied' in body, got: {}",
-        body
-    );
-
-    // Try to update project B's plot with project A's key
-    let resp = server
-        .client
-        .patch(server.api_url(&format!("/v0/projects/{}/plots/{}", slug_b, plot_b.uuid)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key_a.key.as_ref()),
-        )
-        .json(&serde_json::json!({"title": "Cross"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    let body = resp.text().await.expect("Failed to read response body");
-    assert!(
-        body.contains("access denied"),
-        "Expected 'access denied' in body, got: {}",
-        body
-    );
-
-    // Nor can project A's key reach project B's plot through its own project
-    let resp = server
-        .client
-        .patch(server.api_url(&format!("/v0/projects/{}/plots/{}", slug_a, plot_b.uuid)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key_a.key.as_ref()),
-        )
-        .json(&serde_json::json!({"title": "Cross"}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-}
-
-// DELETE /v0/projects/{project}/plots/{plot} - project key cannot delete
-#[tokio::test]
-async fn project_key_cannot_delete_plot() {
-    let (server, project_slug, token, key) = setup().await;
-    let plot = new_plot(&server, &project_slug, &token).await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/plots", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&token),
-        )
-        .json(&plot)
-        .send()
-        .await
-        .expect("Failed to create plot");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let plot: JsonPlot = resp.json().await.expect("Failed to parse plot");
-    let plot_url = server.api_url(&format!(
-        "/v0/projects/{}/plots/{}",
-        project_slug, plot.uuid
-    ));
-
-    let resp = server
-        .client
-        .delete(&plot_url)
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
-
-    // The plot is not deleted.
-    let resp = server
-        .client
-        .get(&plot_url)
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-// POST /v0/projects/{project}/plots - a branch from another project is not found
-#[tokio::test]
-async fn project_key_cannot_create_plot_with_other_project_branch() {
-    let ForeignBranch {
-        server,
-        slug_a,
-        key_a,
-        mut plot_a,
-        branch_b,
-    } = setup_foreign_branch().await;
-    plot_a["branches"] = serde_json::json!([branch_b]);
-    let plots_url = server.api_url(&format!("/v0/projects/{}/plots", slug_a));
-
-    let resp = server
-        .client
-        .post(&plots_url)
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key_a.as_ref()),
-        )
-        .json(&plot_a)
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    let body = resp.text().await.expect("Failed to read response body");
-    assert!(
-        body.contains(&branch_b.to_string()),
-        "Expected the foreign branch in body, got: {}",
-        body
-    );
-
-    // No plot is created.
-    let resp = server
-        .client
-        .get(&plots_url)
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key_a.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::OK);
-    let plots: JsonPlots = resp.json().await.expect("Failed to parse response");
-    assert!(plots.0.is_empty());
-}
-
-// PATCH /v0/projects/{project}/plots/{plot} - a branch from another project is not found
-#[tokio::test]
-async fn project_key_cannot_update_plot_with_other_project_branch() {
-    let ForeignBranch {
-        server,
-        slug_a,
-        key_a,
-        plot_a,
-        branch_b,
-    } = setup_foreign_branch().await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/plots", slug_a)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key_a.as_ref()),
-        )
-        .json(&plot_a)
-        .send()
-        .await
-        .expect("Failed to create plot");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let created: serde_json::Value = resp.json().await.expect("Failed to parse plot");
-    let plot_url = server.api_url(&format!(
-        "/v0/projects/{}/plots/{}",
-        slug_a,
-        created["uuid"].as_str().expect("Plot UUID")
-    ));
-
-    let resp = server
-        .client
-        .patch(&plot_url)
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key_a.as_ref()),
-        )
-        .json(&serde_json::json!({"title": "Foreign", "branches": [branch_b]}))
-        .send()
-        .await
-        .expect("Request failed");
-
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    let body = resp.text().await.expect("Failed to read response body");
-    assert!(
-        body.contains(&branch_b.to_string()),
-        "Expected the foreign branch in body, got: {}",
-        body
-    );
-
-    // The plot is unchanged.
-    let resp = server
-        .client
-        .get(&plot_url)
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(key_a.as_ref()),
-        )
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::OK);
-    let plot: serde_json::Value = resp.json().await.expect("Failed to parse response");
-    assert_eq!(plot, created);
-}
-
-/// A key and a new plot body for project A, and a branch in project B.
-struct ForeignBranch {
-    server: TestServer,
-    slug_a: String,
-    key_a: ProjectKey,
-    plot_a: serde_json::Value,
-    branch_b: BranchUuid,
-}
-
-async fn setup_foreign_branch() -> ForeignBranch {
-    let server = TestServer::new().await;
-    let user = server.signup("Key User", "keyuser@example.com").await;
-    let org = server.create_org(&user, "Foreign Plot Org").await;
-    let project_a = server.create_project(&user, &org, "Foreign A").await;
-    let project_b = server.create_project(&user, &org, "Foreign B").await;
-    let slug_a: &str = project_a.slug.as_ref();
-    let slug_b: &str = project_b.slug.as_ref();
-    let key_a = server
-        .create_project_key(&user, &project_a, "foreign-plot-key")
-        .await;
-    let plot_a = new_plot(&server, slug_a, key_a.key.as_ref()).await;
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/branches", slug_b)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&serde_json::json!({"name": "foreign-branch"}))
-        .send()
-        .await
-        .expect("Failed to create branch");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let branch_b: JsonBranch = resp.json().await.expect("Failed to parse branch");
-
-    ForeignBranch {
-        server,
-        slug_a: slug_a.to_owned(),
-        key_a: key_a.key,
-        plot_a,
-        branch_b: branch_b.uuid,
-    }
-}
-
-/// A new plot body for a project, with a branch, testbed, benchmark, and measure created by `bearer`.
-async fn new_plot(server: &TestServer, project_slug: &str, bearer: &str) -> serde_json::Value {
-    let create = async |resource: &str, body: serde_json::Value| {
-        let resp = server
-            .client
-            .post(server.api_url(&format!("/v0/projects/{}/{}", project_slug, resource)))
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(bearer),
-            )
-            .json(&body)
-            .send()
-            .await
-            .expect("Request failed");
-        assert_eq!(resp.status(), StatusCode::CREATED, "{}", resource);
-        resp
-    };
-    let branch: JsonBranch = create("branches", serde_json::json!({"name": "plot-branch"}))
-        .await
-        .json()
-        .await
-        .expect("Failed to parse branch");
-    let testbed: JsonTestbed = create("testbeds", serde_json::json!({"name": "plot-testbed"}))
-        .await
-        .json()
-        .await
-        .expect("Failed to parse testbed");
-    let benchmark: JsonBenchmark =
-        create("benchmarks", serde_json::json!({"name": "plot-benchmark"}))
-            .await
-            .json()
-            .await
-            .expect("Failed to parse benchmark");
-    let measure: JsonMeasure = create(
-        "measures",
-        serde_json::json!({"name": "plot-measure", "units": "ns"}),
-    )
-    .await
-    .json()
-    .await
-    .expect("Failed to parse measure");
-
-    serde_json::json!({
-        "title": "Key Plot",
-        "lower_value": false,
-        "upper_value": false,
-        "lower_boundary": false,
-        "upper_boundary": true,
-        "x_axis": "date_time",
-        "window": 2_592_000,
-        "branches": [branch.uuid],
-        "testbeds": [testbed.uuid],
-        "benchmarks": [benchmark.uuid],
-        "measures": [measure.uuid],
-    })
-}
-
-// Fails if project key POST accepts a deprecated user API token or a user API key.
-#[tokio::test]
-async fn project_key_create_requires_session() {
-    let server = TestServer::new().await;
-    let user = server.signup("Key User", "keysession@example.com").await;
-    let org = server.create_org(&user, "Session Key Org").await;
-    let project = server
-        .create_project(&user, &org, "Session Key Project")
-        .await;
-    let project_slug: &str = project.slug.as_ref();
-    let api_token = seed_token(&server, &user, "legacy-token");
+async fn project_key_endpoints_require_session() {
+    let (server, project_slug, user, key) = setup().await;
+    let session = server.fresh_session(&user);
+    let list_url = server.api_url(&format!("/v0/projects/{}/keys", project_slug));
+    let created = list_keys(&server, &list_url, &session).await;
+    assert_eq!(names(&created), ["ci-key"]);
+    let key_url = format!("{list_url}/{}", created[0].uuid);
     let user_key = server.create_user_key(&user, "user-key").await;
+    let api_token = seed_token(&server, &user, "legacy-token");
 
-    let status = create_key(&server, project_slug, api_token.token.as_ref()).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    let status = create_key(&server, project_slug, user_key.as_ref()).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    let mut failures = Vec::new();
+    // The revoke is last, so that the rows before it have a key to refuse.
+    for (method, url, body) in [
+        (
+            Method::POST,
+            &list_url,
+            Some(serde_json::json!({"name": "minted"})),
+        ),
+        (Method::GET, &list_url, None),
+        (Method::GET, &key_url, None),
+        (
+            Method::PATCH,
+            &key_url,
+            Some(serde_json::json!({"name": "tampered"})),
+        ),
+        (Method::DELETE, &key_url, None),
+    ] {
+        for (credential, bearer) in [
+            ("user key", user_key.as_ref()),
+            ("user token", api_token.token.as_ref()),
+        ] {
+            let (status, text) = send(&server, &method, url, bearer, body.as_ref()).await;
+            if status != StatusCode::FORBIDDEN {
+                failures.push(format!(
+                    "{method} {url} with a {credential}: {status} {text}"
+                ));
+            }
+        }
+    }
+
+    // No key is created, renamed, or revoked.
+    let after = list_keys(&server, &list_url, &session).await;
+    if names(&after) != ["ci-key"] {
+        failures.push(format!("the keys are now {:?}", names(&after)));
+    }
+    let project_url = server.api_url(&format!("/v0/projects/{}", project_slug));
+    let (status, text) = send(&server, &Method::GET, &project_url, key.as_ref(), None).await;
+    if status != StatusCode::OK {
+        failures.push(format!("the key no longer authenticates: {status} {text}"));
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+
+    // The session creates, views, and renames a key.
     let resp = server
         .client
-        .post(server.api_url(&format!("/v0/projects/{}/keys", project_slug)))
-        .headers(server.fresh_session(&user))
+        .post(&list_url)
+        .headers(session.clone())
         .json(&serde_json::json!({"name": "session-key"}))
         .send()
         .await
         .expect("Request failed");
     assert_eq!(resp.status(), StatusCode::CREATED);
-
-    // Only the session created a key.
     let resp = server
         .client
-        .get(server.api_url(&format!("/v0/projects/{}/keys", project_slug)))
-        .headers(server.fresh_session(&user))
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::OK);
-    let keys: JsonProjectKeys = resp.json().await.expect("Failed to parse keys");
-    assert_eq!(keys.0.len(), 1);
-}
-
-async fn create_key(server: &TestServer, project_slug: &str, bearer: &str) -> StatusCode {
-    server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/keys", project_slug)))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(bearer),
-        )
-        .json(&serde_json::json!({"name": "session-key"}))
-        .send()
-        .await
-        .expect("Request failed")
-        .status()
-}
-
-// Fails if project key list accepts a user API key or a deprecated user API token.
-#[tokio::test]
-async fn project_key_list_requires_session() {
-    let fixture = setup_non_session().await;
-
-    for bearer in &fixture.bearers {
-        let resp = fixture
-            .server
-            .client
-            .get(
-                fixture
-                    .server
-                    .api_url(&format!("/v0/projects/{}/keys", fixture.project_slug)),
-            )
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(bearer),
-            )
-            .send()
-            .await
-            .expect("Request failed");
-        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    }
-}
-
-// Fails if project key view accepts a user API key or a deprecated user API token.
-#[tokio::test]
-async fn project_key_view_requires_session() {
-    let fixture = setup_non_session().await;
-
-    for bearer in &fixture.bearers {
-        let resp = fixture
-            .server
-            .client
-            .get(fixture.key_url())
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(bearer),
-            )
-            .send()
-            .await
-            .expect("Request failed");
-        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    }
-}
-
-// Fails if project key PATCH accepts a user API key or a deprecated user API token, or refuses a user session.
-#[tokio::test]
-async fn project_key_rename_requires_session() {
-    let fixture = setup_non_session().await;
-
-    for bearer in &fixture.bearers {
-        let resp = fixture
-            .server
-            .client
-            .patch(fixture.key_url())
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(bearer),
-            )
-            .json(&serde_json::json!({"name": "tampered"}))
-            .send()
-            .await
-            .expect("Request failed");
-        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    }
-
-    // The key's name is unchanged.
-    let resp = fixture
-        .server
-        .client
-        .get(fixture.key_url())
-        .headers(fixture.session.clone())
+        .get(&key_url)
+        .headers(session.clone())
         .send()
         .await
         .expect("Request failed");
@@ -1542,12 +615,10 @@ async fn project_key_rename_requires_session() {
     let viewed: JsonProjectKey = resp.json().await.expect("Failed to parse key");
     let name: &str = viewed.name.as_ref();
     assert_eq!(name, "ci-key");
-
-    let resp = fixture
-        .server
+    let resp = server
         .client
-        .patch(fixture.key_url())
-        .headers(fixture.session.clone())
+        .patch(&key_url)
+        .headers(session.clone())
         .json(&serde_json::json!({"name": "renamed"}))
         .send()
         .await
@@ -1556,100 +627,30 @@ async fn project_key_rename_requires_session() {
     let renamed: JsonProjectKey = resp.json().await.expect("Failed to parse key");
     let name: &str = renamed.name.as_ref();
     assert_eq!(name, "renamed");
+    let keys = list_keys(&server, &list_url, &session).await;
+    assert_eq!(names(&keys), ["renamed", "session-key"]);
 }
 
-// Fails if project key DELETE accepts a user API key or a deprecated user API token.
-#[tokio::test]
-async fn project_key_revoke_requires_session() {
-    let fixture = setup_non_session().await;
-
-    for bearer in &fixture.bearers {
-        let resp = fixture
-            .server
-            .client
-            .delete(fixture.key_url())
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(bearer),
-            )
-            .send()
-            .await
-            .expect("Request failed");
-        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
-    }
-
-    // The key is not revoked and still authenticates.
-    let resp = fixture
-        .server
+/// The project's live keys, by name, as a session lists them.
+async fn list_keys(
+    server: &TestServer,
+    keys_url: &str,
+    session: &HeaderMap,
+) -> Vec<JsonProjectKey> {
+    let resp = server
         .client
-        .get(
-            fixture
-                .server
-                .api_url(&format!("/v0/projects/{}", fixture.project_slug)),
-        )
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(fixture.key.as_ref()),
-        )
+        .get(keys_url)
+        .headers(session.clone())
         .send()
         .await
         .expect("Request failed");
     assert_eq!(resp.status(), StatusCode::OK);
+    let keys: JsonProjectKeys = resp.json().await.expect("Failed to parse keys");
+    keys.0
 }
 
-struct NonSession {
-    server: TestServer,
-    project_slug: String,
-    /// A session of the project's manager.
-    session: HeaderMap,
-    key: ProjectKey,
-    key_uuid: ProjectKeyUuid,
-    /// A user API key and a deprecated user API token for the project's manager.
-    bearers: [String; 2],
-}
-
-impl NonSession {
-    fn key_url(&self) -> String {
-        self.server.api_url(&format!(
-            "/v0/projects/{}/keys/{}",
-            self.project_slug, self.key_uuid
-        ))
-    }
-}
-
-async fn setup_non_session() -> NonSession {
-    let server = TestServer::new().await;
-    let user = server.signup("Key User", "keyuser@example.com").await;
-    let org = server.create_org(&user, "Key Org").await;
-    let project = server.create_project(&user, &org, "Key Project").await;
-    let project_slug: &str = project.slug.as_ref();
-    let project_slug = project_slug.to_owned();
-
-    let resp = server
-        .client
-        .post(server.api_url(&format!("/v0/projects/{}/keys", project_slug)))
-        .headers(server.fresh_session(&user))
-        .json(&serde_json::json!({"name": "ci-key"}))
-        .send()
-        .await
-        .expect("Failed to create project key");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let created: JsonProjectKeyCreated = resp.json().await.expect("Failed to parse key");
-
-    let user_key = server.create_user_key(&user, "user-key").await;
-    let api_token = seed_token(&server, &user, "legacy-token");
-    let session = server.fresh_session(&user);
-    NonSession {
-        server,
-        project_slug,
-        session,
-        key: created.key,
-        key_uuid: created.uuid,
-        bearers: [
-            user_key.as_ref().to_owned(),
-            api_token.token.as_ref().to_owned(),
-        ],
-    }
+fn names(keys: &[JsonProjectKey]) -> Vec<&str> {
+    keys.iter().map(|key| key.name.as_ref()).collect()
 }
 
 // GET /v0/projects/{project}/keys?sort=created - oldest first, a page at a time

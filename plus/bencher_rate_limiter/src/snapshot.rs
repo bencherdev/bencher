@@ -42,16 +42,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn window_snapshot_round_trip() {
-        let mut events = HashMap::new();
-        events.insert(42u32, vec![(100, 5), (101, 3)]);
-        let snapshot = WindowSnapshot { events };
-        let json = serde_json::to_string(&snapshot).unwrap();
-        let restored: WindowSnapshot<u32> = serde_json::from_str(&json).unwrap();
-        assert_eq!(restored.events[&42], [(100, 5), (101, 3)]);
-    }
-
-    #[test]
     fn rate_limiter_snapshot_round_trip() {
         let snapshot = RateLimiterSnapshot::<u32> {
             minute: WindowSnapshot {

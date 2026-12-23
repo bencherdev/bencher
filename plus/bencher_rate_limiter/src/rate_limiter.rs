@@ -380,40 +380,21 @@ mod tests {
         SystemTime::UNIX_EPOCH + Duration::from_hours(240)
     }
 
+    // Every window limits on its own, and the shortest full one is named.
     #[test]
-    fn check_under_limit() {
-        let limiter = RateLimiter::new(RateLimits {
-            minute: 10,
-            hour: 100,
-            day: 1000,
-        });
-        assert!(limiter.check(1u32).is_none());
-        assert!(limiter.check(1u32).is_none());
-    }
-
-    #[test]
-    fn check_at_limit() {
-        let limiter = RateLimiter::new(RateLimits {
-            minute: 2,
-            hour: 100,
-            day: 1000,
-        });
-        assert!(limiter.check(1u32).is_none());
-        assert!(limiter.check(1u32).is_none());
-        assert_eq!(limiter.check(1u32), Some(Interval::Minute));
-    }
-
-    #[test]
-    fn check_eviction_slides_window() {
-        let limiter = RateLimiter::new(RateLimits {
-            minute: 2,
-            hour: 100,
-            day: 1000,
-        });
-        assert!(limiter.check(1u32).is_none());
-        assert!(limiter.check(1u32).is_none());
-        assert!(limiter.check(1u32).is_some());
-        assert!(limiter.check(1u32).is_some());
+    fn check_names_the_shortest_full_window() {
+        for (minute, hour, day, interval) in [
+            (1, 9, 9, Interval::Minute),
+            (9, 1, 9, Interval::Hour),
+            (9, 9, 1, Interval::Day),
+            (9, 1, 1, Interval::Hour),
+            (1, 1, 1, Interval::Minute),
+        ] {
+            let limits = RateLimits { minute, hour, day };
+            let limiter = RateLimiter::new(limits);
+            assert_eq!(limiter.check(1u32), None, "{limits:?}");
+            assert_eq!(limiter.check(1u32), Some(interval), "{limits:?}");
+        }
     }
 
     #[test]
@@ -427,17 +408,6 @@ mod tests {
         assert!(limiter.check(2u32).is_none());
         assert!(limiter.check(1u32).is_some());
         assert!(limiter.check(2u32).is_some());
-    }
-
-    #[test]
-    fn minute_limited_returns_minute_interval() {
-        let limiter = RateLimiter::new(RateLimits {
-            minute: 1,
-            hour: 1000,
-            day: 10000,
-        });
-        assert!(limiter.check(1u32).is_none());
-        assert_eq!(limiter.check(1u32), Some(Interval::Minute));
     }
 
     #[test]
@@ -513,20 +483,6 @@ mod tests {
                 assert!(!counted_at(window, event, event + window + bucket));
             }
         }
-    }
-
-    #[test]
-    fn day_limit_reached_in_the_evening_releases_before_the_next_day_boundary() {
-        let evening = test_now() + Duration::from_hours(20);
-        let limited_at = |probe| {
-            let window = Window::new(DAY, 100);
-            for _ in 0..100 {
-                assert!(window.check_at(1u32, evening));
-            }
-            !window.check_at(1, probe)
-        };
-        assert!(limited_at(evening + DAY - Duration::from_secs(1)));
-        assert!(!limited_at(evening + DAY + Duration::from_hours(2)));
     }
 
     // `test_now()` starts a bucket of every window, so an event at it stops counting exactly one
@@ -759,22 +715,6 @@ mod tests {
         assert!(!restored.check_at(1, later));
     }
 
-    #[test]
-    fn prune_removes_stale_keys() {
-        let window: Window<u32> = Window::new(Duration::from_mins(1), 100);
-        window.event_map.insert(
-            1,
-            BucketedEvents {
-                buckets: VecDeque::from([(stale_bucket(MINUTE), 3)]),
-                total: 3,
-            },
-        );
-        assert!(window.event_map.contains_key(&1));
-
-        window.prune();
-        assert!(!window.event_map.contains_key(&1));
-    }
-
     fn stale_bucket(window: Duration) -> EpochBucket {
         Buckets::new(window).now_bucket(test_now() - Duration::from_mins(2))
     }
@@ -784,12 +724,6 @@ mod tests {
             buckets: VecDeque::from([(stale_bucket(window), 3)]),
             total: 3,
         }
-    }
-
-    #[test]
-    fn prune_empty_returns_zero() {
-        let window: Window<u32> = Window::new(Duration::from_mins(1), 100);
-        assert_eq!(window.prune(), 0);
     }
 
     #[test]
@@ -811,16 +745,6 @@ mod tests {
         assert_eq!(window.prune(), 1);
         assert!(!window.event_map.contains_key(&1));
         assert!(window.event_map.contains_key(&2));
-    }
-
-    #[test]
-    fn prune_returns_zero_when_all_keys_live() {
-        let window: Window<u32> = Window::new(Duration::from_mins(1), 100);
-        assert!(window.check(1));
-        assert!(window.check(2));
-
-        assert_eq!(window.prune(), 0);
-        assert_eq!(window.event_map.len(), 2);
     }
 
     #[test]

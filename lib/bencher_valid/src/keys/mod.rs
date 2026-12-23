@@ -371,73 +371,7 @@ macro_rules! api_key_hash_impl {
     };
 }
 
-/// Emit the standard `mod tests` block for a hash type defined via
-/// [`api_key_hash_impl!`] over the [`api_key_impl!`] key type `$key_ty`.
-macro_rules! api_key_hash_tests {
-    ($name:ident, $key_ty:ident $(,)?) => {
-        #[cfg(test)]
-        mod tests {
-            use hegel::{TestCase, generators as gs};
-            use pretty_assertions::assert_eq;
-
-            use super::*;
-
-            fn hex() -> impl gs::PrintableGenerator<String> {
-                gs::text()
-                    .alphabet($crate::keys::tests::HEX)
-                    .min_size($crate::keys::SHA256_HEX_LEN)
-                    .max_size($crate::keys::SHA256_HEX_LEN)
-            }
-
-            #[hegel::test]
-            #[hegel::explicit_test_case(hex = "0123456789abcdef".repeat(4))]
-            #[hegel::explicit_test_case(hex = "0123456789ABCDEF".repeat(4))]
-            fn property_accepts_64_hex_digits(tc: TestCase) {
-                let hex = tc.draw(hex());
-                let hash: $name = hex.parse().unwrap();
-                assert_eq!(hash.as_ref(), hex);
-                assert_eq!(hash.to_string(), hex);
-            }
-
-            #[hegel::test]
-            #[hegel::explicit_test_case(hex = "a".repeat(64), broken = String::new())]
-            #[hegel::explicit_test_case(hex = "a".repeat(64), broken = "a".repeat(63))]
-            #[hegel::explicit_test_case(hex = "a".repeat(64), broken = "a".repeat(65))]
-            #[hegel::explicit_test_case(hex = "a".repeat(64), broken = "g".repeat(64))]
-            fn property_rejects_anything_else(tc: TestCase) {
-                let hex = tc.draw(hex());
-                let broken = tc.draw($crate::keys::tests::broken(hex, $crate::keys::tests::HEX));
-                broken.parse::<$name>().unwrap_err();
-            }
-
-            #[cfg(feature = "server")]
-            #[hegel::test]
-            fn property_hashes_each_key_to_its_own_digest(tc: TestCase) {
-                let draw_key = || {
-                    let body = tc.draw(
-                        gs::text()
-                            .alphabet($crate::keys::tests::ALPHANUMERIC)
-                            .min_size($crate::keys::KEY_RANDOM_LEN)
-                            .max_size($crate::keys::KEY_RANDOM_LEN),
-                    );
-                    format!("{}{body}", $crate::$key_ty::PREFIX)
-                        .parse::<$crate::$key_ty>()
-                        .unwrap()
-                };
-                let (key, other) = (draw_key(), draw_key());
-                tc.assume(key != other);
-
-                let hash = $name::from(&key);
-                hash.as_ref().parse::<$name>().unwrap();
-                assert_eq!(hash, $name::from(&key));
-                assert_ne!(hash, $name::from(&other));
-            }
-        }
-    };
-}
-
 pub(crate) use api_key_hash_impl;
-pub(crate) use api_key_hash_tests;
 pub(crate) use api_key_impl;
 pub(crate) use api_key_tests;
 

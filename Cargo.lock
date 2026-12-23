@@ -1405,6 +1405,7 @@ name = "bencher_output_protocol"
 version = "0.6.21"
 dependencies = [
  "camino",
+ "hegeltest",
  "tempfile",
  "thiserror 2.0.21",
 ]

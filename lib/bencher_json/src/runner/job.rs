@@ -517,6 +517,8 @@ pub struct JsonJobConfig {
 
 #[cfg(test)]
 mod tests {
+    use serde::de::DeserializeOwned;
+
     use super::*;
 
     fn job_config(fields: &str) -> JsonJobConfig {
@@ -580,53 +582,14 @@ mod tests {
         assert_eq!(deserialized.results[0].exit_code, 0);
         assert_eq!(deserialized.results[0].stdout.as_deref(), Some("hello"));
         assert_eq!(deserialized.results[0].stderr.as_deref(), Some("world"));
-        assert_eq!(deserialized.results[0].output.as_ref().unwrap().len(), 1);
+        assert_eq!(
+            deserialized.results[0].output,
+            Some(BTreeMap::from([(
+                Utf8PathBuf::from("/tmp/results.json"),
+                "{}".to_owned()
+            )]))
+        );
         assert_eq!(deserialized.error.as_deref(), Some("oops"));
-    }
-
-    #[test]
-    fn round_trip_completed_shape() {
-        let original = JsonJobOutput {
-            results: vec![JsonIterationOutput {
-                exit_code: 0,
-                stdout: Some("stdout".into()),
-                stderr: Some("stderr".into()),
-                output: Some(BTreeMap::new()),
-                failed_artifacts: None,
-            }],
-            error: None,
-        };
-
-        let json = serde_json::to_string(&original).unwrap();
-        let deserialized: JsonJobOutput = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(deserialized.results.len(), 1);
-        assert_eq!(deserialized.results[0].exit_code, 0);
-        assert!(deserialized.error.is_none());
-        assert_eq!(deserialized.results[0].stdout.as_deref(), Some("stdout"));
-        assert_eq!(deserialized.results[0].stderr.as_deref(), Some("stderr"));
-    }
-
-    #[test]
-    fn round_trip_failed_shape() {
-        let original = JsonJobOutput {
-            results: vec![JsonIterationOutput {
-                exit_code: 1,
-                stdout: Some("stdout".into()),
-                stderr: Some("stderr".into()),
-                output: None,
-                failed_artifacts: None,
-            }],
-            error: Some("something broke".into()),
-        };
-
-        let json = serde_json::to_string(&original).unwrap();
-        let deserialized: JsonJobOutput = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(deserialized.results.len(), 1);
-        assert_eq!(deserialized.results[0].exit_code, 1);
-        assert_eq!(deserialized.error.as_deref(), Some("something broke"));
-        assert!(deserialized.results[0].output.is_none());
     }
 
     #[test]
@@ -643,147 +606,71 @@ mod tests {
         assert!(deserialized.error.is_none());
     }
 
-    #[test]
-    fn round_trip_with_output_files() {
-        let mut files = BTreeMap::new();
-        files.insert(
-            Utf8PathBuf::from("/tmp/results.json"),
-            r#"{"metric": 42}"#.to_owned(),
-        );
-        files.insert(Utf8PathBuf::from("/tmp/log.txt"), "log data".to_owned());
-
-        let original = JsonJobOutput {
-            results: vec![JsonIterationOutput {
-                exit_code: 0,
-                stdout: None,
-                stderr: None,
-                output: Some(files),
-                failed_artifacts: None,
-            }],
-            error: None,
-        };
-
-        let json = serde_json::to_string(&original).unwrap();
-        let deserialized: JsonJobOutput = serde_json::from_str(&json).unwrap();
-
-        let output = deserialized.results[0].output.as_ref().unwrap();
-        assert_eq!(output.len(), 2);
-        assert_eq!(
-            output.get(Utf8PathBuf::from("/tmp/results.json").as_path()),
-            Some(&r#"{"metric": 42}"#.to_owned())
-        );
+    fn list(len: usize) -> serde_json::Value {
+        (0..len).map(|i| format!("value{i}")).collect()
     }
 
-    #[test]
-    fn round_trip_multiple_iterations() {
-        let original = JsonJobOutput {
-            results: vec![
-                JsonIterationOutput {
-                    exit_code: 0,
-                    stdout: Some("iter1".into()),
-                    stderr: None,
-                    output: None,
-                    failed_artifacts: None,
-                },
-                JsonIterationOutput {
-                    exit_code: 0,
-                    stdout: Some("iter2".into()),
-                    stderr: None,
-                    output: None,
-                    failed_artifacts: None,
-                },
-            ],
-            error: None,
-        };
-
-        let json = serde_json::to_string(&original).unwrap();
-        let deserialized: JsonJobOutput = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(deserialized.results.len(), 2);
-        assert_eq!(deserialized.results[0].stdout.as_deref(), Some("iter1"));
-        assert_eq!(deserialized.results[1].stdout.as_deref(), Some("iter2"));
+    fn map(len: usize) -> serde_json::Value {
+        (0..len)
+            .map(|i| (format!("KEY{i}"), format!("value{i}")))
+            .collect()
     }
 
-    fn job_config_json(
-        entrypoint_len: usize,
-        cmd_len: usize,
-        file_paths_len: usize,
-        env_len: usize,
-    ) -> String {
-        let entrypoint: Vec<String> = (0..entrypoint_len).map(|i| format!("arg{i}")).collect();
-        let cmd: Vec<String> = (0..cmd_len).map(|i| format!("cmd{i}")).collect();
-        let file_paths: Vec<String> = (0..file_paths_len).map(|i| format!("/f/{i}")).collect();
-        let env: HashMap<String, String> = (0..env_len)
-            .map(|i| (format!("KEY{i}"), format!("val{i}")))
-            .collect();
-        format!(
-            r#"{{"registry":"https://registry.bencher.dev","project":"00000000-0000-0000-0000-000000000000","digest":"sha256:{digest}","entrypoint":{entrypoint},"cmd":{cmd},"env":{env},"timeout":300,"file_paths":{file_paths}}}"#,
-            digest = "a".repeat(64),
-            entrypoint = serde_json::to_string(&entrypoint).unwrap(),
-            cmd = serde_json::to_string(&cmd).unwrap(),
-            file_paths = serde_json::to_string(&file_paths).unwrap(),
-            env = serde_json::to_string(&env).unwrap(),
-        )
+    /// The `field` of a `T` parsed from `base` with that field set to `value`.
+    fn parse_field<T: DeserializeOwned + Serialize>(
+        mut base: serde_json::Value,
+        field: &str,
+        value: &serde_json::Value,
+    ) -> serde_json::Result<serde_json::Value> {
+        base[field] = value.clone();
+        let parsed: T = serde_json::from_value(base)?;
+        Ok(serde_json::to_value(parsed)?[field].clone())
     }
 
-    #[test]
-    fn deserialize_entrypoint_too_long() {
-        let json = job_config_json(MAX_ENTRYPOINT_LEN + 1, 0, 0, 0);
-        let result = serde_json::from_str::<JsonJobConfig>(&json);
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("entrypoint length"), "{err}");
-    }
+    type ParseField =
+        fn(serde_json::Value, &str, &serde_json::Value) -> serde_json::Result<serde_json::Value>;
+
+    type Collection = (&'static str, usize, fn(usize) -> serde_json::Value);
 
     #[test]
-    fn deserialize_cmd_too_long() {
-        let json = job_config_json(0, MAX_CMD_LEN + 1, 0, 0);
-        let result = serde_json::from_str::<JsonJobConfig>(&json);
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("cmd length"), "{err}");
-    }
+    fn a_collection_at_its_cap_parses_and_one_past_it_fails() {
+        let types: [(serde_json::Value, ParseField); 2] = [
+            (
+                serde_json::json!({
+                    "registry": "https://registry.bencher.dev",
+                    "project": "00000000-0000-0000-0000-000000000000",
+                    "digest": format!("sha256:{}", "a".repeat(64)),
+                    "timeout": 300,
+                }),
+                parse_field::<JsonJobConfig>,
+            ),
+            (
+                serde_json::json!({ "image": "ghcr.io/owner/my-image:latest" }),
+                parse_field::<JsonNewRunJob>,
+            ),
+        ];
+        let collections: [Collection; 5] = [
+            ("entrypoint", MAX_ENTRYPOINT_LEN, list),
+            ("cmd", MAX_CMD_LEN, list),
+            ("file_paths", MAX_FILE_PATHS_LEN, list),
+            ("artifact_paths", MAX_FILE_PATHS_LEN, list),
+            ("env", MAX_ENV_LEN, map),
+        ];
+        for (base, parse) in &types {
+            for (field, max, value) in collections {
+                let at_cap = value(max);
+                assert_eq!(parse(base.clone(), field, &at_cap).unwrap(), at_cap);
 
-    #[test]
-    fn deserialize_file_paths_too_long() {
-        let json = job_config_json(0, 0, MAX_FILE_PATHS_LEN + 1, 0);
-        let result = serde_json::from_str::<JsonJobConfig>(&json);
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("file_paths length"), "{err}");
-    }
-
-    #[test]
-    fn deserialize_env_too_long() {
-        let json = job_config_json(0, 0, 0, MAX_ENV_LEN + 1);
-        let result = serde_json::from_str::<JsonJobConfig>(&json);
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("env length"), "{err}");
-    }
-
-    #[test]
-    fn deserialize_at_max_boundary() {
-        let json = job_config_json(
-            MAX_ENTRYPOINT_LEN,
-            MAX_CMD_LEN,
-            MAX_FILE_PATHS_LEN,
-            MAX_ENV_LEN,
-        );
-        let config: JsonJobConfig = serde_json::from_str(&json).unwrap();
-        assert_eq!(
-            config.entrypoint.as_ref().unwrap().len(),
-            MAX_ENTRYPOINT_LEN
-        );
-        assert_eq!(config.cmd.as_ref().unwrap().len(), MAX_CMD_LEN);
-        assert_eq!(
-            config.file_paths.as_ref().unwrap().len(),
-            MAX_FILE_PATHS_LEN
-        );
-        assert_eq!(config.env.as_ref().unwrap().len(), MAX_ENV_LEN);
-    }
-
-    #[test]
-    fn deserialize_env_at_max_boundary() {
-        let json = job_config_json(0, 0, 0, MAX_ENV_LEN);
-        let config: JsonJobConfig = serde_json::from_str(&json).unwrap();
-        assert_eq!(config.env.as_ref().unwrap().len(), MAX_ENV_LEN);
+                let over = max + 1;
+                let err = parse(base.clone(), field, &value(over))
+                    .unwrap_err()
+                    .to_string();
+                assert!(
+                    err.contains(&format!("{field} length {over} exceeds maximum {max}")),
+                    "{err}"
+                );
+            }
+        }
     }
 
     // --- JsonJobConfig build_time / file_size ---
@@ -829,76 +716,6 @@ mod tests {
         assert_eq!(config.file_size, None);
     }
 
-    // --- JsonNewRunJob validation tests ---
-
-    fn new_run_job_json(
-        entrypoint_len: usize,
-        cmd_len: usize,
-        file_paths_len: usize,
-        env_len: usize,
-    ) -> String {
-        let entrypoint: Vec<String> = (0..entrypoint_len).map(|i| format!("arg{i}")).collect();
-        let cmd: Vec<String> = (0..cmd_len).map(|i| format!("cmd{i}")).collect();
-        let file_paths: Vec<String> = (0..file_paths_len).map(|i| format!("/f/{i}")).collect();
-        let env: HashMap<String, String> = (0..env_len)
-            .map(|i| (format!("KEY{i}"), format!("val{i}")))
-            .collect();
-        format!(
-            r#"{{"image":"ghcr.io/owner/my-image:latest","entrypoint":{entrypoint},"cmd":{cmd},"env":{env},"file_paths":{file_paths}}}"#,
-            entrypoint = serde_json::to_string(&entrypoint).unwrap(),
-            cmd = serde_json::to_string(&cmd).unwrap(),
-            file_paths = serde_json::to_string(&file_paths).unwrap(),
-            env = serde_json::to_string(&env).unwrap(),
-        )
-    }
-
-    #[test]
-    fn new_run_job_entrypoint_too_long() {
-        let json = new_run_job_json(MAX_ENTRYPOINT_LEN + 1, 0, 0, 0);
-        let result = serde_json::from_str::<JsonNewRunJob>(&json);
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("entrypoint length"), "{err}");
-    }
-
-    #[test]
-    fn new_run_job_cmd_too_long() {
-        let json = new_run_job_json(0, MAX_CMD_LEN + 1, 0, 0);
-        let result = serde_json::from_str::<JsonNewRunJob>(&json);
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("cmd length"), "{err}");
-    }
-
-    #[test]
-    fn new_run_job_file_paths_too_long() {
-        let json = new_run_job_json(0, 0, MAX_FILE_PATHS_LEN + 1, 0);
-        let result = serde_json::from_str::<JsonNewRunJob>(&json);
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("file_paths length"), "{err}");
-    }
-
-    #[test]
-    fn new_run_job_env_too_long() {
-        let json = new_run_job_json(0, 0, 0, MAX_ENV_LEN + 1);
-        let result = serde_json::from_str::<JsonNewRunJob>(&json);
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("env length"), "{err}");
-    }
-
-    #[test]
-    fn new_run_job_at_max_boundary() {
-        let json = new_run_job_json(
-            MAX_ENTRYPOINT_LEN,
-            MAX_CMD_LEN,
-            MAX_FILE_PATHS_LEN,
-            MAX_ENV_LEN,
-        );
-        let job: JsonNewRunJob = serde_json::from_str(&json).unwrap();
-        assert_eq!(job.entrypoint.as_ref().unwrap().len(), MAX_ENTRYPOINT_LEN);
-        assert_eq!(job.cmd.as_ref().unwrap().len(), MAX_CMD_LEN);
-        assert_eq!(job.file_paths.as_ref().unwrap().len(), MAX_FILE_PATHS_LEN);
-        assert_eq!(job.env.as_ref().unwrap().len(), MAX_ENV_LEN);
-    }
-
     // Fails if a path declared twice is declared twice, if the repeats count toward the cap, or
     // if the paths lose the order they were first declared in.
     #[test]
@@ -919,13 +736,6 @@ mod tests {
 
         let config = job_config(&format!(r#", "artifact_paths": {paths}"#));
         assert_eq!(declared(config.artifact_paths), ["a.bin", "b.bin"]);
-    }
-
-    #[test]
-    fn new_run_job_env_at_max_boundary() {
-        let json = new_run_job_json(0, 0, 0, MAX_ENV_LEN);
-        let job: JsonNewRunJob = serde_json::from_str(&json).unwrap();
-        assert_eq!(job.env.as_ref().unwrap().len(), MAX_ENV_LEN);
     }
 
     // --- Backwards compatibility: deserialize known JSON strings ---

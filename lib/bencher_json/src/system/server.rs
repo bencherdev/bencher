@@ -255,50 +255,24 @@ mod tests {
     use super::{BooleanParam, SelfHostedStartup};
 
     #[test]
-    fn boolean_param_from_true() {
-        let param = BooleanParam::True(SelfHostedStartup);
-        assert!(bool::from(param));
+    fn boolean_param_is_true_only_for_true() {
+        for (json, expected) in [("null", false), ("true", true), ("false", false)] {
+            let param: BooleanParam<SelfHostedStartup> = serde_json::from_str(json).unwrap();
+            assert_eq!(bool::from(param), expected, "{json}");
+        }
     }
 
     #[test]
-    fn boolean_param_from_false() {
-        let param: BooleanParam<SelfHostedStartup> = BooleanParam::False;
-        assert!(!bool::from(param));
-    }
-
-    #[test]
-    fn boolean_param_deserialize_null() {
-        let json = "null";
-        let param: BooleanParam<SelfHostedStartup> = serde_json::from_str(json).unwrap();
-        assert!(matches!(param, BooleanParam::False));
-    }
-
-    #[test]
-    fn boolean_param_deserialize_true() {
-        let json = "true";
-        let param: BooleanParam<SelfHostedStartup> = serde_json::from_str(json).unwrap();
-        assert!(matches!(param, BooleanParam::True(SelfHostedStartup)));
-    }
-
-    #[test]
-    fn boolean_param_deserialize_false() {
-        let json = "false";
-        let param: BooleanParam<SelfHostedStartup> = serde_json::from_str(json).unwrap();
-        assert!(matches!(param, BooleanParam::False));
-    }
-
-    #[test]
-    fn boolean_param_serialize_true() {
-        let param = BooleanParam::True(SelfHostedStartup);
-        let json = serde_json::to_string(&param).unwrap();
-        assert_eq!(json, r#"[["startup","true"]]"#);
-    }
-
-    #[test]
-    fn boolean_param_serialize_false() {
-        let param: BooleanParam<SelfHostedStartup> = BooleanParam::False;
-        let json = serde_json::to_string(&param).unwrap();
-        assert_eq!(json, "null");
+    fn boolean_param_serializes_its_key_only_when_true() {
+        for (param, expected) in [
+            (
+                BooleanParam::True(SelfHostedStartup),
+                r#"[["startup","true"]]"#,
+            ),
+            (BooleanParam::False, "null"),
+        ] {
+            assert_eq!(serde_json::to_string(&param).unwrap(), expected);
+        }
     }
 
     #[test]

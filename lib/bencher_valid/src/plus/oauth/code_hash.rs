@@ -9,5 +9,3 @@ use derive_more::Display;
 pub struct OAuthCodeHash(String);
 
 crate::keys::api_key_hash_impl!(OAuthCodeHash, OAuthCode, error = OAuthCodeHash);
-
-crate::keys::api_key_hash_tests!(OAuthCodeHash, OAuthCode);

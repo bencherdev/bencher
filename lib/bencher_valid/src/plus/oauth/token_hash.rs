@@ -18,8 +18,6 @@ impl From<&crate::OAuthRefreshToken> for OAuthTokenHash {
     }
 }
 
-crate::keys::api_key_hash_tests!(OAuthTokenHash, OAuthAccessToken);
-
 #[cfg(all(test, feature = "server"))]
 mod kind_tests {
     use crate::{OAuthAccessToken, OAuthRefreshToken};

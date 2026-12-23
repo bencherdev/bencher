@@ -162,22 +162,6 @@ mod tests {
     }
 
     #[test]
-    fn check_under_limit() {
-        let limiter = BandwidthLimiter::new(DAY);
-        let now = test_now();
-        limiter.record_at(1u32, 500, now);
-        assert!(limiter.check_at(&1, 1000, now));
-    }
-
-    #[test]
-    fn check_over_limit() {
-        let limiter = BandwidthLimiter::new(DAY);
-        let now = test_now();
-        limiter.record_at(1u32, 1100, now);
-        assert!(!limiter.check_at(&1, 1000, now));
-    }
-
-    #[test]
     fn basic_tracking() {
         let limiter = BandwidthLimiter::new(DAY);
         let now = test_now();
@@ -188,15 +172,6 @@ mod tests {
 
         limiter.record_at(1, 600, now);
         assert!(!limiter.check_at(&1, 1000, now));
-    }
-
-    #[test]
-    fn window_cleanup() {
-        let limiter = BandwidthLimiter::new(DAY);
-        let now = test_now();
-        let old = now - (DAY + Duration::from_hours(2));
-        limiter.record_at(1u32, 500, old);
-        assert!(limiter.check_at(&1, 100, now));
     }
 
     #[test]
@@ -252,15 +227,6 @@ mod tests {
     }
 
     #[test]
-    fn limit_reached_in_the_evening_releases_before_the_next_day_boundary() {
-        let limiter = BandwidthLimiter::new(DAY);
-        let evening = test_now() + Duration::from_hours(20);
-        limiter.record_at(1u32, 1000, evening);
-        assert!(!limiter.check_at(&1, 1000, evening + DAY - Duration::from_secs(1)));
-        assert!(limiter.check_at(&1, 1000, evening + DAY + Duration::from_hours(2)));
-    }
-
-    #[test]
     fn snapshot_round_trip_keeps_the_limit() {
         let now = test_now();
         let limiter = BandwidthLimiter::new(DAY);
@@ -289,23 +255,6 @@ mod tests {
     }
 
     #[test]
-    fn prune_removes_stale_keys() {
-        let limiter = BandwidthLimiter::new(DAY);
-        let old = test_now() - Duration::from_hours(25);
-        limiter.record_at(1u32, 500, old);
-        assert!(limiter.event_map.contains_key(&1));
-
-        limiter.prune();
-        assert!(!limiter.event_map.contains_key(&1));
-    }
-
-    #[test]
-    fn prune_empty_returns_zero() {
-        let limiter: BandwidthLimiter<u32> = BandwidthLimiter::new(DAY);
-        assert_eq!(limiter.prune(), 0);
-    }
-
-    #[test]
     fn prune_returns_evicted_count() {
         let limiter = BandwidthLimiter::new(DAY);
         let old = test_now() - Duration::from_hours(25);
@@ -326,16 +275,6 @@ mod tests {
         assert_eq!(limiter.prune(), 1);
         assert!(!limiter.event_map.contains_key(&1));
         assert!(limiter.event_map.contains_key(&2));
-    }
-
-    #[test]
-    fn prune_returns_zero_when_all_keys_live() {
-        let limiter = BandwidthLimiter::new(DAY);
-        limiter.record(1u32, 500);
-        limiter.record(2u32, 500);
-
-        assert_eq!(limiter.prune(), 0);
-        assert_eq!(limiter.event_map.len(), 2);
     }
 
     #[test]

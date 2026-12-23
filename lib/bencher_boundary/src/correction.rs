@@ -138,8 +138,8 @@ mod tests {
                     .outlier
                     .is_some()
                 };
-                corrected |= alerts(level);
-                per_line |= alerts(stated);
+                corrected = corrected || alerts(level);
+                per_line = per_line || alerts(stated);
             }
             corrected_reports += u32::from(corrected);
             per_line_reports += u32::from(per_line);

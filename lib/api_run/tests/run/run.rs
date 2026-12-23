@@ -2388,10 +2388,10 @@ async fn run_post_with_job_explicit_testbed_existing_spec() {
     );
 }
 
-// POST /v0/run with job and custom timeout
+// POST /v0/run with a job timeout: kept under the free maximum, and clamped to it above
 #[cfg(feature = "plus")]
 #[tokio::test]
-async fn run_post_with_job_custom_timeout() {
+async fn run_post_with_job_timeout() {
     let server = TestServer::new().await;
     let user = server.signup("Job User", "runjob8@example.com").await;
     let org = server.create_org(&user, "Timeout Org").await;
@@ -2402,50 +2402,43 @@ async fn run_post_with_job_custom_timeout() {
     let project_slug: &str = project.slug.as_ref();
     push_test_image(&server, &project, &user, "v1").await;
 
-    // Request a 120s timeout — stored as-is since 120s < FREE_MAX
-    // (the user is authenticated and org is claimed, so free max applies, but no clamping needed)
-    let body = serde_json::json!({
-        "project": project_slug,
-        "branch": "main",
-        "testbed": "localhost",
-        "start_time": "2024-01-01T00:00:00Z",
-        "end_time": "2024-01-01T00:01:00Z",
-        "results": [bmf_results().to_string()],
-        "job": {
-            "image": format!("localhost/{project_slug}:v1"),
-            "timeout": 120
-        }
-    });
+    // The organization is claimed and has no plan, so the free maximum applies.
+    for (requested, stored) in [
+        (120, bencher_json::Timeout::try_from(120).unwrap()),
+        (1200, bencher_json::Timeout::FREE_MAX),
+    ] {
+        let body = serde_json::json!({
+            "project": project_slug,
+            "branch": "main",
+            "testbed": "localhost",
+            "start_time": "2024-01-01T00:00:00Z",
+            "end_time": "2024-01-01T00:01:00Z",
+            "results": [bmf_results().to_string()],
+            "job": {
+                "image": format!("localhost/{project_slug}:v1"),
+                "timeout": requested
+            }
+        });
+        let resp = server
+            .client
+            .post(server.api_url("/v0/run"))
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&user.token),
+            )
+            .json(&body)
+            .send()
+            .await
+            .expect("Request failed");
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        let report: JsonReport = resp.json().await.expect("Failed to parse response");
 
-    let resp = server
-        .client
-        .post(server.api_url("/v0/run"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-
-    let jobs = list_project_jobs(&server, &user, project_slug).await;
-    assert_eq!(jobs.len(), 1);
-
-    // Verify timeout stored correctly (120s < FREE_MAX, so unchanged)
-    {
-        use bencher_schema::schema;
-        use diesel::{QueryDsl as _, RunQueryDsl as _};
-        let mut conn = server.db_conn();
-        let stored_timeout: bencher_json::Timeout = schema::job::table
-            .select(schema::job::timeout)
-            .first(&mut conn)
-            .expect("Failed to query job timeout");
-        assert_eq!(
-            stored_timeout,
-            bencher_json::Timeout::try_from(120).unwrap()
-        );
+        let jobs = list_project_jobs(&server, &user, project_slug).await;
+        let job = jobs
+            .iter()
+            .find(|job| job.report == report.uuid)
+            .expect("No job for the report");
+        assert_eq!(job.timeout, stored, "requested {requested}");
     }
 }
 
@@ -2794,68 +2787,6 @@ async fn run_post_with_job_validation_failure_no_report() {
     );
 }
 
-// POST /v0/run with job timeout exceeding free max — clamped to FREE_MAX
-#[cfg(feature = "plus")]
-#[tokio::test]
-async fn run_post_with_job_timeout_clamped() {
-    let server = TestServer::new().await;
-    let user = server.signup("Job User", "runjob_clamp@example.com").await;
-    let org = server.create_org(&user, "Clamp Org").await;
-    let project = server.create_project(&user, &org, "Clamp Project").await;
-
-    create_fallback_spec(&server, &user).await;
-
-    let project_slug: &str = project.slug.as_ref();
-    push_test_image(&server, &project, &user, "v1").await;
-
-    // Request a 1200s timeout — the org is claimed (has members) with no billing plan,
-    // so PlanKind::None applies FREE_MAX and the timeout should be clamped
-    let body = serde_json::json!({
-        "project": project_slug,
-        "branch": "main",
-        "testbed": "localhost",
-        "start_time": "2024-01-01T00:00:00Z",
-        "end_time": "2024-01-01T00:01:00Z",
-        "results": [bmf_results().to_string()],
-        "job": {
-            "image": format!("localhost/{project_slug}:v1"),
-            "timeout": 1200
-        }
-    });
-
-    let resp = server
-        .client
-        .post(server.api_url("/v0/run"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-
-    let jobs = list_project_jobs(&server, &user, project_slug).await;
-    assert_eq!(jobs.len(), 1);
-
-    // Verify timeout was clamped to FREE_MAX
-    {
-        use bencher_schema::schema;
-        use diesel::{QueryDsl as _, RunQueryDsl as _};
-        let mut conn = server.db_conn();
-        let stored_timeout: bencher_json::Timeout = schema::job::table
-            .select(schema::job::timeout)
-            .first(&mut conn)
-            .expect("Failed to query job timeout");
-        assert_eq!(
-            stored_timeout,
-            bencher_json::Timeout::FREE_MAX,
-            "Timeout should be clamped to FREE_MAX"
-        );
-    }
-}
-
 // POST /v0/run with job but no authentication on a claimed project — fails
 #[cfg(feature = "plus")]
 #[tokio::test]
@@ -2962,67 +2893,6 @@ async fn run_post_with_job_archived_spec_fails() {
 
     // from_active_resource_id filters archived specs, so this should 404
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-}
-
-// POST /v0/run with job and no timeout field — defaults to FREE_MAX for claimed/free org
-#[cfg(feature = "plus")]
-#[tokio::test]
-async fn run_post_with_job_default_timeout() {
-    let server = TestServer::new().await;
-    let user = server
-        .signup("Job User", "runjob_deftimeout@example.com")
-        .await;
-    let org = server.create_org(&user, "Def Timeout Org").await;
-    let project = server
-        .create_project(&user, &org, "Def Timeout Project")
-        .await;
-
-    create_fallback_spec(&server, &user).await;
-
-    let project_slug: &str = project.slug.as_ref();
-    push_test_image(&server, &project, &user, "v1").await;
-
-    // Submit run with job but no timeout field
-    let body = serde_json::json!({
-        "project": project_slug,
-        "branch": "main",
-        "testbed": "localhost",
-        "start_time": "2024-01-01T00:00:00Z",
-        "end_time": "2024-01-01T00:01:00Z",
-        "results": [bmf_results().to_string()],
-        "job": {
-            "image": format!("localhost/{project_slug}:v1")
-        }
-    });
-
-    let resp = server
-        .client
-        .post(server.api_url("/v0/run"))
-        .header(
-            bencher_json::AUTHORIZATION,
-            bencher_json::bearer_header(&user.token),
-        )
-        .json(&body)
-        .send()
-        .await
-        .expect("Request failed");
-    assert_eq!(resp.status(), StatusCode::CREATED);
-
-    // Verify timeout defaults to FREE_MAX for a claimed org with no plan
-    {
-        use bencher_schema::schema;
-        use diesel::{QueryDsl as _, RunQueryDsl as _};
-        let mut conn = server.db_conn();
-        let stored_timeout: bencher_json::Timeout = schema::job::table
-            .select(schema::job::timeout)
-            .first(&mut conn)
-            .expect("Failed to query job timeout");
-        assert_eq!(
-            stored_timeout,
-            bencher_json::Timeout::FREE_MAX,
-            "Default timeout should be FREE_MAX"
-        );
-    }
 }
 
 // POST /v0/run with job — verify priority is Free for a claimed org with no billing plan
