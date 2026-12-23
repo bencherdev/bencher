@@ -25,6 +25,8 @@ pub struct CgroupManager {
     cgroup_path: Utf8PathBuf,
     created: bool,
     controllers: Controllers,
+    /// How long [`Self::empty`] waits for the killed subtree to empty.
+    kill_timeout: Duration,
 }
 
 impl CgroupManager {
@@ -71,11 +73,13 @@ impl CgroupManager {
             cgroup_path,
             created,
             controllers,
+            kill_timeout: KILL_TIMEOUT,
         })
     }
 
     /// Wrap an existing directory without owning it, with every controller
-    /// enabled, so a file its test leaves out is the only absence.
+    /// enabled, so a file its test leaves out is the only absence, and with a
+    /// short wait for a subtree that never empties.
     #[cfg(test)]
     #[must_use]
     pub fn detached(cgroup_path: Utf8PathBuf) -> Self {
@@ -84,6 +88,7 @@ impl CgroupManager {
             cgroup_path,
             created: false,
             controllers: Controllers::enabled(),
+            kill_timeout: Duration::from_millis(50),
         }
     }
 
@@ -268,7 +273,7 @@ impl CgroupManager {
     /// SIGKILL every process in this cgroup's subtree and wait until none is
     /// left, keeping the cgroup for [`Self::cleanup`] to remove.
     pub fn empty(&self) -> Result<(), JailError> {
-        empty_cgroup(self.cgroup_path.as_std_path())?;
+        empty_cgroup_within(self.cgroup_path.as_std_path(), self.kill_timeout)?;
         Ok(())
     }
 
@@ -766,10 +771,6 @@ fn kill_cgroup_within(cgroup: &Path, timeout: Duration) -> Result<bool, JailErro
 
 /// The kill alone, leaving the cgroup in place. `Ok(false)` is a cgroup gone
 /// before the kill.
-fn empty_cgroup(cgroup: &Path) -> Result<bool, JailError> {
-    empty_cgroup_within(cgroup, KILL_TIMEOUT)
-}
-
 fn empty_cgroup_within(cgroup: &Path, timeout: Duration) -> Result<bool, JailError> {
     if let Err(source) = fs::write(cgroup.join(CGROUP_KILL), "1") {
         return if is_gone(cgroup) {
@@ -967,6 +968,7 @@ mod tests {
                 cpuset: not_offered_by(&root),
                 memory: Controller::Enabled,
             },
+            kill_timeout: KILL_TIMEOUT,
         };
 
         let Cpuset::Unavailable(reason) = manager
@@ -996,6 +998,7 @@ mod tests {
                 cpuset: Controller::Enabled,
                 memory: not_offered_by(&root),
             },
+            kill_timeout: KILL_TIMEOUT,
         };
 
         let err = manager.disable_swap().unwrap_err().to_string();
@@ -1338,12 +1341,14 @@ mod tests {
             cgroup_path: root.join("ours"),
             created: true,
             controllers: Controllers::enabled(),
+            kill_timeout: KILL_TIMEOUT,
         };
         let theirs = CgroupManager {
             log: discard(),
             cgroup_path: root.join("theirs"),
             created: false,
             controllers: Controllers::enabled(),
+            kill_timeout: KILL_TIMEOUT,
         };
         fs::create_dir_all(ours.path()).unwrap();
         fs::create_dir_all(theirs.path()).unwrap();

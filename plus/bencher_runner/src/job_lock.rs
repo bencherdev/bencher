@@ -127,7 +127,7 @@ fn maintenance(marker: bool, lock: bool) -> PauseReason {
 mod tests {
     use std::os::unix::fs::PermissionsExt as _;
     use std::process::{Command, Stdio};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Instant;
 
     use camino::Utf8PathBuf;
@@ -296,15 +296,21 @@ mod tests {
         let (_dir, dir) = run_dir();
         let maintenance = hold(&dir);
         let taken = AtomicBool::new(false);
+        // The wait asks whether to stop once after each try that finds the lock held.
+        let refused = AtomicUsize::new(0);
         let started = Instant::now();
         std::thread::scope(|scope| {
             let waiter = scope.spawn(|| {
-                let lock =
-                    JobLock::wait_at(&discard(), &dir, ROOT_EUID, || started.elapsed() > NEVER);
+                let lock = JobLock::wait_at(&discard(), &dir, ROOT_EUID, || {
+                    refused.fetch_add(1, Ordering::SeqCst);
+                    started.elapsed() > NEVER
+                });
                 taken.store(true, Ordering::SeqCst);
                 lock
             });
-            std::thread::sleep(WAIT_POLL * 4);
+            while refused.load(Ordering::SeqCst) < 2 && !waiter.is_finished() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             assert!(!taken.load(Ordering::SeqCst), "ran beside maintenance");
             drop(maintenance);
             let _lock = waiter.join().unwrap().unwrap().unwrap();

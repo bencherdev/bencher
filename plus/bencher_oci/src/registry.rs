@@ -570,7 +570,7 @@ mod tests {
         let result = RegistryClient::new()
             .unwrap()
             .with_scheme(RegistryScheme::Http)
-            .with_timeout(Duration::from_secs(2))
+            .with_timeout(Duration::from_millis(750))
             .pull(&registry.image, output, &BlobStore::of_layout(output));
 
         let elapsed = started.elapsed();
@@ -591,7 +591,7 @@ mod tests {
         // Kills handing ureq a timeout that overflows its `Instant`, which
         // panics, and a timeout that counts up from the start instead of down,
         // which runs out before the first slow response.
-        let registry = FakeRegistry::start(Duration::from_millis(500), LayerResponse::Whole);
+        let registry = FakeRegistry::start(Duration::from_millis(100), LayerResponse::Whole);
         let output = tempfile::tempdir().unwrap();
         let output = Utf8Path::from_path(output.path()).unwrap();
 
@@ -608,15 +608,15 @@ mod tests {
     #[test]
     fn every_request_draws_on_one_timeout() {
         // Kills giving each request the whole timeout, under which three
-        // responses that each take two of its three seconds all arrive.
-        let registry = FakeRegistry::start(Duration::from_secs(2), LayerResponse::Whole);
+        // responses that each take 500 of its 800 ms all arrive.
+        let registry = FakeRegistry::start(Duration::from_millis(500), LayerResponse::Whole);
         let output = tempfile::tempdir().unwrap();
         let output = Utf8Path::from_path(output.path()).unwrap();
 
         let result = RegistryClient::new()
             .unwrap()
             .with_scheme(RegistryScheme::Http)
-            .with_timeout(Duration::from_secs(3))
+            .with_timeout(Duration::from_millis(800))
             .pull(&registry.image, output, &BlobStore::of_layout(output));
 
         registry.stop();

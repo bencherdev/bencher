@@ -396,9 +396,9 @@ mod tests {
         // budget says "after 2s" of a VM booted with a fraction of it left, and
         // one that names any fixed time, which two VMs with different times
         // left cannot share.
-        let sooner = JobDeadline::start(Duration::from_millis(1400));
-        let later = JobDeadline::start(Duration::from_millis(2000));
-        std::thread::sleep(Duration::from_millis(1100));
+        let sooner = JobDeadline::start(Duration::from_millis(600));
+        let later = JobDeadline::start(Duration::from_millis(1200));
+        std::thread::sleep(Duration::from_millis(300));
 
         for deadline in [sooner, later] {
             let left = deadline.remaining();

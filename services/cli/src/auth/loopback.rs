@@ -79,6 +79,7 @@ impl LoopbackError {
 pub struct Loopback {
     listener: TcpListener,
     redirect_uri: String,
+    read_wait: Duration,
 }
 
 impl Loopback {
@@ -99,6 +100,7 @@ impl Loopback {
         Ok(Self {
             listener,
             redirect_uri,
+            read_wait: READ_WAIT,
         })
     }
 
@@ -127,7 +129,7 @@ impl Loopback {
                 .await
                 .map_err(LoopbackError::Accept)?;
             // Anything else the browser asks for, such as an icon, is not found.
-            let request = tokio::time::timeout(READ_WAIT, callback(&mut stream)).await;
+            let request = tokio::time::timeout(self.read_wait, callback(&mut stream)).await;
             let Some(url) = request.ok().flatten() else {
                 respond(&mut stream, "404 Not Found", &NOT_SIGNED_IN).await;
                 continue;
@@ -261,6 +263,44 @@ mod tests {
             judge(&answer(&other_iss), STATE, Some(ISSUER)),
             Err(LoopbackError::Issuer(_))
         ));
+    }
+
+    // A connection that opens and sends nothing, as a browser's preconnect may, never holds off the
+    // redirect.
+    #[tokio::test]
+    async fn an_idle_connection_never_holds_off_the_redirect() {
+        let loopback = Loopback {
+            read_wait: Duration::from_millis(250),
+            ..Loopback::bind().await.expect("Failed to bind")
+        };
+        let address = loopback.listener.local_addr().expect("No address");
+        let idle = TcpStream::connect(address).await.expect("Failed to open");
+        let browser = async {
+            let mut stream = TcpStream::connect(address).await.expect("Failed to open");
+            let request = format!(
+                "GET {CALLBACK_PATH}?code={CODE}&state={STATE} HTTP/1.1\r\nHost: {address}\r\n\r\n"
+            );
+            stream
+                .write_all(request.as_bytes())
+                .await
+                .expect("Failed to send");
+            let mut page = String::new();
+            stream
+                .read_to_string(&mut page)
+                .await
+                .expect("Failed to read");
+            page
+        };
+
+        let (code, page) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(loopback.code(STATE, None), browser)
+        })
+        .await
+        .expect("The idle connection held off the redirect");
+
+        assert_eq!(code.expect("code").as_ref(), CODE);
+        assert!(page.contains(SIGNED_IN.title), "{page}");
+        drop(idle);
     }
 
     #[test]
