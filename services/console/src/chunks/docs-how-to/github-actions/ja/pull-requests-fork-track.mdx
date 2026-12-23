@@ -43,9 +43,9 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 15. [中間環境変数][github intermediate environment variable]を使用して、フォーク PR ブランチ名に `--branch` オプションを設定します。
     完全な概要については、[`--branch` ドキュメント][branch option]を参照してください。
     (例: `--branch "$PR_HEAD"`)
-16. [中間環境変数][github intermediate environment variable]を使用して、フォーク PR ブランチの `git` ハッシュに `--hash` オプションを設定します。
+16. [GitHub Actions の `workflow_run` イベント][github actions workflow_run]を使用して、フォーク PR ブランチの `git` ハッシュに `--hash` オプションを設定します。
     完全な概要については、[`--hash` ドキュメント][hash option]を参照してください。
-    (例: `--hash "$PR_HEAD_SHA"`)
+    (例: `--hash '${{ github.event.workflow_run.head_sha }}'`)
 17. フォーク PR ブランチの開始地点を設定します：
     1. [中間環境変数][github intermediate environment variable]を使用して、フォーク PR ブランチの開始地点に `--start-point` オプションを設定します。
     完全な概要については、[`--start-point` ドキュメント][start point]を参照してください。

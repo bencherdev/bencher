@@ -51,9 +51,9 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
     Veja [os docs de `--branch`][branch option] para uma visão completa.
     (ex: `--branch "$PR_HEAD"`)
 16. Defina a opção `--hash` para o hash `git` do branch do fork PR
-    usando [uma variável de ambiente intermediária][github intermediate environment variable].
+    usando [o evento `workflow_run` do GitHub Actions][github actions workflow_run].
     Veja [os docs de `--hash`][hash option] para uma visão completa.
-    (ex: `--hash "$PR_HEAD_SHA"`)
+    (ex: `--hash '${{ github.event.workflow_run.head_sha }}'`)
 17. Defina o Ponto de Início para o Branch do fork PR:
     1. Defina a opção `--start-point` para o ponto de início do Branch do fork PR
     usando [uma variável de ambiente intermediária][github intermediate environment variable].

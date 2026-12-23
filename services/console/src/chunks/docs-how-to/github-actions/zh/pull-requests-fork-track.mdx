@@ -40,9 +40,9 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 15. 使用[中间环境变量][github intermediate environment variable]，将 `--branch` 选项设置为 fork PR 分支名称。
     有关完整概述，请参见[`--branch` 文档][branch option]。
     （例如：`--branch "$PR_HEAD"`）
-16. 使用[中间环境变量][github intermediate environment variable]，将 `--hash` 选项设置为 fork PR 分支 `git` 哈希值。
+16. 使用[GitHub Actions `workflow_run` 事件][github actions workflow_run]，将 `--hash` 选项设置为 fork PR 分支 `git` 哈希值。
     有关完整概述，请参见[`--hash` 文档][hash option]。
-    （例如：`--hash "$PR_HEAD_SHA"`）
+    （例如：`--hash '${{ github.event.workflow_run.head_sha }}'`）
 17. 设置 fork PR 分支的起始点：
     1. 使用[中间环境变量][github intermediate environment variable]，将 `--start-point` 选项设置为 fork PR 分支起始点。
     有关完整概述，请参见[`--start-point` 文档][start point]。

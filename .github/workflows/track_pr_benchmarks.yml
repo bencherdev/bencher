@@ -16,6 +16,7 @@ jobs:
     if: ${{ github.event.workflow_run.event == 'pull_request' }}
     permissions:
       contents: read
+      pull-requests: read
     runs-on: ubuntu-22.04
     env:
       PR_EVENT: event.json
@@ -35,8 +36,41 @@ jobs:
         with:
           name: ${{ env.PR_EVENT }}
           run_id: ${{ github.event.workflow_run.id }}
-      - name: Load and push image
+      - name: Read PR Event Data
+        id: pr_event
         if: steps.download_bench.outputs.found_artifact == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          # GitHub says which repository, branch, and commit the run came from; the event file is the run's own.
+          IS_FORK: ${{ github.event.workflow_run.head_repository.full_name != github.repository }}
+          HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        with:
+          script: |
+            const fs = require('fs');
+            const prEvent = JSON.parse(fs.readFileSync(process.env.PR_EVENT, 'utf8'));
+            const { HEAD_REPOSITORY, HEAD_BRANCH, HEAD_SHA } = process.env;
+            // The results go to the pull request from this run's branch, at this run's commit, and to no other.
+            const number = Number(prEvent.number);
+            const { data: { head } } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            if (head.repo?.full_name !== HEAD_REPOSITORY || head.ref !== HEAD_BRANCH) {
+              core.setFailed(`Pull request #${number} is from ${head.repo?.full_name}:${head.ref}, but this run is for ${HEAD_REPOSITORY}:${HEAD_BRANCH}. Nothing is tracked.`);
+              return;
+            }
+            if (head.sha !== HEAD_SHA) {
+              core.notice(`Pull request #${number} is now at commit ${head.sha}, and this run is for commit ${HEAD_SHA}. Nothing is tracked.`);
+              return;
+            }
+            // A fork's branch has a name of its own in Bencher, apart from this repository's branches.
+            const prefix = process.env.IS_FORK === 'false' ? '' : 'fork/';
+            core.exportVariable('PR_HEAD', `${prefix}${head.ref}`);
+            core.exportVariable('PR_BASE', prEvent.pull_request.base.ref);
+            core.exportVariable('PR_BASE_SHA', prEvent.pull_request.base.sha);
+            core.exportVariable('PR_NUMBER', number);
+            core.setOutput('current', true);
+      - name: Load and push image
+        if: steps.pr_event.outputs.current == 'true'
         env:
           GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
@@ -44,27 +78,10 @@ jobs:
           docker tag bench:ci registry.bencher.dev/bencher:${GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA}
           echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev -u "$BENCHER_PROJECT" --password-stdin
           docker push registry.bencher.dev/bencher:${GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA}
-      - name: Read PR Event Data
-        if: steps.download_bench.outputs.found_artifact == 'true'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          # GitHub says which repository the run came from; the event file is the run's own.
-          IS_FORK: ${{ github.event.workflow_run.head_repository.full_name != github.repository }}
-        with:
-          script: |
-            const fs = require('fs');
-            const prEvent = JSON.parse(fs.readFileSync(process.env.PR_EVENT, 'utf8'));
-            // A fork's branch has a name of its own in Bencher, apart from this repository's branches.
-            const prefix = process.env.IS_FORK === 'false' ? '' : 'fork/';
-            core.exportVariable('PR_HEAD', `${prefix}${prEvent.pull_request.head.ref}`);
-            core.exportVariable('PR_HEAD_SHA', prEvent.pull_request.head.sha);
-            core.exportVariable('PR_BASE', prEvent.pull_request.base.ref);
-            core.exportVariable('PR_BASE_SHA', prEvent.pull_request.base.sha);
-            core.exportVariable('PR_NUMBER', prEvent.number);
       - uses: bencherdev/bencher@main # zizmor: ignore[unpinned-uses] first-party action; intentionally tracks @main to exercise the latest released CLI
-        if: steps.download_bench.outputs.found_artifact == 'true'
+        if: steps.pr_event.outputs.current == 'true'
       - name: Track Benchmarks with Bencher
-        if: steps.download_bench.outputs.found_artifact == 'true'
+        if: steps.pr_event.outputs.current == 'true'
         env:
           BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
           GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -74,7 +91,7 @@ jobs:
           --key "$BENCHER_API_KEY" \
           --image "bencher:${GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA}" \
           --branch "$PR_HEAD" \
-          --hash "$PR_HEAD_SHA" \
+          --hash "$GITHUB_EVENT_WORKFLOW_RUN_HEAD_SHA" \
           --start-point "$PR_BASE" \
           --start-point-hash "$PR_BASE_SHA" \
           --start-point-clone-thresholds \
