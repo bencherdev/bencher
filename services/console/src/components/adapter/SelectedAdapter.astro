@@ -1,5 +1,28 @@
 ---
-import SelectedAdapterInner from "./SelectedAdapterInner.tsx";
+import { type Language, defaultLang } from "../../i18n/ui";
+import { adapterDocsUrl, adapterName } from "./name";
+import { clear } from "../../next/docs/labels";
+import { HARNESS_ADAPTERS } from "./harnesses";
+
+// The harness the reader chose, with its adapter's docs and a way to clear it.
+const lang = (Astro.currentLocale ?? defaultLang) as Language;
 ---
 
-<SelectedAdapterInner client:only="solid-js" lang={Astro.currentLocale} />
+<div class="dz-chosen" data-adapter-group>
+	{
+		HARNESS_ADAPTERS.map((adapter) => (
+			<p class="dz-chosen-harness" data-adapter={adapter} hidden>
+				<a href={adapterDocsUrl(lang, adapter)}>{adapterName(adapter)}</a>
+				<button
+					type="button"
+					class="ui-button"
+					data-variant="ghost"
+					data-size="sm"
+					data-adapter-choice=""
+				>
+					{clear(lang)}
+				</button>
+			</p>
+		))
+	}
+</div>

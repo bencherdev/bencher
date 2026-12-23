@@ -1,0 +1,16 @@
+---
+import { Language, defaultLang } from "../../i18n/ui";
+import { description, primaryCta, title } from "../landing/callToAction";
+
+const lang =
+	Object.values(Language).find((each) => each === Astro.currentLocale) ??
+	defaultLang;
+---
+
+<section class="dz-cta">
+	<p class="dz-cta-title">{title(lang)}</p>
+	<p class="dz-cta-sub">{description(lang)}</p>
+	<a class="ui-button" data-variant="primary" data-size="md" href="/auth/signup">
+		{primaryCta(lang)}
+	</a>
+</section>

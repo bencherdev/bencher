@@ -1,12 +1,24 @@
 ---
-import { Code } from "astro-expressive-code/components";
-import TerminalCommandInner from "./TerminalCommandInner.tsx";
+import { Language, defaultLang } from "../../i18n/ui";
+import CodeTabs from "../../next/docs/CodeTabs.astro";
+import { operatingSystem } from "../../next/docs/labels";
+import { UNIX, WINDOWS } from "../../next/docs/os";
+
+interface Props {
+	code: string;
+}
 
 const { code } = Astro.props;
+const lang =
+	Object.values(Language).find((each) => each === Astro.currentLocale) ??
+	defaultLang;
 ---
 
-<TerminalCommandInner client:only="solid-js">
-	<Code slot="fallback" frame="terminal" code={code} />
-	<Code slot="bash" lang="bash" code={code} />
-	<Code slot="powershell" lang="powershell" code={code} />
-</TerminalCommandInner>
+<CodeTabs
+	group="os"
+	label={operatingSystem(lang)}
+	variants={[
+		{ ...UNIX(lang), code, lang: "bash" },
+		{ ...WINDOWS, code, lang: "powershell" },
+	]}
+/>

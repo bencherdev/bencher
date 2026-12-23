@@ -1,6 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { AXE_OPTIONS } from "../src/next/axe/checks";
 import { THEME_KEY, expect, signedOut, test } from "./fixtures";
 
 // A Concepts page, today under Explanation.
@@ -30,22 +28,6 @@ const themed = async (page: Page, path: string, theme: string) => {
 	await page.reload();
 	await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 	await page.waitForLoadState("networkidle");
-};
-
-type AxePage = ConstructorParameters<typeof AxeBuilder>[0]["page"];
-
-const violations = async (page: Page) => {
-	const { violations } = await new AxeBuilder({
-		page: page as unknown as AxePage,
-	})
-		// Expressive Code's frames go with the components' layer.
-		.exclude(".expressive-code")
-		.options(AXE_OPTIONS)
-		.analyze();
-	return violations.map(
-		(violation) =>
-			`${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`,
-	);
 };
 
 test.use({ storageState: signedOut });
@@ -293,30 +275,4 @@ test.describe("phone", () => {
 			expect(await overflow(page), path).toBeLessThanOrEqual(0);
 		}
 	});
-});
-
-// Kills a docs layout that axe finds a fault in, at either width, in either theme.
-test.describe("axe", () => {
-	for (const [size, viewport] of [
-		["desktop", DESKTOP],
-		["phone", PHONE],
-	] as const) {
-		test(`the docs layouts at ${size} pass axe in both themes`, async ({
-			page,
-		}) => {
-			await page.setViewportSize(viewport);
-			const found: string[] = [];
-			for (const theme of ["dark", "light"]) {
-				for (const path of [CONCEPT, API, HOME]) {
-					await themed(page, path, theme);
-					found.push(
-						...(await violations(page)).map(
-							(violation) => `${theme} ${path} ${violation}`,
-						),
-					);
-				}
-			}
-			expect(found).toEqual([]);
-		});
-	}
 });

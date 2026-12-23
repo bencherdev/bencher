@@ -1,0 +1,72 @@
+---
+import { Code } from "astro:components";
+import { BENCHER_THEME, docsCode } from "./build/code.mjs";
+import DocsLabel from "./DocsLabel.astro";
+
+// One code block with a tab for each variant, such as each operating system's
+// command, in its frame with a copy control. The browser remembers the
+// reader's choice for the group across pages (`paint.ts`).
+interface Variant {
+	label: string;
+	/** The choices of the group this variant shows for, such as `linux macos other`. */
+	match: string;
+	code: string;
+	lang: string;
+}
+
+interface Props {
+	group: "os" | "ci";
+	label: string;
+	variants: readonly Variant[];
+}
+
+const { group, label, variants } = Astro.props;
+// The same id on every build: the group and how many tab groups came before
+// it on the page.
+const seen = Astro.locals as { docsTabs?: number };
+const count = seen.docsTabs ?? 0;
+seen.docsTabs = count + 1;
+const id = `dz-tabs-${group}-${count}`;
+---
+
+<div class="dz-code" data-tabs={group}>
+	<div class="dz-code-head">
+		<div class="dz-tablist" role="tablist" aria-label={label}>
+			{
+				variants.map((variant, index) => (
+					<button
+						type="button"
+						role="tab"
+						class="dz-tab"
+						id={`${id}-tab-${index}`}
+						aria-controls={`${id}-panel-${index}`}
+						aria-selected={index === 0 ? "true" : "false"}
+						tabindex={index === 0 ? undefined : "-1"}
+						data-match={variant.match}
+					>
+						{variant.label}
+					</button>
+				))
+			}
+		</div>
+		<button type="button" class="dz-copy" data-copy><DocsLabel name="copy" /></button>
+	</div>
+	{
+		variants.map((variant, index) => (
+			<div
+				role="tabpanel"
+				id={`${id}-panel-${index}`}
+				aria-labelledby={`${id}-tab-${index}`}
+				data-match={variant.match}
+				hidden={index !== 0}
+			>
+				<Code
+					code={variant.code}
+					lang={variant.lang as "sh"}
+					theme={BENCHER_THEME}
+					transformers={[docsCode()]}
+				/>
+			</div>
+		))
+	}
+</div>

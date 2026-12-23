@@ -149,3 +149,75 @@ export const apiServer = label({
 	[Language.ru]: "Сервер",
 	[Language.zh]: "服务器",
 });
+
+export const copy = label({
+	[Language.en]: "Copy",
+	[Language.de]: "Kopieren",
+	[Language.es]: "Copiar",
+	[Language.fr]: "Copier",
+	[Language.ja]: "コピー",
+	[Language.ko]: "복사",
+	[Language.pt]: "Copiar",
+	[Language.ru]: "Копировать",
+	[Language.zh]: "复制",
+});
+
+export const copied = label({
+	[Language.en]: "Copied",
+	[Language.de]: "Kopiert",
+	[Language.es]: "Copiado",
+	[Language.fr]: "Copié",
+	[Language.ja]: "コピーしました",
+	[Language.ko]: "복사됨",
+	[Language.pt]: "Copiado",
+	[Language.ru]: "Скопировано",
+	[Language.zh]: "已复制",
+});
+
+export const operatingSystem = label({
+	[Language.en]: "Operating system",
+	[Language.de]: "Betriebssystem",
+	[Language.es]: "Sistema operativo",
+	[Language.fr]: "Système d'exploitation",
+	[Language.ja]: "オペレーティングシステム",
+	[Language.ko]: "운영 체제",
+	[Language.pt]: "Sistema operacional",
+	[Language.ru]: "Операционная система",
+	[Language.zh]: "操作系统",
+});
+
+export const unixLike = label({
+	[Language.en]: "Linux, Mac, & Unix",
+	[Language.de]: "Linux, Mac und Unix",
+	[Language.es]: "Linux, Mac y Unix",
+	[Language.fr]: "Linux, Mac et Unix",
+	[Language.ja]: "Linux、Mac、Unix",
+	[Language.ko]: "Linux, Mac 및 Unix",
+	[Language.pt]: "Linux, Mac e Unix",
+	[Language.ru]: "Linux, Mac и Unix",
+	[Language.zh]: "Linux、Mac 和 Unix",
+});
+
+export const otherSystem = label({
+	[Language.en]: "Other",
+	[Language.de]: "Andere",
+	[Language.es]: "Otro",
+	[Language.fr]: "Autre",
+	[Language.ja]: "その他",
+	[Language.ko]: "기타",
+	[Language.pt]: "Outro",
+	[Language.ru]: "Другое",
+	[Language.zh]: "其他",
+});
+
+export const clear = label({
+	[Language.en]: "Clear",
+	[Language.de]: "Zurücksetzen",
+	[Language.es]: "Borrar",
+	[Language.fr]: "Effacer",
+	[Language.ja]: "クリア",
+	[Language.ko]: "지우기",
+	[Language.pt]: "Limpar",
+	[Language.ru]: "Сбросить",
+	[Language.zh]: "清除",
+});

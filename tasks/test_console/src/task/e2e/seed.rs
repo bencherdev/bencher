@@ -655,7 +655,7 @@ impl Seed {
         ]
     }
 
-    /// The door, a provider's refusal, and a public project's page.
+    /// The door, a provider's refusal, a public project's page, and the docs.
     fn signed_out_routes(&self) -> Vec<(String, Marker)> {
         vec![
             (
@@ -673,6 +673,34 @@ impl Seed {
             (
                 format!("/perf/{}", self.projects.hashbrown.slug),
                 Marker::labeled("section", "Query, read only"),
+            ),
+            (
+                "/docs/".to_owned(),
+                Marker::element("#docs[data-layout=\"home\"] .dz-map"),
+            ),
+            // A tip, a disclosure, and the closers.
+            (
+                "/docs/explanation/thresholds/".to_owned(),
+                Marker::heading("Thresholds & Alerts with bencher run"),
+            ),
+            (
+                "/docs/api/projects/thresholds/".to_owned(),
+                Marker::heading("Project Thresholds REST API"),
+            ),
+            // The tabs of each operating system, and the harness picker.
+            (
+                "/docs/tutorial/quickstart/".to_owned(),
+                Marker::heading("Quickstart"),
+            ),
+            // A warning.
+            (
+                "/docs/how-to/claim/".to_owned(),
+                Marker::heading("How to Claim Benchmark Results with Bencher"),
+            ),
+            // The field tables.
+            (
+                "/docs/reference/server-config/".to_owned(),
+                Marker::heading("API Server Config"),
             ),
         ]
     }
@@ -727,6 +755,14 @@ impl Exploration {
                 }
             })
             .collect()
+    }
+
+    /// The docs pages the routes name.
+    pub(super) fn docs(&self) -> impl Iterator<Item = &str> {
+        self.routes
+            .iter()
+            .map(|route| route.path.as_str())
+            .filter(|path| path.starts_with("/docs/"))
     }
 
     /// Where exploration starts: the first route, a page drawn on the design system.

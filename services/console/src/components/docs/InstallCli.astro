@@ -1,0 +1,32 @@
+---
+import CodeTabs from "../../next/docs/CodeTabs.astro";
+import { Language, defaultLang } from "../../i18n/ui";
+import { operatingSystem, otherSystem } from "../../next/docs/labels";
+
+const SCRIPT =
+	"curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh";
+const lang =
+	Object.values(Language).find((each) => each === Astro.currentLocale) ??
+	defaultLang;
+---
+
+<CodeTabs
+	group="os"
+	label={operatingSystem(lang)}
+	variants={[
+		{ label: "Linux", match: "linux", code: SCRIPT, lang: "bash" },
+		{ label: "macOS", match: "macos", code: SCRIPT, lang: "bash" },
+		{
+			label: "Windows",
+			match: "windows",
+			code: `powershell -c "irm https://bencher.dev/download/install-cli.ps1 | iex"`,
+			lang: "powershell",
+		},
+		{
+			label: otherSystem(lang),
+			match: "other",
+			code: "cargo install --git https://github.com/bencherdev/bencher --branch main --locked --force bencher_cli",
+			lang: "bash",
+		},
+	]}
+/>

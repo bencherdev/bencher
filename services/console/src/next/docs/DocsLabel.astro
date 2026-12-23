@@ -1,11 +1,11 @@
 ---
 import { Language, defaultLang } from "../../i18n/ui";
-import { linkToSection } from "./labels";
+import { copied, copy, linkToSection } from "./labels";
 
 // A label the docs' Markdown draws in shared chunks, which know no locale:
 // the page that renders it does (`markdown.js` imports it into each MDX file).
 interface Props {
-	name: "anchor";
+	name: "anchor" | "copy";
 }
 
 const lang =
@@ -14,3 +14,10 @@ const lang =
 ---
 
 {Astro.props.name === "anchor" && linkToSection(lang)}
+{
+	Astro.props.name === "copy" && (
+		<span class="dz-copy-label" data-copied={copied(lang)}>
+			{copy(lang)}
+		</span>
+	)
+}

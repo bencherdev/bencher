@@ -5,11 +5,15 @@ import mdx from "@astrojs/mdx";
 import sitemap from "@astrojs/sitemap";
 import solidJs from "@astrojs/solid-js";
 import sentry from "@sentry/astro";
-import expressiveCode from "astro-expressive-code";
 import { defineConfig, envField } from "astro/config";
 import wasmPack from "vite-plugin-wasm-pack";
 
-import { headingAutolink } from "./markdown.js";
+import { docsBlocks, headingAutolink } from "./markdown.js";
+import {
+	BENCHER_THEME,
+	SAMPLE_PROJECT,
+	docsCode,
+} from "./src/next/docs/build/code.mjs";
 import nextPreloads from "./src/next/build/preloads.mjs";
 import { sentryEnvironment } from "./src/next/build/sentry.mjs";
 
@@ -254,9 +258,6 @@ export default defineConfig({
 					page.includes("bencher.dev/repo")
 				),
 		}),
-		// Expressive Code must be before MDX
-		// https://github.com/expressive-code/expressive-code/blob/main/packages/astro-expressive-code/README.md
-		expressiveCode(),
 		// https://docs.astro.build/en/guides/integrations-guide/mdx
 		mdx(),
 		nextPreloads(),
@@ -324,7 +325,16 @@ export default defineConfig({
 			// so the heading slugger starts fresh instead of carrying its
 			// deduplication counter across every page on the site.
 			// Heading ids must be assigned before the autolink can point at them.
-			hastPlugins: [satteriHeadingIdsPlugin, headingAutolink],
+			hastPlugins: [
+				satteriHeadingIdsPlugin,
+				headingAutolink,
+				() => docsBlocks({ sample: SAMPLE_PROJECT }),
+			],
 		}),
+		// Code follows the theme through the design system's tokens.
+		shikiConfig: {
+			theme: BENCHER_THEME,
+			transformers: [docsCode()],
+		},
 	},
 });

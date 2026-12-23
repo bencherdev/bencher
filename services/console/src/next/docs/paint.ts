@@ -1,0 +1,88 @@
+/** Where the browser keeps the reader's tab choices, by group: `{ "os": "windows" }`. */
+export const TABS_KEY = "BENCHER_DOCS_TABS";
+
+export interface PaintKeys {
+	tabs: string;
+	reader: string;
+	versions: string;
+}
+
+/** The browser's storage, or none where reading it throws, as a blocked one does. */
+export const storageOf = (win: Pick<Window, "localStorage">) => {
+	try {
+		return win.localStorage;
+	} catch {
+		return undefined;
+	}
+};
+
+/**
+ * What a docs page shows before its first paint: each tab group at the
+ * reader's choice (else the reader's operating system, else its first tab),
+ * and, for a signed in reader, their main project's slug in every sample, as
+ * the console's wordmark link finds it: the most recently loaded project the
+ * browser remembers. The page inlines its source after its markup, so it reads
+ * nothing outside itself; the docs' script runs it again after a choice.
+ */
+export const paint = (
+	doc: Document,
+	storage: Pick<Storage, "getItem"> | undefined,
+	agent: string,
+	keys: PaintKeys,
+): void => {
+	const read = (key: string): unknown => {
+		try {
+			return JSON.parse(storage?.getItem(key) ?? "null");
+		} catch {
+			return null;
+		}
+	};
+	const stored = read(keys.tabs);
+	const choices: Record<string, unknown> = {
+		os: /Win/.test(agent)
+			? "windows"
+			: /Mac|iPhone|iPad/.test(agent)
+				? "macos"
+				: /Linux|X11|Android|CrOS/.test(agent)
+					? "linux"
+					: "other",
+		...(stored && typeof stored === "object" ? stored : {}),
+	};
+	for (const group of doc.querySelectorAll<HTMLElement>("[data-tabs]")) {
+		const value = choices[group.dataset.tabs ?? ""];
+		const tabs = [...group.querySelectorAll<HTMLElement>('[role="tab"]')];
+		const panels = [
+			...group.querySelectorAll<HTMLElement>('[role="tabpanel"]'),
+		];
+		const shown = Math.max(
+			0,
+			panels.findIndex((panel) =>
+				(panel.dataset.match ?? "").split(" ").includes(String(value)),
+			),
+		);
+		for (const [index, panel] of panels.entries()) {
+			panel.hidden = index !== shown;
+			const tab = tabs[index];
+			if (tab) {
+				tab.setAttribute("aria-selected", String(index === shown));
+				tab.tabIndex = index === shown ? 0 : -1;
+			}
+		}
+	}
+	for (const only of doc.querySelectorAll<HTMLElement>("[data-os-only]")) {
+		only.hidden = only.dataset.osOnly !== choices.os;
+	}
+	const reader = read(keys.reader) as { uuid?: unknown } | null;
+	const versions = read(keys.versions);
+	if (!(reader?.uuid && versions && typeof versions === "object")) {
+		return;
+	}
+	for (const [slug, version] of Object.entries(versions).reverse()) {
+		if (version === 0 || version === 1) {
+			for (const sample of doc.querySelectorAll('[data-sample="project"]')) {
+				sample.textContent = slug;
+			}
+			return;
+		}
+	}
+};
