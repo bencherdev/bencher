@@ -6,6 +6,8 @@ Même si la Détection de Point de Changement est considérée comme du [Benchma
 elle ne vous permet pas de détecter une régression de performance en CI.
 C'est-à-dire que vous ne pouvez pas détecter une régression de performance avant qu'une branche de fonctionnalité ne soit fusionnée.
 Cela est parfois appelé détection "hors bande".
+Utilisez-la donc sur votre branche de base, avec un Seuil sur chaque pull request,
+comme dans le [Benchmarking Continu Statistique][statistical continuous benchmarking] ci-dessus.
 
 Par exemple, si vous avez un benchmark `bench_my_critical_path`,
 et qu'il avait les latences historiques suivantes : `5 ms`, `6 ms`, `5 ms`, `5 ms`, `7 ms`.
@@ -18,7 +20,8 @@ la construction serait probablement définie pour échouer à cause de cette ale
 Cependant, l'algorithme de point de changement ne ferait rien... pour l'instant.
 Si lors de la prochaine exécution, les choses revenaient à `5 ms`, alors il ne générerait probablement pas d'alerte.
 Inversement, si les exécutions suivantes résultaient en `10 ms` et `12 ms`,
-alors seulement l'algorithme de point de changement déclencherait une alerte.
+alors seulement l'algorithme de point de changement trouverait un point de changement.
+Bencher montre un changepoint une fois que 5 analyses avec de nouvelles données l'ont trouvé.
 
 Pour utiliser la Détection de Point de Changement avec Bencher, consultez [Détecter les changepoints][detect changepoints].
 
@@ -26,3 +29,4 @@ Pour utiliser la Détection de Point de Changement avec Bencher, consultez [Dét
 
 [continuous benchmarking]: /fr/docs/concepts/continuous-benchmarking/
 [detect changepoints]: /fr/docs/guides/detect-changepoints/
+[statistical continuous benchmarking]: #benchmarking-continu-statistique

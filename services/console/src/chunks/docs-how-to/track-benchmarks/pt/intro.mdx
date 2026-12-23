@@ -4,8 +4,8 @@ Existem três maneiras populares de comparar resultados de benchmark quando [Ben
 
 - [Benchmarking Contínuo Estatístico][statistical continuous benchmarking]
   1. Acompanhe os resultados dos benchmarks ao longo do tempo para criar uma linha de base
-  2. Use essa linha de base junto com [Limiares Estatísticos][thresholds] para criar um limite estatístico
-  3. Compare os novos resultados com esse limite estatístico para detectar regressões de desempenho
+  2. Defina um [Limiar][thresholds] em cada pull request para criar um limite a partir dessa linha de base
+  3. Compare os novos resultados com esse limite para detectar regressões de desempenho
 - [Benchmarking Contínuo Relativo][relative continuous benchmarking]
   1. Execute os benchmarks para o código da linha de base atual
   2. Alterne para a nova versão do código
@@ -13,9 +13,12 @@ Existem três maneiras populares de comparar resultados de benchmark quando [Ben
   4. Execute os benchmarks para a nova versão do código
   5. Compare os resultados da nova versão do código com os da linha de base para detectar regressões de desempenho
 - [Detecção de Ponto de Mudança][change point detection]
-  1. Ocasionalmente, execute os benchmarks para novas versões do código
-  2. Use um algoritmo de detecção de ponto de mudança para detectar regressões de desempenho
-  3. Faça bissecção para encontrar o commit que introduziu a regressão de desempenho
+  1. Acompanhe os resultados dos benchmarks ao longo do tempo no branch base
+  2. Use um algoritmo de detecção de ponto de mudança para encontrar as versões em que os resultados saltaram para um novo nível
+  3. Veja o que mudou nessa versão
+
+Use a primeira e a última juntas, como faz o primeiro exemplo abaixo:
+o Limiar em um pull request pode barrar um merge, e a detecção de ponto de mudança no branch base encontra o que passou.
 
 [harnesses]: /pt/docs/harnesses/
 [continuous benchmarking]: /pt/docs/concepts/continuous-benchmarking/

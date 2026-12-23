@@ -41,7 +41,7 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 4. 设置`--testbed`选项为 CI 运行器测试台名称。
    查看[有关`--testbed`的文档][testbed option]以获取更多详情。
    （例如：`--testbed ci-runner`）
-5. 为`main`分支、`ci-runner`测试台、`latency`度量和`value`指标设置阈值：
+5. 为`main`分支、`ci-runner`测试台、`latency`度量和`value`指标设置变点模型：
    1. 将`--threshold-measure`选项设置为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的内置`latency`度量。
    查看[关于`--threshold-measure`的文档][threshold measure option]以获取更多详情。
    （例如：`--threshold-measure latency`）
@@ -49,37 +49,37 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    对于你自己的基准测试工具，请使用[该工具的页面][harnesses]建议首先设置阈值的指标。
    查看[关于`--threshold-metric`的文档][threshold metric option]以获取更多详情。
    （例如：`--threshold-metric value`）
-   3. 将`--threshold-test`选项设置为均值的百分比（`percentage`）。
-   查看[关于`--threshold-test`的文档][threshold test option]以获取完整概述。
-   （例如：`--threshold-test percentage`）
-   4. 设置`--threshold-max-sample-size`选项为最大样本大小`30`。
+   3. 将 `--threshold-test` 选项设置为 `changepoint`。
+   查看[Changepoint 测试][changepoint test]以获取完整概述。
+   （例如：`--threshold-test changepoint`）
+   4. 将 `--threshold-max-sample-size` 选项设置为窗口，即扫描的每个窗口中的点数。
    查看[关于`--threshold-max-sample-size`的文档][threshold max sample size]以获取更多详情。
-   （例如：`--threshold-max-sample-size 30`）
-   5. 设置`--threshold-upper-boundary`选项为上限`0.20`，这样当结果比均值差 20% 时就会生成警报。
-   这个数值取决于机器：托管的 CI 运行器是共享的，因此其结果波动更大。
-   在[裸机][bare metal]上，请使用 `0.05`。
+   （例如：`--threshold-max-sample-size 64`）
+   5. 将 `--threshold-upper-boundary` 选项设置为计入的最小变化，即 5%。
+   它在每一种机器上都相同，因为显著性水平会考虑噪声。
    查看[如何选择边界][choose a boundary]。
-   查看[关于`--threshold-upper-boundary`的文档][threshold upper boundary]以获取更多详情。
-   （例如：`--threshold-upper-boundary 0.20`）
-   6. 设置`--thresholds-reset`标志以仅激活指定的阈值。
-   查看[关于`--thresholds-reset`的文档][thresholds reset]以获取完整概述。
-   （例如：`--thresholds-reset`）
-6. 设置`--error-on-alert`标志以在生成警报时让命令失败。
-   查看[关于`--error-on-alert`的文档][alert err]以获取完整概述。
-   （例如：`--error-on-alert`）
-7. 设置`--adapter`选项为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的[Bencher Metric Format JSON（`json`）][bmf]。
+   （例如：`--threshold-upper-boundary 0.05`）
+   6. 将 `--threshold-significance` 选项设置为阶跃的最大 p 值。
+   查看[关于`--threshold-significance`的文档][threshold significance]以获取完整概述。
+   （例如：`--threshold-significance 0.001`）
+6. 设置`--adapter`选项为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的[Bencher Metric Format JSON（`json`）][bmf]。
    查看[基准测试工具适配器][adapter json]以获取完整概述。
    （例如：`--adapter json`）
-8. 指定基准测试命令参数。
+7. 指定基准测试命令参数。
    查看[基准测试命令][command argument]以获取完整概述。
    （例如：`bencher mock`）
 
 第一次在 CI 中运行此命令时，
 如果`main`分支尚不存在，它将被创建。
 新的`main`将*不会*有起始点或现有数据。
-将为`main`分支、`ci-runner`测试台、`latency`度量和`value`指标创建一个阈值。
+将为`main`分支、`ci-runner`测试台、`latency`度量和`value`指标创建一个带有变点模型的阈值。
 在后续运行中，新数据将添加到`main`分支中。
-然后将使用指定的阈值来检测性能回归。
+然后，变点模型会找到结果阶跃到新水平的版本。
+它从不会让命令失败：一次阶跃在被 5 次带有新数据的扫描找到之后，才会成为变点。
+请参见[如何阅读变点][read a changepoint]。
+变点模型需要 [BMF 版本 1][bmf versions]。
+
+如果你的功能分支目前克隆`main`的阈值，请先参见[如何迁移][move from cloned thresholds]。
 
 [bencher run]: /zh/docs/concepts/bencher-run/
 [project option]: /zh/docs/concepts/bencher-run/#--project-project
@@ -92,8 +92,11 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 [threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /zh/docs/start/bare-metal/
 [choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
-[threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
+[changepoint test]: /zh/docs/concepts/thresholds/#changepoint
+[threshold significance]: /zh/docs/concepts/thresholds/#--threshold-significance-significance
+[read a changepoint]: /zh/docs/guides/detect-changepoints/#阅读变点
+[bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /zh/docs/guides/detect-changepoints/#从克隆的阈值迁移
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /zh/docs/reference/bencher-metric-format/
 [adapter json]: /zh/docs/harnesses/custom/bmf-json/
@@ -121,23 +124,39 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    2. 设置`--start-point-hash`选项为功能分支起始点的`git`哈希。
    查看[有关`--start-point-hash`的文档][start point hash]以获取完整概述。
    （例如：`--start-point-hash 32ae...dd8b`）
-   3. 设置`--start-point-clone-thresholds`标志以从起始点克隆阈值。
-   查看[有关`--start-point-clone-thresholds`的文档][start point clone thresholds]以获取完整概述。
-   （例如：`--start-point-clone-thresholds`）
-   4. 设置`--start-point-reset`标志以始终将分支重置为起始点。
+   3. 设置`--start-point-reset`标志以始终将分支重置为起始点。
    这将防止基准测试数据漂移。
    查看[有关`--start-point-reset`的文档][start point reset]以获取完整概述。
    （例如：`--start-point-reset`）
 5. 将`--testbed`选项设置为测试台名称。
    查看[有关`--testbed`的文档][testbed option]以获取更多详情。
    （例如：`--testbed ci-runner`）
-6. 设置`--error-on-alert`标志以在生成警报时让命令失败。
+6. 为`feature-branch`分支、`ci-runner`测试台、`latency`度量和`value`指标设置阈值：
+   1. 将`--threshold-measure`选项设置为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的内置`latency`度量。
+   查看[关于`--threshold-measure`的文档][threshold measure option]以获取更多详情。
+   （例如：`--threshold-measure latency`）
+   2. 将`--threshold-metric`选项设置为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的`value`指标。
+   对于你自己的基准测试工具，请使用[该工具的页面][harnesses]建议首先设置阈值的指标。
+   查看[关于`--threshold-metric`的文档][threshold metric option]以获取更多详情。
+   （例如：`--threshold-metric value`）
+   3. 将`--threshold-test`选项设置为均值的百分比（`percentage`）。
+   查看[关于`--threshold-test`的文档][threshold test option]以获取完整概述。
+   （例如：`--threshold-test percentage`）
+   4. 设置`--threshold-max-sample-size`选项为最大样本大小`30`。
+   查看[关于`--threshold-max-sample-size`的文档][threshold max sample size]以获取更多详情。
+   （例如：`--threshold-max-sample-size 30`）
+   5. 设置`--threshold-upper-boundary`选项为上限`0.20`，这样当结果比均值差 20% 时就会生成警报。
+   这个数值取决于机器：托管的 CI 运行器是共享的，因此其结果波动更大。
+   在[裸机][bare metal]上，请使用 `0.05`。
+   查看[如何选择边界][choose a boundary]。
+   （例如：`--threshold-upper-boundary 0.20`）
+7. 设置`--error-on-alert`标志以在生成警报时让命令失败。
    查看[关于`--error-on-alert`的文档][alert err]以获取完整概述。
    （例如：`--error-on-alert`）
-7. 设置`--adapter`选项为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的[Bencher Metric Format JSON（`json`）][bmf]。
+8. 设置`--adapter`选项为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的[Bencher Metric Format JSON（`json`）][bmf]。
    查看[基准测试工具适配器][adapter json]以获取完整概述。
    （例如：`--adapter json`）
-8. 指定基准测试命令参数。
+9. 指定基准测试命令参数。
    查看[基准测试命令][command argument]以获取完整概述。
    （例如：`bencher mock`）
 
@@ -145,12 +164,12 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 Bencher 将创建`feature-branch`分支，因为它尚不存在。
 新的`feature-branch`将使用`main`分支
 在哈希`32aea434d751648726097ed3ac760b57107edd8b`作为其起始点。
-这意味着`feature-branch`将具有`main`分支的所有数据和[阈值][thresholds]的副本，以便将`bencher mock`的结果进行比较。
+这意味着`feature-branch`将具有`main`分支数据的副本，以便将`bencher mock`的结果进行比较。
 在所有后续运行中，Bencher 将重置`feature-branch`分支为起始点，
-并使用`main`分支数据和阈值来检测性能回归。
+并使用`main`分支数据和这次运行的[阈值][thresholds]来检测性能回归。
+如果`main`在这个测试台上还没有结果，命令会在没有比较任何东西的情况下通过。
 
 [start point]: /zh/docs/concepts/branches/#--start-point-branch
 [start point hash]: /zh/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /zh/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /zh/docs/concepts/branches/#--start-point-reset
 [thresholds]: /zh/docs/concepts/thresholds/

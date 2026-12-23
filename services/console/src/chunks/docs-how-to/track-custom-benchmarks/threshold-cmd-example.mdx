@@ -1,10 +1,14 @@
 ```shell
 bencher run \
+--branch feature-branch \
+--start-point main \
+--start-point-reset \
 --threshold-measure latency \
 --threshold-metric value \
 --threshold-test percentage \
 --threshold-max-sample-size 30 \
 --threshold-upper-boundary 0.20 \
+--error-on-alert \
 --adapter json \
 "bencher mock"
 ```

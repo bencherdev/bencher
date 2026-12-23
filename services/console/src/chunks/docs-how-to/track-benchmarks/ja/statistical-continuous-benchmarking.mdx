@@ -39,7 +39,7 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 4. `--testbed`オプションをCIランナーテストベッド名に設定します。
    詳細については[`--testbed`ドキュメント][testbed option]を参照してください。
    (例: `--testbed ci-runner`)
-5. `main`ブランチ、`ci-runner`テストベッド、`latency`メジャー、`value`メトリックのしきい値を設定します:
+5. `main`ブランチ、`ci-runner`テストベッド、`latency`メジャー、`value`メトリックのチェンジポイントモデルを設定します:
    1. `--threshold-measure`オプションは、<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>で生成されるビルトイン`latency`メジャーに設定します。
    詳細については[`--threshold-measure`ドキュメント][threshold measure option]を参照してください。
    (例: `--threshold-measure latency`)
@@ -47,37 +47,37 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    独自のベンチマークハーネスでは、[そのハーネスのページ][harnesses]が最初にしきい値を設定するよう推奨しているメトリックを使用してください。
    詳細については[`--threshold-metric` ドキュメント][threshold metric option]を参照してください。
    (例: `--threshold-metric value`)
-   3. `--threshold-test`オプションを平均に対するパーセンテージ（`percentage`）に設定します。
-   詳細については[`--threshold-test`ドキュメント][threshold test option]を参照してください。
-   (例: `--threshold-test percentage`)
-   4. `--threshold-max-sample-size`オプションを`30`の最大サンプルサイズに設定します。
+   3. `--threshold-test`オプションを`changepoint`に設定します。
+   詳細については[Changepointテスト][changepoint test]を参照してください。
+   (例: `--threshold-test changepoint`)
+   4. `--threshold-max-sample-size`オプションをウィンドウ、つまりスキャンの各ウィンドウのポイント数に設定します。
    詳細については[`--threshold-max-sample-size`ドキュメント][threshold max sample size]を参照してください。
-   (例: `--threshold-max-sample-size 30`)
-   5. `--threshold-upper-boundary`オプションを`0.20`の上限に設定します。平均より20%悪化するとアラートが生成されます。
-   この数値はマシンに合わせます。ホスト型CIランナーは共有されているため、結果の変動が大きくなります。
-   [ベアメタル][bare metal]では`0.05`を使用してください。
+   (例: `--threshold-max-sample-size 64`)
+   5. `--threshold-upper-boundary`オプションを、数える最小の変化である5%に設定します。
+   有意水準がノイズを考慮するため、どのマシンでも同じです。
    [境界の選び方][choose a boundary]を参照してください。
-   詳細については[`--threshold-upper-boundary`ドキュメント][threshold upper boundary]を参照してください。
-   (例: `--threshold-upper-boundary 0.20`)
-   6. `--thresholds-reset`フラグを設定し、指定されたしきい値のみを有効にします。
-   詳細については[`--thresholds-reset`ドキュメント][thresholds reset]を参照してください。
-   (例: `--thresholds-reset`)
-6. アラートが生成された場合にコマンドを失敗させるために`--error-on-alert`フラグを設定します。
-   詳細については[`--error-on-alert`ドキュメント][alert err]を参照してください。
-   (例: `--error-on-alert`)
-7. <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>で生成される[BencherメトリックフォーマットJSON（`json`）][bmf]を`--adapter`オプションに設定します。
+   (例: `--threshold-upper-boundary 0.05`)
+   6. `--threshold-significance`オプションを、ステップの最大のp値に設定します。
+   詳細については[`--threshold-significance`ドキュメント][threshold significance]を参照してください。
+   (例: `--threshold-significance 0.001`)
+6. <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>で生成される[BencherメトリックフォーマットJSON（`json`）][bmf]を`--adapter`オプションに設定します。
    完全な概要については[ベンチマークハーネスアダプタ][adapter json]を参照してください。
    (例: `--adapter json`)
-8. ベンチマークコマンド引数を指定します。
+7. ベンチマークコマンド引数を指定します。
    詳細については[ベンチマークコマンド][command argument]を参照してください。
    (例: `bencher mock`)
 
 このコマンドがCIで初めて実行されると、
 存在しない場合は`main`ブランチが作成されます。
 新しい`main`には開始点や既存データはありません。
-`main`ブランチ、`ci-runner`テストベッド、`latency`メジャー、および`value`メトリックに対するしきい値が作成されます。
+`main`ブランチ、`ci-runner`テストベッド、`latency`メジャー、および`value`メトリックに対するしきい値が、チェンジポイントモデルとともに作成されます。
 その後の実行では、新しいデータが`main`ブランチに追加されます。
-指定されたしきい値が使用されてパフォーマンスの低下を検出します。
+その後、チェンジポイントモデルは、結果が新しいレベルにステップしたバージョンを見つけます。
+コマンドを失敗させることはありません。ステップは、新しいデータでの5回のスキャンで見つかった後にチェンジポイントになります。
+[チェンジポイントの読み方][read a changepoint]を参照してください。
+チェンジポイントモデルには[BMFバージョン1][bmf versions]が必要です。
+
+現在フィーチャーブランチが`main`のしきい値を複製している場合は、まず[移行方法][move from cloned thresholds]を参照してください。
 
 [bencher run]: /ja/docs/concepts/bencher-run/
 [project option]: /ja/docs/concepts/bencher-run/#--project-project
@@ -90,8 +90,11 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 [threshold max sample size]: /ja/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /ja/docs/start/bare-metal/
 [choose a boundary]: /ja/docs/concepts/thresholds/#境界を選ぶ
-[threshold upper boundary]: /ja/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset
+[changepoint test]: /ja/docs/concepts/thresholds/#changepoint
+[threshold significance]: /ja/docs/concepts/thresholds/#--threshold-significance-significance
+[read a changepoint]: /ja/docs/guides/detect-changepoints/#チェンジポイントを読む
+[bmf versions]: /ja/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /ja/docs/guides/detect-changepoints/#複製したしきい値から移行する
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ja/docs/reference/bencher-metric-format/
 [adapter json]: /ja/docs/harnesses/custom/bmf-json/
@@ -119,23 +122,39 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    2. `--start-point-hash`オプションを機能ブランチの開始点`git`ハッシュに設定します。
    詳細については[`--start-point-hash`ドキュメント][start point hash]を参照してください。
    (例: `--start-point-hash 32ae...dd8b`)
-   3. `--start-point-clone-thresholds`フラグを設定して、開始点からしきい値をクローンします。
-   詳細については[`--start-point-clone-thresholds`ドキュメント][start point clone thresholds]を参照してください。
-   (例: `--start-point-clone-thresholds`)
-   4. `--start-point-reset`フラグを設定してブランチを常に開始点にリセットします。
+   3. `--start-point-reset`フラグを設定してブランチを常に開始点にリセットします。
    これにより、ベンチマークデータのドリフトを防ぎます。
    詳細については[`--start-point-reset`ドキュメント][start point reset]を参照してください。
    (例: `--start-point-reset`)
 5. `--testbed`オプションをテストベッド名に設定します。
    詳細については[`--testbed`ドキュメント][testbed option]を参照してください。
    (例: `--testbed ci-runner`)
-6. アラートが生成された場合にコマンドを失敗させるために`--error-on-alert`フラグを設定します。
+6. `feature-branch`ブランチ、`ci-runner`テストベッド、`latency`メジャー、`value`メトリックのしきい値を設定します:
+   1. `--threshold-measure`オプションは、<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>で生成されるビルトイン`latency`メジャーに設定します。
+   詳細については[`--threshold-measure`ドキュメント][threshold measure option]を参照してください。
+   (例: `--threshold-measure latency`)
+   2. `--threshold-metric`オプションを<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成される`value`メトリックに設定します。
+   独自のベンチマークハーネスでは、[そのハーネスのページ][harnesses]が最初にしきい値を設定するよう推奨しているメトリックを使用してください。
+   詳細については[`--threshold-metric` ドキュメント][threshold metric option]を参照してください。
+   (例: `--threshold-metric value`)
+   3. `--threshold-test`オプションを平均に対するパーセンテージ（`percentage`）に設定します。
+   詳細については[`--threshold-test`ドキュメント][threshold test option]を参照してください。
+   (例: `--threshold-test percentage`)
+   4. `--threshold-max-sample-size`オプションを`30`の最大サンプルサイズに設定します。
+   詳細については[`--threshold-max-sample-size`ドキュメント][threshold max sample size]を参照してください。
+   (例: `--threshold-max-sample-size 30`)
+   5. `--threshold-upper-boundary`オプションを`0.20`の上限に設定します。平均より20%悪化するとアラートが生成されます。
+   この数値はマシンに合わせます。ホスト型CIランナーは共有されているため、結果の変動が大きくなります。
+   [ベアメタル][bare metal]では`0.05`を使用してください。
+   [境界の選び方][choose a boundary]を参照してください。
+   (例: `--threshold-upper-boundary 0.20`)
+7. アラートが生成された場合にコマンドを失敗させるために`--error-on-alert`フラグを設定します。
    詳細については[`--error-on-alert`ドキュメント][alert err]を参照してください。
    (例: `--error-on-alert`)
-7. <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>で生成される[BencherメトリックフォーマットJSON（`json`）][bmf]を`--adapter`オプションに設定します。
+8. <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>で生成される[BencherメトリックフォーマットJSON（`json`）][bmf]を`--adapter`オプションに設定します。
    完全な概要については[ベンチマークハーネスアダプタ][adapter json]を参照してください。
    (例: `--adapter json`)
-8. ベンチマークコマンド引数を指定します。
+9. ベンチマークコマンド引数を指定します。
    詳細については[ベンチマークコマンド][command argument]を参照してください。
    (例: `bencher mock`)
 
@@ -144,13 +163,13 @@ Bencherは`feature-branch`ブランチを作成します（まだ存在してい
 新しい`feature-branch`は、
 ハッシュ`32aea434d751648726097ed3ac760b57107edd8b`の`main`ブランチを
 開始点として使用します。
-これは、`feature-branch`が`main`ブランチからすべてのデータと[しきい値][thresholds]のコピーを持ちながら、
+これは、`feature-branch`が`main`ブランチからデータのコピーを持ちながら、
 `bencher mock`の結果を比較することを意味します。
 その後のすべての実行では、Bencherは`feature-branch`ブランチを開始点にリセットし、
-`main`ブランチのデータとしきい値を使用してパフォーマンスの低下を検出します。
+`main`ブランチのデータとこの実行の[しきい値][thresholds]を使用してパフォーマンスの低下を検出します。
+`main`にこのテストベッドの結果がまだない場合、コマンドは何も比較せずに成功します。
 
 [start point]: /ja/docs/concepts/branches/#--start-point-branch
 [start point hash]: /ja/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ja/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /ja/docs/concepts/branches/#--start-point-reset
 [thresholds]: /ja/docs/concepts/thresholds/

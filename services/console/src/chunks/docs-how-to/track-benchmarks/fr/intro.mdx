@@ -4,8 +4,8 @@ Il existe trois méthodes populaires pour comparer les résultats des benchmarks
 
 - [Benchmarking Continu Statistique][statistical continuous benchmarking]
   1. Suivre les résultats des benchmarks dans le temps pour créer une base de référence
-  2. Utiliser cette base de référence avec des [seuils statistiques][thresholds] pour créer une frontière statistique
-  3. Comparer les nouveaux résultats à cette frontière statistique pour détecter les régressions de performance
+  2. Placer un [seuil][thresholds] sur chaque pull request pour créer une frontière à partir de cette base de référence
+  3. Comparer les nouveaux résultats à cette frontière pour détecter les régressions de performance
 - [Benchmarking Continu Relatif][relative continuous benchmarking]
   1. Exécuter les benchmarks pour le code de base actuel
   2. Passer à la nouvelle version du code
@@ -13,9 +13,12 @@ Il existe trois méthodes populaires pour comparer les résultats des benchmarks
   4. Exécuter les benchmarks pour la nouvelle version du code
   5. Comparer les résultats de la nouvelle version du code avec ceux du code de base pour détecter les régressions de performance
 - [Détection de Point de Changement][change point detection]
-  1. Exécuter occasionnellement les benchmarks pour les nouvelles versions du code
-  2. Utiliser un algorithme de détection de point de changement pour détecter les régressions de performance
-  3. Faire une bisection pour trouver le commit qui a introduit la régression de performance
+  1. Suivre les résultats des benchmarks dans le temps sur la branche de base
+  2. Utiliser un algorithme de détection de point de changement pour trouver les versions auxquelles les résultats ont sauté à un nouveau niveau
+  3. Regarder ce qui a changé dans cette version
+
+Utilisez la première et la dernière ensemble, comme le fait le premier exemple ci-dessous :
+le Seuil sur une pull request peut arrêter un merge, et la détection de point de changement sur la branche de base trouve ce qui est passé.
 
 [harnesses]: /fr/docs/harnesses/
 [continuous benchmarking]: /fr/docs/concepts/continuous-benchmarking/

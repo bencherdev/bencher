@@ -3,7 +3,7 @@ title: "Status Badge"
 description: "Add a Bencher status badge to your README that shows whether your project has any active alerts"
 heading: "How to Add a Bencher Status Badge"
 published: "2026-11-07T00:00:00Z"
-modified: "2026-12-22T15:07:00Z"
+modified: "2026-12-23T19:11:00Z"
 sortOrder: 12
 ---
 
@@ -14,6 +14,8 @@ A Bencher status badge shows whether your project has any active alerts:
 
 An [Alert](/docs/concepts/benchmarking/#alert) is generated when a new result crosses a [Threshold](/docs/concepts/thresholds/).
 An Alert stays active until it is dismissed or silenced.
+A [changepoint](/docs/concepts/changepoints/) does not count.
+So the badge of a base Branch with only a changepoint model stays `passing`.
 Alerts on an archived Branch, Testbed, or Measure are not counted,
 the same as on the Alerts tab of your project in the Bencher Console.
 

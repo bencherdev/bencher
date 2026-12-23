@@ -124,9 +124,6 @@ Finally, we are ready to run our `feature-branch` benchmarks in CI:
    On [Bare Metal][bare metal], use `0.05`.
    See [the `--threshold-upper-boundary` docs][threshold upper boundary] for more details.
    (ex: `--threshold-upper-boundary 0.20`)
-   5. Set the `--thresholds-reset` flag so that only the specified Threshold is active.
-   See [the `--thresholds-reset` docs][thresholds reset] for a full overview.
-   (ex: `--thresholds-reset`)
 7. Set the `--error-on-alert` flag to fail the command if an Alert is generated.
    See [the `--error-on-alert` docs][alert err] for a full overview.
    (ex: `--error-on-alert`)
@@ -149,5 +146,4 @@ The specified Threshold is then used to detect performance regressions.
 [threshold test option]: /docs/concepts/thresholds/#--threshold-test-test
 [bare metal]: /docs/start/bare-metal/
 [threshold upper boundary]: /docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /docs/concepts/thresholds/#--error-on-alert

@@ -41,7 +41,7 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 4. Установите опцию `--testbed` в название тестовой среды CI.
    Подробнее смотрите в [документации по опции `--testbed`][testbed option].
    (например: `--testbed ci-runner`)
-5. Установите порог для ветви `main`, тестовой среды `ci-runner`, измерения `latency` и метрики `value`:
+5. Установите модель точек изменения для ветви `main`, тестовой среды `ci-runner`, измерения `latency` и метрики `value`:
    1. Установите опцию `--threshold-measure` в встроенное измерение `latency`, создаваемое <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
    Подробнее смотрите в [документации по опции `--threshold-measure`][threshold measure option].
    (например: `--threshold-measure latency`)
@@ -49,36 +49,36 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    Для собственной оболочки бенчмаркинга используйте метрику, для которой [страница этой оболочки][harnesses] рекомендует задать порог в первую очередь.
    Подробнее смотрите в [документации по опции `--threshold-metric`][threshold metric option].
    (например: `--threshold-metric value`)
-   3. Установите опцию `--threshold-test` на процент от среднего значения (`percentage`).
-   Полный обзор смотрите в [документации по опции `--threshold-test`][threshold test option].
-   (например: `--threshold-test percentage`)
-   4. Установите опцию `--threshold-max-sample-size` на максимальный размер выборки `30`.
+   3. Установите опцию `--threshold-test` в `changepoint`.
+   Полный обзор смотрите в [описании Теста Changepoint][changepoint test].
+   (например: `--threshold-test changepoint`)
+   4. Установите опцию `--threshold-max-sample-size` на размер окна: число точек в каждом окне сканирования.
    Подробнее смотрите в [документации по опции `--threshold-max-sample-size`][threshold max sample size].
-   (например: `--threshold-max-sample-size 30`)
-   5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.20`, чтобы предупреждение создавалось, когда результат на 20% хуже среднего значения.
-   Это число зависит от машины: размещенный раннер CI общий, поэтому результаты на нем колеблются сильнее.
-   На [Bare Metal][bare metal] используйте `0.05`.
+   (например: `--threshold-max-sample-size 64`)
+   5. Установите опцию `--threshold-upper-boundary` на наименьшее изменение, которое учитывается: 5%.
+   Оно одинаково для любой машины, так как значимость учитывает шум.
    Смотрите, [как выбрать границу][choose a boundary].
-   Подробнее смотрите в [документации по опции `--threshold-upper-boundary`][threshold upper boundary].
-   (например: `--threshold-upper-boundary 0.20`)
-   6. Установите флаг `--thresholds-reset`, чтобы только указанный порог был активен.
-   Полный обзор смотрите в [документации по флагу `--thresholds-reset`][thresholds reset].
-   (например: `--thresholds-reset`)
-6. Установите флаг `--error-on-alert` для завершения команды в случае возникновения предупреждения.
-   Полный обзор смотрите в [документации по флагу `--error-on-alert`][alert err].
-   (например: `--error-on-alert`)
-7. Установите опцию `--adapter` в [формат Bencher Metric JSON (`json`)][bmf], который создается <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+   (например: `--threshold-upper-boundary 0.05`)
+   6. Установите опцию `--threshold-significance` на наибольшее p-значение скачка.
+   Полный обзор смотрите в [документации по опции `--threshold-significance`][threshold significance].
+   (например: `--threshold-significance 0.001`)
+6. Установите опцию `--adapter` в [формат Bencher Metric JSON (`json`)][bmf], который создается <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
    Полный обзор смотрите в разделе [адаптеры оболочек бенчмаркинга][adapter json].
    (например: `--adapter json`)
-8. Укажите аргументы команды тестирования.
+7. Укажите аргументы команды тестирования.
    Полный обзор смотрите в [команда тестирования][command argument].
    (например: `bencher mock`)
 
 Первый запуск этой команды в CI создаст ветвь `main`, если она еще не существует.
 Новая `main` не будет иметь начальной точки или существующих данных.
-Для ветви `main`, тестовой среды `ci-runner`, измерения `latency` и метрики `value` будет создан порог.
+Для ветви `main`, тестовой среды `ci-runner`, измерения `latency` и метрики `value` будет создан порог с моделью точек изменения.
 На последующих запусках новые данные будут добавляться в ветвь `main`.
-Указанный порог будет использоваться для обнаружения регрессий производительности.
+Затем модель точек изменения находит версии, на которых результаты скачком перешли на новый уровень.
+Она никогда не вызывает ошибку команды: скачок становится точкой изменения после того, как его нашли 5 сканирований с новыми данными.
+См., [как прочитать точку изменения][read a changepoint].
+Модели точек изменения нужна [BMF версии 1][bmf versions].
+
+Если сейчас ваши функциональные ветви клонируют пороги `main`, сначала прочитайте, [как перейти][move from cloned thresholds].
 
 [bencher run]: /ru/docs/concepts/bencher-run/
 [project option]: /ru/docs/concepts/bencher-run/#--project-project
@@ -91,8 +91,11 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
 [threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
 [bare metal]: /ru/docs/start/bare-metal/
 [choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
-[threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
+[changepoint test]: /ru/docs/concepts/thresholds/#changepoint
+[threshold significance]: /ru/docs/concepts/thresholds/#--threshold-significance-significance
+[read a changepoint]: /ru/docs/guides/detect-changepoints/#прочитать-точку-изменения
+[bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /ru/docs/guides/detect-changepoints/#перейти-с-клонированных-порогов
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [bmf]: /ru/docs/reference/bencher-metric-format/
 [adapter json]: /ru/docs/harnesses/custom/bmf-json/
@@ -120,36 +123,52 @@ import RunFeatureStatistical from "../run-feature-statistical.mdx";
    2. Установите опцию `--start-point-hash` на хэш `git` начальной точки ветви функции.
    Полный обзор смотрите в [документации по опции `--start-point-hash`][start point hash].
    (например: `--start-point-hash 32ae...dd8b`)
-   3. Установите флаг `--start-point-clone-thresholds` для клонирования порогов из начальной точки.
-   Полный обзор смотрите в [документации по флагу `--start-point-clone-thresholds`][start point clone thresholds].
-   (например: `--start-point-clone-thresholds`)
-   4. Установите флаг `--start-point-reset` для постоянного сброса ветви к начальной точке.
+   3. Установите флаг `--start-point-reset` для постоянного сброса ветви к начальной точке.
    Это предотвратит смещение данных тестирования.
    Полный обзор смотрите в [документации по флагу `--start-point-reset`][start point reset].
    (например: `--start-point-reset`)
 5. Установите опцию `--testbed` в название тестовой среды.
    Подробнее смотрите в [документации по опции `--testbed`][testbed option].
    (например: `--testbed ci-runner`)
-6. Установите флаг `--error-on-alert` для завершения команды в случае возникновения предупреждения.
+6. Установите порог для ветви `feature-branch`, тестовой среды `ci-runner`, измерения `latency` и метрики `value`:
+   1. Установите опцию `--threshold-measure` в встроенное измерение `latency`, создаваемое <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+   Подробнее смотрите в [документации по опции `--threshold-measure`][threshold measure option].
+   (например: `--threshold-measure latency`)
+   2. Установите опцию `--threshold-metric` на метрику `value`, которая создается <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+   Для собственной оболочки бенчмаркинга используйте метрику, для которой [страница этой оболочки][harnesses] рекомендует задать порог в первую очередь.
+   Подробнее смотрите в [документации по опции `--threshold-metric`][threshold metric option].
+   (например: `--threshold-metric value`)
+   3. Установите опцию `--threshold-test` на процент от среднего значения (`percentage`).
+   Полный обзор смотрите в [документации по опции `--threshold-test`][threshold test option].
+   (например: `--threshold-test percentage`)
+   4. Установите опцию `--threshold-max-sample-size` на максимальный размер выборки `30`.
+   Подробнее смотрите в [документации по опции `--threshold-max-sample-size`][threshold max sample size].
+   (например: `--threshold-max-sample-size 30`)
+   5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.20`, чтобы предупреждение создавалось, когда результат на 20% хуже среднего значения.
+   Это число зависит от машины: размещенный раннер CI общий, поэтому результаты на нем колеблются сильнее.
+   На [Bare Metal][bare metal] используйте `0.05`.
+   Смотрите, [как выбрать границу][choose a boundary].
+   (например: `--threshold-upper-boundary 0.20`)
+7. Установите флаг `--error-on-alert` для завершения команды в случае возникновения предупреждения.
    Полный обзор смотрите в [документации по флагу `--error-on-alert`][alert err].
    (например: `--error-on-alert`)
-7. Установите опцию `--adapter` в [формат Bencher Metric JSON (`json`)][bmf], который создается <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+8. Установите опцию `--adapter` в [формат Bencher Metric JSON (`json`)][bmf], который создается <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
    Полный обзор смотрите в разделе [адаптеры оболочек бенчмаркинга][adapter json].
    (например: `--adapter json`)
-8. Укажите аргументы команды тестирования.
+9. Укажите аргументы команды тестирования.
    Полный обзор смотрите в [команда тестирования][command argument].
    (например: `bencher mock`)
 
 Первый запуск этой команды в CI заставит Bencher создать ветвь `feature-branch`, поскольку она пока не существует.
 Новая ветвь `feature-branch` будет использовать ветвь `main`
 с хэшем `32aea434d751648726097ed3ac760b57107edd8b` в качестве начальной точки.
-Это означает, что `feature-branch` будет иметь копию всех данных и [порогов][thresholds]
+Это означает, что `feature-branch` будет иметь копию данных
 из ветви `main` для сравнения результатов `bencher mock`.
 На всех последующих запусках Bencher сбросит ветвь `feature-branch` к начальной точке,
-и будет использовать данные и пороги ветви `main` для обнаружения регрессий производительности.
+и будет использовать данные ветви `main` и [порог][thresholds] этого запуска для обнаружения регрессий производительности.
+Если у `main` еще нет результатов в этой тестовой среде, команда проходит, ничего не сравнив.
 
 [start point]: /ru/docs/concepts/branches/#--start-point-branch
 [start point hash]: /ru/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ru/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /ru/docs/concepts/branches/#--start-point-reset
 [thresholds]: /ru/docs/concepts/thresholds/

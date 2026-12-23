@@ -8,8 +8,8 @@ Bencher는 로컬 및 CI 실행 모두에서 벤치마크를 추적하고 결과
 
 - [통계적 지속적 벤치마킹][statistical continuous benchmarking]
   1. 벤치마크 결과를 시간에 따라 추적하여 기준선 생성
-  2. 이 기준선을 [통계적 기준][thresholds]과 함께 사용하여 통계적 경계선 생성
-  3. 새로운 결과를 이 통계적 경계선과 비교하여 성능 퇴행 감지
+  2. 각 풀 리퀘스트에 [임계값][thresholds]을 설정하여 이 기준선에서 경계선 생성
+  3. 새로운 결과를 이 경계선과 비교하여 성능 퇴행 감지
 - [상대적 지속적 벤치마킹][relative continuous benchmarking]
   1. 현재 기준선 코드에 대해 벤치마크 실행
   2. 코드의 새로운 버전으로 전환
@@ -17,9 +17,12 @@ Bencher는 로컬 및 CI 실행 모두에서 벤치마크를 추적하고 결과
   4. 코드의 새로운 버전에 대해 벤치마크 실행
   5. 코드의 새로운 버전 결과를 기준선 코드 결과와 비교하여 성능 퇴행 감지
 - [Changepoint 감지][change point detection]
-  1. 가끔 코드의 새로운 버전에 대해 벤치마크 실행
-  2. changepoint 감지 알고리즘을 사용하여 성능 퇴행 감지
-  3. 성능 퇴행을 유발한 커밋 찾기 위해 이분법적 분석 수행
+  1. 기본 브랜치에서 벤치마크 결과를 시간에 따라 추적
+  2. changepoint 감지 알고리즘을 사용하여 결과가 새로운 수준으로 단계적으로 변한 버전 찾기
+  3. 그 버전에서 무엇이 바뀌었는지 확인
+
+아래 첫 번째 예처럼 첫 번째와 마지막 방법을 함께 사용하세요.
+풀 리퀘스트의 임계값은 merge를 막을 수 있고, 기본 브랜치의 changepoint 감지는 통과해 버린 것을 찾습니다.
 
 [harnesses]: /ko/docs/harnesses/
 [continuous benchmarking]: /ko/docs/concepts/continuous-benchmarking/

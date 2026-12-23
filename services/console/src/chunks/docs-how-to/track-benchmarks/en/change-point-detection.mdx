@@ -6,6 +6,8 @@ Even though Change Point Detection is considered [continuous benchmarking][conti
 it does not allow you to detect performance regression in CI.
 That is, you cannot detect a performance regression before a feature branch merges.
 This is sometimes referred to as "out-of-band" detection.
+So use it on your base branch, together with a Threshold on each pull request,
+as [Statistical Continuous Benchmarking][statistical continuous benchmarking] above does.
 
 For example, if you have a benchmark `bench_my_critical_path`,
 and it had the following historical latencies: `5 ms`, `6 ms`, `5 ms`, `5ms`, `7ms`.
@@ -18,7 +20,8 @@ the build would likely be set to fail due to this alert.
 However, the change point algorithm wouldn't do anything... yet.
 If the next run things dropped back down to `5 ms` then it would probably not generate an alert.
 Conversely, if the next run or two resulted in `10 ms` and `12 ms`,
-only then would the change point algorithm trigger an alert.
+only then would the change point algorithm find a change point.
+Bencher shows a changepoint once 5 scans with new data have found it.
 
 To use Change Point Detection with Bencher, see [Detect Changepoints][detect changepoints].
 
@@ -26,3 +29,4 @@ To use Change Point Detection with Bencher, see [Detect Changepoints][detect cha
 
 [continuous benchmarking]: /docs/concepts/continuous-benchmarking/
 [detect changepoints]: /docs/guides/detect-changepoints/
+[statistical continuous benchmarking]: #statistical-continuous-benchmarking

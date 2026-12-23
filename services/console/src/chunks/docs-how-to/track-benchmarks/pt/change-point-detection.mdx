@@ -1,10 +1,10 @@
 ## Detecção de Ponto de Mudança
 
-A Detecção de Ponto de Mudança usa um [algoritmo de ponto de mudança][change detection] para avaliar uma grande janela de resultados recentes. Isso permite que o algoritmo ignore outliers como ruído e produza menos falsos positivos. Embora a Detecção de Ponto de Mudança seja considerada [Benchmarking Contínuo][continuous benchmarking], ela não permite detectar regressão de desempenho em CI. Ou seja, você não pode detectar uma regressão de desempenho antes de um branch de feature ser mesclado. Isso é algumas vezes referido como detecção "fora de banda".
+A Detecção de Ponto de Mudança usa um [algoritmo de ponto de mudança][change detection] para avaliar uma grande janela de resultados recentes. Isso permite que o algoritmo ignore outliers como ruído e produza menos falsos positivos. Embora a Detecção de Ponto de Mudança seja considerada [Benchmarking Contínuo][continuous benchmarking], ela não permite detectar regressão de desempenho em CI. Ou seja, você não pode detectar uma regressão de desempenho antes de um branch de feature ser mesclado. Isso é algumas vezes referido como detecção "fora de banda". Então use-a no seu branch base, junto com um Limiar em cada pull request, como no [Benchmarking Contínuo Estatístico][statistical continuous benchmarking] acima.
 
 Por exemplo, se você tem um benchmark `bench_my_critical_path`, e ele teve as seguintes latências históricas: `5 ms`, `6 ms`, `5 ms`, `5ms`, `7ms`.
 
-Se o próximo resultado do benchmark fosse `11 ms`, então um limiar de Benchmarking Contínuo Estatístico e o algoritmo de Detecção de Ponto de Mudança interpretariam as coisas de maneira muito diferente. O limiar provavelmente seria excedido e um alerta seria gerado. Se essa execução do benchmark estivesse vinculada a um pull request, a build provavelmente seria configurada para falhar devido a esse alerta. No entanto, o algoritmo de ponto de mudança não faria nada... ainda. Se na próxima execução as coisas caíssem de volta para `5 ms`, provavelmente não geraria um alerta. Por outro lado, se na próxima ou duas próximas rodadas resultassem em `10 ms` e `12 ms`, somente então o algoritmo de ponto de mudança acionaria um alerta.
+Se o próximo resultado do benchmark fosse `11 ms`, então um limiar de Benchmarking Contínuo Estatístico e o algoritmo de Detecção de Ponto de Mudança interpretariam as coisas de maneira muito diferente. O limiar provavelmente seria excedido e um alerta seria gerado. Se essa execução do benchmark estivesse vinculada a um pull request, a build provavelmente seria configurada para falhar devido a esse alerta. No entanto, o algoritmo de ponto de mudança não faria nada... ainda. Se na próxima execução as coisas caíssem de volta para `5 ms`, provavelmente não geraria um alerta. Por outro lado, se na próxima ou duas próximas rodadas resultassem em `10 ms` e `12 ms`, somente então o algoritmo de ponto de mudança encontraria um ponto de mudança. O Bencher mostra um changepoint depois que 5 varreduras com dados novos o encontram.
 
 Para usar a Detecção de Ponto de Mudança com o Bencher, veja [Detectar changepoints][detect changepoints].
 
@@ -12,3 +12,4 @@ Para usar a Detecção de Ponto de Mudança com o Bencher, veja [Detectar change
 
 [continuous benchmarking]: /pt/docs/concepts/continuous-benchmarking/
 [detect changepoints]: /pt/docs/guides/detect-changepoints/
+[statistical continuous benchmarking]: #benchmarking-contínuo-estatístico

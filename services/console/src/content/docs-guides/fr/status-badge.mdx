@@ -3,7 +3,7 @@ title: "Badge de statut"
 description: "Ajoutez à votre README un badge de statut Bencher qui indique si votre projet a des alertes actives"
 heading: "Comment ajouter un badge de statut Bencher"
 published: "2026-11-07T00:00:00Z"
-modified: "2026-12-22T15:07:00Z"
+modified: "2026-12-23T19:11:00Z"
 sortOrder: 12
 ---
 
@@ -14,6 +14,8 @@ Un badge de statut Bencher indique si votre projet a des alertes actives :
 
 Une [alerte](/fr/docs/concepts/benchmarking/#alert) est générée lorsqu'un nouveau résultat franchit un [seuil](/fr/docs/concepts/thresholds/).
 Une alerte reste active jusqu'à ce qu'elle soit ignorée ou mise en sourdine.
+Un [changepoint](/fr/docs/concepts/changepoints/) ne compte pas.
+Le badge d'une branche de base qui n'a qu'un modèle de changepoint reste donc `passing`.
 Les alertes sur une branche, un banc d'essai ou une mesure archivés ne sont pas comptées,
 comme dans l'onglet Alerts de votre projet dans la Console Bencher.
 
