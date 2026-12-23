@@ -14,7 +14,13 @@
 Например, если существует `feature_branch` с Точкой старта, являющейся Веткой `main`, и `main` имеет Порог для встроенной `localhost` Тестовой среды, Измерения `latency` и Метрики `median`,
 то использование `--branch feature_branch --start-point main --start-point-clone-thresholds` создаст новый Порог для `feature_branch` с Тестовой средой `localhost`, Измерением `latency` и Метрикой `median`.
 
+Модель точек изменения тоже клонируется, но на функциональной Ветке она редко что-то находит.
+Если у Порога `start-point` есть только модель точек изменения, клонированный Порог не проверяет ни одной новой Метрики.
+Запуск, который его клонирует и не задаёт собственного Порога, никогда не создаёт Оповещение.
+Чтобы проверить pull request, задайте [Порог в его собственном запуске][detect changepoints] вместо этого флага.
+
 [thresholds]: /ru/docs/concepts/thresholds/
+[detect changepoints]: /ru/docs/guides/detect-changepoints/#проверять-каждый-pull-request
 [start point]: /ru/docs/concepts/benchmarking/#start-point
 
 [start point option]: #--start-point-branch

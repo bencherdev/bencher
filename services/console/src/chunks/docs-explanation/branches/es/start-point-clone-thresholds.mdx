@@ -14,7 +14,13 @@ Esta bandera requiere que se configure [la opción `--start-point`][start point 
 Por ejemplo, si `feature_branch` existe con su Punto de Inicio siendo la Rama `main` y `main` tiene un Umbral para el Banco de Pruebas incorporado `localhost`, la Medida `latency` y la Métrica `median`,
 entonces usar `--branch feature_branch --start-point main --start-point-clone-thresholds` crearía un nuevo Umbral para `feature_branch` con el Banco de Pruebas `localhost`, la Medida `latency` y la Métrica `median`.
 
+Un modelo de changepoint también se clona, pero rara vez encuentra algo en una Rama de características.
+Si el Umbral del `start-point` solo tiene un modelo de changepoint, el Umbral clonado no comprueba ninguna Métrica nueva.
+Una ejecución que lo clona y no establece un Umbral propio nunca genera una Alerta.
+Para comprobar un pull request, establece [un Umbral en su propia ejecución][detect changepoints] en lugar de esta bandera.
+
 [thresholds]: /es/docs/concepts/thresholds/
+[detect changepoints]: /es/docs/guides/detect-changepoints/#comprobar-cada-pull-request
 [start point]: /es/docs/concepts/benchmarking/#start-point
 
 [start point option]: #--start-point-branch

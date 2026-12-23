@@ -16,6 +16,13 @@ entonces la Métrica `p99` tendría su Modelo eliminado.
 En la versión 1 de BMF, un `--threshold-measure` que se omite por no tener `--threshold-metric` no especifica ningún Umbral,
 así que `--thresholds-reset` sigue eliminando el Modelo de cada Umbral que la ejecución no especifica con una Métrica.
 
+Dos ejecuciones en la misma Rama y el mismo Testbed no deben usar ambas esta bandera con Umbrales distintos,
+como dos trabajos que ejecutan cada uno un harness de benchmark.
+Cada ejecución elimina los Umbrales que puso la otra.
+Un modelo de changepoint que se elimina pierde también los saltos que aún no ha confirmado,
+así que nunca se confirma ningún changepoint.
+Omite la bandera en ambas ejecuciones, o especifica todos los Umbrales en cada una.
+
 Cuando un Informe se envía como JSON con `reset`, Bencher omite con una advertencia un modelo de changepoint que rechaza.
 Una entrada omitida no especifica nada, así que el restablecimiento elimina el modelo de changepoint existente de ese Umbral.
 Por lo tanto, un error tipográfico en un modelo de changepoint borra el modelo de changepoint que tenía el Umbral.

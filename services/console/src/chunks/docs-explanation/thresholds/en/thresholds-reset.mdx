@@ -18,6 +18,13 @@ then the `p99` Metric would have its Model removed.
 At BMF version 1, a `--threshold-measure` that is skipped for having no `--threshold-metric` specifies no Threshold,
 so `--thresholds-reset` still removes the Model of every Threshold that the run does not specify with a Metric.
 
+Two runs on the same Branch and Testbed must not both use this flag with different Thresholds,
+such as two jobs that each run one benchmark harness.
+Each run removes the Thresholds that the other one set.
+A changepoint model that is removed also loses the steps it has not confirmed yet,
+so no changepoint is ever confirmed.
+Leave out the flag in both runs, or specify every Threshold in each one.
+
 When a Report is sent as JSON with `reset`, Bencher skips a changepoint model that it refuses, with a warning.
 A skipped entry specifies nothing, so the reset removes that Threshold's existing changepoint model.
 A typo in a changepoint model therefore deletes the changepoint model that the Threshold had.

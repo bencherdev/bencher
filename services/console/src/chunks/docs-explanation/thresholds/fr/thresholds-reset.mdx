@@ -18,6 +18,13 @@ alors la métrique `p99` aurait son modèle supprimé.
 En version 1 de BMF, un `--threshold-measure` ignoré faute de `--threshold-metric` ne spécifie aucun seuil,
 donc `--thresholds-reset` supprime quand même le modèle de chaque seuil que l'exécution ne spécifie pas avec une métrique.
 
+Deux exécutions sur la même Branche et le même Testbed ne doivent pas utiliser toutes les deux ce drapeau avec des Seuils différents,
+comme deux jobs qui exécutent chacun un harnais de benchmark.
+Chaque exécution supprime les Seuils que l'autre a définis.
+Un modèle de changepoint supprimé perd aussi les sauts qu'il n'a pas encore confirmés,
+aucun changepoint n'est donc jamais confirmé.
+Omettez le drapeau dans les deux exécutions, ou spécifiez tous les Seuils dans chacune.
+
 Quand un Rapport est envoyé en JSON avec `reset`, Bencher ignore avec un avertissement un modèle de changepoint qu'il refuse.
 Une entrée ignorée ne spécifie rien, donc la réinitialisation supprime le modèle de changepoint existant de ce Seuil.
 Une faute de frappe dans un modèle de changepoint supprime donc le modèle de changepoint que le Seuil avait.

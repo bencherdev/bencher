@@ -5,18 +5,10 @@ bencher run \
 --testbed localhost \
 --threshold-measure latency \
 --threshold-metric value \
---threshold-test percentage \
---threshold-max-sample-size 30 \
---threshold-upper-boundary 0.20 \
---threshold-significance _ \
---threshold-measure latency \
---threshold-metric value \
 --threshold-test changepoint \
 --threshold-max-sample-size 64 \
 --threshold-upper-boundary 0.05 \
 --threshold-significance 0.001 \
---thresholds-reset \
---error-on-alert \
 --adapter json \
 bencher mock
 ```

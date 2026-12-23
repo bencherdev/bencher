@@ -36,6 +36,9 @@ você poderia escrever algo assim:
 `--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`
 e `--changepoint-confirmations`,
 e `bencher threshold update --changepoint-remove` o remove.
+Cada atualização também precisa de `--remove-model`, para um Limiar que não tem outro Modelo,
+ou de `--test` com as opções do Modelo que ele mantém.
+(ex: `bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`)
 
 > 🐰 Quando um Relatório é enviado como JSON, o Bencher ignora com um aviso um modelo de changepoint que ele recusa, como um com um Limite negativo,
 > e cria o resto do Relatório.

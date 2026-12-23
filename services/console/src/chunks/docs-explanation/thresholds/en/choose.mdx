@@ -1,6 +1,6 @@
 ## Choose a Boundary
 
-Start with [a Percentage Test][percentage test]: an Alert starts when a Metric is that much worse than the mean of its history.
+On a pull request, start with [a Percentage Test][percentage test]: an Alert starts when a Metric is that much worse than the mean of its history.
 How much depends on the machine:
 
 | Where the benchmarks run | Boundary |
@@ -16,6 +16,12 @@ A Percentage Test needs only 1 earlier result.
 If you want a limit that follows the noise of each Line instead, use [a t-test][t-test]:
 its limit is wide after a noisy history and narrow after a quiet one, and after a history that never varies, any worse result starts an Alert.
 
+On the base Branch, use [a changepoint model][changepoint test] instead, with the same numbers on every machine:
+a window of `64`, a significance of `0.001`, and a Boundary of `0.05`.
+Its significance test compares each step with the noise around it, so a shared runner does not need a larger Boundary.
+A small step on a noisy machine can need more runs before it is found, or stay hidden.
+
 [percentage test]: #percentage
+[changepoint test]: #changepoint
 [t-test]: #t-test
 [bare metal]: /docs/start/bare-metal/

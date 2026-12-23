@@ -1,14 +1,15 @@
 ```sh
 bencher run \
 --project project-abc4567-wxyz123456789 \
---branch main \
+--branch feature-branch \
+--start-point main \
+--start-point-reset \
 --testbed localhost \
 --threshold-measure latency \
 --threshold-metric value \
 --threshold-test percentage \
 --threshold-max-sample-size 30 \
 --threshold-upper-boundary 0.20 \
---thresholds-reset \
 --error-on-alert \
 --adapter json \
 bencher mock

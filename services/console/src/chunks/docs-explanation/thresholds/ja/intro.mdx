@@ -24,13 +24,15 @@ BMFバージョン1のプロジェクトでは、t検定、zスコア、また�
 - Thresholdが存在し、指定されたModelが異なる場合、新しいModelがThresholdのために作成されます。
 - 既存のThresholdがあり、リセットされる場合、現在のModelはThresholdから削除されます。
 
-例えば、[パーセンテージテスト][percentage test]を使用して、`30`の最大サンプルサイズと`0.20`のUpper Boundaryで、Latencyメジャーの`value` MetricにのみThresholdを使用する場合、以下のように記述できます:
+例えば、[パーセンテージテスト][percentage test]を使用して、`30`の最大サンプルサイズと`0.20`のUpper Boundaryで、Latencyメジャーの`value` MetricのThresholdによりフィーチャーブランチを`main`と比較してチェックする場合、以下のように記述できます:
 
 <ThresholdCode />
 
 この例は自分のコンピューターで実行します。[境界はマシンに合わせて選びます][choose a boundary]。ベアメタルでは`0.05`を使用してください。
 
-> 🐰 フィーチャーブランチで作業する際は、ベースである[Start Point][start point] Branchから既存のThresholdsをコピーしたい場合があります。これは、[`--start-point-clone-thresholds` flag][start point clone thresholds flag]を使用して可能です。ただし、`--thresholds-reset`フラグは、明示的に指定されていないすべてのクローンされたThresholdsも削除します。
+> 🐰 CIでは、この例のように、プルリクエスト自身の実行にThresholdを設定してください。
+> その実行は履歴を[Start Point][start point]から取るため、ベースBranchに必要なのは結果で、専用のパーセンテージは必要ありません。
+> ベースBranchではチェンジポイントモデルを使用します。[チェンジポイントを検出する][detect changepoints]を参照してください。
 
 <details>
 <summary>BMF バージョン 0</summary>
@@ -51,7 +53,7 @@ BMFバージョン1のプロジェクトでは、t検定、zスコア、また�
 [branch option]: /ja/docs/concepts/branches/#--branch-branch
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 [start point]: /ja/docs/concepts/benchmarking/#start-point
-[start point clone thresholds flag]: /ja/docs/concepts/branches/#--start-point-clone-thresholds
+[detect changepoints]: /ja/docs/guides/detect-changepoints/
 [bmf versions]: /ja/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

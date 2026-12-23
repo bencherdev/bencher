@@ -1,5 +1,7 @@
 import RunCode from "../run-code.mdx";
 import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ThresholdListCode from "../threshold-list-code.mdx";
+import ThresholdRemoveCode from "../threshold-remove-code.mdx";
 import ChangepointCliCode from "../changepoint-cli-code.mdx";
 
 [Точка изменения][changepoint detection] является версией, на которой Линия сделала скачок и осталась на новом уровне.
@@ -11,11 +13,11 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 
 ## Добавить модель точек изменения
 
-Добавьте модель точек изменения к Порогам вашей базовой Ветки, куда попадает каждый merge.
-Дайте ей свою группу опций Порога в том же
-<code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>, который отслеживает вашу базовую Ветку.
+Поставьте модель точек изменения на вашу базовую Ветку, куда попадает каждый merge,
+и дайте каждому pull request [собственный процентный Порог](#проверять-каждый-pull-request).
+Процент может остановить merge, а модель точек изменения находит то, что прошло.
 В этом примере базовая Ветка называется `main`,
-и у Метрики `value` Измерения `latency` есть и процентная Модель, и модель точек изменения:
+и модель точек изменения следит за Метрикой `value` Измерения `latency`:
 
 <RunCode />
 
@@ -31,22 +33,10 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 4. Установите опцию `--testbed` в имя Тестового окружения.
    См. [документацию `--testbed`][testbed option] для подробностей.
    (например: `--testbed localhost`)
-5. Добавьте группу опций Порога для Модели, которая проверяет каждую новую Метрику:
+5. Добавьте модель точек изменения:
    1. Установите опцию `--threshold-measure` в Измерение (например: `--threshold-measure latency`).
    2. Установите опцию `--threshold-metric` в Метрику (например: `--threshold-metric value`).
-   3. Установите опцию `--threshold-test` в Тест, здесь процент от среднего значения (например: `--threshold-test percentage`).
-   4. Установите опцию `--threshold-max-sample-size` (например: `--threshold-max-sample-size 30`).
-   5. Установите опцию `--threshold-upper-boundary` (например: `--threshold-upper-boundary 0.20`).
-      Это число зависит от машины: `0.20` подходит для общего раннера или вашего собственного компьютера, а `0.05` подходит для [Bare Metal][bare metal].
-   6. Установите опцию `--threshold-significance` в `_`, так как значимость принимает только модель точек изменения.
-      Каждая опция Порога относится к `--threshold-measure` на той же позиции,
-      поэтому, как только одна группа даёт опцию, её дают все группы.
-      (например: `--threshold-significance _`)
-6. Добавьте группу опций Порога для модели точек изменения, с тем же Измерением и той же Метрикой:
-   1. Установите опцию `--threshold-measure` в то же Измерение (например: `--threshold-measure latency`).
-   2. Установите опцию `--threshold-metric` в ту же Метрику (например: `--threshold-metric value`).
    3. Установите опцию `--threshold-test` в `changepoint`.
-      Порог кладёт модель точек изменения в собственный слот, рядом со своей Моделью.
       (например: `--threshold-test changepoint`)
    4. Установите опцию `--threshold-max-sample-size` в окно, число точек в каждом окне сканирования.
       (например: `--threshold-max-sample-size 64`)
@@ -61,40 +51,77 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
       которые должны найти скачок, прежде чем он станет точкой изменения.
       По умолчанию это `5`.
       (например: `--threshold-confirmations 5`)
-7. Установите флаг `--thresholds-reset`, чтобы активными были только указанные Модели и модели точек изменения.
-   Сброс очищает каждую Модель и модель точек изменения, которую запуск не указывает.
-   См. [документацию `--thresholds-reset`][thresholds reset] для подробностей.
-   (например: `--thresholds-reset`)
-8. Установите флаг `--error-on-alert`, чтобы команда завершилась ошибкой при создании Оповещения.
-   Точка изменения никогда не вызывает ошибку команды,
-   так как она относится к прошлой версии, а не к этому Отчёту.
-   См. [документацию `--error-on-alert`][error on alert] для подробностей.
-   (например: `--error-on-alert`)
-9. Установите опцию `--adapter` в адаптер обвязки бенчмарков.
+6. Установите опцию `--adapter` в адаптер обвязки бенчмарков.
    См. [адаптеры оболочек бенчмаркинга][adapters] для полного обзора.
    (например: `--adapter json`)
-10. Укажите аргументы команды бенчмарка.
-    См. [команду бенчмарка][command argument] для полного обзора.
-    (например: `bencher mock`)
+7. Укажите аргументы команды бенчмарка.
+   См. [команду бенчмарка][command argument] для полного обзора.
+   (например: `bencher mock`)
 
-При первом запуске Порог создаётся с обеими моделями.
-После этого запуск с теми же моделями ничего не меняет.
+Эти числа подходят для любой машины, в том числе для общего раннера CI: см. [как выбрать границу][choose a boundary].
+При первом запуске Порог создаётся с моделью точек изменения.
+После этого запуск с той же моделью точек изменения ничего не меняет.
 См. [Тест Changepoint][changepoint test] для каждой опции модели точек изменения.
 
-> 🐰 Модель точек изменения бесполезна на Ветке pull request.
-> Сканируются только версии собственного Head Ветки, а у Ветки pull request их редко бывает достаточно.
-> Если вы клонируете Пороги на Ветки pull request с `--start-point-clone-thresholds`,
-> модель точек изменения тоже клонируется, и она там редко что-то находит.
+Точка изменения никогда не вызывает ошибку запуска, даже с [флагом `--error-on-alert`][error on alert],
+так как она относится к прошлой версии, а не к этому Отчёту.
 
 ### С помощью `bencher threshold create`
 
-Вы также можете создать такой же Порог подкомандой CLI `bencher threshold create`.
+Вы также можете создать Порог подкомандой CLI `bencher threshold create`.
 Опции `--changepoint-*` задают модель точек изменения:
 
 <ThresholdCreateCode />
 
 `bencher threshold update` принимает те же опции `--changepoint-*`, чтобы задать модель точек изменения существующего Порога,
 а `--changepoint-remove` удаляет её.
+Каждому обновлению нужен также `--remove-model`, для Порога без другой Модели,
+или `--test` с опциями Модели, которую он сохраняет.
+(например: `bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`)
+
+## Проверять каждый pull request
+
+Модель точек изменения бесполезна на Ветке pull request.
+Сканируются только версии собственного Head Ветки, а у Ветки pull request их редко бывает достаточно.
+Вместо этого задайте процентный Порог в собственном запуске pull request.
+Запуск берёт историю с базовой Ветки, своей [начальной точки][start point],
+поэтому базовой Ветке нужны результаты на том же Testbed и не нужен процентный Порог.
+Без более раннего результата там проверка проходит, ничего не сравнив.
+
+В руководствах для [GitHub Actions][github actions], [GitLab CI/CD][gitlab ci cd], [CircleCI][circleci] и [Buildkite][buildkite]
+есть оба запуска: для базовой Ветки и для каждого pull request.
+
+## Перейти с клонированных Порогов
+
+Возможно, на вашей базовой Ветке уже есть Порог с другим Тестом, например процентом или t-тестом,
+который каждый pull request клонирует с помощью [флага `--start-point-clone-thresholds`][start point clone thresholds].
+Переходите в таком порядке, потому что pull request, который клонирует с базовой Ветки только с моделью точек изменения, ничего не проверяет,
+а его запуск всё равно проходит:
+
+1. В запуске pull request уберите `--start-point-clone-thresholds`
+   и добавьте [процентный Порог](#проверять-каждый-pull-request).
+2. В запуске базовой Ветки замените опции старого Порога на модель точек изменения
+   и уберите `--error-on-alert` и `--thresholds-reset`.
+   С `--thresholds-reset` первый же запуск сразу удаляет старую Модель, до rebase открытых pull request.
+   Сделайте это в том же коммите, что и шаг 1, или после него.
+3. Сделайте rebase открытых pull request.
+   В GitLab, CircleCI и Buildkite ветка выполняет ту конфигурацию CI, которую содержит, поэтому до этого она клонирует.
+   Ветка открытого pull request сохраняет Пороги, которые клонировала, поэтому Порог на другой Метрике ещё может создать там Оповещение, пока pull request не закрыт:
+   если это случится, удалите его Модель, как в шаге 4, с собственной Веткой pull request.
+4. Удалите старую Модель с базовой Ветки.
+   Без `--thresholds-reset` запуск не удаляет Модель, которую не называет.
+   До этого старая Модель ещё может создать Оповещение, а Оповещение проваливает GitHub Check базовой Ветки.
+   Выведите список Порогов базовой Ветки:
+
+   <ThresholdListCode />
+
+   Для каждого, у которого есть `model`, передайте `uuid` Порога, чтобы удалить эту Модель.
+   Порог сохраняет свою модель точек изменения:
+
+   <ThresholdRemoveCode />
+
+   Используйте ту же команду для Порога без модели точек изменения, например старого на другой Метрике.
+   Тогда он ничего не проверяет, а его результаты и Оповещения остаются.
 
 ## Прочитать точку изменения
 
@@ -127,16 +154,21 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 и `withdrawn`, когда её скачок смещается или исчезает с приходом новых точек.
 Ни один из них нельзя изменить вручную.
 
-[bare metal]: /ru/docs/start/bare-metal/
 [changepoint detection]: /ru/docs/concepts/changepoints/
 [bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /ru/docs/concepts/bencher-run/
 [project option]: /ru/docs/concepts/bencher-run/#--project-project
 [branch option]: /ru/docs/concepts/branches/#--branch-branch
 [testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
-[thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
+[choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
 [error on alert]: /ru/docs/concepts/thresholds/#--error-on-alert
 [adapters]: /ru/docs/concepts/adapters/
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
 [changepoint test]: /ru/docs/concepts/thresholds/#changepoint
 [alert digest]: /ru/docs/concepts/alert-digest/
+[start point]: /ru/docs/concepts/branches/#--start-point-branch
+[start point clone thresholds]: /ru/docs/concepts/branches/#--start-point-clone-thresholds
+[github actions]: /ru/docs/guides/github-actions/
+[gitlab ci cd]: /ru/docs/guides/gitlab-ci-cd/
+[circleci]: /ru/docs/guides/circleci/
+[buildkite]: /ru/docs/guides/buildkite/

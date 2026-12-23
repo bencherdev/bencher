@@ -1,6 +1,6 @@
 ## Choisir une Limite
 
-Commencez par [un test de pourcentage][percentage test] : une Alerte est générée lorsqu'une Métrique est moins bonne que la moyenne de son historique d'un certain pourcentage.
+Sur une pull request, commencez par [un test de pourcentage][percentage test] : une Alerte est générée lorsqu'une Métrique est moins bonne que la moyenne de son historique d'un certain pourcentage.
 Ce pourcentage dépend de la machine :
 
 | Où les benchmarks s'exécutent | Limite |
@@ -17,6 +17,12 @@ Un test de pourcentage n'a besoin que d'un seul résultat antérieur.
 Si vous préférez une Limite de Seuil qui suit le bruit de chaque Ligne, utilisez [un test t][t-test] :
 sa Limite de Seuil est large après un historique bruité et étroite après un historique calme, et après un historique qui ne varie jamais, tout résultat moins bon génère une Alerte.
 
+Sur la Branche de base, utilisez plutôt [un modèle de changepoint][changepoint test], avec les mêmes nombres sur toute machine :
+une fenêtre de `64`, une signification de `0.001` et une Limite de `0.05`.
+Son test de signification compare chaque saut au bruit qui l'entoure, un runner partagé n'a donc pas besoin d'une Limite plus grande.
+Un petit saut sur une machine bruitée peut demander plus d'exécutions avant d'être trouvé, ou rester caché.
+
 [percentage test]: #pourcentage
+[changepoint test]: #changepoint
 [t-test]: #t-test
 [bare metal]: /fr/docs/start/bare-metal/

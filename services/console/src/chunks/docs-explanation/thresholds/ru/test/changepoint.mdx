@@ -36,6 +36,9 @@ import ChangepointCode from "../../changepoint-code.mdx";
 `--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`
 и `--changepoint-confirmations`,
 а `bencher threshold update --changepoint-remove` удаляет её.
+Каждому обновлению нужен также `--remove-model`, для Порога без другой Модели,
+или `--test` с опциями Модели, которую он сохраняет.
+(например: `bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`)
 
 > 🐰 Когда Отчёт отправляется как JSON, Bencher с предупреждением пропускает модель точек изменения, которую он отклоняет, например модель с отрицательной Границей,
 > и создаёт остальную часть Отчёта.

@@ -7,6 +7,11 @@ así que encuentra los saltos que ningún Umbral vio en su momento:
 una actualización de la imagen del runner, una actualización de dependencias fuera de cualquier pull request
 o un merge que se saltó sus comprobaciones.
 
+Ponga un modelo de changepoint en su Rama base, y dé a cada pull request su propio Umbral de porcentaje.
+El porcentaje puede detener un merge, y el modelo de changepoint encuentra lo que se coló.
+Para configurar ambos, vea [Detectar Changepoints][detect changepoints].
+Para ver lo que encuentra, abra la [pestaña Changepoints](#pestaña-changepoints) o lea su [resumen de alertas](#resumen-de-alertas) diario.
+
 La detección de changepoints es una función de Bencher Plus.
 
 ## Líneas y Puntos
@@ -78,6 +83,10 @@ El modelo de changepoint tiene estos ajustes:
   Más confirmaciones muestran menos changepoints falsos, y muestran cada uno real más tarde.
 - **Tamaño mínimo de muestra** (`min_sample_size`): Opcionalmente, el número de puntos que debe tener una Línea
   antes de que se escanee.
+
+Empiece con una ventana de `64`, una significancia de `0.001`
+y un Límite de `0.05` en el lado donde está una regresión, con las `5` confirmaciones por defecto.
+Estos números sirven para cualquier máquina, porque la prueba de significancia tiene en cuenta el ruido de la Línea.
 
 Un modelo de changepoint no tiene ventana de tiempo.
 Vea [la Prueba Changepoint][changepoint test] para sus opciones de `bencher run`.
@@ -163,6 +172,7 @@ Tiene la licencia Apache-2.0, como Otava.
 [start point]: /es/docs/concepts/benchmarking/#start-point
 [head]: /es/docs/concepts/benchmarking/#head
 [changepoint test]: /es/docs/concepts/thresholds/#changepoint
+[detect changepoints]: /es/docs/guides/detect-changepoints/
 [alert digest]: /es/docs/concepts/alert-digest/
 [changepoints api]: /es/docs/api/changepoints/
 [mcp]: /es/docs/agents/mcp-server/

@@ -24,15 +24,15 @@ changepoint model의 유의 수준은 각 라인을 따로 다루며, 패밀리�
 - 임계값이 존재하고 지정된 모델이 다를 경우, 임계값에 대해 새로운 모델이 생성됩니다.
 - 임계값이 존재하고 그것이 리셋될 경우, 현재 모델이 임계값에서 제거됩니다.
 
-예를 들어, [퍼센트 테스트][percentage test]를 사용하여 Latency 측정의 `value` 메트릭에만 임계값을 사용하고 최대 샘플 크기를 `30`으로 설정하고 상한 경계를 `0.20`으로 설정하려면 다음과 같이 작성할 수 있습니다:
+예를 들어, [퍼센트 테스트][percentage test]를 사용하고 최대 샘플 크기를 `30`으로, 상한 경계를 `0.20`으로 설정한 Latency 측정의 `value` 메트릭 임계값으로 기능 분기를 `main`과 비교해 검사하려면 다음과 같이 작성할 수 있습니다:
 
 <ThresholdCode />
 
 이 예는 내 컴퓨터에서 실행합니다. [경계는 머신에 맞게 선택하세요][choose a boundary]. 베어 메탈에서는 `0.05`를 사용하세요.
 
-> 🐰 기능 분기에서 작업할 때는 기본 [시작점][start point] 분기에서 기존의 임계값을 복사하고 싶을 수 있습니다.
-> 이는 [그 `--start-point-clone-thresholds` 플래그][start point clone thresholds flag]를 사용하여 가능합니다.
-> `--thresholds-reset` 플래그는 명시적으로 지정되지 않은 모든 복사된 임계값을 여전히 제거합니다.
+> 🐰 CI에서는 이 예처럼 pull request 자신의 실행에 임계값을 설정하세요.
+> 그 실행은 [시작점][start point]에서 이력을 가져오므로, 기본 분기에는 결과가 필요하고 자신만의 퍼센트는 필요하지 않습니다.
+> 기본 분기에는 changepoint model을 사용하세요. [changepoint 감지하기][detect changepoints]를 참조하세요.
 
 <details>
 <summary>BMF 버전 0</summary>
@@ -53,7 +53,7 @@ changepoint model의 유의 수준은 각 라인을 따로 다루며, 패밀리�
 [branch option]: /ko/docs/concepts/branches/#--branch-branch
 [testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
 [start point]: /ko/docs/concepts/benchmarking/#start-point
-[start point clone thresholds flag]: /ko/docs/concepts/branches/#--start-point-clone-thresholds
+[detect changepoints]: /ko/docs/guides/detect-changepoints/
 [bmf versions]: /ko/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

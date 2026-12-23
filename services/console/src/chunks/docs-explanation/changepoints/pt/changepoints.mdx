@@ -7,6 +7,11 @@ então ele encontra os saltos que nenhum Limiar viu no momento:
 uma atualização da imagem do runner, uma atualização de dependências fora de qualquer pull request
 ou um merge que pulou suas verificações.
 
+Coloque um modelo de changepoint no seu Branch base, e dê a cada pull request seu próprio Limiar de porcentagem.
+A porcentagem pode barrar um merge, e o modelo de changepoint encontra o que passou.
+Para configurar os dois, veja [Detectar Changepoints][detect changepoints].
+Para ver o que ele encontra, abra a [aba Changepoints](#aba-changepoints) ou leia seu [resumo de alertas](#resumo-de-alertas) diário.
+
 A detecção de changepoints é um recurso do Bencher Plus.
 
 ## Linhas e Pontos
@@ -78,6 +83,10 @@ O modelo de changepoint tem estas configurações:
   Mais confirmações mostram menos changepoints falsos, e mostram cada um real mais tarde.
 - **Tamanho mínimo de amostra** (`min_sample_size`): Opcionalmente, o número de pontos que uma Linha deve ter
   antes de ser varrida.
+
+Comece com uma janela de `64`, uma significância de `0.001`
+e um Limite de `0.05` no lado onde está uma regressão, com as `5` confirmações padrão.
+Estes números servem para qualquer máquina, porque o teste de significância leva em conta o ruído da Linha.
 
 Um modelo de changepoint não tem janela de tempo.
 Veja [o Teste Changepoint][changepoint test] para suas opções de `bencher run`.
@@ -163,6 +172,7 @@ Ela tem a licença Apache-2.0, como o Otava.
 [start point]: /pt/docs/concepts/benchmarking/#start-point
 [head]: /pt/docs/concepts/benchmarking/#head
 [changepoint test]: /pt/docs/concepts/thresholds/#changepoint
+[detect changepoints]: /pt/docs/guides/detect-changepoints/
 [alert digest]: /pt/docs/concepts/alert-digest/
 [changepoints api]: /pt/docs/api/changepoints/
 [mcp]: /pt/docs/agents/mcp-server/

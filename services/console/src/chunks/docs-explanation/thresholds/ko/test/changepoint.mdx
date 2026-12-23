@@ -36,6 +36,9 @@ changepoint model은 다음 옵션을 받습니다.
 `--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`,
 `--changepoint-confirmations` 옵션으로 changepoint model을 설정하고,
 `bencher threshold update --changepoint-remove`는 그것을 제거합니다.
+각 업데이트에는 다른 Model이 없는 임계값의 경우 `--remove-model`이,
+유지할 Model이 있는 경우 그 옵션과 함께 `--test`도 필요합니다.
+(예: `bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`)
 
 > 🐰 보고서를 JSON으로 보내면, Bencher는 음수 경계를 가진 모델처럼 거부한 changepoint model을 경고와 함께 건너뛰고,
 > 보고서의 나머지를 생성합니다.

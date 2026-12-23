@@ -14,7 +14,13 @@ Ce drapeau nécessite que [l'option `--start-point`][start point option] soit d�
 Par exemple, si `feature_branch` existe avec son Point de Départ étant la Branche `main` et que `main` a un Seuil pour le Banc d'Essai intégré `localhost`, la Mesure `latency` et la Métrique `median`,
 alors utiliser `--branch feature_branch --start-point main --start-point-clone-thresholds` créerait un nouveau Seuil pour `feature_branch` avec le Banc d'Essai `localhost`, la Mesure `latency` et la Métrique `median`.
 
+Un modèle de changepoint est aussi cloné, mais il trouve rarement quelque chose sur une Branche de fonctionnalité.
+Si le Seuil du `start-point` n'a qu'un modèle de changepoint, le Seuil cloné ne vérifie aucune nouvelle Métrique.
+Une exécution qui le clone et ne définit aucun Seuil à elle ne génère jamais d'Alerte.
+Pour vérifier une pull request, définissez [un Seuil dans sa propre exécution][detect changepoints] au lieu de ce drapeau.
+
 [thresholds]: /fr/docs/concepts/thresholds/
+[detect changepoints]: /fr/docs/guides/detect-changepoints/#vérifier-chaque-pull-request
 [start point]: /fr/docs/concepts/benchmarking/#start-point
 
 [start point option]: #--start-point-branch

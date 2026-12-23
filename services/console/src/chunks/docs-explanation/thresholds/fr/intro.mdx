@@ -48,7 +48,8 @@ vous pouvez le faire avec le drapeau `--thresholds-reset`.
 - Si le seuil existe et que le modèle spécifié est différent, alors un nouveau modèle est créé pour le seuil.
 - Si un seuil existe et qu'il est réinitialisé, alors le modèle actuel est retiré du seuil.
 
-Par exemple, pour n'utiliser qu'un seuil pour la Métrique `value` de la Mesure Latency
+Par exemple, pour vérifier une branche de fonctionnalité par rapport à `main`
+avec un Seuil pour la Métrique `value` de la Mesure Latence
 en utilisant [un test de pourcentage][percentage test]
 avec une taille d'échantillon maximale de `30`
 et une Limite Supérieure de `0.20`, vous pourriez écrire quelque chose comme ceci :
@@ -57,9 +58,9 @@ et une Limite Supérieure de `0.20`, vous pourriez écrire quelque chose comme c
 
 Cet exemple s'exécute sur votre propre ordinateur. [Choisissez la Limite][choose a boundary] selon la machine : sur Bare Metal, utilisez `0.05`.
 
-> 🐰 Lorsqu'on travaille avec des branches de fonctionnalités, vous pourriez vouloir copier les seuils existants à partir de la branche de base, [Point de Départ][start point].
-> C'est possible avec [le drapeau `--start-point-clone-thresholds`][start point clone thresholds flag].
-> Notez que le drapeau `--thresholds-reset` retirera toujours les seuils clonés qui ne sont pas explicitement spécifiés.
+> 🐰 En CI, placez le Seuil dans l'exécution propre à la pull request, comme le fait cet exemple.
+> L'exécution prend son historique de son [Point de Départ][start point], la Branche de base a donc besoin de résultats et d'aucun pourcentage à elle.
+> Sur la Branche de base, utilisez un modèle de changepoint : voir [Détecter les Changepoints][detect changepoints].
 
 <details>
 <summary>BMF version 0</summary>
@@ -80,7 +81,7 @@ qui nomme `bencher project update --bmf-version 1` pour faire passer le Projet e
 [branch option]: /fr/docs/concepts/branches/#--branch-branch
 [testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
 [start point]: /fr/docs/concepts/benchmarking/#start-point
-[start point clone thresholds flag]: /fr/docs/concepts/branches/#--start-point-clone-thresholds
+[detect changepoints]: /fr/docs/guides/detect-changepoints/
 [bmf versions]: /fr/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

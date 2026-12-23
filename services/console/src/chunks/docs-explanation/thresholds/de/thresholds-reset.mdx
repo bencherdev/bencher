@@ -14,6 +14,13 @@ Wenn nur die `median` Metrik der `latency` Measure im `bencher run` Unterbefehl 
 In BMF Version 1 spezifiziert ein `--threshold-measure`, das mangels `--threshold-metric` übersprungen wird, keinen Schwellenwert,
 daher entfernt `--thresholds-reset` weiterhin das Modell jedes Schwellenwerts, den der Lauf nicht mit einer Metrik spezifiziert.
 
+Zwei Läufe auf demselben Branch und Testbed dürfen dieses Flag nicht beide mit verschiedenen Schwellenwerten verwenden,
+wie zwei Jobs, die je einen Benchmark-Harness ausführen.
+Jeder Lauf entfernt die Schwellenwerte, die der andere gesetzt hat.
+Ein Changepoint-Modell, das entfernt wird, verliert auch die Sprünge, die es noch nicht bestätigt hat,
+sodass nie ein Changepoint bestätigt wird.
+Lassen Sie das Flag in beiden Läufen weg, oder geben Sie in jedem Lauf alle Schwellenwerte an.
+
 Wenn ein Bericht als JSON mit `reset` gesendet wird, überspringt Bencher ein Changepoint-Modell, das es ablehnt, mit einer Warnung.
 Ein übersprungener Eintrag gibt nichts an, daher entfernt das Zurücksetzen das bestehende Changepoint-Modell dieses Schwellenwerts.
 Ein Tippfehler in einem Changepoint-Modell löscht also das Changepoint-Modell, das der Schwellenwert hatte.

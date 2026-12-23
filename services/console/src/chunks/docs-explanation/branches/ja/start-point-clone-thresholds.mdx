@@ -11,7 +11,13 @@
 
 例えば、`feature_branch`が存在し、そのStart Pointが`main`ブランチであり、`main`には組み込みの`localhost` Testbed、`latency`メジャー、および`median`メトリックのためのThresholdが存在する場合、`--branch feature_branch --start-point main --start-point-clone-thresholds`を使用すると、`localhost` Testbed、`latency`メジャー、および`median`メトリックを持つ新しいThresholdが`feature_branch`に作成されます。
 
+チェンジポイントモデルも複製されますが、フィーチャーBranchで何かを見つけることはまれです。
+`start-point`のしきい値にチェンジポイントモデルしかない場合、複製されたしきい値は新しいメトリックを何もチェックしません。
+それを複製し、自身のしきい値を設定しない実行は、アラートを決して生成しません。
+プルリクエストをチェックするには、このフラグの代わりに[それ自身の実行にしきい値][detect changepoints]を設定してください。
+
 [thresholds]: /ja/docs/concepts/thresholds/
+[detect changepoints]: /ja/docs/guides/detect-changepoints/#各プルリクエストをチェックする
 [start point]: /ja/docs/concepts/benchmarking/#start-point
 
 [start point option]: #--start-point-branch

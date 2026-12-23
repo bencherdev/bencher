@@ -14,7 +14,13 @@ Dieses Flag erfordert, dass [die `--start-point`-Option][start point option] ges
 Zum Beispiel, wenn `feature_branch` existiert mit seinem Startpunkt als dem `main` Branch und `main` einen Schwellenwert für das integrierte `localhost` Testbed, die Measure `latency` und die Metrik `median` hat,
 dann würde die Nutzung von `--branch feature_branch --start-point main --start-point-clone-thresholds` einen neuen Schwellenwert für `feature_branch` mit dem `localhost` Testbed, der Measure `latency` und der Metrik `median` erstellen.
 
+Ein Changepoint-Modell wird ebenfalls geklont, aber es findet auf einem Feature-Branch selten etwas.
+Wenn der Schwellenwert des `start-point` nur ein Changepoint-Modell hat, prüft der geklonte Schwellenwert keine neue Metrik.
+Ein Lauf, der ihn klont und keinen eigenen Schwellenwert setzt, erzeugt nie einen Alarm.
+Um einen Pull Request zu prüfen, setzen Sie statt dieses Flags [einen Schwellenwert in seinem eigenen Lauf][detect changepoints].
+
 [thresholds]: /de/docs/concepts/thresholds/
+[detect changepoints]: /de/docs/guides/detect-changepoints/#jeden-pull-request-prüfen
 [start point]: /de/docs/concepts/benchmarking/#start-point
 
 [start point option]: #--start-point-branch

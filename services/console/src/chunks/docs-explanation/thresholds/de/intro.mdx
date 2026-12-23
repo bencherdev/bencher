@@ -48,7 +48,8 @@ können Sie dies mit dem `--thresholds-reset` Flag tun.
 - Wenn der Schwellenwert existiert und das angegebene Modell anders ist, wird ein neues Modell für den Schwellenwert erstellt.
 - Wenn ein Schwellenwert existiert und er zurückgesetzt wird, wird das aktuelle Modell aus dem Schwellenwert entfernt.
 
-Zum Beispiel, um nur einen Schwellenwert für die Metrik `value` der Latency-Measure zu verwenden
+Um zum Beispiel einen Feature-Branch gegen `main` zu prüfen,
+mit einem Schwellenwert für die Metrik `value` der Measure Latency,
 mit [einem Prozentsatztest][percentage test],
 einer maximalen Stichprobengröße von `30`
 und einer Obergrenze von `0.20`, könnten Sie so etwas schreiben:
@@ -57,9 +58,9 @@ und einer Obergrenze von `0.20`, könnten Sie so etwas schreiben:
 
 Dieses Beispiel läuft auf Ihrem eigenen Rechner. [Wählen Sie die Grenze][choose a boundary] nach der Maschine: Verwenden Sie auf Bare Metal `0.05`.
 
-> 🐰 Wenn Sie mit Feature-Branches arbeiten, möchten Sie möglicherweise die bestehenden Schwellenwerte vom Basis-, [Startpunkt][start point] Branch kopieren.
-> Dies ist möglich mit [dem `--start-point-clone-thresholds` Flag][start point clone thresholds flag].
-> Beachten Sie, dass das `--thresholds-reset` Flag weiterhin alle geklonten Schwellenwerte entfernt, die nicht explizit angegeben sind.
+> 🐰 Setzen Sie den Schwellenwert in der CI im eigenen Lauf des Pull Requests, wie dieses Beispiel.
+> Der Lauf nimmt seine Historie von seinem [Startpunkt][start point], der Basis-Branch braucht also Ergebnisse und keinen eigenen Prozentsatz.
+> Verwenden Sie auf dem Basis-Branch ein Changepoint-Modell: siehe [Changepoints erkennen][detect changepoints].
 
 <details>
 <summary>BMF Version 0</summary>
@@ -80,7 +81,7 @@ der `bencher project update --bmf-version 1` nennt, um das Projekt auf Version 1
 [branch option]: /de/docs/concepts/branches/#--branch-branch
 [testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
 [start point]: /de/docs/concepts/benchmarking/#start-point
-[start point clone thresholds flag]: /de/docs/concepts/branches/#--start-point-clone-thresholds
+[detect changepoints]: /de/docs/guides/detect-changepoints/
 [bmf versions]: /de/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

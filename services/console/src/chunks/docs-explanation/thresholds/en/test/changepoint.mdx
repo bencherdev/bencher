@@ -36,6 +36,9 @@ you could write something like this:
 `--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`,
 and `--changepoint-confirmations` options,
 and `bencher threshold update --changepoint-remove` removes it.
+Each update also needs `--remove-model`, for a Threshold that has no other Model,
+or `--test` with the options of the Model that it keeps.
+(ex: `bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`)
 
 > 🐰 When a Report is sent as JSON, Bencher skips a changepoint model that it refuses, such as one with a negative Boundary,
 > with a warning, and it creates the rest of the Report.

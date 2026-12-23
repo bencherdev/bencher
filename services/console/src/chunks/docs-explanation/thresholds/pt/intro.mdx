@@ -48,7 +48,8 @@ pode fazer isso com a flag `--thresholds-reset`.
 - Se o Limiar existir e o Modelo especificado for diferente, então um novo Modelo é criado para o Limiar.
 - Se um Limiar existir e for redefinido, então o Modelo atual é removido do Limiar.
 
-Por exemplo, para usar apenas um Limiar para a Métrica `value` da Medida Latency
+Por exemplo, para verificar um branch de recurso contra `main`
+com um Limiar para a Métrica `value` da Medida Latência
 usando [um Teste de Porcentagem][percentage test]
 com um tamanho máximo de amostra de `30`
 e um Limite Superior de `0.20`, você poderia escrever algo assim:
@@ -57,9 +58,9 @@ e um Limite Superior de `0.20`, você poderia escrever algo assim:
 
 Este exemplo é executado no seu próprio computador. [Escolha o Limite][choose a boundary] de acordo com a máquina: em Bare Metal, use `0.05`.
 
-> 🐰 Quando estiver trabalhando com branches de recursos, você pode querer copiar os Limiares existentes do Branch base, [Ponto de Partida][start point].
-> Isso é possível com [a flag `--start-point-clone-thresholds`][start point clone thresholds flag].
-> Note que a flag `--thresholds-reset` ainda removerá quaisquer Limiares clonados que não sejam explicitamente especificados.
+> 🐰 Na CI, defina o Limiar na própria execução do pull request, como faz este exemplo.
+> A execução toma seu histórico do seu [Ponto de Partida][start point], então o Branch base precisa de resultados e de nenhuma porcentagem própria.
+> No Branch base, use um modelo de changepoint: veja [Detectar Changepoints][detect changepoints].
 
 <details>
 <summary>BMF versão 0</summary>
@@ -80,7 +81,7 @@ que nomeia `bencher project update --bmf-version 1` para mover o Projeto para a 
 [branch option]: /pt/docs/concepts/branches/#--branch-branch
 [testbed option]: /pt/docs/concepts/testbeds/#--testbed-testbed
 [start point]: /pt/docs/concepts/benchmarking/#start-point
-[start point clone thresholds flag]: /pt/docs/concepts/branches/#--start-point-clone-thresholds
+[detect changepoints]: /pt/docs/guides/detect-changepoints/
 [bmf versions]: /pt/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

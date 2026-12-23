@@ -7,6 +7,11 @@ il trouve donc les sauts qu'aucun Seuil n'a vus sur le moment :
 une mise à jour de l'image du runner, une mise à jour de dépendances hors de toute pull request,
 ou un merge qui a sauté vos vérifications.
 
+Placez un modèle de changepoint sur votre Branche de base, et donnez à chaque pull request son propre Seuil de pourcentage.
+Le pourcentage peut arrêter un merge, et le modèle de changepoint trouve ce qui est passé.
+Pour mettre en place les deux, voir [Détecter les Changepoints][detect changepoints].
+Pour voir ce qu'il trouve, ouvrez l'[onglet Changepoints](#onglet-changepoints) ou lisez votre [résumé des alertes](#résumé-des-alertes) quotidien.
+
 La détection de changepoints est une fonctionnalité de Bencher Plus.
 
 ## Lignes et Points
@@ -78,6 +83,10 @@ Le modèle de changepoint a ces réglages :
   Plus de confirmations montrent moins de faux changepoints, et montrent chaque vrai changepoint plus tard.
 - **Taille minimale d'échantillon** (`min_sample_size`) : En option, le nombre de points qu'une Ligne doit avoir
   avant d'être analysée.
+
+Commencez avec une fenêtre de `64`, une signification de `0.001`
+et une Limite de `0.05` du côté où se trouve une régression, avec les `5` confirmations par défaut.
+Ces nombres conviennent à toute machine, car le test de signification tient compte du bruit de la Ligne.
 
 Un modèle de changepoint n'a pas de fenêtre de temps.
 Voir [le Test Changepoint][changepoint test] pour ses options de `bencher run`.
@@ -163,6 +172,7 @@ Il est sous licence Apache-2.0, comme Otava.
 [start point]: /fr/docs/concepts/benchmarking/#start-point
 [head]: /fr/docs/concepts/benchmarking/#head
 [changepoint test]: /fr/docs/concepts/thresholds/#changepoint
+[detect changepoints]: /fr/docs/guides/detect-changepoints/
 [alert digest]: /fr/docs/concepts/alert-digest/
 [changepoints api]: /fr/docs/api/changepoints/
 [mcp]: /fr/docs/agents/mcp-server/

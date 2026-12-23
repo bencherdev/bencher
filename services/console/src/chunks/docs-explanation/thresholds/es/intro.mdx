@@ -29,15 +29,15 @@ Luego puedes usar la opción `--threshold-test` para especificar el Test a usar 
 - Si el Umbral existe y el Modelo especificado es diferente, entonces se crea un nuevo Modelo para el Umbral.
 - Si un Umbral existe y se restablece, entonces el Modelo actual se elimina del Umbral.
 
-Por ejemplo, para usar solo un Umbral para la Métrica `value` de la Medida Latency utilizando [una Prueba de Porcentaje][percentage test] con un tamaño de muestra máximo de `30` y un Límite Superior de `0.20`, podrías escribir algo así:
+Por ejemplo, para comprobar una rama de características contra `main` con un Umbral para la Métrica `value` de la Medida Latency, utilizando [una Prueba de Porcentaje][percentage test] con un tamaño de muestra máximo de `30` y un Límite Superior de `0.20`, podrías escribir algo así:
 
 <ThresholdCode />
 
 Este ejemplo se ejecuta en tu propia máquina. [Elige el Límite][choose a boundary] según la máquina: en Bare Metal, usa `0.05`.
 
-> 🐰 Al trabajar con ramas de características, es posible que desees copiar los Umbrales existentes desde la rama base, [Punto de Inicio][start point].
-> Esto es posible con [el flag `--start-point-clone-thresholds`][start point clone thresholds flag].
-> Ten en cuenta que el flag `--thresholds-reset` aún eliminará cualquier Umbral clonado que no se especifique explícitamente.
+> 🐰 En CI, pon el Umbral en la propia ejecución del pull request, como hace este ejemplo.
+> La ejecución toma su historial de su [Punto de Inicio][start point], así que la Rama base necesita resultados y ningún porcentaje propio.
+> En la Rama base, usa un modelo de changepoint: consulta [Detectar Changepoints][detect changepoints].
 
 <details>
 <summary>BMF versión 0</summary>
@@ -58,7 +58,7 @@ que nombra `bencher project update --bmf-version 1` para pasar el Proyecto a la 
 [branch option]: /es/docs/concepts/branches/#--branch-branch
 [testbed option]: /es/docs/concepts/testbeds/#--testbed-testbed
 [start point]: /es/docs/concepts/benchmarking/#start-point
-[start point clone thresholds flag]: /es/docs/concepts/branches/#--start-point-clone-thresholds
+[detect changepoints]: /es/docs/guides/detect-changepoints/
 [bmf versions]: /es/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

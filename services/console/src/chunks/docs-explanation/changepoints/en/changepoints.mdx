@@ -7,6 +7,11 @@ so it finds the steps that no Threshold saw at the time:
 a runner image update, a dependency bump outside of any pull request,
 or a merge that skipped your checks.
 
+Put a changepoint model on your base Branch, and give each pull request a percentage Threshold of its own.
+The percentage can stop a merge, and the changepoint model finds what got through.
+To set up both, see [Detect Changepoints][detect changepoints].
+To see what it finds, open the [Changepoints tab](#changepoints-tab) or read your daily [alert digest](#alert-digest).
+
 Changepoint detection is a Bencher Plus feature.
 
 ## Lines and Points
@@ -78,6 +83,10 @@ The changepoint model has these settings:
   More confirmations show fewer false changepoints, and they show each real one later.
 - **Minimum sample size** (`min_sample_size`): Optionally, the number of points a Line must have
   before it is scanned at all.
+
+Start with a window of `64`, a significance of `0.001`,
+and a Boundary of `0.05` on the side where a regression lies, with the default `5` confirmations.
+These numbers suit every machine, because the significance test takes the noise of the Line into account.
 
 A changepoint model has no time window.
 See [the Changepoint Test][changepoint test] for its `bencher run` options.
@@ -162,6 +171,7 @@ It is licensed under Apache-2.0, as Otava is.
 [start point]: /docs/concepts/benchmarking/#start-point
 [head]: /docs/concepts/benchmarking/#head
 [changepoint test]: /docs/concepts/thresholds/#changepoint
+[detect changepoints]: /docs/guides/detect-changepoints/
 [alert digest]: /docs/concepts/alert-digest/
 [changepoints api]: /docs/api/changepoints/
 [mcp]: /docs/agents/mcp-server/
