@@ -30,7 +30,7 @@
 //! for conformance test compatibility.
 
 use crate::auth::{
-    apply_public_rate_limit, check_oci_bandwidth, record_oci_bandwidth, resolve_project,
+    apply_public_rate_limit, check_upload_bandwidth, record_oci_bandwidth, resolve_project,
 };
 use crate::blobs::UPLOADS_REF;
 use crate::error::storage_error;
@@ -206,7 +206,7 @@ async fn append_chunk(
     let project_uuid = project.uuid;
 
     // Check bandwidth limit before transfer
-    let org_uuid = check_oci_bandwidth(context, &project).await?;
+    let (org_uuid, owner) = check_upload_bandwidth(context, &project).await?;
 
     // Parse upload ID
     let upload_id: UploadId = crate::error::parse_upload_id(session_id)?;
@@ -280,7 +280,7 @@ async fn append_chunk(
 
     // Stream body to storage (storage enforces max_body_size incrementally)
     let appended = storage
-        .append_upload_body(session, body.into_stream())
+        .append_upload_body(session, owner, body.into_stream())
         .await?;
     let new_size = appended.offset;
 
@@ -399,7 +399,7 @@ async fn complete_upload(
     let project_uuid = project.uuid;
 
     // Check bandwidth limit before transfer
-    let org_uuid = check_oci_bandwidth(context, &project).await?;
+    let (org_uuid, owner) = check_upload_bandwidth(context, &project).await?;
 
     // Parse upload ID and expected digest
     let upload_id: UploadId = crate::error::parse_upload_id(session_id)?;
@@ -419,7 +419,7 @@ async fn complete_upload(
     // past its digest check is left for a retry to finish, and a session whose
     // body stalled is left for the client to send the same request again.
     let completed = match storage
-        .complete_upload_body(session, &expected_digest, body.into_stream())
+        .complete_upload_body(session, owner, &expected_digest, body.into_stream())
         .await
     {
         Ok(completed) => completed,

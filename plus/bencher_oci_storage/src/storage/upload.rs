@@ -6,13 +6,14 @@
 //! request commits once, at its end, so a request that fails part way leaves the
 //! session as the last commit left it, and the client resends from there.
 
+use std::future::ready;
 use std::num::NonZeroU64;
 use std::pin::pin;
 use std::sync::Arc;
 
 use bencher_json::ProjectUuid;
 use bytes::Bytes;
-use futures::{Stream, StreamExt as _};
+use futures::{Stream, StreamExt as _, TryStreamExt as _};
 use object_store::multipart::{MultipartStore as _, PartId};
 use object_store::path::Path;
 use object_store::{
@@ -26,7 +27,7 @@ use super::session::{
     Finished, HashState, Phase, Progress, Promotion, SessionState, Tail, UploadSession, generation,
 };
 use super::{OciStorage, OciStorageError, is_not_found, report_cleanup_error, storage_error};
-use crate::buffers::{Buffer, FILL_DEADLINE};
+use crate::buffers::{Buffer, FILL_DEADLINE, UploadOwner, Waited};
 use crate::e_tag::{md5_hex, unquoted};
 use crate::metrics::{self, FinalizeOutcome};
 use crate::part_copy::{
@@ -195,6 +196,7 @@ impl<'a> Uploads<'a> {
     pub(super) async fn append<S, E>(
         &self,
         session: UploadSession,
+        owner: UploadOwner,
         body: S,
     ) -> Result<Appended, UploadWriteError<E>>
     where
@@ -206,11 +208,11 @@ impl<'a> Uploads<'a> {
             )
             .into());
         };
-        let mut writer = PartWriter::new(*self, &session, progress);
+        let mut writer = PartWriter::new(*self, &session, owner, progress);
         let appended = self
             .append_parts(&session, progress, &mut writer, body)
             .await;
-        self.abort_uncommitted(&writer).await;
+        self.discard_uncommitted(&writer).await;
         appended
     }
 
@@ -236,6 +238,7 @@ impl<'a> Uploads<'a> {
             });
         }
 
+        writer.read_tail().await?;
         let tail = writer.store_tail().await?;
         let state = SessionState {
             upload: writer.upload.clone(),
@@ -263,6 +266,7 @@ impl<'a> Uploads<'a> {
     pub(super) async fn complete<S, E>(
         &self,
         session: UploadSession,
+        owner: UploadOwner,
         digest: &Digest,
         body: S,
     ) -> Result<Completed, UploadWriteError<E>>
@@ -270,7 +274,7 @@ impl<'a> Uploads<'a> {
         S: Stream<Item = Result<Bytes, E>>,
     {
         let resumed = !matches!(session.state().phase, Phase::Open(_));
-        let finished = self.finalize(session, digest, body).await;
+        let finished = self.finalize(session, owner, digest, body).await;
         match &finished {
             Ok((_completed, size)) => {
                 metrics::blob_upload(*size);
@@ -303,6 +307,7 @@ impl<'a> Uploads<'a> {
     async fn finalize<S, E>(
         &self,
         session: UploadSession,
+        owner: UploadOwner,
         digest: &Digest,
         body: S,
     ) -> Result<(Completed, u64), UploadWriteError<E>>
@@ -311,7 +316,8 @@ impl<'a> Uploads<'a> {
     {
         let (mut step, received) = if let Phase::Open(progress) = &session.state().phase {
             let progress = progress.clone();
-            self.finish_open(session, &progress, digest, body).await?
+            self.finish_open(session, owner, &progress, digest, body)
+                .await?
         } else {
             (Step::Next(Box::new(session)), 0)
         };
@@ -337,6 +343,7 @@ impl<'a> Uploads<'a> {
     async fn finish_open<S, E>(
         &self,
         session: UploadSession,
+        owner: UploadOwner,
         progress: &Progress,
         digest: &Digest,
         body: S,
@@ -344,9 +351,9 @@ impl<'a> Uploads<'a> {
     where
         S: Stream<Item = Result<Bytes, E>>,
     {
-        let mut writer = PartWriter::new(*self, &session, progress);
+        let mut writer = PartWriter::new(*self, &session, owner, progress);
         let finished = self.finish_parts(session, &mut writer, digest, body).await;
-        self.abort_uncommitted(&writer).await;
+        self.discard_uncommitted(&writer).await;
         finished
     }
 
@@ -720,7 +727,7 @@ impl<'a> Uploads<'a> {
         )))
     }
 
-    /// Reads a session's tail back, and requires the bytes its newest state committed.
+    /// Reads a tail back, and requires the bytes that were stored.
     async fn read_tail(
         &self,
         upload_id: &UploadId,
@@ -753,10 +760,18 @@ impl<'a> Uploads<'a> {
         }
     }
 
-    /// Aborts the staging upload that this request opened, when no committed
-    /// state names it. A commit whose answer is lost may name it, so that one stays
-    /// for the sweep.
-    async fn abort_uncommitted(&self, writer: &PartWriter<'_>) {
+    /// Deletes a recalled part's bytes that the request did not read back, and aborts the
+    /// staging upload that it opened, when no committed state names it. A commit whose
+    /// answer is lost may name it, so that one stays for the sweep.
+    async fn discard_uncommitted(&self, writer: &PartWriter<'_>) {
+        if let Some(StoredTail {
+            key,
+            recalled: true,
+            ..
+        }) = &writer.tail
+        {
+            self.delete_recalled(key).await;
+        }
         if writer.opened
             && !writer.kept
             && let Some(upload) = &writer.upload
@@ -771,6 +786,12 @@ impl<'a> Uploads<'a> {
                 "upload: abort an uncommitted upload",
                 &storage_error(&e),
             );
+        }
+    }
+
+    async fn delete_recalled(&self, key: &Path) {
+        if let Err(e) = self.storage.delete_key(key).await {
+            report_cleanup_error(&self.storage.log, "upload: delete a recalled part", &e);
         }
     }
 
@@ -831,6 +852,7 @@ enum Step {
 struct PartWriter<'a> {
     uploads: Uploads<'a>,
     upload_id: UploadId,
+    owner: UploadOwner,
     /// The staging object's key
     key: Path,
     part_size: u64,
@@ -848,8 +870,8 @@ struct PartWriter<'a> {
     /// The first part that failed for good
     failure: Option<OciStorageError>,
     buffer: PartBuffer,
-    /// The committed tail, until it is read back into the buffer
-    tail: Option<CommittedTail>,
+    /// The bytes past the last full part, while they are in storage and not in the buffer
+    tail: Option<StoredTail>,
     hasher: Sha256,
     /// The bytes in the session, with this body's
     offset: u64,
@@ -857,10 +879,12 @@ struct PartWriter<'a> {
     received: u64,
 }
 
-struct CommittedTail {
+struct StoredTail {
     key: Path,
     tail: Tail,
     length: u64,
+    /// Whether this request stored the bytes to make room. No state names those.
+    recalled: bool,
 }
 
 /// The bytes of the part being filled, and their share of the buffer pool.
@@ -879,19 +903,26 @@ struct PartBuffer {
 }
 
 impl<'a> PartWriter<'a> {
-    fn new(uploads: Uploads<'a>, session: &UploadSession, progress: &Progress) -> Self {
+    fn new(
+        uploads: Uploads<'a>,
+        session: &UploadSession,
+        owner: UploadOwner,
+        progress: &Progress,
+    ) -> Self {
         let part_size = session.state().part_size;
         let full = progress.parts.len() as u64 * part_size;
-        let tail = progress.tail.as_ref().map(|tail| CommittedTail {
+        let tail = progress.tail.as_ref().map(|tail| StoredTail {
             key: uploads
                 .storage
                 .upload_tail_key(session.id(), progress.offset),
             tail: tail.clone(),
             length: progress.offset.saturating_sub(full),
+            recalled: false,
         });
         Self {
             uploads,
             upload_id: session.id().clone(),
+            owner,
             key: uploads.storage.upload_data_key(session.id()),
             part_size,
             max_size: session.state().max_size(uploads.storage.max_body_size),
@@ -910,21 +941,30 @@ impl<'a> PartWriter<'a> {
         }
     }
 
-    /// Writes the body frame by frame. While a part holds its buffer, the body has
-    /// until the part's fill deadline to fill it; past that, the part gives the
-    /// buffer back and the request fails.
+    /// Writes the body frame by frame. A part that is recalled goes on from its stored bytes
+    /// with its next frame. A part that stalls gives its buffer back, and the request fails.
     async fn write_body<S, E>(&mut self, body: S) -> Result<(), UploadWriteError<E>>
     where
         S: Stream<Item = Result<Bytes, E>>,
     {
-        let mut body = pin!(body);
+        // An empty frame brings no byte, so it ends no wait for one.
+        let mut body = pin!(body.try_filter(|frame| ready(!frame.is_empty())));
         loop {
-            let next = if let Some(fill_by) = self.buffer.buffer.as_ref().map(Buffer::fill_by) {
-                let Ok(next) = tokio::time::timeout_at(fill_by, body.next()).await else {
-                    drop(self.buffer.take());
-                    return Err(OciStorageError::PartStalled(FILL_DEADLINE).into());
-                };
-                next
+            let stalled = OciStorageError::PartStalled(FILL_DEADLINE);
+            let next = if let Some(buffer) = &self.buffer.buffer {
+                match buffer.wait_for(body.next()).await {
+                    Waited::Arrived(next) => next,
+                    Waited::Recalled => {
+                        self.store_recalled().await?;
+                        tokio::time::timeout(FILL_DEADLINE, body.next())
+                            .await
+                            .map_err(|_elapsed| stalled)?
+                    },
+                    Waited::Stalled => {
+                        drop(self.buffer.take());
+                        return Err(stalled.into());
+                    },
+                }
             } else {
                 body.next().await
             };
@@ -936,9 +976,6 @@ impl<'a> PartWriter<'a> {
     }
 
     async fn write(&mut self, mut frame: Bytes) -> Result<(), OciStorageError> {
-        if frame.is_empty() {
-            return Ok(());
-        }
         self.reap();
         if let Some(failure) = self.failure.take() {
             return Err(failure);
@@ -957,7 +994,7 @@ impl<'a> PartWriter<'a> {
 
         while !frame.is_empty() {
             if self.buffer.buffer.is_none() {
-                self.buffer.buffer = Some(self.uploads.storage.buffers.take(self.part_size).await?);
+                self.buffer.buffer = Some(self.take_buffer().await);
             }
             self.buffer.fill(&mut frame, self.part_size);
             if self.buffer.length == self.part_size {
@@ -967,17 +1004,31 @@ impl<'a> PartWriter<'a> {
         Ok(())
     }
 
-    /// Reads the committed tail into the buffer, the first time only.
+    async fn take_buffer(&self) -> Buffer {
+        let pool = &self.uploads.storage.buffers;
+        pool.take(self.owner, self.part_size).await
+    }
+
+    /// Reads the tail back into the buffer, unless it is there.
     async fn read_tail(&mut self) -> Result<(), OciStorageError> {
-        let Some(CommittedTail { key, tail, length }) = self.tail.take() else {
+        let Some(StoredTail {
+            key,
+            tail,
+            length,
+            recalled,
+        }) = &self.tail
+        else {
             return Ok(());
         };
-        let mut buffer = self.uploads.storage.buffers.take(self.part_size).await?;
+        let buffer = self.take_buffer().await;
         let data = self
             .uploads
-            .read_tail(&self.upload_id, &key, &tail, length)
+            .read_tail(&self.upload_id, key, tail, *length)
             .await?;
-        buffer.start_fill();
+        if *recalled {
+            self.uploads.delete_recalled(key).await;
+        }
+        self.tail = None;
         self.buffer.buffer = Some(buffer);
         // The read made this chunk for the tail alone, so it needs no copy.
         self.buffer.length = data.len() as u64;
@@ -1081,22 +1132,39 @@ impl<'a> PartWriter<'a> {
             .ok_or_else(|| OciStorageError::Storage("A part upload never finished".to_owned()))
     }
 
-    /// Stores the bytes past the last full part as the tail for the new offset.
+    /// Stores the bytes past the last full part as the tail that the session commits at the
+    /// new offset.
     async fn store_tail(&mut self) -> Result<Option<Tail>, OciStorageError> {
-        let (chunks, buffer) = self.buffer.take();
-        if chunks.is_empty() {
+        if self.buffer.length == 0 {
             return Ok(None);
         }
-        let key = self
-            .uploads
-            .storage
-            .upload_tail_key(&self.upload_id, self.offset);
-        let (md5, e_tag) = self
-            .uploads
-            .put_checked(&key, PutPayload::from_iter(chunks))
-            .await?;
+        let storage = self.uploads.storage;
+        let key = storage.upload_tail_key(&self.upload_id, self.offset);
+        self.store_buffer(&key).await.map(Some)
+    }
+
+    /// Stores the bytes of a recalled part at a key of their own, since another request of the
+    /// session can commit a tail at the same offset.
+    async fn store_recalled(&mut self) -> Result<(), OciStorageError> {
+        let key = self.uploads.storage.upload_recalled_key(&self.upload_id);
+        let length = self.buffer.length;
+        let tail = self.store_buffer(&key).await?;
+        self.tail = Some(StoredTail {
+            key,
+            tail,
+            length,
+            recalled: true,
+        });
+        Ok(())
+    }
+
+    /// Stores the bytes in the buffer, and gives it back.
+    async fn store_buffer(&mut self, key: &Path) -> Result<Tail, OciStorageError> {
+        let (chunks, buffer) = self.buffer.take();
+        let payload = PutPayload::from_iter(chunks);
+        let (md5, e_tag) = self.uploads.put_checked(key, payload).await?;
         drop(buffer);
-        Ok(Some(Tail { md5, e_tag }))
+        Ok(Tail { md5, e_tag })
     }
 }
 
@@ -1119,6 +1187,9 @@ impl PartBuffer {
             self.filling.extend_from_slice(&copied);
             self.length += copied.len() as u64;
         }
+        if let Some(buffer) = &self.buffer {
+            buffer.got_bytes();
+        }
     }
 
     /// Takes the bytes and their buffer, and leaves the buffer empty.
@@ -1131,6 +1202,9 @@ impl PartBuffer {
         } = std::mem::take(self);
         if !filling.is_empty() {
             chunks.push(filling.into());
+        }
+        if let Some(buffer) = &buffer {
+            buffer.moves();
         }
         (chunks, buffer)
     }

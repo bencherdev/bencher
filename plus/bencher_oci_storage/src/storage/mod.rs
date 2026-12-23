@@ -35,7 +35,7 @@ use thiserror::Error;
 use tokio::runtime::Handle;
 use tokio::task::{JoinError, JoinSet};
 
-use crate::buffers::BufferPool;
+use crate::buffers::{BufferPool, UploadOwner};
 use crate::file_multipart::FileMultipart;
 use crate::metrics::{self, SweepAction};
 use crate::part_copy::PartCopy;
@@ -96,6 +96,9 @@ const STATES: &str = "states";
 
 /// Key prefix for an upload session's tails, by offset
 const TAIL: &str = "tail";
+
+/// Key prefix for the bytes of an upload session's parts that gave their buffers back
+const RECALLED: &str = "recalled";
 
 /// The state object of an upload session in the old layout, which only the sweep reads
 const OLD_STATE: &str = "state.json";
@@ -402,6 +405,13 @@ impl OciStorage {
             .join(offset.to_string())
     }
 
+    /// Returns a new key for the bytes of a recalled part, which only its request knows
+    fn upload_recalled_key(&self, upload_id: &UploadId) -> Path {
+        self.upload_prefix(upload_id)
+            .join(RECALLED)
+            .join(uuid::Uuid::new_v4().to_string())
+    }
+
     /// Returns the key of one generation of a session's state.
     fn upload_state_generation_key(&self, upload_id: &UploadId, generation: u64) -> Path {
         self.upload_states_prefix(upload_id)
@@ -619,7 +629,8 @@ impl OciStorage {
 
     /// Appends data to an in-progress upload, and commits it.
     ///
-    /// Returns the cumulative size of the upload session.
+    /// Returns the cumulative size of the upload session. The part buffers come from the
+    /// share of the unclaimed organizations.
     pub async fn append_upload(
         &self,
         upload_id: &UploadId,
@@ -627,7 +638,11 @@ impl OciStorage {
     ) -> Result<u64, OciStorageError> {
         let session = self.uploads().load(upload_id).await?;
         let appended = self
-            .append_upload_body(session, stream::iter([Ok::<_, Infallible>(data)]))
+            .append_upload_body(
+                session,
+                UploadOwner::Unclaimed,
+                stream::iter([Ok::<_, Infallible>(data)]),
+            )
             .await
             .map_err(storage_only)?;
         if appended.committed {
@@ -648,7 +663,8 @@ impl OciStorage {
     ///
     /// The bytes already stream into a multipart upload as they arrive, so the
     /// finish completes it and moves it to the blob's key, reading no byte back.
-    /// A digest mismatch aborts the upload, so no blob is left behind.
+    /// A digest mismatch aborts the upload, so no blob is left behind. The part buffers come
+    /// from the share of the unclaimed organizations.
     pub async fn complete_upload(
         &self,
         upload_id: &UploadId,
@@ -657,6 +673,7 @@ impl OciStorage {
         let session = self.uploads().load(upload_id).await?;
         self.complete_upload_body(
             session,
+            UploadOwner::Unclaimed,
             expected_digest,
             stream::empty::<Result<Bytes, Infallible>>(),
         )
@@ -698,12 +715,13 @@ impl OciStorage {
     pub async fn append_upload_body<S, E>(
         &self,
         session: UploadSession,
+        owner: UploadOwner,
         body: S,
     ) -> Result<Appended, UploadWriteError<E>>
     where
         S: futures::Stream<Item = Result<Bytes, E>>,
     {
-        self.uploads().append(session, body).await
+        self.uploads().append(session, owner, body).await
     }
 
     /// Finishes a session as the blob `digest`, after it appends a final request body.
@@ -713,13 +731,14 @@ impl OciStorage {
     pub async fn complete_upload_body<S, E>(
         &self,
         session: UploadSession,
+        owner: UploadOwner,
         digest: &Digest,
         body: S,
     ) -> Result<Completed, UploadWriteError<E>>
     where
         S: futures::Stream<Item = Result<Bytes, E>>,
     {
-        self.uploads().complete(session, digest, body).await
+        self.uploads().complete(session, owner, digest, body).await
     }
 
     /// Cancels a session, by its newest state: one that is still open is aborted
@@ -1950,7 +1969,7 @@ mod tests {
         Digest, ListReferrersResult, ListTagsResult, MAX_CHUNK_SIZE, MAX_PARTS, MAX_REFERRERS,
         MIN_CHUNK_SIZE, OciStorage, OciStorageError, ProjectUuid, READ_TIMEOUT, RecordingMultipart,
         RecordingStore, RegistryStorage, Repository, SessionLocks, StoredArtifact, Sweep, UploadId,
-        part_size,
+        UploadOwner, part_size,
     };
     use crate::ArtifactUpload;
     use crate::mock_s3::{self, Request, Response};
@@ -4271,6 +4290,7 @@ mod tests {
         storage
             .complete_upload_body(
                 session,
+                UploadOwner::Unclaimed,
                 &digest,
                 futures::stream::iter([Ok::<_, std::convert::Infallible>(Bytes::copy_from_slice(
                     data,
@@ -4344,6 +4364,7 @@ mod tests {
         let error = storage
             .append_upload_body(
                 session,
+                UploadOwner::Unclaimed,
                 futures::stream::iter([Ok::<_, std::convert::Infallible>(Bytes::from_static(
                     b"12345",
                 ))]),
@@ -4509,6 +4530,7 @@ mod tests {
             storage
                 .complete_upload_body(
                     session,
+                    UploadOwner::Unclaimed,
                     &digest,
                     futures::stream::iter([Ok::<_, std::convert::Infallible>(body)]),
                 )

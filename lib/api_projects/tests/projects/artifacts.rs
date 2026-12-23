@@ -1350,6 +1350,7 @@ async fn a_finish_sent_again_after_its_bytes_are_in_place_writes_the_row() {
     storage
         .complete_upload_body(
             session,
+            bencher_oci_storage::UploadOwner::Unclaimed,
             &storage_digest,
             futures::stream::empty::<Result<_, std::io::Error>>(),
         )
@@ -1570,6 +1571,7 @@ async fn a_finish_sent_again_after_its_row_ends_the_leftover_session() {
     storage
         .complete_upload_body(
             session,
+            bencher_oci_storage::UploadOwner::Unclaimed,
             &storage_digest,
             futures::stream::empty::<Result<_, std::io::Error>>(),
         )
@@ -1599,4 +1601,61 @@ async fn a_finish_sent_again_after_its_row_ends_the_leftover_session() {
     let (status, body) = finish(&server, &user, &project, report, up.upload, data).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert!(!session_exists(&server, &project, up.upload).await);
+}
+
+// Fails if a chunk of a file, or its finish, takes its part buffer from another owner's share than
+// its organization's: the uploads of unclaimed projects hold the whole pool, so only an owner
+// within its own share gets a buffer from them.
+#[tokio::test]
+async fn an_upload_ends_while_unclaimed_uploads_hold_the_pool() {
+    use futures::StreamExt as _;
+
+    let Fixture {
+        server,
+        user,
+        project,
+        ..
+    } = fixture("shares").await;
+    let report = new_report(&server, &user, &project).await;
+    let data = b"shared";
+    let up = started(&server, &user, &project, report, "s.bin", data.len()).await;
+    let storage = &server.context().oci_storage;
+    // More than the default 32 part buffers, and each sends a byte twice a second.
+    let unclaimed = std::iter::repeat_with(|| async {
+        let upload_id = storage
+            .start_upload(&project.uuid)
+            .await
+            .expect("Failed to start");
+        let session = storage
+            .upload_session(&upload_id, &project.uuid)
+            .await
+            .expect("No session");
+        let body = futures::stream::repeat(b"1").then(|byte| async move {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            Ok::<_, std::io::Error>(byte.as_slice().into())
+        });
+        storage
+            .append_upload_body(session, bencher_oci_storage::UploadOwner::Unclaimed, body)
+            .await
+    });
+    let unclaimed = futures::future::join_all(unclaimed.take(48));
+    let upload = async {
+        // A part keeps its buffer for its first 30 seconds.
+        tokio::time::sleep(std::time::Duration::from_secs(40)).await;
+        let (status, body) = patch(&server, &user, &project, report, up.upload, 0, data).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = finish(&server, &user, &project, report, up.upload, data).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    };
+
+    tokio::time::pause();
+    let (unclaimed, upload) = (std::pin::pin!(unclaimed), std::pin::pin!(upload));
+    let ended = futures::future::select(unclaimed, upload);
+    let ended = tokio::time::timeout(std::time::Duration::from_mins(2), ended).await;
+    tokio::time::resume();
+
+    assert!(
+        matches!(ended, Ok(futures::future::Either::Right(_))),
+        "The upload waits for the unclaimed ones"
+    );
 }

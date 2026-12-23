@@ -12,8 +12,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
-use bencher_api_tests::TestServer;
 use bencher_api_tests::oci::compute_digest;
+use bencher_api_tests::{TestServer, TestUser};
+use bencher_token::OciAction;
 use http::StatusCode;
 
 /// Helper to extract session ID from Location header
@@ -510,6 +511,222 @@ async fn upload_complete_resent_after_a_stalled_body() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = resp.bytes().await.expect("Failed to read body");
     assert_eq!(body.as_ref(), blob.as_slice());
+}
+
+// PUTs of one organization at once, over one HTTP/2 connection. The bytes of a request that waits
+// for a part buffer stay in the connection's window and can keep the bytes of the others from
+// arriving, so no request may wait while the pool has room for all of them
+#[tokio::test(flavor = "multi_thread")]
+async fn upload_blobs_at_once_over_one_http2_connection() {
+    // Three quarters of the default 32 parts
+    const UPLOADS: usize = 24;
+    const SIZE: usize = 2 * 1024 * 1024;
+
+    let server = TestServer::new().await;
+    let user = server.signup("Http2 User", "uploadhttp2@example.com").await;
+    let org = server.create_org(&user, "Http2 Org").await;
+    let project = server.create_project(&user, &org, "Http2 Project").await;
+    let push_token = server.oci_push_token(&user, &project);
+    let client = reqwest::Client::builder()
+        .http2_prior_knowledge()
+        .build()
+        .expect("Failed to build the client");
+    // The first request opens the connection that the others share.
+    client
+        .get(server.api_url("/v2/"))
+        .send()
+        .await
+        .expect("Request failed");
+
+    let mut uploads = tokio::task::JoinSet::new();
+    for n in 0..UPLOADS {
+        let blob = vec![u8::try_from(n).expect("Too many uploads"); SIZE];
+        let digest = compute_digest(&blob);
+        let url = server.api_url(&format!(
+            "/v2/{}/blobs/uploads?digest={digest}",
+            project.slug
+        ));
+        let upload = client
+            .put(url)
+            .header(
+                bencher_json::AUTHORIZATION,
+                bencher_json::bearer_header(&push_token),
+            )
+            .body(blob);
+        uploads.spawn(upload.send());
+    }
+    let statuses: Vec<StatusCode> = uploads
+        .join_all()
+        .await
+        .into_iter()
+        .map(|resp| resp.expect("Request failed").status())
+        .collect();
+
+    assert_eq!(statuses, [StatusCode::CREATED; UPLOADS]);
+}
+
+// Uploads while the uploads of unclaimed projects hold every part buffer: all unclaimed projects
+// have one share of the pool together, so they are past it and make room
+#[tokio::test]
+async fn upload_while_unclaimed_projects_hold_the_pool() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Unclaimed Shares", "unclaimedshares@example.com")
+        .await;
+    let trickling = [0, 1, 2, 3].map(|n| {
+        let slug = format!("unclaimed-shares-{n}");
+        let token = server.oci_public_token(&slug, &[OciAction::Push]);
+        (slug, token)
+    });
+
+    upload_while_others_hold_the_pool(&server, &user, &trickling).await;
+}
+
+// Uploads while the uploads of another organization hold every part buffer: all of its projects
+// have one share of the pool together, so they are past it and make room
+#[tokio::test]
+async fn upload_while_another_organization_holds_the_pool() {
+    let server = TestServer::new().await;
+    let user = server
+        .signup("Claimed Shares", "claimedshares@example.com")
+        .await;
+    let org = server.create_org(&user, "Trickling Org").await;
+    let mut trickling = Vec::new();
+    for n in 0..4 {
+        let project = server
+            .create_project(&user, &org, &format!("Trickling {n}"))
+            .await;
+        let token = server.oci_push_token(&user, &project);
+        trickling.push((project.slug.to_string(), token));
+    }
+
+    upload_while_others_hold_the_pool(&server, &user, &trickling).await;
+}
+
+/// Fills the default pool of 32 part buffers with uploads of 4 `others` that send a byte twice a
+/// second, and then uploads to a claimed project of its own organization in each way.
+#[expect(clippy::expect_used, reason = "test helper with a deadline")]
+async fn upload_while_others_hold_the_pool(
+    server: &TestServer,
+    user: &TestUser,
+    others: &[(String, String)],
+) {
+    use tokio::io::AsyncWriteExt as _;
+
+    let org = server.create_org(user, "Upload Org").await;
+    let project = server.create_project(user, &org, "Upload Project").await;
+    let push_token = server.oci_push_token(user, &project);
+    let slug: &str = project.slug.as_ref();
+    let mut sockets = Vec::new();
+    // In turns, so that each project holds a quarter of the pool, and then some more wait
+    for _ in 0..12 {
+        for (project, token) in others {
+            sockets.push(start_trickle(server, project, token).await);
+        }
+    }
+
+    tokio::time::pause();
+    let done = AtomicBool::new(false);
+    let trickle = async {
+        while !done.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            for socket in &mut sockets {
+                socket
+                    .write_all(b"1")
+                    .await
+                    .expect("An upload that makes room goes on");
+            }
+        }
+    };
+    let uploads = async {
+        // A part keeps its buffer for its first 30 seconds.
+        tokio::time::sleep(Duration::from_secs(40)).await;
+        tokio::time::timeout(Duration::from_mins(1), async {
+            server.upload_blob(slug, &push_token, b"one PUT").await;
+
+            let upload = start_upload(server, slug, &push_token).await;
+            let patched = server
+                .client
+                .patch(server.api_url(&upload))
+                .body("a PATCH")
+                .send()
+                .await
+                .expect("Request failed");
+            assert_eq!(
+                patched.status(),
+                StatusCode::ACCEPTED,
+                "The PATCH stores its bytes"
+            );
+            finish_upload(server, &upload, b"a PATCH", b"").await;
+
+            let upload = start_upload(server, slug, &push_token).await;
+            finish_upload(server, &upload, b"a POST and a PUT", b"a POST and a PUT").await;
+        })
+        .await
+        .expect("The uploads wait for the others");
+        done.store(true, Ordering::SeqCst);
+    };
+    tokio::join!(uploads, trickle);
+    tokio::time::resume();
+}
+
+/// Starts an upload, and returns its path.
+#[expect(clippy::expect_used, reason = "test helper starting an upload")]
+async fn start_upload(server: &TestServer, project: &str, token: &str) -> String {
+    let start = server
+        .client
+        .post(server.api_url(&format!("/v2/{project}/blobs/uploads")))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(token),
+        )
+        .send()
+        .await
+        .expect("Start upload failed");
+    let location = start.headers().get("location");
+    location
+        .and_then(|location| location.to_str().ok())
+        .expect("Missing location header")
+        .to_owned()
+}
+
+/// Finishes the upload at `path` as `blob`, with the last bytes of it.
+#[expect(clippy::expect_used, reason = "test helper finishing an upload")]
+async fn finish_upload(server: &TestServer, path: &str, blob: &[u8], last: &'static [u8]) {
+    let finished = server
+        .client
+        .put(server.api_url(&format!("{path}?digest={}", compute_digest(blob))))
+        .body(last)
+        .send()
+        .await
+        .expect("Request failed");
+    assert_eq!(
+        finished.status(),
+        StatusCode::CREATED,
+        "The PUT stores the blob"
+    );
+}
+
+/// Starts an upload and sends the first of its 1,000 bytes, and leaves the others for the socket.
+#[expect(clippy::expect_used, reason = "test helper sending a raw request")]
+async fn start_trickle(server: &TestServer, project: &str, token: &str) -> tokio::net::TcpStream {
+    use tokio::io::AsyncWriteExt as _;
+
+    let path = start_upload(server, project, token).await;
+    let address = server
+        .url
+        .strip_prefix("http://")
+        .expect("The test server speaks HTTP");
+    let mut socket = tokio::net::TcpStream::connect(address)
+        .await
+        .expect("Failed to connect");
+    let request =
+        format!("PATCH {path} HTTP/1.1\r\nHost: {address}\r\nContent-Length: 1000\r\n\r\n1");
+    socket
+        .write_all(request.as_bytes())
+        .await
+        .expect("Failed to send");
+    socket
 }
 
 /// Sleeps in steps of 1 second until `done`, so that paused time never jumps

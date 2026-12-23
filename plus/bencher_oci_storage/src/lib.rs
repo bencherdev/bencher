@@ -29,6 +29,7 @@ mod types;
 pub use bencher_json::Clock;
 pub use bencher_json::ProjectUuid;
 pub use bencher_json::system::config::DEFAULT_MAX_BODY_SIZE;
+pub use buffers::UploadOwner;
 pub use error::OciError;
 pub use job_output::JobOutput;
 pub use metrics::{PhaseOutcome, PullTimer, UploadPhase, UploadPhaseTimer};

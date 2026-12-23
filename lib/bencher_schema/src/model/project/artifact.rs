@@ -19,7 +19,7 @@ use bencher_json::{
     unclaimed_artifacts,
 };
 use bencher_oci_storage::{
-    ArtifactUpload, Digest, OciStorageError, UploadId, UploadSession, UploadWriteError,
+    ArtifactUpload, Digest, OciStorageError, UploadId, UploadOwner, UploadSession, UploadWriteError,
 };
 use diesel::{
     BelongingToDsl as _, BoolExpressionMethods as _, ExpressionMethods as _, JoinOnDsl as _,
@@ -555,6 +555,7 @@ pub enum Finish {
 /// An upload that holds every byte it declared.
 pub struct Ready {
     pub session: UploadSession,
+    pub owner: UploadOwner,
     pub finishing: Finishing,
 }
 
@@ -604,6 +605,7 @@ pub async fn begin_finish(
     let level = plan_level(context, &query_organization).await?;
     Ok(Finish::Ready(Box::new(Ready {
         session,
+        owner: UploadOwner::Organization(query_organization.uuid),
         finishing: Finishing {
             report,
             report_id,

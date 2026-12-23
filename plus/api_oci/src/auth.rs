@@ -11,7 +11,8 @@ use bencher_json::oci::{
     OCI_ERROR_DENIED, OCI_ERROR_NAME_INVALID, OCI_ERROR_NAME_UNKNOWN, OCI_ERROR_UNAUTHORIZED,
     OCI_ERROR_UNSUPPORTED,
 };
-use bencher_json::{Jwt, OrganizationUuid, ProjectResourceId, ResourceName};
+use bencher_json::{Jwt, OrganizationUuid, Priority, ProjectResourceId, ResourceName};
+use bencher_oci_storage::UploadOwner;
 use bencher_rbac::project::Permission;
 use bencher_schema::{
     context::ApiContext,
@@ -745,6 +746,18 @@ pub(crate) async fn check_oci_bandwidth(
     context: &ApiContext,
     project: &QueryProject,
 ) -> Result<OrganizationUuid, HttpError> {
+    check_upload_bandwidth(context, project)
+        .await
+        .map(|(org_uuid, _owner)| org_uuid)
+}
+
+/// Check bandwidth limit for a project's organization, as [`check_oci_bandwidth`] does, for an upload.
+///
+/// Returns the owner whose share of the part buffers the upload fills too.
+pub(crate) async fn check_upload_bandwidth(
+    context: &ApiContext,
+    project: &QueryProject,
+) -> Result<(OrganizationUuid, UploadOwner), HttpError> {
     let conn = public_conn!(context);
     let organization = project.organization(conn)?;
     let priority =
@@ -752,7 +765,11 @@ pub(crate) async fn check_oci_bandwidth(
     context
         .rate_limiting
         .check_oci_bandwidth(organization.uuid, priority, &organization)?;
-    Ok(organization.uuid)
+    let owner = match priority {
+        Priority::Unclaimed => UploadOwner::Unclaimed,
+        Priority::Free | Priority::Plus => UploadOwner::Organization(organization.uuid),
+    };
+    Ok((organization.uuid, owner))
 }
 
 /// Record bytes transferred. Call AFTER successful data transfer.
