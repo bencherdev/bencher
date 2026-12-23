@@ -148,6 +148,17 @@ test.each([
 	},
 );
 
+// Kills a tail split off by the text's own separators where the owner names it.
+test("keeps the part its owner names whole", async () => {
+	const name = `com.${"example.".repeat(20)}Reader.readAll`;
+	const box = mount(296, () => <Truncate text={name} tail="readAll" />);
+	const root = box.querySelector(".ui-trunc") as HTMLElement;
+	await expect.poll(() => root.dataset.tail).toBe("readAll");
+	expect(drawnTail(root)).toBeCloseTo(natural("readAll", root), 0);
+	box.style.width = "2000px";
+	await expect.poll(() => root.dataset.tail).toBeUndefined();
+});
+
 // Kills a value that copies, finds, or reads with a break or a doubled tail.
 test.each([
 	[120, false],

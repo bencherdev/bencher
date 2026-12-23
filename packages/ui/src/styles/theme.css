@@ -9,7 +9,6 @@
 		/* Accent. Fills that carry white text use the deep orange in both
 		   themes; strokes and the focus ring use the brand orange. */
 		--color-accent: #c25200;
-		--color-accent-hover: #a94700;
 		--color-on-accent: #ffffff;
 		--color-accent-muted: rgba(237, 103, 4, 0.1);
 		--color-border-accent: rgba(237, 103, 4, 0.45);
@@ -77,16 +76,13 @@
 		--color-border-yellow: #574a1a;
 		--color-background-orange: #3d2812;
 		--color-text-orange: #de9857;
-		--color-border-orange: #5d3d1d;
 		--color-background-red: #421d1d;
 		--color-text-red: #e88787;
 		--color-border-red: #663030;
 		--color-background-pink: #40202f;
 		--color-text-pink: #e386b4;
-		--color-border-pink: #64304a;
 		--color-background-purple: #291f47;
 		--color-text-purple: #a794e8;
-		--color-border-purple: #40336b;
 		--color-background-gray: #262623;
 		--color-text-gray: #b3b3aa;
 		--color-border-gray: #3c3c37;
@@ -103,6 +99,12 @@
 		--color-data-dim: #45474c;
 		--color-data-grid: rgba(255, 255, 255, 0.07);
 
+		/* A profile's frames: more or less time than its base, or no clear change. */
+		--color-more: #c25200;
+		--color-less: #3366bb;
+		--color-same: #36383c;
+		--color-same-edge: #8c8f95;
+
 		/* Avatar gradient. */
 		--color-avatar-start: #444444;
 		--color-avatar-end: #222222;
@@ -117,7 +119,6 @@
 		/* The brand orange falls under 3:1 on the light ground, so light
 		   strokes use the deep orange. */
 		--color-accent: #c25200;
-		--color-accent-hover: #a94700;
 		--color-on-accent: #ffffff;
 		--color-accent-muted: rgba(237, 103, 4, 0.08);
 		--color-border-accent: rgba(237, 103, 4, 0.5);
@@ -180,16 +181,13 @@
 		--color-border-yellow: #ecd894;
 		--color-background-orange: #fcead9;
 		--color-text-orange: #a35312;
-		--color-border-orange: #f2cfa8;
 		--color-background-red: #fbe3e3;
 		--color-text-red: #b03030;
 		--color-border-red: #f2bebe;
 		--color-background-pink: #fae5ef;
 		--color-text-pink: #b02e69;
-		--color-border-pink: #f0bcd6;
 		--color-background-purple: #ece6fa;
 		--color-text-purple: #5b3fb5;
-		--color-border-purple: #d2c5f0;
 		--color-background-gray: #eeeeeb;
 		--color-text-gray: #55554e;
 		--color-border-gray: #d8d8d2;
@@ -204,6 +202,11 @@
 		--color-data-categorical-8: #005a52;
 		--color-data-dim: #cdcdc7;
 		--color-data-grid: rgba(0, 0, 0, 0.08);
+
+		--color-more: #c25200;
+		--color-less: #3366bb;
+		--color-same: #d9d9d5;
+		--color-same-edge: #72726e;
 
 		--color-avatar-start: #dddddd;
 		--color-avatar-end: #bbbbbb;

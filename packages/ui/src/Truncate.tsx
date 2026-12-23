@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX, Signal } from "solid-js";
 import {
 	children,
 	createEffect,
@@ -15,10 +15,12 @@ export { tailOf };
 
 export interface TruncateProps {
 	text: string;
-	/** Keep the segment after the last `::` or `/` whole, so only what comes before it shrinks. */
-	tail?: boolean;
+	/** Keep the segment after the last `::` or `/` whole, or the part of the text given here, so only what comes before it shrinks. */
+	tail?: boolean | string;
 	/** A press opens the whole value in place; never inside `a`, `button`, or `[role^=menuitem]`. */
 	reveal?: boolean;
+	/** Whether it is open, for an owner that closes it too; one signal for good. */
+	open?: Signal<boolean>;
 	class?: string;
 }
 
@@ -40,12 +42,12 @@ const Truncate = (props: TruncateProps) => {
 	// intrinsic width (truncate.css); drawing the tail then never changes the
 	// space it gets.
 	const [cut, setCut] = createSignal<number>();
-	const [open, setOpen] = createSignal(false);
+	const [open, setOpen] = props.open ?? createSignal(false);
 	const [focused, setFocused] = createSignal(false);
 	const [root, setRoot] = createSignal<HTMLElement>();
 	const tail = createMemo(() => {
 		const [head, rest] = tailOf(props.text);
-		return props.tail === true && head !== "" && rest !== "" ? rest : undefined;
+		return (props.tail === true ? head && rest : props.tail) || undefined;
 	});
 	// Created once, so a swap between span and button moves it.
 	const text = (<span>{props.text}</span>) as HTMLSpanElement;
@@ -104,7 +106,7 @@ const Truncate = (props: TruncateProps) => {
 	return (
 		<Show
 			when={
-				props.reveal === true && (open() || cut() !== undefined || focused())
+				focused() || open() || (props.reveal === true && cut() !== undefined)
 			}
 			fallback={
 				<span
