@@ -1,10 +1,6 @@
-import type { APIRequestContext } from "@playwright/test";
 import { htmlToHast } from "satteri";
+import { FRONTMATTER, isRedirectPage, sitemapPages } from "./docs";
 import { expect, test } from "./fixtures";
-
-// Every docs and learn page, in every locale, as the sitemap lists it.
-const AGENT_PAGE = /^\/(?:[a-z]{2}\/)?(?:docs|learn)\/(?:.*\/)?$/;
-const FRONTMATTER = ["title", "description", "url", "locale", "modified"];
 
 interface Code {
 	lang: string;
@@ -20,23 +16,6 @@ interface Node {
 	properties?: Record<string, unknown>;
 	children?: Node[];
 }
-
-const sitemapPages = async (request: APIRequestContext) => {
-	const index = await (await request.get("/sitemap-index.xml")).text();
-	const pages: string[] = [];
-	for (const [, sitemap] of index.matchAll(/<loc>([^<]+)<\/loc>/g)) {
-		const xml = await (
-			await request.get(new URL(sitemap ?? "").pathname)
-		).text();
-		for (const [, loc] of xml.matchAll(/<loc>([^<]+)<\/loc>/g)) {
-			const path = new URL(loc ?? "").pathname;
-			if (AGENT_PAGE.test(path)) {
-				pages.push(path);
-			}
-		}
-	}
-	return pages;
-};
 
 const text = (node: Node): string =>
 	node.type === "text"
@@ -166,7 +145,7 @@ test("every docs and learn page has a Markdown twin with its frontmatter, the bl
 		]);
 		const page = await html.text();
 		// A page that only sends the reader on has a twin that links where it goes.
-		if (/<meta\s+http-equiv="refresh"/i.test(page.slice(0, 1024))) {
+		if (isRedirectPage(page)) {
 			const pointer = short.ok() ? await short.text() : "";
 			const [, target = ""] = /\]\(([^)]+)\)\.\n$/.exec(pointer) ?? [];
 			const lands = target

@@ -394,6 +394,15 @@ of crawl, the section's `llms.txt`, and what changed since a model's training,
 which is `src/next/docs/stale.md`. A release that changes a default changes
 that file.
 
+The build indexes the twins (`build/llms.mjs`): each docs section's `llms.txt`
+in its sidebar's order, `/learn/llms.txt`, `/llms.txt` over them with what
+changed since training and the discovery links, and `/llms-full.txt` with every
+English twin. Each entry links the English twin alone, and 1 line at the top
+says where the other languages are, so the build stops on a page that is not in
+each of them. A page whose sidebar group holds its own headings, as the errors'
+does, stands in its index for the pages under it. The sections are search's (`build/search.mjs`), each named by its
+built sidebar.
+
 ### Changelog
 
 The changelog lives at [`services/console/src/chunks/docs-reference/changelog/en/changelog.mdx`](./src/chunks/docs-reference/changelog/en/changelog.mdx).
