@@ -19,6 +19,10 @@ use super::SubCmd;
 
 const DEFAULT_COUNT: usize = 5;
 
+/// How far a value can be from the middle of its benchmark's band, as a fraction of the middle.
+/// Two values are then at most 4.1% apart, so a percentage threshold of 5% never alerts.
+const NOISE: f64 = 0.02;
+
 #[derive(Debug, Clone)]
 pub struct Mock {
     pub count: Option<usize>,
@@ -213,15 +217,18 @@ struct Sampler {
 }
 
 impl Sampler {
-    /// A value in the band of the `c`th benchmark, `[10^pow * c, 10^pow * (c + 1))`.
+    /// A value near the middle of the band of the `c`th benchmark, `[10^pow * c, 10^pow * (c + 1))`.
+    /// Past the 25th benchmark, the band is narrower than the noise, and it caps the noise.
     #[expect(
         clippy::cast_precision_loss,
         reason = "count index to f64 is fine for mock data"
     )]
     fn sample(&mut self, c: usize) -> Result<f64, MockError> {
-        let low = self.ten_pow * c as f64;
-        let high = self.ten_pow * (c + 1) as f64;
-        let uniform = Uniform::new(low, high).map_err(MockError::BadDistribution)?;
+        let half_band = self.ten_pow / 2.0;
+        let middle = self.ten_pow * c as f64 + half_band;
+        let noise = (middle * NOISE).min(half_band);
+        let uniform =
+            Uniform::new(middle - noise, middle + noise).map_err(MockError::BadDistribution)?;
         Ok(uniform.sample(&mut self.rng))
     }
 }
@@ -235,9 +242,13 @@ fn benchmark_name(c: usize) -> Result<BenchmarkNameId, MockError> {
 
 #[cfg(test)]
 mod tests {
+    use std::{collections::BTreeMap, ops::Range};
+
     use bencher_adapter::{Adaptable as _, AdapterResults, Settings};
+    use bencher_changepoint::Parameters;
     use bencher_json::{BmfVersion, project::report::Adapter};
     use clap::Parser as _;
+    use hegel::{TestCase, generators as gs};
 
     use super::{Mock, MockError};
     use crate::parser::mock::CliMock;
@@ -433,6 +444,127 @@ mod tests {
             v1,
             values(&["--seed", "42", "--bmf-version", "0"], BmfVersion::V0)
         );
+    }
+
+    /// The `value` of each benchmark in a run for each of `seeds`.
+    fn history(seeds: Range<u64>, pow: i32, bmf_version: BmfVersion) -> BTreeMap<String, Vec<f64>> {
+        let mut history = BTreeMap::<String, Vec<f64>>::new();
+        for seed in seeds {
+            let json = generate(&[
+                "--pow",
+                &pow.to_string(),
+                "--seed",
+                &seed.to_string(),
+                "--bmf-version",
+                &bmf_version.to_string(),
+            ]);
+            let results = read(&json, bmf_version).expect("Failed to read results");
+            for (name, value) in metrics(&results) {
+                if name.ends_with(" value") {
+                    history.entry(name).or_default().push(value);
+                }
+            }
+        }
+        history
+    }
+
+    #[expect(clippy::cast_precision_loss, reason = "a small count of runs")]
+    fn mean(values: &[f64]) -> f64 {
+        values.iter().sum::<f64>() / values.len() as f64
+    }
+
+    /// Whether a percentage threshold of 5% on both sides, over the last 30 runs, alerts on `value`.
+    fn alerts(earlier: &[f64], value: f64) -> bool {
+        let mean = mean(&earlier[earlier.len().saturating_sub(30)..]);
+        (value - mean).abs() > mean * 0.05
+    }
+
+    /// Kills: noise around anything but the middle of the band, which would move the mean of a
+    /// project's history, and a value that is the same at each run.
+    #[test]
+    fn mock_values_vary_around_the_middle_of_their_band() {
+        let history = history(0..1000, 1, BmfVersion::V1);
+        for (c, (name, values)) in (0u8..).zip(&history) {
+            let middle = 10.0 * f64::from(c) + 5.0;
+            let mean = mean(values);
+            assert!((mean / middle - 1.0).abs() < 0.002, "{name}: {mean}");
+            let mut distinct = values.clone();
+            distinct.sort_by(f64::total_cmp);
+            distinct.dedup();
+            assert_eq!(distinct.len(), values.len(), "{name}");
+        }
+    }
+
+    /// Kills: a value drawn from its whole band, noise wide enough to cross 5%, and a `--pow`
+    /// that no longer shows a regression.
+    #[test]
+    fn mock_values_never_alert_at_five_percent() {
+        for bmf_version in [BmfVersion::V0, BmfVersion::V1] {
+            let regression = history(1000..1001, 2, bmf_version);
+            let history = history(0..1000, 1, bmf_version);
+            assert_eq!(history.len(), 5);
+            for (name, values) in history {
+                for run in 1..values.len() {
+                    assert!(
+                        !alerts(&values[..run], values[run]),
+                        "{name} alerts at run {run}: {}",
+                        values[run]
+                    );
+                }
+                assert!(alerts(&values, regression[&name][0]), "{name}");
+            }
+        }
+    }
+
+    /// Kills: a value drawn from its whole band, where the changepoint model finds a step by
+    /// chance, and a value that drifts from run to run.
+    #[test]
+    fn mock_values_have_no_changepoint() {
+        let parameters = Parameters {
+            window_len: 64,
+            max_pvalue: 0.001,
+            min_magnitude: 0.05,
+        };
+        for (name, values) in history(0..640, 1, BmfVersion::V1) {
+            for window in values.windows(64).step_by(8) {
+                let changepoints =
+                    bencher_changepoint::detect(window, parameters).expect("Failed to detect");
+                assert_eq!(changepoints, [], "{name}");
+            }
+        }
+    }
+
+    /// Kills: noise that grows past the band of a benchmark with a high index, noise above 2%,
+    /// and a value that ignores `--pow`.
+    #[hegel::test]
+    fn property_mock_value_is_in_its_band_and_near_the_middle(tc: TestCase) {
+        let seed = tc.draw(gs::integers::<u64>());
+        let count = tc.draw(gs::integers::<u8>().min_value(1).max_value(200));
+        let pow = tc.draw(gs::integers::<i32>().min_value(-9).max_value(18));
+        let json = generate(&[
+            "--seed",
+            &seed.to_string(),
+            "--count",
+            &count.to_string(),
+            &format!("--pow={pow}"),
+        ]);
+        let results = read(&json, BmfVersion::V1).expect("Failed to read BMF v1");
+        let ten_pow = 10.0f64.powi(pow);
+        for (name, value) in metrics(&results) {
+            let c = name
+                .strip_prefix("bencher::mock_")
+                .and_then(|name| name.split(' ').next())
+                .and_then(|c| c.parse::<u8>().ok())
+                .expect("Failed to parse the benchmark's index");
+            // The band and the 2% are exact in units of `10^pow`, to the rounding of the product.
+            let value = value / ten_pow;
+            let middle = f64::from(c) + 0.5;
+            assert!((value - middle).abs() < 0.5 + 1e-9, "{name} = {value}");
+            assert!(
+                (value - middle).abs() < middle * 0.02 + 1e-9,
+                "{name} = {value}"
+            );
+        }
     }
 
     /// Kills: `--fail` dropped on its way from the parser.

@@ -1047,6 +1047,7 @@ dependencies = [
  "base64 0.23.1",
  "bencher_adapter",
  "bencher_api_tests",
+ "bencher_changepoint",
  "bencher_client",
  "bencher_comment",
  "bencher_json",
