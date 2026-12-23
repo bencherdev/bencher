@@ -185,6 +185,67 @@ describe("the samples a reader copies", () => {
 		expect(checked).toBeGreaterThan(20);
 	});
 
+	// Kills a pull request that takes its check from the base branch, which has none
+	// to give, one with no check or no way to fail, a base branch with another test
+	// or a job that looks as if it could fail, and a changepoint model with other numbers.
+	test("watch the base branch, and check each pull request on its own", () => {
+		/** Each command of each sample, with the flags of its own. */
+		const commands = samples.flatMap(({ file, code }) =>
+			code
+				.split(/(?=\bbencher [a-z]+ )/)
+				.map((command) => ({ file, code: command })),
+		);
+		const runs = commands.filter(({ code }) => /^bencher run\b/.test(code));
+		const wrong = (rule: (code: string) => boolean, from = runs) =>
+			from.filter(({ code }) => !rule(code)).map(({ file }) => file);
+		expect(
+			wrong(
+				(code) =>
+					!/--start-point-clone-thresholds|--thresholds-reset|"reset": true/.test(
+						code,
+					),
+				samples,
+			),
+		).toEqual([]);
+
+		const pulls = runs.filter(({ code }) => /--start-point /.test(code));
+		expect(pulls.length).toBeGreaterThan(10);
+		expect(
+			wrong(
+				(code) =>
+					/--threshold-test percentage/.test(code) &&
+					/--error-on-alert|--detach/.test(code),
+				pulls,
+			),
+		).toEqual([]);
+
+		const bases = commands.filter(({ code }) => /--branch main\b/.test(code));
+		expect(bases.length).toBeGreaterThan(15);
+		expect(
+			wrong(
+				(code) =>
+					!/--(?:threshold-)?test (?!changepoint\b)\w/.test(code) &&
+					!/--error-on-alert/.test(code),
+				bases,
+			),
+		).toEqual([]);
+
+		const watched = commands.filter(({ code }) =>
+			/--(?:threshold|changepoint)-test changepoint/.test(code),
+		);
+		expect(watched.length).toBeGreaterThan(8);
+		expect(
+			wrong(
+				(code) =>
+					/--branch main\b/.test(code) &&
+					/-max-sample-size 64\b/.test(code) &&
+					/-(?:upper|lower)-boundary 0\.05\b/.test(code) &&
+					/-significance 0\.001\b/.test(code),
+				watched,
+			),
+		).toEqual([]);
+	});
+
 	// Kills an API sample whose boundary is not that of the runner it names, or
 	// of a machine that is not known.
 	test("take each boundary from the machine in the API's bodies too", () => {

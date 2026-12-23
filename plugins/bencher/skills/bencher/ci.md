@@ -3,8 +3,22 @@
 In CI, set `BENCHER_API_KEY` to a **project** API key (`bencher_run_*`) for least
 privilege. Create one in the Console, store it as a CI secret, and have the job set
 `BENCHER_API_KEY` from that secret in its environment rather than passing `--key`.
-The thresholds below alert at 20% (`0.20`), because hosted CI runners are shared. On
+
+Give the two runs different checks:
+
+- **The base branch** has a changepoint model, which finds the steps that no pull request
+  check saw. It never fails the job, so leave out `--error-on-alert`. A step becomes a
+  changepoint after 5 scans with new data find it. It needs BMF version 1.
+- **Each pull request** has its own percentage threshold and `--error-on-alert`. It compares
+  with the base branch's results on the same testbed. With no earlier result there, the check
+  passes with nothing compared, so run the base branch first.
+
+The pull request's threshold alerts at 20% (`0.20`), because hosted CI runners are shared. On
 Bare Metal, use `0.05` (see [thresholds.md](./thresholds.md#choosing-the-boundary)).
+Do not clone thresholds with `--start-point-clone-thresholds`: from a base branch with only a
+changepoint model, the pull request gets no check. To move a repository that clones, see
+[Move from Cloned Thresholds](#move-from-cloned-thresholds).
+
 Every job below needs `BENCHER_API_KEY` in its environment. An API key never goes in
 `--token`, which takes a deprecated token and refuses an API key.
 In the GitHub Actions examples, `<token>` stands for the workflow's `GITHUB_TOKEN`,
@@ -28,10 +42,10 @@ as PR comments.
       --adapter rust_criterion \
       --threshold-measure latency \
       --threshold-metric typical \
-      --threshold-test percentage \
-      --threshold-max-sample-size 30 \
-      --threshold-upper-boundary 0.20 \
-      --error-on-alert \
+      --threshold-test changepoint \
+      --threshold-max-sample-size 64 \
+      --threshold-upper-boundary 0.05 \
+      --threshold-significance 0.001 \
       "cargo bench"
 ```
 
@@ -59,10 +73,14 @@ benchmark_pr:
           --hash "$HEAD_SHA" \
           --start-point "$GITHUB_BASE_REF" \
           --start-point-hash "$BASE_SHA" \
-          --start-point-clone-thresholds \
           --start-point-reset \
           --testbed github-actions \
           --adapter rust_criterion \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test percentage \
+          --threshold-max-sample-size 30 \
+          --threshold-upper-boundary 0.20 \
           --error-on-alert \
           --github-actions <token> \
           "cargo bench"
@@ -91,10 +109,10 @@ token needs no write access. A user with the Maintainer role on the project, whi
 Leaders and server admins hold, and push access to the repository links it once in the project's
 Settings, under Connections.
 
-Write 2 workflows. The pull request clones the thresholds of its base branch for the same testbed,
+Write 2 workflows. The pull request compares with the results of its base branch on the same testbed,
 and a bare metal run with no `--testbed` uses its spec's name as the testbed. So the base branch
-needs a bare metal run of its own: with only an `ubuntu-latest` run on `main`, the pull request has
-no threshold and its check cannot fail. Leave `--testbed` out of both.
+needs a bare metal run of its own: with only an `ubuntu-latest` run on `main`, the check passes with
+nothing compared. Leave `--testbed` out of both.
 
 Each workflow builds the image from its own checkout and tags it with the commit, so a pull request
 never benchmarks an old image. See [Writing a Dockerfile](./bare-metal.md#writing-a-dockerfile) for
@@ -122,10 +140,10 @@ submit_base_benchmarks:
           --hash "$HEAD_SHA" \
           --threshold-measure latency \
           --threshold-metric typical \
-          --threshold-test percentage \
-          --threshold-max-sample-size 30 \
+          --threshold-test changepoint \
+          --threshold-max-sample-size 64 \
           --threshold-upper-boundary 0.05 \
-          --thresholds-reset \
+          --threshold-significance 0.001 \
           --adapter rust_criterion \
           --image "my-project:$HEAD_SHA" \
           --detach \
@@ -154,9 +172,13 @@ submit_pr_benchmarks:
           --hash "$HEAD_SHA" \
           --start-point "$GITHUB_BASE_REF" \
           --start-point-hash "$BASE_SHA" \
-          --start-point-clone-thresholds \
           --start-point-reset \
           --adapter rust_criterion \
+          --threshold-measure latency \
+          --threshold-metric typical \
+          --threshold-test percentage \
+          --threshold-max-sample-size 30 \
+          --threshold-upper-boundary 0.05 \
           --image "my-project:$HEAD_SHA" \
           --detach \
           --github-actions <token>
@@ -206,10 +228,10 @@ benchmark_main:
         --adapter rust_criterion
         --threshold-measure latency
         --threshold-metric typical
-        --threshold-test percentage
-        --threshold-max-sample-size 30
-        --threshold-upper-boundary 0.20
-        --error-on-alert
+        --threshold-test changepoint
+        --threshold-max-sample-size 64
+        --threshold-upper-boundary 0.05
+        --threshold-significance 0.001
         "cargo bench"
 ```
 
@@ -232,11 +254,15 @@ benchmark_mr:
         --branch "$CI_COMMIT_REF_NAME" \
         --start-point "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" \
         --start-point-hash "$CI_MERGE_REQUEST_DIFF_BASE_SHA" \
-        --start-point-clone-thresholds \
         --start-point-reset \
         --start-point-idempotency-key "$CI_PIPELINE_ID" \
         --testbed gitlab-ci \
         --adapter rust_criterion \
+        --threshold-measure latency \
+        --threshold-metric typical \
+        --threshold-test percentage \
+        --threshold-max-sample-size 30 \
+        --threshold-upper-boundary 0.20 \
         --error-on-alert \
         --quiet \
         --format html \
@@ -271,8 +297,8 @@ adapter's threshold first metric in [local-runs.md](./local-runs.md#adapters)
 
 The pattern works on any CI platform:
 
-1. Run benchmarks on the target branch (push to main) with thresholds
-2. Run benchmarks on PRs/MRs using `--start-point` to inherit thresholds
+1. Run benchmarks on the target branch (push to main) with a changepoint model
+2. Run benchmarks on PRs/MRs with `--start-point`, a percentage threshold, and `--error-on-alert`
 3. Use `--format html` and post results via the platform's API
 
 Key environment variables to map from your CI platform:
@@ -287,13 +313,32 @@ When benchmarking a PR/MR branch:
 --branch feature-branch \
 --start-point main \
 --start-point-hash abc123... \
---start-point-clone-thresholds \
 --start-point-reset
 ```
 
-- `--start-point-clone-thresholds`: Copy threshold configuration from the base branch
 - `--start-point-reset`: Reset the branch head so only PR data is included
 - `--start-point-idempotency-key`: Share one reset branch head between the parallel jobs of one CI run. GitHub Actions sets it to the workflow run attempt. Elsewhere, use a pipeline ID (ex: `--start-point-idempotency-key "$CI_PIPELINE_ID"`)
+
+## Move from Cloned Thresholds
+
+A repository can still have a percentage or a t-test on its base branch that each pull request
+clones. Move in this order, because a pull request that clones from a base branch with only a
+changepoint model checks nothing and still passes:
+
+1. In the pull request's run, remove `--start-point-clone-thresholds` and add the percentage group.
+2. In the base branch's run, put the changepoint model in place of the old group, and remove
+   `--error-on-alert` and `--thresholds-reset`. With `--thresholds-reset`, the first run removes
+   the old model at once, before the open pull requests are rebased. Do this in the same commit
+   as step 1, or after it.
+3. Tell the user to rebase the open pull requests. On GitLab, CircleCI, and Buildkite, a branch
+   keeps its old CI configuration, and clones, until then.
+4. Remove the old models from the base branch, after the user confirms it. Without
+   `--thresholds-reset`, a run does not remove a model that it does not name. List them, and for each
+   threshold that has a `model`, remove that model. Its changepoint model stays:
+```bash
+bencher threshold list my-project --branch main --per-page 255
+bencher threshold update my-project <threshold-uuid> --remove-model
+```
 
 ## Branch Cleanup
 

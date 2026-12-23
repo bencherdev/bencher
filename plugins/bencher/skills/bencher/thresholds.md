@@ -26,8 +26,9 @@ measure that alerts at 20% worse than the mean of the last 30 results.
 
 ## Choosing the Boundary
 
-Use the `percentage` test, and take its boundary from the machine that runs the
-benchmarks:
+On the base branch, use a [changepoint model](#changepoint-detection), with the same numbers
+on every machine. On a pull request's run, or on the user's own computer, use the
+`percentage` test, and take its boundary from the machine that runs the benchmarks:
 
 | Machine | Boundary |
 |---------|----------|
@@ -183,7 +184,7 @@ bencher threshold view my-project <threshold-uuid>
 
 # Create a threshold outside of bencher run
 bencher threshold create my-project \
-  --branch main --testbed localhost \
+  --branch feature-branch --testbed localhost \
   --measure latency --metric median --parameters '{"size": 64}' \
   --test percentage --upper-boundary 0.20
 
@@ -241,28 +242,21 @@ changepoint model finds it after the fact, with Apache Otava's method, so it cat
 steps on the base branch that no pull request check saw (Bencher Plus, BMF version 1).
 
 A threshold holds a changepoint model in its own slot beside its model. In `bencher run`,
-give it its own flag group with `--threshold-test changepoint`, on the base branch only.
+set it with `--threshold-test changepoint`, on the base branch only. Each pull request has a
+percentage threshold of its own instead (see [ci.md](./ci.md)).
 Start from the docs model: a window of 64, a significance of 0.001, and a boundary of 0.05
 on the side where a regression lies (upper for latency, lower for throughput), with the
-default 5 confirmations. Every group gives every option, so the metric group takes
-`--threshold-significance _`:
+default 5 confirmations:
 ```bash
 bencher run \
   --branch main \
   --adapter rust_criterion \
   --threshold-measure latency \
   --threshold-metric typical \
-  --threshold-test percentage \
-  --threshold-upper-boundary 0.20 \
-  --threshold-max-sample-size 30 \
-  --threshold-significance _ \
-  --threshold-measure latency \
-  --threshold-metric typical \
   --threshold-test changepoint \
   --threshold-upper-boundary 0.05 \
   --threshold-max-sample-size 64 \
   --threshold-significance 0.001 \
-  --thresholds-reset \
   "cargo bench"
 ```
 
@@ -274,6 +268,9 @@ bencher run \
 | `--threshold-confirmations <n>` | Optional: scans with new data that must find a step, 1 to 20, default 5 |
 | `--threshold-min-sample-size <n>` | Optional: points a line needs before it is scanned |
 | `--threshold-window` | Refused: the window is counted in points |
+
+If one run gives several groups, each option goes in every group, with `_` in a group that does
+not use it, such as `--threshold-significance _` in a percentage group.
 
 Outside `bencher run`, `bencher threshold create` and `bencher threshold update` take
 `--changepoint-test changepoint` with `--changepoint-max-sample-size`,

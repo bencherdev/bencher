@@ -9,7 +9,8 @@ Add continuous benchmarking with Bencher to this repository.
 2. Find the benchmarks in this repository and the harness that runs them.
    Read that harness's page from https://bencher.dev/docs/harnesses/llms.txt.
 3. Add Bencher to this repository's CI. Track the base branch with a
-   Threshold, and check every pull request against it.
+   changepoint model, and give each pull request its own percentage
+   Threshold against it.
 4. The CI job reads a Bencher API key from the BENCHER_API_KEY secret.
    Tell me where to add that secret. Never ask me to paste the key here.
 ```
