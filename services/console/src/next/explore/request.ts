@@ -1,3 +1,4 @@
+import { columnLists } from "../query/column";
 import { canonicalParameters } from "../query/parameters";
 import { type ExploreQuery, blankQuery, encodeQuery } from "../query/query";
 import { URI_TOO_LONG } from "../url";
@@ -13,7 +14,7 @@ export const refusalOf = (status: number | undefined): string | undefined =>
 			? "The API refused this query"
 			: undefined;
 
-/** Whether the query names what the plot query needs: a branch, a testbed, a benchmark, and a measure. */
+/** Whether the query names what the plot query needs: a branch, a testbed, a benchmark, and a measure or a formula. */
 export const drawable = (query: ExploreQuery): boolean =>
 	query.branches.length > 0 &&
 	query.testbeds.length > 0 &&
@@ -56,7 +57,13 @@ export const perfSearch = (query: ExploreQuery, now: number): string => {
 			query.sets.map((set) => element(canonicalParameters(set))).join(","),
 		);
 	}
-	params.set("measures", query.measures.join(","));
+	const { measures, formulas } = columnLists(query.measures);
+	if (measures.length > 0) {
+		params.set("measures", measures.join(","));
+	}
+	if (formulas.length > 0) {
+		params.set("formulas", formulas.map(element).join(","));
+	}
 	if (query.metrics.length > 0) {
 		params.set("metrics", query.metrics.map(element).join(","));
 	}

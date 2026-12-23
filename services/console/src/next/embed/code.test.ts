@@ -47,8 +47,8 @@ describe("embedCode", () => {
 	});
 
 	// Kills a snippet of one height whatever the query draws, which cuts off
-	// the panels of a query of more measures than the one it was sized for.
-	test("sizes the frame from the query's measures and layout", () => {
+	// the panels of a query of more columns than the one it was sized for.
+	test("sizes the frame from the query's measures, formulas, and layout", () => {
 		const height = (query: ExploreQuery) =>
 			parse(
 				embedCode({
@@ -73,6 +73,11 @@ describe("embedCode", () => {
 			measures(3),
 			measures(8),
 		].map(Number);
+		const rate = {
+			expression: "1 / t",
+			variables: { t: { measure: uuid(7) } },
+		};
+		expect(height({ ...QUERY, measures: [uuid(7), rate] })).toBe(measures(2));
 		expect(heights).toEqual([...heights].sort((a, b) => a - b));
 		expect(new Set(heights).size).toBe(heights.length);
 		expect(measures(1, "stacked")).toBe(measures(1));

@@ -24,8 +24,10 @@ import { parameterRows } from "../explore/parameters";
 import PlotFrame from "../explore/PlotFrame";
 import { TOO_LONG, drawable } from "../explore/request";
 import Share, { type Copied } from "../explore/Share";
-import { chipSummary } from "../explore/summary";
+import { namedFormula } from "../explore/columns";
+import { chipSummary, chipTail } from "../explore/summary";
 import { projectPath } from "../paths";
+import { onlyMeasure } from "../query/formula";
 import { lineVisible, settleVisibility } from "../query/line";
 import { type ExploreQuery, encodeQuery } from "../query/query";
 import PublicBar from "../shell/PublicBar";
@@ -150,15 +152,16 @@ const Plotted = (props: PublicProps) => {
 									{([dimension, label]) => {
 										const text = () =>
 											chipSummary(props.query, dimension, props.answer);
+										const keeps = () => chipTail(props.query, dimension);
 										const tail = () => {
 											const [head, rest] = tailOf(text());
-											return head !== "" && rest !== "" ? rest : "";
+											return keeps() && head !== "" ? rest : "";
 										};
 										return (
 											<span class="pu-pill">
 												<span class="pu-k">{label}</span>
 												<span class="pu-held">
-													<Truncate text={text()} tail />
+													<Truncate text={text()} tail={keeps()} />
 													{/* Unseen, it holds the value at least as wide as its tail. */}
 													<Show when={tail()}>
 														{(held) => (
@@ -281,17 +284,28 @@ const Boxes = (props: {
 	const named = (
 		dimension: "branches" | "testbeds" | "benchmarks" | "measures",
 	): Value[] => {
-		const uuids =
+		const values =
 			dimension === "branches" || dimension === "testbeds"
 				? props.query[dimension].map(({ uuid }) => uuid)
 				: props.query[dimension];
 		const table: { uuid: string; name: string; units?: string }[] =
 			props.answer?.[dimension] ?? [];
-		return uuids.map((uuid) => {
+		return values.map((value): Value => {
+			const uuid =
+				typeof value === "string" ? value : onlyMeasure(value)?.measure;
 			const entry = table.find((row) => row.uuid === uuid);
+			if (typeof value === "string") {
+				return {
+					label: entry?.name ?? "not drawn in this window",
+					detail: entry?.units,
+				};
+			}
+			const { name, units, expression } = namedFormula(value, entry);
 			return {
-				label: entry?.name ?? "not drawn in this window",
-				detail: entry?.units,
+				label: name,
+				detail: units,
+				expression,
+				...(value.name && { under: value.expression }),
 			};
 		});
 	};
@@ -351,6 +365,10 @@ const Boxes = (props: {
 interface Value {
 	label: string;
 	detail?: string | undefined;
+	/** The label is a formula's expression. */
+	expression?: boolean | undefined;
+	/** A named formula's expression, under its units. */
+	under?: string;
 }
 
 const Box = (props: { title: string; children: JSX.Element }) => (
@@ -366,9 +384,19 @@ const Values = (props: { values: Value[]; twoLine?: boolean }) => (
 	<For each={props.values}>
 		{(value) => (
 			<div class="ex-val" classList={{ "ex-val2": props.twoLine }}>
-				<Truncate text={value.label} tail reveal />
+				<Truncate
+					class={value.expression ? "pl-mono" : ""}
+					text={value.label}
+					tail={!value.expression}
+					reveal
+				/>
 				<Show when={props.twoLine}>
 					<span class="ex-k">{value.detail}</span>
+				</Show>
+				<Show when={value.under}>
+					{(expression) => (
+						<Truncate class="ex-k" text={expression()} reveal />
+					)}
 				</Show>
 			</div>
 		)}

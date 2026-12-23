@@ -35,16 +35,24 @@ const plural = (count: number) => (count === 1 ? "line" : "lines");
 /** A rest this short never shrinks, so every entry keeps what tells it apart. */
 const FIXED_REST = 32;
 
-/** A part cut by its head; when `held`, its unseen copy keeps it at least as wide as the tail it draws. */
-const Part = (props: { class: string; text: string; held: boolean }) => {
+/** A part cut by its head, unless `tail` is false; when `held`, its unseen copy keeps it at least as wide as the tail it draws. */
+const Part = (props: {
+	class: string;
+	text: string;
+	held: boolean;
+	tail?: boolean;
+}) => {
+	const cutsHead = () => props.tail !== false;
 	const held = () => {
 		const [head, tail] = tailOf(props.text);
-		return props.held && head !== "" && tail !== "" ? tail : "";
+		return props.held && cutsHead() && head !== "" && tail !== "" ? tail : "";
 	};
 	return (
 		<Show
 			when={held()}
-			fallback={<Truncate class={props.class} text={props.text} tail />}
+			fallback={
+				<Truncate class={props.class} text={props.text} tail={cutsHead()} />
+			}
 		>
 			{(tail) => (
 				<span class={`pl-held ${props.class}`}>
@@ -91,7 +99,7 @@ export const NameParts = (props: {
 			{(detail) => (
 				<>
 					{" "}
-					<Part class="pl-km" text={detail()} held={props.held === true} />
+					<Part class="pl-km" {...detail()} held={props.held === true} />
 				</>
 			)}
 		</Index>

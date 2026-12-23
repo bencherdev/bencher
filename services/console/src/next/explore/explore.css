@@ -193,6 +193,10 @@
 	padding-block: 4px;
 	line-height: 18px;
 }
+/* An expression, a size under a name, as code runs wider. */
+.ex-val > .pl-mono {
+	font-size: 12px;
+}
 .ex-k {
 	grid-column: 1 / -1;
 	min-height: 16px;

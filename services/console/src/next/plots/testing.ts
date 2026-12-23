@@ -7,6 +7,7 @@ import {
 	XAxis,
 	YAxis,
 } from "../../types/bencher";
+import { ofMeasures } from "../explore/testing";
 
 const DAY = 86_400_000;
 const START = Date.UTC(2026, 8, 1, 12);
@@ -60,7 +61,7 @@ export const testTile = ({
 	};
 	return {
 		plot,
-		perf: {
+		perf: ofMeasures({
 			window: {
 				start_time: x[0] ?? START,
 				end_time: START + 30 * DAY,
@@ -113,6 +114,6 @@ export const testTile = ({
 				units: "nanoseconds (ns)",
 			})),
 			models: [],
-		},
+		}),
 	};
 };

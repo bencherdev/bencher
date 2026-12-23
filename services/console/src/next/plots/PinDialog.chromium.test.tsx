@@ -6,6 +6,7 @@ import { type JsonPlot, PlotPoints } from "../../types/bencher";
 import { ApiError } from "../api";
 import { PROJECTS_PATH } from "../paths";
 import { fakeApi, mount } from "../settings/testing";
+import { withThroughput } from "../explore/testing";
 import PinDialog from "./PinDialog";
 import { testTile } from "./testing";
 import { drawingOf } from "./Tile";
@@ -35,12 +36,13 @@ const open = (
 		held?: boolean;
 		refused?: number;
 		pinned?: Partial<JsonPlot>;
+		derived?: boolean;
 	} = { order },
 ) => {
 	let refusals = props.refused ?? 0;
 	const tile = testTile();
 	const plot = { ...tile.plot, ...props.pinned };
-	const { perf } = tile;
+	const perf = props.derived ? withThroughput(tile.perf) : tile.perf;
 	const reads: URL[] = [];
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -100,6 +102,14 @@ const windowDays = (url: URL) =>
 	(Number(url.searchParams.get("end_time")) -
 		Number(url.searchParams.get("start_time"))) /
 	(DAY * 1000);
+
+// Kills a saved query that leaves out a formula, or names the measure it reads in its place.
+test("the saved query names each formula", async () => {
+	const { dialog } = open({ order, derived: true });
+	await expect
+		.element(dialog.getByText(/ · Latency and Throughput · every metric$/))
+		.toBeVisible();
+});
 
 // Kills an empty value shown bare in the saved query, which reads as no value.
 test("the saved query shows an empty value as quotes", async () => {

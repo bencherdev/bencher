@@ -9,6 +9,7 @@ import {
 	YAxis,
 } from "../../types/bencher";
 import type { Api } from "../api";
+import { columnOf, formulaOf } from "../query/column";
 import { lineVisible } from "../query/line";
 import {
 	type ExploreQuery,
@@ -16,6 +17,7 @@ import {
 	blankQuery,
 	encodeQuery,
 } from "../query/query";
+import { plotMeasures } from "./columns";
 import { type PinTitleLine, defaultPinTitle, pinWindow } from "./pin";
 
 type Scale = ExploreQuery["yScale"];
@@ -38,7 +40,12 @@ export const queryFromPlot = (plot: JsonPlot): ExploreQuery => ({
 	testbeds: plot.testbeds.map((uuid) => ({ uuid })),
 	benchmarks: plot.benchmarks,
 	sets: plot.parameters ?? [],
-	measures: plot.measures,
+	// A pin keeps a measure deleted since, which has no line and no name.
+	measures: plot.formulas
+		.map(columnOf)
+		.filter(
+			(column) => typeof column !== "string" || plot.measures.includes(column),
+		),
 	metrics: plot.metrics ?? [],
 	xAxis: plot.x_axis === XAxis.Version ? "version" : "date",
 	yScale: SCALES[plot.y_axis],
@@ -82,7 +89,7 @@ const view = (query: ExploreQuery, drawn: readonly string[], now: number) => ({
 	testbeds: query.testbeds.map(({ uuid }) => uuid),
 	benchmarks: [...query.benchmarks],
 	parameters: [...query.sets],
-	measures: [...query.measures],
+	formulas: query.measures.map(formulaOf),
 	metrics: [...query.metrics],
 	hidden: hiddenAmong(query, drawn),
 });
@@ -141,6 +148,10 @@ export const shownAmong =
 		return id !== undefined && lineVisible(query, id);
 	};
 
+/** An expression in a title, which leaves room for the names around it. */
+const clipped = (expression: string): string =>
+	expression.length > 32 ? `${expression.slice(0, 32)}…` : expression;
+
 /** A pin's default title, naming the shown lines; `variants` holds each benchmark's variants by UUID. */
 export const pinTitle = (
 	perf: JsonConsolePerf,
@@ -148,12 +159,13 @@ export const pinTitle = (
 	variants: ReadonlyMap<string, readonly Parameters[]>,
 ): string => {
 	const lines = perf.lines.filter(shown);
+	const measures = plotMeasures(perf);
 	const metrics = new Set(lines.map(({ metric }) => metric)).size > 1;
 	return defaultPinTitle(
 		lines.flatMap((line): PinTitleLine[] => {
 			const benchmark = perf.benchmarks[line.benchmark];
 			const variant = perf.variants[line.variant];
-			const measure = perf.measures[line.measure];
+			const measure = measures[line.formula];
 			const branch = perf.branches[line.branch];
 			if (!(benchmark && variant && measure && branch)) {
 				return [];
@@ -167,8 +179,10 @@ export const pinTitle = (
 						perf.variants
 							.filter((other) => other.benchmark === line.benchmark)
 							.map(({ parameters }) => parameters),
-					measure: measure.name,
-					...(metrics ? { metric: line.metric } : {}),
+					measure: measure.expression ? clipped(measure.name) : measure.name,
+					...(metrics && line.metric !== undefined
+						? { metric: line.metric }
+						: {}),
 					branch: branch.name,
 				},
 			];

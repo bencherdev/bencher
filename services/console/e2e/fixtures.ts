@@ -53,7 +53,7 @@ export interface Seed {
 		version_zero: SeedProject;
 		empty: SeedProject;
 		private: SeedProject;
-		/** Runs of three iterations on one line, the newest raising an alert on its second. */
+		/** Runs of three iterations on one line, the newest raising an alert on its second, and a pin of its latency and a formula. */
 		iterations: SeedProject;
 		/** Runner jobs that wait, run, failed, and were canceled, and one finished run. */
 		runner: SeedProject;

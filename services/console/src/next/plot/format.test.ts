@@ -234,6 +234,17 @@ describe("formatMeasure", () => {
 	});
 });
 
+// Kills `unitless` printed as a symbol after a value or on an axis, and the steps of such a measure lost with it.
+test("a value in no units prints none", () => {
+	const RATIO = { units: "unitless" };
+	expect(formatMeasure(0.8312, RATIO)).toBe("0.83");
+	expect(formatMeasure(2.5e9, RATIO)).toBe("2.50e9");
+	expect(axisTier(2, RATIO).symbol).toBe("");
+	const percent = { ...RATIO, scale: [{ factor: 0.01, units: "percent (%)" }] };
+	expect(formatMeasure(0.25, percent)).toBe("25.00 %");
+	expect(formatMeasure(1.25, percent)).toBe("1.25");
+});
+
 describe("axisTier", () => {
 	// Kills an axis in a step its ticks overflow, past its measure's steps with no power of ten, in the default of units whose measure has none, or a title symbol cut as a value's is.
 	test.each([

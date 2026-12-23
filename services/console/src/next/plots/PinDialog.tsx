@@ -364,7 +364,7 @@ const SavedWith = (props: {
 								.join(" "),
 						)
 						.join(", "),
-			named(perf?.measures),
+			named(props.tile && drawingOf(props.tile).measures),
 			props.plot.metrics?.join(", ") ?? "every metric",
 		].join(" · ");
 	};

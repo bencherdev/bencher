@@ -41,8 +41,16 @@ export const lineStyles = (
 	const measures = measuresOf(lines);
 	// Every measure of one series shares its color, so a variant reads as one thing in both places.
 	const series = new Map<string, number>();
-	return lines.map((line) => {
-		const key = seriesKey(line);
+	const variants = lines.map(variantKey);
+	return lines.map((line, at) => {
+		// A line of more than one metric has the color of its variant's first line of one.
+		const metric =
+			line.metric ??
+			lines.find(
+				(other, index) =>
+					other.metric !== undefined && variants[index] === variants[at],
+			)?.metric;
+		const key = JSON.stringify([variants[at], metric]);
 		let index = series.get(key);
 		if (index === undefined) {
 			index = series.size;
@@ -59,13 +67,12 @@ export const lineStyles = (
 	});
 };
 
-const seriesKey = (line: PlotLine): string =>
+const variantKey = (line: PlotLine): string =>
 	JSON.stringify([
 		line.branch,
 		line.testbed,
 		line.benchmark,
 		parameterKey(line.parameters),
-		line.metric,
 	]);
 
 /** Dotted strokes mean the second axis and nothing else. */

@@ -207,11 +207,32 @@ describe("lineNames", () => {
 			"value Latency main linux",
 			"p99 Throughput feature mac",
 		]);
-		expect(many.names[1]?.detail).toEqual([
+		expect(many.names[1]?.detail.map(({ text }) => text)).toEqual([
 			"p99",
 			"Throughput",
 			"feature",
 			"mac",
+		]);
+	});
+
+	// Kills a blank or a wrong metric on a derived line that reads several, and an expression cut by its head.
+	test("names a derived line by its column, with a metric only when it reads one", () => {
+		const { names } = lineNames(
+			[
+				testLine({ id: "a" }),
+				testLine({ id: "b", measure: 1, metric: undefined, derived: true }),
+			],
+			[
+				...MEASURES.slice(0, 1),
+				{ name: "p99 / p50", units: "unitless", expression: true },
+			],
+		);
+		expect(names.map(({ detail }) => detail)).toEqual([
+			[
+				{ text: "value", tail: true },
+				{ text: "Latency", tail: true },
+			],
+			[{ text: "p99 / p50", tail: false }],
 		]);
 	});
 

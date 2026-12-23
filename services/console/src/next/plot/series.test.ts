@@ -49,6 +49,24 @@ describe("lineStyles", () => {
 		expect(styles.map(({ slot }) => slot)).toEqual([1, 2, 1, 2]);
 	});
 
+	// Kills a derived line of several metrics in a color of its own, wherever its variant's lines come.
+	test("gives a line of no one metric its variant's color", () => {
+		const derived = (id: string, threads: number) =>
+			testLine({ id, parameters: { threads }, measure: 1, metric: undefined });
+		const styles = lineStyles(
+			[
+				testLine({ id: "a", parameters: { threads: 1 } }),
+				testLine({ id: "a-p99", parameters: { threads: 1 }, metric: "p99" }),
+				derived("a-ratio", 1),
+				derived("b-ratio", 2),
+				testLine({ id: "b", parameters: { threads: 2 } }),
+				derived("c-ratio", 3),
+			],
+			"dual",
+		);
+		expect(styles.map(({ slot }) => slot)).toEqual([1, 2, 1, 3, 3, 4]);
+	});
+
 	test("tells apart the same variant on another branch, testbed, or metric", () => {
 		const styles = lineStyles(
 			[

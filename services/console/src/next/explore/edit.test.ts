@@ -56,6 +56,17 @@ describe("withValue", () => {
 		expect(query.measures).toHaveLength(8);
 	});
 
+	// Kills a formula added beside itself under another name.
+	test("add each calculation once", () => {
+		const rate = {
+			expression: "1 / t",
+			variables: { t: { measure: uuid(7) } },
+		};
+		const query = withValue(QUERY, "measures", rate);
+		expect(query.measures).toEqual([rate]);
+		expect(withValue(query, "measures", { ...rate, name: "Rate" })).toBe(query);
+	});
+
 	// Kills a metrics box held to the other boxes' eight, and a 33rd name, which the API would never read.
 	test("stop at 32 metric names", () => {
 		let query = QUERY;
@@ -138,6 +149,23 @@ describe("settleFocus", () => {
 		}
 	});
 
+	// Kills a rename that drops the focus, and a formula left out of the comparison.
+	test("keep the focus through a formula's rename, and drop it when its lines change", () => {
+		const variables = { t: { measure: uuid(7) } };
+		const rate = { expression: "1 / t", variables, units: "hertz (Hz)" };
+		const clock = { expression: "t", variables, name: "Clock" };
+		const current = { ...focused, measures: [rate, uuid(7)] };
+		const focusAfter = (measures: ExploreQuery["measures"]) =>
+			settleFocus(current, { ...current, measures }).focus;
+		expect(focusAfter([{ ...rate, name: "Rate" }, uuid(7)])).toBe(
+			focused.focus,
+		);
+		expect(focusAfter([rate, clock])).toBe(focused.focus);
+		expect(focusAfter([{ ...rate, expression: "2 / t" }, uuid(7)])).toBe(
+			undefined,
+		);
+	});
+
 	// Kills dropping the focus on an edit that draws the same lines.
 	test("keep the focus through a view change", () => {
 		for (const change of [
@@ -163,12 +191,12 @@ describe("settleFocus", () => {
 });
 
 describe("metricNames", () => {
-	// Kills repeating a name, a name ranked by its first line alone or in
+	// Kills a derived line of no one metric offered as a blank name, repeating a name, a name ranked by its first line alone or in
 	// drawing order, a thinned line's point read at its value's position, and
 	// a name with no point in the window ahead of one with a point.
 	test("list each drawn metric name once, the one with the newest point first", () => {
 		const line = (
-			metric: string,
+			metric: string | undefined,
 			y: (number | null)[],
 			index?: number[],
 		): JsonConsolePerfLine => ({
@@ -176,8 +204,9 @@ describe("metricNames", () => {
 			testbed: 0,
 			benchmark: 0,
 			variant: 0,
+			formula: 0,
 			measure: 0,
-			metric,
+			...(metric !== undefined && { metric }),
 			series: { y, ...(index && { index }), alerts: [] },
 		});
 		const lines = [
@@ -186,6 +215,7 @@ describe("metricNames", () => {
 			line("max", [8, null, null]),
 			line("p99", [5], [1]),
 			line("value", [null, null, 3]),
+			line(undefined, [1, 2, 3]),
 		];
 		expect(
 			metricNames({

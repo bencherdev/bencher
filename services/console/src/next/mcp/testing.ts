@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { AlertStatus, BoundaryLimit, Visibility } from "../../types/bencher";
+import { ofMeasures } from "../explore/testing";
 import type { PerfResult } from "./main";
 
 export const uuid = (n: number) =>
@@ -17,42 +18,46 @@ export const INPUT = {
 
 /** `query_perf`'s result: two lines over three reports, the second line alerted on the middle one. */
 export const perf = (name = "Hashbrown"): PerfResult => ({
-	window: { start_time: 0, end_time: 3, clamped: false },
-	total: 2,
-	points: { x: [1, 2, 3], report: [0, 1, 2] },
-	reports: [20, 21, 22].map((n) => ({ uuid: uuid(n), version: n })),
-	branches: [{ uuid: uuid(1), name: "main", slug: "main", head: uuid(11) }],
-	testbeds: [{ uuid: uuid(3), name: "linux", slug: "linux" }],
-	benchmarks: [{ uuid: uuid(5), name: "blake3", slug: "blake3" }],
-	variants: [
-		{ uuid: uuid(30), benchmark: 0, parameters: { threads: 1 } },
-		{ uuid: uuid(31), benchmark: 0, parameters: { threads: 4 } },
-	],
-	measures: [{ uuid: uuid(7), name: "Latency", slug: "latency", units: "ns" }],
-	models: [],
-	lines: [0, 1].map((variant) => ({
-		branch: 0,
-		testbed: 0,
-		benchmark: 0,
-		variant,
-		measure: 0,
-		metric: "value",
-		series: {
-			y: variant === 0 ? [1, 1, 1] : [2, 6, 2],
-			upper: [4, 4, 4],
-			alerts:
-				variant === 0
-					? []
-					: [
-							{
-								index: 1,
-								uuid: uuid(40),
-								limit: BoundaryLimit.Upper,
-								status: AlertStatus.Active,
-							},
-						],
-		},
-	})),
+	...ofMeasures({
+		window: { start_time: 0, end_time: 3, clamped: false },
+		total: 2,
+		points: { x: [1, 2, 3], report: [0, 1, 2] },
+		reports: [20, 21, 22].map((n) => ({ uuid: uuid(n), version: n })),
+		branches: [{ uuid: uuid(1), name: "main", slug: "main", head: uuid(11) }],
+		testbeds: [{ uuid: uuid(3), name: "linux", slug: "linux" }],
+		benchmarks: [{ uuid: uuid(5), name: "blake3", slug: "blake3" }],
+		variants: [
+			{ uuid: uuid(30), benchmark: 0, parameters: { threads: 1 } },
+			{ uuid: uuid(31), benchmark: 0, parameters: { threads: 4 } },
+		],
+		measures: [
+			{ uuid: uuid(7), name: "Latency", slug: "latency", units: "ns" },
+		],
+		models: [],
+		lines: [0, 1].map((variant) => ({
+			branch: 0,
+			testbed: 0,
+			benchmark: 0,
+			variant,
+			measure: 0,
+			metric: "value",
+			series: {
+				y: variant === 0 ? [1, 1, 1] : [2, 6, 2],
+				upper: [4, 4, 4],
+				alerts:
+					variant === 0
+						? []
+						: [
+								{
+									index: 1,
+									uuid: uuid(40),
+									limit: BoundaryLimit.Upper,
+									status: AlertStatus.Active,
+								},
+							],
+			},
+		})),
+	}),
 	project: {
 		uuid: uuid(50),
 		organization: uuid(51),

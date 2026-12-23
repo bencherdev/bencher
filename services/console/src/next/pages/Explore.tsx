@@ -54,7 +54,7 @@ import {
 } from "../explore/request";
 import { useRequested } from "../explore/requested";
 import Start from "../explore/Start";
-import { chipSummary } from "../explore/summary";
+import { chipSummary, chipTail } from "../explore/summary";
 import { rollingName } from "../explore/window";
 import {
 	PROJECTS_PATH,
@@ -639,7 +639,10 @@ const Explore = (props: { readOnly?: boolean | undefined }) => {
 									aria-haspopup="dialog"
 									onClick={() => setSheet(true)}
 								>
-									{chipSummary(query(), dimension, answer())}
+									<Truncate
+										text={chipSummary(query(), dimension, answer())}
+										tail={chipTail(query(), dimension)}
+									/>
 								</Chip>
 							)}
 						</For>

@@ -132,6 +132,15 @@ describe("readout", () => {
 		});
 	});
 
+	// Kills "no threshold" on a line that no threshold can check.
+	test("says nothing of a threshold on a derived line", () => {
+		const lines = [testLine({ id: "a", y: [10], derived: true })];
+		const [row] = readout({ ...DATA, lines }, 0, [0], 0, "date", "UTC").rows;
+		expect(row?.focused).toBe(true);
+		expect(row).not.toHaveProperty("limit");
+		expect(row?.delta).toBeNull();
+	});
+
 	test("says when no threshold checks the focused line", () => {
 		const result = readout(DATA, 0, [1], 1, "date", "UTC");
 		expect(result.rows[0]?.limit).toBe("no threshold");

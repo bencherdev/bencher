@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import type { JsonConsolePerf } from "../../types/bencher";
 import { type ExploreQuery, blankQuery } from "../query/query";
-import { chipSummary } from "./summary";
+import { chipSummary, chipTail } from "./summary";
+import { throughputOf } from "./testing";
 
 const uuid = (n: number) =>
 	`00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
@@ -48,4 +49,36 @@ test("a chip names its values once the plot has named them all, and counts them 
 	expect(chipSummary(QUERY, "branches", PERF)).toBe("main, feature");
 	expect(chipSummary(QUERY, "testbeds", PERF)).toBe("1 chosen");
 	expect(chipSummary(QUERY, "benchmarks", undefined)).toBe("1 chosen");
+});
+
+const { name: _name, ...unnamed } = throughputOf(uuid(7));
+const P99 = {
+	expression: "t",
+	variables: { t: { measure: uuid(7), metric: "p99" } },
+};
+
+// Kills a chip that counts its formulas, or names one by its measure or a measure by its variable.
+test("the measures chip names each formula by its title", () => {
+	const measures = [
+		{ uuid: uuid(7), name: "Latency", slug: "latency", units: "ns" },
+	];
+	expect(
+		chipSummary(
+			{
+				...QUERY,
+				measures: [uuid(7), P99, { ...P99, name: "Tail" }, unnamed],
+			},
+			"measures",
+			{ ...PERF, measures },
+		),
+	).toBe("Latency, Latency, Tail, 1e9 * input_bytes / latency");
+});
+
+// Kills an expression cut short that keeps what follows its last division, and a list of names that loses its end.
+test("only a chip with an expression is cut at its end", () => {
+	const tail = (measures: ExploreQuery["measures"]) =>
+		chipTail({ ...QUERY, measures }, "measures");
+	expect(tail([uuid(7), throughputOf(uuid(7)), P99])).toBe(true);
+	expect(tail([uuid(7), unnamed])).toBe(false);
+	expect(chipTail({ ...QUERY, measures: [unnamed] }, "benchmarks")).toBe(true);
 });

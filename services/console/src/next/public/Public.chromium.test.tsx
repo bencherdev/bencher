@@ -10,6 +10,7 @@ import { render } from "solid-js/web";
 import { afterEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import type { JsonConsolePerf } from "../../types/bencher";
+import { ofMeasures, throughputOf, withThroughput } from "../explore/testing";
 import Plot from "../plot/Plot";
 import { type ExploreQuery, blankQuery, decodeQuery } from "../query/query";
 import Public, { type PublicProps } from "./Public";
@@ -17,7 +18,7 @@ import Public, { type PublicProps } from "./Public";
 const uuid = (n: number) =>
 	`00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 
-const PERF: JsonConsolePerf = {
+const PERF = ofMeasures({
 	window: { start_time: 0, end_time: 1, clamped: false },
 	total: 2,
 	points: { x: [1], report: [0] },
@@ -41,7 +42,7 @@ const PERF: JsonConsolePerf = {
 		metric: "value",
 		series: { y: [1], alerts: [] },
 	})),
-};
+});
 
 const QUERY: ExploreQuery = {
 	...blankQuery(),
@@ -104,6 +105,89 @@ test("the query shows read only, named from the plot", async () => {
 	await expect
 		.element(page.getByRole("button", { name: "Hide query" }))
 		.toHaveAttribute("aria-expanded", "true");
+});
+
+// Kills a public page that draws no derived line, or lists a formula without
+// its units, without the expression behind its name, or with it twice.
+test("a formula reads as its name over its units, with its expression under them", async () => {
+	await page.viewport(1280, 900);
+	const { name: _name, ...unnamed } = throughputOf(uuid(7));
+	show({
+		query: {
+			...QUERY,
+			measures: [uuid(7), throughputOf(uuid(7)), { ...unnamed, expression: "input_bytes / latency" }],
+		},
+		answer: withThroughput(PERF),
+		plot: Plot,
+	});
+	await expect
+		.element(page.getByRole("figure"))
+		.toHaveAccessibleName("6 lines");
+	await expect
+		.element(page.getByText("Latency, Throughput, input_bytes / latency"))
+		.toBeVisible();
+	await userEvent.click(page.getByRole("button", { name: "Show query" }));
+	const box = page.getByRole("group", { name: "Measures" });
+	expect(
+		[...box.element().querySelectorAll(".ex-val")].map((value) =>
+			[...value.children].map(({ textContent }) => textContent),
+		),
+	).toEqual([
+		["Latency", "ns"],
+		["Throughput", "bytes / second (B/s)", "1e9 * input_bytes / latency"],
+		["input_bytes / latency", "bytes / second (B/s)"],
+	]);
+	const tops = [...box.element().querySelectorAll(".ex-val:nth-of-type(3) > *")].map(
+		(line) => line.getBoundingClientRect().top,
+	);
+	expect(tops).toEqual([...tops].sort((a, b) => a - b));
+	expect(new Set(tops).size).toBe(3);
+});
+
+// Kills an expression cut by its head, which would keep only what follows its
+// last division, in the summary, as a title, or under a name.
+test("an expression too long for its place is cut at its end", async () => {
+	await page.viewport(390, 900);
+	const { name: _name, ...rate } = throughputOf(uuid(7));
+	const expression = `${"input_bytes + ".repeat(8)}1 / latency`;
+	const named = { ...throughputOf(uuid(7)), expression: `2 * ${expression}` };
+	show({
+		query: { ...QUERY, measures: [{ ...rate, expression }, named] },
+		answer: {
+			...PERF,
+			benchmarks: [
+				{
+					uuid: uuid(5),
+					name: `${"my_crate::".repeat(20)}bench_fn`,
+					slug: "b",
+				},
+			],
+		},
+	});
+	const pill = (at: number) =>
+		region()
+			.element()
+			.querySelectorAll(".pu-pill")
+			[at]?.querySelector(".ui-trunc") as HTMLElement;
+	// Every cut is measured at once, so the measures' is too once a path's end shows.
+	await expect.element(pill(2)).toHaveAttribute("data-tail", "bench_fn");
+	const summary = pill(4);
+	expect(summary.textContent).toBe(`${expression}, Throughput`);
+	const text = document.createRange();
+	text.selectNodeContents(summary);
+	expect(text.getBoundingClientRect().width).toBeGreaterThan(
+		summary.getBoundingClientRect().width,
+	);
+	expect(summary.dataset.tail).toBeUndefined();
+	expect(summary.parentElement?.querySelector(".pu-hold")).toBeNull();
+
+	await userEvent.click(page.getByRole("button", { name: "Show query" }));
+	const box = page.getByRole("group", { name: "Measures" });
+	for (const name of [expression, named.expression]) {
+		const value = box.getByRole("button", { name, exact: true });
+		await expect.element(value).toHaveAttribute("data-cut");
+		await expect.element(value).not.toHaveAttribute("data-tail");
+	}
 });
 
 // Kills an empty value shown bare in a read-only set, which reads as no value.

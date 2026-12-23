@@ -1,7 +1,9 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { expect, test } from "vitest";
+import type { JsonNewFormula } from "../../types/bencher";
 import { MAX_TIME, optionally, times } from "../generators";
+import { type Column, calculationOf, columnOf } from "./column";
 import {
 	DEFAULT_WINDOW,
 	type ExploreQuery,
@@ -18,6 +20,8 @@ import {
 const DAY = 24 * 60 * 60;
 const MAX_WINDOW = 2 ** 32 - 1;
 const MAX_TAGS = 16;
+const MAX_EXPRESSION = 256;
+const MAX_VARIABLES = 8;
 
 const trimmed = (text: string) => text === text.trim();
 // At most 64 bytes: 64 characters of 1 byte, or 16 of up to 4.
@@ -43,6 +47,38 @@ const values = gs.oneOf<ParameterValue>(
 const sets = gs
 	.maps(names, values, { minSize: 1, maxSize: MAX_TAGS })
 	.map((tags): Parameters => Object.fromEntries(tags));
+
+const variables = gs.fromRegex("[a-z_][a-z0-9_]{0,31}");
+type Binding = NonNullable<JsonNewFormula["variables"]>[string];
+const bindings = gs.composite(
+	(tc): Binding =>
+		tc.draw(gs.booleans())
+			? { measure: tc.draw(gs.uuids()), ...optionally(tc, "metric", names) }
+			: { parameter: tc.draw(names) },
+);
+const formulas = gs.composite((tc): JsonNewFormula => {
+	const bound = tc.draw(
+		gs.maps(variables, bindings, { maxSize: MAX_VARIABLES }),
+	);
+	const expression = tc.draw(
+		gs.oneOf(
+			// The link leaves the grammar to the API, so any text rides in it.
+			gs.text({ codec: "ascii", minSize: 1, maxSize: MAX_EXPRESSION }),
+			gs.sampledFrom([...bound.keys(), "1"]),
+		),
+	);
+	return {
+		expression,
+		...optionally(tc, "name", names),
+		...optionally(tc, "units", names),
+		...(tc.draw(gs.booleans()) ? { variables: Object.fromEntries(bound) } : {}),
+	};
+});
+// A formula that is a whole measure is that measure, and a box holds each calculation once.
+const columns = gs.arrays(
+	gs.oneOf<Column>(gs.uuids(), formulas.map(columnOf)),
+	{ uniqueBy: calculationOf, maxSize: MAX_ENTRIES },
+);
 
 const windows = gs.composite(
 	(tc): QueryWindow => ({
@@ -71,7 +107,7 @@ const queries = gs.composite(
 			.map((uuid) => ({ uuid, ...optionally(tc, "spec", gs.uuids()) })),
 		benchmarks: tc.draw(boxes),
 		sets: tc.draw(gs.arrays(sets, { maxSize: MAX_ENTRIES })),
-		measures: tc.draw(boxes),
+		measures: tc.draw(columns),
 		metrics: tc.draw(gs.arrays(names, { unique: true, maxSize: MAX_METRICS })),
 		xAxis: tc.draw(gs.sampledFrom(["date", "version"] as const)),
 		yScale: tc.draw(gs.sampledFrom(["auto", "linear", "log"] as const)),
@@ -110,6 +146,24 @@ const LONGEST = [
 ];
 const ESCAPED = ["100%", "%2C", "p99, tail & more", "a=b+c#d?e"];
 
+const LONG_VARIABLE = "v".repeat(32);
+const WIDEST: JsonNewFormula = {
+	name: "é".repeat(32),
+	expression: [LONG_VARIABLE, ...Object.keys(tags(MAX_VARIABLES - 1))]
+		.join("*")
+		.padEnd(MAX_EXPRESSION, " - 1e-9"),
+	units: "🦀".repeat(16),
+	variables: {
+		[LONG_VARIABLE]: { measure: uuid(0x400), metric: "m".repeat(64) },
+		k0: { measure: uuid(0x400) },
+		k1: { measure: uuid(0x401), metric: "p99, tail & more" },
+		k2: { parameter: "100%, a=b&c+d" },
+		...Object.fromEntries(
+			LONGEST.map((parameter, n) => [`k${n + 3}`, { parameter }]),
+		),
+	},
+};
+
 // Every box full, and every value at its limit.
 const FULL: ExploreQuery = {
 	branches: box(0x100).map((uuid) => ({ uuid, head: uuid })),
@@ -125,7 +179,23 @@ const FULL: ExploreQuery = {
 		Object.fromEntries(ESCAPED.map((name) => [name, name])),
 		{ empty: "" },
 	],
-	measures: box(0x400),
+	measures: [
+		uuid(0x400),
+		WIDEST,
+		uuid(0x401),
+		{
+			expression: "t",
+			variables: { t: { measure: uuid(0x400), metric: "p99" } },
+		},
+		{
+			name: "Clock",
+			expression: "t",
+			variables: { t: { measure: uuid(0x402) } },
+		},
+		{ expression: "n", units: "a", variables: { n: { parameter: "n" } } },
+		{ expression: "1e9 / latency" },
+		uuid(0x403),
+	],
 	metrics: [
 		...LONGEST,
 		...ESCAPED,
@@ -152,6 +222,7 @@ test("property_an_explore_link_gives_back_its_query", () =>
 		expect(decodeQuery(encodeQuery(query))).toEqual(query);
 	})
 		.example(FULL)
+		.example({ ...blankQuery(), measures: box(0x400) })
 		.example({ ...blankQuery(), window: { start: MAX_TIME, end: MAX_TIME } })
 		.example({ ...blankQuery(), window: { start: -MAX_TIME, end: -1 } })
 		.example({ ...blankQuery(), window: { start: 0 } })

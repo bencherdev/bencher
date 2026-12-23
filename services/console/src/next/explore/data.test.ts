@@ -2,12 +2,13 @@ import { describe, expect, test } from "vitest";
 import {
 	AlertStatus,
 	BoundaryLimit,
-	type JsonConsolePerf,
 	type MeasureBetter,
 	ModelTest,
 } from "../../types/bencher";
+import { formulaKey } from "../query/formula";
 import { lineKey } from "../query/line";
 import { plotData } from "./data";
+import { ofMeasures, throughputOf, withThroughput } from "./testing";
 
 const uuid = (n: number) =>
 	`00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
@@ -19,7 +20,7 @@ const alert = (index: number, status: AlertStatus) => ({
 	status,
 });
 
-const PERF: JsonConsolePerf = {
+const PERF = ofMeasures({
 	window: { start_time: 0, end_time: 3, clamped: false },
 	total: 3,
 	points: { x: [1000, 2000, 3000], report: [0, 1, 1] },
@@ -93,7 +94,7 @@ const PERF: JsonConsolePerf = {
 			series: { y: [null, null, null], alerts: [] },
 		},
 	],
-};
+});
 
 describe("plotData", () => {
 	// Kills a plot that drops the direction a measure says is better, which leaves its readout
@@ -108,21 +109,21 @@ describe("plotData", () => {
 			measures: [{ ...latency, better: "lower" as MeasureBetter }, throughput],
 		});
 		expect(data.measures).toEqual([
-			{ name: "Latency", units: "ns", better: "lower" },
-			{ name: "Throughput", units: "B/s" },
+			{ name: "Latency", units: "ns", scale: [], better: "lower" },
+			{ name: "Throughput", units: "B/s", scale: [] },
 		]);
 	});
 
 	// Kills a plot that prints in the default of its measures' units, not in their scales, or that reads no steps as none sent.
 	test("keeps each measure's scale", () => {
-		const [latency, throughput] = PERF.measures;
+		const [latency, throughput] = PERF.formulas;
 		if (!(latency && throughput)) {
-			throw new Error("No measures");
+			throw new Error("No formulas");
 		}
 		const scale = [{ factor: 10, units: "shakes (sh)" }];
 		const data = plotData({
 			...PERF,
-			measures: [
+			formulas: [
 				{ ...latency, scale },
 				{ ...throughput, scale: [] },
 			],
@@ -137,8 +138,8 @@ describe("plotData", () => {
 		expect(data.report).toEqual([0, 1, 1]);
 		expect(data.reports).toEqual(PERF.reports);
 		expect(data.measures).toEqual([
-			{ name: "Latency", units: "ns" },
-			{ name: "Throughput", units: "B/s" },
+			{ name: "Latency", units: "ns", scale: [] },
+			{ name: "Throughput", units: "B/s", scale: [] },
 		]);
 		const [first, second] = data.lines;
 		expect(first).toMatchObject({
@@ -189,6 +190,49 @@ describe("plotData", () => {
 				metric: "p99",
 			}),
 		);
+	});
+
+	// Kills a derived line dropped, on its measure's axis, under its measure's
+	// key, or with a threshold's or an alert's state it cannot have.
+	test("draw a derived line on its formula's axis, under a key of its own", () => {
+		const data = plotData(withThroughput(PERF));
+		const [stored, , , derived, last] = data.lines;
+		expect(data.lines).toHaveLength(5);
+		expect(data.lines.slice(0, 3)).toEqual(plotData(PERF).lines);
+		expect(data.measures[2]?.name).toBe("Throughput");
+		expect(derived).toEqual({
+			id: lineKey({
+				branch: uuid(1),
+				testbed: uuid(3),
+				benchmark: uuid(5),
+				parameters: { simd: "avx2", size: 64 },
+				measure: formulaKey(throughputOf(uuid(7))),
+				metric: "value",
+			}),
+			benchmark: "blake3",
+			parameters: { simd: "avx2", size: 64 },
+			measure: 2,
+			metric: "value",
+			branch: "main",
+			testbed: "linux",
+			derived: true,
+			alerting: false,
+			watched: false,
+			y: [65_536e9, null, 65_536e9 / 3],
+			alerts: [],
+			raised: [],
+		});
+		expect(stored?.derived).toBeUndefined();
+		expect(new Set([stored?.id, derived?.id, last?.id]).size).toBe(3);
+	});
+
+	// Kills a derived line that names a metric it does not read alone.
+	test("leave the metric out of a derived line that reads several", () => {
+		const perf = withThroughput(PERF);
+		const lines = perf.lines
+			.slice(3)
+			.map(({ metric: _metric, ...line }) => line);
+		expect(plotData({ ...perf, lines }).lines[0]?.metric).toBeUndefined();
 	});
 
 	// Kills counting a dismissed alert as alerting now, or missing an active one.
