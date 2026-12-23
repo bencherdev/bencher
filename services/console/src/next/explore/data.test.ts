@@ -235,6 +235,18 @@ describe("plotData", () => {
 		expect(plotData({ ...perf, lines }).lines[0]?.metric).toBeUndefined();
 	});
 
+	// Kills a cut that is not said, one of the two said as the other, and a note on whole lines.
+	test("say what their points leave out of the window", () => {
+		const note = (window: { clamped: boolean; cut?: boolean }) =>
+			plotData({ ...PERF, window: { ...PERF.window, ...window } }).note;
+		expect(note({ clamped: false })).toBe("");
+		expect(note({ clamped: true })).toBe("Cut to 3 months");
+		expect(note({ clamped: false, cut: true })).toBe("Newest points");
+		expect(note({ clamped: true, cut: true })).toBe(
+			"Cut to 3 months · Newest points",
+		);
+	});
+
 	// Kills counting a dismissed alert as alerting now, or missing an active one.
 	test("call a line alerting only while one of its alerts is active", () => {
 		expect(plotData(PERF).lines.map(({ alerting }) => alerting)).toEqual([

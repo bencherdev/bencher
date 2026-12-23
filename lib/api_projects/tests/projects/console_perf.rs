@@ -716,6 +716,110 @@ async fn console_perf_total_stops_at_the_variants_one_request_reads() {
     );
 }
 
+/// Give a report's first result `count` more iterations, each a `value` of its own number.
+fn grow_iterations(server: &TestServer, report: &JsonReport, count: u32) {
+    let mut conn = server.db_conn();
+    for sql in [
+        format!(
+            "WITH RECURSIVE ran(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM ran WHERE n < {count})
+            INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id)
+            SELECT printf('00000000-0000-4000-8000-%012x', n), first.report_id, n,
+                first.benchmark_id, first.variant_id
+            FROM (
+                SELECT report_benchmark.* FROM report_benchmark
+                JOIN report ON report.id = report_benchmark.report_id
+                WHERE report.uuid = '{report}' ORDER BY report_benchmark.id LIMIT 1
+            ) AS first, ran",
+            report = report.uuid,
+        ),
+        format!(
+            "INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value)
+            SELECT report_benchmark.uuid, report_benchmark.id, measure.id, 'value',
+                report_benchmark.iteration
+            FROM report_benchmark, measure
+            WHERE report_benchmark.uuid LIKE '00000000-0000-4000-8000-%'
+                AND measure.uuid = '{measure}'",
+            measure = measure(report, "latency"),
+        ),
+    ] {
+        diesel::sql_query(sql)
+            .execute(&mut conn)
+            .expect("Failed to grow the iterations");
+    }
+}
+
+// Kills: columns as long as every point the project stores, a cut that is not said or that is
+// said as the three months of an unauthenticated window, one that keeps the oldest points, one
+// that leaves a quiet line with none, and one that differs from one request to the next.
+#[tokio::test]
+async fn console_perf_points_stop_at_what_one_request_holds() {
+    /// 2^21 values over 64 lines.
+    const POINTS: usize = 1 << 15;
+    const ITERATIONS: u32 = 33_000;
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "points").await;
+    let size = |size: u32, value: f64| {
+        variant("alpha", serde_json::json!({ "size": size }), latency(value))
+    };
+    let quiet = post(
+        &server,
+        &fixture,
+        Post::main("2024-02-10T00:00:00Z", results(&[size(2, 1.0)])),
+    )
+    .await;
+    let busy = post(
+        &server,
+        &fixture,
+        Post::main("2024-02-20T00:00:00Z", results(&[size(10, 0.0)])),
+    )
+    .await;
+    grow_iterations(&server, &busy, ITERATIONS);
+
+    let names_of = [
+        "value", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12", "p13",
+        "p14", "p15", "p16", "p17", "p18", "p19", "p20", "p21", "p22", "p23", "p24", "p25", "p26",
+        "p27", "p28", "p29", "p30", "p31",
+    ];
+    let query = Query {
+        metrics: Some(names_of.to_vec()),
+        start_time: Some("2024-02-01T00:00:00Z"),
+        ..alpha_latency(&quiet)
+    };
+    let (status, text) =
+        try_console_perf(&server, &fixture.slug, &query, Some(&fixture.token)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let json: serde_json::Value = serde_json::from_str(&text).expect("Failed to parse");
+    assert_eq!(json["window"]["cut"], true);
+    assert_eq!(json["window"]["clamped"], false);
+
+    let perf: JsonConsolePerf = serde_json::from_str(&text).expect("Failed to parse");
+    assert_eq!(perf.lines.len(), MAX_CONSOLE_PLOT_LINES);
+    assert_eq!(perf.points.x.len(), POINTS);
+    let drawn = |name_of: &str| {
+        perf.lines
+            .iter()
+            .find(|line| name(&perf, line) == name_of)
+            .expect("the line is drawn")
+            .series
+            .y
+            .iter()
+            .copied()
+            .flatten()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        drawn(r#"main localhost alpha {"size":2} Latency value"#),
+        vec![1.0],
+        "the quiet line keeps its point"
+    );
+    let newest = drawn(r#"main localhost alpha {"size":10} Latency value"#);
+    assert_eq!(newest.len(), POINTS - 1);
+    assert_eq!(newest.last(), Some(&f64::from(ITERATIONS)));
+
+    let (_, again) = try_console_perf(&server, &fixture.slug, &query, Some(&fixture.token)).await;
+    assert_eq!(text, again);
+}
+
 // Kills: an absent metrics box that draws only `value`, names that do not come
 // from the window or from the query's branches, testbeds, and variants, and a
 // measure drawn with a name only another measure reports.

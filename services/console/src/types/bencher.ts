@@ -1351,6 +1351,12 @@ export interface JsonConsoleWindow {
 	 * three months.
 	 */
 	clamped: boolean;
+	/**
+	 * Whether the lines may leave out points of the window, since one request reads a limited
+	 * number of them and looks for them in a limited number of reports. The points that a line has
+	 * are its newest. Absent when no point is left out.
+	 */
+	cut?: boolean;
 }
 
 export interface JsonConsoleAlertPoint {
@@ -1429,7 +1435,9 @@ export interface JsonConsolePerfLine {
 	/**
 	 * The changepoint model that watches the line now, an index into `models`, the first by
 	 * threshold UUID when several do.
-	 * Absent when a threshold checked the line or when no changepoint model watches it.
+	 * Absent when a threshold checked the line, when no changepoint model watches it, or when
+	 * the lines' branches and testbeds have more thresholds, or filters of more keys, than one
+	 * request reads.
 	 */
 	changepoint_model?: number;
 	series: JsonConsoleSeries;
@@ -1630,7 +1638,9 @@ export interface JsonConsoleReportLine {
 	/**
 	 * The changepoint model that watches the line now, an index into `models`, the first by
 	 * threshold UUID when several do.
-	 * Absent when a threshold checked the line or when no changepoint model watches it.
+	 * Absent when a threshold checked the line, when no changepoint model watches it, or when
+	 * the lines' branches and testbeds have more thresholds, or filters of more keys, than one
+	 * request reads.
 	 */
 	changepoint_model?: number;
 	baseline?: number;
@@ -2248,6 +2258,11 @@ export interface JsonConsoleReport {
 	/** How the report's results parsed, once they are processed. */
 	parse_outcome?: ParseOutcome;
 	counts: JsonConsoleReportCounts;
+	/**
+	 * Whether the report has more metrics than one request reads. The counts, the groups, and
+	 * the lines are then those of its last iterations. Absent when every metric is read.
+	 */
+	cut?: boolean;
 	/** Its runner job, until the job's results are in. */
 	job?: JsonConsoleJob;
 	/** The spec its runner job ran on. */

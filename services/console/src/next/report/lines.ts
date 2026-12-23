@@ -36,6 +36,8 @@ interface Points {
 	/** The iteration of each point, counting from 0; absent when every point is the first. */
 	iteration?: readonly number[];
 	reports: readonly JsonConsolePointReport[];
+	/** What the points leave out of their window; empty when they are all there. */
+	note: string;
 }
 
 /** One line of a report, resolved against the tables of the batch it came in. */
@@ -82,10 +84,9 @@ export interface GroupRow {
 
 export const linesOf = (batch: JsonConsoleReport): ReportLine[] => {
 	const points = {
-		x: batch.points.x,
-		report: batch.points.report,
-		...(batch.points.iteration && { iteration: batch.points.iteration }),
+		...batch.points,
 		reports: batch.reports,
+		note: batch.window.cut ? "Newest points" : "",
 	};
 	return batch.lines.flatMap((line) => {
 		const benchmark = batch.benchmarks[line.benchmark];
@@ -94,8 +95,6 @@ export const linesOf = (batch: JsonConsoleReport): ReportLine[] => {
 		if (!(benchmark && variant && measure)) {
 			return [];
 		}
-		const model =
-			line.model === undefined ? undefined : batch.models[line.model];
 		const watcher = batch.models[line.changepoint_model ?? -1];
 		return [
 			{
@@ -119,7 +118,7 @@ export const linesOf = (batch: JsonConsoleReport): ReportLine[] => {
 				lower_limit: line.lower_limit,
 				upper_limit: line.upper_limit,
 				alert: line.alert,
-				guard: guardOf(model),
+				guard: guardOf(batch.models[line.model ?? -1]),
 				watchedBy: watcher?.threshold,
 				watchedGuard: guardOf(watcher),
 				history: alignSeries(line.history, points.x.length),
@@ -230,10 +229,7 @@ export const plotOf = (
 	branch: string,
 	testbed: string,
 ): PlotData => ({
-	x: line.points.x,
-	report: line.points.report,
-	...(line.points.iteration && { iteration: line.points.iteration }),
-	reports: line.points.reports,
+	...line.points,
 	measures: [
 		{
 			name: line.measure.name,

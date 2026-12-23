@@ -1,6 +1,9 @@
-//! What one request reads, however much its project stores.
+//! What one request reads and holds, however much its project stores.
 
-/// The most that one request reads.
+#[cfg(feature = "plus")]
+use bencher_schema::model::project::threshold::changepoint_watcher::MAX_THRESHOLDS;
+
+/// The most that one request reads and holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Budget {
     /// The variants read to choose the lines.
@@ -9,6 +12,19 @@ pub(crate) struct Budget {
     pub names: usize,
     /// The reports that a step of the request looks at, as [`crate::search::Search`] counts them.
     pub reports: usize,
+    /// The rows read for the lines, one for each metric, each threshold that checked it, and each
+    /// line that reads it.
+    pub rows: usize,
+    /// The values that the lines hold: each has one, or a null, at every point.
+    pub points: usize,
+    /// The thresholds on the branches and testbeds of the lines that no threshold checked, looked
+    /// at to learn which changepoint models watch them.
+    #[cfg(feature = "plus")]
+    pub thresholds: usize,
+    /// The changepoint models among them that could watch the lines, as [`MAX_THRESHOLDS`] counts
+    /// them.
+    #[cfg(feature = "plus")]
+    pub watchers: usize,
 }
 
 impl Budget {
@@ -17,6 +33,12 @@ impl Budget {
         variants: 1 << 16,
         names: 1 << 21,
         reports: 1 << 22,
+        rows: 1 << 18,
+        points: 1 << 21,
+        #[cfg(feature = "plus")]
+        thresholds: 1 << 16,
+        #[cfg(feature = "plus")]
+        watchers: MAX_THRESHOLDS,
     };
 }
 
@@ -85,13 +107,49 @@ pub(crate) fn share(total: usize, parts: usize) -> usize {
     total.checked_div(parts).unwrap_or(total).max(1)
 }
 
+/// The rows of the first points that fit in `limit`, each point with all of its rows or left out.
+/// A row comes with its point and what it spends, and the rows of a point come together.
+pub(crate) fn whole_points<K, R, E, I>(rows: I, limit: usize) -> Result<Part<Vec<R>>, E>
+where
+    K: PartialEq,
+    I: Iterator<Item = Result<(K, usize, R), E>>,
+{
+    let mut read = Vec::new();
+    let mut spent = 0usize;
+    // The last point, with the rows and what they spent before it.
+    let mut last = None;
+    for row in rows {
+        let (point, size, row) = row?;
+        let (rows_before, spent_before) = match &last {
+            Some((last, before)) if *last == point => *before,
+            Some(_) | None => (read.len(), spent),
+        };
+        spent = spent.saturating_add(size);
+        if spent > limit {
+            read.truncate(rows_before);
+            return Ok(Part {
+                read,
+                spent: spent_before,
+                cut: true,
+            });
+        }
+        last = Some((point, (rows_before, spent_before)));
+        read.push(row);
+    }
+    Ok(Part {
+        read,
+        spent,
+        cut: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::convert::Infallible;
 
     use hegel::{TestCase, generators as gs};
 
-    use super::{Part, share, within};
+    use super::{Part, share, whole_points, within};
 
     /// What each part spends of a limit, by how much it needs.
     fn spent(limit: usize, needs: &[usize]) -> Vec<Part<()>> {
@@ -134,5 +192,25 @@ mod tests {
         if cut > 0 && needs.iter().filter(|need| **need > equal).count() == 1 {
             assert_eq!(total, limit, "the one that needs more has all that is left");
         }
+    }
+
+    // Kills: a point kept with only some of its rows, one left out that ends at the limit, and a
+    // row counted as one whatever it spends.
+    #[test]
+    fn a_point_is_whole_or_left_out() {
+        let rows = [('a', 1), ('a', 1), ('b', 3), ('c', 1), ('c', 1)];
+        let read = |limit| {
+            let rows = rows
+                .iter()
+                .enumerate()
+                .map(|(row, (point, size))| Ok::<_, Infallible>((*point, *size, row)));
+            let Part { read, spent, cut } = whole_points(rows, limit).unwrap();
+            (read, spent, cut)
+        };
+        assert_eq!(read(1), (vec![], 0, true));
+        assert_eq!(read(2), (vec![0, 1], 2, true));
+        assert_eq!(read(4), (vec![0, 1], 2, true));
+        assert_eq!(read(6), (vec![0, 1, 2], 5, true));
+        assert_eq!(read(7), (vec![0, 1, 2, 3, 4], 7, false));
     }
 }

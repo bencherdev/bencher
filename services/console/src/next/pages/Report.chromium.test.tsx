@@ -648,6 +648,22 @@ test("the subtitle counts the report's lines unless a filter narrows them, and t
 	await expect.element(subtitle).not.toHaveTextContent(/\blines?\b/);
 });
 
+// Kills counts of only what one request reads shown as if they counted the whole report.
+test("the counts of a report that one request does not read whole have a plus", async () => {
+	const report = threeLines({ cut: true });
+	report.counts.metrics = 3;
+	const { api } = fakeApi((url) =>
+		isReport(url) ? { data: report } : { data: bootstrapOf() },
+	);
+	mount(api, impatient());
+	await expect
+		.element(page.getByText(/ · json · /))
+		.toHaveTextContent(
+			"1+ benchmarks, 2+ variants, 2+ measures, 3+ metrics, 3+ lines",
+		);
+	expect(alertPill(titleRow())?.text).toBe("1+ alerts");
+});
+
 // Kills a Bare Metal report whose snippet recommends a shared runner's boundary.
 test("the no-threshold sheet takes its boundary from the report's machine", async () => {
 	const report = reportFixture(

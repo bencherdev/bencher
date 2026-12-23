@@ -882,7 +882,7 @@ const Title = (props: {
 			<Show when={props.report}>
 				{(report) => (
 					<AlertsPill total={report().counts.alerts.total}>
-						{plural(report().counts.alerts.total, "alert")}
+						{plural(report().counts.alerts.total, "alert", report().cut)}
 					</AlertsPill>
 				)}
 			</Show>
@@ -923,7 +923,8 @@ const subtitle = (
 ): SubPart[] => {
 	// A runner job's report holds nothing until its results are in, and its status carries its time.
 	const job = report.job !== undefined;
-	const total = lines === undefined || job ? [] : [plural(lines, "line")];
+	const total =
+		lines === undefined || job ? [] : [plural(lines, "line", report.cut)];
 	const run = report.run;
 	// A report alone in its run has no place to tell.
 	const place =
@@ -972,10 +973,12 @@ const subtitle = (
 			: [
 					{
 						text: [
-							plural(counts.benchmarks, "benchmark"),
-							plural(counts.variants, "variant"),
-							plural(counts.measures, "measure"),
-							...(counts.metrics > 1 ? [plural(counts.metrics, "metric")] : []),
+							plural(counts.benchmarks, "benchmark", report.cut),
+							plural(counts.variants, "variant", report.cut),
+							plural(counts.measures, "measure", report.cut),
+							...(counts.metrics > 1
+								? [plural(counts.metrics, "metric", report.cut)]
+								: []),
 							...total,
 						].join(", "),
 						kind: "reveal" as const,
@@ -988,8 +991,9 @@ const subtitle = (
 	];
 };
 
-const plural = (count: number, noun: string) =>
-	`${formatCount(count)} ${count === 1 ? noun : `${noun}s`}`;
+/** A count and its noun, with a plus when it counts only what one request reads. */
+const plural = (count: number, noun: string, cut?: boolean) =>
+	`${formatCount(count)}${cut ? "+" : ""} ${count === 1 && !cut ? noun : `${noun}s`}`;
 
 /** When the report started, to the second, as its run's reports start close together; a narrow page leaves out the year. */
 const startTime = (time: number, narrow: boolean) =>

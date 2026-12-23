@@ -92,6 +92,20 @@ describe("linesOf", () => {
 		]);
 	});
 
+	// Kills a row's plot of only its newest points drawn as if it held them all, and a note on whole lines.
+	test("says what its points leave out of the window", () => {
+		const note = (window: { cut?: boolean }) => {
+			const batch = reportFixture();
+			const [line] = linesOf({
+				...batch,
+				window: { ...batch.window, ...window },
+			});
+			return line && plotOf(line, "main", "ubuntu-latest").note;
+		};
+		expect(note({})).toBe("");
+		expect(note({ cut: true })).toBe("Newest points");
+	});
+
 	// Kills a key Explore would not give the same line, so an open row or a selection would name nothing there.
 	test("keys each line as Explore does", () => {
 		const [line] = linesOf(reportFixture());

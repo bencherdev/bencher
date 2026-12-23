@@ -217,6 +217,7 @@ fn plot_query(
             start_time: start_time.into(),
             end_time: end_time.into(),
             clamped: false,
+            cut: false,
         },
     }
 }

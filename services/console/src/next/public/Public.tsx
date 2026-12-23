@@ -257,9 +257,6 @@ const Plotted = (props: PublicProps) => {
 									layout={layout()}
 									reserve={reserve()}
 									github={publicGitHub(() => props.url)}
-									note={
-										props.answer?.window.clamped ? "Cut to 3 months" : undefined
-									}
 								/>
 							);
 						}}

@@ -1588,6 +1588,118 @@ async fn console_report_history_is_capped() {
     assert_ne!(report.reports[0].uuid, early.uuid);
 }
 
+/// Give the first result `count` more iterations, each a `value` of its own number.
+fn grow_iterations(server: &TestServer, count: u32) {
+    let mut conn = server.db_conn();
+    for sql in [
+        format!(
+            "WITH RECURSIVE ran(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM ran WHERE n < {count})
+            INSERT INTO report_benchmark (uuid, report_id, iteration, benchmark_id, variant_id)
+            SELECT printf('00000000-0000-4000-8000-%012x', n), report_id, n, benchmark_id,
+                variant_id
+            FROM (SELECT * FROM report_benchmark ORDER BY id LIMIT 1), ran"
+        ),
+        "INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value)
+        SELECT uuid, id, (SELECT measure_id FROM metric LIMIT 1), 'value', iteration
+        FROM report_benchmark WHERE iteration > 0"
+            .to_owned(),
+    ] {
+        diesel::sql_query(sql)
+            .execute(&mut conn)
+            .expect("Failed to grow the iterations");
+    }
+}
+
+// Kills: histories as long as every iteration the project stores, a cut that is not said, and one
+// that leaves out the report's own last iterations.
+#[tokio::test]
+async fn console_report_histories_stop_at_what_one_request_holds() {
+    /// 2^21 values over 64 lines.
+    const POINTS: usize = 1 << 15;
+    const ITERATIONS: u32 = 33_000;
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "points").await;
+    let sizes = (0..64)
+        .map(|size| (size, serde_json::json!({ "latency": { "value": 1.0 } })))
+        .collect::<Vec<_>>();
+    let subject = post(
+        &server,
+        &fixture,
+        Post {
+            iterations: vec![alpha(&sizes)],
+            ..Post::main(
+                "2024-02-20T00:00:00Z",
+                "7000000000000000000000000000000000000001",
+                STEADY,
+            )
+        },
+    )
+    .await;
+    grow_iterations(&server, ITERATIONS);
+
+    let (status, text) = try_console_report(
+        &server,
+        &fixture.slug,
+        &subject,
+        "?per_page=64",
+        Some(&fixture.token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let json: serde_json::Value = serde_json::from_str(&text).expect("Failed to parse");
+    assert_eq!(json["window"]["cut"], true);
+    assert_eq!(json["window"]["clamped"], false);
+    assert_eq!(json.get("cut"), None, "the report's own lines are all read");
+
+    let report: JsonConsoleReport = serde_json::from_str(&text).expect("Failed to parse");
+    assert_eq!(report.lines.len(), 64);
+    assert_eq!(report.points.x.len(), POINTS);
+    let grown = report
+        .lines
+        .iter()
+        .find(|line| line.iterations.is_some())
+        .expect("the line that ran most");
+    assert_eq!(grown.value.to_bits(), f64::from(ITERATIONS).to_bits());
+    let last = report
+        .points
+        .iteration
+        .as_ref()
+        .and_then(|iterations| iterations.last());
+    assert_eq!(last, Some(&Iteration(ITERATIONS)));
+}
+
+// Kills: a report of more metrics than one request reads that does not say so.
+#[tokio::test]
+async fn console_report_says_when_it_is_cut() {
+    const ITERATIONS: u32 = 1 << 18;
+    let server = TestServer::new_at(at(NOW)).await;
+    let fixture = fixture(&server, "cutreport").await;
+    let subject = post(
+        &server,
+        &fixture,
+        Post {
+            iterations: vec![alpha(&[(
+                1,
+                serde_json::json!({ "latency": { "value": 1.0 } }),
+            )])],
+            ..Post::main(
+                "2024-02-20T00:00:00Z",
+                "7000000000000000000000000000000000000001",
+                STEADY,
+            )
+        },
+    )
+    .await;
+    grow_iterations(&server, ITERATIONS);
+
+    let (status, text) =
+        try_console_report(&server, &fixture.slug, &subject, "", Some(&fixture.token)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let report: JsonConsoleReport = serde_json::from_str(&text).expect("Failed to parse");
+    assert!(report.cut);
+    assert_eq!(report.counts.iterations, ITERATIONS + 1);
+}
+
 /// One report of `alpha` alone, built from its variants' measures.
 fn alpha(variants: &[(u32, serde_json::Value)]) -> String {
     let variants = variants

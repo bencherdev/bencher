@@ -162,6 +162,32 @@ impl ReportWindow {
         )
     }
 
+    /// Whether the window takes a report already read, as [`Self::holds`] reads it.
+    pub fn takes(
+        &self,
+        testbed: TestbedId,
+        report: ReportId,
+        (started, ended): (DateTime, DateTime),
+    ) -> bool {
+        let Self {
+            testbed_ids,
+            start_time,
+            end_time,
+            last,
+            left_out,
+        } = self;
+        let started = started.timestamp();
+        let ended = ended.timestamp();
+        testbed_ids.contains(&testbed)
+            && started >= start_time.timestamp()
+            && ended >= start_time.timestamp()
+            && end_time.is_none_or(|end_time| {
+                ended < end_time.timestamp()
+                    || ended == end_time.timestamp() && last.is_none_or(|last| report <= last)
+            })
+            && left_out.is_none_or(|(time, id)| (ended, report) > (time.timestamp(), id))
+    }
+
     /// The window by when its reports ended, which the `(testbed_id, end_time)` index walks.
     fn ended<QS: 'static>(&self, way: Way) -> Condition<QS>
     where
@@ -596,7 +622,8 @@ mod tests {
     use bencher_json::DateTime;
     use bencher_schema::{
         model::project::{
-            benchmark::BenchmarkId, branch::head::HeadId, testbed::TestbedId, variant::VariantId,
+            benchmark::BenchmarkId, branch::head::HeadId, report::ReportId, testbed::TestbedId,
+            variant::VariantId,
         },
         schema,
     };
@@ -611,12 +638,96 @@ mod tests {
         DateTime::try_from(seconds).unwrap()
     }
 
+    fn report(id: i32) -> ReportId {
+        ReportId::try_from_raw(id).unwrap()
+    }
+
     fn testbed(id: i32) -> TestbedId {
         TestbedId::try_from_raw(id).unwrap()
     }
 
     fn head(id: i32) -> HeadId {
         HeadId::try_from_raw(id).unwrap()
+    }
+
+    // Kills: a window read by other bounds than those that a report already read is held to, or by
+    // other bounds in one way than in another. Two reports that ended in one second are told apart
+    // by the later stored, at both ends of a window, and one report ended before it started.
+    #[test]
+    fn a_window_takes_the_same_reports_however_it_is_read() {
+        let mut plotted = Plotted::new();
+        plotted.testbed();
+        let mut ran = Vec::new();
+        for testbed in 1..=2 {
+            for (started, ended) in [
+                (1, 1),
+                (1, 2),
+                (2, 2),
+                (2, 3),
+                (3, 3),
+                (3, 4),
+                (2, 2),
+                (3, 3),
+                (3, 1),
+            ] {
+                plotted.report_on(
+                    On {
+                        testbed,
+                        ..On::FIRST
+                    },
+                    started,
+                    &[],
+                );
+                let id = plotted.reports;
+                plotted
+                    .conn
+                    .batch_execute(&format!(
+                        "UPDATE report SET end_time = {ended} WHERE id = {id}"
+                    ))
+                    .unwrap();
+                ran.push((testbed, id, started, ended));
+            }
+        }
+
+        let ids = [None, Some(3), Some(7)];
+        for testbeds in [vec![1], vec![1, 2]] {
+            for (start, end) in [(1, None), (2, Some(3)), (2, Some(2)), (3, Some(4))] {
+                for last in ids {
+                    for left_out in ids {
+                        let window = ReportWindow::new(
+                            testbeds.iter().copied().map(testbed).collect(),
+                            time(start),
+                            end.map(time),
+                            last.map(report),
+                        );
+                        let window = match left_out {
+                            Some(id) => window.newer_than(time(2), report(id)),
+                            None => window,
+                        };
+                        let taken = ran
+                            .iter()
+                            .filter(|(on, id, started, ended)| {
+                                window.takes(
+                                    testbed(*on),
+                                    report(*id),
+                                    (time(*started), time(*ended)),
+                                )
+                            })
+                            .map(|(_, id, ..)| report(*id))
+                            .collect::<Vec<_>>();
+                        for way in [Way::Reports, Way::Newest, Way::Results] {
+                            let held = schema::report::table
+                                .filter(window.holds(way))
+                                .order(schema::report::id)
+                                .select(schema::report::id)
+                                .load::<ReportId>(&mut plotted.conn)
+                                .unwrap();
+                            assert_eq!(held, taken, "{way:?} {window:?}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The sizes 1 and 2 on the first head, in 2 of the 6 reports on the testbed. The others are

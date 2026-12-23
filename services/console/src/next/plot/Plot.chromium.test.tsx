@@ -2970,6 +2970,21 @@ describe("Plot axes row", () => {
 		expect(getComputedStyle(pillOf(BOUNDARY)).opacity).toBe("1");
 	});
 
+	// Kills points that leave some of their window out drawn as if they held it all, in a tile too,
+	// and a note of that in place of the plot's own.
+	test.each(["full", "tile"] as const)(
+		"a %s plot says what its points leave out",
+		async (size) => {
+			const data = { ...DUAL, note: "Newest points" };
+			mount({ data, focused: "lat", note: NOTE, size });
+			await settle();
+			await expect.element(page.getByText("Newest points")).toBeVisible();
+			expect(page.getByText(NOTE).elements()).toHaveLength(
+				size === "tile" ? 0 : 1,
+			);
+		},
+	);
+
 	// Kills a phone's two-axis titles that share their row with the boundary,
 	// note, or alert count, or that are cut, a second row that moves the plot
 	// when the boundary appears, and items that overlap.

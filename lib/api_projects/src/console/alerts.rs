@@ -2,6 +2,7 @@ use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
     ops::Range,
+    rc::Rc,
     str::FromStr,
     time::Duration,
 };
@@ -66,16 +67,21 @@ use serde::Deserialize;
 #[cfg(feature = "plus")]
 use super::report::history_changepoint_rows;
 use super::{
-    AlertRow, BenchmarkRow, Check, Limits, MEASURE_COLUMNS, MeasureRow, ModelRow, PointReport,
-    Tables, VariantRow, alert_json, before, last_whole_second,
+    AlertRow, BenchmarkRow, Check, Counterparts, Limits, MEASURE_COLUMNS, MeasureRow, ModelRow,
+    PointReport, Tables, VariantRow, alert_json, before, last_whole_second,
     perf::{BranchRow, LineDimensions, PointCheck, TestbedRow, Window, draw_line},
+    readings::Readings,
     report::{
-        BoundaryRow, History, HistoryRow, Line, LineKey, WindowTitleSource, history_counterparts,
-        history_points, line_json, window_holds, window_length, windows_history_rows,
+        CheckRow, History, HistoryWindow, Line, WindowTitleSource, history_checks, history_points,
+        history_readings, line_json, report_window, window_length,
     },
     thresholds::readable_project,
 };
-use crate::perf::DEFAULT_REPORT_HISTORY;
+use crate::{
+    budget::{Budget, within},
+    perf::DEFAULT_REPORT_HISTORY,
+    search::{ReportWindow, Way, to_i64},
+};
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ProjConsoleAlertsParams {
@@ -194,7 +200,7 @@ async fn get_inner(
         usize::from(query.per_page),
     );
     let histories = page
-        .histories(conn, query.window, query.points)
+        .histories(conn, query.window, query.points, Budget::REQUEST)
         .map_err(resource_not_found_err!(Metric, project.id))?;
     Ok(alerts_json(total, counts, read_time, page, histories))
 }
@@ -360,7 +366,7 @@ type GroupRow = (
     VariantRow,
     MeasureRow,
     (MetricId, MetricName, f64),
-    (BoundaryRow, ThresholdUuid, ModelRow, AlertRow),
+    (CheckRow, ThresholdUuid, ModelRow, AlertRow),
 );
 
 /// The alerts a page groups by report.
@@ -653,9 +659,9 @@ impl Page {
                 alert: alert_json(Some(alert)),
             };
             let line = Line::new(
-                benchmark,
-                variant,
-                measure,
+                Rc::new(benchmark),
+                Rc::new(variant),
+                Rc::new(measure),
                 metric,
                 iteration,
                 value,
@@ -721,33 +727,28 @@ impl Page {
         conn: &mut DbConnection,
         window: Duration,
         points: usize,
+        budget: Budget,
     ) -> diesel::QueryResult<Vec<GroupHistory>> {
-        let starts = self
-            .groups
-            .iter()
-            .map(|group| window_start(&group.report, window))
-            .collect::<Vec<_>>();
-        let reports = window_reports(conn, &self.groups, &starts)?;
-        let windows = self
-            .groups
-            .iter()
-            .zip(&starts)
-            .map(|(group, start_time)| group_window(&reports, &group.report, *start_time))
-            .collect::<Vec<_>>();
-
+        let windows = group_windows(conn, &self.groups, window, budget)?;
         let reads = self
             .groups
             .iter()
             .zip(&windows)
-            .map(|(group, (window_reports, _))| {
+            .map(|(group, (window, _))| {
                 (
-                    window_reports.as_slice(),
+                    window,
                     self.lines.get(group.alerts.clone()).unwrap_or_default(),
                 )
             })
             .collect::<Vec<_>>();
-        let rows = windows_history_rows(conn, &reads)?;
-        let counterparts = history_counterparts(conn, &self.lines, &rows)?;
+        let readings = history_readings(conn, &reads, budget)?;
+        let counterparts = Counterparts::read(
+            conn,
+            reads
+                .iter()
+                .zip(&readings)
+                .flat_map(|((_, lines), readings)| history_checks(lines, &readings.rows)),
+        )?;
         #[cfg(feature = "plus")]
         let changepoint_rows = history_changepoint_rows(
             conn,
@@ -755,42 +756,25 @@ impl Page {
                 .groups
                 .iter()
                 .zip(&windows)
-                .map(|(group, (window_reports, _))| {
+                .map(|(group, (window, _))| {
                     (
                         (group.report.head_id, group.report.testbed_id),
-                        window_reports.as_slice(),
+                        window.held.as_slice(),
                     )
                 })
                 .collect::<Vec<_>>(),
             &self.lines,
         )?;
-        let mut rows_by_line: HashMap<LineKey, Vec<HistoryRow>> = HashMap::new();
-        for row in rows {
-            rows_by_line
-                .entry(LineKey::of_row(&row))
-                .or_default()
-                .push(row);
-        }
 
         Ok(self
             .groups
             .iter()
-            .zip(windows)
-            .map(|(group, (window_reports, window))| {
+            .zip(&windows)
+            .zip(readings)
+            .map(|((group, (window, json)), readings)| {
                 let lines = self.lines.get(group.alerts.clone()).unwrap_or_default();
-                let in_window = window_reports
-                    .iter()
-                    .map(|report| report.id)
-                    .collect::<HashSet<_>>();
-                let keys = lines.iter().map(Line::key).collect::<HashSet<_>>();
-                let group_rows = keys
-                    .iter()
-                    .filter_map(|key| rows_by_line.get(key))
-                    .flatten()
-                    .filter(|(report_id, ..)| in_window.contains(report_id))
-                    .cloned()
-                    .collect();
-                let history = History::new(&window_reports, lines, group_rows, &counterparts);
+                let Readings { rows, cut } = readings;
+                let history = History::new(&window.held, lines, rows, &counterparts);
                 #[cfg(feature = "plus")]
                 let history = history.with_changepoints(
                     lines,
@@ -798,7 +782,10 @@ impl Page {
                     &changepoint_rows,
                 );
                 GroupHistory {
-                    window,
+                    window: JsonConsoleWindow {
+                        cut: json.cut || cut,
+                        ..*json
+                    },
                     thinned: history.thin(group.report.id, points),
                 }
             })
@@ -818,15 +805,59 @@ struct WindowReport {
     report: PointReport,
 }
 
+/// Every group's window as its report page reads it.
+fn group_windows(
+    conn: &mut DbConnection,
+    groups: &[PageGroup],
+    window: Duration,
+    budget: Budget,
+) -> diesel::QueryResult<Vec<(HistoryWindow, JsonConsoleWindow)>> {
+    let reports = within(budget.reports, groups, |group, reports| {
+        report_window(&group.report, window_start(&group.report, window)).walked(conn, reports)
+    })?;
+    let reports = reports
+        .into_iter()
+        .map(|part| part.read)
+        .collect::<Vec<_>>();
+    let mut held = window_reports(conn, groups, &reports)?;
+    // Newest first, as a report page reads them.
+    held.sort_unstable_by_key(|WindowReport { report, .. }| {
+        Reverse((report.end_time.timestamp(), report.id))
+    });
+    Ok(groups
+        .iter()
+        .zip(reports)
+        .map(|(group, reports)| {
+            let newest = held
+                .iter()
+                .filter(|held| {
+                    let PointReport {
+                        id,
+                        start_time,
+                        end_time,
+                        ..
+                    } = held.report;
+                    held.head_id == group.report.head_id
+                        && reports.takes(held.testbed_id, id, (start_time, end_time))
+                })
+                .map(|held| held.report.clone())
+                .take(MAX_CONSOLE_HISTORY_REPORTS + 1)
+                .collect();
+            let start_time = window_start(&group.report, window);
+            HistoryWindow::new(&group.report, start_time, reports, newest)
+        })
+        .collect())
+}
+
 /// The reports of every group's window, in one read: each group's as its report page reads
 /// them, which stops one report past what a history holds.
 fn window_reports(
     conn: &mut DbConnection,
     groups: &[PageGroup],
-    starts: &[DateTime],
+    windows: &[ReportWindow],
 ) -> diesel::QueryResult<Vec<WindowReport>> {
     let mut reaches: Option<Selected<WindowTitleSource>> = None;
-    for (group, start_time) in groups.iter().zip(starts) {
+    for (group, reports) in groups.iter().zip(windows) {
         let window = schema::report::table
             .inner_join(
                 schema::head_version::table
@@ -835,9 +866,10 @@ fn window_reports(
             .inner_join(
                 schema::version::table.on(schema::version::id.eq(schema::report::version_id)),
             )
-            .filter(window_holds(&group.report, *start_time))
+            .filter(schema::head_version::head_id.eq(group.report.head_id))
+            .filter(reports.holds(Way::Newest))
             .order((schema::report::end_time.desc(), schema::report::id.desc()))
-            .limit(i64::try_from(MAX_CONSOLE_HISTORY_REPORTS + 1).unwrap_or(i64::MAX))
+            .limit(to_i64(MAX_CONSOLE_HISTORY_REPORTS + 1))
             .select(schema::report::id)
             .into_boxed();
         // The window's report ids, not the head, are what SQLite should read the reports by.
@@ -917,54 +949,6 @@ fn window_reports(
             },
         )
         .collect())
-}
-
-/// A report's window as its report page reads it: the reports on its head and testbed that
-/// started inside the window and ended by the report, newest first and at most
-/// [`MAX_CONSOLE_HISTORY_REPORTS`] of them.
-fn group_window(
-    reports: &[WindowReport],
-    report: &QueryReport,
-    start_time: DateTime,
-) -> (Vec<PointReport>, JsonConsoleWindow) {
-    let start = start_time.timestamp();
-    let end = report.end_time.timestamp();
-    let mut window = reports
-        .iter()
-        .filter(|candidate| {
-            let PointReport {
-                id,
-                start_time,
-                end_time,
-                ..
-            } = &candidate.report;
-            candidate.head_id == report.head_id
-                && candidate.testbed_id == report.testbed_id
-                && start_time.timestamp() >= start
-                && end_time.timestamp() >= start
-                && end_time.timestamp() <= end
-                && (end_time.timestamp() < end || *id <= report.id)
-        })
-        .map(|candidate| candidate.report.clone())
-        .collect::<Vec<_>>();
-    window
-        .sort_unstable_by_key(|candidate| Reverse((candidate.end_time.timestamp(), candidate.id)));
-    let capped = window.len() > MAX_CONSOLE_HISTORY_REPORTS;
-    window.truncate(MAX_CONSOLE_HISTORY_REPORTS);
-    let start_time = window
-        .iter()
-        .map(|candidate| candidate.start_time)
-        .min_by_key(DateTime::timestamp)
-        .filter(|_| capped)
-        .unwrap_or(start_time);
-    (
-        window,
-        JsonConsoleWindow {
-            start_time: start_time.into(),
-            end_time: report.end_time.into(),
-            clamped: capped,
-        },
-    )
 }
 
 fn alerts_json(
@@ -1106,6 +1090,7 @@ pub(super) fn run_alerts(
             conn,
             DEFAULT_REPORT_HISTORY,
             usize::from(DEFAULT_CONSOLE_HISTORY_POINTS),
+            Budget::REQUEST,
         )
         .map_err(resource_not_found_err!(Metric, project_id))?;
     let mut json = alerts_json(total, counts, read_time, page, histories);
@@ -1264,6 +1249,7 @@ async fn get_one_inner(
             start_time: start_time.into(),
             end_time: report.end_time.into(),
             clamped: false,
+            cut: false,
         };
         let line = LineDimensions {
             branch,
@@ -1629,5 +1615,132 @@ fn check_len(field: &str, len: usize) -> Result<(), HttpError> {
         ))
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bencher_schema::model::project::report::ReportId;
+
+    use bencher_json::project::console::{JsonConsoleAlerts, JsonConsoleAlertsCounts};
+
+    use super::{
+        AlertsQuery, Budget, ConsoleAlertStatus, DateTime, JsonAlertsFilter, Page, Raised,
+        alerts_json, group_rows,
+    };
+    use crate::test_db::Plotted;
+
+    /// The alerts of these reports.
+    fn page(plotted: &mut Plotted, report_ids: &[ReportId], budget: Budget) -> JsonConsoleAlerts {
+        let Plotted { conn, project, .. } = plotted;
+        let query = AlertsQuery {
+            status: ConsoleAlertStatus::All,
+            filter: JsonAlertsFilter {
+                status: None,
+                branches: Vec::new(),
+                testbeds: Vec::new(),
+                measures: Vec::new(),
+                thresholds: Vec::new(),
+                reports: Vec::new(),
+                start_time: None,
+                end_time: None,
+            },
+            window: Duration::from_secs(10),
+            points: 256,
+            offset: 0,
+            per_page: 64,
+        };
+        let raised = Raised::Listed {
+            query: &query,
+            report_ids,
+        };
+        let rows = group_rows(conn, project.id, raised).unwrap();
+        let page = Page::new(rows, report_ids, None, usize::from(query.per_page));
+        let histories = page
+            .histories(conn, query.window, query.points, budget)
+            .unwrap();
+        let counts = JsonConsoleAlertsCounts {
+            active: 0,
+            dismissed: 0,
+            silenced: 0,
+        };
+        alerts_json(0, counts, DateTime::TEST.into(), page, histories)
+    }
+
+    fn report(id: i32) -> ReportId {
+        ReportId::try_from_raw(id).unwrap()
+    }
+
+    // Kills: histories of a page that each spend as much as one request may, a row counted once
+    // that is a point in the histories of two alerts, one history cut although they fit together,
+    // and one cut without a sign.
+    #[test]
+    fn the_histories_of_a_page_share_its_budget() {
+        let mut plotted = Plotted::new();
+        plotted.threshold();
+        for seconds in 1..=10 {
+            plotted.report(seconds, &[(1, 1)]);
+            if [5, 10].contains(&seconds) {
+                plotted.alert();
+            }
+        }
+
+        let request = Budget::REQUEST;
+        for (budget, newest) in [
+            (
+                Budget {
+                    rows: 15,
+                    ..request
+                },
+                10,
+            ),
+            (
+                Budget {
+                    rows: 14,
+                    ..request
+                },
+                9,
+            ),
+            (
+                Budget {
+                    points: 15,
+                    ..request
+                },
+                10,
+            ),
+            (
+                Budget {
+                    points: 14,
+                    ..request
+                },
+                9,
+            ),
+            (
+                Budget {
+                    reports: 15,
+                    ..request
+                },
+                10,
+            ),
+            (
+                Budget {
+                    reports: 14,
+                    ..request
+                },
+                9,
+            ),
+        ] {
+            assert_eq!(
+                page(&mut plotted, &[report(10), report(5)], budget)
+                    .groups
+                    .iter()
+                    .map(|group| (group.points.x.len(), group.window.cut))
+                    .collect::<Vec<_>>(),
+                [(newest, newest < 10), (5, false)],
+                "{budget:?}"
+            );
+        }
     }
 }

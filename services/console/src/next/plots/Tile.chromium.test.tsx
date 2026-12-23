@@ -81,6 +81,17 @@ test("a tile holds one size whatever lines it draws", async () => {
 	}
 });
 
+// Kills a pinned plot of only its newest points drawn as if it held them all.
+test("a tile of a plot that was cut says so", async () => {
+	await page.viewport(1280, 900);
+	const tile = testTile({ lines: 2 });
+	const { perf } = tile;
+	mount([
+		{ ...tile, perf: { ...perf, window: { ...perf.window, cut: true } } },
+	]);
+	await expect.element(page.getByText("Newest points")).toBeVisible();
+});
+
 // Kills a menu that offers a move a plot cannot make.
 test("a tile's menu offers the moves it can make", async () => {
 	mount([testTile(), testTile(), testTile()]);

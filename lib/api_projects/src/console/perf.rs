@@ -24,7 +24,7 @@ use bencher_json::{
 use bencher_json::{ChangepointUuid, SpecUuid, project::console::JsonConsoleLineChangepoint};
 #[cfg(feature = "plus")]
 use bencher_schema::model::project::threshold::{
-    changepoint::ChangepointState, changepoint_watcher::ChangepointWatchers,
+    changepoint::ChangepointState, changepoint_watcher::UncheckedLine,
 };
 use bencher_schema::{
     actor_conn,
@@ -58,14 +58,19 @@ use dropshot::{HttpError, Path, Query, RequestContext, endpoint};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-#[cfg(feature = "plus")]
-use super::LineSteps;
 use super::{
     AlertRow, BenchmarkRow, Counterparts, Limits, MeasureRow, ModelRow, PointReport, PointsBuilder,
-    ReportOrder, SeriesBuilder, Tables, VariantRow, alert_json, before, clamp_start, fill_titles,
-    formula::{Draws, Formula, Point, formula_rows},
-    model_json, to_index, unique,
+    ReportOrder, SeriesBuilder, Tables, VariantRow, before, clamp_start, fill_titles,
+    formula::{Draws, Formula, LineValue, formula_rows},
+    model_json,
+    readings::{
+        BoundaryRow, LineRead, Reading, Readings, followed_and_checked, hold, newest_of_each,
+        point_check,
+    },
+    to_index, unique,
 };
+#[cfg(feature = "plus")]
+use super::{LineSteps, watchers::first_watchers};
 use crate::{
     budget::{Budget, Part, within},
     perf::DEFAULT_REPORT_HISTORY,
@@ -190,6 +195,7 @@ pub async fn get_inner(
         start_time: start_time.into(),
         end_time: end_time.into(),
         clamped,
+        cut: false,
     };
     let formulas = bind_formulas(
         conn,
@@ -223,7 +229,7 @@ pub(super) struct PlotQuery {
     pub window: JsonConsoleWindow,
 }
 
-/// The lines of each plot query, which are chosen within one budget.
+/// The lines of each plot query, which share one budget.
 pub(super) fn draw(
     conn: &mut DbConnection,
     project: &QueryProject,
@@ -241,48 +247,31 @@ pub(super) fn draw(
         asked.push(Asked::new(conn, project, query, read_window)?);
         windows.push(window);
     }
-    plot_lines(conn, asked, budget)
-        .map_err(resource_not_found_err!(Metric, project))?
+    let plots =
+        plot_lines(conn, asked, budget).map_err(resource_not_found_err!(Metric, project))?;
+    let readings =
+        plot_readings(conn, &plots, budget).map_err(resource_not_found_err!(Metric, project))?;
+    #[cfg(feature = "plus")]
+    let watchers = plot_watchers(conn, &plots, &readings, budget)
+        .map_err(resource_not_found_err!(Threshold, project))?;
+    #[cfg(not(feature = "plus"))]
+    let watchers = vec![Vec::new(); plots.len()];
+    plots
         .into_iter()
+        .zip(readings)
+        .zip(watchers)
         .zip(windows)
-        .map(|(lines, window)| draw_lines(conn, project, lines, window))
+        .map(|(((lines, readings), watchers), window)| {
+            draw_readings(
+                conn,
+                project,
+                lines,
+                readings,
+                window,
+                Follows::Latest(watchers),
+            )
+        })
         .collect()
-}
-
-fn draw_lines(
-    conn: &mut DbConnection,
-    project: &QueryProject,
-    lines: Lines,
-    window: JsonConsoleWindow,
-) -> Result<JsonConsolePerf, HttpError> {
-    let Lines {
-        window: read_window,
-        boxes,
-        drawn,
-        total,
-        more,
-    } = lines;
-    let rows = plot_rows(conn, &boxes, &drawn, read_window)
-        .map_err(resource_not_found_err!(Metric, project))?;
-    let rows = DrawnRows::new(&boxes, &drawn, rows);
-
-    let counterparts = Counterparts::read(conn, rows.checked_thresholds())
-        .map_err(resource_not_found_err!(Threshold, project))?;
-    let plot = Plot::new(drawn, rows, &counterparts);
-    #[cfg(feature = "plus")]
-    let plot = plot
-        .with_changepoints(conn, &boxes)
-        .map_err(resource_not_found_err!(Changepoint, project))?;
-    #[cfg(feature = "plus")]
-    let plot = plot
-        .with_changepoint_models(conn, &boxes)
-        .map_err(resource_not_found_err!(Threshold, project))?;
-    let models =
-        plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
-    let mut json = plot.into_json(boxes, &models, window, (total, more));
-    fill_titles(conn, project.id, &mut json.reports)
-        .map_err(resource_not_found_err!(Commit, project))?;
-    Ok(json)
 }
 
 /// One line over a window already resolved that ends at `report`, as `window` echoes it,
@@ -298,55 +287,19 @@ pub(super) fn draw_line(
     report: ReportId,
     window: JsonConsoleWindow,
 ) -> Result<JsonConsolePerf, HttpError> {
-    let LineDimensions {
-        branch,
-        head_id,
-        head,
-        testbed,
-        benchmark,
-        variant,
-        measure,
-        metric,
-    } = line;
-    let boxes = Boxes {
-        branches: vec![BranchHead {
-            branch,
-            head_id,
-            head,
-        }],
-        testbeds: vec![TestbedSpec {
-            testbed,
-            spec_id: None,
-            #[cfg(feature = "plus")]
-            spec: None,
-        }],
-        benchmarks: vec![(benchmark, vec![variant])],
-        formulas: vec![Formula::line(measure, metric.clone())],
+    let read_window = Window {
+        last: Some(report),
+        ..read_window
     };
-    let lines = vec![Line::only(metric)];
-    let mut rows = plot_rows(conn, &boxes, &lines, read_window)
-        .map_err(resource_not_found_err!(Metric, project))?;
-    let end = read_window.end_time.timestamp();
-    rows.retain(|row| row.report.end_time.timestamp() < end || row.report.id <= report);
-    let drawn = DrawnRows::new(&boxes, &lines, rows);
-    let counterparts = Counterparts::read(
-        conn,
-        drawn.checked_thresholds().chain([followed.threshold_id]),
-    )
-    .map_err(resource_not_found_err!(Threshold, project))?;
-    let plot = Plot::following(lines, drawn, &counterparts, |_, lines| {
-        vec![Some(followed); lines]
+    let lines = line.lines(read_window, |testbed| TestbedSpec {
+        testbed,
+        spec_id: None,
+        #[cfg(feature = "plus")]
+        spec: None,
     });
-    #[cfg(feature = "plus")]
-    let plot = plot
-        .with_changepoints(conn, &boxes)
-        .map_err(resource_not_found_err!(Changepoint, project))?;
-    let models =
-        plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
-    let mut json = plot.into_json(boxes, &models, window, (1, false));
-    fill_titles(conn, project.id, &mut json.reports)
-        .map_err(resource_not_found_err!(Commit, project))?;
-    Ok(json)
+    let readings = line_readings(conn, project, &lines)?;
+    let follows = Follows::Threshold(followed);
+    draw_readings(conn, project, lines, readings, window, follows)
 }
 
 /// One line over a window already resolved, as `window` echoes it, read under `spec` as a
@@ -360,45 +313,94 @@ pub(super) fn draw_spec_line(
     read_window: Window,
     window: JsonConsoleWindow,
 ) -> Result<JsonConsolePerf, HttpError> {
-    let LineDimensions {
-        branch,
-        head_id,
-        head,
+    let lines = line.lines(read_window, |testbed| TestbedSpec {
         testbed,
-        benchmark,
-        variant,
-        measure,
-        metric,
-    } = line;
-    let boxes = Boxes {
-        branches: vec![BranchHead {
-            branch,
-            head_id,
-            head,
-        }],
-        testbeds: vec![TestbedSpec {
-            testbed,
-            spec_id: spec.map(|(id, _)| id),
-            spec: spec.map(|(_, uuid)| uuid),
-        }],
-        benchmarks: vec![(benchmark, vec![variant])],
-        formulas: vec![Formula::line(measure, metric.clone())],
+        spec_id: spec.map(|(id, _)| id),
+        spec: spec.map(|(_, uuid)| uuid),
+    });
+    let readings = line_readings(conn, project, &lines)?;
+    let (plot, read) = (slice::from_ref(&lines), slice::from_ref(&readings));
+    let watchers = plot_watchers(conn, plot, read, Budget::REQUEST)
+        .map_err(resource_not_found_err!(Threshold, project))?
+        .pop()
+        .unwrap_or_default();
+    let follows = Follows::Latest(watchers);
+    draw_readings(conn, project, lines, readings, window, follows)
+}
+
+fn line_readings(
+    conn: &mut DbConnection,
+    project: &QueryProject,
+    line: &Lines,
+) -> Result<Readings, HttpError> {
+    let readings = plot_readings(conn, slice::from_ref(line), Budget::REQUEST)
+        .map_err(resource_not_found_err!(Metric, project))?
+        .pop()
+        .unwrap_or_default();
+    Ok(readings)
+}
+
+/// What the lines of a plot follow.
+enum Follows {
+    /// The threshold of one check, at every point.
+    Threshold(PointCheck),
+    /// The threshold that checked the line's latest checked point, or else the changepoint model
+    /// that watches the line, given for each line.
+    Latest(Vec<Option<ModelId>>),
+}
+
+fn draw_readings(
+    conn: &mut DbConnection,
+    project: &QueryProject,
+    lines: Lines,
+    readings: Readings,
+    window: JsonConsoleWindow,
+    follows: Follows,
+) -> Result<JsonConsolePerf, HttpError> {
+    let Lines {
+        window: _,
+        boxes,
+        drawn,
+        total,
+        more,
+    } = lines;
+    let Readings {
+        rows: readings,
+        cut,
+    } = readings;
+    let reports =
+        point_reports(conn, &readings).map_err(resource_not_found_err!(Report, project))?;
+    let (checks, changepoint_models) = match follows {
+        Follows::Threshold(followed) => (vec![Some(followed); drawn.len()], Vec::new()),
+        Follows::Latest(watchers) => (followed_checks(&readings, &reports, drawn.len()), watchers),
     };
-    let lines = vec![Line::only(metric)];
-    let rows = plot_rows(conn, &boxes, &lines, read_window)
-        .map_err(resource_not_found_err!(Metric, project))?;
-    let drawn = DrawnRows::new(&boxes, &lines, rows);
-    let counterparts = Counterparts::read(conn, drawn.checked_thresholds())
-        .map_err(resource_not_found_err!(Threshold, project))?;
-    let plot = Plot::new(lines, drawn, &counterparts)
+    let counterparts = Counterparts::read(
+        conn,
+        followed_and_checked(&readings, |line| {
+            Some(checks.get(line)?.as_ref()?.threshold_id)
+        }),
+    )
+    .map_err(resource_not_found_err!(Threshold, project))?;
+    let plot = Plot::new(
+        drawn,
+        checks,
+        changepoint_models,
+        readings,
+        &reports,
+        &counterparts,
+    );
+    #[cfg(feature = "plus")]
+    let plot = plot
         .with_changepoints(conn, &boxes)
         .map_err(resource_not_found_err!(Changepoint, project))?;
-    let plot = plot
-        .with_changepoint_models(conn, &boxes)
-        .map_err(resource_not_found_err!(Threshold, project))?;
     let models =
         plot_models(conn, &plot.model_ids()).map_err(resource_not_found_err!(Model, project))?;
-    let mut json = plot.into_json(boxes, &models, window, (1, false));
+    let mut json = plot.into_json(
+        boxes,
+        &models,
+        JsonConsoleWindow { cut, ..window },
+        (total, more),
+    );
     fill_titles(conn, project.id, &mut json.reports)
         .map_err(resource_not_found_err!(Commit, project))?;
     Ok(json)
@@ -416,10 +418,44 @@ pub(super) struct LineDimensions {
     pub metric: MetricName,
 }
 
+impl LineDimensions {
+    /// The one line as a plot's.
+    fn lines<F: FnOnce(TestbedRow) -> TestbedSpec>(self, window: Window, spec: F) -> Lines {
+        let Self {
+            branch,
+            head_id,
+            head,
+            testbed,
+            benchmark,
+            variant,
+            measure,
+            metric,
+        } = self;
+        Lines {
+            window,
+            boxes: Boxes {
+                branches: vec![BranchHead {
+                    branch,
+                    head_id,
+                    head,
+                }],
+                testbeds: vec![spec(testbed)],
+                benchmarks: vec![(benchmark, vec![variant])],
+                formulas: vec![Formula::line(measure, metric.clone())],
+            },
+            drawn: vec![Line::only(metric)],
+            total: 1,
+            more: false,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Window {
     start_time: DateTime,
     end_time: DateTime,
+    /// The last report read of those that ended at the end time, or every one.
+    last: Option<ReportId>,
 }
 
 impl Window {
@@ -427,6 +463,7 @@ impl Window {
         Self {
             start_time,
             end_time,
+            last: None,
         }
     }
 
@@ -434,8 +471,9 @@ impl Window {
         let Self {
             start_time,
             end_time,
+            last,
         } = self;
-        ReportWindow::new(testbed_ids, start_time, Some(end_time), None)
+        ReportWindow::new(testbed_ids, start_time, Some(end_time), last)
     }
 }
 
@@ -1364,54 +1402,20 @@ impl Boxes {
         }
     }
 
-    fn key(&self, series: Series, measure_id: MeasureId) -> Option<SeriesKey> {
-        Some((
-            self.head_id(series)?,
-            series.testbed,
-            self.variant(series)?.0,
-            measure_id,
-        ))
-    }
-
-    /// Each metric that a line reads.
-    fn reads<'a>(&'a self, line: &'a Line) -> Vec<(SeriesKey, &'a MetricName)> {
+    /// What a line draws at each point.
+    fn value(&self, line: &Line) -> Option<LineValue> {
         let Line { series, metric } = line;
-        let metrics = match self
-            .formulas
-            .get(series.formula)
-            .map(|formula| &formula.draws)
-        {
-            Some(Draws::Stored { measure, .. }) => {
-                metric.iter().map(|metric| (measure.0, metric)).collect()
+        match &self.formulas.get(series.formula)?.draws {
+            Draws::Stored { measure, .. } => Some(LineValue::Metric(measure.0, metric.clone()?)),
+            Draws::Derived(derived) => {
+                let (_, _, parameters) = self.variant(*series)?;
+                derived
+                    .calculation(parameters, metric.as_ref())
+                    .map(LineValue::Calculated)
             },
-            Some(Draws::Derived(derived)) => derived.reads(metric.as_ref()).collect::<Vec<_>>(),
-            None => Vec::new(),
-        };
-        metrics
-            .into_iter()
-            .filter_map(|(measure_id, metric)| Some((self.key(*series, measure_id)?, metric)))
-            .collect()
-    }
-
-    /// The testbed entries that a report on `testbed_id` under `spec_id` is drawn under.
-    fn testbeds_of(
-        &self,
-        testbed_id: TestbedId,
-        spec_id: Option<SpecId>,
-    ) -> impl Iterator<Item = usize> {
-        self.testbeds
-            .iter()
-            .enumerate()
-            .filter(move |(_, testbed)| {
-                testbed.testbed.0 == testbed_id
-                    && testbed.spec_id.is_none_or(|spec| spec_id == Some(spec))
-            })
-            .map(|(entry, _)| entry)
+        }
     }
 }
-
-/// A measure on one head, testbed entry, and variant.
-type SeriesKey = (HeadId, usize, VariantId, MeasureId);
 
 fn branch_heads(
     conn: &mut DbConnection,
@@ -1714,20 +1718,13 @@ fn variant_rows<I: Iterator<Item = VariantId>>(
         .load(conn)
 }
 
-type PlotRowTuple = (
-    (
-        ReportId,
-        ReportUuid,
-        DateTime,
-        DateTime,
-        DateTime,
-        Option<SpecId>,
-        VersionNumber,
-        Option<GitHash>,
-    ),
-    (HeadId, TestbedId, Iteration, ReportBenchmarkUuid),
+/// One metric of the window's reports, once per head it is under and per threshold that checked
+/// it.
+type PlotRow = (
+    (ReportId, HeadId, TestbedId, Option<SpecId>, DateTime),
+    (Iteration, ReportBenchmarkUuid),
     (VariantId, MeasureId, MetricName, f64),
-    Option<(ThresholdId, ModelId, Option<f64>, Option<f64>, Option<f64>)>,
+    Option<BoundaryRow>,
     Option<AlertRow>,
 );
 
@@ -1744,22 +1741,6 @@ type ChangepointRow = (
     ),
     (ChangepointUuid, VersionNumber, f64, f64, ChangepointState),
 );
-
-/// One metric of a read series, once per head it is under and per threshold
-/// that checked it.
-#[derive(Clone)]
-struct PlotRow {
-    report: PointReport,
-    spec_id: Option<SpecId>,
-    head_id: HeadId,
-    testbed_id: TestbedId,
-    iteration: Iteration,
-    variant_id: VariantId,
-    measure_id: MeasureId,
-    metric: MetricName,
-    value: f64,
-    check: Option<PointCheck>,
-}
 
 /// What one threshold computed for one point. The model is read once per plot
 /// rather than on every row.
@@ -1781,147 +1762,413 @@ impl PointCheck {
     }
 }
 
-/// One statement for every line: the window's reports on their heads and
-/// testbeds, crossed with their variants, measures, and metric names.
-fn plot_rows(
+/// The readings of each plot's lines in its window.
+fn plot_readings(
     conn: &mut DbConnection,
-    boxes: &Boxes,
-    lines: &[Line],
-    window: Window,
-) -> diesel::QueryResult<Vec<PlotRow>> {
-    if lines.is_empty() {
-        return Ok(Vec::new());
-    }
-    let reads = lines
+    plots: &[Lines],
+    budget: Budget,
+) -> diesel::QueryResult<Vec<Readings>> {
+    let crossed = plots
         .iter()
-        .flat_map(|line| boxes.reads(line))
+        .map(|lines| {
+            let crossed = Crossed::new(lines);
+            (crossed.lookup(lines.window), crossed)
+        })
         .collect::<Vec<_>>();
-    let head_ids = unique(reads.iter().map(|((head_id, ..), _)| *head_id));
-    let testbed_ids = unique(
-        lines
+    let whole = read_whole(
+        conn,
+        &crossed,
+        budget.reports,
+        budget.rows,
+        |conn, (lookup, crossed), search, limit| crossed.readings(conn, lookup, search, limit),
+    )?;
+    let readings = if let Some(whole) = whole {
+        whole
+    } else {
+        let lines = plots
             .iter()
-            .filter_map(|line| boxes.testbed(line.series).map(|testbed| testbed.testbed.0)),
-    );
-    let variant_ids = unique(reads.iter().map(|((_, _, variant_id, _), _)| *variant_id));
-    let measure_ids = unique(reads.iter().map(|((.., measure_id), _)| *measure_id));
-    let metrics = unique(reads.iter().map(|(_, metric)| *metric));
-    let Window {
-        start_time,
-        end_time,
-    } = window;
-    Ok(schema::report_benchmark::table
-        .inner_join(schema::report::table.on(schema::report::id.eq(schema::report_benchmark::report_id)))
-        .inner_join(
-            schema::head_version::table
-                .on(schema::head_version::version_id.eq(schema::report::version_id)),
-        )
-        .inner_join(schema::version::table.on(schema::version::id.eq(schema::report::version_id)))
-        .inner_join(
-            schema::metric::table
-                .on(schema::metric::report_benchmark_id.eq(schema::report_benchmark::id)),
-        )
-        // Flat, with explicit `ON` clauses, so SQLite seeks each outer join
-        // instead of scanning the boundary table.
-        .left_join(schema::boundary::table.on(schema::boundary::metric_id.eq(schema::metric::id)))
-        .left_join(schema::alert::table.on(schema::alert::boundary_id.eq(schema::boundary::id)))
-        .filter(schema::head_version::head_id.eq_any(head_ids))
-        .filter(schema::report::testbed_id.eq_any(testbed_ids))
-        .filter(schema::report_benchmark::variant_id.eq_any(variant_ids))
-        // SQLite would otherwise drive the read off `index_metric_measure`,
-        // which spans every report the measure was ever in.
-        .filter((schema::metric::measure_id + 0).eq_any(measure_ids))
-        .filter(schema::metric::name.eq_any(metrics.into_iter().cloned()))
-        .filter(schema::report::start_time.ge(start_time))
-        // Implied by the start, and what bounds the index range from below.
-        .filter(schema::report::end_time.ge(start_time))
-        .filter(schema::report::end_time.le(end_time))
-        .select((
-            (
+            .enumerate()
+            .flat_map(|(plot, lines)| {
+                let reads = lines.reads();
+                reads.map(move |(position, read)| ((plot, position), read))
+            })
+            .collect();
+        newest_of_each(conn, plots.len(), lines, budget)?
+    };
+    let mut plots = plots
+        .iter()
+        .map(|lines| lines.drawn.len())
+        .zip(readings)
+        .collect::<Vec<_>>();
+    hold(&mut plots, budget.points);
+    Ok(plots.into_iter().map(|(_, readings)| readings).collect())
+}
+
+/// The changepoint model that watches each line of each plot that no threshold checked, in one read
+/// for all lines of a plot, and none when a threshold checked every line.
+#[cfg(feature = "plus")]
+fn plot_watchers(
+    conn: &mut DbConnection,
+    plots: &[Lines],
+    readings: &[Readings],
+    budget: Budget,
+) -> diesel::QueryResult<Vec<Vec<Option<ModelId>>>> {
+    let unchecked = plots
+        .iter()
+        .zip(readings)
+        .map(|(lines, readings)| lines.unchecked(readings))
+        .collect::<Vec<_>>();
+    first_watchers(conn, &unchecked, budget)
+}
+
+/// The dimensions of a plot's lines, each once, which one statement crosses.
+struct Crossed {
+    /// What each line draws.
+    values: Vec<Option<LineValue>>,
+    index: LineIndex,
+    head_ids: Vec<HeadId>,
+    testbed_ids: Vec<TestbedId>,
+    variant_ids: Vec<VariantId>,
+    measure_ids: Vec<MeasureId>,
+    names: Vec<MetricName>,
+}
+
+impl Crossed {
+    fn new(lines: &Lines) -> Self {
+        let Lines { boxes, drawn, .. } = lines;
+        let series = || drawn.iter().map(|line| line.series);
+        let values = drawn
+            .iter()
+            .map(|line| boxes.value(line))
+            .collect::<Vec<_>>();
+        let metrics = || values.iter().flatten().flat_map(LineValue::metrics);
+        Self {
+            index: LineIndex::new(boxes, drawn, &values),
+            head_ids: unique(series().filter_map(|series| boxes.head_id(series))),
+            testbed_ids: unique(
+                series()
+                    .filter_map(|series| boxes.testbed(series).map(|testbed| testbed.testbed.0)),
+            ),
+            variant_ids: unique(
+                series().filter_map(|series| boxes.variant(series).map(|variant| variant.0)),
+            ),
+            measure_ids: unique(metrics().map(|(measure_id, _)| measure_id)),
+            names: unique(metrics().map(|(_, name)| name))
+                .into_iter()
+                .cloned()
+                .collect(),
+            values,
+        }
+    }
+
+    fn lookup(&self, window: Window) -> Lookup {
+        Lookup {
+            window: window.on(self.testbed_ids.clone()),
+            head_ids: self.head_ids.clone(),
+            sought: Sought::Variants(self.variant_ids.clone()),
+        }
+    }
+
+    /// The readings of every line, if they and the rows behind them are no more than `limit`.
+    fn readings(
+        &self,
+        conn: &mut DbConnection,
+        lookup: &Lookup,
+        search: &Search,
+        limit: usize,
+    ) -> diesel::QueryResult<Part<Readings>> {
+        let rows = self
+            .rows(lookup, search, limit.saturating_add(1))
+            .load_iter::<PlotRow, DefaultLoadingMode>(conn)?;
+        let mut readings = Readings::default();
+        // What each calculated line reads, by the place of each metric among those that it reads.
+        let mut calculated = HashMap::<usize, Vec<(usize, Reading)>>::new();
+        let mut spent = 0;
+        for row in rows {
+            let (
+                (report, head_id, testbed_id, spec_id, end_time),
+                (iteration, _),
+                (variant_id, measure_id, name, value),
+                boundary,
+                alert,
+            ) = row?;
+            let reading = Reading {
+                report,
+                end_time,
+                iteration,
+                value,
+                check: boundary.map(|boundary| point_check(boundary, alert)),
+            };
+            let metric = (head_id, testbed_id, variant_id, measure_id, name);
+            let mut lines = 0;
+            for IndexedLine {
+                position, place, ..
+            } in self.index.lines(&metric, spec_id)
+            {
+                lines += 1;
+                match place {
+                    None => readings.rows.push((*position, reading)),
+                    Some(place) => calculated
+                        .entry(*position)
+                        .or_default()
+                        .push((*place, reading)),
+                }
+            }
+            spent += lines.max(1);
+            if spent > limit {
+                return Ok(Part {
+                    read: Readings::default(),
+                    spent: limit,
+                    cut: true,
+                });
+            }
+        }
+        for (position, read) in calculated {
+            if let Some(Some(LineValue::Calculated(calculation))) = self.values.get(position) {
+                let calculated = calculation.readings(read).into_iter();
+                readings
+                    .rows
+                    .extend(calculated.map(|reading| (position, reading)));
+            }
+        }
+        Ok(Part {
+            read: readings,
+            spent,
+            cut: false,
+        })
+    }
+
+    /// The rows of the reports for the lines' heads, variants, measures, and names.
+    fn rows<'q>(
+        &'q self,
+        lookup: &'q Lookup,
+        search: &'q Search,
+        limit: usize,
+    ) -> impl LoadQuery<'q, DbConnection, PlotRow> + use<'q> {
+        let Lookup {
+            window: _,
+            head_ids,
+            sought,
+        } = lookup;
+        schema::report::table
+            .inner_join(schema::head_version::table.on(heads_of_report()))
+            .inner_join(schema::report_benchmark::table.on(results_of_search()))
+            .inner_join(schema::metric::table.on(metrics_of_result()))
+            // Flat, with explicit `ON` clauses, so SQLite seeks each outer join
+            // instead of scanning the boundary table.
+            .left_join(
+                schema::boundary::table.on(schema::boundary::metric_id.eq(schema::metric::id)),
+            )
+            .left_join(
+                schema::alert::table.on(schema::alert::boundary_id.eq(schema::boundary::id)),
+            )
+            .filter(search.holds())
+            .filter(schema::head_version::head_id.eq_any(head_ids))
+            .filter(sought.results())
+            // SQLite would otherwise read every metric the measure ever had for each result.
+            .filter((schema::metric::measure_id + 0).eq_any(&self.measure_ids))
+            .filter(schema::metric::name.eq_any(&self.names))
+            .limit(to_i64(limit))
+            .select((
+                (
+                    schema::report::id,
+                    schema::head_version::head_id,
+                    schema::report::testbed_id,
+                    schema::report::spec_id,
+                    schema::report::end_time,
+                ),
+                (
+                    schema::report_benchmark::iteration,
+                    // Outside the covering report index, so SQLite seeks each variant
+                    // of a report rather than scanning all of the report's rows.
+                    schema::report_benchmark::uuid,
+                ),
+                (
+                    schema::report_benchmark::variant_id,
+                    schema::metric::measure_id,
+                    schema::metric::name,
+                    schema::metric::value,
+                ),
+                (
+                    schema::boundary::threshold_id,
+                    schema::boundary::model_id,
+                    schema::boundary::baseline,
+                    schema::boundary::lower_limit,
+                    schema::boundary::upper_limit,
+                )
+                    .nullable(),
+                (
+                    schema::alert::uuid,
+                    schema::alert::boundary_limit,
+                    schema::alert::status,
+                )
+                    .nullable(),
+            ))
+    }
+}
+
+impl Lines {
+    /// Each line to read by itself, with its position.
+    fn reads(&self) -> impl Iterator<Item = (usize, LineRead)> + '_ {
+        let Self {
+            window,
+            boxes,
+            drawn,
+            ..
+        } = self;
+        let lines = drawn.iter().enumerate();
+        lines.filter_map(|(position, line)| {
+            let testbed = boxes.testbed(line.series)?;
+            let read = LineRead {
+                window: window.on(vec![testbed.testbed.0]),
+                head_id: boxes.head_id(line.series)?,
+                spec_id: testbed.spec_id,
+                variant_id: boxes.variant(line.series)?.0,
+                value: boxes.value(line)?,
+            };
+            Some((position, read))
+        })
+    }
+
+    /// Each stored line, unless one of its readings was checked.
+    #[cfg(feature = "plus")]
+    fn unchecked(&self, readings: &Readings) -> Vec<Option<UncheckedLine<'_>>> {
+        let Self { boxes, drawn, .. } = self;
+        let checked = readings
+            .rows
+            .iter()
+            .filter(|(_, reading)| reading.check.is_some())
+            .map(|(position, _)| *position)
+            .collect::<HashSet<_>>();
+        drawn
+            .iter()
+            .enumerate()
+            .map(|(position, Line { series, metric })| {
+                if checked.contains(&position) {
+                    return None;
+                }
+                let (_, _, variant) = boxes.variant(*series)?;
+                let (measure_id, measure, ..) = boxes.measure(*series)?;
+                Some(UncheckedLine {
+                    head_id: boxes.head_id(*series)?,
+                    testbed_id: boxes.testbed(*series)?.testbed.0,
+                    measure: (*measure_id, *measure),
+                    variant,
+                    metric: metric.as_ref()?,
+                })
+            })
+            .collect()
+    }
+}
+
+/// The lines by what they read.
+struct LineIndex(HashMap<MetricKey, Vec<IndexedLine>>);
+
+type MetricKey = (HeadId, TestbedId, VariantId, MeasureId, MetricName);
+
+struct IndexedLine {
+    position: usize,
+    /// The spec that the line names, if it names one.
+    spec_id: Option<SpecId>,
+    /// The place of the metric among those that the line is calculated from, or `None` for a stored
+    /// line, which the metric is a value of.
+    place: Option<usize>,
+}
+
+impl LineIndex {
+    fn new(boxes: &Boxes, lines: &[Line], values: &[Option<LineValue>]) -> Self {
+        let mut index: HashMap<_, Vec<_>> = HashMap::new();
+        for ((position, Line { series, .. }), value) in lines.iter().enumerate().zip(values) {
+            let (Some(head_id), Some(testbed), Some((variant_id, ..)), Some(value)) = (
+                boxes.head_id(*series),
+                boxes.testbed(*series),
+                boxes.variant(*series),
+                value,
+            ) else {
+                continue;
+            };
+            let is_calculated = matches!(value, LineValue::Calculated(_));
+            for (place, (measure_id, name)) in value.metrics().enumerate() {
+                index
+                    .entry((
+                        head_id,
+                        testbed.testbed.0,
+                        *variant_id,
+                        measure_id,
+                        name.clone(),
+                    ))
+                    .or_default()
+                    .push(IndexedLine {
+                        position,
+                        spec_id: testbed.spec_id,
+                        place: is_calculated.then_some(place),
+                    });
+            }
+        }
+        Self(index)
+    }
+
+    /// Every line that reads the metric and whose spec, if it names one, is the report's.
+    fn lines(
+        &self,
+        metric: &MetricKey,
+        spec_id: Option<SpecId>,
+    ) -> impl Iterator<Item = &IndexedLine> {
+        self.0
+            .get(metric)
+            .into_iter()
+            .flatten()
+            .filter(move |line| line.spec_id.is_none_or(|line| spec_id == Some(line)))
+    }
+}
+
+/// The reports that the readings are from.
+fn point_reports(
+    conn: &mut DbConnection,
+    readings: &[(usize, Reading)],
+) -> diesel::QueryResult<HashMap<ReportId, PointReport>> {
+    let ids = readings.iter().map(|(_, reading)| reading.report);
+    read_by_id(ids.collect(), |ids| {
+        let reports = schema::report::table
+            .inner_join(
+                schema::version::table.on(schema::version::id.eq(schema::report::version_id)),
+            )
+            .filter(schema::report::id.eq_any(ids))
+            .select((
                 schema::report::id,
                 schema::report::uuid,
                 schema::report::start_time,
                 schema::report::end_time,
                 schema::report::created,
-                schema::report::spec_id,
                 schema::version::number,
                 schema::version::hash,
-            ),
-            (
-                schema::head_version::head_id,
-                schema::report::testbed_id,
-                schema::report_benchmark::iteration,
-                // Outside the covering report index, so SQLite seeks each variant
-                // of a report rather than scanning all of the report's rows.
-                schema::report_benchmark::uuid,
-            ),
-            (
-                schema::report_benchmark::variant_id,
-                schema::metric::measure_id,
-                schema::metric::name,
-                schema::metric::value,
-            ),
-            (
-                schema::boundary::threshold_id,
-                schema::boundary::model_id,
-                schema::boundary::baseline,
-                schema::boundary::lower_limit,
-                schema::boundary::upper_limit,
-            )
-                .nullable(),
-            (
-                schema::alert::uuid,
-                schema::alert::boundary_limit,
-                schema::alert::status,
-            )
-                .nullable(),
-        ))
-        .load::<PlotRowTuple>(conn)?
-        .into_iter()
-        .map(plot_row)
-        .collect())
-}
-
-fn plot_row(row: PlotRowTuple) -> PlotRow {
-    let (
-        (id, uuid, start_time, end_time, created, spec_id, version, hash),
-        (head_id, testbed_id, iteration, _),
-        (variant_id, measure_id, metric, value),
-        boundary,
-        alert,
-    ) = row;
-    PlotRow {
-        report: PointReport {
-            id,
-            uuid,
-            start_time,
-            end_time,
-            created,
-            version,
-            hash,
-            // Read once per response, after the points name their reports.
-            title: None,
-        },
-        spec_id,
-        head_id,
-        testbed_id,
-        iteration,
-        variant_id,
-        measure_id,
-        metric,
-        value,
-        check: boundary.map(
-            |(threshold_id, model_id, baseline, lower_limit, upper_limit)| PointCheck {
-                threshold_id,
-                model_id,
-                limits: Limits {
-                    baseline,
-                    lower_limit,
-                    upper_limit,
-                },
-                alert: alert_json(alert),
-            },
-        ),
-    }
+            ))
+            .load::<(
+                ReportId,
+                ReportUuid,
+                DateTime,
+                DateTime,
+                DateTime,
+                VersionNumber,
+                Option<GitHash>,
+            )>(conn)?;
+        Ok(reports
+            .into_iter()
+            .map(|(id, uuid, start_time, end_time, created, version, hash)| {
+                let report = PointReport {
+                    id,
+                    uuid,
+                    start_time,
+                    end_time,
+                    created,
+                    version,
+                    hash,
+                    // Read once per response, after the points name their reports.
+                    title: None,
+                };
+                (id, report)
+            }))
+    })
 }
 
 /// The models, each with its threshold.
@@ -1956,100 +2203,25 @@ pub(super) fn plot_models(
         .collect())
 }
 
-/// What the rows hold of the drawn lines, each by its place among them.
-struct DrawnRows {
-    /// The rows of the stored lines.
-    stored: Vec<(usize, PlotRow)>,
-    /// The values of the derived lines.
-    derived: Vec<(usize, Point, f64)>,
-    /// Every report that a derived line reads.
-    reports: HashMap<ReportId, PointReport>,
-}
-
-impl DrawnRows {
-    fn new(boxes: &Boxes, lines: &[Line], rows: Vec<PlotRow>) -> Self {
-        let mut stored_lines: HashMap<_, Vec<usize>> = HashMap::new();
-        let mut inputs = HashMap::new();
-        for (position, line) in lines.iter().enumerate() {
-            for read in boxes.reads(line) {
-                if boxes.measure(line.series).is_some() {
-                    stored_lines.entry(read).or_default().push(position);
-                } else {
-                    let next = inputs.len();
-                    inputs.entry(read).or_insert(next);
-                }
-            }
-        }
-
-        let mut values = vec![HashMap::<Point, f64>::new(); inputs.len()];
-        let mut reports = HashMap::new();
-        let mut stored = Vec::new();
-        for row in rows {
-            for testbed in boxes.testbeds_of(row.testbed_id, row.spec_id) {
-                let series = (row.head_id, testbed, row.variant_id, row.measure_id);
-                let read = (series, &row.metric);
-                if let Some(values) = inputs.get(&read).and_then(|input| values.get_mut(*input)) {
-                    values.insert((row.report.id, row.iteration), row.value);
-                    reports
-                        .entry(row.report.id)
-                        .or_insert_with(|| row.report.clone());
-                }
-                stored.extend(
-                    stored_lines
-                        .get(&read)
-                        .into_iter()
-                        .flatten()
-                        .map(|position| (*position, row.clone())),
-                );
-            }
-        }
-
-        let mut derived = Vec::new();
-        for (position, Line { series, metric }) in lines.iter().enumerate() {
-            let (Some(formula), Some((_, _, parameters))) =
-                (boxes.formulas.get(series.formula), boxes.variant(*series))
-            else {
-                continue;
-            };
-            if let Draws::Derived(calculation) = &formula.draws {
-                let points =
-                    calculation.points(parameters, metric.as_ref(), |measure_id, metric| {
-                        let series = boxes.key(*series, measure_id)?;
-                        values.get(*inputs.get(&(series, metric))?)
-                    });
-                derived.extend(
-                    points
-                        .into_iter()
-                        .map(|(point, value)| (position, point, value)),
-                );
-            }
-        }
-        Self {
-            stored,
-            derived,
-            reports,
-        }
-    }
-
-    /// The thresholds that drew a boundary on the lines.
-    fn checked_thresholds(&self) -> impl Iterator<Item = ThresholdId> {
-        self.stored
-            .iter()
-            .filter_map(|(_, row)| row.check.map(|check| check.threshold_id))
-    }
-}
-
 /// The checks of a line's latest checked point, with where that point falls.
 type LatestChecks = Option<((ReportOrder, u32), Vec<PointCheck>)>;
 
 /// A line follows the threshold that checked its latest checked point.
-fn followed_checks(rows: &[(usize, PlotRow)], lines: usize) -> Vec<Option<PointCheck>> {
+fn followed_checks(
+    readings: &[(usize, Reading)],
+    reports: &HashMap<ReportId, PointReport>,
+    lines: usize,
+) -> Vec<Option<PointCheck>> {
     let mut latest: Vec<LatestChecks> = vec![None; lines];
-    for (position, row) in rows {
-        let (Some(check), Some(slot)) = (row.check, latest.get_mut(*position)) else {
+    for (position, reading) in readings {
+        let (Some(check), Some(report), Some(slot)) = (
+            reading.check,
+            reports.get(&reading.report),
+            latest.get_mut(*position),
+        ) else {
             continue;
         };
-        let order = (row.report.order(), row.iteration.0);
+        let order = (report.order(), reading.iteration.0);
         match slot.as_ref().map(|(kept, _)| order.cmp(kept)) {
             Some(Ordering::Less) => {},
             Some(Ordering::Equal) => {
@@ -2072,7 +2244,7 @@ struct Plot {
     checks: Vec<Option<PointCheck>>,
     points: super::Points,
     series: Vec<SeriesBuilder>,
-    /// The changepoint model that watches each line no threshold checked, once read.
+    /// The changepoint model that watches each line no threshold checked.
     changepoint_models: Vec<Option<ModelId>>,
     /// Each line's changepoints, once read.
     #[cfg(feature = "plus")]
@@ -2080,57 +2252,48 @@ struct Plot {
 }
 
 impl Plot {
-    fn new(lines: Vec<Line>, rows: DrawnRows, counterparts: &Counterparts) -> Self {
-        Self::following(lines, rows, counterparts, followed_checks)
-    }
-
-    /// The drawn lines, each following the threshold of the check that `follow`
-    /// picks for it from the rows it draws, with the limits of that threshold's
-    /// counterparts where it has none of its own.
-    fn following<F>(
+    /// The drawn lines, each following the threshold of its check, with the limits of that
+    /// threshold's counterparts where it has none of its own.
+    fn new(
         lines: Vec<Line>,
-        rows: DrawnRows,
+        checks: Vec<Option<PointCheck>>,
+        changepoint_models: Vec<Option<ModelId>>,
+        readings: Vec<(usize, Reading)>,
+        reports: &HashMap<ReportId, PointReport>,
         counterparts: &Counterparts,
-        follow: F,
-    ) -> Self
-    where
-        F: FnOnce(&[(usize, PlotRow)], usize) -> Vec<Option<PointCheck>>,
-    {
-        let DrawnRows {
-            stored: rows,
-            derived,
-            reports,
-        } = rows;
-
+    ) -> Self {
         let mut points = PointsBuilder::default();
-        for (_, row) in &rows {
-            points.add(&row.report, row.iteration);
-        }
-        for (_, (report_id, iteration), _) in &derived {
-            if let Some(report) = reports.get(report_id) {
-                points.add(report, *iteration);
+        for (_, reading) in &readings {
+            if let Some(report) = reports.get(&reading.report) {
+                points.add(report, reading.iteration);
             }
         }
         let points = points.build();
-        let checks = follow(&rows, lines.len());
 
         let mut series = lines
             .iter()
             .map(|_| SeriesBuilder::new(points.json.x.len()))
             .collect::<Vec<_>>();
-        for (position, row) in rows {
+        for (position, reading) in readings {
+            let Reading {
+                report,
+                end_time: _,
+                iteration,
+                value,
+                check,
+            } = reading;
             let (Some(point), Some(builder)) = (
-                points.index.get(&(row.report.id, row.iteration)).copied(),
+                points.index.get(&(report, iteration)).copied(),
                 series.get_mut(position),
             ) else {
                 continue;
             };
-            builder.value(point, row.value);
+            builder.value(point, value);
             let followed = checks
                 .get(position)
                 .and_then(Option::as_ref)
                 .map(|check| check.threshold_id);
-            let (Some(check), Some(followed)) = (row.check, followed) else {
+            let (Some(check), Some(followed)) = (check, followed) else {
                 continue;
             };
             if check.threshold_id == followed {
@@ -2139,20 +2302,13 @@ impl Plot {
                 builder.counterpart_limits(point, check.limits);
             }
         }
-        for (position, point, value) in derived {
-            if let (Some(point), Some(builder)) =
-                (points.index.get(&point), series.get_mut(position))
-            {
-                builder.value(*point, value);
-            }
-        }
 
         Self {
             lines,
             checks,
             points,
             series,
-            changepoint_models: Vec::new(),
+            changepoint_models,
             #[cfg(feature = "plus")]
             changepoints: Vec::new(),
         }
@@ -2166,60 +2322,6 @@ impl Plot {
                 .map(|check| check.model_id)
                 .chain(self.changepoint_models.iter().flatten().copied()),
         )
-    }
-
-    /// The plot with the changepoint model that watches each stored line no threshold checked, in
-    /// one read for all of them, and none when there is no such line.
-    #[cfg(feature = "plus")]
-    fn with_changepoint_models(
-        self,
-        conn: &mut DbConnection,
-        boxes: &Boxes,
-    ) -> diesel::QueryResult<Self> {
-        let places = self
-            .lines
-            .iter()
-            .zip(&self.checks)
-            .map(|(Line { series, .. }, check)| {
-                if check.is_some() {
-                    return None;
-                }
-                Some((
-                    boxes.head_id(*series)?,
-                    boxes.testbed(*series)?.testbed.0,
-                    boxes.measure(*series)?,
-                ))
-            })
-            .collect::<Vec<_>>();
-        let heads = unique(places.iter().flatten().map(|(head_id, ..)| *head_id));
-        if heads.is_empty() {
-            return Ok(self);
-        }
-        let testbeds = unique(
-            places
-                .iter()
-                .flatten()
-                .map(|(_, testbed_id, _)| *testbed_id),
-        );
-        let measures = unique(places.iter().flatten().map(|(_, _, measure)| measure.0));
-        let watchers = ChangepointWatchers::load(conn, &heads, &testbeds, Some(&measures))?;
-        let changepoint_models = self
-            .lines
-            .iter()
-            .zip(places)
-            .map(|(Line { series, metric }, place)| {
-                let (head_id, testbed_id, (_, measure, ..)) = place?;
-                let (_, _, parameters) = boxes.variant(*series)?;
-                watchers
-                    .of_line(head_id, testbed_id, *measure, parameters, metric.as_ref()?)
-                    .next()
-                    .map(|watcher| watcher.model_id)
-            })
-            .collect();
-        Ok(Self {
-            changepoint_models,
-            ..self
-        })
     }
 
     /// The plot with each line's active and dismissed changepoints on a version it has a point
@@ -2457,9 +2559,11 @@ fn changepoint_rows(
 
 #[cfg(test)]
 mod tests {
+    use std::{collections::BTreeMap, ops::RangeInclusive};
+
     use bencher_json::{
         DateTime, JsonFormula, MetricName,
-        project::console::{JsonConsolePerf, JsonConsolePerfQuery},
+        project::console::{JsonConsolePerf, JsonConsolePerfQuery, JsonConsolePoints},
     };
     use diesel::connection::SimpleConnection as _;
     use serde_json::json;
@@ -2488,6 +2592,7 @@ mod tests {
                     start_time: start_time.into(),
                     end_time: end_time.into(),
                     clamped: false,
+                    cut: false,
                 },
             })
             .collect();
@@ -2531,6 +2636,168 @@ mod tests {
         (format!(r#"{{"size":{size}}}"#), values.to_vec())
     }
 
+    // Kills: a row limit that ends with whichever rows SQLite reads first, and one that a busy
+    // line spends whole, so a quiet line loses the points it had long ago.
+    #[test]
+    fn rows_over_the_budget_leave_each_line_its_newest() {
+        let mut plotted = Plotted::new();
+        plotted.report(1, &[(1, 1), (2, 1)]);
+        plotted.report(2, &[(1, 1), (2, 1)]);
+        for seconds in 3..=8 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        // Stored last, but not the newest.
+        plotted.report(0, &[(1, 1)]);
+
+        let budget = Budget {
+            rows: 6,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 10, budget);
+        assert_eq!(
+            drawn(&perf),
+            vec![line(1, &[5.0, 6.0, 7.0, 8.0]), line(2, &[1.0, 2.0])]
+        );
+        assert!(perf.window.cut);
+        assert!(!perf.window.clamped, "the window is the one asked for");
+
+        let whole = plot(&mut plotted, 10, Budget::REQUEST);
+        assert_eq!(drawn(&whole)[0].1.len(), 9);
+        assert!(!whole.window.cut);
+    }
+
+    // Kills: a report cut whole when only some of its iterations fit, and iterations kept from the
+    // first instead of the last.
+    #[test]
+    fn rows_over_the_budget_leave_the_last_iterations() {
+        let mut plotted = Plotted::new();
+        plotted.report(1, &[(1, 2)]);
+        plotted.report(2, &[(1, 5)]);
+
+        let budget = Budget {
+            rows: 3,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 10, budget);
+        assert_eq!(drawn(&perf), vec![line(1, &[2.002, 2.003, 2.004])]);
+        assert!(perf.window.cut);
+    }
+
+    // Kills: a point drawn with only some of the thresholds that checked it.
+    #[test]
+    fn a_point_whose_checks_do_not_all_fit_is_left_out() {
+        let mut plotted = Plotted::new();
+        plotted.threshold();
+        plotted.threshold();
+        for seconds in 1..=4 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+
+        let budget = Budget {
+            rows: 5,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 10, budget);
+        assert_eq!(drawn(&perf), vec![line(1, &[3.0, 4.0])]);
+        assert!(perf.window.cut);
+    }
+
+    // Kills: a window walked to its start however many reports it holds, and one cut without a
+    // sign, or by the identifiers of its reports rather than by when they ended.
+    #[test]
+    fn a_window_of_more_reports_than_the_budget_keeps_the_newest() {
+        let mut plotted = Plotted::new();
+        for seconds in [5, 5, 5, 1, 2, 3] {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+
+        let budget = Budget {
+            reports: 4,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 10, budget);
+        assert_eq!(drawn(&perf), vec![line(1, &[3.0, 5.0, 5.0, 5.0])]);
+        assert!(perf.window.cut);
+
+        let tied = Budget {
+            reports: 2,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 10, tied);
+        assert_eq!(drawn(&perf), vec![line(1, &[5.0, 5.0])]);
+        assert_eq!(perf.reports.len(), 2);
+    }
+
+    // Kills: plots that each look at as many thresholds, or hold as many changepoint models, as one
+    // request may, a plot that loses its changepoint model although its part has room, and a
+    // changepoint model that is the first of only some of a branch's thresholds.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn plots_look_at_a_limited_number_of_thresholds() {
+        let mut plotted = Plotted::new();
+        let busy = plotted.query.clone();
+        let mut quiet = busy.clone();
+        quiet.perf.branches = vec![plotted.branch()];
+        for branch in [1, 2] {
+            let on = On {
+                branch,
+                ..On::FIRST
+            };
+            plotted.report_on(on, 1, &[(1, 1)]);
+        }
+        for branch in [1, 1, 1, 2] {
+            plotted.watch(branch);
+        }
+
+        let mut watched = |budget| {
+            let queries = [busy.clone(), quiet.clone()];
+            plots(&mut plotted, &queries, 10, budget)
+                .iter()
+                .map(|perf| {
+                    let line = perf.lines.first().unwrap();
+                    assert!(line.model.is_none());
+                    line.changepoint_model.is_some()
+                })
+                .collect::<Vec<_>>()
+        };
+        let request = Budget::REQUEST;
+        let thresholds = |thresholds| Budget {
+            thresholds,
+            ..request
+        };
+        assert_eq!(watched(thresholds(4)), [true, true]);
+        assert_eq!(watched(thresholds(3)), [false, true]);
+        // The filter of each of the 4 names 2 keys.
+        let watchers = |watchers| Budget {
+            watchers,
+            ..request
+        };
+        assert_eq!(watched(watchers(12)), [true, true]);
+        assert_eq!(watched(watchers(11)), [false, true]);
+    }
+
+    // Kills: points kept by the count of a line's values rather than by what the lines share, and
+    // a line that draws nothing left out of what the columns hold.
+    #[test]
+    fn points_over_the_budget_leave_each_line_its_newest() {
+        let mut plotted = Plotted::new();
+        plotted.report(1, &[(2, 1)]);
+        for seconds in 2..=20 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+
+        // Two lines share eight points, and each keeps its newest whatever the other has.
+        let budget = Budget {
+            points: 16,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 30, budget);
+        let newest = (14..=20).map(f64::from).collect::<Vec<_>>();
+        assert_eq!(drawn(&perf), vec![line(2, &[1.0]), line(1, &newest)]);
+        assert_eq!(perf.points.x.len(), 8);
+        assert!(perf.window.cut);
+    }
+
     // Kills: names read from the oldest reports up to the budget, and lines left uncounted without
     // a sign.
     #[test]
@@ -2572,6 +2839,71 @@ mod tests {
             }
         }
         (plotted, [first, second])
+    }
+
+    // Kills: plots of a page that each spend as much as one request may, one cut although they fit
+    // in it together, and one cut to an equal part while the others leave room.
+    #[test]
+    fn the_plots_of_a_page_share_its_rows_points_and_reports() {
+        let request = Budget::REQUEST;
+        for (budget, first) in [
+            (
+                Budget {
+                    rows: 10,
+                    ..request
+                },
+                8,
+            ),
+            (Budget { rows: 9, ..request }, 7),
+            (
+                Budget {
+                    points: 10,
+                    ..request
+                },
+                8,
+            ),
+            (
+                Budget {
+                    points: 9,
+                    ..request
+                },
+                7,
+            ),
+            (
+                Budget {
+                    reports: 10,
+                    ..request
+                },
+                8,
+            ),
+            // The newest 7 reports, of which 2 are the second benchmark's.
+            (
+                Budget {
+                    reports: 9,
+                    ..request
+                },
+                5,
+            ),
+        ] {
+            let (mut plotted, mut queries) = two_plots(false);
+            let mut page = |queries: &[JsonConsolePerfQuery<JsonFormula>]| {
+                plots(&mut plotted, queries, 10, budget)
+                    .iter()
+                    .map(|plot| (plot.points.x.len(), plot.window.cut))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                page(&queries),
+                [(first, first < 8), (2, false)],
+                "{budget:?}"
+            );
+            queries.reverse();
+            assert_eq!(
+                page(&queries),
+                [(2, false), (first, first < 8)],
+                "{budget:?}"
+            );
+        }
     }
 
     // Kills: plots of a page whose lines are each looked for as far as one request may, and a count
@@ -2747,6 +3079,196 @@ mod tests {
         plotted.query.perf.parameters = Some(vec!["{}".parse().unwrap()]);
         let perf = plot(&mut plotted, 10, Budget::REQUEST);
         assert_eq!(perf.total as usize, total, "each of them reported");
+    }
+
+    // Kills: the thresholds that checked a line read in one statement, which SQLite refuses past its
+    // 32,766 bound values, a counterpart told apart by fewer than all of its dimensions, and one
+    // that is not found because it has neither parameters nor a metric.
+    #[test]
+    fn a_line_finds_its_counterpart_among_very_many_thresholds() {
+        const THRESHOLDS: u32 = 33_000;
+        let mut plotted = Plotted::new();
+        plotted.branch();
+        plotted.testbed();
+        plotted.measure("throughput");
+        plotted.report(1, &[(1, 1)]);
+        plotted.report(2, &[(1, 1)]);
+        // The line follows the first, which checked its latest point. The second is the same on
+        // another branch, and each of the others differs from it in one dimension.
+        plotted
+            .conn
+            .batch_execute(&format!(
+                "WITH RECURSIVE ids(id) AS (
+                    SELECT 1 UNION ALL SELECT id + 1 FROM ids WHERE id < {THRESHOLDS}
+                )
+                INSERT INTO threshold (id, uuid, project_id, branch_id, testbed_id, parameters,
+                    measure_id, metric, created, modified)
+                SELECT id, printf('%08x-0000-4000-8000-%012x', 0, id), {project_id},
+                    iif(id = 1, 1, 2), iif(id = 3, 2, 1),
+                    iif(id = 4, jsonb('[{{\"size\":1}}]'), NULL), iif(id = 5, 2, 1),
+                    iif(id > 5, 'm' || id, NULL), 0, 0
+                FROM ids;
+                INSERT INTO model (id, uuid, threshold_id, test, upper_boundary, created)
+                VALUES (1, '00000001-0000-4000-8000-000000000000', 1, 0, 0.99, 0);
+                INSERT INTO boundary (uuid, metric_id, threshold_id, model_id, upper_limit)
+                SELECT printf('%08x-0000-4000-8000-%012x', 0, id), iif(id = 1, 2, 1), id, 1, id
+                FROM threshold;",
+                project_id = plotted.project.id,
+            ))
+            .unwrap();
+
+        let perf = plot(&mut plotted, 10, Budget::REQUEST);
+        assert_eq!(perf.lines.len(), 1);
+        assert_eq!(perf.lines[0].series.upper, Some(vec![Some(2.0), Some(1.0)]));
+    }
+
+    // Kills: lines whose checks are all compared with the threshold that the first one follows, so
+    // that the others lose the limits of their own counterparts.
+    #[test]
+    fn each_line_finds_the_counterparts_of_its_own_threshold() {
+        let mut plotted = Plotted::new();
+        plotted.branch();
+        plotted.report(1, &[(1, 1), (2, 1)]);
+        plotted.report(2, &[(1, 1), (2, 1)]);
+        // The first and the third threshold each check the latest point of one line. The second and
+        // the fourth are their counterparts on another branch, and check the point before it.
+        plotted
+            .conn
+            .batch_execute(&format!(
+                "INSERT INTO threshold (id, uuid, project_id, branch_id, testbed_id, parameters,
+                    measure_id, created, modified)
+                SELECT id, printf('%08x-0000-4000-8000-%012x', 0, id), {project_id}, branch, 1,
+                    jsonb_array(jsonb_object('size', size)), 1, 0, 0
+                FROM (SELECT 1 AS id, 1 AS branch, 1 AS size
+                    UNION ALL VALUES (2, 2, 1), (3, 1, 2), (4, 2, 2));
+                INSERT INTO model (id, uuid, threshold_id, test, upper_boundary, created)
+                SELECT id, uuid, id, 0, 0.99, 0 FROM threshold;
+                INSERT INTO boundary (uuid, metric_id, threshold_id, model_id, upper_limit)
+                SELECT threshold.uuid, metric.id, threshold.id, threshold.id, threshold.id
+                FROM threshold
+                JOIN variant ON jsonb_array(variant.parameters) = threshold.parameters
+                JOIN report_benchmark ON report_benchmark.variant_id = variant.id
+                    AND report_benchmark.report_id = 3 - threshold.branch_id
+                JOIN metric ON metric.report_benchmark_id = report_benchmark.id;",
+                project_id = plotted.project.id,
+            ))
+            .unwrap();
+
+        let perf = plot(&mut plotted, 10, Budget::REQUEST);
+        let upper = perf.lines.iter().map(|line| line.series.upper.clone());
+        assert_eq!(
+            upper.collect::<Vec<_>>(),
+            [
+                Some(vec![Some(2.0), Some(1.0)]),
+                Some(vec![Some(4.0), Some(3.0)])
+            ]
+        );
+    }
+
+    // Kills: a line whose newest reports are all of other variants that loses the points it had
+    // before them, and one read from its oldest when it has more than it may.
+    #[test]
+    fn a_quiet_line_over_the_budget_keeps_its_newest() {
+        let mut plotted = Plotted::new();
+        for seconds in 1..=4 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        for seconds in 5..=20 {
+            plotted.report(seconds, &[(2, 1)]);
+        }
+
+        let budget = Budget {
+            rows: 4,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 20, budget);
+        assert_eq!(
+            drawn(&perf),
+            vec![line(1, &[3.0, 4.0]), line(2, &[19.0, 20.0])]
+        );
+        // The 4 results of the quiet line are found although 16 reports came after them.
+        let budget = Budget {
+            reports: 10,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 20, budget);
+        let newest = (15..=20).map(f64::from).collect::<Vec<_>>();
+        assert_eq!(
+            drawn(&perf),
+            vec![line(1, &[1.0, 2.0, 3.0, 4.0]), line(2, &newest)]
+        );
+        assert!(perf.window.cut);
+    }
+
+    // Kills: a line that has more points than its part of the rows, all of them older than the
+    // reports that its part lets it look at, and that says nothing of it.
+    #[test]
+    fn a_line_with_all_of_its_points_left_out_says_so() {
+        let mut plotted = Plotted::new();
+        let first = plotted.query.clone();
+        let mut second = first.clone();
+        second.perf.benchmarks = vec![plotted.benchmark()];
+        for seconds in 1..=4 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        let on = On {
+            benchmark: 2,
+            ..On::FIRST
+        };
+        for seconds in 5..=20 {
+            plotted.report_on(on, seconds, &[(1, 1)]);
+        }
+
+        let budget = Budget {
+            reports: 12,
+            rows: 6,
+            ..Budget::REQUEST
+        };
+        let page = plots(&mut plotted, &[first, second], 20, budget);
+        assert_eq!(
+            page.iter()
+                .map(|plot| (plot.points.x.len(), plot.window.cut))
+                .collect::<Vec<_>>(),
+            [(0, true), (6, true)]
+        );
+    }
+
+    // Kills: a row counted once when it is a point of two lines, one not counted when it is of
+    // none, which would end a read before its lines without a sign.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn a_row_is_counted_for_each_line_and_at_least_once() {
+        use bencher_json::SpecUuid;
+
+        let mut plotted = Plotted::new();
+        for seconds in 1..=5 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        let spec = SpecUuid::new();
+        plotted
+            .conn
+            .batch_execute(&format!(
+                "INSERT INTO spec (id, uuid, name, slug, os, architecture, cpu, memory, disk,
+                    network, created, modified)
+                VALUES (100, '{spec}', 'spec', 'spec', 'linux', 'x86_64', 1, 1, 1, 0, 0, 0);
+                UPDATE report SET spec_id = 100 WHERE id > 3;"
+            ))
+            .unwrap();
+        let mut points = |specs: &[Option<SpecUuid>], rows: usize| {
+            let testbed = plotted.query.perf.testbeds[0];
+            plotted.query.perf.testbeds = vec![testbed; specs.len()];
+            plotted.query.perf.specs = specs.to_vec();
+            let budget = Budget {
+                rows,
+                ..Budget::REQUEST
+            };
+            let perf = plot(&mut plotted, 10, budget);
+            let lines = drawn(&perf).into_iter().map(|(_, values)| values.len());
+            (lines.collect::<Vec<_>>(), perf.window.cut)
+        };
+        assert_eq!(points(&[None, Some(spec)], 7), (vec![5, 2], false));
+        assert_eq!(points(&[None, Some(spec)], 6), (vec![4, 2], true));
+        assert_eq!(points(&[Some(spec)], 2), (vec![2], false));
     }
 
     // Kills: a formula that pairs a metric with one of another report, variant, or name, a line of
@@ -2929,5 +3451,246 @@ mod tests {
                 line(2, &[4.0]),
             ]
         );
+    }
+
+    /// A plot of how many bytes each report took for its latency, of which every report has the
+    /// latency and only some of them the bytes, 10 for each.
+    fn rate(reports: i64, bytes: RangeInclusive<i32>) -> Plotted {
+        let mut plotted = Plotted::new();
+        let latency = plotted.query.formulas[0].clone();
+        let size = JsonFormula::of_measure(plotted.measure("bytes"), None);
+        for seconds in 1..=reports {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        plotted.also(bytes, 2, "value", 10.0);
+        plotted.query.formulas = vec![formula(
+            "b + t",
+            &json!({ "b": every(&size), "t": every(&latency) }),
+        )];
+        plotted
+    }
+
+    // Kills: a formula that calculates from a metric that the budget left out, one that has a gap
+    // since its metrics are cut at different points, and a cut of its metrics without a sign.
+    #[test]
+    fn a_formula_over_the_budget_keeps_its_newest_points_whole() {
+        let budget = |rows: usize| Budget {
+            rows,
+            ..Budget::REQUEST
+        };
+        let every = |seconds: RangeInclusive<u32>| {
+            let values = seconds.map(|seconds| f64::from(seconds) * 11.0);
+            vec![line(1, &values.collect::<Vec<_>>())]
+        };
+        // Two rows for each point.
+        let mut plotted = rate(8, 1..=8);
+        for (rows, seconds, cut) in [(16, 1..=8, false), (15, 2..=8, true), (6, 6..=8, true)] {
+            let perf = plot(&mut plotted, 10, budget(rows));
+            assert_eq!(drawn(&perf), every(seconds), "{rows}");
+            assert_eq!(perf.window.cut, cut, "{rows}");
+        }
+
+        // The last reports have no bytes, and their rows are read all the same.
+        let mut plotted = rate(8, 1..=5);
+        for (rows, seconds, cut) in [(13, 1..=5, false), (9, 3..=5, true)] {
+            let perf = plot(&mut plotted, 10, budget(rows));
+            assert_eq!(drawn(&perf), every(seconds), "{rows}");
+            assert_eq!(perf.window.cut, cut, "{rows}");
+        }
+        let perf = plot(&mut plotted, 10, budget(3));
+        assert_eq!(drawn(&perf), vec![line(1, &[])]);
+        assert!(perf.window.cut, "its points are older than what it read");
+    }
+
+    // Kills: two metrics of one measure told apart by the measure alone, and a formula that spends
+    // its part of the rows on metrics that it does not read.
+    #[test]
+    fn a_formula_of_two_metrics_of_one_measure_keeps_its_newest_points() {
+        let mut plotted = Plotted::new();
+        let latency = plotted.query.formulas[0].only_measure();
+        plotted.measure("bytes");
+        for seconds in 1..=8 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        plotted.also(1..=8, 1, "p99", 10.0);
+        // Neither of these is a part of the formula.
+        plotted.also(1..=8, 1, "max", 100.0);
+        plotted.also(1..=8, 2, "value", 1000.0);
+        plotted.query.formulas = vec![formula(
+            "p + v",
+            &json!({
+                "p": { "measure": latency, "metric": "p99" },
+                "v": { "measure": latency, "metric": "value" },
+            }),
+        )];
+
+        let budget = Budget {
+            rows: 6,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 10, budget);
+        assert_eq!(drawn(&perf), vec![line(1, &[66.0, 77.0, 88.0])]);
+        assert!(perf.window.cut);
+    }
+
+    // Kills: a point kept for a metric that a formula reads and draws no value of, which pushes out
+    // the points that the line has.
+    #[test]
+    fn points_over_the_budget_are_those_that_a_formula_draws() {
+        let mut plotted = rate(20, 1..=3);
+        let budget = Budget {
+            points: 3,
+            ..Budget::REQUEST
+        };
+        let perf = plot(&mut plotted, 30, budget);
+        assert_eq!(drawn(&perf), vec![line(1, &[11.0, 22.0, 33.0])]);
+        assert_eq!(perf.points.x.len(), 3);
+        assert!(!perf.window.cut, "it has every point");
+    }
+
+    // Kills: a row that several formulas read counted once, so that what they hold and calculate
+    // has no limit, a threshold that adds a value to a formula or checks it, and a metric that two
+    // variables of one formula read counted twice.
+    #[test]
+    fn a_row_is_counted_for_each_formula_that_reads_it() {
+        let mut plotted = Plotted::new();
+        plotted.threshold();
+        plotted.threshold();
+        let latency = plotted.query.formulas[0].clone();
+        for seconds in 1..=4 {
+            plotted.report(seconds, &[(1, 1)]);
+        }
+        let of_latency = json!({ "a": every(&latency), "b": every(&latency) });
+        plotted.query.formulas = vec![
+            formula("a + b", &of_latency),
+            formula("a * b", &of_latency),
+            latency,
+        ];
+
+        // Two thresholds checked each point, and three lines read it. Each line has room for three
+        // whole points in 23 rows, and what the first leaves goes to the others.
+        let of = |seconds: RangeInclusive<u32>, calculate: fn(f64) -> f64| {
+            let values = seconds.map(|seconds| calculate(f64::from(seconds)));
+            line(1, &values.collect::<Vec<_>>())
+        };
+        for (rows, first, second) in [(24, 1..=4, 1..=4), (23, 2..=4, 1..=4), (6, 4..=4, 4..=4)] {
+            let budget = Budget {
+                rows,
+                ..Budget::REQUEST
+            };
+            let perf = plot(&mut plotted, 10, budget);
+            let calculated = [of(first, |t| t + t), of(second, |t| t * t)];
+            assert_eq!(drawn(&perf)[..2], calculated, "{rows} rows");
+            assert_eq!(perf.window.cut, rows < 24, "{rows} rows");
+            let checked = perf.lines.iter().map(|line| line.model.is_some());
+            assert_eq!(checked.collect::<Vec<_>>(), [false, false, true]);
+        }
+    }
+
+    /// What each line draws, by its formula and variant, at each version and iteration.
+    fn points(perf: &JsonConsolePerf) -> BTreeMap<(u32, String), BTreeMap<(u32, u32), f64>> {
+        let JsonConsolePoints {
+            report, iteration, ..
+        } = &perf.points;
+        let points = report.iter().enumerate().map(|(point, report)| {
+            let iteration = iteration.as_ref().map_or(0, |iteration| iteration[point].0);
+            (perf.reports[*report as usize].version.0, iteration)
+        });
+        let points = points.collect::<Vec<_>>();
+        let lines = perf.lines.iter().map(|line| {
+            let variant = &perf.variants[line.variant as usize];
+            let values = points.iter().copied().zip(&line.series.y);
+            (
+                (line.formula, variant.parameters.to_string()),
+                values
+                    .filter_map(|(point, value)| Some((point, (*value)?)))
+                    .collect(),
+            )
+        });
+        lines.collect()
+    }
+
+    // Kills: a value that a limit changes, one that the whole plot does not have, a line that
+    // keeps an older point and not a newer one, one that keeps none although its rows have room,
+    // and a point left out without a sign, for stored lines and for formulas, whichever limit it is.
+    #[test]
+    fn a_plot_that_is_cut_draws_the_newest_of_the_whole_plot() {
+        let mut plotted = Plotted::new();
+        let latency = plotted.query.formulas[0].clone();
+        let bytes = JsonFormula::of_measure(plotted.measure("bytes"), None);
+        plotted.report(1, &[(1, 2), (2, 1)]);
+        plotted.threshold();
+        for (seconds, ran) in (2..).zip([
+            &[(1, 1)][..],
+            &[(1, 3), (2, 2)],
+            &[(2, 1)],
+            &[(1, 2)],
+            &[(1, 1), (2, 3)],
+            &[(1, 1)],
+            &[(1, 2)],
+        ]) {
+            plotted.report(seconds, ran);
+        }
+        plotted.also(1..=6, 2, "value", 10.0);
+        plotted.also(3..=7, 2, "peak", 100.0);
+        // Read with the others, and a part of no formula.
+        plotted.also(2..=6, 1, "peak", 1000.0);
+        let peak = json!({ "measure": bytes.only_measure(), "metric": "peak" });
+        plotted.query.formulas = vec![
+            formula(
+                "b / (t + n)",
+                &json!({ "b": every(&bytes), "t": every(&latency), "n": { "parameter": "size" } }),
+            ),
+            latency.clone(),
+            formula(
+                "p - t - b",
+                &json!({ "p": peak, "t": every(&latency), "b": every(&bytes) }),
+            ),
+        ];
+
+        let whole = plot(&mut plotted, 10, Budget::REQUEST);
+        assert!(!whole.window.cut);
+        let whole = points(&whole);
+        assert_eq!(
+            whole.values().map(BTreeMap::len).collect::<Vec<_>>(),
+            [9, 7, 12, 7, 6, 6]
+        );
+        let request = Budget::REQUEST;
+        let budgets = (1..=120).flat_map(|limit| {
+            [
+                Budget {
+                    rows: limit,
+                    ..request
+                },
+                Budget {
+                    points: limit,
+                    ..request
+                },
+                Budget {
+                    reports: limit,
+                    ..request
+                },
+            ]
+        });
+        let mut cut_plots = 0;
+        for budget in budgets {
+            let perf = plot(&mut plotted, 10, budget);
+            let cut = points(&perf);
+            for (line, points) in &cut {
+                let newest = whole[line].iter().rev().take(points.len());
+                assert!(points.iter().rev().eq(newest), "{budget:?} {line:?}");
+            }
+            // Each of the 6 lines has its newest point in the first 8 rows that it reads.
+            if (6 * 8..request.rows).contains(&budget.rows) {
+                assert!(!cut.values().any(BTreeMap::is_empty), "{budget:?}");
+            }
+            let is_short = cut.iter().any(|(line, points)| *points != whole[line]);
+            // What a limit leaves out may hold nothing that the plot draws, but for its points.
+            assert!(perf.window.cut || !is_short, "{budget:?}");
+            assert!(perf.window.cut == is_short || budget.points == request.points);
+            assert!(perf.more || cut.len() == whole.len(), "{budget:?}");
+            cut_plots += usize::from(perf.window.cut);
+        }
+        assert!((3..360).contains(&cut_plots));
     }
 }

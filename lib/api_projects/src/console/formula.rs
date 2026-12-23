@@ -1,18 +1,15 @@
-use std::collections::HashMap;
-
 use bencher_json::{
     Expression, FormulaBinding, JsonFormula, MetricName, ParameterKey, ParameterSet, Scale,
-    VariableName,
-    project::{console::JsonConsoleFormula, report::Iteration},
+    VariableName, project::console::JsonConsoleFormula,
 };
 use bencher_schema::{
     context::DbConnection,
-    model::project::{QueryProject, measure::MeasureId, report::ReportId},
+    model::project::{QueryProject, measure::MeasureId},
     schema,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 
-use super::{MEASURE_COLUMNS, MeasureRow, unique};
+use super::{MEASURE_COLUMNS, MeasureRow, readings::Reading, unique};
 
 /// A formula of a plot, with the measures it reads.
 pub(super) struct Formula {
@@ -42,9 +39,6 @@ enum Input {
     Metric(MeasureId, Option<MetricName>),
     Parameter(ParameterKey),
 }
-
-/// A report and iteration.
-pub(super) type Point = (ReportId, Iteration);
 
 /// The formulas as the plot draws them. One that reads a measure the project does not have is left
 /// out, and so is a stored one that is no formula to draw.
@@ -191,69 +185,110 @@ impl Derived {
         own.all(|metric| metric == first).then_some(first)
     }
 
-    /// Each metric that the line named `metric` reads.
-    pub fn reads<'a>(
-        &'a self,
-        metric: Option<&'a MetricName>,
-    ) -> impl Iterator<Item = (MeasureId, &'a MetricName)> {
-        self.inputs
-            .iter()
-            .filter_map(move |(_, input)| match input {
-                Input::Metric(measure_id, own) => Some((*measure_id, own.as_ref().or(metric)?)),
-                Input::Parameter(_) => None,
-            })
-    }
-
-    /// The points where the line named `metric` of a variant with `parameters` has a value, where
-    /// `values` holds those of each metric that it reads.
-    pub fn points<'a, F>(
+    /// The calculation of the line named `metric` of a variant with `parameters`, unless one of its
+    /// variables can have no value.
+    pub fn calculation(
         &self,
         parameters: &ParameterSet,
         metric: Option<&MetricName>,
-        values: F,
-    ) -> Vec<(Point, f64)>
-    where
-        F: Fn(MeasureId, &MetricName) -> Option<&'a HashMap<Point, f64>>,
-    {
-        let Some(inputs) = self
+    ) -> Option<Calculation> {
+        let mut metrics = Vec::new();
+        let variables = self
             .inputs
             .iter()
             .map(|(variable, input)| {
                 let value = match input {
                     Input::Metric(measure_id, own) => {
-                        Value::Metric(values(*measure_id, own.as_ref().or(metric)?)?)
+                        let read = (*measure_id, own.as_ref().or(metric)?.clone());
+                        let known = metrics.iter().position(|metric| *metric == read);
+                        Value::Metric(known.unwrap_or_else(|| {
+                            metrics.push(read);
+                            metrics.len() - 1
+                        }))
                     },
                     Input::Parameter(key) => Value::Number(parameters.number(key)?),
                 };
-                Some((variable, value))
+                Some((variable.clone(), value))
             })
-            .collect::<Option<Vec<_>>>()
-        else {
-            return Vec::new();
-        };
-        // A point needs every metric, so those of any one of them are all there can be.
-        let points = inputs.iter().find_map(|(_, value)| match value {
-            Value::Metric(points) => Some(points.keys()),
-            Value::Number(_) => None,
-        });
-        points
-            .into_iter()
-            .flatten()
-            .filter_map(|point| {
-                let value = self.expression.evaluate(|variable| {
-                    match inputs.iter().find(|(name, _)| *name == variable)? {
-                        (_, Value::Metric(points)) => points.get(point).copied(),
-                        (_, Value::Number(number)) => Some(*number),
-                    }
-                })?;
-                Some((*point, value))
-            })
-            .collect()
+            .collect::<Option<Vec<_>>>()?;
+        Some(Calculation {
+            expression: self.expression.clone(),
+            metrics,
+            variables,
+        })
     }
 }
 
-/// What a variable reads on 1 line.
-enum Value<'a> {
-    Metric(&'a HashMap<Point, f64>),
+/// What a line draws at each point.
+pub(super) enum LineValue {
+    /// A metric of a measure.
+    Metric(MeasureId, MetricName),
+    Calculated(Calculation),
+}
+
+impl LineValue {
+    /// Each metric that the line reads, once.
+    pub fn metrics(&self) -> impl Iterator<Item = (MeasureId, &MetricName)> {
+        let (metric, metrics) = match self {
+            Self::Metric(measure_id, name) => (Some((*measure_id, name)), &[][..]),
+            Self::Calculated(calculation) => (None, calculation.metrics.as_slice()),
+        };
+        metric
+            .into_iter()
+            .chain(metrics.iter().map(|(measure_id, name)| (*measure_id, name)))
+    }
+}
+
+/// How the value of a derived line is calculated from the metrics of one report and iteration.
+pub(super) struct Calculation {
+    expression: Expression,
+    metrics: Vec<(MeasureId, MetricName)>,
+    variables: Vec<(VariableName, Value)>,
+}
+
+/// What a variable of a derived line reads.
+enum Value {
+    /// A metric, by its place among those that the line reads.
+    Metric(usize),
     Number(f64),
+}
+
+impl Calculation {
+    /// The place of a metric among those that the line reads.
+    pub fn place(&self, measure_id: MeasureId, name: &MetricName) -> Option<usize> {
+        self.metrics
+            .iter()
+            .position(|(measure, metric)| *measure == measure_id && metric == name)
+    }
+
+    /// The value at each point that has every metric, if it is finite. Each reading comes with the
+    /// place of its metric.
+    pub fn readings(&self, mut read: Vec<(usize, Reading)>) -> Vec<Reading> {
+        let point = |(_, reading): &(usize, Reading)| (reading.report, reading.iteration.0);
+        read.sort_unstable_by_key(point);
+        let mut metrics = vec![None; self.metrics.len()];
+        read.chunk_by(|reading, next| point(reading) == point(next))
+            .filter_map(|readings| {
+                metrics.fill(None);
+                for (place, reading) in readings {
+                    if let Some(metric) = metrics.get_mut(*place) {
+                        *metric = Some(reading.value);
+                    }
+                }
+                let value = self.expression.evaluate(|variable| {
+                    match self.variables.iter().find(|(name, _)| name == variable)? {
+                        (_, Value::Metric(place)) => metrics.get(*place).copied().flatten(),
+                        (_, Value::Number(number)) => Some(*number),
+                    }
+                })?;
+                let (_, reading) = readings.first()?;
+                Some(Reading {
+                    value,
+                    // No threshold checks a derived line.
+                    check: None,
+                    ..*reading
+                })
+            })
+            .collect()
+    }
 }

@@ -612,6 +612,7 @@ fn line_around_version(
         start_time: start_time.into(),
         end_time: end_time.into(),
         clamped: false,
+        cut: false,
     };
 
     let (line, spec) = line_dimensions(conn, changepoint)?;

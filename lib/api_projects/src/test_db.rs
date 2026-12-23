@@ -113,6 +113,7 @@ pub struct Plotted {
     pub benchmarks: i32,
     pub measures: i32,
     pub reports: i32,
+    pub thresholds: i32,
 }
 
 /// Where a report ran, by the identifiers of its dimensions, and which benchmark.
@@ -160,6 +161,7 @@ impl Plotted {
             benchmarks: 0,
             measures: 0,
             reports: 0,
+            thresholds: 0,
         };
         let branch = plotted.branch();
         let testbed = plotted.testbed();
@@ -237,6 +239,47 @@ impl Plotted {
             .unwrap();
     }
 
+    /// One more threshold that checks every value reported from here on.
+    pub fn threshold(&mut self) {
+        self.thresholds += 1;
+        let id = self.thresholds;
+        self.conn
+            .batch_execute(&format!(
+                "INSERT INTO threshold (id, uuid, project_id, branch_id, testbed_id, measure_id,
+                    metric, created, modified)
+                VALUES ({id}, '{threshold}', {project_id}, 1, 1, 1, 'm{id}', 0, 0);
+                INSERT INTO model (id, uuid, threshold_id, test, upper_boundary, created)
+                VALUES ({id}, '{model}', {id}, 0, 0.99, 0);",
+                threshold = uuid::Uuid::new_v4(),
+                model = uuid::Uuid::new_v4(),
+                project_id = self.project.id,
+            ))
+            .unwrap();
+    }
+
+    /// One more threshold on a branch and the first testbed that holds only a changepoint model, which
+    /// watches the first variant, for the values reported before it.
+    #[cfg(feature = "plus")]
+    pub fn watch(&mut self, branch: i32) {
+        self.thresholds += 1;
+        let id = self.thresholds;
+        self.conn
+            .batch_execute(&format!(
+                "INSERT INTO threshold (id, uuid, project_id, branch_id, testbed_id, parameters,
+                    measure_id, created, modified)
+                VALUES ({id}, '{threshold}', {project_id}, {branch}, 1,
+                    jsonb('[{{\"size\":1}},{{\"size\":{other}}}]'), 1, 0, 0);
+                INSERT INTO model (id, uuid, threshold_id, test, upper_boundary, created)
+                VALUES ({id}, '{model}', {id}, 50, 0.05, 0);
+                UPDATE threshold SET changepoint_model_id = {id} WHERE id = {id};",
+                threshold = uuid::Uuid::new_v4(),
+                model = uuid::Uuid::new_v4(),
+                project_id = self.project.id,
+                other = id + 1,
+            ))
+            .unwrap();
+    }
+
     /// A report of the first benchmark on the first branch and testbed, as [`Self::report_on`].
     pub fn report(&mut self, seconds: i64, ran: &[(u32, u32)]) -> ReportUuid {
         self.report_on(On::FIRST, seconds, ran)
@@ -274,6 +317,7 @@ impl Plotted {
     }
 
     fn value(&mut self, report_id: i32, benchmark: i32, seconds: i64, size: u32, iteration: u32) {
+        let thresholds = self.thresholds;
         self.conn
             .batch_execute(&format!(
                 "INSERT OR IGNORE INTO variant (uuid, benchmark_id, parameters, created, modified)
@@ -284,7 +328,12 @@ impl Plotted {
                 WHERE benchmark_id = {benchmark} AND parameters = jsonb('{{\"size\":{size}}}');
                 INSERT INTO metric (uuid, report_benchmark_id, measure_id, name, value)
                 SELECT '{metric}', max(id), 1, 'value', {seconds} + {iteration} / 1000.0
-                FROM report_benchmark;",
+                FROM report_benchmark;
+                INSERT INTO boundary (uuid, metric_id, threshold_id, model_id, baseline)
+                SELECT printf('%08x-0000-4000-8000-%012x', threshold.id, metric.id), metric.id,
+                    threshold.id, threshold.id, 1.0
+                FROM threshold, (SELECT max(id) AS id FROM metric) AS metric
+                WHERE threshold.id <= {thresholds};",
                 variant = uuid::Uuid::new_v4(),
                 report_benchmark = uuid::Uuid::new_v4(),
                 metric = uuid::Uuid::new_v4(),
@@ -306,6 +355,25 @@ impl Plotted {
                     AND report_benchmark.report_id BETWEEN {first} AND {last};",
                 first = reports.start(),
                 last = reports.end(),
+            ))
+            .unwrap();
+    }
+
+    /// An alert on every boundary of the last report, raised in the opposite order to the one that
+    /// it ran in.
+    pub fn alert(&mut self) {
+        self.conn
+            .batch_execute(&format!(
+                "INSERT INTO alert (uuid, project_id, report_id, threshold_id, boundary_id,
+                    boundary_limit, status, created, modified)
+                SELECT printf('%08x-0000-4000-8001-%012x', 0, boundary.id), {project_id},
+                    report_id, threshold_id, boundary.id, 1, 0, 0, 0
+                FROM boundary
+                JOIN metric ON metric.id = boundary.metric_id
+                JOIN report_benchmark ON report_benchmark.id = metric.report_benchmark_id
+                WHERE report_id = {report_id} ORDER BY boundary.id DESC;",
+                project_id = self.project.id,
+                report_id = self.reports,
             ))
             .unwrap();
     }

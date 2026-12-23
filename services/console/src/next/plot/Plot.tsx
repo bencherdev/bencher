@@ -798,14 +798,19 @@ const Plot = (props: PlotProps) => {
 												)}
 											</Show>
 											<Show when={lead(index()) && props.note}>
-												<span class="pl-note">{props.note}</span>
+												{(note) => <span class="pl-note">{note()}</span>}
 											</Show>
-											<Show when={lead(index()) && alerts() > 0}>
-												<span class="pl-pill alert">
-													<span class="pl-alertdot" aria-hidden="true" />
-													{formatCount(alerts())}{" "}
-													{alerts() === 1 ? "alert" : "alerts"}
-												</span>
+											<Show when={index() === 0 && data()?.note}>
+												{(note) => <span class="pl-note">{note()}</span>}
+											</Show>
+											<Show when={lead(index()) && alerts()}>
+												{(count) => (
+													<span class="pl-pill alert">
+														<span class="pl-alertdot" aria-hidden="true" />
+														{formatCount(count())}{" "}
+														{count() === 1 ? "alert" : "alerts"}
+													</span>
+												)}
 											</Show>
 											<Show when={spec.axes[1]}>
 												<span class="pl-pill pl-axt">
