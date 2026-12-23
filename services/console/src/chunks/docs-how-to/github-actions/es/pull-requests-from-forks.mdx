@@ -33,6 +33,10 @@ Consulta [usando datos del flujo de trabajo desencadenante][github actions trigg
 
 <PullRequestsForkRun />
 
+El `fork/` delante del nombre de la rama separa la rama de un fork de las tuyas: sin él, la `main` de un fork restablecería tu `main` en Bencher, y cerrar su pull request la archivaría.
+Si ya usas estos workflows sin `fork/`, cambia a la vez el que registra y el que archiva, para que cada Rama se archive con el nombre con el que se registró.
+Un pull request que esté abierto durante el cambio conserva su Rama con el nombre anterior, así que archívala tú mismo con `bencher archive`, salvo que sea una de tus propias ramas.
+
 <PullRequestsForkTrack />
 
 <PullRequestsForkClosed />

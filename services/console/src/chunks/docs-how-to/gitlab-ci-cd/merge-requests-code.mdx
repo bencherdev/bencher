@@ -1,7 +1,7 @@
 ```yaml title=".gitlab-ci.yml"
 benchmark_mr_branch:
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_MERGE_REQUEST_PROJECT_ID
       when: always
   image: rust:1-bookworm
   before_script:

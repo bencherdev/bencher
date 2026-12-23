@@ -16,6 +16,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 2. Создайте задачу GitLab CI/CD.
    (например, `benchmark_mr_branch`)
 3. Выполните `if`, если конвейер был запущен событием `merge_request_event`.
+   Второе условие исключает MR из форка, потому что его ветка может называться так же, как одна из ваших, например `main`.
    Просмотрите [документацию по `rules` GitLab CI/CD][gitlab ci cd rules]
    и [документацию по предопределенным переменным GitLab CI/CD][gitlab ci cd redefined variables] для полного обзора.
    (например, `rules: if: ...`)

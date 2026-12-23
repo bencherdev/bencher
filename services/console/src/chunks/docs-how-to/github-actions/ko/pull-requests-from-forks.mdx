@@ -33,6 +33,10 @@ import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
 
 <PullRequestsForkRun />
 
+브랜치 이름 앞의 `fork/`는 포크의 브랜치를 자신의 브랜치와 구분합니다. 이것이 없으면 포크의 `main`이 Bencher에 있는 자신의 `main`을 재설정하고, 그 풀 리퀘스트를 닫으면 `main`이 아카이브됩니다.
+이미 `fork/` 없이 이 워크플로를 사용하고 있다면, 추적하는 워크플로와 아카이브하는 워크플로를 함께 변경하세요. 그래야 각 브랜치가 추적된 이름 그대로 아카이브됩니다.
+변경하는 동안 열려 있는 풀 리퀘스트의 브랜치는 이전 이름으로 남습니다. 자신의 브랜치가 아니라면 `bencher archive`로 직접 아카이브하세요.
+
 <PullRequestsForkTrack />
 
 <PullRequestsForkClosed />

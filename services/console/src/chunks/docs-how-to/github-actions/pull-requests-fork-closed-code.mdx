@@ -17,5 +17,5 @@ jobs:
           bencher archive \
           --project project-abc4567-wxyz123456789 \
           --key '${{ secrets.BENCHER_API_KEY }}' \
-          --branch "$GITHUB_HEAD_REF"
+          --branch "fork/$GITHUB_HEAD_REF"
 ```

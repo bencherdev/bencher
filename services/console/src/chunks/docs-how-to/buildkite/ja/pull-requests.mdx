@@ -16,8 +16,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
    詳細については、[Buildkiteのコマンドステップドキュメンテーション][buildkite command step]をご覧ください。
    (例: `label: "Track pull request benchmarks with Bencher"`)
 3. ビルドがプルリクエストの場合に`if`でステップを実行します。
+   2つ目の条件は、フォークからのプルリクエストを除外します。フォークのブランチは、`main`のように、自分のブランチと同じ名前のことがあるためです。
    詳細については、[Buildkiteの条件ドキュメンテーション][buildkite conditionals]をご覧ください。
-   (例: `if: build.pull_request.id != null`)
+   (例: `if: ...`)
 4. [利便性のためのスクリプト][install bencher cli]を使用してBencher CLIをインストールし、`PATH`に追加します。
    Buildkiteはパイプラインのアップロード時に環境変数を展開するため、ステップの実行時にシェルが読み取る変数はそれぞれ`$$`でエスケープします。
    詳細については、[Buildkiteの環境変数ドキュメンテーション][buildkite variables]をご覧ください。

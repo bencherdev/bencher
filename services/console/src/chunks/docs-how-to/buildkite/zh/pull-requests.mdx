@@ -16,8 +16,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
    查看 [Buildkite 命令步骤文档][buildkite command step] 以获取完整概述。
    （例如：`label: "Track pull request benchmarks with Bencher"`）
 3. 当构建针对拉取请求时（`if`）运行该步骤。
+   第二个条件会排除来自 fork 的拉取请求，因为其分支可能与您的某个分支同名，例如 `main`。
    查看 [Buildkite 条件文档][buildkite conditionals] 以获取完整概述。
-   （例如：`if: build.pull_request.id != null`）
+   （例如：`if: ...`）
 4. 使用 [便捷脚本][install bencher cli] 安装 Bencher CLI，并将其添加到 `PATH` 中。
    Buildkite 会在上传流水线时插值环境变量，因此对于 shell 应在步骤运行时读取的每个变量，请使用 `$$` 进行转义。
    查看 [Buildkite 环境变量文档][buildkite variables] 以获取完整概述。

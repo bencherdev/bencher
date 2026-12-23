@@ -34,7 +34,7 @@ import PullRequestsForkClosedCode from "../pull-requests-fork-closed-code.mdx";
     자세한 사항은 [ `--key` 문서][key option]를 참조하십시오.
     (예: `--key '${{ secrets.BENCHER_API_KEY }}'`)
 11. [GitHub Actions `GITHUB_HEAD_REF` 기본 환경 변수][github default environment variables]를 사용하여 PR 브랜치 이름을 `--branch` 옵션으로 설정합니다.
-    (예: `--branch "$GITHUB_HEAD_REF"`)
+    (예: `--branch "fork/$GITHUB_HEAD_REF"`)
 
 [github actions on]: https://docs.github.com/ko/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github action pull_request_target]: https://docs.github.com/ko/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#pull_request_target

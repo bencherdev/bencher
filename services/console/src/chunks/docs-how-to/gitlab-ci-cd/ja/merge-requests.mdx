@@ -16,6 +16,7 @@ import MergeRequestsClosed from "./merge-requests-closed.mdx";
 2. GitLab CI/CD ジョブを作成します。
    （例: `benchmark_mr_branch`）
 3. パイプラインが `merge_request_event` によってトリガーされた場合に実行します。
+   2つ目の条件は、フォークからのMRを除外します。フォークのブランチは、`main`のように、自分のブランチと同じ名前のことがあるためです。
    [GitLab CI/CD `rules` ドキュメント][gitlab ci cd rules] と [GitLab CI/CD 定義済み変数ドキュメント][gitlab ci cd redefined variables] を参照して、全体像を確認してください。
    （例: `rules: if: ...`）
 4. ジョブが実行される `image` を設定します。

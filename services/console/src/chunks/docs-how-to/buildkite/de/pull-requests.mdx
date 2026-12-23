@@ -16,8 +16,9 @@ Diese Pipeline führt Benchmarks mit [Criterion][criterion] aus.
    Siehe die [Buildkite-Dokumentation zum Command-Step][buildkite command step] für einen vollständigen Überblick.
    (z.B.: `label: "Track pull request benchmarks with Bencher"`)
 3. Führen Sie den Step aus, `if` der Build für einen Pull Request ist.
+   Die zweite Bedingung schließt einen Pull Request aus einem Fork aus, denn dessen Branch kann so heißen wie einer von Ihren, zum Beispiel `main`.
    Siehe die [Buildkite-Dokumentation zu Bedingungen][buildkite conditionals] für einen vollständigen Überblick.
-   (z.B.: `if: build.pull_request.id != null`)
+   (z.B.: `if: ...`)
 4. Installieren Sie die Bencher CLI mit dem [Convenience-Skript][install bencher cli] und fügen Sie sie dem `PATH` hinzu.
    Buildkite interpoliert Umgebungsvariablen beim Hochladen der Pipeline,
    escapen Sie daher jede Variable, die die Shell erst beim Ausführen des Steps lesen soll, mit `$$`.
