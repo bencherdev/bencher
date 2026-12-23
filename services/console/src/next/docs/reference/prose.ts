@@ -7,7 +7,9 @@ export interface Words {
 /** A run of a generated description: plain text, inline code, or a link of them. */
 export type Segment = Words | { kind: "link"; words: Words[]; href: string };
 
-const INLINE = /`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
+/** Inline code, a Markdown link, or a bare address, which ends before the punctuation after it. */
+const INLINE =
+	/`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|(https:\/\/[\w./#%&=?~+:@-]*[\w/])/g;
 
 /** A link's words, whose inline code the backticks set apart. */
 const wordsOf = (label: string): Words[] =>
@@ -25,11 +27,13 @@ export const segments = (text: string): Segment[] => {
 		if (index > at) {
 			out.push({ kind: "text", text: text.slice(at, index) });
 		}
-		const [, code, label, href] = match;
+		const [, code, label, href, address] = match;
 		if (code !== undefined) {
 			out.push({ kind: "code", text: code });
 		} else if (label !== undefined && href !== undefined) {
 			out.push({ kind: "link", words: wordsOf(label), href });
+		} else if (address !== undefined) {
+			out.push({ kind: "link", words: wordsOf(address), href: address });
 		}
 		at = index + match[0].length;
 	}

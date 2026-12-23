@@ -350,6 +350,29 @@ describe("a generated description", () => {
 			{ kind: "text", text: "." },
 		]);
 	});
+
+	// Kills an address that a reader must copy by hand, and one whose link takes
+	// the punctuation after it.
+	test("links a bare address, and not the punctuation after it", () => {
+		const link = (href: string) => ({
+			kind: "link",
+			words: [{ kind: "text", text: href }],
+			href,
+		});
+		expect(
+			segments("See https://a.dev/docs/x.txt-y#z, or https://a.dev/b/。"),
+		).toEqual([
+			{ kind: "text", text: "See " },
+			link("https://a.dev/docs/x.txt-y#z"),
+			{ kind: "text", text: ", or " },
+			link("https://a.dev/b/"),
+			{ kind: "text", text: "。" },
+		]);
+		expect(segments("Set `https://a.dev`")).toContainEqual({
+			kind: "code",
+			text: "https://a.dev",
+		});
+	});
 });
 
 describe("the error reference", () => {

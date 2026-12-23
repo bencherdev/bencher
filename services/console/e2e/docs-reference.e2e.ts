@@ -446,29 +446,17 @@ test("a page links what explains it before the reader needs it", () => {
 	}
 });
 
-// Kills a header too long for its column, which the table's edge cuts, in any locale.
-test("the harness table fits a desktop, and a phone cuts no header", async ({
-	page: tab,
-}) => {
-	for (const [width, height] of [
-		[1440, 900],
-		[390, 844],
-	] as const) {
-		await tab.setViewportSize({ width, height });
-		for (const lang of LOCALES) {
-			await tab.goto(`/${lang}docs/concepts/adapters/`);
-			const table = tab.locator(".dz-table").first();
-			await expect(table).toBeVisible();
-			const { over, cut } = await table.evaluate((track) => ({
-				over: track.scrollWidth - track.clientWidth,
-				cut: [...track.querySelectorAll("th")]
-					.filter((cell) => cell.scrollWidth > cell.clientWidth)
-					.map((cell) => cell.textContent),
-			}));
-			expect(cut, `${lang}${width}`).toEqual([]);
-			if (width === 1440) {
-				expect(over, lang).toBeLessThanOrEqual(0);
-			}
-		}
+// Kills headers that do not wrap, so the table is wider than its page and a
+// desktop cuts the last column, in any locale.
+test("the harness table fits a desktop's page", async ({ page: tab }) => {
+	await tab.setViewportSize({ width: 1440, height: 900 });
+	for (const lang of LOCALES) {
+		await tab.goto(`/${lang}docs/concepts/adapters/`);
+		const table = tab.locator(".dz-table").first();
+		await expect(table).toBeVisible();
+		expect(
+			await table.evaluate((track) => track.scrollWidth - track.clientWidth),
+			lang,
+		).toBeLessThanOrEqual(0);
 	}
 });

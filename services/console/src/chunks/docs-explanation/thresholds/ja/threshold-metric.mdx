@@ -14,6 +14,7 @@ BMF バージョン 1 では、しきい値は `median`、`p99`、`value` のよ
 `bencher run` はメトリックが欠けているしきい値を示すエラーで停止します。
 `--threshold-metric` がまったくない `--threshold-measure` はしきい値を設定しません。
 その実行は引き続き記録され、そのレポートはしきい値がスキップされたことを `--threshold-metric` を使うようにというヒントとともに警告します。
+ただし、`changepoint` テストの場合、`bencher run` はエラーで停止します。
 結果に含まれていないメトリックのしきい値は何もチェックせず、実行は同じ警告を出します。
 たとえば、Criterionが出力するテキストには `typical` があり、`value` や `median` はありません。
 [API][api thresholds]では、同じオプションはしきい値の `metric` フィールドです。

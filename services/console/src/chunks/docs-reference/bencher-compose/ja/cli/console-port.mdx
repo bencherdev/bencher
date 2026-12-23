@@ -5,7 +5,7 @@ Console サーバーに使うホスト側のポートを指定します。
 これは [`docker run --publish <PORT>:3000`][docker run publish] と同じです。
 コンテナ内のポートは `3000` のままです。
 
-`--console-port` オプションを指定した場合は、[API サーバーの `console.url` 設定][console url]を新しいポートに合わせて更新する必要があります。更新は [`--api-env` option][api env] または [`--api-volume` option][api volume] のいずれかを使用して行ってください。
+`--console-port` オプションを指定した場合は、[API サーバーの `console.url` 設定][console url]を新しいポートに合わせて更新する必要があります。更新は [`--api-env` オプション][api env] または [`--api-volume` オプション][api volume] のいずれかを使用して行ってください。
 完全な例は[他のポート][other ports]を参照してください。
 
 [api env]: #--api-env-key_value

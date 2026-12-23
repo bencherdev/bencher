@@ -13,6 +13,7 @@
 `bencher run` 会以错误终止，并指出缺少指标的阈值。
 完全没有 `--threshold-metric` 的 `--threshold-measure` 不会设置阈值：
 运行仍会被记录，其报告会警告该阈值已被跳过，并提示使用 `--threshold-metric`。
+但对于 `changepoint` 测试，`bencher run` 会以错误终止。
 如果阈值针对的指标不在结果中，该阈值不会检查任何内容，运行会给出同样的警告。
 例如，Criterion 打印的文本中有 `typical`，而没有 `value` 或 `median`。
 在 [API][api thresholds] 中，与此选项对应的是阈值的 `metric` 字段。

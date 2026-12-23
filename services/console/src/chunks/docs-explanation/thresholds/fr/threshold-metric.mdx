@@ -14,6 +14,7 @@ Dès qu'un Seuil a une Métrique ou un filtre de paramètres, chaque Seuil a bes
 et `bencher run` s'arrête avec une erreur qui nomme le Seuil auquel il manque sa Métrique.
 Un `--threshold-measure` sans aucun `--threshold-metric` ne définit aucun Seuil :
 l'exécution est tout de même enregistrée, et son Rapport avertit que le Seuil a été ignoré, avec une suggestion d'utiliser `--threshold-metric`.
+En revanche, avec le test `changepoint`, `bencher run` s'arrête avec une erreur.
 Un Seuil sur une Métrique que les résultats ne contiennent pas ne vérifie rien, et l'exécution donne le même avertissement.
 Par exemple, le texte qu'affiche Criterion contient `typical`, et ni `value` ni `median`.
 Dans [l'API][api thresholds], la même option est le champ `metric` d'un Seuil.
