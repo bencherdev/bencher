@@ -9,8 +9,13 @@
 当设置了 `--image` 时，基准测试命令会在远程裸机 Runner 上运行，
 而不是在本地运行。
 
+`--image` 之后的基准测试命令会作为参数传给 Image 的入口点，与 `docker run` 相同。
+如果入口点已经会运行您的基准测试，请省略该命令。
+要推送 Image，请先[登录注册表][registry]。
+
 > 🐰 [共享裸机 Runner][runner] **没有**网络访问权限。
 > 也就是说，在执行基准测试时，您无法拉取任何依赖项。
 > 您的 Image 必须是完全自包含的。
 
 [runner]: /zh/docs/concepts/bare-metal/#runner
+[registry]: /zh/docs/api/registry/#身份验证

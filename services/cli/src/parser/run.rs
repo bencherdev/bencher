@@ -85,7 +85,7 @@ pub struct CliRun {
     pub benchmark_prefix: Option<BenchmarkPrefix>,
 
     /// Backdate the report (seconds since epoch)
-    /// NOTE: This will NOT effect the ordering of past reports
+    /// NOTE: This will NOT affect the ordering of past reports
     #[clap(long, value_name = "SECONDS", help_heading = CONFIGURATION)]
     pub backdate: Option<DateTime>,
 
@@ -157,22 +157,22 @@ pub struct CliRunBranch {
     #[clap(long, alias = "else-if-branch", alias = "branch-start-point")]
     pub start_point: Option<String>,
 
-    /// Use the specified full `git` hash as the start point for `branch` (requires: `--branch-start-point`).
+    /// Use the specified full `git` hash as the start point for `branch` (requires: `--start-point`).
     /// If `branch` already exists and the start point hash is different, a new branch will be created.
     #[clap(long, alias = "branch-start-point-hash", requires = "start_point")]
     pub start_point_hash: Option<GitHash>,
 
-    /// The maximum number of historical branch versions to include (requires: `--branch-start-point`).
+    /// The maximum number of historical branch versions to include (requires: `--start-point`).
     /// Versions beyond this number will be omitted.
     #[clap(long, requires = "start_point", default_value_t = START_POINT_MAX_VERSIONS)]
     pub start_point_max_versions: u32,
 
-    /// Clone thresholds from the start point branch (requires: `--branch-start-point`).
+    /// Clone thresholds from the start point branch (requires: `--start-point`).
     #[clap(long, requires = "start_point")]
     pub start_point_clone_thresholds: bool,
 
     /// Reset the branch head to an empty state.
-    /// If `start_point` is specified, the new branch head will begin at that start point.
+    /// If `--start-point` is specified, the new branch head will begin at that start point.
     /// Otherwise, the branch head will be reset to an empty state.
     #[clap(long, alias = "branch-reset")]
     pub start_point_reset: bool,
@@ -254,7 +254,7 @@ pub struct CliRunOutput {
     /// Format for the final Report
     #[clap(long, default_value = "human")]
     pub format: CliRunFormat,
-    /// Quite mode, only output the final Report to standard out
+    /// Quiet mode, only output the final Report to standard out
     #[clap(short, long)]
     pub quiet: bool,
 }
@@ -279,7 +279,8 @@ pub enum CliRunFormat {
 ))]
 #[command(next_help_heading = "CI Integration")]
 pub struct CliRunCi {
-    /// GitHub API authentication token for GitHub Actions to create a GitHub Check and comment on PRs (ie `--github-actions ${{ secrets.GITHUB_TOKEN }}`)
+    /// GitHub API authentication token for GitHub Actions to create a GitHub Check and comment on PRs (ie `--github-actions ${{ secrets.GITHUB_TOKEN }}`).
+    /// A detached run (`--detach`) needs it too: Bencher then posts the Check and the comment with its own GitHub App when the job finishes.
     #[clap(long, value_parser = parse_token)]
     pub github_actions: Option<Secret>,
     /// Only post results to CI if a Threshold exists for the Branch, Testbed, and Measure (requires: `--github-actions`)
@@ -313,7 +314,7 @@ pub struct CliRunCi {
 ))]
 #[command(next_help_heading = "Bare Metal")]
 pub struct CliRunJob {
-    /// OCI image reference for remote runner execution (e.g. "alpine:3.18", "ghcr.io/owner/repo:v1")
+    /// OCI image reference for remote runner execution (e.g. "my-project:v1", "registry.bencher.dev/my-project/client:v1")
     #[clap(long)]
     pub image: Option<bencher_json::ImageReference>,
 
@@ -397,6 +398,7 @@ pub struct CliRunJob {
     pub job_poll_interval: Option<bencher_json::PollTimeout>,
 
     /// Detach after submitting the remote job, without waiting for completion (requires: --image; conflicts with: --error-on-alert).
+    /// To get its results on the pull request, also set `--github-actions`: without it, a detached run posts nothing to GitHub.
     #[clap(
         long,
         requires = "image",

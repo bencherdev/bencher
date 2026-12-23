@@ -1,7 +1,7 @@
 ---
 title: "Seuils"
 description: "L'API REST de Bencher pour les seuils d'un projet"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-22T17:41:00Z"
 ---
 
 Un [seuil](/fr/docs/concepts/thresholds/) détecte les régressions de performance.
@@ -9,5 +9,9 @@ Il vérifie les métriques d'une branche, d'un banc d'essai et d'une mesure,
 et peut les restreindre par paramètres et par nom de métrique.
 Son modèle contient le test statistique et ses limites,
 et chaque métrique qui échoue au test crée une alerte.
+
+Le champ `metric` est le nom de la métrique à vérifier, comme `p99`, et non un UUID.
+Sans ce champ, le seuil vérifie `value`, et la plupart des harnais de benchmark n'écrivent pas de `value` :
+consultez [la page de votre harnais](/fr/docs/harnesses/) pour connaître la métrique à vérifier.
 
 Un seuil peut aussi avoir un modèle de changepoint, qui trouve les [changepoints](/fr/docs/concepts/changepoints/) après coup.

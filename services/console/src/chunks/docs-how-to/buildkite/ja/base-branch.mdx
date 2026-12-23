@@ -5,6 +5,9 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [統計的継続的ベンチマーキング][statistical continuous benchmarking]の基礎は、ベースブランチの履歴ベースラインを持つことです。
 この履歴ベースラインを使用して、プルリクエストにおけるパフォーマンスの退行を検出することができます。
 
+このパイプラインは[Criterion][criterion]でベンチマークを実行します。
+別のベンチマークハーネスを使用する場合は、`--adapter`、`--threshold-metric`、ベンチマークコマンドを[そのハーネスのページ][harnesses]のものに置き換えてください。
+
 <BaseBranchCode />
 
 1. Buildkiteのパイプラインファイルを作成します。
@@ -37,14 +40,16 @@ import BaseBranchCode from "../base-branch-code.mdx";
     これは、おそらくステップを実行するエージェントと一致させる必要があります。
     詳細については、[`--testbed` ドキュメント][testbed option]をご覧ください。
     (例: `--testbed buildkite-agent`)
-11. `main`ブランチ、`buildkite-agent`テストベッド、`latency`メジャー、および`value`メトリックのためのしきい値を設定します。
-    1. 組み込みの`latency`メジャー、<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成されるものに`--threshold-measure`オプションを設定します。
+11. `main`ブランチ、`buildkite-agent`テストベッド、`latency`メジャー、および`typical`メトリックのためのしきい値を設定します。
+    1. `--threshold-measure`オプションを、Criterionが測定する組み込みの`latency`メジャーに設定します。
     詳細については、[`--threshold-measure` ドキュメント][threshold measure option]をご覧ください。
     (例: `--threshold-measure latency`)
-    2. `--threshold-metric`オプションを<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成される`value`メトリックに設定します。
-    独自のベンチマークハーネスでは、[そのハーネスのページ][harnesses]が最初にしきい値を設定するよう推奨しているメトリックを使用してください。
+    2. `--threshold-metric`オプションを、Criterion自身の推定値である`typical`メトリックに設定します。
+    `cargo bench`が出力するテキストには`typical`が含まれますが、`median`と`value`は含まれないため、この2つに設定したしきい値は何もチェックしません。
+    このオプションがない場合も、しきい値は警告とともにスキップされるため、何もチェックしません。
+    別のベンチマークハーネスでは、[そのハーネスのページ][harnesses]が最初にしきい値を設定するよう推奨しているメトリックを使用してください。
     詳細については、[`--threshold-metric` ドキュメント][threshold metric option]をご覧ください。
-    (例: `--threshold-metric value`)
+    (例: `--threshold-metric typical`)
     3. スチューデントのt検定(`t_test`)に`--threshold-test`オプションを設定します。
     詳細については、[`--threshold-test` ドキュメント][threshold test option]をご覧ください。
     (例: `--threshold-test t_test`)
@@ -60,12 +65,12 @@ import BaseBranchCode from "../base-branch-code.mdx";
 12. アラートが生成された場合にコマンドが失敗するように`--error-on-alert`フラグを設定します。
    詳細については、[`--error-on-alert` ドキュメント][alert err]をご覧ください。
    (例: `--error-on-alert`)
-13. <code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成される[Bencher Metric Format JSON (`json`)][bmf]に`--adapter`オプションを設定します。
-   詳細については、[ベンチマークハーネスアダプタ][adapter json]をご覧ください。
-   (例: `--adapter json`)
+13. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+   別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]をご覧ください。
+   (例: `--adapter rust_criterion`)
 14. ベンチマークコマンドの引数を指定します。
     詳細については、[ベンチマークコマンド][command argument]をご覧ください。
-    (例: `bencher mock`)
+    (例: `"cargo bench"`)
 
 [buildkite command step]: https://buildkite.com/docs/pipelines/configure/step-types/command-step
 [buildkite conditionals]: https://buildkite.com/docs/pipelines/configure/conditionals
@@ -87,6 +92,5 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [threshold upper boundary]: /ja/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/harnesses/custom/bmf-json/
+[criterion]: /ja/docs/harnesses/rust/criterion/
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command

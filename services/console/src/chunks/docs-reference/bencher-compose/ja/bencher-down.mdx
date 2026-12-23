@@ -1,4 +1,5 @@
 import BencherDownCmd from "../bencher-down-cmd.mdx";
+import KeepDataCode from "../keep-data-code.mdx";
 import DownService from "./cli/down-service.mdx";
 import Help from "./cli/help.mdx";
 
@@ -8,14 +9,29 @@ Bencherのセルフホスティングコンテナを停止し、削除します�
 
 `bencher` ネットワークにコンテナが残っていなければ、そのネットワークも削除します。
 
+[データを保持][keep your data]しない限り、次の `bencher up` は空のデータベースで開始します。
+
 <BencherDownCmd />
 
 [docker compose down]: https://docs.docker.com/reference/cli/docker/compose/down/
 
 [detach flag]: #--detach
+[keep your data]: #データを保持する
+[api volume]: #--api-volume-host_container
 
 <DownService />
 
 ### オプション
 
 <Help />
+
+### データを保持する
+
+データベースは API サーバーコンテナ内の `/var/lib/bencher/data` にあります。
+このディレクトリをマウントしない限り、`bencher down` はデータベースを名前のない Docker ボリュームに残し、次の `bencher up` は空のデータベースで開始します。
+プロジェクト、アカウント、API キーを保持するには、[`--api-volume` オプション][api volume]でホストのディレクトリをマウントし、`bencher up` を実行するたびに同じオプションを使用します:
+
+<KeepDataCode />
+
+`bencher down` がマウントしたディレクトリやボリュームを削除することはありません。
+`docker volume prune` は、どのコンテナも使用していない名前のないボリュームを削除します。

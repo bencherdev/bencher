@@ -14,7 +14,7 @@ jobs:
       pull-requests: write
     runs-on: ubuntu-latest
     env:
-      BENCHMARK_RESULTS: benchmark_results.json
+      BENCHMARK_RESULTS: benchmark_results.txt
       PR_EVENT: event.json
     steps:
       - name: Download Benchmark Results
@@ -52,7 +52,7 @@ jobs:
           --start-point-reset \
           --testbed ubuntu-latest \
           --error-on-alert \
-          --adapter json \
+          --adapter rust_criterion \
           --github-actions '${{ secrets.GITHUB_TOKEN }}' \
           --ci-number "$PR_NUMBER" \
           --file "$BENCHMARK_RESULTS"

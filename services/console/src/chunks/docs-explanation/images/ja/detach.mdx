@@ -4,6 +4,7 @@
 
 [ベアメタルJob][job]を送信した後、完了を待たずにデタッチします。
 [`--github-actions`オプション][github actions]を指定すると、Jobが終了したときに、Bencherがプロジェクトの[リンクされたリポジトリ][linked repository]にGitHubチェックとプルリクエストのコメントを投稿します。
+デタッチした実行でも`--github-actions`は必要です。指定しないと、BencherはGitHubチェックもコメントも投稿しません。
 Jobが終了したときにほかのリクエストを送信するには、[`--callback-url`オプション][callback url]を使用します。
 このオプションは、[`--image`オプション][image]が設定されている必要があります。
 このオプションは、[`--job-poll-interval`オプション][job poll interval]および[`--error-on-alert`フラグ][error on alert]と競合します。

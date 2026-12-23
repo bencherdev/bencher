@@ -8,6 +8,10 @@ Vea la salida de los contenedores autoalojados de Bencher,
 si `bencher up` se ejecutó con [el indicador `--detach`][detach flag].
 Esto es similar a ejecutar [`docker compose logs`][docker compose logs].
 
+`bencher logs` imprime todo el registro y luego lo sigue hasta que pulse Ctrl+C, así que un script que lo ejecute se queda esperando.
+Los contenedores siguen en ejecución.
+Para imprimir el registro y terminar, ejecute `docker logs bencher_api` o `docker logs bencher_console` en su lugar.
+
 <BencherLogsCmd />
 
 [docker compose logs]: https://docs.docker.com/reference/cli/docker/compose/logs/

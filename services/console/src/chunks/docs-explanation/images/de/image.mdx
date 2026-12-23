@@ -9,8 +9,13 @@ Es wird nur die OCI-Registry des Bencher API-Servers unterstützt.
 Wenn `--image` gesetzt ist, wird der Benchmark-Befehl auf einem entfernten Bare Metal Runner
 anstatt lokal ausgeführt.
 
+Ein Benchmark-Befehl nach `--image` geht als Argumente an den Entrypoint des Images, wie bei `docker run`.
+Wenn der Entrypoint Ihre Benchmarks bereits ausführt, lassen Sie den Befehl weg.
+Um das Image zu pushen, [melden Sie sich zuerst bei der Registry an][registry].
+
 > 🐰 [Gemeinsam genutzte Bare Metal Runner][runner] haben **keinen** Netzwerkzugriff.
 > Das heißt, Sie können während der Ausführung Ihrer Benchmarks keine Abhängigkeiten herunterladen.
 > Ihr Image muss alles enthalten, was es braucht.
 
 [runner]: /de/docs/concepts/bare-metal/#runner
+[registry]: /de/docs/api/registry/#authentifizierung

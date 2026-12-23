@@ -5,6 +5,9 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [统计连续基准测试][statistical continuous benchmarking] 的基础是为您的基础分支建立一个历史基线。
 这个历史基线可以用于检测 Pull Request 中的性能回归。
 
+此工作流使用 [Criterion][criterion] 进行基准测试。
+如果使用其他基准测试工具，请从[该工具的页面][harnesses]获取 `--adapter`、`--threshold-metric` 和基准测试命令。
+
 <BaseBranchCode />
 
 1. 创建一个 CircleCI 配置文件。
@@ -13,7 +16,7 @@ import BaseBranchCode from "../base-branch-code.mdx";
    （例如：`jobs: benchmark_base_branch`）
 3. 设置作业运行所在的 Docker `image`。
    查看 [CircleCI 配置参考][circleci config] 以获取完整概述。
-   （例如：`docker: - image: cimg/base:stable`）
+   （例如：`docker: - image: cimg/rust:1.100`）
 4. 检出您的基础分支源代码。
    （例如：`checkout`）
 5. 使用 [便捷脚本][install bencher cli] 安装 Bencher CLI，
@@ -34,15 +37,17 @@ import BaseBranchCode from "../base-branch-code.mdx";
 10. 将 `--testbed` 选项设置为测试平台名称。
     这可能应与在 `image` 中选择的机器匹配。
     查看 [`--testbed` 文档][testbed option] 以获取更多详情。
-    （例如：`--testbed cimg/base:stable`）
-11. 为 `main` 分支、`cimg/base:stable` 测试平台、`latency` 度量和 `value` 指标设置阈值：
-    1. 将 `--threshold-measure` 选项设置为 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成的内置 `latency` 度量。
+    （例如：`--testbed cimg/rust:1.100`）
+11. 为 `main` 分支、`cimg/rust:1.100` 测试平台、`latency` 度量和 `typical` 指标设置阈值：
+    1. 将 `--threshold-measure` 选项设置为 Criterion 所测量的内置 `latency` 度量。
     查看 [`--threshold-measure` 文档][threshold measure option] 以获取更多详情。
     （例如：`--threshold-measure latency`）
-    2. 将 `--threshold-metric` 选项设置为由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成的 `value` 指标。
-    对于你自己的基准测试工具，请使用[该工具的页面][harnesses]建议首先设置阈值的指标。
+    2. 将 `--threshold-metric` 选项设置为 `typical` 指标，即 Criterion 自己的估计值。
+    `cargo bench` 打印的文本包含 `typical`，但不包含 `median` 或 `value`，因此针对后两者之一的阈值不检查任何内容。
+    如果没有此选项，阈值会被跳过并给出警告，因此它同样不检查任何内容。
+    对于其他基准测试工具，请使用[该工具的页面][harnesses]建议首先设置阈值的指标。
     查看 [`--threshold-metric` 文档][threshold metric option] 以获取更多详情。
-    （例如：`--threshold-metric value`）
+    （例如：`--threshold-metric typical`）
     3. 将 `--threshold-test` 选项设置为学生 t 检验（`t_test`）。
     查看 [`--threshold-test` 文档][threshold test option] 以获取完整概述。
     （例如：`--threshold-test t_test`）
@@ -58,12 +63,12 @@ import BaseBranchCode from "../base-branch-code.mdx";
 12. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
     查看 [`--error-on-alert` 文档][alert err] 以获取完整概述。
     （例如：`--error-on-alert`）
-13. 将 `--adapter` 选项设置为 [Bencher Metric Format JSON (`json`)][bmf]，由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成。
-    查看 [基准测试工具适配器][adapter json] 以获取完整概述。
-    （例如：`--adapter json`）
+13. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+    有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
+    （例如：`--adapter rust_criterion`）
 14. 指定基准测试命令参数。
     查看 [基准测试命令][command argument] 以获取完整概述。
-    （例如：`bencher mock`）
+    （例如：`"cargo bench"`）
 15. 将作业添加到 CircleCI 工作流中，并使用基于表达式的过滤器仅在 `main` 分支上运行。
     查看 [CircleCI 工作流文档][circleci workflows] 以获取完整概述。
     （例如：`filters: pipeline.git.branch == "main"`）
@@ -87,6 +92,5 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [threshold upper boundary]: /zh/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/harnesses/custom/bmf-json/
+[criterion]: /zh/docs/harnesses/rust/criterion/
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

@@ -4,8 +4,11 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 ## Verfolgen Sie Ihre Benchmarks
 
 Sie sind nun bereit, Ihre Benchmark-Ergebnisse zu verfolgen!
+Lassen Sie `bencher up` weiterlaufen, und öffnen Sie ein zweites Terminal.
 Dazu verwenden Sie das [`bencher run` CLI-Subkommando][bencher run],
 um Ihre Benchmarks auszuführen und die Ergebnisse zu sammeln.
+Ihr erster `bencher run` braucht kein Konto, keinen API-Schlüssel und kein Token:
+Der Server erstellt ein `unclaimed` Projekt für Ihre Ergebnisse.
 Führen Sie aus:
 
 <BencherRun isConsole={false} />
@@ -18,8 +21,13 @@ Wenn alles wie erwartet funktioniert, sollte das Ende der Ausgabe ungefähr so a
 
 Sie können die Ergebnisse für jeden Ihrer Benchmarks jetzt im Browser ansehen.
 Klicken Sie oder kopieren und fügen Sie die Links aus `View results` ein.
-Um das [Projekt zu beanspruchen][claim project], klicken Sie oder kopieren und fügen Sie den `Claim this project`-Link in Ihren Browser ein.
+Um das [Projekt zu beanspruchen][claim project], klicken Sie oder kopieren und fügen Sie den `Claim this project`-Link in Ihren Browser ein
+und erstellen Sie ein Konto auf Ihrem Server.
+Ohne [einen SMTP-Server][smtp] sendet Ihr Server keine E-Mails: Der Anmeldecode steht in den Logs des API-Servers, führen Sie also `docker logs bencher_api` aus.
+Sobald das Projekt beansprucht ist, braucht jeder Lauf [eine Anmeldung oder einen API-Schlüssel][bencher auth].
 
 [bencher run]: /de/docs/concepts/bencher-run/
 [bencher mock]: /de/docs/reference/bencher-metric-format/#bencher-mock
 [claim project]: /de/docs/guides/claim/
+[smtp]: /de/docs/reference/server-config/#smtp
+[bencher auth]: /de/docs/reference/bencher-auth/

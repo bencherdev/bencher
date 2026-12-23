@@ -8,6 +8,10 @@ import Help from "./cli/help.mdx";
 если `bencher up` был выполнен с [флагом `--detach`][detach flag].
 Это похоже на выполнение команды [`docker compose logs`][docker compose logs].
 
+`bencher logs` выводит весь журнал, а затем следит за ним, пока вы не нажмете Ctrl+C, поэтому скрипт, который его запускает, ждет.
+Контейнеры продолжают работать.
+Чтобы вывести журнал и завершиться, вместо этого выполните `docker logs bencher_api` или `docker logs bencher_console`.
+
 <BencherLogsCmd />
 
 [docker compose logs]: https://docs.docker.com/reference/cli/docker/compose/logs/

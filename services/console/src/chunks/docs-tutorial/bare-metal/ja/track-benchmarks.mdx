@@ -12,6 +12,8 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 
 サンプルデータを生成するためのベンチマークコマンドとして[`bencher noise`サブコマンド][bencher noise]を使用しています。
 これはベンチマーク環境のノイズがどの程度であるかを測定します。
+このイメージのエントリポイントは`bencher` CLIなので、オプションの後のコマンドは`noise --format json`だけです。
+エントリポイントがベンチマークを実行するイメージでは、コマンドを省略してください。
 [`--format json`オプション][format option]を使用すると、結果は[Bencher Metric Format (BMF)][bmf]で出力されます。
 すべてが期待どおりに動作する場合、出力の最後は次のようになるはずです:
 
@@ -21,8 +23,12 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 `View results`のリンクをクリックするか、コピーして貼り付けてください。
 [これらの結果を取得する][claim]には、`Claim this project`リンクをクリックするか、ブラウザにコピーして貼り付けてください。
 
+CIからベアメタルで実行するには、[ベアメタル上のプルリクエスト][pull requests on bare metal]を参照してください。
+デタッチした実行でも`--github-actions`は必要です。指定しないと、BencherはGitHubチェックもコメントも投稿しません。
+
 [bencher run]: /ja/docs/concepts/bencher-run/
 [bencher noise]: /ja/docs/reference/bencher-noise/
 [format option]: /ja/docs/reference/bencher-noise/#--format-format
 [bmf]: /ja/docs/reference/bencher-metric-format/
 [claim]: /ja/docs/guides/claim/
+[pull requests on bare metal]: /ja/docs/guides/github-actions/#ベアメタル上のプルリクエスト

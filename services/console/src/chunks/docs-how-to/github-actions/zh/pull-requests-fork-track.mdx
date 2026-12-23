@@ -64,9 +64,9 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 19. 设置 `--error-on-alert` 标志以在生成警报时命令失败。
    有关完整概述，请参见[`--error-on-alert` 文档][alert err]。
    （例如：`--error-on-alert`）
-20. 将 `--adapter` 选项设置为由<code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>生成的[Bencher Metric Format JSON (`json`)][bmf]。
-   有关完整概述，请参见[基准测试工具适配器][adapter json]。
-   （例如：`--adapter json`）
+20. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+   有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
+   （例如：`--adapter rust_criterion`）
 21. 将 `--github-actions` 选项设置为 GitHub API 认证令牌，以使用[GitHub Actions `GITHUB_TOKEN` 环境变量][github token] 将结果作为 GitHub 检查和评论发布在 Pull Request 上。
     有关更多细节，请参见[`--github-actions` 文档][github actions option]。
     （例如：`--github-actions '${{ secrets.GITHUB_TOKEN }}'`）
@@ -99,8 +99,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [start point reset]: /zh/docs/concepts/branches/#--start-point-reset
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/harnesses/custom/bmf-json/
+[criterion]: /zh/docs/harnesses/rust/criterion/
+[harnesses]: /zh/docs/harnesses/
 [github actions option]: /zh/docs/concepts/bencher-run/#--github-actions-github_token
 [ci number option]: /zh/docs/concepts/bencher-run/#--ci-number-number
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

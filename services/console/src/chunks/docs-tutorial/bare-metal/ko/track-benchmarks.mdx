@@ -12,6 +12,8 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 
 샘플 데이터를 생성하기 위한 벤치마크 커맨드로 [`bencher noise` 서브커맨드][bencher noise]를 사용합니다.
 이는 벤치마크 환경의 노이즈가 얼마나 되는지를 측정합니다.
+이 이미지의 엔트리포인트는 `bencher` CLI이므로, 옵션 뒤의 커맨드는 `noise --format json`뿐입니다.
+엔트리포인트가 벤치마크를 실행하는 이미지라면 커맨드를 생략하세요.
 [`--format json` 옵션][format option]을 사용하면 결과가 [Bencher Metric Format (BMF)][bmf]로 출력됩니다.
 모든 것이 예상대로 동작하면, 출력의 마지막 부분은 다음과 같이 표시되어야 합니다:
 
@@ -21,8 +23,12 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 `View results`의 링크를 클릭하거나 복사하여 붙여넣으세요.
 [이 결과를 클레임][claim]하려면, `Claim this project` 링크를 클릭하거나 브라우저에 복사하여 붙여넣으세요.
 
+CI에서 베어 메탈로 실행하려면 [베어 메탈에서의 Pull Requests][pull requests on bare metal]를 참조하세요.
+분리된 실행에도 `--github-actions`가 필요합니다. 이 옵션이 없으면 Bencher는 GitHub Check도 댓글도 게시하지 않습니다.
+
 [bencher run]: /ko/docs/concepts/bencher-run/
 [bencher noise]: /ko/docs/reference/bencher-noise/
 [format option]: /ko/docs/reference/bencher-noise/#--format-format
 [bmf]: /ko/docs/reference/bencher-metric-format/
 [claim]: /ko/docs/guides/claim/
+[pull requests on bare metal]: /ko/docs/guides/github-actions/#베어-메탈에서의-pull-requests

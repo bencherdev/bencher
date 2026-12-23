@@ -9,12 +9,22 @@ import ConsoleEnv from "./cli/console-env.mdx";
 import ApiEnv from "./cli/api-env.mdx";
 import ConsoleVolume from "./cli/console-volume.mdx";
 import ApiVolume from "./cli/api-volume.mdx";
+import FirstRunCode from "../first-run-code.mdx";
 import Help from "./cli/help.mdx";
 
 ## `bencher up`
 
 Créer et démarrer les conteneurs Bencher en auto-hébergement.
 Ceci est similaire à l'exécution de [`docker compose up`][docker compose up].
+
+Votre premier `bencher run` sur le nouveau serveur ne nécessite ni compte, ni clé API, ni jeton :
+
+<FirstRunCode />
+
+Pour conserver le Projet qu'il crée, [revendiquez-le][claim] avec un compte sur votre serveur.
+
+Un nouveau `bencher up` remplace les conteneurs du précédent.
+Pour conserver les données, [montez le répertoire de la base de données][keep your data].
 
 Les deux conteneurs rejoignent un réseau Docker nommé `bencher`, que `bencher up` crée, ou réutilise si une exécution précédente l'a laissé.
 Il s'arrête avec une erreur face à un réseau `bencher` qu'il n'a pas créé,
@@ -26,6 +36,8 @@ Sinon, il relaie vers `BENCHER_API_URL`.
 <BencherUpCmd />
 
 [docker compose up]: https://docs.docker.com/reference/cli/docker/compose/up/
+[claim]: /fr/docs/guides/claim/
+[keep your data]: #conserver-vos-données
 [console env]: #--console-env-key_value
 
 <UpService />

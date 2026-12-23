@@ -10,7 +10,17 @@ bencher up --detach
 
 This starts the API server (port 6610) and Console (port 3000) in the background.
 
-Open `http://localhost:3000` to access the console and create your first account.
+## First Run
+
+A first run needs no account and no API key. The server creates an unclaimed project for the results:
+
+```bash
+bencher run --host http://localhost:6610 "bencher mock"
+```
+
+To claim the project, open the `Claim this project` link from the output and create an account on the server.
+Without SMTP configured, the server sends no email: the sign-in code is in `docker logs bencher_api`.
+Once the project is claimed, each run needs a sign-in or an API key.
 
 ## Point the CLI at Your Instance
 
@@ -36,18 +46,27 @@ bencher up api --detach
 # Pin to a specific version tag (defaults to the CLI's own version)
 bencher up --tag vX.Y.Z
 
-# Custom ports
+# Custom ports, published only: see below
 bencher up --api-port 8080 --console-port 8081
 ```
 
+The 2 port flags alone do not move the servers: the Console still calls the API at port `6610`, and
+the API still names port `3000` for the Console and `6610` for its registry. Also pass
+`--console-env BENCHER_API_URL=http://localhost:8080`, and a whole `BENCHER_CONFIG` with
+`console.url` and `plus.registry.url`. For the complete example, see
+https://bencher.dev/docs/concepts/bencher-self-hosted/#other-ports
+
 ### Logs
 
+`bencher logs` prints the log and then follows it until Ctrl+C, so it does not return.
+To print the log and return, use `docker logs`:
+
 ```bash
-# All services
-bencher logs
+# Console only
+docker logs bencher_console
 
 # API only
-bencher logs api
+docker logs bencher_api
 ```
 
 ### Stop
@@ -58,6 +77,14 @@ bencher down
 
 # Stop only the console
 bencher down console
+```
+
+The database is in the API server container, at `/var/lib/bencher/data`. Unless that directory is mounted,
+the next `bencher up` starts with an empty database, after `bencher down` or without it. To keep the data,
+pass the same mount on every `bencher up`:
+
+```bash
+bencher up --detach --api-volume "$PWD/bencher-data:/var/lib/bencher/data"
 ```
 
 ## Configuration
@@ -74,7 +101,7 @@ See https://bencher.dev/docs/reference/server-config/ for the config JSON schema
 
 Mount host paths into containers:
 ```bash
-bencher up --api-volume /host/data:/data
+bencher up --api-volume /host/path/bencher-data:/var/lib/bencher/data
 ```
 
 ## Services
@@ -87,7 +114,7 @@ bencher up --api-volume /host/data:/data
 
 ## Initial Setup
 
-After `bencher up`:
+To set up a server for a team, after `bencher up`:
 
 1. Open `http://localhost:3000`
 2. Create your admin account through the console

@@ -4,6 +4,9 @@ import BaseBranchCode from "../base-branch-code.mdx";
 
 Una piedra angular de [Benchmarking Continuo Estadístico][statistical continuous benchmarking] es tener una línea base histórica para tu rama base. Esta línea base histórica puede luego usarse para detectar regresiones de rendimiento en las Pull Requests.
 
+Este pipeline ejecuta los benchmarks con [Criterion][criterion].
+Con otro arnés de benchmark, tome de [la página del arnés][harnesses] `--adapter`, `--threshold-metric` y el comando de benchmark.
+
 <BaseBranchCode />
 
 1. Cree un archivo de pipeline de Buildkite.
@@ -38,14 +41,16 @@ Una piedra angular de [Benchmarking Continuo Estadístico][statistical continuou
     Esto probablemente deba coincidir con el agente en el que se ejecuta el paso.
     Vea [los documentos de `--testbed`][testbed option] para más detalles.
     (ej: `--testbed buildkite-agent`)
-11. Configure el Umbral para la rama `main`, el Testbed `buildkite-agent`, la Medida `latency` y la Métrica `value`:
-    1. Configure la opción `--threshold-measure` a la Medida `latency` incorporada que se genera por <code><a href="/es/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+11. Configure el Umbral para la rama `main`, el Testbed `buildkite-agent`, la Medida `latency` y la Métrica `typical`:
+    1. Configure la opción `--threshold-measure` a la Medida `latency` incorporada, que Criterion mide.
     Vea [los documentos `--threshold-measure`][threshold measure option] para más detalles.
     (ej: `--threshold-measure latency`)
-    2. Configure la opción `--threshold-metric` a la Métrica `value` que se genera por <code><a href="/es/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    Con su propio arnés de benchmark, use la Métrica en la que [la página del arnés][harnesses] recomienda poner un Umbral primero.
+    2. Configure la opción `--threshold-metric` a la Métrica `typical`, que es la propia estimación de Criterion.
+    El texto que imprime `cargo bench` contiene `typical`, pero no `median` ni `value`, así que un Umbral en una de esas Métricas no comprueba nada.
+    Sin esta opción, el Umbral se omite con una advertencia, así que tampoco comprueba nada.
+    Con otro arnés de benchmark, use la Métrica en la que [la página del arnés][harnesses] recomienda poner un Umbral primero.
     Vea [los documentos de `--threshold-metric`][threshold metric option] para más detalles.
-    (ej: `--threshold-metric value`)
+    (ej: `--threshold-metric typical`)
     3. Configure la opción `--threshold-test` a una prueba t de Student (`t_test`).
     Vea [los documentos de `--threshold-test`][threshold test option] para una visión completa.
     (ej: `--threshold-test t_test`)
@@ -61,12 +66,12 @@ Una piedra angular de [Benchmarking Continuo Estadístico][statistical continuou
 12. Configure la bandera `--error-on-alert` para que el comando falle si se genera una Alerta.
     Vea [los documentos de `--error-on-alert`][alert err] para una visión completa.
     (ej: `--error-on-alert`)
-13. Configure la opción `--adapter` a [Bencher Metric Format JSON (`json`)][bmf] que se genera por <code><a href="/es/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    Vea [adaptadores de benchmark harness][adapter json] para una visión completa.
-    (ej: `--adapter json`)
+13. Configure la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].
+    Vea [la página de su arnés][harnesses] para el adaptador de otro arnés de benchmark.
+    (ej: `--adapter rust_criterion`)
 14. Especifique los argumentos del comando de benchmark.
     Vea [comando de benchmark][command argument] para una visión completa.
-    (ej: `bencher mock`)
+    (ej: `"cargo bench"`)
 
 [buildkite command step]: https://buildkite.com/docs/pipelines/configure/step-types/command-step
 [buildkite conditionals]: https://buildkite.com/docs/pipelines/configure/conditionals
@@ -88,6 +93,5 @@ Una piedra angular de [Benchmarking Continuo Estadístico][statistical continuou
 [threshold upper boundary]: /es/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /es/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /es/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /es/docs/reference/bencher-metric-format/
-[adapter json]: /es/docs/harnesses/custom/bmf-json/
+[criterion]: /es/docs/harnesses/rust/criterion/
 [command argument]: /es/docs/concepts/bencher-run/#benchmark-command

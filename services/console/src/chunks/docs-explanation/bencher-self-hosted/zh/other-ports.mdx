@@ -1,0 +1,31 @@
+import OtherPortsConfig from "../other-ports-config.mdx";
+import OtherPortsUp from "../other-ports-up.mdx";
+import OtherPortsRun from "../other-ports-run.mdx";
+
+## 其他端口
+
+默认情况下，控制台服务器使用端口 `3000`，API 服务器使用端口 `6610`。
+要更改端口，请同时更改 5 个值：2 个端口、控制台服务器中的 API 服务器网址，
+以及 API 服务器中的控制台服务器网址和[注册表网址][registry config]。
+
+首先，将 [API 服务器的完整配置][server config]写入一个文件，
+并将 `console.url` 设置为控制台服务器的新端口。
+`BENCHER_CONFIG` 会替换整个默认配置，而不会与其合并，因此请保留下面的每个字段。
+`server.bind_address` 保持端口 `6610`，这是容器内部的端口。
+将 `secret_key` 替换为您自己的一个长随机密钥，并妥善保留：更换密钥会使所有人退出登录。
+
+<OtherPortsConfig />
+
+然后启动两个服务器：
+
+<OtherPortsUp />
+
+然后为每个 `bencher` 命令提供 API 服务器的新网址：
+
+<OtherPortsRun />
+
+如果缺少上述任一字段，API 服务器会在启动时停止，`docker logs bencher_api` 会指出该字段。
+注册表网址是例外：没有它，API 服务器仍会启动，但 `docker login` 和 `docker push` 仍然会访问端口 `6610`。
+
+[server config]: /zh/docs/reference/server-config/
+[registry config]: /zh/docs/reference/server-config/#plusregistry

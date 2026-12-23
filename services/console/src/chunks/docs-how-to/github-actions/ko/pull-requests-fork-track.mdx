@@ -71,9 +71,9 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 19. 경고가 생성되면 명령을 실패 처리하는 `--error-on-alert` 플래그를 설정합니다.
    전체 개요는 [`--error-on-alert` 문서][alert err]를 참조하세요.
    (예: `--error-on-alert`)
-20. <code><a href="/ko/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>에 의해 생성된 [Bencher Metric Format JSON (`json`)][bmf]으로 `--adapter` 옵션을 설정합니다.
-   전체 개요는 [benchmark harness adapters][adapter json]를 참조하세요.
-   (예: `--adapter json`)
+20. `--adapter` 옵션을 [Criterion][criterion]용 어댑터인 `rust_criterion`으로 설정합니다.
+   다른 벤치마크 하네스의 어댑터는 [해당 하네스의 페이지][harnesses]를 참조하세요.
+   (예: `--adapter rust_criterion`)
 21. GitHub API 인증 토큰을 사용하여 결과를 GitHub Check 및 Pull Request 주석으로 게시하기 위해 `--github-actions` 옵션을 설정합니다
     [GitHub Actions `GITHUB_TOKEN` 환경 변수][github token]를 사용하여.
     더 자세한 내용은 [`--github-actions` 문서][github actions option]를 참조하세요.
@@ -107,8 +107,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [start point reset]: /ko/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ko/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ko/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /ko/docs/reference/bencher-metric-format/
-[adapter json]: /ko/docs/harnesses/custom/bmf-json/
+[criterion]: /ko/docs/harnesses/rust/criterion/
+[harnesses]: /ko/docs/harnesses/
 [github actions option]: /ko/docs/concepts/bencher-run/#--github-actions-github_token
 [ci number option]: /ko/docs/concepts/bencher-run/#--ci-number-number
 [command argument]: /ko/docs/concepts/bencher-run/#benchmark-command

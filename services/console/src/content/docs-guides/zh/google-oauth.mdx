@@ -3,7 +3,7 @@ title: "自托管 Google OAuth"
 description: "为 Bencher 自托管 创建 Google OAuth 2.0 客户端，以允许使用 Google 进行身份验证"
 heading: "如何为自托管环境创建 Google OAuth 2.0 客户端"
 published: "2025-09-07T12:36:00Z"
-modified: "2026-11-14T06:23:25Z"
+modified: "2026-12-22T15:08:00Z"
 sortOrder: 14
 ---
 
@@ -61,7 +61,7 @@ sortOrder: 14
 
 ### 控制台 UI
 运行 `bencher-console` Docker 镜像时，将环境变量 `OAUTH_GOOGLE` 设置为 `true`（例如：`OAUTH_GOOGLE=true`）。
-如果缺少 Client ID，Google 按钮将不会出现在 UI 中。
+如果未将其设置为 `true`，Google 按钮将不会出现在 UI 中。
 
 ### API 服务器
 将 `client_id` 和 `client_secret` 添加到 [服务器配置的 `plus.google` 部分](/zh/docs/reference/server-config/#plusgoogle)。

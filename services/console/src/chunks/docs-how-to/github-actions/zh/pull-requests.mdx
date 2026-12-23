@@ -9,6 +9,9 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 > ⚠️ 此解决方案仅适用于所有 PR 来自**同一个**仓库的情况！
 > 请参见下面的[来自 Fork 的拉取请求][pull requests from forks]。
 
+此工作流使用 [Criterion][criterion] 进行基准测试。
+如果使用其他基准测试工具，请从[该工具的页面][harnesses]获取 `--adapter` 和基准测试命令。
+
 <PullRequestsCode />
 
 1. 创建一个 GitHub Actions `workflow` 文件。
@@ -77,15 +80,15 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 17. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
    查看 [`--error-on-alert` 文档][alert err] 以获取完整概览。
    （例如：`--error-on-alert`）
-18. 将 `--adapter` 选项设置为 [由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成的 Bencher Metric Format JSON (`json`)][bmf]。
-   查看 [基准测试工具适配器][adapter json] 以获取完整概览。
-   （例如：`--adapter json`）
+18. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+   有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
+   （例如：`--adapter rust_criterion`）
 19. 使用 [GitHub Actions `GITHUB_TOKEN` 环境变量][github token] 将 `--github-actions` 选项设置为 GitHub API 身份验证令牌，以便将结果作为 GitHub 检查和评论发布在拉取请求上。
     查看 [`--github-actions` 文档][github actions option] 以获取更多详细信息。
     （例如：`--github-actions '${{ secrets.GITHUB_TOKEN }}'`）
 20. 指定基准测试命令参数。
     查看 [基准测试命令][command argument] 以获取完整概览。
-    （例如：`bencher mock`）
+    （例如：`"cargo bench"`）
 
 <PullRequestsClosed />
 
@@ -110,8 +113,8 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [start point reset]: /zh/docs/concepts/branches/#--start-point-reset
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/harnesses/custom/bmf-json/
+[criterion]: /zh/docs/harnesses/rust/criterion/
+[harnesses]: /zh/docs/harnesses/
 [github actions option]: /zh/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
 

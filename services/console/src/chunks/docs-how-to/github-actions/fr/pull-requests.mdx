@@ -10,6 +10,9 @@ alors vous pouvez simplement créer un autre workflow pour fonctionner avec des 
 > ⚠️ Cette solution ne fonctionne que si toutes les PRs proviennent du **même** dépôt !
 > Voir [Pull Requests depuis des Forks][pull requests from forks] ci-dessous.
 
+Ce workflow exécute des benchmarks avec [Criterion][criterion].
+Avec un autre harnais de benchmark, reprenez `--adapter` et la commande de benchmark de [la page de ce harnais][harnesses].
+
 <PullRequestsCode />
 
 1. Créez un fichier `workflow` GitHub Actions.
@@ -91,16 +94,16 @@ alors vous pouvez simplement créer un autre workflow pour fonctionner avec des 
 17. Définissez le drapeau `--error-on-alert` pour échouer la commande si une Alerte est générée.
    Voir [la documentation `--error-on-alert`][alert err] pour un aperçu complet.
    (ex : `--error-on-alert`)
-18. Définissez l'option `--adapter` sur le [Bencher Metric Format JSON (`json`)][bmf] généré par <code><a href="/fr/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-   Voir [les adaptateurs de harnais de benchmark][adapter json] pour un aperçu complet.
-   (ex : `--adapter json`)
+18. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
+   Voir [la page de votre harnais][harnesses] pour l'adaptateur d'un autre harnais de benchmark.
+   (ex : `--adapter rust_criterion`)
 19. Définissez l'option `--github-actions` sur le token d'authentification de l'API GitHub pour poster les résultats en tant que vérification GitHub et commentaire sur la Pull Request en utilisant
     [la variable d'environnement `GITHUB_TOKEN` de GitHub Actions][github token].
     Voir [la documentation `--github-actions`][github actions option] pour plus de détails.
     (ex : `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
 20. Spécifiez les arguments de commande de benchmark.
     Voir [la commande de benchmark][command argument] pour un aperçu complet.
-    (ex : `bencher mock`)
+    (ex : `"cargo bench"`)
 
 <PullRequestsClosed />
 
@@ -125,8 +128,8 @@ alors vous pouvez simplement créer un autre workflow pour fonctionner avec des 
 [start point reset]: /fr/docs/concepts/branches/#--start-point-reset
 [testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /fr/docs/reference/bencher-metric-format/
-[adapter json]: /fr/docs/harnesses/custom/bmf-json/
+[criterion]: /fr/docs/harnesses/rust/criterion/
+[harnesses]: /fr/docs/harnesses/
 [github actions option]: /fr/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /fr/docs/concepts/bencher-run/#benchmark-command
 

@@ -4,7 +4,9 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 ## 跟踪你的基准测试
 
 你现在可以开始跟踪你的基准测试结果了！
-为此，你将使用 [`bencher run` 命令行子命令][bencher run] 来运行你的基准测试并收集结果。
+让 `bencher up` 保持运行，并打开第二个终端。
+要跟踪结果，你将使用 [`bencher run` 命令行子命令][bencher run] 来运行你的基准测试并收集结果。
+你的第一次 `bencher run` 不需要账户、API 密钥或令牌：服务器会为你的结果创建一个 `unclaimed` 项目。
 运行：
 
 <BencherRun isConsole={false} />
@@ -17,8 +19,12 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 
 你现在可以在浏览器中查看每个基准测试的结果。
 点击或复制并粘贴 `View results` 中的链接。
-要 [认领项目][claim project]，请点击或复制并粘贴 `Claim this project` 链接到你的浏览器中。
+要 [认领项目][claim project]，请点击或复制并粘贴 `Claim this project` 链接到你的浏览器中，并在你的服务器上创建一个账户。
+如果没有 [SMTP 服务器][smtp]，你的服务器不会发送电子邮件：登录代码位于 API 服务器的日志中，因此请运行 `docker logs bencher_api`。
+项目被认领后，每次运行都需要[登录或 API 密钥][bencher auth]。
 
 [bencher run]: /zh/docs/concepts/bencher-run/
 [bencher mock]: /zh/docs/reference/bencher-metric-format/#bencher-mock
 [claim project]: /zh/docs/guides/claim/
+[smtp]: /zh/docs/reference/server-config/#smtp
+[bencher auth]: /zh/docs/reference/bencher-auth/

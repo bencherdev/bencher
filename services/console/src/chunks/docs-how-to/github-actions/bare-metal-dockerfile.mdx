@@ -1,0 +1,7 @@
+```dockerfile title="Dockerfile"
+FROM rust:1-bookworm
+WORKDIR /app
+COPY . .
+RUN cargo bench --no-run
+ENTRYPOINT ["cargo", "bench", "--offline"]
+```

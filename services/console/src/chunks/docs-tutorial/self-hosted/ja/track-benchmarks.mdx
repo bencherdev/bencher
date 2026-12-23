@@ -4,7 +4,9 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 ## ベンチマークを追跡する
 
 ベンチマーク結果を追跡する準備が整いました！
+`bencher up`は実行したままにして、2つ目のターミナルを開きます。
 これを行うには、ベンチマークを実行して結果を収集するために[`bencher run` CLIサブコマンド][bencher run]を使用します。
+最初の `bencher run` には、アカウントもAPIキーもトークンも必要ありません。サーバーが結果用に `unclaimed` プロジェクトを作成します。
 実行します:
 
 <BencherRun isConsole={false} />
@@ -16,9 +18,13 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 <BencherRunOutput />
 
 ブラウザで各ベンチマークの結果を確認できます。
-「結果を表示」のリンクをクリックするか、コピーしてブラウザに貼り付けます。
-プロジェクトを[請求する][claim project]には、「このプロジェクトを請求する」リンクをクリックするか、コピーしてブラウザに貼り付けます。
+`View results`のリンクをクリックするか、コピーしてブラウザに貼り付けます。
+プロジェクトを[取得する][claim project]には、`Claim this project`リンクをクリックするか、コピーしてブラウザに貼り付け、サーバー上にアカウントを作成します。
+[SMTPサーバー][smtp]がない場合、サーバーはメールを送信しません。サインインコードはAPIサーバーのログにあるため、`docker logs bencher_api` を実行します。
+プロジェクトが取得されると、それ以降の各実行には[サインインまたはAPIキー][bencher auth]が必要です。
 
 [bencher run]: /ja/docs/concepts/bencher-run/
 [bencher mock]: /ja/docs/reference/bencher-metric-format/#bencher-mock
 [claim project]: /ja/docs/guides/claim/
+[smtp]: /ja/docs/reference/server-config/#smtp
+[bencher auth]: /ja/docs/reference/bencher-auth/

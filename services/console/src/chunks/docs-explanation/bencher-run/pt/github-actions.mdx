@@ -20,7 +20,8 @@ Todos os trabalhos de um Projeto no pull request compartilham este único coment
 Isso requer que o token tenha [o escopo de `pull-requests` com permissões de `write`][github token permissions].
 Os resultados também serão sempre adicionados ao resumo do trabalho.
 Com [a flag `--detach`](/pt/docs/concepts/images/#--detach), o workflow não publica nada, não escreve o resumo do trabalho e não precisa de permissões para o token.
-Em vez disso, o `bencher run` envia o pull request com o Job,
+Uma execução desanexada ainda precisa da opção `--github-actions`. Sem ela, o Bencher não publica Verificação do GitHub nem comentário.
+Com ela, o `bencher run` envia o pull request com o Job,
 e o Bencher publica a Verificação do GitHub e o comentário no [repositório vinculado](/pt/docs/guides/github-actions/#pull-requests-em-bare-metal) do Projeto com o seu próprio aplicativo GitHub.
 Os trabalhos desanexados de um Projeto em um pull request compartilham um comentário do aplicativo GitHub do Bencher,
 separado do comentário dos trabalhos sem `--detach`.

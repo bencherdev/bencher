@@ -1,3 +1,5 @@
+import BareMetalDockerfile from "../bare-metal-dockerfile.mdx";
+import BaseBranchOnBareMetalCode from "../base-branch-on-bare-metal-code.mdx";
 import PullRequestsOnBareMetalSubmitCode from "../pull-requests-on-bare-metal-submit-code.mdx";
 
 ## 裸机上的 Pull Requests
@@ -39,6 +41,43 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
 > 发布 GitHub 检查或拉取请求评论。
 > 请像对待其他任何机密一样，对 `BENCHER_API_KEY` 保密。
 
+分离的运行仍然需要 `--github-actions`。没有它，Bencher 不会发布 GitHub 检查，也不会发布评论。
+该选项告诉 Bencher 要将结果发布到哪个提交和拉取请求。
+
+### 裸机上的基础分支
+
+拉取请求沿用其基础分支在同一[测试平台][testbed]上的阈值。
+如果没有 `--testbed` 选项，裸机运行会使用其 Spec 的名称作为测试平台，因此上面[基础分支][base branch]在 `ubuntu-latest` 上的运行在这里不算数。
+请同样在裸机上运行基础分支。否则，拉取请求没有可克隆的阈值，其 GitHub 检查也就不可能失败。
+
+两个工作流构建相同的镜像。此 `Dockerfile` 适用于 [Criterion][criterion]。
+共享的裸机运行器没有网络访问权限，因此它会在您构建镜像时下载依赖并构建基准测试。
+
+<BareMetalDockerfile />
+
+<BaseBranchOnBareMetalCode />
+
+1. 创建一个 GitHub Actions `workflow` 文件。
+   （例如：`.github/workflows/base_bare_metal_benchmarks.yml`）
+2. 在推送到 `main` 分支的 `push` 事件上运行。
+   （例如：`on: push: branches: main`）
+3. 像下面的拉取请求工作流一样，构建所推送提交的镜像，并将其推送到 [Bencher 注册表][registry]。
+   （例如：`docker build --tag "$IMAGE" .`）
+4. 将 `--branch` 选项设置为基础分支，将 `--hash` 选项设置为所推送的提交。
+   拉取请求从该分支上它自己的基础提交开始。
+   （例如：`--branch main`）
+5. 设置每个拉取请求都会克隆的阈值：平均值的百分比，上边界为 `0.05`。
+   裸机结果在各次运行之间变化很小，因此可以从比平均值差 5% 时开始生成警报。
+   （例如：`--threshold-upper-boundary 0.05`）
+6. 将 `--image` 选项设置为您推送的镜像。
+   在两个工作流中都省略 `--testbed` 选项，使两者都使用 Spec 的名称。
+   （例如：`--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`）
+7. 设置 `--detach` 标志和 `--github-actions` 选项。
+   `push` 事件没有拉取请求，因此 Bencher 会在提交上发布 GitHub 检查，而不发布评论。
+   （例如：`--detach`）
+
+### 裸机上的拉取请求
+
 <PullRequestsOnBareMetalSubmitCode />
 
 1. 创建一个 GitHub Actions `workflow` 文件。
@@ -63,41 +102,47 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
    （例如：`uses: actions/checkout@v6`）
 9. 使用 [GitHub Action][bencher cli github action] 安装 Bencher CLI。
    （例如：`uses: bencherdev/bencher@main`）
-10. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令提交您的拉取请求分支基准测试。
+10. 构建拉取请求的基准测试镜像，并将其推送到 [Bencher 注册表][registry]。
+    登录时使用项目 slug 作为用户名，使用项目的 API 密钥作为密码。
+    标签是 PR 分支的 `git` hash，因此每次运行都会使用其自身代码的镜像。
+    有关镜像的要求，请参见[裸机镜像][images]。
+    （例如：`docker build --tag "$IMAGE" .`）
+11. 使用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> CLI 子命令提交您的拉取请求分支基准测试。
     查看 [`bencher run` CLI 子命令][bencher run] 以获取完整概览。
     （例如：`bencher run`）
-11. 将 `--project` 选项设置为项目 slug。
+12. 将 `--project` 选项设置为项目 slug。
     查看 [`--project` 文档][project option] 以获取详细信息。
     （例如：`--project project-abc4567-wxyz123456789`）
-12. 将 `--key` 选项设置为 `BENCHER_API_KEY` **仓库**密钥。
+13. 将 `--key` 选项设置为 `BENCHER_API_KEY` **仓库**密钥。
     查看 [`--key` 文档][key option] 以获取详细信息。
     （例如：`--key '${{ secrets.BENCHER_API_KEY }}'`）
-13. 使用 [GitHub Actions `GITHUB_HEAD_REF` 默认环境变量][github default environment variables] 设置 `--branch` 选项为 PR 分支名称。
+14. 使用 [GitHub Actions `GITHUB_HEAD_REF` 默认环境变量][github default environment variables] 设置 `--branch` 选项为 PR 分支名称。
     查看 [`--branch` 文档][branch option] 以获取完整概览。
     （例如：`--branch "$GITHUB_HEAD_REF"`）
-14. 像上面的[拉取请求][pull requests]一样，将 `--hash` 选项设置为 PR 分支的 `git` hash。
+15. 像上面的[拉取请求][pull requests]一样，将 `--hash` 选项设置为 PR 分支的 `git` hash。
     查看 [`--hash` 文档][hash option] 以获取完整概览。
     （例如：`--hash '${{ github.event.pull_request.head.sha }}'`）
-15. 像上面的[拉取请求][pull requests]一样，设置 PR 分支的起点。
+16. 像上面的[拉取请求][pull requests]一样，设置 PR 分支的起点。
     查看 [`--start-point` 文档][start point] 以获取完整概览。
     （例如：`--start-point "$GITHUB_BASE_REF"`）
-16. 将 `--adapter` 选项设置为由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成的 [Bencher Metric Format JSON (`json`)][bmf]。
-    查看 [基准测试工具适配器][adapter json] 以获取完整概览。
-    （例如：`--adapter json`）
-17. 将 `--image` 选项设置为您的裸机镜像。
+17. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+    有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
+    （例如：`--adapter rust_criterion`）
+18. 将 `--image` 选项设置为您推送的镜像。
     查看 [`--image` 文档][image option] 以获取完整概览。
-    （例如：`--image project-abc4567-wxyz123456789:latest`）
-18. 设置 `--detach` 标志，以便在 Job 提交后立即退出。
+    （例如：`--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`）
+19. 设置 `--detach` 标志，以便在 Job 提交后立即退出。
+    分离的运行仍然需要 `--github-actions`。没有它，Bencher 不会发布 GitHub 检查，也不会发布评论。
     查看 [`--detach` 文档][detach option] 以获取详细信息。
     （例如：`--detach`）
-19. 将 `--github-actions` 选项设置为 [GitHub Actions `GITHUB_TOKEN` 环境变量][github token]。
+20. 将 `--github-actions` 选项设置为 [GitHub Actions `GITHUB_TOKEN` 环境变量][github token]。
     使用 `--detach` 时，`bencher run` 会将 GitHub Actions 事件中的仓库、头提交和拉取请求编号随 Job 一起发送，并且不会使用该令牌向 GitHub 发出任何请求。
     查看 [`--github-actions` 文档][github actions option] 以获取详细信息。
     （例如：`--github-actions '${{ secrets.GITHUB_TOKEN }}'`）
-20. 指定在镜像中运行的基准测试命令。
-    如果镜像有入口点，该命令会传给该入口点（参见 [`--entrypoint` 选项][entrypoint option]）。
+21. 省略基准测试命令，因为镜像的入口点会运行基准测试。
+    选项之后的命令会作为参数传给入口点，
+    因此仅在您的镜像需要时才添加命令（参见 [`--entrypoint` 选项][entrypoint option]）。
     查看 [基准测试命令][command argument] 以获取完整概览。
-    （例如：`bencher mock`）
 
 如果 Bencher 无法发布结果，它会拒绝提交 Job：
 服务器没有 GitHub App、项目未被认领，或者项目没有与工作流所在仓库对应的已连接关联仓库。
@@ -129,6 +174,9 @@ Job 会记录该失败以及批准权限的链接，如果 `bencher run` 在退�
 [github token]: https://docs.github.com/zh/actions/security-guides/automatic-token-authentication
 
 [bare metal]: /zh/docs/concepts/bare-metal/
+[testbed]: /zh/docs/concepts/testbeds/
+[images]: /zh/docs/concepts/images/
+[registry]: /zh/docs/api/registry/#身份验证
 [github app]: /zh/docs/guides/github-app/
 [github enterprise server]: /zh/docs/guides/github-app/#github-enterprise-server
 [pricing]: /pricing
@@ -138,8 +186,8 @@ Job 会记录该失败以及批准权限的链接，如果 `bencher run` 在退�
 [branch option]: /zh/docs/concepts/branches/#--branch-branch
 [hash option]: /zh/docs/concepts/branches/#--hash-hash
 [start point]: /zh/docs/concepts/branches/#--start-point-branch
-[bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/harnesses/custom/bmf-json/
+[criterion]: /zh/docs/harnesses/rust/criterion/
+[harnesses]: /zh/docs/harnesses/
 [image option]: /zh/docs/concepts/images/#--image-image
 [entrypoint option]: /zh/docs/concepts/images/#--entrypoint-entrypoint
 [detach option]: /zh/docs/concepts/images/#--detach
@@ -147,5 +195,6 @@ Job 会记录该失败以及批准权限的链接，如果 `bencher run` 在退�
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
 
+[base branch]: #基础分支
 [pull requests]: #pull-requests
 [pull requests from forks]: #从-fork-中的拉取请求

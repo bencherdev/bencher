@@ -12,6 +12,8 @@ Reemplaza `YOUR_PROJECT_SLUG` con el slug de proyecto de los pasos anteriores y 
 
 Estamos usando [el subcomando `bencher noise`][bencher noise] como nuestro comando de benchmark para generar algunos datos de muestra.
 Mide qué tan ruidoso es tu entorno de benchmark.
+El entrypoint de esta imagen es la CLI `bencher`, así que el comando después de las opciones es solo `noise --format json`.
+Con una imagen cuyo entrypoint ejecuta tus benchmarks, omite el comando.
 Cuando usamos [la opción `--format json`][format option], los resultados se generan en [Bencher Metric Format (BMF)][bmf].
 Si todo funciona como se espera, el final de la salida debería verse algo así:
 
@@ -21,8 +23,12 @@ Ahora puedes ver los resultados de cada uno de tus benchmarks en el navegador.
 Haz clic o copia y pega los enlaces de `View results`.
 Para [reclamar estos resultados][claim], haz clic o copia y pega el enlace `Claim this project` en tu navegador.
 
+Para ejecutar en bare metal desde CI, consulta [Pull Requests en Bare Metal][pull requests on bare metal].
+Una ejecución desacoplada sigue necesitando la opción `--github-actions`. Sin ella, Bencher no publica ninguna Verificación de GitHub ni ningún comentario.
+
 [bencher run]: /es/docs/concepts/bencher-run/
 [bencher noise]: /es/docs/reference/bencher-noise/
 [format option]: /es/docs/reference/bencher-noise/#--format-format
 [bmf]: /es/docs/reference/bencher-metric-format/
 [claim]: /es/docs/guides/claim/
+[pull requests on bare metal]: /es/docs/guides/github-actions/#pull-requests-en-bare-metal

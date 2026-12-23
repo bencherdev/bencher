@@ -3,9 +3,8 @@ benchmark_mr_branch:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: always
-  image: debian:bullseye
+  image: rust:1-bookworm
   before_script:
-    - apt-get update && apt-get install -y ca-certificates curl
     - curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
     - export PATH="$HOME/.cargo/bin:$PATH"
   script:
@@ -19,8 +18,8 @@ benchmark_mr_branch:
       --start-point-clone-thresholds \
       --start-point-reset \
       --start-point-idempotency-key "$CI_PIPELINE_ID" \
-      --testbed debian:bullseye \
+      --testbed rust:1-bookworm \
       --error-on-alert \
-      --adapter json \
-      bencher mock
+      --adapter rust_criterion \
+      "cargo bench"
 ```

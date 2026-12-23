@@ -6,6 +6,9 @@ Ein Grundpfeiler des [Statistischen Kontinuierlichen Benchmarkings][statistical 
 ist, eine historische Basislinie für Ihren Basis-Branch zu haben.
 Diese historische Basislinie kann dann verwendet werden, um Leistungsregressionen in Pull Requests zu erkennen.
 
+Dieser Workflow führt Benchmarks mit [Criterion][criterion] aus.
+Übernehmen Sie mit einem anderen Benchmark-Harness `--adapter`, `--threshold-metric` und den Benchmark-Befehl von [der Seite des Harness][harnesses].
+
 <BaseBranchCode />
 
 1. Erstellen Sie eine `workflow`-Datei für GitHub Actions.
@@ -46,14 +49,17 @@ Diese historische Basislinie kann dann verwendet werden, um Leistungsregressione
     Dies sollte wahrscheinlich mit der in `runs-on` ausgewählten Maschine übereinstimmen.
     Siehe [die `--testbed` Doku][testbed option] für weitere Details.
     (z.B.: `--testbed ubuntu-latest`)
-14. Setzen Sie den Schwellenwert für den `main` Branch, `ubuntu-latest` Testbed, die `latency` Measure und die `value` Metrik:
-    1. Setzen Sie die `--threshold-measure` Option auf die eingebaute `latency` Measure, die von <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> generiert wird.
+14. Setzen Sie den Schwellenwert für den `main` Branch, `ubuntu-latest` Testbed, die `latency` Measure und die `typical` Metrik:
+    1. Setzen Sie die `--threshold-measure` Option auf die eingebaute `latency` Measure, die Criterion misst.
     Siehe [die `--threshold-measure` Doku][threshold measure option] für weitere Details.
     (z.B.: `--threshold-measure latency`)
-    2. Setzen Sie die `--threshold-metric` Option auf die `value` Metrik, die von <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> generiert wird.
-    Verwenden Sie mit Ihrem eigenen Benchmark-Harness die Metrik, für die [die Seite des Harness][harnesses] zuerst einen Schwellenwert empfiehlt.
+    2. Setzen Sie die `--threshold-metric` Option auf die `typical` Metrik, die eigene Schätzung von Criterion.
+    Der Text, den `cargo bench` ausgibt, enthält `typical`, aber weder `median` noch `value`.
+    Ein Schwellenwert auf einer dieser Metriken prüft also nichts.
+    Ohne diese Option wird der Schwellenwert mit einer Warnung übersprungen, prüft also ebenfalls nichts.
+    Verwenden Sie mit einem anderen Benchmark-Harness die Metrik, für die [die Seite des Harness][harnesses] zuerst einen Schwellenwert empfiehlt.
     Siehe [die `--threshold-metric` Doku][threshold metric option] für weitere Details.
-    (z.B.: `--threshold-metric value`)
+    (z.B.: `--threshold-metric typical`)
     3. Setzen Sie die `--threshold-test` Option auf einen Student's t-Test (`t_test`).
     Siehe [die `--threshold-test` Doku][threshold test option] für einen vollständigen Überblick.
     (z.B.: `--threshold-test t_test`)
@@ -69,16 +75,16 @@ Diese historische Basislinie kann dann verwendet werden, um Leistungsregressione
 15. Setzen Sie die `--error-on-alert` Flag, damit der Befehl fehlschlägt, wenn ein Alert generiert wird.
     Siehe [die `--error-on-alert` Doku][alert err] für einen vollständigen Überblick.
     (z.B.: `--error-on-alert`)
-16. Setzen Sie die `--adapter` Option auf das [Bencher Metric Format JSON (`json`)][bmf], das von <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> generiert wird.
-    Siehe [Benchmark-Harness-Adapter][adapter json] für einen vollständigen Überblick.
-    (z.B.: `--adapter json`)
+16. Setzen Sie die `--adapter` Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
+    Siehe [die Seite Ihres Harness][harnesses] für den Adapter eines anderen Benchmark-Harness.
+    (z.B.: `--adapter rust_criterion`)
 17. Setzen Sie die `--github-actions` Option auf das GitHub API-Authentifizierungstoken, um Ergebnisse als GitHub Checks Kommentar zu posten, mithilfe
     der [GitHub Actions `GITHUB_TOKEN` Umgebungsvariable][github token].
     Siehe [die `--github-actions` Doku][github actions option] für weitere Details.
     (z.B.: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
 18. Geben Sie die Argumente des Benchmark-Befehls an.
     Siehe [Benchmark-Befehl][command argument] für einen vollständigen Überblick.
-    (z.B.: `bencher mock`)
+    (z.B.: `"cargo bench"`)
 
 [github actions on]: https://docs.github.com/de/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github actions push]: https://docs.github.com/de/webhooks/webhook-events-and-payloads#push
@@ -101,7 +107,6 @@ Diese historische Basislinie kann dann verwendet werden, um Leistungsregressione
 [threshold upper boundary]: /de/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /de/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /de/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /de/docs/reference/bencher-metric-format/
-[adapter json]: /de/docs/harnesses/custom/bmf-json/
+[criterion]: /de/docs/harnesses/rust/criterion/
 [github actions option]: /de/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /de/docs/concepts/bencher-run/#benchmark-command

@@ -6,6 +6,9 @@ import BaseBranchCode from "../base-branch-code.mdx";
 является наличие исторического базового уровня для вашей основной ветки.
 Этот исторический базовый уровень затем может быть использован для обнаружения ухудшений производительности в Pull Requests.
 
+Этот workflow запускает бенчмарки с помощью [Criterion][criterion].
+Для другой оболочки бенчмаркинга возьмите `--adapter`, `--threshold-metric` и команду бенчмарка на [ее странице][harnesses].
+
 <BaseBranchCode />
 
 1. Создайте файл `workflow` для GitHub Actions.
@@ -46,14 +49,16 @@ import BaseBranchCode from "../base-branch-code.mdx";
     Это, вероятно, должно соответствовать машине, выбранной в `runs-on`.
     См. [документацию о `--testbed`][testbed option] для получения более подробной информации.
     (например, `--testbed ubuntu-latest`)
-14. Установите порог для ветки `main`, тестового стенда `ubuntu-latest`, измерения `latency` и метрики `value`:
-    1. Установите опцию `--threshold-measure` на встроенное измерение `latency`, которое создается <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+14. Установите порог для ветки `main`, тестового стенда `ubuntu-latest`, измерения `latency` и метрики `typical`:
+    1. Установите опцию `--threshold-measure` на встроенное измерение `latency`, которое измеряет Criterion.
     См. [документацию о `--threshold-measure`][threshold measure option] для получения более подробной информации.
     (например, `--threshold-measure latency`)
-    2. Установите опцию `--threshold-metric` на метрику `value`, которая создается <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    Для собственной оболочки бенчмаркинга используйте метрику, для которой [страница этой оболочки][harnesses] рекомендует задать порог в первую очередь.
+    2. Установите опцию `--threshold-metric` на метрику `typical`, собственную оценку Criterion.
+    Текст, который выводит `cargo bench`, содержит `typical`, но не содержит ни `median`, ни `value`, поэтому порог для одной из этих двух метрик ничего не проверяет.
+    Без этой опции порог пропускается с замечанием, поэтому он тоже ничего не проверяет.
+    Для другой оболочки бенчмаркинга используйте метрику, для которой [страница этой оболочки][harnesses] рекомендует задать порог в первую очередь.
     См. [документацию о `--threshold-metric`][threshold metric option] для получения более подробной информации.
-    (например, `--threshold-metric value`)
+    (например, `--threshold-metric typical`)
     3. Установите опцию `--threshold-test` на t-критерий Стьюдента (`t_test`).
     См. [документацию о `--threshold-test`][threshold test option] для получения полной информации.
     (например, `--threshold-test t_test`)
@@ -69,16 +74,16 @@ import BaseBranchCode from "../base-branch-code.mdx";
 15. Установите флаг `--error-on-alert`, чтобы команда завершалась с ошибкой, если будет сформировано предупреждение.
     См. [документацию о `--error-on-alert`][alert err] для получения полной информации.
     (например, `--error-on-alert`)
-16. Установите опцию `--adapter` на [формат метрик Bencher в формате JSON (`json`)][bmf], который сгенерирован <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    См. [адаптеры оболочек бенчмаркинга][adapter json] для получения полной информации.
-    (например, `--adapter json`)
+16. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
+    Адаптер для другой оболочки бенчмаркинга указан на [ее странице][harnesses].
+    (например, `--adapter rust_criterion`)
 17. Установите опцию `--github-actions` на токен аутентификации API GitHub, чтобы отправить результаты в виде комментария GitHub Checks, используя
     [переменную окружения `GITHUB_TOKEN` для GitHub Actions][github token].
     См. [документацию о `--github-actions`][github actions option] для получения более подробной информации.
     (например, `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
 18. Укажите аргументы для команды бенчмарков.
     См. [документацию о команде бенчмарков][command argument] для получения полной информации.
-    (например, `bencher mock`)
+    (например, `"cargo bench"`)
 
 [github actions on]: https://docs.github.com/ru/actions/using-workflows/workflow-syntax-for-github-actions#on
 [github actions push]: https://docs.github.com/ru/webhooks/webhook-events-and-payloads#push
@@ -101,7 +106,6 @@ import BaseBranchCode from "../base-branch-code.mdx";
 [threshold upper boundary]: /ru/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /ru/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /ru/docs/reference/bencher-metric-format/
-[adapter json]: /ru/docs/harnesses/custom/bmf-json/
+[criterion]: /ru/docs/harnesses/rust/criterion/
 [github actions option]: /ru/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command

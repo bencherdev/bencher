@@ -1,3 +1,5 @@
+import BareMetalDockerfile from "../bare-metal-dockerfile.mdx";
+import BaseBranchOnBareMetalCode from "../base-branch-on-bare-metal-code.mdx";
 import PullRequestsOnBareMetalSubmitCode from "../pull-requests-on-bare-metal-submit-code.mdx";
 
 ## ベアメタル上のプルリクエスト
@@ -39,6 +41,43 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 > BencherにGitHubチェックやプルリクエストのコメントを投稿させることができます。
 > `BENCHER_API_KEY`は他のシークレットと同じように秘密にしてください。
 
+デタッチした実行でも`--github-actions`は必要です。指定しないと、BencherはGitHubチェックもコメントも投稿しません。
+このオプションは、投稿先のコミットとプルリクエストをBencherに伝えます。
+
+### ベアメタルのベースブランチ
+
+プルリクエストは、同じ[テストベッド][testbed]に対するベースブランチのしきい値を引き継ぎます。
+`--testbed`オプションを指定しない場合、ベアメタルの実行はSpecの名前をテストベッドとして使用します。そのため、上記の[ベースブランチ][base branch]の`ubuntu-latest`での実行は、ここでは対象になりません。
+ベースブランチもベアメタルで実行してください。実行しないと、プルリクエストにはクローンするしきい値がなく、GitHubチェックが失敗することはありません。
+
+どちらのワークフローも同じイメージをビルドします。この`Dockerfile`は[Criterion][criterion]用です。
+共有のベアメタルランナーはネットワークにアクセスできません。そのため、イメージのビルド時に依存関係をダウンロードし、ベンチマークをビルドします。
+
+<BareMetalDockerfile />
+
+<BaseBranchOnBareMetalCode />
+
+1. GitHub Actionsの`workflow`ファイルを作成します。
+   (例: `.github/workflows/base_bare_metal_benchmarks.yml`)
+2. `main`ブランチへの`push`イベントで実行します。
+   (例: `on: push: branches: main`)
+3. 下記のプルリクエストのワークフローと同じように、プッシュされたコミットのイメージをビルドし、[Bencherレジストリ][registry]にプッシュします。
+   (例: `docker build --tag "$IMAGE" .`)
+4. `--branch`オプションをベースブランチに、`--hash`オプションをプッシュされたコミットに設定します。
+   プルリクエストは、自身のベースコミットの時点のこのブランチから始まります。
+   (例: `--branch main`)
+5. 各プルリクエストがクローンするしきい値を設定します。平均に対するパーセンテージで、上限境界は`0.05`です。
+   ベアメタルの結果は実行ごとの変動が小さいため、平均より5%悪化した時点からアラートを生成できます。
+   (例: `--threshold-upper-boundary 0.05`)
+6. `--image`オプションを、プッシュしたイメージに設定します。
+   どちらのワークフローでも`--testbed`オプションを省略し、両方でSpecの名前が使われるようにします。
+   (例: `--image 'project-abc4567-wxyz123456789:${{ github.sha }}'`)
+7. `--detach`フラグと`--github-actions`オプションを設定します。
+   `push`イベントにはプルリクエストがないため、BencherはコミットにGitHubチェックを投稿し、コメントは投稿しません。
+   (例: `--detach`)
+
+### ベアメタルのプルリクエスト
+
 <PullRequestsOnBareMetalSubmitCode />
 
 1. GitHub Actionsの`workflow`ファイルを作成します。
@@ -63,41 +102,47 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
    (例: `uses: actions/checkout@v6`)
 9. [GitHub Actionから][bencher cli github action]Bencher CLIをインストールします。
    (例: `uses: bencherdev/bencher@main`)
-10. プルリクエストブランチのベンチマークを送信するために、<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使用します。
+10. プルリクエストのベンチマークImageをビルドし、[Bencherレジストリ][registry]にプッシュします。
+    ユーザー名にプロジェクトのスラッグ、パスワードにプロジェクトのAPIキーを使用してログインします。
+    タグはPRブランチの`git`ハッシュなので、各実行は自身のコードのImageを使用します。
+    Imageに必要なものは[ベアメタルイメージ][images]を参照してください。
+    (例: `docker build --tag "$IMAGE" .`)
+11. プルリクエストブランチのベンチマークを送信するために、<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> CLIサブコマンドを使用します。
     [`bencher run` CLIサブコマンド][bencher run]を参照し、全体を把握してください。
     (例: `bencher run`)
-11. `--project`オプションをプロジェクトのスラッグに設定します。
+12. `--project`オプションをプロジェクトのスラッグに設定します。
     詳細は[`--project`ドキュメント][project option]を参照してください。
     (例: `--project project-abc4567-wxyz123456789`)
-12. `--key`オプションを`BENCHER_API_KEY` **リポジトリ**シークレットに設定します。
+13. `--key`オプションを`BENCHER_API_KEY` **リポジトリ**シークレットに設定します。
     詳細は[`--key`ドキュメント][key option]を参照してください。
     (例: `--key '${{ secrets.BENCHER_API_KEY }}'`)
-13. [`GITHUB_HEAD_REF`のGitHub Actionsデフォルト環境変数][github default environment variables]を使用して、`--branch`オプションをPRブランチ名に設定します。
+14. [`GITHUB_HEAD_REF`のGitHub Actionsデフォルト環境変数][github default environment variables]を使用して、`--branch`オプションをPRブランチ名に設定します。
     全体を把握するために[`--branch`ドキュメント][branch option]を参照してください。
     (例: `--branch "$GITHUB_HEAD_REF"`)
-14. 上記の[プルリクエスト][pull requests]と同じように、`--hash`オプションをPRブランチの`git`ハッシュに設定します。
+15. 上記の[プルリクエスト][pull requests]と同じように、`--hash`オプションをPRブランチの`git`ハッシュに設定します。
     全体を把握するために[`--hash`ドキュメント][hash option]を参照してください。
     (例: `--hash '${{ github.event.pull_request.head.sha }}'`)
-15. 上記の[プルリクエスト][pull requests]と同じように、PRブランチの開始ポイントを設定します。
+16. 上記の[プルリクエスト][pull requests]と同じように、PRブランチの開始ポイントを設定します。
     全体を把握するために[`--start-point`ドキュメント][start point]を参照してください。
     (例: `--start-point "$GITHUB_BASE_REF"`)
-16. `--adapter`オプションを、<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>が生成する[Bencher Metric Format JSON (`json`)][bmf]に設定します。
-    全体を把握するために[ベンチマークハーネスアダプター][adapter json]を参照してください。
-    (例: `--adapter json`)
-17. `--image`オプションをベアメタル用のイメージに設定します。
+17. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+    別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
+    (例: `--adapter rust_criterion`)
+18. `--image`オプションを、プッシュしたImageに設定します。
     全体を把握するために[`--image`ドキュメント][image option]を参照してください。
-    (例: `--image project-abc4567-wxyz123456789:latest`)
-18. Jobを送信したらすぐに終了するように`--detach`フラグを設定します。
+    (例: `--image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}'`)
+19. Jobを送信したらすぐに終了するように`--detach`フラグを設定します。
+    デタッチした実行でも`--github-actions`は必要です。指定しないと、BencherはGitHubチェックもコメントも投稿しません。
     詳細は[`--detach`ドキュメント][detach option]を参照してください。
     (例: `--detach`)
-19. `--github-actions`オプションに[GitHub Actionsの`GITHUB_TOKEN`環境変数][github token]を設定します。
+20. `--github-actions`オプションに[GitHub Actionsの`GITHUB_TOKEN`環境変数][github token]を設定します。
     `--detach`を指定すると、`bencher run`はGitHub Actionsのイベントからリポジトリ、ヘッドコミット、プルリクエスト番号をJobと一緒に送信し、トークンを使ったGitHubへのリクエストは行いません。
     詳細は[`--github-actions`ドキュメント][github actions option]を参照してください。
     (例: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
-20. イメージ内で実行するベンチマークコマンドを指定します。
-    コマンドは、イメージにエントリポイントがある場合はそのエントリポイントに渡されます（[`--entrypoint`オプション][entrypoint option]を参照）。
+21. Imageのエントリポイントがベンチマークを実行するため、ベンチマークコマンドは省略します。
+    オプションの後のコマンドは引数としてエントリポイントに渡されるため、
+    Imageが必要とする場合にのみ追加してください（[`--entrypoint`オプション][entrypoint option]を参照）。
     全体を把握するために[ベンチマークコマンド][command argument]を参照してください。
-    (例: `bencher mock`)
 
 Bencherが結果を投稿できない場合、BencherはJobの送信を拒否します。
 つまり、サーバーにGitHub Appがない場合、プロジェクトが未取得の場合、またはワークフローのリポジトリに対して接続済みのリンクされたリポジトリがプロジェクトにない場合です。
@@ -129,6 +174,9 @@ Jobは承認用のリンクとともに失敗を記録し、`bencher run`は終�
 [github token]: https://docs.github.com/ja/actions/security-guides/automatic-token-authentication
 
 [bare metal]: /ja/docs/concepts/bare-metal/
+[testbed]: /ja/docs/concepts/testbeds/
+[images]: /ja/docs/concepts/images/
+[registry]: /ja/docs/api/registry/#認証
 [github app]: /ja/docs/guides/github-app/
 [github enterprise server]: /ja/docs/guides/github-app/#github-enterprise-server
 [pricing]: /pricing
@@ -138,8 +186,8 @@ Jobは承認用のリンクとともに失敗を記録し、`bencher run`は終�
 [branch option]: /ja/docs/concepts/branches/#--branch-branch
 [hash option]: /ja/docs/concepts/branches/#--hash-hash
 [start point]: /ja/docs/concepts/branches/#--start-point-branch
-[bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/harnesses/custom/bmf-json/
+[criterion]: /ja/docs/harnesses/rust/criterion/
+[harnesses]: /ja/docs/harnesses/
 [image option]: /ja/docs/concepts/images/#--image-image
 [entrypoint option]: /ja/docs/concepts/images/#--entrypoint-entrypoint
 [detach option]: /ja/docs/concepts/images/#--detach
@@ -147,5 +195,6 @@ Jobは承認用のリンクとともに失敗を記録し、`bencher run`は終�
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 
+[base branch]: #ベースブランチ
 [pull requests]: #プルリクエスト
 [pull requests from forks]: #フォークからのプルリクエスト

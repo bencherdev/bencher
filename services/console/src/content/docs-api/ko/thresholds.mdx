@@ -1,7 +1,7 @@
 ---
 title: "임계값"
 description: "프로젝트 임계값을 위한 Bencher REST API"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-22T17:41:00Z"
 ---
 
 [임계값](/ko/docs/concepts/thresholds/)은 성능 회귀를 포착합니다.
@@ -9,5 +9,9 @@ modified: "2026-12-22T14:00:00Z"
 매개변수와 메트릭 이름으로 대상을 좁힐 수 있습니다.
 임계값의 모델은 통계 테스트와 그 경계를 가지며,
 테스트에 실패한 각 메트릭은 경고를 생성합니다.
+
+`metric` 필드는 `p99`처럼 검사할 메트릭의 이름이며, UUID가 아닙니다.
+이 필드가 없으면 임계값은 `value`를 검사하는데, 대부분의 벤치마크 하네스는 `value`를 기록하지 않습니다.
+검사할 메트릭은 [사용하는 하네스의 페이지](/ko/docs/harnesses/)를 참조하세요.
 
 임계값은 changepoint model도 가질 수 있으며, 이 모델은 사후에 [changepoint](/ko/docs/concepts/changepoints/)를 찾습니다.

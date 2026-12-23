@@ -5,6 +5,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 为了捕捉 Pull Request 中的性能回归，您需要在 PR 上运行您的基准测试。
 下面的例子应该仅用于**相同**仓库内的分支。
 
+此工作流使用 [Criterion][criterion] 进行基准测试。
+如果使用其他基准测试工具，请从[该工具的页面][harnesses]获取 `--adapter` 和基准测试命令。
+
 <PullRequestsCode />
 
 1. 更新 CircleCI 配置文件。
@@ -13,7 +16,7 @@ import PullRequestsCode from "../pull-requests-code.mdx";
    （例如：`jobs: benchmark_pr_branch`）
 3. 设置作业运行所在的 Docker `image`。
    查看 [CircleCI 配置参考][circleci config] 以获取完整概述。
-   （例如：`docker: - image: cimg/base:stable`）
+   （例如：`docker: - image: cimg/rust:1.100`）
 4. 如果分支没有拉取请求，则停止作业。
    CircleCI 会将 [内置环境变量][circleci variables] `CIRCLE_PULL_REQUEST` 设置为拉取请求的 URL，
    而 `circleci-agent step halt` 会结束作业且不使其失败。
@@ -53,16 +56,16 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 12. 将 `--testbed` 选项设置为测试平台名称。
     这可能应与在 `image` 中选择的机器匹配。
     查看 [`--testbed` 文档][testbed option] 以获取更多详情。
-    （例如：`--testbed cimg/base:stable`）
+    （例如：`--testbed cimg/rust:1.100`）
 13. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
     查看 [`--error-on-alert` 文档][alert err] 以获取完整概述。
     （例如：`--error-on-alert`）
-14. 将 `--adapter` 选项设置为 [Bencher Metric Format JSON (`json`)][bmf]，由 <code><a href="/zh/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> 生成。
-    查看 [基准测试工具适配器][adapter json] 以获取完整概述。
-    （例如：`--adapter json`）
+14. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+    有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
+    （例如：`--adapter rust_criterion`）
 15. 指定基准测试命令参数。
     查看 [基准测试命令][command argument] 以获取完整概述。
-    （例如：`bencher mock`）
+    （例如：`"cargo bench"`）
 16. 将作业添加到您的 CircleCI 工作流中，并使用基于表达式的过滤器在除 `main` 之外的所有分支上运行。
     查看 [CircleCI 工作流文档][circleci workflows] 以获取完整概述。
     （例如：`filters: pipeline.git.branch != "main"`）
@@ -83,6 +86,6 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 [start point reset]: /zh/docs/concepts/branches/#--start-point-reset
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /zh/docs/reference/bencher-metric-format/
-[adapter json]: /zh/docs/harnesses/custom/bmf-json/
+[criterion]: /zh/docs/harnesses/rust/criterion/
+[harnesses]: /zh/docs/harnesses/
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command

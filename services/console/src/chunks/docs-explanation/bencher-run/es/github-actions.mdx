@@ -20,7 +20,8 @@ Todos los trabajos de un Proyecto en la solicitud de extracción comparten este 
 Esto requiere que el token tenga [el alcance `pull-requests` con permisos de `write`][github token permissions].
 Los resultados siempre se agregarán también al resumen del trabajo.
 Con [la bandera `--detach`](/es/docs/concepts/images/#--detach), el workflow no publica nada, no escribe el resumen del trabajo y no necesita permisos para el token.
-En su lugar, `bencher run` envía la solicitud de extracción con el Job,
+Una ejecución desacoplada sigue necesitando esta opción. Sin ella, Bencher no publica ninguna Verificación de GitHub ni ningún comentario.
+Con ella, `bencher run` envía la solicitud de extracción con el Job,
 y Bencher publica la Verificación de GitHub y el comentario en el [repositorio vinculado](/es/docs/guides/github-actions/#pull-requests-en-bare-metal) del Proyecto con su propia aplicación de GitHub.
 Los trabajos desacoplados de un Proyecto en una solicitud de extracción comparten un comentario de la aplicación de GitHub de Bencher,
 separado del comentario de los trabajos sin `--detach`.

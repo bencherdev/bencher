@@ -11,14 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: Mock Benchmarking
-        run: |
-          /bin/echo '{ "bencher::mock_0": [ { "measures": { "latency": { "value": 1.0 } } } ] }' > benchmark_results.json
+      - name: Run benchmarks
+        run: cargo bench > benchmark_results.txt
       - name: Upload Benchmark Results
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark_results.json
-          path: ./benchmark_results.json
+          name: benchmark_results.txt
+          path: ./benchmark_results.txt
       - name: Upload GitHub Pull Request Event
         uses: actions/upload-artifact@v4
         with:

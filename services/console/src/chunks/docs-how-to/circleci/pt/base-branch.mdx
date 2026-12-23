@@ -6,6 +6,9 @@ Um alicerce do [Benchmarking Estatístico Contínuo][statistical continuous benc
 é ter uma linha de base histórica para sua ramificação base.
 Essa linha de base histórica pode então ser usada para detectar regressões de desempenho nos Pull Requests.
 
+Este workflow executa benchmarks com o [Criterion][criterion].
+Com outro harness de benchmark, copie o `--adapter`, a `--threshold-metric` e o comando de benchmark da [página desse harness][harnesses].
+
 <BaseBranchCode />
 
 1. Crie um arquivo de configuração do CircleCI.
@@ -14,7 +17,7 @@ Essa linha de base histórica pode então ser usada para detectar regressões de
    (ex: `jobs: benchmark_base_branch`)
 3. Defina a `image` Docker na qual o job será executado.
    Veja a [referência de configuração do CircleCI][circleci config] para uma visão geral completa.
-   (ex: `docker: - image: cimg/base:stable`)
+   (ex: `docker: - image: cimg/rust:1.100`)
 4. Faça o checkout do código-fonte da sua ramificação base.
    (ex: `checkout`)
 5. Instale o Bencher CLI usando [o script de conveniência][install bencher cli],
@@ -36,15 +39,17 @@ Essa linha de base histórica pode então ser usada para detectar regressões de
 10. Defina a opção `--testbed` para o nome do Testbed.
     Isso provavelmente deve coincidir com a máquina selecionada em `image`.
     Veja [a documentação de `--testbed`][testbed option] para mais detalhes.
-    (ex: `--testbed cimg/base:stable`)
-11. Defina o Limiar para a Ramificação `main`, Testbed `cimg/base:stable`, Medida `latency` e Métrica `value`:
-    1. Defina a opção `--threshold-measure` para a Medida `latency` incorporada que é gerada por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
+    (ex: `--testbed cimg/rust:1.100`)
+11. Defina o Limiar para a Ramificação `main`, Testbed `cimg/rust:1.100`, Medida `latency` e Métrica `typical`:
+    1. Defina a opção `--threshold-measure` para a Medida `latency` incorporada, que o Criterion mede.
     Veja a [documentação de `--threshold-measure`][threshold measure option] para mais detalhes.
     (ex: `--threshold-measure latency`)
-    2. Defina a opção `--threshold-metric` para a Métrica `value` que é gerada por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    Com seu próprio harness de benchmark, use a Métrica na qual [a página do harness][harnesses] recomenda definir um Limiar primeiro.
+    2. Defina a opção `--threshold-metric` para a Métrica `typical`, que é a própria estimativa do Criterion.
+    O texto que o `cargo bench` imprime contém `typical`, mas não contém `median` nem `value`, então um Limiar em uma dessas duas Métricas não verifica nada.
+    Sem essa opção, o Limiar é ignorado com um aviso, então ele também não verifica nada.
+    Com outro harness de benchmark, use a Métrica na qual [a página do harness][harnesses] recomenda definir um Limiar primeiro.
     Veja a [documentação de `--threshold-metric`][threshold metric option] para mais detalhes.
-    (ex: `--threshold-metric value`)
+    (ex: `--threshold-metric typical`)
     3. Defina a opção `--threshold-test` para um teste t de Student (`t_test`).
     Veja a [documentação de `--threshold-test`][threshold test option] para uma visão geral completa.
     (ex: `--threshold-test t_test`)
@@ -60,12 +65,12 @@ Essa linha de base histórica pode então ser usada para detectar regressões de
 12. Defina a flag `--error-on-alert` para falhar o comando se um Alerta for gerado.
    Veja a [documentação de `--error-on-alert`][alert err] para uma visão geral completa.
    (ex: `--error-on-alert`)
-13. Defina a opção `--adapter` para [Bencher Metric Format JSON (`json`)][bmf] que é gerado por <code><a href="/pt/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-   Veja [adaptadores de harness de benchmark][adapter json] para uma visão geral completa.
-   (ex: `--adapter json`)
+13. Defina a opção `--adapter` para `rust_criterion`, o adaptador do [Criterion][criterion].
+   Veja [a página do seu harness][harnesses] para o adaptador de outro harness de benchmark.
+   (ex: `--adapter rust_criterion`)
 14. Especifique os argumentos do comando de benchmark.
     Veja [comando de benchmark][command argument] para uma visão geral completa.
-    (ex: `bencher mock`)
+    (ex: `"cargo bench"`)
 15. Adicione o job a um workflow do CircleCI e execute-o apenas na ramificação `main` com um filtro baseado em expressão.
     Veja a [documentação de workflows do CircleCI][circleci workflows] para uma visão geral completa.
     (ex: `filters: pipeline.git.branch == "main"`)
@@ -89,6 +94,5 @@ Essa linha de base histórica pode então ser usada para detectar regressões de
 [threshold upper boundary]: /pt/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /pt/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /pt/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /pt/docs/reference/bencher-metric-format/
-[adapter json]: /pt/docs/harnesses/custom/bmf-json/
+[criterion]: /pt/docs/harnesses/rust/criterion/
 [command argument]: /pt/docs/concepts/bencher-run/#benchmark-command

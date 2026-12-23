@@ -5,6 +5,7 @@
 Löst nach dem Einreichen des [Bare-Metal-Jobs][job] ab, ohne auf dessen Abschluss zu warten.
 Mit [der Option `--github-actions`][github actions] veröffentlicht Bencher die GitHub-Prüfung und den Kommentar in der Pull-Anfrage
 im [verknüpften Repository][linked repository] des Projekts, wenn der Job beendet ist.
+Ein abgelöster Lauf braucht diese Option trotzdem. Ohne sie veröffentlicht Bencher keine GitHub-Prüfung und keinen Kommentar.
 Um eine beliebige andere Anfrage zu senden, wenn der Job beendet ist, verwenden Sie [die Option `--callback-url`][callback url].
 Diese Option erfordert, dass [die Option `--image`][image] gesetzt ist.
 Diese Option steht in Konflikt mit [der Option `--job-poll-interval`][job poll interval]

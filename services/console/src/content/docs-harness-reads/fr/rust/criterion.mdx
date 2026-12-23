@@ -3,8 +3,9 @@ Il n'y a pas de Paramètres.
 
 - `typical` est l'estimation propre à Criterion : la `slope` lorsqu'il en calcule une, et la `mean` sinon.
 - `cargo criterion --message-format=json` donne le plus de Métriques, et est lu avant le texte.
-- Le texte donne `typical` et son intervalle.
-  Avec `--verbose`, il donne aussi les bornes d'intervalle des autres statistiques.
+- Le texte qu'affiche `cargo bench` donne `typical` et son intervalle, mais ni `median` ni `value`.
+  Un Seuil sur l'une de ces deux Métriques ne vérifie rien.
+  Avec `--verbose`, le texte donne aussi les bornes d'intervalle des autres statistiques.
 - Un débit en octets est `bytes-throughput`, et un débit en éléments est `throughput`, chacun comme `typical`.
 - Un plugin de mesure écrit `cycles`, ou une Mesure nommée d'après son unité.
 - Les changements par rapport à une référence enregistrée ne sont pas lus.

@@ -4,6 +4,7 @@
 
 Use the specified [Metric][metric] name for a Threshold.
 At BMF version 1, a Threshold checks one Metric of its Measure, by name, such as `median`, `p99`, or `value`.
+It is not the name of a Benchmark: a Threshold checks every Benchmark that has the Metric.
 For example, to use a Threshold for the median of the Latency Measure,
 you could write `--threshold-measure latency --threshold-metric median`.
 To choose which Metric to check first, see [your benchmark harness's page][harnesses].
@@ -13,8 +14,13 @@ Once any Threshold has a Metric or a parameters filter, every Threshold needs a 
 and `bencher run` stops with an error that names the Threshold that is missing its Metric.
 A `--threshold-measure` with no `--threshold-metric` at all sets no Threshold:
 the run still lands, and its Report warns that the Threshold was skipped, with a hint to use `--threshold-metric`.
+A Threshold on a Metric that the results do not hold checks nothing, and the run gives the same skipped warning.
+For example, the text that Criterion prints has `typical`, and no `value` or `median`.
+In [the API][api thresholds], the same option is the `metric` field of a Threshold.
+Its default is `value`, so a Threshold that you create through the API without a `metric` checks the `value` Metric.
 At BMF version 0, `--threshold-metric` stops `bencher run` with an error before it sends anything.
 
 [metric]: /docs/concepts/benchmarking/#metric
 [harnesses]: /docs/harnesses/
+[api thresholds]: /docs/api/thresholds/
 [github actions]: /docs/concepts/bencher-run/#--github-actions-github_token

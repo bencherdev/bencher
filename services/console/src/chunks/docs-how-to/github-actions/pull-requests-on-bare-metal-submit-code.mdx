@@ -16,6 +16,17 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: bencherdev/bencher@main
+      - name: Build and push the benchmark Image
+        env:
+          IMAGE: registry.bencher.dev/project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}
+        run: |
+          echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev \
+          --username project-abc4567-wxyz123456789 \
+          --password-stdin
+          docker build --tag "$IMAGE" .
+          docker push "$IMAGE"
+      # A detached run still needs `--github-actions`: without it, Bencher posts
+      # no GitHub Check and no comment.
       - name: Submit PR Benchmarks with Bencher
         run: |
           bencher run \
@@ -27,9 +38,8 @@ jobs:
           --start-point-hash '${{ github.event.pull_request.base.sha }}' \
           --start-point-clone-thresholds \
           --start-point-reset \
-          --adapter json \
-          --image project-abc4567-wxyz123456789:latest \
+          --adapter rust_criterion \
+          --image 'project-abc4567-wxyz123456789:${{ github.event.pull_request.head.sha }}' \
           --detach \
-          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
-          bencher mock
+          --github-actions '${{ secrets.GITHUB_TOKEN }}'
 ```

@@ -10,6 +10,9 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 > ⚠️ このソリューションは、すべてのPRが**同じ**リポジトリからの場合にのみ機能します！
 > 以下の[フォークからのプルリクエスト][pull requests from forks]を参照してください。
 
+このワークフローは[Criterion][criterion]でベンチマークを実行します。
+別のベンチマークハーネスを使用する場合は、`--adapter`とベンチマークコマンドを[そのハーネスのページ][harnesses]のものに置き換えてください。
+
 <PullRequestsCode />
 
 1. GitHub Actionsの`workflow`ファイルを作成します。
@@ -81,15 +84,15 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 17. アラートが生成された場合にコマンドを失敗させるために、`--error-on-alert`フラグを設定します。
    全体を把握するために[`--error-on-alert`ドキュメント][alert err]を参照してください。
    (例: `--error-on-alert`)
-18. `--adapter`オプションを、<code><a href="/ja/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>によって生成される[Bencher Metric Format JSON (`json`)][bmf]に設定します。
-   [ベンチマークハーネスアダプター][adapter json]を参照し、全体を把握してください。
-   (例: `--adapter json`)
+18. `--adapter`オプションを、[Criterion][criterion]用のアダプターである`rust_criterion`に設定します。
+   別のベンチマークハーネスのアダプターについては、[そのハーネスのページ][harnesses]を参照してください。
+   (例: `--adapter rust_criterion`)
 19. [`GITHUB_TOKEN`環境変数を使用して][github token]GitHub API認証トークンを使ってGitHubチェックおよびプルリクエストへのコメントとして結果を投稿するために、`--github-actions`オプションを設定します。
     詳細は[`--github-actions`ドキュメント][github actions option]を参照してください。
     (例: `--github-actions '${{ secrets.GITHUB_TOKEN }}'`)
 20. ベンチマークコマンドの引数を指定します。
     全体を把握するために[ベンチマークコマンド][command argument]を参照してください。
-    (例: `bencher mock`)
+    (例: `"cargo bench"`)
 
 <PullRequestsClosed />
 
@@ -114,8 +117,8 @@ import PullRequestsClosed from "./pull-requests-closed.mdx";
 [start point reset]: /ja/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ja/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /ja/docs/reference/bencher-metric-format/
-[adapter json]: /ja/docs/harnesses/custom/bmf-json/
+[criterion]: /ja/docs/harnesses/rust/criterion/
+[harnesses]: /ja/docs/harnesses/
 [github actions option]: /ja/docs/concepts/bencher-run/#--github-actions-github_token
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 

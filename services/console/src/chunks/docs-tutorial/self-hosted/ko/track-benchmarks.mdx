@@ -4,7 +4,10 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 ## 벤치마크 추적하기
 
 이제 벤치마크 결과를 추적할 준비가 되었습니다!
+`bencher up`은 실행된 상태로 두고 두 번째 터미널을 여세요.
 이를 위해 [`bencher run` CLI 서브커맨드][bencher run]를 사용하여 벤치마크를 실행하고 결과를 수집합니다.
+첫 `bencher run`에는 계정도, API 키도, 토큰도 필요하지 않습니다.
+서버가 결과를 위한 `unclaimed` 프로젝트를 생성합니다.
 다음 명령을 실행하세요:
 
 <BencherRun isConsole={false} />
@@ -17,8 +20,13 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 
 이제 브라우저에서 각 벤치마크에 대한 결과를 확인할 수 있습니다.
 `View results`의 링크를 클릭하거나 복사하여 붙여넣으세요.
-프로젝트를 [클레임하려면][claim project], `Claim this project` 링크를 브라우저에 클릭하거나 복사하여 붙여넣으세요.
+프로젝트를 [클레임하려면][claim project], `Claim this project` 링크를 브라우저에 클릭하거나 복사하여 붙여넣고
+서버에 계정을 생성하세요.
+[SMTP 서버][smtp]가 없으면 서버는 이메일을 보내지 않습니다. 로그인 코드는 API 서버의 로그에 있으므로 `docker logs bencher_api`를 실행하세요.
+프로젝트가 클레임되면 각 실행에 [로그인 또는 API 키][bencher auth]가 필요합니다.
 
 [bencher run]: /ko/docs/concepts/bencher-run/
 [bencher mock]: /ko/docs/reference/bencher-metric-format/#bencher-mock
 [claim project]: /ko/docs/guides/claim/
+[smtp]: /ko/docs/reference/server-config/#smtp
+[bencher auth]: /ko/docs/reference/bencher-auth/

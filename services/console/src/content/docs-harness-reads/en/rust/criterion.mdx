@@ -3,7 +3,8 @@ There are no Parameters.
 
 - `typical` is Criterion's own estimate: the `slope` when it computes one, and the `mean` otherwise.
 - `cargo criterion --message-format=json` gives the most Metrics, and is read before the text.
-- The text gives `typical` and its interval.
+- The text that `cargo bench` prints gives `typical` and its interval, and no `median` or `value`.
+  A Threshold on one of those checks nothing.
   With `--verbose`, it also gives the interval bounds of the other statistics.
 - A throughput in bytes is `bytes-throughput`, and one in elements is `throughput`, each as `typical`.
 - A measurement plugin writes `cycles`, or a Measure named by its unit.

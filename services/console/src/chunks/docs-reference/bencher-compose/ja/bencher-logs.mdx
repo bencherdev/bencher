@@ -8,6 +8,10 @@ Bencherセルフホスト型コンテナからの出力を表示します。
 もしも`bencher up`が[ `--detach` フラグ][detach flag]を使用して実行された場合です。
 これは[`docker compose logs`][docker compose logs]を実行することに似ています。
 
+`bencher logs`はログ全体を出力し、その後はCtrl+Cを押すまでログを追跡します。そのため、これを実行するスクリプトは待ち続けます。
+コンテナは実行されたままです。
+ログを出力してすぐに終了するには、代わりに`docker logs bencher_api`または`docker logs bencher_console`を実行します。
+
 <BencherLogsCmd />
 
 [docker compose logs]: https://docs.docker.com/reference/cli/docker/compose/logs/

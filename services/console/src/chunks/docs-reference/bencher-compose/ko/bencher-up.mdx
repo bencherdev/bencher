@@ -9,12 +9,22 @@ import ConsoleEnv from "./cli/console-env.mdx";
 import ApiEnv from "./cli/api-env.mdx";
 import ConsoleVolume from "./cli/console-volume.mdx";
 import ApiVolume from "./cli/api-volume.mdx";
+import FirstRunCode from "../first-run-code.mdx";
 import Help from "./cli/help.mdx";
 
 ## `bencher up`
 
 Bencher 셀프 호스티드 컨테이너를 생성하고 시작합니다.
 이는 [`docker compose up`][docker compose up]을 실행하는 것과 유사합니다.
+
+새 서버에 대한 첫 `bencher run`에는 계정도, API 키도, 토큰도 필요하지 않습니다:
+
+<FirstRunCode />
+
+생성된 프로젝트를 유지하려면 서버의 계정으로 [클레임하세요][claim].
+
+새로 `bencher up`을 실행하면 이전 실행의 컨테이너를 교체합니다.
+데이터를 유지하려면 [데이터베이스 디렉터리를 마운트하세요][keep your data].
 
 두 컨테이너는 `bencher`라는 Docker 네트워크에 참여하며, `bencher up`은 이 네트워크를 생성하거나 이전 실행에서 남은 것이 있으면 재사용합니다.
 자신이 생성하지 않은 `bencher` 네트워크가 있으면 오류와 함께 중단하며, `bencher up console`은 아직 네트워크에 없는 실행 중인 `bencher_api` 컨테이너를 연결합니다.
@@ -24,6 +34,8 @@ Console 서버의 `BENCHER_API_URL`이 설정되지 않았거나 `localhost`와 
 <BencherUpCmd />
 
 [docker compose up]: https://docs.docker.com/reference/cli/docker/compose/up/
+[claim]: /ko/docs/guides/claim/
+[keep your data]: #데이터-유지하기
 [console env]: #--console-env-key_value
 
 <UpService />

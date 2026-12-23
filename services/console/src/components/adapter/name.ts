@@ -143,7 +143,10 @@ export const adapterName = (adapter: Adapter): string => {
 };
 
 export const adapterCommand = (isConsole: boolean, adapter: null | Adapter) => {
-	const host = isConsole ? "" : " --host http://localhost:6610";
+	// A first run on a self-hosted server: its project is created by name, with no account.
+	const host = isConsole
+		? ""
+		: " --host http://localhost:6610 --project first-run";
 
 	switch (adapter) {
 		case Adapter.RustBench:

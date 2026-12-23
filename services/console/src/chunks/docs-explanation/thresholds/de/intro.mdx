@@ -33,6 +33,7 @@ geben Sie bereits mit [der `--branch` Option][branch option] einen Branch
 und mit [der `--testbed` Option][testbed option] ein Testbed an.
 Die weiteren Dimensionen, die Sie angeben müssen, sind eine Measure, mit der `--threshold-measure` Option,
 und die zu prüfende Metrik dieser Measure, mit der `--threshold-metric` Option.
+Ein Schwellenwert ohne `--threshold-metric` wird mit einer Warnung übersprungen, prüft also nichts und erzeugt nie einen Alarm.
 Um nur einige Varianten zu prüfen, fügen Sie mit der `--threshold-parameters` Option einen Parameterfilter hinzu.
 Dann können Sie die `--threshold-test` Option verwenden, um den Test für diese Metrik anzugeben.
 Die `--threshold-min-sample-size`, `--threshold-max-sample-size` und `--threshold-window` Optionen

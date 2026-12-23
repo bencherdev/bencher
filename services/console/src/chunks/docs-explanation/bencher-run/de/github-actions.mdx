@@ -20,7 +20,8 @@ Alle Jobs eines Projekts in der Pull-Anfrage teilen sich diesen einen Kommentar,
 Dies erfordert, dass das Token [den `pull-requests` Bereich mit `write` Berechtigungen][github token permissions] hat.
 Die Ergebnisse werden außerdem immer zur Zusammenfassung des Jobs hinzugefügt.
 Mit [dem Flag `--detach`](/de/docs/concepts/images/#--detach) veröffentlicht der Workflow nichts, schreibt keine Zusammenfassung des Jobs und benötigt keine Berechtigungen für das Token.
-Stattdessen sendet `bencher run` die Pull-Anfrage mit dem Job,
+Ein abgelöster Lauf braucht diese Option trotzdem. Ohne sie veröffentlicht Bencher keine GitHub-Prüfung und keinen Kommentar.
+Mit ihr sendet `bencher run` die Pull-Anfrage mit dem Job,
 und Bencher veröffentlicht die GitHub-Prüfung und den Kommentar mit seiner eigenen GitHub App im [verknüpften Repository](/de/docs/guides/github-actions/#pull-requests-auf-bare-metal) des Projekts.
 Die abgelösten Jobs eines Projekts in einer Pull-Anfrage teilen sich einen Kommentar von der GitHub App von Bencher,
 getrennt vom Kommentar der Jobs ohne `--detach`.

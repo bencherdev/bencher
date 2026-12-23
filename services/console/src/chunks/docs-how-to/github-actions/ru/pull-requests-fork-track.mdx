@@ -75,9 +75,9 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 19. Установите флаг `--error-on-alert`, чтобы команда завершилась неудачно, если сгенерируется Уведомление.
    Полный обзор см. в [документации `--error-on-alert`][alert err].
    (например, `--error-on-alert`)
-20. Установите параметр `--adapter` в значение [Bencher Metric Format JSON (`json`)][bmf], который генерируется <code><a href="/ru/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-   Полный обзор см. в [документации адаптеров][adapter json].
-   (например, `--adapter json`)
+20. Установите параметр `--adapter` в значение `rust_criterion`, адаптер для [Criterion][criterion].
+   Адаптер для другой оболочки бенчмаркинга указан на [ее странице][harnesses].
+   (например, `--adapter rust_criterion`)
 21. Установите параметр `--github-actions` на значение токена аутентификации GitHub API для публикации результатов в виде проверки GitHub и комментария к Pull Request, используя
     [переменную среды `GITHUB_TOKEN` GitHub Actions][github token].
     Подробности смотрите в [документации `--github-actions`][github actions option].
@@ -112,8 +112,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 [start point reset]: /ru/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /ru/docs/reference/bencher-metric-format/
-[adapter json]: /ru/docs/harnesses/custom/bmf-json/
+[criterion]: /ru/docs/harnesses/rust/criterion/
+[harnesses]: /ru/docs/harnesses/
 [github actions option]: /ru/docs/concepts/bencher-run/#--github-actions-github_token
 [ci number option]: /ru/docs/concepts/bencher-run/#--ci-number-number
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command

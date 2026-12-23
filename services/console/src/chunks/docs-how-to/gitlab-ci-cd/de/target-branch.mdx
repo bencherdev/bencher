@@ -6,6 +6,9 @@ Ein Eckpfeiler des [Statistischen Kontinuierlichen Benchmarkings][statistical co
 ist das Vorhandensein einer historischen Basislinie für Ihren Ziel-Branch.
 Diese historische Basislinie kann dann verwendet werden, um Leistungsregressionen in Merge Requests zu erkennen.
 
+Diese Pipeline führt Benchmarks mit [Criterion][criterion] aus.
+Übernehmen Sie mit einem anderen Benchmark-Harness `--adapter`, `--threshold-metric` und das Benchmark-Kommando von [der Seite des Harness][harnesses].
+
 <TargetBranchCode />
 
 1. Erstellen Sie eine GitLab CI/CD-Datei.
@@ -19,9 +22,8 @@ Diese historische Basislinie kann dann verwendet werden, um Leistungsregressione
 4. Legen Sie das `image` fest, in dem der Job ausgeführt wird.
    Siehe die [GitLab CI/CD `image` Dokumentation][gitlab ci cd image]
    für einen vollständigen Überblick.
-   (z.B.: `image: debian:bullseye`)
-5. Installieren Sie `curl`, das nicht im Image enthalten ist.
-   Installieren Sie dann die Bencher CLI mit dem [Convenience-Skript][install bencher cli] und fügen Sie sie dem `PATH` hinzu.
+   (z.B.: `image: rust:1-bookworm`)
+5. Installieren Sie die Bencher CLI mit dem [Convenience-Skript][install bencher cli] und fügen Sie sie dem `PATH` hinzu.
    (z.B.: `before_script: ...`)
 6. Verwenden Sie den <code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code> CLI-Unterbefehl,
    um Ihre `main`-Branch-Benchmarks auszuführen.
@@ -39,15 +41,18 @@ Diese historische Basislinie kann dann verwendet werden, um Leistungsregressione
 10. Setzen Sie die `--testbed`-Option auf den Testbed-Namen.
     Dies sollte wahrscheinlich mit der in `image` ausgewählten Maschine übereinstimmen.
     Siehe [die `--testbed`-Dokumentation][testbed option] für weitere Details.
-    (z.B.: `--testbed debian:bullseye`)
-11. Setzen Sie den Schwellenwert für den `main`-Branch, `debian:bullseye` Testbed, die `latency` Measure und die `value` Metrik:
-    1. Setzen Sie die `--threshold-measure`-Option auf die eingebaute `latency` Measure, die durch den <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> erzeugt wird.
+    (z.B.: `--testbed rust:1-bookworm`)
+11. Setzen Sie den Schwellenwert für den `main`-Branch, `rust:1-bookworm` Testbed, die `latency` Measure und die `typical` Metrik:
+    1. Setzen Sie die `--threshold-measure`-Option auf die eingebaute `latency` Measure, die Criterion misst.
     Siehe [die `--threshold-measure`-Dokumentation][threshold measure option] für weitere Details.
     (z.B.: `--threshold-measure latency`)
-    2. Setzen Sie die `--threshold-metric`-Option auf die `value` Metrik, die durch den <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> erzeugt wird.
-    Verwenden Sie mit Ihrem eigenen Benchmark-Harness die Metrik, für die [die Seite des Harness][harnesses] zuerst einen Schwellenwert empfiehlt.
+    2. Setzen Sie die `--threshold-metric`-Option auf die `typical` Metrik, die eigene Schätzung von Criterion.
+    Der Text, den `cargo bench` ausgibt, enthält `typical`, aber weder `median` noch `value`.
+    Ein Schwellenwert auf einer dieser Metriken prüft also nichts.
+    Ohne diese Option wird der Schwellenwert mit einer Warnung übersprungen, prüft also ebenfalls nichts.
+    Verwenden Sie mit einem anderen Benchmark-Harness die Metrik, für die [die Seite des Harness][harnesses] zuerst einen Schwellenwert empfiehlt.
     Siehe [die `--threshold-metric`-Dokumentation][threshold metric option] für weitere Details.
-    (z.B.: `--threshold-metric value`)
+    (z.B.: `--threshold-metric typical`)
     3. Setzen Sie die `--threshold-test`-Option auf einen t-Test (`t_test`).
     Siehe [die `--threshold-test`-Dokumentation][threshold test option] für einen vollständigen Überblick.
     (z.B.: `--threshold-test t_test`)
@@ -63,12 +68,12 @@ Diese historische Basislinie kann dann verwendet werden, um Leistungsregressione
 12. Setzen Sie das `--error-on-alert`-Flag, um den Befehl zu beenden, wenn ein Alert generiert wird.
     Siehe [die `--error-on-alert`-Dokumentation][alert err] für einen vollständigen Überblick.
     (z.B.: `--error-on-alert`)
-13. Setzen Sie die `--adapter`-Option auf [Bencher Metric Format JSON (`json`)][bmf], das durch den <code><a href="/de/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code> erzeugt wird.
-    Siehe [Benchmark-Harness-Adapter][adapter json] für einen vollständigen Überblick.
-    (z.B.: `--adapter json`)
+13. Setzen Sie die `--adapter`-Option auf `rust_criterion`, den Adapter für [Criterion][criterion].
+    Siehe [die Seite Ihres Harness][harnesses] für den Adapter eines anderen Benchmark-Harness.
+    (z.B.: `--adapter rust_criterion`)
 14. Geben Sie die Argumente des Benchmark-Kommandos an.
     Siehe [Benchmark-Kommando][command argument] für einen vollständigen Überblick.
-    (z.B.: `bencher mock`)
+    (z.B.: `"cargo bench"`)
 
 [gitlab ci cd rules]: https://docs.gitlab.com/ee/ci/jobs/job_control.html#common-if-clauses-for-rules
 [gitlab ci cd redefined variables]: https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
@@ -89,6 +94,5 @@ Diese historische Basislinie kann dann verwendet werden, um Leistungsregressione
 [threshold upper boundary]: /de/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
 [thresholds reset]: /de/docs/concepts/thresholds/#--thresholds-reset
 [alert err]: /de/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /de/docs/reference/bencher-metric-format/
-[adapter json]: /de/docs/harnesses/custom/bmf-json/
+[criterion]: /de/docs/harnesses/rust/criterion/
 [command argument]: /de/docs/concepts/bencher-run/#benchmark-command

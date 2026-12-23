@@ -12,6 +12,8 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 
 Мы используем [подкоманду `bencher noise`][bencher noise] в качестве команды бенчмарка для генерации примеров данных.
 Она измеряет, насколько шумным является ваше окружение бенчмарка.
+Точка входа этого образа: CLI `bencher`, поэтому команда после опций состоит только из `noise --format json`.
+Для образа, точка входа которого запускает ваши бенчмарки, не указывайте команду.
 Когда мы используем [опцию `--format json`][format option], результаты выводятся в [Bencher Metric Format (BMF)][bmf].
 Если всё работает как ожидается, конец вывода должен выглядеть примерно так:
 
@@ -21,8 +23,12 @@ import BencherRunOutput from "../bencher-run-output.mdx";
 Нажмите или скопируйте ссылки из `View results`.
 Чтобы [заявить права на эти результаты][claim], нажмите или скопируйте ссылку `Claim this project` в свой браузер.
 
+О запуске на выделенном оборудовании из CI см. [Pull Requests на выделенном оборудовании][pull requests on bare metal].
+Отсоединенному запуску все равно нужна опция `--github-actions`. Без нее Bencher не публикует ни проверку GitHub, ни комментарий.
+
 [bencher run]: /ru/docs/concepts/bencher-run/
 [bencher noise]: /ru/docs/reference/bencher-noise/
 [format option]: /ru/docs/reference/bencher-noise/#--format-format
 [bmf]: /ru/docs/reference/bencher-metric-format/
 [claim]: /ru/docs/guides/claim/
+[pull requests on bare metal]: /ru/docs/guides/github-actions/#pull-requests-на-выделенном-оборудовании

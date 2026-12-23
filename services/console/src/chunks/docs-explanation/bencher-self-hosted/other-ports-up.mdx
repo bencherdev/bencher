@@ -1,0 +1,7 @@
+```sh
+bencher up --detach \
+--console-port 3001 \
+--api-port 6611 \
+--console-env BENCHER_API_URL=http://localhost:6611 \
+--api-env "BENCHER_CONFIG=$(cat bencher.json)"
+```

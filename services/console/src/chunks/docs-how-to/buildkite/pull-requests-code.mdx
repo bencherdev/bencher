@@ -15,6 +15,6 @@ steps:
       --start-point-reset \
       --testbed buildkite-agent \
       --error-on-alert \
-      --adapter json \
-      bencher mock
+      --adapter rust_criterion \
+      "cargo bench"
 ```

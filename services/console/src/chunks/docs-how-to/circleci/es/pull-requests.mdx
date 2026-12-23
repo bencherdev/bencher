@@ -5,6 +5,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 Para detectar regresiones de rendimiento en los Pull Requests, necesitará ejecutar sus benchmarks en los PRs.
 El siguiente ejemplo solo debe usarse para ramas dentro del **mismo** repositorio.
 
+Este workflow ejecuta los benchmarks con [Criterion][criterion].
+Con otro arnés de benchmark, tome de [la página del arnés][harnesses] `--adapter` y el comando de benchmark.
+
 <PullRequestsCode />
 
 1. Actualice el archivo de configuración de CircleCI.
@@ -13,7 +16,7 @@ El siguiente ejemplo solo debe usarse para ramas dentro del **mismo** repositori
    (ej: `jobs: benchmark_pr_branch`)
 3. Configure la `image` de Docker en la que se ejecutará el trabajo.
    Vea la [referencia de configuración de CircleCI][circleci config] para una visión completa.
-   (ej: `docker: - image: cimg/base:stable`)
+   (ej: `docker: - image: cimg/rust:1.100`)
 4. Detenga el trabajo si la rama no tiene un pull request.
    CircleCI configura la [variable de entorno integrada][circleci variables] `CIRCLE_PULL_REQUEST` con la URL del pull request,
    y `circleci-agent step halt` termina el trabajo sin que falle.
@@ -57,16 +60,16 @@ El siguiente ejemplo solo debe usarse para ramas dentro del **mismo** repositori
 12. Configure la opción `--testbed` al nombre del Testbed.
     Esto probablemente deba coincidir con la máquina seleccionada en `image`.
     Vea [los documentos de `--testbed`][testbed option] para más detalles.
-    (ej: `--testbed cimg/base:stable`)
+    (ej: `--testbed cimg/rust:1.100`)
 13. Configure la bandera `--error-on-alert` para que el comando falle si se genera una Alerta.
     Vea [los documentos de `--error-on-alert`][alert err] para una visión completa.
     (ej: `--error-on-alert`)
-14. Configure la opción `--adapter` a [Bencher Metric Format JSON (`json`)][bmf] que se genera por <code><a href="/es/docs/reference/bencher-metric-format/#bencher-mock">bencher mock</a></code>.
-    Vea [adaptadores de benchmark harness][adapter json] para una visión completa.
-    (ej: `--adapter json`)
+14. Configure la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].
+    Vea [la página de su arnés][harnesses] para el adaptador de otro arnés de benchmark.
+    (ej: `--adapter rust_criterion`)
 15. Especifique los argumentos del comando de benchmark.
     Vea [comando de benchmark][command argument] para una visión completa.
-    (ej: `bencher mock`)
+    (ej: `"cargo bench"`)
 16. Agregue el trabajo a su workflow de CircleCI y ejecútelo en todas las ramas excepto `main` con un filtro basado en expresiones.
     Vea la [documentación de workflows de CircleCI][circleci workflows] para una visión completa.
     (ej: `filters: pipeline.git.branch != "main"`)
@@ -87,6 +90,6 @@ El siguiente ejemplo solo debe usarse para ramas dentro del **mismo** repositori
 [start point reset]: /es/docs/concepts/branches/#--start-point-reset
 [testbed option]: /es/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /es/docs/concepts/thresholds/#--error-on-alert
-[bmf]: /es/docs/reference/bencher-metric-format/
-[adapter json]: /es/docs/harnesses/custom/bmf-json/
+[criterion]: /es/docs/harnesses/rust/criterion/
+[harnesses]: /es/docs/harnesses/
 [command argument]: /es/docs/concepts/bencher-run/#benchmark-command

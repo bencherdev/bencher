@@ -268,7 +268,8 @@
 	line-height: 1.7;
 	overflow-wrap: break-word;
 }
-.dz-prose > * + * {
+.dz-prose > * + *,
+.dz-prose :where(.box) > * + * {
 	margin-top: 16px;
 }
 .dz-prose > br {

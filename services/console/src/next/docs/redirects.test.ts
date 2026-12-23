@@ -84,6 +84,16 @@ describe("redirectOf", () => {
 		);
 	});
 
+	// Kills the bare metal guide left unfound at the path a reader guesses.
+	test("lands a guessed how-to path on the bare metal guide", () => {
+		expect(redirectOf("/docs/how-to/bare-metal/")).toBe(
+			"/docs/start/bare-metal/",
+		);
+		expect(redirectOf("/fr/docs/how-to/bare-metal.md")).toBe(
+			"/fr/docs/start/bare-metal.md",
+		);
+	});
+
 	// Kills a page removed with nowhere to land, and Talks left in the docs.
 	test("lands the removed and the relocated pages", () => {
 		expect(redirectOf("/docs/reference/roadmap/")).toBe(

@@ -5,6 +5,7 @@
 Se desacopla después de enviar el [Job de Bare Metal][job], sin esperar a su finalización.
 Con [la opción `--github-actions`][github actions], Bencher publica la Verificación de GitHub y el comentario en la solicitud de extracción
 en el [repositorio vinculado][linked repository] del Proyecto cuando el Job termina.
+Una ejecución desacoplada sigue necesitando esa opción. Sin ella, Bencher no publica ninguna Verificación de GitHub ni ningún comentario.
 Para enviar cualquier otra petición cuando el Job termine, use [la opción `--callback-url`][callback url].
 Esta opción requiere que [la opción `--image`][image] esté establecida.
 Esta opción entra en conflicto con [la opción `--job-poll-interval`][job poll interval]

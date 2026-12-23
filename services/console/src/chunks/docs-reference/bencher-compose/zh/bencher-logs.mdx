@@ -8,6 +8,10 @@ import Help from "./cli/help.mdx";
 如果 `bencher up` 是与[`--detach` 选项][detach flag]一起运行的。
 这类似于运行 [`docker compose logs`][docker compose logs]。
 
+`bencher logs` 会打印整个日志，然后持续跟踪，直到您按下 Ctrl+C，因此运行它的脚本会一直等待。
+容器会继续运行。
+要打印日志后立即返回，请改为运行 `docker logs bencher_api` 或 `docker logs bencher_console`。
+
 <BencherLogsCmd />
 
 [docker compose logs]: https://docs.docker.com/reference/cli/docker/compose/logs/
