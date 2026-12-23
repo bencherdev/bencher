@@ -11,9 +11,13 @@ steps:
       --key "$$BENCHER_API_KEY" \
       --branch "$$BUILDKITE_BRANCH" \
       --start-point "$$BUILDKITE_PULL_REQUEST_BASE_BRANCH" \
-      --start-point-clone-thresholds \
       --start-point-reset \
       --testbed buildkite-agent \
+      --threshold-measure latency \
+      --threshold-metric typical \
+      --threshold-test percentage \
+      --threshold-max-sample-size 30 \
+      --threshold-upper-boundary 0.20 \
       --error-on-alert \
       --adapter rust_criterion \
       "cargo bench"

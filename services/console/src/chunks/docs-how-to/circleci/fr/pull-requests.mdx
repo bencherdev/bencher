@@ -6,7 +6,11 @@ Pour détecter les régressions de performance dans les Pull Requests, vous devr
 L'exemple ci-dessous ne doit être utilisé que pour les branches au sein du **même** dépôt.
 
 Ce workflow exécute des benchmarks avec [Criterion][criterion].
-Avec un autre harnais de benchmark, reprenez `--adapter` et la commande de benchmark de [la page de ce harnais][harnesses].
+Avec un autre harnais de benchmark, reprenez `--adapter`, l'option `--file`, `--file-size` ou `--build-time` s'il y en a une, les options de Seuil et la commande de benchmark du workflow des pull requests sur [la page de ce harnais][harnesses].
+
+Exécutez d'abord le job de [la Branche de base][base branch].
+Chaque pull request est comparée aux résultats de sa Branche de base sur le même Testbed.
+Sans résultat antérieur à cet endroit, le job réussit sans que rien n'ait été comparé.
 
 <PullRequestsCode />
 
@@ -50,27 +54,46 @@ Avec un autre harnais de benchmark, reprenez `--adapter` et la commande de bench
     CircleCI n'a pas non plus de variable d'environnement intégrée pour le commit de la branche de base,
     donc la Branche de la pull request part de la dernière version de la Branche de base.
     Consultez [la documentation `--start-point-hash`][start point hash] pour un aperçu complet.
-    3. Activez le drapeau `--start-point-clone-thresholds` pour cloner les Seuils du point de départ.
-    Consultez [la documentation `--start-point-clone-thresholds`][start point clone thresholds] pour un aperçu complet.
-    (ex : `--start-point-clone-thresholds`)
-    4. Activez le drapeau `--start-point-reset` pour toujours réinitialiser la Branche de la Pull Request au point de départ.
+    Après une amélioration sur la Branche de base, une pull request en retard sur elle peut paraître moins bonne et générer une Alerte.
+    Rebasez-la, et exécutez de nouveau ses benchmarks.
+    3. Activez le drapeau `--start-point-reset` pour toujours réinitialiser la Branche de la Pull Request au point de départ.
     Cela empêchera la dérive des données des benchmarks.
     Consultez [la documentation `--start-point-reset`][start point reset] pour un aperçu complet.
     (ex : `--start-point-reset`)
-12. Définissez l'option `--testbed` sur le nom du banc d'essai.
+12. Définissez l'option `--testbed` sur le nom du Testbed.
     Cela doit probablement correspondre à la machine sélectionnée dans `image`.
     Consultez [la documentation `--testbed`][testbed option] pour plus de détails.
     (ex : `--testbed cimg/rust:1.100`)
-13. Définissez le flag `--error-on-alert` pour que la commande échoue si une alerte est générée.
+13. Définissez le seuil pour la Branche de la Pull Request, le Testbed `cimg/rust:1.100`, la Mesure `latency` et la Métrique `typical` :
+    1. Définissez l'option `--threshold-measure` sur la Mesure intégrée `latency`, que Criterion mesure.
+    Consultez [les documents `--threshold-measure`][threshold measure option] pour plus de détails.
+    (ex: `--threshold-measure latency`)
+    2. Définissez l'option `--threshold-metric` sur la Métrique `typical`, qui est l'estimation propre à Criterion.
+    Le texte qu'affiche `cargo bench` contient `typical`, mais ni `median` ni `value` : un Seuil sur l'une de ces deux Métriques ne vérifie donc rien.
+    Sans cette option, le Seuil est ignoré avec un avertissement : il ne vérifie donc rien non plus.
+    Consultez [les documents `--threshold-metric`][threshold metric option] pour plus de détails.
+    (ex: `--threshold-metric typical`)
+    3. Définissez l'option `--threshold-test` sur un pourcentage de la moyenne (`percentage`).
+    Consultez [les documents `--threshold-test`][threshold test option] pour un aperçu complet.
+    (ex: `--threshold-test percentage`)
+    4. Définissez l'option `--threshold-max-sample-size` sur la taille maximale de l'échantillon de `30`.
+    Consultez [les documents `--threshold-max-sample-size`][threshold max sample size] pour plus de détails.
+    (ex: `--threshold-max-sample-size 30`)
+    5. Définissez l'option `--threshold-upper-boundary` sur la Limite Supérieure de `0.20` : une Alerte est donc générée à partir d'un résultat 20 % moins bon que la moyenne.
+    Ce nombre dépend de la machine : une machine CircleCI est partagée, donc ses résultats varient davantage.
+    Sur [Bare Metal][bare metal], utilisez `0.05`.
+    Consultez [comment choisir une Limite][choose a boundary].
+    (ex: `--threshold-upper-boundary 0.20`)
+14. Définissez le flag `--error-on-alert` pour que la commande échoue si une alerte est générée.
     Consultez [la documentation `--error-on-alert`][alert err] pour un aperçu complet.
     (ex : `--error-on-alert`)
-14. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
+15. Définissez l'option `--adapter` sur `rust_criterion`, l'adaptateur pour [Criterion][criterion].
     Consultez [la page de votre harnais][harnesses] pour l'adaptateur d'un autre harnais de benchmark.
     (ex : `--adapter rust_criterion`)
-15. Spécifiez les arguments de commande du benchmark.
+16. Spécifiez les arguments de commande du benchmark.
     Consultez [la commande du benchmark][command argument] pour un aperçu complet.
     (ex : `"cargo bench"`)
-16. Ajoutez le job à votre workflow CircleCI, et exécutez-le sur toutes les branches sauf `main` avec un filtre basé sur une expression.
+17. Ajoutez le job à votre workflow CircleCI, et exécutez-le sur toutes les branches sauf `main` avec un filtre basé sur une expression.
     Consultez la [documentation des workflows CircleCI][circleci workflows] pour un aperçu complet.
     (ex : `filters: pipeline.git.branch != "main"`)
 
@@ -80,16 +103,22 @@ Avec un autre harnais de benchmark, reprenez `--adapter` et la commande de bench
 [circleci workflows]: https://circleci.com/docs/guides/orchestrate/workflows/
 
 [install bencher cli]: /fr/docs/guides/install-cli/#install-cli-with-script
+[threshold measure option]: /fr/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /fr/docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /fr/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /fr/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /fr/docs/start/bare-metal/
+[choose a boundary]: /fr/docs/concepts/thresholds/#choisir-une-limite
 [bencher run]: /fr/docs/concepts/bencher-run/
 [project option]: /fr/docs/concepts/bencher-run/#--project-project
 [key option]: /fr/docs/concepts/bencher-run/#--key-key
 [branch option]: /fr/docs/concepts/branches/#--branch-branch
 [start point]: /fr/docs/concepts/branches/#--start-point-branch
 [start point hash]: /fr/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /fr/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /fr/docs/concepts/branches/#--start-point-reset
 [testbed option]: /fr/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /fr/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /fr/docs/harnesses/rust/criterion/
 [harnesses]: /fr/docs/harnesses/
 [command argument]: /fr/docs/concepts/bencher-run/#benchmark-command
+[base branch]: #branche-de-base

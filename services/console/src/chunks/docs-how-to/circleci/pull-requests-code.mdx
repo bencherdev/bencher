@@ -26,9 +26,13 @@ jobs:
             --key "$BENCHER_API_KEY" \
             --branch "$CIRCLE_BRANCH" \
             --start-point main \
-            --start-point-clone-thresholds \
             --start-point-reset \
             --testbed cimg/rust:1.100 \
+            --threshold-measure latency \
+            --threshold-metric typical \
+            --threshold-test percentage \
+            --threshold-max-sample-size 30 \
+            --threshold-upper-boundary 0.20 \
             --error-on-alert \
             --adapter rust_criterion \
             "cargo bench"

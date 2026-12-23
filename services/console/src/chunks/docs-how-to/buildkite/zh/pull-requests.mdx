@@ -6,7 +6,11 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 下面的例子应该仅用于**相同**仓库内的分支。
 
 此流水线使用 [Criterion][criterion] 进行基准测试。
-如果使用其他基准测试工具，请从[该工具的页面][harnesses]获取 `--adapter` 和基准测试命令。
+如果使用其他基准测试工具，请从[该工具的页面][harnesses]上的拉取请求工作流中获取 `--adapter`、阈值选项和基准测试命令；如果有 `--file`、`--file-size` 或 `--build-time` 选项，也一并获取。
+
+请先运行[基础分支][base branch]的作业。
+每个拉取请求都会与其基础分支在同一测试平台上的结果进行比较。
+如果那里没有更早的结果，作业会在没有比较任何东西的情况下通过。
 
 <PullRequestsCode />
 
@@ -44,10 +48,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
     2. 省略 `--start-point-hash` 选项。
     Buildkite 没有表示基础分支提交的环境变量，因此拉取请求分支将从基础分支的最新版本开始。
     查看 [`--start-point-hash` 文档][start point hash] 以获取完整概述。
-    3. 设置 `--start-point-clone-thresholds` 标志以从起始点克隆阈值。
-    请参阅[`--start-point-clone-thresholds` 文档][start point clone thresholds]了解完整概览。
-    (例如：`--start-point-clone-thresholds`)
-    4. 设置 `--start-point-reset` 标志以始终重置拉取请求分支到起始点。
+    在基础分支得到改进之后，落后于它的拉取请求可能看起来更差，并生成警报。
+    请对它执行 rebase，然后重新运行它的基准测试。
+    3. 设置 `--start-point-reset` 标志以始终重置拉取请求分支到起始点。
     这将防止基准数据漂移。
     请参阅[`--start-point-reset` 文档][start point reset]了解完整概览。
     (例如：`--start-point-reset`)
@@ -55,13 +58,33 @@ import PullRequestsCode from "../pull-requests-code.mdx";
     这可能应与运行该步骤的代理匹配。
     查看 [`--testbed` 文档][testbed option] 以获取更多详情。
     （例如：`--testbed buildkite-agent`）
-12. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
+12. 为 拉取请求分支、`buildkite-agent` 测试平台、`latency` 度量和 `typical` 指标设置阈值：
+    1. 将 `--threshold-measure` 选项设置为 Criterion 所测量的内置 `latency` 度量。
+    请参阅 [ `--threshold-measure` 文档][threshold measure option] 了解更多详情。
+    (例如：`--threshold-measure latency`)
+    2. 将 `--threshold-metric` 选项设置为 `typical` 指标，即 Criterion 自己的估计值。
+    `cargo bench` 打印的文本包含 `typical`，但不包含 `median` 或 `value`，因此针对后两者之一的阈值不检查任何内容。
+    如果没有此选项，阈值会被跳过并给出警告，因此它同样不检查任何内容。
+    请参阅 [ `--threshold-metric` 文档][threshold metric option] 了解更多详情。
+    (例如：`--threshold-metric typical`)
+    3. 将 `--threshold-test` 选项设置为均值的百分比（`percentage`）。
+    请参阅 [ `--threshold-test` 文档][threshold test option] 了解完整概述。
+    (例如：`--threshold-test percentage`)
+    4. 将 `--threshold-max-sample-size` 选项设置为最大样本大小 `30`。
+    请参阅 [ `--threshold-max-sample-size` 文档][threshold max sample size] 了解更多详情。
+    (例如：`--threshold-max-sample-size 30`)
+    5. 将 `--threshold-upper-boundary` 选项设置为上界 `0.20`，这样当结果比均值差 20% 时就会生成警报。
+    这个数值取决于机器：Buildkite 托管的代理是共享的，因此其结果波动更大。
+    在[裸机][bare metal]上，请使用 `0.05`。
+    请参阅[如何选择边界][choose a boundary]。
+    (例如：`--threshold-upper-boundary 0.20`)
+13. 设置 `--error-on-alert` 标志以在生成警报时使命令失败。
     查看 [`--error-on-alert` 文档][alert err] 以获取完整概述。
     （例如：`--error-on-alert`）
-13. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
+14. 将 `--adapter` 选项设置为 `rust_criterion`，即 [Criterion][criterion] 的适配器。
     有关其他基准测试工具的适配器，请参见[该工具的页面][harnesses]。
     （例如：`--adapter rust_criterion`）
-14. 指定基准测试命令参数。
+15. 指定基准测试命令参数。
     查看 [基准测试命令][command argument] 以获取完整概述。
     （例如：`"cargo bench"`）
 
@@ -71,16 +94,22 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 [buildkite secrets]: https://buildkite.com/docs/pipelines/security/secrets/buildkite-secrets
 
 [install bencher cli]: /zh/docs/guides/install-cli/#install-cli-with-script
+[threshold measure option]: /zh/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /zh/docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /zh/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /zh/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /zh/docs/start/bare-metal/
+[choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
 [bencher run]: /zh/docs/concepts/bencher-run/
 [project option]: /zh/docs/concepts/bencher-run/#--project-project
 [key option]: /zh/docs/concepts/bencher-run/#--key-key
 [branch option]: /zh/docs/concepts/branches/#--branch-branch
 [start point]: /zh/docs/concepts/branches/#--start-point-branch
 [start point hash]: /zh/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /zh/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /zh/docs/concepts/branches/#--start-point-reset
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /zh/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /zh/docs/harnesses/rust/criterion/
 [harnesses]: /zh/docs/harnesses/
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
+[base branch]: #基础分支

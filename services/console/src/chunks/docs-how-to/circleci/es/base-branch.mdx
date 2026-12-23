@@ -5,7 +5,14 @@ import BaseBranchCode from "../base-branch-code.mdx";
 Una piedra angular de [Benchmarking Continuo Estadístico][statistical continuous benchmarking] es tener una línea base histórica para tu rama base. Esta línea base histórica puede luego usarse para detectar regresiones de rendimiento en las Pull Requests.
 
 Este workflow ejecuta los benchmarks con [Criterion][criterion].
-Con otro arnés de benchmark, tome de [la página del arnés][harnesses] `--adapter`, `--threshold-metric` y el comando de benchmark.
+Con otro arnés de benchmark, tome `--adapter`, la opción `--file`, `--file-size` o `--build-time` si la hay, las opciones de Umbral y el comando de benchmark del workflow de la Rama base en [la página del arnés][harnesses].
+
+La ejecución también pone un [modelo de changepoint][changepoint detection] en la Rama base, que encuentra los saltos que ninguna comprobación de pull request vio.
+Un modelo de changepoint necesita la [versión 1 de BMF][bmf versions].
+Nunca hace fallar este trabajo: un salto pasa a ser un changepoint después de que lo encuentren 5 escaneos con datos nuevos, es decir, después de 5 o más ejecuciones en `main`.
+Para ver los changepoints, abra [la pestaña Changepoints][changepoints tab] o lea el [resumen de alertas][alert digest] diario.
+
+Si los pull requests clonan hoy los Umbrales de la Rama base, vea primero [cómo hacer el cambio][move from cloned thresholds].
 
 <BaseBranchCode />
 
@@ -38,41 +45,34 @@ Con otro arnés de benchmark, tome de [la página del arnés][harnesses] `--adap
     Esto probablemente deba coincidir con la máquina seleccionada en `image`.
     Vea [los documentos de `--testbed`][testbed option] para más detalles.
     (ej: `--testbed cimg/rust:1.100`)
-11. Configure el Umbral para la rama `main`, el Testbed `cimg/rust:1.100`, la Medida `latency` y la Métrica `typical`:
-    1. Configure la opción `--threshold-measure` a la Medida `latency` incorporada, que Criterion mide.
-    Vea [los documentos `--threshold-measure`][threshold measure option] para más detalles.
+11. Establezca el modelo de changepoint para la Rama `main`, Testbed `cimg/rust:1.100`, la Medida `latency` y la Métrica `typical`:
+    1. Establezca la opción `--threshold-measure` a la Medida incorporada `latency`, que Criterion mide.
+    Consulte [la documentación de `--threshold-measure`][threshold measure option] para más detalles.
     (ej: `--threshold-measure latency`)
-    2. Configure la opción `--threshold-metric` a la Métrica `typical`, que es la propia estimación de Criterion.
-    El texto que imprime `cargo bench` contiene `typical`, pero no `median` ni `value`, así que un Umbral en una de esas Métricas no comprueba nada.
-    Sin esta opción, el Umbral se omite con una advertencia, así que tampoco comprueba nada.
-    Con otro arnés de benchmark, use la Métrica en la que [la página del arnés][harnesses] recomienda poner un Umbral primero.
-    Vea [los documentos de `--threshold-metric`][threshold metric option] para más detalles.
+    2. Establezca la opción `--threshold-metric` a la Métrica `typical`, que es la propia estimación de Criterion.
+    El texto que imprime `cargo bench` contiene `typical`, pero no `median` ni `value`, así que un modelo de changepoint en una de esas Métricas no vigila nada.
+    Consulte [la documentación de `--threshold-metric`][threshold metric option] para más detalles.
     (ej: `--threshold-metric typical`)
-    3. Configure la opción `--threshold-test` a un porcentaje de la media (`percentage`).
-    Vea [los documentos de `--threshold-test`][threshold test option] para una visión completa.
-    (ej: `--threshold-test percentage`)
-    4. Configure la opción `--threshold-max-sample-size` al tamaño de muestra máximo de `30`.
-    Vea [los documentos de `--threshold-max-sample-size`][threshold max sample size] para más detalles.
-    (ej: `--threshold-max-sample-size 30`)
-    5. Configure la opción `--threshold-upper-boundary` al Límite Superior de `0.20`, así que se genera una Alerta en cuanto un valor es más de un 20% peor que la media.
-    El número depende de la máquina: una máquina de CircleCI es compartida, así que sus resultados varían más.
-    En [Bare Metal][bare metal], use `0.05`.
-    Vea [cómo elegir un Límite][choose a boundary].
-    Vea [los documentos de `--threshold-upper-boundary`][threshold upper boundary] para más detalles.
-    (ej: `--threshold-upper-boundary 0.20`)
-    6. Configure la bandera `--thresholds-reset` para que solo el Umbral especificado esté activo.
-    Vea [los documentos de `--thresholds-reset`][thresholds reset] para una visión completa.
-    (ej: `--thresholds-reset`)
-12. Configure la bandera `--error-on-alert` para que el comando falle si se genera una Alerta.
-    Vea [los documentos de `--error-on-alert`][alert err] para una visión completa.
-    (ej: `--error-on-alert`)
-13. Configure la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].
+    3. Establezca la opción `--threshold-test` a `changepoint`.
+    Consulte [la Prueba Changepoint][changepoint test] para una visión completa.
+    (ej: `--threshold-test changepoint`)
+    4. Establezca la opción `--threshold-max-sample-size` a la ventana, el número de puntos en cada ventana de un escaneo.
+    Consulte [la documentación de `--threshold-max-sample-size`][threshold max sample size] para más detalles.
+    (ej: `--threshold-max-sample-size 64`)
+    5. Establezca la opción `--threshold-upper-boundary` al menor cambio que cuenta, un 5%.
+    Es el mismo en cualquier máquina, ya que la significancia tiene en cuenta el ruido.
+    Consulte [cómo elegir un Límite][choose a boundary].
+    (ej: `--threshold-upper-boundary 0.05`)
+    6. Establezca la opción `--threshold-significance` al mayor valor p de un salto.
+    Consulte [la documentación de `--threshold-significance`][threshold significance] para una visión completa.
+    (ej: `--threshold-significance 0.001`)
+12. Configure la opción `--adapter` a `rust_criterion`, el adaptador para [Criterion][criterion].
     Vea [la página de su arnés][harnesses] para el adaptador de otro arnés de benchmark.
     (ej: `--adapter rust_criterion`)
-14. Especifique los argumentos del comando de benchmark.
+13. Especifique los argumentos del comando de benchmark.
     Vea [comando de benchmark][command argument] para una visión completa.
     (ej: `"cargo bench"`)
-15. Agregue el trabajo a un workflow de CircleCI y ejecútelo solo en la rama `main` con un filtro basado en expresiones.
+14. Agregue el trabajo a un workflow de CircleCI y ejecútelo solo en la rama `main` con un filtro basado en expresiones.
     Vea la [documentación de workflows de CircleCI][circleci workflows] para una visión completa.
     (ej: `filters: pipeline.git.branch == "main"`)
 
@@ -82,6 +82,13 @@ Con otro arnés de benchmark, tome de [la página del arnés][harnesses] `--adap
 
 [statistical continuous benchmarking]: /es/docs/guides/track-benchmarks/#benchmarking-continuo-estadístico
 [install bencher cli]: /es/docs/guides/install-cli/#install-cli-with-script
+[changepoint test]: /es/docs/concepts/thresholds/#changepoint
+[threshold significance]: /es/docs/concepts/thresholds/#--threshold-significance-significance
+[changepoint detection]: /es/docs/concepts/changepoints/
+[changepoints tab]: /es/docs/concepts/changepoints/#pestaña-changepoints
+[alert digest]: /es/docs/concepts/alert-digest/
+[bmf versions]: /es/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /es/docs/guides/detect-changepoints/#dejar-los-umbrales-clonados
 [bencher run]: /es/docs/concepts/bencher-run/
 [project option]: /es/docs/concepts/bencher-run/#--project-project
 [key option]: /es/docs/concepts/bencher-run/#--key-key
@@ -90,12 +97,7 @@ Con otro arnés de benchmark, tome de [la página del arnés][harnesses] `--adap
 [threshold measure option]: /es/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /es/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /es/docs/harnesses/
-[threshold test option]: /es/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /es/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
-[bare metal]: /es/docs/start/bare-metal/
 [choose a boundary]: /es/docs/concepts/thresholds/#elegir-un-límite
-[threshold upper boundary]: /es/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /es/docs/concepts/thresholds/#--thresholds-reset
-[alert err]: /es/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /es/docs/harnesses/rust/criterion/
 [command argument]: /es/docs/concepts/bencher-run/#benchmark-command

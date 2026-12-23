@@ -6,7 +6,11 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 Приведенный ниже пример следует использовать только для веток в рамках **того же** репозитория.
 
 Этот workflow запускает бенчмарки с помощью [Criterion][criterion].
-Для другой оболочки бенчмаркинга возьмите `--adapter` и команду бенчмарка на [ее странице][harnesses].
+Для другой оболочки бенчмаркинга возьмите `--adapter`, опцию `--file`, `--file-size` или `--build-time`, если она есть, опции порога и команду бенчмарка из рабочего процесса для pull request на [ее странице][harnesses].
+
+Сначала запустите задание для [базовой ветки][base branch].
+Каждый pull request сравнивается с результатами своей базовой ветки на том же тестовом стенде.
+Без более раннего результата там задание проходит, ничего не сравнив.
 
 <PullRequestsCode />
 
@@ -50,10 +54,9 @@ import PullRequestsCode from "../pull-requests-code.mdx";
     В CircleCI также нет встроенной переменной окружения для коммита основной ветки,
     поэтому ветка pull request начинается с последней версии основной ветки.
     Смотрите [документацию `--start-point-hash`][start point hash] для полного обзора.
-    3. Установите флаг `--start-point-clone-thresholds` для клонирования порогов из начальной точки.
-    Просмотрите [документацию по `--start-point-clone-thresholds`][start point clone thresholds] для полного обзора.
-    (например, `--start-point-clone-thresholds`)
-    4. Установите флаг `--start-point-reset` для постоянного сброса ветки pull request на начальную точку.
+    После улучшения на базовой ветке отстающий от нее pull request может выглядеть хуже и создать оповещение.
+    Сделайте rebase и запустите его бенчмарки снова.
+    3. Установите флаг `--start-point-reset` для постоянного сброса ветки pull request на начальную точку.
     Это предотвратит искажение данных тестов производительности.
     Просмотрите [документацию по `--start-point-reset`][start point reset] для полного обзора.
     (например, `--start-point-reset`)
@@ -61,16 +64,36 @@ import PullRequestsCode from "../pull-requests-code.mdx";
    Это, вероятно, должно совпадать с машиной, выбранной в `image`.
    Смотрите [документацию `--testbed`][testbed option] для получения подробной информации.
    (например, `--testbed cimg/rust:1.100`)
-13. Установите флаг `--error-on-alert`, чтобы команда завершалась с ошибкой, если создаётся предупреждение.
+13. Установите порог для ветки pull request, тестового стенда `cimg/rust:1.100`, измерения `latency` и метрики `typical`:
+    1. Установите опцию `--threshold-measure` на встроенное измерение `latency`, которое измеряет Criterion.
+    См. [документацию о `--threshold-measure`][threshold measure option] для получения более подробной информации.
+    (например, `--threshold-measure latency`)
+    2. Установите опцию `--threshold-metric` на метрику `typical`, собственную оценку Criterion.
+    Текст, который выводит `cargo bench`, содержит `typical`, но не содержит ни `median`, ни `value`, поэтому порог для одной из этих двух метрик ничего не проверяет.
+    Без этой опции порог пропускается с замечанием, поэтому он тоже ничего не проверяет.
+    См. [документацию о `--threshold-metric`][threshold metric option] для получения более подробной информации.
+    (например, `--threshold-metric typical`)
+    3. Установите опцию `--threshold-test` на процент от среднего значения (`percentage`).
+    См. [документацию о `--threshold-test`][threshold test option] для получения полной информации.
+    (например, `--threshold-test percentage`)
+    4. Установите опцию `--threshold-max-sample-size` на максимальный размер выборки `30`.
+    См. [документацию о `--threshold-max-sample-size`][threshold max sample size] для получения более подробной информации.
+    (например, `--threshold-max-sample-size 30`)
+    5. Установите опцию `--threshold-upper-boundary` на верхнюю границу `0.20`, чтобы предупреждение создавалось, когда результат на 20% хуже среднего значения.
+    Это число зависит от машины: машина CircleCI общая, поэтому результаты на ней колеблются сильнее.
+    На [Bare Metal][bare metal] используйте `0.05`.
+    См., [как выбрать границу][choose a boundary].
+    (например, `--threshold-upper-boundary 0.20`)
+14. Установите флаг `--error-on-alert`, чтобы команда завершалась с ошибкой, если создаётся предупреждение.
    Смотрите [документацию `--error-on-alert`][alert err] для полного обзора.
    (например, `--error-on-alert`)
-14. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
+15. Установите опцию `--adapter` на `rust_criterion`, адаптер для [Criterion][criterion].
    Адаптер для другой оболочки бенчмаркинга указан на [ее странице][harnesses].
    (например, `--adapter rust_criterion`)
-15. Укажите аргументы команды бенчмарка.
+16. Укажите аргументы команды бенчмарка.
     Смотрите [документацию команды бенчмарк][command argument] для полного обзора.
     (например, `"cargo bench"`)
-16. Добавьте задачу в ваш workflow CircleCI и запускайте ее во всех ветках, кроме `main`, с помощью фильтра на основе выражения.
+17. Добавьте задачу в ваш workflow CircleCI и запускайте ее во всех ветках, кроме `main`, с помощью фильтра на основе выражения.
     Смотрите [документацию по workflow CircleCI][circleci workflows] для полного обзора.
     (например, `filters: pipeline.git.branch != "main"`)
 
@@ -80,16 +103,22 @@ import PullRequestsCode from "../pull-requests-code.mdx";
 [circleci workflows]: https://circleci.com/docs/guides/orchestrate/workflows/
 
 [install bencher cli]: /ru/docs/guides/install-cli/#install-cli-with-script
+[threshold measure option]: /ru/docs/concepts/thresholds/#--threshold-measure-measure
+[threshold metric option]: /ru/docs/concepts/thresholds/#--threshold-metric-metric
+[threshold test option]: /ru/docs/concepts/thresholds/#--threshold-test-test
+[threshold max sample size]: /ru/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
+[bare metal]: /ru/docs/start/bare-metal/
+[choose a boundary]: /ru/docs/concepts/thresholds/#выбор-границы
 [bencher run]: /ru/docs/concepts/bencher-run/
 [project option]: /ru/docs/concepts/bencher-run/#--project-project
 [key option]: /ru/docs/concepts/bencher-run/#--key-key
 [branch option]: /ru/docs/concepts/branches/#--branch-branch
 [start point]: /ru/docs/concepts/branches/#--start-point-branch
 [start point hash]: /ru/docs/concepts/branches/#--start-point-hash-hash
-[start point clone thresholds]: /ru/docs/concepts/branches/#--start-point-clone-thresholds
 [start point reset]: /ru/docs/concepts/branches/#--start-point-reset
 [testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
 [alert err]: /ru/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /ru/docs/harnesses/rust/criterion/
 [harnesses]: /ru/docs/harnesses/
 [command argument]: /ru/docs/concepts/bencher-run/#benchmark-command
+[base branch]: #основная-ветка

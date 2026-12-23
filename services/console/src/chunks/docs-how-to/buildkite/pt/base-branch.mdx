@@ -7,7 +7,14 @@ Um alicerce do [Benchmarking Estatístico Contínuo][statistical continuous benc
 Essa linha de base histórica pode então ser usada para detectar regressões de desempenho nos Pull Requests.
 
 Este pipeline executa benchmarks com o [Criterion][criterion].
-Com outro harness de benchmark, copie o `--adapter`, a `--threshold-metric` e o comando de benchmark da [página desse harness][harnesses].
+Com outro harness de benchmark, copie o `--adapter`, a opção `--file`, `--file-size` ou `--build-time`, se houver, as opções de Limiar e o comando de benchmark do workflow do Branch base na [página desse harness][harnesses].
+
+A execução também coloca um [modelo de changepoint][changepoint detection] no Branch base, que encontra os saltos que nenhuma verificação de pull request viu.
+Um modelo de changepoint precisa da [versão 1 do BMF][bmf versions].
+Ele nunca faz este job falhar: um salto vira um changepoint depois que 5 varreduras com dados novos o encontram, ou seja, depois de 5 ou mais execuções em `main`.
+Para ver os changepoints, abra [a aba Changepoints][changepoints tab] ou leia seu [resumo de alertas][alert digest] diário.
+
+Se hoje seus pull requests clonam os Limiares do seu Branch base, veja primeiro [como fazer a mudança][move from cloned thresholds].
 
 <BaseBranchCode />
 
@@ -43,38 +50,31 @@ Com outro harness de benchmark, copie o `--adapter`, a `--threshold-metric` e o 
     Isso provavelmente deve coincidir com o agente no qual o step é executado.
     Veja [a documentação de `--testbed`][testbed option] para mais detalhes.
     (ex: `--testbed buildkite-agent`)
-11. Defina o Limiar para a Ramificação `main`, Testbed `buildkite-agent`, Medida `latency` e Métrica `typical`:
-    1. Defina a opção `--threshold-measure` para a Medida `latency` incorporada, que o Criterion mede.
-    Veja a [documentação de `--threshold-measure`][threshold measure option] para mais detalhes.
+11. Configure o modelo de changepoint para a Ramificação `main`, Testbed `buildkite-agent`, Medida `latency` e Métrica `typical`:
+    1. Configure a opção `--threshold-measure` para a medida `latency` embutida, que o Criterion mede.
+    Veja [os documentos de `--threshold-measure`][threshold measure option] para mais detalhes.
     (ex: `--threshold-measure latency`)
-    2. Defina a opção `--threshold-metric` para a Métrica `typical`, que é a própria estimativa do Criterion.
-    O texto que o `cargo bench` imprime contém `typical`, mas não contém `median` nem `value`, então um Limiar em uma dessas duas Métricas não verifica nada.
-    Sem essa opção, o Limiar é ignorado com um aviso, então ele também não verifica nada.
-    Com outro harness de benchmark, use a Métrica na qual [a página do harness][harnesses] recomenda definir um Limiar primeiro.
-    Veja a [documentação de `--threshold-metric`][threshold metric option] para mais detalhes.
+    2. Configure a opção `--threshold-metric` para a Métrica `typical`, que é a própria estimativa do Criterion.
+    O texto que o `cargo bench` imprime contém `typical`, mas não contém `median` nem `value`, então um modelo de changepoint em uma dessas duas Métricas não vigia nada.
+    Veja [os documentos de `--threshold-metric`][threshold metric option] para mais detalhes.
     (ex: `--threshold-metric typical`)
-    3. Defina a opção `--threshold-test` para uma porcentagem da média (`percentage`).
-    Veja a [documentação de `--threshold-test`][threshold test option] para uma visão geral completa.
-    (ex: `--threshold-test percentage`)
-    4. Defina a opção `--threshold-max-sample-size` para o tamanho máximo da amostra de `30`.
-    Veja a [documentação de `--threshold-max-sample-size`][threshold max sample size] para mais detalhes.
-    (ex: `--threshold-max-sample-size 30`)
-    5. Defina a opção `--threshold-upper-boundary` para o Limite Superior de `0.20`, então um Alerta é gerado a partir de um resultado 20% pior que a média.
-    Esse número depende da máquina: um agente hospedado pela Buildkite é compartilhado, então os resultados dele variam mais.
-    Em [Bare Metal][bare metal], use `0.05`.
+    3. Defina a opção `--threshold-test` como `changepoint`.
+    Veja [o Teste Changepoint][changepoint test] para uma visão geral completa.
+    (ex: `--threshold-test changepoint`)
+    4. Defina a opção `--threshold-max-sample-size` como a janela, o número de pontos em cada janela de uma varredura.
+    Veja [os documentos de `--threshold-max-sample-size`][threshold max sample size] para mais detalhes.
+    (ex: `--threshold-max-sample-size 64`)
+    5. Defina a opção `--threshold-upper-boundary` como a menor mudança que conta, 5%.
+    Ela é a mesma em qualquer máquina, já que a significância leva em conta o ruído.
     Veja [como escolher um Limite][choose a boundary].
-    Veja a [documentação de `--threshold-upper-boundary`][threshold upper boundary] para mais detalhes.
-    (ex: `--threshold-upper-boundary 0.20`)
-    6. Defina a flag `--thresholds-reset` para que apenas o Limiar especificado esteja ativo.
-    Veja a [documentação de `--thresholds-reset`][thresholds reset] para uma visão geral completa.
-    (ex: `--thresholds-reset`)
-12. Defina a flag `--error-on-alert` para falhar o comando se um Alerta for gerado.
-   Veja a [documentação de `--error-on-alert`][alert err] para uma visão geral completa.
-   (ex: `--error-on-alert`)
-13. Defina a opção `--adapter` para `rust_criterion`, o adaptador do [Criterion][criterion].
+    (ex: `--threshold-upper-boundary 0.05`)
+    6. Defina a opção `--threshold-significance` como o maior valor p de um salto.
+    Veja [os documentos de `--threshold-significance`][threshold significance] para uma visão geral completa.
+    (ex: `--threshold-significance 0.001`)
+12. Defina a opção `--adapter` para `rust_criterion`, o adaptador do [Criterion][criterion].
    Veja [a página do seu harness][harnesses] para o adaptador de outro harness de benchmark.
    (ex: `--adapter rust_criterion`)
-14. Especifique os argumentos do comando de benchmark.
+13. Especifique os argumentos do comando de benchmark.
     Veja [comando de benchmark][command argument] para uma visão geral completa.
     (ex: `"cargo bench"`)
 
@@ -85,6 +85,13 @@ Com outro harness de benchmark, copie o `--adapter`, a `--threshold-metric` e o 
 
 [statistical continuous benchmarking]: /pt/docs/guides/track-benchmarks/#benchmarking-contínuo-estatístico
 [install bencher cli]: /pt/docs/guides/install-cli/#install-cli-with-script
+[changepoint test]: /pt/docs/concepts/thresholds/#changepoint
+[threshold significance]: /pt/docs/concepts/thresholds/#--threshold-significance-significance
+[changepoint detection]: /pt/docs/concepts/changepoints/
+[changepoints tab]: /pt/docs/concepts/changepoints/#aba-changepoints
+[alert digest]: /pt/docs/concepts/alert-digest/
+[bmf versions]: /pt/docs/reference/bencher-metric-format/#bmf-versions
+[move from cloned thresholds]: /pt/docs/guides/detect-changepoints/#deixar-os-limiares-clonados
 [bencher run]: /pt/docs/concepts/bencher-run/
 [project option]: /pt/docs/concepts/bencher-run/#--project-project
 [key option]: /pt/docs/concepts/bencher-run/#--key-key
@@ -93,12 +100,7 @@ Com outro harness de benchmark, copie o `--adapter`, a `--threshold-metric` e o 
 [threshold measure option]: /pt/docs/concepts/thresholds/#--threshold-measure-measure
 [threshold metric option]: /pt/docs/concepts/thresholds/#--threshold-metric-metric
 [harnesses]: /pt/docs/harnesses/
-[threshold test option]: /pt/docs/concepts/thresholds/#--threshold-test-test
 [threshold max sample size]: /pt/docs/concepts/thresholds/#--threshold-max-sample-size-sample_size
-[bare metal]: /pt/docs/start/bare-metal/
 [choose a boundary]: /pt/docs/concepts/thresholds/#escolher-um-limite
-[threshold upper boundary]: /pt/docs/concepts/thresholds/#--threshold-upper-boundary-boundary
-[thresholds reset]: /pt/docs/concepts/thresholds/#--thresholds-reset
-[alert err]: /pt/docs/concepts/thresholds/#--error-on-alert
 [criterion]: /pt/docs/harnesses/rust/criterion/
 [command argument]: /pt/docs/concepts/bencher-run/#benchmark-command
