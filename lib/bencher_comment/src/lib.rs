@@ -390,8 +390,8 @@ impl ReportComment {
                 "<p><a href=\"{url}\">Click here to create a new Threshold</a><br />",
                 url = self.resource_url(Resource::Report(self.json_report.uuid)),
             ));
-            html.push_str(&format!("For more information, see <a href=\"https://bencher.dev/docs/explanation/thresholds/{utm}\">the Threshold documentation</a>.<br />", utm = self.utm_query()));
-            html.push_str(&format!("To only post results if a Threshold exists, set <a href=\"https://bencher.dev/docs/explanation/bencher-run/{utm}#--ci-only-thresholds\">the <code lang=\"rust\">--ci-only-thresholds</code> flag</a>.</p>", utm = self.utm_query()));
+            html.push_str(&format!("For more information, see <a href=\"https://bencher.dev/docs/concepts/thresholds/{utm}\">the Threshold documentation</a>.<br />", utm = self.utm_query()));
+            html.push_str(&format!("To only post results if a Threshold exists, set <a href=\"https://bencher.dev/docs/reference/cli/run/{utm}#--ci-only-thresholds\">the <code lang=\"rust\">--ci-only-thresholds</code> flag</a>.</p>", utm = self.utm_query()));
         }
 
         html.push_str("</blockquote>");
@@ -838,7 +838,7 @@ impl ReportComment {
                 count = warning.count,
                 hint = if self.needs_threshold_metric(warning) {
                     format!(
-                        "Use the <a href=\"https://bencher.dev/docs/explanation/thresholds/{utm}#--threshold-metric-metric\"><code>--threshold-metric</code></a> option to specify a Threshold's Metric",
+                        "Use the <a href=\"https://bencher.dev/docs/reference/cli/run/{utm}#--threshold-metric\"><code>--threshold-metric</code></a> option to specify a Threshold's Metric",
                         utm = self.utm_query(),
                     )
                 } else {
@@ -2201,7 +2201,7 @@ mod tests {
         report
     }
 
-    const WARNINGS_SECTION: &str = r#"<details><summary>⚠️ Warnings (6)</summary><br /><table><thead><tr><th>Resource</th><th>Action</th><th>Count</th><th>Hint</th></tr></thead><tbody><tr><td>Benchmark</td><td>Skipped</td><td>3</td><td></td></tr><tr><td>Measure</td><td>Ignored</td><td>1</td><td></td></tr><tr><td>Threshold</td><td>Skipped</td><td>2</td><td>Use the <a href="https://bencher.dev/docs/explanation/thresholds/#--threshold-metric-metric"><code>--threshold-metric</code></a> option to specify a Threshold's Metric</td></tr></tbody></table></details>"#;
+    const WARNINGS_SECTION: &str = r#"<details><summary>⚠️ Warnings (6)</summary><br /><table><thead><tr><th>Resource</th><th>Action</th><th>Count</th><th>Hint</th></tr></thead><tbody><tr><td>Benchmark</td><td>Skipped</td><td>3</td><td></td></tr><tr><td>Measure</td><td>Ignored</td><td>1</td><td></td></tr><tr><td>Threshold</td><td>Skipped</td><td>2</td><td>Use the <a href="https://bencher.dev/docs/reference/cli/run/#--threshold-metric"><code>--threshold-metric</code></a> option to specify a Threshold's Metric</td></tr></tbody></table></details>"#;
     const WARNINGS_LINES: &str = "\n\nWarnings:\n- 3 benchmarks skipped\n- 1 measure ignored\n- 2 thresholds skipped: name the metric to check with --threshold-metric";
 
     // Kills warnings missing from the run output or the comment, out of their place after the
@@ -2791,7 +2791,7 @@ mod tests {
         );
         assert!(
             html.contains(
-                r#"<td>Use the <a href="https://bencher.dev/docs/explanation/thresholds/?utm_medium=referral&utm_source=cli&utm_content=comment&utm_campaign=pr+comments&utm_term=my-project#--threshold-metric-metric"><code>--threshold-metric</code></a> option"#
+                r#"<td>Use the <a href="https://bencher.dev/docs/reference/cli/run/?utm_medium=referral&utm_source=cli&utm_content=comment&utm_campaign=pr+comments&utm_term=my-project#--threshold-metric"><code>--threshold-metric</code></a> option"#
             ),
             "{html}"
         );

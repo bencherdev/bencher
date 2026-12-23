@@ -24,7 +24,7 @@ pub const MAX_CALLBACK_HEADER_NAME_LEN: usize = 256;
 pub const MAX_CALLBACK_HEADER_VALUE_LEN: usize = 8 << 10;
 pub const MAX_CALLBACK_BODY_LEN: usize = 64 << 10;
 
-const CALLBACK_DOCS_URL: &str = "https://bencher.dev/docs/explanation/images/";
+const CALLBACK_DOCS_URL: &str = "https://bencher.dev/docs/concepts/images/";
 
 /// The job statuses a callback fires on, and so the values `{{ job.status }}` can take.
 pub const CALLBACK_JOB_STATUSES: [JobStatus; 3] =
@@ -791,7 +791,7 @@ mod tests {
 
     #[test]
     fn delivery_headers_replace_the_content_type_and_follow_bencher_s_user_agent() {
-        const BENCHER: &str = "Bencher/1.2.3 (+https://bencher.dev/docs/explanation/images/)";
+        const BENCHER: &str = "Bencher/1.2.3 (+https://bencher.dev/docs/concepts/images/)";
         let callback = new_callback(
             URL,
             &[

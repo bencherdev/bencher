@@ -72,7 +72,7 @@ pub async fn user_tokens_options(
 ///
 /// DEPRECATED: User API tokens have been deprecated in favor of user API keys.
 /// This endpoint remains available to manage existing API tokens.
-/// Create a [user API key](https://bencher.dev/docs/explanation/bencher-run/#--key-key) instead.
+/// Create a [user API key](https://bencher.dev/docs/reference/cli/run/#--key) instead.
 ///
 /// List all API tokens for a user.
 /// Only the authenticated user themselves and server admins have access to this endpoint.
@@ -209,7 +209,7 @@ pub async fn user_token_options(
 ///
 /// DEPRECATED: User API tokens have been deprecated in favor of user API keys.
 /// This endpoint remains available to manage existing API tokens.
-/// Create a [user API key](https://bencher.dev/docs/explanation/bencher-run/#--key-key) instead.
+/// Create a [user API key](https://bencher.dev/docs/reference/cli/run/#--key) instead.
 ///
 /// Revoke an API token for a user.
 /// Revocation is terminal: a revoked token can no longer authenticate any request,

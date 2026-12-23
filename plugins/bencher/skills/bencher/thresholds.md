@@ -30,7 +30,7 @@ measure with the named metrics its harness reports (`median`, `mean`, `p99`, ...
 and a threshold checks one of them. Name it with `--threshold-metric`: for the
 adapter's main measure, start with its **threshold first** metric from the adapter
 table in [local-runs.md](./local-runs.md#adapters); for another measure, the
-adapter's section on the [adapters page](https://bencher.dev/docs/explanation/adapters/)
+adapter's section on the [adapters page](https://bencher.dev/docs/concepts/adapters/)
 names the metric to start with. That metric is also the one the PR comment and the
 run output show while no threshold checks the measure.
 `bencher mock`, `--build-time`, `--file-size`, and BMF JSON that writes `value`
@@ -266,5 +266,5 @@ How it behaves:
   report sent as JSON with `reset`, a changepoint entry with a typo is skipped with a
   warning, so the reset deletes that threshold's existing changepoint model.
 
-Docs: https://bencher.dev/docs/explanation/changepoints/ and
-https://bencher.dev/docs/how-to/detect-changepoints/
+Docs: https://bencher.dev/docs/concepts/changepoints/ and
+https://bencher.dev/docs/guides/detect-changepoints/

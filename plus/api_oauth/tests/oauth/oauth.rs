@@ -2349,7 +2349,7 @@ async fn protected_resource_follows_the_host() {
                     "scopes_supported": ["projects:read", "projects:write"],
                     "bearer_methods_supported": ["header"],
                     "resource_name": "Bencher",
-                    "resource_documentation": "https://bencher.dev/docs/how-to/mcp/",
+                    "resource_documentation": "https://bencher.dev/docs/agents/mcp-server/",
                 }),
                 "{path} {host}"
             );
@@ -2384,7 +2384,7 @@ async fn authorization_server_metadata() {
             "client_id_metadata_document_supported": true,
             "authorization_response_iss_parameter_supported": true,
             "scopes_supported": ["projects:read", "projects:write", "offline_access"],
-            "service_documentation": "https://bencher.dev/docs/how-to/mcp/",
+            "service_documentation": "https://bencher.dev/docs/agents/mcp-server/",
         })
     );
 

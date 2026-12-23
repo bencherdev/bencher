@@ -18,7 +18,7 @@ and detects regressions before they reach production.
 
 Check if the CLI is installed:
 ```bash
-bencher --version 2>/dev/null || echo "bencher CLI not installed. See https://bencher.dev/docs/how-to/install-cli/"
+bencher --version 2>/dev/null || echo "bencher CLI not installed. See https://bencher.dev/docs/guides/install-cli/"
 ```
 
 Choose your workflow:
@@ -149,4 +149,4 @@ For a README status badge that reads `failing` while the project has an active a
 use `![Bencher](https://api.bencher.dev/v0/projects/<project>/badge)`, optionally with
 `?branch=<branch>` or `?testbed=<testbed>` by name, slug, or UUID, with a `/` in a
 name encoded as `%2F` (public projects only).
-See https://bencher.dev/docs/how-to/status-badge/
+See https://bencher.dev/docs/guides/status-badge/

@@ -16,7 +16,7 @@ const TOKEN_PATH: &str = "/oauth/token";
 const REVOKE_PATH: &str = "/oauth/revoke";
 const USERINFO_PATH: &str = "/oauth/userinfo";
 const JWKS_PATH: &str = "/oauth/jwks.json";
-const DOCUMENTATION: &str = "https://bencher.dev/docs/how-to/mcp/";
+const DOCUMENTATION: &str = "https://bencher.dev/docs/agents/mcp-server/";
 /// Every scope that reaches the MCP server.
 const SCOPES: [OAuthScope; 2] = [OAuthScope::ProjectsRead, OAuthScope::ProjectsWrite];
 /// Every scope the Bencher CLI is granted.

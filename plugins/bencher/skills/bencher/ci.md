@@ -5,7 +5,7 @@ privilege. Create one in the Console, store it as a CI secret, and have the job 
 `BENCHER_API_KEY` from that secret in its environment rather than passing `--key`.
 In the GitHub Actions examples, `<token>` stands for the workflow's `GITHUB_TOKEN`,
 which the step passes to `--github-actions` through its `env:`.
-See https://bencher.dev/docs/how-to/github-actions/ for the full workflow.
+See https://bencher.dev/docs/guides/github-actions/ for the full workflow.
 
 ## GitHub Actions (Native)
 
@@ -132,7 +132,7 @@ user's personal organization. A project API key cannot create a project.
 ## GitLab CI/CD
 
 GitLab uses `--format html` to capture a report, then posts it as an MR note.
-See https://bencher.dev/docs/how-to/gitlab-ci-cd/ for the full benchmark jobs.
+See https://bencher.dev/docs/guides/gitlab-ci-cd/ for the full benchmark jobs.
 
 ### Target Branch Job
 

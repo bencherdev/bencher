@@ -206,25 +206,25 @@ impl GitHubError {
 // https://docs.github.com/en/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
 fn permissions_help(scope: &str, fragment: &str, err: &octocrab::Error) -> String {
     format!(
-        "GitHub Actions token (`GITHUB_TOKEN`) does not have `write` permissions for `{scope}`.\nTo fix, add `write` permissions to the job: `job: {{ \"permissions\": {{ \"{scope}\": \"write\" }} }}`\nSee: https://bencher.dev/docs/how-to/github-actions/#{fragment}\nError: {err}",
+        "GitHub Actions token (`GITHUB_TOKEN`) does not have `write` permissions for `{scope}`.\nTo fix, add `write` permissions to the job: `job: {{ \"permissions\": {{ \"{scope}\": \"write\" }} }}`\nSee: https://bencher.dev/docs/guides/github-actions/#{fragment}\nError: {err}",
     )
 }
 
 fn docker_env(env_var: &str) -> String {
     format!(
-        "If you are running in a Docker container, then you need to pass in the `{env_var}` environment variable. See https://bencher.dev/docs/explanation/bencher-run/#--github-actions",
+        "If you are running in a Docker container, then you need to pass in the `{env_var}` environment variable. See https://bencher.dev/docs/reference/cli/run/#--github-actions",
     )
 }
 
 fn docker_mount(env_var: &str) -> String {
     format!(
-        "If you are running in a Docker container, then you need mount the path specified by `{env_var}`. See https://bencher.dev/docs/explanation/bencher-run/#--github-actions",
+        "If you are running in a Docker container, then you need mount the path specified by `{env_var}`. See https://bencher.dev/docs/reference/cli/run/#--github-actions",
     )
 }
 
 fn pwn_requests(base: &str, head: &str) -> String {
     format!(
-        "WARNING! Unsafe use of GitHub Actions `pull_request` event!\nThis is a pull request from a forked repository owned by {head} to you ({base}). This is a major security risk!\nFor safer options, see: https://bencher.dev/docs/how-to/github-actions/#pull-requests-from-forks\nFor more information on pwn requests, see: https://securitylab.github.com/research/github-actions-preventing-pwn-requests/",
+        "WARNING! Unsafe use of GitHub Actions `pull_request` event!\nThis is a pull request from a forked repository owned by {head} to you ({base}). This is a major security risk!\nFor safer options, see: https://bencher.dev/docs/guides/github-actions/#pull-requests-from-forks\nFor more information on pwn requests, see: https://securitylab.github.com/research/github-actions-preventing-pwn-requests/",
     )
 }
 

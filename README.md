@@ -9,7 +9,7 @@
   Bencher
 </h1>
 
-[Bencher](https://bencher.dev) is a [continuous benchmarking](https://bencher.dev/docs/explanation/continuous-benchmarking/) platform that helps software engineers and agents catch performance regressions before they merge. [Bencher Bare Metal](https://bencher.dev/docs/explanation/bare-metal/) runs your benchmarks on the exact same bare metal, whether launched from your local terminal, an agent sandbox, or in CI.
+[Bencher](https://bencher.dev) is a [continuous benchmarking](https://bencher.dev/docs/concepts/continuous-benchmarking/) platform that helps software engineers and agents catch performance regressions before they merge. [Bencher Bare Metal](https://bencher.dev/docs/concepts/bare-metal/) runs your benchmarks on the exact same bare metal, whether launched from your local terminal, an agent sandbox, or in CI.
 
 <p align="center">
   <a href="https://bencher.dev">
@@ -40,7 +40,7 @@ When a number moves, it means something.
 
 <p>
   <a href="https://bencher.dev/auth/signup"><b>Benchmark for free →</b></a>
-  &nbsp;&nbsp;<a href="https://bencher.dev/docs/tutorial/bare-metal/">Bare Metal Quickstart</a>
+  &nbsp;&nbsp;<a href="https://bencher.dev/docs/start/bare-metal/">Bare Metal Quickstart</a>
 </p>
 
 <p>
@@ -76,7 +76,7 @@ So teams stop looking.
 
 ## How Bencher Works
 
-1. **Run**: Run your benchmarks locally or in CI using the _exact same_ bare metal runners and your favorite benchmarking tools. The [`bencher` CLI](https://bencher.dev/docs/how-to/install-cli/) orchestrates running your benchmarks on bare metal and stores the results.
+1. **Run**: Run your benchmarks locally or in CI using the _exact same_ bare metal runners and your favorite benchmarking tools. The [`bencher` CLI](https://bencher.dev/docs/guides/install-cli/) orchestrates running your benchmarks on bare metal and stores the results.
 2. **Track**: Track the results of your benchmarks over time. Monitor, query, and graph the results using the Bencher web console based on the source branch, testbed, benchmark, and measure.
 3. **Catch**: Catch performance regressions locally or in CI using the _exact same_ bare metal hardware. Bencher uses state of the art, customizable analytics to detect performance regressions before they merge.
 
@@ -91,44 +91,44 @@ Performance bugs are bugs!
 
 Bencher is a suite of bare metal continuous benchmarking tools:
 
-- [`bencher` CLI](https://bencher.dev/docs/how-to/install-cli/): run benchmarks and publish results
+- [`bencher` CLI](https://bencher.dev/docs/guides/install-cli/): run benchmarks and publish results
 - Bencher API Server: store, query, and alert on results
 - Bencher Console: web UI for tracking and graphing
-- Bencher Bare Metal [`runner`](https://bencher.dev/docs/tutorial/bare-metal/): bare metal benchmark execution
+- Bencher Bare Metal [`runner`](https://bencher.dev/docs/start/bare-metal/): bare metal benchmark execution
 
-The best place to start is the [Bare Metal Quickstart](https://bencher.dev/docs/tutorial/bare-metal/).
+The best place to start is the [Bare Metal Quickstart](https://bencher.dev/docs/start/bare-metal/).
 
-For on-prem deployments, check out the [Bencher Self-Hosted Quickstart](https://bencher.dev/docs/tutorial/self-hosted/).
+For on-prem deployments, check out the [Bencher Self-Hosted Quickstart](https://bencher.dev/docs/start/bencher-self-hosted/).
 
 ## Documentation
 
 - Tutorial
-  - [Quickstart](https://bencher.dev/docs/tutorial/quickstart/)
-  - [Bare Metal Quickstart](https://bencher.dev/docs/tutorial/bare-metal/)
-  - [Self-Hosted Quickstart](https://bencher.dev/docs/tutorial/self-hosted/)
+  - [Quickstart](https://bencher.dev/docs/start/bencher-cloud/)
+  - [Bare Metal Quickstart](https://bencher.dev/docs/start/bare-metal/)
+  - [Self-Hosted Quickstart](https://bencher.dev/docs/start/bencher-self-hosted/)
 - How To
-  - [Install CLI](https://bencher.dev/docs/how-to/install-cli/)
-  - [Claim Benchmark Results](https://bencher.dev/docs/how-to/claim/)
-  - [Track Benchmarks in CI](https://bencher.dev/docs/how-to/track-benchmarks/)
-  - [GitHub Actions](https://bencher.dev/docs/how-to/github-actions/)
-  - [GitLab CI/CD](https://bencher.dev/docs/how-to/gitlab-ci-cd/)
-  - [Track Custom Benchmarks](https://bencher.dev/docs/how-to/track-custom-benchmarks/)
-  - [Track Build Time](https://bencher.dev/docs/how-to/track-build-time/)
-  - [Track File Size](https://bencher.dev/docs/how-to/track-file-size/)
-  - [Self-Hosted GitHub App](https://bencher.dev/docs/how-to/github-app/)
-  - [Self-Hosted Google OAuth](https://bencher.dev/docs/how-to/google-oauth/)
+  - [Install CLI](https://bencher.dev/docs/guides/install-cli/)
+  - [Claim Benchmark Results](https://bencher.dev/docs/guides/claim/)
+  - [Track Benchmarks in CI](https://bencher.dev/docs/guides/track-benchmarks/)
+  - [GitHub Actions](https://bencher.dev/docs/guides/github-actions/)
+  - [GitLab CI/CD](https://bencher.dev/docs/guides/gitlab-ci-cd/)
+  - [Track Custom Benchmarks](https://bencher.dev/docs/guides/track-custom-benchmarks/)
+  - [Track Build Time](https://bencher.dev/docs/guides/track-build-time/)
+  - [Track File Size](https://bencher.dev/docs/guides/track-file-size/)
+  - [Self-Hosted GitHub App](https://bencher.dev/docs/guides/github-app/)
+  - [Self-Hosted Google OAuth](https://bencher.dev/docs/guides/google-oauth/)
 - Explanation
-  - [Benchmarking Overview](https://bencher.dev/docs/explanation/benchmarking/)
-  - [Bare Metal Overview](https://bencher.dev/docs/explanation/bare-metal/)
-  - [`bencher run`](https://bencher.dev/docs/explanation/bencher-run/)
-  - [Bare Metal Images](https://bencher.dev/docs/explanation/images/)
-  - [Branches & Start Points](https://bencher.dev/docs/explanation/branches/)
-  - [Testbeds & Specs](https://bencher.dev/docs/explanation/testbeds/)
-  - [Thresholds & Alerts](https://bencher.dev/docs/explanation/thresholds/)
-  - [Benchmark Adapters](https://bencher.dev/docs/explanation/adapters/)
-  - [Continuous Benchmarking](https://bencher.dev/docs/explanation/continuous-benchmarking/)
-  - [Bencher Self-Hosted](https://bencher.dev/docs/explanation/bencher-self-hosted/)
-  - [Bencher Talks](https://bencher.dev/docs/explanation/talks/)
+  - [Benchmarking Overview](https://bencher.dev/docs/concepts/benchmarking/)
+  - [Bare Metal Overview](https://bencher.dev/docs/concepts/bare-metal/)
+  - [`bencher run`](https://bencher.dev/docs/concepts/bencher-run/)
+  - [Bare Metal Images](https://bencher.dev/docs/concepts/images/)
+  - [Branches & Start Points](https://bencher.dev/docs/concepts/branches/)
+  - [Testbeds & Specs](https://bencher.dev/docs/concepts/testbeds/)
+  - [Thresholds & Alerts](https://bencher.dev/docs/concepts/thresholds/)
+  - [Benchmark Adapters](https://bencher.dev/docs/concepts/adapters/)
+  - [Continuous Benchmarking](https://bencher.dev/docs/concepts/continuous-benchmarking/)
+  - [Bencher Self-Hosted](https://bencher.dev/docs/concepts/bencher-self-hosted/)
+  - [Bencher Talks](https://bencher.dev/learn/talks/)
 - Reference
   - [REST API](https://bencher.dev/docs/api/)
   - [Bencher Metric Format](https://bencher.dev/docs/reference/bencher-metric-format/)
@@ -137,7 +137,7 @@ For on-prem deployments, check out the [Bencher Self-Hosted Quickstart](https://
   - [Console Server Config](https://bencher.dev/docs/reference/console-config/)
   - [API Server Config](https://bencher.dev/docs/reference/server-config/)
   - [Changelog](https://bencher.dev/docs/reference/changelog/)
-  - [Roadmap](https://bencher.dev/docs/reference/roadmap/)
+  - [Roadmap](https://bencher.dev/docs/reference/changelog/)
   - [Prior Art](https://bencher.dev/docs/reference/prior-art/)
   - [Architecture](https://bencher.dev/docs/reference/architecture/)
   - [Database Schema](https://bencher.dev/docs/reference/schema/)
@@ -156,38 +156,38 @@ For on-prem deployments, check out the [Bencher Self-Hosted Quickstart](https://
 ## Supported Benchmark Harnesses
 
 - {...} JSON
-  - [Custom benchmark harness support](https://bencher.dev/docs/explanation/adapters/#-json)
-  - [Build Time (Compile Time)](https://bencher.dev/docs/explanation/adapters/#%EF%B8%8F-build-time)
-  - [File Size (Binary Size)](https://bencher.dev/docs/explanation/adapters/#%EF%B8%8F-file-size)
+  - [Custom benchmark harness support](https://bencher.dev/docs/harnesses/custom/bmf-json/)
+  - [Build Time (Compile Time)](https://bencher.dev/docs/harnesses/custom/build-time/)
+  - [File Size (Binary Size)](https://bencher.dev/docs/harnesses/custom/file-size/)
 - #️⃣ C#
-  - [BenchmarkDotNet](https://bencher.dev/docs/explanation/adapters/#%EF%B8%8F%E2%83%A3-c-dotnet)
+  - [BenchmarkDotNet](https://bencher.dev/docs/harnesses/c-sharp/benchmarkdotnet/)
 - ➕ C++
-  - [Catch2](https://bencher.dev/docs/explanation/adapters/#-c-catch2)
-  - [Google Benchmark](https://bencher.dev/docs/explanation/adapters/#-c-google)
+  - [Catch2](https://bencher.dev/docs/harnesses/cpp/catch2/)
+  - [Google Benchmark](https://bencher.dev/docs/harnesses/cpp/google-benchmark/)
 - 🎯 Dart
-  - [benchmark_harness](https://bencher.dev/docs/explanation/adapters/#-dart-benchmark_harness)
+  - [benchmark_harness](https://bencher.dev/docs/harnesses/dart/benchmark-harness/)
 - 🕳 Go
-  - [go test -bench](https://bencher.dev/docs/explanation/adapters/#-go-bench)
+  - [go test -bench](https://bencher.dev/docs/harnesses/go/go-test-bench/)
 - ☕️ Java
-  - [Java Microbenchmark Harness (JMH)](https://bencher.dev/docs/explanation/adapters/#%EF%B8%8F-java-jmh)
+  - [Java Microbenchmark Harness (JMH)](https://bencher.dev/docs/harnesses/java/jmh/)
 - 🕸 JavaScript
-  - [Benchmark.js](https://bencher.dev/docs/explanation/adapters/#-javascript-benchmark)
-  - [console.time/console.timeEnd](https://bencher.dev/docs/explanation/adapters/#-javascript-time)
-  - [Vitest](https://bencher.dev/docs/explanation/adapters/#-javascript-vitest)
+  - [Benchmark.js](https://bencher.dev/docs/harnesses/js/benchmark-js/)
+  - [console.time/console.timeEnd](https://bencher.dev/docs/harnesses/js/console-time/)
+  - [Vitest](https://bencher.dev/docs/harnesses/js/vitest/)
 - 🐍 Python
-  - [airspeed velocity](https://bencher.dev/docs/explanation/adapters/#-python-asv)
-  - [pytest-benchmark](https://bencher.dev/docs/explanation/adapters/#-python-pytest)
+  - [airspeed velocity](https://bencher.dev/docs/harnesses/python/asv/)
+  - [pytest-benchmark](https://bencher.dev/docs/harnesses/python/pytest-benchmark/)
 - ♦️ Ruby
-  - [Benchmark](https://bencher.dev/docs/explanation/adapters/#%EF%B8%8F-ruby-benchmark)
+  - [Benchmark](https://bencher.dev/docs/harnesses/ruby/benchmark/)
 - 🦀 Rust
-  - [libtest bench](https://bencher.dev/docs/explanation/adapters/#-rust-bench)
-  - [Criterion](https://bencher.dev/docs/explanation/adapters/#-rust-criterion)
-  - [Iai](https://bencher.dev/docs/explanation/adapters/#-rust-iai)
-  - [Gungraun](https://bencher.dev/docs/explanation/adapters/#-rust-gungraun) (formerly [Iai-Callgrind](https://bencher.dev/docs/explanation/adapters/#-rust-iai-callgrind))
+  - [libtest bench](https://bencher.dev/docs/harnesses/rust/libtest-bench/)
+  - [Criterion](https://bencher.dev/docs/harnesses/rust/criterion/)
+  - [Iai](https://bencher.dev/docs/harnesses/rust/iai/)
+  - [Gungraun](https://bencher.dev/docs/harnesses/rust/gungraun/) (formerly [Iai-Callgrind](https://bencher.dev/docs/harnesses/rust/gungraun/))
 - ❯_ Shell
-  - [Hyperfine](https://bencher.dev/docs/explanation/adapters/#_%EF%B8%8F-shell-hyperfine)
+  - [Hyperfine](https://bencher.dev/docs/harnesses/shell/hyperfine/)
 
-👉 For more details see the [explanation of benchmark harness adapters](https://bencher.dev/docs/explanation/adapters/).
+👉 For more details see the [explanation of benchmark harness adapters](https://bencher.dev/docs/concepts/adapters/).
 
 Don't see your harness? [Open an issue →](https://github.com/bencherdev/bencher/issues/new?labels=adapter&title=Adapter%20request%3A%20)
 
@@ -384,12 +384,12 @@ Don't see your harness? [Open an issue →](https://github.com/bencherdev/benche
 ## Hosting
 
 - **Bencher Cloud**: Zero infrastructure to manage. On-demand bare metal runners, billed by the minute. Pay for your benchmark runs, not idle servers. [Benchmark for free →](https://bencher.dev/auth/signup)
-- **Bencher Self-Hosted**: Deploy Bencher on your own infrastructure. Bare metal, Docker, or Kubernetes. Full control, no data leaving your environment. [Deploy in 60 seconds →](https://bencher.dev/docs/tutorial/self-hosted/)
+- **Bencher Self-Hosted**: Deploy Bencher on your own infrastructure. Bare metal, Docker, or Kubernetes. Full control, no data leaving your environment. [Deploy in 60 seconds →](https://bencher.dev/docs/start/bencher-self-hosted/)
 
 ## GitHub Actions
 
 Install the Bencher CLI using the [GitHub Action](https://github.com/marketplace/actions/bencher-cli),
-and use it for [continuous benchmarking](https://bencher.dev/docs/explanation/continuous-benchmarking/) in your project.
+and use it for [continuous benchmarking](https://bencher.dev/docs/concepts/continuous-benchmarking/) in your project.
 
 ```yaml
 name: Continuous Benchmarking with Bencher
@@ -416,24 +416,24 @@ Supported Operating Systems:
 
 <br />
 
-👉 For more details see the [explanation of how to use GitHub Actions](https://bencher.dev/docs/how-to/github-actions/).
+👉 For more details see the [explanation of how to use GitHub Actions](https://bencher.dev/docs/guides/github-actions/).
 
 ### Repository Secrets
 
 Add `BENCHER_API_KEY` to your **Repository** secrets (ex: `Repo -> Settings -> Secrets and variables -> Actions -> New repository secret`), set to a [user API key you create in the Bencher Console](https://bencher.dev/console/users/keys/add).
 
-👉 For more details see the [explanation of API keys](https://bencher.dev/docs/explanation/bencher-run/#--key-key).
+👉 For more details see the [explanation of API keys](https://bencher.dev/docs/reference/cli/run/#--key).
 
 ### Error on Alert
 
 You can set the `bencher run` CLI subcommand to error
-if [an Alert is generated](https://bencher.dev/docs/explanation/thresholds/) with the `--error-on-alert` flag.
+if [an Alert is generated](https://bencher.dev/docs/concepts/thresholds/) with the `--error-on-alert` flag.
 
 ```bash
 bencher run --error-on-alert "bencher mock"
 ```
 
-👉 For more details see the [explanation of `bencher run`](https://bencher.dev/docs/explanation/bencher-run/#--error-on-alert).
+👉 For more details see the [explanation of `bencher run`](https://bencher.dev/docs/reference/cli/run/#--error-on-alert).
 
 ### Comment on PRs
 
@@ -443,7 +443,7 @@ You can set the `bencher run` CLI subcommand to comment on a PR with the `--gith
 bencher run --github-actions "${{ secrets.GITHUB_TOKEN }}" "bencher mock"
 ```
 
-👉 For more details see the [explanation of `bencher run`](https://bencher.dev/docs/explanation/bencher-run/#--github-actions/).
+👉 For more details see the [explanation of `bencher run`](https://bencher.dev/docs/reference/cli/run/#--github-actions).
 
 👉 See the [example PR comment above](#example-pr-comment).
 
@@ -458,7 +458,7 @@ Otherwise, it will default to using the latest CLI version.
     version: 0.6.21
 ```
 
-Specify an exact version if using [Bencher _Self-Hosted_](https://bencher.dev/docs/explanation/bencher-self-hosted/).
+Specify an exact version if using [Bencher _Self-Hosted_](https://bencher.dev/docs/concepts/bencher-self-hosted/).
 Do **not** specify an exact version if using Bencher _Cloud_ as there are still occasional breaking changes.
 
 ## Contributing

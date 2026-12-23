@@ -96,6 +96,6 @@ After `bencher up`:
 
 ## Full Documentation
 
-See https://bencher.dev/docs/tutorial/self-hosted/ for the complete self-hosted tutorial
+See https://bencher.dev/docs/start/bencher-self-hosted/ for the complete self-hosted tutorial
 including production deployment and upgrades, and
-https://bencher.dev/docs/explanation/bencher-self-hosted/ for disaster recovery.
+https://bencher.dev/docs/concepts/bencher-self-hosted/ for disaster recovery.
