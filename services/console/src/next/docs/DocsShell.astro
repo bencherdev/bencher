@@ -48,6 +48,8 @@ interface Props {
 	author?: undefined | { name: string; initials: string; href: string };
 	/** The page's source under the console's content, which Edit on GitHub opens. */
 	source?: undefined | string;
+	/** The page's Atom feed, which a feed reader finds in its head. */
+	feed?: undefined | string;
 	/** The deepest heading On this page lists: 2 lists a CLI page's flag groups alone. */
 	tocDepth?: undefined | 2 | 3;
 }
@@ -65,6 +67,7 @@ const {
 	source,
 	tocDepth = 3,
 	author,
+	feed,
 } = Astro.props;
 // A learn post has no section, no tab row, and no sidebar: a reading column and its contents.
 const post = layout === "post";
@@ -126,6 +129,7 @@ const painter = await inlineScript(
 			modified={modified}
 			canonical={canonical}
 		/>
+		{feed && <link rel="alternate" type="application/atom+xml" title={title} href={feed} />}
 		<Head />
 		<ReaderMark />
 		<link rel="stylesheet" href={sheet} />

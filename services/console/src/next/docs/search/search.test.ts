@@ -143,6 +143,64 @@ describe("SearchIndex", () => {
 		]);
 	});
 
+	// Kills a query for a command's flags, or for the API, answered by a page
+	// that only says the word, since the generated page never says it.
+	test("finds the kind of page a query names", () => {
+		const page = (u: string, t: string, s: string, m: string): Section => ({
+			u,
+			t,
+			s,
+			m,
+		});
+		const index = indexOf([
+			page("/docs/reference/cli/run/", "bencher run", "reference", "Usage."),
+			page(
+				"/docs/reference/bencher-compose/",
+				"Bencher Compose",
+				"reference",
+				"Bencher takes flags. Run bencher up.",
+			),
+			page(
+				"/docs/concepts/thresholds/",
+				"Thresholds",
+				"concepts",
+				"A metric. Use the API.",
+			),
+			page("/docs/api/thresholds/", "Thresholds", "api", "A metric."),
+		]);
+		expect(index.search("bencher run flags")[0]?.path).toBe(
+			"/docs/reference/cli/run/",
+		);
+		expect(index.search("threshold api metric")[0]?.path).toBe(
+			"/docs/api/thresholds/",
+		);
+		expect(index.search("threshold metric")[0]?.path).toBe(
+			"/docs/concepts/thresholds/",
+		);
+	});
+
+	// Kills a query that names a harness answered by a guide, and one that names
+	// none answered by a section that every harness's page repeats.
+	test("finds a harness's own section where the query names the harness", () => {
+		const section = (u: string, t: string, s: string): Section => ({
+			u: `${u}#github-actions`,
+			t,
+			h: "GitHub Actions",
+			s,
+			m: "A workflow for Criterion.",
+		});
+		const index = indexOf([
+			section("/docs/guides/github-actions/", "Workflows", "guides"),
+			section("/docs/harnesses/rust/criterion/", "Criterion", "harnesses"),
+			section("/docs/harnesses/haskell/criterion/", "criterion", "harnesses"),
+		]);
+		const found = (query: string) =>
+			index.search(query).map((hit) => hit.path.split("/").at(-2));
+		expect(found("criterion github actions")[0]).toBe("criterion");
+		expect(index.search("criterion github actions")[0]?.path).toContain("rust");
+		expect(found("github actions")[0]).toBe("github-actions");
+	});
+
 	// Kills a ranking of the written pages that the many short CLI and error sections move.
 	test("ranks the written pages the same with the generated pages in the index", () => {
 		const written = [
@@ -291,6 +349,37 @@ describe("SearchIndex", () => {
 			"bencher",
 			"benchmark",
 		]);
+	});
+
+	// Kills a version's query answered by another release, whose date holds
+	// the version's numbers, as 2026-06-21 holds 0.6.21's.
+	test("finds a release by its version, not by another release's date", () => {
+		const release = (version: string, date: string): Section => ({
+			u: `/docs/reference/changelog/#${version.replaceAll(".", "")}`,
+			t: "Changelog",
+			h: `${version} (${date})`,
+			s: "reference",
+			m: `## \`${version}\` (${date})\n\n- Fix it`,
+		});
+		const releases = indexOf([
+			{
+				u: "/docs/reference/changelog/",
+				t: "Changelog",
+				s: "reference",
+				m: "# Changelog",
+			},
+			release("v0.6.21", "2026-12-18"),
+			release("v0.6.8", "2026-06-21"),
+			release("v0.6.2", "2026-02-01"),
+		]);
+		const found = (query: string) =>
+			releases.search(query).map((hit) => hit.path.split("#")[1]);
+		expect(found("v0.6.21")).toEqual(["v0621"]);
+		// The last word is read by its start: 2 starts 21, but not 2026-06-21.
+		expect(found("v0.6.2")).toEqual(["v062", "v0621"]);
+		expect(releases.search("2026-06-21")[0]?.path).toBe(
+			"/docs/reference/changelog/#v068",
+		);
 	});
 
 	// Kills an index a server must build again from its sections, which

@@ -14,3 +14,16 @@ export const twinFiles = (path) => [
 	twinPath(path).slice(1),
 	`${path.slice(1)}index.md`,
 ];
+
+/**
+ * The canonical link of a twin, from either path it is served at: its page on
+ * the site, which a search engine ranks in the twin's place. Undefined for
+ * any other path.
+ *
+ * @param {string} path
+ * @param {string} site
+ */
+export const canonicalLink = (path, site) => {
+	const [, page] = /^(\/.+?)(?:\/index)?\.md$/.exec(path) ?? [];
+	return page ? `<${site}${page}/>; rel="canonical"` : undefined;
+};

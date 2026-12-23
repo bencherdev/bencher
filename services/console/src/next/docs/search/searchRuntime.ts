@@ -21,18 +21,17 @@ declare const __BENCHER_SEARCH__:
  */
 export const hitOrigin = (_url: URL) => "";
 
+const LAYOUT =
+	typeof __BENCHER_SEARCH__ === "undefined" ? undefined : __BENCHER_SEARCH__;
+
 /**
- * A locale's index on Node: the server build's folder is found up from this
- * module's own file, and the index is read from the client build beside it.
- * Undefined where no build wrote one.
+ * The client build on Node, beside the server build, whose folder is found up
+ * from this module's own file. Undefined outside a build.
  */
-export const readIndex = async (
-	lang: string,
+export const clientDir = (
 	from: string = fileURLToPath(import.meta.url),
-	layout = typeof __BENCHER_SEARCH__ === "undefined"
-		? undefined
-		: __BENCHER_SEARCH__,
-): Promise<string | undefined> => {
+	layout = LAYOUT,
+): string | undefined => {
 	if (!layout) {
 		return undefined;
 	}
@@ -44,11 +43,21 @@ export const readIndex = async (
 		}
 		dir = up;
 	}
+	return resolve(dir, layout.client);
+};
+
+/** A locale's index on Node, from the client build. Undefined where no build wrote one. */
+export const readIndex = async (
+	lang: string,
+	from?: string,
+	layout = LAYOUT,
+): Promise<string | undefined> => {
+	const client = clientDir(from, layout);
+	if (!(client && layout)) {
+		return undefined;
+	}
 	try {
-		return await readFile(
-			join(resolve(dir, layout.client), layout.dir, `${lang}.json`),
-			"utf8",
-		);
+		return await readFile(join(client, layout.dir, `${lang}.json`), "utf8");
 	} catch {
 		return undefined;
 	}

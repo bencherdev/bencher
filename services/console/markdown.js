@@ -74,6 +74,28 @@ const LINK_GLYPH = () => ({
 	],
 });
 
+/**
+ * A changelog release's heading keeps its version alone as its `id`, such as
+ * `v0621` for `v0.6.21 (2026-12-18)`, so its date is not part of its link.
+ * It goes before `satteriHeadingIdsPlugin()`, which keeps an `id` it finds.
+ */
+export const releaseIds = () =>
+	defineHastPlugin({
+		name: "release-ids",
+		element: {
+			filter: ["h2"],
+			visit(node, ctx) {
+				const [, version] =
+					/^(v?\d+\.\d+\.\d+) \(\d{4}-\d{2}-\d{2}\)$/.exec(
+						ctx.textContent(node).trim(),
+					) ?? [];
+				if (version) {
+					ctx.setProperty(node, "id", version.replaceAll(".", ""));
+				}
+			},
+		},
+	});
+
 // Append a self link to every heading, keyed off the `id` that
 // `satteriHeadingIdsPlugin()` has already assigned: the docs' link glyph,
 // drawn on the text's color.
