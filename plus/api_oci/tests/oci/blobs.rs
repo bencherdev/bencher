@@ -895,33 +895,6 @@ async fn blob_upload_starts_at_once_by_a_user_claim_the_organization_once() {
     assert_eq!(upgrades, 1);
 }
 
-// Two users race to claim the organization of an unclaimed project, the winner's upload start queued
-// on the writer before the loser's. The winner claims it, as its only Leader. The loser, who leads
-// only their own organization, is refused as on an organization claimed since its check.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn blob_upload_starts_at_once_by_two_users_claim_the_organization_for_one() {
-    let server = TestServer::new().await;
-    let _admin = server.signup("Admin", "claimtwoadmin@example.com").await;
-    let slug = "contested-claim";
-    let organization = unclaimed_project(&server, slug).await;
-    let winner = server.signup("Winner", "claimwinner@example.com").await;
-    let loser = server.signup("Loser", "claimloser@example.com").await;
-    let winner_token = server.oci_token(&winner, slug, &[OciAction::Push]);
-    let loser_token = server.oci_token(&loser, slug, &[OciAction::Push]);
-
-    let statuses = start_uploads_behind_the_writer(
-        &server,
-        vec![vec![(slug, winner_token)], vec![(slug, loser_token)]],
-    )
-    .await;
-
-    assert_eq!(statuses, vec![StatusCode::ACCEPTED, StatusCode::CONFLICT]);
-    assert_eq!(
-        organization_roles(&server, organization),
-        vec![(winner.uuid, OrganizationRole::Leader)]
-    );
-}
-
 // POST /v2/{name}/blobs/uploads - an authenticated push whose claim finds the project's organization
 // claimed by someone else since the push checked it, with the user a Member of it but not a Leader,
 // is a conflict

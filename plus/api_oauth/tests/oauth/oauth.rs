@@ -55,8 +55,6 @@ use url::{Url, form_urlencoded};
 
 /// The time every test server here starts at.
 const NOW: i64 = 1_800_000_000;
-/// Far longer than a request takes to pass its read path and wait on the writer.
-const READ_PATH: Duration = Duration::from_secs(1);
 const CONSOLE_URL: &str = "http://localhost:3000";
 const CLIENT_ID: &str = "https://client.example/oauth/client.json";
 const REDIRECT_URI: &str = "https://client.example/callback";
@@ -2882,8 +2880,7 @@ impl Harness {
     }
 
     /// Send a request while holding the API's writer, and apply `change` with it once the request
-    /// has had time to pass its read path, so the writer then sees what `change` left. The writer
-    /// waits on its lock without a timeout.
+    /// has passed its read path and waits for the writer, so it then finds there what `change` left.
     async fn post_racing_the_writer<F>(
         &self,
         path: &str,
@@ -2893,12 +2890,10 @@ impl Harness {
     where
         F: FnOnce(&mut DbConnection),
     {
-        let mut writer = Arc::clone(&self.server.context().database.connection)
-            .lock_owned()
-            .await;
+        let mut writer = self.server.hold_the_writer().await;
         let (resp, ()) = tokio::join!(self.post_form(path, params, None), async move {
-            tokio::time::sleep(READ_PATH).await;
-            change(&mut writer);
+            writer.until_queued(1).await;
+            change(writer.conn());
         });
         resp
     }

@@ -280,7 +280,7 @@ struct GitHubUserEmail {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use aws_lc_rs::digest::{SHA256, digest};
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -483,37 +483,42 @@ mod tests {
     }
 
     // Kills a sign-in whose user or email read waits on a GitHub that never answers, or tries it
-    // again: each gives up after one read's timeout, well before a second read's could end.
+    // again: each gives up after one read's timeout, well before a second read's could end. The
+    // clock starts as the read arrives, so no setup or answered request spends it.
     #[tokio::test]
     async fn sign_in_gives_up_on_reads_that_never_answer() {
-        const READ_TIMEOUT: Duration = Duration::from_secs(2);
+        const READ_TIMEOUT: Duration = Duration::from_millis(750);
+        /// Shorter than the client's default timeout.
+        const GIVEN_UP: Duration = Duration::from_secs(8);
         let held = || (200, vec![(HOLD, String::new())], String::new());
         let answered = |(status, body): (u16, String)| (status, Vec::new(), body);
         let user_held = Server::start_with_headers(vec![answered(exchanged()), held()]).await;
         let emails_held =
             Server::start_with_headers(vec![answered(exchanged()), answered(user()), held()]).await;
-        let sign_in = |server: &Server| {
+        let given_up = async |server: &Server| {
             let client = client()
                 .with_base_url(server.base())
                 .with_timeout(READ_TIMEOUT);
-            async move {
-                client
-                    .sign_in_user(
-                        CODE.parse().unwrap(),
-                        &VERIFIER.parse().unwrap(),
-                        SIGN_IN_URL.parse().unwrap(),
-                    )
+            let verifier = VERIFIER.parse().unwrap();
+            let sign_in = client.sign_in_user(
+                CODE.parse().unwrap(),
+                &verifier,
+                SIGN_IN_URL.parse().unwrap(),
+            );
+            let arrival = async {
+                server.until_held().await;
+                Instant::now()
+            };
+            let (read, arrived) =
+                tokio::time::timeout(GIVEN_UP, async { tokio::join!(sign_in, arrival) })
                     .await
-            }
+                    .expect("A read waited on GitHub past its timeout");
+            let waited = arrived.elapsed();
+            assert!(waited < READ_TIMEOUT * 7 / 4, "{waited:?}");
+            read
         };
 
-        let (user_read, emails_read) = tokio::time::timeout(READ_TIMEOUT * 7 / 4, async {
-            tokio::join!(sign_in(&user_held), sign_in(&emails_held))
-        })
-        .await
-        .expect("A read waited on GitHub past its timeout");
-        user_held.until_held().await;
-        emails_held.until_held().await;
+        let (user_read, emails_read) = tokio::join!(given_up(&user_held), given_up(&emails_held));
         assert!(matches!(user_read, Err(GitHubClientError::User(_))));
         assert!(matches!(emails_read, Err(GitHubClientError::Emails(_))));
     }

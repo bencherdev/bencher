@@ -301,6 +301,14 @@ impl OciStorage {
         Ok(storage)
     }
 
+    /// Makes new upload sessions take parts of `chunk_size` bytes, which may be under the floor
+    /// that a configured size is held to.
+    #[cfg(any(test, feature = "test-chunk-size"))]
+    #[must_use]
+    pub fn with_chunk_size(self, chunk_size: usize) -> Self {
+        Self { chunk_size, ..self }
+    }
+
     /// Returns a view type for job output storage operations.
     pub fn job_output(&self) -> crate::job_output::JobOutput<'_> {
         crate::job_output::JobOutput::new(self)
@@ -3009,12 +3017,14 @@ mod tests {
     /// Inside the read timeout, while all the gaps together run well past it
     const SLOW_FRAME_GAP: Duration = Duration::from_secs(30);
 
-    /// S3 storage against a mock store on `listener`, beside a ticker task.
+    /// S3 storage of the configured `chunk_size` against a mock store on `listener`, beside a
+    /// ticker task.
     ///
     /// Paused time jumps to the next timer whenever the runtime idles, so a
     /// short tick keeps one jump from ever spanning a read timeout.
     fn mock_s3(
         listener: &tokio::net::TcpListener,
+        chunk_size: Option<u64>,
         tasks: &mut tokio::task::JoinSet<()>,
     ) -> (tempfile::TempDir, OciStorage) {
         tasks.spawn(async {
@@ -3032,7 +3042,7 @@ mod tests {
                 region: None,
                 access_key_id: mock_s3::ACCESS_KEY_ID.to_owned(),
                 secret_access_key: mock_s3::SECRET_ACCESS_KEY.parse().unwrap(),
-                chunk_size: None,
+                chunk_size,
             }),
             &tmp.path().join("bencher.db"),
             None,
@@ -3093,7 +3103,7 @@ mod tests {
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut tasks = tokio::task::JoinSet::new();
-        let (_tmp, storage) = mock_s3(&listener, &mut tasks);
+        let (_tmp, storage) = mock_s3(&listener, None, &mut tasks);
         tasks.spawn(serve_slow_blob(listener));
 
         let start = tokio::time::Instant::now();
@@ -3125,7 +3135,7 @@ mod tests {
         let stall = READ_TIMEOUT * 2;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut tasks = tokio::task::JoinSet::new();
-        let (_tmp, storage) = mock_s3(&listener, &mut tasks);
+        let (_tmp, storage) = mock_s3(&listener, None, &mut tasks);
         tasks.spawn(serve_stalled_blob(listener, stall));
 
         let start = tokio::time::Instant::now();
@@ -3182,6 +3192,29 @@ mod tests {
         );
     }
 
+    // Kills a session with parts under S3's 5 MiB floor while the storage's own chunk size stays as
+    // configured.
+    #[tokio::test]
+    async fn a_session_takes_parts_of_the_configured_chunk_size() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut tasks = tokio::task::JoinSet::new();
+        let (_tmp, storage) = mock_s3(&listener, Some(MIN_CHUNK_SIZE), &mut tasks);
+        let bucket = mock_s3::Bucket::new(usize::try_from(MIN_CHUNK_SIZE).unwrap());
+        tasks.spawn(mock_s3::serve(
+            listener,
+            mock_s3::Log::default(),
+            move |request| {
+                let response = bucket.answer(&request);
+                async move { response }
+            },
+        ));
+
+        let upload_id = storage.start_upload(&project()).await.unwrap();
+
+        let session = storage.uploads().load(&upload_id).await.unwrap();
+        assert_eq!(session.state().part_size, MIN_CHUNK_SIZE);
+    }
+
     #[test]
     fn s3_storage_takes_a_key_prefix() {
         let tmp = tempfile::tempdir().unwrap();
@@ -3232,7 +3265,7 @@ mod tests {
     {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mut tasks = tokio::task::JoinSet::new();
-        let (tmp, storage) = mock_s3(&listener, &mut tasks);
+        let (tmp, storage) = mock_s3(&listener, None, &mut tasks);
         let log = mock_s3::Log::default();
         tasks.spawn(mock_s3::serve(listener, log.clone(), answer));
         (tasks, tmp, storage, log)

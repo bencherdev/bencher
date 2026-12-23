@@ -12,12 +12,9 @@ use bencher_api_tests::{
     helpers::{OAUTH_ISSUER, OAUTH_SIGNING_KEY},
     session_cookie,
 };
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicI64, Ordering},
-    },
-    time::Duration,
+use std::sync::{
+    Arc,
+    atomic::{AtomicI64, Ordering},
 };
 
 use bencher_json::{
@@ -461,9 +458,7 @@ async fn userinfo_is_charged_to_its_user() {
 async fn unchanged_email_is_never_written_back() {
     let harness = Harness::new(SigningKey::Configured).await;
     let user = harness.server.signup("Stale", "stale@example.com").await;
-    let mut writer = Arc::clone(&harness.server.context().database.connection)
-        .lock_owned()
-        .await;
+    let mut writer = harness.server.hold_the_writer().await;
     let patch = harness
         .server
         .client
@@ -473,13 +468,13 @@ async fn unchanged_email_is_never_written_back() {
         .send();
     let (resp, ()) = tokio::join!(patch, async move {
         // Once the request has read the user, the address moves and is proven elsewhere.
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        writer.until_queued(1).await;
         diesel::update(schema::user::table.filter(schema::user::uuid.eq(&user.uuid)))
             .set((
                 schema::user::email.eq("proven@example.com"),
                 schema::user::email_verified.eq(DateTime::try_from(NOW).expect("Invalid time")),
             ))
-            .execute(&mut *writer)
+            .execute(writer.conn())
             .expect("Failed to move the address");
         drop(writer);
     });

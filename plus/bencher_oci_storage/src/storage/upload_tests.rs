@@ -1673,17 +1673,21 @@ mod s3 {
     use std::sync::{Arc, Mutex};
 
     use bencher_json::DateTime;
-    use bencher_json::system::config::{MIN_CHUNK_SIZE, RegistryStorage};
+    use bencher_json::system::config::RegistryStorage;
     use tokio::net::TcpListener;
+    use tokio::sync::oneshot;
     use tokio::task::JoinSet;
 
     use super::{
         Clock, Digest, OciStorage, OciStorageError, PROJECT, UploadId, UploadWriteError,
         append_in_frames, blob_bytes, log, patch_in_frames, project, start,
     };
+    use crate::buffers::FILL_DEADLINE;
     use crate::mock_s3::{self, Bucket, Request, Response};
 
-    const PART: usize = 5 * 1024 * 1024;
+    /// The part size of every session here, and the smallest part its bucket takes before the last
+    /// one: small, since a debug build hashes slowly.
+    const PART: usize = 256 * 1024;
     const FRAME: usize = 64 * 1024;
     /// An `ETag` that is no part's MD5
     const WRONG_E_TAG: &str = "\"00000000000000000000000000000000\"";
@@ -1745,7 +1749,7 @@ mod s3 {
     {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
-        let bucket = Bucket::default();
+        let bucket = Bucket::new(PART);
         let requests = mock_s3::Log::default();
         let served = bucket.clone();
         let hook = Arc::new(hook);
@@ -1764,7 +1768,7 @@ mod s3 {
                 region: None,
                 access_key_id: mock_s3::ACCESS_KEY_ID.to_owned(),
                 secret_access_key: mock_s3::SECRET_ACCESS_KEY.parse().unwrap(),
-                chunk_size: Some(MIN_CHUNK_SIZE),
+                chunk_size: None,
             }),
             &dir.path().join("bencher.db"),
             None,
@@ -1772,7 +1776,8 @@ mod s3 {
             None,
             Some(Clock::Custom(Arc::new(|| DateTime::TEST))),
         )
-        .unwrap();
+        .unwrap()
+        .with_chunk_size(PART);
         S3 {
             storage,
             bucket,
@@ -2007,6 +2012,40 @@ mod s3 {
         s3.complete(&upload_id, &blob).await.unwrap_err();
         s3.assert_blob(&blob);
         crashed.store(false, Ordering::SeqCst);
+        let copies = s3.requests(Request::is_part_copy).len();
+
+        s3.complete(&upload_id, &blob).await.unwrap();
+
+        assert_eq!(
+            s3.requests(Request::is_part_copy).len(),
+            copies,
+            "no copy again"
+        );
+        s3.assert_blob(&blob);
+        s3.assert_clean();
+    }
+
+    /// A promote whose digest key another upload of the same blob filled first aborts the
+    /// destination upload it had opened, and copies nothing.
+    #[tokio::test]
+    async fn a_resumed_promote_whose_blob_another_upload_stored_aborts_its_destination() {
+        let crashed = Arc::new(AtomicBool::new(false));
+        let crash = Arc::clone(&crashed);
+        let armed = AtomicBool::new(true);
+        let s3 = s3(move |_bucket, request| {
+            if request.is_part_copy() && armed.swap(false, Ordering::SeqCst) {
+                crash.store(true, Ordering::SeqCst);
+            }
+            refused(&crash)
+        })
+        .await;
+        let blob = blob_bytes(2 * PART + 1000);
+        let upload_id = appended(&s3, &blob).await;
+        s3.complete(&upload_id, &blob).await.unwrap_err();
+        crashed.store(false, Ordering::SeqCst);
+        let other = appended(&s3, &blob).await;
+        s3.complete(&other, &blob).await.unwrap();
+        assert_eq!(s3.bucket.open_uploads().len(), 1, "the first destination");
         let copies = s3.requests(Request::is_part_copy).len();
 
         s3.complete(&upload_id, &blob).await.unwrap();
@@ -2301,31 +2340,31 @@ mod s3 {
         let upload_id = start(&s3.storage).await;
         let session = s3.storage.uploads().load(&upload_id).await.unwrap();
         let blob = blob_bytes(PART + 1000);
-        let stalling = futures::stream::iter(body_of(&blob)).chain(futures::stream::pending());
+        let (stall, stalled) = oneshot::channel();
+        let stalling =
+            futures::stream::iter(body_of(&blob)).chain(futures::stream::once(async move {
+                stall.send(()).unwrap();
+                std::future::pending().await
+            }));
 
-        // Paused time jumps to the next timer whenever the runtime waits, so the
-        // ticker keeps each jump short while the mock store answers.
-        tokio::time::pause();
-        let answered = AtomicBool::new(false);
-        let stalled = async {
-            let failed = s3
-                .storage
-                .complete_upload_body(session, &Digest::from_sha256_bytes(&blob), stalling)
-                .await;
-            answered.store(true, Ordering::SeqCst);
-            failed
+        // Time stands still only for the jump past the deadline, so no wait on the mock store
+        // moves it.
+        let past_the_deadline = async {
+            stalled.await.unwrap();
+            tokio::time::pause();
+            tokio::time::advance(FILL_DEADLINE).await;
+            tokio::time::resume();
         };
-        let ticks = async {
-            while !answered.load(Ordering::SeqCst) {
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            }
-        };
-        let (failed, ()) = tokio::time::timeout(std::time::Duration::from_hours(1), async {
-            tokio::join!(stalled, ticks)
-        })
-        .await
-        .expect("the stalled PUT fails");
-        tokio::time::resume();
+        let digest = Digest::from_sha256_bytes(&blob);
+        let (failed, ()) =
+            tokio::time::timeout(FILL_DEADLINE + std::time::Duration::from_secs(10), async {
+                tokio::join!(
+                    s3.storage.complete_upload_body(session, &digest, stalling),
+                    past_the_deadline
+                )
+            })
+            .await
+            .expect("the stalled PUT fails");
 
         let Err(UploadWriteError::Storage(OciStorageError::PartStalled(_))) = failed else {
             panic!("{failed:?}");

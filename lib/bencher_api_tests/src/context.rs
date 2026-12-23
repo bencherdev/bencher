@@ -26,13 +26,17 @@ use diesel::{
 };
 use dropshot::{ApiDescription, ConfigDropshot, ConfigLogging, ConfigLoggingLevel, HttpServer};
 use tempfile::TempDir;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard, watch};
 
 const ISSUER: &str = "http://localhost:3000";
 /// How long a connection waits out another's lock, as the server's own connections do.
 const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-/// Long enough for a request to pass its reads and queue on the API's writer.
-const QUEUE: std::time::Duration = std::time::Duration::from_secs(1);
+/// Far longer than a request takes to pass its reads and queue on the API's writer.
+const QUEUE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Well under production's, so a test of an upload in chunks moves little, and over the 2 MiB blobs
+/// that the registry's tests send, so each of those still fits one part.
+#[cfg(feature = "plus")]
+const CHUNK_SIZE: usize = 3 * 1024 * 1024;
 /// A second of a runner's poll timeout, so a poll that finds no job ends at once.
 #[cfg(feature = "plus")]
 const POLL_TICK: std::time::Duration = std::time::Duration::from_millis(10);
@@ -533,6 +537,19 @@ impl TestServer {
         self.server.app_private()
     }
 
+    /// Hold the API's writer, so every request that writes queues on it until the hold drops.
+    pub async fn hold_the_writer(&self) -> WriterHold {
+        let database = &self.context().database;
+        let writer = Arc::clone(&database.connection).lock_owned().await;
+        let waits = database.writer_waits.subscribe();
+        let queued = *waits.borrow();
+        WriterHold {
+            writer,
+            waits,
+            queued,
+        }
+    }
+
     /// Send each request while holding the API's writer, each batch once the batch before it has
     /// queued on the writer, then let the writer go, and return each status and body in order.
     /// The writer is a FIFO lock, so the requests write in the order of their batches.
@@ -541,12 +558,11 @@ impl TestServer {
         &self,
         batches: Vec<Vec<reqwest::RequestBuilder>>,
     ) -> Vec<(reqwest::StatusCode, String)> {
-        let writer = Arc::clone(&self.context().database.connection)
-            .lock_owned()
-            .await;
+        let mut writer = self.hold_the_writer().await;
         let mut sends = tokio::task::JoinSet::new();
         let mut i = 0;
         for batch in batches {
+            let requests = batch.len();
             for request in batch {
                 sends.spawn(async move {
                     let resp = request.send().await.expect("Request failed");
@@ -556,7 +572,7 @@ impl TestServer {
                 });
                 i += 1;
             }
-            tokio::time::sleep(QUEUE).await;
+            writer.until_queued(requests).await;
         }
         drop(writer);
         let mut responses = sends.join_all().await;
@@ -851,6 +867,32 @@ impl TestServer {
     }
 }
 
+/// The API's writer, held by a test while requests queue on it.
+pub struct WriterHold {
+    writer: OwnedMutexGuard<DbConnection>,
+    waits: watch::Receiver<usize>,
+    /// The count of `waits` once every request waited for so far has queued.
+    queued: usize,
+}
+
+impl WriterHold {
+    /// Wait until `requests` more requests have passed their reads and queued on the writer.
+    #[expect(clippy::expect_used, reason = "test helper waiting on requests")]
+    pub async fn until_queued(&mut self, requests: usize) {
+        self.queued += requests;
+        let queued = self.queued;
+        tokio::time::timeout(QUEUE_TIMEOUT, self.waits.wait_for(|waits| *waits >= queued))
+            .await
+            .expect("The requests did not queue on the writer")
+            .expect("The server is gone");
+    }
+
+    /// The writer's connection, to change what the queued requests then find.
+    pub fn conn(&mut self) -> &mut DbConnection {
+        &mut self.writer
+    }
+}
+
 /// The tasks a test server runs, the shutdown that ends them, and the recording sender that its
 /// callbacks go to in place of the real client.
 #[cfg(feature = "plus")]
@@ -1001,6 +1043,7 @@ fn oci_storage(
         Some(clock),
     )
     .expect("Failed to create OCI storage")
+    .with_chunk_size(CHUNK_SIZE)
 }
 
 /// The settings of a test server, each left at the plain test server's default when unset.
@@ -1093,13 +1136,13 @@ fn database_at(db_path: &str, busy_timeout: std::time::Duration) -> Database {
         TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY).expect("Invalid secret key");
     run_migrations_with_token_key(&mut conn, Some(&token_key)).expect("Failed to run migrations");
 
-    Database {
-        path: PathBuf::from(db_path),
-        busy_timeout: u32::try_from(busy_timeout.as_millis()).expect("Invalid busy timeout"),
-        public_pool: connection_pool(db_path, busy_timeout),
-        auth_pool: connection_pool(db_path, busy_timeout),
-        connection: Arc::new(Mutex::new(conn)),
-    }
+    Database::new(
+        PathBuf::from(db_path),
+        u32::try_from(busy_timeout.as_millis()).expect("Invalid busy timeout"),
+        connection_pool(db_path, busy_timeout),
+        connection_pool(db_path, busy_timeout),
+        Arc::new(Mutex::new(conn)),
+    )
 }
 
 #[expect(clippy::expect_used, reason = "test server setup with fallible init")]

@@ -360,13 +360,13 @@ async fn into_context(
     let public_pool = connection_pool(log, &database_path, busy_timeout)?;
     let auth_pool = connection_pool(log, &database_path, busy_timeout)?;
 
-    let database = Database {
-        path: json_database.file,
+    let database = Database::new(
+        json_database.file,
         busy_timeout,
         public_pool,
         auth_pool,
-        connection: Arc::new(tokio::sync::Mutex::new(database_connection)),
-    };
+        Arc::new(tokio::sync::Mutex::new(database_connection)),
+    );
 
     let relay = bencher_schema::context::Relay::new(security.relay_secret.as_ref());
 

@@ -232,7 +232,7 @@ macro_rules! actor_conn {
 #[macro_export]
 macro_rules! write_conn {
     ($context:expr) => {
-        &mut *$context.database.connection.lock().await
+        &mut *$context.database.writer().await
     };
 }
 
@@ -248,7 +248,7 @@ macro_rules! write_conn {
 #[macro_export]
 macro_rules! write_transaction {
     ($context:expr, |$conn:ident| $body:expr) => {{
-        let mut __guard = $context.database.connection.lock().await;
+        let mut __guard = $context.database.writer().await;
         __guard.immediate_transaction(|$conn| $body)
     }};
 }
