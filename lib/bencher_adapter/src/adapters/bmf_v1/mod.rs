@@ -472,6 +472,25 @@ pub(crate) mod test_util {
             .unwrap_or_else(|| panic!("expected {adapter} to parse the edited {path}"))
     }
 
+    /// A stack with room for the 128 levels that `serde_json` reads, which take the most in a debug
+    /// build, but not for a call at each of [`DEEP`] levels.
+    const SMALL_STACK: usize = 1 << 19;
+
+    /// How deep a deep input is.
+    pub(crate) const DEEP: usize = 1 << 14;
+
+    /// What `work` returns on a thread with a small stack.
+    pub(crate) fn on_small_stack<T: Send, F: FnOnce() -> T + Send>(work: F) -> T {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(SMALL_STACK)
+                .spawn_scoped(scope, work)
+                .expect("Failed to spawn a thread")
+                .join()
+                .expect("Failed to join a thread")
+        })
+    }
+
     /// The fixture through `adapter` at version 1 parses the same with either average
     /// in its settings as with none.
     pub(crate) fn assert_ignores_average(adapter: Adapter, suffix: &str) {
