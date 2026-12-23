@@ -56,6 +56,18 @@ export const twoLines = async (request: APIRequestContext) => {
 	};
 };
 
+/** The plot holds the seed's newest `main` report, whose alert only a window reaching it draws. */
+export const alertDrawn = (page: Page) =>
+	expect(
+		page.getByRole("figure").getByText("1 alert", { exact: true }),
+	).toBeVisible();
+
+/** The plot draws `twoLines`, its alert included. */
+export const twoLinesShown = async (page: Page) => {
+	await expect(page.getByRole("figure")).toHaveAccessibleName("2 lines");
+	await alertDrawn(page);
+};
+
 /**
  * Scroll to the page's end: where the plot's top sits then, and the room left
  * between the plot's bottom and the page's end, beyond the page's own padding.

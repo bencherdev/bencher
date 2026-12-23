@@ -126,6 +126,11 @@ one more try, and the trace of the try that failed stays as
 `bombadil/results/<reader>.failed`. Bombadil needs Chrome or Chromium on the
 `PATH`, or `CHROME` naming one.
 
+`e2e/frame.e2e.ts` holds the end-to-end suite's one budget in real time. It is a
+Playwright project of its own, `frame`, which depends on the rest, so it runs
+after them and alone. A filter that names it still runs the rest first;
+`cargo test-console e2e -- --project frame --no-deps` runs it without them.
+
 The speed ceilings in `e2e/speed-ceilings.json` fail the suite above them.
 They measure the Node adapter build this task serves; the Cloudflare build that
 production serves runs a few bytes larger per stylesheet and script.

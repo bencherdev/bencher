@@ -12,7 +12,7 @@ import {
 	signedOut,
 	test,
 } from "./fixtures";
-import { mailedLink } from "./mail";
+import { mailMark, mailedLink } from "./mail";
 import { inSession } from "./session";
 
 const newEmail = () => `invited-${randomUUID().slice(0, 8)}@nowhere.example`;
@@ -96,6 +96,8 @@ test.describe("signed out", () => {
 				`/v0/organizations/${organization.slug}/invites`,
 			)
 		).data;
+		// The log can take the new email after the API answers, so a read from its start could find the old one.
+		const mark = mailMark();
 		const resent = await inSession(
 			seed.member,
 			"POST",
@@ -105,6 +107,7 @@ test.describe("signed out", () => {
 		const second = await mailedLink(
 			email,
 			`Invitation to join ${organization.name}`,
+			mark,
 		);
 		expect(second.hash).not.toBe(first.link.hash);
 

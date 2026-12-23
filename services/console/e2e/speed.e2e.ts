@@ -15,7 +15,7 @@ import {
 } from "./fixtures";
 import { createOrganization, invite, listPlots } from "./api";
 import { createChangepoints } from "./changepoints";
-import { explore, twoLines } from "./explore";
+import { alertDrawn, explore, twoLines, twoLinesShown } from "./explore";
 import { embedLink, publicPath, twoLinesDrawn, twoRecentLines } from "./public";
 import ceilings from "./speed-ceilings.json" with { type: "json" };
 import {
@@ -25,6 +25,8 @@ import {
 	mark,
 	measure,
 	observeLayoutShift,
+	ready,
+	report,
 } from "./speed";
 
 const { hashbrown } = seed.projects;
@@ -39,27 +41,11 @@ const REPORTS = consolePath(hashbrown.slug, "reports");
 
 test.use({ storageState: signedIn(seed.member) });
 
-const report = (name: string, cost: Cost) => {
-	test
-		.info()
-		.annotations.push({ type: name, description: JSON.stringify(cost) });
-	console.log(`${name}: ${JSON.stringify(cost)}`);
-};
-
 /** The most the shell may move on a cold load at this page's width: the Alerts count arriving once. */
 const shellCeiling = (page: Page) =>
 	ceilings.shellShift[
 		String(page.viewportSize()?.width) as keyof typeof ceilings.shellShift
 	];
-
-/** The page is up, its deferred work has started, and the network is quiet; the project's Alerts tab reads `alerts`. */
-const ready = async (page: Page, alerts = "Alerts 1 active") => {
-	await expect(
-		tabRow(page).getByRole("link", { name: alerts, exact: true }),
-	).toBeVisible();
-	await loadedAndIdle(page);
-	await settle(page);
-};
 
 /** Mark a move from the page a cold load measured: the API answers at once again, and scripts are held. */
 const markMove = async (page: Page) => {
@@ -1161,17 +1147,6 @@ const generalToKeysHolds = async (page: Page) => {
 	);
 };
 
-/** The plot holds the seed's newest `main` report, whose alert only a window reaching it draws. */
-const alertDrawn = (page: Page) =>
-	expect(
-		page.getByRole("figure").getByText("1 alert", { exact: true }),
-	).toBeVisible();
-
-const twoLinesShown = async (page: Page) => {
-	await expect(page.getByRole("figure")).toHaveAccessibleName("2 lines");
-	await alertDrawn(page);
-};
-
 /** The seed's pin. */
 const PINNED = "blake3 input_bytes=65536 threads=1, Latency on main";
 
@@ -1609,59 +1584,6 @@ const exploreToLinkHolds = async (page: Page) => {
 	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
 	expect(cost.scriptRounds).toBeLessThanOrEqual(ceiling.scriptRounds);
 };
-
-// Kills a key toggle that refetches, rebuilds the plot, or does more than one
-// 120 Hz frame of work through the link it writes.
-test("an Explore key toggle fits in a frame", async ({ page, request }) => {
-	await page.goto(explore(hashbrown.slug, (await twoLines(request)).query));
-	await twoLinesShown(page);
-	await ready(page);
-
-	const since = await mark(page);
-	const times = await page.evaluate(async () => {
-		const toggle = /^sse4\.2.*: (hide|show) its line$/;
-		const button = () =>
-			[...document.querySelectorAll("button")].find((each) =>
-				toggle.test(each.getAttribute("aria-label") ?? ""),
-			);
-		// A message is a task of its own that no timer clamp delays, so a wait
-		// for the redraw measures the work and not the browser's timers.
-		const nextTask = () =>
-			new Promise<void>((resolve) => {
-				const channel = new MessageChannel();
-				channel.port1.onmessage = () => resolve();
-				channel.port2.postMessage(null);
-			});
-		const nextFrame = () =>
-			new Promise<void>((resolve) =>
-				requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-			);
-		const canvas = document.querySelector("figure canvas");
-		const spent: number[] = [];
-		for (let round = 0; round < 9; round++) {
-			const before = button()?.getAttribute("aria-label");
-			const start = performance.now();
-			button()?.click();
-			while (button()?.getAttribute("aria-label") === before) {
-				await nextTask();
-			}
-			spent.push(performance.now() - start);
-			await nextFrame();
-		}
-		return {
-			times: spent.sort((a, b) => a - b),
-			kept: canvas?.isConnected === true,
-		};
-	});
-	const median =
-		times.times[Math.floor(times.times.length / 2)] ?? Number.POSITIVE_INFINITY;
-	report("explore key toggle", { median, ...times } as unknown as Cost);
-	// The plot redraws in place rather than building itself again.
-	expect(times.kept).toBe(true);
-	expect(median).toBeLessThanOrEqual(ceilings.exploreKeyToggle.ms);
-	const cost = await measure(page, RELAY, since);
-	expect(cost.apiRequests).toBe(0);
-});
 
 const THRESHOLDS = consolePath(hashbrown.slug, "thresholds");
 
