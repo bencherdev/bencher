@@ -36,6 +36,9 @@ podría escribir algo así:
 `--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`
 y `--changepoint-confirmations`,
 y `bencher threshold update --changepoint-remove` lo elimina.
+Cada actualización necesita además `--remove-model`, para un Umbral que no tiene otro Modelo,
+o `--test` con las opciones del Modelo que conserva.
+(ej: `bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`)
 
 > 🐰 Cuando un Informe se envía como JSON, Bencher omite con una advertencia un modelo de changepoint que rechaza, como uno con un Límite negativo,
 > y crea el resto del Informe.

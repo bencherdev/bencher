@@ -7,6 +7,11 @@ So findet es die Sprünge, die damals kein Schwellenwert gesehen hat:
 ein Update des Runner-Images, ein Dependency-Update außerhalb eines Pull Requests
 oder einen Merge, der Ihre Prüfungen übersprungen hat.
 
+Setzen Sie ein Changepoint-Modell auf Ihren Basis-Branch, und geben Sie jedem Pull Request einen eigenen Prozentsatz-Schwellenwert.
+Der Prozentsatz kann einen Merge aufhalten, und das Changepoint-Modell findet, was durchgekommen ist.
+Um beides einzurichten, siehe [Changepoints erkennen][detect changepoints].
+Um zu sehen, was es findet, öffnen Sie den [Changepoints-Tab](#changepoints-tab) oder lesen Sie Ihren täglichen [Alarm-Digest](#alarm-digest).
+
 Die Changepoint-Erkennung ist eine Funktion von Bencher Plus.
 
 ## Linien und Punkte
@@ -78,6 +83,10 @@ Das Changepoint-Modell hat diese Einstellungen:
   Mehr Bestätigungen zeigen weniger falsche Changepoints und zeigen jeden echten später.
 - **Minimale Stichprobengröße** (`min_sample_size`): Optional die Anzahl der Punkte, die eine Linie haben muss,
   bevor sie überhaupt gescannt wird.
+
+Beginnen Sie mit einem Fenster von `64`, einer Signifikanz von `0.001`
+und einer Grenze von `0.05` auf der Seite, auf der eine Regression liegt, mit den standardmäßigen `5` Bestätigungen.
+Diese Zahlen passen zu jeder Maschine, weil der Signifikanztest das Rauschen der Linie berücksichtigt.
 
 Ein Changepoint-Modell hat kein Zeitfenster.
 Siehe [den Changepoint-Test][changepoint test] für seine Optionen in `bencher run`.
@@ -163,6 +172,7 @@ Sie steht wie Otava unter der Apache-2.0-Lizenz.
 [start point]: /de/docs/concepts/benchmarking/#start-point
 [head]: /de/docs/concepts/benchmarking/#head
 [changepoint test]: /de/docs/concepts/thresholds/#changepoint
+[detect changepoints]: /de/docs/guides/detect-changepoints/
 [alert digest]: /de/docs/concepts/alert-digest/
 [changepoints api]: /de/docs/api/changepoints/
 [mcp]: /de/docs/agents/mcp-server/

@@ -12,7 +12,13 @@
 예를 들어, `feature_branch`가 존재하고 그 시작 지점이 `main` 브랜치이며, `main`이 내장된 `localhost` 테스트베드, `latency` 측정 및 `median` 메트릭을 위한 임계값을 가지고 있다면,
 `--branch feature_branch --start-point main --start-point-clone-thresholds`를 사용하면 `feature_branch`에 `localhost` 테스트베드, `latency` 측정 및 `median` 메트릭을 위한 새 임계값이 생성됩니다.
 
+changepoint model도 복제되지만, 기능 Branch에서 무언가를 찾는 경우는 드뭅니다.
+`start-point`의 임계값에 changepoint model만 있으면, 복제된 임계값은 새 메트릭을 전혀 확인하지 않습니다.
+그것을 복제하고 자신의 임계값을 설정하지 않는 실행은 경고를 생성하지 않습니다.
+pull request를 검사하려면 이 플래그 대신 [그 자신의 실행에 임계값][detect changepoints]을 설정하세요.
+
 [thresholds]: /ko/docs/concepts/thresholds/
+[detect changepoints]: /ko/docs/guides/detect-changepoints/#각-pull-request-검사하기
 [start point]: /ko/docs/concepts/benchmarking/#start-point
 
 [start point option]: #--start-point-branch

@@ -1,5 +1,7 @@
 import RunCode from "../run-code.mdx";
 import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ThresholdListCode from "../threshold-list-code.mdx";
+import ThresholdRemoveCode from "../threshold-remove-code.mdx";
 import ChangepointCliCode from "../changepoint-cli-code.mdx";
 
 [变点][changepoint detection]是一条线发生阶跃并停留在新水平的版本。
@@ -11,11 +13,11 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 
 ## 添加变点模型
 
-把变点模型添加到你的基础分支的阈值上，每次合并都会落到这个分支。
-在跟踪基础分支的同一个 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> 中，
-给变点模型一组它自己的阈值选项。
+把变点模型放在你的基础分支上，每次合并都会落到这个分支，
+并给每个 pull request [它自己的百分比阈值](#检查每个-pull-request)。
+百分比可以拦下一次合并，而变点模型会找到漏过去的变化。
 在这个例子中，基础分支是 `main`，
-`latency` 度量的 `value` 指标同时拥有一个百分比模型和一个变点模型：
+变点模型监视 `latency` 度量的 `value` 指标：
 
 <RunCode />
 
@@ -31,22 +33,10 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 4. 将 `--testbed` 选项设置为测试平台名称。
    更多详情请参见 [`--testbed` 文档][testbed option]。
    （例如：`--testbed localhost`）
-5. 为逐个检查新指标的模型添加一组阈值选项：
+5. 添加变点模型：
    1. 将 `--threshold-measure` 选项设置为度量（例如：`--threshold-measure latency`）。
    2. 将 `--threshold-metric` 选项设置为指标（例如：`--threshold-metric value`）。
-   3. 将 `--threshold-test` 选项设置为一个测试，这里是均值的百分比（例如：`--threshold-test percentage`）。
-   4. 设置 `--threshold-max-sample-size` 选项（例如：`--threshold-max-sample-size 30`）。
-   5. 设置 `--threshold-upper-boundary` 选项（例如：`--threshold-upper-boundary 0.20`）。
-      这个数值取决于机器：`0.20` 适合共享运行器或你自己的电脑，`0.05` 适合[裸机][bare metal]。
-   6. 将 `--threshold-significance` 选项设置为 `_`，因为只有变点模型接受显著性水平。
-      每个阈值选项都与相同位置上的 `--threshold-measure` 配对，
-      所以只要有一组给出某个选项，每一组都要给出它。
-      （例如：`--threshold-significance _`）
-6. 为变点模型添加一组阈值选项，使用相同的度量和指标：
-   1. 将 `--threshold-measure` 选项设置为相同的度量（例如：`--threshold-measure latency`）。
-   2. 将 `--threshold-metric` 选项设置为相同的指标（例如：`--threshold-metric value`）。
    3. 将 `--threshold-test` 选项设置为 `changepoint`。
-      阈值会把变点模型放在它自己的槽位中，位于其模型旁边。
       （例如：`--threshold-test changepoint`）
    4. 将 `--threshold-max-sample-size` 选项设置为窗口，即扫描中每个窗口的点数。
       （例如：`--threshold-max-sample-size 64`）
@@ -60,40 +50,77 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
       必须找到它的带有新数据的扫描次数。
       默认为 `5`。
       （例如：`--threshold-confirmations 5`）
-7. 设置 `--thresholds-reset` 标志，使只有指定的模型和变点模型处于活跃状态。
-   重置会清空本次运行未指定的每个模型和变点模型。
-   更多详情请参见 [`--thresholds-reset` 文档][thresholds reset]。
-   （例如：`--thresholds-reset`）
-8. 设置 `--error-on-alert` 标志，以便在生成警报时让命令失败。
-   变点从不会让命令失败，
-   因为它关注的是过去的版本，而不是这份报告。
-   更多详情请参见 [`--error-on-alert` 文档][error on alert]。
-   （例如：`--error-on-alert`）
-9. 将 `--adapter` 选项设置为基准测试工具适配器。
+6. 将 `--adapter` 选项设置为基准测试工具适配器。
    完整概述请参见[基准测试工具适配器][adapters]。
    （例如：`--adapter json`）
-10. 指定基准测试命令的参数。
-    完整概述请参见[基准测试命令][command argument]。
-    （例如：`bencher mock`）
+7. 指定基准测试命令的参数。
+   完整概述请参见[基准测试命令][command argument]。
+   （例如：`bencher mock`）
 
-第一次运行时，阈值会连同两个模型一起被创建。
-之后，使用相同模型的运行不会改变任何东西。
+这些数字适合每一种机器，包括共享的 CI 运行器：请参见[如何选择边界][choose a boundary]。
+第一次运行时，阈值会连同变点模型一起被创建。
+之后，使用相同变点模型的运行不会改变任何东西。
 变点模型的每个选项请参见 [Changepoint 测试][changepoint test]。
 
-> 🐰 变点模型在 pull request 分支上没有用处。
-> 只有分支自己的 Head 上的版本才会被扫描，而 pull request 分支很少有足够的版本。
-> 如果你用 `--start-point-clone-thresholds` 把阈值克隆到 pull request 分支，
-> 变点模型也会被克隆，但它在那里很少能找到什么。
+变点从不会让运行失败，即使使用 [`--error-on-alert` 标志][error on alert]也一样，
+因为它关注的是过去的版本，而不是这份报告。
 
 ### 使用 `bencher threshold create`
 
-你也可以用 `bencher threshold create` CLI 子命令创建同样的阈值。
+你也可以用 `bencher threshold create` CLI 子命令创建阈值。
 `--changepoint-*` 选项用于设置变点模型：
 
 <ThresholdCreateCode />
 
 `bencher threshold update` 接受相同的 `--changepoint-*` 选项，用于设置已有阈值的变点模型，
 而 `--changepoint-remove` 会移除它。
+每次更新还需要 `--remove-model`（用于没有其他模型的阈值），
+或者带有所保留模型的选项的 `--test`。
+（例如：`bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`）
+
+## 检查每个 pull request
+
+变点模型在 pull request 分支上没有用处。
+只有分支自己的 Head 上的版本才会被扫描，而 pull request 分支很少有足够的版本。
+请改为在 pull request 自己的运行中设置百分比阈值。
+这次运行从基础分支，也就是它的[起点][start point]，取得历史数据，
+所以基础分支需要在同一个 Testbed 上有结果，而不需要百分比阈值。
+如果那里没有更早的结果，检查会在没有比较任何东西的情况下通过。
+
+[GitHub Actions][github actions]、[GitLab CI/CD][gitlab ci cd]、[CircleCI][circleci] 和 [Buildkite][buildkite] 的指南
+都包含这两种运行：基础分支的运行和每个 pull request 的运行。
+
+## 从克隆的阈值迁移
+
+你的基础分支上可能已经有一个使用其他测试的阈值，例如百分比或 t 检验，
+每个 pull request 都用 [`--start-point-clone-thresholds` 标志][start point clone thresholds]克隆它。
+请按这个顺序迁移，因为如果基础分支只有变点模型，从它克隆的 pull request 不会检查任何东西，
+而它的运行仍然会通过：
+
+1. 在 pull request 的运行中，移除 `--start-point-clone-thresholds`，
+   并添加[百分比阈值](#检查每个-pull-request)。
+2. 在基础分支的运行中，用变点模型替换旧阈值的选项，
+   并移除 `--error-on-alert` 和 `--thresholds-reset`。
+   如果保留 `--thresholds-reset`，第一次运行就会立即移除旧模型，而那时打开的 pull request 还没有 rebase。
+   请在步骤 1 的同一个提交中进行，或在它之后进行。
+3. 对打开的 pull request 执行 rebase。
+   在 GitLab、CircleCI 和 Buildkite 上，分支运行的是它自己包含的 CI 配置，所以在那之前它仍会克隆。
+   打开的 pull request 的分支会保留它克隆的阈值，所以其他指标上的阈值在 pull request 关闭之前仍可能在那里生成警报：
+   如果发生这种情况，请像步骤 4 那样移除它的模型，并使用 pull request 自己的分支。
+4. 从基础分支移除旧模型。
+   没有 `--thresholds-reset` 时，运行不会移除它没有指明的模型。
+   在你移除之前，旧模型仍可能生成警报，而警报会让基础分支的 GitHub Check 失败。
+   列出基础分支的阈值：
+
+   <ThresholdListCode />
+
+   对于每个带有 `model` 的阈值，传入该阈值的 `uuid` 来移除这个模型。
+   阈值会保留它的变点模型：
+
+   <ThresholdRemoveCode />
+
+   对于没有变点模型的阈值，例如其他指标上的旧阈值，也使用同一个命令。
+   之后它不再检查任何东西，而它已有的结果和警报会保留。
 
 ## 阅读变点
 
@@ -126,16 +153,21 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 当新的点到来使其阶跃移动或消失时，变点变为 `withdrawn`。
 这两种状态都不能手动更改。
 
-[bare metal]: /zh/docs/start/bare-metal/
 [changepoint detection]: /zh/docs/concepts/changepoints/
 [bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /zh/docs/concepts/bencher-run/
 [project option]: /zh/docs/concepts/bencher-run/#--project-project
 [branch option]: /zh/docs/concepts/branches/#--branch-branch
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
-[thresholds reset]: /zh/docs/concepts/thresholds/#--thresholds-reset
+[choose a boundary]: /zh/docs/concepts/thresholds/#选择边界
 [error on alert]: /zh/docs/concepts/thresholds/#--error-on-alert
 [adapters]: /zh/docs/concepts/adapters/
 [command argument]: /zh/docs/concepts/bencher-run/#benchmark-command
 [changepoint test]: /zh/docs/concepts/thresholds/#changepoint
 [alert digest]: /zh/docs/concepts/alert-digest/
+[start point]: /zh/docs/concepts/branches/#--start-point-branch
+[start point clone thresholds]: /zh/docs/concepts/branches/#--start-point-clone-thresholds
+[github actions]: /zh/docs/guides/github-actions/
+[gitlab ci cd]: /zh/docs/guides/gitlab-ci-cd/
+[circleci]: /zh/docs/guides/circleci/
+[buildkite]: /zh/docs/guides/buildkite/

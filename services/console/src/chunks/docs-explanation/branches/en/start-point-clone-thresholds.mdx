@@ -15,7 +15,13 @@ This flag requires [the `--start-point` option][start point option] to be set.
 For example, if `feature_branch` exists with its Start Point being the `main` Branch and `main` has a Threshold for the built-in `localhost` Testbed, `latency` Measure, and `median` Metric,
 then using `--branch feature_branch --start-point main --start-point-clone-thresholds` would create a new Threshold for `feature_branch` with the `localhost` Testbed, `latency` Measure, and `median` Metric.
 
+A changepoint model is cloned too, but it seldom finds anything on a feature Branch.
+If the `start-point` Threshold has only a changepoint model, then the cloned Threshold does not check any new Metric.
+A run that clones it and sets no Threshold of its own never generates an Alert.
+To check a pull request, set [a Threshold on its own run][detect changepoints] instead of this flag.
+
 [thresholds]: /docs/concepts/thresholds/
+[detect changepoints]: /docs/guides/detect-changepoints/#check-each-pull-request
 [start point]: /docs/concepts/benchmarking/#start-point
 
 [start point option]: #--start-point-branch

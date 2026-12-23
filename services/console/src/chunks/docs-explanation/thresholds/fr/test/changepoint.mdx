@@ -36,6 +36,9 @@ vous pourriez écrire quelque chose comme ceci :
 `--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`
 et `--changepoint-confirmations`,
 et `bencher threshold update --changepoint-remove` le supprime.
+Chaque mise à jour a aussi besoin de `--remove-model`, pour un Seuil qui n'a pas d'autre Modèle,
+ou de `--test` avec les options du Modèle qu'il garde.
+(ex : `bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`)
 
 > 🐰 Quand un Rapport est envoyé en JSON, Bencher ignore avec un avertissement un modèle de changepoint qu'il refuse, comme un modèle avec une Limite négative,
 > et il crée le reste du Rapport.

@@ -1,5 +1,7 @@
 import RunCode from "../run-code.mdx";
 import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ThresholdListCode from "../threshold-list-code.mdx";
+import ThresholdRemoveCode from "../threshold-remove-code.mdx";
 import ChangepointCliCode from "../changepoint-cli-code.mdx";
 
 [チェンジポイント][changepoint detection]とは、ラインがステップしてそのレベルにとどまったバージョンです。
@@ -11,11 +13,11 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 
 ## チェンジポイントモデルを追加する
 
-すべてのマージが届くベースBranchのしきい値に、チェンジポイントモデルを追加します。
-ベースBranchを追跡する同じ<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code>の中で、
-チェンジポイントモデルに専用のしきい値オプションのグループを与えます。
+すべてのマージが届くベースBranchにチェンジポイントモデルを置き、
+各プルリクエストには[専用のパーセンテージのしきい値](#各プルリクエストをチェックする)を与えます。
+パーセンテージはマージを止めることができ、チェンジポイントモデルは通り抜けたものを見つけます。
 この例では、ベースBranchは`main`で、
-`latency`メジャーの`value`メトリックは、パーセンテージのモデルとチェンジポイントモデルの両方を持ちます。
+チェンジポイントモデルは`latency`メジャーの`value`メトリックを監視します。
 
 <RunCode />
 
@@ -31,22 +33,10 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
 4. `--testbed`オプションをTestbedの名前に設定します。
    詳しくは[`--testbed`のドキュメント][testbed option]を参照してください。
    （例：`--testbed localhost`）
-5. 新しいメトリックを1つずつチェックするモデルのために、しきい値オプションのグループを追加します。
+5. チェンジポイントモデルを追加します。
    1. `--threshold-measure`オプションをメジャーに設定します（例：`--threshold-measure latency`）。
    2. `--threshold-metric`オプションをメトリックに設定します（例：`--threshold-metric value`）。
-   3. `--threshold-test`オプションをテストに設定します。ここでは平均に対するパーセンテージです（例：`--threshold-test percentage`）。
-   4. `--threshold-max-sample-size`オプションを設定します（例：`--threshold-max-sample-size 30`）。
-   5. `--threshold-upper-boundary`オプションを設定します（例：`--threshold-upper-boundary 0.20`）。
-      この数値はマシンに合わせます。`0.20`は共有ランナーまたは自分のコンピューターに、`0.05`は[ベアメタル][bare metal]に適しています。
-   6. 有意水準を受け取るのはチェンジポイントモデルだけなので、`--threshold-significance`オプションを`_`に設定します。
-      各しきい値オプションは、同じ位置の`--threshold-measure`と組になります。
-      そのため、あるグループがオプションを指定したら、すべてのグループがそれを指定します。
-      （例：`--threshold-significance _`）
-6. 同じメジャーとメトリックで、チェンジポイントモデルのためのしきい値オプションのグループを追加します。
-   1. `--threshold-measure`オプションを同じメジャーに設定します（例：`--threshold-measure latency`）。
-   2. `--threshold-metric`オプションを同じメトリックに設定します（例：`--threshold-metric value`）。
    3. `--threshold-test`オプションを`changepoint`に設定します。
-      しきい値は、チェンジポイントモデルをモデルの隣の専用スロットに置きます。
       （例：`--threshold-test changepoint`）
    4. `--threshold-max-sample-size`オプションをウィンドウ、つまりスキャンの各ウィンドウのポイント数に設定します。
       （例：`--threshold-max-sample-size 64`）
@@ -60,40 +50,77 @@ import ChangepointCliCode from "../changepoint-cli-code.mdx";
       それを見つける必要がある新しいデータでのスキャンの数に設定します。
       デフォルトは`5`です。
       （例：`--threshold-confirmations 5`）
-7. 指定したモデルとチェンジポイントモデルだけがアクティブになるように、`--thresholds-reset`フラグを設定します。
-   リセットは、実行が指定しないモデルとチェンジポイントモデルをすべてクリアします。
-   詳しくは[`--thresholds-reset`のドキュメント][thresholds reset]を参照してください。
-   （例：`--thresholds-reset`）
-8. アラートが生成されたらコマンドを失敗させるために、`--error-on-alert`フラグを設定します。
-   チェンジポイントは、このレポートではなく過去のバージョンに関するものなので、
-   コマンドを失敗させることはありません。
-   詳しくは[`--error-on-alert`のドキュメント][error on alert]を参照してください。
-   （例：`--error-on-alert`）
-9. `--adapter`オプションをベンチマークハーネスアダプターに設定します。
+6. `--adapter`オプションをベンチマークハーネスアダプターに設定します。
    全体の概要は[ベンチマークハーネスアダプター][adapters]を参照してください。
    （例：`--adapter json`）
-10. ベンチマークコマンドの引数を指定します。
-    全体の概要は[ベンチマークコマンド][command argument]を参照してください。
-    （例：`bencher mock`）
+7. ベンチマークコマンドの引数を指定します。
+   全体の概要は[ベンチマークコマンド][command argument]を参照してください。
+   （例：`bencher mock`）
 
-初めて実行すると、しきい値が両方のモデルとともに作成されます。
-その後は、同じモデルで実行しても何も変わりません。
+これらの数値は、共有のCIランナーを含むどのマシンにも適しています。[境界の選び方][choose a boundary]を参照してください。
+初めて実行すると、しきい値がチェンジポイントモデルとともに作成されます。
+その後は、同じチェンジポイントモデルで実行しても何も変わりません。
 チェンジポイントモデルのすべてのオプションは[Changepointテスト][changepoint test]を参照してください。
 
-> 🐰 チェンジポイントモデルは、プルリクエストのBranchでは役に立ちません。
-> スキャンされるのはBranch自身のHeadのバージョンだけで、プルリクエストのBranchにそれが十分あることはまれです。
-> `--start-point-clone-thresholds`でしきい値をプルリクエストのBranchに複製すると、
-> チェンジポイントモデルも複製されますが、そこで何かを見つけることはまれです。
+チェンジポイントは、このレポートではなく過去のバージョンに関するものなので、
+[`--error-on-alert`フラグ][error on alert]があっても、実行を失敗させることはありません。
 
 ### `bencher threshold create`を使う
 
-同じしきい値は、`bencher threshold create` CLIサブコマンドでも作成できます。
+しきい値は、`bencher threshold create` CLIサブコマンドでも作成できます。
 `--changepoint-*`オプションがチェンジポイントモデルを設定します。
 
 <ThresholdCreateCode />
 
 `bencher threshold update`は、既存のしきい値のチェンジポイントモデルを設定するために同じ`--changepoint-*`オプションを受け取り、
 `--changepoint-remove`はそれを削除します。
+どの更新にも、他のモデルを持たないしきい値には`--remove-model`、
+保持するモデルがある場合はそのオプションを付けた`--test`も必要です。
+（例：`bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`）
+
+## 各プルリクエストをチェックする
+
+チェンジポイントモデルは、プルリクエストのBranchでは役に立ちません。
+スキャンされるのはBranch自身のHeadのバージョンだけで、プルリクエストのBranchにそれが十分あることはまれです。
+代わりに、プルリクエスト自身の実行にパーセンテージのしきい値を設定します。
+その実行は履歴を[Start Point][start point]であるベースBranchから取るため、
+ベースBranchに必要なのは同じTestbedの結果で、パーセンテージのしきい値は必要ありません。
+そこに過去の結果がなければ、チェックは何も比較せずに成功します。
+
+[GitHub Actions][github actions]、[GitLab CI/CD][gitlab ci cd]、[CircleCI][circleci]、[Buildkite][buildkite]のガイドには、
+ベースBranchと各プルリクエストの両方の実行があります。
+
+## 複製したしきい値から移行する
+
+ベースBranchに、パーセンテージやt検定など別のテストのしきい値がすでにあり、
+各プルリクエストがそれを[`--start-point-clone-thresholds`フラグ][start point clone thresholds]で複製しているかもしれません。
+次の順序で移行してください。チェンジポイントモデルだけのベースBranchから複製するプルリクエストは何もチェックせず、
+それでも実行は成功するからです。
+
+1. プルリクエストの実行で、`--start-point-clone-thresholds`を削除し、
+   [パーセンテージのしきい値](#各プルリクエストをチェックする)を追加します。
+2. ベースBranchの実行で、古いしきい値のオプションをチェンジポイントモデルに置き換え、
+   `--error-on-alert`と`--thresholds-reset`を削除します。
+   `--thresholds-reset`があると、開いているプルリクエストがリベースされる前に、最初の実行が古いモデルをすぐに削除してしまいます。
+   これはステップ1と同じコミットか、その後に行います。
+3. 開いているプルリクエストをリベースします。
+   GitLab、CircleCI、Buildkiteでは、ブランチは自身が持つCI設定を実行するため、それまでは複製を続けます。
+   開いているプルリクエストのBranchは複製したしきい値を保持するため、別のメトリックのしきい値は、プルリクエストが閉じられるまでそこでアラートを生成することがあります。
+   その場合は、プルリクエスト自身のBranchを指定して、ステップ4と同じようにそのモデルを削除します。
+4. ベースBranchから古いモデルを削除します。
+   `--thresholds-reset`がなければ、実行は自身が指定しないモデルを削除しません。
+   削除するまで、古いモデルはまだアラートを生成することがあり、アラートはベースBranchのGitHub Checkを失敗させます。
+   ベースBranchのしきい値を一覧表示します。
+
+   <ThresholdListCode />
+
+   `model`を持つものそれぞれについて、しきい値の`uuid`を渡してそのモデルを削除します。
+   しきい値はチェンジポイントモデルを保持します。
+
+   <ThresholdRemoveCode />
+
+   別のメトリックの古いしきい値など、チェンジポイントモデルのないしきい値にも同じコマンドを使います。
+   そのしきい値は何もチェックしなくなり、すでにある結果とアラートは残ります。
 
 ## チェンジポイントを読む
 
@@ -126,16 +153,21 @@ BranchのHeadが置き換えられると、チェンジポイントは`silenced`
 新しいポイントが届いてステップが移るか消えると、`withdrawn`になります。
 どちらも手動では変更できません。
 
-[bare metal]: /ja/docs/start/bare-metal/
 [changepoint detection]: /ja/docs/concepts/changepoints/
 [bmf versions]: /ja/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /ja/docs/concepts/bencher-run/
 [project option]: /ja/docs/concepts/bencher-run/#--project-project
 [branch option]: /ja/docs/concepts/branches/#--branch-branch
 [testbed option]: /ja/docs/concepts/testbeds/#--testbed-testbed
-[thresholds reset]: /ja/docs/concepts/thresholds/#--thresholds-reset
+[choose a boundary]: /ja/docs/concepts/thresholds/#境界を選ぶ
 [error on alert]: /ja/docs/concepts/thresholds/#--error-on-alert
 [adapters]: /ja/docs/concepts/adapters/
 [command argument]: /ja/docs/concepts/bencher-run/#benchmark-command
 [changepoint test]: /ja/docs/concepts/thresholds/#changepoint
 [alert digest]: /ja/docs/concepts/alert-digest/
+[start point]: /ja/docs/concepts/branches/#--start-point-branch
+[start point clone thresholds]: /ja/docs/concepts/branches/#--start-point-clone-thresholds
+[github actions]: /ja/docs/guides/github-actions/
+[gitlab ci cd]: /ja/docs/guides/gitlab-ci-cd/
+[circleci]: /ja/docs/guides/circleci/
+[buildkite]: /ja/docs/guides/buildkite/

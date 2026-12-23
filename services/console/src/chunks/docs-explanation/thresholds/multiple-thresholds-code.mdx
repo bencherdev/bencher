@@ -1,7 +1,9 @@
 ```sh
 bencher run \
 --project project-abc4567-wxyz123456789 \
---branch main \
+--branch feature-branch \
+--start-point main \
+--start-point-reset \
 --testbed localhost \
 --threshold-measure latency \
 --threshold-metric value \
@@ -15,7 +17,6 @@ bencher run \
 --threshold-max-sample-size 30 \
 --threshold-lower-boundary 0.20 \
 --threshold-upper-boundary _ \
---thresholds-reset \
 --error-on-alert \
 --adapter json \
 bencher mock --measure latency --measure throughput

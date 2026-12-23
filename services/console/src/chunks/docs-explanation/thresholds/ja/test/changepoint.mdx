@@ -36,6 +36,9 @@ Changepointテストは Bencher Plus の機能です。
 `--changepoint-lower-boundary`、`--changepoint-upper-boundary`、`--changepoint-significance`、
 `--changepoint-confirmations`オプションでチェンジポイントモデルを設定し、
 `bencher threshold update --changepoint-remove`はそれを削除します。
+どの更新にも、他のモデルを持たないしきい値には`--remove-model`、
+保持するモデルがある場合はそのオプションを付けた`--test`も必要です。
+（例：`bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`）
 
 > 🐰 レポートをJSONで送ると、Bencherは、負の境界を持つものなど、拒否したチェンジポイントモデルを警告付きでスキップし、
 > レポートの残りを作成します。

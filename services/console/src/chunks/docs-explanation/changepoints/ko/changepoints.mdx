@@ -7,6 +7,11 @@ changepoint model은 라인 전체를 사후에 확인합니다.
 예를 들어 러너 이미지 업데이트, pull request 밖에서 한 의존성 업데이트,
 또는 검사를 건너뛴 merge입니다.
 
+changepoint model은 기본 Branch에 두고, 각 pull request에는 자신만의 퍼센트 임계값을 주세요.
+퍼센트는 merge를 막을 수 있고, changepoint model은 통과해 버린 것을 찾습니다.
+둘 다 설정하려면 [changepoint 감지하기][detect changepoints]를 참조하세요.
+찾은 것을 보려면 [Changepoints 탭](#changepoints-탭)을 열거나 매일 오는 [경고 다이제스트](#경고-다이제스트)를 읽으세요.
+
 changepoint 감지는 Bencher Plus 기능입니다.
 
 ## 라인과 포인트
@@ -76,6 +81,10 @@ changepoint model에는 다음 설정이 있습니다.
   `1`부터 `20`까지이며 기본값은 `5`입니다.
   확인 수가 많을수록 잘못된 changepoint는 줄고, 진짜 changepoint는 늦게 표시됩니다.
 - **최소 샘플 크기** (`min_sample_size`): 선택 사항으로, 스캔을 시작하기 전에 라인이 가져야 하는 포인트 수입니다.
+
+윈도우 `64`, 유의 수준 `0.001`,
+성능 저하가 있는 쪽의 경계 `0.05`, 그리고 기본값인 확인 수 `5`로 시작하세요.
+유의성 검정이 라인의 노이즈를 고려하므로 이 숫자들은 모든 머신에 맞습니다.
 
 changepoint model에는 시간 윈도우가 없습니다.
 `bencher run` 옵션은 [Changepoint 테스트][changepoint test]를 참조하세요.
@@ -161,6 +170,7 @@ Otava와 마찬가지로 Apache-2.0 라이선스입니다.
 [start point]: /ko/docs/concepts/benchmarking/#start-point
 [head]: /ko/docs/concepts/benchmarking/#head
 [changepoint test]: /ko/docs/concepts/thresholds/#changepoint
+[detect changepoints]: /ko/docs/guides/detect-changepoints/
 [alert digest]: /ko/docs/concepts/alert-digest/
 [changepoints api]: /ko/docs/api/changepoints/
 [mcp]: /ko/docs/agents/mcp-server/

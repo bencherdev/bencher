@@ -36,6 +36,9 @@ könnten Sie etwa Folgendes schreiben:
 `--changepoint-lower-boundary`, `--changepoint-upper-boundary`, `--changepoint-significance`
 und `--changepoint-confirmations`,
 und `bencher threshold update --changepoint-remove` entfernt es.
+Jede Aktualisierung braucht außerdem `--remove-model`, für einen Schwellenwert ohne anderes Modell,
+oder `--test` mit den Optionen des Modells, das er behält.
+(z.B. `bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`)
 
 > 🐰 Wenn ein Bericht als JSON gesendet wird, überspringt Bencher ein Changepoint-Modell, das es ablehnt, etwa eines mit einer negativen Grenze,
 > mit einer Warnung, und erstellt den Rest des Berichts.

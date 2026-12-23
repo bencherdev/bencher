@@ -1,5 +1,7 @@
 import RunCode from "../run-code.mdx";
 import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ThresholdListCode from "../threshold-list-code.mdx";
+import ThresholdRemoveCode from "../threshold-remove-code.mdx";
 import ChangepointCliCode from "../changepoint-cli-code.mdx";
 
 Ein [Changepoint][changepoint detection] ist eine Version, an der eine Linie einen Sprung gemacht hat und dort geblieben ist.
@@ -11,11 +13,11 @@ stellen Sie also sicher, dass Ihr Projekt auf [BMF Version 1][bmf versions] ist,
 
 ## Ein Changepoint-Modell hinzufügen
 
-Fügen Sie den Schwellenwerten Ihres Basis-Branches, auf dem jeder Merge landet, ein Changepoint-Modell hinzu.
-Geben Sie ihm eine eigene Gruppe von Schwellenwert-Optionen im selben
-<code><a href="/de/docs/concepts/bencher-run/">bencher run</a></code>, der Ihren Basis-Branch verfolgt.
+Setzen Sie das Changepoint-Modell auf Ihren Basis-Branch, auf dem jeder Merge landet,
+und geben Sie jedem Pull Request [einen eigenen Prozentsatz-Schwellenwert](#jeden-pull-request-prüfen).
+Der Prozentsatz kann einen Merge aufhalten, und das Changepoint-Modell findet, was durchgekommen ist.
 In diesem Beispiel ist der Basis-Branch `main`,
-und die Metrik `value` der Measure `latency` hat sowohl ein Prozentsatz-Modell als auch ein Changepoint-Modell:
+und das Changepoint-Modell überwacht die Metrik `value` der Measure `latency`:
 
 <RunCode />
 
@@ -31,22 +33,10 @@ und die Metrik `value` der Measure `latency` hat sowohl ein Prozentsatz-Modell a
 4. Setzen Sie die Option `--testbed` auf den Namen des Testbeds.
    Siehe [die Dokumentation zu `--testbed`][testbed option] für weitere Details.
    (z.B. `--testbed localhost`)
-5. Fügen Sie eine Gruppe von Schwellenwert-Optionen für das Modell hinzu, das jede neue Metrik prüft:
+5. Fügen Sie das Changepoint-Modell hinzu:
    1. Setzen Sie die Option `--threshold-measure` auf die Measure (z.B. `--threshold-measure latency`).
    2. Setzen Sie die Option `--threshold-metric` auf die Metrik (z.B. `--threshold-metric value`).
-   3. Setzen Sie die Option `--threshold-test` auf einen Test, hier einen Prozentsatz des Mittelwerts (z.B. `--threshold-test percentage`).
-   4. Setzen Sie die Option `--threshold-max-sample-size` (z.B. `--threshold-max-sample-size 30`).
-   5. Setzen Sie die Option `--threshold-upper-boundary` (z.B. `--threshold-upper-boundary 0.20`).
-      Die Zahl richtet sich nach der Maschine: `0.20` passt zu einem gemeinsam genutzten Runner oder Ihrem eigenen Rechner, `0.05` passt zu [Bare Metal][bare metal].
-   6. Setzen Sie die Option `--threshold-significance` auf `_`, da nur ein Changepoint-Modell eine Signifikanz annimmt.
-      Jede Schwellenwert-Option gehört zur `--threshold-measure` an derselben Stelle,
-      sobald also eine Gruppe eine Option angibt, gibt jede Gruppe sie an.
-      (z.B. `--threshold-significance _`)
-6. Fügen Sie eine Gruppe von Schwellenwert-Optionen für das Changepoint-Modell hinzu, mit derselben Measure und Metrik:
-   1. Setzen Sie die Option `--threshold-measure` auf dieselbe Measure (z.B. `--threshold-measure latency`).
-   2. Setzen Sie die Option `--threshold-metric` auf dieselbe Metrik (z.B. `--threshold-metric value`).
    3. Setzen Sie die Option `--threshold-test` auf `changepoint`.
-      Ein Schwellenwert legt ein Changepoint-Modell in einen eigenen Slot, neben sein Modell.
       (z.B. `--threshold-test changepoint`)
    4. Setzen Sie die Option `--threshold-max-sample-size` auf das Fenster, die Anzahl der Punkte in jedem Fenster eines Scans.
       (z.B. `--threshold-max-sample-size 64`)
@@ -61,40 +51,77 @@ und die Metrik `value` der Measure `latency` hat sowohl ein Prozentsatz-Modell a
       die einen Sprung finden müssen, bevor er ein Changepoint wird.
       Standardmäßig ist sie `5`.
       (z.B. `--threshold-confirmations 5`)
-7. Setzen Sie das Flag `--thresholds-reset`, damit nur die angegebenen Modelle und Changepoint-Modelle aktiv sind.
-   Ein Zurücksetzen leert jedes Modell und jedes Changepoint-Modell, das der Lauf nicht angibt.
-   Siehe [die Dokumentation zu `--thresholds-reset`][thresholds reset] für weitere Details.
-   (z.B. `--thresholds-reset`)
-8. Setzen Sie das Flag `--error-on-alert`, damit der Befehl fehlschlägt, wenn ein Alarm erzeugt wird.
-   Ein Changepoint lässt den Befehl nie fehlschlagen,
-   da er eine vergangene Version betrifft und nicht diesen Bericht.
-   Siehe [die Dokumentation zu `--error-on-alert`][error on alert] für weitere Details.
-   (z.B. `--error-on-alert`)
-9. Setzen Sie die Option `--adapter` auf den Benchmark-Harness-Adapter.
+6. Setzen Sie die Option `--adapter` auf den Benchmark-Harness-Adapter.
    Siehe [Benchmark-Harness-Adapter][adapters] für einen vollständigen Überblick.
    (z.B. `--adapter json`)
-10. Geben Sie die Argumente des Benchmark-Befehls an.
-    Siehe [Benchmark-Befehl][command argument] für einen vollständigen Überblick.
-    (z.B. `bencher mock`)
+7. Geben Sie die Argumente des Benchmark-Befehls an.
+   Siehe [Benchmark-Befehl][command argument] für einen vollständigen Überblick.
+   (z.B. `bencher mock`)
 
-Beim ersten Lauf wird der Schwellenwert mit beiden Modellen erstellt.
-Danach ändert ein Lauf mit denselben Modellen nichts.
+Diese Zahlen passen zu jeder Maschine, auch zu einem gemeinsam genutzten CI-Runner: siehe [wie Sie eine Grenze wählen][choose a boundary].
+Beim ersten Lauf wird der Schwellenwert mit dem Changepoint-Modell erstellt.
+Danach ändert ein Lauf mit demselben Changepoint-Modell nichts.
 Siehe [den Changepoint-Test][changepoint test] für jede Option des Changepoint-Modells.
 
-> 🐰 Ein Changepoint-Modell ist auf einem Pull-Request-Branch nicht nützlich.
-> Nur die Versionen des eigenen Heads eines Branches werden gescannt, und ein Pull-Request-Branch hat selten genug davon.
-> Wenn Sie Schwellenwerte mit `--start-point-clone-thresholds` auf Pull-Request-Branches klonen,
-> wird das Changepoint-Modell ebenfalls geklont, und es findet dort selten etwas.
+Ein Changepoint lässt einen Lauf nie fehlschlagen, auch nicht mit [dem Flag `--error-on-alert`][error on alert],
+da er eine vergangene Version betrifft und nicht diesen Bericht.
 
 ### Mit `bencher threshold create`
 
-Sie können denselben Schwellenwert auch mit dem CLI-Unterbefehl `bencher threshold create` erstellen.
+Sie können den Schwellenwert auch mit dem CLI-Unterbefehl `bencher threshold create` erstellen.
 Die Optionen `--changepoint-*` setzen das Changepoint-Modell:
 
 <ThresholdCreateCode />
 
 `bencher threshold update` nimmt dieselben Optionen `--changepoint-*` an, um das Changepoint-Modell eines bestehenden Schwellenwerts zu setzen,
 und `--changepoint-remove` entfernt es.
+Jede Aktualisierung braucht außerdem `--remove-model`, für einen Schwellenwert ohne anderes Modell,
+oder `--test` mit den Optionen des Modells, das er behält.
+(z.B. `bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`)
+
+## Jeden Pull Request prüfen
+
+Ein Changepoint-Modell ist auf einem Pull-Request-Branch nicht nützlich.
+Nur die Versionen des eigenen Heads eines Branches werden gescannt, und ein Pull-Request-Branch hat selten genug davon.
+Setzen Sie stattdessen einen Prozentsatz-Schwellenwert im eigenen Lauf des Pull Requests.
+Der Lauf nimmt seine Historie vom Basis-Branch, seinem [Startpunkt][start point],
+der Basis-Branch braucht also Ergebnisse auf demselben Testbed und keinen Prozentsatz-Schwellenwert.
+Ohne ein früheres Ergebnis dort besteht die Prüfung, ohne dass etwas verglichen wurde.
+
+Die Anleitungen für [GitHub Actions][github actions], [GitLab CI/CD][gitlab ci cd], [CircleCI][circleci] und [Buildkite][buildkite]
+haben beide Läufe, für den Basis-Branch und für jeden Pull Request.
+
+## Von geklonten Schwellenwerten umsteigen
+
+Vielleicht haben Sie auf Ihrem Basis-Branch schon einen Schwellenwert mit einem anderen Test, wie einem Prozentsatz oder einem t-Test,
+den jeder Pull Request mit [dem Flag `--start-point-clone-thresholds`][start point clone thresholds] klont.
+Steigen Sie in dieser Reihenfolge um, denn ein Pull Request, der von einem Basis-Branch mit nur einem Changepoint-Modell klont, prüft nichts,
+und sein Lauf besteht trotzdem:
+
+1. Entfernen Sie `--start-point-clone-thresholds` im Lauf des Pull Requests,
+   und fügen Sie [den Prozentsatz-Schwellenwert](#jeden-pull-request-prüfen) hinzu.
+2. Ersetzen Sie im Lauf des Basis-Branches die Optionen des alten Schwellenwerts durch das Changepoint-Modell,
+   und entfernen Sie `--error-on-alert` und `--thresholds-reset`.
+   Mit `--thresholds-reset` entfernt der erste Lauf das alte Modell sofort, bevor die offenen Pull Requests rebased sind.
+   Tun Sie das im selben Commit wie Schritt 1 oder danach.
+3. Rebasen Sie die offenen Pull Requests.
+   Auf GitLab, CircleCI und Buildkite führt ein Branch die CI-Konfiguration aus, die er enthält, er klont also bis dahin.
+   Der Branch eines offenen Pull Requests behält die Schwellenwerte, die er geklont hat, ein Schwellenwert auf einer anderen Metrik kann dort also noch einen Alarm auslösen, bis der Pull Request geschlossen wird:
+   Wenn das geschieht, entfernen Sie sein Modell wie in Schritt 4, mit dem eigenen Branch des Pull Requests.
+4. Entfernen Sie das alte Modell vom Basis-Branch.
+   Ohne `--thresholds-reset` entfernt ein Lauf kein Modell, das er nicht nennt.
+   Bis dahin kann das alte Modell noch einen Alarm auslösen, und ein Alarm lässt den GitHub Check des Basis-Branches fehlschlagen.
+   Listen Sie die Schwellenwerte des Basis-Branches auf:
+
+   <ThresholdListCode />
+
+   Übergeben Sie für jeden, der ein `model` hat, die `uuid` des Schwellenwerts, um dieses Modell zu entfernen.
+   Der Schwellenwert behält sein Changepoint-Modell:
+
+   <ThresholdRemoveCode />
+
+   Verwenden Sie denselben Befehl für einen Schwellenwert ohne Changepoint-Modell, wie einen alten auf einer anderen Metrik.
+   Er prüft dann nichts, und seine bisherigen Ergebnisse und Alarme bleiben.
 
 ## Einen Changepoint lesen
 
@@ -127,16 +154,21 @@ ein Changepoint ist `silenced`, wenn der Head seines Branches ersetzt wird,
 und `withdrawn`, wenn sich sein Sprung mit neuen Punkten verschiebt oder verschwindet.
 Keiner der beiden kann von Hand geändert werden.
 
-[bare metal]: /de/docs/start/bare-metal/
 [changepoint detection]: /de/docs/concepts/changepoints/
 [bmf versions]: /de/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /de/docs/concepts/bencher-run/
 [project option]: /de/docs/concepts/bencher-run/#--project-project
 [branch option]: /de/docs/concepts/branches/#--branch-branch
 [testbed option]: /de/docs/concepts/testbeds/#--testbed-testbed
-[thresholds reset]: /de/docs/concepts/thresholds/#--thresholds-reset
+[choose a boundary]: /de/docs/concepts/thresholds/#eine-grenze-wählen
 [error on alert]: /de/docs/concepts/thresholds/#--error-on-alert
 [adapters]: /de/docs/concepts/adapters/
 [command argument]: /de/docs/concepts/bencher-run/#benchmark-command
 [changepoint test]: /de/docs/concepts/thresholds/#changepoint
 [alert digest]: /de/docs/concepts/alert-digest/
+[start point]: /de/docs/concepts/branches/#--start-point-branch
+[start point clone thresholds]: /de/docs/concepts/branches/#--start-point-clone-thresholds
+[github actions]: /de/docs/guides/github-actions/
+[gitlab ci cd]: /de/docs/guides/gitlab-ci-cd/
+[circleci]: /de/docs/guides/circleci/
+[buildkite]: /de/docs/guides/buildkite/

@@ -45,16 +45,16 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 - 如果 Threshold 存在且指定的模型不同，则为 Threshold 创建一个新模型。
 - 如果 Threshold 存在并被重置，则当前模型将从 Threshold 中移除。
 
-例如，只用一个[百分比测试][percentage test]为 Latency 度量的 `value` 指标设置阈值，
-最大样本大小为 `30`，上界为 `0.20`，你可以写成这样：
+例如，要用 Latency 度量的 `value` 指标上的一个阈值，对照 `main` 检查一个功能分支，
+使用[百分比测试][percentage test]，最大样本大小为 `30`，上界为 `0.20`，你可以写成这样：
 
 <ThresholdCode />
 
 这个例子在你自己的电脑上运行。请根据机器[选择边界][choose a boundary]：在裸机上使用 `0.05`。
 
-> 🐰 在处理功能分支时，您可能想从基准 [起点][start point] Branch 复制现有的 Thresholds。
-> 可以通过 [`--start-point-clone-thresholds` flag][start point clone thresholds flag] 实现。
-> 注意，`--thresholds-reset` 标志仍会移除任何未明确指定的克隆阈值。
+> 🐰 在 CI 中，请像这个例子一样，在 pull request 自己的运行中设置阈值。
+> 这次运行从它的[起点][start point]取得历史数据，所以基础分支需要的是结果，而不需要自己的百分比。
+> 在基础分支上，请使用变点模型：参见[检测变点][detect changepoints]。
 
 <details>
 <summary>BMF 版本 0</summary>
@@ -75,7 +75,7 @@ Threshold 使用特定的 [Test][tests] 来检测性能回归。
 [branch option]: /zh/docs/concepts/branches/#--branch-branch
 [testbed option]: /zh/docs/concepts/testbeds/#--testbed-testbed
 [start point]: /zh/docs/concepts/benchmarking/#start-point
-[start point clone thresholds flag]: /zh/docs/concepts/branches/#--start-point-clone-thresholds
+[detect changepoints]: /zh/docs/guides/detect-changepoints/
 [bmf versions]: /zh/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

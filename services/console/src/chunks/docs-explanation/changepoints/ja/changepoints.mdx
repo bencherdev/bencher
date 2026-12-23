@@ -7,6 +7,11 @@
 たとえば、ランナーイメージの更新、プルリクエストの外での依存関係の更新、
 またはチェックを飛ばしたマージです。
 
+チェンジポイントモデルはベースBranchに置き、各プルリクエストには専用のパーセンテージのしきい値を与えます。
+パーセンテージはマージを止めることができ、チェンジポイントモデルは通り抜けたものを見つけます。
+両方を設定するには、[チェンジポイントを検出する][detect changepoints]を参照してください。
+見つかったものを確認するには、[Changepointsタブ](#changepointsタブ)を開くか、毎日の[アラートダイジェスト](#アラートダイジェスト)を読んでください。
+
 チェンジポイント検出は Bencher Plus の機能です。
 
 ## ラインとポイント
@@ -76,6 +81,10 @@ Bencherはチェンジポイントを書き換えないため、表示された�
   `1`から`20`で、デフォルトは`5`です。
   確認数を増やすと誤ったチェンジポイントは減り、本物のチェンジポイントは遅れて表示されます。
 - **最小サンプルサイズ**（`min_sample_size`）：任意で、スキャンを始める前にラインが持つ必要のあるポイント数です。
+
+まずは、ウィンドウを`64`、有意水準を`0.001`、
+境界をリグレッションがある側で`0.05`にし、確認数はデフォルトの`5`のままにします。
+有意性検定がラインのノイズを考慮するため、これらの数値はどのマシンにも適しています。
 
 チェンジポイントモデルには時間のウィンドウはありません。
 `bencher run`のオプションは[Changepointテスト][changepoint test]を参照してください。
@@ -161,6 +170,7 @@ Otavaと同じく、Apache-2.0ライセンスです。
 [start point]: /ja/docs/concepts/benchmarking/#start-point
 [head]: /ja/docs/concepts/benchmarking/#head
 [changepoint test]: /ja/docs/concepts/thresholds/#changepoint
+[detect changepoints]: /ja/docs/guides/detect-changepoints/
 [alert digest]: /ja/docs/concepts/alert-digest/
 [changepoints api]: /ja/docs/api/changepoints/
 [mcp]: /ja/docs/agents/mcp-server/

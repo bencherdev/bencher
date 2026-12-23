@@ -1,6 +1,6 @@
 ## Eine Grenze wählen
 
-Beginnen Sie mit [einem Prozentsatztest][percentage test]: Ein Alarm wird ausgelöst, wenn eine Metrik um einen bestimmten Anteil schlechter ist als der Mittelwert ihrer Historie.
+Beginnen Sie auf einem Pull Request mit [einem Prozentsatztest][percentage test]: Ein Alarm wird ausgelöst, wenn eine Metrik um einen bestimmten Anteil schlechter ist als der Mittelwert ihrer Historie.
 Wie groß der Anteil sein sollte, hängt von der Maschine ab:
 
 | Wo die Benchmarks laufen | Grenze |
@@ -16,6 +16,12 @@ Ein Prozentsatztest braucht nur 1 früheres Ergebnis.
 Wenn Sie stattdessen einen Grenzwert möchten, der dem Rauschen jeder Linie folgt, verwenden Sie [einen t-Test][t-test]:
 Sein Grenzwert ist nach einer verrauschten Historie weit und nach einer ruhigen eng. Nach einer Historie, die nie schwankt, löst jedes schlechtere Ergebnis einen Alarm aus.
 
+Verwenden Sie auf dem Basis-Branch stattdessen [ein Changepoint-Modell][changepoint test], mit denselben Zahlen auf jeder Maschine:
+einem Fenster von `64`, einer Signifikanz von `0.001` und einer Grenze von `0.05`.
+Sein Signifikanztest vergleicht jeden Sprung mit dem Rauschen um ihn herum, ein gemeinsam genutzter Runner braucht also keine größere Grenze.
+Ein kleiner Sprung auf einer Maschine mit viel Rauschen kann mehr Läufe brauchen, bis er gefunden wird, oder verborgen bleiben.
+
 [percentage test]: #prozentsatz
+[changepoint test]: #changepoint
 [t-test]: #t-test
 [bare metal]: /de/docs/start/bare-metal/

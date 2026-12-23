@@ -48,7 +48,8 @@ import ThresholdCode from "../threshold-code.mdx";
 - Если порог существует, и указанная модель другая, тогда для порога создается новая модель.
 - Если порог существует и сброшен, текущая модель удаляется из порога.
 
-Например, чтобы использовать только порог для метрики `value` Измерения Latency,
+Например, чтобы проверить функциональную ветку относительно `main`
+с порогом для метрики `value` измерения Latency,
 используя [тест на процентное соотношение][percentage test]
 с максимальным размером выборки `30`
 и верхней границей `0.20`, вы можете написать что-то подобное:
@@ -57,9 +58,9 @@ import ThresholdCode from "../threshold-code.mdx";
 
 Этот пример выполняется на вашем собственном компьютере. [Выбирайте границу][choose a boundary] по машине: на Bare Metal используйте `0.05`.
 
-> 🐰 При работе с функциональными ветками вы можете захотеть скопировать существующие пороги из базовой, [начальной][start point] ветки.
-> Это возможно с помощью флага [`--start-point-clone-thresholds`][start point clone thresholds flag].
-> Обратите внимание, что флаг `--thresholds-reset` все равно удалит все склонированные пороги, которые не указаны явно.
+> 🐰 В CI задавайте порог в собственном запуске pull request, как в этом примере.
+> Запуск берёт историю со своей [начальной точки][start point], поэтому базовой ветке нужны результаты и не нужен собственный процент.
+> На базовой ветке используйте модель точек изменения: см. [Обнаружить точки изменения][detect changepoints].
 
 <details>
 <summary>BMF версия 0</summary>
@@ -80,7 +81,7 @@ import ThresholdCode from "../threshold-code.mdx";
 [branch option]: /ru/docs/concepts/branches/#--branch-branch
 [testbed option]: /ru/docs/concepts/testbeds/#--testbed-testbed
 [start point]: /ru/docs/concepts/benchmarking/#start-point
-[start point clone thresholds flag]: /ru/docs/concepts/branches/#--start-point-clone-thresholds
+[detect changepoints]: /ru/docs/guides/detect-changepoints/
 [bmf versions]: /ru/docs/reference/bencher-metric-format/#bmf-versions
 
 [tests]: #--threshold-test-test

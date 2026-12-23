@@ -1,5 +1,7 @@
 import RunCode from "../run-code.mdx";
 import ThresholdCreateCode from "../threshold-create-code.mdx";
+import ThresholdListCode from "../threshold-list-code.mdx";
+import ThresholdRemoveCode from "../threshold-remove-code.mdx";
 import ChangepointCliCode from "../changepoint-cli-code.mdx";
 
 Un [changepoint][changepoint detection] es una versión en la que una Línea dio un salto y se quedó allí.
@@ -11,11 +13,11 @@ así que asegúrese de que su Proyecto está en la [versión 1 de BMF][bmf versi
 
 ## Añadir un Modelo de Changepoint
 
-Añada un modelo de changepoint a los Umbrales de su Rama base, donde llega cada merge.
-Dele su propio grupo de opciones de Umbral en el mismo
-<code><a href="/es/docs/concepts/bencher-run/">bencher run</a></code> que sigue su Rama base.
+Ponga el modelo de changepoint en su Rama base, donde llega cada merge,
+y dé a cada pull request [su propio Umbral de porcentaje](#comprobar-cada-pull-request).
+El porcentaje puede detener un merge, y el modelo de changepoint encuentra lo que se coló.
 En este ejemplo, la Rama base es `main`,
-y la Métrica `value` de la Medida `latency` tiene a la vez un Modelo de porcentaje y un modelo de changepoint:
+y el modelo de changepoint vigila la Métrica `value` de la Medida `latency`:
 
 <RunCode />
 
@@ -31,22 +33,10 @@ y la Métrica `value` de la Medida `latency` tiene a la vez un Modelo de porcent
 4. Establezca la opción `--testbed` al nombre del Testbed.
    Vea [la documentación de `--testbed`][testbed option] para más detalles.
    (ej: `--testbed localhost`)
-5. Añada un grupo de opciones de Umbral para el Modelo que comprueba cada nueva Métrica:
+5. Añada el modelo de changepoint:
    1. Establezca la opción `--threshold-measure` a la Medida (ej: `--threshold-measure latency`).
    2. Establezca la opción `--threshold-metric` a la Métrica (ej: `--threshold-metric value`).
-   3. Establezca la opción `--threshold-test` a una Prueba, aquí un porcentaje de la media (ej: `--threshold-test percentage`).
-   4. Establezca la opción `--threshold-max-sample-size` (ej: `--threshold-max-sample-size 30`).
-   5. Establezca la opción `--threshold-upper-boundary` (ej: `--threshold-upper-boundary 0.20`).
-      El número depende de la máquina: `0.20` es adecuado para un runner compartido o su propia máquina, y `0.05` para [Bare Metal][bare metal].
-   6. Establezca la opción `--threshold-significance` a `_`, ya que solo un modelo de changepoint acepta una significancia.
-      Cada opción de Umbral se empareja con la `--threshold-measure` en la misma posición,
-      así que, en cuanto un grupo da una opción, todos los grupos la dan.
-      (ej: `--threshold-significance _`)
-6. Añada un grupo de opciones de Umbral para el modelo de changepoint, con la misma Medida y Métrica:
-   1. Establezca la opción `--threshold-measure` a la misma Medida (ej: `--threshold-measure latency`).
-   2. Establezca la opción `--threshold-metric` a la misma Métrica (ej: `--threshold-metric value`).
    3. Establezca la opción `--threshold-test` a `changepoint`.
-      Un Umbral pone un modelo de changepoint en su propia ranura, junto a su Modelo.
       (ej: `--threshold-test changepoint`)
    4. Establezca la opción `--threshold-max-sample-size` a la ventana, el número de puntos en cada ventana de un escaneo.
       (ej: `--threshold-max-sample-size 64`)
@@ -61,40 +51,77 @@ y la Métrica `value` de la Medida `latency` tiene a la vez un Modelo de porcent
       que deben encontrar un salto antes de que sea un changepoint.
       Es `5` por defecto.
       (ej: `--threshold-confirmations 5`)
-7. Establezca la bandera `--thresholds-reset` para que solo los Modelos y modelos de changepoint especificados estén activos.
-   Un restablecimiento vacía cada Modelo y modelo de changepoint que la ejecución no especifica.
-   Vea [la documentación de `--thresholds-reset`][thresholds reset] para más detalles.
-   (ej: `--thresholds-reset`)
-8. Establezca la bandera `--error-on-alert` para que el comando falle si se genera una Alerta.
-   Un changepoint nunca hace fallar el comando,
-   ya que trata de una versión pasada y no de este Informe.
-   Vea [la documentación de `--error-on-alert`][error on alert] para más detalles.
-   (ej: `--error-on-alert`)
-9. Establezca la opción `--adapter` al adaptador del harness de benchmark.
+6. Establezca la opción `--adapter` al adaptador del harness de benchmark.
    Vea [adaptadores de harness de benchmark][adapters] para una visión completa.
    (ej: `--adapter json`)
-10. Especifique los argumentos del comando de benchmark.
-    Vea [comando de benchmark][command argument] para una visión completa.
-    (ej: `bencher mock`)
+7. Especifique los argumentos del comando de benchmark.
+   Vea [comando de benchmark][command argument] para una visión completa.
+   (ej: `bencher mock`)
 
-La primera vez que esto se ejecuta, el Umbral se crea con ambos modelos.
-Después, una ejecución con los mismos modelos no cambia nada.
+Estos números sirven para cualquier máquina, también para un runner de CI compartido: vea [cómo elegir un Límite][choose a boundary].
+La primera vez que esto se ejecuta, el Umbral se crea con el modelo de changepoint.
+Después, una ejecución con el mismo modelo de changepoint no cambia nada.
 Vea [la Prueba Changepoint][changepoint test] para cada opción del modelo de changepoint.
 
-> 🐰 Un modelo de changepoint no es útil en una Rama de pull request.
-> Solo se escanean las versiones del propio Head de una Rama, y una Rama de pull request rara vez tiene suficientes.
-> Si clona Umbrales a Ramas de pull request con `--start-point-clone-thresholds`,
-> el modelo de changepoint también se clona, y rara vez encuentra algo allí.
+Un changepoint nunca hace fallar una ejecución, ni siquiera con [la bandera `--error-on-alert`][error on alert],
+ya que trata de una versión pasada y no de este Informe.
 
 ### Con `bencher threshold create`
 
-También puede crear el mismo Umbral con el subcomando de la CLI `bencher threshold create`.
+También puede crear el Umbral con el subcomando de la CLI `bencher threshold create`.
 Las opciones `--changepoint-*` establecen el modelo de changepoint:
 
 <ThresholdCreateCode />
 
 `bencher threshold update` acepta las mismas opciones `--changepoint-*` para establecer el modelo de changepoint de un Umbral existente,
 y `--changepoint-remove` lo elimina.
+Cada actualización necesita además `--remove-model`, para un Umbral que no tiene otro Modelo,
+o `--test` con las opciones del Modelo que conserva.
+(ej: `bencher threshold update project-abc4567-wxyz123456789 <THRESHOLD> --remove-model --changepoint-remove`)
+
+## Comprobar Cada Pull Request
+
+Un modelo de changepoint no es útil en una Rama de pull request.
+Solo se escanean las versiones del propio Head de una Rama, y una Rama de pull request rara vez tiene suficientes.
+En su lugar, ponga un Umbral de porcentaje en la propia ejecución del pull request.
+La ejecución toma su historial de la Rama base, su [Punto de Inicio][start point],
+así que la Rama base necesita resultados en el mismo Testbed, y ningún Umbral de porcentaje.
+Sin un resultado anterior allí, la comprobación pasa sin haber comparado nada.
+
+Las guías de [GitHub Actions][github actions], [GitLab CI/CD][gitlab ci cd], [CircleCI][circleci] y [Buildkite][buildkite]
+tienen ambas ejecuciones, la de la Rama base y la de cada pull request.
+
+## Dejar los Umbrales Clonados
+
+Puede que ya tenga en su Rama base un Umbral con otra Prueba, como un porcentaje o una prueba t,
+que cada pull request clona con [la bandera `--start-point-clone-thresholds`][start point clone thresholds].
+Haga el cambio en este orden, porque un pull request que clona de una Rama base que solo tiene un modelo de changepoint no comprueba nada,
+y su ejecución pasa igualmente:
+
+1. En la ejecución del pull request, quite `--start-point-clone-thresholds`
+   y añada [el Umbral de porcentaje](#comprobar-cada-pull-request).
+2. En la ejecución de la Rama base, sustituya las opciones del Umbral antiguo por el modelo de changepoint,
+   y quite `--error-on-alert` y `--thresholds-reset`.
+   Con `--thresholds-reset`, la primera ejecución elimina el Modelo antiguo de inmediato, antes de que se haga rebase de los pull requests abiertos.
+   Hágalo en el mismo commit que el paso 1, o después.
+3. Haga rebase de los pull requests abiertos.
+   En GitLab, CircleCI y Buildkite, una rama ejecuta la configuración de CI que contiene, así que clona hasta entonces.
+   La Rama de un pull request abierto conserva los Umbrales que clonó, así que uno sobre otra Métrica todavía puede generar una Alerta allí hasta que se cierre el pull request:
+   si ocurre, elimine su Modelo como en el paso 4, con la propia Rama del pull request.
+4. Elimine el Modelo antiguo de la Rama base.
+   Sin `--thresholds-reset`, una ejecución no elimina un Modelo que no nombra.
+   Hasta que lo haga, el Modelo antiguo todavía puede generar una Alerta, y una Alerta hace fallar el GitHub Check de la Rama base.
+   Liste los Umbrales de la Rama base:
+
+   <ThresholdListCode />
+
+   Para cada uno que tenga un `model`, pase el `uuid` del Umbral para eliminar ese Modelo.
+   El Umbral conserva su modelo de changepoint:
+
+   <ThresholdRemoveCode />
+
+   Use el mismo comando para un Umbral que no tiene modelo de changepoint, como uno antiguo sobre otra Métrica.
+   Entonces no comprueba nada, y los resultados y las Alertas que tiene se conservan.
 
 ## Leer un Changepoint
 
@@ -127,16 +154,21 @@ un changepoint es `silenced` cuando se reemplaza el Head de su Rama,
 y `withdrawn` cuando su salto se mueve o desaparece a medida que llegan puntos nuevos.
 Ninguno de los dos se puede cambiar a mano.
 
-[bare metal]: /es/docs/start/bare-metal/
 [changepoint detection]: /es/docs/concepts/changepoints/
 [bmf versions]: /es/docs/reference/bencher-metric-format/#bmf-versions
 [bencher run]: /es/docs/concepts/bencher-run/
 [project option]: /es/docs/concepts/bencher-run/#--project-project
 [branch option]: /es/docs/concepts/branches/#--branch-branch
 [testbed option]: /es/docs/concepts/testbeds/#--testbed-testbed
-[thresholds reset]: /es/docs/concepts/thresholds/#--thresholds-reset
+[choose a boundary]: /es/docs/concepts/thresholds/#elegir-un-límite
 [error on alert]: /es/docs/concepts/thresholds/#--error-on-alert
 [adapters]: /es/docs/concepts/adapters/
 [command argument]: /es/docs/concepts/bencher-run/#benchmark-command
 [changepoint test]: /es/docs/concepts/thresholds/#changepoint
 [alert digest]: /es/docs/concepts/alert-digest/
+[start point]: /es/docs/concepts/branches/#--start-point-branch
+[start point clone thresholds]: /es/docs/concepts/branches/#--start-point-clone-thresholds
+[github actions]: /es/docs/guides/github-actions/
+[gitlab ci cd]: /es/docs/guides/gitlab-ci-cd/
+[circleci]: /es/docs/guides/circleci/
+[buildkite]: /es/docs/guides/buildkite/

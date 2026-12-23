@@ -7,6 +7,11 @@
 运行器镜像的更新、任何 pull request 之外的依赖更新，
 或者跳过了检查的合并。
 
+把变点模型放在你的基础分支上，并给每个 pull request 它自己的百分比阈值。
+百分比可以拦下一次合并，而变点模型会找到漏过去的变化。
+要设置这两者，请参见[检测变点][detect changepoints]。
+要查看它找到了什么，请打开 [Changepoints 标签页](#changepoints-标签页)，或阅读每日的[警报摘要](#警报摘要)。
+
 变点检测是 Bencher Plus 的功能。
 
 ## 线与点
@@ -76,6 +81,10 @@ Bencher 从不改写变点，所以你总能看到当时向你显示的内容。
   从 `1` 到 `20`，默认为 `5`。
   确认次数越多，误报的变点越少，而每个真实变点也显示得越晚。
 - **最小样本量**（`min_sample_size`）：可选，线在开始被扫描之前必须拥有的点数。
+
+从 `64` 的窗口、`0.001` 的显著性水平，
+以及在回归所在一侧的 `0.05` 边界开始，并使用默认的 `5` 次确认。
+这些数字适合每一种机器，因为显著性检验会考虑这条线的噪声。
 
 变点模型没有时间窗口。
 其 `bencher run` 选项请参见 [Changepoint 测试][changepoint test]。
@@ -161,6 +170,7 @@ Bencher 的变点检测是把 [Apache Otava][otava]（原名 Hunter）的默认�
 [start point]: /zh/docs/concepts/benchmarking/#start-point
 [head]: /zh/docs/concepts/benchmarking/#head
 [changepoint test]: /zh/docs/concepts/thresholds/#changepoint
+[detect changepoints]: /zh/docs/guides/detect-changepoints/
 [alert digest]: /zh/docs/concepts/alert-digest/
 [changepoints api]: /zh/docs/api/changepoints/
 [mcp]: /zh/docs/agents/mcp-server/
