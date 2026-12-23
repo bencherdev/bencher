@@ -6,6 +6,7 @@ use bencher_json::{
     BENCHER_API_URL, BencherKey, Jwt,
     project::report::{ReportWarningAction, ReportWarningResource},
 };
+use futures_util::TryStreamExt as _;
 use reqwest::ClientBuilder;
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::time::{Duration, sleep};
@@ -40,6 +41,8 @@ pub struct BencherClient {
     pub max_retry_after: u64,
     pub strict: bool,
     pub log: bool,
+    /// Whether to print the failed attempts when `log` is off
+    pub log_attempts: bool,
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -104,6 +107,7 @@ impl BencherClient {
             max_retry_after: Some(self.max_retry_after),
             strict: Some(self.strict),
             log: Some(self.log),
+            log_attempts: Some(self.log_attempts),
         }
     }
 
@@ -184,6 +188,85 @@ impl BencherClient {
         Json: DeserializeOwned + Serialize + TryFrom<T, Error = E>,
         E: std::error::Error + Send + Sync + 'static,
     {
+        match self.send_attempts(sender).await? {
+            Ok(response) => {
+                let json_response = Json::try_from(response)
+                    .map_err(Into::into)
+                    .map_err(ClientError::DeserializeResponse)?;
+                self.log_json(&json_response)?;
+                Ok((json_response, 0))
+            },
+            Err(codegen::Error::InvalidResponsePayload(bytes, e)) => {
+                self.invalid_payload::<T, Json, E>(bytes, e)
+            },
+            Err(codegen::Error::UnexpectedResponse(response)) => {
+                if response.status().is_success() {
+                    if self.strict {
+                        Err(ClientError::UnexpectedResponseOkStrict(Box::new(response)))
+                    } else {
+                        match response.json().await {
+                            Ok(json_response) => {
+                                self.log_json(&json_response)?;
+                                Ok((json_response, 0))
+                            },
+                            Err(e) => Err(ClientError::UnexpectedResponseOk(e)),
+                        }
+                    }
+                } else {
+                    Err(ClientError::UnexpectedResponseErr(Box::new(response)))
+                }
+            },
+            Err(err) => Err(self.final_error(err)),
+        }
+    }
+
+    /// Send a request whose response is a file, and return its bytes as they arrive
+    ///
+    /// The attempts end with the response's head: a body that fails part way is not sent for again.
+    ///
+    /// # Parameters
+    ///
+    /// - `sender`: A function that takes a `codegen::Client` and returns a `Future` that resolves
+    ///   to a `Result` containing a stream of bytes or an `Error`
+    ///
+    /// # Returns
+    ///
+    /// A `Result` containing the stream or an `Error`, with the API's message
+    pub async fn send_stream<F, R>(&self, sender: F) -> Result<codegen::ByteStream, ClientError>
+    where
+        F: Fn(codegen::Client) -> R,
+        R: Future<
+            Output = Result<
+                progenitor_client::ResponseValue<codegen::ByteStream>,
+                codegen::Error<codegen::ByteStream>,
+            >,
+        >,
+    {
+        let sender = &sender;
+        self.send_attempts(|client| async move {
+            match sender(client).await {
+                Ok(response) => Ok(response),
+                Err(err) => Err(read_error(err).await),
+            }
+        })
+        .await?
+        .map_err(|err| self.final_error(err))
+    }
+
+    /// Sends until a response, or an error that another attempt would not change.
+    async fn send_attempts<F, R, T>(
+        &self,
+        sender: F,
+    ) -> Result<Result<T, codegen::Error<codegen::types::Error>>, ClientError>
+    where
+        F: Fn(codegen::Client) -> R,
+        R: Future<
+            Output = Result<
+                progenitor_client::ResponseValue<T>,
+                codegen::Error<codegen::types::Error>,
+            >,
+        >,
+    {
         let reqwest_client = self
             .client_builder()?
             .build()
@@ -193,6 +276,7 @@ impl BencherClient {
         let attempts = self.attempts;
         let max_attempts = attempts.saturating_sub(1);
         let mut retry_after = self.retry_after.min(self.max_retry_after);
+        let log_attempts = self.log || self.log_attempts;
         // The server's answer to the last attempt, when it answered with a server error, which is
         // returned once the attempts run out, so its code and its error ID reach the caller.
         let mut server_error = None;
@@ -203,14 +287,7 @@ impl BencherClient {
         )]
         for attempt in 0..attempts {
             let err = match sender(client.clone()).await {
-                Ok(response_value) => {
-                    let response = response_value.into_inner();
-                    let json_response = Json::try_from(response)
-                        .map_err(Into::into)
-                        .map_err(ClientError::DeserializeResponse)?;
-                    self.log_json(&json_response)?;
-                    return Ok((json_response, 0));
-                },
+                Ok(response_value) => return Ok(Ok(response_value.into_inner())),
                 Err(codegen::Error::CommunicationError(e)) => {
                     server_error = None;
                     e.to_string()
@@ -221,50 +298,14 @@ impl BencherClient {
                     server_error = Some(response);
                     err
                 },
-                Err(codegen::Error::InvalidRequest(e)) => {
-                    return Err(ClientError::InvalidRequest(e));
-                },
-                Err(codegen::Error::ErrorResponse(e)) => {
-                    return Err(ClientError::ErrorResponse(Box::new(
-                        ErrorResponse::from_response(e),
-                    )));
-                },
-                Err(codegen::Error::InvalidUpgrade(e)) => {
-                    return Err(ClientError::InvalidUpgrade(e));
-                },
-                Err(codegen::Error::ResponseBodyError(e)) => {
-                    return Err(ClientError::ResponseBodyError(e));
-                },
-                Err(codegen::Error::InvalidResponsePayload(bytes, e)) => {
-                    return self.invalid_payload::<T, Json, E>(bytes, e);
-                },
-                Err(codegen::Error::UnexpectedResponse(response)) => {
-                    return if response.status().is_success() {
-                        if self.strict {
-                            Err(ClientError::UnexpectedResponseOkStrict(Box::new(response)))
-                        } else {
-                            match response.json().await {
-                                Ok(json_response) => {
-                                    self.log_json(&json_response)?;
-                                    Ok((json_response, 0))
-                                },
-                                Err(e) => Err(ClientError::UnexpectedResponseOk(e)),
-                            }
-                        }
-                    } else {
-                        Err(ClientError::UnexpectedResponseErr(Box::new(response)))
-                    };
-                },
-                Err(codegen::Error::Custom(e)) => {
-                    return Err(ClientError::Custom(e));
-                },
+                Err(err) => return Ok(Err(err)),
             };
 
-            if self.log {
+            if log_attempts {
                 eprintln!("\nSend attempt #{}/{attempts}: {err}", attempt + 1);
             }
             if attempt != max_attempts {
-                if self.log {
+                if log_attempts {
                     eprintln!("Will retry after {retry_after} second(s).");
                 }
                 sleep(Duration::from_secs(retry_after)).await;
@@ -277,6 +318,24 @@ impl BencherClient {
                 ClientError::ErrorResponse(Box::new(response))
             }),
         )
+    }
+
+    fn final_error(&self, err: codegen::Error<codegen::types::Error>) -> ClientError {
+        match err {
+            codegen::Error::InvalidRequest(e) => ClientError::InvalidRequest(e),
+            codegen::Error::CommunicationError(e) | codegen::Error::ResponseBodyError(e) => {
+                ClientError::ResponseBodyError(e)
+            },
+            codegen::Error::ErrorResponse(e) => {
+                ClientError::ErrorResponse(Box::new(ErrorResponse::from_response(e)))
+            },
+            codegen::Error::InvalidUpgrade(e) => ClientError::InvalidUpgrade(e),
+            codegen::Error::InvalidResponsePayload(bytes, e) => self.unreadable_payload(bytes, e),
+            codegen::Error::UnexpectedResponse(response) => {
+                ClientError::UnexpectedResponseErr(Box::new(response))
+            },
+            codegen::Error::Custom(e) => ClientError::Custom(e),
+        }
     }
 
     /// A response the generated client could not decode: strict mode refuses it and the default
@@ -314,11 +373,15 @@ impl BencherClient {
                 return Ok((json_response, unread_warnings));
             }
         }
-        Err(if self.strict {
+        Err(self.unreadable_payload(bytes, err))
+    }
+
+    fn unreadable_payload(&self, bytes: bytes::Bytes, err: serde_json::Error) -> ClientError {
+        if self.strict {
             ClientError::InvalidResponsePayloadStrict(bytes, err)
         } else {
             ClientError::InvalidResponsePayload(err)
-        })
+        }
     }
 
     /// A builder for an HTTP client to the host with this client's TLS settings and timeout, and
@@ -362,7 +425,7 @@ impl BencherClient {
             match crate::tls::read_identity(&ssl_client_cert) {
                 Ok(identity) => client_builder = client_builder.identity(identity),
                 Err(err) => {
-                    self.log_str(&format!("Ignoring invalid `SSL_CLIENT_CERT`: {err}"));
+                    self.log_warning(&format!("Ignoring invalid `SSL_CLIENT_CERT`: {err}"));
                 },
             }
         }
@@ -376,17 +439,23 @@ impl BencherClient {
     {
         let json =
             serde_json::to_string_pretty(&response).map_err(ClientError::SerializeResponse)?;
-        self.log_str(&json);
-        Ok(())
-    }
-
-    fn log_str(&self, err: &str) {
         #[expect(
             clippy::print_stdout,
             reason = "CLI logging outputs directly to stdout"
         )]
         if self.log {
-            println!("{err}");
+            println!("{json}");
+        }
+        Ok(())
+    }
+
+    fn log_warning(&self, warning: &str) {
+        #[expect(
+            clippy::print_stderr,
+            reason = "stdout is for the response, which may be a file"
+        )]
+        if self.log {
+            eprintln!("{warning}");
         }
     }
 }
@@ -443,6 +512,7 @@ pub struct BencherClientBuilder {
     max_retry_after: Option<u64>,
     strict: Option<bool>,
     log: Option<bool>,
+    log_attempts: Option<bool>,
 }
 
 impl BencherClientBuilder {
@@ -538,6 +608,13 @@ impl BencherClientBuilder {
         self
     }
 
+    #[must_use]
+    /// Set whether to log each failed attempt to stderr when the response is not logged
+    pub fn log_attempts(mut self, log_attempts: bool) -> Self {
+        self.log_attempts = Some(log_attempts);
+        self
+    }
+
     /// Build the `BencherClient`
     ///
     /// Default values:
@@ -560,6 +637,7 @@ impl BencherClientBuilder {
             max_retry_after,
             strict,
             log,
+            log_attempts,
         } = self;
         BencherClient {
             host: host.unwrap_or_else(|| BENCHER_API_URL.clone()),
@@ -575,7 +653,46 @@ impl BencherClientBuilder {
             max_retry_after: max_retry_after.unwrap_or(DEFAULT_MAX_RETRY_AFTER),
             strict: strict.unwrap_or_default(),
             log: log.unwrap_or_default(),
+            log_attempts: log_attempts.unwrap_or_default(),
         }
+    }
+}
+
+/// The error of a route that answers with a stream of bytes, whose error the generated client
+/// leaves unread, with the error read as every other route's is.
+async fn read_error(
+    err: codegen::Error<codegen::ByteStream>,
+) -> codegen::Error<codegen::types::Error> {
+    match err {
+        codegen::Error::ErrorResponse(response) => {
+            let status = response.status();
+            let headers = response.headers().clone();
+            let body: Result<Vec<bytes::Bytes>, _> =
+                response.into_inner_stream().try_collect().await;
+            match body {
+                Ok(chunks) => {
+                    let bytes = bytes::Bytes::from(chunks.concat());
+                    match serde_json::from_slice(&bytes) {
+                        Ok(error) => codegen::Error::ErrorResponse(
+                            progenitor_client::ResponseValue::new(error, status, headers),
+                        ),
+                        Err(e) => codegen::Error::InvalidResponsePayload(bytes, e),
+                    }
+                },
+                Err(e) => codegen::Error::ResponseBodyError(e),
+            }
+        },
+        codegen::Error::InvalidRequest(e) => codegen::Error::InvalidRequest(e),
+        codegen::Error::CommunicationError(e) => codegen::Error::CommunicationError(e),
+        codegen::Error::InvalidUpgrade(e) => codegen::Error::InvalidUpgrade(e),
+        codegen::Error::ResponseBodyError(e) => codegen::Error::ResponseBodyError(e),
+        codegen::Error::InvalidResponsePayload(bytes, e) => {
+            codegen::Error::InvalidResponsePayload(bytes, e)
+        },
+        codegen::Error::UnexpectedResponse(response) => {
+            codegen::Error::UnexpectedResponse(response)
+        },
+        codegen::Error::Custom(e) => codegen::Error::Custom(e),
     }
 }
 

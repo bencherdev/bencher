@@ -24,9 +24,9 @@ use tokio::{
     sync::watch,
 };
 
-const BIN: &str = env!("CARGO_BIN_EXE_bencher");
-const WAIT: Duration = Duration::from_secs(120);
-const BMF: &str = r#"echo '{"bench": {"latency": {"value": 1.0}}}'"#;
+pub const BIN: &str = env!("CARGO_BIN_EXE_bencher");
+pub const WAIT: Duration = Duration::from_secs(120);
+pub const BMF: &str = r#"echo '{"bench": {"latency": {"value": 1.0}}}'"#;
 const LIMITS: ArtifactLimits = ArtifactLimits {
     free: ArtifactLimit {
         per_run: 64 * 1024 * 1024,
@@ -39,16 +39,20 @@ const LIMITS: ArtifactLimits = ArtifactLimits {
 };
 const ATTACH_REFUSED: &str = "a job attached with `--job` stores those it was submitted with";
 
-struct Fixture {
-    server: TestServer,
-    user: TestUser,
-    project: TestProject,
-    dir: tempfile::TempDir,
+pub struct Fixture {
+    pub server: TestServer,
+    pub user: TestUser,
+    pub project: TestProject,
+    pub dir: tempfile::TempDir,
 }
 
-async fn fixture(label: &str) -> Fixture {
+pub async fn fixture(label: &str) -> Fixture {
+    fixture_with(label, LIMITS).await
+}
+
+pub async fn fixture_with(label: &str, limits: ArtifactLimits) -> Fixture {
     let server = TestServer::new_with_options(TestServerOptions {
-        artifact_limits: Some(LIMITS),
+        artifact_limits: Some(limits),
         ..TestServerOptions::default()
     })
     .await;
@@ -74,7 +78,7 @@ impl Fixture {
         std::fs::write(self.dir.path().join(name), data).expect("Failed to write a file");
     }
 
-    async fn run(&self, host: &str, args: &[&str]) -> Output {
+    pub async fn run(&self, host: &str, args: &[&str]) -> Output {
         tokio::time::timeout(WAIT, self.command(host, args).output())
             .await
             .expect("The CLI never finished")
@@ -112,7 +116,7 @@ impl Fixture {
         command
     }
 
-    async fn reports(&self) -> Vec<JsonReport> {
+    pub async fn reports(&self) -> Vec<JsonReport> {
         let slug: &str = self.project.slug.as_ref();
         let reports: JsonReports = self
             .server
@@ -295,7 +299,7 @@ impl Fixture {
             .expect("Failed to end the job");
     }
 
-    async fn upload(&self, report: ReportUuid, path: &str, data: &[u8]) {
+    pub async fn upload(&self, report: ReportUuid, path: &str, data: &[u8]) -> JsonArtifact {
         let slug: &str = self.project.slug.as_ref();
         let uploads = self
             .server
@@ -334,6 +338,7 @@ impl Fixture {
             .await
             .expect("Request failed");
         assert!(resp.status().is_success(), "{}", resp.status());
+        resp.json().await.expect("Failed to parse the artifact")
     }
 
     /// `bencher run --job`, which waits for the job and reports its results.
@@ -375,7 +380,7 @@ fn digest(data: &[u8]) -> String {
     format!("sha256:{hex}")
 }
 
-fn all(output: &Output) -> String {
+pub fn all(output: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -383,11 +388,11 @@ fn all(output: &Output) -> String {
     )
 }
 
-fn assert_success(output: &Output) {
+pub fn assert_success(output: &Output) {
     assert!(output.status.success(), "{}", all(output));
 }
 
-fn assert_failure(output: &Output) {
+pub fn assert_failure(output: &Output) {
     assert!(!output.status.success(), "{}", all(output));
 }
 

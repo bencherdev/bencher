@@ -215,6 +215,13 @@ impl PubBackend {
         self.inner.client.log = log;
         self
     }
+
+    /// Prints the failed attempts of a request whose response is not logged.
+    #[cfg(feature = "plus")]
+    pub fn log_attempts(mut self, log_attempts: bool) -> Self {
+        self.inner.client.log_attempts = log_attempts;
+        self
+    }
 }
 
 impl Deref for AuthBackend {
@@ -296,9 +303,41 @@ impl Backend {
         Json: DeserializeOwned + Serialize + TryFrom<T, Error = E>,
         E: std::error::Error + Send + Sync + 'static,
     {
+        let sender = &sender;
+        self.send_as(|client| async move { client.send_with_unread(sender).await })
+            .await
+    }
+
+    /// As [`Self::send_with`], for a response that is a file, whose bytes it returns as they
+    /// arrive.
+    #[cfg(feature = "plus")]
+    pub async fn send_stream<F, R>(
+        &self,
+        sender: F,
+    ) -> Result<bencher_client::ByteStream, BackendError>
+    where
+        F: Fn(bencher_client::Client) -> R,
+        R: Future<
+            Output = Result<
+                progenitor_client::ResponseValue<bencher_client::ByteStream>,
+                bencher_client::Error<bencher_client::ByteStream>,
+            >,
+        >,
+    {
+        let sender = &sender;
+        self.send_as(|client| async move { client.send_stream(sender).await })
+            .await
+    }
+
+    /// Sends with the backend's credential, after the version check.
+    async fn send_as<F, R, T>(&self, request: F) -> Result<T, BackendError>
+    where
+        F: Fn(bencher_client::BencherClient) -> R,
+        R: Future<Output = Result<T, bencher_client::ClientError>>,
+    {
         let mismatch = self.check_version().await?;
         let client = self.client().await?;
-        let sent = client.send_with_unread(&sender).await;
+        let sent = request(client.clone()).await;
         #[cfg(feature = "plus")]
         let sent = if let Some(sign_in) = &self.sign_in
             && let Err(err) = &sent
@@ -307,14 +346,12 @@ impl Backend {
         {
             // The server no longer takes the access token: refresh once and send again.
             let access_token = sign_in.refresh(used).await?;
-            self.with_access_token(access_token)
-                .send_with_unread(&sender)
-                .await
+            request(self.with_access_token(access_token)).await
         } else {
             sent
         };
         match sent {
-            Ok(json) => Ok(json),
+            Ok(response) => Ok(response),
             Err(err) => Err(self.error(err, mismatch).await),
         }
     }

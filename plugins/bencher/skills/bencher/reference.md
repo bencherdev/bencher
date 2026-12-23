@@ -242,6 +242,9 @@ bencher report view <project> <report>
 # Takes the same adapter and threshold flags as bencher run
 bencher report create <project> --branch <branch> --testbed <testbed> --start-time <iso8601> --end-time <iso8601> --results '<results>' --adapter <adapter>
 
+# Artifacts (Bencher Plus); report view lists them. Without --output, writes the artifact's own file name here; --output - writes to stdout
+bencher artifact download <project> <report> <artifact> [--output <path>]
+
 # Alerts
 bencher alert list <project>
 bencher alert view <project> <alert>

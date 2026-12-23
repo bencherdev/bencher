@@ -1,5 +1,6 @@
 pub mod alert;
 pub mod archive;
+pub mod artifact;
 pub mod benchmark;
 pub mod branch;
 pub mod changepoint;

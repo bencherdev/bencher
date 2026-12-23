@@ -532,6 +532,11 @@ cli_error_codes! {
     AttachArtifacts = "attach_artifacts", "A job attached with `--job` keeps the artifacts it was submitted with, so it takes no `--artifact`.";
     ArtifactPathInvalid = "artifact_path_invalid", "An `--artifact` path is not valid.";
     ArtifactsNotStored = "artifacts_not_stored", "The CLI could not copy or store the run's artifacts.";
+    ArtifactsNeedNewerServer = "artifacts_need_newer_server", "The API server is too old to store a report's artifacts.";
+    ArtifactOutputNeeded = "artifact_output_needed", "The artifact's own file name is not a plain file name, or a file with that name exists, so the download needs `--output`.";
+    ArtifactNotWritten = "artifact_not_written", "The CLI could not write the artifact to the file or to standard output.";
+    ArtifactDownloadCut = "artifact_download_cut", "The connection dropped before the end of the artifact.";
+    ArtifactMismatch = "artifact_mismatch", "The downloaded bytes do not have the size or the digest that the report states for the artifact.";
     CiCallbackTokenRemoved = "ci_callback_token_removed", "`--ci-callback-token` is removed: with `--detach`, the server posts the GitHub Check and pull request comment.";
     ThresholdTestMissing = "threshold_test_missing", "A threshold names a measure but no model test.";
     ThresholdMetricMissing = "threshold_metric_missing", "A threshold names no metric, which BMF version 1 or a changepoint model needs.";
@@ -569,7 +574,11 @@ cli_error_codes! {
 
 impl CliErrorCode {
     /// The API codes whose cause and fix the CLI shares.
-    pub const SHARED: &[Self] = &[Self::Api(ErrorCode::ThresholdModelInvalid)];
+    pub const SHARED: &[Self] = &[
+        Self::Api(ErrorCode::ThresholdModelInvalid),
+        #[cfg(feature = "plus")]
+        Self::Api(ErrorCode::NotFound(BencherResource::Artifact)),
+    ];
 
     /// The line that ends the error's message with its page.
     pub fn docs_line(self) -> String {

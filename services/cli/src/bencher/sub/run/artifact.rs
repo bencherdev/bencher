@@ -12,10 +12,9 @@ use bencher_json::{
     JsonNewArtifact, ProjectResourceId, ReportUuid, project::report::Iteration,
 };
 use camino::{Utf8Path, Utf8PathBuf};
-use sha2::Digest as _;
 
 use super::RunError;
-use crate::bencher::backend::PubBackend;
+use crate::bencher::{backend::PubBackend, sub::project::artifact::SizeAndDigest};
 
 /// The size of each read of a file to hash it.
 const READ_SIZE: usize = 1024 * 1024;
@@ -367,28 +366,16 @@ async fn upload_offset(
 /// The size of the file, and the SHA-256 digest of its bytes.
 fn size_and_digest(path: &Utf8Path) -> Result<(u64, bencher_json::ArtifactDigest), std::io::Error> {
     let mut file = std::fs::File::open(path)?;
-    let mut hasher = sha2::Sha256::new();
+    let mut size_and_digest = SizeAndDigest::default();
     let mut buffer = vec![0; READ_SIZE];
-    let mut size: u64 = 0;
     loop {
         let read = file.read(&mut buffer)?;
         if read == 0 {
             break;
         }
-        let data = buffer.get(..read).unwrap_or_default();
-        hasher.update(data);
-        size = size.saturating_add(read as u64);
+        size_and_digest.update(buffer.get(..read).unwrap_or_default());
     }
-    let hex: String = hasher
-        .finalize()
-        .iter()
-        .flat_map(|byte| [byte >> 4, byte & 0x0f])
-        .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
-        .collect();
-    let digest = format!("sha256:{hex}")
-        .parse()
-        .map_err(std::io::Error::other)?;
-    Ok((size, digest))
+    size_and_digest.finish().map_err(std::io::Error::other)
 }
 
 /// The client's form of a request body.

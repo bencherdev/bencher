@@ -20,6 +20,10 @@ use noise::Noise;
 pub use noise::NoiseError;
 use organization::{member::Member, organization::Organization};
 #[cfg(feature = "plus")]
+use project::artifact::Artifact;
+#[cfg(feature = "plus")]
+pub use project::artifact::ArtifactError;
+#[cfg(feature = "plus")]
 use project::changepoint::Changepoint;
 #[cfg(feature = "plus")]
 use project::job::Job;
@@ -71,6 +75,8 @@ pub enum Sub {
     Project(Project),
     Report(Report),
     #[cfg(feature = "plus")]
+    Artifact(Artifact),
+    #[cfg(feature = "plus")]
     Job(Job),
     Perf(Perf),
     Plot(Plot),
@@ -119,6 +125,8 @@ impl TryFrom<CliSub> for Sub {
             CliSub::Project(project) => Self::Project(project.try_into()?),
             CliSub::Report(report) => Self::Report(report.try_into()?),
             #[cfg(feature = "plus")]
+            CliSub::Artifact(artifact) => Self::Artifact(artifact.try_into()?),
+            #[cfg(feature = "plus")]
             CliSub::Job(job) => Self::Job(job.try_into()?),
             CliSub::Perf(perf) => Self::Perf(perf.try_into()?),
             CliSub::Plot(plot) => Self::Plot(plot.try_into()?),
@@ -162,6 +170,8 @@ impl SubCmd for Sub {
             Self::Sso(sso) => sso.exec().await,
             Self::Project(project) => project.exec().await,
             Self::Report(report) => report.exec().await,
+            #[cfg(feature = "plus")]
+            Self::Artifact(artifact) => artifact.exec().await,
             #[cfg(feature = "plus")]
             Self::Job(job) => job.exec().await,
             Self::Perf(perf) => perf.exec().await,

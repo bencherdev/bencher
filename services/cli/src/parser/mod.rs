@@ -21,6 +21,8 @@ use mock::CliMock;
 use noise::CliNoise;
 use organization::{CliOrganization, member::CliMember};
 #[cfg(feature = "plus")]
+use project::artifact::CliArtifact;
+#[cfg(feature = "plus")]
 use project::changepoint::CliChangepoint;
 #[cfg(feature = "plus")]
 use project::job::CliJob;
@@ -105,6 +107,10 @@ pub enum CliSub {
     /// Manage reports
     #[clap(subcommand)]
     Report(CliReport),
+    #[cfg(feature = "plus")]
+    /// Manage artifacts
+    #[clap(subcommand)]
+    Artifact(CliArtifact),
     #[cfg(feature = "plus")]
     /// Manage jobs
     #[clap(subcommand)]
