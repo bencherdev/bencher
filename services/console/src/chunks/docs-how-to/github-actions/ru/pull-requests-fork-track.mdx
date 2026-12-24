@@ -15,13 +15,14 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    [событие `workflow_run` GitHub Actions][github actions workflow_run].
    (например, `if: github.event.workflow_run.conclusion == 'success'`)
 6. Установите [разрешения для `GITHUB_TOKEN`][github token permissions]
-   на `write` для `checks` и `pull-requests`.
+   на `read` для `actions`, чтобы загружать артефакты в приватном репозитории,
+   и на `write` для `checks` и `pull-requests`.
    В зависимости от ваших настроек GitHub, это может не требоваться.
    Однако для всех организаций и персональных репозиториев,
    [созданных после 02 февраля 2023 года][github token read only],
    это поведение по умолчанию.
    Полный обзор см. в [документации GitHub][github token permissions security].
-   (например, `permissions: checks: write pull-requests: write`)
+   (например, `permissions: actions: read checks: write pull-requests: write`)
 7. Установите тип компьютера, на котором будет выполняться задача.
    Полный обзор см. в [документации `runs-on` для GitHub Actions][github actions runs-on].
    (например, `runs-on: ubuntu-latest`)
@@ -32,7 +33,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (например, `uses: dawidd6/action-download-artifact@v6`)
 10. Экспортируйте необходимые данные как [промежуточные переменные среды][github intermediate environment variable].
     Ветка источника берется из [события `workflow_run` GitHub Actions][github actions workflow_run].
-    Номер запроса на вытягивание и базовая ветка берутся из события `pull_request`, которое передал первый рабочий процесс.
+    Номер запроса на вытягивание берется из события `pull_request`, которое передал первый рабочий процесс,
+    а базовая ветка и ее коммит берутся из ответа GitHub об этом запросе на вытягивание.
     ⚠️ НЕ УДАЛЯЙТЕ ПРОВЕРКУ номера запроса на вытягивание!
     Это событие записывает запуск форка, поэтому проверка гарантирует, что его результаты попадут в его собственный запрос на вытягивание.
     Если у запроса на вытягивание есть более новый коммит, задание останавливается здесь, а запуск для того коммита публикует собственные результаты.

@@ -13,12 +13,13 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 5. 前のワークフローの結論が成功した場合にのみこのジョブを実行します。
    [GitHub Actions の `workflow_run` イベント][github actions workflow_run]を使用して検証します。
    (例: `if: github.event.workflow_run.conclusion == 'success'`)
-6. `GITHUB_TOKEN` の[権限を設定][github token permissions]し、`checks` と `pull-requests` 用に `write` に設定します。
+6. `GITHUB_TOKEN` の[権限を設定][github token permissions]します。プライベートリポジトリでアーティファクトをダウンロードするために `actions` を `read` に、
+   `checks` と `pull-requests` を `write` に設定します。
    GitHub の設定によっては、これが必要ない場合もあります。
    しかし、[2023年2月2日以降に作成された][github token read only]すべての組織と個人リポジトリでは、
    これはデフォルトの動作です。
    完全な概要については、[GitHub のドキュメント][github token permissions security]を参照してください。
-   (例: `permissions: checks: write pull-requests: write`)
+   (例: `permissions: actions: read checks: write pull-requests: write`)
 7. ジョブが実行されるマシンのタイプを設定します。
    完全な概要については、[GitHub Actions `runs-on` ドキュメント][github actions runs-on]を参照してください。
    (例: `runs-on: ubuntu-latest`)
@@ -28,7 +29,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (例: `uses: dawidd6/action-download-artifact@v6`)
 10. 必要なデータを[中間環境変数][github intermediate environment variable]としてエクスポートします。
     ヘッドブランチは [GitHub Actions の `workflow_run` イベント][github actions workflow_run]から取得します。
-    プルリクエスト番号とベースブランチは、最初のワークフローが渡した `pull_request` イベントから取得します。
+    プルリクエスト番号は、最初のワークフローが渡した `pull_request` イベントから取得します。
+    ベースブランチとそのコミットは、そのプルリクエストについての GitHub の応答から取得します。
     ⚠️ プルリクエスト番号の確認を削除しないでください！
     そのイベントはフォークの実行が書き込むため、この確認によって、結果がそのフォーク自身のプルリクエストに届くことが保証されます。
     プルリクエストにより新しいコミットがある場合、ジョブはここで停止し、そのコミットの実行が自身の結果を投稿します。

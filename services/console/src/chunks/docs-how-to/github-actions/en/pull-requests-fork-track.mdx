@@ -15,14 +15,15 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    [the GitHub Actions `workflow_run` event][github actions workflow_run].
    (ex: `if: github.event.workflow_run.conclusion == 'success'`)
 6. Set [the permissions for the `GITHUB_TOKEN`][github token permissions]
-   to `write` for `checks` and `pull-requests`.
+   to `read` for `actions`, to download the artifacts in a private repository,
+   and `write` for `checks` and `pull-requests`.
    Depending on your GitHub settings, this may not be required.
    But for all organizations and personal repos
    [created after 02 Feb 2023][github token read only],
    this is the default behavior.
    See [the GitHub documentation][github token permissions security]
    for a full overview.
-   (ex: `permissions: checks: write pull-requests: write`)
+   (ex: `permissions: actions: read checks: write pull-requests: write`)
 7. Set the type of machine the job will run on.
    See the [GitHub Actions `runs-on` documentation][github actions runs-on]
    for a full overview.
@@ -34,7 +35,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (ex: `uses: dawidd6/action-download-artifact@v6`)
 10. Export the necessary data as [intermediate environment variables][github intermediate environment variable].
     The head branch is from [the GitHub Actions `workflow_run` event][github actions workflow_run].
-    The pull request number and the base branch are from the `pull_request` event that the first workflow passed on.
+    The pull request number is from the `pull_request` event that the first workflow passed on,
+    and the base branch and its commit are from GitHub's answer for that pull request.
     ⚠️ DO NOT REMOVE THE CHECK of the pull request number!
     The fork's run writes that event, so the check makes sure that its results go to its own pull request.
     If the pull request has a newer commit, the job stops here, and the run for that commit posts its own results.

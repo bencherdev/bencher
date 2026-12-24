@@ -1,6 +1,6 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
-import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
+import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
 
 ## Pull Requests depuis des Forks
 
@@ -9,7 +9,7 @@ Si vous envisagez d'accepter des pull requests depuis des forks, comme c'est sou
 [github actions pwn requests]: https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
 [nathandavison.com blog]: https://nathandavison.com/blog/github-actions-and-the-threat-of-malicious-pull-requests
 
-Voici la manière sûre et suggérée pour ajouter [le benchmarking continu][continuous benchmarking] aux pull requests de forks. Cela nécessite deux workflows distincts. Le premier workflow exécute et met en cache les résultats du benchmark dans le contexte `pull_request`. Aucun secret tel que votre `BENCHER_API_KEY` et le `GITHUB_TOKEN` n'y est disponible. Ensuite, un second workflow télécharge les résultats des benchmarks mis en cache dans le contexte `workflow_run` et les télécharge vers Bencher. Cela fonctionne car `workflow_run` s'exécute dans le contexte de la branche par défaut du dépôt, où des secrets tels que votre `BENCHER_API_KEY` et le `GITHUB_TOKEN` sont disponibles. Pour un fork, GitHub donne au workflow `workflow_run` la branche head et son commit, mais pas le numéro de la pull request ni la branche de base. Le premier workflow doit donc transmettre ces deux données, et le second demande à GitHub si la pull request est à ce commit avant de téléverser quoi que ce soit. Ces workflows ne s'exécuteront que s'ils existent sur la branche _par défaut_. Voir [utilisation des données du workflow déclencheur][github actions trigger workflow] pour un aperçu complet.
+Voici la manière sûre et suggérée pour ajouter [le benchmarking continu][continuous benchmarking] aux pull requests de forks. Cela nécessite deux workflows distincts. Le premier workflow exécute et met en cache les résultats du benchmark dans le contexte `pull_request`. Aucun secret tel que votre `BENCHER_API_KEY` et le `GITHUB_TOKEN` n'y est disponible. Ensuite, un second workflow télécharge les résultats des benchmarks mis en cache dans le contexte `workflow_run` et les télécharge vers Bencher. Cela fonctionne car `workflow_run` s'exécute dans le contexte de la branche par défaut du dépôt, où des secrets tels que votre `BENCHER_API_KEY` et le `GITHUB_TOKEN` sont disponibles. Pour un fork, GitHub donne au workflow `workflow_run` la branche head et son commit, mais pas le numéro de la pull request. Le premier workflow doit donc transmettre ce numéro. Le second demande cette pull request à GitHub, prend la branche de base dans la réponse et vérifie que la pull request est à ce commit avant de téléverser quoi que ce soit. Ces workflows ne s'exécuteront que s'ils existent sur la branche _par défaut_. Voir [utilisation des données du workflow déclencheur][github actions trigger workflow] pour un aperçu complet.
 
 [github actions trigger workflow]: https://docs.github.com/fr/actions/using-workflows/
 
@@ -17,10 +17,10 @@ Voici la manière sûre et suggérée pour ajouter [le benchmarking continu][con
 
 <PullRequestsForkRun />
 
-Le `fork/` devant le nom de la branche sépare la branche d'un fork des vôtres : sans lui, la `main` d'un fork réinitialiserait votre `main` dans Bencher, et la fermeture de sa pull request l'archiverait.
-Si vous utilisez déjà ces workflows sans `fork/`, modifiez ensemble celui qui suit et celui qui archive, afin que chaque Branche soit archivée sous le nom avec lequel elle a été suivie.
-Une pull request ouverte pendant la modification garde sa Branche sous l'ancien nom : archivez-la donc vous-même avec `bencher archive`, sauf si c'est l'une de vos propres branches.
+Le `fork/` devant le nom de la branche sépare la branche d'un fork des vôtres : sans lui, la `main` d'un fork réinitialiserait votre `main` dans Bencher.
+Si vous utilisez déjà ces workflows sans `fork/`, remplacez celui qui suit les benchmarks par celui ci-dessous, car celui qui archive ne voit que les branches `fork/`.
+Archivez ensuite vous-même avec `bencher archive` chaque Branche qui a un ancien nom, sauf si c'est l'une de vos propres branches.
 
 <PullRequestsForkTrack />
 
-<PullRequestsForkClosed />
+<PullRequestsForkArchive />

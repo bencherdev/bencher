@@ -1,6 +1,6 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
-import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
+import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
 
 ## Pull Requests from Forks
 
@@ -22,8 +22,8 @@ No secrets such as your `BENCHER_API_KEY` and the `GITHUB_TOKEN` are available t
 Then a second workflow downloads the cached benchmark results in the `workflow_run` context and uploads them to Bencher.
 This works because `workflow_run` runs in the context of the repository's default branch,
 where secrets such as your `BENCHER_API_KEY` and the `GITHUB_TOKEN` are available.
-For a fork, GitHub gives the `workflow_run` workflow the head branch and its commit, but not the pull request number or the base branch.
-So the first workflow must pass those two on, and the second one asks GitHub if the pull request is at that commit before it uploads anything.
+For a fork, GitHub gives the `workflow_run` workflow the head branch and its commit, but not the pull request number.
+So the first workflow must pass the number on. The second one asks GitHub for that pull request, takes the base branch from the answer, and checks that the pull request is at that commit before it uploads anything.
 These workflows will only run if they exist on the _default_ branch.
 See [using data from the triggering workflow][github actions trigger workflow] for a full overview.
 
@@ -33,10 +33,10 @@ See [using data from the triggering workflow][github actions trigger workflow] f
 
 <PullRequestsForkRun />
 
-The `fork/` before the branch name keeps a fork's branch apart from your own: without it, a fork's `main` would reset your `main` in Bencher, and closing its pull request would archive it.
-If you already use these workflows without `fork/`, change the one that tracks and the one that archives together, so that each Branch is archived under the name it was tracked with.
-A pull request that is open during the change keeps its Branch under the old name, so archive that one yourself with `bencher archive`, unless it is one of your own branches.
+The `fork/` before the branch name keeps a fork's branch apart from your own: without it, a fork's `main` would reset your `main` in Bencher.
+If you already use these workflows without `fork/`, replace the one that tracks with the one below, since the archive workflow only sees `fork/` branches.
+Then archive each Branch that has an old name yourself with `bencher archive`, unless it is one of your own branches.
 
 <PullRequestsForkTrack />
 
-<PullRequestsForkClosed />
+<PullRequestsForkArchive />

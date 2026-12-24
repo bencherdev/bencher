@@ -1,0 +1,58 @@
+import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx";
+
+To clean up the fork PR branches after their PRs are closed,
+you can create a separate workflow to run once a day.
+This workflow uses the `bencher archive` command to archive each `fork/` branch that has no open pull request.
+
+<PullRequestsForkArchiveCode />
+
+1. Create a GitHub Actions `workflow` file.
+   (ex: `.github/workflows/fork_pr_benchmarks_archive.yml`)
+2. Name this workflow.
+   (ex: `name: Archive Closed Fork PR Branches with Bencher`)
+3. Run once a day, and also when you start the workflow by hand:
+   - `schedule` - The time of day, in UTC.
+   - `workflow_dispatch` - Adds a `Run workflow` button to the workflow's page in the `Actions` tab.
+
+   In a public repository, GitHub stops a scheduled workflow after 60 days with no activity in the repository.
+   See the [GitHub Actions `on` documentation][github actions on]
+   and [GitHub Actions `schedule` documentation][github actions schedule] for a full overview.
+   (ex: `on: schedule: - cron: "17 4 * * *"`)
+4. Create a GitHub Actions `job`.
+   (ex: `jobs: archive_fork_pr_branches`)
+5. Set [the permissions for the `GITHUB_TOKEN`][github token permissions]
+   to `read` for `pull-requests`, to list the open pull requests.
+   (ex: `permissions: pull-requests: read`)
+6. Set the type of machine the job will run on.
+   See the [GitHub Actions `runs-on` documentation][github actions runs-on]
+   for a full overview.
+   (ex: `runs-on: ubuntu-latest`)
+7. Set a time limit for the job, because the Bencher CLI tries a failed request again for many minutes.
+   (ex: `timeout-minutes: 30`)
+8. Install the Bencher CLI using [the GitHub Action][bencher cli github action].
+   (ex: `uses: bencherdev/bencher@main`)
+9. Give the repository and the `GITHUB_TOKEN` to the GitHub CLI as environment variables.
+   (ex: `GH_TOKEN: ${{ github.token }}`)
+10. List the `fork/` branches in Bencher, and then the open pull requests on GitHub.
+    If one of the lists fails, the job stops and archives nothing.
+    (ex: `bencher branch list`)
+11. Use the `bencher archive` CLI subcommand to archive each `fork/` branch that has no open pull request.
+    If a branch cannot be archived, the job goes on with the others and then fails.
+    (ex: `bencher archive`)
+12. Set the `--project` option to the Project slug.
+    See [the `--project` docs][project option] for more details.
+    (ex: `--project project-abc4567-wxyz123456789`)
+13. Set the `--key` option to the `BENCHER_API_KEY` **Repository** secret.
+    See [the `--key` docs][key option] for more details.
+    (ex: `--key '${{ secrets.BENCHER_API_KEY }}'`)
+14. Set the `--branch` option to the name of the branch.
+    (ex: `--branch "$branch"`)
+
+[github actions on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#on
+[github actions schedule]: https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#schedule
+[github token permissions]: https://docs.github.com/en/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
+[github actions runs-on]: https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
+[bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
+
+[project option]: /docs/concepts/bencher-run/#--project-project
+[key option]: /docs/concepts/bencher-run/#--key-key

@@ -10,6 +10,7 @@ jobs:
   track_fork_pr_branch:
     if: github.event.workflow_run.conclusion == 'success'
     permissions:
+      actions: read
       checks: write
       pull-requests: write
     runs-on: ubuntu-latest
@@ -34,15 +35,15 @@ jobs:
             let fs = require('fs');
             let prEvent = JSON.parse(fs.readFileSync(process.env.PR_EVENT, {encoding: 'utf8'}));
             let run = context.payload.workflow_run;
-            // The number is from the fork's run, so ask GitHub which branch and commit it belongs to.
-            let { data: { number, head } } = await github.rest.pulls.get({ ...context.repo, pull_number: prEvent.number });
+            // The number is from the fork's run, so ask GitHub for the pull request's branches and commits.
+            let { data: { number, head, base } } = await github.rest.pulls.get({ ...context.repo, pull_number: prEvent.number });
             if (head.repo?.full_name !== run.head_repository.full_name || head.ref !== run.head_branch || head.sha !== run.head_sha) {
               core.setFailed(`Pull request #${number} is not at commit ${run.head_sha} of this run`);
               return;
             }
             core.exportVariable("PR_HEAD", `fork/${run.head_branch}`);
-            core.exportVariable("PR_BASE", prEvent.pull_request.base.ref);
-            core.exportVariable("PR_BASE_SHA", prEvent.pull_request.base.sha);
+            core.exportVariable("PR_BASE", base.ref);
+            core.exportVariable("PR_BASE_SHA", base.sha);
             core.exportVariable("PR_NUMBER", number);
       - uses: bencherdev/bencher@main
       - name: Track Benchmarks with Bencher

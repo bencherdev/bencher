@@ -15,14 +15,15 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    [des GitHub Actions `workflow_run` Events][github actions workflow_run].
    (z.B.: `if: github.event.workflow_run.conclusion == 'success'`)
 6. Setzen Sie [die Berechtigungen für den `GITHUB_TOKEN`][github token permissions]
-   auf `write` für `checks` und `pull-requests`.
+   auf `read` für `actions`, um die Artefakte in einem privaten Repository herunterzuladen,
+   und auf `write` für `checks` und `pull-requests`.
    Abhängig von Ihren GitHub-Einstellungen ist dies möglicherweise nicht erforderlich.
    Aber für alle Organisationen und persönlichen Repositories
    [die nach dem 02. Feb 2023 erstellt wurden][github token read only],
    ist dies das Standardverhalten.
    Siehe [die GitHub-Dokumentation][github token permissions security]
    für einen vollständigen Überblick.
-   (z.B.: `permissions: checks: write pull-requests: write`)
+   (z.B.: `permissions: actions: read checks: write pull-requests: write`)
 7. Setzen Sie den Typ der Maschine, auf der der Job ausgeführt wird.
    Siehe die [GitHub Actions `runs-on` Dokumentation][github actions runs-on]
    für einen vollständigen Überblick.
@@ -34,7 +35,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (z.B.: `uses: dawidd6/action-download-artifact@v6`)
 10. Exportieren Sie die notwendigen Daten als [Zwischen-Umgebungsvariablen][github intermediate environment variable].
     Der Head-Branch stammt aus [dem GitHub Actions `workflow_run` Event][github actions workflow_run].
-    Die Pull-Request-Nummer und der Base-Branch stammen aus dem `pull_request` Event, das der erste Workflow weitergegeben hat.
+    Die Pull-Request-Nummer stammt aus dem `pull_request` Event, das der erste Workflow weitergegeben hat,
+    und der Base-Branch und sein Commit stammen aus der Antwort von GitHub zu diesem Pull Request.
     ⚠️ ENTFERNEN SIE DIE PRÜFUNG der Pull-Request-Nummer NICHT!
     Der Lauf des Forks schreibt dieses Event, daher stellt die Prüfung sicher, dass seine Ergebnisse zu seinem eigenen Pull Request gehen.
     Wenn der Pull Request einen neueren Commit hat, stoppt der Job hier, und der Lauf für diesen Commit veröffentlicht seine eigenen Ergebnisse.

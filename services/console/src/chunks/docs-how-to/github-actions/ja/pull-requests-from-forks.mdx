@@ -1,6 +1,6 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
-import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
+import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
 
 ## フォークからのプルリクエスト
 
@@ -19,8 +19,8 @@ import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
 そこでは `BENCHER_API_KEY` や `GITHUB_TOKEN` のようなシークレットは利用できません。
 次に、2番目のワークフローが `workflow_run` コンテキストでキャッシュされたベンチマーク結果をダウンロードし、それを Bencher にアップロードします。
 これは、`workflow_run` がシークレットである `BENCHER_API_KEY` や `GITHUB_TOKEN` が利用可能なリポジトリのデフォルトブランチのコンテキストで実行されるためです。
-フォークの場合、GitHub は `workflow_run` ワークフローにヘッドブランチとそのコミットを渡しますが、プルリクエスト番号とベースブランチは渡しません。
-そのため、最初のワークフローがこの2つを渡す必要があり、2番目のワークフローは、何かをアップロードする前に、プルリクエストがそのコミットにあるかを GitHub に確認します。
+フォークの場合、GitHub は `workflow_run` ワークフローにヘッドブランチとそのコミットを渡しますが、プルリクエスト番号は渡しません。
+そのため、最初のワークフローがその番号を渡す必要があります。2番目のワークフローは、そのプルリクエストを GitHub に問い合わせ、応答からベースブランチを取得し、プルリクエストがそのコミットにあることを確認してからアップロードします。
 これらのワークフローは、_デフォルト_ ブランチに存在する場合にのみ実行されます。
 完全な概要については、[トリガーワークフローのデータの使用][github actions trigger workflow] を参照してください。
 
@@ -30,10 +30,10 @@ import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
 
 <PullRequestsForkRun />
 
-ブランチ名の前の`fork/`は、フォークのブランチを自分のブランチと区別します。これがないと、フォークの`main`がBencher上の自分の`main`をリセットし、そのプルリクエストを閉じると`main`がアーカイブされてしまいます。
-これらのワークフローをすでに`fork/`なしで使っている場合は、追跡するワークフローとアーカイブするワークフローを一緒に変更してください。そうすれば、各ブランチは追跡時と同じ名前でアーカイブされます。
-変更時に開いているプルリクエストのブランチは、古い名前のまま残ります。自分のブランチでない限り、`bencher archive`で自分でアーカイブしてください。
+ブランチ名の前の`fork/`は、フォークのブランチを自分のブランチと区別します。これがないと、フォークの`main`がBencher上の自分の`main`をリセットしてしまいます。
+これらのワークフローをすでに`fork/`なしで使っている場合は、追跡するワークフローを以下のものに置き換えてください。アーカイブするワークフローは`fork/`ブランチしか対象にしないためです。
+その後、自分のブランチでない限り、古い名前のブランチを`bencher archive`で自分でアーカイブしてください。
 
 <PullRequestsForkTrack />
 
-<PullRequestsForkClosed />
+<PullRequestsForkArchive />

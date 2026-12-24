@@ -1,0 +1,56 @@
+import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx";
+
+PRがクローズされた後にフォークPRのブランチをクリーンアップするには、
+1日に1回実行される別のワークフローを作成できます。
+このワークフローは、`bencher archive`コマンドを使用して、開いているプルリクエストがない`fork/`ブランチをすべてアーカイブします。
+
+<PullRequestsForkArchiveCode />
+
+1. GitHub Actionsの`workflow`ファイルを作成します。
+   (例: `.github/workflows/fork_pr_benchmarks_archive.yml`)
+2. このワークフローに名前を付けます。
+   (例: `name: Archive Closed Fork PR Branches with Bencher`)
+3. 1日に1回、またワークフローを手動で開始したときに実行します：
+   - `schedule` - 実行する時刻（UTC）。
+   - `workflow_dispatch` - `Actions`タブにあるワークフローのページに`Run workflow`ボタンを追加します。
+
+   公開リポジトリでは、リポジトリに60日間アクティビティがないと、GitHubがスケジュールされたワークフローを停止します。
+   詳細は[GitHub Actions `on`ドキュメント][github actions on]と
+   [GitHub Actions `schedule`ドキュメント][github actions schedule]を参照してください。
+   (例: `on: schedule: - cron: "17 4 * * *"`)
+4. GitHub Actionsの`job`を作成します。
+   (例: `jobs: archive_fork_pr_branches`)
+5. 開いているプルリクエストを一覧表示するために、[`GITHUB_TOKEN`の権限][github token permissions]を`pull-requests`に対して`read`に設定します。
+   (例: `permissions: pull-requests: read`)
+6. ジョブが実行されるマシンの種類を設定します。
+   詳細は[GitHub Actions `runs-on`ドキュメント][github actions runs-on]を参照してください。
+   (例: `runs-on: ubuntu-latest`)
+7. Bencher CLIは失敗したリクエストを何分間も再試行するため、ジョブの制限時間を設定します。
+   (例: `timeout-minutes: 30`)
+8. [GitHub Action][bencher cli github action]を使用してBencher CLIをインストールします。
+   (例: `uses: bencherdev/bencher@main`)
+9. リポジトリと`GITHUB_TOKEN`を環境変数としてGitHub CLIに渡します。
+   (例: `GH_TOKEN: ${{ github.token }}`)
+10. Bencherの`fork/`ブランチを一覧表示し、その後にGitHubの開いているプルリクエストを一覧表示します。
+    どちらかの一覧が失敗すると、ジョブは停止し、何もアーカイブしません。
+    (例: `bencher branch list`)
+11. `bencher archive` CLIサブコマンドを使用して、開いているプルリクエストがない`fork/`ブランチをすべてアーカイブします。
+    アーカイブできないブランチがあると、ジョブは残りのブランチを続けて処理し、その後に失敗します。
+    (例: `bencher archive`)
+12. `--project`オプションをプロジェクトスラッグに設定します。
+    詳細は[`--project`ドキュメント][project option]を参照してください。
+    (例: `--project project-abc4567-wxyz123456789`)
+13. `--key`オプションを`BENCHER_API_KEY` **リポジトリ**シークレットに設定します。
+    詳細は[`--key`ドキュメント][key option]を参照してください。
+    (例: `--key '${{ secrets.BENCHER_API_KEY }}'`)
+14. `--branch`オプションをブランチの名前に設定します。
+    (例: `--branch "$branch"`)
+
+[github actions on]: https://docs.github.com/ja/actions/using-workflows/workflow-syntax-for-github-actions#on
+[github actions schedule]: https://docs.github.com/ja/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#schedule
+[github token permissions]: https://docs.github.com/ja/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
+[github actions runs-on]: https://docs.github.com/ja/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
+[bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
+
+[project option]: /ja/docs/concepts/bencher-run/#--project-project
+[key option]: /ja/docs/concepts/bencher-run/#--key-key

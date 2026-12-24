@@ -1,6 +1,6 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
-import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
+import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
 
 ## Pull Requests de Forks
 
@@ -9,7 +9,7 @@ Se você planeja aceitar pull requests de forks, como é frequentemente o caso e
 [github actions pwn requests]: https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
 [nathandavison.com blog]: https://nathandavison.com/blog/github-actions-and-the-threat-of-malicious-pull-requests
 
-Esta é a maneira segura e sugerida de adicionar [Benchmarking Contínuo][continuous benchmarking] a pull requests de forks. Requer dois fluxos de trabalho separados. O primeiro fluxo de trabalho executa e armazena em cache os resultados do benchmark no contexto `pull_request`. Nenhum segredo, como seu `BENCHER_API_KEY` e o `GITHUB_TOKEN`, está disponível lá. Então, um segundo fluxo de trabalho baixa os resultados do benchmark em cache no contexto `workflow_run` e os envia para o Bencher. Isso funciona porque `workflow_run` é executado no contexto do branch padrão do repositório, onde segredos como seu `BENCHER_API_KEY` e o `GITHUB_TOKEN` estão disponíveis. Para um fork, o GitHub dá ao fluxo de trabalho `workflow_run` o branch head e o commit dele, mas não o número do pull request nem o branch base. Então o primeiro fluxo de trabalho precisa passar esses dois dados, e o segundo pergunta ao GitHub se o pull request está nesse commit antes de enviar qualquer coisa. Esses fluxos de trabalho só serão executados se existirem no branch _padrão_. Veja [usando dados do workflow que disparou a execução][github actions trigger workflow] para uma visão completa.
+Esta é a maneira segura e sugerida de adicionar [Benchmarking Contínuo][continuous benchmarking] a pull requests de forks. Requer dois fluxos de trabalho separados. O primeiro fluxo de trabalho executa e armazena em cache os resultados do benchmark no contexto `pull_request`. Nenhum segredo, como seu `BENCHER_API_KEY` e o `GITHUB_TOKEN`, está disponível lá. Então, um segundo fluxo de trabalho baixa os resultados do benchmark em cache no contexto `workflow_run` e os envia para o Bencher. Isso funciona porque `workflow_run` é executado no contexto do branch padrão do repositório, onde segredos como seu `BENCHER_API_KEY` e o `GITHUB_TOKEN` estão disponíveis. Para um fork, o GitHub dá ao fluxo de trabalho `workflow_run` o branch head e o commit dele, mas não o número do pull request. Então o primeiro fluxo de trabalho precisa passar o número. O segundo pede esse pull request ao GitHub, pega o branch base da resposta e verifica se o pull request está nesse commit antes de enviar qualquer coisa. Esses fluxos de trabalho só serão executados se existirem no branch _padrão_. Veja [usando dados do workflow que disparou a execução][github actions trigger workflow] para uma visão completa.
 
 [github actions trigger workflow]: https://docs.github.com/pt/actions/using-workflows/
 
@@ -17,10 +17,10 @@ Esta é a maneira segura e sugerida de adicionar [Benchmarking Contínuo][contin
 
 <PullRequestsForkRun />
 
-O `fork/` antes do nome da branch separa a branch de um fork das suas: sem ele, a `main` de um fork redefiniria a sua `main` no Bencher, e fechar o pull request dele a arquivaria.
-Se você já usa estes workflows sem `fork/`, altere juntos o que rastreia e o que arquiva, para que cada Branch seja arquivada com o nome com que foi rastreada.
-Um pull request que estiver aberto durante a mudança mantém a sua Branch com o nome antigo; arquive-a você mesmo com `bencher archive`, a menos que seja uma das suas próprias branches.
+O `fork/` antes do nome da branch separa a branch de um fork das suas: sem ele, a `main` de um fork redefiniria a sua `main` no Bencher.
+Se você já usa estes workflows sem `fork/`, substitua o que rastreia pelo que está abaixo, pois o que arquiva só vê as branches `fork/`.
+Depois, arquive você mesmo com `bencher archive` cada Branch que tiver um nome antigo, a menos que seja uma das suas próprias branches.
 
 <PullRequestsForkTrack />
 
-<PullRequestsForkClosed />
+<PullRequestsForkArchive />
