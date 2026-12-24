@@ -374,6 +374,8 @@ impl BucketedEvents {
 mod tests {
     use std::time::Duration;
 
+    use hegel::{PrintableGenerator, TestCase, generators as gs};
+
     use super::*;
 
     fn test_now() -> SystemTime {
@@ -485,93 +487,116 @@ mod tests {
         }
     }
 
-    // `test_now()` starts a bucket of every window, so an event at it stops counting exactly one
-    // window and one bucket later.
-    #[test]
-    fn acquire_waits_until_the_window_has_room() {
-        let limiter = RateLimiter::new(RateLimits {
-            minute: 2,
-            hour: 100,
-            day: 1000,
-        });
-        let start = test_now();
-        assert_eq!(limiter.acquire_at(1u32, start), Ok(()));
-        assert_eq!(limiter.acquire_at(1, start), Ok(()));
-        let released = start + MINUTE + Duration::from_secs(5);
-        let probe = start + Duration::from_secs(30);
-        assert_eq!(
-            limiter.acquire_at(1, probe),
-            Err(released.duration_since(probe).unwrap())
-        );
-        let last_second = released - Duration::from_secs(1);
-        assert_eq!(
-            limiter.acquire_at(1, last_second),
-            Err(Duration::from_secs(1))
-        );
-        assert_eq!(limiter.acquire_at(1, released), Ok(()));
+    const SECOND: Duration = Duration::from_secs(1);
+
+    /// What is reserved for each key, to hold the limiter to its promise: a reservation counts in a
+    /// window for the window's length, and for at most a twelfth of it more.
+    struct Model {
+        limiter: RateLimiter<usize>,
+        windows: [(Duration, usize); 3],
+        now: SystemTime,
+        held: [Vec<SystemTime>; 2],
     }
 
-    // A refusal counts nothing, so refusals never push the wait out.
-    #[test]
-    fn refused_acquire_counts_nothing() {
-        let limiter = RateLimiter::new(RateLimits {
-            minute: 2,
-            hour: 100,
-            day: 1000,
-        });
-        let start = test_now();
-        assert_eq!(limiter.acquire_at(1u32, start), Ok(()));
-        assert_eq!(limiter.acquire_at(1, start), Ok(()));
-        for _ in 0..3 {
-            assert!(
-                limiter
-                    .acquire_at(1, start + Duration::from_secs(30))
-                    .is_err()
-            );
+    #[hegel::state_machine]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a rule takes its test case by value"
+    )]
+    impl Model {
+        fn new(limits: RateLimits, now: SystemTime) -> Self {
+            let RateLimits { minute, hour, day } = limits;
+            Self {
+                limiter: RateLimiter::new(limits),
+                windows: [(MINUTE, minute), (HOUR, hour), (DAY, day)],
+                now,
+                held: [Vec::new(), Vec::new()],
+            }
         }
-        let released = start + MINUTE + Duration::from_secs(5);
-        assert_eq!(limiter.acquire_at(1, released), Ok(()));
-        assert_eq!(limiter.acquire_at(1, released), Ok(()));
+
+        /// Whether some window is full at `now` when each reservation counts for `counts(window)`.
+        fn is_full(&self, key: usize, now: SystemTime, counts: fn(Duration) -> Duration) -> bool {
+            self.windows.iter().any(|&(window, limit)| {
+                let counted = self.held[key]
+                    .iter()
+                    .filter(|&&reserved| now.duration_since(reserved).unwrap() < counts(window));
+                counted.count() >= limit
+            })
+        }
+
+        /// Reserve if every window has room, and otherwise return how long until it does.
+        fn try_reserve(&mut self, key: usize) -> Option<Duration> {
+            let at_least = |window| window;
+            let at_most = |window| window + window / 12;
+            let wait = self.limiter.wait_at(key, self.now);
+            assert_eq!(self.limiter.acquire_at(key, self.now).err(), wait);
+            let room = self.now + wait.unwrap_or_default();
+            assert!(!self.is_full(key, room, at_least), "room too early");
+            if wait.is_some() {
+                assert!(self.is_full(key, room - SECOND, at_most), "room too late");
+            } else {
+                self.held[key].push(self.now);
+            }
+            wait
+        }
+
+        #[rule]
+        fn pass_time(&mut self, tc: TestCase) {
+            self.now += tc.draw(gs::sampled_from(vec![
+                SECOND,
+                Duration::from_secs(5),
+                MINUTE,
+                Duration::from_mins(5),
+                HOUR,
+                Duration::from_hours(2),
+                DAY,
+            ]));
+        }
+
+        #[rule]
+        fn reserve(&mut self, tc: TestCase) {
+            let key = tc.draw(keys());
+            for _ in 0..tc.draw(gs::integers::<usize>().min_value(1).max_value(6)) {
+                self.try_reserve(key);
+            }
+        }
+
+        #[rule]
+        fn release(&mut self, tc: TestCase) {
+            let key = tc.draw(keys());
+            tc.assume(!self.held[key].is_empty());
+            let index = tc.draw(gs::integers::<usize>().max_value(self.held[key].len() - 1));
+            let counted = self.held[key].remove(index);
+            self.limiter.release_at(key, Reservation(counted), self.now);
+        }
+
+        #[rule]
+        fn wait_until_there_is_room(&mut self, tc: TestCase) {
+            let key = tc.draw(keys());
+            let wait = self.limiter.wait_at(key, self.now);
+            tc.assume(wait.is_some());
+            self.now += wait.unwrap().saturating_sub(SECOND);
+            assert_eq!(self.try_reserve(key), Some(SECOND));
+            self.now += SECOND;
+            assert_eq!(self.try_reserve(key), None);
+        }
     }
 
-    // The wait is the longest of the full windows, and a window with room counts nothing while
-    // another refuses.
-    #[test]
-    fn acquire_waits_for_every_window() {
-        let limiter = RateLimiter::new(RateLimits {
-            minute: 3,
-            hour: 2,
-            day: 1000,
-        });
-        let start = test_now();
-        assert_eq!(limiter.acquire_at(1u32, start), Ok(()));
-        assert_eq!(limiter.acquire_at(1, start), Ok(()));
-        let probe = start + Duration::from_secs(10);
-        let released = start + HOUR + Duration::from_mins(5);
-        assert_eq!(
-            limiter.acquire_at(1, probe),
-            Err(released.duration_since(probe).unwrap())
-        );
-        assert_eq!(limiter.minute.event_map.get(&1).unwrap().total, 2);
-        assert_eq!(limiter.day.event_map.get(&1).unwrap().total, 2);
+    fn keys() -> impl PrintableGenerator<usize> {
+        gs::integers().max_value(1)
     }
 
-    // With two windows full at once, the wait is the longer of the two.
-    #[test]
-    fn acquire_waits_for_the_longest_full_window() {
-        let limiter = RateLimiter::new(RateLimits {
-            minute: 1,
-            hour: 1,
-            day: 1000,
-        });
-        let start = test_now();
-        assert_eq!(limiter.acquire_at(1u32, start), Ok(()));
-        let probe = start + Duration::from_secs(10);
-        let released = start + HOUR + Duration::from_mins(5);
-        assert_eq!(
-            limiter.acquire_at(1, probe),
-            Err(released.duration_since(probe).unwrap())
-        );
+    #[hegel::test]
+    fn property_reservations_fill_each_window_to_its_limit_and_no_further(tc: TestCase) {
+        let limit = || gs::integers::<usize>().min_value(1).max_value(6);
+        let limits = RateLimits {
+            minute: tc.draw(limit()),
+            hour: tc.draw(limit()),
+            day: tc.draw(limit()),
+        };
+        let since = tc.draw(gs::integers::<u64>().max_value(24 * 60 * 60 * 1000));
+        let start = test_now() + Duration::from_millis(since);
+        hegel::stateful::machine(Model::new(limits, start)).run(tc);
     }
 
     // A key over a limit the configuration lowered waits out its whole excess, oldest first.
@@ -603,72 +628,6 @@ mod tests {
         assert_eq!(
             limiter.acquire_at(1, probe),
             Err(released.duration_since(probe).unwrap())
-        );
-    }
-
-    // A reservation given back leaves room for another event at once, for its own key alone.
-    #[test]
-    fn release_gives_back_the_reserved_event() {
-        let limiter = RateLimiter::new(RateLimits {
-            minute: 2,
-            hour: 100,
-            day: 1000,
-        });
-        let start = test_now();
-        for key in [1u32, 2] {
-            assert_eq!(limiter.acquire_at(key, start), Ok(()));
-            assert_eq!(limiter.acquire_at(key, start), Ok(()));
-        }
-
-        limiter.release_at(1, Reservation(start), start);
-        assert_eq!(limiter.acquire_at(1, start), Ok(()));
-        assert!(limiter.acquire_at(1, start).is_err());
-        assert!(limiter.acquire_at(2, start).is_err());
-    }
-
-    // A reservation whose bucket has aged out of a window gives back nothing there, so it never
-    // takes back an event counted since.
-    #[test]
-    fn release_of_an_aged_out_reservation_takes_back_nothing_newer() {
-        let limiter = RateLimiter::new(RateLimits {
-            minute: 1,
-            hour: 100,
-            day: 1000,
-        });
-        let start = test_now();
-        assert_eq!(limiter.acquire_at(1u32, start), Ok(()));
-        let later = start + Duration::from_mins(5);
-        assert_eq!(limiter.acquire_at(1, later), Ok(()));
-
-        limiter.release_at(1, Reservation(start), later);
-        assert!(limiter.acquire_at(1, later).is_err());
-    }
-
-    // A wait holds until every full window has room, and asking for it counts nothing.
-    #[test]
-    fn wait_counts_nothing_and_holds_until_every_window_has_room() {
-        let limiter = RateLimiter::new(RateLimits {
-            minute: 2,
-            hour: 3,
-            day: 1000,
-        });
-        let start = test_now();
-        assert_eq!(limiter.wait_at(1u32, start), None);
-        assert_eq!(limiter.acquire_at(1, start), Ok(()));
-        assert_eq!(limiter.acquire_at(1, start), Ok(()));
-        let probe = start + Duration::from_secs(30);
-        let minute_room = start + MINUTE + Duration::from_secs(5);
-        for _ in 0..3 {
-            assert_eq!(
-                limiter.wait_at(1, probe),
-                Some(minute_room.duration_since(probe).unwrap())
-            );
-        }
-        assert_eq!(limiter.acquire_at(1, minute_room), Ok(()));
-        let hour_room = start + HOUR + Duration::from_mins(5);
-        assert_eq!(
-            limiter.wait_at(1, minute_room),
-            Some(hour_room.duration_since(minute_room).unwrap())
         );
     }
 
@@ -763,18 +722,6 @@ mod tests {
     }
 
     #[test]
-    fn bucket_merging() {
-        let mut events = BucketedEvents::with_capacity(1);
-        events.record(100);
-        events.record(100);
-        events.record(101);
-        assert_eq!(events.total, 3);
-        assert_eq!(events.buckets.len(), 2);
-        assert_eq!(events.buckets[0], (100, 2));
-        assert_eq!(events.buckets[1], (101, 1));
-    }
-
-    #[test]
     fn evict_decrements_count() {
         let mut events = BucketedEvents::with_capacity(1);
         events.record(100);
@@ -793,19 +740,5 @@ mod tests {
         events.evict_oldest();
         assert_eq!(events.total, 0);
         assert!(events.buckets.is_empty());
-    }
-
-    #[test]
-    fn prune_updates_total() {
-        let mut events = BucketedEvents::with_capacity(1);
-        events.record(100);
-        events.record(100);
-        events.record(101);
-        assert_eq!(events.total, 3);
-
-        events.prune(101);
-        assert_eq!(events.total, 1);
-        assert_eq!(events.buckets.len(), 1);
-        assert_eq!(events.buckets[0], (101, 1));
     }
 }
