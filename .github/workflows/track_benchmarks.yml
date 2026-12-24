@@ -2,6 +2,12 @@ name: Track Benchmarks
 
 on:
   workflow_call:
+    inputs:
+      # A JSON array of the systems whose noise to track: only macOS, or all of the others.
+      # The caller makes one call for each, so that the others do not wait for macOS.
+      os:
+        type: string
+        required: true
     secrets:
       BENCHER_API_KEY:
         required: true
@@ -14,23 +20,12 @@ env:
 jobs:
   track_benchmarks:
     name: Track Benchmarks with Bencher
+    if: ${{ contains(inputs.os, 'ubuntu-22.04') }}
     permissions:
       checks: write
     runs-on: ubuntu-22.04
     continue-on-error: true
     steps:
-      - name: Download Noise Results (ubuntu)
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: noise_results_ubuntu-22.04
-      - name: Download Noise Results (macos)
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: noise_results_macos-15
-      - name: Download Noise Results (windows)
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: noise_results_windows-2022
       - name: Download Bench Image
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -42,57 +37,6 @@ jobs:
           echo '${{ secrets.BENCHER_API_KEY }}' | docker login registry.bencher.dev -u "$BENCHER_PROJECT" --password-stdin
           docker push registry.bencher.dev/bencher:${{ github.sha }}
       - uses: bencherdev/bencher@main # zizmor: ignore[unpinned-uses] first-party action; intentionally tracks @main to exercise the latest released CLI
-      - name: Track Noise (ubuntu)
-        run: |
-          bencher run \
-          --project "$BENCHER_PROJECT" \
-          --key '${{ secrets.BENCHER_API_KEY }}' \
-          --branch ${GITHUB_REF_NAME} \
-          --hash '${{ github.sha }}' \
-          --testbed ubuntu-22.04 \
-          --threshold-measure noise-score \
-          --threshold-test t_test \
-          --threshold-max-sample-size 64 \
-          --threshold-upper-boundary 0.9999 \
-          --thresholds-reset \
-          --adapter json \
-          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
-          --ci-only-on-alert \
-          --file ./noise_results_ubuntu-22.04.json
-      - name: Track Noise (macos)
-        run: |
-          bencher run \
-          --project "$BENCHER_PROJECT" \
-          --key '${{ secrets.BENCHER_API_KEY }}' \
-          --branch ${GITHUB_REF_NAME} \
-          --hash '${{ github.sha }}' \
-          --testbed macos-15 \
-          --threshold-measure noise-score \
-          --threshold-test t_test \
-          --threshold-max-sample-size 64 \
-          --threshold-upper-boundary 0.9999 \
-          --thresholds-reset \
-          --adapter json \
-          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
-          --ci-only-on-alert \
-          --file ./noise_results_macos-15.json
-      - name: Track Noise (windows)
-        run: |
-          bencher run \
-          --project "$BENCHER_PROJECT" \
-          --key '${{ secrets.BENCHER_API_KEY }}' \
-          --branch ${GITHUB_REF_NAME} \
-          --hash '${{ github.sha }}' \
-          --testbed windows-2022 \
-          --threshold-measure noise-score \
-          --threshold-test t_test \
-          --threshold-max-sample-size 64 \
-          --threshold-upper-boundary 0.9999 \
-          --thresholds-reset \
-          --adapter json \
-          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
-          --ci-only-on-alert \
-          --file ./noise_results_windows-2022.json
       - name: Track benchmarks with Bencher
         run: |
           bencher run \
@@ -111,3 +55,39 @@ jobs:
           --detach \
           --adapter rust_criterion \
           --github-actions '${{ secrets.GITHUB_TOKEN }}'
+
+  track_noise:
+    name: Track Noise with Bencher
+    permissions:
+      checks: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    env:
+      TESTBED: ${{ matrix.os }}
+    steps:
+      - name: Download Noise Results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: noise_results_${{ matrix.os }}
+      - uses: bencherdev/bencher@main # zizmor: ignore[unpinned-uses] first-party action; intentionally tracks @main to exercise the latest released CLI
+      - name: Track Noise
+        run: |
+          bencher run \
+          --project "$BENCHER_PROJECT" \
+          --key '${{ secrets.BENCHER_API_KEY }}' \
+          --branch ${GITHUB_REF_NAME} \
+          --hash '${{ github.sha }}' \
+          --testbed "$TESTBED" \
+          --threshold-measure noise-score \
+          --threshold-test t_test \
+          --threshold-max-sample-size 64 \
+          --threshold-upper-boundary 0.9999 \
+          --thresholds-reset \
+          --adapter json \
+          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
+          --ci-only-on-alert \
+          --file "./noise_results_$TESTBED.json"

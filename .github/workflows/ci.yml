@@ -387,15 +387,30 @@ jobs:
       os: '["macos-15"]'
       mold-version: "2.34.1"
 
-  # Reports the noise of all 3 systems, so it waits for macOS and Deploy does not need it.
   track_benchmarks:
     name: Track Benchmarks
     permissions:
       contents: read
       checks: write
-    needs: [benchmarks, benchmarks_macos]
-    if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/devel' && needs.benchmarks.result == 'success' && needs.benchmarks_macos.result == 'success' }}
+    needs: benchmarks
+    if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/devel' && needs.benchmarks.result == 'success' }}
     uses: ./.github/workflows/track_benchmarks.yml
+    with:
+      os: '["ubuntu-22.04", "windows-2022"]'
+    secrets:
+      BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
+
+  # Apart from the others, so that they need no macOS machine from GitHub.
+  track_benchmarks_macos:
+    name: Track Benchmarks macOS
+    permissions:
+      contents: read
+      checks: write
+    needs: benchmarks_macos
+    if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/devel' && needs.benchmarks_macos.result == 'success' }}
+    uses: ./.github/workflows/track_benchmarks.yml
+    with:
+      os: '["macos-15"]'
     secrets:
       BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
 
@@ -552,7 +567,7 @@ jobs:
     name: ${{ github.event.pull_request.draft && 'CI Success (draft)' || 'CI Success' }}
     # A draft run cancelled by its own ready_for_review run skips, so it leaves no red check beside the full one.
     if: ${{ always() && !(github.event.pull_request.draft && cancelled()) }}
-    needs: [changes, lint, cli, cli_macos, runner, fetch_devel_builds, publish_runner_canary, test, benchmarks, benchmarks_macos, track_benchmarks, console_e2e, console_bombadil, build, docker, nix, deploy, cli_cloud, release_smoke, release]
+    needs: [changes, lint, cli, cli_macos, runner, fetch_devel_builds, publish_runner_canary, test, benchmarks, benchmarks_macos, track_benchmarks, track_benchmarks_macos, console_e2e, console_bombadil, build, docker, nix, deploy, cli_cloud, release_smoke, release]
     runs-on: ubuntu-22.04
     steps:
       - name: Check all jobs passed
@@ -593,12 +608,17 @@ jobs:
             echo "Benchmarks failed"
             exit 1
           fi
-          if [[ "${{ needs.benchmarks_macos.result }}" != "success" && "${{ needs.benchmarks_macos.result }}" != "skipped" ]]; then
+          # GitHub cancels this job when it has no macOS machine, which only loses 1 noise result.
+          if [[ "${{ needs.benchmarks_macos.result }}" == "failure" ]]; then
             echo "Benchmarks macOS failed"
             exit 1
           fi
           if [[ "${{ needs.track_benchmarks.result }}" != "success" && "${{ needs.track_benchmarks.result }}" != "skipped" ]]; then
             echo "Track Benchmarks failed"
+            exit 1
+          fi
+          if [[ "${{ needs.track_benchmarks_macos.result }}" == "failure" ]]; then
+            echo "Track Benchmarks macOS failed"
             exit 1
           fi
           if [[ "${{ needs.console_e2e.result }}" != "success" && "${{ needs.console_e2e.result }}" != "skipped" ]]; then
