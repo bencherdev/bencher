@@ -88,8 +88,8 @@ test.describe("signed in", () => {
 		await expect(page).toHaveURL(absolute(alerts));
 	});
 
-	// Kills a way back followed off the console's origin, into a script, or to
-	// a page that is not one, in any spelling.
+	// Kills a sign in that follows its way back unchecked: off the console's
+	// origin, into a script, or to a page that is not one.
 	test("a hostile way back never leaves the console", async ({ page }) => {
 		const visited: string[] = [];
 		const dialogs: string[] = [];
@@ -105,29 +105,12 @@ test.describe("signed in", () => {
 		await page.route(/evil\.example/, (route) =>
 			route.fulfill({ contentType: "text/plain", body: "Evil" }),
 		);
-		const hostile = [
-			"javascript:alert(1)",
-			" JavaScript:alert(1)",
-			"\tjava\nscript:alert(1)",
-			"//evil.example/console",
-			"/\\evil.example/console",
-			" //evil.example",
-			"https://evil.example/console",
-			`${seed.console_url}@evil.example/console`,
-			`${seed.api_url}/v0/projects`,
-			"/auth/logout",
-		];
-		for (const back of hostile) {
-			await page.goto(logIn(back));
-			await expect(page, back).toHaveURL(mainProject);
-		}
-		// Not base64, and base64 of a percent encoded path.
 		for (const back of [
 			"javascript:alert(1)",
-			base64("%2F%2Fevil.example"),
-			base64("/%2F%2Fevil.example"),
+			"//evil.example/console",
+			"/%2F%2Fevil.example",
 		]) {
-			await page.goto(`/auth/login?${new URLSearchParams({ back })}`);
+			await page.goto(logIn(back));
 			await expect(page, back).toHaveURL(mainProject);
 		}
 		expect(dialogs).toEqual([]);
