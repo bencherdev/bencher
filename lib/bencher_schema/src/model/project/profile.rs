@@ -21,8 +21,9 @@ use super::{
     QueryProject,
     artifact::{ArtifactId, QueryArtifact},
     branch::{QueryBranch, head::HeadId, version::VersionId},
-    report::{QueryReport, ReportId, results::counters::command_parameter},
+    report::{QueryReport, ReportId, results::counters::command_parameter, whole_report},
     testbed::TestbedId,
+    threshold::changepoint::ChangepointLine,
 };
 use crate::{
     context::DbConnection,
@@ -145,6 +146,7 @@ impl ProfiledReport {
             head_id: self.head_id,
             testbed_id: self.testbed_id,
             spec_id: self.spec_id,
+            line: None,
             reports,
             versions,
         }
@@ -193,7 +195,7 @@ fn newest_copied(conn: &mut DbConnection, head_id: HeadId) -> QueryResult<Option
 }
 
 /// What a job's counts name their benchmark by, so its profiles are compared as its counts are.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfiledBenchmark {
     /// The image's repository, whatever its tag or digest.
     repository: String,
@@ -212,10 +214,12 @@ impl ProfiledBenchmark {
 
 /// Where to look for a profile of one benchmark: a head's versions, on one testbed and spec.
 #[derive(Debug, Clone, Copy)]
-pub struct ProfileSearch {
+pub struct ProfileSearch<'a> {
     pub head_id: HeadId,
     pub testbed_id: TestbedId,
     pub spec_id: Option<SpecId>,
+    /// Only the reports that this line has a point of.
+    pub line: Option<&'a ChangepointLine>,
     pub reports: SearchedReports,
     pub versions: SearchedVersions,
 }
@@ -237,8 +241,16 @@ pub enum SearchedVersions {
     UpTo(VersionId),
     /// The newest profile before the report, whose version may hold earlier ones.
     Before(ProfiledReport),
-    /// The oldest profile from the version on.
-    From(VersionId),
+    /// The newest profile before the first version of a step, and from the step before it on.
+    BeforeStep {
+        step: VersionId,
+        previous: Option<VersionId>,
+    },
+    /// The oldest profile from the first version of a step on, and before the next step.
+    FromStep {
+        step: VersionId,
+        next: Option<VersionId>,
+    },
 }
 
 /// What a search found.
@@ -252,7 +264,7 @@ pub enum FoundProfile {
     Unknown,
 }
 
-impl ProfileSearch {
+impl<'a> ProfileSearch<'a> {
     /// The first profile that Bencher took of `benchmark` and still holds, in the search's order.
     pub fn find(
         self,
@@ -260,78 +272,164 @@ impl ProfileSearch {
         benchmark: &ProfiledBenchmark,
     ) -> QueryResult<FoundProfile> {
         let mut found = FoundProfile::None;
-        let mut left = MAX_PROFILES;
-        let (versions, is_cut) = self.version_ids(conn)?;
-        for step in versions.chunks(STEP) {
-            let (Some(&oldest), Some(&newest)) = (step.iter().min(), step.iter().max()) else {
-                continue;
-            };
-            let query = SearchQuery {
-                search: self,
-                path: ArtifactPath::profile(),
-                oldest,
-                newest,
-                left,
-            };
-            for (artifact_id, job_id, iteration, is_evicted) in
-                query.load::<(ArtifactId, JobId, i32, bool)>(conn)?
-            {
-                left -= 1;
-                if is_evicted && found == FoundProfile::Evicted {
+        let mut walk = self.walk(conn)?;
+        while !walk.is_over() {
+            for profile in walk.step(conn)? {
+                if (profile.is_evicted && found == FoundProfile::Evicted)
+                    || profile.benchmark(conn)?.as_ref() != Some(benchmark)
+                {
                     continue;
                 }
-                let config: JsonJobConfig = schema::job::table
-                    .filter(schema::job::id.eq(job_id))
-                    .select(schema::job::config)
-                    .first(conn)?;
-                // A job may leave a file of its own at the path of its profile.
-                let took_profile = usize::try_from(iteration).ok() == config.profile_iteration();
-                if !took_profile || ProfiledBenchmark::new(&config).as_ref() != Some(benchmark) {
-                    continue;
-                }
-                if !is_evicted {
-                    return Ok(FoundProfile::Held(artifact_id));
+                if !profile.is_evicted {
+                    return Ok(FoundProfile::Held(profile.artifact_id));
                 }
                 found = FoundProfile::Evicted;
             }
-            if left == 0 && found == FoundProfile::None {
-                return Ok(FoundProfile::Unknown);
-            }
         }
-        Ok(if is_cut && found == FoundProfile::None {
+        Ok(if walk.is_cut() && found == FoundProfile::None {
             FoundProfile::Unknown
         } else {
             found
         })
     }
 
+    pub fn walk(self, conn: &mut DbConnection) -> QueryResult<ProfileWalk<'a>> {
+        let (versions, has_more) = self.version_ids(conn)?;
+        Ok(ProfileWalk {
+            search: self,
+            versions,
+            has_more,
+            walked: 0,
+            left: MAX_PROFILES,
+        })
+    }
+
     /// The versions it walks, in its order, and whether there are more that it does not.
     fn version_ids(self, conn: &mut DbConnection) -> QueryResult<(Vec<VersionId>, bool)> {
-        let held = schema::head_version::table
+        let version_id = schema::head_version::version_id;
+        let mut held = schema::head_version::table
             .filter(schema::head_version::head_id.eq(self.head_id))
-            .select(schema::head_version::version_id)
+            .select(version_id)
             .limit(i64::from(MAX_VERSIONS) + 1)
             .into_boxed();
         let mut versions: Vec<_> = match self.versions {
-            SearchedVersions::UpTo(version_id)
-            | SearchedVersions::Before(ProfiledReport { version_id, .. }) => held
-                .filter(schema::head_version::version_id.le(version_id))
-                .order(schema::head_version::version_id.desc()),
-            SearchedVersions::From(version_id) => held
-                .filter(schema::head_version::version_id.ge(version_id))
-                .order(schema::head_version::version_id.asc()),
+            SearchedVersions::UpTo(last)
+            | SearchedVersions::Before(ProfiledReport {
+                version_id: last, ..
+            }) => held.filter(version_id.le(last)).order(version_id.desc()),
+            SearchedVersions::BeforeStep { step, previous } => {
+                if let Some(previous) = previous {
+                    held = held.filter(version_id.ge(previous));
+                }
+                held.filter(version_id.lt(step)).order(version_id.desc())
+            },
+            SearchedVersions::FromStep { step, next } => {
+                if let Some(next) = next {
+                    held = held.filter(version_id.lt(next));
+                }
+                held.filter(version_id.ge(step)).order(version_id.asc())
+            },
         }
         .load(conn)?;
-        let is_cut = versions.len() > usize::from(MAX_VERSIONS);
+        let has_more = versions.len() > usize::from(MAX_VERSIONS);
         versions.truncate(usize::from(MAX_VERSIONS));
-        Ok((versions, is_cut))
+        Ok((versions, has_more))
+    }
+}
+
+/// A search as it reads the profiles, those of a few versions at a time.
+#[derive(Debug)]
+pub struct ProfileWalk<'a> {
+    search: ProfileSearch<'a>,
+    /// Every version it walks, in its order.
+    versions: Vec<VersionId>,
+    /// Whether there are more versions than it walks.
+    has_more: bool,
+    walked: usize,
+    /// How many more profiles it may read.
+    left: i64,
+}
+
+/// A profile that a walk read.
+#[derive(Debug, Clone, Copy)]
+pub struct WalkedProfile {
+    pub artifact_id: ArtifactId,
+    pub job_id: JobId,
+    /// The number of its execution.
+    pub iteration: i32,
+    pub is_evicted: bool,
+    /// How many versions the search walks before the profile's.
+    pub distance: usize,
+}
+
+impl ProfileWalk<'_> {
+    /// The profiles on its next versions, in its order.
+    pub fn step(&mut self, conn: &mut DbConnection) -> QueryResult<Vec<WalkedProfile>> {
+        let start = self.walked;
+        let versions = self.versions.get(start..).unwrap_or_default();
+        let versions = versions.get(..STEP).unwrap_or(versions);
+        self.walked += versions.len();
+        let (Some(&oldest), Some(&newest)) = (versions.iter().min(), versions.iter().max()) else {
+            return Ok(Vec::new());
+        };
+        let query = SearchQuery {
+            search: self.search,
+            path: ArtifactPath::profile(),
+            oldest,
+            newest,
+            left: self.left,
+        };
+        let profiles: Vec<_> = query
+            .load::<(ArtifactId, JobId, i32, bool, VersionId)>(conn)?
+            .into_iter()
+            .map(|(artifact_id, job_id, iteration, is_evicted, version_id)| {
+                let before = versions.iter().take_while(|&&each| each != version_id);
+                WalkedProfile {
+                    artifact_id,
+                    job_id,
+                    iteration,
+                    is_evicted,
+                    distance: start + before.count(),
+                }
+            })
+            .collect();
+        self.left -= i64::try_from(profiles.len()).unwrap_or(self.left);
+        Ok(profiles)
+    }
+
+    /// How many versions it has walked.
+    pub fn walked(&self) -> usize {
+        self.walked
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.left == 0 || self.walked == self.versions.len()
+    }
+
+    /// Whether it ends before it read every profile: on the most versions or profiles it may read.
+    pub fn is_cut(&self) -> bool {
+        self.left == 0 || self.has_more
+    }
+}
+
+impl WalkedProfile {
+    /// What the profile is of, or `None` for a file that its job left at the path of a profile.
+    pub fn benchmark(self, conn: &mut DbConnection) -> QueryResult<Option<ProfiledBenchmark>> {
+        let config: JsonJobConfig = schema::job::table
+            .filter(schema::job::id.eq(self.job_id))
+            .select(schema::job::config)
+            .first(conn)?;
+        let took_profile = usize::try_from(self.iteration).ok() == config.profile_iteration();
+        Ok(took_profile
+            .then(|| ProfiledBenchmark::new(&config))
+            .flatten())
     }
 }
 
 /// The profiles on some of its versions that the search may want, in its order, each with its job,
-/// its execution's number, and whether it was evicted.
-struct SearchQuery {
-    search: ProfileSearch,
+/// its execution's number, whether it was evicted, and its version.
+struct SearchQuery<'a> {
+    search: ProfileSearch<'a>,
     path: ArtifactPath,
     oldest: VersionId,
     newest: VersionId,
@@ -339,20 +437,20 @@ struct SearchQuery {
     left: i64,
 }
 
-impl Query for SearchQuery {
-    type SqlType = (Integer, Integer, Integer, Bool);
+impl Query for SearchQuery<'_> {
+    type SqlType = (Integer, Integer, Integer, Bool, Integer);
 }
 
-impl QueryId for SearchQuery {
+impl QueryId for SearchQuery<'_> {
     type QueryId = ();
     // What it looks for changes the SQL, so the prepared statement cache has to key
     // on the text it builds rather than on this type.
     const HAS_STATIC_QUERY_ID: bool = false;
 }
 
-impl<Conn> RunQueryDsl<Conn> for SearchQuery {}
+impl<Conn> RunQueryDsl<Conn> for SearchQuery<'_> {}
 
-impl QueryFragment<Sqlite> for SearchQuery {
+impl QueryFragment<Sqlite> for SearchQuery<'_> {
     fn walk_ast<'b>(&'b self, mut pass: AstPass<'_, 'b, Sqlite>) -> QueryResult<()> {
         let Self {
             search:
@@ -360,6 +458,7 @@ impl QueryFragment<Sqlite> for SearchQuery {
                     head_id,
                     testbed_id,
                     spec_id,
+                    line,
                     reports,
                     versions,
                 },
@@ -369,13 +468,15 @@ impl QueryFragment<Sqlite> for SearchQuery {
             left,
         } = self;
         let order = match versions {
-            SearchedVersions::UpTo(_) | SearchedVersions::Before(_) => "DESC",
-            SearchedVersions::From(_) => "ASC",
+            SearchedVersions::UpTo(_)
+            | SearchedVersions::Before(_)
+            | SearchedVersions::BeforeStep { .. } => "DESC",
+            SearchedVersions::FromStep { .. } => "ASC",
         };
         // Read from the versions down, or SQLite may start from every report of the spec.
         pass.push_sql(
             "SELECT artifact.id, job_execution.job_id, job_execution.iteration, \
-             artifact.evicted IS NOT NULL \
+             artifact.evicted IS NOT NULL, report.version_id \
              FROM head_version AS searched \
              CROSS JOIN report INDEXED BY index_report_version_testbed \
              CROSS JOIN job_execution \
@@ -404,6 +505,9 @@ impl QueryFragment<Sqlite> for SearchQuery {
             pass.push_sql(", ");
             pass.push_bind_param::<Integer, _>(&report.id)?;
             pass.push_sql(")");
+        }
+        if let Some(line) = line {
+            reports_line(line, &mut pass)?;
         }
         // The execution that takes a profile is its job's last, so the files of the others, which
         // may be many, are not read.
@@ -437,6 +541,29 @@ impl QueryFragment<Sqlite> for SearchQuery {
     }
 }
 
+/// Holds for a report that the line has a point of.
+fn reports_line<'b>(
+    line: &'b ChangepointLine,
+    pass: &mut AstPass<'_, 'b, Sqlite>,
+) -> QueryResult<()> {
+    pass.push_sql(
+        " AND EXISTS (SELECT 1 \
+         FROM report_benchmark INDEXED BY index_report_benchmark_variant_report \
+         CROSS JOIN metric WHERE report_benchmark.report_id = report.id \
+         AND report_benchmark.variant_id = ",
+    );
+    pass.push_bind_param::<Integer, _>(&line.variant_id)?;
+    pass.push_sql(" AND report_benchmark.benchmark_id = ");
+    pass.push_bind_param::<Integer, _>(&line.benchmark_id)?;
+    pass.push_sql(" AND metric.report_benchmark_id = report_benchmark.id AND metric.measure_id = ");
+    pass.push_bind_param::<Integer, _>(&line.measure_id)?;
+    pass.push_sql(" AND metric.name = ");
+    pass.push_bind_param::<Text, _>(&line.metric)?;
+    pass.push_sql(") AND ");
+    pass.push_sql(&whole_report("report.id"));
+    Ok(())
+}
+
 fn base_json(
     conn: &mut DbConnection,
     query_project: &QueryProject,
@@ -468,9 +595,7 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
 
-    use bencher_json::{
-        ArtifactUuid, DateTime, JobStatus, JobUuid, project::profile::MissingBaseReason,
-    };
+    use bencher_json::{DateTime, project::profile::MissingBaseReason};
     use diesel::{
         Connection as _, ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _,
         SelectableHelper as _,
@@ -484,7 +609,6 @@ mod tests {
     };
     use crate::{
         context::DbConnection,
-        macros::sql::last_insert_rowid,
         model::{
             organization::OrganizationId,
             project::{
@@ -498,9 +622,10 @@ mod tests {
         },
         schema, test_db,
         test_util::{
-            BaseEntityIds, CreateSpecArgs, JobFixture, create_base_entities,
-            create_branch_with_head, create_head_version, create_job, create_report, create_spec,
-            create_testbed, create_version, set_report_spec, setup_test_db,
+            BaseEntityIds, CreateSpecArgs, JobFixture, ProfileFixture, create_base_entities,
+            create_branch_with_head, create_head_version, create_profile, create_report,
+            create_runner, create_spec, create_testbed, create_version, set_report_spec,
+            setup_test_db,
         },
     };
 
@@ -638,20 +763,7 @@ mod tests {
                     },
                 )
             });
-            diesel::insert_into(schema::runner::table)
-                .values((
-                    schema::runner::uuid.eq(uuid(1)),
-                    schema::runner::name.eq("runner"),
-                    schema::runner::slug.eq("runner"),
-                    schema::runner::key_hash.eq("0".repeat(64)),
-                    schema::runner::created.eq(DateTime::TEST),
-                    schema::runner::modified.eq(DateTime::TEST),
-                ))
-                .execute(&mut conn)
-                .unwrap();
-            let runner_id = diesel::select(last_insert_rowid())
-                .get_result(&mut conn)
-                .unwrap();
+            let runner_id = create_runner(&mut conn);
             Self {
                 conn,
                 project_id,
@@ -701,62 +813,23 @@ mod tests {
                 .set(schema::report::start_time.eq(DateTime::TEST.timestamp() + stored.start))
                 .execute(conn)
                 .unwrap();
-            let fixture = JobFixture {
-                project_id: self.project_id,
-                organization_id: self.organization_id,
-                report_id,
-                spec_id,
-            };
-            let job_id = create_job(conn, fixture, JobStatus::Processed);
-            let config = serde_json::json!({
-                "registry": "https://registry.bencher.dev",
-                "project": "00000000-0000-0000-0000-000000000002",
-                "digest": format!("sha256:{}", "0".repeat(64)),
-                "image": stored.image,
-                "cmd": stored.command,
-                "timeout": 3600,
-                "iter": 2,
-                "profile": true,
-            });
-            diesel::update(schema::job::table.filter(schema::job::id.eq(job_id)))
-                .set(schema::job::config.eq(config.to_string()))
-                .execute(conn)
-                .unwrap();
-            diesel::insert_into(schema::job_execution::table)
-                .values((
-                    schema::job_execution::uuid.eq(JobUuid::new()),
-                    schema::job_execution::job_id.eq(job_id),
-                    schema::job_execution::report_id.eq(report_id),
-                    schema::job_execution::iteration.eq(if stored.by_the_job { 1 } else { 2 }),
-                    schema::job_execution::runner_id.eq(self.runner_id),
-                    schema::job_execution::timeout.eq(3600),
-                    schema::job_execution::status.eq(2),
-                    schema::job_execution::sent.eq(DateTime::TEST),
-                    schema::job_execution::last_heartbeat.eq(DateTime::TEST),
-                ))
-                .execute(conn)
-                .unwrap();
-            let execution_id: i32 = diesel::select(last_insert_rowid())
-                .get_result(conn)
-                .unwrap();
-            diesel::insert_into(schema::artifact::table)
-                .values((
-                    schema::artifact::uuid.eq(ArtifactUuid::new()),
-                    schema::artifact::report_id.eq(report_id),
-                    schema::artifact::job_execution_id.eq(execution_id),
-                    schema::artifact::iteration.eq(0),
-                    schema::artifact::path.eq(stored.path),
-                    schema::artifact::kind.eq("pprof"),
-                    schema::artifact::digest.eq(format!("sha256:{}", "0".repeat(64))),
-                    schema::artifact::size.eq(1i64),
-                    schema::artifact::created.eq(DateTime::TEST),
-                    schema::artifact::evicted.eq(stored.evicted.then_some(DateTime::TEST)),
-                ))
-                .execute(conn)
-                .unwrap();
-            let artifact_id = diesel::select(last_insert_rowid())
-                .get_result(conn)
-                .unwrap();
+            let artifact_id = create_profile(
+                conn,
+                JobFixture {
+                    project_id: self.project_id,
+                    organization_id: self.organization_id,
+                    report_id,
+                    spec_id,
+                },
+                ProfileFixture {
+                    runner_id: self.runner_id,
+                    image: stored.image,
+                    command: stored.command,
+                    path: stored.path,
+                    evicted: stored.evicted,
+                    by_the_job: stored.by_the_job,
+                },
+            );
             let report = schema::report::table
                 .filter(schema::report::id.eq(report_id))
                 .select(QueryReport::as_select())
@@ -1158,8 +1231,12 @@ mod tests {
                 head_id: lab.heads[0],
                 testbed_id: lab.testbeds[0],
                 spec_id: Some(lab.specs[0]),
+                line: None,
                 reports: SearchedReports::Own,
-                versions: SearchedVersions::From(lab.versions[version]),
+                versions: SearchedVersions::FromStep {
+                    step: lab.versions[version],
+                    next: None,
+                },
             }
             .find(&mut lab.conn, &benchmark())
             .unwrap()
@@ -1191,6 +1268,7 @@ mod tests {
                 head_id: lab.heads[0],
                 testbed_id: lab.testbeds[0],
                 spec_id: Some(lab.specs[0]),
+                line: None,
                 reports: SearchedReports::Own,
                 versions: SearchedVersions::UpTo(version),
             }
@@ -1232,6 +1310,7 @@ mod tests {
                 head_id: lab.heads[0],
                 testbed_id: lab.testbeds[0],
                 spec_id: Some(lab.specs[0]),
+                line: None,
                 reports: SearchedReports::Own,
                 versions: SearchedVersions::UpTo(version),
             };

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     BenchmarkNameId, BranchNameId, DateTime, JsonBenchmark, JsonThreshold, JsonVariant,
     MeasureNameId, MetricName, TestbedNameId,
+    project::profile::JsonChangepointProfile,
     urlencoded::{UrlEncodedError, from_urlencoded, to_urlencoded},
 };
 
@@ -58,6 +59,11 @@ pub struct JsonChangepoint {
     /// Served only by the view of one changepoint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scans: Option<Vec<JsonChangepointScan>>,
+    /// The profiles that Bencher took on the two sides of the step.
+    /// Absent when neither side has one.
+    /// Served only by the view of one changepoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<JsonChangepointProfile>,
     pub status: ChangepointStatus,
     /// The withdrawn changepoint this one supersedes: a step on the same line and side that moved
     /// here, withdrawn within the scans that confirmed this one.

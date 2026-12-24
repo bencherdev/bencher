@@ -450,12 +450,16 @@ impl Seed {
 
     /// The other projects' pages: a project of the version zero format, one with no report,
     /// a private one, one of iterations with no pin, the runner's runs, and a report's profile
-    /// against its base.
+    /// against its base, and a changepoint's, across its step.
     fn other_project_routes(&self) -> Vec<Route> {
         let projects = &self.projects;
         let first_report = || Marker::heading("Send the first report");
         let (profiled, change) = self.profiles.change();
         let profile = format!("reports/{change}#profile");
+        let step = format!(
+            "alerts/changepoints/{}#profile",
+            self.profiles.changepoint()
+        );
         [
             (&projects.version_zero.slug, "", Marker::table(RUNS)),
             (
@@ -481,6 +485,11 @@ impl Seed {
             (
                 &profiled.slug,
                 &profile,
+                Marker::element("main #profile [role=\"application\"]"),
+            ),
+            (
+                &profiled.slug,
+                &step,
                 Marker::element("main #profile [role=\"application\"]"),
             ),
         ]

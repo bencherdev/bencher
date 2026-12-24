@@ -2,6 +2,7 @@ import Banner from "@bencherdev/ui/Banner";
 import Button from "@bencherdev/ui/Button";
 import Truncate from "@bencherdev/ui/Truncate";
 import {
+	Index,
 	Match,
 	Show,
 	Switch,
@@ -11,15 +12,17 @@ import {
 	on,
 	onCleanup,
 } from "solid-js";
-import type { JsonBaseProfile, MissingBaseReason } from "../../types/bencher";
+import type { JsonVersion } from "../../types/bencher";
 import Dot from "../dot";
 import { reportPath } from "../paths";
 import { useProject } from "../project";
 import { shortHash } from "../reports/format";
 import type { View } from "./changes";
 import type { Opened } from "./open";
-import ProfileGraph from "./ProfileGraph";
+import ProfileGraph, { type ProfileNames } from "./ProfileGraph";
+import { refusalText } from "./readout";
 import {
+	BaseNotLoaded,
 	type Missing,
 	missingOf,
 	openStored,
@@ -27,7 +30,7 @@ import {
 } from "./stored";
 import { WHOLE_RUN } from "./view";
 
-interface ProfileSectionProps {
+export interface ProfileSectionProps {
 	/** The fragment that links to it. */
 	id: string;
 	ref?: (section: HTMLElement) => void;
@@ -36,15 +39,29 @@ interface ProfileSectionProps {
 	/** Whether its job ran more than one iteration, each with its own copy of a file. */
 	iterations?: boolean | undefined;
 	/** The profile to compare it with. */
-	base?: JsonBaseProfile | undefined;
-	/** Why it has no base, where one was looked for. */
-	missingBase?: `${MissingBaseReason}` | undefined;
+	base?: StoredProfile | undefined;
+	/** Whether the base is drawn alone where the profile never will be. */
+	baseAlone?: boolean | undefined;
+	/** What stands beside the heading, given whether there is or may still be a graph. */
+	sides: (isDrawn: boolean) => readonly Side[];
+	/** What the section calls the profile and its base, to say why one is not drawn. */
+	names?: ProfileNames | undefined;
 	/** The zoomed frame's path; undefined for the whole profile. */
 	zoom: string | undefined;
 	onZoomChange: (zoom: string | undefined) => void;
 	view: View;
 	onViewChange: (view: View) => void;
 }
+
+/** A profile named and linked to its report, or in words why there is none. */
+export type Side =
+	| string
+	| {
+			label: string;
+			report: string;
+			branch?: string | undefined;
+			version: JsonVersion | undefined;
+	  };
 
 /** A stored profile as a flame graph, against its base where it has one. */
 const ProfileSection = (props: ProfileSectionProps) => {
@@ -74,6 +91,7 @@ const ProfileSection = (props: ProfileSectionProps) => {
 
 	const [opened, setOpened] = createSignal<Opened>();
 	const [failure, setFailure] = createSignal<Missing>();
+	const [baseFailed, setBaseFailed] = createSignal(false);
 	const [tries, setTries] = createSignal(0);
 	const missing = () =>
 		!props.profile
@@ -85,22 +103,26 @@ const ProfileSection = (props: ProfileSectionProps) => {
 		const read = opened();
 		return read !== undefined && "refusal" in read;
 	};
-	/** Whether there is or may still be a graph, which alone has a base. */
 	const isDrawn = () =>
 		!isRefused() && (missing() === undefined || missing() === "network");
 	createEffect(
 		on([files, near, tries], ([files, near]) => {
 			setOpened();
 			setFailure();
-			const { profile } = props;
+			const { profile, base, baseAlone = false } = props;
 			if (near !== files || !profile || profile.artifact.evicted) {
 				return;
 			}
 			const left = new AbortController();
 			onCleanup(() => left.abort());
-			openStored(api, slug(), profile, props.base, left.signal).then(
+			openStored(api, slug(), { profile, base, baseAlone }, left.signal).then(
 				setOpened,
-				(error) => left.signal.aborted || setFailure(missingOf(error)),
+				(error) => {
+					if (!left.signal.aborted) {
+						setBaseFailed(error instanceof BaseNotLoaded);
+						setFailure(missingOf(error));
+					}
+				},
 			);
 		}),
 	);
@@ -133,21 +155,21 @@ const ProfileSection = (props: ProfileSectionProps) => {
 						</h2>
 					)}
 				</Show>
-				<Show
-					when={isDrawn() && props.base}
-					fallback={
-						<Show when={isDrawn() && props.missingBase}>
-							{(reason) => <span style={QUIET}>{NO_BASE[reason()]}</span>}
-						</Show>
-					}
-				>
-					{(base) => <Base slug={slug()} base={base()} />}
-				</Show>
+				<div style={SIDES}>
+					<Index each={props.sides(isDrawn())}>
+						{(side) => <Beside slug={slug()} side={side()} />}
+					</Index>
+				</div>
 			</div>
 			<Switch>
 				<Match when={missing() === "network"}>
 					<Banner status="error" role="alert" class="load-error">
-						<span class="grow">{MISSING.network}</span>
+						<span class="grow">
+							{missingText(
+								"network",
+								baseFailed() ? props.names?.base : props.names?.profile,
+							)}
+						</span>
 						<Button size="sm" onClick={() => setTries(tries() + 1)}>
 							Retry
 						</Button>
@@ -155,7 +177,7 @@ const ProfileSection = (props: ProfileSectionProps) => {
 				</Match>
 				<Match when={missing()}>
 					<p class="dm-none" role="status">
-						{MISSING[missing() ?? "network"]}
+						{missingText(missing() ?? "network", props.names?.profile)}
 					</p>
 				</Match>
 				<Match when={true}>
@@ -166,6 +188,7 @@ const ProfileSection = (props: ProfileSectionProps) => {
 						onZoomChange={props.onZoomChange}
 						view={props.view}
 						onViewChange={props.onViewChange}
+						names={props.names}
 					/>
 				</Match>
 			</Switch>
@@ -178,48 +201,54 @@ export default ProfileSection;
 /** How far below the screen the files start to load. */
 const NEAR = "600px";
 
-const NO_BASE: Readonly<Record<`${MissingBaseReason}`, string>> = {
-	none_at_start_point: "No profile at or before the start point",
-	none_before: "No earlier profile on this branch",
-	evicted: "The base was evicted",
-	other: "No base",
-};
+const missingText = (missing: Missing, name = "This profile") =>
+	missing === "forbidden"
+		? "You do not have permission to read this profile"
+		: refusalText(missing === "network" ? "failed" : missing, name);
 
-const MISSING: Readonly<Record<Missing, string>> = {
-	evicted: "This profile was evicted",
-	forbidden: "You do not have permission to read this profile",
-	gone: "This profile is gone",
-	network: "This profile did not load",
-};
-
-/** What the profile is compared with, linked to its report. */
-const Base = (props: { slug: string; base: JsonBaseProfile }) => {
-	const version = () => props.base.branch.head.version;
+const Beside = (props: { slug: string; side: Side }) => {
+	const linked = () =>
+		typeof props.side === "string" ? undefined : props.side;
 	return (
-		<span class="ui-parts" style={QUIET}>
-			<span data-fixed>Against</span>
-			<a class="lnk" href={reportPath(props.slug, props.base.report)}>
-				<span class="ui-parts">
-					<Truncate text={props.base.branch.name} tail />
-					<Show when={version()}>
-						{(version) => (
-							<>
-								<Dot />
-								<span data-fixed>v{version().number}</span>
-								<Show when={shortHash(version().hash)}>
-									{(hash) => (
-										<>
+		<Show
+			when={linked()}
+			fallback={<span style={QUIET}>{props.side as string}</span>}
+		>
+			{(side) => (
+				<span class="ui-parts" style={QUIET}>
+					<span data-fixed>{side().label}</span>
+					<a class="lnk" href={reportPath(props.slug, side().report)}>
+						<span class="ui-parts">
+							<Show when={side().branch}>
+								{(branch) => (
+									<>
+										<Truncate text={branch()} tail />
+										<Show when={side().version}>
 											<Dot />
-											<span data-fixed>{hash()}</span>
-										</>
-									)}
-								</Show>
-							</>
-						)}
-					</Show>
+										</Show>
+									</>
+								)}
+							</Show>
+							<Show when={side().version}>
+								{(version) => (
+									<>
+										<span data-fixed>v{version().number}</span>
+										<Show when={shortHash(version().hash)}>
+											{(hash) => (
+												<>
+													<Dot />
+													<span data-fixed>{hash()}</span>
+												</>
+											)}
+										</Show>
+									</>
+								)}
+							</Show>
+						</span>
+					</a>
 				</span>
-			</a>
-		</span>
+			)}
+		</Show>
 	);
 };
 
@@ -227,6 +256,14 @@ const AS_TYPED = {
 	"min-width": "0",
 	"letter-spacing": "normal",
 	"text-transform": "none",
+} as const;
+/** Together under the heading where they do not fit beside it. */
+const SIDES = {
+	display: "flex",
+	"flex-wrap": "wrap",
+	"align-items": "center",
+	gap: "0 var(--spacing-3)",
+	"min-width": "0",
 } as const;
 const QUIET = {
 	"align-items": "center",

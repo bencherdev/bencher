@@ -10,10 +10,10 @@ import {
 import { type Api, ApiError, type ApiErrorKind } from "../api";
 import { axeInBothThemes, PHONE } from "../axe/testing";
 import { ProjectContext } from "../project";
+import ReportProfile from "../report/ReportProfile";
 import type { View } from "./changes";
 import go from "./fixtures/go.pprof?url";
 import { LIMITS } from "./limits";
-import ProfileSection from "./ProfileSection";
 
 const OWN = "00000000-0000-4000-8000-0000000000b1";
 const BASE = "00000000-0000-4000-8000-0000000000b2";
@@ -96,8 +96,7 @@ const open = (
 		() => (
 			<ProjectContext.Provider value={{ api, slug: () => "hashbrown" }}>
 				<div style={{ height: `${given.above ?? 0}px` }} />
-				<ProfileSection
-					id="profile"
+				<ReportProfile
 					profile={
 						given.own === null
 							? undefined

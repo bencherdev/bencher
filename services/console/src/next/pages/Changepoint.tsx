@@ -10,9 +10,15 @@ import {
 	type JSX,
 	Match,
 	Show,
+	Suspense,
 	Switch,
+	createComputed,
 	createMemo,
 	createSignal,
+	lazy,
+	on,
+	onCleanup,
+	onMount,
 } from "solid-js";
 import type {
 	JsonConsoleChangepoint,
@@ -40,11 +46,21 @@ import Plot from "../plot/Plot";
 import PointsControl from "../plot/PointsControl";
 import type { PlotPoints } from "../plot/types";
 import { formatDate } from "../plot/format";
+import {
+	INPUTS,
+	PROFILE_ID,
+	type ProfileView,
+	parseProfileView,
+	profileViewSearch,
+} from "../profile/view";
 import { useEntityTitle, useProject, useProjectNavigate } from "../project";
 import { consoleProjectQuery } from "../queries";
 import { useQueryResult } from "../query";
 import Tag from "../tag";
 import { modelText } from "../thresholds/text";
+
+/** Only a changepoint with a profile draws one. */
+const StepProfile = lazy(() => import("../changepoints/StepProfile"));
 
 const NOTE = "4w either side of its version";
 
@@ -60,12 +76,52 @@ const Changepoint = () => {
 	const navigate = useProjectNavigate();
 	// The page opens in the median view, the line its changepoint was found on.
 	const points = createMemo(() => readPoints(location.search));
-	const setPoints = (next: PlotPoints) =>
+	const profileView = createMemo(() =>
+		parseProfileView(new URLSearchParams(location.search)),
+	);
+	const show = (points: PlotPoints, profile: ProfileView, replace = false) => {
+		const search = [pointsSearch(points).slice(1), profileViewSearch(profile)]
+			.filter(Boolean)
+			.join("&");
 		// Router paths are relative to the console's base.
 		navigate(
-			`/${slug()}/alerts/changepoints/${params.changepoint}${pointsSearch(next)}`,
-			{ scroll: false },
+			`/${slug()}/alerts/changepoints/${params.changepoint}${search && `?${search}`}`,
+			{ scroll: false, replace },
 		);
+	};
+	/** Whether the reader has used the changepoint's page, which then no longer moves by itself. */
+	let isUsed = false;
+	createComputed(
+		on(
+			() => params.changepoint,
+			() => {
+				isUsed = false;
+			},
+		),
+	);
+	onMount(() => {
+		const onInput = () => {
+			isUsed = true;
+		};
+		for (const type of INPUTS) {
+			window.addEventListener(type, onInput, { passive: true });
+		}
+		onCleanup(() => {
+			for (const type of INPUTS) {
+				window.removeEventListener(type, onInput);
+			}
+		});
+	});
+	/** Goes to the profile where the URL names it, or how it is drawn, as a zoom leaves no fragment. */
+	const openProfile = (section: HTMLElement) => {
+		if (
+			location.hash === `#${PROFILE_ID}` ||
+			profileViewSearch(profileView())
+		) {
+			// On Back the browser first scrolls to where the page was left.
+			requestAnimationFrame(() => isUsed || section.scrollIntoView());
+		}
+	};
 	const bootstrap = useQueryResult(() => consoleProjectQuery(api, slug()));
 	const github = consoleGitHub(() => bootstrap().data);
 	const valid = () => UUID.test(params.changepoint);
@@ -124,7 +180,10 @@ const Changepoint = () => {
 								onChange={(next) => changes.change(uuid(), status(), next)}
 								plot={drawn()}
 								points={points()}
-								onPoints={setPoints}
+								onPoints={(next) => show(next, profileView())}
+								profileView={profileView()}
+								onProfileView={(next, replace) => show(points(), next, replace)}
+								profileRef={openProfile}
 								github={github}
 							/>
 						);
@@ -171,6 +230,9 @@ const Page = (props: {
 	plot: ReturnType<typeof plotData> | undefined;
 	points: PlotPoints;
 	onPoints: (points: PlotPoints) => void;
+	profileView: ProfileView;
+	onProfileView: (view: ProfileView, replace?: boolean) => void;
+	profileRef: (section: HTMLElement) => void;
 	github: GitHubLinks;
 }) => {
 	const [hidden, setHidden] = createSignal<string[]>([]);
@@ -335,6 +397,30 @@ const Page = (props: {
 					</Show>
 				</dl>
 			</section>
+			{/* Another section for each changepoint, which opens where its own URL says. */}
+			<Show when={changepoint().profile && changepoint().uuid} keyed>
+				<Suspense>
+					<Show when={changepoint().profile}>
+						{(profile) => (
+							<StepProfile
+								ref={props.profileRef}
+								profile={profile()}
+								zoom={props.profileView.frame}
+								onZoomChange={(frame) =>
+									props.onProfileView({ ...props.profileView, frame })
+								}
+								view={props.profileView.share ? "share" : "time"}
+								onViewChange={(by) =>
+									props.onProfileView(
+										{ ...props.profileView, share: by === "share" },
+										true,
+									)
+								}
+							/>
+						)}
+					</Show>
+				</Suspense>
+			</Show>
 			<section class="ap-facts" aria-label="History">
 				<Heading level={2} size="md">
 					History

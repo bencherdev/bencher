@@ -38,6 +38,8 @@ import { consoleGitHub } from "../github";
 import { alertPath, projectPath, reportPath, runPath } from "../paths";
 import { useNarrow } from "../plot/narrow";
 import {
+	INPUTS,
+	PROFILE_ID,
 	type ProfileView,
 	parseProfileView,
 	profileViewSearch,
@@ -90,7 +92,7 @@ import { changepointLinks } from "../changepoints/links";
 /** Only a report with artifacts draws them, so their code loads with the first such report. */
 const Artifacts = lazy(() => import("../report/Artifacts"));
 /** And only a report with a profile draws one, or links its rows to it. */
-const ProfileSection = lazy(() => import("../profile/ProfileSection"));
+const ReportProfile = lazy(() => import("../report/ReportProfile"));
 const RowProfile = lazy(() => import("../report/RowProfile"));
 
 const SKELETON_ROWS = 8;
@@ -685,8 +687,7 @@ const Report = () => {
 				<Show when={drawn()}>
 					{(drawn) => (
 						<Suspense>
-							<ProfileSection
-								id={PROFILE_ID}
+							<ReportProfile
 								ref={section(PROFILE_ID)}
 								profile={stored(drawn().artifact)}
 								iterations={(report()?.counts.iterations ?? 0) > 1}
@@ -867,11 +868,6 @@ const specText = (spec: JsonConsoleSpec) =>
 
 /** Where the sub line's warnings count links to their table. */
 const WARNINGS_ID = "warnings";
-/** Where the rows and the pull request comment link to the profile. */
-const PROFILE_ID = "profile";
-
-/** What the reader scrolls the page with, a press on its scrollbar included. */
-const INPUTS = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 
 const isBelowScreen = (section: HTMLElement) =>
 	section.getBoundingClientRect().top > window.innerHeight;

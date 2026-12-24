@@ -2,9 +2,13 @@ import { type Flame, fold } from "./flame";
 import { type Limits, type Refusal, Refused } from "./limits";
 import { type Profile, readPprof } from "./pprof";
 
-/** A profile's graph, with why its base is not in it; or why there is no graph. */
+/** A profile's graph, with why its base is not in it, or its base's graph, with why the profile is not; or why there is no graph. */
 export type Opened =
-	| { flame: Flame; base?: Undrawn | undefined }
+	| {
+			flame: Flame;
+			base?: Undrawn | undefined;
+			profile?: Undrawn | undefined;
+	  }
 	| { refusal: Refusal };
 
 /** Why a stored profile is not drawn, for good. */

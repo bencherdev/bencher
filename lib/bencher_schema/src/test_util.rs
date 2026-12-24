@@ -9,6 +9,8 @@
 //! This is safe because each test runs on its own single-threaded, in-memory `SqliteConnection`,
 //! so no concurrent INSERT can interleave between the INSERT and the `last_insert_rowid()` call.
 
+#[cfg(feature = "plus")]
+use bencher_json::{ArtifactUuid, JobStatus, JobUuid, Priority};
 use bencher_json::{
     DateTime, MetricName, ParameterFilter, ParameterSet, VariantUuid,
     project::{
@@ -17,10 +19,10 @@ use bencher_json::{
         plot::{XAxis, YAxis},
     },
 };
-#[cfg(feature = "plus")]
-use bencher_json::{JobStatus, JobUuid, Priority};
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _, SqliteConnection};
 
+#[cfg(feature = "plus")]
+use crate::model::project::artifact::ArtifactId;
 #[cfg(feature = "plus")]
 use crate::model::project::threshold::changepoint::{
     ChangepointId, ChangepointLine, ChangepointState, InsertChangepoint, QueryChangepoint, Scanned,
@@ -998,6 +1000,98 @@ pub fn create_job(conn: &mut SqliteConnection, fixture: JobFixture, status: JobS
     diesel::select(last_insert_rowid())
         .get_result(conn)
         .expect("Failed to get job id")
+}
+
+/// Create a runner for the executions of jobs, and return its ID.
+#[cfg(feature = "plus")]
+pub fn create_runner(conn: &mut SqliteConnection) -> i32 {
+    diesel::insert_into(schema::runner::table)
+        .values((
+            schema::runner::uuid.eq("00000000-0000-0000-0000-000000000090"),
+            schema::runner::name.eq("runner"),
+            schema::runner::slug.eq("runner"),
+            schema::runner::key_hash.eq("0".repeat(64)),
+            schema::runner::created.eq(DateTime::TEST),
+            schema::runner::modified.eq(DateTime::TEST),
+        ))
+        .execute(conn)
+        .expect("Failed to insert runner");
+    diesel::select(last_insert_rowid())
+        .get_result(conn)
+        .expect("Failed to get runner id")
+}
+
+/// A `.pprof` file that a job of 2 iterations left, and what the job ran.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, Copy)]
+pub struct ProfileFixture {
+    pub runner_id: i32,
+    pub image: &'static str,
+    pub command: &'static [&'static str],
+    pub path: &'static str,
+    pub evicted: bool,
+    /// Whether an iteration of the job left it, and not Bencher.
+    pub by_the_job: bool,
+}
+
+/// Create a processed job of the fixture's report, with the file and the execution that left it.
+#[cfg(feature = "plus")]
+pub fn create_profile(
+    conn: &mut SqliteConnection,
+    fixture: JobFixture,
+    profile: ProfileFixture,
+) -> ArtifactId {
+    let report_id = fixture.report_id;
+    let job_id = create_job(conn, fixture, JobStatus::Processed);
+    let config = serde_json::json!({
+        "registry": "https://registry.bencher.dev",
+        "project": "00000000-0000-0000-0000-000000000002",
+        "digest": format!("sha256:{}", "0".repeat(64)),
+        "image": profile.image,
+        "cmd": profile.command,
+        "timeout": 3600,
+        "iter": 2,
+        "profile": true,
+    });
+    diesel::update(schema::job::table.filter(schema::job::id.eq(job_id)))
+        .set(schema::job::config.eq(config.to_string()))
+        .execute(conn)
+        .expect("Failed to set job config");
+    diesel::insert_into(schema::job_execution::table)
+        .values((
+            schema::job_execution::uuid.eq(JobUuid::new()),
+            schema::job_execution::job_id.eq(job_id),
+            schema::job_execution::report_id.eq(report_id),
+            schema::job_execution::iteration.eq(if profile.by_the_job { 1 } else { 2 }),
+            schema::job_execution::runner_id.eq(profile.runner_id),
+            schema::job_execution::timeout.eq(3600),
+            schema::job_execution::status.eq(2),
+            schema::job_execution::sent.eq(DateTime::TEST),
+            schema::job_execution::last_heartbeat.eq(DateTime::TEST),
+        ))
+        .execute(conn)
+        .expect("Failed to insert job_execution");
+    let execution_id: i32 = diesel::select(last_insert_rowid())
+        .get_result(conn)
+        .expect("Failed to get job_execution id");
+    diesel::insert_into(schema::artifact::table)
+        .values((
+            schema::artifact::uuid.eq(ArtifactUuid::new()),
+            schema::artifact::report_id.eq(report_id),
+            schema::artifact::job_execution_id.eq(execution_id),
+            schema::artifact::iteration.eq(0),
+            schema::artifact::path.eq(profile.path),
+            schema::artifact::kind.eq("pprof"),
+            schema::artifact::digest.eq(format!("sha256:{}", "0".repeat(64))),
+            schema::artifact::size.eq(1i64),
+            schema::artifact::created.eq(DateTime::TEST),
+            schema::artifact::evicted.eq(profile.evicted.then_some(DateTime::TEST)),
+        ))
+        .execute(conn)
+        .expect("Failed to insert artifact");
+    diesel::select(last_insert_rowid())
+        .get_result(conn)
+        .expect("Failed to get artifact id")
 }
 
 /// The line, version, threshold, and changepoint model a changepoint needs, on a branch's head.

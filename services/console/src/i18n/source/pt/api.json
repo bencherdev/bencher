@@ -663,5 +663,10 @@
 	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "Versão 1 do BMF: uma lista de entradas. Uma entrada nomeia tudo o que um limiar verifica, então uma medida pode ter várias delas.",
 	"The profile that Bencher took of the report's job, with the one to compare it with, omitted when it took none and from the reports list endpoint.": "O perfil que o Bencher obteve do job do relatório, com o perfil com o qual compará-lo. Omitido quando não obteve nenhum e no endpoint da lista de relatórios.",
 	"The profile to compare it with, absent when there is none.": "O perfil com o qual compará-lo. Ausente quando não há nenhum.",
-	"Why there is no base, absent when there is one.": "Por que não há um perfil de base. Ausente quando há um."
+	"Why there is no base, absent when there is one.": "Por que não há um perfil de base. Ausente quando há um.",
+	"The profiles that Bencher took on the two sides of the step. Absent when neither side has one. Served only by the view of one changepoint.": "Os perfis que o Bencher obteve dos dois lados do salto. Ausente quando nenhum dos lados tem um. Fornecido somente pela visualização de um único changepoint.",
+	"The newest profile before the step, absent when there is none.": "O perfil mais recente antes do salto. Ausente quando não há nenhum.",
+	"Why there is no profile before the step, absent when there is one.": "Por que não há um perfil antes do salto. Ausente quando há um.",
+	"The oldest profile from the step on, absent when there is none.": "O perfil mais antigo a partir do salto. Ausente quando não há nenhum.",
+	"Why there is no profile from the step on, absent when there is one.": "Por que não há um perfil a partir do salto. Ausente quando há um."
 }

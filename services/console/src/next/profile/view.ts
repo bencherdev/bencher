@@ -1,6 +1,9 @@
 /** What the profile that Bencher took is called, by its heading and the links to it. */
 export const WHOLE_RUN = "Profile of the whole run";
 
+/** Where a page draws its profile, and where the links to it lead. */
+export const PROFILE_ID = "profile";
+
 /** What a page's URL holds of the profile it draws. */
 export interface ProfileView {
 	/** The artifact drawn; the profile of the whole run when absent. */
@@ -35,3 +38,6 @@ export const profileViewSearch = ({
 	}
 	return params.toString();
 };
+
+/** What a reader scrolls a page with, a press on its scrollbar included. */
+export const INPUTS = ["wheel", "touchmove", "keydown", "pointerdown"] as const;

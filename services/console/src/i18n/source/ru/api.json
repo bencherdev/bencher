@@ -663,5 +663,10 @@
 	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "BMF версии 1: список записей. Запись называет все, что проверяет порог, поэтому у одного измерения их может быть несколько.",
 	"The profile that Bencher took of the report's job, with the one to compare it with, omitted when it took none and from the reports list endpoint.": "Профиль, который Bencher снял с Job отчета, вместе с профилем, с которым его сравнивают. Отсутствует, если профиль не снимался, и в эндпоинте списка отчетов.",
 	"The profile to compare it with, absent when there is none.": "Профиль, с которым его сравнивают. Отсутствует, если такого нет.",
-	"Why there is no base, absent when there is one.": "Почему нет базового профиля. Отсутствует, если он есть."
+	"Why there is no base, absent when there is one.": "Почему нет базового профиля. Отсутствует, если он есть.",
+	"The profiles that Bencher took on the two sides of the step. Absent when neither side has one. Served only by the view of one changepoint.": "Профили, которые Bencher снял по обе стороны скачка. Отсутствует, если их нет ни с одной стороны. Возвращается только при просмотре одной точки изменения.",
+	"The newest profile before the step, absent when there is none.": "Самый новый профиль до скачка. Отсутствует, если такого нет.",
+	"Why there is no profile before the step, absent when there is one.": "Почему нет профиля до скачка. Отсутствует, если он есть.",
+	"The oldest profile from the step on, absent when there is none.": "Самый старый профиль, начиная со скачка. Отсутствует, если такого нет.",
+	"Why there is no profile from the step on, absent when there is one.": "Почему нет профиля, начиная со скачка. Отсутствует, если он есть."
 }

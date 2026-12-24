@@ -313,7 +313,7 @@ pub async fn get_one_inner(
 
     actor_conn!(context, api_actor, |conn| {
         QueryChangepoint::from_uuid(conn, query_project.id, path_params.changepoint)?
-            .into_json_with_scans_for_project(conn, &query_project)
+            .into_json_view_for_project(conn, &query_project)
     })
 }
 

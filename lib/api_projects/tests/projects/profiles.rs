@@ -4,33 +4,33 @@
     clippy::tests_outside_test_module,
     reason = "integration test file"
 )]
-//! Integration tests for a report's profile, and the one to compare it with.
+//! Integration tests for the profiles of a report and of a changepoint, and what each is compared with.
 
-use bencher_api_tests::{TestProject, TestServer, TestUser, helpers::set_visibility};
+use bencher_api_tests::{
+    TestProject, TestServer, TestUser,
+    helpers::set_visibility,
+    profiles::{JOB_SECRET, Profiler},
+};
 use bencher_json::{
-    ArtifactUuid, DateTime, JobStatus, JobUuid, JsonReport, Priority, ReportUuid,
+    ArtifactUuid, ChangepointUuid, DateTime, JsonChangepoint, JsonReport, ReportUuid,
     project::{
         Visibility,
-        console::JsonConsoleReport,
-        profile::{JsonReportProfile, MissingBaseReason},
+        console::{JsonConsoleChangepointDetail, JsonConsoleReport},
+        profile::{JsonReportProfile, MissingBaseReason, MissingStepProfileReason},
     },
 };
-use bencher_schema::{macros::sql::last_insert_rowid, schema};
-use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
+use diesel::RunQueryDsl as _;
 use http::StatusCode;
 
 const BASE_HASH: &str = "1000000000000000000000000000000000000001";
 const LATER_HASH: &str = "1000000000000000000000000000000000000002";
 const CHANGE_HASH: &str = "2000000000000000000000000000000000000001";
-/// A value of the job's environment, which no answer may hold.
-const SECRET: &str = "hunter2";
 
 struct Lab {
     server: TestServer,
     user: TestUser,
     project: TestProject,
-    spec_id: i32,
-    runner_id: i32,
+    profiler: Profiler,
 }
 
 async fn lab(label: &str) -> Lab {
@@ -42,50 +42,13 @@ async fn lab(label: &str) -> Lab {
     let project = server
         .create_project(&user, &org, &format!("Profiles {label} Project"))
         .await;
-    let mut conn = server.db_conn();
-    diesel::insert_into(schema::spec::table)
-        .values((
-            schema::spec::uuid.eq("00000000-0000-0000-0000-000000000050"),
-            schema::spec::name.eq("spec"),
-            schema::spec::slug.eq("spec"),
-            schema::spec::os.eq("linux"),
-            schema::spec::architecture.eq("x86_64"),
-            schema::spec::cpu.eq(2),
-            schema::spec::memory.eq(1i64),
-            schema::spec::disk.eq(1i64),
-            schema::spec::network.eq(false),
-            schema::spec::created.eq(DateTime::now()),
-            schema::spec::modified.eq(DateTime::now()),
-        ))
-        .execute(&mut conn)
-        .expect("Failed to insert the spec");
-    let spec_id = last_id(&mut conn);
-    diesel::insert_into(schema::runner::table)
-        .values((
-            schema::runner::uuid.eq("00000000-0000-0000-0000-000000000060"),
-            schema::runner::name.eq("runner"),
-            schema::runner::slug.eq("runner"),
-            schema::runner::key_hash.eq("0".repeat(64)),
-            schema::runner::created.eq(DateTime::now()),
-            schema::runner::modified.eq(DateTime::now()),
-        ))
-        .execute(&mut conn)
-        .expect("Failed to insert the runner");
-    let runner_id = last_id(&mut conn);
-    drop(conn);
+    let profiler = Profiler::new(&server);
     Lab {
         server,
         user,
         project,
-        spec_id,
-        runner_id,
+        profiler,
     }
-}
-
-fn last_id(conn: &mut diesel::SqliteConnection) -> i32 {
-    diesel::select(last_insert_rowid())
-        .get_result(conn)
-        .expect("Failed to get the row's id")
 }
 
 impl Lab {
@@ -144,82 +107,8 @@ impl Lab {
             .uuid
     }
 
-    /// Give the report a job that ran 1 iteration and then took its profile.
     fn profile(&self, report: ReportUuid) -> ArtifactUuid {
-        let mut conn = self.server.db_conn();
-        let (report_id, project_id): (i32, i32) = schema::report::table
-            .filter(schema::report::uuid.eq(report))
-            .select((schema::report::id, schema::report::project_id))
-            .first(&mut conn)
-            .expect("Failed to get the report");
-        let organization_id: i32 = schema::project::table
-            .filter(schema::project::id.eq(project_id))
-            .select(schema::project::organization_id)
-            .first(&mut conn)
-            .expect("Failed to get the organization");
-        diesel::update(schema::report::table.filter(schema::report::id.eq(report_id)))
-            .set(schema::report::spec_id.eq(self.spec_id))
-            .execute(&mut conn)
-            .expect("Failed to set the report's spec");
-        let config = serde_json::json!({
-            "registry": "https://registry.bencher.dev",
-            "project": self.project.uuid,
-            "digest": format!("sha256:{}", "0".repeat(64)),
-            "image": "shop/bench:v1",
-            "env": { "TOKEN": SECRET },
-            "timeout": 3600,
-            "profile": true,
-        });
-        let now = DateTime::now();
-        diesel::insert_into(schema::job::table)
-            .values((
-                schema::job::uuid.eq(JobUuid::new()),
-                schema::job::report_id.eq(report_id),
-                schema::job::project_id.eq(project_id),
-                schema::job::organization_id.eq(organization_id),
-                schema::job::source_ip.eq("127.0.0.1"),
-                schema::job::status.eq(JobStatus::Processed),
-                schema::job::spec_id.eq(self.spec_id),
-                schema::job::config.eq(config.to_string()),
-                schema::job::timeout.eq(3600),
-                schema::job::priority.eq(Priority::Plus),
-                schema::job::created.eq(now),
-                schema::job::modified.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("Failed to insert the job");
-        let job_id = last_id(&mut conn);
-        diesel::insert_into(schema::job_execution::table)
-            .values((
-                schema::job_execution::uuid.eq(JobUuid::new()),
-                schema::job_execution::job_id.eq(job_id),
-                schema::job_execution::report_id.eq(report_id),
-                schema::job_execution::iteration.eq(1),
-                schema::job_execution::runner_id.eq(self.runner_id),
-                schema::job_execution::timeout.eq(3600),
-                schema::job_execution::status.eq(2),
-                schema::job_execution::sent.eq(now),
-                schema::job_execution::last_heartbeat.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("Failed to insert the execution");
-        let execution_id = last_id(&mut conn);
-        let artifact = ArtifactUuid::new();
-        diesel::insert_into(schema::artifact::table)
-            .values((
-                schema::artifact::uuid.eq(artifact),
-                schema::artifact::report_id.eq(report_id),
-                schema::artifact::job_execution_id.eq(execution_id),
-                schema::artifact::iteration.eq(1),
-                schema::artifact::path.eq("profile.pprof"),
-                schema::artifact::kind.eq("pprof"),
-                schema::artifact::digest.eq(format!("sha256:{}", "0".repeat(64))),
-                schema::artifact::size.eq(1i64),
-                schema::artifact::created.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("Failed to insert the artifact");
-        artifact
+        self.profiler.take(&self.server, report)
     }
 
     async fn get(&self, token: Option<&str>, path: &str) -> (StatusCode, String) {
@@ -235,7 +124,7 @@ impl Lab {
             .get(token, &format!("/v0/projects/{slug}/reports/{report}"))
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert!(!body.contains(SECRET), "{body}");
+        assert!(!body.contains(JOB_SECRET), "{body}");
         let profile = serde_json::from_str::<JsonReport>(&body)
             .expect("Failed to parse the report")
             .profile;
@@ -243,7 +132,7 @@ impl Lab {
         for (query, first) in [("", true), ("?page=2", false), ("?per_page=0", false)] {
             let (status, body) = self.get(token, &format!("{path}{query}")).await;
             assert_eq!(status, StatusCode::OK, "{body}");
-            assert!(!body.contains(SECRET), "{body}");
+            assert!(!body.contains(JOB_SECRET), "{body}");
             let console = serde_json::from_str::<JsonConsoleReport>(&body)
                 .expect("Failed to parse the console's report")
                 .profile;
@@ -254,6 +143,99 @@ impl Lab {
             );
         }
         profile
+    }
+
+    /// A threshold on `main`'s latency with a changepoint model, set once the reports are in, so
+    /// no scan of the line changes the changepoints.
+    async fn threshold(&self) {
+        let url = format!("/v0/projects/{}/thresholds", self.project.slug);
+        let (status, body) = self
+            .send(
+                Some(&self.user.token),
+                self.server
+                    .client
+                    .post(self.server.api_url(&url))
+                    .json(&serde_json::json!({
+                        "branch": "main",
+                        "testbed": "localhost",
+                        "measure": "latency",
+                        "test": "t_test",
+                        "upper_boundary": 0.99,
+                        "changepoint_model": {
+                            "test": "changepoint",
+                            "max_sample_size": 50,
+                            "upper_boundary": 0.05,
+                            "significance": 0.001,
+                        },
+                    })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    /// An active changepoint at the report's version.
+    fn changepoint(&self, report: ReportUuid) -> ChangepointUuid {
+        let uuid = ChangepointUuid::new();
+        let now = DateTime::now().timestamp();
+        let inserted = diesel::sql_query(format!(
+            "INSERT INTO changepoint (uuid, project_id, head_id, testbed_id, spec_id, \
+             benchmark_id, variant_id, measure_id, metric, version_id, threshold_id, model_id, \
+             mean_before, mean_after, stddev_before, stddev_after, pvalue, degrees_of_freedom, \
+             status, created, modified) \
+             SELECT '{uuid}', report.project_id, report.head_id, report.testbed_id, {spec_id}, \
+             report_benchmark.benchmark_id, report_benchmark.variant_id, metric.measure_id, \
+             metric.name, report.version_id, threshold.id, threshold.changepoint_model_id, \
+             1, 2, 1, 1, 0.0001, 98, 0, {now}, {now} \
+             FROM report \
+             JOIN report_benchmark ON report_benchmark.report_id = report.id \
+             JOIN metric ON metric.report_benchmark_id = report_benchmark.id \
+             JOIN threshold ON threshold.project_id = report.project_id \
+             WHERE report.uuid = '{report}'",
+            spec_id = self.profiler.spec_id(),
+        ))
+        .execute(&mut self.server.db_conn())
+        .expect("Failed to insert the changepoint");
+        assert_eq!(inserted, 1, "one line at the report's version");
+        uuid
+    }
+
+    /// The changepoint as the API and the console serve it, whose profiles are the same. A change
+    /// of its status answers with its scans, and searches for no profile.
+    async fn read_changepoint(&self, uuid: ChangepointUuid) -> JsonChangepoint {
+        let slug = &self.project.slug;
+        let token = Some(self.user.token.as_ref());
+        let path = format!("/v0/projects/{slug}/changepoints/{uuid}");
+        let (status, body) = self.get(token, &path).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(!body.contains(JOB_SECRET), "{body}");
+        let json: JsonChangepoint = serde_json::from_str(&body).expect("a changepoint");
+        let (status, body) = self
+            .get(
+                token,
+                &format!("/v0/console/projects/{slug}/changepoints/{uuid}"),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let detail: JsonConsoleChangepointDetail =
+            serde_json::from_str(&body).expect("the console's changepoint");
+        assert_eq!(
+            serde_json::json!(json.profile),
+            serde_json::json!(detail.changepoint.changepoint.profile),
+            "{path}"
+        );
+
+        let request = self
+            .server
+            .client
+            .patch(self.server.api_url(&path))
+            .json(&serde_json::json!({ "status": "dismissed" }));
+        let (status, body) = self.send(token, request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let changed: JsonChangepoint =
+            serde_json::from_str(&body).expect("the changed changepoint");
+        assert!(changed.scans.is_some(), "{body}");
+        assert!(changed.profile.is_none(), "{body}");
+        json
     }
 }
 
@@ -319,6 +301,85 @@ async fn a_profile_follows_its_report() {
     let stranger = lab
         .server
         .signup("Stranger", "profiles-stranger@example.com")
+        .await;
+    for token in [None, Some(stranger.token.as_ref())] {
+        let (status, body) = lab.get(token, &path).await;
+        assert_ne!(status, StatusCode::OK, "{body}");
+        assert!(!body.contains("pprof"), "{body}");
+    }
+}
+
+/// Kills an answer that leaves out a side of the step, its report, its version, its hash, or the
+/// reason it has none, one that gives any of it where neither side has a profile, and a search for
+/// a change of its status.
+#[tokio::test]
+async fn a_changepoint_names_the_profiles_on_both_sides_of_its_step() {
+    let lab = lab("step").await;
+    let before = lab.report("main", BASE_HASH, None).await;
+    let step = lab.report("main", LATER_HASH, None).await;
+    lab.threshold().await;
+    let changepoint = lab.changepoint(step);
+    assert!(lab.read_changepoint(changepoint).await.profile.is_none());
+
+    let artifact = lab.profile(step);
+    let profile = lab.read_changepoint(changepoint).await.profile;
+    let profile = profile.expect("The profile from the step on");
+    assert!(profile.before.is_none());
+    assert_eq!(
+        profile.missing_before,
+        Some(MissingStepProfileReason::NeverTaken)
+    );
+    assert_eq!(profile.missing_after, None);
+    let after = profile.after.expect("The profile from the step on");
+    assert_eq!((after.report, after.artifact.uuid), (step, artifact));
+
+    let artifact = lab.profile(before);
+    let profile = lab.read_changepoint(changepoint).await.profile;
+    let profile = profile.expect("The profiles");
+    assert!(profile.after.is_some());
+    assert_eq!(profile.missing_before, None);
+    let found = profile.before.expect("The profile before");
+    assert_eq!((found.report, found.artifact.uuid), (before, artifact));
+    assert_eq!(found.artifact.profile, Some(true));
+    assert_eq!(
+        found.version.hash.as_ref().map(AsRef::as_ref),
+        Some(BASE_HASH)
+    );
+}
+
+/// The changepoints lists say nothing of a profile, and who may read a changepoint reads which
+/// profiles it has.
+///
+/// Kills a search for each changepoint of a list, and a profile that reaches a reader with no
+/// access to its project.
+#[tokio::test]
+async fn a_changepoints_profiles_follow_it() {
+    let lab = lab("stepaccess").await;
+    let report = lab.report("main", BASE_HASH, None).await;
+    lab.threshold().await;
+    lab.profile(report);
+    let changepoint = lab.changepoint(report);
+    let slug = &lab.project.slug;
+    let list = format!("/v0/projects/{slug}/changepoints");
+    for path in [
+        list.clone(),
+        format!("/v0/console/projects/{slug}/changepoints"),
+    ] {
+        let (status, body) = lab.get(Some(&lab.user.token), &path).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body.contains(&changepoint.to_string()), "{body}");
+        assert!(!body.contains("pprof"), "{path}: {body}");
+    }
+
+    let path = format!("{list}/{changepoint}");
+    let (status, body) = lab.get(None, &path).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("pprof"), "{body}");
+
+    set_visibility(&lab.server, &lab.project, Visibility::Private);
+    let stranger = lab
+        .server
+        .signup("Stranger", "profiles-stepstranger@example.com")
         .await;
     for token in [None, Some(stranger.token.as_ref())] {
         let (status, body) = lab.get(token, &path).await;

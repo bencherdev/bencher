@@ -663,5 +663,10 @@
 	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "BMF 版本 1：条目列表。每个条目指明阈值检查的全部内容，因此一个度量可以有多个条目。",
 	"The profile that Bencher took of the report's job, with the one to compare it with, omitted when it took none and from the reports list endpoint.": "Bencher 对报告的 Job 采集的性能剖析，以及用来与之比较的剖析。未采集时省略，在报告列表端点中也省略。",
 	"The profile to compare it with, absent when there is none.": "用来与之比较的剖析。没有时省略。",
-	"Why there is no base, absent when there is one.": "没有基准剖析的原因。有基准剖析时省略。"
+	"Why there is no base, absent when there is one.": "没有基准剖析的原因。有基准剖析时省略。",
+	"The profiles that Bencher took on the two sides of the step. Absent when neither side has one. Served only by the view of one changepoint.": "Bencher 在阶跃两侧采集的性能剖析。两侧都没有时省略。仅在查看单个变点时返回。",
+	"The newest profile before the step, absent when there is none.": "阶跃之前最新的剖析。没有时省略。",
+	"Why there is no profile before the step, absent when there is one.": "阶跃之前没有剖析的原因。有剖析时省略。",
+	"The oldest profile from the step on, absent when there is none.": "从阶跃开始最早的剖析。没有时省略。",
+	"Why there is no profile from the step on, absent when there is one.": "从阶跃开始没有剖析的原因。有剖析时省略。"
 }

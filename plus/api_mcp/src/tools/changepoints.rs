@@ -75,8 +75,8 @@ pub async fn list(
 pub fn view_tool(name: &'static str) -> Tool {
     Tool::new(
         name,
-        "View a changepoint, including the scans that found it and the changepoint model \
-         it was judged against. The `changepoint` argument is a changepoint UUID.",
+        "View a changepoint, including the scans that found it, the changepoint model \
+         it was judged against, and the profiles on the two sides of its step. The `changepoint` argument is a changepoint UUID.",
         json_schema::<ViewChangepointInput>(),
     )
     .with_raw_output_schema(json_schema::<JsonChangepoint>())
