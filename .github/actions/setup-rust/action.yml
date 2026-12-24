@@ -8,10 +8,6 @@ inputs:
   cache-key:
     description: "Cache key, unique to each calling job"
     required: true
-  save-stacked-pr:
-    description: "Also save from a pull request in this repository whose base is not devel, into that pull request's own scope"
-    required: false
-    default: "false"
   working-directory:
     description: "Working directory for cargo commands"
     required: false
@@ -22,13 +18,13 @@ runs:
   steps:
     # Only a push to devel saves, and only dependency artifacts, so pull requests never evict devel's entries.
     # Every other run restores without saving, from devel's entries when GitHub allows it (a pull request into devel).
-    # A stacked pull request cannot read devel's entries, so a caller may let it save into its own scope instead.
+    # A stacked pull request cannot read them and builds cold: entries of its own would push devel's out of the 10 GB limit.
     - name: Setup Rust cache
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         shared-key: ${{ inputs.cache-key }}
         cache-bin: "false"
-        save-if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') || (inputs.save-stacked-pr == 'true' && github.event_name == 'pull_request' && github.base_ref != 'devel' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/devel' }}
 
     - name: Setup mold linker
       uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
