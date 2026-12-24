@@ -1,0 +1,44 @@
+name: "CLI Release"
+description: "Check whether a version of the Bencher CLI has a published release"
+
+inputs:
+  version:
+    description: "Version of the Bencher CLI"
+    required: true
+
+outputs:
+  published:
+    description: "`true` if the release is published, `false` if it is not yet"
+    value: ${{ steps.release.outputs.published }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Check CLI Release
+      id: release
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::'$VERSION' is not a version of the Bencher CLI"
+          exit 1
+        fi
+        # This asks for the release and not for an asset, so a release that lacks an asset fails its install.
+        URL="https://api.github.com/repos/bencherdev/bencher/releases/tags/v$VERSION"
+        STATUS="$(curl -sSL --retry 3 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" "$URL")"
+        case "$STATUS" in
+          200)
+            echo "Bencher CLI v$VERSION is published"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            ;;
+          404)
+            echo "::notice::Bencher CLI v$VERSION has no published release yet, so its install is skipped"
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            ;;
+          *)
+            echo "::error::$URL answered $STATUS"
+            exit 1
+            ;;
+        esac

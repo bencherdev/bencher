@@ -60,11 +60,25 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
-    # This is expected to fail when tagging a new release
-    continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: devel
+          persist-credentials: false
+      - name: Read Action CLI Version
+        id: cli
+        shell: bash
+        run: |
+          VERSION="$(node -p "require('./services/api/openapi.json').info.version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/cli-release
+        id: release
+        with:
+          version: ${{ steps.cli.outputs.version }}
       - uses: bencherdev/bencher@devel # zizmor: ignore[unpinned-uses] first-party action; intentionally tracks @devel to exercise the unreleased CLI
+        if: steps.release.outputs.published == 'true'
       - name: Run Bencher CLI
+        if: steps.release.outputs.published == 'true'
         run: bencher run --project ${{ env.BENCHER_PROJECT }} --key ${{ secrets.BENCHER_API_KEY }} --dry-run "bencher mock"
 
   script_cloud:
@@ -88,8 +102,6 @@ jobs:
   script_gen:
     name: Script Gen
     if: ${{ inputs.check-cli && !inputs.is-fork }}
-    # This is expected to fail when tagging a new release
-    continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
     strategy:
       fail-fast: false
       matrix:
@@ -99,36 +111,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Read Script CLI Version
+        id: cli
+        shell: bash
+        env:
+          SCRIPT: install-cli.${{ matrix.os == 'windows-2022' && 'ps1' || 'sh' }}
+        run: |
+          VERSION="$(grep -m 1 -oE '[0-9]+\.[0-9]+\.[0-9]+' "services/cli/templates/output/$SCRIPT")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/cli-release
+        id: release
+        with:
+          version: ${{ steps.cli.outputs.version }}
       - name: Unix CLI Install Script
-        if: matrix.os != 'windows-2022'
+        if: matrix.os != 'windows-2022' && steps.release.outputs.published == 'true'
         run: cat services/cli/templates/output/install-cli.sh | sh
       - name: Windows CLI Install Script
-        if: matrix.os == 'windows-2022'
+        if: matrix.os == 'windows-2022' && steps.release.outputs.published == 'true'
         run: powershell -c "gc -Raw services/cli/templates/output/install-cli.ps1 | iex"
       - name: Run Bencher CLI
-        run: bencher run --project ${{ env.BENCHER_PROJECT }} --key ${{ secrets.BENCHER_API_KEY }} --dry-run "bencher mock"
-
-  script_gen_version:
-    name: Script Gen Version
-    if: ${{ inputs.check-cli && !inputs.is-fork }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(inputs.os) }}
-    runs-on: ${{ matrix.os }}
-    # This is expected to fail when tagging a new release
-    continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Unix CLI Install Script Version
-        if: matrix.os != 'windows-2022'
-        run: cat services/cli/templates/output/install-cli.sh | sh
-      - name: Windows CLI Install Script Version
-        if: matrix.os == 'windows-2022'
-        run: powershell -c "gc -Raw services/cli/templates/output/install-cli.ps1 | iex"
-      - name: Run Bencher CLI
+        if: steps.release.outputs.published == 'true'
         run: bencher run --project ${{ env.BENCHER_PROJECT }} --key ${{ secrets.BENCHER_API_KEY }} --dry-run "bencher mock"
 
   cargo_main:
