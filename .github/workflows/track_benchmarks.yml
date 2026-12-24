@@ -22,7 +22,7 @@ jobs:
     name: Track Benchmarks with Bencher
     if: ${{ contains(inputs.os, 'ubuntu-22.04') }}
     permissions:
-      checks: write
+      contents: read
     runs-on: ubuntu-22.04
     continue-on-error: true
     steps:
@@ -48,18 +48,21 @@ jobs:
           --testbed intel-v1 \
           --spec intel-v1 \
           --threshold-measure latency \
-          --threshold-test t_test \
+          --threshold-metric typical \
+          --threshold-test changepoint \
           --threshold-max-sample-size 64 \
-          --threshold-upper-boundary 0.9999 \
+          --threshold-upper-boundary 0.05 \
+          --threshold-significance 0.001 \
           --thresholds-reset \
           --detach \
           --adapter rust_criterion \
           --github-actions '${{ secrets.GITHUB_TOKEN }}'
 
+  # The noise is of GitHub's machines, not of this code, so it is recorded and no Threshold watches it.
   track_noise:
     name: Track Noise with Bencher
     permissions:
-      checks: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -82,12 +85,6 @@ jobs:
           --branch ${GITHUB_REF_NAME} \
           --hash '${{ github.sha }}' \
           --testbed "$TESTBED" \
-          --threshold-measure noise-score \
-          --threshold-test t_test \
-          --threshold-max-sample-size 64 \
-          --threshold-upper-boundary 0.9999 \
           --thresholds-reset \
           --adapter json \
-          --github-actions '${{ secrets.GITHUB_TOKEN }}' \
-          --ci-only-on-alert \
           --file "./noise_results_$TESTBED.json"
