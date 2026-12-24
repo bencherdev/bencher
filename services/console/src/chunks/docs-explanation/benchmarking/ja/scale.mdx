@@ -1,0 +1,54 @@
+import ScaleCode from "../scale-code.mdx";
+import ScaleApiCode from "../scale-api-code.mdx";
+
+### Scale
+スケールは、メジャーの値の表示に使う、より大きい単位とより小さい単位のリストです。
+スケールの各段階には、単位と係数があります。係数は、メジャー自身の単位いくつで段階の単位1つになるかを表します。
+たとえば、単位が `nanoseconds (ns)` のメジャーのスケールでは、`microseconds (µs)` の係数は `1000` です。
+そのため、`12500` ナノ秒の Latency は `12.50 µs` と表示されます。
+
+スケールが変えるのは値の表示だけです。コンソール、プルリクエストのコメント、`bencher run --format html`、[アラートダイジェスト][alert digest]の表示に使われます。
+しきい値と API は、メジャー自身の単位のままです。
+
+新しいメジャーは、単位のテキストが次のいずれかと完全に一致する場合、その単位のデフォルトのスケールを持ちます。
+
+| 単位 | 段階 |
+| :--- | :--- |
+| `nanoseconds (ns)` | µs, ms, s, m, h |
+| `seconds (s)` | ns, µs, ms, m, h |
+| `bytes (B)` | KB, MB, GB, TB, PB |
+| `bytes / second (B/s)` | KB/s, MB/s, GB/s, TB/s, PB/s |
+| `bits / second (b/s)` | Kb/s, Mb/s, Gb/s, Tb/s |
+| `operations / second (ops/s)` | Kops/s, Mops/s, Gops/s |
+| `characters / second (char/s)` | Kchar/s, Mchar/s, Gchar/s |
+| `cycles / second (Hz)` | kHz, MHz, GHz |
+
+その他の単位は、スケールを設定するまでスケールを持ちません。大きな値は `52.4e9` のように10の累乗で表示されます。
+
+コンソールでスケールを変更するには、プロジェクトの Settings を開き、Dimensions、Measures、対象のメジャーの順に選択します。
+Units カードで、段階を編集または削除するか、Add step を選択します。
+段階は、その行から離れるか Enter を押すと保存されます。
+Use default を選択すると、デフォルトのスケールに戻ります。
+
+CLI では、<code><a href="/ja/docs/reference/cli/measure/update/">bencher measure update</a></code>
+または <code><a href="/ja/docs/reference/cli/measure/create/">bencher measure create</a></code> の `--scale` オプションを設定します。
+次の例では、単位が `bits / second (b/s)` の Bandwidth メジャーをバイトで表示します。
+毎秒 `41943040` ビットは、`41.94 Mb/s` ではなく `5.24 MB/s` と表示されます。
+
+<ScaleCode />
+
+[API][measures api] では、`scale` フィールドを設定します。
+
+<ScaleApiCode />
+
+スケールをなしにするには、`--scale '[]'` または `"scale": []` を使います。
+単位のデフォルトのスケールにするには、`--scale _` または `"scale": null` でメジャーを更新します。
+スケールを設定せずにメジャーの単位を変更すると、新しい単位のデフォルトのスケールになります。
+
+スケールが持てる段階は最大 `8` 個です。
+係数は `0` より大きく `1` 以外の数値で、同じ係数は1回だけ使えます。
+`1` より小さい係数は、より小さい単位です。たとえば `seconds (s)` での `milliseconds (ms)` は `0.001` です。
+単位の括弧内の記号が値の後に表示されるため、2つの単位が同じ記号を持つことはできません。
+
+[alert digest]: /ja/docs/concepts/alert-digest/
+[measures api]: /ja/docs/api/measures/

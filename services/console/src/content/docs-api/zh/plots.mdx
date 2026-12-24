@@ -1,11 +1,15 @@
 ---
 title: "图表"
 description: "项目图表的 Bencher REST API"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-24T12:00:00Z"
 ---
 
 图表是显示在项目页面上的一个已保存的性能查询。
-它指定要绘制的分支、测试平台、基准测试和度量，以及一个时间窗口。
+它指定要绘制的分支、测试平台和基准测试，为它们绘制的度量和公式，以及一个时间窗口。
+
+`formulas` 的每个条目都是一个[公式](/zh/docs/guides/plot-formulas/)，仅由一个度量组成的公式，例如 `{"expression": "latency"}`，绘制该度量。
+`measures` 字段已弃用：其中的每个度量都会成为这样的无名称公式，排在 `formulas` 之前。
+仅包含 `measures` 的更新会替换这些公式，并保留所有其他公式。
 
 一个项目最多可以有 64 个图表。
 有关图表所绘制的各个组成部分，请参阅[基准测试概述](/zh/docs/concepts/benchmarking/)。

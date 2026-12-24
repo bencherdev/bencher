@@ -1,12 +1,14 @@
 ---
 title: "Medidas"
 description: "A REST API do Bencher para as medidas de um projeto"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-24T12:00:00Z"
 ---
 
 Uma [medida](/pt/docs/concepts/benchmarking/#measure) é a unidade de medida de uma métrica.
 Todo projeto começa com uma medida `Latency` em nanossegundos (ns)
 e uma medida `Throughput` em operações por segundo (ops/s).
+
+O seu `scale` lista as [unidades maiores e menores](/pt/docs/concepts/benchmarking/#scale) em que os seus valores são exibidos.
 
 Uma execução cria cada nova medida que os seus resultados nomeiam.
 Cada limiar verifica uma medida.

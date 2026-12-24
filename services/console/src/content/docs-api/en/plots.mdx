@@ -1,11 +1,15 @@
 ---
 title: "Plots"
 description: "The Bencher REST API for a project's plots"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-24T12:00:00Z"
 ---
 
 A plot is a saved performance query shown on a project's page.
-It names the branches, testbeds, benchmarks, and measures to chart, and a time window.
+It names the branches, testbeds, and benchmarks to chart, the measures and formulas to draw for them, and a time window.
+
+Each entry of `formulas` is a [formula](/docs/guides/plot-formulas/), and one that is only a measure, such as `{"expression": "latency"}`, draws that measure.
+The `measures` field is deprecated: each measure in it becomes such a formula with no name, placed before `formulas`.
+An update with `measures` alone replaces those formulas and keeps every other one.
 
 A project can have at most 64 plots.
 See the [benchmarking overview](/docs/concepts/benchmarking/) for the pieces a plot charts.

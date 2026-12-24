@@ -1,0 +1,149 @@
+import Results from "../results.mdx";
+import RunCode from "../run-code.mdx";
+import CreateCode from "../create-code.mdx";
+import CreateParameterCode from "../create-parameter-code.mdx";
+import SavedFormulas from "../saved-formulas.mdx";
+import UuidCode from "../uuid-code.mdx";
+import QueryPerf from "../query-perf.mdx";
+import CreatePlot from "../create-plot.mdx";
+import Variables from "../variables.mdx";
+
+Uma Fórmula é um cálculo em um Plot, como `1e9 / latency` para o throughput de um [Benchmark][benchmark] que informa apenas a sua latência.
+Ela desenha Linhas Derivadas, que o Bencher calcula a partir das [Métricas][metric] de cada [Relatório][report] quando o Plot é desenhado.
+
+Os exemplos deste guia usam estes resultados,
+em que o Benchmark `blake3` calculou o hash de `1024` bytes e depois de `65536` bytes, com a sua latência em nanossegundos:
+
+<Results />
+
+Para acompanhar, salve-os como `results.json` e registre-os com <code><a href="/pt/docs/concepts/bencher-run/">bencher run</a></code>:
+
+<RunCode />
+
+## Desenhar o Throughput no Explore
+
+1. No Console do Bencher, abra a aba Explore do seu Projeto.
+2. Em Latest runs, selecione a execução, depois o seu Relatório e depois o Benchmark `blake3`.
+   O Plot desenha a sua Latency.
+3. Na caixa Measures, selecione Add measure e depois New formula.
+4. No campo Formula, digite `1e9 / latency`.
+   O nome `latency` lê a [Medida][measure] Latency,
+   e um segundo tem `1e9` nanossegundos, então o resultado são operações por segundo.
+5. No campo Name, digite `Throughput`.
+   Sem um nome, a Fórmula é listada pela sua expressão.
+6. No campo Units, selecione `operations / second (ops/s)`.
+   Você também pode digitar as suas próprias unidades.
+7. Selecione Done.
+   Com uma latência de `640` nanossegundos, o Plot desenha um throughput de `1.56 Mops/s`.
+8. Para desenhar só o throughput, remova Latency da caixa Measures.
+9. Selecione Pin to Plots para salvar o Plot.
+
+### Usar um Parâmetro
+
+Quando um [Parâmetro][parameters] contém o tamanho do trabalho, uma Fórmula também pode lê-lo.
+Aqui, `input_bytes` é o número de bytes de cada operação,
+então `1e9 * input_bytes / latency` são bytes por segundo:
+
+1. Na caixa Measures, selecione `Throughput` para abrir a Fórmula de novo.
+2. No campo Formula, digite `1e9 * input_bytes / latency`.
+3. No campo Units, selecione `bytes / second (B/s)`.
+4. Selecione Done e depois Save.
+
+A Variante com `input_bytes` de `65536` e uma latência de `12500` nanossegundos agora desenha `5.24 GB/s`.
+O Bencher não deduz as unidades de uma Fórmula, então mude-as sempre que mudar o que ela calcula.
+Os seus valores são exibidos na [Escala padrão][scale] das suas unidades.
+
+## Desenhar o Throughput com a CLI
+
+Use a opção `--formula` de <code><a href="/pt/docs/reference/cli/plot/create/">bencher plot create</a></code>
+para salvar um Plot que desenha uma Fórmula:
+
+<CreateCode />
+
+`--window` está em segundos, então `2419200` são 4 semanas.
+Para encontrar os UUIDs, liste cada dimensão pelo nome:
+
+<UuidCode />
+
+Com um Parâmetro, só a expressão e as unidades mudam:
+
+<CreateParameterCode />
+
+O Plot que este comando imprime contém a Fórmula, com o que cada um dos seus nomes lê:
+
+<SavedFormulas />
+
+Repita `--formula` para desenhar mais de uma Fórmula, e adicione `--measures <MEASURE_UUID>` para desenhar uma Medida ao lado delas.
+<code><a href="/pt/docs/reference/cli/plot/update/">bencher plot update</a></code> também aceita `--formula`,
+que substitui todas as Medidas e Fórmulas do Plot.
+
+## Desenhar o Throughput com MCP
+
+Com o [Bencher MCP][mcp], peça ao seu agente que desenhe o throughput de um Benchmark.
+A ferramenta `query_perf` desenha uma Fórmula sem salvá-la e retorna um link que abre o Plot no Bencher:
+
+<QueryPerf />
+
+A ferramenta `create_plot` salva o Plot:
+
+<CreatePlot />
+
+## O que um Nome Lê
+
+Um nome em uma expressão lê a Medida com esse slug ou, se não houver, o Parâmetro com essa chave.
+Um nome contém letras minúsculas, dígitos e `_`, então escreva `_` no lugar de qualquer outro caractere:
+`file_size` lê a Medida com o slug `file-size`.
+Uma Fórmula salva mantém a Medida que lê mesmo que você renomeie essa Medida.
+
+Para ler uma única Métrica, ou algo que um nome não pode escrever, defina `variables`.
+Esta Fórmula divide o `p99` de uma Medida pelo seu `median`:
+
+<Variables />
+
+Para ler um Parâmetro, use `{ "parameter": "Input Size" }`.
+No Explore, cada nome é listado abaixo do campo Formula, com um menu para a Medida ou o Parâmetro que ele lê
+e outro para a Métrica.
+
+Uma expressão contém números, nomes, `+`, `-`, `*`, `/` e parênteses, com no máximo `256` caracteres e `8` nomes.
+Um Plot contém no máximo `8` Medidas e Fórmulas, que juntas leem no máximo `8` Medidas.
+
+## O que uma Fórmula Desenha
+
+Uma Fórmula desenha uma Linha Derivada para cada Branch, Testbed e Variante do Plot, e para cada Métrica:
+a mediana da latência dá o throughput na mediana, e o `p99` da latência dá o throughput no `p99`.
+Quando uma Fórmula lê mais de uma Medida, ela desenha as Métricas que todas elas têm.
+Para desenhar só algumas Métricas, selecione-as na caixa Metrics ou use a opção `--metric`.
+
+Uma Métrica mantém o seu nome, então tome cuidado ao dividir por uma Medida.
+O `p99` de `1e9 / latency` é a cauda lenta, não um throughput alto.
+O seu `min` é o throughput mais alto e o seu `max` é o mais baixo,
+as pontas inferior e superior de um intervalo de confiança também são trocadas,
+e uma dispersão como `std_dev` não tem significado.
+
+Uma Fórmula não desenha nenhuma Linha para uma Variante em que uma Medida não tem uma Métrica para ler,
+ou em que um Parâmetro falta ou não é um número.
+Uma string de dígitos, como `"1024"`, não é um número.
+Alguns harnesses de benchmark, como o [JMH][jmh], informam cada Parâmetro como uma string.
+Enquanto você edita uma Fórmula no Explore, `0 lines` ao lado dela indica que ela não desenha nada.
+
+Um ponto precisa de todas as suas Métricas da mesma iteração do mesmo Relatório.
+Cada opção `--file` de um `bencher run` local é uma iteração própria,
+então uma Fórmula sobre uma Medida de um arquivo e uma Medida de outro não desenha nenhum ponto.
+
+## Receber um Alerta sobre o Throughput
+
+Nenhum [Limiar][threshold] ou [modelo de changepoint][changepoints] verifica uma Linha Derivada, então ela nunca gera um Alerta.
+Para ser alertado, informe Throughput como [uma Medida própria][own measure] ao lado de Latency
+e adicione a ela um Limiar com um Limite Inferior.
+
+[benchmark]: /pt/docs/concepts/benchmarking/#benchmark
+[parameters]: /pt/docs/concepts/benchmarking/#parameters
+[metric]: /pt/docs/concepts/benchmarking/#metric
+[measure]: /pt/docs/concepts/benchmarking/#measure
+[scale]: /pt/docs/concepts/benchmarking/#scale
+[report]: /pt/docs/concepts/benchmarking/#report
+[threshold]: /pt/docs/concepts/thresholds/
+[changepoints]: /pt/docs/concepts/changepoints/
+[own measure]: /pt/docs/guides/track-custom-benchmarks/#múltiplas-medidas
+[jmh]: /pt/docs/harnesses/java/jmh/
+[mcp]: /pt/docs/agents/mcp-server/

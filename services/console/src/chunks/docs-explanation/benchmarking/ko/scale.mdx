@@ -1,0 +1,54 @@
+import ScaleCode from "../scale-code.mdx";
+import ScaleApiCode from "../scale-api-code.mdx";
+
+### Scale
+스케일은 측정의 값을 표시하는 더 크거나 작은 단위의 목록입니다.
+스케일의 각 단계에는 단위와 계수가 있습니다. 계수는 측정 자체의 단위 몇 개가 단계의 단위 1개가 되는지를 나타냅니다.
+예를 들어 단위가 `nanoseconds (ns)`인 측정의 스케일에서 `microseconds (µs)`의 계수는 `1000`입니다.
+따라서 `12500`나노초의 Latency는 `12.50 µs`로 표시됩니다.
+
+스케일은 값이 표시되는 방식만 바꿉니다. 콘솔, pull request 댓글, `bencher run --format html`, [경고 다이제스트][alert digest]에 적용됩니다.
+임계값과 API는 측정 자체의 단위를 그대로 사용합니다.
+
+새 측정은 단위의 텍스트가 다음 중 하나와 정확히 일치할 때 그 단위의 기본 스케일을 갖습니다.
+
+| 단위 | 단계 |
+| :--- | :--- |
+| `nanoseconds (ns)` | µs, ms, s, m, h |
+| `seconds (s)` | ns, µs, ms, m, h |
+| `bytes (B)` | KB, MB, GB, TB, PB |
+| `bytes / second (B/s)` | KB/s, MB/s, GB/s, TB/s, PB/s |
+| `bits / second (b/s)` | Kb/s, Mb/s, Gb/s, Tb/s |
+| `operations / second (ops/s)` | Kops/s, Mops/s, Gops/s |
+| `characters / second (char/s)` | Kchar/s, Mchar/s, Gchar/s |
+| `cycles / second (Hz)` | kHz, MHz, GHz |
+
+그 밖의 단위는 스케일을 지정하기 전까지 스케일이 없으며, 큰 값은 `52.4e9`처럼 10의 거듭제곱으로 표시됩니다.
+
+콘솔에서 스케일을 바꾸려면 프로젝트의 Settings를 열고 Dimensions, Measures, 해당 측정을 차례로 선택합니다.
+Units 카드에서 단계를 편집하거나 제거하거나 Add step을 선택합니다.
+단계는 그 행을 벗어나거나 Enter를 누르면 저장됩니다.
+Use default는 기본 스케일로 되돌립니다.
+
+CLI에서는 <code><a href="/ko/docs/reference/cli/measure/update/">bencher measure update</a></code>
+또는 <code><a href="/ko/docs/reference/cli/measure/create/">bencher measure create</a></code>의 `--scale` 옵션을 설정합니다.
+다음은 단위가 `bits / second (b/s)`인 Bandwidth 측정을 바이트로 표시합니다.
+초당 `41943040`비트는 `41.94 Mb/s`가 아니라 `5.24 MB/s`로 표시됩니다.
+
+<ScaleCode />
+
+[API][measures api]에서는 `scale` 필드를 설정합니다.
+
+<ScaleApiCode />
+
+스케일을 없애려면 `--scale '[]'` 또는 `"scale": []`를 사용합니다.
+단위의 기본 스케일을 사용하려면 `--scale _` 또는 `"scale": null`로 측정을 업데이트합니다.
+스케일을 설정하지 않고 측정의 단위를 바꾸면 새 단위의 기본 스케일을 갖습니다.
+
+스케일에는 최대 `8`개의 단계가 있습니다.
+각 계수는 `0`보다 크고 `1`이 아닌 숫자이며 한 번만 나올 수 있습니다.
+`1`보다 작은 계수는 더 작은 단위입니다. 예를 들어 `seconds (s)`에서 `milliseconds (ms)`의 계수는 `0.001`입니다.
+단위의 괄호 안 기호가 값 뒤에 표시되므로 두 단위가 같은 기호를 가질 수 없습니다.
+
+[alert digest]: /ko/docs/concepts/alert-digest/
+[measures api]: /ko/docs/api/measures/

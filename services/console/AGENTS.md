@@ -382,6 +382,8 @@ Architecture and schema diagrams are defined as Mermaid `.mmd` files in `diagram
 
 `npm run diagrams` is **not** run automatically by `npm run dev` or `npm run setup` because `mmdc` output is not deterministic and would produce noisy diffs on every dev startup. When modifying `.mmd` files, run `npm run diagrams` manually and commit the updated SVGs.
 
+`schema.svg` is drawn with Mermaid 11.4.1 (`@mermaid-js/mermaid-cli` 11.12.0): the installed version draws an ER diagram with other classes, whose lines `docs.css` does not color, so they vanish in the dark theme, in a file 4 times the size.
+
 ## Documentation
 
 Available locally at [`services/console/src/content/`](./src/content/) or online at https://bencher.dev/docs/.

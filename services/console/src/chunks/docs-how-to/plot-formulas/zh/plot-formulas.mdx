@@ -1,0 +1,149 @@
+import Results from "../results.mdx";
+import RunCode from "../run-code.mdx";
+import CreateCode from "../create-code.mdx";
+import CreateParameterCode from "../create-parameter-code.mdx";
+import SavedFormulas from "../saved-formulas.mdx";
+import UuidCode from "../uuid-code.mdx";
+import QueryPerf from "../query-perf.mdx";
+import CreatePlot from "../create-plot.mdx";
+import Variables from "../variables.mdx";
+
+公式是图表上的一种计算。例如，对于只报告延迟的[基准测试][benchmark]，可以用 `1e9 / latency` 得出吞吐量。
+公式绘制派生线。Bencher 在绘制图表时，根据每份[报告][report]的[指标][metric]计算派生线。
+
+本指南中的示例使用以下结果，
+其中 `blake3` 基准测试先后对 `1024` 字节和 `65536` 字节进行哈希，延迟以纳秒为单位：
+
+<Results />
+
+要跟着操作，请将其保存为 `results.json`，并用 <code><a href="/zh/docs/concepts/bencher-run/">bencher run</a></code> 进行跟踪：
+
+<RunCode />
+
+## 在 Explore 中绘制吞吐量
+
+1. 在 Bencher 控制台中，打开项目的 Explore 标签页。
+2. 在 Latest runs 下，选择该运行，然后选择它的报告，再选择 `blake3` 基准测试。
+   图表会绘制它的 Latency。
+3. 在 Measures 框中，选择 Add measure，然后选择 New formula。
+4. 在 Formula 字段中，输入 `1e9 / latency`。
+   名称 `latency` 读取 Latency [度量][measure]，
+   一秒有 `1e9` 纳秒，所以结果是每秒操作数。
+5. 在 Name 字段中，输入 `Throughput`。
+   如果没有名称，公式会以其表达式列出。
+6. 在 Units 字段中，选择 `operations / second (ops/s)`。
+   你也可以输入自己的单位。
+7. 选择 Done。
+   当延迟为 `640` 纳秒时，图表绘制的吞吐量为 `1.56 Mops/s`。
+8. 如果只想绘制吞吐量，请从 Measures 框中移除 Latency。
+9. 选择 Pin to Plots 以保存图表。
+
+### 使用参数
+
+如果某个[参数][parameters]保存了工作量的大小，公式也可以读取它。
+这里的 `input_bytes` 是每次操作进行哈希的字节数，
+所以 `1e9 * input_bytes / latency` 是每秒字节数：
+
+1. 在 Measures 框中，选择 `Throughput` 以再次打开该公式。
+2. 在 Formula 字段中，输入 `1e9 * input_bytes / latency`。
+3. 在 Units 字段中，选择 `bytes / second (B/s)`。
+4. 选择 Done，然后选择 Save。
+
+`input_bytes` 为 `65536`、延迟为 `12500` 纳秒的变体现在绘制 `5.24 GB/s`。
+Bencher 不会推算公式的单位，所以每当你更改公式的计算内容时，请一并更改单位。
+公式的值以其单位的[默认标度][scale]显示。
+
+## 用 CLI 绘制吞吐量
+
+使用 <code><a href="/zh/docs/reference/cli/plot/create/">bencher plot create</a></code> 的 `--formula` 选项，
+保存一个绘制公式的图表：
+
+<CreateCode />
+
+`--window` 以秒为单位，所以 `2419200` 是 4 周。
+要查找 UUID，请按名称列出每个维度：
+
+<UuidCode />
+
+使用参数时，只有表达式和单位不同：
+
+<CreateParameterCode />
+
+该命令输出的图表包含这个公式，以及其中每个名称读取的内容：
+
+<SavedFormulas />
+
+重复 `--formula` 可以绘制多个公式，添加 `--measures <MEASURE_UUID>` 可以在旁边绘制一个度量。
+<code><a href="/zh/docs/reference/cli/plot/update/">bencher plot update</a></code> 也接受 `--formula`，
+它会替换图表的所有度量和公式。
+
+## 用 MCP 绘制吞吐量
+
+通过 [Bencher MCP][mcp]，让你的代理绘制某个基准测试的吞吐量。
+`query_perf` 工具绘制公式但不保存，并返回一个在 Bencher 中打开该图表的链接：
+
+<QueryPerf />
+
+`create_plot` 工具保存图表：
+
+<CreatePlot />
+
+## 名称读取的内容
+
+表达式中的名称读取具有该 slug 的度量，否则读取具有该键的参数。
+名称只能包含小写字母、数字和 `_`，所以其他任何字符都写作 `_`：
+`file_size` 读取 slug 为 `file-size` 的度量。
+重命名度量之后，已保存的公式仍然读取同一个度量。
+
+要只读取某一个指标，或读取名称无法写出的内容，请设置 `variables`。
+这个公式用度量的 `p99` 除以它的 `median`：
+
+<Variables />
+
+要读取参数，请使用 `{ "parameter": "Input Size" }`。
+在 Explore 中，每个名称都列在 Formula 字段下方，带有一个选择所读度量或参数的菜单，
+以及另一个选择指标的菜单。
+
+表达式可以包含数字、名称、`+`、`-`、`*`、`/` 和括号，最多 `256` 个字符和 `8` 个名称。
+一个图表最多包含 `8` 个度量和公式，它们合计最多读取 `8` 个度量。
+
+## 公式绘制的内容
+
+公式为图表上的每个分支、测试平台和变体，以及每个指标，各绘制一条派生线：
+延迟的中位数给出中位数处的吞吐量，延迟的 `p99` 给出 `p99` 处的吞吐量。
+如果公式读取多个度量，它会绘制这些度量都具有的指标。
+要只绘制部分指标，请在 Metrics 框中选择它们，或使用 `--metric` 选项。
+
+指标会保留自己的名称，所以在除以某个度量时要小心。
+`1e9 / latency` 的 `p99` 是慢的尾部，而不是高吞吐量。
+它的 `min` 是最高的吞吐量，`max` 是最低的吞吐量，
+置信区间的下端和上端也会互换，
+而 `std_dev` 这样的离散程度没有意义。
+
+如果某个变体的度量没有可读取的指标，
+或者参数缺失或不是数字，公式就不会为该变体绘制线。
+由数字组成的字符串，例如 `"1024"`，不是数字。
+有些基准测试工具，例如 [JMH][jmh]，会把每个参数都报告为字符串。
+在 Explore 中编辑公式时，旁边的 `0 lines` 表示它没有绘制任何内容。
+
+一个点所需的全部指标必须来自同一份报告的同一次迭代。
+本地 `bencher run` 的每个 `--file` 选项都是一次单独的迭代，
+所以如果公式使用一个文件中的度量和另一个文件中的度量，它不会绘制任何点。
+
+## 获取吞吐量的警报
+
+[阈值][threshold]和[变点模型][changepoints]都不检查派生线，所以派生线永远不会产生警报。
+要收到警报，请把 Throughput 作为 Latency 之外的[一个单独度量][own measure]来报告，
+并为它添加一个带有下边界的阈值。
+
+[benchmark]: /zh/docs/concepts/benchmarking/#benchmark
+[parameters]: /zh/docs/concepts/benchmarking/#parameters
+[metric]: /zh/docs/concepts/benchmarking/#metric
+[measure]: /zh/docs/concepts/benchmarking/#measure
+[scale]: /zh/docs/concepts/benchmarking/#scale
+[report]: /zh/docs/concepts/benchmarking/#report
+[threshold]: /zh/docs/concepts/thresholds/
+[changepoints]: /zh/docs/concepts/changepoints/
+[own measure]: /zh/docs/guides/track-custom-benchmarks/#多个度量
+[jmh]: /zh/docs/harnesses/java/jmh/
+[mcp]: /zh/docs/agents/mcp-server/

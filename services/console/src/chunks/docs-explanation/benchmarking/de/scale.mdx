@@ -1,0 +1,54 @@
+import ScaleCode from "../scale-code.mdx";
+import ScaleApiCode from "../scale-api-code.mdx";
+
+### Scale
+Eine Skala ist die Liste der größeren und kleineren Einheiten, in denen die Werte einer Measure angezeigt werden.
+Jede Stufe einer Skala hat ihre Einheiten und einen Faktor. Der Faktor sagt, wie viele der eigenen Einheiten der Measure 1 Einheit der Stufe ergeben.
+Zum Beispiel hat `microseconds (µs)` in der Skala einer Measure in `nanoseconds (ns)` den Faktor `1000`,
+also wird eine Latency von `12500` Nanosekunden als `12.50 µs` angezeigt.
+
+Eine Skala ändert nur, wie ein Wert angezeigt wird: in der Konsole, in Pull-Request-Kommentaren, in `bencher run --format html` und im [Alarm-Digest][alert digest].
+Schwellenwerte und die API bleiben in den eigenen Einheiten der Measure.
+
+Eine neue Measure erhält die Standardskala ihrer Einheiten, wenn deren Text genau einer von diesen ist:
+
+| Einheiten | Stufen |
+| :--- | :--- |
+| `nanoseconds (ns)` | µs, ms, s, m, h |
+| `seconds (s)` | ns, µs, ms, m, h |
+| `bytes (B)` | KB, MB, GB, TB, PB |
+| `bytes / second (B/s)` | KB/s, MB/s, GB/s, TB/s, PB/s |
+| `bits / second (b/s)` | Kb/s, Mb/s, Gb/s, Tb/s |
+| `operations / second (ops/s)` | Kops/s, Mops/s, Gops/s |
+| `characters / second (char/s)` | Kchar/s, Mchar/s, Gchar/s |
+| `cycles / second (Hz)` | kHz, MHz, GHz |
+
+Alle anderen Einheiten haben keine Skala, bis Sie ihnen eine geben, und ein großer Wert wird als Zehnerpotenz angezeigt, zum Beispiel `52.4e9`.
+
+Um eine Skala in der Konsole zu ändern, öffnen Sie die Settings Ihres Projekts und wählen Sie Dimensions, dann Measures und dann die Measure.
+Bearbeiten Sie in ihrer Karte Units eine Stufe, entfernen Sie sie oder wählen Sie Add step.
+Eine Stufe wird gespeichert, wenn Sie ihre Zeile verlassen oder die Eingabetaste drücken.
+Use default stellt die Standardskala wieder her.
+
+Mit der CLI setzen Sie die Option `--scale` von <code><a href="/de/docs/reference/cli/measure/update/">bencher measure update</a></code>
+oder <code><a href="/de/docs/reference/cli/measure/create/">bencher measure create</a></code>.
+Dies zeigt eine Measure Bandwidth in `bits / second (b/s)` als Bytes an.
+`41943040` Bits pro Sekunde werden also als `5.24 MB/s` und nicht als `41.94 Mb/s` angezeigt:
+
+<ScaleCode />
+
+Mit [der API][measures api] setzen Sie das Feld `scale`:
+
+<ScaleApiCode />
+
+Für keine Skala verwenden Sie `--scale '[]'` oder `"scale": []`.
+Für die Standardskala der Einheiten aktualisieren Sie die Measure mit `--scale _` oder `"scale": null`.
+Wenn Sie die Einheiten einer Measure ändern und keine Skala setzen, erhält sie die Standardskala ihrer neuen Einheiten.
+
+Eine Skala hat höchstens `8` Stufen.
+Jeder Faktor ist eine Zahl über `0` außer `1` und kommt nur einmal vor.
+Ein Faktor unter `1` ist eine kleinere Einheit, zum Beispiel `0.001` für `milliseconds (ms)` in `seconds (s)`.
+Das Symbol in den Klammern der Einheiten steht hinter dem Wert, daher dürfen keine zwei Einheiten dasselbe haben.
+
+[alert digest]: /de/docs/concepts/alert-digest/
+[measures api]: /de/docs/api/measures/

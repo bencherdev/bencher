@@ -1,0 +1,13 @@
+```sh
+curl --request PATCH \
+  --url "https://api.bencher.dev/v0/projects/project-abc4567-wxyz123456789/measures/bandwidth" \
+  --header "Authorization: Bearer $BENCHER_API_KEY" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "scale": [
+      {"factor": 8, "units": "bytes / second (B/s)"},
+      {"factor": 8000, "units": "kilobytes / second (KB/s)"},
+      {"factor": 8000000, "units": "megabytes / second (MB/s)"}
+    ]
+  }'
+```

@@ -1,11 +1,15 @@
 ---
 title: "Gráficos"
 description: "La REST API de Bencher para los gráficos de un proyecto"
-modified: "2026-12-22T14:00:00Z"
+modified: "2026-12-24T12:00:00Z"
 ---
 
 Un gráfico es una consulta de rendimiento guardada que se muestra en la página de un proyecto.
-Nombra las ramas, los bancos de pruebas, los benchmarks y las medidas que representar, y una ventana de tiempo.
+Nombra las ramas, los bancos de pruebas y los benchmarks que representar, las medidas y fórmulas que dibujar para ellos, y una ventana de tiempo.
+
+Cada entrada de `formulas` es una [fórmula](/es/docs/guides/plot-formulas/), y una que es solo una medida, como `{"expression": "latency"}`, dibuja esa medida.
+El campo `measures` está obsoleto: cada medida que contiene se convierte en una fórmula así sin nombre, situada antes de `formulas`.
+Una actualización solo con `measures` reemplaza esas fórmulas y conserva todas las demás.
 
 Un proyecto puede tener como máximo 64 gráficos.
 Consulte la [descripción general del benchmarking](/es/docs/concepts/benchmarking/) para ver las piezas que representa un gráfico.

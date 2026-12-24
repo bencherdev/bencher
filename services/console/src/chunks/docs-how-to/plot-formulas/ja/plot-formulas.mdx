@@ -1,0 +1,149 @@
+import Results from "../results.mdx";
+import RunCode from "../run-code.mdx";
+import CreateCode from "../create-code.mdx";
+import CreateParameterCode from "../create-parameter-code.mdx";
+import SavedFormulas from "../saved-formulas.mdx";
+import UuidCode from "../uuid-code.mdx";
+import QueryPerf from "../query-perf.mdx";
+import CreatePlot from "../create-plot.mdx";
+import Variables from "../variables.mdx";
+
+数式は、プロット上の計算です。たとえば、レイテンシだけを報告する[ベンチマーク][benchmark]のスループットは `1e9 / latency` で求められます。
+数式は派生ラインを描画します。Bencher は、プロットを描画するときに各[レポート][report]の[メトリック][metric]から派生ラインを計算します。
+
+このガイドの例では、次の結果を使います。
+`blake3` ベンチマークが `1024` バイトと `65536` バイトをハッシュ化した結果で、レイテンシの単位はナノ秒です。
+
+<Results />
+
+手順に沿って試すには、この結果を `results.json` として保存し、<code><a href="/ja/docs/concepts/bencher-run/">bencher run</a></code> で追跡します。
+
+<RunCode />
+
+## Exploreでスループットを描画する
+
+1. Bencher コンソールで、プロジェクトの Explore タブを開きます。
+2. Latest runs で実行を選択し、次にそのレポート、次に `blake3` ベンチマークを選択します。
+   プロットに Latency が描画されます。
+3. Measures ボックスで Add measure を選択し、次に New formula を選択します。
+4. Formula フィールドに `1e9 / latency` と入力します。
+   名前 `latency` は Latency [メジャー][measure]を読み取ります。
+   1秒は `1e9` ナノ秒なので、結果は1秒あたりの操作数になります。
+5. Name フィールドに `Throughput` と入力します。
+   名前がない場合、数式は式で表示されます。
+6. Units フィールドで `operations / second (ops/s)` を選択します。
+   独自の単位を入力することもできます。
+7. Done を選択します。
+   レイテンシが `640` ナノ秒のとき、プロットは `1.56 Mops/s` のスループットを描画します。
+8. スループットだけを描画するには、Measures ボックスから Latency を削除します。
+9. Pin to Plots を選択してプロットを保存します。
+
+### パラメータを使う
+
+[パラメータ][parameters]が処理のサイズを持つ場合、数式はそれも読み取れます。
+ここで `input_bytes` は1回の操作でハッシュ化したバイト数なので、
+`1e9 * input_bytes / latency` は1秒あたりのバイト数になります。
+
+1. Measures ボックスで `Throughput` を選択し、数式をもう一度開きます。
+2. Formula フィールドに `1e9 * input_bytes / latency` と入力します。
+3. Units フィールドで `bytes / second (B/s)` を選択します。
+4. Done を選択し、次に Save を選択します。
+
+`input_bytes` が `65536` でレイテンシが `12500` ナノ秒のバリアントは、`5.24 GB/s` を描画するようになります。
+Bencher は数式の単位を導き出しません。数式の計算内容を変えたら、単位も変更してください。
+数式の値は、その単位の[デフォルトのスケール][scale]で表示されます。
+
+## CLIでスループットを描画する
+
+数式を描画するプロットを保存するには、
+<code><a href="/ja/docs/reference/cli/plot/create/">bencher plot create</a></code> の `--formula` オプションを使います。
+
+<CreateCode />
+
+`--window` は秒単位なので、`2419200` は4週間です。
+UUID を調べるには、各ディメンションを名前で一覧表示します。
+
+<UuidCode />
+
+パラメータを使う場合は、式と単位だけが変わります。
+
+<CreateParameterCode />
+
+このコマンドが出力するプロットには、数式と、その各名前が読み取るものが含まれます。
+
+<SavedFormulas />
+
+複数の数式を描画するには `--formula` を繰り返します。その横にメジャーを描画するには `--measures <MEASURE_UUID>` を追加します。
+<code><a href="/ja/docs/reference/cli/plot/update/">bencher plot update</a></code> も `--formula` を受け取り、
+プロットのすべてのメジャーと数式を置き換えます。
+
+## MCPでスループットを描画する
+
+[Bencher MCP][mcp] を使って、ベンチマークのスループットを描画するようエージェントに依頼します。
+`query_perf` ツールは、数式を保存せずに描画し、Bencher でプロットを開くリンクを返します。
+
+<QueryPerf />
+
+`create_plot` ツールはプロットを保存します。
+
+<CreatePlot />
+
+## 名前が読み取るもの
+
+式の中の名前は、そのスラッグのメジャーを読み取り、なければそのキーのパラメータを読み取ります。
+名前に使えるのは小文字、数字、`_` です。それ以外の文字は `_` と書きます。
+たとえば `file_size` は、スラッグが `file-size` のメジャーを読み取ります。
+保存した数式は、メジャーの名前を変更した後も同じメジャーを読み取ります。
+
+1つのメトリックだけを読み取る場合や、名前では書けないものを読み取る場合は、`variables` を設定します。
+次の数式は、メジャーの `p99` をその `median` で割ります。
+
+<Variables />
+
+パラメータを読み取るには、`{ "parameter": "Input Size" }` を使います。
+Explore では、各名前が Formula フィールドの下に表示されます。名前ごとに、読み取るメジャーまたはパラメータのメニューと、
+メトリックのメニューがあります。
+
+式に使えるのは数値、名前、`+`、`-`、`*`、`/`、括弧で、最大 `256` 文字、名前は最大 `8` 個です。
+1つのプロットに含められるメジャーと数式は合わせて最大 `8` 個で、それらが読み取るメジャーは全体で最大 `8` 個です。
+
+## 数式が描画するもの
+
+数式は、プロットのブランチ、テストベッド、バリアントごとに、そしてメトリックごとに派生ラインを1本描画します。
+レイテンシの中央値からは中央値でのスループットが、レイテンシの `p99` からは `p99` でのスループットが得られます。
+複数のメジャーを読み取る数式は、そのすべてが持つメトリックを描画します。
+一部のメトリックだけを描画するには、Metrics ボックスで選択するか、`--metric` オプションを使います。
+
+メトリックの名前は変わらないので、メジャーで割るときは注意してください。
+`1e9 / latency` の `p99` は遅い側の裾であり、高いスループットではありません。
+`min` が最も高いスループット、`max` が最も低いスループットになり、
+信頼区間の下端と上端も入れ替わります。
+`std_dev` のようなばらつきの値は意味を持ちません。
+
+読み取るメトリックがメジャーにないバリアントや、
+パラメータがない、または数値でないバリアントには、数式はラインを描画しません。
+`"1024"` のような数字の文字列は数値ではありません。
+[JMH][jmh] のように、すべてのパラメータを文字列として報告するベンチマークハーネスもあります。
+Explore で数式を編集しているとき、横に `0 lines` と表示されていれば、その数式は何も描画しません。
+
+1つのポイントには、同じレポートの同じイテレーションのメトリックがすべて必要です。
+ローカルの `bencher run` では、`--file` オプションごとに別のイテレーションになります。
+そのため、あるファイルのメジャーと別のファイルのメジャーを使う数式は、ポイントを描画しません。
+
+## スループットのアラートを受け取る
+
+[しきい値][threshold]も[チェンジポイントモデル][changepoints]も派生ラインをチェックしないため、派生ラインからアラートが出ることはありません。
+アラートを受け取るには、Throughput を Latency とは[別のメジャー][own measure]として報告し、
+下限境界を持つしきい値を追加します。
+
+[benchmark]: /ja/docs/concepts/benchmarking/#benchmark
+[parameters]: /ja/docs/concepts/benchmarking/#parameters
+[metric]: /ja/docs/concepts/benchmarking/#metric
+[measure]: /ja/docs/concepts/benchmarking/#measure
+[scale]: /ja/docs/concepts/benchmarking/#scale
+[report]: /ja/docs/concepts/benchmarking/#report
+[threshold]: /ja/docs/concepts/thresholds/
+[changepoints]: /ja/docs/concepts/changepoints/
+[own measure]: /ja/docs/guides/track-custom-benchmarks/#複数のメジャー
+[jmh]: /ja/docs/harnesses/java/jmh/
+[mcp]: /ja/docs/agents/mcp-server/
