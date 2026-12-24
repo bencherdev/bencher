@@ -1482,7 +1482,7 @@
             ],
             "takes_value": true,
             "default_values": [
-              "v0.6.21"
+              "v0.6.22"
             ],
             "help": "Specify the image tag"
           },
