@@ -172,7 +172,7 @@ test.describe("a long report", () => {
 					);
 					return last.count();
 				},
-				{ timeout: 20_000 },
+				{ timeout: 20_000, intervals: [50] },
 			)
 			.toBe(1);
 		const pages = requests.map((url) => Number(url.searchParams.get("page")));

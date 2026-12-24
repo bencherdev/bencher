@@ -82,6 +82,14 @@ const fakeApi = (
 	return { api, reads, lists, sent, answered: () => answered };
 };
 
+/** Where the batch `url` asks for starts, by its `offset`, or by its `page` for a page that asks by page number. */
+const startOf = (url: URL) => {
+	const { offset, page, per_page } = Object.fromEntries(url.searchParams);
+	return page === undefined
+		? Number(offset)
+		: (Number(page) - 1) * Number(per_page);
+};
+
 const newClient = (api: Api, bootstrap: JsonConsoleProject) => {
 	const client = createQueryClient();
 	client.setDefaultOptions({
@@ -416,7 +424,7 @@ test("the next batch starts after the rows still in the view", async () => {
 			counts: { active: 30, dismissed: 0, silenced: 0 },
 		}) as JsonConsoleAlerts;
 	const { api, reads } = fakeApi((url) => {
-		const offset = Number(url.searchParams.get("offset"));
+		const offset = startOf(url);
 		const size = Number(url.searchParams.get("per_page"));
 		return many(offset + 1, Math.min(size, 30 - offset));
 	});
@@ -985,7 +993,7 @@ test("the next batch waits for a change in flight", async () => {
 	let answer: (() => void) | undefined;
 	const { api, lists } = fakeApi(
 		(url) => {
-			const offset = Number(url.searchParams.get("offset"));
+			const offset = startOf(url);
 			const size = Number(url.searchParams.get("per_page"));
 			return many(offset + 1, Math.min(size, 30 - offset));
 		},
@@ -1040,7 +1048,7 @@ const dismissibleAlerts = (
 	}));
 	const api = fakeApi(
 		async (url) => {
-			const offset = Number(url.searchParams.get("offset"));
+			const offset = startOf(url);
 			const size = Number(url.searchParams.get("per_page"));
 			await holdList(offset);
 			const ids = [
@@ -1581,7 +1589,7 @@ test("a batch from an offset already read is read again", async () => {
 	await page.viewport(1280, 400);
 	let gone = 0;
 	const { api, lists } = fakeApi((url) => {
-		const offset = Number(url.searchParams.get("offset"));
+		const offset = startOf(url);
 		const size = Number(url.searchParams.get("per_page"));
 		const count = Math.max(0, Math.min(size, 90 - gone - offset));
 		return {
