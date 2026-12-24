@@ -45,7 +45,7 @@ pub struct TaskBombadil {
     #[clap(long)]
     pub skip_console_build: bool,
 
-    /// How long to explore, shared among the readers (`90s`, `5m`)
+    /// How long to explore: every reader covers its routes, then they share what is left (`90s`, `5m`)
     #[clap(long)]
     pub time_limit: String,
 }

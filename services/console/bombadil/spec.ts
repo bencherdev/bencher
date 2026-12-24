@@ -2,9 +2,10 @@
  * What every console page keeps to, whatever a reader does: Bombadil checks
  * each property on every state it reaches while it explores a seeded console.
  * `cargo test-console bombadil` seeds the API, writes `run.json` and
- * `axe.txt` beside this file, and runs it.
+ * `axe.txt` beside this file, and runs it twice for each reader: once to
+ * cover its routes, which ends when it has, and once to wander.
  */
-import { always } from "@antithesishq/bombadil";
+import { Always, always, type Formula, next } from "@antithesishq/bombadil";
 import {
 	type ActionTemplate,
 	actions,
@@ -13,6 +14,7 @@ import {
 	registerCustomAction,
 	weighted,
 } from "@antithesishq/bombadil/browser";
+import * as defaults from "@antithesishq/bombadil/browser/defaults";
 import {
 	clicks,
 	inputs,
@@ -24,15 +26,11 @@ import type { Result as AxeResult } from "axe-core";
 import { AXE_OPTIONS, misnamed } from "../src/next/axe/checks.ts";
 import run from "./run.json" with { type: "json" };
 
-export {
-	noConsoleErrors,
-	noHttpErrorCodes,
-	noUncaughtExceptions,
-	noUnhandledPromiseRejections,
-} from "@antithesishq/bombadil/browser/defaults";
-
-/** What the harness writes for a run: when the seed's clock stands, who reads, and where to go. */
+/** What the harness writes for a run: what it is for, when the seed's clock stands, who reads, and where to go. */
 interface Run {
+	pass: "cover" | "wander";
+	/** For a run that wanders, the key of each state the one that covered the routes scanned. */
+	scanned?: string[];
 	now: string;
 	/** The reader hint the console keeps for the signed in reader, whose session the harness sets as a cookie. */
 	reader: { key: string; value: string } | null;
@@ -57,7 +55,8 @@ type Marker = {
 	text?: string;
 };
 
-const { now, reader, routes } = run as Run;
+const { pass, now, reader, routes, scanned } = run as Run;
+const SCANNED_BEFORE = new Set(scanned);
 /** The reader's own Profile, where its switches would lock it out of its session. */
 const OWN_PROFILE = reader
 	? `/console/users/${(JSON.parse(reader.value) as { slug: string }).slug}/settings`
@@ -73,6 +72,8 @@ type Layout = keyof typeof LAYOUTS;
 
 /** Widths whose states axe scans, in both themes: the tablet is checked for sideways scroll only. */
 const SCANNED: Layout[] = ["desktop", "phone"];
+/** Widths a run visits every route at before anything else: the ones it must cover, or the one that only a run with time to wander gets to. */
+const VISITED_FIRST: Layout[] = pass === "cover" ? SCANNED : ["tablet"];
 
 /** The pages of the console and its public plots drawn on the design system: not the classic onboarding or help. */
 const DESIGNED =
@@ -296,6 +297,8 @@ type Arriving = {
 };
 
 type Audit = {
+	/** The state scanned, which the harness reads from the trace. */
+	key: string;
 	location: string;
 	width: number;
 	/** What the page showed when scanned: its named regions, tables, and figures, and how many things it had open. */
@@ -324,13 +327,6 @@ type ReloadCheck = {
 // Extractors
 
 const layout = extract((state) => layoutOf(state.window.innerWidth));
-
-/** Whether the console knows its reader yet: the first visit tells it. */
-const known = extract(
-	(state) =>
-		reader === null ||
-		read<unknown>(() => state.window.localStorage, reader.key, null) !== null,
-);
 
 /** For the first rows of each table, or its top before it draws rows, how far to scroll to bring it under a pointer in the middle of the screen. */
 const rows = extract((state) => {
@@ -403,15 +399,15 @@ const reloadable = extract((state) =>
 	RELOADED.test(state.window.location.pathname),
 );
 
-/** Whether this state asks for a scan: a designed page at a scanned width, just visited on purpose, or not yet scanned at a location with scans to spare. */
+/** Whether axe scans the page shown: a designed one, at a scanned width. */
+const scannable = (window: Window) =>
+	SCANNED.includes(layoutOf(window.innerWidth)) &&
+	designed(window.location.pathname);
+
+/** Whether this state asks for a scan: a scannable page, just visited to cover a route, or not yet scanned at a location with scans to spare. */
 const unscanned = extract((state) => {
 	const { document, window } = state;
-	if (
-		!(
-			SCANNED.includes(layoutOf(window.innerWidth)) &&
-			designed(window.location.pathname)
-		)
-	) {
+	if (!scannable(window)) {
 		return false;
 	}
 	// A route visited on purpose is scanned on arrival, however often its state was, and counts once it is.
@@ -423,11 +419,28 @@ const unscanned = extract((state) => {
 		SCANS,
 		{},
 	);
+	const key = keyOf(document, window);
 	return (
 		(scans[locationOf(window)] ?? 0) < SCANS_PER_LOCATION &&
+		!SCANNED_BEFORE.has(key) &&
 		read<Record<string, Audit>>(() => window.sessionStorage, AUDITS, {})[
-			keyOf(document, window)
+			key
 		] === undefined
+	);
+});
+
+/** Whether this state asks for its title alone: the run that covered the routes scanned it, so no scan here notes what Back and Forward must bring back. */
+const untitled = extract(({ document, window }) => {
+	if (SCANNED_BEFORE.size === 0 || !scannable(window)) {
+		return false;
+	}
+	const entry = window.navigation?.currentEntry?.key;
+	return (
+		entry !== undefined &&
+		read<Record<string, string>>(() => window.sessionStorage, TITLES, {})[
+			entry
+		] === undefined &&
+		SCANNED_BEFORE.has(keyOf(document, window))
 	);
 });
 
@@ -463,7 +476,7 @@ const visited = extract((state) =>
 	read<string[]>(() => state.window.sessionStorage, VISITED, []),
 );
 
-/** Where Back and Forward lead within this document, each with the title its page settled on, once a scan saw it settled. */
+/** Where Back and Forward lead within this document, each with the title its page settled on, once noted. */
 const neighbours = extract((state) => {
 	const { navigation } = state.window;
 	let entries: NavigationHistoryEntry[] = [];
@@ -499,23 +512,63 @@ const reloadCheck = extract((state) =>
 	read<ReloadCheck | null>(() => state.window.sessionStorage, RELOAD, null),
 );
 
+/** The routes not yet visited at `at`. */
+const unvisited = (at: Layout) =>
+	routes.flatMap((_route, index) =>
+		visited.current.includes(`${at} ${index}`) ? [] : [index],
+	);
+
 // Properties
 
+/**
+ * `property`, checked on every state until a run that covers the routes has
+ * covered them all and has no scan left to make: a page that drew something
+ * while axe read it is scanned again, and only that scan is checked. Bombadil
+ * ends a run once every property is settled, and one that must always hold
+ * never settles.
+ */
+const checked = (property: Formula): Formula => {
+	if (!(property instanceof Always)) {
+		throw new Error(`Not a property that always holds: ${property}`);
+	}
+	const { subformula } = property;
+	const held = (): Formula =>
+		subformula.and(
+			() =>
+				(pass === "cover" &&
+					!unscanned.current &&
+					VISITED_FIRST.every((at) => unvisited(at).length === 0)) ||
+				next(held),
+		);
+	return held();
+};
+
+export const noConsoleErrors = checked(defaults.noConsoleErrors);
+export const noHttpErrorCodes = checked(defaults.noHttpErrorCodes);
+export const noUncaughtExceptions = checked(defaults.noUncaughtExceptions);
+export const noUnhandledPromiseRejections = checked(
+	defaults.noUnhandledPromiseRejections,
+);
+
 /** Kills a page or a state of one that axe, or a control named apart from its text, fails in either theme. */
-export const axeFindsNothing = always(
-	() => (audit.current?.violations.length ?? 0) === 0,
+export const axeFindsNothing = checked(
+	always(() => (audit.current?.violations.length ?? 0) === 0),
 );
 
 /** Kills a page drawn on the design system that scrolls sideways at any width, with no menu open. */
-export const noSidewaysScroll = always(() => sideways.current === null);
+export const noSidewaysScroll = checked(
+	always(() => sideways.current === null),
+);
 
 /** Kills Back or Forward that changes the location but leaves the page another entry drew. */
-export const historyRestoresPages = always(
-	() => historyCheck.current?.ok ?? true,
+export const historyRestoresPages = checked(
+	always(() => historyCheck.current?.ok ?? true),
 );
 
 /** Kills a plot or filter the location does not keep, so a reload shows something else. */
-export const reloadKeepsState = always(() => reloadCheck.current?.ok ?? true);
+export const reloadKeepsState = checked(
+	always(() => reloadCheck.current?.ok ?? true),
+);
 
 // Custom actions
 
@@ -599,16 +652,7 @@ const scan = registerCustomAction("scan", async (document, window) => {
 			animation.play();
 		}
 	}
-	const entry = window.navigation?.currentEntry?.key;
-	if (entry) {
-		const titles = read<Record<string, string>>(
-			() => window.sessionStorage,
-			TITLES,
-			{},
-		);
-		titles[entry] = document.title;
-		window.sessionStorage.setItem(TITLES, JSON.stringify(titles));
-	}
+	noteTitle(document, window);
 	const scans = read<Record<string, number>>(
 		() => window.sessionStorage,
 		SCANS,
@@ -630,6 +674,7 @@ const scan = registerCustomAction("scan", async (document, window) => {
 		{},
 	);
 	audits[key] = {
+		key,
 		location: `${window.location.pathname}${window.location.search}`,
 		width: window.innerWidth,
 		shown: {
@@ -658,6 +703,26 @@ const scan = registerCustomAction("scan", async (document, window) => {
 	) {
 		count(window, counting.at);
 	}
+});
+
+/** Notes the title of a settled page, which a return to its history entry must bring back. */
+const noteTitle = (document: Document, window: Window) => {
+	const entry = window.navigation?.currentEntry?.key;
+	if (entry) {
+		const titles = read<Record<string, string>>(
+			() => window.sessionStorage,
+			TITLES,
+			{},
+		);
+		titles[entry] = document.title;
+		window.sessionStorage.setItem(TITLES, JSON.stringify(titles));
+	}
+};
+
+/** What a scan does for history, on a page that needs no scan. */
+const settle = registerCustomAction("settle", async (document, window) => {
+	await quiet(document);
+	noteTitle(document, window);
 });
 
 /** Whether `document` draws `marker`. */
@@ -804,7 +869,7 @@ const arrive = registerCustomAction("arrive", async (document, window) => {
 		}
 		control.click();
 	}
-	if (SCANNED.includes(layoutOf(window.innerWidth))) {
+	if (pass === "cover") {
 		window.sessionStorage.setItem(COUNTING, JSON.stringify(arriving));
 	} else {
 		count(window, arriving.at);
@@ -1037,18 +1102,14 @@ const wander = weighted([
 	[10, actions(() => (reloadable.current ? [reloadPage()] : []))],
 ]);
 
-const routesAt = (at: Layout) =>
-	routes.flatMap((_route, index) =>
-		visited.current.includes(`${at} ${index}`) ? [] : [index],
-	);
-
 const resize = (at: Layout): ActionTemplate => ({ SetViewport: LAYOUTS[at] });
 
 /**
  * A page outside the console is left at once; a visit's arrival, a return
- * through history, or a reload is checked before anything else happens; every
- * state is scanned once; and until every route is visited at every layout, a visit to one
- * not yet seen is twice as likely as anything else.
+ * through history, or a reload is checked before anything else happens; and
+ * every state is scanned once, by this run or the one before it. While a route
+ * is not yet visited at each width the run visits first, only visits come next,
+ * so a slow machine spends its time on those and not on wandering.
  */
 export const exploration = actions(() => {
 	if (outside.current) {
@@ -1066,21 +1127,15 @@ export const exploration = actions(() => {
 	if (unscanned.current) {
 		return [scan()];
 	}
-	const here = routesAt(layout.current);
-	if (!known.current && here.length > 0) {
-		return here.map((index) => visit(index));
+	if (untitled.current) {
+		return [settle()];
 	}
-	if (here.length > 0) {
-		return weighted([
-			[2, actions(() => here.map((index) => visit(index)))],
-			[1, wander],
-		]).generate();
+	const left = VISITED_FIRST.filter((at) => unvisited(at).length > 0);
+	if (left.includes(layout.current)) {
+		return unvisited(layout.current).map((index) => visit(index));
 	}
-	const elsewhere = (Object.keys(LAYOUTS) as Layout[]).find(
-		(at) => routesAt(at).length > 0,
-	);
-	if (elsewhere) {
-		return [resize(elsewhere)];
+	if (left.length > 0) {
+		return left.map(resize);
 	}
 	return weighted([
 		[20, wander],
