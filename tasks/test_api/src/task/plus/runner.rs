@@ -52,6 +52,8 @@ pub struct RunnerTest {
     /// The seed's admin, who manages runners, and its user, whom the tests run as.
     readers: Readers,
     with_daemon: bool,
+    /// Run only the tests that push an image with Docker.
+    docker_push: bool,
 }
 
 impl TryFrom<TaskRunner> for RunnerTest {
@@ -75,6 +77,7 @@ impl TryFrom<TaskRunner> for RunnerTest {
             username,
             readers,
             with_daemon,
+            docker_push: false,
         })
     }
 }
@@ -87,6 +90,15 @@ impl RunnerTest {
             username: USER_EMAIL.to_owned(),
             readers: readers.clone(),
             with_daemon: true,
+            docker_push: false,
+        }
+    }
+
+    /// Only the tests of [`Self::new`] that push an image with Docker.
+    pub fn docker_push(url: Url, readers: &Readers) -> Self {
+        Self {
+            docker_push: true,
+            ..Self::new(url, readers)
         }
     }
 
@@ -125,6 +137,7 @@ impl RunnerTest {
     )]
     fn exec_with_daemon(&self) -> anyhow::Result<()> {
         if !docker_available() {
+            anyhow::ensure!(!self.docker_push, "Docker not available");
             println!("Skipping runner test: Docker not available");
             return Ok(());
         }
@@ -254,90 +267,13 @@ impl RunnerTest {
             std::time::Duration::from_secs(30),
         );
 
-        // Run unclaimed project test (no docker login, no token)
-        let unclaimed_result = run_unclaimed_test(&self.url);
-
-        // Run the actual runner test (use no-sandbox spec when KVM is unavailable)
+        // Use the no-sandbox spec when KVM is unavailable
         let spec = if has_kvm {
             "test-spec"
         } else {
             "no-sandbox-spec"
         };
-        let result = if unclaimed_result.is_ok() {
-            run_runner_test(&self.url, &self.username, self.user(), spec)
-        } else {
-            Ok(())
-        };
-
-        // Run the image-derived project runner test
-        let image_project_result = if result.is_ok() {
-            run_image_project_runner_test(&self.url, self.key(), spec)
-        } else {
-            Ok(())
-        };
-
-        // Run the no-sandbox runner test
-        let no_sandbox_result = if image_project_result.is_ok() {
-            run_no_sandbox_runner_test(&self.url, self.key())
-        } else {
-            Ok(())
-        };
-
-        // Run a job of 3 iterations, which the server sends as 3 executions
-        let iterations_result = if no_sandbox_result.is_ok() {
-            run_iterations_runner_test(&self.url, self.key())
-        } else {
-            Ok(())
-        };
-
-        // Run the detach runner test
-        let detach_result = if iterations_result.is_ok() {
-            run_detach_runner_test(&self.url, self.key())
-        } else {
-            Ok(())
-        };
-
-        // Run the detach runner test with a failing benchmark
-        let detach_failed_result = if detach_result.is_ok() {
-            run_detach_failed_attach_test(&self.url, self.key())
-        } else {
-            Ok(())
-        };
-
-        // Run a test using a user key for authentication
-        let user_key_result = if detach_failed_result.is_ok() {
-            run_user_key_runner_test(&self.url, &self.username, self.user(), spec)
-        } else {
-            Ok(())
-        };
-
-        // Run a test using a project key for authentication
-        let project_key_result = if user_key_result.is_ok() {
-            run_project_key_runner_test(&self.url, &self.readers.admin, spec)
-        } else {
-            Ok(())
-        };
-
-        // Run the image-only runner test (no --exec, ENTRYPOINT baked into image)
-        let image_only_result = if project_key_result.is_ok() {
-            run_image_only_runner_test(&self.url, &self.username, self.user(), spec)
-        } else {
-            Ok(())
-        };
-
-        // Run the callback runner test
-        let callback_result = if image_only_result.is_ok() {
-            run_callback_runner_test(&self.url, self.key())
-        } else {
-            Ok(())
-        };
-
-        // Only the elevated daemon's log is kept, to check the Job against.
-        let build_time_result = if elevated_runner.is_some() && callback_result.is_ok() {
-            run_build_time_runner_test(&self.url, self.key(), spec).map(Some)
-        } else {
-            Ok(None)
-        };
+        let result = self.run_daemon_tests(spec, elevated_runner.is_some());
 
         // Always kill both daemons, even if the test failed.
         let _kill = no_sandbox_child.kill();
@@ -345,29 +281,46 @@ impl RunnerTest {
         let _join = no_sandbox_reader_handle.join();
         let elevated_log = elevated_runner.map(ElevatedRunner::stop);
 
-        unclaimed_result?;
-        result?;
-        image_project_result?;
-        no_sandbox_result?;
-        iterations_result?;
-        detach_result?;
-        detach_failed_result?;
-        user_key_result?;
-        project_key_result?;
-        image_only_result?;
-        callback_result?;
+        let build_time_job = result?;
         if let Some(log) = elevated_log {
             let records: Vec<serde_json::Value> = log
                 .iter()
                 .filter_map(|line| serde_json::from_str(line).ok())
                 .collect();
             ensure_a_pull_reused_the_store(&records)?;
-            if let Some(job) = build_time_result? {
+            if let Some(job) = build_time_job {
                 ensure_the_build_time_is_the_commands(&records, &job)?;
             }
         }
         println!("=== Runner Daemon Test Passed ===");
         Ok(())
+    }
+
+    /// Run each test of the daemons, and return the build time Job when the elevated daemon ran it,
+    /// since only that daemon's log is kept to check the Job against.
+    fn run_daemon_tests(&self, spec: &str, elevated: bool) -> anyhow::Result<Option<BuildTimeJob>> {
+        let Self { url, username, .. } = self;
+
+        // Every test that runs `docker push`
+        run_unclaimed_test(url)?;
+        run_runner_test(url, username, self.user(), spec)?;
+        run_user_key_runner_test(url, username, self.user(), spec)?;
+        run_project_key_runner_test(url, &self.readers.admin, spec)?;
+        run_image_only_runner_test(url, username, self.user(), spec)?;
+        if self.docker_push {
+            return Ok(None);
+        }
+
+        // Every test that runs an image pushed above
+        run_image_project_runner_test(url, self.key(), spec)?;
+        run_no_sandbox_runner_test(url, self.key())?;
+        run_iterations_runner_test(url, self.key())?;
+        run_detach_runner_test(url, self.key())?;
+        run_detach_failed_attach_test(url, self.key())?;
+        run_callback_runner_test(url, self.key())?;
+        elevated
+            .then(|| run_build_time_runner_test(url, self.key(), spec))
+            .transpose()
     }
 }
 

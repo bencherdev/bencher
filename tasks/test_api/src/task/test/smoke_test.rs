@@ -43,9 +43,11 @@ const SMOKE_PROJECT_SLUG: &str = "the-smoke-test";
 #[derive(Debug)]
 pub struct SmokeTest {
     pub environment: Environment,
+    #[cfg(feature = "plus")]
+    pub docker_push: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Environment {
     Ci,
     Localhost,
@@ -59,9 +61,21 @@ impl TryFrom<TaskSmokeTest> for SmokeTest {
     type Error = anyhow::Error;
 
     fn try_from(test: TaskSmokeTest) -> Result<Self, Self::Error> {
-        let TaskSmokeTest { environment } = test;
+        let TaskSmokeTest {
+            environment,
+            #[cfg(feature = "plus")]
+            docker_push,
+        } = test;
+        let environment = environment.unwrap_or_default().into();
+        #[cfg(feature = "plus")]
+        anyhow::ensure!(
+            !docker_push || environment == Environment::Ci,
+            "`--docker-push` runs with `ci` only"
+        );
         Ok(Self {
-            environment: environment.unwrap_or_default().into(),
+            environment,
+            #[cfg(feature = "plus")]
+            docker_push,
         })
     }
 }
@@ -96,6 +110,11 @@ impl SmokeTest {
         test_api_version(&api_url)?;
 
         match self.environment {
+            #[cfg(feature = "plus")]
+            Environment::Ci if self.docker_push => {
+                docker_push_test(&api_url, api_log)?;
+                kill_child(child)?;
+            },
             Environment::Ci => {
                 test(
                     &api_url,
@@ -315,6 +334,17 @@ fn test(
     }
 
     bmf_versions(&seed_test, &readers)
+}
+
+#[cfg(feature = "plus")]
+fn docker_push_test(api_url: &Url, api_log: Option<&Path>) -> anyhow::Result<()> {
+    let seed_test = SeedTest::try_from(TaskSeedTest {
+        url: Some(api_url.clone()),
+        api_log: api_log.map(Path::to_path_buf),
+        ..Default::default()
+    })?;
+    let readers = seed_test.exec_runner_setup()?;
+    runner::RunnerTest::docker_push(api_url.clone(), &readers).exec()
 }
 
 // A project made at BMF version 1, which a server admin moves down to version 0 for the
@@ -616,4 +646,30 @@ fn kill_child(child: Option<Child>) -> anyhow::Result<()> {
         .expect("Child process is expected for `localhost`")
         .kill()
         .map_err(Into::into)
+}
+
+#[cfg(all(test, feature = "plus"))]
+mod tests {
+    use super::*;
+
+    fn docker_push(environment: TaskTestEnvironment) -> anyhow::Result<SmokeTest> {
+        SmokeTest::try_from(TaskSmokeTest {
+            environment: Some(environment),
+            docker_push: true,
+        })
+    }
+
+    #[test]
+    fn only_ci_runs_the_docker_push_tests_alone() {
+        docker_push(TaskTestEnvironment::Ci).unwrap();
+        for environment in [
+            TaskTestEnvironment::Localhost,
+            TaskTestEnvironment::Docker,
+            TaskTestEnvironment::Dev,
+            TaskTestEnvironment::Test,
+            TaskTestEnvironment::Prod,
+        ] {
+            docker_push(environment).unwrap_err();
+        }
+    }
 }

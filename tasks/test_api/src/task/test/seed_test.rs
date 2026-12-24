@@ -1,9 +1,9 @@
 use std::process::Command;
 
 use assert_cmd::{assert::OutputAssertExt as _, cargo::CommandCargoExt as _};
-use bencher_json::Url;
 #[cfg(feature = "plus")]
 use bencher_json::project::changepoint::ChangepointStatus;
+use bencher_json::{Url, UserKey};
 use pretty_assertions::assert_eq;
 
 use crate::{
@@ -170,24 +170,7 @@ impl SeedTest {
         assert_eq!(projects.0.len(), 0);
 
         // cargo run -- project create --host http://localhost:6610 --key $BENCHER_API_KEY --name "The Computer" --slug the-computer muriel-bagge
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "project",
-            "create",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            key,
-            "--name",
-            "The Computer",
-            "--slug",
-            PROJECT_SLUG,
-            ORG_SLUG,
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let json: bencher_json::JsonProject =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        let json = self.create_project(&readers.user.key)?;
         assert_eq!(json.bmf_version, bencher_json::BmfVersion::V1);
 
         // cargo run -- project ls --host http://localhost:6610 --key $BENCHER_API_KEY muriel-bagge
@@ -2176,6 +2159,132 @@ impl SeedTest {
         Ok(())
     }
 
+    /// Only what the runner test needs of the seed: its readers, its project, and its 2 runners,
+    /// each with a spec.
+    #[cfg(feature = "plus")]
+    pub fn exec_runner_setup(&self) -> anyhow::Result<Readers> {
+        println!("Setting up the runner test: {}", self.url);
+
+        let readers = Readers::sign_in(&self.url, &self.api_log)?;
+        let admin_key = &readers.admin.key;
+        self.create_project(&readers.user.key)?;
+        self.create_spec(admin_key, "Test Spec", &["--sandbox", "firecracker"])?;
+        self.create_runner(admin_key, "Test Runner")?;
+        self.add_runner_spec(admin_key, "test-spec", "test-runner")?;
+        self.create_no_sandbox_runner(admin_key)?;
+        Ok(readers)
+    }
+
+    fn create_project(&self, key: &UserKey) -> anyhow::Result<bencher_json::JsonProject> {
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args([
+            "project",
+            "create",
+            HOST_ARG,
+            self.url.as_ref(),
+            KEY_ARG,
+            key.as_ref(),
+            "--name",
+            "The Computer",
+            "--slug",
+            PROJECT_SLUG,
+            ORG_SLUG,
+        ])
+        .current_dir(CLI_DIR);
+        let assert = cmd.assert().success();
+        Ok(serde_json::from_slice(&assert.get_output().stdout)?)
+    }
+
+    #[cfg(feature = "plus")]
+    fn create_spec(
+        &self,
+        admin_key: &UserKey,
+        name: &str,
+        sandbox_args: &[&str],
+    ) -> anyhow::Result<bencher_json::JsonSpec> {
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args([
+            "spec",
+            "create",
+            HOST_ARG,
+            self.url.as_ref(),
+            KEY_ARG,
+            admin_key.as_ref(),
+            "--name",
+            name,
+            "--os",
+            "linux",
+            "--architecture",
+            "x86_64",
+            "--cpu",
+            "4",
+            "--memory",
+            "8589934592",
+            "--disk",
+            "1073741824",
+        ])
+        .args(sandbox_args)
+        .current_dir(CLI_DIR);
+        let assert = cmd.assert().success();
+        Ok(serde_json::from_slice(&assert.get_output().stdout)?)
+    }
+
+    #[cfg(feature = "plus")]
+    fn create_runner(
+        &self,
+        admin_key: &UserKey,
+        name: &str,
+    ) -> anyhow::Result<bencher_json::JsonRunnerKey> {
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args([
+            "runner",
+            "create",
+            HOST_ARG,
+            self.url.as_ref(),
+            KEY_ARG,
+            admin_key.as_ref(),
+            "--name",
+            name,
+        ])
+        .current_dir(CLI_DIR);
+        let assert = cmd.assert().success();
+        Ok(serde_json::from_slice(&assert.get_output().stdout)?)
+    }
+
+    #[cfg(feature = "plus")]
+    fn add_runner_spec(
+        &self,
+        admin_key: &UserKey,
+        spec: &str,
+        runner: &str,
+    ) -> anyhow::Result<bencher_json::JsonRunner> {
+        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
+        cmd.args([
+            "runner",
+            "spec",
+            "add",
+            HOST_ARG,
+            self.url.as_ref(),
+            KEY_ARG,
+            admin_key.as_ref(),
+            "--spec",
+            spec,
+            runner,
+        ])
+        .current_dir(CLI_DIR);
+        let assert = cmd.assert().success();
+        Ok(serde_json::from_slice(&assert.get_output().stdout)?)
+    }
+
+    /// The runner whose jobs run with no sandbox, and its spec.
+    #[cfg(feature = "plus")]
+    fn create_no_sandbox_runner(&self, admin_key: &UserKey) -> anyhow::Result<()> {
+        self.create_spec(admin_key, "No Sandbox Spec", &[])?;
+        self.create_runner(admin_key, "Test Runner No Sandbox")?;
+        self.add_runner_spec(admin_key, "no-sandbox-spec", "test-runner-no-sandbox")?;
+        Ok(())
+    }
+
     #[cfg(feature = "plus")]
     fn plus_exec(&self, readers: &Readers) -> anyhow::Result<()> {
         if self.is_bencher_cloud {
@@ -2214,33 +2323,11 @@ impl SeedTest {
 
         // Create a spec
         // cargo run -- spec create --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY --name "Test Spec" --architecture x86_64 --sandbox firecracker --cpu 4 --memory 8589934592 --disk 1073741824
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "spec",
-            "create",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            admin_key,
-            "--name",
+        let spec = self.create_spec(
+            &readers.admin.key,
             "Test Spec",
-            "--os",
-            "linux",
-            "--architecture",
-            "x86_64",
-            "--sandbox",
-            "firecracker",
-            "--cpu",
-            "4",
-            "--memory",
-            "8589934592",
-            "--disk",
-            "1073741824",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let spec: bencher_json::JsonSpec =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+            &["--sandbox", "firecracker"],
+        )?;
         assert_eq!(spec.name.as_ref(), "Test Spec");
         assert_eq!(AsRef::<str>::as_ref(&spec.slug), "test-spec");
         let spec_uuid = spec.uuid;
@@ -2275,21 +2362,7 @@ impl SeedTest {
 
         // Create a runner
         // cargo run -- runner create --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY --name "Test Runner"
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "runner",
-            "create",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            admin_key,
-            "--name",
-            "Test Runner",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let runner_key: bencher_json::JsonRunnerKey =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        let runner_key = self.create_runner(&readers.admin.key, "Test Runner")?;
         let runner_uuid = runner_key.uuid;
 
         // List runners
@@ -2324,23 +2397,7 @@ impl SeedTest {
 
         // Add spec to runner
         // cargo run -- runner spec add --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY --spec test-spec test-runner
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "runner",
-            "spec",
-            "add",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            admin_key,
-            "--spec",
-            "test-spec",
-            "test-runner",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let runner: bencher_json::JsonRunner =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
+        let runner = self.add_runner_spec(&readers.admin.key, "test-spec", "test-runner")?;
         assert_eq!(runner.uuid, runner_uuid);
         assert!(
             runner.specs.contains(&spec_uuid),
@@ -2370,66 +2427,7 @@ impl SeedTest {
             "Expected spec UUID to match"
         );
 
-        // Create a non-sandboxed spec
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "spec",
-            "create",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            admin_key,
-            "--name",
-            "No Sandbox Spec",
-            "--os",
-            "linux",
-            "--architecture",
-            "x86_64",
-            "--cpu",
-            "4",
-            "--memory",
-            "8589934592",
-            "--disk",
-            "1073741824",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _nosandbox_spec: bencher_json::JsonSpec =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // Create a second runner for non-sandboxed execution
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "runner",
-            "create",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            admin_key,
-            "--name",
-            "Test Runner No Sandbox",
-        ])
-        .current_dir(CLI_DIR);
-        let assert = cmd.assert().success();
-        let _nosandbox_runner_key: bencher_json::JsonRunnerKey =
-            serde_json::from_slice(&assert.get_output().stdout).unwrap();
-
-        // Add spec to no-sandbox runner
-        let mut cmd = Command::cargo_bin(BENCHER_CMD)?;
-        cmd.args([
-            "runner",
-            "spec",
-            "add",
-            HOST_ARG,
-            host,
-            KEY_ARG,
-            admin_key,
-            "--spec",
-            "no-sandbox-spec",
-            "test-runner-no-sandbox",
-        ])
-        .current_dir(CLI_DIR);
-        cmd.assert().success();
+        self.create_no_sandbox_runner(&readers.admin.key)?;
 
         // Rotate runner key
         // cargo run -- runner key --host http://localhost:6610 --key $ADMIN_BENCHER_API_KEY test-runner

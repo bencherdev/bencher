@@ -77,6 +77,7 @@ jobs:
           cache-key: api-smoke
           mold-version: ${{ inputs.mold-version }}
       - name: Setup Go (for OCI conformance tests)
+        if: matrix.image-store == 'overlay2'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ inputs.go-version }}
@@ -100,10 +101,12 @@ jobs:
         run: |
           echo '{"insecure-registries": ["localhost:6610"], "features": {"containerd-snapshotter": true}}' | sudo tee /etc/docker/daemon.json
           sudo systemctl restart docker
+      # Docker's image store only changes what `docker push` sends, so overlay2 runs every test and
+      # containerd only the tests that push.
       - name: Run Smoke Test
         env:
           RUST_BACKTRACE: full
-        run: cargo test-api smoke ci
+        run: cargo test-api smoke ci ${{ matrix.image-store == 'containerd' && '--docker-push' || '' }}
 
   foss_cargo_check:
     name: Cargo Check Workspace (not(plus))
