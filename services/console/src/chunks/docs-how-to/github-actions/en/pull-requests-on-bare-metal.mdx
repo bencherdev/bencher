@@ -53,8 +53,9 @@ The option tells Bencher which commit and pull request to post to.
 
 The pull request's percentage Threshold compares it with the results of its base Branch on the same [Testbed][testbed].
 Without the `--testbed` option, a Bare Metal run uses the name of its Spec as the Testbed, so the `ubuntu-latest` runs of [the Base Branch][base branch] above do not count here.
-Run the base Branch on Bare Metal too, before the first pull request.
-Without an earlier result there, the GitHub Check passes with nothing compared.
+Run the base Branch on Bare Metal too, before the first pull request, with a changepoint model in place of the pull request's percentage Threshold:
+`--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
+Without an earlier Bare Metal result on that Branch, the GitHub Check passes with nothing compared.
 
 Both workflows build the same Image. This `Dockerfile` is for [Criterion][criterion].
 Shared Bare Metal Runners have no network access, so it downloads the dependencies and builds the benchmarks when you build the Image.

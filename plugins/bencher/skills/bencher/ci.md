@@ -111,8 +111,10 @@ Settings, under Connections.
 
 Write 2 workflows. The pull request compares with the results of its base branch on the same testbed,
 and a bare metal run with no `--testbed` uses its spec's name as the testbed. So the base branch
-needs a bare metal run of its own: with only an `ubuntu-latest` run on `main`, the check passes with
-nothing compared. Leave `--testbed` out of both.
+needs a bare metal run of its own, with a changepoint model:
+`--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
+With only an `ubuntu-latest` run on `main`, the check passes with nothing compared.
+Leave `--testbed` out of both.
 
 Each workflow builds the image from its own checkout and tags it with the commit, so a pull request
 never benchmarks an old image. See [Writing a Dockerfile](./bare-metal.md#writing-a-dockerfile) for

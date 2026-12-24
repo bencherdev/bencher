@@ -48,8 +48,9 @@ Bencher 会为关联的仓库创建一个令牌，并使用该令牌发布 GitHu
 
 拉取请求的百分比阈值会将它与其基础分支在同一[测试平台][testbed]上的结果进行比较。
 如果没有 `--testbed` 选项，裸机运行会使用其 Spec 的名称作为测试平台，因此上面[基础分支][base branch]在 `ubuntu-latest` 上的运行在这里不算数。
-请在第一个拉取请求之前，同样在裸机上运行基础分支。
-如果那里没有更早的结果，GitHub Check 会在没有比较任何东西的情况下通过。
+请在第一个拉取请求之前，同样在裸机上运行基础分支，并使用变点模型代替拉取请求的百分比阈值：
+`--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`。
+如果该分支上没有更早的裸机结果，GitHub Check 会在没有比较任何东西的情况下通过。
 
 两个工作流构建相同的镜像。此 `Dockerfile` 适用于 [Criterion][criterion]。
 共享的裸机运行器没有网络访问权限，因此它会在您构建镜像时下载依赖并构建基准测试。

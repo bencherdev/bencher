@@ -104,7 +104,9 @@ This image's entrypoint runs the benchmarks. For an image with none, such as the
 Python examples, add the benchmark command, such as `"go test -bench ."`.
 
 To catch regressions, give each pull request's run the `percentage` test and a boundary of `0.05`,
-which suits Bare Metal, and the base branch's run a changepoint model (see [ci.md](./ci.md)).
+which suits Bare Metal, and the base branch's run a changepoint model:
+`--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
+Both need `--threshold-measure` and `--threshold-metric` (see [ci.md](./ci.md)).
 
 Pass `--project` with `--image`, so the run reads the project's BMF version;
 without it, the run declares version 1 (see `local-runs.md`).
