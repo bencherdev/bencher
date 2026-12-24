@@ -151,7 +151,7 @@ pub struct CliReportThresholds {
     #[clap(long)]
     pub threshold_measure: Vec<MeasureNameId>,
 
-    /// Threshold metric name, such as `median`, not a benchmark name (BMF version 1)
+    /// Threshold metric name, such as `median`, not a benchmark name (needed at BMF version 1, which new projects use)
     ///
     /// At BMF version 1, a Threshold without a metric is skipped with a warning, so it generates no Alerts. With the `changepoint` test, it is an error.
     /// The metric depends on the benchmark harness. Its page names the one to use first: https://bencher.dev/docs/harnesses/
@@ -169,6 +169,9 @@ pub struct CliReportThresholds {
     pub threshold_parameters: Vec<ElidedOption<ParameterSetInput>>,
 
     /// Threshold model test
+    ///
+    /// The `changepoint` test is for the base branch, and it needs `--threshold-metric`, `--threshold-max-sample-size`, `--threshold-significance`, and a lower or an upper boundary, or both.
+    /// A pull request needs a test that checks each new result, such as `percentage`.
     #[clap(value_enum, long, requires = "threshold_measure")]
     pub threshold_test: Vec<CliModelTest>,
 
