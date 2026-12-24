@@ -30,32 +30,35 @@ const mouseUp: BrowserCommand<[]> = async ({ page }) => {
  * down: `touchStart` presses only the points not yet down, `touchMove` moves
  * the points given and presses any not yet down as new fingers, `touchEnd`
  * lifts the points given, or every finger when given none, and
- * `touchCancel` cancels every finger.
+ * `touchCancel` cancels every finger. The browser times the event `wait`
+ * milliseconds after the finger event before it, however long the machine
+ * took: from a busy machine's uneven steps it can read a flick in a pinch,
+ * and then a tap soon after sends no click.
  */
 const touch: BrowserCommand<
 	[
 		type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
 		points: { id: number; x: number; y: number }[],
+		wait?: number,
 	]
-> = async (context, type, points) => {
-	const { session, place } = await touchscreen(context);
+> = async (context, type, points, wait = 30) => {
+	const { session, place, timestamp } = await touchscreen(context, wait);
 	await session.send("Input.dispatchTouchEvent", {
 		type,
 		touchPoints: points.map(place),
+		timestamp,
 	});
 };
 
 /**
- * 1 finger's tap at a point in the test page's CSS pixels. `at`, in
- * milliseconds since the epoch, is the time the browser gives its events, so
- * how far apart 2 taps land is the test's to say. Its 2 events leave together:
- * a finger a busy machine holds down for longer becomes a long press.
+ * 1 finger's tap at a point in the test page's CSS pixels, `wait` milliseconds
+ * after the finger event before it. Its 2 events leave together: a finger a
+ * busy machine holds down for longer becomes a long press.
  */
 const tap: BrowserCommand<
-	[point: { id: number; x: number; y: number }, at: number]
-> = async (context, point, at) => {
-	const { session, place } = await touchscreen(context);
-	const timestamp = at / 1000;
+	[point: { id: number; x: number; y: number }, wait: number]
+> = async (context, point, wait) => {
+	const { session, place, timestamp } = await touchscreen(context, wait);
 	await Promise.all([
 		session.send("Input.dispatchTouchEvent", {
 			type: "touchStart",
@@ -70,19 +73,28 @@ const tap: BrowserCommand<
 	]);
 };
 
-/** The page's touch input, and where a point in the test page's CSS pixels sits on it. */
-const touchscreen = async ({ page, frame }: BrowserCommandContext) => {
+/** The page's touch input, its next event's time, and where a point in the test page's CSS pixels sits on it. */
+const touchscreen = async (
+	{ page, frame }: BrowserCommandContext,
+	wait: number,
+) => {
 	const inner = await frame();
 	const box = await (await inner.frameElement()).boundingBox();
-	const width = await inner.evaluate(() => window.innerWidth);
+	const { width, opened } = await inner.evaluate(() => ({
+		width: window.innerWidth,
+		opened: performance.timeOrigin,
+	}));
 	const scale = box ? box.width / width : 1;
-	let session = sessions.get(page);
-	if (!session) {
-		session = await page.context().newCDPSession(page);
-		sessions.set(page, session);
+	let screen = touchscreens.get(page);
+	if (!screen) {
+		screen = { session: await page.context().newCDPSession(page), now: 0 };
+		touchscreens.set(page, screen);
 	}
+	// A page gives an event timed before it opened the time 0.
+	screen.now = Math.max(screen.now, opened) + wait;
 	return {
-		session,
+		session: screen.session,
+		timestamp: screen.now / 1000,
 		place: ({ id, x, y }: { id: number; x: number; y: number }) => ({
 			id,
 			x: (box?.x ?? 0) + x * scale,
@@ -90,8 +102,11 @@ const touchscreen = async ({ page, frame }: BrowserCommandContext) => {
 		}),
 	};
 };
-// The browser holds the fingers down per session, so every touch of a page goes through one.
-const sessions = new WeakMap<object, CDPSession>();
+// The browser holds the fingers down per session, so every touch of a page goes through one, on 1 clock that only touches move.
+const touchscreens = new WeakMap<
+	object,
+	{ session: CDPSession; now: number }
+>();
 
 /** The accessibility tree under `selector` as Playwright reads it, names and all. */
 const ariaSnapshot: BrowserCommand<[selector: string]> = async (

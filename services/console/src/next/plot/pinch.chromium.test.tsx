@@ -102,12 +102,14 @@ const pinch = async (over: HTMLElement, from: Pair, to: Pair, steps = 4) => {
 	await settle();
 };
 
-/** A tap at `fraction` of the plot area's width; one that must pair, or not, with another says when each lands, `at`. */
-const tap = (over: HTMLElement, fraction: number, at = Date.now()) =>
-	commands.tap(finger(over, 7, fraction), at);
-
 /** Milliseconds between 2 quick taps: the first of 3 still lands soon enough before the last to pair with it. */
 const QUICK = 240;
+/** Milliseconds after which a tap pairs with none before it. */
+const ALONE = 600;
+
+/** A tap at `fraction` of the plot area's width, `wait` milliseconds after the last finger event by the browser's clock. */
+const tap = (over: HTMLElement, fraction: number, wait = ALONE) =>
+	commands.tap(finger(over, 7, fraction), wait);
 
 /** The page's scroll held still for 5 frames in a row. */
 const scrolled = () => {
@@ -153,9 +155,8 @@ const expectInView = async (over: HTMLElement, first: string, last: string) => {
 /** 2 quick taps, the second `apart` CSS pixels right of the first, at `fraction` of the plot area's width. */
 const doubleTap = async (over: HTMLElement, fraction = 0.5, apart = 0) => {
 	const box = over.getBoundingClientRect();
-	const at = Date.now();
-	await tap(over, fraction, at);
-	await tap(over, fraction + apart / box.width, at + QUICK);
+	await tap(over, fraction);
+	await tap(over, fraction + apart / box.width, QUICK);
 	await settle();
 };
 
@@ -212,29 +213,27 @@ describe("Plot pinch", () => {
 		await expectInView(over, ...FULL);
 	});
 
-	/** A pinch in to reports 3 to 6, then a second to reports 4 and 5, which a tap a second later never pairs with. */
+	/** A pinch in to reports 3 to 6, then a second to reports 4 and 5. */
 	const twoSteps = async (over: HTMLElement) => {
 		await pinch(over, ...IN);
 		await pinch(over, [0.3, 0.7], [1 / 6, 5 / 6]);
-		await new Promise((resolve) => setTimeout(resolve, 600));
 	};
 
 	// Kills taps that pair however far apart they land, or however long apart they come.
 	test.each([
 		["30 px apart", 0.5, 30, QUICK],
-		["600 ms apart", 0.5, 0, 600],
+		["600 ms apart", 0.5, 0, ALONE],
 	] as const)(
 		"2 taps %s each pin and keep the zoom",
-		async (_, fraction, apart, later) => {
+		async (_, fraction, apart, wait) => {
 			mount({ data: RISING });
 			await settle();
 			const over = await plotArea();
 			await twoSteps(over);
 			const box = over.getBoundingClientRect();
-			const at = Date.now();
-			await tap(over, fraction, at);
+			await tap(over, fraction);
 			await expect.element(close()).toBeInTheDocument();
-			await tap(over, fraction + apart / box.width, at + later);
+			await tap(over, fraction + apart / box.width, wait);
 			await settle();
 			// A tap on the pinned point closes it, and a tap on another point moves it there.
 			if (apart === 0) {
@@ -254,9 +253,8 @@ describe("Plot pinch", () => {
 		await settle();
 		const over = await plotArea();
 		await twoSteps(over);
-		const at = Date.now();
-		for (let count = 0; count < 3; count++) {
-			await tap(over, 0.5, at + count * QUICK);
+		for (const wait of [ALONE, QUICK, QUICK]) {
+			await tap(over, 0.5, wait);
 		}
 		await settle();
 		await expect.element(close()).toBeInTheDocument();
@@ -269,10 +267,9 @@ describe("Plot pinch", () => {
 		mount({ data: RISING });
 		await settle();
 		const over = await plotArea();
-		const at = Date.now();
-		await tap(over, 0.5, at);
+		await tap(over, 0.5);
 		await pinch(over, ...IN, 2);
-		await tap(over, 0.5, at + QUICK);
+		await tap(over, 0.5, QUICK);
 		await settle();
 		await expect.element(close()).toBeInTheDocument();
 		await close().click();
@@ -286,8 +283,7 @@ describe("Plot pinch", () => {
 		await settle();
 		const over = await plotArea();
 		await twoSteps(over);
-		const at = Date.now();
-		await tap(over, 0.5, at);
+		await tap(over, 0.5);
 		await expect.element(close()).toBeInTheDocument();
 		const button = close().element().getBoundingClientRect();
 		const middle = {
@@ -295,9 +291,9 @@ describe("Plot pinch", () => {
 			x: button.left + button.width / 2,
 			y: button.top + button.height / 2,
 		};
-		await commands.tap(middle, at + QUICK);
+		await commands.tap(middle, QUICK);
 		await expect.element(close()).not.toBeInTheDocument();
-		await tap(over, 0.5, at + 2 * QUICK);
+		await tap(over, 0.5, QUICK);
 		await settle();
 		await expect.element(close()).toBeInTheDocument();
 		await close().click();
@@ -324,7 +320,6 @@ describe("Plot pinch", () => {
 			expect(close().query()).toBeNull();
 			await expectInView(over, ...FULL);
 
-			await new Promise((resolve) => setTimeout(resolve, 600));
 			await tap(over, 0.5);
 			await expect.element(close()).toBeInTheDocument();
 		},
