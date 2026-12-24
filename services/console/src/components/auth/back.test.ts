@@ -101,15 +101,16 @@ describe("backPage", () => {
 			" javascript:alert(1)",
 			"\tjava\nscript:alert(1)",
 			"data:text/html,<script>alert(1)</script>",
-			"//evil.com",
-			"\\\\evil.com",
-			"/\\evil.com",
-			" //evil.com",
-			"https://evil.com",
+			"//evil.com/console",
+			"\\\\evil.com/console",
+			"/\\evil.com/console",
+			" //evil.com/console",
+			"https://evil.com/console",
 			"HTTPS://EVIL.COM/console",
 			`${ORIGIN}.evil.com/console`,
 			`${ORIGIN}@evil.com/console`,
 			"http://bencher.example/console",
+			`${ORIGIN}:61016/console`,
 			"https://api.bencher.example/v0/projects",
 			`blob:${ORIGIN}/0b5c4f6e-2a1d-4c3b-9e8f-7a6b5c4d3e2f`,
 		]) {
@@ -131,6 +132,8 @@ describe("backPage", () => {
 			"/auth%2flogout",
 			"/auth%5Clogout",
 			"/%2Fauth/logout",
+			"%2F%2Fevil.com",
+			"/%2F%2Fevil.com",
 			"/%2561uth/logout",
 			"/%61uth/authorize?request=0b5c4f6e-2a1d-4c3b-9e8f-7a6b5c4d3e2f",
 			"/_astro/main.js",
@@ -146,7 +149,7 @@ describe("backPage", () => {
 
 	// Kills a decoder that throws, or reads a value that is not base64 as a path.
 	test("is nothing for a value that is not a page's base64", () => {
-		for (const back of [undefined, null, 1, "", "%%%"]) {
+		for (const back of [undefined, null, 1, "", "%%%", "javascript:alert(1)"]) {
 			expect(backPage(back, ORIGIN), String(back)).toBeUndefined();
 		}
 	});

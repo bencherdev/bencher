@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { accountPath, shortcutPage } from "../src/next/account/paths";
 import { classicRedirect } from "../src/next/classic";
 import { CLASSIC_ROUTES, classicPath } from "../src/next/classic-routes";
@@ -33,6 +34,31 @@ const PARAMS = {
 };
 // What a released CLI adds to a link, and what only the classic page read.
 const SEARCH = "?utm_source=github&utm_campaign=pr%2Bcomments&tab=branches";
+
+// A route of each shell that sends a reader who is not signed in to sign in:
+// a project's, an organization's, an account's, and a shortcut's.
+const SHELLS = [
+	"console/projects/[project]/branches/[branch].astro",
+	"console/organizations/[organization]/billing.astro",
+	"console/users/[user]/settings.astro",
+	"console/users/keys/index.astro",
+];
+
+/** The inline scripts in a page's head that send a reader to sign in: one, or none on a public page. */
+const gates = (html: string): string[] =>
+	(html.split("</head>")[0]?.match(/<script>.*?<\/script>/gs) ?? []).filter(
+		(script) => script.includes("/auth/login"),
+	);
+
+/** The gate of the page at `to`, once a browser that opens it is sent to sign in with `to` as its way back. */
+const provenGate = async (page: Page, to: string) => {
+	await page.goto(to);
+	await expect.soft(page, to).toHaveURL(logInTo(to));
+	const served = gates(await (await page.request.get(to)).text());
+	// Without its gate a page can still get there, late, once the API refuses it.
+	expect.soft(served, `${to} serves 1 script for sign in`).toHaveLength(1);
+	return served;
+};
 
 /** Where the server lands `path`, before any page script runs, and whether a reader must sign in there. */
 const landing = (path: string, search: string) => {
@@ -84,28 +110,38 @@ test.describe("every classic route", () => {
 		// no way back to the page it now lands on, and a public page sent to
 		// sign in.
 		test("each lands on its page or on sign in for it", async ({ page }) => {
-			test.setTimeout(120_000);
+			// Room for every visit's wait to run out and the rest still to be read.
+			test.setTimeout(60_000);
+			const proven: string[][] = [];
+			for (const route of SHELLS) {
+				proven.push(
+					await provenGate(page, `${classicPath(route, PARAMS)}${SEARCH}`),
+				);
+			}
+			const gate = proven.find((scripts) => scripts.length > 0);
 			for (const route of CLASSIC_ROUTES) {
 				const path = classicPath(route, PARAMS);
-				await page.goto(`${path}${SEARCH}`);
-				const { to, public: open } = shortcutPage(path)
-					? { to: `${path}${SEARCH}`, public: false }
-					: landing(path, SEARCH);
-				// The console's root stays classic, and its sign in lands on the main project.
-				if (to === "/console") {
+				const { to, public: open } = landing(path, SEARCH);
+				// Classic pages, where only a page's own code could send a reader on.
+				if (to === "/console" || to === "/explore") {
+					const at = open ? to : "/auth/login";
+					await page.goto(`${path}${SEARCH}`);
 					await expect
 						.soft(page, route)
-						.toHaveURL((url) => url.pathname === "/auth/login");
-				} else if (open) {
-					await expect
-						.soft(page, route)
-						.toHaveURL(
-							(url) => url.pathname === new URL(to, seed.console_url).pathname,
-						);
-					await expect.soft(page, route).not.toHaveURL(/\/auth\/login/);
-				} else {
-					await expect.soft(page, route).toHaveURL(logInTo(to));
+						.toHaveURL((url) => url.pathname === at);
+					continue;
 				}
+				const response = await page.request.get(`${path}${SEARCH}`);
+				expect.soft(response.status(), route).toBe(200);
+				expect
+					.soft(response.url(), route)
+					.toBe(new URL(to, seed.console_url).href);
+				expect
+					.soft(
+						gates(await response.text()),
+						`${route} serves ${open ? "no script" : "the shells' script"} for sign in`,
+					)
+					.toEqual(open ? [] : gate);
 			}
 		});
 	});
@@ -173,6 +209,9 @@ test.describe("a released CLI's pull request comment", () => {
 		),
 	};
 
+	const isPublic = ({ pathname }: URL) => pathname.startsWith("/perf/");
+	const isPublicPlot = (to: URL) => isPublic(to) && to.search !== "";
+
 	for (const [kind, shapes] of Object.entries(comments)) {
 		test.describe(`for a ${kind} project, signed in`, () => {
 			test.use({ storageState: signedIn(seed.member) });
@@ -180,24 +219,21 @@ test.describe("a released CLI's pull request comment", () => {
 			// Kills a released CLI's link that lands anywhere but the page that
 			// replaced its classic page, a plot link that keeps the classic query
 			// or loses its lines, and tracking that changes the page it lands on.
-			test("each link lands on its page", async ({ allowErrors, page }) => {
-				allowErrors(
-					/^404 GET \/api\/v0\/(console\/)?projects\/hashbrown\/(reports|thresholds|alerts|measures|branches|benchmarks|testbeds)\/[0-9a-f-]{36}(\?|$)/,
-				);
+			test("each link lands on its page", async ({ page }) => {
 				for (const [link, to] of shapes) {
-					const response = await page.goto(link);
 					const expected = new URL(to, seed.console_url);
+					if (isPublicPlot(expected)) {
+						// The page writes Explore's query once it reads the link's.
+						await page.goto(link);
+						await expect(page, link).toHaveURL(expected.href);
+						continue;
+					}
+					const response = await page.request.get(link);
+					expect(response.status(), link).toBe(200);
+					const landed = new URL(response.url());
+					expect(landed.pathname, link).toBe(expected.pathname);
 					if (expected.search) {
-						// A plot link's query is Explore's, written once the page reads it.
-						if (to.startsWith("/perf/")) {
-							await expect(page, link).toHaveURL(expected.href);
-						} else {
-							expect(response?.url(), link).toBe(expected.href);
-						}
-					} else {
-						expect(new URL(response?.url() ?? "").pathname, link).toBe(
-							expected.pathname,
-						);
+						expect(landed.search, link).toBe(expected.search);
 					}
 				}
 			});
@@ -211,22 +247,28 @@ test.describe("a released CLI's pull request comment", () => {
 			test("each link lands on its page or on sign in for it", async ({
 				page,
 			}) => {
+				const gate = await provenGate(
+					page,
+					consolePath(hashbrown.slug, "branches/main"),
+				);
 				for (const [link, to] of shapes) {
-					await page.goto(link);
-					if (to.startsWith("/perf/")) {
+					const expected = new URL(to, seed.console_url);
+					if (isPublicPlot(expected)) {
+						await page.goto(link);
 						await expect(page, link).toHaveURL(
-							(url) => url.pathname === `/perf/${hashbrown.slug}`,
+							(url) => url.pathname === expected.pathname,
 						);
-					} else {
-						await expect(page, link).toHaveURL(/\/auth\/login\?back=/);
-						const back = Buffer.from(
-							new URL(page.url()).searchParams.get("back") ?? "",
-							"base64",
-						).toString();
-						expect(new URL(back, seed.console_url).pathname, link).toBe(
-							new URL(to, seed.console_url).pathname,
-						);
+						continue;
 					}
+					const response = await page.request.get(link);
+					expect(response.status(), link).toBe(200);
+					expect(new URL(response.url()).pathname, link).toBe(
+						expected.pathname,
+					);
+					expect(
+						gates(await response.text()),
+						`${link} lands on a page with ${isPublic(expected) ? "no script" : "the shells' script"} for sign in`,
+					).toEqual(isPublic(expected) ? [] : gate);
 				}
 			});
 		});
