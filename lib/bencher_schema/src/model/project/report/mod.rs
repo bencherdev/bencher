@@ -40,8 +40,8 @@ use crate::model::spec::SpecId;
 use crate::model::{
     organization::plan::PlanKind,
     project::{
-        artifact::QueryArtifact,
         commit,
+        profile::ProfiledReport,
         series::count_active,
         testbed::{RunJob, RunTestbed},
         threshold::{changepoint_pending::PendingReport, changepoint_watcher::ChangepointWatchers},
@@ -567,6 +567,8 @@ impl QueryReport {
         mode: ReportMode,
         github_link: &GitHubLink,
     ) -> Result<JsonReport, HttpError> {
+        #[cfg(feature = "plus")]
+        let profiled = ProfiledReport::from(&self);
         let Self {
             id,
             uuid,
@@ -629,12 +631,11 @@ impl QueryReport {
         #[cfg(feature = "plus")]
         let job = get_report_job(conn, id)?;
         #[cfg(feature = "plus")]
-        let artifacts = match mode {
-            ReportMode::Full => Some(
-                QueryArtifact::for_report(conn, id)
-                    .map_err(resource_not_found_err!(Report, uuid))?,
-            ),
-            ReportMode::Expanded | ReportMode::Collapsed => None,
+        let (artifacts, profile) = if let ReportMode::Full = mode {
+            let (artifacts, profile) = profiled.artifacts(conn, &query_project)?;
+            (Some(artifacts), profile)
+        } else {
+            (None, None)
         };
 
         let query_organization = query_project.organization(conn)?;
@@ -663,6 +664,8 @@ impl QueryReport {
             license: None,
             #[cfg(feature = "plus")]
             artifacts,
+            #[cfg(feature = "plus")]
+            profile,
             created,
         })
     }

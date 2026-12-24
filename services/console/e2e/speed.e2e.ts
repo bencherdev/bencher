@@ -1173,6 +1173,46 @@ for (const [width, viewport] of [
 			}
 		});
 
+		// Kills a report whose lines wait on its profile, a profile whose code
+		// grows or brings a stylesheet, files that load before the reader comes
+		// near them, and a page that shifts as the profile's frame arrives.
+		test(`a cold load of a report with a profile holds its speed ceilings at ${width}`, async ({
+			page,
+		}) => {
+			const { project, change } = seed.profiles;
+			const cost = await coldLoad(
+				page,
+				`${consolePath(project.slug, "reports")}/${change}`,
+				async () => {
+					await expect(
+						page
+							.getByRole("table", { name: /^Lines in report / })
+							.getByRole("checkbox")
+							.first(),
+					).toBeVisible();
+					await expect(
+						page.getByRole("region", { name: "Profile" }),
+					).toBeAttached();
+				},
+				undefined,
+				"Alerts",
+			);
+			report(`report with a profile cold load ${width}`, cost);
+			const ceiling = ceilings.profiledReportColdLoad;
+			expect
+				.soft(cost.apiAnswersBeforePaint)
+				.toBeLessThanOrEqual(ceiling.apiAnswersBeforePaint);
+			expect.soft(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
+			expect.soft(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
+			expect.soft(cost.cls).toBeLessThanOrEqual(ceiling.cls);
+			expect.soft(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
+			expect
+				.soft(cost.deferredJsBytes)
+				.toBeLessThanOrEqual(ceiling.deferredJsBytes);
+			expect.soft(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
+			expect.soft(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
+		});
+
 		// Kills a run whose reports wait on the shell's request or on its own code
 		// arriving late, a first batch asked for twice, a page stylesheet of its
 		// own, and a page that shifts as the run arrives.

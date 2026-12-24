@@ -904,6 +904,21 @@ export interface JsonAuthAck {
 	email: Email;
 }
 
+/**
+ * The newest earlier profile of the same image repository and command, on the same testbed and
+ * spec.
+ * 
+ * On a branch with a start point, the newest at or before it; on a branch with none, the newest
+ * before the report.
+ */
+export interface JsonBaseProfile {
+	artifact: JsonArtifact;
+	/** The report that holds it. */
+	report: Uuid;
+	/** The branch of that report, at the report's version. */
+	branch: JsonBranch;
+}
+
 export enum CardBrand {
 	Amex = "amex",
 	Diners = "diners",
@@ -2001,6 +2016,27 @@ export interface JsonReportWarning {
 	count: number;
 }
 
+/** The reasons a profile has no base. */
+export enum MissingBaseReason {
+	/** The branch has a start point, and there is no such profile at or before it. */
+	NoneAtStartPoint = "none_at_start_point",
+	/** The branch has no start point, and there is no such profile on it before the report. */
+	NoneBefore = "none_before",
+	/** Every such profile that the search read was evicted. */
+	Evicted = "evicted",
+	/** Another reason, such as a search that ended before it read every profile. */
+	Other = "other",
+}
+
+/** The profile that Bencher took of a report's job, and the earlier one to compare it with. */
+export interface JsonReportProfile {
+	artifact: JsonArtifact;
+	/** The profile to compare it with, absent when there is none. */
+	base?: JsonBaseProfile;
+	/** Why there is no base, absent when there is one. */
+	missing_base?: MissingBaseReason;
+}
+
 /**
  * One report as the console's report page draws it: its identity, and one page
  * of its lines in drawing order, each with its history over the window that ends
@@ -2043,6 +2079,11 @@ export interface JsonConsoleReport {
 	 * and absent when it has none.
 	 */
 	artifacts?: JsonArtifact[];
+	/**
+	 * The profile that Bencher took of the report's job, with the one to compare it with, on the
+	 * first page only, and absent when it took none.
+	 */
+	profile?: JsonReportProfile;
 	/** The history window, which ends at this report. */
 	window: JsonConsoleWindow;
 	/** The number of lines in the report that match the search and filters. */
@@ -3545,6 +3586,11 @@ export interface JsonReport {
 	license?: JsonReportLicense;
 	/** The output files stored with the report, omitted from the reports list endpoint. */
 	artifacts?: JsonArtifact[];
+	/**
+	 * The profile that Bencher took of the report's job, with the one to compare it with,
+	 * omitted when it took none and from the reports list endpoint.
+	 */
+	profile?: JsonReportProfile;
 	created: string;
 }
 

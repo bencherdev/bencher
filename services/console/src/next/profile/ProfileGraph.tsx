@@ -19,12 +19,19 @@ import {
 } from "solid-js";
 import { useNarrow } from "../plot/narrow";
 import type { Change, View } from "./changes";
-import { draw, lastSegment, MIXED, readPalette, rowAt } from "./draw";
+import {
+	draw,
+	gapAt,
+	lastSegment,
+	MIXED,
+	readPalette,
+	rowAt,
+	snapTo,
+} from "./draw";
 import type { Flame } from "./flame";
 import { boxOf, holds, layoutOf, nodeUnder } from "./layout";
-import type { Refusal } from "./limits";
 import { type Arrow, moveFrom } from "./moves";
-import type { Opened } from "./open";
+import type { Opened, Undrawn } from "./open";
 import { nodeOf, pathOf } from "./path";
 import { foundText, nameOf, readoutOf, refusalText } from "./readout";
 import { searchFor, widestMatch } from "./search";
@@ -193,7 +200,7 @@ const KEY: readonly { change: Change; sign: string; label: string }[] = [
 interface GraphProps extends ProfileGraphProps {
 	flame: Flame;
 	/** Why the base is not drawn. */
-	base: Refusal | undefined;
+	base: Undrawn | undefined;
 	narrow: boolean;
 }
 
@@ -323,6 +330,25 @@ const Graph = (props: GraphProps) => {
 			(depth - 0.5) * rowHeight(),
 		);
 	};
+	const zoomsIn = () => selected() !== undefined && selected() !== zoomed();
+	const zoomsOut = () => zoomed() !== 0;
+	createEffect(
+		on(
+			[zoomsIn, zoomsOut],
+			() =>
+				// Once every effect of the change has run, a button that the owner's move disabled would drop the focus it holds.
+				queueMicrotask(() => {
+					const held = document.activeElement;
+					if (
+						held?.matches(":disabled") &&
+						scroller.closest("figure")?.contains(held)
+					) {
+						scroller.focus({ preventScroll: true });
+					}
+				}),
+			{ defer: true },
+		),
+	);
 	createEffect(
 		on([zoomed, measured], ([node]) => {
 			if (node !== asked) {
@@ -389,24 +415,37 @@ const Graph = (props: GraphProps) => {
 	};
 	let touched = false;
 
+	/** Where a node's box is drawn, on the same device pixels. */
+	const placeOf = (node: number) => {
+		const box = boxOf(props.flame, view(), zoomed(), width(), node);
+		if (!box) {
+			return undefined;
+		}
+		const snap = (x: number) => snapTo(x, ratioOf());
+		const gap = gapAt(ratioOf());
+		const depth = props.flame.depth[node] as number;
+		const y = (row: number) => snap(row * rowHeight() - top());
+		const left = snap(box.left);
+		return {
+			left,
+			// A frame too narrow to see is still shown where it is.
+			width: Math.max(snap(box.left + box.width) - left - gap, snap(3)),
+			top: y(depth) + top(),
+			height: y(depth + 1) - gap - y(depth),
+		};
+	};
 	const outline = (node: number | undefined, thickness: number) => (
-		<Show
-			when={
-				node !== undefined &&
-				boxOf(props.flame, view(), zoomed(), width(), node)
-			}
-		>
-			{(box) => (
+		<Show when={node !== undefined && placeOf(node)}>
+			{(place) => (
 				<div
 					style={{
 						position: "absolute",
-						left: `${box().left}px`,
-						// A frame too narrow to see is still shown where it is.
-						width: `${Math.max(box().width - 1, 3)}px`,
-						top: `${(props.flame.depth[node ?? 0] as number) * rowHeight()}px`,
-						height: `${rowHeight() - 1}px`,
+						left: `${place().left}px`,
+						width: `${place().width}px`,
+						top: `${place().top}px`,
+						height: `${place().height}px`,
 						// Not the focus color, an orange that a frame taking more time would hide.
-						"box-shadow": `inset 0 0 0 ${thickness}px var(--color-text-primary)`,
+						"box-shadow": `inset 0 0 0 ${snapTo(thickness, ratioOf())}px var(--color-text-primary)`,
 						"pointer-events": "none",
 					}}
 				/>
@@ -491,7 +530,7 @@ const Graph = (props: GraphProps) => {
 				<>
 					<Button
 						size="sm"
-						disabled={selected() === undefined || selected() === zoomed()}
+						disabled={!zoomsIn()}
 						onClick={() => {
 							zoomTo(selected() ?? 0);
 							// The button may be disabled now, and would drop the focus.
@@ -502,7 +541,7 @@ const Graph = (props: GraphProps) => {
 					</Button>
 					<Button
 						size="sm"
-						disabled={zoomed() === 0}
+						disabled={!zoomsOut()}
 						onClick={() => {
 							zoomOut();
 							scroller.focus({ preventScroll: true });
@@ -843,8 +882,8 @@ const swatch = (change: Change): JSX.CSSProperties => ({
 	height: "14px",
 	"border-radius": "3px",
 	background: FILLS[change],
-	"box-shadow":
-		change === "same" ? "inset 0 0 0 1px var(--color-same-edge)" : undefined,
+	// The browser draws it, and no fill, where the reader forces their own colors.
+	border: `1px solid ${change === "same" ? "var(--color-same-edge)" : "transparent"}`,
 	color:
 		change === "same" ? "var(--color-text-primary)" : "var(--color-on-accent)",
 	"font-family": "var(--font-family-code)",

@@ -2,8 +2,8 @@ import { formatCount } from "../plot/count";
 import { formatChange, formatMeasure } from "../plot/format";
 import { amountOf, type Change, changeOf, type View } from "./changes";
 import { type Flame, type Side, textOf } from "./flame";
-import type { Refusal } from "./limits";
 import { holds } from "./layout";
+import type { Undrawn } from "./open";
 import type { Found } from "./search";
 
 /** What the status line says of a node. */
@@ -79,11 +79,13 @@ export const countText = (count: number, many: string): string =>
 
 /** Why a profile is not drawn, in one line. */
 export const refusalText = (
-	reason: Refusal,
+	reason: Undrawn,
 	profile: "This profile" | "The base",
 ): string => `${profile} ${REFUSALS[reason]}`;
 
-const REFUSALS: Readonly<Record<Refusal, string>> = {
+const REFUSALS: Readonly<Record<Undrawn, string>> = {
+	evicted: "was evicted",
+	gone: "is gone",
 	"not-pprof": "is not a gzipped pprof file",
 	damaged: "is damaged",
 	empty: "has no samples",

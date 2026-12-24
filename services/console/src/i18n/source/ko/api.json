@@ -660,5 +660,8 @@
 	"The model to set.": "설정할 모델입니다.",
 	"No model: the threshold stays, and its model is removed.": "모델 없음: 임계값은 남고 그 모델이 제거됩니다.",
 	"BMF version 0: a map of measure to model. A map key names a measure and nothing else, so the threshold it addresses is the bare one: the conventional `value` name of every variant.": "BMF 버전 0: 측정에서 모델로의 맵입니다. 맵의 키는 측정만 가리키므로, 해당하는 임계값은 단순한 임계값, 즉 모든 변형의 관례적인 이름 `value`의 임계값입니다.",
-	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "BMF 버전 1: 항목의 목록입니다. 항목은 임계값이 검사하는 모든 것을 명시하므로, 하나의 측정에 여러 항목이 있을 수 있습니다."
+	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "BMF 버전 1: 항목의 목록입니다. 항목은 임계값이 검사하는 모든 것을 명시하므로, 하나의 측정에 여러 항목이 있을 수 있습니다.",
+	"The profile that Bencher took of the report's job, with the one to compare it with, omitted when it took none and from the reports list endpoint.": "Bencher가 보고서의 작업에서 수집한 프로파일과 비교할 프로파일입니다. 수집한 것이 없을 때와 보고서 목록 엔드포인트에서는 생략됩니다.",
+	"The profile to compare it with, absent when there is none.": "비교할 프로파일입니다. 없으면 생략됩니다.",
+	"Why there is no base, absent when there is one.": "비교할 프로파일이 없는 이유입니다. 있으면 생략됩니다."
 }

@@ -12,19 +12,24 @@ import {
 	Adapter,
 	GitHubLinkStatus,
 	type JsonArtifact,
+	type JsonBaseProfile,
 	type JsonConsoleJob,
 	type JsonConsoleProject,
 	type JsonConsoleReport,
 	type JsonConsoleReportRun,
 	type JsonConsoleRunReportLink,
 	type JsonConsoleSpec,
+	MissingBaseReason,
 	ReportWarningAction,
 	ReportWarningResource,
 } from "../../types/bencher";
 import { type Api, ApiError } from "../api";
 import { createQueryClient } from "../cache";
 import { PROJECTS_PATH } from "../paths";
+import go from "../profile/fixtures/go.pprof?url";
+import "../dimensions/dimensions.css";
 import { ProjectContext } from "../project";
+import { FOLD } from "../report/fold";
 import { linesOf } from "../report/lines";
 import {
 	REPORT,
@@ -2372,4 +2377,762 @@ test("a report with no artifacts has no artifacts table", async () => {
 	mount(api, impatient());
 	await expect.element(table()).toBeVisible();
 	await expect.element(artifactsTable()).not.toBeInTheDocument();
+});
+
+const PROFILE = "00000000-0000-4000-8000-0000000000c1";
+const FIRST = "00000000-0000-4000-8000-0000000000c2";
+const SECOND = "00000000-0000-4000-8000-0000000000c3";
+const pprof = (uuid: string, fields: Partial<JsonArtifact>): JsonArtifact => ({
+	uuid,
+	iteration: 0,
+	path: "out/cpu.pprof",
+	kind: "pprof",
+	size: 861,
+	digest: `sha256:${"c".repeat(64)}`,
+	created: "2026-09-13T21:18:00Z",
+	...fields,
+});
+const TAKEN = pprof(PROFILE, {
+	iteration: 2,
+	path: "profile.pprof",
+	profile: true,
+});
+const FILES = [
+	pprof(FIRST, { iteration: 0 }),
+	pprof(SECOND, { iteration: 1 }),
+	TAKEN,
+];
+const BASE_PROFILE = {
+	artifact: { ...TAKEN, uuid: "00000000-0000-4000-8000-0000000000c4" },
+	report: "00000000-0000-4000-8000-000000000098",
+	branch: { name: "main", head: { version: { number: 23, hash: "bbbbbbb" } } },
+} as unknown as JsonBaseProfile;
+/** A report of 2 iterations whose job left a profile in each, and Bencher took one. */
+const profiled = (report = longReport(100)): JsonConsoleReport => ({
+	...report,
+	counts: { ...report.counts, iterations: 2 },
+	artifacts: FILES,
+	profile: { artifact: TAKEN, base: BASE_PROFILE },
+});
+const isFile = (url: URL) => url.pathname.includes("/artifacts/");
+/** An API that answers with whichever of `reports` a request names, and the first 2 lines of it for any filter. */
+const profiledApi = async (...reports: JsonConsoleReport[]) => {
+	const [first = profiled()] = reports;
+	const file = await (await fetch(go)).blob();
+	return fakeApi((url) => {
+		if (!isReport(url)) {
+			return { data: isFile(url) ? file : bootstrapOf() };
+		}
+		const report =
+			reports.find(({ uuid }) => url.pathname.includes(uuid)) ?? first;
+		const lines = report.lines.slice(
+			0,
+			url.searchParams.has("search") ? 2 : undefined,
+		);
+		return {
+			data: batchOf({ ...report, lines, total: lines.length }, url),
+		};
+	});
+};
+/** Another report, by its own UUID. */
+const OTHER_REPORT = "00000000-0000-4000-8000-000000000097";
+const OTHER_PATH = `${PROJECTS_PATH}/hashbrown/reports/${OTHER_REPORT}`;
+const profileSection = () => page.getByRole("region", { name: "Profile" });
+const flameGraph = () => page.getByRole("application", { name: "Flame graph" });
+const profileInView = () => {
+	const { top } = profileSection().element().getBoundingClientRect();
+	return top >= 0 && top < window.innerHeight / 2;
+};
+const WHOLE_RUN = "Profile of the whole run";
+const atTop = () => window.scrollTo({ top: 0, behavior: "instant" });
+/** Waits until the page has stopped scrolling. */
+const resting = async () => {
+	let last = Number.NaN;
+	await expect
+		.poll(
+			() => {
+				const same = window.scrollY === last;
+				last = window.scrollY;
+				return same;
+			},
+			{ interval: 150 },
+		)
+		.toBe(true);
+};
+const filterBox = () => page.getByRole("searchbox", { name: /^Filter lines/ });
+const settled = () => new Promise((resolve) => setTimeout(resolve, 300));
+const zoomIn = async () => {
+	(flameGraph().element() as HTMLElement).focus({ preventScroll: true });
+	await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+	await expect
+		.element(profileSection().getByRole("button", { name: "Zoom out" }))
+		.toBeEnabled();
+};
+const searchOf = (history: { get: () => string }) =>
+	new URL(history.get(), "http://console.test").searchParams;
+
+// Kills a row with no way to the profile, a link that is not named as the
+// whole run's or leads anywhere else, and an icon that no words stand for.
+test("each row links to the profile of the whole run, in words once it opens", async () => {
+	atTop();
+	const { api } = await profiledApi(profiled(longReport(3)));
+	const history = mount(api, impatient(), `${PATH}?window=1w`);
+	const links = () => table().getByRole("link", { name: WHOLE_RUN });
+	await expect.poll(() => links().elements()).toHaveLength(3);
+	const [icon] = links().elements() as HTMLAnchorElement[];
+	expect(icon?.getAttribute("href")).toBe(`${PATH}?window=1w#profile`);
+	await page
+		.getByRole("button", { name: /^Expand/ })
+		.first()
+		.click();
+	await expect.poll(() => links().elements()).toHaveLength(4);
+	const words = links()
+		.elements()
+		.find((link) => link.closest(".lr-exrow"));
+	expect(words?.textContent).toBe(WHOLE_RUN);
+	await userEvent.hover(links().first());
+	await expect
+		.element(page.getByRole("tooltip").filter({ hasText: WHOLE_RUN }).first())
+		.toBeVisible();
+	await userEvent.click(words as Element);
+	expect(history.get()).toMatch(/#profile$/);
+	await expect.poll(profileInView).toBe(true);
+	atTop();
+});
+
+test("on a phone a row's link to the profile is in words, under its open name", async () => {
+	await page.viewport(390, 844);
+	atTop();
+	const { api } = await profiledApi(profiled(longReport(3)));
+	mount(api, impatient());
+	await expect.element(table()).toBeVisible();
+	const links = () => table().getByRole("link", { name: WHOLE_RUN }).elements();
+	expect(links()).toEqual([]);
+	await page
+		.getByRole("button", { name: /^Expand/ })
+		.first()
+		.click();
+	await expect.poll(links).toHaveLength(1);
+	// The table lays the open row out by its unseen copy, so that says the words too.
+	const [measured, drawn] = [".lr-measure", ".lr-exrow"].map((where) =>
+		document.querySelector<HTMLElement>(`${where} .lr-id`),
+	);
+	expect(measured?.offsetHeight).toBeGreaterThan(44);
+	expect(measured?.offsetHeight).toBe(drawn?.offsetHeight);
+	expect(document.documentElement.scrollWidth).toBe(390);
+});
+
+test("a report with no profile links no row to one, and draws none", async () => {
+	const { api } = await profiledApi({
+		...longReport(3),
+		artifacts: FILES.slice(0, 2),
+	});
+	mount(api, impatient());
+	await expect.element(artifactsTable()).toBeVisible();
+	expect(page.getByRole("link", { name: WHOLE_RUN }).elements()).toEqual([]);
+	expect(document.getElementById("profile")).toBeNull();
+});
+
+// Kills a profile above the lines or with no base named, a link that opens at
+// the top of the page, and later batches that push the graph off the screen.
+test("arriving at a report's profile by its link scrolls to it, and holds the later lines", async () => {
+	atTop();
+	const { api, requests } = await profiledApi();
+	mount(api, impatient(), `${PATH}#profile`);
+	await expect.element(flameGraph()).toBeInTheDocument();
+	await expect.poll(profileInView).toBe(true);
+	expect(document.activeElement).toBe(document.body);
+	await expect
+		.element(profileSection().getByRole("link", { name: "main v23 bbbbbbb" }))
+		.toBeInTheDocument();
+	expect(
+		table().element().compareDocumentPosition(profileSection().element()) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	expect(profileInView()).toBe(true);
+	// A scroll back up that keeps it on the screen brings no lines above it.
+	window.scrollBy({ top: -100, behavior: "instant" });
+	const { top } = profileSection().element().getBoundingClientRect();
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	expect(
+		Math.abs(profileSection().element().getBoundingClientRect().top - top),
+	).toBeLessThan(5);
+	// Nor does a zoom bring the page back to where the link opened it.
+	const at = window.scrollY;
+	(flameGraph().element() as HTMLElement).focus({ preventScroll: true });
+	await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+	await expect
+		.element(profileSection().getByRole("button", { name: "Zoom out" }))
+		.toBeEnabled();
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(window.scrollY).toBe(at);
+	expect(requests.filter(isReport).map(pageOf)).toEqual(["1"]);
+	atTop();
+});
+
+// Kills lines asked for before the reader went to the profile that push it off
+// the screen as they land.
+test("a batch of lines already on its way keeps the profile on the screen", async () => {
+	atTop();
+	const report = profiled();
+	const file = await (await fetch(go)).blob();
+	const late = Promise.withResolvers<void>();
+	const { api, requests } = fakeApi(async (url) => {
+		if (url.pathname.includes("/artifacts/")) {
+			return { data: file };
+		}
+		if (!isReport(url)) {
+			return { data: bootstrapOf() };
+		}
+		if (pageOf(url) === "2") {
+			await late.promise;
+		}
+		return { data: batchOf(report, url) };
+	});
+	mount(api, impatient());
+	await expect.element(artifactsTable()).toBeInTheDocument();
+	await expect
+		.poll(() => {
+			bottom();
+			return requests.filter(isReport).map(pageOf);
+		})
+		.toEqual(["1", "2"]);
+	await userEvent.click(page.getByRole("link", { name: "View profile.pprof" }));
+	// It lands while the page still scrolls there.
+	const height = document.documentElement.scrollHeight;
+	late.resolve();
+	await expect
+		.poll(() => document.documentElement.scrollHeight)
+		.toBeGreaterThan(height + 500);
+	await resting();
+	expect(profileInView()).toBe(true);
+	atTop();
+});
+
+// Kills a page that goes back to the section at each change of its lines, which
+// takes the filter away from the reader who types in it.
+test.each(["profile", "warnings"])(
+	"a filter on a short report opened at #%s leaves the page where it is",
+	async (id) => {
+		await page.viewport(1280, 900);
+		atTop();
+		const { api } = await profiledApi({
+			...profiled(longReport(8)),
+			warnings: WARNINGS,
+		});
+		mount(api, impatient(), `${PATH}#${id}`);
+		await expect.element(flameGraph()).toBeInTheDocument();
+		await expect.poll(() => window.scrollY).toBeGreaterThan(100);
+		await resting();
+		window.scrollTo({ top: 20, behavior: "instant" });
+		await userEvent.type(filterBox(), "bench");
+		await expect
+			.poll(() => table().getByRole("checkbox").elements())
+			.toHaveLength(2);
+		await settled();
+		expect(window.scrollY).toBe(20);
+		await expect.element(filterBox()).toHaveFocus();
+		atTop();
+	},
+);
+
+// Kills a hold carried from one view to the next, whose lines would never load
+// past their first batch.
+test("clearing the filter lets go of the hold", async () => {
+	atTop();
+	const { api, requests } = await profiledApi();
+	mount(api, impatient(), `${PATH}?search=bench#profile`);
+	await expect.element(flameGraph()).toBeInTheDocument();
+	await expect.poll(() => window.scrollY).toBeGreaterThan(20);
+	await resting();
+	window.scrollTo({ top: 20, behavior: "instant" });
+	await userEvent.clear(filterBox());
+	await expect
+		.poll(() => table().getByRole("checkbox").elements().length)
+		.toBeGreaterThan(2);
+	await expect
+		.poll(() => {
+			bottom();
+			return requests.filter(isReport).map(pageOf);
+		})
+		.toContain("2");
+	atTop();
+});
+
+// Kills a hold that no scroll can end on a screen that shows the section from
+// the top of the page, whose later lines would never load.
+test("at the top of the page the later lines load, whatever the screen shows", async () => {
+	atTop();
+	const { api, requests } = await profiledApi();
+	mount(api, impatient(), `${PATH}#profile`);
+	await expect.element(flameGraph()).toBeInTheDocument();
+	await resting();
+	await page.viewport(1280, 1_800);
+	await settled();
+	expect(requests.filter(isReport).map(pageOf)).toEqual(["1"]);
+	const { top } = profileSection().element().getBoundingClientRect();
+	expect(window.scrollY + top).toBeLessThan(window.innerHeight);
+	atTop();
+	await frame();
+	await frame();
+	window.scrollTo({ top: 1, behavior: "instant" });
+	await expect.poll(() => requests.filter(isReport).map(pageOf)).toContain("2");
+	atTop();
+});
+
+// Kills a hold that the reader cannot end by turning back on the way to the
+// section, and one that ends at a scroll up that is not the reader's.
+test.each([
+	["no input", "holds", false],
+	["wheel", "loads", true],
+	["touchmove", "loads", true],
+	["keydown", "loads", true],
+	["pointerdown", "loads", true],
+])(
+	"on the way to the profile a scroll up after %s %s the later lines",
+	async (input, _, loads) => {
+		atTop();
+		const going = vi
+			.spyOn(Element.prototype, "scrollIntoView")
+			.mockImplementation(() => {});
+		try {
+			const { api, requests } = await profiledApi();
+			mount(api, impatient(), `${PATH}#profile`);
+			await expect.element(profileSection()).toBeInTheDocument();
+			await expect
+				.poll(() => going.mock.contexts)
+				.toContain(profileSection().element());
+			window.dispatchEvent(new Event(input));
+			for (const top of [200, 100]) {
+				window.scrollTo({ top, behavior: "instant" });
+				await frame();
+				await frame();
+			}
+			bottom();
+			await settled();
+			expect(requests.filter(isReport).map(pageOf).includes("2")).toBe(loads);
+		} finally {
+			going.mockRestore();
+			atTop();
+		}
+	},
+);
+
+// Kills a phone whose artifacts scroll sideways in their table, where an evicted
+// one has nothing to focus, and links too small to press.
+test("on a phone each artifact folds into two lines", async () => {
+	await page.viewport(390, 844);
+	const { api } = await profiledApi(profiled(longReport(3)));
+	mount(api, impatient());
+	await expect.element(artifactsTable()).toBeInTheDocument();
+	const track = artifactsTable().element().parentElement as HTMLElement;
+	expect(track.scrollWidth).toBe(track.clientWidth);
+	for (const link of artifactsTable().getByRole("link").elements()) {
+		const { width, height } = link.getBoundingClientRect();
+		expect(Math.min(width, height)).toBeGreaterThanOrEqual(24);
+		expect(height).toBeGreaterThanOrEqual(44);
+	}
+});
+
+// Kills a path whose file name is cut, so the files of one directory read the
+// same, one with no way to its whole on a touch screen, and a cut tag.
+test("on a narrow phone a long path keeps its file name and its tag, and a press opens it whole", async () => {
+	await page.viewport(320, 640);
+	const path = `out/${"a-very-long-directory/".repeat(4)}parser.pprof`;
+	const { api } = await profiledApi({
+		...profiled(longReport(3)),
+		counts: { ...longReport(3).counts, iterations: 1 },
+		artifacts: [{ ...TAKEN, path }],
+		profile: { artifact: { ...TAKEN, path }, base: BASE_PROFILE },
+	});
+	mount(api, impatient());
+	const reveal = artifactsTable().getByRole("button", { name: path });
+	await expect.element(reveal).toHaveAttribute("data-tail", "parser.pprof");
+	const cell = reveal.element().closest("td") as HTMLElement;
+	const tag = cell.querySelector(".lr-tag") as HTMLElement;
+	expect(tag.scrollWidth).toBe(tag.clientWidth);
+	expect(tag.getBoundingClientRect().right).toBeLessThanOrEqual(
+		cell.getBoundingClientRect().right,
+	);
+	const height = cell.offsetHeight;
+	await userEvent.click(reveal);
+	await expect.poll(() => cell.offsetHeight).toBeGreaterThan(height);
+	expect(cell.scrollWidth).toBe(cell.clientWidth);
+	expect(document.documentElement.scrollWidth).toBe(320);
+	atTop();
+});
+
+// Kills Bencher's profile that reads as 1 more iteration, a file that cannot
+// be told from its other iteration's, and a file drawn as the whole run's.
+test("View draws a file of the job in the same section, and the profile of the whole run again", async () => {
+	atTop();
+	const { api } = await profiledApi();
+	const history = mount(api, impatient());
+	await expect.element(artifactsTable()).toBeInTheDocument();
+	const rows = artifactsTable().getByRole("row").all().slice(1);
+	expect(rows.map((row) => row.element().textContent)).toEqual([
+		"out/cpu.pprofIteration 1pprof861 BViewDownload",
+		"out/cpu.pprofIteration 2pprof861 BViewDownload",
+		"profile.pprof By BencherWhole runpprof861 BViewDownload",
+	]);
+	await userEvent.click(
+		page.getByRole("link", { name: "View out/cpu.pprof, iteration 2" }),
+	);
+	await expect
+		.element(profileSection().getByRole("heading"))
+		.toHaveTextContent(/^out\/cpu\.pprof · iteration 2$/);
+	await expect.poll(profileInView).toBe(true);
+	expect(searchOf(history).get("profile")).toBe(SECOND);
+	expect(profileSection().getByRole("link").elements()).toEqual([]);
+	await userEvent.click(page.getByRole("link", { name: "View profile.pprof" }));
+	await expect
+		.element(profileSection().getByRole("heading"))
+		.toHaveTextContent(WHOLE_RUN);
+	atTop();
+});
+
+test("a file of a report's only iteration is headed by its path alone", async () => {
+	const report = profiled(longReport(3));
+	const { api } = await profiledApi({
+		...report,
+		counts: { ...report.counts, iterations: 1 },
+	});
+	mount(api, impatient(), `${PATH}?profile=${FIRST}`);
+	await expect.element(flameGraph()).toBeInTheDocument();
+	expect(profileSection().getByRole("heading").element().textContent).toBe(
+		"out/cpu.pprof",
+	);
+	atTop();
+});
+
+// Kills a zoom, a view, or a file that a link does not hold, a page that
+// scrolls at each zoom, and a Previous that opens this report's file there.
+test("the URL holds the file, the zoomed frame, and the view", async () => {
+	atTop();
+	const report = {
+		...profiled(longReport(3)),
+		run: run(),
+	} as never as JsonConsoleReport;
+	const { api, requests } = await profiledApi(report);
+	const history = mount(api, impatient());
+	await expect.element(profileSection()).toBeInTheDocument();
+	(flameGraph().query() ?? profileSection().element()).scrollIntoView({
+		block: "center",
+		behavior: "instant",
+	});
+	await expect.element(flameGraph()).toBeInTheDocument();
+	const before = window.scrollY;
+	const asked = requests.length;
+	(flameGraph().element() as HTMLElement).focus({ preventScroll: true });
+	await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+	await expect.poll(() => searchOf(history).get("frame")).toBeTruthy();
+	await page.getByText("Share", { exact: true }).click();
+	await expect.poll(() => searchOf(history).get("compare")).toBe("share");
+	expect(window.scrollY).toBe(before);
+	expect(requests).toHaveLength(asked);
+	const read = () => profileSection().getByRole("status").element().textContent;
+	const [url, words] = [history.get(), read()];
+	expect(words).not.toContain("All CPU time");
+	const previous = page.getByRole("link", { name: /^Previous / }).element();
+	expect(previous.getAttribute("href")).not.toMatch(/frame|compare/);
+
+	dispose?.();
+	document.body.replaceChildren();
+	atTop();
+	mount((await profiledApi(report)).api, impatient(), url);
+	await expect.element(flameGraph()).toBeInTheDocument();
+	await expect.poll(profileInView).toBe(true);
+	expect(read()).toBe(words);
+	await expect
+		.element(page.getByRole("radio", { name: "Share" }))
+		.toBeChecked();
+	atTop();
+});
+
+// Kills a file that a link names and the report lacks, or that is no profile,
+// drawn as the profile of the whole run.
+test.each<[string, string, Partial<JsonConsoleReport>]>([
+	["another report's file", "00000000-0000-4000-8000-0000000000cf", {}],
+	[
+		"a file that is no profile",
+		FIRST,
+		{
+			artifacts: [pprof(FIRST, { path: "out/log.txt", kind: "other" }), TAKEN],
+		},
+	],
+])("a link to %s says that it is gone", async (_, file, fields) => {
+	atTop();
+	const { api, requests } = await profiledApi({
+		...profiled(longReport(3)),
+		...fields,
+	});
+	mount(api, impatient(), `${PATH}?profile=${file}#profile`);
+	await expect
+		.element(profileSection().getByText("This profile is gone"))
+		.toBeInTheDocument();
+	expect(profileSection().getByRole("heading").element().textContent).toBe(
+		"Profile",
+	);
+	expect(requests.filter(isFile)).toEqual([]);
+	await userEvent.click(table().getByRole("link", { name: WHOLE_RUN }).first());
+	await expect.element(flameGraph()).toBeInTheDocument();
+	atTop();
+});
+
+test("a link to a file says that it is gone on a report with no profile", async () => {
+	atTop();
+	const { api } = await profiledApi(longReport(3));
+	mount(api, impatient(), `${PATH}?profile=${FIRST}#profile`);
+	await expect
+		.element(profileSection().getByText("This profile is gone"))
+		.toBeInTheDocument();
+	atTop();
+});
+
+// Kills a filter, an open row, or a way to the warnings that lets go of the
+// file and the frame the reader is in.
+test("the file and the zoomed frame stay as the reader filters, opens a row, and goes to the warnings", async () => {
+	atTop();
+	const { api } = await profiledApi({
+		...profiled(longReport(3)),
+		warnings: WARNINGS,
+	});
+	const history = mount(
+		api,
+		impatient(),
+		`${PATH}?profile=${SECOND}&frame=zz&compare=share`,
+	);
+	const held = () =>
+		["profile", "frame", "compare"].map((key) => searchOf(history).get(key));
+	await expect.element(flameGraph()).toBeInTheDocument();
+	await userEvent.type(filterBox(), "bench");
+	await expect.poll(() => searchOf(history).get("search")).toBe("bench");
+	expect(held()).toEqual([SECOND, "zz", "share"]);
+	await page
+		.getByRole("button", { name: /^Expand/ })
+		.first()
+		.click();
+	await expect.poll(() => searchOf(history).get("expanded")).toBeTruthy();
+	expect(held()).toEqual([SECOND, "zz", "share"]);
+	await page.getByRole("link", { name: "4 warnings" }).click();
+	await expect.poll(() => history.get()).toMatch(/#warnings$/);
+	expect(held()).toEqual([SECOND, "zz", "share"]);
+	atTop();
+});
+
+// Kills a focus that stays on the link, from where the next Tab scrolls the
+// page back to the lines, and one that a link opened in another tab moves.
+test("a followed link takes the focus to the profile, each time", async () => {
+	atTop();
+	const { api } = await profiledApi(profiled(longReport(8)));
+	mount(api, impatient());
+	await expect.element(artifactsTable()).toBeInTheDocument();
+	const icon = table().getByRole("link", { name: WHOLE_RUN }).first();
+	const view = page.getByRole("link", {
+		name: "View out/cpu.pprof, iteration 1",
+	});
+	await expect.element(icon).toBeInTheDocument();
+	const section = () => profileSection().element();
+	const enter = async (link: typeof icon) => {
+		(link.element() as HTMLElement).focus();
+		await userEvent.keyboard("{Enter}");
+		await expect.element(profileSection()).toHaveFocus();
+		await resting();
+		// The focus does not scroll the page only as far as its last line.
+		expect(profileSection().element().getBoundingClientRect().top).toBeLessThan(
+			70,
+		);
+	};
+	await enter(icon);
+	await userEvent.keyboard("{Tab}");
+	expect(section().contains(document.activeElement)).toBe(true);
+	atTop();
+	// The page is at its fragment already, so the router leaves this one alone.
+	await enter(icon);
+	atTop();
+	await enter(view);
+	await expect
+		.element(profileSection().getByRole("heading"))
+		.toHaveTextContent("out/cpu.pprof");
+
+	atTop();
+	await resting();
+	(icon.element() as HTMLElement).focus({ preventScroll: true });
+	window.addEventListener("click", (event) => event.preventDefault(), {
+		capture: true,
+		once: true,
+	});
+	icon.element().dispatchEvent(
+		new MouseEvent("click", {
+			bubbles: true,
+			cancelable: true,
+			ctrlKey: true,
+		}),
+	);
+	await settled();
+	expect(document.activeElement).toBe(icon.element());
+	expect(window.scrollY).toBe(0);
+});
+
+// Kills Back that moves the page under a reader who zooms back out with it.
+test("Back out of a zoom leaves the page where it is", async () => {
+	atTop();
+	const { api } = await profiledApi();
+	const history = mount(api, impatient(), `${PATH}#profile`);
+	await expect.element(flameGraph()).toBeInTheDocument();
+	await resting();
+	await zoomIn();
+	window.scrollBy({ top: -80, behavior: "instant" });
+	const before = window.scrollY;
+	history.back();
+	await expect
+		.element(profileSection().getByRole("button", { name: "Zoom out" }))
+		.toBeDisabled();
+	expect(history.get()).toMatch(/#profile$/);
+	await settled();
+	expect(window.scrollY).toBe(before);
+	atTop();
+});
+
+// Kills Back to a zoomed profile that opens the report at its top, though the
+// same link opened anew goes to the graph.
+test("Back from the base's report opens the zoomed profile again", async () => {
+	atTop();
+	const { api } = await profiledApi(profiled(), {
+		...longReport(100),
+		uuid: BASE_PROFILE.report,
+	});
+	const history = mount(api, impatient(), `${PATH}#profile`);
+	await expect.element(flameGraph()).toBeInTheDocument();
+	await zoomIn();
+	await userEvent.click(
+		profileSection().getByRole("link", { name: "main v23 bbbbbbb" }),
+	);
+	await expect.element(profileSection()).not.toBeInTheDocument();
+	await expect.element(table()).toBeVisible();
+	atTop();
+	history.back();
+	await expect.element(flameGraph()).toBeInTheDocument();
+	expect(searchOf(history).get("frame")).toBeTruthy();
+	await expect.poll(profileInView).toBe(true);
+	await settled();
+	expect(profileInView()).toBe(true);
+	atTop();
+});
+
+// Kills a link to a profile that the report does not have, kept until the next
+// report has one, which then opens there though its own link names none.
+test("the next report opens at its top, whatever the last one's link named", async () => {
+	atTop();
+	const { api } = await profiledApi(profiled(longReport(3)), {
+		...longReport(3),
+		uuid: OTHER_REPORT,
+	});
+	const history = mount(api, impatient(), `${OTHER_PATH}?compare=share`);
+	await expect.element(table()).toBeVisible();
+	history.set({ value: PATH });
+	await expect.element(profileSection()).toBeInTheDocument();
+	await settled();
+	expect(window.scrollY).toBe(0);
+});
+
+// Kills files that load for a reader who came near another report's profile.
+test("a report already seen loads no file until the reader comes near its profile", async () => {
+	atTop();
+	const near = "00000000-0000-4000-8000-0000000000c5";
+	const { api, requests } = await profiledApi(profiled(), {
+		...profiled(longReport(3)),
+		uuid: OTHER_REPORT,
+		profile: {
+			artifact: { ...TAKEN, uuid: near },
+			missing_base: MissingBaseReason.NoneBefore,
+		},
+	});
+	const history = mount(api, impatient());
+	await expect.element(profileSection()).toBeInTheDocument();
+	history.set({ value: `${OTHER_PATH}#profile` });
+	await expect.element(flameGraph()).toBeInTheDocument();
+	expect(requests.filter(isFile)).toHaveLength(1);
+	atTop();
+	history.set({ value: PATH });
+	await expect
+		.element(profileSection().getByRole("link", { name: "main v23 bbbbbbb" }))
+		.toBeInTheDocument();
+	await settled();
+	expect(
+		profileSection().element().getBoundingClientRect().top,
+	).toBeGreaterThan(window.innerHeight + 600);
+	expect(requests.filter(isFile)).toHaveLength(1);
+	profileSection().element().scrollIntoView({ behavior: "instant" });
+	await expect.poll(() => requests.filter(isFile)).toHaveLength(3);
+	atTop();
+});
+
+// Kills an icon's column that takes its room from the names, wider than the
+// icon or in a table that folds no sooner for it.
+test("a row's icon takes no room from the line's name", async () => {
+	const nameWidth = async (report: JsonConsoleReport, fold: number) => {
+		const { api } = await profiledApi(report);
+		mount(api, impatient());
+		await expect.element(table()).toBeVisible();
+		const scroll = table().element().parentElement as HTMLElement;
+		const name = () =>
+			table()
+				.getByRole("checkbox")
+				.first()
+				.element()
+				.closest("tr")
+				?.querySelector("b")
+				?.closest("td") as HTMLElement;
+		const at = async (width: number) => {
+			await page.viewport(
+				document.documentElement.clientWidth + width - scroll.clientWidth,
+				800,
+			);
+			await expect.poll(() => scroll.clientWidth).toBe(width);
+		};
+		await at(fold);
+		await expect
+			.poll(() => table().getByRole("columnheader").elements())
+			.toEqual([]);
+		await at(fold + 1);
+		await expect
+			.poll(() => table().getByRole("columnheader").elements().length)
+			.toBeGreaterThan(0);
+		const { width } = name().getBoundingClientRect();
+		dispose?.();
+		document.body.replaceChildren();
+		await page.viewport(1280, 720);
+		return width;
+	};
+	const plain = await nameWidth(longReport(3), FOLD.report);
+	expect(plain).toBeGreaterThan(0);
+	expect(await nameWidth(profiled(longReport(3)), FOLD.profiled)).toBe(plain);
+});
+
+// Kills a profile that stays, or that breaks the page, as another report takes
+// its place, and one that opens the next report at a section it does not have.
+test("moving to another report lets go of the profile", async () => {
+	atTop();
+	const OTHER = "00000000-0000-4000-8000-000000000097";
+	const file = await (await fetch(go)).blob();
+	const { api } = fakeApi((url) => ({
+		data: url.pathname.includes("/artifacts/")
+			? file
+			: !isReport(url)
+				? bootstrapOf()
+				: url.pathname.includes(OTHER)
+					? { ...longReport(3), uuid: OTHER }
+					: profiled(longReport(3)),
+	}));
+	const history = mount(api, impatient(), `${PATH}?frame=zz&compare=share`);
+	await expect.element(flameGraph()).toBeInTheDocument();
+	history.set({ value: `${PROJECTS_PATH}/hashbrown/reports/${OTHER}` });
+	await expect.element(profileSection()).not.toBeInTheDocument();
+	await expect.element(table()).toBeVisible();
+	expect(page.getByRole("link", { name: WHOLE_RUN }).elements()).toEqual([]);
+	history.set({ value: PATH });
+	await expect.element(flameGraph()).toBeInTheDocument();
+	atTop();
 });

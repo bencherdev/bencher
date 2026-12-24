@@ -225,8 +225,9 @@
 .lr-c-limit {
 	width: 122px;
 }
+/* A page whose rows act through an icon alone sets its own. */
 .lr-c-act {
-	width: 156px;
+	width: var(--lr-act, 156px);
 }
 .lr-c-go {
 	width: 40px;

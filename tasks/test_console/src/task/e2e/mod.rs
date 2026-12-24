@@ -15,6 +15,7 @@ use crate::parser::TaskE2e;
 
 pub mod bombadil;
 mod jobs;
+mod profiles;
 mod seed;
 
 /// How long a server gets to answer its first request.

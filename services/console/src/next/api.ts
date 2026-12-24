@@ -32,7 +32,12 @@ interface ApiResponse<T> {
 export type Method = "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface Api {
-	get<T>(path: string, signal?: AbortSignal): Promise<ApiResponse<T>>;
+	/** Its answer read as JSON, or by `read`. */
+	get<T>(
+		path: string,
+		signal?: AbortSignal,
+		read?: (response: Response) => Promise<T>,
+	): Promise<ApiResponse<T>>;
 	/** A change, with its body as JSON; an empty answer resolves to `undefined`. */
 	send<T>(
 		method: Method,
@@ -57,7 +62,12 @@ export const createApi = ({
 }): Api => {
 	const request = async <T>(
 		path: string,
-		init: { method?: Method; body?: unknown; signal?: AbortSignal | undefined },
+		init: {
+			method?: Method;
+			body?: unknown;
+			signal?: AbortSignal | undefined;
+			read?: ((response: Response) => Promise<T>) | undefined;
+		},
 		asked = false,
 	): Promise<ApiResponse<T>> => {
 		const target = `${API_PATH}${path}`;
@@ -100,16 +110,20 @@ export const createApi = ({
 			}
 			throw new ApiError(response.status, kind, body);
 		}
-		const text = await response.text();
 		return {
-			data: (text ? JSON.parse(text) : undefined) as T,
+			data: await (init.read ?? json<T>)(response),
 			headers: response.headers,
 		};
 	};
 	return {
-		get: (path, signal) => request(path, { signal }),
+		get: (path, signal, read) => request(path, { signal, read }),
 		send: (method, path, body) => request(path, { method, body }),
 	};
+};
+
+const json = async <T>(response: Response) => {
+	const text = await response.text();
+	return (text ? JSON.parse(text) : undefined) as T;
 };
 
 /** Whether the API refused a change for a sign-in more than 10 minutes old. */

@@ -132,6 +132,12 @@ impl QueryArtifact {
             .collect())
     }
 
+    /// The profile that Bencher took of its report's job.
+    pub fn into_profile_json(self) -> JsonArtifact {
+        let profile_execution = self.job_execution_id;
+        self.into_json(profile_execution)
+    }
+
     /// `profile_execution` is the execution that took the profile of the report's job, if one did:
     /// it alone uploads what Bencher took, and a user's upload names no execution.
     fn into_json(self, profile_execution: Option<JobExecutionId>) -> JsonArtifact {

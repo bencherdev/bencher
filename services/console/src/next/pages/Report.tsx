@@ -25,13 +25,23 @@ import {
 	onCleanup,
 	onMount,
 } from "solid-js";
-import type { JsonConsoleReport, JsonConsoleSpec } from "../../types/bencher";
+import type {
+	JsonArtifact,
+	JsonConsoleReport,
+	JsonConsoleSpec,
+	JsonReportProfile,
+} from "../../types/bencher";
 import type { Settable } from "../alerts/status";
 import { ApiError } from "../api";
 import Dot from "../dot";
 import { consoleGitHub } from "../github";
 import { alertPath, projectPath, reportPath, runPath } from "../paths";
 import { useNarrow } from "../plot/narrow";
+import {
+	type ProfileView,
+	parseProfileView,
+	profileViewSearch,
+} from "../profile/view";
 import { leafOf } from "../leaf";
 import { useEntityTitle, useProject, useProjectNavigate } from "../project";
 import { consoleProjectQuery } from "../queries";
@@ -79,6 +89,9 @@ import { changepointLinks } from "../changepoints/links";
 
 /** Only a report with artifacts draws them, so their code loads with the first such report. */
 const Artifacts = lazy(() => import("../report/Artifacts"));
+/** And only a report with a profile draws one, or links its rows to it. */
+const ProfileSection = lazy(() => import("../profile/ProfileSection"));
+const RowProfile = lazy(() => import("../report/RowProfile"));
 
 const SKELETON_ROWS = 8;
 
@@ -93,13 +106,22 @@ const Report = () => {
 	const view = createMemo(() =>
 		parseReportView(new URLSearchParams(location.search)),
 	);
-	const query = (next: ReportView) => {
-		const search = reportViewSearch(next);
+	const profileView = createMemo(() =>
+		parseProfileView(new URLSearchParams(location.search)),
+	);
+	const query = (next: ReportView, profile: ProfileView = {}) => {
+		const search = [reportViewSearch(next), profileViewSearch(profile)]
+			.filter(Boolean)
+			.join("&");
 		return search ? `?${search}` : "";
 	};
-	const setView = (next: ReportView, replace = false) =>
+	const setView = (
+		next: ReportView,
+		replace = false,
+		profile = profileView(),
+	) =>
 		// Router paths are relative to the console's base.
-		navigate(`/${slug()}/reports/${params.report}${query(next)}`, {
+		navigate(`/${slug()}/reports/${params.report}${query(next, profile)}`, {
 			scroll: false,
 			replace,
 		});
@@ -200,7 +222,7 @@ const Report = () => {
 		const last = loaded().at(-1)?.data?.report;
 		if (
 			last &&
-			!(atWarnings() && warnings()) &&
+			!below() &&
 			next() === undefined &&
 			lines().length < (report()?.total ?? 0) &&
 			last.lines.length === perPage
@@ -252,7 +274,6 @@ const Report = () => {
 			() => {
 				setSelection(new Map());
 				setSheet();
-				setAtWarnings(false);
 			},
 			{ defer: true },
 		),
@@ -277,37 +298,138 @@ const Report = () => {
 		const all = report()?.warnings;
 		return all && all.length > 0 ? all : undefined;
 	};
-	const [warningsSection, setWarningsSection] = createSignal<HTMLElement>();
-	// A later batch of lines would push the warnings down from under the reader, so none loads until the reader scrolls back up.
-	const [atWarnings, setAtWarnings] = createSignal(
-		location.hash === `#${WARNINGS_ID}`,
+	/** The profile the page draws: the file the URL names, with no artifact if the report has none by it, or the profile of the whole run. */
+	const drawn = createMemo((): Drawn | undefined => {
+		const shown = report();
+		const { file } = profileView();
+		if (!shown || !file || file === shown.profile?.artifact.uuid) {
+			return shown?.profile;
+		}
+		return {
+			artifact: shown.artifacts?.find(
+				(artifact) => artifact.uuid === file && artifact.kind === "pprof",
+			),
+		};
+	});
+	const stored = (artifact: JsonArtifact | undefined) =>
+		artifact && { report: report()?.uuid ?? params.report, artifact };
+	const profileHref = (file?: string) =>
+		`${reportPath(slug(), params.report)}${query(view(), { ...profileView(), file })}#${PROFILE_ID}`;
+	/** Each row's way to the profile of the whole run, as an icon after its others or in words. */
+	const rowProfile = (words: boolean) => () => (
+		<Suspense>
+			<RowProfile
+				href={profileHref()}
+				words={words}
+				onFollow={follow(PROFILE_ID)}
+			/>
+		</Suspense>
 	);
-	const toWarnings = () => {
-		const section = warningsSection();
-		if (section) {
-			setAtWarnings(true);
-			section.scrollIntoView();
+	const isProfiled = createMemo(() => report()?.profile !== undefined);
+	const profileIcons = createMemo(() =>
+		isProfiled() ? { cell: rowProfile(false), narrow: () => false } : undefined,
+	);
+	/** The sections below the lines that a link names, while they are drawn. */
+	const [sections, setSections] = createSignal<
+		Record<string, HTMLElement | undefined>
+	>({});
+	const section = (id: string) => (element: HTMLElement) => {
+		const put = (drawn?: HTMLElement) =>
+			setSections((all) => ({ ...all, [id]: drawn }));
+		put(element);
+		onCleanup(put);
+	};
+	// The section a link leads to, until the page goes there, and whether the reader followed the link on this page.
+	const [asked, setAsked] = createSignal<{ id: string; followed: boolean }>();
+	// A later batch of lines would push a section down from under the reader, so none loads until the reader scrolls back up past it.
+	const [at, setAt] = createSignal("");
+	const below = () =>
+		(at() === WARNINGS_ID && warnings() !== undefined) ||
+		(at() === PROFILE_ID && drawn() !== undefined);
+	/** Whether the page still scrolls down to the section, so a scroll back up is not the reader's. */
+	let going = false;
+	const ask = (id: string, followed: boolean) => {
+		going = true;
+		setAt(id);
+		setAsked({ id, followed });
+	};
+	const leave = () => {
+		setAt("");
+		setAsked();
+	};
+	const follow = (id: string) => (event: MouseEvent) => {
+		// One of these opens the link elsewhere.
+		if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
+			ask(id, true);
 		}
 	};
-	onMount(() => {
-		let last = window.scrollY;
-		const follow = () => {
-			if (window.scrollY < last) {
-				setAtWarnings(false);
-			}
-			last = window.scrollY;
-		};
-		window.addEventListener("scroll", follow, { passive: true });
-		onCleanup(() => window.removeEventListener("scroll", follow));
-	});
-	// The table arrives with the report, after the browser looked for the fragment, so the page scrolls to it.
-	createEffect(
-		on(
-			() =>
-				location.hash === `#${WARNINGS_ID}` ? warningsSection() : undefined,
-			(section) => section && toWarnings(),
+	/** Goes to the section, unless the reader has left it since. */
+	const goThere = () => {
+		const section = sections()[at()];
+		if (section) {
+			going = isBelowScreen(section);
+			section.scrollIntoView();
+		}
+		return section;
+	};
+	// A report opens at the section its URL names, and Back within it leaves the page where it is. A link copied from a zoomed profile has no fragment, which would scroll the page at each zoom, so how it is drawn names it.
+	createComputed(
+		on([() => params.report, linesKey], ([report], last) =>
+			report === last?.[0]
+				? leave()
+				: ask(
+						location.hash.slice(1) ||
+							(profileViewSearch(profileView()) ? PROFILE_ID : ""),
+						false,
+					),
 		),
 	);
+	createEffect(() => {
+		const link = asked();
+		if (link && sections()[link.id]) {
+			setAsked();
+			if (link.followed) {
+				goThere()?.focus({ preventScroll: true });
+			} else {
+				// On Back the browser first scrolls to where the report was left, which would end this scroll.
+				requestAnimationFrame(goThere);
+			}
+		}
+	});
+	// A batch already on its way when the reader went to a section lands above it.
+	createEffect(
+		on([linesKey, () => loaded().length], ([key, count], last) => {
+			if (key === last?.[0] && count > last[1]) {
+				goThere();
+			}
+		}),
+	);
+	onMount(() => {
+		let last = window.scrollY;
+		const onScroll = () => {
+			const isUp = window.scrollY < last;
+			last = window.scrollY;
+			const section = sections()[at()];
+			const isBelow = !section || isBelowScreen(section);
+			going &&= isBelow;
+			if (isUp && !going && (isBelow || last <= 0)) {
+				leave();
+			}
+		};
+		const onInput = () => {
+			going = false;
+		};
+		window.addEventListener("scroll", onScroll, { passive: true });
+		for (const type of INPUTS) {
+			window.addEventListener(type, onInput, { passive: true });
+		}
+		onCleanup(() => {
+			window.removeEventListener("scroll", onScroll);
+			for (const type of INPUTS) {
+				window.removeEventListener(type, onInput);
+			}
+		});
+	});
 	/** Explore's link for some of the report's lines, once the codec has arrived. */
 	const explore = () => {
 		const current = report();
@@ -355,7 +477,10 @@ const Report = () => {
 
 	return (
 		<Show when={!missing()} fallback={<NotFound slug={slug()} />}>
-			<main class="page">
+			<main
+				class="page"
+				style={{ "--lr-act": isProfiled() ? "36px" : undefined }}
+			>
 				<div class="pagehead rp-head">
 					<div class="ph-title">
 						<Crumb
@@ -410,9 +535,10 @@ const Report = () => {
 											) : part.kind === "warnings" ? (
 												<a
 													data-fixed
-													href={`${reportPath(slug(), params.report)}${query(view())}#${WARNINGS_ID}`}
+													href={`${reportPath(slug(), params.report)}${query(view(), profileView())}#${WARNINGS_ID}`}
 													// The router ignores a link to the fragment the page is already at.
-													onClick={toWarnings}
+													onClick={follow(WARNINGS_ID)}
+													noScroll
 												>
 													{part.text}
 												</a>
@@ -469,7 +595,7 @@ const Report = () => {
 								label={`Lines in report ${hash() ?? report().uuid}, grouped by ${first()?.group}`}
 								slots={slots()}
 								rows={groups().length + report().total}
-								fold={FOLD.report}
+								fold={isProfiled() ? FOLD.profiled : FOLD.report}
 								metrics={report().counts.metrics > 1}
 								history={`History, ${windowLabel()}`}
 								expanded={expanded()}
@@ -493,6 +619,8 @@ const Report = () => {
 								href={(line) =>
 									line.alert && alertPath(slug(), line.alert.uuid)
 								}
+								actions={profileIcons()}
+								under={isProfiled() ? rowProfile(true) : undefined}
 								plot={(line) => ({
 									data: plotOf(
 										line,
@@ -536,8 +664,9 @@ const Report = () => {
 				<Show when={warnings()}>
 					{(warnings) => (
 						<section
-							ref={setWarningsSection}
+							ref={section(WARNINGS_ID)}
 							id={WARNINGS_ID}
+							tabindex="-1"
 							class="dm-section"
 							aria-label="Warnings"
 						>
@@ -553,9 +682,38 @@ const Report = () => {
 						</section>
 					)}
 				</Show>
+				<Show when={drawn()}>
+					{(drawn) => (
+						<Suspense>
+							<ProfileSection
+								id={PROFILE_ID}
+								ref={section(PROFILE_ID)}
+								profile={stored(drawn().artifact)}
+								iterations={(report()?.counts.iterations ?? 0) > 1}
+								base={drawn().base}
+								missingBase={drawn().missing_base}
+								zoom={profileView().frame}
+								onZoomChange={(frame) =>
+									setView(view(), false, { ...profileView(), frame })
+								}
+								view={profileView().share ? "share" : "time"}
+								onViewChange={(by) =>
+									setView(view(), true, {
+										...profileView(),
+										share: by === "share",
+									})
+								}
+							/>
+						</Suspense>
+					)}
+				</Show>
 				<Show when={report()?.artifacts}>
 					<Suspense>
-						<Artifacts report={report()} />
+						<Artifacts
+							report={report()}
+							profileHref={profileHref}
+							onProfile={follow(PROFILE_ID)}
+						/>
 					</Suspense>
 				</Show>
 				<Show when={report()}>
@@ -582,6 +740,10 @@ const Report = () => {
 export default Report;
 
 type Batch = QueryObserverResult<ReportBatch>;
+
+type Drawn = Omit<JsonReportProfile, "artifact"> & {
+	artifact: JsonArtifact | undefined;
+};
 
 // Each batch resolves its lines and headers once, so the rows on screen keep their objects as data arrives.
 const resolved = new WeakMap<JsonConsoleReport, ReportLine[]>();
@@ -705,6 +867,14 @@ const specText = (spec: JsonConsoleSpec) =>
 
 /** Where the sub line's warnings count links to their table. */
 const WARNINGS_ID = "warnings";
+/** Where the rows and the pull request comment link to the profile. */
+const PROFILE_ID = "profile";
+
+/** What the reader scrolls the page with, a press on its scrollbar included. */
+const INPUTS = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
+
+const isBelowScreen = (section: HTMLElement) =>
+	section.getBoundingClientRect().top > window.innerHeight;
 
 interface SubPart {
 	text: string;

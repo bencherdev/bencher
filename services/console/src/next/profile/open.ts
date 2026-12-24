@@ -4,8 +4,11 @@ import { type Profile, readPprof } from "./pprof";
 
 /** A profile's graph, with why its base is not in it; or why there is no graph. */
 export type Opened =
-	| { flame: Flame; base?: Refusal | undefined }
+	| { flame: Flame; base?: Undrawn | undefined }
 	| { refusal: Refusal };
+
+/** Why a stored profile is not drawn, for good. */
+export type Undrawn = Refusal | "evicted" | "gone";
 
 /** Reads a gzipped pprof, and the base it is compared with, within the limits. */
 export const openProfile = async (

@@ -90,10 +90,10 @@ export const draw = (ctx: CanvasRenderingContext2D, drawing: Drawing): void => {
 	// A name is drawn left to right whatever its letters, so it never moves its sign.
 	ctx.direction = "ltr";
 	const letter = ctx.measureText("0").width;
-	// On whole device pixels, so every edge is sharp.
-	const snap = (x: number) => Math.round(x * drawing.ratio) / drawing.ratio;
+	const snap = (x: number) => snapTo(x, drawing.ratio);
 	const edge = snap(EDGE);
-	const rowGap = snap(GAP) || 1 / drawing.ratio;
+	const gap = gapAt(drawing.ratio);
+	const lit = snap(LIT);
 	ctx.strokeStyle = palette.edge;
 	ctx.lineWidth = edge;
 	/** The color of a box with no room for a line around its fill. */
@@ -126,17 +126,17 @@ export const draw = (ctx: CanvasRenderingContext2D, drawing: Drawing): void => {
 		height: number,
 	) => {
 		let x = row.lefts[index] as number;
-		let lit = snap(x);
+		let done = snap(x);
 		const { end } = row.many[index] as Many;
 		for (let node = row.nodes[index] as number; node < end; ) {
 			const next = flame.end[node] as number;
 			const after = x + widthOf(flame, view, node) * row.scale;
 			if (holdsMatch(node, next)) {
-				const from = Math.max(Math.min(snap(x), right - LIT), lit);
-				const to = Math.min(Math.max(snap(after), from + LIT), right);
+				const from = Math.max(Math.min(snap(x), right - lit), done);
+				const to = Math.min(Math.max(snap(after), from + lit), right);
 				ctx.fillStyle = narrow(changeOf(flame, node, view));
 				ctx.fillRect(from, y, to - from, height);
-				lit = to;
+				done = to;
 			}
 			x = after;
 			node = next;
@@ -150,7 +150,7 @@ export const draw = (ctx: CanvasRenderingContext2D, drawing: Drawing): void => {
 	for (let depth = Math.floor(top / rowHeight); depth < last; depth++) {
 		const row = rows[depth] as Row;
 		const y = snap(depth * rowHeight - top);
-		const height = snap((depth + 1) * rowHeight - top) - rowGap - y;
+		const height = snap((depth + 1) * rowHeight - top) - gap - y;
 		const middle = y + height / 2 + 0.5;
 		row.nodes.forEach((node, index) => {
 			const many = row.many[index];
@@ -158,7 +158,7 @@ export const draw = (ctx: CanvasRenderingContext2D, drawing: Drawing): void => {
 			const whole =
 				snap((row.lefts[index] as number) + (row.widths[index] as number)) -
 				left;
-			const width = whole > GAP ? whole - GAP : whole;
+			const width = whole > gap ? whole - gap : whole;
 			const change = many
 				? base && many.base
 					? changeBetween([own, many.own], [base, many.base], view)
@@ -179,8 +179,8 @@ export const draw = (ctx: CanvasRenderingContext2D, drawing: Drawing): void => {
 			ctx.globalAlpha = 1;
 			if (many) {
 				ctx.fillStyle = palette.ground;
-				for (let x = left + TOOTH - GAP; x < left + width; x += TOOTH) {
-					ctx.fillRect(snap(x), y, GAP, height);
+				for (let x = left + TOOTH - gap; x < left + width; x += TOOTH) {
+					ctx.fillRect(snap(x), y, gap, height);
 				}
 				if (found) {
 					if (!quiet) {
@@ -192,7 +192,7 @@ export const draw = (ctx: CanvasRenderingContext2D, drawing: Drawing): void => {
 			const mixed = change === "same" && many && holdsChange(many);
 			if (width < SIGN_ROOM) {
 				if (mixed) {
-					const size = Math.min(DOT, width);
+					const size = Math.min(snap(DOT), width);
 					ctx.fillStyle = palette.text.same;
 					ctx.fillRect(
 						snap(left + (width - size) / 2),
@@ -231,6 +231,13 @@ export const draw = (ctx: CanvasRenderingContext2D, drawing: Drawing): void => {
 		});
 	}
 };
+
+/** The nearest whole device pixel, where every edge is sharp. */
+export const snapTo = (x: number, ratio: number): number =>
+	Math.round(x * ratio) / ratio;
+
+/** What the graph keeps between 2 boxes, at least 1 device pixel. */
+export const gapAt = (ratio: number): number => snapTo(GAP, ratio) || 1 / ratio;
 
 /** The row drawn at `y`, whose top is on a whole device pixel too. */
 export const rowAt = (

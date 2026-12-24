@@ -67,6 +67,8 @@ interface LineRowProps {
 	actions?: (() => JSX.Element) | undefined;
 	/** The line's plot in Explore, once the page can write its link. */
 	explore?: string | undefined;
+	/** What its expansion says under the line's whole name. */
+	under?: (() => JSX.Element) | undefined;
 	/** What the row's controls call its line: short, among the lines of its table. */
 	name?: string | undefined;
 	/** The page of the alert the row names, which its name links to. */
@@ -360,7 +362,7 @@ const LineRow = (props: LineRowProps) => {
 			<Show when={props.expanded}>
 				<tr class="lr-exrow" aria-rowindex={props.index + 1}>
 					<td colSpan={columns()}>
-						<WholeName line={props.line} metrics={props.metrics} />
+						<WholeName {...props} />
 						<section id={region()} aria-label={`${short()}, full plot`}>
 							{props.children}
 						</section>
@@ -373,8 +375,10 @@ const LineRow = (props: LineRowProps) => {
 
 export default LineRow;
 
-/** A line's whole name, at the top of its expansion, wrapped to as many lines as it takes. */
-export const WholeName = (props: { line: RowLine; metrics: boolean }) => {
+/** A line's whole name, at the top of its expansion, wrapped to as many lines as it takes, and what is said under it. */
+export const WholeName = (
+	props: Pick<LineRowProps, "line" | "metrics" | "under">,
+) => {
 	const label = () =>
 		lineLabel(
 			{
@@ -413,6 +417,7 @@ export const WholeName = (props: { line: RowLine; metrics: boolean }) => {
 					</>
 				)}
 			</Show>
+			{props.under?.()}
 		</div>
 	);
 };

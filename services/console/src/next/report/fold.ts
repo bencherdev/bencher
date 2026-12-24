@@ -1,6 +1,7 @@
 /** The table widths, in px, at or below which each list's Line column holds under 16 characters, so its rows fold into two lines; where the Report column widens, from 1280 px, the table is wider than its fold. */
 export const FOLD = {
 	report: 880,
+	profiled: 916,
 	alerts: 1042,
 	run: 950,
 	threshold: 1042,

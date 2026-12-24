@@ -60,6 +60,18 @@ export interface Seed {
 		/** Each with one run that alerted and still runs, which a test adds an alerting report to: one per repeat. */
 		held: SeedProject[];
 	};
+	/** A version 1 project whose jobs took profiles, and its reports by what they compare theirs with. */
+	profiles: {
+		project: SeedProject;
+		/** The first of `main`, with no earlier profile. */
+		first: string;
+		/** Against its start point on `main`, with 200 lines and files of the job's own. */
+		change: string;
+		/** On `release`, with a profile that was evicted. */
+		evicted: string;
+		/** The next on `release`, whose base is the evicted one. */
+		evicted_base: string;
+	};
 	/** The admin's version 1 project with the newest report, in an organization no test changes. */
 	admin_newest: SeedProject;
 	last_main_hash: string;
