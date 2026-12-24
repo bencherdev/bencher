@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::RunnerUuid;
 use super::callback::{JsonJobCallback, JsonNewCallback};
+use super::counter::JsonCounter;
 use super::github::{JsonJobGitHub, JsonNewJobGitHub};
 use super::job_status::JobStatus;
 use crate::ProjectUuid;
@@ -80,6 +81,12 @@ pub struct JsonIterationOutput {
     /// Each declared artifact of the run that was not stored, and why
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed_artifacts: Option<Vec<JsonFailedArtifact>>,
+    /// The guest's hardware counts, which the runner reads from outside the VM, absent when the job
+    /// did not ask for them with `profile`, when the runner cannot count its guest, when it has not
+    /// measured an empty VM of the same shape yet, or when the execution failed under
+    /// `allow_failure`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counters: Option<Vec<JsonCounter>>,
 }
 
 /// A declared artifact of a run that was not stored.
@@ -118,6 +125,7 @@ struct JsonUncheckedNewRunJob {
     pub artifact_paths: Option<Vec<ArtifactPath>>,
     pub build_time: Option<bool>,
     pub file_size: Option<bool>,
+    pub profile: Option<bool>,
     pub iter: Option<Iteration>,
     pub allow_failure: Option<bool>,
     pub backdate: Option<DateTime>,
@@ -140,6 +148,7 @@ impl TryFrom<JsonUncheckedNewRunJob> for JsonNewRunJob {
             artifact_paths,
             build_time,
             file_size,
+            profile,
             iter,
             allow_failure,
             backdate,
@@ -167,6 +176,7 @@ impl TryFrom<JsonUncheckedNewRunJob> for JsonNewRunJob {
             artifact_paths,
             build_time,
             file_size,
+            profile,
             iter,
             allow_failure,
             backdate,
@@ -217,6 +227,11 @@ pub struct JsonNewRunJob {
     /// Track the file size of the output files instead of parsing their contents
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_size: Option<bool>,
+    /// Count each measured execution: the runner reads the hardware counts of a sandboxed execution's
+    /// guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of
+    /// the same shape yet, reports none
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<bool>,
     /// Number of benchmark iterations for the runner to execute
     #[serde(skip_serializing_if = "Option::is_none")]
     pub iter: Option<Iteration>,
@@ -376,6 +391,7 @@ struct JsonUncheckedJobConfig {
     pub artifact_paths: Option<Vec<ArtifactPath>>,
     pub build_time: Option<bool>,
     pub file_size: Option<bool>,
+    pub profile: Option<bool>,
     pub average: Option<JsonAverage>,
     pub iter: Option<Iteration>,
     pub fold: Option<JsonFold>,
@@ -403,6 +419,7 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             artifact_paths,
             build_time,
             file_size,
+            profile,
             average,
             iter,
             fold,
@@ -432,6 +449,7 @@ impl TryFrom<JsonUncheckedJobConfig> for JsonJobConfig {
             artifact_paths,
             build_time,
             file_size,
+            profile,
             average,
             iter,
             fold,
@@ -490,6 +508,11 @@ pub struct JsonJobConfig {
     /// Track the file size of the output files instead of parsing their contents
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_size: Option<bool>,
+    /// Count each measured execution: the runner reads the hardware counts of a sandboxed execution's
+    /// guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of
+    /// the same shape yet, reports none
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<bool>,
     /// Benchmark harness suggested central tendency
     #[serde(skip_serializing_if = "Option::is_none")]
     pub average: Option<JsonAverage>,
@@ -572,6 +595,7 @@ mod tests {
                 stderr: Some("world".into()),
                 output: Some(output_files),
                 failed_artifacts: None,
+                counters: None,
             }],
             error: Some("oops".into()),
         };

@@ -25,6 +25,7 @@ Für [Metriken][metric] und [Parameter][parameters] gelten diese Grenzen:
   Über `32` hinaus werden `value`, `lower_value` und `upper_value` behalten, dann die anderen Namen in alphabetischer Reihenfolge, und der Rest wird übersprungen.
 - Die Parameter einer Variante enthalten höchstens `8` Schlüssel.
   Ein Schlüssel hat `1` bis `64` Zeichen, ohne Leerraum am Anfang oder Ende.
+  Ein Schlüssel, der sich liest, als ob er mit `bencher.` beginnt, unabhängig von Groß- und Kleinschreibung, ist für Bencher reserviert.
   Ein Wert ist ein Boolean, eine Zahl oder ein String mit höchstens `64` Zeichen, der leer sein darf.
 - Parameter werden nach [RFC 8785][rfc 8785] kanonisiert,
   daher spielt die Reihenfolge ihrer Schlüssel keine Rolle, und `16`, `16.0` und `1.6e1` sind derselbe Wert.
@@ -32,6 +33,7 @@ Für [Metriken][metric] und [Parameter][parameters] gelten diese Grenzen:
 Ein Benchmark-, Measure- oder Metrikname, der seine Grenzen verletzt, wird übersprungen,
 ebenso eine Variante, deren Parameter ihre Grenzen verletzen,
 und der Bericht zählt jeden davon in seinen Warnungen.
+Eine Variante, die ihre Grenzen bis auf einen reservierten Schlüssel einhält, wird nicht übersprungen: Dann lehnt die API die gesamte Anfrage ab.
 Eine Metrik, deren Wert keine Zahl ist, lässt die gesamte Nutzlast scheitern.
 
 [benchmark]: /de/docs/concepts/benchmarking/#benchmark

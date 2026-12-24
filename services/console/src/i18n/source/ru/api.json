@@ -31,6 +31,7 @@
 	"The ID of the repository the workflow runs in, which must be the project's linked repository": "ID репозитория, в котором выполняется рабочий процесс. Это должен быть связанный репозиторий проекта",
 	"OCI image reference (e.g. \"alpine:3.18\", \"ghcr.io/owner/repo:v1\", \"image@sha256:abc...\")": "Ссылка на OCI-образ (например, \"alpine:3.18\", \"ghcr.io/owner/repo:v1\", \"image@sha256:abc...\")",
 	"Number of benchmark iterations for the runner to execute": "Число итераций бенчмарка, которые выполнит Runner",
+	"Count each measured execution: the runner reads the hardware counts of a sandboxed execution's guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of the same shape yet, reports none": "Подсчитывать каждое измеряемое выполнение: Runner читает аппаратные счетчики гостевой системы выполнения в песочнице снаружи ее VM, а Runner, который не может подсчитывать или еще не измерил пустую VM той же конфигурации, не сообщает ничего",
 	"Hardware spec slug or UUID to run on": "Слаг или UUID аппаратного Spec, на котором выполняется запуск",
 	"Maximum execution time in seconds": "Максимальное время выполнения в секундах",
 	"Project UUID or slug. If the project is not provided or does not exist, it will be created at BMF version 1.": "UUID или слаг проекта. Если проект не указан или не существует, он будет создан в BMF версии 1.",

@@ -109,29 +109,25 @@ impl From<ResultsMap> for AdapterResults {
     }
 }
 
-/// Folded results are BMF v0 again: one variant per benchmark, with empty
-/// parameters, with each metric triple spelled back out as its conventional names.
+/// Folded results are BMF v0 again, with each metric triple spelled back out as
+/// its conventional names.
 ///
 /// The round trip through [`AdapterResults::into_foldable`] and back is lossless
 /// because fold only ever runs on a v0 payload, which is exactly this shape.
 impl From<FoldableResults> for AdapterResults {
     fn from(results: FoldableResults) -> Self {
-        results
-            .inner
-            .into_iter()
-            .map(|(benchmark, metrics)| {
-                let metrics: AdapterMetrics = metrics
-                    .into_iter()
-                    .map(|(measure, metric)| (measure, AdapterMetric::from(metric)))
-                    .collect::<MetricsMap>()
-                    .into();
-                (
-                    benchmark,
-                    std::iter::once((ParameterSet::default(), metrics)).collect(),
-                )
-            })
-            .collect::<ResultsMap>()
-            .into()
+        let mut results_map = ResultsMap::new();
+        for ((benchmark, parameters), metrics) in results.inner {
+            let metrics = metrics
+                .into_iter()
+                .map(|(measure, metric)| (measure, AdapterMetric::from(metric)))
+                .collect::<MetricsMap>();
+            results_map
+                .entry(benchmark)
+                .or_default()
+                .insert(parameters, metrics.into());
+        }
+        results_map.into()
     }
 }
 
@@ -536,16 +532,15 @@ impl AdapterResults {
     /// The BMF v0 view of these results, only ever taken once [`Self::is_foldable`] holds.
     pub(crate) fn into_foldable(self) -> FoldableResults {
         let mut fold_map = FoldableMap::with_capacity(self.inner.len());
-        for (benchmark, mut entries) in self.inner {
-            let Some(metrics) = entries.remove(&ParameterSet::default()) else {
-                continue;
-            };
-            let metrics = metrics
-                .inner
-                .into_iter()
-                .filter_map(|(measure, metric)| Some((measure, metric.triple()?)))
-                .collect();
-            fold_map.insert(benchmark, metrics);
+        for (benchmark, entries) in self.inner {
+            for (parameters, metrics) in entries {
+                let metrics = metrics
+                    .inner
+                    .into_iter()
+                    .filter_map(|(measure, metric)| Some((measure, metric.triple()?)))
+                    .collect();
+                fold_map.insert((benchmark.clone(), parameters), metrics);
+            }
         }
         fold_map.into()
     }

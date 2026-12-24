@@ -31,6 +31,7 @@
 	"The ID of the repository the workflow runs in, which must be the project's linked repository": "工作流所运行仓库的 ID，它必须是项目所关联的仓库",
 	"OCI image reference (e.g. \"alpine:3.18\", \"ghcr.io/owner/repo:v1\", \"image@sha256:abc...\")": "OCI 镜像引用（例如 \"alpine:3.18\"、\"ghcr.io/owner/repo:v1\"、\"image@sha256:abc...\"）",
 	"Number of benchmark iterations for the runner to execute": "Runner 要执行的基准测试迭代次数",
+	"Count each measured execution: the runner reads the hardware counts of a sandboxed execution's guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of the same shape yet, reports none": "对每次被测量的执行进行计数：Runner 从 VM 外部读取沙箱执行的客户机的硬件计数；无法计数的 Runner，或尚未测量过相同规格的空 VM 的 Runner，不会报告任何计数",
 	"Hardware spec slug or UUID to run on": "要在其上运行的硬件 Spec 的 slug 或 UUID",
 	"Maximum execution time in seconds": "最长执行时间（秒）",
 	"Project UUID or slug. If the project is not provided or does not exist, it will be created at BMF version 1.": "项目 UUID 或 slug。如果未提供项目或项目不存在，将以 BMF 版本 1 创建该项目。",

@@ -22,6 +22,11 @@ pub struct TaskScenarios {
     #[clap(long, short)]
     pub list: bool,
 
+    /// Fail a scenario that counts a guest on a host that cannot, instead of taking the runner's
+    /// reason for no counters.
+    #[clap(long)]
+    pub require_counters: bool,
+
     /// Build the binaries the scenarios need, then exit.
     ///
     /// The scenarios themselves need root, and building as root would leave

@@ -346,6 +346,14 @@
       "cause": "The adapter could not read the benchmark results."
     },
     {
+      "code": "parameter_key_reserved",
+      "raised_by": [
+        "api"
+      ],
+      "status": 400,
+      "cause": "A parameter key reads as if it starts with `bencher.`, and only Bencher writes such a key."
+    },
+    {
       "code": "plot_invalid",
       "raised_by": [
         "api"
@@ -1449,6 +1457,14 @@
       ],
       "status": null,
       "cause": "The API server is too old to post a detached run's GitHub Check and pull request comment."
+    },
+    {
+      "code": "profile_needs_newer_server",
+      "raised_by": [
+        "cli"
+      ],
+      "status": null,
+      "cause": "The API server is too old to profile a bare metal job."
     },
     {
       "code": "build_time_needs_command",

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::spec::SpecUuid;
 
 pub mod callback;
+pub mod counter;
 pub mod github;
 pub mod health;
 pub mod job;
@@ -18,6 +19,7 @@ pub use callback::{
     CALLBACK_JOB_STATUSES, CallbackContext, CallbackError, JobCallbackState, JsonJobCallback,
     JsonNewCallback,
 };
+pub use counter::{CounterEvent, CounterRing, CounterValue, JsonCounter};
 pub use github::{JobGitHubFailure, JobGitHubState, JsonJobGitHub, JsonNewJobGitHub};
 pub use health::{
     HealthFindingKind, HealthState, JsonHealthFinding, JsonMdArray, JsonNvmeHealth,

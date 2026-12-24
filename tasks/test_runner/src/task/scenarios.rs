@@ -108,8 +108,8 @@ struct Scenario {
     /// nothing cannot pass on a runner that boots no guest.
     control_marker: Option<&'static str>,
     /// Push the image to an API in this process and run it as a remote job
-    /// under `runner up`, whose uploads the harness checks.
-    remote_job: bool,
+    /// under `runner up`, which the harness checks as this job's.
+    remote_job: Option<RemoteJob>,
     validate: fn(&ScenarioOutput) -> Result<()>,
 }
 
@@ -143,7 +143,7 @@ impl Default for Scenario {
             stopped_at: None,
             clean_at_boot: false,
             control_marker: None,
-            remote_job: false,
+            remote_job: None,
             // Most scenarios are sandboxed, so the few that are not opt out.
             sandboxed: true,
             attempts: 1,
@@ -164,6 +164,7 @@ struct ScenarioOutput {
 pub struct Scenarios {
     scenario: Option<String>,
     list: bool,
+    require_counters: bool,
     build_only: bool,
 }
 
@@ -174,6 +175,7 @@ impl TryFrom<TaskScenarios> for Scenarios {
         Ok(Self {
             scenario: task.scenario,
             list: task.list,
+            require_counters: task.require_counters,
             build_only: task.build_only,
         })
     }
@@ -227,7 +229,7 @@ impl Scenarios {
         // Build bencher-init + runner CLI once up front
         let runner_bin = ensure_runner_bin()?;
 
-        let mut scenarios = remote_scenarios();
+        let mut scenarios = remote_scenarios(self.require_counters);
         scenarios.extend(all_scenarios());
         scenarios.extend(jail_scenarios());
         scenarios.extend(nosandbox_scenarios());
@@ -757,8 +759,8 @@ fn run_and_validate(
     }
     args.extend(scenario.extra_args);
 
-    let output = if scenario.remote_job {
-        run_remote_job(image_path, runner_bin)
+    let output = if let Some(job) = scenario.remote_job {
+        run_remote_job(job, image_path, runner_bin)
     } else if scenario.unusable_state_dir {
         run_runner_without_unjailed_vmm(image_path, &args, runner_bin)
     } else if scenario.planted_between_jobs {
@@ -811,31 +813,87 @@ fn run_and_validate(
 
 /// The scenarios that run a remote job against an API in this process.
 #[cfg(feature = "plus")]
-fn remote_scenarios() -> Vec<Scenario> {
-    vec![Scenario {
-        name: "remote_artifacts",
-        description: "A remote job's runner uploads each execution's declared artifacts, which the API stores with the execution and its iteration, and names the one the image never wrote",
-        dockerfile: super::remote::DOCKERFILE,
-        remote_job: true,
-        validate: |output| {
-            anyhow::ensure!(
-                output.stdout.contains("REMOTE ARTIFACTS STORED"),
-                "the remote job's checks did not run"
-            );
-            Ok(())
+fn remote_scenarios(require_counters: bool) -> Vec<Scenario> {
+    let checked = |output: &ScenarioOutput| {
+        anyhow::ensure!(
+            output.stdout.contains(super::remote::CHECKED),
+            "the remote job's checks did not run"
+        );
+        Ok(())
+    };
+    vec![
+        Scenario {
+            name: "remote_artifacts",
+            description: "A remote job's runner uploads each execution's declared artifacts, which the API stores with the execution and its iteration, and names the one the image never wrote",
+            dockerfile: super::remote::ARTIFACTS_DOCKERFILE,
+            remote_job: Some(RemoteJob::Artifacts),
+            validate: checked,
+            ..Scenario::default()
         },
-        ..Scenario::default()
-    }]
+        Scenario {
+            name: "guest_counters",
+            description: "`runner up` counts the guest's instructions and cycles from the host, calibrates a new shape with empty VMs before its next job, and reports the counts less theirs, calibrates another runner's shape before its first job, on a channel that outlasts the server's heartbeat timeout, or says once why it cannot count",
+            dockerfile: super::remote::COUNTERS_DOCKERFILE,
+            remote_job: Some(RemoteJob::Counters {
+                required: require_counters,
+            }),
+            validate: checked,
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "uncounted_job",
+            description: "A job that asks for no counters opens none, stores none, and says nothing of them, and its first run leaves its shape a baseline, so the next job that asks counts its first run too",
+            dockerfile: super::remote::COUNTERS_DOCKERFILE,
+            remote_job: Some(RemoteJob::Uncounted {
+                required: require_counters,
+            }),
+            validate: checked,
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "stopped_calibration",
+            description: "A `runner up` stopped while it calibrates exits at once and caches no baseline",
+            dockerfile: super::remote::COUNTERS_DOCKERFILE,
+            remote_job: Some(RemoteJob::StoppedCalibration {
+                required: require_counters,
+            }),
+            validate: checked,
+            ..Scenario::default()
+        },
+    ]
 }
 
 #[cfg(not(feature = "plus"))]
-fn remote_scenarios() -> Vec<Scenario> {
+fn remote_scenarios(_require_counters: bool) -> Vec<Scenario> {
     Vec::new()
 }
 
+/// A remote job, by what its scenario checks. Unless counting is `required`, a scenario also passes
+/// on a host that cannot count its guests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(feature = "plus"),
+    expect(dead_code, reason = "a remote job needs the API")
+)]
+pub(super) enum RemoteJob {
+    /// The artifacts each execution uploads.
+    Artifacts,
+    /// The guest's counts of an execution after the runner calibrated its shape, and of every one
+    /// under a runner that starts on another runner's baseline.
+    Counters { required: bool },
+    /// A job that asks for no counters, and the next one, which does.
+    Uncounted { required: bool },
+    /// A runner stopped while it calibrates.
+    StoppedCalibration { required: bool },
+}
+
 #[cfg(feature = "plus")]
-fn run_remote_job(image_path: &Utf8Path, runner_bin: &Utf8Path) -> Result<ScenarioOutput> {
-    let (stdout, stderr, exit_code) = super::remote::run_remote_job(image_path, runner_bin)?;
+fn run_remote_job(
+    job: RemoteJob,
+    image_path: &Utf8Path,
+    runner_bin: &Utf8Path,
+) -> Result<ScenarioOutput> {
+    let (stdout, stderr, exit_code) = super::remote::run_remote_job(job, image_path, runner_bin)?;
     Ok(ScenarioOutput {
         stdout,
         stderr,
@@ -844,7 +902,11 @@ fn run_remote_job(image_path: &Utf8Path, runner_bin: &Utf8Path) -> Result<Scenar
 }
 
 #[cfg(not(feature = "plus"))]
-fn run_remote_job(_image_path: &Utf8Path, _runner_bin: &Utf8Path) -> Result<ScenarioOutput> {
+fn run_remote_job(
+    _job: RemoteJob,
+    _image_path: &Utf8Path,
+    _runner_bin: &Utf8Path,
+) -> Result<ScenarioOutput> {
     bail!("A remote job needs the API, which only the `plus` feature builds")
 }
 
@@ -892,6 +954,15 @@ CMD ["printf", "%s_%s\\n", "HELLO", "VM"]"#,
                 assert_job_succeeded(output, "HELLO_VM")?;
                 assert_flushed_before(output, "Booting VM")
             },
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "uncalibrated_run",
+            description: "A `runner run --profile` with no cached baseline boots no empty VM, reports no counters, and says why once for all its iterations",
+            dockerfile: r#"FROM busybox
+CMD ["sh", "-c", "i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done; echo COUNTED_VM"]"#,
+            extra_args: &["--timeout", "300", "--iter", "2", "--profile"],
+            validate: assert_counted_nothing_and_said_why,
             ..Scenario::default()
         },
         Scenario {
@@ -4204,6 +4275,30 @@ fn assert_job_succeeded(output: &ScenarioOutput, marker: &str) -> Result<()> {
     Ok(())
 }
 
+/// Both runs succeed with no counters, no empty VM boots, and the reason is logged once.
+fn assert_counted_nothing_and_said_why(output: &ScenarioOutput) -> Result<()> {
+    anyhow::ensure!(
+        guest_printed(output, "COUNTED_VM") == 2,
+        "Expected both runs to print COUNTED_VM.\nstdout: {}\nstderr: {}",
+        output.stdout,
+        output.stderr
+    );
+    assert_job_succeeded(output, "COUNTED_VM")?;
+    for (msg, expected) in [
+        ("Booting VM", 2),
+        ("Guest counter", 0),
+        ("No counters for the guest", 1),
+    ] {
+        let logged = records_with(&output.stderr, msg).count();
+        anyhow::ensure!(
+            logged == expected,
+            "Expected {expected} records of `{msg}`, got {logged}.\nstderr: {}",
+            output.stderr
+        );
+    }
+    Ok(())
+}
+
 /// One command, timed at no less than its `sleep 1` and at less than the
 /// [`STOPPED_FOR`] its runner was held, so a duration that took in the hold, or
 /// lost the command on its way back, fails.
@@ -4255,11 +4350,11 @@ fn guest_printed_to_stderr(output: &ScenarioOutput, marker: &str) -> usize {
         .count()
 }
 
-type Record = serde_json::Map<String, serde_json::Value>;
+pub(super) type Record = serde_json::Map<String, serde_json::Value>;
 
 /// The runner's records: its stderr lines that parse as JSON objects with a
 /// string `level` and `msg`. No scenario image prints one.
-fn records(stderr: &str) -> impl Iterator<Item = Record> + '_ {
+pub(super) fn records(stderr: &str) -> impl Iterator<Item = Record> + '_ {
     stderr.lines().filter_map(record_of)
 }
 
@@ -4270,11 +4365,11 @@ fn record_of(line: &str) -> Option<Record> {
     (record.get("level")?.is_string() && record.get("msg")?.is_string()).then_some(record)
 }
 
-fn records_with<'a>(stderr: &'a str, msg: &'a str) -> impl Iterator<Item = Record> + 'a {
+pub(super) fn records_with<'a>(stderr: &'a str, msg: &'a str) -> impl Iterator<Item = Record> + 'a {
     records(stderr).filter(move |record| text(record, "msg") == Some(msg))
 }
 
-fn text<'a>(record: &'a Record, key: &str) -> Option<&'a str> {
+pub(super) fn text<'a>(record: &'a Record, key: &str) -> Option<&'a str> {
     record.get(key)?.as_str()
 }
 
@@ -4302,7 +4397,7 @@ fn vmm_exit_status(output: &ScenarioOutput) -> Option<String> {
 const DAY_MICROS: u64 = 86_400_000_000;
 
 /// The time of day a record was logged, in microseconds.
-fn time_of_day_micros(record: &Record) -> Option<u64> {
+pub(super) fn time_of_day_micros(record: &Record) -> Option<u64> {
     let (_, time) = text(record, "ts")?.split_once('T')?;
     let (clock, fraction) = time.strip_suffix('Z')?.split_once('.')?;
     let mut fields = clock.split(':').map(str::parse::<u64>);
@@ -4319,7 +4414,7 @@ fn time_of_day_micros(record: &Record) -> Option<u64> {
     Some(((hours * 60 + minutes) * 60 + seconds) * 1_000_000 + micros.parse::<u64>().ok()?)
 }
 
-fn micros_between(earlier: u64, later: u64) -> u64 {
+pub(super) fn micros_between(earlier: u64, later: u64) -> u64 {
     later
         .checked_sub(earlier)
         .unwrap_or_else(|| later + DAY_MICROS - earlier)
@@ -5266,7 +5361,7 @@ impl StreamedOutput {
     }
 
     /// Whether the runner has logged `msg` by now, without waiting for it.
-    fn has_logged(&mut self, msg: &str) -> bool {
+    pub(super) fn has_logged(&mut self, msg: &str) -> bool {
         self.seen.extend(self.lines.try_iter());
         self.seen
             .iter()

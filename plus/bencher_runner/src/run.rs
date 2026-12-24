@@ -28,6 +28,8 @@ pub struct RunOutput {
     pub duration: Duration,
     /// Each declared artifact, in the Job's declared order, for the runner to upload.
     pub artifacts: Vec<crate::artifact::ArtifactFile>,
+    /// The guest's hardware counts less the empty VM's, which only a sandbox has.
+    pub counters: Option<Vec<bencher_json::runner::JsonCounter>>,
 }
 
 /// Arguments for the `run` subcommand.
@@ -61,6 +63,8 @@ pub struct RunArgs {
     pub env: Option<HashMap<String, String>>,
     /// Whether to enable network access in the VM.
     pub network: bool,
+    /// Whether to count the guest of each sandboxed iteration.
+    pub profile: bool,
     /// Number of benchmark iterations.
     pub iter: Iteration,
     /// Allow benchmark failure without short-circuiting iterations. Running out
@@ -82,7 +86,8 @@ pub struct RunArgs {
 fn build_config_from_run_args(args: &RunArgs) -> Result<crate::Config, crate::error::ConfigError> {
     let mut config = crate::Config::new(args.image.clone())
         .with_timeout_secs(args.timeout_secs)
-        .with_network(args.network);
+        .with_network(args.network)
+        .with_counters(crate::GuestCounters::from_profile(args.profile));
     if let Some(vcpus) = args.vcpus {
         config = config.with_vcpus(vcpus);
     }
@@ -214,6 +219,15 @@ pub fn run_with_args(log: &Logger, args: &RunArgs) -> Result<(), RunnerError> {
         ) {
             Ok(output) => {
                 print_product(&output);
+                for counter in output.counters.iter().flatten() {
+                    info!(log, "Guest counter";
+                        "event" => ?counter.event,
+                        "ring" => %counter.ring,
+                        "value" => counter.value.0,
+                        "raw" => u64::from(counter.raw),
+                        "baseline" => u64::from(counter.baseline),
+                    );
+                }
                 if output.exit_code != 0 && !args.allow_failure {
                     return Err(RunnerError::NonZeroExitCode(output.exit_code));
                 }

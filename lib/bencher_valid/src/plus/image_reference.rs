@@ -148,14 +148,21 @@ impl ImageReference {
         self.project_path().and_then(|(_project, name)| name)
     }
 
-    fn project_path(&self) -> Option<(&str, Option<&str>)> {
-        let repository = if self.registry == DEFAULT_OCI_REGISTRY {
+    /// The repository as the image names it, with neither its registry nor the implied
+    /// `library/` namespace of a default registry image.
+    #[must_use]
+    pub fn repository_path(&self) -> &str {
+        if self.registry == DEFAULT_OCI_REGISTRY {
             self.repository
                 .strip_prefix("library/")
                 .unwrap_or(&self.repository)
         } else {
             &self.repository
-        };
+        }
+    }
+
+    fn project_path(&self) -> Option<(&str, Option<&str>)> {
+        let repository = self.repository_path();
         match repository.split_once('/') {
             None => Some((repository, None)),
             Some((project, name)) => (!name.contains('/')).then_some((project, Some(name))),
@@ -454,6 +461,29 @@ mod tests {
             assert_eq!(parsed.reference(), "5000");
             assert!(!parsed.is_digest(), "{name}");
             assert_eq!(parsed.full_name(), format!("docker.io/library/{name}:5000"));
+        }
+    }
+
+    // Kills a path that keeps the registry, the tag, or the implied `library/`, any of which
+    // would name one repository two ways.
+    #[test]
+    fn repository_path_drops_the_registry_and_the_reference() {
+        for (image, path) in [
+            (
+                "registry.bencher.dev/my-project/client:v1",
+                "my-project/client",
+            ),
+            (
+                "localhost:5000/my-project/client@sha256:abc123",
+                "my-project/client",
+            ),
+            ("my-project/client:pr-42", "my-project/client"),
+            ("library/my-project:v1", "my-project"),
+            ("alpine:3.18", "alpine"),
+            ("ghcr.io/owner/group/repo:latest", "owner/group/repo"),
+        ] {
+            let ref_ = ImageReference::parse(image).unwrap();
+            assert_eq!(ref_.repository_path(), path, "{image}");
         }
     }
 }

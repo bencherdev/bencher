@@ -1608,6 +1608,7 @@ dependencies = [
  "gix-hash",
  "hegeltest",
  "hex",
+ "icu_normalizer",
  "icu_properties",
  "jiff",
  "ordered-float",

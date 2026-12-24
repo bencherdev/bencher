@@ -1620,6 +1620,52 @@ fn an_attach_ignores_the_start_point_idempotency_key_variable() {
     assert_eq!(run.job_reads(), 1);
 }
 
+/// A run of `--project project` that submits a job and does not wait for it, against a server
+/// answering its version check with `version`.
+fn submit_on(version: &'static str, args: &[&str]) -> Run {
+    bencher_run_with(
+        StandIn {
+            job_read: JobRead::Callback("pending"),
+            version: VersionRead::Version(version),
+            check_runs: CheckRuns::Create,
+        },
+        None,
+        &[&ATTEMPTS[..], &PROJECT, &DETACH, args].concat(),
+    )
+}
+
+// Kills a run that sends no `profile`, or that sends one it was never given.
+#[test]
+fn profile_is_sent_only_when_it_is_asked_for() {
+    for (args, sent) in [
+        (&["--profile"][..], Some(serde_json::json!(true))),
+        (&[][..], None),
+    ] {
+        let run = submit_on("0.6.22", args);
+        run.assert_success();
+        let body = run.body("POST", "/v0/run");
+        assert_eq!(body["job"].get("profile"), sent.as_ref(), "{body}");
+    }
+}
+
+// Kills a run submitted to a server that drops `profile` in silence, a refusal of a run without
+// it, and one that names no version to upgrade to.
+#[test]
+fn profile_needs_a_server_that_knows_it() {
+    let run = submit_on("0.6.21", &["--profile"]);
+    let stderr = run.stderr();
+    assert_eq!(run.output.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("`--profile` needs a Bencher API server of v0.6.22 or later")
+            && stderr.contains("this server is v0.6.21")
+            && stderr.contains("Error Code: profile_needs_newer_server"),
+        "{stderr}"
+    );
+    assert_eq!(run.calls(), [("GET", VERSION_PATH)]);
+
+    submit_on("0.6.21", &[]).assert_success();
+}
+
 /// A server before the first one that posts a detached run's check and comment.
 const BEFORE_POSTING: VersionRead = VersionRead::Version("0.6.17");
 /// The first server that posts them.

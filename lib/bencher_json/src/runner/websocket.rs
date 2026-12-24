@@ -241,6 +241,7 @@ mod tests {
     use serde::de::DeserializeOwned;
 
     use super::*;
+    use crate::runner::{CounterEvent, CounterRing, CounterValue, JsonCounter};
 
     fn test_job_uuid() -> JobUuid {
         "550e8400-e29b-41d4-a716-446655440000".parse().unwrap()
@@ -268,6 +269,7 @@ mod tests {
             stderr: None,
             output: None,
             failed_artifacts: None,
+            counters: None,
         }
     }
 
@@ -357,6 +359,60 @@ mod tests {
                             "output": {"/tmp/results.json": "{\"metric\": 42}"}
                         },
                         {"exit_code": 1}
+                    ]
+                }),
+            ),
+            // Beside a run with no counts, as every run of a runner from before the counts is.
+            (
+                RunnerMessage::Completed {
+                    job,
+                    results: vec![
+                        JsonIterationOutput {
+                            counters: Some(vec![
+                                JsonCounter {
+                                    event: CounterEvent::Instructions,
+                                    ring: CounterRing::User,
+                                    value: CounterValue(900),
+                                    raw: 1_000u64.into(),
+                                    baseline: 100u64.into(),
+                                },
+                                JsonCounter {
+                                    event: CounterEvent::BranchMisses,
+                                    ring: CounterRing::Kernel,
+                                    value: CounterValue(-5),
+                                    raw: 20u64.into(),
+                                    baseline: 25u64.into(),
+                                },
+                            ]),
+                            ..iteration(0)
+                        },
+                        iteration(0),
+                    ],
+                },
+                serde_json::json!({
+                    "event": "completed",
+                    "job": job,
+                    "results": [
+                        {
+                            "exit_code": 0,
+                            "counters": [
+                                {
+                                    "event": "instructions",
+                                    "ring": "user",
+                                    "value": 900,
+                                    "raw": 1000,
+                                    "baseline": 100
+                                },
+                                {
+                                    "event": "branch_misses",
+                                    "ring": "kernel",
+                                    "value": -5,
+                                    "raw": 20,
+                                    "baseline": 25
+                                }
+                            ]
+                        },
+                        {"exit_code": 0}
                     ]
                 }),
             ),

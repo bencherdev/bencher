@@ -93,6 +93,10 @@ pub struct Config {
     #[serde(default)]
     pub file_size: bool,
 
+    /// Whether the host counts the guest of each sandboxed run.
+    #[serde(default)]
+    pub counters: GuestCounters,
+
     /// Maximum size in bytes for collected stdout, stderr, and output files.
     ///
     /// This limit is enforced on both sides: the guest-side init process
@@ -163,6 +167,23 @@ pub struct Config {
 
     #[serde(skip)]
     pub jail_user: crate::jail::JailUser,
+}
+
+/// Whether the host counts a VM's guest with its hardware counters.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuestCounters {
+    #[default]
+    Off,
+    On,
+}
+
+impl GuestCounters {
+    /// On for a job that asks for a `profile`.
+    #[must_use]
+    pub const fn from_profile(profile: bool) -> Self {
+        if profile { Self::On } else { Self::Off }
+    }
 }
 
 fn default_vcpus() -> Cpu {
@@ -262,6 +283,7 @@ impl Config {
             env: None,
             build_time: false,
             file_size: false,
+            counters: GuestCounters::default(),
             max_output_size: default_max_output_size(),
             max_file_count: default_max_file_count(),
             max_content_size: default_max_content_size(),
@@ -383,6 +405,13 @@ impl Config {
     #[must_use]
     pub fn with_file_size(mut self, file_size: bool) -> Self {
         self.file_size = file_size;
+        self
+    }
+
+    /// Set whether the host counts the guest.
+    #[must_use]
+    pub fn with_counters(mut self, counters: GuestCounters) -> Self {
+        self.counters = counters;
         self
     }
 
@@ -588,6 +617,7 @@ mod tests {
             env,
             build_time,
             file_size,
+            counters,
             max_output_size,
             max_file_count,
             max_content_size,
@@ -622,6 +652,7 @@ mod tests {
         assert!(!network);
         assert!(!build_time);
         assert!(!file_size);
+        assert_eq!(counters, GuestCounters::Off);
 
         assert!(matches!(registry_scheme, RegistryScheme::Https));
         assert!(cpu_layout.is_none());

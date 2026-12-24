@@ -366,6 +366,7 @@ pub struct CliRunJob {
             "spec",
             "entrypoint",
             "env",
+            "profile",
             "detach",
             "callback_url",
             "callback_header",
@@ -387,6 +388,10 @@ pub struct CliRunJob {
     /// Environment variable in KEY=VALUE format (requires: --image)
     #[clap(long, requires = "image", value_parser = check_env)]
     pub env: Option<Vec<String>>,
+
+    /// Count the hardware events of each iteration's sandbox, such as instructions and cycles (requires: --image)
+    #[clap(long, requires = "image", hide = true)]
+    pub profile: bool,
 
     /// Maximum job execution time in seconds, or with `--job` the maximum seconds to wait (requires: --image or --job)
     #[clap(long, requires = "remote_job")]
@@ -536,6 +541,7 @@ mod tests {
         ("spec", &["--spec", "test-spec"]),
         ("entrypoint", &["--entrypoint", "sh"]),
         ("env", &["--env", "KEY=VALUE"]),
+        ("profile", &["--profile"]),
         ("detach", &["--detach"]),
         ("callback_url", &["--callback-url", CALLBACK_URL]),
         ("callback_header", &["--callback-header", "X-Token: token"]),
@@ -678,6 +684,28 @@ mod tests {
             let err = parse(&args).unwrap_err();
             assert_eq!(err.kind(), ErrorKind::MissingRequiredArgument, "{err}");
         }
+    }
+
+    // Kills a flag that a local run takes and ignores.
+    #[test]
+    fn profile_requires_image() {
+        let run = |args: &[&str]| {
+            let args = ["run", "--project", "my-project", "--profile"]
+                .into_iter()
+                .chain(args.iter().copied())
+                .collect::<Vec<_>>();
+            parse(&args)
+        };
+        assert_missing(&run(&["bencher", "mock"]).unwrap_err(), &["--image"]);
+        assert!(run(&["--image", "alpine:3.18"]).unwrap().job.profile);
+    }
+
+    // Kills a flag shown before it takes a profile too.
+    #[test]
+    fn profile_is_hidden() {
+        let help = CliRun::command().render_long_help().to_string();
+        assert!(help.contains("--image"), "{help}");
+        assert!(!help.contains("--profile"), "{help}");
     }
 
     fn parse_callback(args: &[&str]) -> Result<CliRun, clap::Error> {

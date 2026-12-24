@@ -9,9 +9,9 @@ use bencher_adapter::{
 };
 use bencher_json::{
     BenchmarkName, BenchmarkNameId, BmfVersion, DateTime, MeasureNameId, MetricName, NameId,
-    ParameterSet, ResourceName, Slug,
+    ParameterKey, ParameterSet, ResourceName, Slug,
     project::report::{
-        Adapter, Iteration, JsonAverage, JsonReportSettings, MeasureFilter, ParseOutcome,
+        Adapter, Iteration, JsonAverage, JsonFold, JsonReportSettings, MeasureFilter, ParseOutcome,
         ReportWarningResource,
     },
 };
@@ -46,6 +46,8 @@ use crate::{
     schema, write_transaction,
 };
 
+#[cfg(feature = "plus")]
+pub mod counters;
 pub mod detector;
 
 use detector::{Detector, Family, PreparedDetection, Threshold};
@@ -87,6 +89,10 @@ pub struct ReportResults {
     pub family: Option<Family>,
     /// How the results parsed, once [`Self::process`] has parsed them.
     pub parse: Option<ParseRecord>,
+    /// The counts a runner read of each execution's guest, which [`Self::process`] filters, folds,
+    /// and stores with the job's own results once those are parsed.
+    #[cfg(feature = "plus")]
+    pub counters: counters::RunnerCounters,
 }
 
 impl ReportResults {
@@ -117,6 +123,8 @@ impl ReportResults {
             queue_each_iteration: true,
             family: None,
             parse: None,
+            #[cfg(feature = "plus")]
+            counters: counters::RunnerCounters::default(),
         }
     }
 
@@ -164,8 +172,15 @@ impl ReportResults {
             results_array.merge_iterations(iterations.iter().map(Vec::len));
         warnings.ignore_with_count(ReportWarningResource::Metric, replaced);
 
+        // The runner's counts are lines like the job's own: the filter, the fold, and the
+        // thresholds treat both alike.
+        #[cfg(feature = "plus")]
+        let mut counters = std::mem::take(&mut self.counters);
         if let Some(measures) = &settings.measures {
             self.keep_measures(log, context, measures, &mut results_array)
+                .await?;
+            #[cfg(feature = "plus")]
+            self.keep_measures(log, context, measures, &mut counters.results)
                 .await?;
         }
 
@@ -197,22 +212,29 @@ impl ReportResults {
         warnings.skip_with_count(ReportWarningResource::Measure, measures);
         warnings.skip_with_count(ReportWarningResource::Metric, metrics);
 
-        let numbers = iteration_numbers(iterations);
         // Fold is a BMF v0 operation and nothing else: the mean of per iteration
         // `p99` values is not the `p99` of the pooled sample. A v1 payload with fold
         // requested warns and ingests unfolded, one `report_benchmark` row per
         // iteration, because a harness upgrade must never turn a pipeline red.
-        let results_array: Vec<(Iteration, AdapterResults)> = if let Some(fold) = settings.fold {
-            match results_array.foldable() {
-                Ok(foldable) => vec![(Iteration::default(), foldable.fold(fold).into())],
-                Err(unfoldable) => {
-                    warnings.ignore_with_count(ReportWarningResource::Fold, 1);
-                    numbers.into_iter().zip(unfoldable.inner).collect()
-                },
-            }
-        } else {
-            numbers.into_iter().zip(results_array.inner).collect()
-        };
+        #[cfg_attr(
+            not(feature = "plus"),
+            expect(unused_mut, reason = "only a runner's counts join the results")
+        )]
+        let (mut results_array, mut unfoldable) =
+            number_or_fold(iteration_numbers(iterations), results_array, settings.fold);
+        // Folded apart from the job's own results, since a mean divides by the executions it is
+        // over, and those with counts are not always those with results. Merged ahead of the
+        // family, which a threshold on a count joins like any other line.
+        #[cfg(feature = "plus")]
+        if !counters.results.inner.is_empty() {
+            let (counters, unfoldable_counters) =
+                number_or_fold(counters.numbers, counters.results, settings.fold);
+            unfoldable |= unfoldable_counters;
+            counters::merge_counters(&mut results_array, counters);
+        }
+        if unfoldable {
+            warnings.ignore_with_count(ReportWarningResource::Fold, 1);
+        }
 
         // The whole report is parsed, so its family is counted before the first verdict.
         if report_version.version == BmfVersion::V1 {
@@ -720,7 +742,8 @@ pub fn parse_payloads(
     warnings: &mut ReportWarnings,
 ) -> Result<AdapterResultsArray, HttpError> {
     let adapter_settings = adapter_settings_at(settings.average, report_version.version, warnings);
-    AdapterResultsArray::new(payloads, adapter, adapter_settings).map_err(|e| match e {
+    let results_array =
+        AdapterResultsArray::new(payloads, adapter, adapter_settings).map_err(|e| match e {
         // The adapter is right and the version is wrong, so no adapter hint.
         AdapterError::BmfVersion { parsed, .. } => report_version.refusal(parsed),
         AdapterError::V1Only(adapter) => report_version.v1_only(adapter),
@@ -734,7 +757,24 @@ pub fn parse_payloads(
                 "Failed to convert results with adapter ({adapter} | {settings:?}): {e}\n\nAre you sure {adapter} is the right adapter?\nRead more about adapters here: https://bencher.dev/docs/concepts/adapters/"
             ))
         },
-    })
+    })?;
+    if let Some(key) = results_array.reserved_parameter_key() {
+        return Err(reserved_parameter_key_error(key));
+    }
+    Ok(results_array)
+}
+
+/// A client wrote a parameter key only Bencher writes, which the error names with every character
+/// that does not show escaped.
+pub fn reserved_parameter_key_error(key: &str) -> HttpError {
+    api_error(
+        ErrorCode::ParameterKeyReserved,
+        format!(
+            "The parameter key `{key}` is reserved: only Bencher writes a key that reads as if it starts with `{prefix}`, in any case or compatible form.",
+            key = key.escape_debug(),
+            prefix = ParameterKey::RESERVED_PREFIX,
+        ),
+    )
 }
 
 /// The settings a report reads its results with: no average at version 1, where every average
@@ -760,6 +800,30 @@ fn iteration_numbers(iterations: &[Vec<&str>]) -> Vec<Iteration> {
         .filter(|(_, payloads)| !payloads.is_empty())
         .map(|(number, _)| number.into())
         .collect()
+}
+
+/// Each iteration's results under its number, or 1 iteration that folds them all with `fold`, and
+/// whether results that cannot fold were left as they are. No results fold into no iteration.
+fn number_or_fold(
+    numbers: Vec<Iteration>,
+    results_array: AdapterResultsArray,
+    fold: Option<JsonFold>,
+) -> (Vec<(Iteration, AdapterResults)>, bool) {
+    let (results_array, unfoldable) = if let Some(fold) = fold
+        && !results_array.inner.is_empty()
+    {
+        match results_array.foldable() {
+            Ok(foldable) => {
+                let folded = foldable.fold(fold).into();
+                return (vec![(Iteration::default(), folded)], false);
+            },
+            Err(results_array) => (results_array, true),
+        }
+    } else {
+        (results_array, false)
+    };
+    let numbered = numbers.into_iter().zip(results_array.inner).collect();
+    (numbered, unfoldable)
 }
 
 /// How a report's results parsed, as the report records it.

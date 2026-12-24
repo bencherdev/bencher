@@ -443,7 +443,12 @@ const BENIGN_ENTRIES: [&str; 1] = ["lost+found"];
 
 /// Never proof of ownership, only tolerated so the runner's own leftovers, such
 /// as the old lock after `rm -rf <state_dir>/jail`, cannot disown its root.
-const OUR_ROOT_ENTRIES: [&str; 3] = [CHROOT_BASE, super::BLOB_STORE, LEGACY_LOCK_FILE];
+const OUR_ROOT_ENTRIES: [&str; 4] = [
+    CHROOT_BASE,
+    super::BLOB_STORE,
+    super::COUNTERS_DIR,
+    LEGACY_LOCK_FILE,
+];
 
 /// Left in every state directory by runners from before the runner lock.
 const LEGACY_LOCK_FILE: &str = ".lock";
@@ -919,6 +924,19 @@ mod tests {
             .mode(0o700)
             .create(state.blob_store().join("sha256"))
             .unwrap();
+
+        state.create().unwrap();
+
+        assert!(state.jail_parent().is_dir(), "the tree is built");
+    }
+
+    #[test]
+    fn a_root_holding_only_the_counter_baselines_is_ours() {
+        // Kills dropping the baselines from the entries the root may hold, which
+        // disowns the root of a runner whose baselines outlived its jail tree.
+        let (_dir, root) = temp_root();
+        let state = StateDir::new(root.join("state")).unwrap();
+        fs::create_dir_all(state.path().join(super::super::COUNTERS_DIR)).unwrap();
 
         state.create().unwrap();
 

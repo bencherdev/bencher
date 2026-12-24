@@ -61,6 +61,13 @@
 //! | `run_firecracker`: the VM cgroup cannot be emptied after a timeout or a cancel | warns: the job has already failed, and the teardown kills the cgroup again |
 //! | `run_firecracker`: the VM cgroup cannot be emptied once the VMM has exited | fails the job: a process left in the jail can still write the results drive |
 //! | `run_firecracker`: the VMM exits with an error | logged: the guest's record decides the run, since the guest stops itself however it likes |
+//! | `run_firecracker`: the host cannot open or read the guest-only counters of a run that asks for them | keeps the run: it reports no counters, and the reason is logged once |
+//! | `vm_execute`: no empty VM's baseline is cached for the shape of a run that asks for its counters | keeps the run: it reports no counters, and `runner up` takes a baseline before its next job |
+//! | `note_new_shape`: this host's identity, or the shape of a sandboxed job, cannot be read | ignored: the next job that asks for its counters says why it has none |
+//! | `calibrate_each`: the host cannot open the guest-only counters on 1 core for no VM | ignored: the shape is no longer noted and keeps its try, and a job that asks for its counters says why it has none |
+//! | `run_firecracker`: the host cannot open the guest-only counters of an empty VM | warns: the shape gets no baseline, and none of its empty VMs boots |
+//! | `calibrate`: an empty VM fails, hangs, ends as no VM with no command does, or has no count of instructions or cycles | warns: the shape keeps what baseline it has; a runner tries a shape with no baseline twice in its lifetime, and one whose baseline only lacks a count once |
+//! | `calibrate`: the new baseline lacks a count that the shape's cached one holds | warns: the shape keeps the cached baseline, and that was its 1 try for the missing count |
 //! | `ResultsDrive::read`: the drive holds no record | fails the job at once: the guest stopped without results |
 //! | `ResultsDrive::read`: a field over its cap, or a drive cut short inside its record | fails the job |
 //! | `ArtifactsDrive::create`: the artifacts drive cannot be sized, made, given to the jail user, or opened | fails the job, as the results drive does |
@@ -129,7 +136,8 @@ pub mod state;
 
 #[cfg(target_os = "linux")]
 pub(crate) use cgroup::{
-    BENCHER_CGROUP_BASE, Controllers, effective_mems, ensure_controllers, prepare_at_startup,
+    BENCHER_CGROUP_BASE, CGROUP_ROOT, Controllers, effective_mems, ensure_controllers,
+    prepare_at_startup,
 };
 #[cfg(target_os = "linux")]
 pub use cgroup::{CgroupManager, Cpuset};
@@ -146,6 +154,8 @@ pub const DEFAULT_STATE_DIR: &str = "/var/lib/bencher-runner";
 
 /// The state directory's entry that keeps image blobs across Jobs.
 pub(crate) const BLOB_STORE: &str = "blobs";
+/// Holds the cached counts of the empty VM, which only the runner writes.
+pub(crate) const COUNTERS_DIR: &str = "counters";
 
 pub(crate) fn blob_store(state_dir: &camino::Utf8Path) -> bencher_oci::BlobStore {
     bencher_oci::BlobStore::private(state_dir.join(BLOB_STORE), current_euid())
@@ -266,12 +276,21 @@ pub struct HostPreparation {
         expect(dead_code, reason = "host preparation is Linux-only")
     )]
     warned_jail_user: bool,
+    /// What the runner keeps about counting its guests, which only a VM has.
+    #[cfg(target_os = "linux")]
+    counting: crate::counter::Counting,
 }
 
 impl HostPreparation {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// What the runner keeps about counting its guests.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn counting(&mut self) -> &mut crate::counter::Counting {
+        &mut self.counting
     }
 
     /// Runs before every jail, never at startup, so a runner serving only

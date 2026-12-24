@@ -7,6 +7,7 @@
 
 mod artifacts;
 mod callbacks;
+mod counters;
 mod dispatch;
 mod iterations;
 mod mail;
@@ -2879,6 +2880,7 @@ async fn reprocess_stdout_with(
             stderr: None,
             output: None,
             failed_artifacts: None,
+            counters: None,
         }],
         error: None,
     };
@@ -2944,6 +2946,7 @@ async fn reprocess_completed_job_stores_its_warnings_on_its_report() {
             stderr: None,
             output: None,
             failed_artifacts: None,
+            counters: None,
         }],
         error: None,
     };
@@ -3036,6 +3039,7 @@ async fn reprocess_completed_job_keeps_the_listed_measures_and_ignores_the_avera
             stderr: None,
             output: None,
             failed_artifacts: None,
+            counters: None,
         }],
         error: None,
     };
@@ -3125,6 +3129,7 @@ async fn reprocess_completed_job_prefixes_its_benchmark_names() {
             stderr: None,
             output: None,
             failed_artifacts: None,
+            counters: None,
         }],
         error: None,
     };
@@ -3405,6 +3410,7 @@ async fn reprocess_completed_jobs_malformed_output() {
             stderr: None,
             output: None,
             failed_artifacts: None,
+            counters: None,
         }],
         error: None,
     };

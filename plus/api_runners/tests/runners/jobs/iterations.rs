@@ -22,7 +22,7 @@ use super::{
 };
 
 /// One stored value: its iteration, benchmark, measure, metric name, and value.
-type Stored = (i32, String, String, String, f64);
+pub(super) type Stored = (i32, String, String, String, f64);
 
 /// A job with 2 files and 3 runs stores iterations 0, 1, and 2, and each holds the benchmarks
 /// of both files.
@@ -459,7 +459,7 @@ async fn process_job_with_adapter(
 
 /// Every value the report stored, in order.
 #[expect(clippy::expect_used, reason = "test helper")]
-fn stored(server: &TestServer, report_id: i32) -> Vec<Stored> {
+pub(super) fn stored(server: &TestServer, report_id: i32) -> Vec<Stored> {
     schema::metric::table
         .inner_join(schema::report_benchmark::table.inner_join(schema::benchmark::table))
         .inner_join(schema::measure::table)
@@ -503,7 +503,7 @@ fn stored_variants(server: &TestServer, report_id: i32) -> Vec<(i32, String, f64
 
 /// Every warning the report stored.
 #[expect(clippy::expect_used, reason = "test helper")]
-fn warnings(
+pub(super) fn warnings(
     server: &TestServer,
     report_id: i32,
 ) -> Vec<(ReportWarningResource, ReportWarningAction, i32)> {
@@ -533,7 +533,7 @@ fn metric(iteration: i32, benchmark: &str, measure: &str, name: &str, value: f64
 }
 
 /// A BMF v0 payload of one benchmark with one measure.
-fn v0(benchmark: &str, measure: &str, value: f64) -> String {
+pub(super) fn v0(benchmark: &str, measure: &str, value: f64) -> String {
     serde_json::json!({ benchmark: { measure: { "value": value } } }).to_string()
 }
 
@@ -550,16 +550,18 @@ fn files(files: &[(&str, String)]) -> JsonIterationOutput {
                 .collect(),
         ),
         failed_artifacts: None,
+        counters: None,
     }
 }
 
 /// A run that wrote no file and printed `stdout`.
-fn stdout(stdout: &str) -> JsonIterationOutput {
+pub(super) fn stdout(stdout: &str) -> JsonIterationOutput {
     JsonIterationOutput {
         exit_code: 0,
         stdout: Some(stdout.to_owned()),
         stderr: None,
         output: None,
         failed_artifacts: None,
+        counters: None,
     }
 }

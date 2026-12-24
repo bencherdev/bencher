@@ -40,6 +40,18 @@ pub struct Record {
     pub duration: Duration,
 }
 
+impl Record {
+    /// What a guest leaves when its config names no command: it runs nothing and powers off. The
+    /// host takes the counts of an empty VM only with this record.
+    pub fn no_command() -> Self {
+        Self {
+            exit_code: 1,
+            stderr: b"init error: config: empty command".to_vec(),
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
     #[error("the record's {field} is {len} bytes, over its cap")]

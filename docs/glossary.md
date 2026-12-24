@@ -162,6 +162,9 @@ Glossary of terms for Bencher concepts.
   Non-sandboxed Jobs must be trusted and run directly on the host.
 - **Host Tuning**:
   Changes made to the Runner's bare metal server to achieve consistent benchmark results.
+- **Counter**:
+  A hardware event count, such as instructions or cycles, that the runner reads from outside the microVM for the whole VM, less the count of an empty VM.
+  The job cannot see or change it.
 - **Callback**:
   An HTTP request Bencher sends once when a bare metal Job reaches a terminal state, supplied with the Run.
   A Callback operates like a per-Run webhook.

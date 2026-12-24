@@ -102,6 +102,7 @@ gcloud compute ssh bencher-vmm-test --zone=us-central1-a --project=bencher-41131
 | `cargo test-runner scenarios --build-only`                                                             | Build `bencher-init`, the runner CLI, and the harness |
 | `sudo BENCHER_RUNNER_BIN=./target/debug/runner ./target/debug/test_runner scenarios`                   | Run all integration test scenarios, as root           |
 | `sudo BENCHER_RUNNER_BIN=./target/debug/runner ./target/debug/test_runner scenarios --scenario <name>` | Run a single scenario by name, as root                |
+| `sudo BENCHER_RUNNER_BIN=./target/debug/runner ./target/debug/test_runner scenarios --require-counters` | Run all scenarios, and fail the ones that count a guest on a host that cannot |
 | `cargo test-runner scenarios --list`                                                                   | List all available scenario names                     |
 
 ## Typical Workflow

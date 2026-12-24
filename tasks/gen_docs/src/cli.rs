@@ -382,7 +382,13 @@ mod tests {
         assert_eq!(command_arg.long, None);
         assert_eq!(command_arg.env.as_deref(), Some("BENCHER_CMD"));
 
-        for hidden in ["deprecated", "ci_callback_token", "help", "version"] {
+        for hidden in [
+            "deprecated",
+            "ci_callback_token",
+            "profile",
+            "help",
+            "version",
+        ] {
             assert!(
                 run.args.iter().all(|arg| arg.id != hidden),
                 "`{hidden}` is shown"

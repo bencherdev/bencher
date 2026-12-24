@@ -57,6 +57,7 @@
 "LineKey" = "string"
 "LineKeys" = "string[]"
 "BigInt" = "number"
+"CounterValue" = "number"
 "TimestampMillis" = "number"
 "Cpu" = "number"
 "Disk" = "number"

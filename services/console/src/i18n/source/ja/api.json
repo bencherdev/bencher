@@ -31,6 +31,7 @@
 	"The ID of the repository the workflow runs in, which must be the project's linked repository": "ワークフローが実行されるリポジトリのID。プロジェクトにリンクされたリポジトリである必要があります",
 	"OCI image reference (e.g. \"alpine:3.18\", \"ghcr.io/owner/repo:v1\", \"image@sha256:abc...\")": "OCIイメージ参照 (例: \"alpine:3.18\"、\"ghcr.io/owner/repo:v1\"、\"image@sha256:abc...\")",
 	"Number of benchmark iterations for the runner to execute": "ランナーが実行するベンチマークのイテレーション数",
+	"Count each measured execution: the runner reads the hardware counts of a sandboxed execution's guest from outside its VM, and a runner that cannot count, or has not measured an empty VM of the same shape yet, reports none": "計測対象の各実行をカウントします: ランナーはサンドボックス内の実行のゲストのハードウェアカウントをVMの外から読み取ります。カウントできないランナーや、同じ構成の空のVMをまだ計測していないランナーは、何も報告しません",
 	"Hardware spec slug or UUID to run on": "実行するハードウェアスペックのスラッグまたはUUID",
 	"Maximum execution time in seconds": "最大実行時間 (秒)",
 	"Project UUID or slug. If the project is not provided or does not exist, it will be created at BMF version 1.": "プロジェクトのUUIDまたはスラッグ。プロジェクトが指定されていない場合、または存在しない場合は、BMFバージョン1で作成されます。",

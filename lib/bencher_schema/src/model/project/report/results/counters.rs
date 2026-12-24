@@ -1,0 +1,330 @@
+//! The counts a runner reads of each execution's guest, which a report stores as ordinary metrics
+//! on the image's benchmark.
+
+use std::{borrow::Cow, collections::BTreeMap};
+
+use bencher_adapter::results::{
+    AdapterResultsArray,
+    adapter_metrics::{AdapterMetric, AdapterMetrics},
+    adapter_results::{AdapterResults, ResultsMap},
+};
+use bencher_json::{
+    BenchmarkName, BenchmarkNameId, BmfVersion, JsonNewMetric, ParameterValue,
+    project::report::Iteration,
+    runner::{JsonCounter, JsonIterationOutput, JsonJobConfig},
+};
+use sha2::{Digest as _, Sha256};
+use slog::Logger;
+
+/// The counts of each execution that has any, under the benchmark its image names.
+#[derive(Debug, Default)]
+pub struct RunnerCounters {
+    /// The iteration of each of `results`.
+    pub numbers: Vec<Iteration>,
+    pub results: AdapterResultsArray,
+}
+
+impl RunnerCounters {
+    /// The counts of each execution in `results`, numbered by its place, on the benchmark named by
+    /// the repository of the job's image, as results of the report's `bmf_version`, or none for a
+    /// job that never asked for them. Counts of an event or a ring this server does not know are
+    /// left out.
+    ///
+    /// A count that folds is left out unless every counted execution holds it, since a fold over
+    /// only some of them would state a figure that is true of none.
+    pub fn new(
+        log: &Logger,
+        config: &JsonJobConfig,
+        bmf_version: BmfVersion,
+        results: &[JsonIterationOutput],
+    ) -> Self {
+        if !config.profile.unwrap_or_default() {
+            return Self::default();
+        }
+        let counted: Vec<(usize, &[JsonCounter])> = results
+            .iter()
+            .enumerate()
+            .filter_map(|(number, run)| Some((number, run.counters.as_deref()?)))
+            .collect();
+        if counted.is_empty() {
+            return Self::default();
+        }
+        let Some(image) = &config.image else {
+            slog::warn!(log, "Counters left out: the job names no image");
+            return Self::default();
+        };
+        let benchmark = match image.repository_path().parse::<BenchmarkName>() {
+            Ok(benchmark) => BenchmarkNameId::new_name(benchmark),
+            Err(e) => {
+                slog::warn!(log, "Counters left out: the image's repository is no benchmark name"; "image" => %image, "error" => %e);
+                return Self::default();
+            },
+        };
+        let command = match command_parameter(config) {
+            Ok(command) => command,
+            Err(e) => {
+                slog::warn!(log, "Counters left out: the job's command is no parameter value"; "error" => %e);
+                return Self::default();
+            },
+        };
+        let folds = config.fold.is_some() && bmf_version == BmfVersion::V0;
+        let whole = |count: &JsonCounter| {
+            counted.iter().all(|(_, counters)| {
+                counters
+                    .iter()
+                    .any(|other| (other.event, other.ring) == (count.event, count.ring))
+            })
+        };
+        let (numbers, results) = counted
+            .iter()
+            .filter_map(|&(number, counters)| {
+                let mut entries = BTreeMap::new();
+                for counter in counters
+                    .iter()
+                    .filter(|counter| !folds || whole(counter))
+                {
+                    let (Some(measure), Some(parameters)) =
+                        (counter.event.measure(), counter.ring.parameters(&command))
+                    else {
+                        continue;
+                    };
+                    #[expect(
+                        clippy::cast_precision_loss,
+                        reason = "a count past 2^53 rounds to the nearest f64, by far less than it varies"
+                    )]
+                    let value = counter.value.0 as f64;
+                    entries
+                        .entry(parameters)
+                        .or_insert_with(AdapterMetrics::default)
+                        .inner
+                        .insert(
+                            measure,
+                            AdapterMetric::from(JsonNewMetric {
+                                value: value.into(),
+                                ..Default::default()
+                            }),
+                        );
+                }
+                (!entries.is_empty()).then(|| {
+                    let inner: ResultsMap = std::iter::once((benchmark.clone(), entries)).collect();
+                    (
+                        Iteration::from(number),
+                        AdapterResults {
+                            version: bmf_version,
+                            ..AdapterResults::from(inner)
+                        },
+                    )
+                })
+            })
+            .unzip::<_, _, Vec<_>, Vec<_>>();
+        Self {
+            numbers,
+            results: AdapterResultsArray::from_iterations(results),
+        }
+    }
+}
+
+/// Add each iteration of `counters` to the same iteration of `results_array`, or as an iteration
+/// of its own where the job's results left none, in iteration order.
+pub fn merge_counters(
+    results_array: &mut Vec<(Iteration, AdapterResults)>,
+    counters: Vec<(Iteration, AdapterResults)>,
+) {
+    for (iteration, counters) in counters {
+        if let Some((_, results)) = results_array
+            .iter_mut()
+            .find(|(number, _)| *number == iteration)
+        {
+            for (benchmark, entries) in counters.inner {
+                results.inner.entry(benchmark).or_default().extend(entries);
+            }
+        } else {
+            results_array.push((iteration, counters));
+        }
+    }
+    results_array.sort_by_key(|(iteration, _)| iteration.0);
+}
+
+/// How much of the SHA-256 of a cut command its parameter keeps, in hexadecimal digits.
+const COMMAND_HASH_LEN: usize = 16;
+/// What stands between the start of a cut command and its hash.
+const CUT: &str = "... ";
+
+/// The job's entrypoint in brackets, if it sets one, and its arguments, so the commands of one
+/// image form a series each: the same words as arguments of the image's own entrypoint have no
+/// brackets. A command too long for a value is cut, and ends in a hash of the whole command.
+///
+/// A job with neither runs what its image names, which the job does not state, so its value is
+/// empty: a line always has the parameter, and a filter can select the image's own command. A job
+/// that sets no entrypoint and an empty list of arguments clears the image's own, which its value
+/// says with a pair of parentheses, as an argument that holds one is quoted.
+fn command_parameter(config: &JsonJobConfig) -> Result<ParameterValue, bencher_json::ValidError> {
+    let entrypoint = config
+        .entrypoint
+        .as_ref()
+        .map(|words| format!("[{}]", quote_all(words)));
+    let arguments = match (&config.entrypoint, config.cmd.as_deref()) {
+        (None, Some([])) => Some("()".to_owned()),
+        (Some(_), Some([])) | (_, None) => None,
+        (_, Some(words)) => Some(quote_all(words)),
+    };
+    let command = entrypoint
+        .into_iter()
+        .chain(arguments)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if command.len() <= ParameterValue::MAX_LEN {
+        return command.parse();
+    }
+    let mut hash = hex::encode(Sha256::digest(&command));
+    hash.truncate(COMMAND_HASH_LEN);
+    let kept = ParameterValue::MAX_LEN - CUT.len() - COMMAND_HASH_LEN;
+    let start = command
+        .get(..command.floor_char_boundary(kept))
+        .unwrap_or_default();
+    format!("{start}{CUT}{hash}").parse()
+}
+
+fn quote_all(words: &[String]) -> String {
+    let words: Vec<_> = words.iter().map(|word| quote(word)).collect();
+    words.join(" ")
+}
+
+/// `word` as a shell reads it back: quoted unless every character is plain, so 2 commands that
+/// split into different words never join into one value, and with each control character written
+/// as its escape.
+fn quote(word: &str) -> Cow<'_, str> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        Cow::Borrowed(word)
+    } else if word.contains(is_control) {
+        Cow::Owned(format!(
+            "$'{}'",
+            word.chars().map(escape).collect::<String>()
+        ))
+    } else {
+        Cow::Owned(format!("'{}'", word.replace('\'', r"'\''")))
+    }
+}
+
+/// Whether the character is a control character, or one of the 2 separators that also end a line.
+fn is_control(character: char) -> bool {
+    character.is_control() || matches!(character, '\u{2028}' | '\u{2029}')
+}
+
+/// `character` inside `$'...'`.
+fn escape(character: char) -> Cow<'static, str> {
+    match character {
+        '\n' => Cow::Borrowed(r"\n"),
+        '\r' => Cow::Borrowed(r"\r"),
+        '\t' => Cow::Borrowed(r"\t"),
+        '\\' => Cow::Borrowed(r"\\"),
+        '\'' => Cow::Borrowed(r"\'"),
+        _ => Cow::Owned(if is_control(character) {
+            format!("\\u{:04x}", u32::from(character))
+        } else {
+            character.to_string()
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bencher_json::{ParameterValue, runner::JsonJobConfig};
+
+    use super::command_parameter;
+
+    fn command(entrypoint: Option<&[&str]>, cmd: Option<&[&str]>) -> String {
+        let config: JsonJobConfig = serde_json::from_value(serde_json::json!({
+            "registry": "https://registry.bencher.dev",
+            "project": bencher_json::ProjectUuid::new(),
+            "digest": format!("sha256:{}", "0".repeat(64)),
+            "timeout": 60,
+            "entrypoint": entrypoint,
+            "cmd": cmd,
+            "env": { "TOKEN": "hush" },
+        }))
+        .unwrap();
+        command_parameter(&config).unwrap().to_string()
+    }
+
+    // Kills a command that drops the entrypoint or the arguments, that joins 2 argument lists
+    // into one value, and that holds an environment variable's value.
+    #[test]
+    fn a_command_is_the_entrypoint_and_the_arguments() {
+        assert_eq!(
+            command(Some(&["/bin/bench"]), Some(&["--size", "16"])),
+            "[/bin/bench] --size 16"
+        );
+        assert_eq!(command(None, Some(&["--size", "16"])), "--size 16");
+        assert_eq!(command(Some(&["/bin/bench"]), None), "[/bin/bench]");
+        assert_eq!(command(None, Some(&["a b"])), "'a b'");
+        assert_eq!(command(None, Some(&["it's", ""])), r"'it'\''s' ''");
+        assert_eq!(command(None, Some(&["\u{a0}"])), "'\u{a0}'");
+        assert_eq!(command(None, None), "");
+    }
+
+    // Kills an entrypoint that reads as the arguments of the image's own, one that takes in the
+    // arguments after it, an entrypoint of no words that reads as none, and a mark that an
+    // argument can write.
+    #[test]
+    fn an_entrypoint_and_the_same_words_as_arguments_are_2_commands() {
+        assert_eq!(command(Some(&["a", "b"]), None), "[a b]");
+        assert_eq!(command(None, Some(&["a", "b"])), "a b");
+        assert_eq!(command(Some(&["a"]), Some(&["b"])), "[a] b");
+        assert_eq!(command(Some(&[]), Some(&["a", "b"])), "[] a b");
+        assert_eq!(command(None, Some(&["[a", "b]"])), "'[a' 'b]'");
+    }
+
+    // Kills a job that clears the image's own arguments and reads as one that keeps them, a mark
+    // that an argument can write, and one where the entrypoint alone says there are no arguments.
+    #[test]
+    fn a_job_that_clears_the_image_s_arguments_has_a_mark_of_its_own() {
+        assert_eq!(command(None, Some(&[])), "()");
+        assert_eq!(command(None, Some(&["()"])), "'()'");
+        assert_eq!(command(Some(&["a"]), Some(&[])), "[a]");
+        assert_eq!(command(Some(&["a"]), None), "[a]");
+    }
+
+    // Kills a raw control character, which breaks the value over lines, an escape that reads as
+    // one the job wrote out, and an escaped word that ends at its own quote.
+    #[test]
+    fn a_command_is_one_line_with_its_control_characters_escaped() {
+        assert_eq!(
+            command(None, Some(&["sh", "-c", "set -e\n\n./bench"])),
+            r"sh -c $'set -e\n\n./bench'"
+        );
+        assert_eq!(
+            command(None, Some(&["\t\r\0\u{1b}[0m\u{7f}"])),
+            r"$'\t\r\u0000\u001b[0m\u007f'"
+        );
+        assert_eq!(
+            command(None, Some(&["\u{85}\u{2028}\u{2029}"])),
+            r"$'\u0085\u2028\u2029'"
+        );
+        assert_eq!(command(None, Some(&["it's\n\\n"])), r"$'it\'s\n\\n'");
+        assert_eq!(command(None, Some(&[r"a\nb"])), r"'a\nb'");
+        assert_eq!(command(None, Some(&[r"$'a\n'"])), r"'$'\''a\n'\'''");
+    }
+
+    // Kills a cut that keeps only the start, which joins 2 long commands into one series, a cut
+    // of a command that fits, and a cut through a character.
+    #[test]
+    fn a_long_command_is_cut_and_ends_in_a_hash_of_the_whole() {
+        let fits = "x".repeat(ParameterValue::MAX_LEN);
+        assert_eq!(command(None, Some(&[&fits])), fits);
+
+        let long = format!("{fits}{fits}");
+        let one = command(None, Some(&[&long, "1"]));
+        let two = command(None, Some(&[&long, "2"]));
+        assert_ne!(one, two);
+        for cut in [&one, &two] {
+            assert_eq!(cut.len(), ParameterValue::MAX_LEN);
+            assert!(cut.starts_with("xxxx"), "{cut}");
+        }
+        assert_eq!(one, command(None, Some(&[&long, "1"])), "the hash holds");
+
+        let wide = command(None, Some(&[&"\u{65e5}".repeat(40)]));
+        assert!(wide.starts_with("'\u{65e5}"), "{wide}");
+    }
+}

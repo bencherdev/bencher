@@ -1,12 +1,14 @@
 use std::collections::HashMap;
 
-use bencher_json::{BenchmarkNameId, JsonNewMetric, MeasureNameId, project::metric::Median as _};
+use bencher_json::{
+    BenchmarkNameId, JsonNewMetric, MeasureNameId, ParameterSet, project::metric::Median as _,
+};
 
 use super::foldable::{FoldableMetrics, FoldableResults, FoldableResultsArray};
 
 #[derive(Debug, Clone, Default)]
 pub struct ResultsReducer {
-    pub inner: HashMap<BenchmarkNameId, MeasuresMap>,
+    pub inner: HashMap<(BenchmarkNameId, ParameterSet), MeasuresMap>,
 }
 
 impl From<FoldableResultsArray> for ResultsReducer {
@@ -21,8 +23,8 @@ impl From<FoldableResultsArray> for ResultsReducer {
 
 impl ResultsReducer {
     fn reduce(&mut self, results: FoldableResults) {
-        for (benchmark, metrics) in results.inner {
-            if let Some(measures_map) = self.inner.get_mut(&benchmark) {
+        for (variant, metrics) in results.inner {
+            if let Some(measures_map) = self.inner.get_mut(&variant) {
                 for (measure, metric) in metrics {
                     if let Some(list) = measures_map.inner.get_mut(&measure) {
                         list.push(metric);
@@ -36,7 +38,7 @@ impl ResultsReducer {
                     measures_map.insert(measure, vec![metric]);
                 }
                 self.inner.insert(
-                    benchmark,
+                    variant,
                     MeasuresMap {
                         inner: measures_map,
                     },

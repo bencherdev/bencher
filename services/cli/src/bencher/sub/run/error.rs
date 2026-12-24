@@ -37,6 +37,12 @@ pub enum RunError {
         POSTING_VERSION = super::POSTING_VERSION
     )]
     DetachNeedsPostingServer(String),
+    #[cfg(feature = "plus")]
+    #[error(
+        "`--profile` needs a Bencher API server of v{PROFILE_VERSION} or later, and this server is v{0}. Upgrade the server, or drop `--profile`.",
+        PROFILE_VERSION = super::PROFILE_VERSION
+    )]
+    ProfileNeedsServer(String),
 
     #[error("{0}")]
     Branch(#[from] super::branch::BranchError),
@@ -188,6 +194,8 @@ impl RunError {
             Self::DetachNeedsPostingServer(..) => {
                 CliCode::Cli(CliErrorCode::DetachNeedsNewerServer)
             },
+            #[cfg(feature = "plus")]
+            Self::ProfileNeedsServer(..) => CliCode::Cli(CliErrorCode::ProfileNeedsNewerServer),
             Self::Branch(err) => err.code(),
             Self::Thresholds(err) => err.code(),
             Self::BmfVersion(err) => err.code(),

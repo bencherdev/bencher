@@ -271,11 +271,13 @@ impl Run {
             cli_eprintln_quietable!(self.log, "Warning: {mismatch}");
         }
         #[cfg(feature = "plus")]
-        self.check_server_posts(
-            mismatch
+        {
+            let server_version = mismatch
                 .as_ref()
-                .map_or(crate::CLI_VERSION, |mismatch| mismatch.api_version.as_str()),
-        )?;
+                .map_or(crate::CLI_VERSION, |mismatch| mismatch.api_version.as_str());
+            self.check_server_posts(server_version)?;
+            self.check_server_profiles(server_version)?;
+        }
         #[cfg(feature = "plus")]
         let server_posts = self.server_posts();
         #[cfg(not(feature = "plus"))]
@@ -313,13 +315,24 @@ impl Run {
     fn check_server_posts(&self, server_version: &str) -> Result<(), RunError> {
         if !self.server_posts() {
             Ok(())
-        } else if !posts_detached_runs(server_version) {
+        } else if !is_at_least(server_version, &POSTING_VERSION) {
             Err(RunError::DetachNeedsPostingServer(
                 server_version.to_owned(),
             ))
         } else {
             Ok(())
         }
+    }
+
+    /// A server before the first that knows `profile` drops it in silence.
+    #[cfg(feature = "plus")]
+    fn check_server_profiles(&self, server_version: &str) -> Result<(), RunError> {
+        if self.submit_job().is_some_and(|job| job.profile)
+            && !is_at_least(server_version, &PROFILE_VERSION)
+        {
+            return Err(RunError::ProfileNeedsServer(server_version.to_owned()));
+        }
+        Ok(())
     }
 
     /// A detached run on GitHub Actions gets its check and comment from the server.
@@ -713,6 +726,7 @@ impl Run {
                 file_paths,
                 build_time: job.build_time.then_some(true),
                 file_size: file_size.then_some(true),
+                profile: job.profile.then_some(true),
                 iter: Some(self.iter.into()),
                 allow_failure: self.allow_failure.then_some(true),
                 backdate: self.backdate.map(DateTime::into_inner),
@@ -1135,9 +1149,13 @@ enum Reporter {
 #[cfg(feature = "plus")]
 const POSTING_VERSION: semver::Version = semver::Version::new(0, 6, 18);
 
+/// The first server version that knows the `profile` of a job.
 #[cfg(feature = "plus")]
-fn posts_detached_runs(server_version: &str) -> bool {
-    semver::Version::parse(server_version).is_ok_and(|version| version >= POSTING_VERSION)
+const PROFILE_VERSION: semver::Version = semver::Version::new(0, 6, 22);
+
+#[cfg(feature = "plus")]
+fn is_at_least(server_version: &str, first: &semver::Version) -> bool {
+    semver::Version::parse(server_version).is_ok_and(|version| version >= *first)
 }
 
 type ReportResult = Pin<

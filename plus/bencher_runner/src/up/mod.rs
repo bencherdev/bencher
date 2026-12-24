@@ -5,16 +5,27 @@ use camino::Utf8Path;
 use slog::{Logger, error, info, warn};
 use url::Url;
 
+use crate::checksum::self_checksum;
+#[cfg(target_os = "linux")]
+use crate::counter::{
+    Lack,
+    baseline::{BaselineStore, VmShape},
+    perf::host_can_count,
+};
 use crate::cpu::CpuLayout;
 use crate::host::{health::Health, md};
 use crate::log_level::SandboxLogLevel;
 use crate::maintenance::RUN_DIR;
+#[cfg(target_os = "linux")]
+use crate::maintenance::marker_present;
 use crate::tuning::{TuningConfig, preflight};
 
 mod api_client;
 mod artifact;
 mod error;
 mod job;
+#[cfg(target_os = "linux")]
+mod keep_alive;
 mod state_machine;
 mod websocket;
 
@@ -22,7 +33,7 @@ pub use error::UpError;
 
 use api_client::RunnerApiClient;
 use bencher_json::runner::{RunnerMessage, ServerMessage};
-use error::{SelfChecksumError, SelfUpdateError, WebSocketError};
+use error::{SelfUpdateError, WebSocketError};
 use job::execute_job;
 use state_machine::{ChannelStateMachine, Effect, Input, LogLevel, Probe};
 
@@ -168,8 +179,8 @@ fn run_driver(
     channel_url: &Url,
     key: &str,
 ) -> Result<(), UpError> {
-    // Only the canary channel converges by checksum, so stable runners skip
-    // the full-binary read and keep their wire format checksum-free.
+    // Only the canary channel converges by checksum, so stable runners keep
+    // their wire format checksum-free.
     let checksum =
         if config.no_auto_update || config.update_channel != bencher_valid::UpdateChannel::Canary {
             None
@@ -195,6 +206,8 @@ fn run_driver(
         turn: Turn::default(),
         health: Health::default(),
     };
+    #[cfg(target_os = "linux")]
+    note_stale_shapes(log, config, &mut host.preparation);
     let mut sm = ChannelStateMachine::new(config.poll_timeout_secs, runner_metadata);
     let mut ws: Option<Arc<Mutex<JobChannel>>> = None;
 
@@ -300,14 +313,9 @@ fn execute_effect(
                 EffectResult::Input(Input::ConnectionFailed)
             },
         },
-        Effect::Probe => EffectResult::Input(Input::Probed(probe(
-            log,
-            Utf8Path::new(crate::host::SYSFS),
-            Utf8Path::new(RUN_DIR),
-            config,
-            &mut host.turn,
-            &mut host.health,
-        ))),
+        Effect::Probe => {
+            EffectResult::Input(Input::Probed(probe_host(log, config, host, ws.as_deref())))
+        },
         Effect::ReleaseJobLock => {
             host.turn.release();
             EffectResult::Continue
@@ -373,6 +381,179 @@ fn execute_effect(
         },
         Effect::Exit => EffectResult::Exit,
     }
+}
+
+/// Note each shape the runner has a baseline of from another host identity, as an older runner's,
+/// and none of from this one.
+#[cfg(target_os = "linux")]
+fn note_stale_shapes(
+    log: &Logger,
+    config: &UpConfig,
+    preparation: &mut crate::jail::HostPreparation,
+) {
+    let host = match crate::vm::host_identity(preparation) {
+        Ok(host) => host,
+        Err(e) => {
+            warn!(log, "Stale counter baselines not found"; "error" => bencher_logger::capped(&e));
+            return;
+        },
+    };
+    let store = BaselineStore::new(&config.state_dir);
+    for shape in store.stale_shapes(log, &host) {
+        preparation
+            .counting()
+            .note_uncalibrated(shape, Lack::Baseline);
+    }
+}
+
+fn probe_host(
+    log: &Logger,
+    config: &UpConfig,
+    host: &mut Host,
+    ws: Option<&Mutex<JobChannel>>,
+) -> Probe {
+    let Host {
+        preparation,
+        turn,
+        health,
+    } = host;
+    let run_dir = Utf8Path::new(RUN_DIR);
+    probe_and_calibrate(
+        || {
+            probe(
+                log,
+                Utf8Path::new(crate::host::SYSFS),
+                run_dir,
+                config,
+                turn,
+                health,
+            )
+        },
+        || calibrate_uncalibrated(log, run_dir, config, preparation, ws, host_can_count),
+    )
+}
+
+/// Probe, and calibrate behind a clear probe, with the job lock held and before `Ready`, so no job
+/// waits on the empty VMs. Maintenance or a RAID sync can begin while they boot, so the answer is
+/// always a probe that no calibration followed.
+fn probe_and_calibrate<P, C>(mut probe: P, mut calibrate: C) -> Probe
+where
+    P: FnMut() -> Probe,
+    C: FnMut() -> bool,
+{
+    loop {
+        let probed = probe();
+        if !probed.reasons.is_empty() || !calibrate() {
+            return probed;
+        }
+    }
+}
+
+/// Take a baseline of each shape an execution or the runner's start noted, unless `run_dir` holds a
+/// maintenance marker, and return whether any was tried.
+#[cfg(target_os = "linux")]
+fn calibrate_uncalibrated(
+    log: &Logger,
+    run_dir: &Utf8Path,
+    config: &UpConfig,
+    preparation: &mut crate::jail::HostPreparation,
+    ws: Option<&Mutex<JobChannel>>,
+    can_count: impl Fn() -> bool,
+) -> bool {
+    calibrate_each(
+        log,
+        preparation,
+        crate::signal::stop_requested,
+        || marker_present(run_dir.as_std_path()),
+        can_count,
+        |preparation, shape| {
+            let mut calibrate = || {
+                let Some(calibration) = job::calibration_config(config, shape) else {
+                    return Ok(());
+                };
+                crate::vm::calibrate(
+                    log,
+                    &calibration,
+                    preparation,
+                    Some(crate::signal::stop_flag()),
+                )
+            };
+            let Some(ws) = ws else {
+                return calibrate();
+            };
+            let cores = job::housekeeping_cores(config);
+            keep_alive::keep_alive(log, ws, &cores, keep_alive::PING_INTERVAL, calibrate)
+        },
+    )
+}
+
+/// Only Linux hosts have VMs to calibrate.
+#[cfg(not(target_os = "linux"))]
+fn calibrate_uncalibrated(
+    _log: &Logger,
+    _run_dir: &Utf8Path,
+    _config: &UpConfig,
+    _preparation: &mut crate::jail::HostPreparation,
+    _ws: Option<&Mutex<JobChannel>>,
+    _can_count: impl Fn() -> bool,
+) -> bool {
+    false
+}
+
+/// Only Linux hosts count their guests.
+#[cfg(not(target_os = "linux"))]
+fn host_can_count() -> bool {
+    false
+}
+
+/// Calibrate each shape noted in `preparation` with `calibrate`, and return whether any was tried.
+/// The shapes that are left once the runner is `stopped`, or once host `maintenance` is due, stay
+/// noted.
+///
+/// A job that asks for no counters notes its shape too, so `can_count` asks the host here, between
+/// 2 jobs, and nothing is logged for a host that cannot: a run that asks for its counters says why
+/// it has none. The shape is forgotten and keeps its try, so the next job of its shape has the host
+/// asked again.
+#[cfg(target_os = "linux")]
+fn calibrate_each<S, M, H, C>(
+    log: &Logger,
+    preparation: &mut crate::jail::HostPreparation,
+    stopped: S,
+    maintenance: M,
+    can_count: H,
+    mut calibrate: C,
+) -> bool
+where
+    S: Fn() -> bool,
+    M: Fn() -> bool,
+    H: Fn() -> bool,
+    C: FnMut(&mut crate::jail::HostPreparation, &VmShape) -> Result<(), crate::RunnerError>,
+{
+    let mut tried = false;
+    while !stopped()
+        && !maintenance()
+        && let Some((shape, lack)) = preparation.counting().next_uncalibrated()
+    {
+        if !can_count() {
+            preparation.counting().give_back(&shape, lack);
+            continue;
+        }
+        tried = true;
+        info!(log, "Calibrating the empty VM's counters";
+            "reason" => %lack,
+            "vcpus" => %shape.vcpus,
+            "memory_mib" => shape.memory.to_mib(),
+            "runs" => crate::counter::CALIBRATION_RUNS,
+        );
+        if let Err(e) = calibrate(preparation, &shape) {
+            if stopped() {
+                info!(log, "Calibration stopped");
+            } else {
+                warn!(log, "Counters not calibrated"; "error" => bencher_logger::capped(&e));
+            }
+        }
+    }
+    tried
 }
 
 /// What the driver keeps of the host between effects.
@@ -785,68 +966,290 @@ fn build_runner_metadata(
         })
 }
 
-/// Compute the SHA-256 checksum of the currently running binary.
-///
-/// Reported to the server so canary channel runners converge on the published
-/// build by content rather than by version number.
-fn self_checksum() -> Result<bencher_valid::Sha256, SelfChecksumError> {
-    let current_exe = std::env::current_exe().map_err(SelfChecksumError::CurrentExe)?;
-    file_checksum(&current_exe)
-}
-
-/// Compute the SHA-256 checksum of a file by streaming its contents.
-fn file_checksum(path: &std::path::Path) -> Result<bencher_valid::Sha256, SelfChecksumError> {
-    use sha2::Digest as _;
-    use std::io::Read as _;
-
-    let mut file = std::fs::File::open(path).map_err(SelfChecksumError::Read)?;
-    let mut hasher = sha2::Sha256::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        let n = file.read(&mut buf).map_err(SelfChecksumError::Read)?;
-        if n == 0 {
-            break;
-        }
-        let chunk = buf.get(..n).ok_or_else(|| {
-            SelfChecksumError::Read(std::io::Error::other(
-                "read returned byte count exceeding buffer",
-            ))
-        })?;
-        hasher.update(chunk);
-    }
-    hex::encode(hasher.finalize())
-        .parse()
-        .map_err(SelfChecksumError::Parse)
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
 
+    // Kills a runner that calibrates its next shape once it is stopped or maintenance waits, one
+    // that forgets the shapes it left, and one that logs the stop as a failure to calibrate.
+    #[cfg(target_os = "linux")]
     #[test]
-    fn file_checksum_known_contents() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("checksum-test");
-        std::fs::write(&path, b"hello world").unwrap();
+    fn a_stop_or_maintenance_leaves_the_shapes_not_yet_calibrated() {
+        for (stops, drains, calibrated, warned) in [
+            (true, false, 1, 0),
+            (false, true, 1, 1),
+            (false, false, 2, 2),
+        ] {
+            let messages = crate::log::Messages::default();
+            let [stopped, maintenance] = [AtomicBool::new(false), AtomicBool::new(false)];
+            let mut preparation = crate::jail::HostPreparation::new();
+            let shapes = [shape(1), shape(2)];
+            for shape in &shapes {
+                preparation
+                    .counting()
+                    .note_uncalibrated(shape.clone(), Lack::Baseline);
+            }
+            let mut calls = Vec::new();
 
-        let checksum = file_checksum(&path).unwrap();
-        // Precomputed: sha256("hello world")
-        let expected: bencher_valid::Sha256 =
-            "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
-                .parse()
-                .unwrap();
-        assert_eq!(checksum, expected);
+            let tried = calibrate_each(
+                &messages.logger(),
+                &mut preparation,
+                || stopped.load(Ordering::SeqCst),
+                || maintenance.load(Ordering::SeqCst),
+                || true,
+                |_preparation, shape| {
+                    calls.push(shape.clone());
+                    stopped.store(stops, Ordering::SeqCst);
+                    maintenance.store(drains, Ordering::SeqCst);
+                    Err(crate::firecracker::FirecrackerError::Cancelled.into())
+                },
+            );
+
+            let case = format!("stops: {stops}, drains: {drains}");
+            assert!(tried, "{case}");
+            assert_eq!(calls, shapes[..calibrated], "{case}");
+            assert_eq!(
+                preparation.counting().next_uncalibrated(),
+                shapes
+                    .get(calibrated)
+                    .map(|shape| (shape.clone(), Lack::Baseline)),
+                "{case}"
+            );
+            assert_eq!(messages.count("Counters not calibrated"), warned, "{case}");
+        }
     }
 
+    // Kills a runner that boots empty VMs for the shapes of jobs that asked for no counters on a host
+    // that cannot count, one that logs a word of it, and one that asks again for every probe.
+    #[cfg(target_os = "linux")]
     #[test]
-    fn self_checksum_matches_current_exe() {
-        let current_exe = std::env::current_exe().unwrap();
-        assert_eq!(
-            self_checksum().unwrap(),
-            file_checksum(&current_exe).unwrap()
+    fn a_host_that_cannot_count_forgets_its_shapes_in_silence() {
+        let messages = crate::log::Messages::default();
+        let mut preparation = crate::jail::HostPreparation::new();
+        for vcpus in [1, 2] {
+            preparation
+                .counting()
+                .note_uncalibrated(shape(vcpus), Lack::Baseline);
+        }
+
+        let tried = calibrate_each(
+            &messages.logger(),
+            &mut preparation,
+            || false,
+            || false,
+            || false,
+            |_preparation, shape| panic!("an empty VM of {shape:?} boots"),
         );
+
+        assert!(!tried);
+        assert_eq!(preparation.counting().next_uncalibrated(), None);
+        assert_eq!(messages.count("Calibrating the empty VM's counters"), 0);
+        assert_eq!(messages.count("Counters not calibrated"), 0);
+    }
+
+    // Kills a runner that spends a shape's tries on a host that could not open its events, which
+    // then takes no baseline once it can, one that gives back a try that booted empty VMs too, and
+    // one that gives back the try of another shape or of another lack.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_shape_forgotten_by_a_host_that_cannot_count_keeps_its_try() {
+        let count = Lack::Count {
+            event: bencher_json::runner::CounterEvent::Branches,
+            ring: bencher_json::runner::CounterRing::User,
+        };
+        let mut preparation = crate::jail::HostPreparation::new();
+
+        // Each job's shape and what it lacks, whether the host can count, and whether it calibrates.
+        for (job, (vcpus, lack, can_count, calibrated)) in [
+            (1, Lack::Baseline, false, false),
+            (1, Lack::Baseline, false, false),
+            (1, Lack::Baseline, false, false),
+            (1, Lack::Baseline, true, true),
+            (1, Lack::Baseline, false, false),
+            (1, Lack::Baseline, true, true),
+            (1, Lack::Baseline, true, false),
+            // Shape 2 is forgotten, which gives shape 1 no try.
+            (2, Lack::Baseline, false, false),
+            (1, Lack::Baseline, true, false),
+            // The missing count is forgotten, which gives the missing baseline no try.
+            (1, count, false, false),
+            (1, Lack::Baseline, true, false),
+            (1, count, true, true),
+            (1, count, true, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            preparation.counting().note_uncalibrated(shape(vcpus), lack);
+            let tried = calibrate_each(
+                &crate::log::discard(),
+                &mut preparation,
+                || false,
+                || false,
+                || can_count,
+                |_preparation, _shape| Ok(()),
+            );
+            assert_eq!(tried, calibrated, "job {job}: {vcpus} vCPUs, {lack}");
+        }
+    }
+
+    // Kills a runner that never looks for the maintenance marker, or looks in another directory,
+    // before it calibrates.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_maintenance_marker_in_the_run_directory_leaves_the_shapes() {
+        let dir = tempfile::tempdir().unwrap();
+        let run_dir = Utf8Path::from_path(dir.path()).unwrap();
+        let mut preparation = crate::jail::HostPreparation::new();
+        preparation
+            .counting()
+            .note_uncalibrated(own_kernel(), Lack::Baseline);
+        let mut calibrate = || {
+            calibrate_uncalibrated(
+                &crate::log::discard(),
+                run_dir,
+                &job::tests::test_up_config(),
+                &mut preparation,
+                None,
+                || true,
+            )
+        };
+
+        let marker = run_dir.join(format!("{}.reboot", crate::maintenance::MARKER));
+        std::fs::write(&marker, "").unwrap();
+        assert!(!calibrate(), "the marker is there");
+        std::fs::remove_file(&marker).unwrap();
+        assert!(calibrate(), "the shape was left for later");
+    }
+
+    // Kills a runner that calibrates without a sign of life to the server.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_calibration_pings_the_server() {
+        use keep_alive::tests::{Heard, with_server};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut preparation = crate::jail::HostPreparation::new();
+        preparation
+            .counting()
+            .note_uncalibrated(own_kernel(), Lack::Baseline);
+        with_server(|channel, heard| {
+            assert!(calibrate_uncalibrated(
+                &crate::log::discard(),
+                Utf8Path::from_path(dir.path()).unwrap(),
+                &job::tests::test_up_config(),
+                &mut preparation,
+                Some(channel),
+                || true,
+            ));
+            assert_eq!(heard.recv(), Ok(Heard::Ping));
+        });
+    }
+
+    /// A shape with a kernel of its own, which is taken off the list and boots no VM.
+    #[cfg(target_os = "linux")]
+    fn own_kernel() -> VmShape {
+        VmShape {
+            kernel: Some(bencher_json::Sha256::compute(b"kernel")),
+            ..shape(1)
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn shape(vcpus: u32) -> VmShape {
+        VmShape::of(&crate::Config::new("").with_vcpus(vcpus.try_into().unwrap())).unwrap()
+    }
+
+    // Kills a runner that calibrates while a probe says to wait, one that answers with the probe
+    // from before its empty VMs, which misses maintenance that began behind it, and one that
+    // probes again though nothing was calibrated.
+    #[test]
+    fn a_calibration_waits_for_a_clear_probe_and_is_followed_by_another() {
+        let maintenance = PauseReason::Maintenance {
+            marker: true,
+            lock: false,
+        };
+        // Each probe's reasons, how many passes try a shape, and the steps that follow.
+        for (reasons, tries, steps, answer) in [
+            (
+                vec![vec![maintenance.clone()]],
+                1,
+                "p",
+                vec![maintenance.clone()],
+            ),
+            (vec![Vec::new()], 0, "pc", Vec::new()),
+            (
+                vec![Vec::new(), vec![maintenance.clone()]],
+                1,
+                "pcp",
+                vec![maintenance],
+            ),
+            (vec![Vec::new(), Vec::new()], 1, "pcpc", Vec::new()),
+        ] {
+            let taken = std::cell::RefCell::new(String::new());
+            let mut reasons = reasons.into_iter();
+            let mut left = tries;
+
+            let probed = probe_and_calibrate(
+                || {
+                    taken.borrow_mut().push('p');
+                    Probe {
+                        reasons: reasons.next().unwrap(),
+                        health: None,
+                        now: bencher_json::DateTime::now(),
+                    }
+                },
+                || {
+                    taken.borrow_mut().push('c');
+                    left -= 1;
+                    left >= 0
+                },
+            );
+
+            assert_eq!(taken.into_inner(), steps);
+            assert_eq!(probed.reasons, answer, "{steps}");
+        }
+    }
+
+    // Kills a runner that starts on a cache of another runner's baselines and notes none of its
+    // shapes, whose first executions then report no counters.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_start_notes_each_shape_another_runner_calibrated() {
+        use crate::counter::baseline::{CacheKey, DiskDigests};
+        use crate::counter::tests::empty_vm;
+
+        let dir = tempfile::tempdir().unwrap();
+        let config = UpConfig {
+            state_dir: camino::Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap(),
+            ..job::tests::test_up_config()
+        };
+        let log = crate::log::discard();
+        let mut preparation = crate::jail::HostPreparation::new();
+        let host = preparation
+            .counting()
+            .host(|| Ok(DiskDigests::default()))
+            .unwrap();
+        let mut other = host.clone();
+        other.runner = bencher_json::Sha256::compute(b"another runner");
+        let store = BaselineStore::new(&config.state_dir);
+        for (host, vcpus) in [(other, 1), (host, 2)] {
+            let key = CacheKey {
+                host,
+                shape: shape(vcpus),
+            };
+            store.calibrate(&log, key, || Ok(empty_vm())).unwrap();
+        }
+
+        note_stale_shapes(&log, &config, &mut preparation);
+
+        assert_eq!(
+            preparation.counting().next_uncalibrated(),
+            Some((shape(1), Lack::Baseline))
+        );
+        assert_eq!(preparation.counting().next_uncalibrated(), None);
     }
 
     #[test]

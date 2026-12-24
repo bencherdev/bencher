@@ -11,15 +11,18 @@ use api_runners::{RunnerMessage, ServerMessage};
 use bencher_api_tests::{TestServer, TestServerOptions, TestUser};
 use bencher_config::spawn_job_recovery;
 use bencher_json::{
-    AlertDigest, AlertUuid, DateTime, JobStatus, JobUuid, JsonClaimedJob, JsonJob, MeasureUuid,
-    ModelTest, ModelUuid, PollTimeout, Priority, RunnerUuid, ThresholdUuid,
+    AlertDigest, AlertUuid, BigInt, DateTime, JobStatus, JobUuid, JsonClaimedJob, JsonJob,
+    MeasureUuid, ModelTest, ModelUuid, PollTimeout, Priority, RunnerUuid, ThresholdUuid,
     project::{
         Visibility,
         report::{
             Adapter, JsonReportSettings, ParseOutcome, ReportWarningAction, ReportWarningResource,
         },
     },
-    runner::{JsonIterationOutput, JsonJobOutput, JsonReady},
+    runner::{
+        CounterEvent, CounterRing, CounterValue, JsonCounter, JsonIterationOutput, JsonJobOutput,
+        JsonReady,
+    },
 };
 use bencher_schema::{
     model::{
@@ -53,6 +56,7 @@ use super::{
         insert_pending_callback, insert_test_spec, recv_server_msg, runner_metadata,
         send_runner_msg, set_job_status,
     },
+    counters::restart_before_the_last_write,
     get_status,
 };
 
@@ -438,11 +442,12 @@ async fn a_failed_execution_fails_the_job() {
 
 /// With `allow_failure`, a failed second execution leaves iteration 1 a gap, and the third runs.
 ///
-/// Kills: a server that ingests the failed run, as before, or renumbers the third run as 1.
+/// Kills: a server that ingests the failed run, as before, or its guest's counts, or renumbers the
+/// third run as 1.
 #[tokio::test]
 async fn an_allowed_failure_is_a_gap() {
     let lab = Lab::new("allow").await;
-    let job = lab.job(Job::plus().iterations(3).allow_failure());
+    let job = lab.job(Job::plus().iterations(3).allow_failure().profile(true));
     let mut runner = lab.runner("Runner").await;
 
     let execution = runner.claim().await;
@@ -452,6 +457,7 @@ async fn an_allowed_failure_is_a_gap() {
     // A runner with `allow_failure` reports a non-zero exit as completed.
     let mut failed = bmf(2.0);
     failed.exit_code = 1;
+    failed.counters = Some(vec![counter(20)]);
     let ack = runner
         .send(RunnerMessage::Completed {
             job: execution.uuid,
@@ -460,10 +466,68 @@ async fn an_allowed_failure_is_a_gap() {
         .await;
     assert!(matches!(ack, ServerMessage::Ack { .. }), "{ack:?}");
     let execution = runner.claim().await;
-    runner.run(execution.uuid, 3.0).await;
+    runner.running().await;
+    let mut counted = bmf(3.0);
+    counted.counters = Some(vec![counter(30)]);
+    runner
+        .resend(RunnerMessage::Completed {
+            job: execution.uuid,
+            results: vec![counted],
+        })
+        .await;
 
     assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
-    assert_eq!(lab.stored(job), vec![(0, 1.0), (2, 3.0)]);
+    let mut stored = lab.stored(job);
+    stored.sort_by(|a, b| a.partial_cmp(b).expect("no stored value is NaN"));
+    assert_eq!(stored, vec![(0, 1.0), (2, 3.0), (2, 30.0)]);
+}
+
+/// A job's output and its report hold its runner's counts only if the job asked for them, and a
+/// restart before the report is whole leaves the same.
+///
+/// Kills: counts kept in the output of a job that never asked, or that said it wants none, and
+/// counts dropped from one that did.
+#[tokio::test]
+async fn only_a_job_that_asks_keeps_its_runner_s_counts() {
+    let lab = Lab::new("asks").await;
+    let mut runner = lab.runner("Runner").await;
+    for (job, profile, count) in [
+        (
+            Job::plus().profile(true),
+            Some(true),
+            Some(vec![counter(30)]),
+        ),
+        (Job::plus().profile(false), Some(false), None),
+        (Job::plus(), None, None),
+    ] {
+        let job = lab.job(job);
+        let execution = runner.claim().await;
+        assert_eq!(execution.config.profile, profile);
+        runner.running().await;
+        let mut counted = bmf(1.0);
+        counted.counters = Some(vec![counter(30)]);
+        runner
+            .resend(RunnerMessage::Completed {
+                job: execution.uuid,
+                results: vec![counted],
+            })
+            .await;
+
+        for restarted in [false, true] {
+            if restarted {
+                restart_before_the_last_write(&lab.server, lab.job_report(job), job).await;
+            }
+            assert_eq!(get_status(&lab.server, job), JobStatus::Processed);
+            let output = lab.output(job).await.expect("the job's output is stored");
+            let kept: Vec<_> = output.results.into_iter().map(|run| run.counters).collect();
+            assert_eq!(kept, vec![count.clone()], "restarted: {restarted}");
+            let mut stored = lab.stored(job);
+            stored.sort_by(|a, b| a.partial_cmp(b).expect("no stored value is NaN"));
+            let mut expected = vec![(0, 1.0)];
+            expected.extend(count.as_ref().map(|_count| (0, 30.0)));
+            assert_eq!(stored, expected, "restarted: {restarted}");
+        }
+    }
 }
 
 /// With `allow_failure`, a run with no result is a gap too, and the job goes on.
@@ -2534,6 +2598,7 @@ struct Job {
     iter: u32,
     timeout: i32,
     allow_failure: bool,
+    profile: Option<bool>,
     file_paths: &'static [&'static str],
     /// The job config's BMF version, if it declares one.
     bmf_version: Option<u8>,
@@ -2548,6 +2613,7 @@ impl Job {
             iter: 1,
             timeout: 3600,
             allow_failure: false,
+            profile: None,
             file_paths: &[],
             bmf_version: None,
             adapter: None,
@@ -2579,6 +2645,13 @@ impl Job {
     fn allow_failure(self) -> Self {
         Self {
             allow_failure: true,
+            ..self
+        }
+    }
+
+    fn profile(self, profile: bool) -> Self {
+        Self {
+            profile: Some(profile),
             ..self
         }
     }
@@ -2683,6 +2756,7 @@ impl Lab {
             iter,
             timeout,
             allow_failure,
+            profile,
             file_paths,
             bmf_version,
             adapter,
@@ -2705,9 +2779,11 @@ impl Lab {
             "registry": "https://registry.bencher.dev",
             "project": self.project_uuid,
             "digest": format!("sha256:{}", "0".repeat(64)),
+            "image": "registry.bencher.dev/my-project/client:v1",
             "timeout": timeout,
             "iter": iter,
             "allow_failure": allow_failure,
+            "profile": profile,
             "file_paths": (!file_paths.is_empty()).then_some(file_paths),
         });
         if let Some(bmf_version) = bmf_version
@@ -3926,6 +4002,18 @@ fn bmf(value: f64) -> JsonIterationOutput {
         stderr: None,
         output: None,
         failed_artifacts: None,
+        counters: None,
+    }
+}
+
+/// A count of a run's guest less an empty VM's.
+fn counter(value: i64) -> JsonCounter {
+    JsonCounter {
+        event: CounterEvent::Instructions,
+        ring: CounterRing::User,
+        value: CounterValue(value),
+        raw: BigInt(value.unsigned_abs() + 1),
+        baseline: BigInt(1),
     }
 }
 
@@ -3950,6 +4038,7 @@ fn libtest_bench(median: f64) -> JsonIterationOutput {
         stderr: None,
         output: None,
         failed_artifacts: None,
+        counters: None,
     }
 }
 
@@ -3964,6 +4053,7 @@ fn unreadable() -> JsonIterationOutput {
         stderr: None,
         output: None,
         failed_artifacts: None,
+        counters: None,
     }
 }
 
@@ -3980,6 +4070,7 @@ fn files(files: &[(&str, String)]) -> JsonIterationOutput {
                 .collect(),
         ),
         failed_artifacts: None,
+        counters: None,
     }
 }
 
@@ -3990,5 +4081,6 @@ fn exit(code: i32) -> JsonIterationOutput {
         stderr: None,
         output: None,
         failed_artifacts: None,
+        counters: None,
     }
 }
