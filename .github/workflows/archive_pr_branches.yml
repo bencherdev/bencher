@@ -1,0 +1,72 @@
+name: Archive PR Branches
+
+# Archives a pull request's branch in Bencher once the pull request is closed.
+# Its results stay, and a new run on the branch makes it active again.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the branches, and archive nothing"
+        type: boolean
+        default: false
+
+env:
+  BENCHER_PROJECT: bencher
+
+jobs:
+  archive_pr_branches:
+    name: Archive PR Branches with Bencher
+    permissions:
+      pull-requests: read
+    runs-on: ubuntu-22.04
+    # The Bencher CLI tries a failed request again for many minutes.
+    # A run that ends early is safe: the next one goes on with the branches that are still active.
+    timeout-minutes: 60
+    steps:
+      - uses: bencherdev/bencher@main # zizmor: ignore[unpinned-uses] first-party action; intentionally tracks @main to exercise the latest released CLI
+      - name: Archive PR Branches with Bencher
+        env:
+          BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # List the branches before the pull requests, so that the branch of
+          # a pull request that opens in between is not taken for a closed one.
+          # A list that fails ends the job here, before it archives anything.
+          page=0
+          until [ "${count:-}" = 0 ]; do
+            page=$((page + 1))
+            bencher branch list "$BENCHER_PROJECT" --per-page 255 --page "$page" > "branches-$page.json"
+            count=$(jq length "branches-$page.json")
+          done
+          gh pr list --state all --limit 10000 \
+            --json headRefName,isCrossRepository,state > pulls.json
+
+          # A fork's branch has the prefix `fork/` in Bencher. This repository's own branches have
+          # none, so only a closed pull request tells them from other branches, such as a version tag.
+          # `devel` was the head of closed pull requests too, so the base branches are named here.
+          jq -rs --slurpfile pulls pulls.json '
+            ["main", "devel", "cloud"] as $base
+            | [$pulls[][] | select(.state == "OPEN").headRefName] as $open
+            | [$pulls[][] | select(.state != "OPEN" and (.isCrossRepository | not)).headRefName] as $closed
+            | .[][]
+            | select(.name | startswith("fork/") or IN($closed[]))
+            | select(.name | IN($base[], $open[], "fork/" + $open[]) | not)
+            | "\(.uuid) \(.name)"
+          ' branches-*.json > archive.txt
+          echo "$(wc -l < archive.txt) branches to archive"
+
+          failed=0
+          while read -r uuid name; do
+            echo "$name"
+            if [ "$DRY_RUN" != true ]; then
+              # By UUID, because the CLI reads a name that looks like a slug as one.
+              # Go on with the other branches, and fail the job at the end.
+              bencher archive --project "$BENCHER_PROJECT" --branch "$uuid" || failed=1
+            fi
+          done < archive.txt
+          exit "$failed"
