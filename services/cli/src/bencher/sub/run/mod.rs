@@ -374,7 +374,7 @@ impl Run {
         })) = &self.job
         {
             return self
-                .wait_for_job(project, *uuid, *wait, false, ci_check)
+                .wait_for_job(project, *uuid, *wait, Skipped::default(), ci_check)
                 .await;
         }
 
@@ -444,7 +444,7 @@ impl Run {
             cli_eprintln_quietable!(self.log, "{warning}");
         }
         #[cfg(feature = "plus")]
-        let skips_artifacts = self.skips_artifacts(&json_report.project).await;
+        let skipped = self.skipped(&json_report.project).await;
 
         #[cfg(feature = "plus")]
         if let (Some(job_uuid), Some(job)) = (json_report.job, self.submit_job()) {
@@ -458,14 +458,14 @@ impl Run {
             }
             let project = ProjectResourceId::Slug(json_report.project.slug);
             return self
-                .wait_for_job(&project, job_uuid, job.wait, skips_artifacts, ci_check)
+                .wait_for_job(&project, job_uuid, job.wait, skipped, ci_check)
                 .await;
         }
 
         // The report is stored first, and then its artifacts.
         #[cfg(feature = "plus")]
         let uploaded = self
-            .upload_artifacts(artifacts, skips_artifacts, &json_report)
+            .upload_artifacts(artifacts, skipped, &json_report)
             .await;
         let result = self
             .display_and_check_alerts(json_report, unread_warnings, ci_check)
@@ -475,32 +475,54 @@ impl Run {
         result
     }
 
-    /// Whether the run, local or remote, goes on without the artifacts it declared, since an
-    /// unclaimed project stores none. If so, says so, with the link that claims the project.
+    /// What the run, local or remote, goes on without, since an unclaimed project stores no
+    /// artifacts. If there is any, says so, with the link that claims the project.
     #[cfg(feature = "plus")]
-    async fn skips_artifacts(&self, project: &JsonProject) -> bool {
-        let skips = !self.artifacts.is_empty() && project.claimed.is_none();
-        if skips {
-            cli_eprintln!(
-                "Skipping artifacts: {}",
-                unclaimed_artifacts(
-                    &project.slug,
-                    project.organization,
-                    self.backend.console_url().await
-                )
-            );
+    async fn skipped(&self, project: &JsonProject) -> Skipped {
+        if project.claimed.is_some() {
+            return Skipped::default();
         }
-        skips
+        let skipped = Skipped {
+            artifacts: !self.artifacts.is_empty(),
+            profile: self.submit_job().is_some_and(|job| job.profile),
+        };
+        let what = match skipped {
+            Skipped {
+                artifacts: true,
+                profile: true,
+            } => "artifacts and the profile",
+            Skipped {
+                artifacts: true,
+                profile: false,
+            } => "artifacts",
+            Skipped {
+                artifacts: false,
+                profile: true,
+            } => "the profile",
+            Skipped {
+                artifacts: false,
+                profile: false,
+            } => return skipped,
+        };
+        cli_eprintln!(
+            "Skipping {what}: {}",
+            unclaimed_artifacts(
+                &project.slug,
+                project.organization,
+                self.backend.console_url().await
+            )
+        );
+        skipped
     }
 
     #[cfg(feature = "plus")]
     async fn upload_artifacts(
         &self,
         artifacts: Artifacts,
-        skips_artifacts: bool,
+        skipped: Skipped,
         json_report: &JsonReport,
     ) -> artifact::Uploaded {
-        if skips_artifacts {
+        if skipped.artifacts {
             return artifact::Uploaded::default();
         }
         artifacts
@@ -839,7 +861,7 @@ impl Run {
         project: &ProjectResourceId,
         job_uuid: JobUuid,
         wait: JobWait,
-        skips_artifacts: bool,
+        skipped: Skipped,
         ci_check: &mut Option<CiCheck>,
     ) -> Result<(), RunError> {
         cli_eprintln_quietable!(self.log, "Waiting for remote job {job_uuid} to complete...");
@@ -872,7 +894,7 @@ impl Run {
                     .fetch_report(project, report)
                     .await
                     .map_err(RunError::FetchReport)?;
-                let uploaded = if skips_artifacts {
+                let uploaded = if skipped.artifacts {
                     artifact::Uploaded::default()
                 } else {
                     artifact::Uploaded::of_job(
@@ -887,7 +909,9 @@ impl Run {
                     .await;
                 let artifacts = self.report_artifacts(&uploaded);
                 // The profile explains the results and gates nothing, so the run stands without it.
-                if let Some(missing_profile) = missing_profile {
+                if let Some(missing_profile) = missing_profile
+                    && !skipped.profile
+                {
                     cli_eprintln!("No profile: {missing_profile}");
                 }
                 return artifacts.and(result);
@@ -1156,6 +1180,14 @@ enum Reporter {
 /// on a GitHub that is not its own.
 #[cfg(feature = "plus")]
 const POSTING_VERSION: semver::Version = semver::Version::new(0, 6, 18);
+
+/// What a run of an unclaimed project goes on without.
+#[cfg(feature = "plus")]
+#[derive(Debug, Clone, Copy, Default)]
+struct Skipped {
+    artifacts: bool,
+    profile: bool,
+}
 
 /// The first server version that knows the `profile` of a job.
 #[cfg(feature = "plus")]

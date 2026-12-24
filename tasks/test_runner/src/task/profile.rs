@@ -5,11 +5,15 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, Result, ensure};
 use bencher_output_protocol::pprof::test_reader::{Frame, Profile};
 
-/// A Rust program built as the docs ask, with frame pointers. The standard library comes built
-/// without them in its leaves, so `memchr_aligned`, which is all of the work of `search_a` and
-/// `search_b`, has its caller only where the unwind table puts it back. `search_b` searches 7 parts of
-/// the text and `search_a` 3. `leaf` has a call inlined into it.
-pub(super) const RUST: &str = r#"FROM rust:alpine AS build
+/// Defines a Dockerfile that builds a Rust program as the docs ask, with frame pointers, and runs `$cmd`
+/// with it at `/bench`. The standard library comes built without them in its leaves, so
+/// `memchr_aligned`, which is all of the work of `search_a` and `search_b`, has its caller only where the
+/// unwind table puts it back. `search_b` searches 7 parts of the text and `search_a` 3. `leaf` has a call
+/// inlined into it.
+macro_rules! rust {
+    ($cmd:literal) => {
+        concat!(
+            r#"FROM rust:alpine AS build
 COPY <<'EOF' /bench.rs
 use std::hint::black_box;
 #[inline(always)]
@@ -60,7 +64,13 @@ EOF
 RUN rustc --edition 2024 -O -g -C force-frame-pointers=yes -o /bench /bench.rs
 FROM busybox
 COPY --from=build /bench /bench
-CMD ["/bench"]"#;
+CMD "#,
+            $cmd
+        )
+    };
+}
+
+pub(super) const RUST: &str = rust!(r#"["/bench"]"#);
 
 /// Defines a Dockerfile that builds 1 C program with frame pointers in the image `$from`, whose `leaf`,
 /// called by `middle`, does all of its work, and runs `$run` with it at `/bench`. The program works for
@@ -209,6 +219,38 @@ pub(super) const FULL: &str = c!(
     "-g",
     "/bench; mkdir /full; mount -t tmpfs -o size=100% tmpfs /full; dd if=/dev/zero of=/full/fill bs=1M count=$(awk '/MemAvailable/ {print int($2 / 1024) - 40}' /proc/meminfo) 2> /dev/null"
 );
+
+/// Images for remote jobs, which also print a result.
+#[cfg(feature = "plus")]
+pub(super) mod remote {
+    pub(in crate::task) const RUST: &str = rust!(
+        r#"["sh", "-c", "/bench > /dev/null && echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'"]"#
+    );
+    /// Works for long enough to do something to its runner or its server meanwhile.
+    pub(in crate::task) const C: &str = c!(
+        "-g",
+        r#"/bench 4000 > /dev/null; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'"#
+    );
+    pub(in crate::task) const STRIPPED: &str = c!(
+        "-s",
+        r#"/bench > /dev/null; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'"#
+    );
+    /// Fails, but only where its profile is taken.
+    pub(in crate::task) const FAILED: &str = c!(
+        "-g",
+        r#"/bench > /dev/null; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'; [ ! -e /dev/vdd ] || exit 3"#
+    );
+    /// Never ends, but only where its profile is taken.
+    pub(in crate::task) const ENDLESS: &str = c!(
+        "-g",
+        r#"[ ! -e /dev/vdd ] || /bench 3600000; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'"#
+    );
+    /// Fails if its job says so.
+    pub(in crate::task) const FAILS_IF_ASKED: &str = c!(
+        "-g",
+        r#"/bench > /dev/null; [ -z $FAIL ] || exit 1; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'"#
+    );
+}
 
 /// 3 programs that differ only in their names, which are as long, and have no build id. Each spends half
 /// of its time in a function of its file, and half in a copy of it that it made while it ran. `first`

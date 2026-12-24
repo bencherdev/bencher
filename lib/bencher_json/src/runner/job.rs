@@ -125,6 +125,10 @@ pub enum ArtifactFailureReason {
 /// timeout, which leaves room for its time in the queue.
 pub const JOB_WAIT_TIMEOUTS: u32 = 2;
 
+/// The last part of a profile's budget, in seconds, which its runner keeps for the result to reach the
+/// server, since the job's results wait for it. A profile with no more time than this is not taken.
+pub const PROFILE_RESULT_SECS: u32 = 1;
+
 /// Job output stored in blob storage after job completion or failure.
 #[typeshare::typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -349,7 +353,8 @@ pub struct JsonClaimedArtifacts {
     /// takes, to its report, until its timeout and the grace period end
     pub token: Jwt,
     /// The server's grace period past the execution's timeout, in seconds. The runner stops its
-    /// uploads at the timeout and half of the grace period, so its completion arrives in time.
+    /// uploads at the timeout and half of the grace period, so its completion arrives in time. It has
+    /// no grace for the profile, whose completion it sends within the timeout.
     pub grace_period: u32,
 }
 

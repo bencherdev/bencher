@@ -1,19 +1,24 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bencher_json::runner::{JsonIterationOutput, RunnerMessage, ServerMessage};
+use bencher_json::runner::{
+    JsonIterationOutput, PROFILE_RESULT_SECS, RunnerMessage, ServerMessage,
+};
 use bencher_json::{BmfVersion, JsonClaimedJob};
 use camino::Utf8PathBuf;
 use slog::{Logger, error, info, o, warn};
 
 use super::UpConfig;
+use super::keep_alive::PING_INTERVAL;
 use super::state_machine::JobFinishResult;
 use super::websocket::JobChannel;
-use crate::artifact::ArtifactFile;
+use crate::artifact::{ArtifactFile, FileRegion};
 #[cfg(target_os = "linux")]
 use crate::counter::baseline::VmShape;
+use crate::profile::NoProfile;
 use crate::run::PreparedImage;
 use crate::{GuestCounters, JobDeadline, RunnerError};
 
@@ -50,7 +55,7 @@ pub fn execute_job(
 ) -> JobFinishResult {
     let log = &log.new(o!("job" => job.uuid.to_string()));
     // The Runner has just sent `Running`, which starts the server's clock too.
-    let deadline = JobDeadline::start(Duration::from_secs(job.config.timeout.as_secs()));
+    let deadline = start_deadline(job);
 
     // Only allow jobs with a known sandbox type or explicit opt-in for non-sandboxed.
     if let Err(reason) = check_sandbox_allowed(job.spec.sandbox, config.allow_no_sandbox) {
@@ -72,7 +77,8 @@ pub fn execute_job(
     };
     let cancel_flag = Arc::new(AtomicBool::new(false));
     let stop_flag = Arc::new(AtomicBool::new(false));
-    let heartbeat = spawn_heartbeat_thread(log, config, ws, &cancel_flag, &stop_flag);
+    let (running, done) = mpsc::sync_channel(0);
+    let heartbeat = spawn_heartbeat_thread(log, config, ws, &cancel_flag, done);
     let stop_watcher = spawn_stop_watcher(log, config, &cancel_flag, &stop_flag);
 
     // Passing cancel_flag so the wait for the VM can abort early when the
@@ -83,6 +89,7 @@ pub fn execute_job(
     run.upload_artifacts(log, config, job, artifacts, &cancel_flag, deadline);
 
     // Stop the heartbeat and stop watcher threads
+    drop(running);
     stop_flag.store(true, Ordering::SeqCst);
     if heartbeat.join().is_err() {
         warn!(log, "Thread panicked"; "thread" => "heartbeat");
@@ -103,13 +110,19 @@ pub fn execute_job(
     run.finish(canceled)
 }
 
-/// Why an execution that takes the job's profile leaves none.
-const NO_PROFILER: &str = "This runner has no profiler";
+fn start_deadline(job: &JsonClaimedJob) -> JobDeadline {
+    let budget = Duration::from_secs(job.config.timeout.as_secs());
+    JobDeadline::start(if job.take_profile.unwrap_or_default() {
+        budget.saturating_sub(Duration::from_secs(u64::from(PROFILE_RESULT_SECS)))
+    } else {
+        budget
+    })
+}
 
 /// Pulls the Job's image and runs it once, since the server sends each of a
 /// Job's iterations as a Job of its own, and returns the run with its
 /// artifacts: those the Job declared, or for the execution that takes the
-/// Job's profile, the profile alone.
+/// Job's profile, the profile alone, or why there is none.
 fn run_job(
     log: &Logger,
     job: &JsonClaimedJob,
@@ -140,10 +153,17 @@ fn run_job(
         crate::vm::note_new_shape(job_config, host);
     }
 
+    // Before the pull, since nothing would run the image.
+    if take_profile && job_config.sandbox.is_none() {
+        return profile_run(Err(NoProfile::NoSandbox));
+    }
     let image = match PreparedImage::prepare(log, job_config, host, Some(cancel_flag), deadline) {
         Ok(image) => image,
         Err(e) => return (Run::failed(e.to_string()), Vec::new()),
     };
+    if take_profile {
+        return profile_run(image.profile(log, job_config, host, Some(cancel_flag), deadline));
+    }
     let mut artifacts = Vec::new();
     let run = run_once(log, allow_failure, deadline, cancel_flag, |deadline| {
         let mut output = image.execute(log, job_config, host, Some(cancel_flag), deadline)?;
@@ -157,13 +177,17 @@ fn run_job(
             bmf_version,
         ))
     });
-    if take_profile {
-        artifacts = vec![ArtifactFile {
-            path: Utf8PathBuf::from(String::from(bencher_json::ArtifactPath::profile())),
-            contents: Err(NO_PROFILER.to_owned()),
-        }];
-    }
     (run, artifacts)
+}
+
+/// The run that took the Job's profile, with the profile, or why there is
+/// none, which the upload then logs and lists.
+fn profile_run(profile: Result<FileRegion, NoProfile>) -> (Run, Vec<ArtifactFile>) {
+    let artifact = ArtifactFile {
+        path: Utf8PathBuf::from(String::from(bencher_json::ArtifactPath::profile())),
+        contents: profile.map_err(|reason| reason.to_string()),
+    };
+    (Run::profile(), vec![artifact])
 }
 
 /// Runs the Job with what is left of `deadline`, unless the server has
@@ -217,6 +241,21 @@ struct Run {
 }
 
 impl Run {
+    /// The run that took the job's profile, which leaves nothing but the profile.
+    fn profile() -> Self {
+        Self {
+            output: Some(JsonIterationOutput {
+                exit_code: 0,
+                stdout: None,
+                stderr: None,
+                output: None,
+                failed_artifacts: None,
+                counters: None,
+            }),
+            failure: None,
+        }
+    }
+
     fn failed(error: String) -> Self {
         Self {
             output: None,
@@ -244,7 +283,9 @@ impl Run {
     /// never fails. A run with no output, or a canceled one, uploads nothing.
     ///
     /// The uploads stop at the Job's `deadline` and half the server's grace
-    /// period, which leaves the other half for the completion to arrive.
+    /// period, which leaves the other half for the completion to arrive. That
+    /// of the Job's profile stops at the `deadline`, since the Job's results
+    /// wait for it.
     fn upload_artifacts(
         &mut self,
         log: &Logger,
@@ -260,6 +301,11 @@ impl Run {
         if artifacts.is_empty() || cancel_flag.load(Ordering::SeqCst) {
             return;
         }
+        let grace = if job.take_profile.unwrap_or_default() {
+            Duration::ZERO
+        } else {
+            Duration::from_secs(u64::from(claimed.grace_period)) / 2
+        };
         let failed = super::artifact::upload_artifacts(
             log,
             &config.host,
@@ -269,8 +315,7 @@ impl Run {
             cancel_flag,
             super::artifact::Uploads {
                 retry: super::artifact::Retry::DEFAULT,
-                cut_off: deadline
-                    .extended_by(Duration::from_secs(u64::from(claimed.grace_period)) / 2),
+                cut_off: deadline.extended_by(grace),
             },
         );
         if !failed.is_empty() {
@@ -605,34 +650,30 @@ fn spawn_heartbeat_thread(
     config: &UpConfig,
     ws: &Arc<Mutex<JobChannel>>,
     cancel_flag: &Arc<AtomicBool>,
-    stop_flag: &Arc<AtomicBool>,
+    done: Receiver<()>,
 ) -> std::thread::JoinHandle<()> {
     let ws_heartbeat = Arc::clone(ws);
     let cancel_heartbeat = Arc::clone(cancel_flag);
-    let stop_heartbeat = Arc::clone(stop_flag);
     let housekeeping_cores = housekeeping_cores(config);
     let log = log.clone();
     std::thread::spawn(move || {
         if let Err(e) = crate::cpu::pin_current_thread(&housekeeping_cores) {
             warn!(log, "Thread not pinned to housekeeping cores"; "thread" => "heartbeat", "error" => %e);
         }
-        heartbeat_loop(&log, &ws_heartbeat, &cancel_heartbeat, &stop_heartbeat);
+        heartbeat_loop(&log, &ws_heartbeat, &cancel_heartbeat, PING_INTERVAL, &done);
     })
 }
 
+/// Sends a heartbeat at each `interval`, and ends as soon as the Job is
+/// `done`, whose result waits for it.
 fn heartbeat_loop(
     log: &Logger,
     ws: &Arc<Mutex<JobChannel>>,
     cancel_flag: &AtomicBool,
-    stop_flag: &AtomicBool,
+    interval: Duration,
+    done: &Receiver<()>,
 ) {
-    loop {
-        std::thread::sleep(Duration::from_secs(1));
-
-        if stop_flag.load(Ordering::SeqCst) {
-            break;
-        }
-
+    while done.recv_timeout(interval) == Err(RecvTimeoutError::Timeout) {
         let mut ws_guard = match ws.lock() {
             Ok(guard) => guard,
             Err(e) => {
@@ -722,8 +763,9 @@ pub(crate) mod tests {
     use camino::{Utf8Path, Utf8PathBuf};
 
     use crate::ExecutionError;
-    use crate::log::discard;
+    use crate::log::{Messages, discard};
     use crate::units::mib_to_bytes;
+    use crate::up::keep_alive::tests::{Heard, with_server};
     use bencher_json::{Cpu, Disk, JsonClaimedArtifacts, Memory};
 
     /// Construct a `JsonClaimedJob` for testing by building the JSON
@@ -1932,7 +1974,7 @@ pub(crate) mod tests {
         // the 1 iteration the server sends.
         let registry = TestRegistry::start(None);
         let job = registry.job(false);
-        let messages = crate::log::Messages::default();
+        let messages = Messages::default();
 
         let outcome = run_test_job(&messages.logger(), &job, &AtomicBool::new(false)).finish(false);
 
@@ -2055,7 +2097,7 @@ pub(crate) mod tests {
         let cancel_flag = Arc::new(AtomicBool::new(false));
         let registry = TestRegistry::start(Some(Arc::clone(&cancel_flag)));
         let job = registry.job(false);
-        let messages = crate::log::Messages::default();
+        let messages = Messages::default();
 
         let run = run_test_job(&messages.logger(), &job, &cancel_flag);
 
@@ -2361,10 +2403,140 @@ pub(crate) mod tests {
         assert_eq!(results[0].stdout.as_deref(), Some("ran\n"));
     }
 
+    // Kills a profile that uses its budget up, whose result then comes after it.
     #[test]
-    fn a_profile_run_leaves_only_why_it_has_no_profile() {
-        // Kills a runner that takes the marker for an iteration and says nothing of the profile,
-        // and one that uploads anything else.
+    fn the_profile_leaves_time_for_its_result() {
+        for (take_profile, budget, timeout) in
+            [(None, 60, 60), (Some(true), 60, 59), (Some(true), 1, 0)]
+        {
+            let mut job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), budget, false);
+            job.take_profile = take_profile;
+
+            assert_eq!(
+                start_deadline(&job).timeout(),
+                Duration::from_secs(timeout),
+                "{take_profile:?} of {budget}s"
+            );
+        }
+    }
+
+    // Kills a heartbeat that sleeps its second out once the job has ended, which takes the time that
+    // the profile leaves for its result.
+    #[test]
+    fn the_outcome_of_a_job_waits_for_no_heartbeat() {
+        with_server(|channel, _heard| {
+            let up_config = UpConfig {
+                allow_no_sandbox: true,
+                ..test_up_config()
+            };
+            let mut job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), 60, false);
+            job.spec.sandbox = None;
+            job.take_profile = Some(true);
+            let started = std::time::Instant::now();
+
+            let outcome = execute_job(
+                &discard(),
+                &up_config,
+                &job,
+                channel,
+                &mut crate::jail::HostPreparation::new(),
+            );
+
+            let took = started.elapsed();
+            assert!(
+                took < Duration::from_millis(500),
+                "the outcome took {took:?}"
+            );
+            assert!(
+                matches!(outcome, JobFinishResult::Completed { .. }),
+                "{outcome:?}"
+            );
+        });
+    }
+
+    // Kills a heartbeat that never goes out, whose Job the server gives up on.
+    #[test]
+    fn a_running_job_sends_heartbeats() {
+        with_server(|channel, heard| {
+            let (running, done) = mpsc::sync_channel(0);
+            std::thread::scope(|scope| {
+                scope.spawn(move || {
+                    heartbeat_loop(
+                        &discard(),
+                        channel,
+                        &AtomicBool::new(false),
+                        Duration::from_millis(10),
+                        &done,
+                    );
+                });
+                let first = heard.recv().unwrap();
+                drop(running);
+                assert_eq!(first, Heard::Text(r#"{"event":"heartbeat"}"#.to_owned()));
+            });
+        });
+    }
+
+    // Kills a slow upload that goes on past the budget, for as long as those of an iteration may,
+    // while the job's results wait for the profile.
+    #[test]
+    fn a_slow_upload_of_a_profile_ends_with_its_budget() {
+        let uploads = super::super::artifact::tests::TestServer::start(
+            super::super::artifact::tests::Faults::slow(Duration::from_secs(30)),
+        );
+        let mut job = test_job(1, mib_to_bytes(512), mib_to_bytes(1024), 60, false);
+        job.take_profile = Some(true);
+        job.artifacts = Some(JsonClaimedArtifacts {
+            grace_period: 60,
+            ..super::super::artifact::tests::TestServer::claimed()
+        });
+        let up_config = UpConfig {
+            host: uploads.host().clone(),
+            ..test_up_config()
+        };
+        let mut run = Run::profile();
+        let deadline = JobDeadline::start(Duration::from_millis(500));
+
+        run.upload_artifacts(
+            &discard(),
+            &up_config,
+            &job,
+            vec![super::super::artifact::tests::artifact(
+                "profile.pprof",
+                b"samples",
+            )],
+            &AtomicBool::new(false),
+            deadline,
+        );
+
+        let ended = deadline.started_at().elapsed();
+        assert!(
+            ended < Duration::from_secs(2),
+            "the upload ended {ended:?} after its start"
+        );
+        let JobFinishResult::Completed { results, .. } = run.finish(false) else {
+            panic!("a profile that is not stored still completes");
+        };
+        let failed: Vec<_> = results[0]
+            .failed_artifacts
+            .iter()
+            .flatten()
+            .map(|failed| (failed.error.as_str(), failed.reason))
+            .collect();
+        assert_eq!(
+            failed,
+            [(
+                "The execution's time ran out before the file was stored",
+                Some(bencher_json::runner::ArtifactFailureReason::UploadFailed)
+            )]
+        );
+    }
+
+    #[test]
+    fn a_job_without_a_sandbox_says_why_it_has_no_profile() {
+        // Kills a runner that takes the marker for an iteration and says nothing of the profile, one
+        // that uploads anything else, one that pulls an image it will never run, and one that logs
+        // the 1 missing profile twice.
+        let messages = Messages::default();
         let registry = TestRegistry::serve(None, b"#!/bin/sh\necho ran\n", Duration::ZERO);
         let uploads = super::super::artifact::tests::TestServer::start(
             super::super::artifact::tests::Faults::default(),
@@ -2381,7 +2553,7 @@ pub(crate) mod tests {
         let deadline = JobDeadline::start(Duration::from_mins(1));
 
         let (mut run, artifacts) = run_job(
-            &discard(),
+            &messages.logger(),
             &job,
             &build_config_from_job(&up_config, &job).unwrap(),
             &mut crate::jail::HostPreparation::new(),
@@ -2389,7 +2561,7 @@ pub(crate) mod tests {
             &cancel_flag,
         );
         run.upload_artifacts(
-            &discard(),
+            &messages.logger(),
             &up_config,
             &job,
             artifacts,
@@ -2398,7 +2570,14 @@ pub(crate) mod tests {
         );
         let outcome = run.finish(false);
 
-        registry.stop();
+        assert_eq!(registry.stop(), Requests::default());
+        assert_eq!(
+            (
+                messages.count("No profile"),
+                messages.count("Artifact not stored")
+            ),
+            (0, 1)
+        );
         assert_eq!(uploads.stored(), Vec::new());
         let JobFinishResult::Completed { results, .. } = outcome else {
             panic!("a run with no profile still completes: {outcome:?}");
@@ -2407,15 +2586,17 @@ pub(crate) mod tests {
             .failed_artifacts
             .iter()
             .flatten()
-            .map(|failed| (failed.path.clone(), failed.reason))
+            .map(|failed| (failed.path.clone(), failed.error.as_str(), failed.reason))
             .collect();
         assert_eq!(
             failed,
             [(
                 bencher_json::ArtifactPath::profile(),
+                "only a sandboxed run has a profile",
                 Some(bencher_json::runner::ArtifactFailureReason::NoFile)
             )]
         );
+        assert_eq!(results[0].stdout, None, "the run's own output is not sent");
     }
 
     fn host_config(job: &JsonClaimedJob) -> crate::Config {

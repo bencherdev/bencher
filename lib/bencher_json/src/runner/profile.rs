@@ -25,9 +25,9 @@ pub enum MissingProfileReason {
     Unclaimed,
     /// Every iteration of the job failed.
     IterationsFailed,
-    /// No time was left to take it: the iterations used the job's timeout, or, with the time in the
-    /// queue, less than 20 seconds were left until twice the timeout had passed since the job was
-    /// submitted.
+    /// No time was left to take it: the iterations left at most 1 second of the job's timeout, or,
+    /// with the time in the queue, 21 seconds or less were left until twice the timeout had passed
+    /// since the job was submitted.
     NoTimeLeft,
     /// No runner that takes profiles was free soon enough.
     NoRunner,

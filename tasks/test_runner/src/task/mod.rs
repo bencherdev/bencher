@@ -1,5 +1,7 @@
 mod profile;
 #[cfg(feature = "plus")]
+mod profiled_job;
+#[cfg(feature = "plus")]
 mod remote;
 mod scenarios;
 

@@ -353,9 +353,9 @@ export enum MissingProfileReason {
 	/** Every iteration of the job failed. */
 	IterationsFailed = "iterations_failed",
 	/**
-	 * No time was left to take it: the iterations used the job's timeout, or, with the time in the
-	 * queue, less than 20 seconds were left until twice the timeout had passed since the job was
-	 * submitted.
+	 * No time was left to take it: the iterations left at most 1 second of the job's timeout, or,
+	 * with the time in the queue, 21 seconds or less were left until twice the timeout had passed
+	 * since the job was submitted.
 	 */
 	NoTimeLeft = "no_time_left",
 	/** No runner that takes profiles was free soon enough. */
@@ -1069,7 +1069,8 @@ export interface JsonClaimedArtifacts {
 	token: Jwt;
 	/**
 	 * The server's grace period past the execution's timeout, in seconds. The runner stops its
-	 * uploads at the timeout and half of the grace period, so its completion arrives in time.
+	 * uploads at the timeout and half of the grace period, so its completion arrives in time. It has
+	 * no grace for the profile, whose completion it sends within the timeout.
 	 */
 	grace_period: number;
 }

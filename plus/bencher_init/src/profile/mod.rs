@@ -31,8 +31,11 @@
 //!   leaves the map file of the one before it.
 //! - It puts another file, with the same inode on another file system, in the place of 1 before init has
 //!   opened that: at its path, or as the next program of its process.
+//! - It runs a program whose runtime puts new code where it had other code before. The earlier samples
+//!   there can get the later name, since a map file does not say when each was there.
 //! - It runs a program that makes code without a line for it in its map file, which has lines from
-//!   before: 1 that the program adds to, or that was written a few milliseconds before it started.
+//!   before. Such a file counts once anything changes it, if only its mode, after the program started or
+//!   a few milliseconds before: the program that adds to it, or a `chmod` of the whole directory.
 
 mod execve;
 mod files;
@@ -58,7 +61,8 @@ use sampler::Sampler;
 /// The drive after the artifacts drive, which the host adds only to a profile VM.
 const HELPER_DRIVE: &str = "/dev/vdd";
 
-/// The most time that naming the addresses may take once the command has ended.
+/// The most time that naming the addresses may take once the command has ended, which is half of what is
+/// left of the job's if that is less.
 const NAMING: Duration = Duration::from_secs(30);
 
 /// How long the processes that the command left may take to die.
@@ -191,7 +195,7 @@ impl Profiler {
             console_log(&format!("no new /proc for the helper: {e}"));
         }
         forget_handlers();
-        let deadline = deadline.min(ended + NAMING);
+        let deadline = naming_ends(ended, deadline);
         let mut helper = run_helper(&mut helper, &stacks, deadline)?;
         let named = take_profiles(&mut helper, &mut drive, deadline);
         drop(helper.kill());
@@ -199,6 +203,12 @@ impl Profiler {
         kill_others();
         named
     }
+}
+
+/// When naming the addresses must end: soon enough for the host to upload the profile in the job's time.
+/// The names give way first, since the profile is worth little less without some of them.
+fn naming_ends(ended: Instant, deadline: Instant) -> Instant {
+    ended + NAMING.min(deadline.saturating_duration_since(ended) / 2)
 }
 
 impl Watch for Profiler {
@@ -330,4 +340,34 @@ fn take_profiles(
     }
     console_log("the helper ran out of time");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Kills names that leave no time to hand the profile over, which then has none at all, and ones
+    // that take longer than a slow helper may.
+    #[test]
+    fn the_names_take_at_most_half_of_the_time_left() {
+        let ended = Instant::now();
+        for (left, naming) in [
+            (0, 0),
+            (1_000, 500),
+            (20_000, 10_000),
+            (60_000, 30_000),
+            (3_600_000, 30_000),
+        ] {
+            assert_eq!(
+                naming_ends(ended, ended + Duration::from_millis(left)) - ended,
+                Duration::from_millis(naming),
+                "{left} ms left"
+            );
+        }
+        // The command ran to its deadline and past it.
+        assert_eq!(
+            naming_ends(ended + Duration::from_secs(1), ended),
+            ended + Duration::from_secs(1)
+        );
+    }
 }

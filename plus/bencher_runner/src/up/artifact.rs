@@ -849,7 +849,7 @@ pub(super) mod tests {
         FileRegion::whole(file).unwrap()
     }
 
-    fn artifact(path: &str, bytes: &[u8]) -> ArtifactFile {
+    pub(in crate::up) fn artifact(path: &str, bytes: &[u8]) -> ArtifactFile {
         ArtifactFile {
             path: path.into(),
             contents: Ok(file_of(bytes)),

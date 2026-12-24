@@ -118,10 +118,10 @@ enum ChannelError {
 
 /// Handle a heartbeat timeout by reading the execution and its job and deciding the right status.
 ///
-/// If the job's executions have run longer than its timeout plus the grace period, or this
-/// execution longer than its own budget plus the grace period, the job is marked `Canceled`
-/// (ran too long). An execution that takes the job's profile is marked `Canceled` alone, also once
-/// its runner is lost. Otherwise the execution is marked `Unknown` (lost contact with runner).
+/// If the job or this execution is overrun, as [`JobExecutions::is_overrun`] says, the job is
+/// marked `Canceled` (ran too long). An execution that takes the job's profile is marked `Canceled`
+/// alone, also once its runner is lost. Otherwise the execution is marked `Unknown` (lost contact
+/// with runner).
 /// Returns the [`CloseReason`] for the WebSocket close frame.
 async fn handle_timeout(
     log: &slog::Logger,
@@ -351,9 +351,7 @@ async fn handle_heartbeat(
         }
 
         // The job's executions have run past its timeout
-        if job_executions.is_past_deadline(now, grace_period)
-            || execution.is_past_deadline(now, grace_period)
-        {
+        if job_executions.is_overrun(&execution, now, grace_period) {
             slog::warn!(log, "Job timeout exceeded during heartbeat"; "job_id" => ?job.id, "used" => job_executions.used_secs(now), "timeout" => u32::from(job.timeout));
             let canceled = cancel_execution(conn, execution_id, now)?;
             Beat::PastDeadline(job.id, canceled)
@@ -723,10 +721,9 @@ async fn handle_result(
         });
     }
 
-    // A silent execution's result is taken until its budget and the grace period run out.
+    // A silent execution's result is taken until it is overrun.
     if execution.status == ExecutionStatus::Unknown
-        && (execution.is_past_deadline(now, grace_period)
-            || job_executions.is_past_deadline(now, grace_period))
+        && job_executions.is_overrun(&execution, now, grace_period)
     {
         let canceled = cancel_execution_now(context, execution_id).await?;
         discard_late_result(log, job.id, JobStatus::Canceled);
