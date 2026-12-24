@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       # A JSON array of runners: only macOS, or all of the others.
-      # The caller makes one call for each, so that a job can need the others without macOS.
+      # The caller makes one call for each, so that a pull request can skip macOS.
       os:
         type: string
         required: true
