@@ -7,7 +7,12 @@ import {
 	XAxis,
 	YAxis,
 } from "../../types/bencher";
-import { type ExploreQuery, blankQuery, decodeQuery } from "../query/query";
+import {
+	type ExploreQuery,
+	blankQuery,
+	decodeQuery,
+	encodeQuery,
+} from "../query/query";
 import {
 	newPlot,
 	pinTitle,
@@ -118,6 +123,17 @@ describe("plotSearch", () => {
 	test("open a pin as its query, editing that pin", () => {
 		expect(decodeQuery(plotSearch(PLOT))).toEqual(queryFromPlot(PLOT));
 	});
+
+	// Kills a pin that loses metric names once it is opened, edited, and saved.
+	test("keep a pin's twelve metric names through an open, an edit, and a save", () => {
+		const metrics = Array.from({ length: 12 }, (_, n) => `m${n}`);
+		const opened = decodeQuery(plotSearch({ ...PLOT, metrics }));
+		const edited = decodeQuery(encodeQuery({ ...opened, yScale: "linear" }));
+		expect(plotPatch(edited, [], NOW)).toMatchObject({
+			y_axis: YAxis.Linear,
+			metrics,
+		});
+	});
 });
 
 describe("newPlot", () => {
@@ -222,6 +238,14 @@ describe("unsaved", () => {
 		] as const) {
 			expect(unsaved({ ...opened, ...change }, PLOT, drawn)).toBe(true);
 		}
+	});
+
+	// Kills a comparison that stops at the eighth metric name.
+	test("differ once the last of twelve metric names is dropped", () => {
+		const metrics = Array.from({ length: 12 }, (_, n) => `m${n}`);
+		const plot = { ...PLOT, metrics };
+		const query = { ...opened, metrics: metrics.slice(0, 11) };
+		expect(unsaved(query, plot, drawn)).toBe(true);
 	});
 });
 

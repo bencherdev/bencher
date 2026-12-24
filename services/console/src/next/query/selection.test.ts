@@ -149,4 +149,15 @@ describe("keptLines", () => {
 		// Two alerts on one line both open.
 		expect(keptLines([ALERTING, ALERTING])).toHaveLength(2);
 	});
+
+	// Kills a selection cut at eight metric names, where Explore reads 32.
+	test("keep the lines of the first 32 metric names", () => {
+		const metrics = Array.from({ length: 33 }, (_, n) =>
+			line({ metric: `m${n}` }),
+		);
+		expect(keptLines(metrics)).toEqual(metrics.slice(0, 32));
+		expect(open(metrics).metrics).toEqual(
+			metrics.slice(0, 32).map(({ metric }) => metric),
+		);
+	});
 });

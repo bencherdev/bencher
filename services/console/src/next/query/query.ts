@@ -191,8 +191,8 @@ export const encodeQuery = (query: ExploreQuery): string => {
 			add(name, values.join(","));
 		}
 	};
-	const capped = (values: readonly string[]) =>
-		distinct(values, itself, MAX_ENTRIES);
+	const capped = (values: readonly string[], max = MAX_ENTRIES) =>
+		distinct(values, itself, max);
 	const { window } = query;
 	const branches = distinct(query.branches, ({ uuid }) => uuid, MAX_ENTRIES);
 	const testbeds = distinct(query.testbeds, ({ uuid }) => uuid, MAX_ENTRIES);
@@ -217,7 +217,7 @@ export const encodeQuery = (query: ExploreQuery): string => {
 		add(PARAMETERS, canonicalParameters(set));
 	}
 	addList(MEASURES, capped(query.measures));
-	for (const metric of capped(query.metrics)) {
+	for (const metric of capped(query.metrics, MAX_METRICS)) {
 		add(METRICS, metric);
 	}
 	if ("start" in window) {
