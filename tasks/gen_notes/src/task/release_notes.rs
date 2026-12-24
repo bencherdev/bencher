@@ -7,6 +7,9 @@ use camino::Utf8PathBuf;
 
 use crate::parser::TaskReleaseNotes;
 
+/// The site that the changelog's links are relative to.
+const SITE: &str = "https://bencher.dev";
+
 #[derive(Debug)]
 pub struct ReleaseNotes {
     changelog: Option<Utf8PathBuf>,
@@ -53,10 +56,44 @@ impl ReleaseNotes {
             if line.starts_with("##") {
                 break;
             }
-            buffered_writer.write_all(line.as_bytes())?;
+            buffered_writer.write_all(absolute_links(&line).as_bytes())?;
             buffered_writer.write_all(b"\n")?;
         }
 
         Ok(())
+    }
+}
+
+/// The line with each link that starts with `/` on the site, since the release page is on another.
+fn absolute_links(line: &str) -> String {
+    let site_target = format!("]({SITE}/");
+    // A backtick opens or closes inline code, so only every other part can hold a link.
+    line.split('`')
+        .enumerate()
+        .map(|(index, part)| {
+            if index.is_multiple_of(2) {
+                part.replace("](/", &site_target)
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("`")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::absolute_links;
+
+    // Kills a relative link left as it is, an absolute one given a second site, and a path or a
+    // link in backticks changed.
+    #[test]
+    fn only_relative_links_go_to_the_site() {
+        assert_eq!(
+            absolute_links(
+                "- [`bencher auth`](/docs/reference/cli/auth/#subcommands), [terms](/legal/terms-of-use/), [CI](https://github.com/bencherdev/bencher/actions), `/llms.txt`, and `[a](/b/)`"
+            ),
+            "- [`bencher auth`](https://bencher.dev/docs/reference/cli/auth/#subcommands), [terms](https://bencher.dev/legal/terms-of-use/), [CI](https://github.com/bencherdev/bencher/actions), `/llms.txt`, and `[a](/b/)`"
+        );
     }
 }
