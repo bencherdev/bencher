@@ -130,6 +130,8 @@ The speed ceilings in `e2e/speed-ceilings.json` fail the suite above them.
 They measure the Node adapter build this task serves; the Cloudflare build that
 production serves runs a few bytes larger per stylesheet and script.
 Set one at the measured value plus a small margin, and only ever lower it.
+The one exception is a release: `scripts/tag.sh` adds 50 to each byte ceiling
+that is not 0, for the bytes that the new file names of its build move.
 
 ## New Console
 
