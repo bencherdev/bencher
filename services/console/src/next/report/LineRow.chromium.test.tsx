@@ -8,6 +8,7 @@ import { render } from "solid-js/web";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { MeasureBetter } from "../../types/bencher";
+import { misnamed } from "../axe/checks";
 import { HEIGHTS } from "./LineTable";
 import LineRow, { RowExplore } from "./LineRow";
 import { uncheckedCell } from "./unchecked";
@@ -184,13 +185,15 @@ test("a line no threshold checks and none can be declared for reads no threshold
 });
 
 // Kills a watched line that still reads no threshold or offers the snippet, a link to nowhere, and a
-// changepoint model drawn in place of a limit, wide or narrow.
+// changepoint model drawn in place of a limit, wide or narrow, and a control in the row whose name
+// does not start with the text it shows.
 test("a line only a changepoint model watches links its threshold", async () => {
 	const watchedHref = "/console/projects/hashbrown/thresholds/watching";
 	const link = page.getByRole("link", {
-		name: "A changepoint model watches blake3 input_bytes=65536 simd=avx2 threads=1 Throughput. Open its threshold.",
+		name: "Changepoint model watching blake3 input_bytes=65536 simd=avx2 threads=1 Throughput. Open its threshold.",
 	});
 	for (const narrow of [false, true]) {
+		await page.viewport(narrow ? 390 : 1280, 800);
 		mount({
 			line: unchecked as never,
 			narrow,
@@ -199,6 +202,7 @@ test("a line only a changepoint model watches links its threshold", async () => 
 		await expect.element(link).toBeVisible();
 		await expect.element(link).toHaveTextContent("changepoint model");
 		await expect.element(link).toHaveAttribute("href", watchedHref);
+		expect(misnamed()).toEqual([]);
 		await expect
 			.element(page.getByText("no threshold", { exact: true }))
 			.not.toBeInTheDocument();
