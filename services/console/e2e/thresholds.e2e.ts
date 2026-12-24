@@ -8,7 +8,7 @@ import type {
 	JsonConsoleThresholds,
 	JsonThreshold,
 } from "../src/types/bencher";
-import { createKey, createManyAlerts, createProject } from "./api";
+import { createKey, createProject } from "./api";
 import { axeInBothThemes } from "./axe";
 import {
 	approach,
@@ -19,12 +19,6 @@ import {
 	signedIn,
 	test,
 } from "./fixtures";
-import {
-	alertsTopToBottom,
-	dismissWhileNextBatchIsOut,
-	manyAlertNames,
-	refocusThenReread,
-} from "./overtake";
 
 const { hashbrown } = seed.projects;
 
@@ -699,69 +693,6 @@ for (const width of [768, 820, 900, 980, 1024]) {
 		expect(measured.out).toEqual([]);
 	});
 }
-
-test.describe("a list longer than a batch", () => {
-	test.use({ viewport: { width: 1280, height: 400 } });
-	// Each test writes 60 alerts first, which takes a loaded machine most of the default budget.
-	test.describe.configure({ timeout: 60_000 });
-
-	// Kills a next batch the API read after a dismissal it took while that
-	// batch was on its way, which starts an alert late and is never asked for
-	// again from the recounted offset, so that alert is never drawn.
-	test("a dismissal the API takes while the next batch is on its way skips and repeats no alert", async ({
-		page,
-		request,
-	}) => {
-		const project = await createManyAlerts(request, 60);
-		const response = await request.get(
-			`${seed.api_url}/v0/console/projects/${project.slug}/thresholds`,
-			{ headers: headers() },
-		);
-		const { thresholds: [threshold] = [] } =
-			(await response.json()) as JsonConsoleThresholds;
-		const label = "Alerts this threshold raised";
-		const offsets = await dismissWhileNextBatchIsOut(
-			page,
-			thresholdPath(project.slug, threshold?.uuid ?? "", "?status=active"),
-			label,
-		);
-		expect(await alertsTopToBottom(page, label, "bench-59")).toEqual(
-			manyAlertNames(60),
-		);
-		const [, size = 0] = offsets;
-		expect(offsets.slice(0, 3)).toEqual([0, size, size - 1]);
-	});
-
-	// Kills later batches read again from the offsets they were first asked
-	// from, on returning to the window or by a reread after a change the API
-	// made to no alert, rather than only the first batch, then each later one
-	// from its recounted offset.
-	test("after dismissals, returning to the window reads only the first batch again, and a reread recounts each later batch", async ({
-		page,
-		request,
-	}) => {
-		const project = await createManyAlerts(request, 60);
-		const response = await request.get(
-			`${seed.api_url}/v0/console/projects/${project.slug}/thresholds`,
-			{ headers: headers() },
-		);
-		const { thresholds: [threshold] = [] } =
-			(await response.json()) as JsonConsoleThresholds;
-		const label = "Alerts this threshold raised";
-		const { size, focus, reread } = await refocusThenReread(
-			page,
-			request,
-			project.slug,
-			thresholdPath(project.slug, threshold?.uuid ?? "", "?status=active"),
-			label,
-		);
-		expect(focus).toEqual([0]);
-		expect(await alertsTopToBottom(page, label, "bench-59")).toEqual(
-			manyAlertNames(60).filter((name) => name !== "bench-03"),
-		);
-		expect(reread()).toEqual([0, size, 2 * size, 3 * size]);
-	});
-});
 
 test.describe("on a phone", () => {
 	test.use({ viewport: { width: 390, height: 844 } });

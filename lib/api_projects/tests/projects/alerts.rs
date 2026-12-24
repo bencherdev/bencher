@@ -1661,8 +1661,8 @@ async fn console_alerts_list_in_pages() {
 
 // GET /v0/console/projects/{project}/alerts - an offset starts the page after that many alerts,
 // so a list whose alerts leave it as they change pages on without skipping or repeating one
-// Kills: an offset ignored or read as a page number, and a request that names both an offset and
-// a page answered instead of refused.
+// Kills: an offset ignored or read as a page number, one that also counts the alerts a thresholds
+// filter leaves out, and a request that names both an offset and a page answered instead of refused.
 #[tokio::test]
 async fn console_alerts_list_from_an_offset() {
     let server = TestServer::new().await;
@@ -1707,6 +1707,30 @@ async fn console_alerts_list_from_an_offset() {
         sorted(alerts.iter().take(3).copied().collect()),
         "no alert skipped or repeated"
     );
+
+    // The newest alert is on another threshold once its branch is no longer archived.
+    diesel::update(schema::branch::table.filter(schema::branch::project_id.eq(fixture.project_id)))
+        .set(schema::branch::archived.eq(None::<DateTime>))
+        .execute(&mut server.db_conn())
+        .expect("Failed to unarchive the branch");
+    let threshold = uuids(&server, &fixture).live_threshold;
+    for (query, expected) in [
+        ("status=all&per_page=4&offset=0", [4, 3, 2, 0].as_slice()),
+        ("status=all&per_page=4&offset=3", &[0, 1, 5]),
+        ("status=active&per_page=2&offset=1", &[1]),
+    ] {
+        let listed = console_alerts(
+            &server,
+            &fixture,
+            &format!("?thresholds={threshold}&{query}"),
+        )
+        .await;
+        let expected = expected
+            .iter()
+            .map(|index| alerts[*index])
+            .collect::<Vec<_>>();
+        assert_eq!(listed_alerts(&listed), expected, "{query}");
+    }
 
     let (status, text) = try_console_alerts(
         &server,

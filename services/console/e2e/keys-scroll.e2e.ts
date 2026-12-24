@@ -55,10 +55,15 @@ for (const width of [390, 768]) {
 			await page.waitForTimeout(20);
 		}
 		await reveal(300).scrollIntoViewIfNeeded();
-		// The wheel's last rows settle before the press.
-		await page.waitForTimeout(1000);
 		const row = reveal(300).locator("xpath=ancestor::tr");
-		const before = (await row.boundingBox())?.y ?? 0;
+		const top = async () => (await row.boundingBox())?.y ?? 0;
+		// The wheel's last rows settle before the press.
+		let before = Number.NaN;
+		await expect(async () => {
+			const last = before;
+			before = await top();
+			expect(before).toBe(last);
+		}).toPass({ intervals: [100] });
 		await page.evaluate(() => {
 			(window as unknown as { score: number }).score = 0;
 			new PerformanceObserver((list) => {
@@ -75,10 +80,18 @@ for (const width of [390, 768]) {
 		});
 		await reveal(300).click();
 		await expect(reveal(300)).toHaveAttribute("aria-expanded", "true");
-		await page.waitForTimeout(200);
-		expect(Math.abs(((await row.boundingBox())?.y ?? 0) - before)).toBeLessThan(
-			1,
+		const moved = async () => Math.abs((await top()) - before);
+		// The rows drawn follow the close a frame later.
+		await page.evaluate(
+			() =>
+				new Promise((resolve) =>
+					requestAnimationFrame(() => requestAnimationFrame(resolve)),
+				),
 		);
+		expect(await moved()).toBeLessThan(1);
+		// Nor does the row move late.
+		await page.waitForTimeout(200);
+		expect(await moved()).toBeLessThan(1);
 		expect(await table.locator("[data-open]").count()).toBe(1);
 		expect(
 			await page.evaluate(() => (window as unknown as { score: number }).score),

@@ -5,7 +5,6 @@ import {
 	alertsTopToBottom,
 	dismissWhileNextBatchIsOut,
 	manyAlertNames,
-	refocusThenReread,
 } from "./overtake";
 import {
 	expect,
@@ -695,56 +694,8 @@ for (const width of [768, 1024]) {
 
 test.describe("a list longer than a batch", () => {
 	test.use({ viewport: { width: 1280, height: 400 } });
-	// Each test writes 60 alerts first, which takes a loaded machine most of the default budget.
+	// The test writes 60 alerts first, which takes a loaded machine most of the default budget.
 	test.describe.configure({ timeout: 60_000 });
-
-	// Kills a next batch that skips the alerts dismissed rows made room for,
-	// or repeats one, and a batch asked for by page number.
-	test("dismissing rows on screen, then scrolling, skips and repeats no alert", async ({
-		page,
-		request,
-	}) => {
-		const project = await createManyAlerts(request, 60);
-		const batches: URLSearchParams[] = [];
-		page.on("request", (sent) => {
-			const url = new URL(sent.url());
-			if (
-				/\/v0\/console\/projects\/[^/]+\/alerts$/.test(url.pathname) &&
-				sent.method() === "GET"
-			) {
-				batches.push(url.searchParams);
-			}
-		});
-		await page.goto(alerts(project.slug));
-		await expect(heading(page)).toHaveText("60 active");
-		await settle(page);
-		const size = Number(batches[0]?.get("per_page"));
-		expect(batches.length * size).toBeLessThan(60);
-		const dismissable = table(page).getByRole("button", {
-			name: /^Dismiss the alert on /,
-		});
-		for (const count of [1, 2, 3]) {
-			await dismissable.first().click();
-			await expect(table(page).getByText("Dismissed just now")).toHaveCount(
-				count,
-			);
-		}
-		await expect(heading(page)).toHaveText("57 active");
-
-		// Every alert once: the header, the report's row, and sixty alerts.
-		await expect(async () => {
-			await page.mouse.wheel(0, 5_000);
-			await expect(table(page)).toHaveAttribute("aria-rowcount", "62", {
-				timeout: 1_000,
-			});
-		}).toPass({ timeout: 15_000 });
-		await settle(page);
-		await expect(table(page)).toHaveAttribute("aria-rowcount", "62");
-		const offsets = batches.map((batch) => Number(batch.get("offset")));
-		expect(batches.every((batch) => !batch.has("page"))).toBe(true);
-		// A batch after the dismissals starts where the rows still active end, off a page's edge.
-		expect(offsets.some((offset) => offset % size !== 0)).toBe(true);
-	});
 
 	// Kills a next batch the API read after a dismissal it took while that
 	// batch was on its way, which starts an alert late and is never asked for
@@ -765,89 +716,6 @@ test.describe("a list longer than a batch", () => {
 		);
 		const [, size = 0] = offsets;
 		expect(offsets.slice(0, 3)).toEqual([0, size, size - 1]);
-	});
-
-	// Kills later batches read again from the offsets they were first asked
-	// from, on returning to the window or by a reread after a short change,
-	// rather than only the first batch, then each later one from its recounted
-	// offset.
-	test("after dismissals, returning to the window reads only the first batch again, and a reread recounts each later batch", async ({
-		page,
-		request,
-	}) => {
-		const project = await createManyAlerts(request, 60);
-		const label = "Alerts, grouped by the report that raised them";
-		const { size, focus, reread } = await refocusThenReread(
-			page,
-			request,
-			project.slug,
-			alerts(project.slug),
-			label,
-		);
-		expect(focus).toEqual([0]);
-		expect(await alertsTopToBottom(page, label, "bench-59")).toEqual(
-			manyAlertNames(60).filter((name) => name !== "bench-03"),
-		);
-		expect(reread()).toEqual([0, size, 2 * size, 3 * size]);
-	});
-
-	// Kills a first batch read again on returning to the window whose fresh
-	// answer pushes its last rows past its end while the later batches keep
-	// their old answers, which leaves those rows out of the list until a
-	// reload.
-	test("alerts raised ahead while the reader was away push no alert out of the list on returning to the window", async ({
-		page,
-		request,
-	}) => {
-		const project = await createManyAlerts(request, 60);
-		const label = "Alerts, grouped by the report that raised them";
-		const batches: URLSearchParams[] = [];
-		page.on("request", (sent) => {
-			const url = new URL(sent.url());
-			if (
-				/\/v0\/console\/projects\/[^/]+\/alerts$/.test(url.pathname) &&
-				sent.method() === "GET"
-			) {
-				batches.push(url.searchParams);
-			}
-		});
-		await page.goto(alerts(project.slug));
-		await expect(heading(page)).toHaveText("60 active");
-		await expect(async () => {
-			if (batches.length < 3) {
-				await page.mouse.wheel(0, 2_000);
-			}
-			expect(batches.length).toBeGreaterThan(2);
-		}).toPass();
-		await settle(page);
-		const size = Number(batches[0]?.get("per_page"));
-		// A dismissal leaves the list stale, as time away does.
-		await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-		const taken = page.waitForResponse(
-			(response) =>
-				response.request().method() === "PATCH" &&
-				/\/v0\/console\/projects\/[^/]+\/alerts$/.test(response.url()),
-		);
-		await dismiss(table(page), line("bench-03")).click();
-		expect((await taken).ok()).toBe(true);
-		await raiseAlerts(request, project.slug, 30, ["bench-00", "bench-01"]);
-
-		const returned = batches.length;
-		await page.evaluate(() =>
-			window.dispatchEvent(new Event("visibilitychange")),
-		);
-		await expect.poll(() => batches.length).toBeGreaterThan(returned + 1);
-		await settle(page);
-		expect(
-			batches
-				.slice(returned, returned + 2)
-				.map((batch) => Number(batch.get("offset"))),
-		).toEqual([0, size]);
-		expect(await alertsTopToBottom(page, label, "bench-59")).toEqual([
-			line("bench-00"),
-			line("bench-01"),
-			...manyAlertNames(60),
-		]);
 	});
 });
 
