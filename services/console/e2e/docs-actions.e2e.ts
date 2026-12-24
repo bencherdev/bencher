@@ -35,7 +35,7 @@ test.describe("desktop", () => {
 		await expect(
 			column(page).getByRole("button", { name: "More page actions" }),
 		).toBeVisible();
-		await expect(page.getByText(/Copy prompt|Report a problem/)).toHaveCount(0);
+		await expect(page.getByText("Copy prompt")).toHaveCount(0);
 		const side = await page
 			.locator(".dz-side")
 			.evaluate((side) => [...side.children].map((child) => child.className));
@@ -223,9 +223,13 @@ test.describe("desktop", () => {
 			timeZone: "UTC",
 		});
 
+	const report = (path: string) =>
+		`https://github.com/bencherdev/bencher/issues/new?template=docs-feedback.yml&page=https://bencher.dev${path}`;
+
 	// Kills a page end without its date or with a date not its own, an Edit on
-	// GitHub that opens another file, and Report a problem before its form exists.
-	test("the page ends with its last modified date and Edit on GitHub, in its locale", async ({
+	// GitHub that opens another file, and a Report a problem that names another
+	// page, or that a learn post or a page with no source leaves out.
+	test("the page ends with its last modified date, Edit on GitHub, and Report a problem, in its locale", async ({
 		page,
 	}) => {
 		await page.goto(CONCEPT);
@@ -240,20 +244,39 @@ test.describe("desktop", () => {
 		await expect(
 			end.getByRole("link", { name: "Edit on GitHub" }),
 		).toHaveAttribute("href", `${EDIT}docs-concepts/en/thresholds.mdx`);
-		await expect(end.getByText("Report a problem")).toHaveCount(0);
+		await expect(
+			end.getByRole("link", { name: "Report a problem" }),
+		).toHaveAttribute("href", report(CONCEPT));
 
 		await page.goto(`/de${CONCEPT}`);
 		await expect(page.locator("footer.dz-end")).toContainText(
 			`Zuletzt geändert ${longDate("de-DE", modified("de"))}`,
 		);
 		await expect(
-			page.locator("footer.dz-end").getByRole("link"),
+			end.getByRole("link", { name: "Auf GitHub bearbeiten" }),
 		).toHaveAttribute("href", `${EDIT}docs-concepts/de/thresholds.mdx`);
+		await expect(
+			end.getByRole("link", { name: "Problem melden" }),
+		).toHaveAttribute("href", report(`/de${CONCEPT}`));
 
 		await page.goto(API);
 		await expect(
-			page.locator("footer.dz-end").getByRole("link"),
+			end.getByRole("link", { name: "Edit on GitHub" }),
 		).toHaveAttribute("href", `${EDIT}docs-api/en/thresholds.mdx`);
+
+		// A learn post is not edited on GitHub, a generated page has no date, and
+		// the docs home and a section's overview have neither.
+		for (const path of [
+			"/learn/benchmarking/rust/criterion/",
+			"/docs/reference/cli/run/",
+			"/docs/",
+			"/docs/guides/",
+		]) {
+			await page.goto(path);
+			await expect(
+				end.getByRole("link", { name: "Report a problem" }),
+			).toHaveAttribute("href", report(path));
+		}
 	});
 });
 

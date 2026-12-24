@@ -141,8 +141,11 @@ and the docs' Astro components draw the rest. Their styles are
   They are labelled buttons in the third column, on the title's line where a
   page has no third column, and icons in the page row below a wide screen.
 - **The page end** ([`PageEnd.astro`](./src/next/docs/PageEnd.astro)): the last
-  modified date, in the page's locale, and Edit on GitHub, which opens the
-  page's MDX.
+  modified date, in the page's locale, Edit on GitHub, which opens the page's
+  MDX, and Report a problem, which opens the docs feedback form
+  (`.github/ISSUE_TEMPLATE/docs-feedback.yml`) with the page filled in. The
+  docs home and a section's overview have Report a problem alone. The block for
+  agents names the same form ([`feedback.md`](./src/next/docs/feedback.md)).
 
 ## Search
 

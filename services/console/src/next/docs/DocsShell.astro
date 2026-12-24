@@ -242,9 +242,12 @@ const painter = await inlineScript(
 					}
 					<Fragment set:html={html} />
 				</article>
-				{layout !== "home" && (
-					<PageEnd lang={lang} modified={modified} source={source} />
-				)}
+				{/* A page that only maps other pages has no text whose date means anything. */}
+				<PageEnd
+					lang={lang}
+					modified={layout === "home" ? undefined : modified}
+					source={source}
+				/>
 			</main>
 			{
 				(layout === "page" || (post && (actions || toc.length > 0))) && (

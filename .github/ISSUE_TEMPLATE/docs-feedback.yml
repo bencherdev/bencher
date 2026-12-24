@@ -1,0 +1,38 @@
+name: Docs feedback
+description: Report a docs page that is wrong, outdated, or missing something
+title: "Docs: "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: This report is public. Leave out your code, names, and secrets.
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: The URL of the page
+      placeholder: https://bencher.dev/docs/concepts/thresholds/
+    validations:
+      required: true
+  - type: textarea
+    id: quote
+    attributes:
+      label: Quote
+      description: The exact text that caused the problem
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is wrong, outdated, or missing
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Workaround
+      description: What you did instead
+  - type: textarea
+    id: effect
+    attributes:
+      label: Effect
+      description: What the problem cost you

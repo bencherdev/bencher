@@ -1194,6 +1194,18 @@ export const editOnGitHub = label({
 	[Language.zh]: "在 GitHub 上编辑",
 });
 
+export const reportAProblem = label({
+	[Language.en]: "Report a problem",
+	[Language.de]: "Problem melden",
+	[Language.es]: "Informar de un problema",
+	[Language.fr]: "Signaler un problème",
+	[Language.ja]: "問題を報告",
+	[Language.ko]: "문제 신고",
+	[Language.pt]: "Relatar um problema",
+	[Language.ru]: "Сообщить о проблеме",
+	[Language.zh]: "报告问题",
+});
+
 export const searchLabel = label({
 	[Language.en]: "Search",
 	[Language.de]: "Suchen",

@@ -4,6 +4,7 @@
 - [Bencher MCP](/docs/agents/mcp-server/#docs-tools) has 2 new tools that need no sign-in: `search_docs` searches the docs, and `read_docs` reads one page, up to 48,000 characters, or one section as Markdown. On Bencher Self-Hosted, they read the docs from the server's own Console, which the API server must reach at `console.url`
 - Bencher MCP serves its server card at `/mcp/server-card`, once `plus.oauth` is configured
 - Each section heading and CLI flag in a page's Markdown twin ends with its anchor, such as `{#docs-tools}`
+- Every docs page and learn post ends with Report a problem, which opens a [docs feedback form](/docs/agents/feedback/) on GitHub with the page filled in. The block for agents in each Markdown twin asks an agent to draft the same report, and leaves it to you to submit it
 
 ## `v0.6.22` (2026-12-24)
 - A server admin can view any user's Organizations at `/console/users/{user}/organizations`, and `/console/organizations` now opens the reader's own
