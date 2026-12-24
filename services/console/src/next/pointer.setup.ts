@@ -10,16 +10,19 @@ declare module "vitest/browser" {
 		 * Real fingers, by difference from those already down: `touchStart`
 		 * presses only new points, `touchMove` moves the points given and
 		 * presses any not down, `touchEnd` lifts the points given or every
-		 * finger when given none, and `touchCancel` cancels every finger.
+		 * finger when given none, and `touchCancel` cancels every finger. The
+		 * browser times the event `wait` milliseconds, 30 unless given, after
+		 * the finger event before it.
 		 */
 		touch: (
 			type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
 			points: { id: number; x: number; y: number }[],
+			wait?: number,
 		) => Promise<void>;
-		/** 1 finger's tap, whose events the browser times at `at`, in milliseconds since the epoch. */
+		/** 1 finger's tap, which the browser times `wait` milliseconds after the finger event before it. */
 		tap: (
 			point: { id: number; x: number; y: number },
-			at: number,
+			wait: number,
 		) => Promise<void>;
 	}
 }
