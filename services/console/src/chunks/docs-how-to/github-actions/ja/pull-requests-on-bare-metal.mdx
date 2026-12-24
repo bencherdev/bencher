@@ -48,8 +48,9 @@ Bencher Plus Enterprise ライセンスがあれば、Bencher Self-Hosted サー
 
 プルリクエストのパーセンテージのしきい値は、同じ[テストベッド][testbed]でのベースブランチの結果と比較します。
 `--testbed`オプションを指定しない場合、ベアメタルの実行はSpecの名前をテストベッドとして使用します。そのため、上記の[ベースブランチ][base branch]の`ubuntu-latest`での実行は、ここでは対象になりません。
-最初のプルリクエストの前に、ベースブランチもベアメタルで実行してください。
-そこに過去の結果がなければ、GitHub Checkは何も比較せずに成功します。
+最初のプルリクエストの前に、ベースブランチもベアメタルで実行してください。その実行には、プルリクエストのパーセンテージのしきい値の代わりに、チェンジポイントモデルを設定します：
+`--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`。
+そのブランチに過去のベアメタルの結果がなければ、GitHub Checkは何も比較せずに成功します。
 
 どちらのワークフローも同じイメージをビルドします。この`Dockerfile`は[Criterion][criterion]用です。
 共有のベアメタルランナーはネットワークにアクセスできません。そのため、イメージのビルド時に依存関係をダウンロードし、ベンチマークをビルドします。

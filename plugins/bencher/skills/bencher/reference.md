@@ -35,7 +35,7 @@
 | Flag | Purpose |
 |------|---------|
 | `--threshold-measure <measure>` | Measure for threshold |
-| `--threshold-metric <metric>` | Metric the threshold checks, BMF version 1 only. At version 1, a group without it creates no threshold and the report warns |
+| `--threshold-metric <metric>` | Metric the threshold checks, needed at BMF version 1, which new projects use: a group without it creates no threshold and the report warns, but with the `changepoint` test, or once any group names a metric or parameters, `bencher run` stops with an error. Refused at version 0 |
 | `--threshold-parameters <json>` | Parameters filter, a JSON object such as `'{"size": 64}'`; the threshold checks only the variants it matches, BMF version 1 only |
 | `--threshold-test <model>` | Statistical test model; `changepoint` sets the threshold's changepoint model (Bencher Plus) |
 | `--threshold-min-sample-size <n>` | Minimum historical sample size |
