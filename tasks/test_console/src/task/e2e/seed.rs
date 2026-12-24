@@ -228,11 +228,9 @@ struct SeedProjects {
     iterations: SeedProject,
     /// Version 1, with runner jobs that wait, run, failed, and were canceled.
     runner: SeedProject,
-    /// Version 1, each with one run that alerted and still runs, which the suite adds alerting
-    /// reports to: one for each repeat, then one for the axe scan.
+    /// Version 1, each with one run that alerted and still runs, which the suite adds an alerting
+    /// report to: one for each repeat.
     held: Vec<SeedProject>,
-    /// Version 1, each with one report, a queued job's, on an archived branch: one for each repeat.
-    handover: Vec<SeedProject>,
 }
 
 #[derive(Debug, Serialize)]
@@ -328,7 +326,6 @@ impl Seed {
                 iterations: iterations.into(),
                 runner: jobs.runner.into(),
                 held: jobs.held.into_iter().map(Into::into).collect(),
-                handover: jobs.handover.into_iter().map(Into::into).collect(),
             },
             admin_newest,
             admin_organization,

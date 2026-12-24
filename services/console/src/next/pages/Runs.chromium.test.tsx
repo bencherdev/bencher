@@ -579,14 +579,19 @@ const watchNoRuns = () => {
 
 // Kills a project that never ran drawn as an empty list, or as "No runs" while
 // Runs asks whether it ever ran, a card that never notices the first run, and
-// a card that gives way to anything but the list with that run on top.
-test("a project that never ran draws the setup card at the root, which gives way to the list once a run lands", async () => {
+// a card that gives way to anything but the list with that run on top, or that
+// waits for the run's results or draws it without its status.
+test("a project that never ran draws the setup card at the root, which gives way to the list once a runner job's run is queued", async () => {
 	let ran = false;
+	const queued = runFixture(0, {
+		lines: 0,
+		jobs: { queued: 1, running: 0, failed: 0, canceled: 0 },
+	});
 	const { api } = fakeApi((url) => {
 		if (url.pathname === BOOTSTRAP) {
 			return { data: bootstrapOf() };
 		}
-		return ran ? answered([runFixture(0)], 1) : answered([], 0);
+		return ran ? answered([queued], 1) : answered([], 0);
 	});
 	const noRuns = watchNoRuns();
 	mount(api, client(), "/hashbrown");
@@ -599,7 +604,8 @@ test("a project that never ran draws the setup card at the root, which gives way
 	expect(drawn()).toEqual([2]);
 	expect(
 		table().getByRole("link").first().element().getAttribute("href"),
-	).toContain(runFixture(0).uuid);
+	).toContain(queued.uuid);
+	await expect.element(table()).toHaveTextContent("Queued");
 	expect(noRuns()).toBe(false);
 });
 
