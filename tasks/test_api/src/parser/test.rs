@@ -77,8 +77,6 @@ pub enum TaskTestEnvironment {
     Ci,
     /// http://localhost:6610
     Localhost,
-    /// Docker http://localhost:6610
-    Docker,
     /// https://dev.api.bencher.dev
     Dev,
     /// https://test.api.bencher.dev
