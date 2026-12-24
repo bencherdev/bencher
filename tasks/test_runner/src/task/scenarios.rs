@@ -21,9 +21,12 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use bencher_output_protocol::pprof::test_reader::Profile;
 use camino::{Utf8Path, Utf8PathBuf};
 
 use crate::parser::TaskScenarios;
+
+use super::profile;
 
 /// A host-side check run while the runner executes: `Ok(false)` until the VMM
 /// appears, `Ok(true)` once the invariant holds, and `Err` once it is violated.
@@ -110,6 +113,8 @@ struct Scenario {
     /// Push the image to an API in this process and run it as a remote job
     /// under `runner up`, which the harness checks as this job's.
     remote_job: Option<RemoteJob>,
+    /// Run with `--profile`, and check the profile that the runner writes too.
+    profile: Option<fn(&Profile) -> Result<()>>,
     validate: fn(&ScenarioOutput) -> Result<()>,
 }
 
@@ -144,6 +149,7 @@ impl Default for Scenario {
             clean_at_boot: false,
             control_marker: None,
             remote_job: None,
+            profile: None,
             // Most scenarios are sandboxed, so the few that are not opt out.
             sandboxed: true,
             attempts: 1,
@@ -232,6 +238,9 @@ impl Scenarios {
         let mut scenarios = remote_scenarios(self.require_counters);
         scenarios.extend(all_scenarios());
         scenarios.extend(jail_scenarios());
+        scenarios.extend(profile_scenarios());
+        scenarios.extend(profile_process_scenarios());
+        scenarios.extend(beside_profile_scenarios());
         scenarios.extend(nosandbox_scenarios());
         // Last, as the only scenario that tunes the machine, so nothing it leaves
         // behind can reach the others.
@@ -290,6 +299,9 @@ fn invoking_user() -> Option<(u32, u32)> {
 fn list_scenarios() {
     let mut scenarios = all_scenarios();
     scenarios.extend(jail_scenarios());
+    scenarios.extend(profile_scenarios());
+    scenarios.extend(profile_process_scenarios());
+    scenarios.extend(beside_profile_scenarios());
     scenarios.extend(nosandbox_scenarios());
     scenarios.extend(tuning_scenarios());
     println!("Available scenarios:");
@@ -758,6 +770,11 @@ fn run_and_validate(
             .with_context(|| format!("The control run failed for {}", scenario.name))?;
     }
     args.extend(scenario.extra_args);
+    let profile_path = temp_dir().join(format!("{}.pprof", scenario.name));
+    if scenario.profile.is_some() {
+        drop(fs::remove_file(&profile_path));
+        args.extend(["--profile", "--profile-output", profile_path.as_str()]);
+    }
 
     let output = if let Some(job) = scenario.remote_job {
         run_remote_job(job, image_path, runner_bin)
@@ -808,7 +825,20 @@ fn run_and_validate(
     }
     .with_context(|| format!("Failed to run scenario {}", scenario.name))?;
 
-    (scenario.validate)(&output).with_context(|| format!("Validation failed for {}", scenario.name))
+    (scenario.validate)(&output)
+        .with_context(|| format!("Validation failed for {}", scenario.name))?;
+    if let Some(validate) = scenario.profile {
+        let profile = fs::read(&profile_path)
+            .with_context(|| format!("The runner wrote no profile.\nstderr: {}", output.stderr))?;
+        let profile = Profile::read(&profile).context("The profile is no pprof file")?;
+        validate(&profile).with_context(|| {
+            format!(
+                "The profile is not that of {}.\nstderr: {}",
+                scenario.name, output.stderr
+            )
+        })?;
+    }
+    Ok(())
 }
 
 /// The scenarios that run a remote job against an API in this process.
@@ -968,10 +998,11 @@ CMD ["printf", "%s_%s\\n", "HELLO", "VM"]"#,
         },
         Scenario {
             name: "uncalibrated_run",
-            description: "A `runner run --profile` with no cached baseline boots no empty VM, reports no counters, and says why once for all its iterations",
+            description: "A `runner run --profile` with no cached baseline boots no empty VM, reports no counters, and says why once for all its iterations, whose 1 more run for the profile it never counts",
             dockerfile: r#"FROM busybox
 CMD ["sh", "-c", "i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done; echo COUNTED_VM"]"#,
-            extra_args: &["--timeout", "300", "--iter", "2", "--profile"],
+            extra_args: &["--timeout", "300", "--iter", "2"],
+            profile: Some(profile::assert_sound),
             validate: assert_counted_nothing_and_said_why,
             ..Scenario::default()
         },
@@ -2535,6 +2566,274 @@ CMD ["sh", "-c", "if [ -e left ]; then printf '%s_%s\\n' SEEN HOST; else printf 
     ]
 }
 
+/// Runs that end with 1 more VM, whose guest is sampled.
+fn profile_scenarios() -> Vec<Scenario> {
+    vec![
+        profiled(
+            "profile_rust",
+            "A hot function of Rust's standard library is named with its direct callers, which split the time as the program does, and inlined calls and lines are named",
+            profile::RUST,
+            profile::assert_rust,
+        ),
+        profiled(
+            "profile_c",
+            "A static glibc program's hot function is named with its direct caller, and the program is the profile's first mapping",
+            profile::C,
+            profile::assert_c,
+        ),
+        profiled(
+            "profile_stripped",
+            "A stripped program's profile keeps its addresses",
+            profile::STRIPPED,
+            profile::assert_stripped,
+        ),
+        profiled(
+            "profile_deleted",
+            "A program that deletes itself as it starts is still named",
+            profile::DELETED,
+            profile::assert_c,
+        ),
+        profiled(
+            "profile_memory",
+            "A program that is run from memory is the profile's first mapping, with its names",
+            profile::MEMORY,
+            profile::assert_c,
+        ),
+        profiled(
+            "profile_short",
+            "A command that ends before the first drain of the rings has its samples",
+            profile::SHORT,
+            profile::assert_short,
+        ),
+        profiled(
+            "profile_patched",
+            "A program that changes the protection of 1 page of its code keeps the names of the rest",
+            profile::PATCHED,
+            profile::assert_c,
+        ),
+        profiled(
+            "profile_deep",
+            "A stack deeper than the kernel follows ends at an unknown frame and counts as cut",
+            profile::DEEP,
+            profile::assert_deep,
+        ),
+        profiled(
+            "profile_lost",
+            "A command that overruns the rings has a profile that says how much it lost",
+            profile::MAPS,
+            profile::assert_lost,
+        ),
+        profiled(
+            "profile_hijacked",
+            "A command that leaves /proc covered and every new program hijacked still has a profile with names",
+            profile::HIJACKED,
+            profile::assert_c,
+        ),
+        profiled(
+            "profile_full_memory",
+            "A command that leaves the guest's memory full still has a profile with names",
+            profile::FULL,
+            profile::assert_named,
+        ),
+        profiled(
+            "profile_idle",
+            "A command that only waits has an empty profile, and does not fail",
+            profile::IDLE,
+            profile::assert_idle,
+        ),
+    ]
+}
+
+/// The same with commands that start other programs.
+fn profile_process_scenarios() -> Vec<Scenario> {
+    vec![
+        profiled(
+            "profile_forks",
+            "A command that starts processes without end loses no sample",
+            profile::FORKS,
+            profile::assert_forks,
+        ),
+        profiled(
+            "profile_spawns",
+            "A program that starts has no stack of the one before it, although both have code at the same addresses",
+            profile::SPAWNS,
+            profile::assert_spawns,
+        ),
+        profiled(
+            "profile_namesake",
+            "A script named like the program that it runs is not taken for that program",
+            profile::NAMESAKE,
+            profile::assert_c,
+        ),
+        profiled(
+            "profile_chain",
+            "A program that becomes another has no name of the other's file or map file, and none of a map file that the image holds is given to anything",
+            profile::CHAIN,
+            profile::assert_chain,
+        ),
+        profiled(
+            "profile_killer",
+            "A process that the command leaves to kill every other one does not reach the profile's helper",
+            profile::KILLER,
+            profile::assert_named,
+        ),
+    ]
+}
+
+fn profiled(
+    name: &'static str,
+    description: &'static str,
+    dockerfile: &'static str,
+    profile: fn(&Profile) -> Result<()>,
+) -> Scenario {
+    Scenario {
+        name,
+        description,
+        dockerfile,
+        extra_args: &["--timeout", "120", "--memory", "1024", "--vcpus", "2"],
+        profile: Some(profile),
+        validate: |output| {
+            assert_job_succeeded(output, "PROFILED_VM")?;
+            anyhow::ensure!(
+                guest_printed(output, "PROFILED_VM") == 1,
+                "The profile's own run printed too.\nstdout: {}",
+                output.stdout
+            );
+            Ok(())
+        },
+        ..Scenario::default()
+    }
+}
+
+/// Runs whose profile must leave the measured part of them as it is.
+fn beside_profile_scenarios() -> Vec<Scenario> {
+    vec![
+        Scenario {
+            name: "profile_failed_command",
+            description: "A command that fails only while it is profiled leaves a profile, and the runner says that it failed",
+            dockerfile: profile::FAILED,
+            extra_args: &["--timeout", "120"],
+            profile: Some(profile::assert_sound),
+            validate: |output| {
+                assert_job_succeeded(output, "PROFILED_VM")?;
+                let codes: Vec<_> = records_with(&output.stderr, "The profiled command failed")
+                    .filter_map(|record| record.get("exit_code")?.as_i64())
+                    .collect();
+                anyhow::ensure!(codes == [3], "{codes:?}\nstderr: {}", output.stderr);
+                Ok(())
+            },
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "profile_without_a_passed_iteration",
+            description: "A run whose iterations all fail under --allow-failure takes no profile and says why",
+            dockerfile: r#"FROM busybox
+CMD ["sh", "-c", "printf '%s_%s\\n' FAILED VM; exit 3"]"#,
+            extra_args: &[
+                "--timeout",
+                "60",
+                "--iter",
+                "2",
+                "--allow-failure",
+                "--profile",
+                "--profile-output",
+                "/nonexistent/profile.pprof",
+            ],
+            validate: assert_failed_twice_without_a_profile,
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "profile_out_of_time",
+            description: "A run whose time ends before the profile's command does keeps its results, says why it has no profile, and succeeds",
+            dockerfile: r#"FROM busybox
+CMD ["sh", "-c", "[ -e /dev/vdd ] && sleep 3600; printf '%s_%s\\n' PROFILED VM"]"#,
+            extra_args: &[
+                "--timeout",
+                "30",
+                "--profile",
+                "--profile-output",
+                "/nonexistent/profile.pprof",
+            ],
+            validate: |output| {
+                assert_job_succeeded(output, "PROFILED_VM")?;
+                assert_no_profile(output, "the time ran out before the command ended")
+            },
+            ..Scenario::default()
+        },
+        Scenario {
+            name: "measured_vm_is_unchanged",
+            description: "A measured run has no drive, setting, or work of init that is for a profile, even when 1 comes after it",
+            dockerfile: profile::SELF_REPORT,
+            extra_args: &["--timeout", "120"],
+            profile: Some(|_profile| Ok(())),
+            validate: |output| {
+                assert_job_succeeded(output, "PROFILED_VM")?;
+                let args = output
+                    .stdout
+                    .lines()
+                    .find_map(|line| line.strip_prefix("ARGS="));
+                anyhow::ensure!(
+                    args.is_some_and(|args| {
+                        // Firecracker adds an argument of its own for each drive.
+                        args.starts_with(MEASURED_ARGS)
+                            && args.matches("virtio_mmio.device=").count() == 2
+                    }),
+                    "The boot arguments changed: {args:?}"
+                );
+                for line in [
+                    "DRIVES=vda vdb",
+                    r#"CONFIG={"artifact_paths":[],"command":["sh","-c","#,
+                    r#""env":[["PATH","/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]],"file_paths":null,"max_output_size":26214400,"workdir":"/"}"#,
+                    "THREADS=Threads:1",
+                    "OPEN=5",
+                    "EVENTS=0",
+                    "CHILDREN=1",
+                ] {
+                    anyhow::ensure!(
+                        output.stdout.contains(line),
+                        "The measured VM is not what it was: no `{line}`.\nstdout: {}",
+                        output.stdout
+                    );
+                }
+                Ok(())
+            },
+            ..Scenario::default()
+        },
+    ]
+}
+
+fn assert_failed_twice_without_a_profile(output: &ScenarioOutput) -> Result<()> {
+    anyhow::ensure!(
+        output.exit_code == 0
+            && guest_printed(output, "FAILED_VM") == 2
+            && records_with(&output.stderr, "Booting VM").count() == 2,
+        "Expected 2 failed iterations and no more, got exit code {}.\nstdout: {}\nstderr: {}",
+        output.exit_code,
+        output.stdout,
+        output.stderr
+    );
+    assert_no_profile(output, "no iteration passed")
+}
+
+/// The runner says once, and only for `reason`, why the run has no profile.
+fn assert_no_profile(output: &ScenarioOutput, reason: &str) -> Result<()> {
+    let reasons: Vec<_> = records_with(&output.stderr, "No profile")
+        .filter_map(|record| Some(record.get("reason")?.as_str()?.to_owned()))
+        .collect();
+    anyhow::ensure!(
+        reasons == [reason],
+        "{reasons:?}\nstderr: {}",
+        output.stderr
+    );
+    Ok(())
+}
+
+/// The boot arguments of every measured VM.
+#[cfg(not(target_arch = "aarch64"))]
+const MEASURED_ARGS: &str = "console=ttyS0 reboot=k panic=1 pci=off i8042.noaux i8042.nomux i8042.dumbkbd root=/dev/vda rw init=/init norandmaps nokaslr transparent_hugepage=never";
+#[cfg(target_arch = "aarch64")]
+const MEASURED_ARGS: &str = "keep_bootcon console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw init=/init norandmaps nokaslr transparent_hugepage=never";
+
 // ============================================================================
 // Helper Functions
 // ============================================================================
@@ -2879,8 +3178,8 @@ fn has_vcpu_threads(pid: u32) -> bool {
     })
 }
 
-/// Build bencher-init for the musl target and the runner CLI with `BENCHER_INIT_PATH`,
-/// then return the path to the runner binary.
+/// Build bencher-init and bencher-profiler for the musl target and the runner CLI with
+/// `BENCHER_INIT_PATH` and `BENCHER_PROFILER_PATH`, then return the path to the runner binary.
 fn ensure_runner_bin() -> Result<Utf8PathBuf> {
     // CI builds unprivileged first and points here, so the elevated run never
     // invokes cargo.
@@ -2904,27 +3203,37 @@ fn ensure_runner_bin() -> Result<Utf8PathBuf> {
     let workspace_root = super::workspace_root();
     let target_triple = super::musl_target_triple()?;
 
-    // Step 1: Build bencher-init (musl, statically linked)
-    println!("Building bencher-init ({target_triple})...");
+    // Step 1: Build bencher-init and bencher-profiler (musl, statically linked)
+    println!("Building bencher-init and bencher-profiler ({target_triple})...");
     let status = Command::new("cargo")
-        .args(["build", "--target", target_triple, "-p", "bencher_init"])
+        .args(["build", "--target", target_triple])
+        .args(["-p", "bencher_init", "-p", "bencher_profiler"])
         .current_dir(&workspace_root)
         .status()
-        .context("Failed to spawn cargo build for bencher-init")?;
+        .context("Failed to spawn cargo build for bencher-init and bencher-profiler")?;
     if !status.success() {
-        bail!("cargo build -p bencher_init --target {target_triple} failed");
+        bail!("cargo build -p bencher_init -p bencher_profiler --target {target_triple} failed");
     }
 
-    let init_path = target_dir()?.join(format!("{target_triple}/debug/bencher-init"));
-    if !init_path.exists() {
-        bail!("bencher-init binary not found at {init_path} after build");
-    }
+    let guest_binary = |name: &str| {
+        let path = target_dir()?.join(format!("{target_triple}/debug/{name}"));
+        anyhow::ensure!(
+            path.exists(),
+            "{name} binary not found at {path} after build"
+        );
+        Ok(path)
+    };
+    let init_path = guest_binary("bencher-init")?;
+    let profiler_path = guest_binary("bencher-profiler")?;
 
-    // Step 2: Build runner CLI with BENCHER_INIT_PATH pointing to the init binary
-    println!("Building runner CLI (BENCHER_INIT_PATH={init_path})...");
+    // Step 2: Build runner CLI with both binaries
+    println!(
+        "Building runner CLI (BENCHER_INIT_PATH={init_path} BENCHER_PROFILER_PATH={profiler_path})..."
+    );
     let status = Command::new("cargo")
         .args(["build", "-p", "bencher_runner_cli"])
         .env("BENCHER_INIT_PATH", &init_path)
+        .env("BENCHER_PROFILER_PATH", &profiler_path)
         .current_dir(&workspace_root)
         .status()
         .context("Failed to spawn cargo build for runner CLI")?;
@@ -4295,7 +4604,8 @@ fn assert_counted_nothing_and_said_why(output: &ScenarioOutput) -> Result<()> {
     );
     assert_job_succeeded(output, "COUNTED_VM")?;
     for (msg, expected) in [
-        ("Booting VM", 2),
+        ("Booting VM", 3),
+        ("Command finished", 2),
         ("Guest counter", 0),
         ("No counters for the guest", 1),
     ] {

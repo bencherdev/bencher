@@ -54,6 +54,10 @@ pub mod maintenance;
 #[cfg(feature = "plus")]
 pub mod metrics;
 #[cfg(feature = "plus")]
+mod profile;
+#[cfg(all(feature = "plus", target_os = "linux"))]
+pub mod profiler;
+#[cfg(feature = "plus")]
 mod run;
 #[cfg(all(feature = "plus", target_os = "linux"))]
 mod runner_lock;
@@ -85,6 +89,8 @@ pub use jail::{
 };
 #[cfg(feature = "plus")]
 pub use log_level::SandboxLogLevel;
+#[cfg(feature = "plus")]
+pub use profile::{GuestProfile, NoProfile};
 #[cfg(feature = "plus")]
 pub use run::{RunArgs, RunOutput, resolve_oci_image, run_with_args};
 #[cfg(feature = "plus")]

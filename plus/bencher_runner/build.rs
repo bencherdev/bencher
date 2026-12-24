@@ -1,16 +1,16 @@
 //! Build script for `bencher_runner`.
 //!
-//! Bundles the `bencher-init`, `firecracker`, `jailer`, and `vmlinux`
-//! binaries for distribution as a single binary.
+//! Bundles the `bencher-init`, `bencher-profiler`, `firecracker`, `jailer`, and
+//! `vmlinux` binaries for distribution as a single binary.
 //!
 //! In release builds, binaries are embedded via `include_bytes!`.
 //! In debug builds, they are downloaded/cached locally and loaded from disk at runtime.
 //!
 //! # Build Process
 //!
-//! For release builds, first build `bencher-init` for the target:
+//! For release builds, first build `bencher-init` and `bencher-profiler` for the target:
 //! ```sh
-//! cargo build --release --target x86_64-unknown-linux-musl -p bencher_init
+//! cargo build --release --target x86_64-unknown-linux-musl -p bencher_init -p bencher_profiler
 //! ```
 //!
 //! Then build `bencher-runner`:
@@ -21,6 +21,7 @@
 //! # Environment Variable Overrides
 //!
 //! - `BENCHER_INIT_PATH`: path to a pre-built bencher-init binary
+//! - `BENCHER_PROFILER_PATH`: path to a pre-built bencher-profiler binary
 //! - `BENCHER_FIRECRACKER_PATH`: path to a pre-built firecracker binary
 //! - `BENCHER_JAILER_PATH`: path to a pre-built jailer binary
 //! - `BENCHER_KERNEL_PATH`: path to a pre-built vmlinux kernel
@@ -92,16 +93,20 @@ fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
     let is_release = env::var("PROFILE").unwrap_or_default() == "release";
 
-    // --- bencher-init ---
-    let init_path = find_init_binary();
-    if is_release {
-        let init_path = init_path.unwrap_or_else(|| panic!("bencher-init binary not found. Build it first with: cargo build --release --target x86_64-unknown-linux-musl -p bencher_init\nOr set BENCHER_INIT_PATH to a pre-built binary.\nThe init binary MUST be statically linked (musl) to run inside the Firecracker VM."));
-        generate_binary_module("init", &init_path, is_release, &out_dir);
-    } else if let Some(init_path) = init_path {
-        generate_binary_module("init", &init_path, is_release, &out_dir);
-    } else {
-        eprintln!("WARNING: bencher-init not found, generating stub module for debug build");
-        generate_stub_module("init", &out_dir);
+    // --- bencher-init and bencher-profiler, which run inside the VM ---
+    for (name, package) in [("init", "bencher_init"), ("profiler", "bencher_profiler")] {
+        let binary = format!("bencher-{name}");
+        let var = format!("BENCHER_{}_PATH", name.to_uppercase());
+        let path = find_guest_binary(&binary, &var);
+        if is_release {
+            let path = path.unwrap_or_else(|| panic!("{binary} binary not found. Build it first with: cargo build --release --target x86_64-unknown-linux-musl -p {package}\nOr set {var} to a pre-built binary.\nThe binary MUST be statically linked (musl) to run inside the Firecracker VM."));
+            generate_binary_module(name, &path, is_release, &out_dir);
+        } else if let Some(path) = path {
+            generate_binary_module(name, &path, is_release, &out_dir);
+        } else {
+            eprintln!("WARNING: {binary} not found, generating stub module for debug build");
+            generate_stub_module(name, &out_dir);
+        }
     }
 
     // --- firecracker and jailer ---
@@ -141,6 +146,7 @@ fn main() {
 
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=BENCHER_INIT_PATH");
+    println!("cargo:rerun-if-env-changed=BENCHER_PROFILER_PATH");
     println!("cargo:rerun-if-env-changed=BENCHER_FIRECRACKER_PATH");
     println!("cargo:rerun-if-env-changed=BENCHER_JAILER_PATH");
     println!("cargo:rerun-if-env-changed=BENCHER_KERNEL_PATH");
@@ -151,16 +157,14 @@ fn main() {
 // Binary finders
 // ---------------------------------------------------------------------------
 
-/// Find the bencher-init binary.
-fn find_init_binary() -> Option<PathBuf> {
+/// Find the binary `name`, which runs inside the VM, at the path in the variable `var` or in this
+/// workspace's builds.
+fn find_guest_binary(name: &str, var: &str) -> Option<PathBuf> {
     // 1. Check explicit env var
-    if let Ok(path) = env::var("BENCHER_INIT_PATH") {
+    if let Ok(path) = env::var(var) {
         let path = PathBuf::from(path);
         if path.exists() {
-            eprintln!(
-                "Using bencher-init from BENCHER_INIT_PATH: {}",
-                path.display()
-            );
+            eprintln!("Using {name} from {var}: {}", path.display());
             return Some(path);
         }
     }
@@ -187,27 +191,24 @@ fn find_init_binary() -> Option<PathBuf> {
                 .join("target")
                 .join(format!("{target_arch}-unknown-linux-musl"))
                 .join(&profile)
-                .join("bencher-init"),
-            workspace_root
-                .join("target")
-                .join(&profile)
-                .join("bencher-init"),
+                .join(name),
+            workspace_root.join("target").join(&profile).join(name),
             workspace_root
                 .join("target")
                 .join(format!("{target_arch}-unknown-linux-gnu"))
                 .join(&profile)
-                .join("bencher-init"),
+                .join(name),
         ];
 
         for candidate in candidates {
             if candidate.exists() {
-                eprintln!("Found bencher-init at: {}", candidate.display());
+                eprintln!("Found {name} at: {}", candidate.display());
                 return Some(candidate);
             }
         }
     }
 
-    eprintln!("bencher-init binary not found");
+    eprintln!("{name} binary not found");
     None
 }
 
@@ -542,7 +543,7 @@ pub const {name_upper}_BUNDLED: bool = true;
 fn generate_stub_modules() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
 
-    for name in &["init", "firecracker", "jailer", "kernel"] {
+    for name in &["init", "profiler", "firecracker", "jailer", "kernel"] {
         generate_stub_module(name, &out_dir);
     }
 }

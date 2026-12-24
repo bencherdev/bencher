@@ -187,9 +187,9 @@ impl RunnerTest {
         let no_sandbox_runner_key: bencher_json::JsonRunnerKey =
             serde_json::from_slice(&output.stdout)?;
 
-        // On Linux with KVM, build bencher-init for the musl target so it can
-        // be bundled into the runner binary. On other platforms (e.g. macOS),
-        // the runner runs in debug mode without KVM and doesn't need bencher-init.
+        // On Linux with KVM, build bencher-init and bencher-profiler for the musl
+        // target so they can be bundled into the runner binary. On other platforms
+        // (e.g. macOS), the runner runs in debug mode without KVM and needs neither.
         let is_linux = cfg!(target_os = "linux");
         let has_kvm = is_linux && camino::Utf8Path::new("/dev/kvm").exists();
 
@@ -198,23 +198,33 @@ impl RunnerTest {
                 .expect("workspace root should be valid UTF-8");
             let target_triple = musl_target_triple()?;
 
-            println!("Building bencher-init ({target_triple})...");
+            println!("Building bencher-init and bencher-profiler ({target_triple})...");
             let build_status = Command::new("cargo")
-                .args(["build", "--target", target_triple, "-p", "bencher_init"])
+                .args(["build", "--target", target_triple])
+                .args(["-p", "bencher_init", "-p", "bencher_profiler"])
                 .status()?;
-            anyhow::ensure!(build_status.success(), "Failed to build bencher-init");
+            anyhow::ensure!(
+                build_status.success(),
+                "Failed to build bencher-init and bencher-profiler"
+            );
 
-            let init_path = workspace_root
-                .join("target")
-                .join(target_triple)
-                .join("debug")
-                .join("bencher-init");
-            anyhow::ensure!(init_path.exists(), "bencher-init not found at {init_path}");
+            let guest_binary = |name: &str| {
+                let path = workspace_root
+                    .join("target")
+                    .join(target_triple)
+                    .join("debug")
+                    .join(name);
+                anyhow::ensure!(path.exists(), "{name} not found at {path}");
+                Ok(path)
+            };
+            let init_path = guest_binary("bencher-init")?;
+            let profiler_path = guest_binary("bencher-profiler")?;
 
             println!("Building runner (BENCHER_INIT_PATH={init_path})...");
             let build_status = Command::new("cargo")
                 .args(["build", "--bin", "runner"])
                 .env("BENCHER_INIT_PATH", &init_path)
+                .env("BENCHER_PROFILER_PATH", &profiler_path)
                 .status()?;
             anyhow::ensure!(build_status.success(), "Failed to build runner binary");
 

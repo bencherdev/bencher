@@ -20,6 +20,8 @@
 
 #[cfg(target_os = "linux")]
 mod init;
+#[cfg(target_os = "linux")]
+mod profile;
 
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {

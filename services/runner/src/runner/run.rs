@@ -51,6 +51,7 @@ impl TryFrom<CliRun> for Run {
                 env,
                 network: task.network,
                 profile: task.profile,
+                profile_output: task.profile_output,
                 iter: task.iter,
                 allow_failure: task.allow_failure,
                 tuning,

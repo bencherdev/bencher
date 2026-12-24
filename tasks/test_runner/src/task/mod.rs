@@ -1,3 +1,4 @@
+mod profile;
 #[cfg(feature = "plus")]
 mod remote;
 mod scenarios;

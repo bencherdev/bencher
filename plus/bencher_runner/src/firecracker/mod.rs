@@ -12,6 +12,7 @@ pub mod config;
 pub mod error;
 mod pin;
 mod process;
+mod profile;
 mod results;
 
 pub use crate::log_level::SandboxLogLevel;
@@ -32,6 +33,7 @@ use crate::metrics::{self, RunMetrics};
 
 pub use artifacts::ArtifactsDrive;
 pub use error::FirecrackerError;
+pub use profile::ProfileDrives;
 pub use results::ResultsDrive;
 
 /// How long past the Job's timeout a guest may take to write its results and
@@ -57,6 +59,8 @@ pub enum VmPurpose {
     Benchmark(GuestCounters),
     /// An empty VM of a counter baseline, which boots only once its counters are open.
     Calibration,
+    /// A run of an image that only gives a profile: its guest is sampled and never counted.
+    Profile,
 }
 
 /// Configuration for a Firecracker-based benchmark run.
@@ -92,6 +96,54 @@ pub struct FirecrackerJobConfig {
     pub results: ResultsDrive,
     /// Made like the results drive, only for a job that declares artifacts.
     pub artifacts: Option<ArtifactsDrive>,
+    /// Only for a profile VM, which takes no artifacts.
+    pub profile: Option<ProfileDrives>,
+}
+
+impl FirecrackerJobConfig {
+    /// What Firecracker boots the VM from, the same for every VM of a job but for the drives that a
+    /// profile VM adds.
+    fn vm_config(&self) -> VmConfig {
+        let Self {
+            jail,
+            vcpus,
+            memory_mib,
+            boot_args,
+            artifacts,
+            profile,
+            ..
+        } = self;
+        VmConfig {
+            boot_source: BootSource {
+                kernel_image_path: jail.kernel().chroot().clone(),
+                boot_args: boot_args.clone(),
+            },
+            // The guest finds each drive by its place: `/dev/vda`, `/dev/vdb`, and so on.
+            drives: [
+                Some(("rootfs", jail.rootfs(), false)),
+                Some(("results", jail.results(), false)),
+                (artifacts.is_some() || profile.is_some())
+                    .then(|| ("artifacts", jail.artifacts(), false)),
+                profile
+                    .is_some()
+                    .then(|| ("profiler", jail.profiler(), true)),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|(drive_id, file, is_read_only)| Drive {
+                drive_id: drive_id.to_owned(),
+                path_on_host: file.chroot().clone(),
+                is_root_device: drive_id == "rootfs",
+                is_read_only,
+            })
+            .collect(),
+            machine_config: MachineConfig {
+                vcpu_count: *vcpus,
+                mem_size_mib: *memory_mib,
+                smt: false,
+            },
+        }
+    }
 }
 
 /// Run a benchmark inside a jailed Firecracker microVM.
@@ -119,11 +171,10 @@ pub struct FirecrackerJobConfig {
 )]
 pub(crate) fn run_firecracker(
     log: &Logger,
-    mut config: FirecrackerJobConfig,
+    config: FirecrackerJobConfig,
     cancel_flag: Option<&AtomicBool>,
     deadline: JobDeadline,
 ) -> Result<(RunOutput, Option<Result<GuestCounts, NoCounters>>), FirecrackerError> {
-    let artifacts = config.artifacts.take();
     let vm_id = &config.vm_id;
     let jail = &config.jail;
 
@@ -135,42 +186,9 @@ pub(crate) fn run_firecracker(
     })?;
 
     // Step 1: The configuration Firecracker boots the VM from
-    VmConfig {
-        boot_source: BootSource {
-            kernel_image_path: jail.kernel().chroot().clone(),
-            boot_args: config.boot_args.clone(),
-        },
-        drives: [
-            Drive {
-                drive_id: "rootfs".to_owned(),
-                path_on_host: jail.rootfs().chroot().clone(),
-                is_root_device: true,
-                is_read_only: false,
-            },
-            // The guest's second drive, `/dev/vdb`.
-            Drive {
-                drive_id: "results".to_owned(),
-                path_on_host: jail.results().chroot().clone(),
-                is_root_device: false,
-                is_read_only: false,
-            },
-        ]
-        .into_iter()
-        // The guest's third drive, `/dev/vdc`.
-        .chain(artifacts.as_ref().map(|_drive| Drive {
-            drive_id: "artifacts".to_owned(),
-            path_on_host: jail.artifacts().chroot().clone(),
-            is_root_device: false,
-            is_read_only: false,
-        }))
-        .collect(),
-        machine_config: MachineConfig {
-            vcpu_count: config.vcpus,
-            mem_size_mib: config.memory_mib,
-            smt: false,
-        },
-    }
-    .write(jail.vm_config().host().as_path())?;
+    config
+        .vm_config()
+        .write(jail.vm_config().host().as_path())?;
 
     // Step 2: Start the jailed Firecracker process, which boots the VM, so
     // this is the last point a Job out of time or canceled stops before it.
@@ -265,7 +283,9 @@ pub(crate) fn run_firecracker(
         cgroup: metrics::read_cgroup_metrics(cgroup.path()),
     };
     match config.purpose {
-        VmPurpose::Benchmark(_) => info!(log, "Run metrics"; &run_metrics),
+        VmPurpose::Benchmark(_) | VmPurpose::Profile => {
+            info!(log, "Run metrics"; &run_metrics);
+        },
         VmPurpose::Calibration => info!(log, "Calibration metrics"; &run_metrics),
     }
     let status = match ended {
@@ -289,7 +309,7 @@ pub(crate) fn run_firecracker(
         config.max_file_count,
         config.max_content_size,
     )?;
-    output.artifacts = artifacts.map_or_default(ArtifactsDrive::read);
+    output.artifacts = config.artifacts.map_or_default(ArtifactsDrive::read);
     Ok((output, counted))
 }
 
@@ -305,7 +325,7 @@ where
     S: FnOnce() -> Result<P, FirecrackerError>,
 {
     let counters = match purpose {
-        VmPurpose::Benchmark(GuestCounters::Off) => None,
+        VmPurpose::Benchmark(GuestCounters::Off) | VmPurpose::Profile => None,
         VmPurpose::Benchmark(GuestCounters::On) => Some(open()),
         VmPurpose::Calibration => Some(Ok(open().map_err(FirecrackerError::NotCounted)?)),
     };
@@ -477,12 +497,100 @@ mod tests {
         let (steps, started) = run(profiled, false);
         assert_eq!(steps, ["open", "start"]);
         assert!(matches!(started, Ok((Some(Err(_)), ()))));
-        let (steps, started) = run(VmPurpose::Benchmark(GuestCounters::Off), true);
-        assert_eq!(steps, ["start"]);
-        assert!(matches!(started, Ok((None, ()))));
+        for purpose in [VmPurpose::Benchmark(GuestCounters::Off), VmPurpose::Profile] {
+            let (steps, started) = run(purpose, true);
+            assert_eq!(steps, ["start"], "{purpose:?}");
+            assert!(matches!(started, Ok((None, ()))), "{purpose:?}");
+        }
         let (steps, started) = run(VmPurpose::Calibration, false);
         assert_eq!(steps, ["open"]);
         assert!(matches!(started, Err(FirecrackerError::NotCounted(_))));
+    }
+
+    /// A job of 2 vCPUs, with the drives that its declared artifacts or its profile add.
+    fn job(jail: JailPaths, artifacts: bool, is_profiled: bool) -> FirecrackerJobConfig {
+        #[expect(unsafe_code, reason = "getegid has no std wrapper")]
+        // SAFETY: `getegid` takes nothing and cannot fail.
+        let gid = unsafe { libc::getegid() };
+        let uid = crate::jail::current_euid();
+        let jail_user = if uid == 0 {
+            JailUser::default()
+        } else {
+            JailUser::new(uid, gid).unwrap()
+        };
+        let path = |file: &crate::jail::JailFile| file.host().as_path().to_owned();
+        FirecrackerJobConfig {
+            purpose: VmPurpose::Benchmark(GuestCounters::Off),
+            firecracker_bin: "/firecracker".into(),
+            jailer_bin: "/jailer".into(),
+            vm_id: VmId::new(),
+            jail_user,
+            chroot_base_dir: "/jail".into(),
+            netns: "/netns".into(),
+            vcpus: 2,
+            memory_mib: 512,
+            boot_args: "console=ttyS0".to_owned(),
+            cpu_layout: None,
+            log_level: SandboxLogLevel::default(),
+            max_file_count: 1,
+            max_content_size: 1,
+            results: ResultsDrive::create(&path(jail.results()), jail_user, 1024).unwrap(),
+            artifacts: artifacts.then(|| {
+                ArtifactsDrive::create(&path(jail.artifacts()), jail_user, 1024, Vec::new())
+                    .unwrap()
+            }),
+            profile: is_profiled
+                .then(|| ProfileDrives::create(&jail, jail_user, b"helper").unwrap()),
+            jail,
+        }
+    }
+
+    // Kills any change to what a measured VM boots from, which is spelled out here in full, and a
+    // profile VM that differs from it in anything but the 2 drives the profile needs.
+    #[test]
+    fn a_profile_vm_boots_as_a_measured_one_with_2_more_drives() {
+        let booted = |artifacts, is_profiled| {
+            let dir = tempfile::tempdir().unwrap();
+            let root = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
+            let job = job(JailPaths::new(&root), artifacts, is_profiled);
+            serde_json::to_value(job.vm_config()).unwrap()
+        };
+        let drive = |id: &str, path: &str, is_read_only: bool| {
+            serde_json::json!({
+                "drive_id": id,
+                "path_on_host": path,
+                "is_root_device": id == "rootfs",
+                "is_read_only": is_read_only,
+            })
+        };
+        let vm = |drives: &[serde_json::Value]| {
+            serde_json::json!({
+                "boot-source": {
+                    "kernel_image_path": "/vmlinux",
+                    "boot_args": "console=ttyS0",
+                },
+                "drives": drives,
+                "machine-config": {
+                    "vcpu_count": 2,
+                    "mem_size_mib": 512,
+                    "smt": false,
+                },
+            })
+        };
+        let rootfs = drive("rootfs", "/rootfs.ext4", false);
+        let results = drive("results", "/results.img", false);
+        let artifacts = drive("artifacts", "/artifacts.img", false);
+        let profiler = drive("profiler", "/profiler.img", true);
+
+        assert_eq!(booted(false, false), vm(&[rootfs.clone(), results.clone()]));
+        assert_eq!(
+            booted(true, false),
+            vm(&[rootfs.clone(), results.clone(), artifacts.clone()])
+        );
+        assert_eq!(
+            booted(false, true),
+            vm(&[rootfs, results, artifacts, profiler])
+        );
     }
 
     #[test]

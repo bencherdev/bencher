@@ -70,6 +70,7 @@ pub struct JailPaths {
     rootfs: JailFile,
     results: JailFile,
     artifacts: JailFile,
+    profiler: JailFile,
 }
 
 impl JailPaths {
@@ -88,6 +89,7 @@ impl JailPaths {
             rootfs: file("rootfs.ext4"),
             results: file("results.img"),
             artifacts: file("artifacts.img"),
+            profiler: file("profiler.img"),
         }
     }
 
@@ -119,10 +121,16 @@ impl JailPaths {
         &self.results
     }
 
-    /// The drive the guest copies a job's declared artifacts to.
+    /// The drive the guest copies a job's declared artifacts to, or leaves its profile on.
     #[must_use]
     pub fn artifacts(&self) -> &JailFile {
         &self.artifacts
+    }
+
+    /// The read-only drive of the helper that names a profile's addresses.
+    #[must_use]
+    pub fn profiler(&self) -> &JailFile {
+        &self.profiler
     }
 }
 
@@ -140,6 +148,7 @@ mod tests {
             paths.rootfs(),
             paths.results(),
             paths.artifacts(),
+            paths.profiler(),
         ] {
             let relative = Utf8Path::new(file.chroot().as_str())
                 .strip_prefix("/")

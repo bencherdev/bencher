@@ -69,6 +69,7 @@ RUN cargo init --lib bencher_turnstile
 RUN cargo init --lib bencher_rootfs
 RUN cargo init --lib bencher_runner
 RUN cargo init --lib bencher_init
+RUN cargo init --lib bencher_profiler
 
 WORKDIR /usr/src/bencher/tasks
 RUN cargo init --bin bin_version

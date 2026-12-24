@@ -128,9 +128,18 @@ pub struct CliRun {
     #[arg(long)]
     pub sandbox: Option<bencher_json::Sandbox>,
 
-    /// Count the hardware events of each iteration's sandbox, such as instructions and cycles; requires --sandbox.
+    /// Count the hardware events of each iteration's sandbox, such as instructions and cycles, and run the image once more after the iterations to profile it; requires --sandbox.
     #[arg(long, requires = "sandbox", hide = true)]
     pub profile: bool,
+
+    /// Where to write the profile, as a gzipped pprof file.
+    #[arg(
+        long,
+        requires = "profile",
+        hide = true,
+        default_value = "profile.pprof"
+    )]
+    pub profile_output: Utf8PathBuf,
 
     #[command(flatten)]
     pub tuning: CliTuning,

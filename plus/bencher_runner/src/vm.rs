@@ -1,6 +1,8 @@
 //! Linux VM execution — runs benchmarks in Firecracker microVMs.
 
+use std::borrow::Cow;
 use std::sync::atomic::AtomicBool;
+use std::time::SystemTime;
 
 use bencher_json::Sha256;
 use camino::{Utf8Path, Utf8PathBuf};
@@ -11,8 +13,12 @@ use crate::checksum::file_checksum;
 use crate::counter::baseline::{BaselineStore, CacheKey, DiskDigests, HostIdentity, VmShape};
 use crate::counter::{GuestCounts, Lack, NoCounters};
 use crate::error::RunnerError;
-use crate::firecracker::{ArtifactsDrive, ResultsDrive, VmPurpose, refuse_cancelled};
+use crate::firecracker::{
+    ArtifactsDrive, FirecrackerJobConfig, ProfileDrives, ResultsDrive, VmPurpose, refuse_cancelled,
+    run_firecracker,
+};
 use crate::jail::{HostPreparation, JailDir, JailPaths, StateDir, VmId, chroot, netns, state};
+use crate::profile::{GuestProfile, NoProfile};
 use crate::run::{PulledImage, RunOutput};
 
 /// An image unpacked once, with init and its config in place, which every
@@ -39,13 +45,6 @@ impl TreeSource {
         match self {
             Self::Image(image) => image.work_dir(),
             Self::Empty { work_dir, .. } => work_dir,
-        }
-    }
-
-    fn purpose(&self, config: &crate::Config) -> VmPurpose {
-        match self {
-            Self::Image(_) => VmPurpose::Benchmark(config.counters),
-            Self::Empty { .. } => VmPurpose::Calibration,
         }
     }
 
@@ -141,7 +140,14 @@ pub(crate) fn calibrate(
         run += 1;
         let log = log.new(slog::o!("calibration" => run));
         let deadline = JobDeadline::start(CALIBRATION_TIMEOUT);
-        let (output, counted) = boot(&log, config, &tree, host, cancel_flag, deadline)?;
+        let vm = Vm {
+            config,
+            tree: &tree,
+            purpose: VmPurpose::Calibration,
+        };
+        let (output, counted) = vm.boot(&log, host, cancel_flag, deadline, |fc_config| {
+            Ok(run_firecracker(&log, fc_config, cancel_flag, deadline)?)
+        })?;
         Ok((output, counted.unwrap_or(Err(NoCounters::Nothing))))
     })
 }
@@ -244,12 +250,48 @@ pub fn vm_execute(
     cancel_flag: Option<&AtomicBool>,
     deadline: JobDeadline,
 ) -> Result<RunOutput, RunnerError> {
-    let (mut output, counted) = boot(log, config, tree, host, cancel_flag, deadline)?;
+    let vm = Vm {
+        config,
+        tree,
+        purpose: VmPurpose::Benchmark(config.counters),
+    };
+    let (mut output, counted) = vm.boot(log, host, cancel_flag, deadline, |fc_config| {
+        Ok(run_firecracker(log, fc_config, cancel_flag, deadline)?)
+    })?;
     if let Some(counted) = counted {
         let (counted, baseline) = with_baseline(log, config, host, counted);
         output.counters = host.counting().report(log, counted, baseline.as_ref());
     }
     Ok(output)
+}
+
+/// Run the image once more, in a VM whose init samples its guest, and return the pprof profile that
+/// the guest left. The VM is that of a measured run, plus the drives the profile needs, but its
+/// guest is never counted and its results are dropped.
+pub fn vm_profile(
+    log: &Logger,
+    config: &crate::Config,
+    tree: &GuestTree,
+    host: &mut HostPreparation,
+    cancel_flag: Option<&AtomicBool>,
+    deadline: JobDeadline,
+) -> Result<GuestProfile, NoProfile> {
+    let vm = Vm {
+        config,
+        tree,
+        purpose: VmPurpose::Profile,
+    };
+    vm.boot(log, host, cancel_flag, deadline, |fc_config| {
+        let drives = fc_config.profile.clone();
+        let ran = run_firecracker(log, fc_config, cancel_flag, deadline);
+        Ok(match drives {
+            Some(drives) => drives.read(
+                ran.map(|(output, _counted)| output.exit_code)
+                    .map_err(RunnerError::from),
+            ),
+            None => Err(NoProfile::Nothing),
+        })
+    })?
 }
 
 /// Note the shape of the VMs `config` boots for `runner up` to calibrate, if it has no baseline.
@@ -301,98 +343,231 @@ fn with_baseline(
     (counted, baseline)
 }
 
-/// Boot one VM from `tree` and return its record and its guest's raw counts.
-fn boot(
-    log: &Logger,
-    config: &crate::Config,
-    tree: &GuestTree,
-    host: &mut HostPreparation,
-    cancel_flag: Option<&AtomicBool>,
-    deadline: JobDeadline,
-) -> Result<(RunOutput, Option<Result<GuestCounts, NoCounters>>), RunnerError> {
-    use crate::firecracker::run_firecracker;
+/// A VM to boot from `tree`.
+struct Vm<'a> {
+    config: &'a crate::Config,
+    tree: &'a GuestTree,
+    purpose: VmPurpose,
+}
 
-    match tree.source.purpose(config) {
-        VmPurpose::Benchmark(_) => info!(log, "Executing benchmark run";
-            "image" => bencher_logger::capped(&config.oci_image),
-            "kernel" => config.kernel.as_ref().map_or("(system)", |p| p.as_str()),
-            "vcpus" => u32::from(config.vcpus),
-            "memory_mib" => config.memory.to_mib(),
-            "timeout_secs" => config.timeout_secs,
-        ),
-        VmPurpose::Calibration => info!(log, "Booting an empty VM to calibrate the counters";
-            "vcpus" => u32::from(config.vcpus),
-            "memory_mib" => config.memory.to_mib(),
-        ),
+impl Vm<'_> {
+    /// Builds the VM's jail and everything it boots from, then boots it with `run`.
+    fn boot<R, T>(
+        &self,
+        log: &Logger,
+        host: &mut HostPreparation,
+        cancel_flag: Option<&AtomicBool>,
+        deadline: JobDeadline,
+        run: R,
+    ) -> Result<T, RunnerError>
+    where
+        R: FnOnce(FirecrackerJobConfig) -> Result<T, RunnerError>,
+    {
+        let Self {
+            config,
+            tree,
+            purpose,
+        } = *self;
+        match purpose {
+            VmPurpose::Benchmark(_) => info!(log, "Executing benchmark run";
+                "image" => bencher_logger::capped(&config.oci_image),
+                "kernel" => config.kernel.as_ref().map_or("(system)", |p| p.as_str()),
+                "vcpus" => u32::from(config.vcpus),
+                "memory_mib" => config.memory.to_mib(),
+                "timeout_secs" => config.timeout_secs,
+            ),
+            VmPurpose::Profile => info!(log, "Executing a run to profile its guest";
+                "image" => bencher_logger::capped(&config.oci_image),
+                "vcpus" => u32::from(config.vcpus),
+                "memory_mib" => config.memory.to_mib(),
+            ),
+            VmPurpose::Calibration => info!(log, "Booting an empty VM to calibrate the counters";
+                "vcpus" => u32::from(config.vcpus),
+                "memory_mib" => config.memory.to_mib(),
+            ),
+        }
+
+        let state_dir = prepare_state_dir(log, config, host)?;
+        refuse_cancelled(cancel_flag)?;
+
+        // Every job, not once per process, so a teardown this runner could not
+        // finish is retried.
+        state_dir.sweep(log)?;
+        refuse_cancelled(cancel_flag)?;
+
+        // Rebuilt per job rather than once per daemon lifetime: the handle lives
+        // on a tmpfs and is operator visible, so it has to be self-healing.
+        let netns = netns::ensure(log)?;
+
+        // Minted before any artifact exists, because the jail root is a function of
+        // the VM id and the artifacts are built inside it.
+        let vm_id = VmId::new();
+        let jail_dir = JailDir::create(log, &state_dir, &vm_id)?;
+        let jail = JailPaths::new(jail_dir.root());
+        info!(log, "Jail built"; "jail_root" => jail.root().as_str());
+
+        // The tree, with the staged binaries beside it, the jail, with the kernel
+        // and both drives in it, and the blobs the pull wrote.
+        let written: Vec<&Utf8Path> = [
+            Some(tree.source.work_dir()),
+            Some(jail_dir.root()),
+            tree.source.store_dir(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        build_flush_boot(
+            || {
+                // Everything Firecracker reads has to be inside the chroot, so the
+                // kernel lands in the jail root whatever its source.
+                let kernel_dest = jail.kernel().host().as_path();
+                if let Some(kernel) = &config.kernel {
+                    copy_file(log, kernel, kernel_dest)?;
+                } else if crate::kernel::KERNEL_BUNDLED {
+                    crate::kernel::write_kernel_to_file(kernel_dest)?;
+                    info!(log, "Extracted the bundled kernel"; "path" => kernel_dest.as_str());
+                } else {
+                    copy_file(log, &find_kernel()?, kernel_dest)?;
+                }
+
+                // Step 6: Create the ext4 rootfs directly in the jail root
+                let rootfs_dest = jail.rootfs().host().as_path();
+                info!(log, "Creating the ext4 rootfs";
+                    "path" => rootfs_dest.as_str(),
+                    "disk_mib" => config.disk.to_mib(),
+                );
+                let create_rootfs = || {
+                    bencher_rootfs::create_ext4_with_size(
+                        &tree.rootfs,
+                        rootfs_dest,
+                        config.disk.to_mib(),
+                    )?;
+                    Ok(())
+                };
+                match purpose {
+                    VmPurpose::Benchmark(_) | VmPurpose::Calibration => create_rootfs()?,
+                    VmPurpose::Profile => {
+                        with_profile_settings(&tree.rootfs, deadline, create_rootfs)?;
+                    },
+                }
+
+                // The jailer does not chown what the runner placed in the chroot:
+                // the rootfs is written by Firecracker so it is given away, while
+                // the kernel is only read so it stays root-owned.
+                chroot::chown_to_jail(rootfs_dest, config.jail_user)?;
+                chroot::grant_jail_read(kernel_dest)?;
+
+                // Step 7: Build the Firecracker config
+                self.build_firecracker_config(log, vm_id, &state_dir, jail, netns)
+            },
+            || Ok(crate::flush::flush_filesystems(log, &written)?),
+            // Step 8: Run the microVM
+            |fc_config| {
+                refuse_cancelled(cancel_flag)?;
+                run(fc_config)
+            },
+        )
     }
 
-    let state_dir = prepare_state_dir(log, config, host)?;
-    refuse_cancelled(cancel_flag)?;
+    /// Build the Firecracker job config: stage the binaries, make the results
+    /// drive, and convert types.
+    fn build_firecracker_config(
+        &self,
+        log: &Logger,
+        vm_id: VmId,
+        state_dir: &StateDir,
+        jail: JailPaths,
+        netns: Utf8PathBuf,
+    ) -> Result<FirecrackerJobConfig, RunnerError> {
+        let Self {
+            config,
+            tree,
+            purpose,
+        } = *self;
+        let work_dir = tree.source.work_dir();
+        // Staged outside the jail under a fixed name: the jailer copies
+        // `--exec-file` in itself, rejects a hardlinked one, and derives the chroot
+        // layout from its base name.
+        let firecracker_bin = work_dir.join(state::EXEC_FILE_NAME);
+        if crate::firecracker_bin::FIRECRACKER_BUNDLED {
+            crate::firecracker_bin::write_firecracker_to_file(&firecracker_bin)?;
+            info!(log, "Extracted the bundled firecracker"; "path" => firecracker_bin.as_str());
+        } else {
+            copy_binary(log, &find_firecracker_binary()?, &firecracker_bin)?;
+        }
 
-    // Every job, not once per process, so a teardown this runner could not
-    // finish is retried.
-    state_dir.sweep(log)?;
-    refuse_cancelled(cancel_flag)?;
+        // The jailer runs outside the chroot and is never copied into it, so it
+        // can be used wherever it is found.
+        let jailer_bin = if crate::jailer_bin::JAILER_BUNDLED {
+            let jailer_dest = work_dir.join("jailer");
+            crate::jailer_bin::write_jailer_to_file(&jailer_dest)?;
+            info!(log, "Extracted the bundled jailer"; "path" => jailer_dest.as_str());
+            jailer_dest
+        } else {
+            find_jailer_binary()?
+        };
 
-    // Rebuilt per job rather than once per daemon lifetime: the handle lives
-    // on a tmpfs and is operator visible, so it has to be self-healing.
-    let netns = netns::ensure(log)?;
-
-    // Minted before any artifact exists, because the jail root is a function of
-    // the VM id and the artifacts are built inside it.
-    let vm_id = VmId::new();
-    let jail_dir = JailDir::create(log, &state_dir, &vm_id)?;
-    let jail = JailPaths::new(jail_dir.root());
-    info!(log, "Jail built"; "jail_root" => jail.root().as_str());
-
-    // The tree, with the staged binaries beside it, the jail, with the kernel
-    // and both drives in it, and the blobs the pull wrote.
-    let written: Vec<&Utf8Path> = [
-        Some(tree.source.work_dir()),
-        Some(jail_dir.root()),
-        tree.source.store_dir(),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    build_flush_boot(
-        || {
-            // Everything Firecracker reads has to be inside the chroot, so the
-            // kernel lands in the jail root whatever its source.
-            let kernel_dest = jail.kernel().host().as_path();
-            if let Some(kernel) = &config.kernel {
-                copy_file(log, kernel, kernel_dest)?;
-            } else if crate::kernel::KERNEL_BUNDLED {
-                crate::kernel::write_kernel_to_file(kernel_dest)?;
-                info!(log, "Extracted the bundled kernel"; "path" => kernel_dest.as_str());
-            } else {
-                copy_file(log, &find_kernel()?, kernel_dest)?;
+        info!(log, "Launching the jailed Firecracker microVM");
+        let vcpus = u8::try_from(u32::from(config.vcpus)).map_err(|_err| {
+            crate::error::ConfigError::OutOfRange {
+                name: "vCPU count",
+                value: config.vcpus.to_string(),
+                range: "0-255",
             }
+        })?;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "Practical memory fits in u32 MiB for Firecracker"
+        )]
+        let memory_mib = config.memory.to_mib() as u32;
 
-            // Step 6: Create the ext4 rootfs directly in the jail root
-            let rootfs_dest = jail.rootfs().host().as_path();
-            info!(log, "Creating the ext4 rootfs";
-                "path" => rootfs_dest.as_str(),
-                "disk_mib" => config.disk.to_mib(),
-            );
-            bencher_rootfs::create_ext4_with_size(&tree.rootfs, rootfs_dest, config.disk.to_mib())?;
+        // Like the rootfs, and before any guest code runs, so the host holds the
+        // drive it made.
+        let results = ResultsDrive::create(
+            jail.results().host().as_path(),
+            config.jail_user,
+            config.max_output_size,
+        )?;
+        let profile = match purpose {
+            VmPurpose::Benchmark(_) | VmPurpose::Calibration => None,
+            VmPurpose::Profile => Some(ProfileDrives::create(
+                &jail,
+                config.jail_user,
+                &find_profiler()?,
+            )?),
+        };
+        let artifacts = if config.artifact_paths.is_empty() || profile.is_some() {
+            None
+        } else {
+            Some(ArtifactsDrive::create(
+                jail.artifacts().host().as_path(),
+                config.jail_user,
+                u64::from(config.disk),
+                config.artifact_paths.clone(),
+            )?)
+        };
 
-            // The jailer does not chown what the runner placed in the chroot:
-            // the rootfs is written by Firecracker so it is given away, while
-            // the kernel is only read so it stays root-owned.
-            chroot::chown_to_jail(rootfs_dest, config.jail_user)?;
-            chroot::grant_jail_read(kernel_dest)?;
-
-            // Step 7: Build the Firecracker config
-            build_firecracker_config(log, config, &tree.source, vm_id, &state_dir, jail, netns)
-        },
-        || Ok(crate::flush::flush_filesystems(log, &written)?),
-        // Step 8: Run the microVM
-        |fc_config| {
-            refuse_cancelled(cancel_flag)?;
-            Ok(run_firecracker(log, fc_config, cancel_flag, deadline)?)
-        },
-    )
+        Ok(FirecrackerJobConfig {
+            purpose,
+            firecracker_bin,
+            jailer_bin,
+            vm_id,
+            jail,
+            jail_user: config.jail_user,
+            chroot_base_dir: state_dir.chroot_base(),
+            netns,
+            vcpus,
+            memory_mib,
+            boot_args: config.kernel_cmdline.clone(),
+            cpu_layout: config.cpu_layout.clone(),
+            log_level: config.sandbox_log_level,
+            max_file_count: config.max_file_count,
+            max_content_size: config.max_content_size,
+            results,
+            artifacts,
+            profile,
+        })
+    }
 }
 
 /// Builds the files a VM boots from, flushes them to disk, and only then
@@ -418,93 +593,6 @@ fn prepare_state_dir(
     host.ensure(log, state_dir.path(), config.jail_user)?;
     state_dir.refuse_unusable_mount()?;
     Ok(state_dir)
-}
-
-/// Build the Firecracker job config: stage the binaries, make the results
-/// drive, and convert types.
-fn build_firecracker_config(
-    log: &Logger,
-    config: &crate::Config,
-    source: &TreeSource,
-    vm_id: VmId,
-    state_dir: &StateDir,
-    jail: JailPaths,
-    netns: Utf8PathBuf,
-) -> Result<crate::firecracker::FirecrackerJobConfig, RunnerError> {
-    let work_dir = source.work_dir();
-    // Staged outside the jail under a fixed name: the jailer copies
-    // `--exec-file` in itself, rejects a hardlinked one, and derives the chroot
-    // layout from its base name.
-    let firecracker_bin = work_dir.join(state::EXEC_FILE_NAME);
-    if crate::firecracker_bin::FIRECRACKER_BUNDLED {
-        crate::firecracker_bin::write_firecracker_to_file(&firecracker_bin)?;
-        info!(log, "Extracted the bundled firecracker"; "path" => firecracker_bin.as_str());
-    } else {
-        copy_binary(log, &find_firecracker_binary()?, &firecracker_bin)?;
-    }
-
-    // The jailer runs outside the chroot and is never copied into it, so it
-    // can be used wherever it is found.
-    let jailer_bin = if crate::jailer_bin::JAILER_BUNDLED {
-        let jailer_dest = work_dir.join("jailer");
-        crate::jailer_bin::write_jailer_to_file(&jailer_dest)?;
-        info!(log, "Extracted the bundled jailer"; "path" => jailer_dest.as_str());
-        jailer_dest
-    } else {
-        find_jailer_binary()?
-    };
-
-    info!(log, "Launching the jailed Firecracker microVM");
-    let vcpus = u8::try_from(u32::from(config.vcpus)).map_err(|_err| {
-        crate::error::ConfigError::OutOfRange {
-            name: "vCPU count",
-            value: config.vcpus.to_string(),
-            range: "0-255",
-        }
-    })?;
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Practical memory fits in u32 MiB for Firecracker"
-    )]
-    let memory_mib = config.memory.to_mib() as u32;
-
-    // Like the rootfs, and before any guest code runs, so the host holds the
-    // drive it made.
-    let results = ResultsDrive::create(
-        jail.results().host().as_path(),
-        config.jail_user,
-        config.max_output_size,
-    )?;
-    let artifacts = if config.artifact_paths.is_empty() {
-        None
-    } else {
-        Some(ArtifactsDrive::create(
-            jail.artifacts().host().as_path(),
-            config.jail_user,
-            u64::from(config.disk),
-            config.artifact_paths.clone(),
-        )?)
-    };
-
-    Ok(crate::firecracker::FirecrackerJobConfig {
-        purpose: source.purpose(config),
-        firecracker_bin,
-        jailer_bin,
-        vm_id,
-        jail,
-        jail_user: config.jail_user,
-        chroot_base_dir: state_dir.chroot_base(),
-        netns,
-        vcpus,
-        memory_mib,
-        boot_args: config.kernel_cmdline.clone(),
-        cpu_layout: config.cpu_layout.clone(),
-        log_level: config.sandbox_log_level,
-        max_file_count: config.max_file_count,
-        max_content_size: config.max_content_size,
-        results,
-        artifacts,
-    })
 }
 
 fn copy_file(log: &Logger, src: &Utf8Path, dest: &Utf8Path) -> Result<(), RunnerError> {
@@ -533,6 +621,9 @@ fn copy_binary(log: &Logger, src: &Utf8Path, dest: &Utf8Path) -> Result<(), Runn
     Ok(())
 }
 
+/// Where in the VM's disk `bencher-init` reads its config.
+const INIT_CONFIG: &str = "etc/bencher/config.json";
+
 /// Write the init config for the VM.
 ///
 /// This creates `/etc/bencher/config.json` which is read by `bencher-init`.
@@ -547,8 +638,10 @@ fn write_init_config(
 ) -> Result<(), RunnerError> {
     use std::fs;
 
-    let config_dir = rootfs.join("etc/bencher");
-    fs::create_dir_all(&config_dir)?;
+    let config_path = rootfs.join(INIT_CONFIG);
+    if let Some(config_dir) = config_path.parent() {
+        fs::create_dir_all(config_dir)?;
+    }
 
     // Build the config JSON
     let config = serde_json::json!({
@@ -560,12 +653,44 @@ fn write_init_config(
         "max_output_size": max_output_size,
     });
 
-    let config_path = config_dir.join("config.json");
     let config_str =
         serde_json::to_string_pretty(&config).map_err(crate::error::ConfigError::Serialize)?;
     fs::write(&config_path, config_str)?;
 
     Ok(())
+}
+
+/// Runs `build` with init told to take a profile until `deadline`, then puts init's config back as it
+/// was, so no later disk of the tree has it.
+///
+/// A profile VM has no artifacts, since the profile is on their drive.
+fn with_profile_settings<F>(
+    rootfs: &Utf8Path,
+    deadline: JobDeadline,
+    build: F,
+) -> Result<(), RunnerError>
+where
+    F: FnOnce() -> Result<(), RunnerError>,
+{
+    let path = rootfs.join(INIT_CONFIG);
+    let original = std::fs::read(&path)?;
+    let mut settings: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(&original).map_err(crate::error::ConfigError::Serialize)?;
+    let ends = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .saturating_add(deadline.remaining());
+    settings.insert("artifact_paths".to_owned(), serde_json::json!([]));
+    settings.insert(
+        "profile".to_owned(),
+        serde_json::json!({ "deadline": u64::try_from(ends.as_millis()).unwrap_or(u64::MAX) }),
+    );
+    let settings =
+        serde_json::to_string_pretty(&settings).map_err(crate::error::ConfigError::Serialize)?;
+    std::fs::write(&path, settings)?;
+    let result = build();
+    std::fs::write(&path, original)?;
+    result
 }
 
 /// Install the bencher-init binary into the rootfs at /init.
@@ -638,6 +763,18 @@ fn find_init_binary() -> Result<Utf8PathBuf, RunnerError> {
     find_binary("bencher-init", "Build with: cargo build -p bencher_init")
 }
 
+/// The helper that names a profile's addresses: the bundled one, or one found on disk.
+fn find_profiler() -> Result<Cow<'static, [u8]>, RunnerError> {
+    if crate::profiler::PROFILER_BUNDLED {
+        return Ok(Cow::Borrowed(crate::profiler::profiler_bytes()));
+    }
+    let path = find_binary(
+        "bencher-profiler",
+        "Build with: cargo build -p bencher_profiler",
+    )?;
+    Ok(Cow::Owned(std::fs::read(path)?))
+}
+
 /// Find the Firecracker binary on the system.
 fn find_firecracker_binary() -> Result<Utf8PathBuf, RunnerError> {
     find_binary("firecracker", FIRECRACKER_RELEASES)
@@ -698,6 +835,85 @@ mod tests {
             artifacts: Vec::new(),
             counters: None,
         }
+    }
+
+    // Kills a config of a measured VM that says anything of a profile, or that a profile VM leaves
+    // changed for the next disk of the tree, even when its own disk fails.
+    #[test]
+    fn only_a_profile_vms_disk_asks_for_a_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let rootfs = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
+        let artifacts = [Utf8PathBuf::from("/out.bin")];
+        let command = ["/bin/bench".to_owned()];
+        write_init_config(&rootfs, &command, "/work", &[], None, &artifacts, 1024).unwrap();
+        let config = || std::fs::read_to_string(rootfs.join(INIT_CONFIG)).unwrap();
+        let measured = config();
+        assert_eq!(
+            measured,
+            r#"{
+  "artifact_paths": [
+    "/out.bin"
+  ],
+  "command": [
+    "/bin/bench"
+  ],
+  "env": [],
+  "file_paths": null,
+  "max_output_size": 1024,
+  "workdir": "/work"
+}"#
+        );
+        let deadline = JobDeadline::start(Duration::from_secs(60));
+
+        for fails in [false, true] {
+            let mut profiled = String::new();
+            let built = with_profile_settings(&rootfs, deadline, || {
+                profiled = config();
+                if fails {
+                    return Err(std::io::Error::other("no disk").into());
+                }
+                Ok(())
+            });
+
+            assert_eq!(built.is_err(), fails);
+            assert_eq!(config(), measured);
+            let mut profiled: serde_json::Value = serde_json::from_str(&profiled).unwrap();
+            let ends = profiled["profile"]["deadline"].take().as_u64().unwrap();
+            let now = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap();
+            let left = Duration::from_millis(ends).checked_sub(now).unwrap();
+            assert!(left > Duration::from_secs(50) && left <= Duration::from_secs(60));
+            let mut expected: serde_json::Value = serde_json::from_str(&measured).unwrap();
+            expected["artifact_paths"] = serde_json::json!([]);
+            expected["profile"] = serde_json::json!({ "deadline": null });
+            assert_eq!(profiled, expected);
+        }
+    }
+
+    // Kills a profile's disk that panics for a time that never ends, which fails a run whose
+    // iterations have all passed.
+    #[test]
+    fn a_job_without_an_end_still_has_a_profile_vm() {
+        let dir = tempfile::tempdir().unwrap();
+        let rootfs = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
+        write_init_config(&rootfs, &[], "/", &[], None, &[], 1024).unwrap();
+        let mut ends = None;
+
+        with_profile_settings(
+            &rootfs,
+            JobDeadline::start(Duration::from_secs(u64::MAX)),
+            || {
+                let config = std::fs::read(rootfs.join(INIT_CONFIG))?;
+                let config: serde_json::Value = serde_json::from_slice(&config).unwrap();
+                ends = config["profile"]["deadline"].as_u64();
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        let year = 365 * 24 * 60 * 60 * 1000;
+        assert!(ends.unwrap() > 1000 * year, "{ends:?}");
     }
 
     // Kills a run that asks for a baseline on a host whose PMU counts nothing, which no baseline

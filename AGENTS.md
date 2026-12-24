@@ -106,7 +106,7 @@ cargo check --no-default-features
 
 ## Linux Cross-Compilation Checks
 
-When modifying `target_os = "linux"` crates (`bencher_init`, `bencher_noise`, `bencher_rootfs`, `bencher_runner`, `bencher_runner_cli`),
+When modifying `target_os = "linux"` crates (`bencher_init`, `bencher_noise`, `bencher_profiler`, `bencher_rootfs`, `bencher_runner`, `bencher_runner_cli`),
 also run the cross-compilation checks locally:
 
 ```bash
@@ -117,6 +117,8 @@ also run the cross-compilation checks locally:
 These scripts require a cross-compiler (`zig`, `x86_64-linux-gnu-gcc`, or `x86_64-unknown-linux-gnu-gcc`)
 and the `x86_64-unknown-linux-gnu` Rust target.
 The clippy script will install the target automatically and warn if no cross-compiler is found.
+
+CI runs the tests on Ubuntu 22.04 with `ld` replaced by mold, so a test that builds a program with `cc` gets another layout there than from GNU ld: mold may add an empty `.eh_frame`, and it writes every symbol that an executable does not export as local. The compiler and `objcopy` there cannot pack with zstd. With mold installed, `COMPILER_PATH=/usr/libexec/mold cargo nextest run -p bencher_profiler` links such programs with it.
 
 ## Code Quality
 

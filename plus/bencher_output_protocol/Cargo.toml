@@ -9,13 +9,20 @@ publish = false
 [features]
 default = []
 plus = []
+# Reads a profile back in the tests of other crates
+test-pprof = ["dep:flate2", "dep:prost"]
 
 [dependencies]
 camino.workspace = true
+flate2 = { workspace = true, optional = true }
+prost = { workspace = true, optional = true }
+serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+flate2.workspace = true
 hegeltest.workspace = true
+prost.workspace = true
 tempfile.workspace = true
 
 [lints]

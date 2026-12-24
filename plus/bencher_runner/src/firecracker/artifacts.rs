@@ -36,26 +36,8 @@ impl ArtifactsDrive {
     ) -> Result<Self, FirecrackerError> {
         let size =
             artifacts::drive_size(disk).ok_or(FirecrackerError::ArtifactsDriveTooLarge { disk })?;
-        let failed = |source| FirecrackerError::CreateArtifactsDrive {
-            path: path.to_owned(),
-            source,
-        };
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(failed)?
-            .set_len(size)
-            .map_err(failed)?;
-        chown_to_jail(path, jail_user).map_err(FirecrackerError::Chown)?;
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(path)
-            .map_err(failed)?;
         Ok(Self {
-            file: Arc::new(file),
+            file: Arc::new(create_drive(path, jail_user, size)?),
             paths,
         })
     }
@@ -91,6 +73,32 @@ impl ArtifactsDrive {
             })
             .collect()
     }
+}
+
+/// A sparse file of `size` bytes given to the jail user, held open read-only.
+pub(super) fn create_drive(
+    path: &Utf8Path,
+    jail_user: JailUser,
+    size: u64,
+) -> Result<File, FirecrackerError> {
+    let failed = |source| FirecrackerError::CreateArtifactsDrive {
+        path: path.to_owned(),
+        source,
+    };
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(failed)?
+        .set_len(size)
+        .map_err(failed)?;
+    chown_to_jail(path, jail_user).map_err(FirecrackerError::Chown)?;
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(failed)
 }
 
 fn all_missing(paths: Vec<Utf8PathBuf>, reason: &str) -> Vec<ArtifactFile> {

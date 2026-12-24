@@ -30,7 +30,7 @@ use crate::MAX_PATH_LENGTH;
 const MAGIC: [u8; 8] = *b"BNCHART1";
 
 /// Also where the first entry starts.
-const HEADER_LEN: u64 = 4096;
+pub(crate) const HEADER_LEN: u64 = 4096;
 
 /// A drive's size is a whole number of these, which a block device needs.
 const BLOCK: u64 = 4096;
@@ -38,8 +38,8 @@ const BLOCK: u64 = 4096;
 /// The most bytes of why a file is missing that the host reads.
 pub const MAX_REASON_LENGTH: u64 = 4096;
 
-const KIND_FILE: u8 = 0;
-const KIND_MISSING: u8 = 1;
+pub(crate) const KIND_FILE: u8 = 0;
+pub(crate) const KIND_MISSING: u8 = 1;
 
 /// The size of a drive with room for files of `capacity` bytes in all.
 pub fn drive_size(capacity: u64) -> Option<u64> {
@@ -164,7 +164,7 @@ fn copy_file(drive: &mut File, path: &Utf8Path, offset: u64, capacity: u64) -> R
     Ok(copied)
 }
 
-fn head_len(path: &Utf8Path) -> u64 {
+pub(crate) fn head_len(path: &Utf8Path) -> u64 {
     4 + path.as_str().len() as u64 + 1 + 8
 }
 
@@ -172,7 +172,7 @@ fn head_len(path: &Utf8Path) -> u64 {
     clippy::little_endian_bytes,
     reason = "the drive is little-endian, like the output file protocol"
 )]
-fn encode_head(path: &Utf8Path, kind: u8, len: u64) -> Vec<u8> {
+pub(crate) fn encode_head(path: &Utf8Path, kind: u8, len: u64) -> Vec<u8> {
     let path = path.as_str().as_bytes();
     let path_len = u32::try_from(path.len()).unwrap_or(u32::MAX);
     let mut head = Vec::with_capacity(path.len() + 13);
@@ -187,7 +187,7 @@ fn encode_head(path: &Utf8Path, kind: u8, len: u64) -> Vec<u8> {
     clippy::little_endian_bytes,
     reason = "the drive is little-endian, like the output file protocol"
 )]
-fn encode_header(count: u32, end: u64) -> [u8; 4096] {
+pub(crate) fn encode_header(count: u32, end: u64) -> [u8; 4096] {
     let fields: [&[u8]; 4] = [&MAGIC, &count.to_le_bytes(), &[0; 4], &end.to_le_bytes()];
     let mut bytes = [0u8; 4096];
     for (byte, value) in bytes.iter_mut().zip(fields.into_iter().flatten()) {
@@ -197,7 +197,7 @@ fn encode_header(count: u32, end: u64) -> [u8; 4096] {
 }
 
 /// At most `max` bytes of `reason`, cut on a character boundary.
-fn truncate(reason: &str, max: u64) -> &str {
+pub(crate) fn truncate(reason: &str, max: u64) -> &str {
     let max = usize::try_from(max).unwrap_or(usize::MAX);
     reason
         .get(..reason.floor_char_boundary(max))
