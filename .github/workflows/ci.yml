@@ -497,6 +497,16 @@ jobs:
       BENCHER_USER_AGENT: ${{ secrets.BENCHER_USER_AGENT }}
       BENCHER_DEV_RELAY_SECRET: ${{ secrets.BENCHER_DEV_RELAY_SECRET }}
 
+  # Installs the CLI as a customer does: with the script on the live site, and with the action on `main`.
+  # A Cloud deploy is what changes both, so this checks each deploy and holds nothing back.
+  cli_cloud:
+    name: CLI Cloud
+    needs: deploy
+    if: ${{ !cancelled() && github.ref == 'refs/heads/cloud' && needs.deploy.result == 'success' }}
+    uses: ./.github/workflows/cli_cloud.yml
+    secrets:
+      BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
+
   # The release smoke needs nothing from the other jobs, so it starts with the run.
   # It never runs on a pull request; on devel it is informational, and on a tag it gates the release.
   release_smoke:
@@ -541,7 +551,7 @@ jobs:
     name: ${{ github.event.pull_request.draft && 'CI Success (draft)' || 'CI Success' }}
     # A draft run cancelled by its own ready_for_review run skips, so it leaves no red check beside the full one.
     if: ${{ always() && !(github.event.pull_request.draft && cancelled()) }}
-    needs: [changes, lint, cli, cli_macos, runner, fetch_devel_builds, publish_runner_canary, test, benchmarks, benchmarks_macos, track_benchmarks, console_e2e, console_bombadil, build, docker, nix, deploy, release_smoke, release]
+    needs: [changes, lint, cli, cli_macos, runner, fetch_devel_builds, publish_runner_canary, test, benchmarks, benchmarks_macos, track_benchmarks, console_e2e, console_bombadil, build, docker, nix, deploy, cli_cloud, release_smoke, release]
     runs-on: ubuntu-22.04
     steps:
       - name: Check all jobs passed
@@ -616,6 +626,10 @@ jobs:
           fi
           if [[ "${{ needs.deploy.result }}" != "success" && "${{ needs.deploy.result }}" != "skipped" ]]; then
             echo "Deploy failed"
+            exit 1
+          fi
+          if [[ "${{ needs.cli_cloud.result }}" != "success" && "${{ needs.cli_cloud.result }}" != "skipped" ]]; then
+            echo "CLI Cloud failed"
             exit 1
           fi
           if [[ "${{ needs.release_smoke.result }}" != "success" && "${{ needs.release_smoke.result }}" != "skipped" ]]; then

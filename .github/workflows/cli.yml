@@ -39,19 +39,6 @@ env:
   CLI_BIN_NAME: bencher
 
 jobs:
-  action_main:
-    name: Action `main`
-    if: github.ref == 'refs/heads/devel' || github.ref == 'refs/heads/cloud'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(inputs.os) }}
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: bencherdev/bencher@main # zizmor: ignore[unpinned-uses] first-party action; intentionally tracks @main to exercise the latest released CLI
-      - name: Run Bencher CLI
-        run: bencher run --project ${{ env.BENCHER_PROJECT }} --key ${{ secrets.BENCHER_API_KEY }} --dry-run "bencher mock"
-
   action_devel:
     name: Action `devel`
     if: github.ref == 'refs/heads/devel'
@@ -79,24 +66,6 @@ jobs:
         if: steps.release.outputs.published == 'true'
       - name: Run Bencher CLI
         if: steps.release.outputs.published == 'true'
-        run: bencher run --project ${{ env.BENCHER_PROJECT }} --key ${{ secrets.BENCHER_API_KEY }} --dry-run "bencher mock"
-
-  script_cloud:
-    name: Script Cloud
-    if: github.ref == 'refs/heads/devel' || github.ref == 'refs/heads/cloud'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(inputs.os) }}
-    runs-on: ${{ matrix.os }}
-    steps:
-      - name: Unix CLI Download Install Script
-        if: matrix.os != 'windows-2022'
-        run: curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
-      - name: Windows CLI Download Install Script
-        if: matrix.os == 'windows-2022'
-        run: powershell -c "irm https://bencher.dev/download/install-cli.ps1 | iex"
-      - name: Run Bencher CLI
         run: bencher run --project ${{ env.BENCHER_PROJECT }} --key ${{ secrets.BENCHER_API_KEY }} --dry-run "bencher mock"
 
   script_gen:
