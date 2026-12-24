@@ -55,6 +55,7 @@ Le Seuil de pourcentage de la pull request la compare aux résultats de sa Branc
 Sans l'option `--testbed`, une exécution sur Bare Metal utilise le nom de sa Spec comme Testbed : les exécutions `ubuntu-latest` de [la Branche de Base][base branch] ci-dessus ne comptent donc pas ici.
 Exécutez aussi la Branche de base sur Bare Metal, avant la première pull request, avec un modèle de changepoint à la place du Seuil de pourcentage de la pull request :
 `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
+Les deux exécutions ont besoin de `--threshold-measure` et de `--threshold-metric`.
 Sans résultat Bare Metal antérieur sur cette Branche, le GitHub Check réussit sans que rien n'ait été comparé.
 
 Les deux workflows construisent la même Image. Ce `Dockerfile` est pour [Criterion][criterion].

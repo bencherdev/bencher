@@ -12,7 +12,7 @@ import ChangepointCode from "../../changepoint-code.mdx";
 Поэтому у одного Порога могут быть и Модель t-теста, и модель точек изменения.
 В <code><a href="/ru/docs/concepts/bencher-run/">bencher run</a></code>
 группа опций Порога с `--threshold-test changepoint` задаёт модель точек изменения.
-Она должна назвать Метрику через `--threshold-metric`, поэтому ей нужна [BMF версии 1][bmf versions].
+Она должна назвать Измерение через `--threshold-measure` и Метрику этого Измерения через `--threshold-metric`, поэтому ей нужна [BMF версии 1][bmf versions].
 
 Модель точек изменения принимает такие опции:
 

@@ -262,6 +262,8 @@ bencher run \
 
 | Flag | For a changepoint model |
 |------|-------------------------|
+| `--threshold-measure <measure>` | Required: the measure to watch, such as `latency` |
+| `--threshold-metric <metric>` | Required: a metric of that measure, such as `median` |
 | `--threshold-max-sample-size <n>` | Required: the window, points per scan window, 2 to 1000 |
 | `--threshold-significance <p>` | Required: the largest p value of a step, above 0 and below 1 |
 | `--threshold-upper-boundary` / `--threshold-lower-boundary` | At least one: the smallest relative change that counts; only a side with a boundary is recorded |

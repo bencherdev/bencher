@@ -12,7 +12,7 @@ A Threshold holds a Changepoint Test in its own slot, the changepoint model, bes
 So one Threshold can have both a t-test Model and a changepoint model.
 In <code><a href="/docs/concepts/bencher-run/">bencher run</a></code>,
 a Threshold flag group with `--threshold-test changepoint` sets the changepoint model.
-It must name a Metric with `--threshold-metric`, so it needs [BMF version 1][bmf versions].
+It must name a Measure with `--threshold-measure` and a Metric of that Measure with `--threshold-metric`, so it needs [BMF version 1][bmf versions].
 
 A changepoint model takes these options:
 

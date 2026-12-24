@@ -586,8 +586,8 @@
             ],
             "takes_value": true,
             "repeatable": true,
-            "help": "Threshold metric name, such as `median`, not a benchmark name (needed at BMF version 1, which new projects use)",
-            "long_help": "Threshold metric name, such as `median`, not a benchmark name (needed at BMF version 1, which new projects use)\n\nAt BMF version 1, a Threshold without a metric is skipped with a warning, so it generates no Alerts. With the `changepoint` test, it is an error. The metric depends on the benchmark harness. Its page names the one to use first: https://bencher.dev/docs/harnesses/\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
+            "help": "Threshold metric name, a metric of the `--threshold-measure`, such as `median`, not a benchmark name (needed at BMF version 1, which new projects use)",
+            "long_help": "Threshold metric name, a metric of the `--threshold-measure`, such as `median`, not a benchmark name (needed at BMF version 1, which new projects use)\n\nAt BMF version 1, a Threshold without a metric is skipped with a warning, so it generates no Alerts. With the `changepoint` test, it is an error. The metric depends on the benchmark harness. Its page names the one to use first: https://bencher.dev/docs/harnesses/\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
           },
           {
             "id": "threshold_parameters",
@@ -645,7 +645,7 @@
               }
             ],
             "help": "Threshold model test",
-            "long_help": "Threshold model test\n\nThe `changepoint` test is for the base branch, and it needs `--threshold-metric`, `--threshold-max-sample-size`, `--threshold-significance`, and a lower or an upper boundary, or both. A pull request needs a test that checks each new result, such as `percentage`."
+            "long_help": "Threshold model test\n\nThe `changepoint` test is for the base branch, and it needs `--threshold-measure`, `--threshold-metric`, `--threshold-max-sample-size`, `--threshold-significance`, and a lower or an upper boundary, or both. A pull request needs a test that checks each new result, such as `percentage`."
           },
           {
             "id": "threshold_min_sample_size",
@@ -711,7 +711,7 @@
             ],
             "takes_value": true,
             "repeatable": true,
-            "help": "Significance, the chance of a false alarm (the `changepoint` test only) To ignore this option when specifying multiple Thresholds, use an underscore (`_`)"
+            "help": "Significance, the chance of a false alarm (the `changepoint` test only, required there, with no default) To ignore this option when specifying multiple Thresholds, use an underscore (`_`)"
           },
           {
             "id": "threshold_confirmations",
@@ -3753,8 +3753,8 @@
                 ],
                 "takes_value": true,
                 "repeatable": true,
-                "help": "Threshold metric name, such as `median`, not a benchmark name (needed at BMF version 1, which new projects use)",
-                "long_help": "Threshold metric name, such as `median`, not a benchmark name (needed at BMF version 1, which new projects use)\n\nAt BMF version 1, a Threshold without a metric is skipped with a warning, so it generates no Alerts. With the `changepoint` test, it is an error. The metric depends on the benchmark harness. Its page names the one to use first: https://bencher.dev/docs/harnesses/\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
+                "help": "Threshold metric name, a metric of the `--threshold-measure`, such as `median`, not a benchmark name (needed at BMF version 1, which new projects use)",
+                "long_help": "Threshold metric name, a metric of the `--threshold-measure`, such as `median`, not a benchmark name (needed at BMF version 1, which new projects use)\n\nAt BMF version 1, a Threshold without a metric is skipped with a warning, so it generates no Alerts. With the `changepoint` test, it is an error. The metric depends on the benchmark harness. Its page names the one to use first: https://bencher.dev/docs/harnesses/\n\nOnce any Threshold has a metric or parameters, every Threshold needs a metric. Refused at BMF version 0."
               },
               {
                 "id": "threshold_parameters",
@@ -3812,7 +3812,7 @@
                   }
                 ],
                 "help": "Threshold model test",
-                "long_help": "Threshold model test\n\nThe `changepoint` test is for the base branch, and it needs `--threshold-metric`, `--threshold-max-sample-size`, `--threshold-significance`, and a lower or an upper boundary, or both. A pull request needs a test that checks each new result, such as `percentage`."
+                "long_help": "Threshold model test\n\nThe `changepoint` test is for the base branch, and it needs `--threshold-measure`, `--threshold-metric`, `--threshold-max-sample-size`, `--threshold-significance`, and a lower or an upper boundary, or both. A pull request needs a test that checks each new result, such as `percentage`."
               },
               {
                 "id": "threshold_min_sample_size",
@@ -3878,7 +3878,7 @@
                 ],
                 "takes_value": true,
                 "repeatable": true,
-                "help": "Significance, the chance of a false alarm (the `changepoint` test only) To ignore this option when specifying multiple Thresholds, use an underscore (`_`)"
+                "help": "Significance, the chance of a false alarm (the `changepoint` test only, required there, with no default) To ignore this option when specifying multiple Thresholds, use an underscore (`_`)"
               },
               {
                 "id": "threshold_confirmations",

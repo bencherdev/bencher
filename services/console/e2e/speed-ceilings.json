@@ -560,7 +560,7 @@
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
 		"cssBytes": 12503,
-		"htmlBytes": 21857,
+		"htmlBytes": 21937,
 		"inlineScriptBytes": 2354
 	},
 	"docsApiColdLoad": {
@@ -587,7 +587,7 @@
 		"deferredJsBytes": 97786,
 		"stylesheets": 1,
 		"cssBytes": 12503,
-		"htmlBytes": 13798,
+		"htmlBytes": 13822,
 		"inlineScriptBytes": 2354
 	},
 	"docsErrorColdLoad": {

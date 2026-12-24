@@ -55,6 +55,7 @@ O Limiar de porcentagem do pull request o compara com os resultados do seu Branc
 Sem a opção `--testbed`, uma execução em Bare Metal usa o nome da sua Spec como Testbed, então as execuções em `ubuntu-latest` da [Branch Base][base branch] acima não contam aqui.
 Execute também o Branch base em Bare Metal, antes do primeiro pull request, com um modelo de changepoint no lugar do Limiar de porcentagem do pull request:
 `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
+As duas execuções precisam de `--threshold-measure` e `--threshold-metric`.
 Sem um resultado anterior de Bare Metal nesse Branch, o GitHub Check passa sem ter comparado nada.
 
 Os dois workflows constroem a mesma Imagem. Este `Dockerfile` é para o [Criterion][criterion].

@@ -55,6 +55,7 @@ Bencher создает токен для связанного репозитор
 Без опции `--testbed` запуск на Bare Metal использует имя своей Spec как тестовый стенд, поэтому запуски [основной ветки][base branch] на `ubuntu-latest` выше здесь не учитываются.
 Запускайте на Bare Metal и базовую ветку, до первого pull request, с моделью точек изменения вместо процентного порога pull request:
 `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
+Обоим запускам нужны `--threshold-measure` и `--threshold-metric`.
 Без более раннего результата Bare Metal на этой ветке GitHub Check проходит, ничего не сравнив.
 
 Оба рабочих процесса собирают один и тот же образ. Этот `Dockerfile` предназначен для [Criterion][criterion].
