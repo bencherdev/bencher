@@ -51,6 +51,31 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Log in to the Container registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.GITHUB_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull & Tag API Image
+        run: |
+          docker pull ${{ env.GITHUB_REGISTRY }}/${{ github.repository_owner }}/${{ env.API_DOCKER_IMAGE }}:${{ github.sha }}-amd64
+          docker tag ${{ env.GITHUB_REGISTRY }}/${{ github.repository_owner }}/${{ env.API_DOCKER_IMAGE }}:${{ github.sha }}-amd64 ${{ env.FLY_REGISTRY }}/bencher-api-dev
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1
+      - name: Deploy Local API to Fly.io
+        working-directory: ./services/api
+        run: flyctl deploy --local-only --config fly/fly.dev.toml --wait-timeout 300
+
+  # The console deploys beside this test: a failure here turns the run red, but holds nothing back.
+  smoke_test_api_fly_dev:
+    name: Smoke Test API on Fly.io Dev
+    if: ${{ inputs.deploy-dev }}
+    needs: deploy_api_fly_dev
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
           cache-key: deploy-dev
@@ -68,25 +93,11 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ inputs.go-version }}
-
-      - name: Log in to the Container registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ${{ env.GITHUB_REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Pull & Tag API Image
-        run: |
-          docker pull ${{ env.GITHUB_REGISTRY }}/${{ github.repository_owner }}/${{ env.API_DOCKER_IMAGE }}:${{ github.sha }}-amd64
-          docker tag ${{ env.GITHUB_REGISTRY }}/${{ github.repository_owner }}/${{ env.API_DOCKER_IMAGE }}:${{ github.sha }}-amd64 ${{ env.FLY_REGISTRY }}/bencher-api-dev
-      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1
-      - name: Deploy Local API to Fly.io
-        working-directory: ./services/api
-        run: flyctl deploy --local-only --config fly/fly.dev.toml --wait-timeout 300
+      - name: Setup flyctl (for the sign-in codes in the API's logs)
+        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1
       - name: Run Smoke Test
-        id: smoke-test
-        continue-on-error: true
         env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           RUST_BACKTRACE: full
           BENCHER_RELAY_SECRET: ${{ secrets.BENCHER_DEV_RELAY_SECRET }}
         run: cargo test-api smoke dev
@@ -106,9 +117,6 @@ jobs:
           else
             echo "No test output found." >> $GITHUB_STEP_SUMMARY
           fi
-      - name: Check Smoke Test Result
-        if: steps.smoke-test.outcome == 'failure'
-        run: exit 1
 
   deploy_console_cloudflare_dev:
     name: Deploy Console UI to Cloudflare Dev

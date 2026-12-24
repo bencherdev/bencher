@@ -134,6 +134,7 @@ jobs:
       typeshare-version: "1.13.2"
       zizmor-version: "v1.25.2"
 
+  # Deploy ships no CLI, so it needs neither this job nor the macOS one. Release and CI Success need both.
   cli:
     name: CLI
     needs: changes
@@ -154,7 +155,6 @@ jobs:
       BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
 
   # macOS runners are scarce: a job can wait for one until GitHub gives up on it.
-  # Deploy ships nothing to macOS, so it does not need the macOS jobs. Release and CI Success do.
   cli_macos:
     name: CLI macOS
     needs: changes
@@ -480,7 +480,7 @@ jobs:
     permissions:
       contents: write
       packages: read
-    needs: [lint, cli, test, benchmarks, console_e2e, build, fetch_devel_builds]
+    needs: [lint, test, benchmarks, console_e2e, build, fetch_devel_builds]
     # A draft skips the build that a deploy needs, so a draft with the `deploy` label does not deploy.
     if: ${{ !failure() && !cancelled() && (github.ref == 'refs/heads/devel' || github.ref == 'refs/heads/cloud' || (github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'deploy'))) }}
     uses: ./.github/workflows/deploy.yml
