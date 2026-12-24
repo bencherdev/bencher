@@ -141,7 +141,7 @@ const OrgMembers = () => {
 					<span class="set-status" role="status">
 						<Show when={note()}>
 							<Icon name="check" />
-							{note()}
+							<Truncate text={note()} reveal />
 						</Show>
 					</span>
 				</div>
