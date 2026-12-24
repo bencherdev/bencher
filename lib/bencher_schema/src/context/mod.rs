@@ -92,6 +92,10 @@ pub use tokio_util::sync::CancellationToken;
 
 pub struct ApiContext {
     pub console_url: Url,
+    /// Where the server itself reaches its console, when that is not `console_url`. It names a
+    /// private network, so no answer holds it.
+    #[cfg(feature = "plus")]
+    pub internal_console_url: Option<Url>,
     pub request_body_max_bytes: usize,
     pub token_key: TokenKey,
     pub rbac: Rbac,

@@ -72,7 +72,7 @@ pub async fn search(
             "The `query` is empty. Search with 2 to 4 keywords.",
         ));
     }
-    let console = Console::new(log, &context.console_url);
+    let console = Console::new(log, context);
     let sections: Vec<String> = console
         .search(query, lang.unwrap_or(DocsLanguage::En))
         .await
@@ -123,7 +123,7 @@ pub async fn read(
     arguments: Value,
 ) -> Result<CallToolResult, HttpError> {
     let ReadDocsInput { url, lang } = parse_input(arguments)?;
-    let console = Console::new(log, &context.console_url);
+    let console = Console::new(log, context);
     let origin = console.origin();
     let page = DocsPage::new(&url, &[origin, PROD_BENCHER_URL_STR], lang).ok_or_else(|| {
         api_error(

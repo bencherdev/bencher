@@ -31,12 +31,17 @@ import Help from "./cli/help.mdx";
 当控制台服务器的 `BENCHER_API_URL` 未设置或指向回环地址（例如 `localhost`）时，控制台服务器会在该网络中中继到 API 服务器的容器：除非你使用 [`--console-env` 选项][console env] 设置，否则其 `INTERNAL_API_URL` 为 `http://bencher_api:6610`。
 否则会中继到 `BENCHER_API_URL`。
 
+API 服务器同样会从控制台服务器的容器中为 [Bencher MCP][bencher mcp] 读取文档：除非你使用 [`--api-env` 选项][api env] 设置，否则其 `INTERNAL_CONSOLE_URL` 为 `http://bencher_console:3000`。
+只有当 `bencher_console` 容器正在运行时，`bencher up api` 才会设置它，并将该容器连接到网络。如果连接失败，它会发出警告，并在不设置它的情况下启动 API 服务器。
+
 <BencherUpCmd />
 
 [docker compose up]: https://docs.docker.com/reference/cli/docker/compose/up/
 [claim]: /zh/docs/guides/claim/
 [keep your data]: #保留数据
 [console env]: #--console-env-key_value
+[api env]: #--api-env-key_value
+[bencher mcp]: /zh/docs/agents/mcp-server/#文档工具
 
 <UpService />
 

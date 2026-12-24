@@ -31,12 +31,17 @@ Bencher 셀프 호스티드 컨테이너를 생성하고 시작합니다.
 Console 서버의 `BENCHER_API_URL`이 설정되지 않았거나 `localhost`와 같은 루프백 주소를 가리키면, Console 서버는 그곳에서 API 서버 컨테이너로 중계합니다. [`--console-env` 옵션][console env]으로 설정하지 않는 한, `INTERNAL_API_URL`은 `http://bencher_api:6610`입니다.
 그렇지 않으면 `BENCHER_API_URL`로 중계합니다.
 
+API 서버도 마찬가지로 [Bencher MCP][bencher mcp]를 위한 문서를 Console 서버 컨테이너에서 읽습니다. [`--api-env` 옵션][api env]으로 설정하지 않는 한, `INTERNAL_CONSOLE_URL`은 `http://bencher_console:3000`입니다.
+`bencher up api`는 `bencher_console` 컨테이너가 실행 중일 때만 이를 설정하고, 그 컨테이너를 네트워크에 연결합니다. 연결에 실패하면 경고를 표시하고 이 값 없이 API 서버를 시작합니다.
+
 <BencherUpCmd />
 
 [docker compose up]: https://docs.docker.com/reference/cli/docker/compose/up/
 [claim]: /ko/docs/guides/claim/
 [keep your data]: #데이터-유지하기
 [console env]: #--console-env-key_value
+[api env]: #--api-env-key_value
+[bencher mcp]: /ko/docs/agents/mcp-server/#문서-도구
 
 <UpService />
 

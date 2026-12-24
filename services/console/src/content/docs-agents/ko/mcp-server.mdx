@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "호스팅된 MCP 서버로 AI 에이전트와 어시스턴트를 Bencher에 연결하여 벤치마크 데이터를 조회하고 결과를 제출하세요"
 heading: "Bencher MCP 사용 방법"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-24T23:46:00Z"
+modified: "2026-12-24T23:48:00Z"
 sortOrder: 1
 ---
 
@@ -151,4 +151,4 @@ Bencher MCP는 Bencher API와 동일한 `Authorization: Bearer` 자격 증명도
 
 도구는 연결한 서버의 문서로 답하므로, Bencher Self-Hosted는 실행 중인 릴리스에 대해 답합니다.
 API 서버는 서버 구성의 [`console`](/ko/docs/reference/server-config/#console) 섹션에 있는 `url`의 Console에서 문서를 읽습니다.
-Docker에서 `http://localhost:3000`은 API 서버 자신의 컨테이너이므로, 브라우저와 그 컨테이너가 모두 접근할 수 있는 URL을 설정하세요.
+Docker에서처럼 다른 주소로 Console에 접근하는 경우에는 `bencher up`과 Docker Compose가 설정하는 [`INTERNAL_CONSOLE_URL`](/ko/docs/reference/server-config/#console)에서 읽습니다.

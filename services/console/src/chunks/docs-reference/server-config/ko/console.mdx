@@ -3,3 +3,9 @@
 | 이름  |              예               |         기본값          | 필수  |                    설명                    |
 | :---: | :---------------------------: | :---------------------: | :---: | :----------------------------------------: |
 |  url  | `"https://bencher.example.com"` | `"http://localhost:3000"` |  예   | [Bencher Console 호스트](/ko/docs/reference/console-config/)의 URL을 지정합니다. |
+
+`INTERNAL_CONSOLE_URL` 환경 변수는 API 서버 자신이 `url`이 아닌 다른 주소로 Console에 접근할 때의 주소입니다.
+API 서버는 [Bencher MCP](/ko/docs/agents/mcp-server/#문서-도구)를 위해 그곳에서 문서를 읽으며, 답변의 모든 링크는 여전히 `url`로 시작합니다.
+[Docker Compose](/ko/docs/reference/bencher-compose/)는 이를 두 서버가 공유하는 Docker 네트워크의 Console 컨테이너인 `http://bencher_console:3000`으로 설정하며, `bencher up`도 같게 설정합니다.
+값은 호스트가 있고 경로가 없는 `http` 또는 `https`여야 하며, 그렇지 않으면 API 서버가 시작되지 않습니다.
+그 외에는 기본적으로 설정되어 있지 않습니다.

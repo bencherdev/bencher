@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "通过托管的 MCP 服务器将 AI 智能体和助手连接到 Bencher，以查询基准测试数据并提交结果"
 heading: "如何使用 Bencher MCP"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-24T23:46:00Z"
+modified: "2026-12-24T23:48:00Z"
 sortOrder: 1
 ---
 
@@ -151,4 +151,4 @@ Bencher MCP 也接受与 Bencher API 相同的 `Authorization: Bearer` 凭据：
 
 这些工具根据您所连接的服务器的文档作答，因此 Bencher Self-Hosted 会针对其运行的版本作答。
 API 服务器从其 Console 读取文档，地址是服务器配置中 [`console`](/zh/docs/reference/server-config/#console) 部分的 `url`。
-在 Docker 中，`http://localhost:3000` 指的是 API 服务器自己的容器，因此请设置一个您的浏览器和该容器都能访问的 URL。
+如果它通过另一个地址访问其 Console（例如在 Docker 中），则从 [`INTERNAL_CONSOLE_URL`](/zh/docs/reference/server-config/#console) 读取，`bencher up` 和 Docker Compose 会设置该地址。

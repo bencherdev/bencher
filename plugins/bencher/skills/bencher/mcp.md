@@ -125,9 +125,10 @@ Notes:
   such as `/docs/concepts/thresholds/`; with an anchor, it returns that section alone.
   A page over 48,000 characters is cut, and ends with a list of the sections left
   out: read each by its anchor. Both answer with Markdown alone, take an optional
-  `lang`, and need no credential. They answer from the server's own
-  Console, so a self-hosted server answers for its own release, and gives a `503` when
-  the API server cannot reach the Console at its `console.url`.
+  `lang`, and need no credential. They answer from the server's own Console, so a
+  self-hosted server answers for its own release, and gives a `503` when the API
+  server cannot reach the Console. In Docker, it reaches it at `INTERNAL_CONSOLE_URL`,
+  which `bencher up` and Docker Compose set.
 - Most tools take a `project` argument that accepts a project slug or UUID.
 - List tools return `{ "data": [...], "total_count": N }` and accept the same
   pagination arguments as the REST API (`per_page`, `page`).

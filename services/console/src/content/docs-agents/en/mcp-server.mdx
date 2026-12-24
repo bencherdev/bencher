@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "Connect AI agents and assistants to Bencher with the hosted MCP server to query benchmark data and submit results"
 heading: "How to Use Bencher MCP"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-24T23:46:00Z"
+modified: "2026-12-24T23:48:00Z"
 sortOrder: 1
 ---
 
@@ -151,4 +151,4 @@ Both take a `lang`, such as `de`.
 
 The tools answer from the docs of the server you connect to, so Bencher Self-Hosted answers for the release it runs.
 The API server reads them from its Console, at the `url` in the [`console`](/docs/reference/server-config/#console) section of the server config.
-In Docker, `http://localhost:3000` is the API server's own container, so set a URL that your browser and that container can both reach.
+Where it reaches its Console at another address, as in Docker, it reads them at [`INTERNAL_CONSOLE_URL`](/docs/reference/server-config/#console), which `bencher up` and Docker Compose set.

@@ -31,12 +31,17 @@ Bencher セルフホスト型コンテナを作成して開始します。
 コンソールサーバーの `BENCHER_API_URL` が未設定か、`localhost` などのループバックアドレスを指す場合、コンソールサーバーはそこで API サーバーのコンテナに中継します。[`--console-env` オプション][console env] で設定しない限り、その `INTERNAL_API_URL` は `http://bencher_api:6610` です。
 それ以外の場合は `BENCHER_API_URL` に中継します。
 
+API サーバーも同様に、[Bencher MCP][bencher mcp] のためのドキュメントをコンソールサーバーのコンテナから読み取ります。[`--api-env` オプション][api env] で設定しない限り、その `INTERNAL_CONSOLE_URL` は `http://bencher_console:3000` です。
+`bencher up api` は、`bencher_console` コンテナが実行中の場合にのみこれを設定し、そのコンテナをネットワークに接続します。接続に失敗した場合は、警告を表示し、これを設定せずに API サーバーを起動します。
+
 <BencherUpCmd />
 
 [docker compose up]: https://docs.docker.com/reference/cli/docker/compose/up/
 [claim]: /ja/docs/guides/claim/
 [keep your data]: #データを保持する
 [console env]: #--console-env-key_value
+[api env]: #--api-env-key_value
+[bencher mcp]: /ja/docs/agents/mcp-server/#ドキュメントツール
 
 <UpService />
 

@@ -16,6 +16,7 @@ use crate::{
         SubCmd,
         compose::{
             Container,
+            container::{beside_console, names_console},
             down::stop_containers,
             logs::tail_container_logs,
             network::{NETWORK, create_network, remove_network},
@@ -130,17 +131,23 @@ impl Up {
 
     async fn start_containers(&self, docker: &Docker) -> Result<(), DockerError> {
         if let CliService::All | CliService::Api = self.service {
+            let console = match self.service {
+                CliService::All => true,
+                CliService::Api | CliService::Console => {
+                    !self.names_console() && is_beside(connect(docker, Container::Console).await)
+                },
+            };
             let config = container_config(
                 Container::Api,
                 &self.tag,
                 self.api_port,
-                self.api_env.clone(),
+                self.api_env(console),
                 self.api_volume.clone(),
             );
             start_container(docker, Container::Api, config).await?;
         }
         if let CliService::Console = self.service {
-            connect_api(docker).await?;
+            connect(docker, Container::Api).await?;
         }
         if let CliService::All | CliService::Console = self.service {
             let config = container_config(
@@ -153,6 +160,20 @@ impl Up {
             start_container(docker, Container::Console, config).await?;
         }
         Ok(())
+    }
+
+    fn names_console(&self) -> bool {
+        self.api_env.as_deref().is_some_and(names_console)
+    }
+
+    /// The API container's environment, by whether a console container is there to answer it.
+    fn api_env(&self, console: bool) -> Option<Vec<String>> {
+        let env = self.api_env.clone();
+        if console {
+            Some(beside_console(env))
+        } else {
+            env
+        }
     }
 }
 
@@ -222,42 +243,56 @@ async fn start_container(
     Ok(())
 }
 
-/// Connect a running API container that is off the network, as an older `bencher up`, Docker
-/// Compose, or `docker run` leaves it, so the console reaches it by name.
-async fn connect_api(docker: &Docker) -> Result<(), DockerError> {
-    let container = Container::Api;
-    let Ok(api) = docker.inspect_container(container.as_ref(), None).await else {
-        return Ok(());
+/// Connect a running container that is off the network, as an older `bencher up`, Docker Compose,
+/// or `docker run` leaves it, so the other container reaches it by name. Returns whether the
+/// container runs.
+async fn connect(docker: &Docker, container: Container) -> Result<bool, DockerError> {
+    let Ok(found) = docker.inspect_container(container.as_ref(), None).await else {
+        return Ok(false);
     };
-    if !needs_network(&api) {
-        return Ok(());
+    if needs_network(&found) {
+        cli_println!("Connecting `{container}` container to `{NETWORK}` network...");
+        let config = NetworkConnectRequest {
+            container: container.as_ref().to_owned(),
+            ..Default::default()
+        };
+        if let Err(err) = docker.connect_network(NETWORK, config).await
+            && !already_connected(&err)
+        {
+            return Err(DockerError::ConnectNetwork { container, err });
+        }
+        cli_println!("");
     }
-    cli_println!("Connecting `{container}` container to `{NETWORK}` network...");
-    let config = NetworkConnectRequest {
-        container: container.as_ref().to_owned(),
-        ..Default::default()
-    };
-    if let Err(err) = docker.connect_network(NETWORK, config).await
-        && !already_connected(&err)
-    {
-        return Err(DockerError::ConnectNetwork { container, err });
-    }
-    cli_println!("");
-    Ok(())
+    Ok(is_running(&found))
 }
 
-fn needs_network(api: &ContainerInspectResponse) -> bool {
-    let running = api
+/// Whether a console container runs beside the API container, on the network they share. Only the
+/// API server's docs tools need it, so a console that cannot join the network is a warning.
+fn is_beside(connected: Result<bool, DockerError>) -> bool {
+    connected.unwrap_or_else(|err| {
+        cli_eprintln!("Warning: {err}");
+        cli_eprintln!(
+            "The API server starts without `INTERNAL_CONSOLE_URL`, so its MCP server cannot read the docs."
+        );
+        false
+    })
+}
+
+fn is_running(container: &ContainerInspectResponse) -> bool {
+    container
         .state
         .as_ref()
         .and_then(|state| state.running)
-        .unwrap_or_default();
-    let on_network = api
+        .unwrap_or_default()
+}
+
+fn needs_network(container: &ContainerInspectResponse) -> bool {
+    let on_network = container
         .network_settings
         .as_ref()
         .and_then(|settings| settings.networks.as_ref())
         .is_some_and(|networks| networks.contains_key(NETWORK));
-    running && !on_network
+    is_running(container) && !on_network
 }
 
 /// Docker's answer to connecting a container already on the network, by another run since the
@@ -312,7 +347,10 @@ mod tests {
 
     use clap::Parser as _;
 
-    use super::{CliUp, Container, Up, already_connected, container_config, needs_network};
+    use super::{
+        CliUp, Container, DockerError, Up, already_connected, container_config, is_beside,
+        is_running, needs_network,
+    };
 
     const RELAY_TO_API: &str = "INTERNAL_API_URL=http://bencher_api:6610";
     const USER_RELAY: &str = "INTERNAL_API_URL=https://api.example.com";
@@ -366,7 +404,7 @@ Console Server: http://localhost:3000"
         .env
     }
 
-    fn api(running: bool, networks: &[&str]) -> ContainerInspectResponse {
+    fn container(running: bool, networks: &[&str]) -> ContainerInspectResponse {
         ContainerInspectResponse {
             state: Some(ContainerState {
                 running: Some(running),
@@ -494,14 +532,88 @@ Console Server: http://localhost:3000"
         );
     }
 
+    // Kills an API server left to read the docs from its own `localhost`, one that is sent to a
+    // console container in place of the address its user named, or to one that does not run, and
+    // one handed an empty address, or an earlier one that Docker would not take.
+    #[test]
+    fn the_api_reaches_the_console_container_unless_its_user_names_another_address() {
+        const TO_CONSOLE: &str = "INTERNAL_CONSOLE_URL=http://bencher_console:3000";
+        const USER: &str = "INTERNAL_CONSOLE_URL=http://10.0.0.5:3000";
+        const EMPTY: &str = "INTERNAL_CONSOLE_URL=";
+        const OTHER: &str = "BENCHER_CONFIG_PATH=/etc/bencher/other.json";
+        for (user, beside, alone) in [
+            (vec![], vec![TO_CONSOLE], None),
+            (vec![OTHER], vec![OTHER, TO_CONSOLE], Some(vec![OTHER])),
+            (vec![USER], vec![USER], Some(vec![USER])),
+            (vec![EMPTY], vec![TO_CONSOLE], Some(vec![EMPTY])),
+            (vec![USER, EMPTY], vec![TO_CONSOLE], Some(vec![USER, EMPTY])),
+            (
+                vec![EMPTY, USER],
+                vec![EMPTY, USER],
+                Some(vec![EMPTY, USER]),
+            ),
+        ] {
+            let args = std::iter::once("up").chain(user.iter().flat_map(|var| ["--api-env", *var]));
+            let up = Up::from(CliUp::try_parse_from(args).unwrap());
+            let owned = |env: Vec<&str>| env.into_iter().map(ToOwned::to_owned).collect::<Vec<_>>();
+            assert_eq!(up.api_env(true), Some(owned(beside)), "{user:?}");
+            assert_eq!(up.api_env(false), alone.map(owned), "{user:?}");
+        }
+    }
+
+    // Kills a `bencher up api` that leaves the API server down for a console container that cannot
+    // join the network, and one that connects a console its user already named an address for.
+    #[test]
+    fn a_console_that_cannot_join_the_network_does_not_stop_the_api() {
+        let refused = DockerError::ConnectNetwork {
+            container: Container::Console,
+            err: BollardError::DockerResponseServerError {
+                status_code: 403,
+                message: "container sharing network namespace with another container or host cannot be connected to any other network".to_owned(),
+            },
+        };
+        assert!(!is_beside(Err(refused)));
+        assert!(!is_beside(Ok(false)));
+        assert!(is_beside(Ok(true)));
+
+        let names_console = |env: &[&str]| {
+            let args = std::iter::once("up")
+                .chain(["api"])
+                .chain(env.iter().flat_map(|var| ["--api-env", *var]));
+            Up::from(CliUp::try_parse_from(args).unwrap()).names_console()
+        };
+        assert!(names_console(&[
+            "INTERNAL_CONSOLE_URL=http://10.0.0.5:3000"
+        ]));
+        for env in [
+            vec![],
+            vec!["INTERNAL_CONSOLE_URL="],
+            vec![
+                "INTERNAL_CONSOLE_URL=http://10.0.0.5:3000",
+                "INTERNAL_CONSOLE_URL=",
+            ],
+            vec!["BENCHER_CONFIG_PATH=/etc/bencher/other.json"],
+        ] {
+            assert!(!names_console(&env), "{env:?}");
+        }
+    }
+
+    // Kills a `bencher up api` that counts a stopped console container, or none, as one to reach.
+    #[test]
+    fn only_a_running_container_is_there_to_reach() {
+        assert!(is_running(&container(true, &["bencher"])));
+        assert!(!is_running(&container(false, &["bencher"])));
+        assert!(!is_running(&ContainerInspectResponse::default()));
+    }
+
     // Kills a `bencher up console` that leaves a running API container off the network, one that
     // connects a container already on it, and one that connects a stopped container.
     #[test]
     fn only_a_running_api_container_off_the_network_needs_it() {
-        assert!(needs_network(&api(true, &["bridge"])));
-        assert!(needs_network(&api(true, &[])));
-        assert!(!needs_network(&api(true, &["bridge", "bencher"])));
-        assert!(!needs_network(&api(false, &["bridge"])));
+        assert!(needs_network(&container(true, &["bridge"])));
+        assert!(needs_network(&container(true, &[])));
+        assert!(!needs_network(&container(true, &["bridge", "bencher"])));
+        assert!(!needs_network(&container(false, &["bridge"])));
         assert!(!needs_network(&ContainerInspectResponse::default()));
     }
 

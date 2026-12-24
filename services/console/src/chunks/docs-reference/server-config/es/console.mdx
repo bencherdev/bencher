@@ -3,3 +3,9 @@
 | Nombre |            Ejemplo            |     Predeterminado      | Obligatorio |                         Descripción                         |
 | :----: | :---------------------------: | :---------------------: | :---------: | :---------------------------------------------------------: |
 |  url   | `"https://bencher.example.com"` | `"http://localhost:3000"` |     Sí      | Especifica la URL para [el host de la Consola de Bencher](/es/docs/reference/console-config/). |
+
+La variable de entorno `INTERNAL_CONSOLE_URL` es la dirección en la que el propio servidor de API llega a su Console, cuando no es `url`.
+El servidor de API lee allí la documentación para [Bencher MCP](/es/docs/agents/mcp-server/#herramientas-de-documentación), y cada enlace de una respuesta sigue empezando por `url`.
+[Docker Compose](/es/docs/reference/bencher-compose/) la establece en `http://bencher_console:3000`, el contenedor de la Console en la red de Docker que ambos comparten, y también `bencher up`.
+Debe ser `http` o `https` con un host y sin ruta; de lo contrario, el servidor de API no se inicia.
+En los demás casos, no está configurada de forma predeterminada.

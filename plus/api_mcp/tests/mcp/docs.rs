@@ -440,6 +440,172 @@ async fn read_docs_follows_no_redirect_out_of_the_docs() {
     assert_eq!(other.requests(), Vec::<String>::new());
 }
 
+// Kills an answer with an address of the private network in it, or read from the public one, a move
+// that the console names by either address left unfollowed, and one that leads out of it followed
+#[tokio::test]
+async fn docs_are_read_at_the_internal_address_and_named_at_the_public_one() {
+    // Nothing answers here, so each answer below was read at the internal address.
+    const PUBLIC: &str = "http://console.invalid:3000";
+    let console = Console::start_with(|internal| {
+        let mut routes = docs();
+        routes.extend([
+            ("/docs/path.md", Answer::moved(PATH)),
+            (
+                "/docs/internal.md",
+                Answer::moved(&format!("{internal}{PATH}")),
+            ),
+            ("/docs/public.md", Answer::moved(&format!("{PUBLIC}{PATH}"))),
+            (
+                "/docs/out.md",
+                Answer::moved(&format!("{internal}/console/")),
+            ),
+            (
+                "/docs/away.md",
+                Answer::moved(&format!("https://evil.example{PATH}")),
+            ),
+            (
+                "/docs/broken.md",
+                Answer::new(500, ("content-type", "text/plain"), internal),
+            ),
+        ]);
+        routes
+    })
+    .await;
+    let internal = origin(&console);
+    let server = TestServer::new_with_options(TestServerOptions {
+        console_url: Some(PUBLIC.parse().expect("Invalid console URL")),
+        internal_console_url: Some(console.url()),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let port = console.url().port().expect("Missing port").to_string();
+    let assert_public = |result: &Value| {
+        let answer = result.to_string();
+        assert!(!answer.contains(&port), "{answer}");
+    };
+
+    let search = call(&server, "search_docs", &json!({"query": "threshold limit"})).await;
+    assert_public(&search);
+    assert!(
+        markdown(&search).contains(&format!("({PUBLIC}/docs/concepts/thresholds/#static)")),
+        "{search}"
+    );
+    for url in ["/docs/path/", "/docs/internal/", "/docs/public/"] {
+        let read = call(&server, "read_docs", &json!({"url": url})).await;
+        assert_public(&read);
+        let moved = format!("This page moved to {PUBLIC}/docs/concepts/thresholds/\n");
+        assert!(markdown(&read).starts_with(&moved), "{url}: {read}");
+    }
+    let private = format!("{internal}{PATH}");
+    for (url, status) in [
+        ("/docs/out/", "503"),
+        ("/docs/away/", "503"),
+        ("/docs/broken/", "503"),
+        ("/docs/nope/", "404"),
+        ("/docs/concepts/thresholds/#nope", "404"),
+        // The internal address is no address of the docs that a caller may name.
+        (private.as_str(), "400"),
+    ] {
+        let read = call(&server, "read_docs", &json!({"url": url})).await;
+        assert_public(&read);
+        let error = tool_error(&read);
+        assert!(error.starts_with(status), "{url}: {error}");
+        if status == "503" {
+            assert!(error.contains(PUBLIC), "{url}: {error}");
+        }
+    }
+
+    let closed = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .and_then(|listener| listener.local_addr())
+        .expect("Failed to find a free port");
+    let server = TestServer::new_with_options(TestServerOptions {
+        console_url: Some(PUBLIC.parse().expect("Invalid console URL")),
+        internal_console_url: Some(format!("http://{closed}").parse().expect("Invalid URL")),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let error = tool_error(&call(&server, "read_docs", &json!({"url": "/docs/path/"})).await);
+    assert!(error.starts_with("503"), "{error}");
+    assert!(error.contains("`INTERNAL_CONSOLE_URL`"), "{error}");
+    assert!(!error.contains(&closed.port().to_string()), "{error}");
+}
+
+/// The host of a console that `NO_PROXY` does not name, where it names the API server's.
+const PROXIED_HOST: &str = "localhost";
+const BEHIND_A_PROXY: &str = "BENCHER_TEST_BEHIND_A_PROXY";
+
+// Kills an internal address sent to a proxy, which cannot resolve it, and a `console_url` that no
+// longer goes through the proxy a host needs to reach it. A client reads the proxy from the
+// environment, so `behind_a_proxy` runs in a process of its own.
+#[tokio::test]
+async fn only_the_internal_address_is_read_with_no_proxy() {
+    let proxy = Console::start(Vec::new()).await;
+    let proxy_url = proxy.url().to_string();
+    let output = tokio::task::spawn_blocking(move || {
+        let mut command =
+            std::process::Command::new(std::env::current_exe().expect("Missing test binary"));
+        for name in [
+            "http_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+            "no_proxy",
+            "REQUEST_METHOD",
+        ] {
+            command.env_remove(name);
+        }
+        command
+            .args(["--exact", "docs::behind_a_proxy", "--nocapture"])
+            .env("HTTP_PROXY", proxy_url)
+            .env("NO_PROXY", "127.0.0.1")
+            .env(BEHIND_A_PROXY, "true")
+            .output()
+            .expect("Failed to run the test binary")
+    })
+    .await
+    .expect("Failed to join the test binary");
+
+    let log = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{log}");
+    assert!(log.contains("1 passed"), "{log}");
+    let requests = proxy.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert!(
+        requests[0].starts_with(&format!("GET http://{PROXIED_HOST}:")),
+        "{requests:?}"
+    );
+}
+
+/// What `only_the_internal_address_is_read_with_no_proxy` runs behind its proxy.
+#[tokio::test]
+async fn behind_a_proxy() {
+    if std::env::var_os(BEHIND_A_PROXY).is_none() {
+        return;
+    }
+    let console = Console::start(docs()).await;
+    let mut url = console.url();
+    url.set_host(Some(PROXIED_HOST)).expect("Invalid host");
+    let read = json!({"url": "/docs/concepts/thresholds/"});
+
+    let server = TestServer::new_with_options(TestServerOptions {
+        internal_console_url: Some(url.clone()),
+        ..TestServerOptions::default()
+    })
+    .await;
+    markdown(&call(&server, "read_docs", &read).await);
+    assert_eq!(console.requests().len(), 1);
+
+    // The proxy has no such page, so the answer is its own.
+    let server = TestServer::new_with_options(TestServerOptions {
+        console_url: Some(url),
+        ..TestServerOptions::default()
+    })
+    .await;
+    let error = tool_error(&call(&server, "read_docs", &read).await);
+    assert!(error.starts_with("404"), "{error}");
+    assert_eq!(console.requests().len(), 1);
+}
+
 // Kills a caller's credential or headers sent on to the console
 #[tokio::test]
 async fn docs_tools_send_the_console_nothing_of_the_caller() {

@@ -17,7 +17,9 @@ services:
       - "./services/api/etc:/etc/bencher"
       # Mount the database directory
       - "./services/api/data:/var/lib/bencher/data"
-      # environment:
+    environment:
+      # The API server reads the docs from the Console container, over the network they share
+      - INTERNAL_CONSOLE_URL=http://bencher_console:3000
       # Set configuration string or file path
       # - BENCHER_CONFIG=
       # - BENCHER_CONFIG_PATH=

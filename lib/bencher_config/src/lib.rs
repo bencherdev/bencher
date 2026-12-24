@@ -33,6 +33,8 @@ pub const API_NAME: &str = "Bencher API";
 
 pub const BENCHER_CONFIG: &str = "BENCHER_CONFIG";
 pub const BENCHER_CONFIG_PATH: &str = "BENCHER_CONFIG_PATH";
+#[cfg(feature = "plus")]
+pub const INTERNAL_CONSOLE_URL: &str = "INTERNAL_CONSOLE_URL";
 
 #[cfg(debug_assertions)]
 const DEFAULT_CONFIG_PATH: &str = "etc/bencher.json";
