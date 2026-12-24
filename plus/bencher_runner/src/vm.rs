@@ -1,7 +1,7 @@
 //! Linux VM execution — runs benchmarks in Firecracker microVMs.
 
 use std::borrow::Cow;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use bencher_json::Sha256;
@@ -12,12 +12,14 @@ use crate::JobDeadline;
 use crate::checksum::file_checksum;
 use crate::counter::baseline::{BaselineStore, CacheKey, DiskDigests, HostIdentity, VmShape};
 use crate::counter::{GuestCounts, Lack, NoCounters};
+use crate::cutoff::Cutoff;
 use crate::error::RunnerError;
 use crate::firecracker::{
     ArtifactsDrive, FirecrackerJobConfig, ProfileDrives, ResultsDrive, VmPurpose, refuse_cancelled,
     run_firecracker,
 };
 use crate::jail::{HostPreparation, JailDir, JailPaths, StateDir, VmId, chroot, netns, state};
+use crate::leftovers::Leftovers;
 use crate::profile::{GuestProfile, NoProfile};
 use crate::run::{PulledImage, RunOutput};
 
@@ -69,13 +71,41 @@ impl GuestTree {
         refuse_cancelled(cancel_flag)?;
 
         let image = PulledImage::pull(log, config, deadline)?;
+        let cutoff = Cutoff::sandboxed(cancel_flag, deadline);
+        Self::of(log, config, host.leftovers(), image, cutoff)
+    }
+
+    fn of(
+        log: &Logger,
+        config: &crate::Config,
+        leftovers: &mut Leftovers,
+        image: PulledImage,
+        cutoff: Cutoff<'_>,
+    ) -> Result<Self, RunnerError> {
         let rootfs = image.work_dir().join("rootfs");
-        image.unpack(log, &rootfs)?;
+        if let Err(e) = Self::fill(log, config, &image, &rootfs, cutoff) {
+            leftovers.discard(cutoff, image);
+            return Err(e);
+        }
+        Ok(Self {
+            source: TreeSource::Image(image),
+            rootfs,
+        })
+    }
+
+    fn fill(
+        log: &Logger,
+        config: &crate::Config,
+        image: &PulledImage,
+        rootfs: &Utf8Path,
+        cutoff: Cutoff<'_>,
+    ) -> Result<(), RunnerError> {
+        image.unpack(log, rootfs, cutoff)?;
 
         let oci_config = image.oci_config();
         info!(log, "Writing init config");
         write_init_config(
-            &rootfs,
+            rootfs,
             &oci_config.command,
             &oci_config.working_dir,
             &oci_config.env,
@@ -85,13 +115,7 @@ impl GuestTree {
         )?;
 
         info!(log, "Installing init binary");
-        install_init_binary(&rootfs)?;
-        refuse_cancelled(cancel_flag)?;
-
-        Ok(Self {
-            source: TreeSource::Image(image),
-            rootfs,
-        })
+        install_init_binary(rootfs)
     }
 
     /// A tree of the guest's init alone, which finds no command, writes its record, and powers
@@ -133,6 +157,10 @@ pub(crate) fn calibrate(
     host: &mut HostPreparation,
     cancel_flag: Option<&AtomicBool>,
 ) -> Result<(), RunnerError> {
+    // The empty VMs of another shape can leave some too.
+    host.leftovers()
+        .settle(|| refuse_cancelled(cancel_flag).is_err());
+    refuse_cancelled(cancel_flag)?;
     let key = cache_key(config, host)?;
     let tree = GuestTree::empty(config)?;
     let mut run = 0;
@@ -268,6 +296,8 @@ pub fn vm_execute(
 /// Run the image once more, in a VM whose init samples its guest, and return the pprof profile that
 /// the guest left. The VM is that of a measured run, plus the drives the profile needs, but its
 /// guest is never counted and its results are dropped.
+///
+/// It leaves init's config of a profile in `tree`, which no other VM may then be built from.
 pub fn vm_profile(
     log: &Logger,
     config: &crate::Config,
@@ -408,16 +438,21 @@ impl Vm<'_> {
 
         // The tree, with the staged binaries beside it, the jail, with the kernel
         // and both drives in it, and the blobs the pull wrote.
-        let written: Vec<&Utf8Path> = [
+        let written: Vec<Utf8PathBuf> = [
             Some(tree.source.work_dir()),
             Some(jail_dir.root()),
             tree.source.store_dir(),
         ]
         .into_iter()
         .flatten()
+        .map(Utf8Path::to_owned)
         .collect();
+        let cutoff = Cutoff::sandboxed(cancel_flag, deadline);
         build_flush_boot(
-            || {
+            host.leftovers(),
+            cutoff,
+            jail_dir,
+            |leftovers| {
                 // Everything Firecracker reads has to be inside the chroot, so the
                 // kernel lands in the jail root whatever its source.
                 let kernel_dest = jail.kernel().host().as_path();
@@ -436,20 +471,18 @@ impl Vm<'_> {
                     "path" => rootfs_dest.as_str(),
                     "disk_mib" => config.disk.to_mib(),
                 );
-                let create_rootfs = || {
-                    bencher_rootfs::create_ext4_with_size(
-                        &tree.rootfs,
-                        rootfs_dest,
-                        config.disk.to_mib(),
-                    )?;
-                    Ok(())
+                let profile = match purpose {
+                    VmPurpose::Benchmark(_) | VmPurpose::Calibration => None,
+                    VmPurpose::Profile => Some(deadline),
                 };
-                match purpose {
-                    VmPurpose::Benchmark(_) | VmPurpose::Calibration => create_rootfs()?,
-                    VmPurpose::Profile => {
-                        with_profile_settings(&tree.rootfs, deadline, create_rootfs)?;
-                    },
-                }
+                create_rootfs(
+                    leftovers,
+                    cutoff,
+                    &tree.rootfs,
+                    rootfs_dest,
+                    config.disk.to_mib(),
+                    profile,
+                )?;
 
                 // The jailer does not chown what the runner placed in the chroot:
                 // the rootfs is written by Firecracker so it is given away, while
@@ -460,7 +493,7 @@ impl Vm<'_> {
                 // Step 7: Build the Firecracker config
                 self.build_firecracker_config(log, vm_id, &state_dir, jail, netns)
             },
-            || Ok(crate::flush::flush_filesystems(log, &written)?),
+            |leftovers| crate::flush::flush_until(log, written, cutoff, leftovers),
             // Step 8: Run the microVM
             |fc_config| {
                 refuse_cancelled(cancel_flag)?;
@@ -488,7 +521,7 @@ impl Vm<'_> {
         // Staged outside the jail under a fixed name: the jailer copies
         // `--exec-file` in itself, rejects a hardlinked one, and derives the chroot
         // layout from its base name.
-        let firecracker_bin = work_dir.join(state::EXEC_FILE_NAME);
+        let firecracker_bin = free_path(work_dir, state::EXEC_FILE_NAME)?;
         if crate::firecracker_bin::FIRECRACKER_BUNDLED {
             crate::firecracker_bin::write_firecracker_to_file(&firecracker_bin)?;
             info!(log, "Extracted the bundled firecracker"; "path" => firecracker_bin.as_str());
@@ -499,7 +532,7 @@ impl Vm<'_> {
         // The jailer runs outside the chroot and is never copied into it, so it
         // can be used wherever it is found.
         let jailer_bin = if crate::jailer_bin::JAILER_BUNDLED {
-            let jailer_dest = work_dir.join("jailer");
+            let jailer_dest = free_path(work_dir, "jailer")?;
             crate::jailer_bin::write_jailer_to_file(&jailer_dest)?;
             info!(log, "Extracted the bundled jailer"; "path" => jailer_dest.as_str());
             jailer_dest
@@ -571,17 +604,57 @@ impl Vm<'_> {
 }
 
 /// Builds the files a VM boots from, flushes them to disk, and only then
-/// boots it, so no writeback of them runs while the benchmark does. Each step
-/// is a parameter, so a test can stand in for each.
-fn build_flush_boot<C, B, F, R, T>(build: B, flush: F, boot: R) -> Result<T, RunnerError>
+/// boots it, so no writeback of them runs while the benchmark does. Then the
+/// VM's jail goes, however far it came. Each step is a parameter, so a test can
+/// stand in for each.
+fn build_flush_boot<J, C, B, F, R, T>(
+    leftovers: &mut Leftovers,
+    cutoff: Cutoff<'_>,
+    jail: J,
+    build: B,
+    flush: F,
+    boot: R,
+) -> Result<T, RunnerError>
 where
-    B: FnOnce() -> Result<C, RunnerError>,
-    F: FnOnce() -> Result<(), RunnerError>,
+    J: Send + 'static,
+    B: FnOnce(&mut Leftovers) -> Result<C, RunnerError>,
+    F: FnOnce(&mut Leftovers) -> Result<(), RunnerError>,
     R: FnOnce(C) -> Result<T, RunnerError>,
 {
-    let files = build()?;
-    flush()?;
-    boot(files)
+    let ran = build(leftovers).and_then(|files| {
+        flush(leftovers)?;
+        boot(files)
+    });
+    leftovers.discard(cutoff, jail);
+    ran
+}
+
+/// Builds a VM's disk from `tree`, and with a `profile` deadline that of the VM that takes a
+/// profile until then.
+///
+/// All of it is work on the disk, which can hold a write for seconds, so none of it is done on the
+/// thread that ends at the cutoff.
+fn create_rootfs(
+    leftovers: &mut Leftovers,
+    cutoff: Cutoff<'_>,
+    tree: &Utf8Path,
+    dest: &Utf8Path,
+    size_mib: u64,
+    profile: Option<JobDeadline>,
+) -> Result<(), RunnerError> {
+    let tree = tree.to_owned();
+    let dest = dest.to_owned();
+    leftovers.run_until(cutoff, "the disk was built", move |should_stop| {
+        if let Some(deadline) = profile {
+            write_profile_settings(&tree, deadline)?;
+        }
+        Ok(bencher_rootfs::create_ext4_with_size(
+            &tree,
+            &dest,
+            size_mib,
+            &|| should_stop.load(Ordering::SeqCst),
+        )?)
+    })
 }
 
 fn prepare_state_dir(
@@ -593,6 +666,16 @@ fn prepare_state_dir(
     host.ensure(log, state_dir.path(), config.jail_user)?;
     state_dir.refuse_unusable_mount()?;
     Ok(state_dir)
+}
+
+/// The path of `name` in `dir`, with the file of an earlier run removed: ext4 writes a file that
+/// replaces the contents of another out as it is closed, which a busy disk holds for seconds.
+fn free_path(dir: &Utf8Path, name: &str) -> Result<Utf8PathBuf, RunnerError> {
+    let path = dir.join(name);
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        Ok(()) | Err(_) => Ok(path),
+    }
 }
 
 fn copy_file(log: &Logger, src: &Utf8Path, dest: &Utf8Path) -> Result<(), RunnerError> {
@@ -660,22 +743,14 @@ fn write_init_config(
     Ok(())
 }
 
-/// Runs `build` with init told to take a profile until `deadline`, then puts init's config back as it
-/// was, so no later disk of the tree has it.
+/// Tells init to take a profile until `deadline`.
 ///
 /// A profile VM has no artifacts, since the profile is on their drive.
-fn with_profile_settings<F>(
-    rootfs: &Utf8Path,
-    deadline: JobDeadline,
-    build: F,
-) -> Result<(), RunnerError>
-where
-    F: FnOnce() -> Result<(), RunnerError>,
-{
+fn write_profile_settings(rootfs: &Utf8Path, deadline: JobDeadline) -> Result<(), RunnerError> {
     let path = rootfs.join(INIT_CONFIG);
-    let original = std::fs::read(&path)?;
     let mut settings: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_slice(&original).map_err(crate::error::ConfigError::Serialize)?;
+        serde_json::from_slice(&std::fs::read(&path)?)
+            .map_err(crate::error::ConfigError::Serialize)?;
     let ends = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default()
@@ -688,9 +763,7 @@ where
     let settings =
         serde_json::to_string_pretty(&settings).map_err(crate::error::ConfigError::Serialize)?;
     std::fs::write(&path, settings)?;
-    let result = build();
-    std::fs::write(&path, original)?;
-    result
+    Ok(())
 }
 
 /// Install the bencher-init binary into the rootfs at /init.
@@ -820,10 +893,15 @@ fn find_kernel() -> Result<Utf8PathBuf, RunnerError> {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use std::sync::mpsc;
     use std::time::Duration;
+
+    use nix::sys::stat::Mode;
+    use nix::unistd::mkfifo;
 
     use super::*;
     use crate::error::ExecutionError;
+    use crate::run::tests::local_image;
 
     fn powered_off() -> RunOutput {
         RunOutput {
@@ -837,10 +915,10 @@ mod tests {
         }
     }
 
-    // Kills a config of a measured VM that says anything of a profile, or that a profile VM leaves
-    // changed for the next disk of the tree, even when its own disk fails.
+    // Kills a profile VM with no deadline for its profile, or with artifacts, and a config of a
+    // measured VM that says anything of a profile.
     #[test]
-    fn only_a_profile_vms_disk_asks_for_a_profile() {
+    fn only_a_profile_vms_config_asks_for_a_profile() {
         let dir = tempfile::tempdir().unwrap();
         let rootfs = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
         let artifacts = [Utf8PathBuf::from("/out.bin")];
@@ -865,30 +943,127 @@ mod tests {
         );
         let deadline = JobDeadline::start(Duration::from_secs(60));
 
-        for fails in [false, true] {
-            let mut profiled = String::new();
-            let built = with_profile_settings(&rootfs, deadline, || {
-                profiled = config();
-                if fails {
-                    return Err(std::io::Error::other("no disk").into());
-                }
-                Ok(())
+        write_profile_settings(&rootfs, deadline).unwrap();
+
+        let mut profiled: serde_json::Value = serde_json::from_str(&config()).unwrap();
+        let ends = profiled["profile"]["deadline"].take().as_u64().unwrap();
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        let left = Duration::from_millis(ends).checked_sub(now).unwrap();
+        assert!(left > Duration::from_secs(50) && left <= Duration::from_secs(60));
+        let mut expected: serde_json::Value = serde_json::from_str(&measured).unwrap();
+        expected["artifact_paths"] = serde_json::json!([]);
+        expected["profile"] = serde_json::json!({ "deadline": null });
+        assert_eq!(profiled, expected);
+    }
+
+    // Kills a write of init's config on the thread that has to end at the cutoff, whether before the
+    // disk is built or once that is cut: the disk can hold each write for seconds. A FIFO that nothing
+    // reads holds one here.
+    #[test]
+    fn a_profiles_disk_held_in_any_write_ends_at_the_cutoff() {
+        for held in [INIT_CONFIG, "disk"] {
+            let dir = tempfile::tempdir().unwrap();
+            let rootfs = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
+            write_init_config(&rootfs, &[], "/", &[], None, &[], 1024).unwrap();
+            let config = rootfs.join(INIT_CONFIG);
+            let held = rootfs.join(held);
+            drop(std::fs::remove_file(&held));
+            mkfifo(held.as_std_path(), Mode::S_IRWXU).unwrap();
+            let (sender, ended) = mpsc::sync_channel(1);
+
+            std::thread::spawn(move || {
+                let soon = JobDeadline::start(Duration::from_millis(200));
+                let built = create_rootfs(
+                    &mut Leftovers::default(),
+                    Cutoff::sandboxed(None, soon),
+                    &rootfs,
+                    &rootfs.join("disk"),
+                    64,
+                    Some(soon),
+                );
+                sender.send(built).unwrap();
             });
 
-            assert_eq!(built.is_err(), fails);
-            assert_eq!(config(), measured);
-            let mut profiled: serde_json::Value = serde_json::from_str(&profiled).unwrap();
-            let ends = profiled["profile"]["deadline"].take().as_u64().unwrap();
-            let now = SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .unwrap();
-            let left = Duration::from_millis(ends).checked_sub(now).unwrap();
-            assert!(left > Duration::from_secs(50) && left <= Duration::from_secs(60));
-            let mut expected: serde_json::Value = serde_json::from_str(&measured).unwrap();
-            expected["artifact_paths"] = serde_json::json!([]);
-            expected["profile"] = serde_json::json!({ "deadline": null });
-            assert_eq!(profiled, expected);
+            let built = ended
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap_or_else(|_| panic!("the write of {held} held the run"));
+            assert_eq!(
+                built.unwrap_err().to_string(),
+                "Firecracker error: Timeout: the timeout ran out before the disk was built (timeout 200ms)"
+            );
+            if held != config {
+                let config = std::fs::read_to_string(config).unwrap();
+                assert!(
+                    config.contains("\"profile\""),
+                    "written after the cutoff: {config}"
+                );
+            }
         }
+    }
+
+    // Kills a run that writes over the file of the one before it, and one that has to have such a file.
+    #[test]
+    fn a_later_run_stages_its_files_anew() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        for _run in 0..2 {
+            let path = free_path(dir, "jailer").unwrap();
+            assert!(!path.exists());
+            std::fs::write(&path, "").unwrap();
+        }
+    }
+
+    // Kills a cut preparation that holds its runner until all that it unpacked is removed.
+    #[test]
+    fn an_image_cut_as_it_is_unpacked_does_not_wait_to_be_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = local_image(dir.path());
+        let over = JobDeadline::start(Duration::ZERO);
+        let log = crate::log::discard();
+        let image = PulledImage::pull(&log, &config, over).unwrap();
+        let mut leftovers = Leftovers::default();
+        let gate = leftovers.gate();
+        let held = gate.lock();
+
+        let tree = GuestTree::of(
+            &log,
+            &config,
+            &mut leftovers,
+            image,
+            Cutoff::sandboxed(None, over),
+        );
+
+        assert!(tree.is_err());
+        assert!(!leftovers.are_gone());
+        drop(held);
+    }
+
+    // Kills a cut run that waits until its jail is removed, and a jail that stays.
+    #[test]
+    fn a_cut_run_does_not_wait_for_its_jail_to_be_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_owned();
+        let mut leftovers = Leftovers::default();
+        let gate = leftovers.gate();
+        let held = gate.lock();
+        let over = Cutoff::sandboxed(None, JobDeadline::start(Duration::ZERO));
+
+        build_flush_boot(
+            &mut leftovers,
+            over,
+            dir,
+            |_| Err::<(), _>(over.error("the disk was built").unwrap()),
+            |_| Ok(()),
+            |()| Ok(()),
+        )
+        .unwrap_err();
+
+        assert!(!leftovers.are_gone());
+        drop(held);
+        assert!(leftovers.settle(|| false));
+        assert!(!path.exists());
     }
 
     // Kills a profile's disk that panics for a time that never ends, which fails a run whose
@@ -898,20 +1073,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let rootfs = Utf8PathBuf::try_from(dir.path().to_path_buf()).unwrap();
         write_init_config(&rootfs, &[], "/", &[], None, &[], 1024).unwrap();
-        let mut ends = None;
 
-        with_profile_settings(
-            &rootfs,
-            JobDeadline::start(Duration::from_secs(u64::MAX)),
-            || {
-                let config = std::fs::read(rootfs.join(INIT_CONFIG))?;
-                let config: serde_json::Value = serde_json::from_slice(&config).unwrap();
-                ends = config["profile"]["deadline"].as_u64();
-                Ok(())
-            },
-        )
-        .unwrap();
+        write_profile_settings(&rootfs, JobDeadline::start(Duration::from_secs(u64::MAX))).unwrap();
 
+        let config = std::fs::read(rootfs.join(INIT_CONFIG)).unwrap();
+        let config: serde_json::Value = serde_json::from_slice(&config).unwrap();
+        let ends = config["profile"]["deadline"].as_u64();
         let year = 365 * 24 * 60 * 60 * 1000;
         assert!(ends.unwrap() > 1000 * year, "{ends:?}");
     }
@@ -1150,11 +1317,14 @@ mod tests {
         let steps = RefCell::new(Vec::new());
 
         build_flush_boot(
-            || {
+            &mut Leftovers::default(),
+            Cutoff::sandboxed(None, JobDeadline::start(Duration::MAX)),
+            (),
+            |_| {
                 steps.borrow_mut().push("build");
                 Ok(())
             },
-            || {
+            |_| {
                 steps.borrow_mut().push("flush");
                 Ok(())
             },
@@ -1173,8 +1343,11 @@ mod tests {
         let booted = RefCell::new(false);
 
         let result = build_flush_boot(
-            || Ok(()),
-            || {
+            &mut Leftovers::default(),
+            Cutoff::sandboxed(None, JobDeadline::start(Duration::MAX)),
+            (),
+            |_| Ok(()),
+            |_| {
                 Err(ExecutionError::Flush {
                     path: Utf8PathBuf::from("/var/lib/bencher"),
                     source: std::io::Error::from_raw_os_error(libc::EIO),
@@ -1192,5 +1365,52 @@ mod tests {
         };
         assert_eq!(path, "/var/lib/bencher");
         assert!(!booted.into_inner(), "a VM booted after its flush failed");
+    }
+
+    // Kills empty VMs that are counted while the disk still writes what a VM before them left, and a
+    // wait for that which a stop of the runner does not end.
+    #[test]
+    fn a_calibration_waits_until_earlier_files_are_gone() {
+        use crate::leftovers::tests::leave_files;
+
+        let mut host = HostPreparation::new();
+        // Taken now, so what is left of a calibration that does not wait takes no time.
+        let digests = DiskDigests {
+            init: None,
+            kernel: None,
+            firecracker: None,
+        };
+        host.counting().host(|| Ok(digests)).unwrap();
+        let (release, gone) = leave_files(host.leftovers());
+        // It has no kernel, so no VM boots.
+        let config = crate::Config::with_kernel("empty", "/nonexistent/vmlinux".into());
+        let mut calibrate = |canceled| {
+            calibrate(
+                &crate::log::discard(),
+                &config,
+                &mut host,
+                Some(&AtomicBool::new(canceled)),
+            )
+        };
+
+        let stopped = calibrate(true);
+        assert!(!gone.load(Ordering::SeqCst), "a stop ends the wait");
+        assert!(
+            matches!(
+                stopped,
+                Err(RunnerError::Firecracker(
+                    crate::firecracker::FirecrackerError::Cancelled
+                ))
+            ),
+            "{stopped:?}"
+        );
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                drop(release);
+            });
+            calibrate(false).unwrap_err();
+            assert!(gone.load(Ordering::SeqCst), "calibrated beside the files");
+        });
     }
 }

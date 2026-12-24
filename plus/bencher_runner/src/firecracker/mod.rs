@@ -209,12 +209,7 @@ pub(crate) fn run_firecracker(
         .as_ref()
         .map_or_default(|l| l.housekeeping.clone());
     let cgroup_procs = placement_target(&cgroup)?;
-    if deadline.remaining().is_zero() {
-        return Err(FirecrackerError::Timeout(format!(
-            "the timeout ran out before the VM booted (timeout {:?})",
-            deadline.timeout()
-        )));
-    }
+    refuse_out_of_time(deadline)?;
     refuse_cancelled(cancel_flag)?;
     let (counters, mut fc_process) = count_then_start(
         config.purpose,
@@ -414,6 +409,16 @@ where
     }
 }
 
+fn refuse_out_of_time(deadline: JobDeadline) -> Result<(), FirecrackerError> {
+    if deadline.remaining().is_zero() {
+        return Err(FirecrackerError::NoTimeToBoot(format!(
+            "the timeout ran out before the VM booted (timeout {:?})",
+            deadline.timeout()
+        )));
+    }
+    Ok(())
+}
+
 /// Stop at a stage boundary once the job is cancelled, before anything later is
 /// built or booted.
 pub(crate) fn refuse_cancelled(cancel_flag: Option<&AtomicBool>) -> Result<(), FirecrackerError> {
@@ -479,6 +484,22 @@ mod tests {
     use crate::log::discard;
 
     use super::*;
+
+    // Kills a VM that boots with no time left, and a missing profile that is then said to be of a
+    // command that took too long, though none began.
+    #[test]
+    fn a_vm_with_no_time_left_does_not_boot_and_says_so() {
+        use crate::error::RunnerError;
+        use crate::profile::NoProfile;
+
+        refuse_out_of_time(JobDeadline::start(Duration::from_secs(60))).unwrap();
+        let error = refuse_out_of_time(JobDeadline::start(Duration::ZERO)).unwrap_err();
+
+        assert_eq!(
+            NoProfile::from(RunnerError::from(error)).to_string(),
+            "the timeout ran out before the VM booted (timeout 0ns)"
+        );
+    }
 
     // Kills counters opened once the VMM has started, which miss the start of the guest's boot,
     // an empty VM booted on a host that cannot count it, while a benchmark still runs there, and

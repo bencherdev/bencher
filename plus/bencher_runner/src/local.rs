@@ -20,7 +20,9 @@ use slog::{Logger, info, warn};
 
 use crate::JobDeadline;
 use crate::artifact::{ArtifactFile, FileRegion};
+use crate::cutoff::Cutoff;
 use crate::error::RunnerError;
+use crate::jail::HostPreparation;
 use crate::local_isolation::LocalIsolation;
 use crate::metrics::RunMetrics;
 use crate::run::{PulledImage, RunOutput};
@@ -34,6 +36,7 @@ pub fn local_execute(
     log: &Logger,
     config: &crate::Config,
     image: &PulledImage,
+    host: &mut HostPreparation,
     cancel_flag: Option<&AtomicBool>,
     deadline: JobDeadline,
 ) -> Result<RunOutput, RunnerError> {
@@ -49,7 +52,33 @@ pub fn local_execute(
     let unpack_dir = Utf8Path::from_path(tree_dir.path())
         .ok_or(crate::error::ConfigError::NonUtf8TempDir)?
         .join("rootfs");
-    image.unpack(log, &unpack_dir)?;
+    let ran = execute_in(log, config, image, &unpack_dir, host, cancel_flag, deadline);
+    #[cfg(target_os = "linux")]
+    host.leftovers()
+        .discard(Cutoff::local(cancel_flag, deadline), tree_dir);
+    ran
+}
+
+/// Unpacks the image into `unpack_dir` and runs its command from there.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        unused_variables,
+        clippy::needless_pass_by_ref_mut,
+        reason = "only Linux flushes the run's files, and keeps what a flush leaves"
+    )
+)]
+fn execute_in(
+    log: &Logger,
+    config: &crate::Config,
+    image: &PulledImage,
+    unpack_dir: &Utf8Path,
+    host: &mut HostPreparation,
+    cancel_flag: Option<&AtomicBool>,
+    deadline: JobDeadline,
+) -> Result<RunOutput, RunnerError> {
+    let cutoff = Cutoff::local(cancel_flag, deadline);
+    image.unpack(log, unpack_dir, cutoff)?;
     // A cancel during the unpack ends the job here rather than after a spawn.
     if cancel_flag.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
         return Err(crate::error::ExecutionError::Canceled("job was canceled".to_owned()).into());
@@ -57,7 +86,12 @@ pub fn local_execute(
     // As on the VM path, so the writeback of the tree and of the blobs the
     // pull wrote never runs during the run.
     #[cfg(target_os = "linux")]
-    crate::flush::flush_filesystems(log, &[&unpack_dir, image.store_dir()])?;
+    crate::flush::flush_until(
+        log,
+        vec![unpack_dir.to_owned(), image.store_dir().to_owned()],
+        cutoff,
+        host.leftovers(),
+    )?;
     let oci_config = image.oci_config();
 
     // Canonicalize unpack_dir *after* unpacking so all symlinks within the
@@ -628,6 +662,34 @@ mod tests {
     use super::*;
     use crate::deadline::timeout_message::assert_names_the_time_left;
     use crate::error::ExecutionError;
+    #[cfg(target_os = "linux")]
+    use crate::run::tests::local_image;
+
+    // Kills a run that waits past its cutoff until its tree is removed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_run_out_of_time_does_not_wait_for_its_tree_to_be_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = local_image(dir.path());
+        let over = JobDeadline::start(Duration::ZERO);
+        let image = PulledImage::pull(&crate::log::discard(), &config, over).unwrap();
+        let mut host = HostPreparation::new();
+        let gate = host.leftovers().gate();
+        let held = gate.lock();
+
+        local_execute(
+            &crate::log::discard(),
+            &config,
+            &image,
+            &mut host,
+            None,
+            over,
+        )
+        .unwrap_err();
+
+        assert!(!host.leftovers().are_gone());
+        drop(held);
+    }
 
     #[test]
     fn no_process_starts_once_the_timeout_has_run_out() {

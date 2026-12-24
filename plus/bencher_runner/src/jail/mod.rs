@@ -279,6 +279,9 @@ pub struct HostPreparation {
     /// What the runner keeps about counting its guests, which only a VM has.
     #[cfg(target_os = "linux")]
     counting: crate::counter::Counting,
+    /// What earlier runs left in the kernel as they ended.
+    #[cfg(target_os = "linux")]
+    leftovers: crate::leftovers::Leftovers,
 }
 
 impl HostPreparation {
@@ -291,6 +294,11 @@ impl HostPreparation {
     #[cfg(target_os = "linux")]
     pub(crate) fn counting(&mut self) -> &mut crate::counter::Counting {
         &mut self.counting
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn leftovers(&mut self) -> &mut crate::leftovers::Leftovers {
+        &mut self.leftovers
     }
 
     /// Runs before every jail, never at startup, so a runner serving only

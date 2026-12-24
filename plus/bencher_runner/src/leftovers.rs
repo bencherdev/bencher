@@ -1,0 +1,312 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use crate::cutoff::Cutoff;
+use crate::error::RunnerError;
+
+/// How often a step's caller looks at its cutoff.
+const POLL: Duration = Duration::from_millis(20);
+
+/// How long a step has to end by itself once its cutoff is reached, before its
+/// caller goes on to remove the files that it works on.
+const GRACE: Duration = Duration::from_millis(100);
+
+/// The threads of steps that did not end at their cutoff.
+///
+/// Such a step waits in the kernel for the disk to write what it was given,
+/// which neither a flag nor a signal ends, so its caller does not wait for it.
+/// The runner does between 2 Jobs, so none of that runs beside a benchmark, and
+/// no Job waits in its own time for what another one left.
+#[derive(Debug, Default)]
+pub(crate) struct Leftovers {
+    /// Not waited for when the runner exits, since they leave nothing behind and
+    /// the kernel ends them with the process.
+    steps: Vec<Thread>,
+    /// Waited for when the runner exits, or their files would stay for good.
+    removals: Vec<Thread>,
+    /// Keeps each removal from its files for as long as a test holds it.
+    #[cfg(test)]
+    gate: Arc<std::sync::Mutex<()>>,
+}
+
+type Thread = JoinHandle<Result<(), RunnerError>>;
+
+impl Leftovers {
+    /// Runs `step` on a thread of its own, and waits for it until the cutoff,
+    /// which sets the flag that `step` gets. `done` is as in [`Cutoff::error`].
+    pub(crate) fn run_until<F>(
+        &mut self,
+        cutoff: Cutoff<'_>,
+        done: &str,
+        step: F,
+    ) -> Result<(), RunnerError>
+    where
+        F: FnOnce(&AtomicBool) -> Result<(), RunnerError> + Send + 'static,
+    {
+        match cutoff.error(done) {
+            Some(error) => Err(error),
+            None => run_until(cutoff, done, &mut self.steps, step),
+        }
+    }
+
+    /// Drops `files`, which removes them, and waits for that until the cutoff.
+    pub(crate) fn discard<T>(&mut self, cutoff: Cutoff<'_>, files: T)
+    where
+        T: Send + 'static,
+    {
+        #[cfg(test)]
+        let gate = Arc::clone(&self.gate);
+        let removed = run_until(
+            cutoff,
+            "the run's files were removed",
+            &mut self.removals,
+            move |_| {
+                #[cfg(test)]
+                drop(gate.lock());
+                drop(files);
+                Ok(())
+            },
+        );
+        // The run has its own result, whenever its files are gone.
+        drop(removed);
+    }
+
+    /// Waits for what earlier runs left, unless it `is_stopped` first, and returns
+    /// whether all of it is gone.
+    pub(crate) fn settle<S>(&mut self, is_stopped: S) -> bool
+    where
+        S: Fn() -> bool,
+    {
+        while !self.are_gone() {
+            if is_stopped() {
+                return false;
+            }
+            std::thread::sleep(POLL);
+        }
+        true
+    }
+
+    pub(crate) fn are_gone(&mut self) -> bool {
+        for threads in [&mut self.steps, &mut self.removals] {
+            // The caller of its step has had an error.
+            threads.retain(|thread| !thread.is_finished());
+        }
+        self.steps.is_empty() && self.removals.is_empty()
+    }
+}
+
+impl Drop for Leftovers {
+    fn drop(&mut self) {
+        for removal in self.removals.drain(..) {
+            drop(removal.join());
+        }
+    }
+}
+
+fn run_until<F>(
+    cutoff: Cutoff<'_>,
+    done: &str,
+    left: &mut Vec<Thread>,
+    step: F,
+) -> Result<(), RunnerError>
+where
+    F: FnOnce(&AtomicBool) -> Result<(), RunnerError> + Send + 'static,
+{
+    let should_stop = Arc::new(AtomicBool::new(false));
+    let (running, ended) = mpsc::sync_channel::<()>(0);
+    let thread = std::thread::spawn({
+        let should_stop = Arc::clone(&should_stop);
+        move || {
+            let _running = running;
+            step(&should_stop)
+        }
+    });
+    while ended.recv_timeout(POLL) == Err(RecvTimeoutError::Timeout) {
+        if let Some(error) = cutoff.error(done) {
+            should_stop.store(true, Ordering::SeqCst);
+            if ended.recv_timeout(GRACE) == Err(RecvTimeoutError::Timeout) {
+                left.push(thread);
+            } else {
+                // The cutoff is the run's error, whatever this step's own is.
+                drop(thread.join());
+            }
+            return Err(error);
+        }
+    }
+    match thread.join() {
+        Ok(result) => result.map_err(|error| cutoff.error(done).unwrap_or(error)),
+        Err(panic) => std::panic::resume_unwind(panic),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::mpsc::SyncSender;
+    use std::time::Instant;
+
+    use super::*;
+    use crate::JobDeadline;
+    use crate::firecracker::FirecrackerError;
+
+    const DONE: &str = "the disk was built";
+
+    impl Leftovers {
+        /// What keeps each removal from its files while it is locked.
+        pub(crate) fn gate(&self) -> Arc<std::sync::Mutex<()>> {
+            Arc::clone(&self.gate)
+        }
+    }
+
+    /// Leaves files that go once the sender is dropped, which sets the flag.
+    pub(crate) fn leave_files(leftovers: &mut Leftovers) -> (SyncSender<()>, Arc<AtomicBool>) {
+        struct Files(mpsc::Receiver<()>, Arc<AtomicBool>);
+        impl Drop for Files {
+            fn drop(&mut self) {
+                _ = self.0.recv();
+                self.1.store(true, Ordering::SeqCst);
+            }
+        }
+        let (release, released) = mpsc::sync_channel(0);
+        let gone = Arc::new(AtomicBool::new(false));
+        let over = Cutoff::sandboxed(None, JobDeadline::start(Duration::ZERO));
+        leftovers.discard(over, Files(released, Arc::clone(&gone)));
+        (release, gone)
+    }
+
+    // Kills a caller that waits for a step that no flag ends, a step that is never told to stop, one
+    // that nothing waits for, which then runs beside the next benchmark, and a wait for it that a stop
+    // of the runner does not end.
+    #[test]
+    fn a_step_stuck_past_its_cutoff_is_left_for_the_next_to_wait_for() {
+        let mut leftovers = Leftovers::default();
+        let (release, released) = mpsc::sync_channel::<()>(0);
+        let (told, was_told) = mpsc::sync_channel(1);
+        let cutoff = Cutoff::sandboxed(None, JobDeadline::start(Duration::from_millis(50)));
+
+        let result = leftovers.run_until(cutoff, DONE, move |should_stop| {
+            while !should_stop.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            told.send(()).unwrap();
+            _ = released.recv();
+            Ok(())
+        });
+
+        let Err(RunnerError::Firecracker(FirecrackerError::NoTimeToBoot(message))) = result else {
+            panic!("a step out of time fails with the timeout, got: {result:?}");
+        };
+        assert_eq!(
+            message,
+            "the timeout ran out before the disk was built (timeout 50ms)"
+        );
+        was_told.recv().unwrap();
+        assert!(!leftovers.settle(|| true), "it is still there");
+        drop(release);
+        assert!(leftovers.settle(|| false), "no stop ended the wait");
+        assert!(leftovers.are_gone());
+    }
+
+    // Kills a caller that does not wait for a step that ends as soon as it is told to, and so removes
+    // the files that it still works on.
+    #[test]
+    fn a_step_that_ends_when_told_to_is_not_left() {
+        let mut leftovers = Leftovers::default();
+        let cutoff = Cutoff::sandboxed(None, JobDeadline::start(Duration::from_millis(50)));
+
+        leftovers
+            .run_until(cutoff, DONE, |should_stop| {
+                while !should_stop.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Ok(())
+            })
+            .unwrap_err();
+
+        assert!(leftovers.are_gone());
+    }
+
+    // Kills a removal that a run's caller waits for past the cutoff, a runner that exits before a
+    // removal is done, which leaves the files for good, and one whose exit waits for a step that
+    // leaves nothing, also after a wait for it that was cut short.
+    #[test]
+    fn a_runner_that_exits_waits_for_its_removals_alone() {
+        let mut leftovers = Leftovers::default();
+        let soon = Cutoff::sandboxed(None, JobDeadline::start(Duration::from_millis(50)));
+
+        let (_never, stuck) = mpsc::sync_channel::<()>(0);
+        leftovers
+            .run_until(soon, DONE, move |_| {
+                _ = stuck.recv();
+                Ok(())
+            })
+            .unwrap_err();
+        let (release, gone) = leave_files(&mut leftovers);
+        assert!(!leftovers.settle(|| true));
+
+        assert!(!gone.load(Ordering::SeqCst));
+        drop(release);
+        drop(leftovers);
+        assert!(gone.load(Ordering::SeqCst));
+    }
+
+    // Kills a cancel that ends no step, and an error of a step that the cancel ended, such as that of
+    // a process that got the runner's own signal, reported as the step's.
+    #[test]
+    fn a_step_that_fails_after_a_cancel_was_canceled() {
+        let canceled = Arc::new(AtomicBool::new(false));
+        let cutoff = Cutoff::sandboxed(Some(&canceled), JobDeadline::start(Duration::MAX));
+        let cancel = Arc::clone(&canceled);
+
+        let result = Leftovers::default().run_until(cutoff, DONE, move |_| {
+            cancel.store(true, Ordering::SeqCst);
+            Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into())
+        });
+
+        assert!(
+            matches!(
+                result,
+                Err(RunnerError::Firecracker(FirecrackerError::Cancelled))
+            ),
+            "{result:?}"
+        );
+    }
+
+    // Kills a step that begins after the cutoff, such as a disk that is built for no VM.
+    #[test]
+    fn no_step_begins_after_the_cutoff() {
+        let over = Cutoff::sandboxed(None, JobDeadline::start(Duration::ZERO));
+
+        let result = Leftovers::default().run_until(over, DONE, |_| panic!("it began"));
+
+        assert!(
+            matches!(
+                result,
+                Err(RunnerError::Firecracker(FirecrackerError::NoTimeToBoot(_)))
+            ),
+            "{result:?}"
+        );
+    }
+
+    // Kills a step's own error lost, and a step whose end is only seen at the next look, which makes
+    // every run wait for it.
+    #[test]
+    fn a_step_in_time_gives_its_own_result_at_once() {
+        let mut leftovers = Leftovers::default();
+        let cutoff = Cutoff::sandboxed(None, JobDeadline::start(Duration::MAX));
+
+        let failed = leftovers.run_until(cutoff, DONE, |_| {
+            Err(std::io::Error::from_raw_os_error(libc::ENOSPC).into())
+        });
+        let started = Instant::now();
+        for _ in 0..100 {
+            leftovers.run_until(cutoff, DONE, |_| Ok(())).unwrap();
+        }
+
+        assert!(matches!(failed, Err(RunnerError::Io(_))), "{failed:?}");
+        assert!(started.elapsed() < POLL * 50, "{:?}", started.elapsed());
+        assert!(leftovers.steps.is_empty());
+    }
+}

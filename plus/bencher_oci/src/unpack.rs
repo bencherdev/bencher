@@ -31,15 +31,24 @@ use crate::store::BlobStore;
 /// )?;
 /// ```
 pub fn unpack(image_dir: &Utf8Path, target_dir: &Utf8Path) -> Result<(), OciError> {
-    unpack_with_store(image_dir, &BlobStore::of_layout(image_dir), target_dir)
+    unpack_with_store(
+        image_dir,
+        &BlobStore::of_layout(image_dir),
+        target_dir,
+        &|| false,
+    )
 }
 
 /// Like [`unpack`], but the layers come from `store`, while the index and
 /// manifests stay in `image_dir`.
+///
+/// Ends with [`OciError::Stopped`] soon after `should_stop` first says so, from
+/// when on it must say so for good, and leaves what it unpacked to the caller.
 pub fn unpack_with_store(
     image_dir: &Utf8Path,
     store: &BlobStore,
     target_dir: &Utf8Path,
+    should_stop: &dyn Fn() -> bool,
 ) -> Result<(), OciError> {
     // Validate OCI layout
     parse_oci_layout(image_dir)?;
@@ -65,7 +74,10 @@ pub fn unpack_with_store(
     for (layer, blob_path) in layers {
         let compression = detect_layer_media_type(layer.media_type())?;
 
-        extract_layer(&blob_path, target_dir, compression)?;
+        extract_layer(&blob_path, target_dir, compression, should_stop).map_err(|e| {
+            // A stop fails a read, which `tar` reports as an error of its own.
+            if should_stop() { OciError::Stopped } else { e }
+        })?;
     }
 
     Ok(())
@@ -103,12 +115,16 @@ pub fn verify_digest(blob_path: &Utf8Path, expected_digest: &str) -> Result<(), 
 
 #[cfg(test)]
 mod tests {
-    use camino::Utf8Path;
+    use std::cell::Cell;
+    use std::io::Read as _;
+
+    use camino::{Utf8Path, Utf8PathBuf};
     use hegel::{TestCase, generators as gs};
 
-    use super::verify_digest;
+    use super::{unpack_with_store, verify_digest};
     use crate::digest::tests::{algorithms, bytes, expected};
     use crate::error::OciError;
+    use crate::store::BlobStore;
 
     #[test]
     fn an_image_with_a_digest_the_store_cannot_verify_unpacks_nothing() {
@@ -165,6 +181,354 @@ mod tests {
             "{result:?}"
         );
         assert!(!target.exists());
+    }
+
+    #[test]
+    fn a_stop_in_a_layer_ends_the_unpacking_there_and_leaves_the_layer_whole() {
+        // Kills an unpacking that looks for a stop only between layers or files,
+        // or only as it reads the layer's compressed bytes, a few of which hold
+        // a large file, and one that harms the layer for the next.
+        const LEN: u64 = 64 << 20;
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let mut layer = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        append(&mut layer, "large", LEN);
+        let layer = layer.into_inner().unwrap().finish().unwrap();
+        let image = image_of(
+            dir,
+            "application/vnd.oci.image.layer.v1.tar+gzip",
+            &[&layer],
+        );
+        let store = BlobStore::of_layout(&image);
+        let part = dir.join("part");
+        let large = part.join("large");
+        let has_begun = || large.metadata().is_ok_and(|large| large.len() > 0);
+
+        let result = unpack_with_store(&image, &store, &part, &has_begun);
+
+        assert!(matches!(result, Err(OciError::Stopped)), "{result:?}");
+        let len = large.metadata().unwrap().len();
+        assert!(len < 1 << 20, "{len} bytes of the file were written");
+        let whole = dir.join("whole");
+        unpack_with_store(&image, &store, &whole, &|| false).unwrap();
+        assert_eq!(whole.join("large").metadata().unwrap().len(), LEN);
+    }
+
+    #[test]
+    fn a_stop_ends_the_unpacking_between_2_hard_links() {
+        // Kills a stop that is seen only while a layer is read, since its links
+        // are all made after that.
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let mut layer = tar::Builder::new(Vec::new());
+        append(&mut layer, "file", 1);
+        for link in ["first", "second"] {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(tar::EntryType::Link);
+            header.set_size(0);
+            layer.append_link(&mut header, link, "file").unwrap();
+        }
+        let layer = layer.into_inner().unwrap();
+        let image = image_of(dir, TAR, &[&layer]);
+        let tree = dir.join("tree");
+
+        let result = unpack_with_store(&image, &BlobStore::of_layout(&image), &tree, &|| {
+            tree.join("first").exists()
+        });
+
+        assert!(matches!(result, Err(OciError::Stopped)), "{result:?}");
+        assert!(!tree.join("second").exists());
+    }
+
+    #[test]
+    fn a_stop_reaches_a_decoder_that_reads_and_gives_nothing() {
+        // Kills a stop that is only seen between 2 reads of the unpacked bytes,
+        // since blocks that hold none are all taken in by 1 such read.
+        const BLOCKS: usize = 1 << 20;
+        let gzip_header = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
+        let gzip = [&gzip_header[..], &[0, 0, 0, 0xff, 0xff].repeat(BLOCKS)].concat();
+        let zstd_header = [0x28, 0xb5, 0x2f, 0xfd, 0, 0x58];
+        let zstd = [&zstd_header[..], &[0, 0, 0].repeat(BLOCKS)].concat();
+        for (compression, layer) in [("gzip", gzip), ("zstd", zstd)] {
+            let dir = tempfile::tempdir().unwrap();
+            let dir = Utf8Path::from_path(dir.path()).unwrap();
+            let media_type = format!("application/vnd.oci.image.layer.v1.tar+{compression}");
+            let image = image_of(dir, &media_type, &[&layer]);
+            let asked = Cell::new(0);
+
+            let result = unpack_with_store(
+                &image,
+                &BlobStore::of_layout(&image),
+                &dir.join("tree"),
+                &|| asked.replace(asked.get() + 1) >= 8,
+            );
+
+            assert!(
+                matches!(result, Err(OciError::Stopped)),
+                "{compression}: {result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stop_ends_the_modes_of_a_layers_directories_between_2_of_them() {
+        // Kills a stop that is seen only while a layer is read, since the modes of
+        // its directories are all set again after that, and modes set from the
+        // root down, the first of which can take away the way to the next.
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let mut layer = tar::Builder::new(Vec::new());
+        // Each has its last mode once the layer is read, and then both in turn.
+        for mode in [0o700, 0o750] {
+            for path in ["a", "a/b"] {
+                append_dir(&mut layer, path, mode);
+            }
+        }
+        let image = image_of(dir, TAR, &[&layer.into_inner().unwrap()]);
+        let store = BlobStore::of_layout(&image);
+        let mut modes = Vec::new();
+        for steps in 0.. {
+            let tree = dir.join(format!("tree{steps}"));
+            let asked = Cell::new(0);
+            let result = unpack_with_store(&image, &store, &tree, &|| {
+                asked.replace(asked.get() + 1) >= steps
+            });
+            modes.push(["a", "a/b"].map(|path| {
+                tree.join(path)
+                    .metadata()
+                    .map_or(0, |dir| dir.permissions().mode() & 0o777)
+            }));
+            if result.is_ok() {
+                break;
+            }
+        }
+
+        modes.dedup();
+        assert_eq!(
+            modes[modes.len() - 5..],
+            [
+                [0o750, 0o750],
+                [0o750, 0o700],
+                [0o750, 0o750],
+                [0o700, 0o750],
+                [0o750, 0o750],
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stop_ends_a_whiteout_between_2_of_its_files() {
+        // Kills a whiteout that removes a whole tree once it has begun.
+        const FILES: usize = 4;
+        let mut below = tar::Builder::new(Vec::new());
+        for n in 0..FILES {
+            append(&mut below, &format!("d/e/{n}"), 1);
+        }
+        let below = below.into_inner().unwrap();
+        for whiteout in [".wh.d", "d/.wh.e", "d/.wh..wh..opq", "d/e/.wh..wh..opq"] {
+            let dir = tempfile::tempdir().unwrap();
+            let dir = Utf8Path::from_path(dir.path()).unwrap();
+            let mut above = tar::Builder::new(Vec::new());
+            append(&mut above, whiteout, 0);
+            let image = image_of(dir, TAR, &[&below, &above.into_inner().unwrap()]);
+            let store = BlobStore::of_layout(&image);
+            let mut left = Vec::new();
+            for steps in 0.. {
+                let tree = dir.join(format!("tree{steps}"));
+                let asked = Cell::new(0);
+                let result = unpack_with_store(&image, &store, &tree, &|| {
+                    asked.replace(asked.get() + 1) >= steps
+                });
+                left.push(
+                    std::fs::read_dir(tree.join("d/e"))
+                        .map_or(0, |files| files.map(Result::unwrap).count()),
+                );
+                if let Err(e) = result {
+                    assert!(matches!(e, OciError::Stopped), "{whiteout}: {e}");
+                } else {
+                    break;
+                }
+            }
+
+            left.dedup();
+            assert_eq!(left, [0, 1, 2, 3, 4, 3, 2, 1, 0], "{whiteout}");
+        }
+    }
+
+    #[test]
+    fn a_whiteout_removes_a_link_and_not_what_it_leads_to() {
+        // Kills a removal that goes through the links of the tree it removes.
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let mut below = tar::Builder::new(Vec::new());
+        append(&mut below, "kept/file", 1);
+        append_dir(&mut below, "gone", 0o755);
+        for link in ["gone/link", "link"] {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(tar::EntryType::Symlink);
+            header.set_size(0);
+            let target = if link == "link" { "kept" } else { "../kept" };
+            below.append_link(&mut header, link, target).unwrap();
+        }
+        let mut above = tar::Builder::new(Vec::new());
+        for whiteout in [".wh.gone", ".wh.link"] {
+            append(&mut above, whiteout, 0);
+        }
+        let layers = [below, above].map(|layer| layer.into_inner().unwrap());
+        let image = image_of(dir, TAR, &[&layers[0], &layers[1]]);
+        let tree = dir.join("tree");
+
+        unpack_with_store(&image, &BlobStore::of_layout(&image), &tree, &|| false).unwrap();
+
+        assert!(tree.join("kept/file").exists());
+        for gone in ["gone", "link"] {
+            assert!(tree.join(gone).symlink_metadata().is_err(), "{gone}");
+        }
+    }
+
+    #[test]
+    fn a_file_with_endless_headers_is_refused_as_they_are_read() {
+        // Kills headers that are held in memory and gone over whole however long
+        // they are, which no stop can end, and a limit on only 1 kind of them.
+        const LEN: u64 = 64 << 20;
+        for kind in [
+            tar::EntryType::XHeader,
+            tar::EntryType::GNULongName,
+            tar::EntryType::GNULongLink,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let dir = Utf8Path::from_path(dir.path()).unwrap();
+            let mut layer = tar::Builder::new(flate2::write::GzEncoder::new(
+                Vec::new(),
+                flate2::Compression::fast(),
+            ));
+            append(&mut layer, "before", 8 << 20);
+            append_kind(&mut layer, kind, LEN);
+            append(&mut layer, "file", 1);
+            let layer = layer.into_inner().unwrap().finish().unwrap();
+            let image = image_of(
+                dir,
+                "application/vnd.oci.image.layer.v1.tar+gzip",
+                &[&layer],
+            );
+            let tree = dir.join("tree");
+
+            let result = unpack_with_store(&image, &BlobStore::of_layout(&image), &tree, &|| false);
+
+            assert!(
+                matches!(result, Err(OciError::HeadersTooLong(_))),
+                "{kind:?}: {result:?}"
+            );
+            assert!(tree.join("before").exists(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_headers_of_a_file_are_bounded() {
+        // Kills a bound that counts the data of a file, also of one that is only
+        // skipped or that has holes, or the headers of all files together, and one
+        // below what Docker takes.
+        const LEN: u64 = 8 << 20;
+        let dir = tempfile::tempdir().unwrap();
+        let dir = Utf8Path::from_path(dir.path()).unwrap();
+        let sparse = dir.join("sparse");
+        let mut file = std::fs::File::create(&sparse).unwrap();
+        std::io::copy(&mut std::io::repeat(1).take(LEN), &mut file).unwrap();
+        file.set_len(4 * LEN).unwrap();
+        let mut layer = tar::Builder::new(Vec::new());
+        append(&mut layer, ".wh.skipped", LEN);
+        layer.append_path_with_name(&sparse, "sparse").unwrap();
+        for n in 0..8 {
+            append_kind(&mut layer, tar::EntryType::XHeader, 1 << 20);
+            append(&mut layer, &format!("{n}"), LEN);
+        }
+        let image = image_of(dir, TAR, &[&layer.into_inner().unwrap()]);
+        let tree = dir.join("tree");
+
+        unpack_with_store(&image, &BlobStore::of_layout(&image), &tree, &|| false).unwrap();
+
+        let len = |name: &str| tree.join(name).metadata().unwrap().len();
+        assert_eq!(len("sparse"), 4 * LEN);
+        for n in 0..8 {
+            assert_eq!(len(&n.to_string()), LEN);
+        }
+    }
+
+    const TAR: &str = "application/vnd.oci.image.layer.v1.tar";
+
+    fn append_dir<W: std::io::Write>(layer: &mut tar::Builder<W>, path: &str, mode: u32) {
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Directory);
+        header.set_mode(mode);
+        header.set_size(0);
+        layer
+            .append_data(&mut header, path, std::io::empty())
+            .unwrap();
+    }
+
+    /// Appends an extension of the next file's header with `len` bytes.
+    fn append_kind<W: std::io::Write>(layer: &mut tar::Builder<W>, kind: tar::EntryType, len: u64) {
+        let mut header = tar::Header::new_ustar();
+        header.set_entry_type(kind);
+        header.set_size(len);
+        header.set_cksum();
+        let key = format!("{len} comment=");
+        let value = std::io::repeat(b'a').take(len - key.len() as u64 - 1);
+        let data = key.as_bytes().chain(value).chain(&b"\n"[..]);
+        layer.append(&header, data).unwrap();
+    }
+
+    fn append<W: std::io::Write>(layer: &mut tar::Builder<W>, path: &str, len: u64) {
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o644);
+        header.set_size(len);
+        layer
+            .append_data(&mut header, path, std::io::repeat(0).take(len))
+            .unwrap();
+    }
+
+    /// The layout of an image in `dir` with these `layers`.
+    fn image_of(dir: &Utf8Path, media_type: &str, layers: &[&[u8]]) -> Utf8PathBuf {
+        use sha2::{Digest as _, Sha256};
+
+        let image = dir.join("image");
+        let blobs = image.join("blobs").join("sha256");
+        std::fs::create_dir_all(&blobs).unwrap();
+        std::fs::write(
+            image.join("oci-layout"),
+            r#"{"imageLayoutVersion":"1.0.0"}"#,
+        )
+        .unwrap();
+        let put = |media_type: &str, bytes: &[u8]| {
+            let hex = hex::encode(Sha256::digest(bytes));
+            std::fs::write(blobs.join(&hex), bytes).unwrap();
+            serde_json::json!({
+                "mediaType": media_type,
+                "digest": format!("sha256:{hex}"),
+                "size": bytes.len(),
+            })
+        };
+        let manifest_type = "application/vnd.oci.image.manifest.v1+json";
+        let manifest = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": manifest_type,
+            "config": put(
+                "application/vnd.oci.image.config.v1+json",
+                br#"{"architecture":"amd64","os":"linux"}"#,
+            ),
+            "layers": layers.iter().map(|layer| put(media_type, layer)).collect::<Vec<_>>(),
+        });
+        let index = serde_json::json!({
+            "schemaVersion": 2,
+            "manifests": [put(manifest_type, manifest.to_string().as_bytes())],
+        });
+        std::fs::write(image.join("index.json"), index.to_string()).unwrap();
+        image
     }
 
     #[hegel::test]

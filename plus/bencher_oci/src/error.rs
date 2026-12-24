@@ -39,6 +39,12 @@ pub enum OciError {
     #[error("Path traversal detected: {0}")]
     PathTraversal(String),
 
+    #[error("Stopped before the image was unpacked")]
+    Stopped,
+
+    #[error("A file in a layer has over {0} bytes of headers")]
+    HeadersTooLong(u64),
+
     #[error("Unsupported digest algorithm: {0}")]
     UnsupportedDigestAlgorithm(String),
 

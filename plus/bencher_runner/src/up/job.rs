@@ -177,6 +177,7 @@ fn run_job(
             bmf_version,
         ))
     });
+    image.discard(host, Some(cancel_flag), deadline);
     (run, artifacts)
 }
 
@@ -768,6 +769,7 @@ pub(crate) mod tests {
     use camino::{Utf8Path, Utf8PathBuf};
 
     use crate::ExecutionError;
+    use crate::local::local_execute;
     use crate::log::{Messages, discard};
     use crate::units::mib_to_bytes;
     use crate::up::keep_alive::tests::{Heard, with_server};
@@ -2118,6 +2120,33 @@ pub(crate) mod tests {
         );
     }
 
+    // Kills a job that keeps its result until its image is removed, however long that takes past its
+    // cutoff.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_canceled_job_does_not_wait_for_its_image_to_be_gone() {
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        let registry = TestRegistry::start(Some(Arc::clone(&cancel_flag)));
+        let job = registry.job(false);
+        let mut host = crate::jail::HostPreparation::new();
+        let gate = host.leftovers().gate();
+        let held = gate.lock();
+
+        let (run, _artifacts) = run_job(
+            &discard(),
+            &job,
+            &host_config(&job),
+            &mut host,
+            JobDeadline::start(Duration::from_mins(1)),
+            &cancel_flag,
+        );
+
+        registry.stop();
+        assert!(run.output.is_none());
+        assert!(!host.leftovers().are_gone());
+        drop(held);
+    }
+
     #[test]
     fn a_cancel_before_the_pull_pulls_nothing() {
         // Kills a pull for a Job canceled before its preparation starts, which
@@ -2140,19 +2169,71 @@ pub(crate) mod tests {
         let config = host_config(&registry.job(false));
         let deadline = JobDeadline::start(Duration::from_mins(1));
         let image = crate::run::PulledImage::pull(&discard(), &config, deadline).unwrap();
+        let mut host = crate::jail::HostPreparation::new();
 
         for _ in 0..2 {
-            crate::local::local_execute(&discard(), &config, &image, None, deadline).unwrap();
-            let left: Vec<String> = std::fs::read_dir(image.work_dir())
-                .unwrap()
-                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-                .collect();
-            assert_eq!(left, ["oci-image"], "only the pull outlives a run");
+            local_execute(&discard(), &config, &image, &mut host, None, deadline).unwrap();
+            assert_eq!(
+                files_in(image.work_dir()),
+                ["oci-image"],
+                "only the pull outlives a run"
+            );
         }
         let work_dir = image.work_dir().to_owned();
         drop(image);
         registry.stop();
         assert!(!work_dir.exists(), "{work_dir} outlived its image");
+    }
+
+    #[test]
+    fn an_unpacking_that_ends_early_leaves_nothing_and_the_image_as_it_was() {
+        // Kills an unpacking that runs on once the Job's time is up or the Job
+        // is canceled, a part of a tree left behind, and an image that is of no
+        // use to the next run.
+        let registry = TestRegistry::start(None);
+        let config = host_config(&registry.job(false));
+        let in_time = JobDeadline::start(Duration::from_mins(1));
+        let image = crate::run::PulledImage::pull(&discard(), &config, in_time).unwrap();
+        registry.stop();
+        let mut host = crate::jail::HostPreparation::new();
+        let canceled = AtomicBool::new(true);
+
+        for (cancel_flag, deadline, expected) in [
+            (
+                None,
+                JobDeadline::start(Duration::ZERO),
+                "the timeout ran out before the image was unpacked (timeout 0ns)",
+            ),
+            (Some(&canceled), in_time, "job was canceled"),
+        ] {
+            let result = local_execute(
+                &discard(),
+                &config,
+                &image,
+                &mut host,
+                cancel_flag,
+                deadline,
+            );
+
+            let Err(RunnerError::Execution(
+                ExecutionError::Timeout(message) | ExecutionError::Canceled(message),
+            )) = result
+            else {
+                panic!("{expected}: {result:?}");
+            };
+            assert_eq!(message, expected);
+            assert_eq!(files_in(image.work_dir()), ["oci-image"]);
+        }
+
+        let output = local_execute(&discard(), &config, &image, &mut host, None, in_time).unwrap();
+        assert_eq!(output.stdout, "ran\n");
+    }
+
+    fn files_in(dir: &Utf8Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect()
     }
 
     #[test]

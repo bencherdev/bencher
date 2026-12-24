@@ -43,6 +43,10 @@ pub enum FirecrackerError {
     #[error("The empty VM was not booted: {0}")]
     NotCounted(crate::counter::NoCounters),
 
+    /// The timeout ran out before the VM booted.
+    #[error("Timeout: {0}")]
+    NoTimeToBoot(String),
+
     /// Timeout waiting for the VM to power off.
     #[error("Timeout: {0}")]
     Timeout(String),

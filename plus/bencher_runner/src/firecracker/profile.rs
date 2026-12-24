@@ -155,7 +155,8 @@ mod tests {
         }
     }
 
-    // Kills a missing profile with no reason, and a guest's own reason hidden behind how its VM ended.
+    // Kills a missing profile with no reason, one that blames the command for a timeout before its VM
+    // booted, and a guest's own reason hidden behind how its VM ended.
     #[test]
     fn a_vm_that_leaves_no_profile_says_why() {
         let read = |reason: Option<&str>, ended| {
@@ -173,6 +174,12 @@ mod tests {
             read(None, Err(FirecrackerError::NoResults.into())),
             NoProfile::Vm(_)
         ));
+        let over = crate::JobDeadline::start(std::time::Duration::ZERO);
+        let cutoff = crate::cutoff::Cutoff::sandboxed(None, over);
+        assert_eq!(
+            read(None, Err(cutoff.error("the disk was built").unwrap())).to_string(),
+            "the timeout ran out before the disk was built (timeout 0ns)"
+        );
         let reason = read(Some("no clock"), timed_out());
         assert!(matches!(&reason, NoProfile::Guest(reason) if reason == "no clock"));
     }

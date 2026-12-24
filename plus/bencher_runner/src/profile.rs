@@ -23,6 +23,10 @@ pub enum NoProfile {
     #[error("no iteration passed")]
     NoPass,
 
+    /// The text of the timeout, which names the step that it ended.
+    #[error("{0}")]
+    NoTimeToBoot(String),
+
     #[error("the time ran out before the command ended")]
     OutOfTime,
 
@@ -55,6 +59,9 @@ impl From<RunnerError> for NoProfile {
         {
             use crate::firecracker::FirecrackerError;
 
+            if let RunnerError::Firecracker(FirecrackerError::NoTimeToBoot(message)) = error {
+                return Self::NoTimeToBoot(message);
+            }
             if matches!(
                 error,
                 RunnerError::Firecracker(FirecrackerError::Timeout(_))
