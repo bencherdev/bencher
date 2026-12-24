@@ -33,9 +33,9 @@ jobs:
         uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: wasm-pack@${{ inputs.wasm-pack-version }}
-      - name: Install Playwright Chromium
-        working-directory: ./services/console
-        run: npx playwright install --with-deps --only-shell chromium
+      - uses: ./.github/actions/setup-browser
+        with:
+          working-directory: ./services/console
       - name: Run the console end-to-end suite
         run: cargo test-console e2e
       - name: Upload Playwright Traces

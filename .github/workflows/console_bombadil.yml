@@ -34,11 +34,13 @@ jobs:
         with:
           tool: wasm-pack@${{ inputs.wasm-pack-version }}
       # Bombadil drives the full browser, not the headless shell the suite runs in.
-      - name: Install Playwright Chromium
+      - uses: ./.github/actions/setup-browser
+        with:
+          working-directory: ./services/console
+          browser: chromium
+      - name: Find Playwright Chromium
         working-directory: ./services/console
-        run: |
-          npx playwright install --with-deps chromium
-          echo "CHROME=$(node -p 'require("playwright").chromium.executablePath()')" >> "$GITHUB_ENV"
+        run: echo "CHROME=$(node -p 'require("playwright").chromium.executablePath()')" >> "$GITHUB_ENV"
       - name: Explore the console with Bombadil
         run: cargo test-console bombadil --time-limit 7m
       - name: Upload Bombadil Traces

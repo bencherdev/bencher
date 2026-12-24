@@ -1,0 +1,96 @@
+name: "Setup Browser"
+description: "Install a Playwright browser, and the fonts and libraries it needs, without waiting for an apt mirror"
+
+inputs:
+  working-directory:
+    description: "Directory with Playwright in its `node_modules`"
+    required: true
+  browser:
+    description: "Playwright's name of the Chromium build"
+    required: false
+    default: "chromium-headless-shell"
+
+runs:
+  using: "composite"
+  steps:
+    # The key hashes the packages that this Playwright finds missing on this image, so another list asks for another entry.
+    - name: List the missing packages
+      id: missing
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        MISSING="$(npx playwright install-deps --dry-run chromium || true)"
+        echo "$MISSING"
+        NAMES="$(sed -n 's/^  //p' <<< "$MISSING" | xargs)"
+        HASH="$(cat /etc/os-release - <<< "$NAMES" | sha256sum | cut -c 1-16)"
+        echo "names=$NAMES" >> "$GITHUB_OUTPUT"
+        echo "key=browser-packages-$HASH" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the packages
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/browser-packages
+        key: ${{ steps.missing.outputs.key }}
+
+    # apt takes a cached file only at the version and size that its own package lists name.
+    - name: Install the packages
+      id: packages
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        NAMES: ${{ steps.missing.outputs.names }}
+        CACHED: ${{ steps.cache.outputs.cache-matched-key }}
+      run: |
+        PACKAGES="$RUNNER_TEMP/browser-packages"
+        ARCHIVES=/var/cache/apt/archives
+        if [ -n "$CACHED" ]; then
+          sudo cp "$PACKAGES"/*.deb "$ARCHIVES" || true
+          xargs sudo apt-get install --yes --no-install-recommends --no-download <<< "$NAMES" || true
+        fi
+        if ! npx playwright install-deps --dry-run chromium; then
+          if [ -n "$CACHED" ]; then
+            echo "::warning::The cache entry $CACHED did not install, so apt downloads the packages. Delete it, and the next push to devel saves a new one."
+            sudo apt-get clean
+          fi
+          npx playwright install-deps chromium
+          if [ -z "$NAMES" ]; then
+            echo "::warning::Playwright named no missing package, so the packages are not cached."
+          elif [ -z "$CACHED" ]; then
+            mkdir -p "$PACKAGES"
+            SAVE=true
+            for NAME in $NAMES; do
+              if ! cp "$ARCHIVES/$NAME"_*.deb "$PACKAGES"; then
+                echo "::warning::apt kept no copy of $NAME, so the packages are not cached."
+                SAVE=false
+              fi
+            done
+            echo "save=$SAVE" >> "$GITHUB_OUTPUT"
+          fi
+        fi
+
+    # Without these fonts the layout tests still run, on boxes of another width in place of the letters.
+    - name: Check the fonts
+      shell: bash
+      run: |
+        for LANGUAGE in zh-cn ja ko; do
+          if ! fc-list --quiet ":lang=$LANGUAGE"; then
+            echo "::error::No font has the letters of the language $LANGUAGE"
+            exit 1
+          fi
+        done
+
+    # Only a push to devel saves, for the reason in `setup-rust`.
+    - name: Save the packages
+      if: ${{ steps.packages.outputs.save == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/devel' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/browser-packages
+        key: ${{ steps.missing.outputs.key }}
+
+    - name: Install the browser
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        BROWSER: ${{ inputs.browser }}
+      run: npx playwright install "$BROWSER"

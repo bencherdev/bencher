@@ -154,14 +154,17 @@ jobs:
         with:
           name: ${{ env.WASM_BENCHER_VALID }}
           path: ./lib/bencher_valid/pkg
+      - name: Install dependencies
+        working-directory: ./services/console
+        run: npm install --include=dev
+      - uses: ./.github/actions/setup-browser
+        with:
+          working-directory: ./services/console
       - name: npx vitest
         working-directory: ./services/console
         env:
           BENCHER_SPEED_FACTOR: "8"
-        run: |
-          npm install --include=dev
-          npx playwright install --with-deps --only-shell chromium
-          npx vitest run
+        run: npx vitest run
       - name: Build MCP App
         working-directory: ./services/console
         run: npm run mcp
