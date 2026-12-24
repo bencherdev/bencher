@@ -20,7 +20,7 @@ import { shortHash } from "../reports/format";
 import type { View } from "./changes";
 import type { Opened } from "./open";
 import ProfileGraph, { type ProfileNames } from "./ProfileGraph";
-import { refusalText } from "./readout";
+import { type CommandNames, failedText, refusalText } from "./readout";
 import {
 	BaseNotLoaded,
 	type Missing,
@@ -46,6 +46,8 @@ export interface ProfileSectionProps {
 	sides: (isDrawn: boolean) => readonly Side[];
 	/** What the section calls the profile and its base, to say why one is not drawn. */
 	names?: ProfileNames | undefined;
+	/** What it calls their commands, to say that one failed. */
+	commands?: CommandNames | undefined;
 	/** The zoomed frame's path; undefined for the whole profile. */
 	zoom: string | undefined;
 	onZoomChange: (zoom: string | undefined) => void;
@@ -105,6 +107,13 @@ const ProfileSection = (props: ProfileSectionProps) => {
 	};
 	const isDrawn = () =>
 		!isRefused() && (missing() === undefined || missing() === "network");
+	/** Which profiled commands failed. A file that the job wrote may say anything, so it says nothing here. */
+	const failed = () => {
+		const read = opened();
+		return props.profile?.artifact.profile && read
+			? failedText(read, props.commands)
+			: undefined;
+	};
 	createEffect(
 		on([files, near, tries], ([files, near]) => {
 			setOpened();
@@ -181,6 +190,13 @@ const ProfileSection = (props: ProfileSectionProps) => {
 					</p>
 				</Match>
 				<Match when={true}>
+					<Show when={failed()}>
+						{(text) => (
+							<Banner status="warning" role="status" class="load-error">
+								<span class="grow">{text()}</span>
+							</Banner>
+						)}
+					</Show>
 					<ProfileGraph
 						opened={opened()}
 						compared={props.base !== undefined}

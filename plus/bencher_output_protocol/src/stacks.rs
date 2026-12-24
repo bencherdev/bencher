@@ -24,6 +24,8 @@ pub struct Stacks {
     pub programs: Vec<Program>,
     pub stacks: Vec<Stack>,
     pub counts: Counts,
+    /// How the command ended: with 128 plus its number for a signal.
+    pub exit_code: i32,
 }
 
 /// A program that ran. A script often has the name of the program that it starts, so its file tells

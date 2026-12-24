@@ -113,7 +113,8 @@ async fn the_profile_execution_carries_only_its_marker_and_its_upload() {
 /// output says why it has no profile.
 ///
 /// Kills: a job that a failed, empty, canceled, or unreadable profile run fails, cancels, or leaves
-/// without a reason, and one that takes the profile again.
+/// without a reason, one that takes the profile again, and a command that failed as the reason, which
+/// costs no job its profile.
 #[tokio::test]
 async fn a_profile_run_that_fails_ends_only_itself() {
     let lab = Lab::new("profile-fails").await;
@@ -137,22 +138,13 @@ async fn a_profile_run_that_fails_ends_only_itself() {
                 Finish::Failed("the runner stopped"),
                 failed("the runner stopped"),
             ),
-            (
-                Finish::Completed(vec![exit(1)]),
-                failed("Benchmark exited with non-zero exit code: 1"),
-            ),
+            (Finish::Completed(vec![exit(1)]), not_uploaded()),
             (
                 Finish::Completed(Vec::new()),
                 failed("The runner reported no result for the run"),
             ),
             (Finish::Canceled, failed("It ended with no result")),
-            (
-                Finish::Completed(vec![unreadable()]),
-                JsonMissingProfile {
-                    reason: MissingProfileReason::UploadFailed,
-                    error: Some("The runner did not upload the file.".to_owned()),
-                },
-            ),
+            (Finish::Completed(vec![unreadable()]), not_uploaded()),
             (
                 Finish::Completed(vec![listed(
                     Some(ArtifactFailureReason::NoFile),
@@ -245,10 +237,66 @@ async fn a_stored_profile_is_never_missing() {
     assert_eq!(stored.missing_profile, None);
 }
 
+/// A command that fails while it is profiled is said to, beside the profile that is stored, and the
+/// job ends as it does without that. The profile is the base of the next one all the same.
+///
+/// Kills: an exit code that is lost, that fails the job, that is given for a run that ended with 0 or
+/// for a profile that is not stored, one that a job whose iterations fail too does not get, and a
+/// search for a base that skips the profile of a command that failed.
+#[tokio::test]
+async fn a_stored_profile_has_the_exit_code_of_a_command_that_failed() {
+    let lab = Lab::new("profile-exit").await;
+    let mut runner = profiler(&lab, "Runner").await;
+    lab.hold_version();
+    let mut newest = None;
+    for (exit_code, is_stored, first_fails, expected) in [
+        (0, true, false, None),
+        (3, true, false, Some(3)),
+        (139, true, false, Some(139)),
+        (3, true, true, Some(3)),
+        (3, false, false, None),
+    ] {
+        let mut spec = Job::plus().iterations(2).profile(true);
+        spec.allow_failure = first_fails;
+        let job = lab.job(spec);
+        if first_fails {
+            let execution = runner.claim().await;
+            runner.running().await;
+            runner.finish(execution.uuid, vec![exit(1)]).await;
+        } else {
+            runner.measure(&[1.0]).await;
+        }
+        runner.measure(&[2.0]).await;
+        let profile = runner.claim().await;
+        runner.running().await;
+        if is_stored {
+            let (status, body) = lab.upload(&profile, PROFILE, b"samples").await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+        }
+        runner.finish(profile.uuid, vec![exit(exit_code)]).await;
+
+        let case = format!("{exit_code}, stored: {is_stored}, first fails: {first_fails}");
+        assert_eq!(get_status(&lab.server, job), JobStatus::Processed, "{case}");
+        let output = lab.read_output(job).await;
+        assert_eq!(output.profile_exit_code, expected, "{case}");
+        let missing = (!is_stored).then(not_uploaded);
+        assert_eq!(output.missing_profile, missing, "{case}");
+        assert_eq!(output.error, None, "{case}");
+        assert_eq!(output.results.len(), 2, "{case}");
+        let profile = lab.report(job).await.profile;
+        assert_eq!(profile.is_some(), is_stored, "{case}");
+        if let Some(profile) = profile {
+            let base = profile.base.map(|base| base.report);
+            assert_eq!(base, newest.replace(lab.report_uuid(job)), "{case}");
+        }
+    }
+}
+
 /// A profile whose row its finish writes only after the job was processed is stored, not missing,
 /// whenever the job is read.
 ///
-/// Kills: a reason that outlives the row that proves it wrong.
+/// Kills: a reason that outlives the row that proves it wrong, and an exit code that the row does not
+/// bring back.
 #[tokio::test]
 async fn a_profile_stored_after_the_outcome_drops_its_reason() {
     let lab = Lab::new("profile-race").await;
@@ -257,14 +305,15 @@ async fn a_profile_stored_after_the_outcome_drops_its_reason() {
     runner.measure(&[1.0]).await;
     let profile = runner.claim().await;
     runner.running().await;
-    runner.finish(profile.uuid, vec![bmf(9.0)]).await;
-    assert_eq!(
-        lab.missing(job).await,
-        Some(MissingProfileReason::UploadFailed)
-    );
+    runner.finish(profile.uuid, vec![exit(3)]).await;
+    let output = lab.read_output(job).await;
+    assert_eq!(output.missing_profile, Some(not_uploaded()));
+    assert_eq!(output.profile_exit_code, None);
 
     lab.insert_artifact(job, profile.uuid, 1);
-    assert_eq!(lab.missing(job).await, None);
+    let output = lab.read_output(job).await;
+    assert_eq!(output.missing_profile, None);
+    assert_eq!(output.profile_exit_code, Some(3));
 }
 
 /// A profile run past its deadline is canceled at its heartbeat, and only it: the job is processed
@@ -650,27 +699,34 @@ async fn a_shutdown_begins_no_other_job() {
     assert_eq!(get_status(&lab.server, job), JobStatus::Running);
 }
 
-/// A job whose results fail to process still says why it has no profile.
+/// A job whose results fail to process still says what became of its profile.
 ///
 /// Kills: a reader's output rebuilt from the job's error alone.
 #[tokio::test]
-async fn a_job_that_fails_in_processing_keeps_the_reason() {
-    let lab = Lab::new("profile-refused").await;
-    let job = lab.job(Job::plus().profile(true));
-    let mut runner = profiler(&lab, "Runner").await;
-    runner.measure(&[1.0]).await;
-    let profile = runner.claim().await;
-    runner.running().await;
-    lab.make_private();
-    runner
-        .end(profile.uuid, Finish::Failed("exited with 1"))
-        .await;
+async fn a_job_that_fails_in_processing_keeps_what_its_profile_left() {
+    for (is_stored, missing, exit_code) in [
+        (false, Some(MissingProfileReason::UploadFailed), None),
+        (true, None, Some(3)),
+    ] {
+        let lab = Lab::new("profile-refused").await;
+        let job = lab.job(Job::plus().profile(true));
+        let mut runner = profiler(&lab, "Runner").await;
+        runner.measure(&[1.0]).await;
+        let profile = runner.claim().await;
+        runner.running().await;
+        if is_stored {
+            let (status, body) = lab.upload(&profile, PROFILE, b"samples").await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+        }
+        lab.make_private();
+        runner.finish(profile.uuid, vec![exit(3)]).await;
 
-    assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
-    assert_eq!(
-        lab.missing(job).await,
-        Some(MissingProfileReason::ExecutionFailed)
-    );
+        assert_eq!(get_status(&lab.server, job), JobStatus::Failed);
+        let output = lab.read_output(job).await;
+        assert!(output.error.is_some());
+        assert_eq!(output.missing_profile.map(|it| it.reason), missing);
+        assert_eq!(output.profile_exit_code, exit_code);
+    }
 }
 
 /// The result of a silent profile lands until 5 seconds after its budget and is late after that, and
@@ -924,6 +980,32 @@ async fn an_unclaimed_project_gets_its_counts_and_no_profile() {
     assert!(runner.poll().await.is_none(), "no profile is taken");
 }
 
+/// A project that is claimed after the submit keeps the reason of its job, which says no more how to
+/// claim it.
+///
+/// Kills: a link to claim a project that has an owner.
+#[tokio::test]
+async fn a_project_claimed_since_is_not_told_to_claim() {
+    let lab = Lab::new("profile-claimed").await;
+    lab.unclaim();
+    let job = lab.job(Job::unclaimed().profile(true));
+    let mut runner = profiler(&lab, "Runner").await;
+    let execution = runner.claim().await;
+    lab.claim_project();
+    runner.running().await;
+    runner.finish(execution.uuid, vec![bmf(1.0)]).await;
+
+    lab.assert_measured(
+        job,
+        &[1.0],
+        Some(JsonMissingProfile {
+            reason: MissingProfileReason::Unclaimed,
+            error: None,
+        }),
+    )
+    .await;
+}
+
 /// A job canceled while its profile runs stays canceled: its measured results are not processed, as
 /// for any canceled job, and its runner is told to stop.
 ///
@@ -1142,12 +1224,43 @@ async fn a_restart_during_the_profiles_upload_keeps_it() {
     runner
         .resend(RunnerMessage::Completed {
             job: profile.uuid,
-            results: vec![bmf(9.0)],
+            results: vec![exit(3)],
         })
         .await;
 
     lab.assert_measured(job, &[1.0], None).await;
     assert_eq!(lab.artifacts(job).await.len(), 1);
+    assert_eq!(lab.read_output(job).await.profile_exit_code, Some(3));
+}
+
+/// A server that stops once it has what the profile's run left, but before the job has its outcome,
+/// gives the job the same output after its restart.
+///
+/// Kills: an exit code that only the server that heard it knows.
+#[tokio::test]
+async fn a_restart_before_the_outcome_keeps_the_exit_code() {
+    let lab = Lab::new("profile-exit-restart").await;
+    let job = lab.job(Job::plus().profile(true));
+    let mut runner = profiler(&lab, "Runner").await;
+    runner.measure(&[1.0]).await;
+    let profile = runner.claim().await;
+    runner.running().await;
+    let (status, body) = lab.upload(&profile, PROFILE, b"samples").await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    lab.fail_job_status_changes(true);
+    runner
+        .send_only(RunnerMessage::Completed {
+            job: profile.uuid,
+            results: vec![exit(3)],
+        })
+        .await;
+    runner.closed().await;
+    lab.fail_job_status_changes(false);
+    lab.remove_stored(JOB_OUTPUTS);
+    lab.restart().await;
+
+    lab.assert_measured(job, &[1.0], None).await;
+    assert_eq!(lab.read_output(job).await.profile_exit_code, Some(3));
 }
 
 /// The token of the profile's execution uploads the profile under its own number and nothing else,
@@ -1573,6 +1686,14 @@ enum Finish {
     Canceled,
 }
 
+/// Of a profile that its runner neither uploaded nor said it could not.
+fn not_uploaded() -> JsonMissingProfile {
+    JsonMissingProfile {
+        reason: MissingProfileReason::UploadFailed,
+        error: Some("The runner did not upload the file.".to_owned()),
+    }
+}
+
 fn ended_with_no_result() -> JsonMissingProfile {
     JsonMissingProfile {
         reason: MissingProfileReason::ExecutionFailed,
@@ -1832,6 +1953,32 @@ impl Lab {
         )
         .execute(&mut self.server.db_conn())
         .expect("Failed to unclaim the organization");
+    }
+
+    /// Have the head of the lab's reports hold their version, as a run does.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn hold_version(&self) {
+        diesel::sql_query(
+            "INSERT INTO head_version (head_id, version_id) \
+             SELECT head_id, version_id FROM report WHERE id = ?",
+        )
+        .bind::<diesel::sql_types::Integer, _>(self.report_id)
+        .execute(&mut self.server.db_conn())
+        .expect("Failed to hold the version");
+    }
+
+    /// Give the lab's organization an owner, as a claim does.
+    #[expect(clippy::expect_used, reason = "test helper")]
+    fn claim_project(&self) {
+        diesel::sql_query(
+            "INSERT INTO organization_role (user_id, organization_id, role, created, modified) \
+             SELECT user.id, project.organization_id, 'leader', 0, 0 \
+             FROM user, project WHERE user.uuid = ? AND project.id = ?",
+        )
+        .bind::<diesel::sql_types::Text, _>(self.admin.uuid.to_string())
+        .bind::<diesel::sql_types::Integer, _>(self.project_id)
+        .execute(&mut self.server.db_conn())
+        .expect("Failed to claim the organization");
     }
 
     /// Let `secs` pass on the server's clock and on its timers, which are paused, with its look at
@@ -2110,6 +2257,7 @@ impl Lab {
             .unwrap_or(serde_json::Value::Null);
         if let Some(output) = output.as_object_mut() {
             output.remove("missing_profile");
+            output.remove("profile_exit_code");
         }
         let report = self.report(job).await;
         let mut results = self.results(job);

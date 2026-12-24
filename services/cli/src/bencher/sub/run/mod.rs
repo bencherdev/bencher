@@ -882,6 +882,7 @@ impl Run {
         let missing_profile = output
             .as_ref()
             .and_then(|output| output.missing_profile.clone());
+        let profile_exit_code = output.as_ref().and_then(|output| output.profile_exit_code);
         let iterations = output.as_ref().map_or(0, |output| output.results.len());
         let error = |default: &str| {
             output
@@ -913,6 +914,10 @@ impl Run {
                     && !skipped.profile
                 {
                     cli_eprintln!("No profile: {missing_profile}");
+                }
+                if let Some(exit_code) = profile_exit_code {
+                    let ended = exit_code_text(exit_code);
+                    cli_eprintln!("The command failed while it was profiled: {ended}");
                 }
                 return artifacts.and(result);
             },
@@ -1192,6 +1197,16 @@ struct Skipped {
 /// The first server version that knows the `profile` of a job.
 #[cfg(feature = "plus")]
 const PROFILE_VERSION: semver::Version = semver::Version::new(0, 6, 22);
+
+/// An exit code, with the signal that it stands for, if it does.
+#[cfg(feature = "plus")]
+fn exit_code_text(exit_code: i32) -> String {
+    if (129..=192).contains(&exit_code) {
+        format!("exit code {exit_code} (signal {})", exit_code - 128)
+    } else {
+        format!("exit code {exit_code}")
+    }
+}
 
 #[cfg(feature = "plus")]
 fn is_at_least(server_version: &str, first: &semver::Version) -> bool {
@@ -1494,6 +1509,21 @@ mod tests {
                     "{api_url:?}"
                 );
             }
+        }
+    }
+
+    // Kills a signal that no system has, and the first or the last one left out.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn an_exit_code_names_only_a_signal_that_there_is() {
+        for (exit_code, text) in [
+            (1, "exit code 1"),
+            (128, "exit code 128"),
+            (129, "exit code 129 (signal 1)"),
+            (192, "exit code 192 (signal 64)"),
+            (193, "exit code 193"),
+        ] {
+            assert_eq!(super::exit_code_text(exit_code), text);
         }
     }
 

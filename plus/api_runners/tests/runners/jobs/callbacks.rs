@@ -418,6 +418,7 @@ async fn setup_completed_job(suffix: &str, stdout: Option<&str>) -> (TestServer,
             }],
             error: None,
             missing_profile: None,
+            profile_exit_code: None,
         };
         server
             .context()

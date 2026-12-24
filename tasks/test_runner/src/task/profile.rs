@@ -240,6 +240,14 @@ pub(super) mod remote {
         "-g",
         r#"/bench > /dev/null; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'; [ ! -e /dev/vdd ] || exit 3"#
     );
+    /// Fails before it does any work, but only where its profile is taken.
+    pub(in crate::task) const FAILED_AT_ONCE: &str = r#"FROM busybox
+CMD ["sh", "-c", "[ ! -e /dev/vdd ] || exit 3; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'"]"#;
+    /// Is killed by a signal, but only where its profile is taken.
+    pub(in crate::task) const KILLED: &str = c!(
+        "-g",
+        r#"/bench > /dev/null; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'; [ ! -e /dev/vdd ] || kill -KILL $$"#
+    );
     /// Never ends, but only where its profile is taken.
     pub(in crate::task) const ENDLESS: &str = c!(
         "-g",
@@ -249,6 +257,11 @@ pub(super) mod remote {
     pub(in crate::task) const FAILS_IF_ASKED: &str = c!(
         "-g",
         r#"/bench > /dev/null; [ -z $FAIL ] || exit 1; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'"#
+    );
+    /// Fails if its job says so, and where its profile is taken.
+    pub(in crate::task) const FAILS_IF_ASKED_AND_PROFILED: &str = c!(
+        "-g",
+        r#"/bench > /dev/null; [ -z $FAIL ] || exit 1; echo '{\"bench\": {\"latency\": {\"value\": 1.0}}}'; [ ! -e /dev/vdd ] || exit 3"#
     );
 }
 
@@ -574,11 +587,28 @@ pub(super) fn assert_idle(profile: &Profile) -> Result<()> {
     assert_whole(profile)
 }
 
+/// A command that ends at once has a profile all the same, which often has no sample.
+pub(super) fn assert_ended_at_once(profile: &Profile) -> Result<()> {
+    let total: i64 = profile.leaves().values().sum();
+    ensure!(total < 100, "{total} samples of a command with no work");
+    assert_whole(profile)
+}
+
 /// A profile that lost nothing.
 pub(super) fn assert_whole(profile: &Profile) -> Result<()> {
     let lost = counted(profile, "lost_samples")?;
     ensure!(lost == 0, "{lost} samples are lost");
     assert_sound(profile)
+}
+
+/// The profile says how its command ended.
+pub(super) fn assert_exit_code(profile: &Profile, expected: i32) -> Result<()> {
+    let exit_code = counted(profile, "exit_code")?;
+    ensure!(
+        exit_code == i64::from(expected),
+        "the profile says {exit_code}, not {expected}"
+    );
+    Ok(())
 }
 
 /// The count that a comment of the profile gives for `name`.

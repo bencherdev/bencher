@@ -32,10 +32,11 @@ use crate::{
 /// The most bytes the server keeps of why a runner failed to store an artifact.
 pub const MAX_ARTIFACT_ERROR_LEN: usize = 1024;
 
-/// What the server keeps of the profile's execution: only why the job has no profile.
+/// What the server keeps of the profile's execution.
 ///
-/// It is read once the job has its outcome, and only if no profile is stored by then. What the run
-/// printed is dropped here.
+/// It is why the job has no profile, for one that is not stored by the time this is read, and the exit
+/// code of a command that failed, for one that is. A command that failed is no reason for a missing
+/// profile, so it is never the `failure`. What the run printed is dropped here.
 pub fn profile_output(results: &[JsonIterationOutput], failure: Option<String>) -> JsonJobOutput {
     let listed = results
         .iter()
@@ -66,43 +67,41 @@ pub fn profile_output(results: &[JsonIterationOutput], failure: Option<String>) 
         results: Vec::new(),
         error: None,
         missing_profile: Some(missing_profile),
+        profile_exit_code: results
+            .iter()
+            .map(|run| run.exit_code)
+            .find(|exit_code| *exit_code != 0),
     }
 }
 
-/// Why a job with its iterations done has no profile, or `None` if it has one or never asked.
+/// What a job's output says of the profile that the job asked for.
+#[derive(Default)]
+pub(super) struct ProfileOutcome {
+    /// Why it has none.
+    pub missing: Option<JsonMissingProfile>,
+    /// The exit code of its command, if that failed. It is also here for a profile that is missing,
+    /// whose row may still come.
+    pub exit_code: Option<i32>,
+}
+
+/// What became of the profile of a job with its iterations done.
 ///
 /// What cannot be read is logged and never fails the job.
-pub(super) async fn missing_profile(
+pub(super) async fn profile_outcome(
     log: &Logger,
     context: &ApiContext,
     job_executions: &JobExecutions,
-) -> Option<JsonMissingProfile> {
+) -> ProfileOutcome {
     let job = &job_executions.job;
-    job.config.profile_iteration()?;
-    if job_executions.is_sent_whole() {
-        return None;
+    if job.config.profile_iteration().is_none() || job_executions.is_sent_whole() {
+        return ProfileOutcome::default();
     }
     let Some(execution) = job_executions.profile() else {
-        let reason = job_executions
-            .not_taken(context.clock.now())
-            .unwrap_or(MissingProfileReason::NoRunner);
-        let error = if reason == MissingProfileReason::Unclaimed {
-            claim_link(context, job_executions).await.unwrap_or_else(|e| {
-                slog::warn!(log, "Failed to read how to claim a job's project"; "job_id" => ?job.id, "error" => %e);
-                None
-            })
-        } else {
-            None
+        return ProfileOutcome {
+            missing: Some(not_taken(log, context, job_executions).await),
+            exit_code: None,
         };
-        return Some(JsonMissingProfile { reason, error });
     };
-    match is_stored(context, execution).await {
-        Ok(true) => return None,
-        Ok(false) => {},
-        Err(e) => {
-            slog::warn!(log, "Failed to read whether a job's profile is stored"; "job_id" => ?job.id, "error" => %e);
-        },
-    }
     let output = context
         .oci_storage()
         .job_output()
@@ -112,11 +111,38 @@ pub(super) async fn missing_profile(
             slog::warn!(log, "Failed to read what a job's profile left"; "job_id" => ?job.id, "error" => %e);
             None
         });
-    Some(
-        output
-            .and_then(|output| output.missing_profile)
-            .unwrap_or_else(|| failed_with("It ended with no result".to_owned())),
-    )
+    let (missing, exit_code) = output.map_or((None, None), |output| {
+        (output.missing_profile, output.profile_exit_code)
+    });
+    let is_stored = is_stored(context, execution).await.unwrap_or_else(|e| {
+        slog::warn!(log, "Failed to read whether a job's profile is stored"; "job_id" => ?job.id, "error" => %e);
+        false
+    });
+    ProfileOutcome {
+        missing: (!is_stored)
+            .then(|| missing.unwrap_or_else(|| failed_with("It ended with no result".to_owned()))),
+        exit_code,
+    }
+}
+
+/// Why no execution took the profile.
+async fn not_taken(
+    log: &Logger,
+    context: &ApiContext,
+    job_executions: &JobExecutions,
+) -> JsonMissingProfile {
+    let reason = job_executions
+        .not_taken(context.clock.now())
+        .unwrap_or(MissingProfileReason::NoRunner);
+    let error = if reason == MissingProfileReason::Unclaimed {
+        claim_link(context, job_executions).await.unwrap_or_else(|e| {
+            slog::warn!(log, "Failed to read how to claim a job's project"; "job_id" => ?job_executions.job.id, "error" => %e);
+            None
+        })
+    } else {
+        None
+    };
+    JsonMissingProfile { reason, error }
 }
 
 fn failed_with(error: String) -> JsonMissingProfile {

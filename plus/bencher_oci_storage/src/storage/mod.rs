@@ -2925,6 +2925,7 @@ mod tests {
             }],
             error: None,
             missing_profile: None,
+            profile_exit_code: None,
         }
     }
 

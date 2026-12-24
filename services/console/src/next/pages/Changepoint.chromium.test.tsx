@@ -35,6 +35,7 @@ import {
 import { PROJECTS_PATH } from "../paths";
 import go from "../profile/fixtures/go.pprof?url";
 import { LIMITS } from "../profile/limits";
+import { endedWith, withoutSamples } from "../profile/testing";
 import { canvasOf, colorCenter, rowsOf, tokenRgb } from "../plot/pixels";
 import { ProjectContext } from "../project";
 import { consoleProjectQuery } from "../queries";
@@ -803,6 +804,130 @@ test.each<[string, JsonChangepointProfile, ApiError | undefined, string]>([
 		await expect
 			.element(profileSection().getByText(text, { exact: true }))
 			.toBeInTheDocument();
+	},
+);
+
+// Kills a failed command that goes unsaid, or that is said of the other side, where
+// both are drawn, where only one is there, and where one takes the other's place.
+test.each<
+	[string, JsonChangepointProfile, Record<number, number | ApiError>, string]
+>([
+	[
+		"after the step",
+		BOTH,
+		{ [AFTER]: 3 },
+		"The command after the step failed while it was profiled: exit code 3",
+	],
+	[
+		"before the step",
+		BOTH,
+		{ [BEFORE]: 139 },
+		"The command before the step failed while it was profiled: exit code 139 (signal 11)",
+	],
+	[
+		"on both sides",
+		BOTH,
+		{ [BEFORE]: 1, [AFTER]: 3 },
+		"Both commands failed while they were profiled: exit code 3, was 1",
+	],
+	[
+		"before the step, with none after",
+		{ before: before(), missing_after: NeverTaken },
+		{ [BEFORE]: 3 },
+		"The command before the step failed while it was profiled: exit code 3",
+	],
+	[
+		"before the step, with the one after gone",
+		BOTH,
+		{ [BEFORE]: 3, [AFTER]: GONE },
+		"The command before the step failed while it was profiled: exit code 3",
+	],
+])(
+	"says that the profiled command failed %s",
+	async (_, profile, ended, text) => {
+		const { api } = await profiledApi(
+			() => profiled(profile),
+			async (path, file) => {
+				const end = ended[path.endsWith(uuid(BEFORE)) ? BEFORE : AFTER];
+				if (end instanceof ApiError) {
+					throw end;
+				}
+				return end === undefined ? file : endedWith(file, end);
+			},
+		);
+		mount(api, `${PATH}#profile`);
+		await expect.element(flameGraph()).toBeInTheDocument();
+		const said = profileSection()
+			.getByText(/failed while/)
+			.elements();
+		expect(said.map((element) => element.textContent)).toEqual([text]);
+	},
+);
+
+// Kills a command that failed before its first sample, where only the missing
+// samples are said, and one said of the other side.
+test.each<
+	[string, JsonChangepointProfile, number[], string, string, isDrawn: boolean]
+>([
+	[
+		"after the step",
+		BOTH,
+		[AFTER],
+		"The profile after the step has no samples",
+		"The command after the step failed while it was profiled: exit code 3",
+		true,
+	],
+	[
+		"before the step",
+		BOTH,
+		[BEFORE],
+		"The profile before the step has no samples",
+		"The command before the step failed while it was profiled: exit code 3",
+		true,
+	],
+	[
+		"on both sides",
+		BOTH,
+		[BEFORE, AFTER],
+		"The profile after the step has no samples",
+		"Both commands failed while they were profiled: exit code 3",
+		false,
+	],
+	[
+		"before the step, with none after",
+		{ before: before(), missing_after: NeverTaken },
+		[BEFORE],
+		"The profile before the step has no samples",
+		"The command before the step failed while it was profiled: exit code 3",
+		false,
+	],
+	[
+		"before the step, with the one after too large",
+		{ ...BOTH, after: after(TOO_LARGE) },
+		[BEFORE],
+		"The profile after the step is too large to draw",
+		"The command before the step failed while it was profiled: exit code 3",
+		false,
+	],
+])(
+	"says that the profiled command failed %s where it left no sample",
+	async (_, profile, empty, text, failure, isDrawn) => {
+		const { api } = await profiledApi(
+			() => profiled(profile),
+			async (path, file) =>
+				empty.some((n) => path.endsWith(uuid(n)))
+					? endedWith(await withoutSamples(file), 3)
+					: file,
+		);
+		mount(api, `${PATH}#profile`);
+		await expect
+			.element(profileSection().getByText(text, { exact: true }))
+			.toBeInTheDocument();
+		expect(flameGraph().elements()).toHaveLength(isDrawn ? 1 : 0);
+		const said = profileSection()
+			.getByText(/failed while/)
+			.elements();
+		expect(said.map((element) => element.textContent)).toEqual([failure]);
 	},
 );
 

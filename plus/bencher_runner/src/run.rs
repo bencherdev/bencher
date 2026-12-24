@@ -281,7 +281,7 @@ fn run_profile(
     let path = args.profile_output.as_path();
     let written = image
         .profile(log, config, host, cancel_flag, deadline)
-        .and_then(|profile| write_profile(&profile, path));
+        .and_then(|profile| write_profile(&profile.pprof, path));
     match written {
         Ok(bytes) => {
             info!(log, "Profile written"; "path" => path.as_str(), "bytes" => bytes);
@@ -427,7 +427,7 @@ impl PreparedImage {
 
     /// Runs the image once more to profile its guest, within what is left of `deadline`. No result of
     /// that run is kept, and nothing that goes wrong with it says anything of another run. A profile of
-    /// a command that failed there is one all the same, and only the log says that it failed.
+    /// a command that failed there is one all the same.
     #[cfg_attr(
         not(target_os = "linux"),
         expect(
@@ -443,24 +443,24 @@ impl PreparedImage {
         host: &mut crate::jail::HostPreparation,
         cancel_flag: Option<&AtomicBool>,
         deadline: JobDeadline,
-    ) -> Result<FileRegion, NoProfile> {
-        let GuestProfile { pprof, exit_code } = match self {
+    ) -> Result<GuestProfile, NoProfile> {
+        let profile = match self {
             #[cfg(target_os = "linux")]
             Self::Sandboxed(tree) => {
                 crate::vm::vm_profile(log, config, tree, host, cancel_flag, deadline)
             },
             Self::Local(_) => Err(NoProfile::NoSandbox),
         }?;
-        match exit_code {
+        match &profile.exit_code {
             Ok(0) => {},
-            Ok(exit_code) => warn!(log, "The profiled command failed"; "exit_code" => exit_code),
+            Ok(exit_code) => warn!(log, "The profiled command failed"; "exit_code" => *exit_code),
             Err(reason) => {
                 warn!(log, "The profiled command may not have finished";
-                    "reason" => bencher_logger::capped(&reason),
+                    "reason" => bencher_logger::capped(reason),
                 );
             },
         }
-        Ok(pprof)
+        Ok(profile)
     }
 }
 

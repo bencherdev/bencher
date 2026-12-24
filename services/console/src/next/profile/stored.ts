@@ -40,9 +40,12 @@ export const openStored = async (
 		asked.set(stored, file);
 		return file;
 	};
-	const open = async (profile: StoredProfile, base?: StoredProfile) => {
+	const open = async (
+		profile: StoredProfile,
+		base?: StoredProfile,
+	): Promise<Opened> => {
 		if (isTooLarge(profile)) {
-			return { refusal: "too-large" } as const;
+			return { refusal: "too-large" };
 		}
 		const [own, other] = await Promise.all([
 			bytes(profile),
@@ -63,33 +66,48 @@ export const openStored = async (
 		const opened = await readProfile({ profile: own, base: undefined }, signal);
 		return "flame" in opened ? { ...opened, base: undrawn } : opened;
 	};
-	const openBase = async (profile: Undrawn): Promise<Opened | undefined> => {
+	/** The base in the profile's place, with why the profile is not drawn and how its command ended. */
+	const openBase = async (
+		profile: Undrawn,
+		exitCode?: number,
+	): Promise<Opened | undefined> => {
 		if (!(base && baseAlone)) {
 			return undefined;
 		}
-		const opened = await open(base).catch((error) => {
+		const alone = await open(base).catch((error): undefined => {
 			signal.throwIfAborted();
 			if (missingOf(error) === "network") {
 				throw new BaseNotLoaded();
 			}
 		});
-		return opened && "flame" in opened ? { ...opened, profile } : undefined;
+		return (
+			alone && {
+				...("flame" in alone
+					? { flame: alone.flame, profile }
+					: { refusal: alone.refusal }),
+				exitCode,
+				baseExitCode: alone.exitCode,
+			}
+		);
 	};
 	try {
 		const opened = await open(profile, base);
-		return "flame" in opened
-			? opened
-			: ((await openBase(opened.refusal)) ?? opened);
+		if ("flame" in opened) {
+			return opened;
+		}
+		const { refusal, exitCode } = opened;
+		const alone = await openBase(refusal, exitCode);
+		return alone && "flame" in alone ? alone : { ...opened, ...alone, refusal };
 	} catch (error) {
 		const missing = missingOf(error);
-		const opened =
+		const alone =
 			missing === "evicted" || missing === "gone"
 				? await openBase(missing)
 				: undefined;
-		if (!opened) {
+		if (!(alone && "flame" in alone)) {
 			throw error;
 		}
-		return opened;
+		return alone;
 	}
 };
 

@@ -2692,6 +2692,7 @@ async fn reprocess_completed_job_success() {
         results: Vec::new(),
         error: None,
         missing_profile: None,
+        profile_exit_code: None,
     };
     server
         .context()
@@ -2885,6 +2886,7 @@ async fn reprocess_stdout_with(
         }],
         error: None,
         missing_profile: None,
+        profile_exit_code: None,
     };
     server
         .context()
@@ -2952,6 +2954,7 @@ async fn reprocess_completed_job_stores_its_warnings_on_its_report() {
         }],
         error: None,
         missing_profile: None,
+        profile_exit_code: None,
     };
     server
         .context()
@@ -3046,6 +3049,7 @@ async fn reprocess_completed_job_keeps_the_listed_measures_and_ignores_the_avera
         }],
         error: None,
         missing_profile: None,
+        profile_exit_code: None,
     };
     server
         .context()
@@ -3137,6 +3141,7 @@ async fn reprocess_completed_job_prefixes_its_benchmark_names() {
         }],
         error: None,
         missing_profile: None,
+        profile_exit_code: None,
     };
     server
         .context()
@@ -3419,6 +3424,7 @@ async fn reprocess_completed_jobs_malformed_output() {
         }],
         error: None,
         missing_profile: None,
+        profile_exit_code: None,
     };
     server
         .context()

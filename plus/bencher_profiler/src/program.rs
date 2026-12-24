@@ -752,6 +752,7 @@ _start: nop
                 ] {
                     let symbols = symbols.map(|(binding, name)| Symbol {
                         binding,
+                        at: CODE,
                         name,
                         size,
                     });
@@ -764,6 +765,34 @@ _start: nop
                     let expected = expected.1.as_bytes();
                     assert_eq!(names, [(0, expected), (1, expected)], "{other:?} {size}");
                 }
+            }
+        }
+    }
+
+    // Kills a long function that takes the name of a short one inside it, or one that takes the code of
+    // the long one, whichever a linker writes first and whichever name is the better one.
+    #[test]
+    fn a_function_inside_another_keeps_its_own_name() {
+        for (outer, inner) in [("a", "a_long_name"), ("a_long_name", "a")] {
+            let strings = format!("\0{outer}\0{inner}\0");
+            let symbol = |at, size, name| Symbol {
+                binding: 1,
+                at,
+                size,
+                name,
+            };
+            let around = symbol(CODE, CODE_SIZE, 1);
+            let inside = symbol(CODE + 16, 16, 2 + outer.len() as u64);
+            for symbols in [[around, inside], [inside, around]] {
+                let data = with_symbols(&symbols, strings.as_bytes());
+
+                let names = Program::new(&data, "")
+                    .unwrap()
+                    .names(&[CODE, CODE + 16, CODE + 32], &mut clock());
+
+                let expected = [outer, inner, outer].map(str::as_bytes);
+                let names: Vec<_> = names.into_iter().map(|(_index, name)| name).collect();
+                assert_eq!(names, expected);
             }
         }
     }
@@ -981,10 +1010,11 @@ label: nop
     const CODE: u64 = 0x40_1000;
     const CODE_SIZE: u64 = 4096;
 
-    /// A function at [`CODE`].
+    /// A function.
     #[derive(Clone, Copy)]
     struct Symbol {
         binding: u64,
+        at: u64,
         /// Where its name starts in the strings.
         name: u64,
         size: u64,
@@ -1025,13 +1055,14 @@ label: nop
         data.resize(usize::try_from(TABLE).unwrap(), 0);
         for Symbol {
             binding,
+            at,
             name,
             size,
         } in symbols
         {
             // A function in section 1.
             let kind = (binding << 4) | 0x02;
-            data.extend(words(&[name | (kind << 32) | (0x01 << 48), CODE, *size]));
+            data.extend(words(&[name | (kind << 32) | (0x01 << 48), *at, *size]));
         }
         data.extend_from_slice(strings);
         data.resize(usize::try_from(sections).unwrap(), 0);
@@ -1048,6 +1079,7 @@ label: nop
         let strings = [b"\0".as_slice(), &vec![b'a'; 32 << 20]].concat();
         let symbol = Symbol {
             binding: 1,
+            at: CODE,
             name: 1,
             size: CODE_SIZE,
         };

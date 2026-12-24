@@ -183,7 +183,7 @@
 		"apiRounds": 1,
 		"cls": 0.00025,
 		"jsBytes": 79511,
-		"deferredJsBytes": 115997,
+		"deferredJsBytes": 116277,
 		"stylesheets": 1,
 		"lateModules": 0
 	},
@@ -312,7 +312,7 @@
 		"apiRounds": 2,
 		"cls": 0.00025,
 		"jsBytes": 102312,
-		"deferredJsBytes": 114906,
+		"deferredJsBytes": 115271,
 		"stylesheets": 1,
 		"htmlBytes": 2753,
 		"inlineScriptBytes": 2610,

@@ -154,7 +154,7 @@ where
         }
     }
 
-    pub(super) fn finish(self, period: u64, duration: u64, lost: u64) -> Stacks {
+    pub(super) fn finish(self, period: u64, duration: u64, exit_code: i32, lost: u64) -> Stacks {
         let Self {
             files,
             maps,
@@ -187,6 +187,7 @@ where
             programs: programs.values,
             stacks,
             counts: Counts { lost, ..counts },
+            exit_code,
         }
     }
 
@@ -671,7 +672,7 @@ mod tests {
             }
             bytes = rest;
         }
-        folder.finish(1, 1, 0)
+        folder.finish(1, 1, 0, 0)
     }
 
     fn at(time: u64) -> SystemTime {

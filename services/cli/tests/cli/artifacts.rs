@@ -342,16 +342,17 @@ impl Fixture {
         job: &bencher_json::JsonJob,
         failed: Vec<Option<Vec<JsonFailedArtifact>>>,
     ) {
-        self.end_job_with(job, failed, None).await;
+        self.end_job_with(job, failed, None, None).await;
     }
 
     /// Ends the job with 1 clean run for each list of `failed` artifacts its runner sent, and with
-    /// why it has no profile, if it says.
+    /// why it has no profile, or how the command of its profile failed, if it says.
     async fn end_job_with(
         &self,
         job: &bencher_json::JsonJob,
         failed: Vec<Option<Vec<JsonFailedArtifact>>>,
         missing_profile: Option<JsonMissingProfile>,
+        profile_exit_code: Option<i32>,
     ) {
         let run = |failed: Option<Vec<JsonFailedArtifact>>| JsonIterationOutput {
             exit_code: 0,
@@ -365,6 +366,7 @@ impl Fixture {
             results: failed.into_iter().map(run).collect(),
             error: None,
             missing_profile,
+            profile_exit_code,
         };
         self.server
             .context()
@@ -441,7 +443,7 @@ impl Fixture {
         for sql in [
             "UPDATE job SET config = json_set(config, '$.profile', json('true')) WHERE uuid = ?",
             "INSERT INTO runner (uuid, name, slug, key_hash, created, modified)
-                SELECT uuid, uuid, uuid, 'hash', 0, 0 FROM job WHERE uuid = ?",
+                SELECT uuid, uuid, uuid, uuid, 0, 0 FROM job WHERE uuid = ?",
             "INSERT INTO job_execution (uuid, job_id, report_id, iteration, runner_id, timeout, status, sent, last_heartbeat)
                 SELECT lower(hex(randomblob(16))), job.id, job.report_id, 1, runner.id, 60, 2, 0, 0
                 FROM job INNER JOIN runner ON runner.uuid = job.uuid WHERE job.uuid = ?",
@@ -1059,54 +1061,70 @@ async fn a_detached_run_says_its_artifacts_were_skipped() {
     fixture.assert_skipped(&output).await;
 }
 
-// Fails if a missing profile fails the command, goes unsaid, or is said more than once, or if one
-// that is stored is listed as an iteration's file.
+// Fails if a missing profile, or a stored one whose command failed, fails a run that waits for its
+// job or one that attaches to it, goes unsaid, or is said more than once, if anything is said of a
+// profile whose command ended with 0, or if one that is stored is listed as an iteration's file.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_missing_profile_is_named_and_never_fails_the_command() {
+async fn what_the_profile_lacks_is_said_once_and_never_fails_the_command() {
     let fixture = fixture("profile").await;
     let spec = fixture.spec();
     let image = fixture.image();
-    for missing in [
-        Some(JsonMissingProfile {
-            reason: MissingProfileReason::ExecutionFailed,
-            error: Some("exited with 1".to_owned()),
-        }),
-        None,
+    let missing = JsonMissingProfile {
+        reason: MissingProfileReason::ExecutionFailed,
+        error: Some("exited with 1".to_owned()),
+    };
+    for (missing, exit_code, expected) in [
+        (
+            Some(missing),
+            None,
+            Some("No profile: the run that takes it failed: exited with 1"),
+        ),
+        (None, None, None),
+        (
+            None,
+            Some(3),
+            Some("The command failed while it was profiled: exit code 3"),
+        ),
+        (
+            None,
+            Some(139),
+            Some("The command failed while it was profiled: exit code 139 (signal 11)"),
+        ),
     ] {
-        let child = fixture
+        let is_stored = missing.is_none();
+        let waiting = fixture
             .command(
                 &fixture.server.url,
-                &["--image", &image, "--spec", &spec, "--detach"],
+                &[
+                    "--image",
+                    &image,
+                    "--spec",
+                    &spec,
+                    "--job-poll-interval",
+                    "1",
+                ],
             )
             .spawn()
             .expect("The CLI failed to start");
         let job = fixture.pending_job().await;
-        let output = tokio::time::timeout(WAIT, child.wait_with_output())
-            .await
-            .expect("The CLI never finished")
-            .expect("The CLI failed to run");
-        assert_success(&output);
-        if missing.is_none() {
+        if is_stored {
             fixture.take_profile(&job).await;
         }
         fixture
-            .end_job_with(&job, vec![None], missing.clone())
+            .end_job_with(&job, vec![None], missing, exit_code)
             .await;
 
-        let output = fixture.attach(job.uuid).await;
-        assert_success(&output);
-        let text = all(&output);
-        let named = text.matches("No profile: ").count();
-        if missing.is_some() {
-            assert_eq!(named, 1, "{text}");
-            assert!(
-                text.contains("No profile: the run that takes it failed: exited with 1\n"),
-                "{text}"
-            );
-        } else {
-            assert_eq!(named, 0, "{text}");
-            assert!(
+        for output in [finish(waiting).await, fixture.attach(job.uuid).await] {
+            assert_success(&output);
+            let text = all(&output);
+            let said: Vec<_> = text
+                .lines()
+                .filter(|line| line.starts_with("No profile") || line.contains("failed while"))
+                .collect();
+            assert_eq!(said, Vec::from_iter(expected), "{text}");
+            assert_eq!(
                 text.contains("profile.pprof (7 bytes, the job's profile)"),
+                is_stored,
                 "{text}"
             );
         }

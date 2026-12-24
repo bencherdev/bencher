@@ -388,6 +388,12 @@ export interface JsonJobOutput {
 	 * stored
 	 */
 	missing_profile?: JsonMissingProfile;
+	/**
+	 * The exit code of the command in the run that took the job's profile, present only when the
+	 * profile is stored and the command failed there. A command that a signal ended has 128 plus the
+	 * signal's number
+	 */
+	profile_exit_code?: number;
 }
 
 /** A benchmark job */

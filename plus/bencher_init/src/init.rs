@@ -758,7 +758,7 @@ where
         // If we have exit code, do one more read to drain pipes
         if let Some(exit_code) = exit_code {
             let duration = spawned.elapsed();
-            watch.ended(duration);
+            watch.ended(duration, exit_code);
             drain_pipe(&mut stdout_file, &mut stdout_buf, max_output_size);
             drain_pipe(&mut stderr_file, &mut stderr_buf, max_output_size);
             return BenchmarkResult {

@@ -948,9 +948,41 @@ fn profiled_job_scenarios() -> Vec<Scenario> {
         ),
         profiled_job(
             "profiled_job_failed_command",
-            "A job whose command fails only while it is profiled keeps its results, and has the profile",
+            "A job whose command fails only while it is profiled keeps its results, and has the profile, which says so",
             profile::remote::FAILED,
-            ProfiledJob::giving(Outcome::Profile(profile::assert_c)),
+            ProfiledJob {
+                exit_code: Some(3),
+                ..ProfiledJob::giving(Outcome::Profile(profile::assert_c))
+            },
+        ),
+        profiled_job(
+            "profiled_job_failed_at_once",
+            "A job whose command fails before its first sample, only while it is profiled, keeps its results, and has the profile, which says so",
+            profile::remote::FAILED_AT_ONCE,
+            ProfiledJob {
+                exit_code: Some(3),
+                ..ProfiledJob::giving(Outcome::Profile(profile::assert_ended_at_once))
+            },
+        ),
+        profiled_job(
+            "profiled_job_killed_command",
+            "A job whose command a signal ends only while it is profiled keeps its results, and has the profile, which says so",
+            profile::remote::KILLED,
+            ProfiledJob {
+                exit_code: Some(128 + libc::SIGKILL),
+                ..ProfiledJob::giving(Outcome::Profile(profile::assert_c))
+            },
+        ),
+        profiled_job(
+            "profiled_job_failed_twice",
+            "A job with an iteration that failed under `allow_failure`, whose command then fails while it is profiled too, says so",
+            profile::remote::FAILS_IF_ASKED_AND_PROFILED,
+            ProfiledJob {
+                iterations: 2,
+                event: Some(Event::FirstFailsOnAnotherRunner),
+                exit_code: Some(3),
+                ..ProfiledJob::giving(Outcome::Profile(profile::assert_c))
+            },
         ),
         profiled_job(
             "profiled_job_server_restart",

@@ -45,6 +45,8 @@ pub(super) struct ProfiledJob {
     pub timeout: u32,
     pub event: Option<Event>,
     pub outcome: Outcome,
+    /// How the command ends where its profile is taken, if it fails there.
+    pub exit_code: Option<i32>,
 }
 
 /// What happens to a job, its runner, or its server.
@@ -86,6 +88,7 @@ impl ProfiledJob {
             timeout: 120,
             event: None,
             outcome,
+            exit_code: None,
         }
     }
 }
@@ -438,8 +441,14 @@ impl Lab {
             timeout: _,
             event,
             outcome,
+            exit_code,
         } = self.job;
         let output = ran.job.output.as_ref().context("the job has no output")?;
+        ensure!(
+            output.profile_exit_code == exit_code,
+            "the output says that the profiled command ended with {:?}, not {exit_code:?}",
+            output.profile_exit_code
+        );
         let missing = output.missing_profile.as_ref();
         let report = get_report(&self.server, &self.user, &self.slug, ran.report).await?;
         let artifacts = report.artifacts.unwrap_or_default();
@@ -457,7 +466,9 @@ impl Lab {
                 );
                 let bytes =
                     download(&self.server, &self.user, &self.slug, ran.report, artifact).await?;
-                check(&Profile::read(&bytes).context("The profile is no pprof file")?)?;
+                let profile = Profile::read(&bytes).context("The profile is no pprof file")?;
+                check(&profile)?;
+                super::profile::assert_exit_code(&profile, exit_code.unwrap_or_default())?;
                 1
             },
             Outcome::Missing {

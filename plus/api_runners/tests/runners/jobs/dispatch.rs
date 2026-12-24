@@ -3749,6 +3749,7 @@ impl Lab {
             results: vec![bmf(value)],
             error: None,
             missing_profile: None,
+            profile_exit_code: None,
         };
         self.server
             .context()

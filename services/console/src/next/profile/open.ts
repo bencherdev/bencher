@@ -3,13 +3,21 @@ import { type Limits, type Refusal, Refused } from "./limits";
 import { type Profile, readPprof } from "./pprof";
 
 /** A profile's graph, with why its base is not in it, or its base's graph, with why the profile is not; or why there is no graph. */
-export type Opened =
+export type Opened = (
 	| {
 			flame: Flame;
 			base?: Undrawn | undefined;
 			profile?: Undrawn | undefined;
 	  }
-	| { refusal: Refusal };
+	| { refusal: Refusal }
+) &
+	Ended;
+
+/** What the profiled commands ended with, each where its file was read and says so, whether or not it is drawn. */
+export interface Ended {
+	exitCode?: number | undefined;
+	baseExitCode?: number | undefined;
+}
 
 /** Why a stored profile is not drawn, for good. */
 export type Undrawn = Refusal | "evicted" | "gone";
@@ -20,21 +28,24 @@ export const openProfile = async (
 	base: Blob | undefined,
 	limits: Limits,
 ): Promise<Opened> => {
+	const ended: Ended = {};
 	try {
 		const own = readPprof(await inflate(profile, limits), limits);
+		ended.exitCode = own.exitCode;
 		if (!base) {
-			return { flame: fold(own, undefined, limits) };
+			return { flame: fold(own, undefined, limits), ...ended };
 		}
 		try {
 			const other = readPprof(await inflate(base, limits), leftBy(own, limits));
-			return { flame: fold(own, other, limits) };
+			ended.baseExitCode = other.exitCode;
+			return { flame: fold(own, other, limits), ...ended };
 		} catch (error) {
 			const reason = reasonOf(error);
 			// What is wrong with the profile itself is refused again here.
-			return { flame: fold(own, undefined, limits), base: reason };
+			return { flame: fold(own, undefined, limits), base: reason, ...ended };
 		}
 	} catch (error) {
-		return { refusal: reasonOf(error) };
+		return { refusal: reasonOf(error), ...ended };
 	}
 };
 

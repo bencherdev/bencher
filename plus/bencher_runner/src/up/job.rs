@@ -15,10 +15,10 @@ use super::UpConfig;
 use super::keep_alive::PING_INTERVAL;
 use super::state_machine::JobFinishResult;
 use super::websocket::JobChannel;
-use crate::artifact::{ArtifactFile, FileRegion};
+use crate::artifact::ArtifactFile;
 #[cfg(target_os = "linux")]
 use crate::counter::baseline::VmShape;
-use crate::profile::NoProfile;
+use crate::profile::{GuestProfile, NoProfile};
 use crate::run::PreparedImage;
 use crate::{GuestCounters, JobDeadline, RunnerError};
 
@@ -182,12 +182,16 @@ fn run_job(
 
 /// The run that took the Job's profile, with the profile, or why there is
 /// none, which the upload then logs and lists.
-fn profile_run(profile: Result<FileRegion, NoProfile>) -> (Run, Vec<ArtifactFile>) {
+fn profile_run(profile: Result<GuestProfile, NoProfile>) -> (Run, Vec<ArtifactFile>) {
+    let (contents, exit_code) = match profile {
+        Ok(GuestProfile { pprof, exit_code }) => (Ok(pprof), exit_code.unwrap_or_default()),
+        Err(reason) => (Err(reason.to_string()), 0),
+    };
     let artifact = ArtifactFile {
         path: Utf8PathBuf::from(String::from(bencher_json::ArtifactPath::profile())),
-        contents: profile.map_err(|reason| reason.to_string()),
+        contents,
     };
-    (Run::profile(), vec![artifact])
+    (Run::profile(exit_code), vec![artifact])
 }
 
 /// Runs the Job with what is left of `deadline`, unless the server has
@@ -241,11 +245,12 @@ struct Run {
 }
 
 impl Run {
-    /// The run that took the job's profile, which leaves nothing but the profile.
-    fn profile() -> Self {
+    /// The run that took the job's profile, which leaves nothing but the profile and the exit code of
+    /// the command, 0 where nothing tells.
+    fn profile(exit_code: i32) -> Self {
         Self {
             output: Some(JsonIterationOutput {
-                exit_code: 0,
+                exit_code,
                 stdout: None,
                 stderr: None,
                 output: None,
@@ -2493,7 +2498,7 @@ pub(crate) mod tests {
             host: uploads.host().clone(),
             ..test_up_config()
         };
-        let mut run = Run::profile();
+        let mut run = Run::profile(0);
         let deadline = JobDeadline::start(Duration::from_millis(500));
 
         run.upload_artifacts(
@@ -2529,6 +2534,36 @@ pub(crate) mod tests {
                 Some(bencher_json::runner::ArtifactFailureReason::UploadFailed)
             )]
         );
+    }
+
+    // Kills a command that failed while it was profiled in silence, one that fails its run for it, and
+    // one said to have failed where nothing tells how it ended.
+    #[test]
+    fn the_run_of_a_profile_ends_with_the_exit_code_of_its_command() {
+        for (ended, expected) in [
+            (Ok(0), 0),
+            (Ok(3), 3),
+            (Ok(139), 139),
+            (Err(NoProfile::OutOfTime), 0),
+        ] {
+            let case = format!("{ended:?}");
+            let file = Arc::new(tempfile::tempfile().unwrap());
+
+            let (run, artifacts) = profile_run(Ok(GuestProfile {
+                pprof: crate::artifact::FileRegion::new(file, 0, 0),
+                exit_code: ended,
+            }));
+
+            assert!(
+                matches!(&artifacts[..], [file] if file.contents.is_ok()),
+                "{case}"
+            );
+            let JobFinishResult::Completed { exit_code, results } = run.finish(false) else {
+                panic!("the run of a stored profile completes: {case}");
+            };
+            assert_eq!(exit_code, expected, "{case}");
+            assert_eq!(results[0].exit_code, expected, "{case}");
+        }
     }
 
     #[test]
