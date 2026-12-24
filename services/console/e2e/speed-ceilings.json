@@ -374,19 +374,6 @@
 		"1024": 0.00065,
 		"1280": 0.0005
 	},
-	"landingColdLoad": {
-		"apiRequestsBeforeLanding": 0,
-		"apiAnswersBeforePaint": 0,
-		"apiRequests": 2,
-		"apiRounds": 1,
-		"cls": 0.00025,
-		"jsBytes": 61099,
-		"deferredJsBytes": 112880,
-		"stylesheets": 1,
-		"htmlBytes": 2588,
-		"inlineScriptBytes": 2560,
-		"lateModules": 0
-	},
 	"feedbackOpen": {
 		"apiRequests": 1,
 		"jsBytes": 4337,

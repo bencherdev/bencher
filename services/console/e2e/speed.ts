@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 import type { Page } from "@playwright/test";
-import { expect } from "./fixtures";
+import { expect, settle, tabRow, test } from "./fixtures";
 
 /** What a load or a navigation cost, as the speed ceilings measure it. */
 export interface Cost {
@@ -66,6 +66,14 @@ declare global {
 	}
 }
 
+/** Keep a measured cost with the test, and print it. */
+export const report = (name: string, cost: Cost) => {
+	test
+		.info()
+		.annotations.push({ type: name, description: JSON.stringify(cost) });
+	console.log(`${name}: ${JSON.stringify(cost)}`);
+};
+
 /** Sum the layout shifts the reader did not cause, from the first paint on, the shell's own apart. */
 export const observeLayoutShift = (page: Page) =>
 	page.addInitScript(() => {
@@ -126,6 +134,15 @@ export const loadedAndIdle = (page: Page) =>
 				}
 			}),
 	);
+
+/** The page is up, its deferred work has started, and the network is quiet; the project's Alerts tab reads `alerts`. */
+export const ready = async (page: Page, alerts = "Alerts 1 active") => {
+	await expect(
+		tabRow(page).getByRole("link", { name: alerts, exact: true }),
+	).toBeVisible();
+	await loadedAndIdle(page);
+	await settle(page);
+};
 
 export const measure = async (
 	page: Page,

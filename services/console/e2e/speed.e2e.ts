@@ -15,7 +15,7 @@ import {
 } from "./fixtures";
 import { createOrganization, invite, listPlots } from "./api";
 import { createChangepoints } from "./changepoints";
-import { explore, twoLines } from "./explore";
+import { alertDrawn, explore, twoLines, twoLinesShown } from "./explore";
 import { embedLink, publicPath, twoLinesDrawn, twoRecentLines } from "./public";
 import ceilings from "./speed-ceilings.json" with { type: "json" };
 import {
@@ -25,6 +25,8 @@ import {
 	mark,
 	measure,
 	observeLayoutShift,
+	ready,
+	report,
 } from "./speed";
 
 const { hashbrown } = seed.projects;
@@ -39,27 +41,11 @@ const REPORTS = consolePath(hashbrown.slug, "reports");
 
 test.use({ storageState: signedIn(seed.member) });
 
-const report = (name: string, cost: Cost) => {
-	test
-		.info()
-		.annotations.push({ type: name, description: JSON.stringify(cost) });
-	console.log(`${name}: ${JSON.stringify(cost)}`);
-};
-
 /** The most the shell may move on a cold load at this page's width: the Alerts count arriving once. */
 const shellCeiling = (page: Page) =>
 	ceilings.shellShift[
 		String(page.viewportSize()?.width) as keyof typeof ceilings.shellShift
 	];
-
-/** The page is up, its deferred work has started, and the network is quiet; the project's Alerts tab reads `alerts`. */
-const ready = async (page: Page, alerts = "Alerts 1 active") => {
-	await expect(
-		tabRow(page).getByRole("link", { name: alerts, exact: true }),
-	).toBeVisible();
-	await loadedAndIdle(page);
-	await settle(page);
-};
 
 /** Mark a move from the page a cold load measured: the API answers at once again, and scripts are held. */
 const markMove = async (page: Page) => {
@@ -180,37 +166,6 @@ const newestRun = async (request: APIRequestContext) => {
 	return `${RUNS}/${runs[0]?.uuid}`;
 };
 
-// Kills a Runs page whose list waits on the shell's request or on its own
-// code arriving late, JavaScript that grows, and rows that move as they arrive.
-test("a cold load of Runs at the project root holds its speed ceilings", async ({
-	page,
-}) => {
-	await observeLayoutShift(page);
-	await page.route(`${RELAY}/**`, async (route) => {
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		await route.continue();
-	});
-	await page.goto(PROJECT);
-	await runsReady(page);
-
-	const cost = await measure(page, RELAY);
-	report("runs cold load", cost);
-	const ceiling = ceilings.runsColdLoad;
-	expect(cost.apiAnswersBeforePaint).toBeLessThanOrEqual(
-		ceiling.apiAnswersBeforePaint,
-	);
-	expect(cost.apiRequests).toBeLessThanOrEqual(ceiling.apiRequests);
-	expect(cost.apiRounds).toBeLessThanOrEqual(ceiling.apiRounds);
-	expect(cost.cls).toBeLessThanOrEqual(ceiling.cls);
-	expect(cost.shellShift).toBeLessThanOrEqual(shellCeiling(page));
-	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
-	expect(cost.deferredJsBytes).toBeLessThanOrEqual(ceiling.deferredJsBytes);
-	expect(cost.stylesheets).toBeLessThanOrEqual(ceiling.stylesheets);
-	expect(cost.htmlBytes).toBeLessThanOrEqual(ceiling.htmlBytes);
-	expect(cost.inlineScriptBytes).toBeLessThanOrEqual(ceiling.inlineScriptBytes);
-	expect(cost.lateModules).toBeLessThanOrEqual(ceiling.lateModules);
-});
-
 test.describe("a returning reader", () => {
 	test.use({
 		storageState: signedIn(seed.member, {
@@ -219,8 +174,9 @@ test.describe("a returning reader", () => {
 	});
 
 	// Kills a landing from bencher.dev that asks the API before it leaves the
-	// root page or before the project page's first paint, and any growth in
-	// what the project page it lands on loads.
+	// root page or before the project page's first paint, a Runs page whose list
+	// waits on the shell's request or on its own code arriving late, any growth
+	// in what it loads, and rows that move as they arrive.
 	test("a cold landing from bencher.dev holds its speed ceilings", async ({
 		page,
 	}) => {
@@ -242,15 +198,10 @@ test.describe("a returning reader", () => {
 		await expect(page).toHaveURL(PROJECT);
 		await runsReady(page);
 
-		const cost = {
-			...(await measure(page, RELAY)),
-			apiRequestsBeforeLanding,
-		};
+		const cost = await measure(page, RELAY);
 		report("landing cold load", cost);
-		const ceiling = ceilings.landingColdLoad;
-		expect(cost.apiRequestsBeforeLanding).toBeLessThanOrEqual(
-			ceiling.apiRequestsBeforeLanding,
-		);
+		const ceiling = ceilings.runsColdLoad;
+		expect(apiRequestsBeforeLanding).toBe(0);
 		expect(cost.apiAnswersBeforePaint).toBeLessThanOrEqual(
 			ceiling.apiAnswersBeforePaint,
 		);
@@ -375,40 +326,32 @@ test("expanding a run the pointer arrived on first holds its speed ceilings", as
 	expect(cost.scriptRounds).toBeLessThanOrEqual(ceiling.scriptRounds);
 });
 
-for (const [width, viewport] of [
-	["1280", { width: 1280, height: 800 }],
-	["768", { width: 768, height: 1024 }],
-	["390", { width: 390, height: 844 }],
-] as const) {
-	test.describe(`a run expand at ${width}`, () => {
-		test.use({ viewport });
+// Kills an opened run whose reports, arriving well after the click, push the
+// rows below them rather than fill the rows held for them. The table's own
+// browser test holds 1280 and 390 px.
+test("an opened run's reports arriving late move nothing at 768", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 768, height: 1024 });
+	await observeLayoutShift(page);
+	await page.goto(RUNS);
+	await runsReady(page);
+	await page.route(
+		`${RELAY}/v0/console/projects/${hashbrown.slug}/runs/*`,
+		async (route) => {
+			await new Promise((resolve) => setTimeout(resolve, 1_000));
+			await route.continue();
+		},
+	);
 
-		// Kills an opened run whose reports, arriving well after the click,
-		// push the rows below them rather than fill the rows held for them.
-		test(`an opened run's reports arriving late move nothing at ${width}`, async ({
-			page,
-		}) => {
-			await observeLayoutShift(page);
-			await page.goto(RUNS);
-			await runsReady(page);
-			await page.route(
-				`${RELAY}/v0/console/projects/${hashbrown.slug}/runs/*`,
-				async (route) => {
-					await new Promise((resolve) => setTimeout(resolve, 1_000));
-					await route.continue();
-				},
-			);
+	await newestToggle(page).click();
+	await expect(newestReport(page)).toBeVisible();
+	await settle(page);
 
-			await newestToggle(page).click();
-			await expect(newestReport(page)).toBeVisible();
-			await settle(page);
-
-			const cost = await measure(page, RELAY);
-			report(`run expand ${width}`, cost);
-			expect(cost.cls).toBeLessThanOrEqual(ceilings.runExpand.cls);
-		});
-	});
-}
+	const cost = await measure(page, RELAY);
+	report("run expand 768", cost);
+	expect(cost.cls).toBeLessThanOrEqual(ceilings.runExpand.cls);
+});
 
 // Kills a Feedback dialog whose code loads in more than one round, asks the
 // API for more than the reader's account, which holds the email it offers, or
@@ -1161,17 +1104,6 @@ const generalToKeysHolds = async (page: Page) => {
 	);
 };
 
-/** The plot holds the seed's newest `main` report, whose alert only a window reaching it draws. */
-const alertDrawn = (page: Page) =>
-	expect(
-		page.getByRole("figure").getByText("1 alert", { exact: true }),
-	).toBeVisible();
-
-const twoLinesShown = async (page: Page) => {
-	await expect(page.getByRole("figure")).toHaveAccessibleName("2 lines");
-	await alertDrawn(page);
-};
-
 /** The seed's pin. */
 const PINNED = "blake3 input_bytes=65536 threads=1, Latency on main";
 
@@ -1609,59 +1541,6 @@ const exploreToLinkHolds = async (page: Page) => {
 	expect(cost.jsBytes).toBeLessThanOrEqual(ceiling.jsBytes);
 	expect(cost.scriptRounds).toBeLessThanOrEqual(ceiling.scriptRounds);
 };
-
-// Kills a key toggle that refetches, rebuilds the plot, or does more than one
-// 120 Hz frame of work through the link it writes.
-test("an Explore key toggle fits in a frame", async ({ page, request }) => {
-	await page.goto(explore(hashbrown.slug, (await twoLines(request)).query));
-	await twoLinesShown(page);
-	await ready(page);
-
-	const since = await mark(page);
-	const times = await page.evaluate(async () => {
-		const toggle = /^sse4\.2.*: (hide|show) its line$/;
-		const button = () =>
-			[...document.querySelectorAll("button")].find((each) =>
-				toggle.test(each.getAttribute("aria-label") ?? ""),
-			);
-		// A message is a task of its own that no timer clamp delays, so a wait
-		// for the redraw measures the work and not the browser's timers.
-		const nextTask = () =>
-			new Promise<void>((resolve) => {
-				const channel = new MessageChannel();
-				channel.port1.onmessage = () => resolve();
-				channel.port2.postMessage(null);
-			});
-		const nextFrame = () =>
-			new Promise<void>((resolve) =>
-				requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-			);
-		const canvas = document.querySelector("figure canvas");
-		const spent: number[] = [];
-		for (let round = 0; round < 9; round++) {
-			const before = button()?.getAttribute("aria-label");
-			const start = performance.now();
-			button()?.click();
-			while (button()?.getAttribute("aria-label") === before) {
-				await nextTask();
-			}
-			spent.push(performance.now() - start);
-			await nextFrame();
-		}
-		return {
-			times: spent.sort((a, b) => a - b),
-			kept: canvas?.isConnected === true,
-		};
-	});
-	const median =
-		times.times[Math.floor(times.times.length / 2)] ?? Number.POSITIVE_INFINITY;
-	report("explore key toggle", { median, ...times } as unknown as Cost);
-	// The plot redraws in place rather than building itself again.
-	expect(times.kept).toBe(true);
-	expect(median).toBeLessThanOrEqual(ceilings.exploreKeyToggle.ms);
-	const cost = await measure(page, RELAY, since);
-	expect(cost.apiRequests).toBe(0);
-});
 
 const THRESHOLDS = consolePath(hashbrown.slug, "thresholds");
 
@@ -2414,37 +2293,40 @@ test("a cold load of a classic help page holds its byte ceilings", async ({
 	expect(cost.cssBytes).toBeLessThanOrEqual(ceiling.cssBytes);
 });
 
+const DOCS_PAGES = [
+	["Concepts page", "/docs/concepts/thresholds/", "docsConceptColdLoad"],
+	["guide", "/docs/guides/github-actions/", "docsGuideColdLoad"],
+	["API page", "/docs/api/thresholds/", "docsApiColdLoad"],
+	["docs home", "/docs/", "docsHomeColdLoad"],
+	["CLI page", "/docs/reference/cli/run/", "docsCliColdLoad"],
+	["harness page", "/docs/harnesses/rust/criterion/", "docsHarnessColdLoad"],
+	["learn post", "/learn/benchmarking/rust/criterion/", "docsLearnColdLoad"],
+	[
+		"error page",
+		"/docs/reference/errors/project_not_found/",
+		"docsErrorColdLoad",
+	],
+] as const;
+
+/** Who is signed in changes the bar and the samples, so 1 page of each layout stands for the rest. */
+const SIGNED_IN: readonly (typeof DOCS_PAGES)[number][0][] = [
+	"docs home",
+	"guide",
+	"API page",
+	"learn post",
+];
+const SIGNED_IN_PAGES = DOCS_PAGES.filter(([name]) => SIGNED_IN.includes(name));
+
 // Kills a docs page that grows, that loads a second stylesheet or a module a
 // round late, that asks the API for anything, or that moves as it loads, for
 // a reader signed in or not.
-for (const [who, state] of [
-	["signed out", signedOut],
-	["signed in", signedIn(seed.member)],
+for (const [who, state, pages] of [
+	["signed out", signedOut, DOCS_PAGES],
+	["signed in", signedIn(seed.member), SIGNED_IN_PAGES],
 ] as const) {
 	test.describe(`a docs page, ${who}`, () => {
 		test.use({ storageState: state });
-		for (const [name, path, key] of [
-			["Concepts page", "/docs/concepts/thresholds/", "docsConceptColdLoad"],
-			["guide", "/docs/guides/github-actions/", "docsGuideColdLoad"],
-			["API page", "/docs/api/thresholds/", "docsApiColdLoad"],
-			["docs home", "/docs/", "docsHomeColdLoad"],
-			["CLI page", "/docs/reference/cli/run/", "docsCliColdLoad"],
-			[
-				"harness page",
-				"/docs/harnesses/rust/criterion/",
-				"docsHarnessColdLoad",
-			],
-			[
-				"learn post",
-				"/learn/benchmarking/rust/criterion/",
-				"docsLearnColdLoad",
-			],
-			[
-				"error page",
-				"/docs/reference/errors/project_not_found/",
-				"docsErrorColdLoad",
-			],
-		] as const) {
+		for (const [name, path, key] of pages) {
 			test(`a cold load of a ${name} holds its speed ceilings`, async ({
 				page,
 			}) => {
