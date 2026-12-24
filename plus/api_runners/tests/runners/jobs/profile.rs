@@ -270,7 +270,8 @@ async fn a_profile_stored_after_the_outcome_drops_its_reason() {
 /// A profile run past its deadline is canceled at its heartbeat, and only it: the job is processed
 /// with its measured results.
 ///
-/// Kills: a deadline that cancels the job, and one that leaves it in progress.
+/// Kills: a deadline that cancels the job, one that leaves it in progress, and one that has the job's
+/// results wait out the grace period too.
 #[tokio::test]
 async fn an_overrun_profile_ends_only_itself() {
     let lab = Lab::without_heartbeat_timeout("profile-overrun").await;
@@ -282,8 +283,10 @@ async fn an_overrun_profile_ends_only_itself() {
     assert_eq!(u32::from(profile.timeout), 60, "what the iteration left");
     runner.running().await;
 
-    // Past 60 plus the 60 of grace.
-    lab.advance(121);
+    lab.advance(65);
+    let answer = runner.send(RunnerMessage::Heartbeat).await;
+    assert!(matches!(answer, ServerMessage::Ack { .. }), "{answer:?}");
+    lab.advance(1);
     let answer = runner.send(RunnerMessage::Heartbeat).await;
     assert!(matches!(answer, ServerMessage::Cancel), "{answer:?}");
     lab.assert_measured(job, &[1.0], Some(ended_with_no_result()))
@@ -368,7 +371,7 @@ async fn a_lost_profile_never_outlasts_the_wait_of_bencher_run() {
         (60, 0, 0, 50, 0),
         (60, 0, 0, 50, 50),
         (100, 0, 10, 60, 0),
-        (100, 0, 20, 79, 80),
+        (100, 0, 20, 78, 80),
         (100, 95, 20, 0, 65),
         (3600, 0, 10, 299, 0),
         (3600, 0, 10, 0, 1000),
@@ -402,6 +405,45 @@ async fn a_lost_profile_never_outlasts_the_wait_of_bencher_run() {
         }
         lab.assert_measured(job, &[1.0], Some(ended_with_no_result()))
             .await;
+    }
+}
+
+/// The same of a runner that is not lost and never ends the profile, as one with an image that takes
+/// long to unpack.
+///
+/// Kills: a grace period for a profile whose runner is alive.
+#[tokio::test]
+async fn an_endless_profile_never_outlasts_the_wait_of_bencher_run() {
+    let lab = Lab::without_heartbeat_timeout("profile-endless").await;
+    // The job's timeout, then the seconds it was in the queue, measured, and waited for a runner.
+    for (case, (timeout, queued, used, wait)) in [(30, 0, 14, 0), (60, 0, 0, 50), (100, 95, 20, 0)]
+        .into_iter()
+        .enumerate()
+    {
+        let submitted = lab.time.load(Ordering::Relaxed);
+        let job = lab.job(Job::plus().timeout(timeout).profile(true));
+        let mut runner = profiler(&lab, &format!("Runner {case}")).await;
+        lab.advance(queued);
+        runner.running_for(&lab, used, 1.0).await;
+        lab.advance(wait);
+        runner.claim().await;
+        runner.running().await;
+
+        while matches!(
+            runner.send(RunnerMessage::Heartbeat).await,
+            ServerMessage::Ack { .. }
+        ) {
+            lab.advance(1);
+        }
+
+        let held = lab.time.load(Ordering::Relaxed) - submitted;
+        assert!(
+            held <= i64::from(timeout) * 2 - 5,
+            "case {case}: held for {held} of a wait of twice {timeout}"
+        );
+        lab.assert_measured(job, &[1.0], Some(ended_with_no_result()))
+            .await;
+        runner.disconnect().await;
     }
 }
 
@@ -631,14 +673,18 @@ async fn a_job_that_fails_in_processing_keeps_the_reason() {
     );
 }
 
-/// The result of a silent profile lands within its deadline and is late after it, and the job's
-/// results stand either way.
+/// The result of a silent profile lands until 5 seconds after its budget and is late after that, and
+/// the job's results stand either way.
 ///
-/// Kills: a late result that cancels the job.
+/// Kills: a late result that cancels the job, and one taken after the server would have given up on
+/// the profile.
 #[tokio::test]
 async fn a_silent_profile_resent_ends_only_itself() {
     let lab = Lab::new("profile-resent").await;
-    for (after, error) in [(50, "the runner stopped"), (200, "It ended with no result")] {
+    for (after, error) in [
+        (105, "the runner stopped"),
+        (106, "It ended with no result"),
+    ] {
         let job = lab.job(Job::plus().timeout(100).profile(true));
         let mut runner = profiler(&lab, &format!("Runner {after}")).await;
         runner.measure(&[1.0]).await;
@@ -668,30 +714,35 @@ async fn a_silent_profile_resent_ends_only_itself() {
     }
 }
 
-/// A job whose iterations used its time completes at once with no profile.
+/// A job whose iterations used its time, or all but the second that a runner keeps for the result,
+/// completes at once with no profile.
 ///
-/// Kills: a job that fails as out of time for its profile, or waits for a runner it has no time for.
+/// Kills: a job that fails as out of time for its profile, or waits for a runner it has no time for, and
+/// a profile sent with no time to take it.
 #[tokio::test]
 async fn no_time_left_skips_the_profile() {
     let lab = Lab::new("profile-no-time").await;
-    let job = lab.job(Job::plus().timeout(100).profile(true));
     let mut runner = profiler(&lab, "Runner").await;
-    runner.running_for(&lab, 100, 1.0).await;
+    for used in [99, 100] {
+        let job = lab.job(Job::plus().timeout(100).profile(true));
+        runner.running_for(&lab, used, 1.0).await;
 
-    lab.assert_measured(job, &[1.0], Some(MissingProfileReason::NoTimeLeft.into()))
-        .await;
-    assert!(runner.poll().await.is_none(), "nothing more to send");
+        assert!(runner.poll().await.is_none(), "nothing more to send");
+        lab.assert_measured(job, &[1.0], Some(MissingProfileReason::NoTimeLeft.into()))
+            .await;
+    }
 }
 
-/// Only a runner whose version takes profiles gets the execution. With none, the job waits as long
-/// as its time left, and at most 5 minutes, and then completes with no profile.
+/// Only a runner whose version takes profiles gets the execution. With none, the job waits while a
+/// profile could still be taken in its time left, and at most 5 minutes, and then completes with no
+/// profile.
 ///
 /// Kills: a profile sent to a runner that would run the image for nothing, a wait with no end, and a
 /// wait past the job's own time.
 #[tokio::test]
 async fn a_job_waits_a_bounded_time_for_a_runner_that_takes_profiles() {
     let lab = Lab::new("profile-no-runner").await;
-    for (timeout, wait) in [(100, 60), (3600, LONGEST_WAIT)] {
+    for (timeout, wait) in [(100, 59), (3600, LONGEST_WAIT)] {
         for metadata in [None, Some(canary("0.6.20"))] {
             let job = lab.job(Job::plus().timeout(timeout).profile(true));
             let mut old = lab

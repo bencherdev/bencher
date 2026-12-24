@@ -138,6 +138,8 @@ enum JobRead {
     GitHub(&'static str),
     /// A failed job whose output records the given error.
     Failed(&'static str),
+    /// A processed job without the profile it asked for, since its project is not claimed.
+    ProfileUnclaimed,
     NotFound,
 }
 
@@ -788,6 +790,16 @@ fn respond_job(job_read: JobRead) -> Option<(&'static str, String)> {
                 json_job.insert(
                     "output".to_owned(),
                     serde_json::json!({ "results": [], "error": error }),
+                );
+            }
+            (OK, json_job.to_string())
+        },
+        JobRead::ProfileUnclaimed => {
+            let mut json_job = json_job(None);
+            if let Some(json_job) = json_job.as_object_mut() {
+                json_job.insert(
+                    "output".to_owned(),
+                    serde_json::json!({ "results": [], "missing_profile": { "reason": "unclaimed" } }),
                 );
             }
             (OK, json_job.to_string())
@@ -1646,6 +1658,66 @@ fn profile_is_sent_only_when_it_is_asked_for() {
         let body = run.body("POST", "/v0/run");
         assert_eq!(body["job"].get("profile"), sent.as_ref(), "{body}");
     }
+}
+
+// Kills a run that says nothing of the profile an unclaimed project never gets, which only a reader
+// with a key finds in the job's output, and one that names what was never asked for.
+#[test]
+fn an_unclaimed_project_skips_what_was_asked_for() {
+    let artifact = ["--artifact", "a.bin"];
+    for (args, skipped) in [
+        (&["--profile"][..], Some("the profile")),
+        (&artifact[..], Some("artifacts")),
+        (
+            &[&["--profile"][..], &artifact].concat()[..],
+            Some("artifacts and the profile"),
+        ),
+        (&[][..], None),
+    ] {
+        let run = submit_on("0.6.22", args);
+        run.assert_success();
+        let stderr = run.stderr();
+        let said: Vec<_> = stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("Skipping ")?.split_once(": "))
+            .collect();
+        let named: Vec<_> = said.iter().map(|(what, _why)| *what).collect();
+        assert_eq!(named, skipped.into_iter().collect::<Vec<_>>(), "{stderr}");
+        assert!(
+            said.iter()
+                .all(|(_what, why)| why.contains("Project (project) is not claimed")),
+            "{stderr}"
+        );
+    }
+}
+
+// Kills a run that waits for its job and then names again the profile that it said it skips.
+#[test]
+fn a_skipped_profile_is_named_once() {
+    let run = bencher_run_with(
+        StandIn {
+            job_read: JobRead::ProfileUnclaimed,
+            version: VersionRead::Version("0.6.22"),
+            check_runs: CheckRuns::Create,
+        },
+        None,
+        &[
+            &ATTEMPTS[..],
+            &PROJECT,
+            &["--image", "alpine:3.18", "--job-poll-interval", "1"],
+            &["--profile"],
+        ]
+        .concat(),
+    );
+    run.assert_success();
+    let stderr = run.stderr();
+    let named: Vec<_> = stderr
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .map(|(what, _why)| what)
+        .filter(|what| what.contains("profile"))
+        .collect();
+    assert_eq!(named, ["Skipping the profile"], "{stderr}");
 }
 
 // Kills a run submitted to a server that drops `profile` in silence, a refusal of a run without

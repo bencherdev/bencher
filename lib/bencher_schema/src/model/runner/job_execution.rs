@@ -7,7 +7,7 @@
 
 use bencher_json::{
     DateTime, JobStatus, JobUuid, Priority, Timeout,
-    runner::{JOB_WAIT_TIMEOUTS, MissingProfileReason},
+    runner::{JOB_WAIT_TIMEOUTS, MissingProfileReason, PROFILE_RESULT_SECS},
 };
 use diesel::{
     BoolExpressionMethods as _, Connection as _, ExpressionMethods as _, QueryDsl as _,
@@ -43,8 +43,8 @@ pub enum ExecutionStatus {
     Failed = 3,
     /// Its job ended while it was in flight, or its runner acknowledged a cancel.
     Canceled = 4,
-    /// Its runner went silent. Its result is still taken until its budget and the grace period
-    /// run out.
+    /// Its runner went silent. Its result is still taken until it is overrun, as
+    /// [`JobExecutions::is_overrun`] says.
     Unknown = 5,
 }
 
@@ -177,12 +177,9 @@ impl QueryJobExecution {
             .map(std::time::Duration::from_secs)
     }
 
-    /// Whether its runner has been silent too long to wait for its result: for [`LONGEST_WAIT`], or
-    /// since its budget ran out.
+    /// Whether its runner has been silent for [`LONGEST_WAIT`], too long to wait for its result.
     fn is_lost(&self, now: DateTime) -> bool {
-        let silent = now.timestamp() - self.last_heartbeat.timestamp();
-        silent >= i64::from(u32::from(LONGEST_WAIT))
-            || (silent >= SILENT_SECS && self.is_past_deadline(now, std::time::Duration::ZERO))
+        now.timestamp() - self.last_heartbeat.timestamp() >= i64::from(u32::from(LONGEST_WAIT))
     }
 }
 
@@ -274,12 +271,12 @@ impl UpdateJobExecution {
 /// holds, may not be.
 const LONGEST_WAIT: Timeout = Timeout::FREE_MAX;
 
-/// The silence after which a runner that sends a heartbeat every second is lost with a profile whose
-/// budget ran out.
-const SILENT_SECS: i64 = 5;
+/// How long after its budget ran out a profile goes on. Its runner ends it within its budget, so 1 that
+/// is still in flight after this costs the job's results time for nothing.
+const PROFILE_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// How long before `bencher run` gives up on a job its profile's time ends. It covers a runner lost
-/// at the last moment, the server's next look at the job, and the next question of `bencher run`,
+/// How long before `bencher run` gives up on a job its profile's time ends. It covers
+/// [`PROFILE_GRACE`], the server's next look at the job, and the next question of `bencher run`,
 /// which take 5 seconds each, and the processing of the results.
 const RESULTS_MARGIN_SECS: i64 = 20;
 
@@ -367,18 +364,32 @@ impl JobExecutions {
         self.job.created.timestamp() + wait - RESULTS_MARGIN_SECS
     }
 
-    /// Whether the server gives up on this execution of the job, which is in flight: it or the job
-    /// ran past its timeout and the grace period, or it takes the job's profile and its runner is
-    /// lost.
+    /// Whether the server gives up on this execution of the job, which is in flight: it is overrun, or
+    /// it takes the job's profile and its runner is lost.
     pub fn is_overdue(
         &self,
         execution: &QueryJobExecution,
         now: DateTime,
         grace_period: std::time::Duration,
     ) -> bool {
-        self.is_past_deadline(now, grace_period)
-            || execution.is_past_deadline(now, grace_period)
+        self.is_overrun(execution, now, grace_period)
             || (execution.is_profile(&self.job) && execution.is_lost(now))
+    }
+
+    /// Whether the execution or the job ran past its timeout and the grace period, which for the
+    /// execution that takes the job's profile is at most [`PROFILE_GRACE`].
+    pub fn is_overrun(
+        &self,
+        execution: &QueryJobExecution,
+        now: DateTime,
+        grace_period: std::time::Duration,
+    ) -> bool {
+        let execution_grace = if execution.is_profile(&self.job) {
+            grace_period.min(PROFILE_GRACE)
+        } else {
+            grace_period
+        };
+        self.is_past_deadline(now, grace_period) || execution.is_past_deadline(now, execution_grace)
     }
 
     /// Whether the job's executions have run past its timeout and the grace period.
@@ -458,8 +469,8 @@ impl JobExecutions {
     /// Why the job, with its iterations done, no longer waits for its profile, though no runner has
     /// taken it, or `None` while it does.
     ///
-    /// The wait is at most the time the profile had when the iterations ended, so the answer is the
-    /// same at any time after it.
+    /// The wait is at most the time the profile had when the iterations ended, less what its runner
+    /// keeps for the result, so the answer is the same at any time after it.
     pub(super) fn not_taken(&self, now: DateTime) -> Option<MissingProfileReason> {
         if self.job.priority < Priority::Free {
             return Some(MissingProfileReason::Unclaimed);
@@ -471,7 +482,7 @@ impl JobExecutions {
             return Some(MissingProfileReason::IterationsFailed);
         }
         let ended = self.measured_end().unwrap_or(now);
-        let time_left = self.next_budget_secs(ended);
+        let time_left = self.next_budget_secs(ended) - i64::from(PROFILE_RESULT_SECS);
         let wait = time_left.min(i64::from(u32::from(LONGEST_WAIT)));
         if time_left <= 0 {
             Some(MissingProfileReason::NoTimeLeft)
@@ -992,17 +1003,17 @@ mod tests {
                 10,
                 JobStep::Wait,
             ),
-            // As long as its 90 seconds left.
+            // As long as its 90 seconds left, less the 1 that a runner keeps for the result.
             (
                 profiled(job(100, 1, false)),
                 vec![completed(0, 10)],
-                99,
+                98,
                 JobStep::Wait,
             ),
             (
                 profiled(job(100, 1, false)),
                 vec![completed(0, 10)],
-                100,
+                99,
                 JobStep::Complete,
             ),
             // And 5 minutes at most.
@@ -1051,9 +1062,9 @@ mod tests {
         // `bencher run` waits until 200 seconds after the submit.
         let job = queued(150);
         assert_eq!(job.next_budget_secs(at(10)), 20);
-        assert_eq!(job.step(at(29)), JobStep::Wait);
-        assert_eq!(job.step(at(30)), JobStep::Complete);
-        assert_eq!(job.not_taken(at(30)), Some(MissingProfileReason::NoRunner));
+        assert_eq!(job.step(at(28)), JobStep::Wait);
+        assert_eq!(job.step(at(29)), JobStep::Complete);
+        assert_eq!(job.not_taken(at(29)), Some(MissingProfileReason::NoRunner));
         let job = queued(170);
         assert_eq!(job.step(at(10)), JobStep::Complete);
         for now in [10, 10_000] {
@@ -1062,13 +1073,30 @@ mod tests {
                 Some(MissingProfileReason::NoTimeLeft)
             );
         }
-        // With no time in the queue and none used, 10 seconds are too few.
-        for (timeout, not_taken) in [(10, Some(MissingProfileReason::NoTimeLeft)), (11, None)] {
+    }
+
+    /// Kills: a profile sent with no more time than its runner keeps for the result, which bills the
+    /// job and fails for a reason that is not the lack of time.
+    #[test]
+    fn a_profile_needs_more_time_than_its_result() {
+        // The job's timeout, and the seconds its iteration took, with no time in the queue.
+        for (timeout, used, not_taken) in [
+            (10, 0, Some(MissingProfileReason::NoTimeLeft)),
+            (11, 0, None),
+            (11, 1, Some(MissingProfileReason::NoTimeLeft)),
+            (100, 98, None),
+            (100, 99, Some(MissingProfileReason::NoTimeLeft)),
+        ] {
             let job = job_executions(
-                profiled(self::job(timeout, 1, false)),
-                vec![execution(0, ExecutionStatus::Completed, Some(0), Some(0))],
+                profiled(job(timeout, 1, false)),
+                vec![execution(
+                    0,
+                    ExecutionStatus::Completed,
+                    Some(0),
+                    Some(used),
+                )],
             );
-            assert_eq!(job.not_taken(at(0)), not_taken, "a timeout of {timeout}s");
+            assert_eq!(job.not_taken(at(used)), not_taken, "{used}s of {timeout}s");
         }
     }
 
@@ -1086,13 +1114,13 @@ mod tests {
         );
     }
 
-    /// The server gives up on a silent profile 5 minutes after its last heartbeat, or once its budget
-    /// ran out, and on a silent iteration only after the grace period, as on a profile that lives.
+    /// The server gives up on a silent profile 5 minutes after its last heartbeat, on any profile 5
+    /// seconds after its budget ran out, and on an iteration only after the grace period.
     ///
-    /// Kills: an iteration given up on as a profile is, a profile that lives given up on, and a
-    /// profile lost for a heartbeat that is late.
+    /// Kills: an iteration given up on as a profile is, a profile given up on within its budget or
+    /// left to run through the grace period, and 2 rules for the end of a profile's budget.
     #[test]
-    fn a_silent_profile_is_given_up_on_before_a_silent_iteration() {
+    fn a_profile_is_given_up_on_before_an_iteration() {
         let grace_period = std::time::Duration::from_mins(1);
         let iteration = profiled(job(4000, 2, false));
         let profile = profiled(job(4000, 1, false));
@@ -1100,10 +1128,9 @@ mod tests {
         for (job, timeout, last_heartbeat, given_up) in [
             (&profile, 1000, 0, 300),
             (&profile, 1000, 500, 800),
-            (&profile, 100, 50, 101),
-            (&profile, 100, 100, 105),
-            (&profile, 100, 130, 135),
-            (&profile, 100, 159, 161),
+            (&profile, 100, 50, 106),
+            (&profile, 100, 100, 106),
+            (&profile, 100, 104, 106),
             (&iteration, 1000, 0, 1061),
             (&iteration, 100, 50, 161),
         ] {

@@ -63,6 +63,17 @@ pub enum VmPurpose {
     Profile,
 }
 
+impl VmPurpose {
+    /// How long past its timeout the VM may take to power off. A profile's has none, since the results
+    /// of its job wait for it, and its guest stops in time to hand the profile over.
+    fn shutdown_allowance(self) -> Duration {
+        match self {
+            Self::Benchmark(_) | Self::Calibration => SHUTDOWN_ALLOWANCE,
+            Self::Profile => Duration::ZERO,
+        }
+    }
+}
+
 /// Configuration for a Firecracker-based benchmark run.
 #[derive(Debug)]
 pub struct FirecrackerJobConfig {
@@ -163,8 +174,9 @@ impl FirecrackerJobConfig {
 /// On a timeout or a cancel it kills the cgroup instead, and the results are
 /// discarded.
 ///
-/// The VM boots only with time left on `deadline`, and has until
-/// [`SHUTDOWN_ALLOWANCE`] after it runs out to power off.
+/// The VM boots only with time left on `deadline`, and has until the
+/// [`shutdown_allowance`](VmPurpose::shutdown_allowance) of its purpose after it
+/// runs out to power off.
 #[expect(
     clippy::too_many_lines,
     reason = "VM lifecycle steps are sequential and clearer inline"
@@ -234,7 +246,7 @@ pub(crate) fn run_firecracker(
     // accepted its configuration, and pin them to dedicated benchmark cores
     // before the guest's init runs: a required companion to the isolated
     // cpuset partition, which has no load balancing between cores.
-    let ended = wait_in_time(deadline, |until| {
+    let ended = wait_in_time(config.purpose, deadline, |until| {
         match fc_process.wait_for_vcpus(config.vcpus, until, cancel_flag) {
             Ok(Some(Started::Vcpus(threads))) => {
                 let pinning = config
@@ -249,7 +261,7 @@ pub(crate) fn run_firecracker(
                 info!(log, "Waiting for the VM to power off";
                     "timeout_secs" => deadline.timeout().as_secs(),
                     "remaining_ms" => u64::try_from(deadline.remaining().as_millis()).unwrap_or(u64::MAX),
-                    "shutdown_allowance_secs" => SHUTDOWN_ALLOWANCE.as_secs(),
+                    "shutdown_allowance_secs" => config.purpose.shutdown_allowance().as_secs(),
                 );
                 match pinning {
                     Some(layout) => {
@@ -342,17 +354,22 @@ fn open_counters(cgroup: &CgroupManager) -> Result<PerfSession, NoCounters> {
     counter::perf::open(cgroup.path(), &cpus)
 }
 
-/// Wait for the VM with `wait`, given `deadline` and the shutdown allowance, and
+/// Wait for the VM with `wait`, given `deadline` and its shutdown allowance, and
 /// time out naming the time the VM had, which under a Job's budget is a part of
 /// its timeout. The wait is a parameter, so a test can stand in for it.
-fn wait_in_time<W>(deadline: JobDeadline, wait: W) -> Result<ExitStatus, FirecrackerError>
+fn wait_in_time<W>(
+    purpose: VmPurpose,
+    deadline: JobDeadline,
+    wait: W,
+) -> Result<ExitStatus, FirecrackerError>
 where
     W: FnOnce(JobDeadline) -> Result<Option<ExitStatus>, FirecrackerError>,
 {
     let had = deadline.remaining();
-    wait(deadline.extended_by(SHUTDOWN_ALLOWANCE))?.ok_or_else(|| {
+    let allowance = purpose.shutdown_allowance();
+    wait(deadline.extended_by(allowance))?.ok_or_else(|| {
         FirecrackerError::Timeout(format!(
-            "VM execution timed out after the {had:.1?} it had, and {SHUTDOWN_ALLOWANCE:?} more to power off"
+            "VM execution timed out after the {had:.1?} it had, and {allowance:?} more to power off"
         ))
     })
 }
@@ -606,12 +623,44 @@ mod tests {
         for deadline in [sooner, later] {
             let left = deadline.remaining();
 
-            let result = wait_in_time(deadline, |_until| Ok(None));
+            let result = wait_in_time(
+                VmPurpose::Benchmark(GuestCounters::Off),
+                deadline,
+                |_until| Ok(None),
+            );
 
             let Err(FirecrackerError::Timeout(message)) = result else {
                 panic!("a VM still up at its deadline must time out, got: {result:?}");
             };
             assert_names_the_time_left(&message, left);
+        }
+    }
+
+    #[test]
+    fn only_a_measured_vm_may_power_off_past_the_timeout() {
+        // Kills a profile VM that runs past its budget, which the job's results wait out, and a
+        // measured one that loses the results it writes at the last moment.
+        for (purpose, allowance) in [
+            (VmPurpose::Benchmark(GuestCounters::Off), 5),
+            (VmPurpose::Profile, 0),
+        ] {
+            let mut until = None;
+
+            let result = wait_in_time(
+                purpose,
+                JobDeadline::start(Duration::from_mins(1)),
+                |deadline| {
+                    until = Some(deadline.timeout());
+                    Ok(None)
+                },
+            );
+
+            assert!(matches!(result, Err(FirecrackerError::Timeout(_))));
+            assert_eq!(
+                until,
+                Some(Duration::from_secs(60 + allowance)),
+                "{purpose:?}"
+            );
         }
     }
 

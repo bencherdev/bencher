@@ -279,27 +279,14 @@ fn run_profile(
 ) {
     let cancel_flag = Some(crate::signal::stop_flag());
     let path = args.profile_output.as_path();
-    let profiled = image
+    let written = image
         .profile(log, config, host, cancel_flag, deadline)
-        .and_then(|GuestProfile { pprof, exit_code }| {
-            Ok((write_profile(&pprof, path)?, exit_code))
-        });
-    let exit_code = match profiled {
-        Ok((bytes, exit_code)) => {
+        .and_then(|profile| write_profile(&profile, path));
+    match written {
+        Ok(bytes) => {
             info!(log, "Profile written"; "path" => path.as_str(), "bytes" => bytes);
-            exit_code
         },
-        Err(reason) => {
-            warn!(log, "No profile"; "reason" => %reason);
-            return;
-        },
-    };
-    match exit_code {
-        Ok(0) => {},
-        Ok(exit_code) => warn!(log, "The profiled command failed"; "exit_code" => exit_code),
-        Err(reason) => {
-            warn!(log, "The profiled command may not have finished"; "reason" => %reason);
-        },
+        Err(reason) => warn!(log, "No profile"; "reason" => bencher_logger::capped(&reason)),
     }
 }
 
@@ -439,7 +426,8 @@ impl PreparedImage {
     }
 
     /// Runs the image once more to profile its guest, within what is left of `deadline`. No result of
-    /// that run is kept, and nothing that goes wrong with it says anything of another run.
+    /// that run is kept, and nothing that goes wrong with it says anything of another run. A profile of
+    /// a command that failed there is one all the same, and only the log says that it failed.
     #[cfg_attr(
         not(target_os = "linux"),
         expect(
@@ -455,14 +443,24 @@ impl PreparedImage {
         host: &mut crate::jail::HostPreparation,
         cancel_flag: Option<&AtomicBool>,
         deadline: JobDeadline,
-    ) -> Result<GuestProfile, NoProfile> {
-        match self {
+    ) -> Result<FileRegion, NoProfile> {
+        let GuestProfile { pprof, exit_code } = match self {
             #[cfg(target_os = "linux")]
             Self::Sandboxed(tree) => {
                 crate::vm::vm_profile(log, config, tree, host, cancel_flag, deadline)
             },
             Self::Local(_) => Err(NoProfile::NoSandbox),
+        }?;
+        match exit_code {
+            Ok(0) => {},
+            Ok(exit_code) => warn!(log, "The profiled command failed"; "exit_code" => exit_code),
+            Err(reason) => {
+                warn!(log, "The profiled command may not have finished";
+                    "reason" => bencher_logger::capped(&reason),
+                );
+            },
         }
+        Ok(pprof)
     }
 }
 

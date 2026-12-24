@@ -8534,6 +8534,7 @@ version = "0.6.21"
 dependencies = [
  "anyhow",
  "bencher_api_tests",
+ "bencher_config",
  "bencher_json",
  "bencher_output_protocol",
  "bencher_schema",

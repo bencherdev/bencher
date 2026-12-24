@@ -30,6 +30,7 @@ pub use job::{
     ArtifactFailureReason, DEFAULT_POLL_TIMEOUT, JOB_WAIT_TIMEOUTS, JobUuid, JsonClaimJob,
     JsonClaimedArtifacts, JsonClaimedJob, JsonFailedArtifact, JsonIterationOutput, JsonJob,
     JsonJobConfig, JsonJobOutput, JsonJobs, JsonNewRunJob, MAX_POLL_TIMEOUT, MIN_POLL_TIMEOUT,
+    PROFILE_RESULT_SECS,
 };
 pub use job_status::JobStatus;
 pub use profile::{JsonMissingProfile, MissingProfileReason};

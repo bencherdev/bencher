@@ -27,6 +27,8 @@ use camino::{Utf8Path, Utf8PathBuf};
 use crate::parser::TaskScenarios;
 
 use super::profile;
+#[cfg(feature = "plus")]
+use super::profiled_job::{Outcome, ProfiledJob, run_profiled_job};
 
 /// A host-side check run while the runner executes: `Ok(false)` until the VMM
 /// appears, `Ok(true)` once the invariant holds, and `Err` once it is violated.
@@ -113,6 +115,9 @@ struct Scenario {
     /// Push the image to an API in this process and run it as a remote job
     /// under `runner up`, which the harness checks as this job's.
     remote_job: Option<RemoteJob>,
+    /// The same with a job that asks for its profile, and then the same job without it.
+    #[cfg(feature = "plus")]
+    profiled_job: Option<ProfiledJob>,
     /// Run with `--profile`, and check the profile that the runner writes too.
     profile: Option<fn(&Profile) -> Result<()>>,
     validate: fn(&ScenarioOutput) -> Result<()>,
@@ -149,6 +154,8 @@ impl Default for Scenario {
             clean_at_boot: false,
             control_marker: None,
             remote_job: None,
+            #[cfg(feature = "plus")]
+            profiled_job: None,
             profile: None,
             // Most scenarios are sandboxed, so the few that are not opt out.
             sandboxed: true,
@@ -236,6 +243,11 @@ impl Scenarios {
         let runner_bin = ensure_runner_bin()?;
 
         let mut scenarios = remote_scenarios(self.require_counters);
+        #[cfg(feature = "plus")]
+        {
+            scenarios.extend(profiled_job_scenarios());
+            scenarios.extend(missing_profile_scenarios());
+        }
         scenarios.extend(all_scenarios());
         scenarios.extend(jail_scenarios());
         scenarios.extend(profile_scenarios());
@@ -776,6 +788,11 @@ fn run_and_validate(
         args.extend(["--profile", "--profile-output", profile_path.as_str()]);
     }
 
+    #[cfg(feature = "plus")]
+    if let Some(job) = scenario.profiled_job {
+        return run_profiled_job(job, image_path, runner_bin)
+            .with_context(|| format!("Failed to run scenario {}", scenario.name));
+    }
     let output = if let Some(job) = scenario.remote_job {
         run_remote_job(job, image_path, runner_bin)
     } else if scenario.unusable_state_dir {
@@ -862,7 +879,7 @@ fn remote_scenarios(require_counters: bool) -> Vec<Scenario> {
         },
         Scenario {
             name: "profile_run",
-            description: "A remote job that asks for a profile runs its image once more after its iterations, which leaves no result and none of the job's declared artifacts, and the job is processed with why it has no profile",
+            description: "A remote job that asks for a profile runs its image once more after its iterations, which leaves its profile, no result, and none of the job's declared artifacts",
             dockerfile: super::remote::ARTIFACTS_DOCKERFILE,
             remote_job: Some(RemoteJob::Profile),
             validate: checked,
@@ -899,6 +916,159 @@ fn remote_scenarios(require_counters: bool) -> Vec<Scenario> {
             ..Scenario::default()
         },
     ]
+}
+
+/// Remote jobs that ask for a profile and have it. Each gives the results that it gives without one.
+#[cfg(feature = "plus")]
+fn profiled_job_scenarios() -> Vec<Scenario> {
+    use super::profiled_job::Event;
+
+    vec![
+        profiled_job(
+            "profiled_job_rust",
+            "A remote job's profile names a Rust program's functions with their known shares of its time",
+            profile::remote::RUST,
+            ProfiledJob::giving(Outcome::Profile(profile::assert_rust)),
+        ),
+        profiled_job(
+            "profiled_job_stripped",
+            "A remote job's profile of a stripped program keeps its addresses",
+            profile::remote::STRIPPED,
+            ProfiledJob::giving(Outcome::Profile(profile::assert_stripped)),
+        ),
+        profiled_job(
+            "profiled_job_on_2_runners",
+            "A job of 3 iterations on 2 runners, with 1 that failed under `allow_failure`, has a profile",
+            profile::remote::FAILS_IF_ASKED,
+            ProfiledJob {
+                iterations: 3,
+                event: Some(Event::FirstFailsOnAnotherRunner),
+                ..ProfiledJob::giving(Outcome::Profile(profile::assert_c))
+            },
+        ),
+        profiled_job(
+            "profiled_job_failed_command",
+            "A job whose command fails only while it is profiled keeps its results, and has the profile",
+            profile::remote::FAILED,
+            ProfiledJob::giving(Outcome::Profile(profile::assert_c)),
+        ),
+        profiled_job(
+            "profiled_job_server_restart",
+            "A profile that the server's restart finds in flight is stored",
+            profile::remote::C,
+            ProfiledJob {
+                event: Some(Event::ServerRestarted),
+                ..ProfiledJob::giving(Outcome::Profile(profile::assert_c))
+            },
+        ),
+    ]
+}
+
+/// The same with jobs that have none, which say why.
+#[cfg(feature = "plus")]
+fn missing_profile_scenarios() -> Vec<Scenario> {
+    use bencher_json::runner::MissingProfileReason;
+
+    use super::profiled_job::Event;
+
+    vec![
+        profiled_job(
+            "profiled_job_out_of_time",
+            "A job whose command outlasts its profile's time keeps its results, and says so",
+            profile::remote::ENDLESS,
+            ProfiledJob {
+                timeout: 20,
+                ..ProfiledJob::giving(Outcome::Missing {
+                    reason: MissingProfileReason::ExecutionFailed,
+                    error: "the time ran out before the command ended",
+                    runs: 1,
+                })
+            },
+        ),
+        profiled_job(
+            "profiled_job_no_time",
+            "A job whose timeout leaves no time for a profile takes none, and says so",
+            profile::remote::STRIPPED,
+            ProfiledJob {
+                timeout: 10,
+                ..ProfiledJob::giving(Outcome::Missing {
+                    reason: MissingProfileReason::NoTimeLeft,
+                    error: "",
+                    runs: 0,
+                })
+            },
+        ),
+        profiled_job(
+            "profiled_job_unclaimed",
+            "A job of an unclaimed project takes no profile, and says how to claim it",
+            profile::remote::STRIPPED,
+            ProfiledJob {
+                event: Some(Event::Unclaimed),
+                ..ProfiledJob::giving(Outcome::Missing {
+                    reason: MissingProfileReason::Unclaimed,
+                    error: "Claim the project",
+                    runs: 0,
+                })
+            },
+        ),
+        profiled_job(
+            "profiled_job_over_the_limit",
+            "A job whose profile does not fit in the limit on artifacts keeps its results, and says so",
+            profile::remote::STRIPPED,
+            ProfiledJob {
+                event: Some(Event::LimitReached),
+                ..ProfiledJob::giving(Outcome::Missing {
+                    reason: MissingProfileReason::ArtifactLimit,
+                    error: "limit",
+                    runs: 1,
+                })
+            },
+        ),
+        profiled_job(
+            "profiled_job_slow_upload",
+            "A slow upload of a profile ends within the profile's time, and the job keeps its results",
+            profile::remote::STRIPPED,
+            ProfiledJob {
+                timeout: 20,
+                event: Some(Event::SlowUpload),
+                ..ProfiledJob::giving(Outcome::Missing {
+                    reason: MissingProfileReason::UploadFailed,
+                    error: "The execution's time ran out before the file was stored",
+                    runs: 1,
+                })
+            },
+        ),
+        profiled_job(
+            "profiled_job_runner_killed",
+            "A job whose runner is killed with its profile keeps its results, in time, and says so",
+            profile::remote::C,
+            ProfiledJob {
+                timeout: 20,
+                event: Some(Event::RunnerKilled),
+                ..ProfiledJob::giving(Outcome::Missing {
+                    reason: MissingProfileReason::ExecutionFailed,
+                    error: "It ended with no result",
+                    runs: 1,
+                })
+            },
+        ),
+    ]
+}
+
+#[cfg(feature = "plus")]
+fn profiled_job(
+    name: &'static str,
+    description: &'static str,
+    dockerfile: &'static str,
+    job: ProfiledJob,
+) -> Scenario {
+    Scenario {
+        name,
+        description,
+        dockerfile,
+        profiled_job: Some(job),
+        ..Scenario::default()
+    }
 }
 
 #[cfg(not(feature = "plus"))]

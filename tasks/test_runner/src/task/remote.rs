@@ -1,23 +1,23 @@
 //! A remote job end to end: the API in this process, `runner up` running each execution in a real
-//! VM, and what the runner leaves: the rows and bytes of its uploads, its guest's counts, and why the
-//! run that takes the job's profile gave none.
+//! VM, and what the runner leaves: the rows and bytes of its uploads, its guest's counts, and the job's
+//! profile.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use bencher_api_tests::{LogCapture, TestServer, TestServerOptions, TestUser};
 use bencher_json::{
-    JobStatus, JobUuid, JsonJob, JsonReport, JsonRunnerKey, ParameterSet, ReportUuid, Sha256,
-    SpecUuid,
-    runner::{
-        CounterEvent, CounterRing, JsonCounter, JsonFailedArtifact, JsonIterationOutput,
-        MissingProfileReason,
-    },
+    JobStatus, JobUuid, JsonArtifact, JsonJob, JsonReport, JsonRunnerKey, ParameterSet, ReportUuid,
+    Sha256, SpecUuid,
+    runner::{CounterEvent, CounterRing, JsonCounter, JsonFailedArtifact, JsonIterationOutput},
 };
+use bencher_output_protocol::pprof::test_reader::Profile;
 use bencher_schema::schema;
 use camino::{Utf8Path, Utf8PathBuf};
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 
+use super::profile::assert_sound;
 use super::scenarios::{
     Record, RemoteJob, StreamedOutput, kill_pid, micros_between, records, records_with,
     text as logged_text, time_of_day_micros,
@@ -37,7 +37,7 @@ const JOB_WAIT: Duration = Duration::from_mins(5);
 const STOP_WAIT: Duration = Duration::from_secs(10);
 
 /// Where nothing listens, so a runner that asks for its update gets none.
-const NO_UPDATES: &str = "http://127.0.0.1:9/";
+pub(super) const NO_UPDATES: &str = "http://127.0.0.1:9/";
 
 /// How long the server waits for a sign of life from a runner, less than most calibrations take.
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -51,6 +51,7 @@ const CALIBRATING: &str = "Calibrating the empty VM's counters";
 const EMPTY_VM: &str = "Booting an empty VM to calibrate the counters";
 const CALIBRATED: &str = "Calibrated the empty VM's counters";
 const BENCHMARK_RUN: &str = "Executing benchmark run";
+pub(super) const PROFILE_RUN: &str = "Executing a run to profile its guest";
 const NO_COUNTERS: &str = "No counters for the guest";
 /// Why a host that opens the events and counts nothing with them has no counters.
 const COUNTED_NOTHING: &str = "the host counted nothing for the whole VM";
@@ -117,7 +118,7 @@ async fn remote_job(
     .await
     .context("Failed to push the image")?;
     let spec = insert_spec(&server)?;
-    let runner = create_runner(&server, &user, &spec).await?;
+    let runner = create_runner(&server, &user, "Remote Artifacts", &spec).await?;
     let lab = Lab {
         slug: slug.to_owned(),
         state: super::work_dir().join("remote-state"),
@@ -184,14 +185,14 @@ impl Lab {
         let up = match remote {
             RemoteJob::Artifacts => {
                 let up = self.up(remote, false).await?;
-                check_artifacts(&self.server, &self.user, &self.slug, up.report, &up.job)
+                check_artifacts(&self.server, &self.user, &self.slug, &up)
                     .await
                     .with_context(|| up.output())?;
                 up
             },
             RemoteJob::Profile => {
                 let up = self.up(remote, true).await?;
-                check_artifacts(&self.server, &self.user, &self.slug, up.report, &up.job)
+                check_artifacts(&self.server, &self.user, &self.slug, &up)
                     .await
                     .and_then(|()| processed(&up).map(drop))
                     .with_context(|| up.output())?;
@@ -205,12 +206,9 @@ impl Lab {
                 if counted {
                     self.leave_another_runner_s_baseline(&up)?;
                     let restarted = self.up(remote, true).await?;
-                    check_every_run_counted(
-                        &restarted,
-                        &[&CALIBRATION[..], &[Step::Run; 3]].concat(),
-                    )
-                    .and_then(|()| self.check_kept_alive(&restarted))
-                    .with_context(|| restarted.output())?;
+                    check_every_run_counted(&restarted, &[&CALIBRATION[..], &PROFILED].concat())
+                        .and_then(|()| self.check_kept_alive(&restarted))
+                        .with_context(|| restarted.output())?;
                 }
                 up
             },
@@ -219,7 +217,7 @@ impl Lab {
                 let calibrated = self.check_uncounted(&up).with_context(|| up.output())?;
                 let next = self.up(remote, true).await?;
                 if calibrated {
-                    check_every_run_counted(&next, &[Step::Run; 3]).and_then(|()| {
+                    check_every_run_counted(&next, &PROFILED).and_then(|()| {
                         ensure!(
                             next.counters_open == Some(true),
                             "no counter seen open in a run that was counted, so this scenario cannot tell"
@@ -262,28 +260,16 @@ impl Lab {
             | RemoteJob::Uncounted { .. }
             | RemoteJob::StoppedCalibration { .. } => &[],
         };
-        let (job, report) =
-            submit(server, user, slug, digest, spec, artifact_paths, profile).await?;
-        let mut up = std::process::Command::new(runner_bin.as_str())
-            .args([
-                "up",
-                "--host",
-                &server.url,
-                "--runner",
-                &runner.uuid.to_string(),
-                "--key",
-                runner.key.as_ref(),
-                "--poll-timeout",
-                "5",
-                "--no-tuning",
-                // A canary build of the server's own version takes profiles, also before a release.
-                "--update-channel",
-                "canary",
-                "--state-dir",
-                state.as_str(),
-            ])
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
+        let request = JobRequest {
+            iterations: ITERATIONS,
+            timeout: 120,
+            artifact_paths,
+            env: &[],
+            allow_failure: false,
+            profile,
+        };
+        let (job, report) = submit(server, Some(user), slug, digest, spec, request).await?;
+        let mut up = runner_up(runner_bin, &server.url, runner, state)
             .spawn()
             .context("Failed to start `runner up`")?;
         let mut streamed = StreamedOutput::start(&mut up);
@@ -343,7 +329,7 @@ impl Lab {
         };
         check_steps(
             steps(&up.stderr)?,
-            &[&[Step::Run], &CALIBRATION[..], &[Step::Run; 2]].concat(),
+            &[&[Step::Run], &CALIBRATION[..], &[Step::Run, Step::Profile]].concat(),
         )?;
         ensure!(
             records_with(&up.stderr, "Booting VM")
@@ -446,7 +432,37 @@ impl Lab {
     }
 }
 
-fn streams(stdout: &str, stderr: &str) -> String {
+/// A `runner up` that takes profiles, with its output piped.
+pub(super) fn runner_up(
+    runner_bin: &Utf8Path,
+    host: &str,
+    runner: &JsonRunnerKey,
+    state: &Utf8Path,
+) -> std::process::Command {
+    let mut up = std::process::Command::new(runner_bin.as_str());
+    up.args([
+        "up",
+        "--host",
+        host,
+        "--runner",
+        &runner.uuid.to_string(),
+        "--key",
+        runner.key.as_ref(),
+        "--poll-timeout",
+        "5",
+        "--no-tuning",
+        // A canary build of the server's own version takes profiles, also before a release.
+        "--update-channel",
+        "canary",
+        "--state-dir",
+        state.as_str(),
+    ])
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::piped());
+    up
+}
+
+pub(super) fn streams(stdout: &str, stderr: &str) -> String {
     format!("`runner up` stdout:\n{stdout}\nstderr:\n{stderr}")
 }
 
@@ -472,6 +488,8 @@ fn counters_open_in_first_run(runner: u32, streamed: &mut StreamedOutput) -> Opt
 enum Step {
     /// A run of the job's image.
     Run,
+    /// The run that takes the job's profile.
+    Profile,
     /// The start of a calibration of a shape with no baseline.
     Calibration,
     /// The start of a calibration for a count that a run held and the shape's baseline lacks.
@@ -486,12 +504,16 @@ const CALIBRATION: [Step; CALIBRATION_RUNS + 1] = {
     steps
 };
 
+/// The steps of a job of [`ITERATIONS`] that asks for a profile, on a shape with a baseline.
+const PROFILED: [Step; ITERATIONS + 1] = [Step::Run, Step::Run, Step::Profile];
+
 /// Each of the runner's steps, in order.
 fn steps(stderr: &str) -> Result<Vec<Step>> {
     records(stderr)
         .filter_map(|record| {
             let step = match logged_text(&record, "msg")? {
                 BENCHMARK_RUN => Step::Run,
+                PROFILE_RUN => Step::Profile,
                 EMPTY_VM => Step::EmptyVm,
                 CALIBRATING => match logged_text(&record, "reason").unwrap_or_default() {
                     "this runner has no baseline of the shape" => Step::Calibration,
@@ -539,14 +561,21 @@ fn check_steps(mut steps: Vec<Step>, expected: &[Step]) -> Result<()> {
     Ok(())
 }
 
-/// Every row, its bytes, and every failure the job's 2 iterations left.
+/// Every row, its bytes, and every failure the job's 2 iterations left, and the profile's if it asked
+/// for 1.
 async fn check_artifacts(
     server: &TestServer,
     user: &TestUser,
     slug: &str,
-    report: ReportUuid,
-    json_job: &JsonJob,
+    up: &Stopped,
 ) -> Result<()> {
+    let Stopped {
+        job: json_job,
+        report,
+        runs,
+        ..
+    } = up;
+    let profile = *runs > ITERATIONS;
     ensure!(
         json_job.status == JobStatus::Processed,
         "the job ended {}",
@@ -586,43 +615,62 @@ async fn check_artifacts(
         .map(|(_, _, execution, _)| execution.as_str())
         .collect();
     executions.dedup();
+    let mut expected_rows = vec![(0, BIG), (0, SMALL), (1, BIG), (1, SMALL)];
+    if profile {
+        expected_rows.push((2, "profile.pprof"));
+    }
     ensure!(
-        executions.len() == ITERATIONS
+        executions.len() == ITERATIONS + usize::from(profile)
             && rows
                 .iter()
                 .all(|(iteration, _, _, execution_iteration)| iteration == execution_iteration)
             && rows
                 .iter()
                 .map(|(iteration, path, _, _)| (*iteration, path.as_str()))
-                .eq([(0, BIG), (0, SMALL), (1, BIG), (1, SMALL)]),
+                .eq(expected_rows),
         "rows: {rows:?}"
     );
 
-    let report = get_report(server, user, slug, report).await?;
+    let report = get_report(server, user, slug, *report).await?;
     for artifact in report.artifacts.into_iter().flatten() {
         let path: &str = artifact.path.as_ref();
-        let downloaded = server
-            .client
-            .get(server.api_url(&format!(
-                "/v0/projects/{slug}/reports/{}/artifacts/{}",
-                report.uuid, artifact.uuid
-            )))
-            .header(
-                bencher_json::AUTHORIZATION,
-                bencher_json::bearer_header(&user.token),
-            )
-            .send()
-            .await?
-            .error_for_status()?
-            .bytes()
-            .await?;
+        let downloaded = download(server, user, slug, report.uuid, &artifact).await?;
+        if artifact.profile.unwrap_or_default() {
+            assert_sound(&Profile::read(&downloaded).context("The profile is no pprof file")?)?;
+            continue;
+        }
         ensure!(
-            Some(downloaded.to_vec()) == expected(path),
+            Some(&downloaded) == expected(path).as_ref(),
             "the download of {path} ({} bytes) is not the file the image wrote",
             downloaded.len()
         );
     }
     Ok(())
+}
+
+pub(super) async fn download(
+    server: &TestServer,
+    user: &TestUser,
+    slug: &str,
+    report: ReportUuid,
+    artifact: &JsonArtifact,
+) -> Result<Vec<u8>> {
+    let bytes = server
+        .client
+        .get(server.api_url(&format!(
+            "/v0/projects/{slug}/reports/{report}/artifacts/{}",
+            artifact.uuid
+        )))
+        .header(
+            bencher_json::AUTHORIZATION,
+            bencher_json::bearer_header(&user.token),
+        )
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?;
+    Ok(bytes.to_vec())
 }
 
 /// The host that the first cached baseline was taken on.
@@ -631,34 +679,27 @@ fn cached_host(cache: &serde_json::Value) -> Result<&serde_json::Value> {
 }
 
 /// The results of the job's iterations, which all ran, as did the profile's run, which left no
-/// result, only why it gave no profile.
+/// result.
 fn processed(up: &Stopped) -> Result<&[JsonIterationOutput]> {
     ensure!(
         up.job.status == JobStatus::Processed,
         "the job ended {}",
         up.job.status
     );
+    let runs = (up.logged(BENCHMARK_RUN), up.logged(PROFILE_RUN));
     ensure!(
-        up.logged(BENCHMARK_RUN) == up.runs,
-        "{} runs",
-        up.logged(BENCHMARK_RUN)
+        runs == (ITERATIONS, up.runs - ITERATIONS),
+        "{runs:?} runs of the iterations and the profile"
     );
     let output = up
         .job
         .output
         .as_ref()
         .context("A processed job has its output")?;
-    let missing = output
-        .missing_profile
-        .as_ref()
-        .map(|missing| (missing.reason, missing.error.as_deref()));
-    let expected = (up.runs > ITERATIONS).then_some((
-        MissingProfileReason::ExecutionFailed,
-        Some("This runner has no profiler"),
-    ));
     ensure!(
-        missing == expected,
-        "the profile is missing for {missing:?}"
+        output.missing_profile.is_none(),
+        "no profile: {:?}",
+        output.missing_profile
     );
     ensure!(
         output.results.len() == ITERATIONS,
@@ -873,7 +914,7 @@ fn check_stopped(up: &Stopped, required: bool) -> Result<()> {
 }
 
 /// Pushes the image of the OCI layout at `image_path`, and returns its manifest's digest.
-async fn push_image(
+pub(super) async fn push_image(
     server: &TestServer,
     token: &str,
     slug: &str,
@@ -955,7 +996,7 @@ fn first(value: &serde_json::Value) -> Result<&serde_json::Value> {
 }
 
 /// A spec whose jobs run sandboxed, small enough for a nested guest.
-fn insert_spec(server: &TestServer) -> Result<SpecUuid> {
+pub(super) fn insert_spec(server: &TestServer) -> Result<SpecUuid> {
     let spec = SpecUuid::new();
     diesel::sql_query(
         "INSERT INTO spec (uuid, name, slug, os, architecture, sandbox, cpu, memory, disk, network, created, modified)
@@ -966,9 +1007,10 @@ fn insert_spec(server: &TestServer) -> Result<SpecUuid> {
     Ok(spec)
 }
 
-async fn create_runner(
+pub(super) async fn create_runner(
     server: &TestServer,
     admin: &TestUser,
+    name: &str,
     spec: &SpecUuid,
 ) -> Result<JsonRunnerKey> {
     let runner: JsonRunnerKey = server
@@ -978,7 +1020,7 @@ async fn create_runner(
             bencher_json::AUTHORIZATION,
             bencher_json::bearer_header(&admin.token),
         )
-        .json(&serde_json::json!({ "name": "Remote Artifacts" }))
+        .json(&serde_json::json!({ "name": name }))
         .send()
         .await?
         .error_for_status()?
@@ -998,26 +1040,46 @@ async fn create_runner(
     Ok(runner)
 }
 
-/// Submits a job of 2 iterations that declares `artifact_paths` and asks for its counters with
-/// `profile`. It then points the job at this server's registry, since the test server names a fixed
-/// port as its registry, not the one it bound.
-async fn submit(
+/// What a job asks for.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct JobRequest<'a> {
+    pub iterations: usize,
+    pub timeout: u32,
+    pub artifact_paths: &'a [&'a str],
+    pub env: &'a [(&'a str, &'a str)],
+    pub allow_failure: bool,
+    /// Its counters and its profile.
+    pub profile: bool,
+}
+
+/// Submits a job, as no one if there is no `user`. It then points the job at this server's registry,
+/// since the test server names a fixed port as its registry, not the one it bound.
+pub(super) async fn submit(
     server: &TestServer,
-    user: &TestUser,
+    user: Option<&TestUser>,
     slug: &str,
     digest: &str,
     spec: &SpecUuid,
-    artifact_paths: &[&str],
-    profile: bool,
+    request: JobRequest<'_>,
 ) -> Result<(JobUuid, ReportUuid)> {
+    let JobRequest {
+        iterations,
+        timeout,
+        artifact_paths,
+        env,
+        allow_failure,
+        profile,
+    } = request;
+    let env: BTreeMap<_, _> = env.iter().copied().collect();
     let now = bencher_json::DateTime::now();
-    let report: JsonReport = server
-        .client
-        .post(server.api_url("/v0/run"))
-        .header(
+    let mut run = server.client.post(server.api_url("/v0/run"));
+    if let Some(user) = user {
+        run = run.header(
             bencher_json::AUTHORIZATION,
             bencher_json::bearer_header(&user.token),
-        )
+        );
+    }
+    let report: JsonReport = run
         .json(&serde_json::json!({
             "project": slug,
             "branch": "main",
@@ -1028,9 +1090,11 @@ async fn submit(
             "job": {
                 "image": format!("localhost/{slug}@{digest}"),
                 "spec": spec,
-                "iter": ITERATIONS,
-                "timeout": 120,
+                "iter": iterations,
+                "timeout": timeout,
                 "artifact_paths": artifact_paths,
+                "env": env,
+                "allow_failure": allow_failure.then_some(true),
                 "profile": profile.then_some(true),
             },
         }))
@@ -1071,14 +1135,14 @@ where
     }
 }
 
-fn ended(json_job: &JsonJob) -> bool {
+pub(super) fn ended(json_job: &JsonJob) -> bool {
     matches!(
         json_job.status,
         JobStatus::Processed | JobStatus::Failed | JobStatus::Canceled
     )
 }
 
-async fn get_job(
+pub(super) async fn get_job(
     server: &TestServer,
     user: &TestUser,
     slug: &str,
@@ -1098,7 +1162,7 @@ async fn get_job(
         .await?)
 }
 
-async fn get_report(
+pub(super) async fn get_report(
     server: &TestServer,
     user: &TestUser,
     slug: &str,

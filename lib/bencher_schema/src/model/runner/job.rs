@@ -1848,9 +1848,9 @@ impl JobTimeout {
     /// within the heartbeat timeout. This handles both "disconnected runner" recovery
     /// and startup recovery for executions in flight.
     ///
-    /// Also enforces the job's timeout: once its executions have run longer than its `timeout`
-    /// plus the grace period, or this execution longer than its own budget plus the grace period,
-    /// the job is marked as Canceled so its runner receives a Cancel on its next heartbeat. An
+    /// Also enforces the job's timeout: once the job or this execution is overrun, as
+    /// [`JobExecutions::is_overrun`](super::job_execution::JobExecutions::is_overrun) says, the job
+    /// is marked as Canceled so its runner receives a Cancel on its next heartbeat. An
     /// execution that takes the job's profile is canceled alone, also once its runner is lost, and
     /// [`settle_until_shutdown`](super::settle_until_shutdown) then completes the job. An unknown
     /// execution hears no heartbeats, so the task then waits for its deadline and checks again.

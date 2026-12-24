@@ -68,8 +68,8 @@ fn ping_until_done(
 #[cfg(test)]
 pub(super) mod tests {
     use std::net::{TcpListener, TcpStream};
-    use std::sync::Mutex;
     use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     use bencher_json::runner::RunnerMessage;
@@ -112,7 +112,7 @@ pub(super) mod tests {
     /// Runs `test` with a channel to a server and what the server hears.
     pub(in crate::up) fn with_server<F>(test: F)
     where
-        F: FnOnce(&Mutex<JobChannel>, &Receiver<Heard>),
+        F: FnOnce(&Arc<Mutex<JobChannel>>, &Receiver<Heard>),
     {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = Url::parse(&format!("ws://{}/", listener.local_addr().unwrap())).unwrap();
@@ -122,7 +122,7 @@ pub(super) mod tests {
                 let (stream, _) = listener.accept().unwrap();
                 hear(tungstenite::accept(stream).unwrap(), &sender);
             });
-            let channel = Mutex::new(JobChannel::connect(&url, "key").unwrap());
+            let channel = Arc::new(Mutex::new(JobChannel::connect(&url, "key").unwrap()));
             test(&channel, &heard);
         });
     }

@@ -114,6 +114,22 @@ impl fmt::Display for CounterRing {
 mod tests {
     use super::{CounterEvent, CounterRing, JsonCounter};
 
+    // Kills an event under another name on the wire, which reads as one this server does not know, so
+    // its counts are dropped with no error.
+    #[test]
+    fn each_event_reads_by_its_name() {
+        for (name, event) in [
+            ("instructions", CounterEvent::Instructions),
+            ("cycles", CounterEvent::Cycles),
+            ("branches", CounterEvent::Branches),
+            ("branch_misses", CounterEvent::BranchMisses),
+            ("cache_misses", CounterEvent::CacheMisses),
+        ] {
+            let read: CounterEvent = serde_json::from_value(name.into()).unwrap();
+            assert_eq!(read, event);
+        }
+    }
+
     // Kills a counter that fails to read once a newer runner counts an event this server does not
     // know, which would fail the whole execution's output.
     #[test]
