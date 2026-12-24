@@ -46,6 +46,8 @@ const mount = ({
 	lines = [latency, throughput],
 	host = CLOUD,
 	bareMetal = false,
+	changepoint = false,
+	startPoint,
 	api = countingApi().api,
 	version = () => 1,
 }: {
@@ -53,6 +55,8 @@ const mount = ({
 	lines?: ReportLine[];
 	host?: string;
 	bareMetal?: boolean;
+	changepoint?: boolean;
+	startPoint?: string;
 	api?: Api;
 	version?: () => number | undefined;
 } = {}) => {
@@ -72,8 +76,10 @@ const mount = ({
 						lines={lines}
 						report={REPORT}
 						branch="main"
+						startPoint={startPoint}
 						testbed="ubuntu-latest"
 						bareMetal={bareMetal}
+						changepoint={changepoint}
 						adapter={Adapter.RustCriterionJson}
 						version={version()}
 						host={host}
@@ -168,7 +174,7 @@ test("each Copy puts its own command on the clipboard", async () => {
 			"  --threshold-metric value \\",
 			`  --threshold-parameters '{"input_bytes": 65536, "simd": "avx2", "threads": 1}' \\`,
 			"  --threshold-test percentage \\",
-			"  --threshold-max-sample-size 30 \\",
+			"  --threshold-max-sample-size 1 \\",
 			"  --threshold-lower-boundary 0.20 \\",
 			"  --file results.json",
 		].join("\n"),
@@ -179,6 +185,47 @@ test("each Copy puts its own command on the clipboard", async () => {
 	await expect
 		.element(simple().getByRole("button", { name: /^Copied / }))
 		.toHaveTextContent("Copied");
+});
+
+// Kills one of the two commands left with the percentage, and a version 0
+// project, which has no changepoint models, taught one.
+test("both commands declare a changepoint model where one can run, and never on version 0", async () => {
+	mount({ changepoint: true });
+	for (const command of [exact(), simple()]) {
+		await expect
+			.element(command)
+			.toHaveTextContent("--threshold-test changepoint");
+		await expect
+			.element(command)
+			.toHaveTextContent("--threshold-significance 0.001");
+	}
+
+	dispose?.();
+	document.body.replaceChildren();
+	mount({ changepoint: true, version: () => 0 });
+	await expect
+		.element(simple())
+		.toHaveTextContent("--threshold-test percentage");
+	await expect
+		.element(simple())
+		.not.toHaveTextContent("--threshold-significance");
+});
+
+// Kills a start point that reaches one version's commands and not the other's.
+test("the commands start the branch from its start point again, on either version", async () => {
+	mount({ startPoint: "devel" });
+	for (const command of [exact(), simple()]) {
+		await expect
+			.element(command)
+			.toHaveTextContent("--start-point devel \\ --start-point-reset");
+	}
+
+	dispose?.();
+	document.body.replaceChildren();
+	mount({ startPoint: "devel", version: () => 0 });
+	await expect
+		.element(simple())
+		.toHaveTextContent("--start-point devel \\ --start-point-reset");
 });
 
 // Kills a refused copy that fails without a word.
@@ -242,6 +289,53 @@ test("a threshold guards the side the project already guards for that measure", 
 		.element(exact())
 		.toHaveTextContent("--threshold-lower-boundary 0.20");
 	await expect.element(exact()).not.toHaveTextContent("--threshold-upper");
+});
+
+// Kills a side that only a changepoint model guards left out of the command, so
+// that the threshold never finds the measure's regressions or finds half of them.
+test("a threshold guards the side or sides a changepoint model guards for that measure", async () => {
+	for (const [sides, flags] of [
+		[{ lower_boundary: 0.05 }, ["lower"]],
+		[{ lower_boundary: 0.05, upper_boundary: 0.05 }, ["lower", "upper"]],
+	] as const) {
+		const none = {
+			model: undefined,
+			baseline: undefined,
+			upper_limit: undefined,
+		};
+		const [watched, unwatched] = linesOf(
+			reportFixture(
+				[
+					lineFixture({ ...none, changepoint_model: 0 }),
+					lineFixture({ ...none, variant: 1 }),
+				],
+				{
+					models: [
+						{
+							uuid: "watcher",
+							threshold: "watching",
+							test: "changepoint",
+							...sides,
+						},
+					],
+				} as never,
+			),
+		) as [ReportLine, ReportLine];
+		expect(watched.guard).toBeUndefined();
+		mount({ line: unwatched, lines: [watched, unwatched], changepoint: true });
+		for (const command of [exact(), simple()]) {
+			await expect
+				.element(command)
+				.toHaveTextContent("--threshold-test changepoint");
+			expect(
+				command
+					.element()
+					.textContent.match(/--threshold-(lower|upper)-boundary 0\.05/g),
+			).toEqual(flags.map((side) => `--threshold-${side}-boundary 0.05`));
+		}
+		dispose?.();
+		document.body.replaceChildren();
+	}
 });
 
 // Kills a sheet that teaches the version 1 flags before it knows the

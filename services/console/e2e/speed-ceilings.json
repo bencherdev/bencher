@@ -90,7 +90,7 @@
 	"reportMove": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 13384,
+		"jsBytes": 13545,
 		"deferredJsBytes": 90,
 		"scriptRounds": 1
 	},
@@ -170,7 +170,7 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 79511,
+		"jsBytes": 79670,
 		"deferredJsBytes": 118002,
 		"stylesheets": 1,
 		"htmlBytes": 2743,
@@ -182,7 +182,7 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 79511,
+		"jsBytes": 79670,
 		"deferredJsBytes": 116277,
 		"stylesheets": 1,
 		"lateModules": 0

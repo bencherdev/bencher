@@ -21,9 +21,13 @@ interface ThresholdSheetProps {
 	lines: readonly ReportLine[];
 	report: string;
 	branch: string;
+	/** The branch that this one started from, which the snippet resets it to. */
+	startPoint: string | undefined;
 	testbed: string;
 	/** Whether a Bare Metal runner ran the report, which decides how far its results may move. */
 	bareMetal: boolean;
+	/** Whether the server runs changepoint models and the branch is one to watch with them. */
+	changepoint: boolean;
 	/** The adapter of the report, which the snippet names. */
 	adapter: Adapter;
 	version: BmfVersion | undefined;
@@ -55,8 +59,10 @@ const Snippets = (props: ThresholdSheetProps & { line: ReportLine }) => {
 		const place = {
 			project: slug(),
 			branch: props.branch,
+			startPoint: props.startPoint,
 			testbed: props.testbed,
 			bareMetal: props.bareMetal,
+			changepoint: props.changepoint,
 			host: runHost(props.host),
 			adapter: props.adapter,
 		};
@@ -135,7 +141,7 @@ const snippetLine = (line: ReportLine) => ({
 	parameters: line.parameters,
 	measure: line.measure.slug,
 	metric: line.metric,
-	guard: line.guard,
+	guard: line.guard ?? line.watchedGuard,
 });
 
 const Count = (props: { count: QueryObserverResult<number> }) => (

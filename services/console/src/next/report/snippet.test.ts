@@ -121,7 +121,7 @@ describe("thresholdSnippets", () => {
 			"--threshold-test",
 			"percentage",
 			"--threshold-max-sample-size",
-			"30",
+			"1",
 			"--threshold-upper-boundary",
 			"0.20",
 			"--file",
@@ -142,12 +142,110 @@ describe("thresholdSnippets", () => {
 			"--threshold-test",
 			"percentage",
 			"--threshold-max-sample-size",
-			"30",
+			"1",
 			"--threshold-upper-boundary",
 			"0.20",
 			"--file",
 			"results.json",
 		]);
+	});
+
+	// Kills a changepoint threshold with the percentage's sample size, without its
+	// significance, or whose flags come in an order that parts it from its test.
+	test("a changepoint threshold takes the place of the percentage in both", () => {
+		const { exact, simple } = thresholdSnippets(
+			{ ...PLACE, changepoint: true },
+			THIS,
+			[THIS],
+		);
+		const model = [
+			"--threshold-test",
+			"changepoint",
+			"--threshold-max-sample-size",
+			"64",
+			"--threshold-upper-boundary",
+			"0.05",
+			"--threshold-significance",
+			"0.001",
+			"--file",
+			"results.json",
+		];
+		const names = [
+			"--threshold-measure",
+			"latency",
+			"--threshold-metric",
+			"value",
+		];
+		expect(argv(exact?.text ?? "")).toEqual([
+			...COMMON,
+			...names,
+			"--threshold-parameters",
+			'{"input_bytes": 65536, "simd": "avx2", "threads": 1}',
+			...model,
+		]);
+		expect(argv(simple.text)).toEqual([...COMMON, ...names, ...model]);
+		for (const { code } of [exact ?? simple, simple]) {
+			expect(code.filter(({ flag }) => flag).at(-1)?.text).toContain(
+				"--threshold-significance 0.001",
+			);
+		}
+	});
+
+	// Kills a changepoint threshold with a shared runner's percentage boundary,
+	// on the side the project does not guard, or that loses one of two sides.
+	test.each([
+		["lower", ["--threshold-lower-boundary 0.05"]],
+		["upper", ["--threshold-upper-boundary 0.05"]],
+		[
+			"both",
+			["--threshold-lower-boundary 0.05", "--threshold-upper-boundary 0.05"],
+		],
+	] as const)(
+		"a changepoint threshold guards %s at 0.05 on any machine",
+		(guard, sides) => {
+			const checked = line({ threads: 4 }, { guard });
+			for (const bareMetal of [false, true]) {
+				const { simple } = thresholdSnippets(
+					{ ...PLACE, bareMetal, changepoint: true },
+					THIS,
+					[THIS, checked],
+				);
+				expect(
+					simple.text.match(/--threshold-(lower|upper)-boundary \S+/g),
+				).toEqual(sides);
+			}
+		},
+	);
+
+	// Kills a pull request's second push compared with its own first, a name the
+	// shell would split, a flag a branch with no start point does not have, and
+	// a row marked as part of the threshold.
+	test("a branch with a start point starts from it again on each run", () => {
+		for (const startPoint of ["main", "it's my $BASE"]) {
+			const { exact, simple } = thresholdSnippets(
+				{ ...PLACE, startPoint },
+				THIS,
+				[THIS],
+			);
+			for (const snippet of [exact, simple]) {
+				expect(argv(snippet?.text ?? "").slice(3, 9)).toEqual([
+					"--branch",
+					"main",
+					"--start-point",
+					startPoint,
+					"--start-point-reset",
+					"--testbed",
+				]);
+				expect(
+					snippet?.code.filter(
+						({ text, flag }) => flag && text.includes("--start-point"),
+					),
+				).toEqual([]);
+			}
+		}
+		const { exact, simple } = thresholdSnippets(PLACE, THIS, [THIS]);
+		expect(exact?.text).not.toContain("--start-point");
+		expect(simple.text).not.toContain("--start-point");
 	});
 
 	// Kills a self-hosted run sent to Bencher Cloud.

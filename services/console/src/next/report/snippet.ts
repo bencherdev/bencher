@@ -16,11 +16,15 @@ export interface SnippetLine {
 export interface SnippetPlace {
 	project: string;
 	branch: string;
+	/** The branch that this one started from, which each run then starts from again. */
+	startPoint?: string | undefined;
 	testbed: string;
 	host?: string | undefined;
 	adapter: Adapter;
 	/** Whether a Bare Metal runner ran the report. */
 	bareMetal?: boolean | undefined;
+	/** Whether the threshold gets a changepoint model, in place of a percentage one. */
+	changepoint?: boolean | undefined;
 }
 
 interface Snippet<L> {
@@ -84,6 +88,14 @@ const RISE_IS_BETTER: ReadonlySet<string> = new Set([
 const isSubset = (subset: ParameterSet, superset: ParameterSet) =>
 	Object.entries(subset).every(([key, value]) => superset[key] === value);
 
+/** Without the reset, a second push is compared with the branch's own last run in place of its start point. */
+export const startPointFlags = ({
+	startPoint,
+}: Pick<SnippetPlace, "startPoint">): string[] =>
+	startPoint === undefined
+		? []
+		: [`  --start-point ${quote(startPoint)}`, "  --start-point-reset"];
+
 const snippet = (
 	place: SnippetPlace,
 	line: SnippetLine,
@@ -91,13 +103,18 @@ const snippet = (
 	parameters: ParameterSet | null,
 ) => {
 	const row = (text: string, flag = false) => ({ text, flag });
-	const boundary = recommendedBoundary({ ...place, measure: line.measure });
+	const changepoint = place.changepoint ?? false;
+	// Changepoint detection takes the noise from the history itself, so its boundary is the same on every machine.
+	const boundary = changepoint
+		? "0.05"
+		: recommendedBoundary({ ...place, measure: line.measure });
 	const rows = [
 		row("export BENCHER_API_KEY=bencher_run_..."),
 		row("bencher run"),
 		row(`  --project ${quote(place.project)}`),
 		...(place.host ? [row(`  --host ${quote(place.host)}`)] : []),
 		row(`  --branch ${quote(place.branch)}`),
+		...startPointFlags(place).map((flag) => row(flag)),
 		row(`  --testbed ${quote(place.testbed)}`),
 		row(`  --adapter ${cliAdapter(place.adapter)}`),
 		row(`  --threshold-measure ${quote(line.measure)}`, true),
@@ -105,14 +122,19 @@ const snippet = (
 		...(parameters
 			? [row(`  --threshold-parameters ${quote(json(parameters))}`, true)]
 			: []),
-		row("  --threshold-test percentage", true),
-		row("  --threshold-max-sample-size 30", true),
+		row(
+			`  --threshold-test ${changepoint ? "changepoint" : "percentage"}`,
+			true,
+		),
+		// A percentage limit compares with the newest result alone.
+		row(`  --threshold-max-sample-size ${changepoint ? 64 : 1}`, true),
 		...(guard === "upper"
 			? []
 			: [row(`  --threshold-lower-boundary ${boundary}`, true)]),
 		...(guard === "lower"
 			? []
 			: [row(`  --threshold-upper-boundary ${boundary}`, true)]),
+		...(changepoint ? [row("  --threshold-significance 0.001", true)] : []),
 		row("  --file results.json"),
 	];
 	return commandOf(rows);
