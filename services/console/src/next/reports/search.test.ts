@@ -86,7 +86,7 @@ describe("encodeSearch", () => {
 	});
 
 	// Kills a field dropped on the way out, and an order that changes the link.
-	test("every filter and the window round trip in a fixed order", () => {
+	test("every filter and the window are written in a fixed order", () => {
 		const search: ReportsSearch = {
 			window: { kind: "rolling", days: 7 },
 			branch: "412/merge",
@@ -94,11 +94,9 @@ describe("encodeSearch", () => {
 			adapter: "json",
 			alerts: true,
 		};
-		const query = encodeSearch(search);
-		expect(query).toBe(
+		expect(encodeSearch(search)).toBe(
 			"branch=412%2Fmerge&testbed=macos-latest&adapter=json&alerts=active&window=1w",
 		);
-		expect(decode(query)).toEqual(search);
 	});
 
 	// Kills a window written in a unit that does not read back.

@@ -71,6 +71,28 @@ The `*.browser.test.ts` files are happy-dom tests in the `unit` project, not bro
 Every frame budget in a browser test goes through `budget` in `src/next/budget.ts`,
 which scales it by `BENCHER_SPEED_FACTOR` (1 when unset; the CI job sets it for its slower runners).
 
+### Property tests
+
+Property tests use [Hegel](https://hegel.dev/typescript) (`@hegeldev/hegel`) in the `unit` project.
+Each is named `property_<behavior>` and lives in a `*.property.test.ts` file, the name `property.yml` selects them by;
+`src/next/generators.ts` holds what several of them draw.
+
+```bash
+npx vitest run --project unit .property.test.
+```
+
+They read the same variables as the Rust ones: CI runs them with `HEGEL_DERANDOMIZE=true` and `HEGEL_TEST_CASES=100`,
+and `property.yml` runs them daily with a fresh seed and 10000 cases.
+Set them in the shell or the workflow, since Vitest's `test.env` does not reach the engine in a worker thread.
+100 cases seldom reach an exact limit, so give a property an `.example(...)` at each of its limits.
+A failure prints a `.reproduceFailure("...")` line that replays it when added to the `hegel.Hegel` builder.
+Once it is fixed, replace that line with an `.example(...)` of the failing values: a line that no longer fails fails the test.
+
+Hegel runs native code, and has no build for an Intel Mac.
+There every property test fails with `libhegel not found`, and the other tests run.
+Leave the property tests out by hand with `npx vitest run -t '^(?!property_)'`, which counts them as skipped, and let CI run them.
+Use Node 26.13.0 or later: 26.5.0 to 26.12.0 read some JSON object keys wrongly, which can fail a property at random.
+
 ### Built docs
 
 ```bash

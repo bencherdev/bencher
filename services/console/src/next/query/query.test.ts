@@ -35,14 +35,7 @@ const FULL: ExploreQuery = {
 	plot: uuid(10),
 };
 
-const roundTrip = (query: ExploreQuery) => decodeQuery(encodeQuery(query));
-
 describe("encodeQuery and decodeQuery", () => {
-	// Kills dropping any field on either side of the codec.
-	test("round trip every field", () => {
-		expect(roundTrip(FULL)).toEqual(FULL);
-	});
-
 	// Kills Points left out of the link, Reports spelled into it, and a value
 	// the link cannot hold read as Median.
 	test("only Median rides in the link as Points", () => {
@@ -61,46 +54,6 @@ describe("encodeQuery and decodeQuery", () => {
 		const search = encodeQuery(FULL);
 		expect(search.startsWith("?")).toBe(true);
 		expect(decodeQuery(search.slice(1))).toEqual(FULL);
-	});
-
-	// Kills two values of a view control encoding to one.
-	test("round trip every x axis, y scale, and layout", () => {
-		for (const xAxis of ["date", "version"] as const) {
-			for (const yScale of ["auto", "linear", "log"] as const) {
-				for (const layout of ["dual", "stacked"] as const) {
-					const query = { ...FULL, xAxis, yScale, layout };
-					expect(roundTrip(query)).toEqual(query);
-				}
-			}
-		}
-	});
-
-	// Kills a rolling window that only survives at the presets, or loses its end.
-	test("round trip rolling windows, with and without an end", () => {
-		for (const seconds of [
-			7 * DAY,
-			28 * DAY,
-			92 * DAY,
-			10 * DAY,
-			6 * 7 * DAY,
-			3_601,
-		]) {
-			for (const window of [{ seconds }, { seconds, end: 1_757_800_000_000 }]) {
-				const query = { ...FULL, window };
-				expect(roundTrip(query)).toEqual(query);
-			}
-		}
-	});
-
-	// Kills a custom window read as a rolling one, or one that needs an end.
-	test("round trip a custom window, with and without an end", () => {
-		for (const window of [
-			{ start: 1_757_000_000_000, end: 1_757_800_000_000 },
-			{ start: 1_757_000_000_000 },
-		]) {
-			const query = { ...FULL, window };
-			expect(roundTrip(query)).toEqual(query);
-		}
 	});
 
 	// Kills writing the defaults, which turns a blank Explore link into a long one.
@@ -150,28 +103,11 @@ describe("encodeQuery and decodeQuery", () => {
 		).toBe("?window=10d");
 	});
 
-	// Kills reading a parameter value as text, which makes 1 and "1" one set.
-	test("keep each parameter value's JSON type", () => {
-		const query = {
-			...FULL,
-			sets: [{ n: 1 }, { n: "1" }, { b: true }, { b: "true" }, { x: 1.5 }],
-		};
-		expect(roundTrip(query)).toEqual(query);
-	});
-
 	// Kills writing a set's keys in the order given, which makes one set two links.
 	test("write a set's keys in one order", () => {
 		const forward = { ...FULL, sets: [{ a: 1, b: "x", C: true }] };
 		const backward = { ...FULL, sets: [{ C: true, b: "x", a: 1 }] };
 		expect(encodeQuery(forward)).toBe(encodeQuery(backward));
-	});
-
-	// Kills metric names cut from the link at the other boxes' eight.
-	test("round trip up to 32 metric names", () => {
-		for (const count of [9, 32]) {
-			const metrics = Array.from({ length: count }, (_, n) => `m${n}`);
-			expect(roundTrip({ ...FULL, metrics }).metrics).toEqual(metrics);
-		}
 	});
 
 	// Kills a link longer than what it reads back: values past a box's eight,
@@ -197,21 +133,6 @@ describe("encodeQuery and decodeQuery", () => {
 		expect(encodeQuery({ ...FULL, sets: [{ a: 1 }, {}] })).not.toContain(
 			"parameters",
 		);
-	});
-
-	// Kills a key cap under the API's sixteen, which drops a set the API takes.
-	test("keep a set of sixteen tags", () => {
-		const full = Object.fromEntries(
-			Array.from({ length: 16 }, (_, n) => [`k${n}`, n]),
-		);
-		const query = { ...FULL, sets: [full] };
-		expect(roundTrip(query)).toEqual(query);
-	});
-
-	// Kills merging or dropping a repeated set; the box keeps the sets as chosen.
-	test("keep a set chosen twice", () => {
-		const query = { ...FULL, sets: [{ a: 1 }, { a: 1 }] };
-		expect(roundTrip(query)).toEqual(query);
 	});
 });
 
