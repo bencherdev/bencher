@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
-import { twins } from "../e2e/docs";
+import { links, twins } from "../e2e/docs";
+import { anchorsIn, reader } from "./reader";
 import {
+	LOCALES,
 	type Node,
 	fileOf,
 	hasClass,
@@ -207,4 +209,55 @@ test("every docs and learn page has a Markdown twin with its frontmatter, the bl
 		}
 	}
 	expect(faults).toEqual([]);
+});
+
+// Kills a section that the search finds and that `read_docs` does not, or that
+// it returns less of: one that ends anywhere but where the search's next one
+// starts, at Keep Going, or at the end of the page. And a link in a twin to a
+// section that the linked twin does not have.
+test("read_docs returns all of each section that the search finds, and each that a twin links", () => {
+	const readers = new Map<string, ReturnType<typeof reader>>();
+	const readerOf = (twin: string) => {
+		const own = readers.get(twin) ?? reader(read(twin) ?? "");
+		readers.set(twin, own);
+		return own;
+	};
+	const faults = new Set<string>();
+	for (const locale of LOCALES) {
+		const lang = locale.slice(1) || "en";
+		const { s: sections }: { s: { u: string }[] } = JSON.parse(
+			read(`/_search/${lang}.json`) ?? "{}",
+		);
+		expect(sections.length, lang).toBeGreaterThan(1_000);
+		const urls = new Set(sections.map(({ u }) => u));
+		for (const url of urls) {
+			const [path = "", anchor] = url.split("#");
+			if (!anchor) {
+				continue;
+			}
+			const section = readerOf(twins(path)[0])(anchor);
+			if (!section) {
+				faults.add(`${url}: not in its twin`);
+				continue;
+			}
+			const { next } = section;
+			if (
+				next !== undefined &&
+				!/^## \[.* ➡\]\(/.test(next) &&
+				!anchorsIn(next).some((each) => urls.has(`${path}#${each}`))
+			) {
+				faults.add(`${url}: ends before ${next}`);
+			}
+		}
+	}
+	for (const path of sitemapPages()) {
+		for (const link of links(read(twins(path)[0]) ?? "")) {
+			const [, twin = "", anchor = ""] =
+				/^(?:https:\/\/bencher\.dev)?(\/[^#]+\.md)#(.+)$/.exec(link) ?? [];
+			if (twin && !readerOf(twin)(decodeURIComponent(anchor))) {
+				faults.add(`${path} links ${link}`);
+			}
+		}
+	}
+	expect([...faults]).toEqual([]);
 });

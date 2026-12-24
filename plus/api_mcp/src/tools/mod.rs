@@ -7,7 +7,7 @@ use bencher_endpoint::TotalCount;
 use bencher_json::{OAuthScope, OAuthScopes};
 use bencher_schema::{
     context::ApiContext,
-    error::{ErrorCode, api_error, with_auth_hint},
+    error::{ErrorCode, api_error},
     model::user::actor::ApiActor,
 };
 use dropshot::HttpError;
@@ -30,6 +30,7 @@ mod alerts;
 mod benchmarks;
 mod branches;
 mod changepoints;
+mod docs;
 mod jobs;
 mod measures;
 mod perf;
@@ -45,6 +46,8 @@ mod thresholds;
 /// more than the credential it holds. Notably absent: deletes and renames.
 /// A project API key is confined to its own project; a user API key spans
 /// the user's projects, exactly as over REST.
+/// The docs tools (`reads_docs`) have no REST operation: they read the
+/// public docs, which take no credential.
 /// `EnumIter` derives the complete tool list, so a new variant cannot be
 /// omitted from `tools/list`: every `match` below is compiler-checked.
 #[derive(Debug, Clone, Copy, strum::EnumIter)]
@@ -88,6 +91,8 @@ pub enum McpTool {
     UpdatePlot,
     ListJobs,
     ViewJob,
+    SearchDocs,
+    ReadDocs,
 }
 
 impl McpTool {
@@ -136,6 +141,8 @@ impl McpTool {
             Self::UpdatePlot => "update_plot",
             Self::ListJobs => "list_jobs",
             Self::ViewJob => "view_job",
+            Self::SearchDocs => "search_docs",
+            Self::ReadDocs => "read_docs",
         }
     }
 
@@ -180,6 +187,8 @@ impl McpTool {
             Self::UpdatePlot => "Update plot",
             Self::ListJobs => "List jobs",
             Self::ViewJob => "View job",
+            Self::SearchDocs => "Search docs",
+            Self::ReadDocs => "Read docs",
         }
     }
 
@@ -207,7 +216,9 @@ impl McpTool {
             | Self::ListPlots
             | Self::ViewPlot
             | Self::ListJobs
-            | Self::ViewJob => ToolKind::Read,
+            | Self::ViewJob
+            | Self::SearchDocs
+            | Self::ReadDocs => ToolKind::Read,
             Self::CreateBranch
             | Self::CreateTestbed
             | Self::CreateBenchmark
@@ -238,6 +249,11 @@ impl McpTool {
         } else {
             self.kind().anonymous()
         }
+    }
+
+    /// Whether the tool reads the public docs, and no project.
+    pub const fn reads_docs(self) -> bool {
+        matches!(self, Self::SearchDocs | Self::ReadDocs)
     }
 
     pub fn list() -> ListToolsResult {
@@ -320,6 +336,8 @@ impl McpTool {
             Self::UpdatePlot => plots::update_tool(self.name()),
             Self::ListJobs => jobs::list_tool(self.name()),
             Self::ViewJob => jobs::view_tool(self.name()),
+            Self::SearchDocs => docs::search_tool(self.name()),
+            Self::ReadDocs => docs::read_tool(self.name()),
         };
         let mut tool = tool
             .with_title(self.title())
@@ -387,6 +405,8 @@ impl McpTool {
             Self::UpdatePlot => Box::pin(plots::update(context, &api_actor, arguments)),
             Self::ListJobs => Box::pin(jobs::list(context, &api_actor, arguments)),
             Self::ViewJob => Box::pin(jobs::view(log, context, &api_actor, arguments)),
+            Self::SearchDocs => Box::pin(docs::search(log, context, arguments)),
+            Self::ReadDocs => Box::pin(docs::read(log, context, arguments)),
         };
         future.await
     }
@@ -547,6 +567,12 @@ where
     Ok(success_result(value))
 }
 
+/// A successful result that is Markdown alone. A client gives a model the structured content in
+/// place of the text where a result has both, and there the Markdown is one line of escaped JSON.
+fn markdown_result(markdown: String) -> CallToolResult {
+    CallToolResult::success(vec![ContentBlock::text(markdown)])
+}
+
 /// A successful list result. The REST endpoints return the total count in the
 /// `X-Total-Count` header; tools have no headers, so it rides in the body.
 fn list_result<T>(data: T, total_count: TotalCount) -> Result<CallToolResult, HttpError>
@@ -581,8 +607,7 @@ struct ListOutput<T> {
 
 /// Map an `HttpError` to a tool error, exposing only the status code and the
 /// user-facing external message (never `internal_message`).
-pub fn error_result(err: HttpError) -> CallToolResult {
-    let err = with_auth_hint(err);
+pub fn error_result(err: &HttpError) -> CallToolResult {
     let code = err
         .error_code
         .as_deref()
@@ -601,7 +626,7 @@ mod tests {
     // Kills a tool error that drops the API's error code.
     #[test]
     fn error_result_carries_the_code() {
-        let result = super::error_result(bencher_schema::error::api_error(
+        let result = super::error_result(&bencher_schema::error::api_error(
             bencher_schema::error::ErrorCode::InvalidQuery,
             "bad query",
         ));

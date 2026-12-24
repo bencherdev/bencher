@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "Verbinden Sie KI-Agenten und Assistenten über den gehosteten MCP-Server mit Bencher, um Benchmark-Daten abzufragen und Ergebnisse zu übermitteln"
 heading: "So verwenden Sie Bencher MCP"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-13T23:14:00Z"
+modified: "2026-12-24T23:46:00Z"
 sortOrder: 1
 ---
 
@@ -84,7 +84,7 @@ Sie genehmigen entweder alle Scopes, die eine App anfordert, oder keinen davon:
 | `email` | Ihre E-Mail-Adresse ansehen und ob sie verifiziert ist |
 | `profile` | Ihren Namen und Benutzernamen ansehen |
 
-Die Lese-Tools (`list_*`, `view_*` und `query_perf`) benötigen `projects:read`.
+Die Lese-Tools (`list_*`, `view_*`, `query_perf`, `search_docs` und `read_docs`) benötigen `projects:read`.
 Alle anderen Tools benötigen `projects:write`, das `projects:read` einschließt.
 Eine App, die keinen der beiden anfordert, erhält `projects:read`.
 Eine App, die ohne `projects:write` angemeldet ist, wird erneut zur Anmeldung aufgefordert, wenn sie ein Tool aufruft, das schreibt.
@@ -107,7 +107,7 @@ Ungültige Anmeldedaten werden bei jeder Anfrage abgelehnt und nie als anonym be
 
 ### Ohne Anmeldung
 
-Öffentliche Projekte können ohne Anmeldedaten gelesen werden.
+Öffentliche Projekte und die Bencher Dokumentation können ohne Anmeldedaten gelesen werden.
 Anonyme Anfragen teilen sich ein Rate Limit pro IP-Adresse, während angemeldete Anfragen auf Ihre eigenen Limits angerechnet werden.
 Wenn auf dem Server OAuth konfiguriert ist, fordert Bencher MCP Ihren Client zur Anmeldung auf, wenn ein anonymer Tool-Aufruf dies erfordert:
 
@@ -122,6 +122,7 @@ Die verfügbaren Tools spiegeln wider, was ein Projekt-API-Schlüssel (`bencher_
 projektbezogene Lese- und Schreibzugriffe, ohne Tools zum Löschen.
 Es gibt keine Tools zum Umbenennen, und mit einem Projekt-API-Schlüssel sind Alert-Aktualisierungen auf den Status beschränkt.
 Die meisten Tools nehmen ein `project` Argument entgegen, das entweder einen Projekt-Slug oder eine UUID akzeptiert.
+Die [Docs-Tools](#docs-tools) lesen diese Dokumentation und kein Projekt.
 
 | Tool | Zweck |
 | :--- | :--- |
@@ -138,3 +139,16 @@ Die meisten Tools nehmen ein `project` Argument entgegen, das entweder einen Pro
 | `list_changepoints`, `view_changepoint`, `update_changepoint` | Changepoints |
 | `list_plots`, `create_plot`, `view_plot`, `update_plot` | Gespeicherte Dashboard-Plots |
 | `list_jobs`, `view_job` | Bare-Metal-Runner-Jobs |
+| `search_docs`, `read_docs` | Die Bencher Dokumentation |
+
+### Docs-Tools
+
+`search_docs` durchsucht diese Dokumentation und gibt die besten Abschnitte zurück, jeden mit seiner URL.
+Ein Abschnitt mit mehr als 4.000 Zeichen wird gekürzt, und `read_docs` gibt ihn ganz zurück.
+`read_docs` gibt eine Seite als Markdown zurück, oder nur einen Abschnitt, wenn die URL ihn nennt, etwa `#docs-tools`.
+Auch eine Seite mit mehr als 48.000 Zeichen wird gekürzt. Sie endet mit einer Liste der fehlenden Abschnitte, die Sie einzeln über ihren Anker lesen.
+Beide nehmen ein `lang` an, etwa `de`.
+
+Die Tools antworten aus der Dokumentation des Servers, mit dem Sie verbunden sind, daher antwortet Bencher Self-Hosted für das Release, das dort läuft.
+Der API-Server liest sie von seiner Console, unter der `url` im Abschnitt [`console`](/de/docs/reference/server-config/#console) der Serverkonfiguration.
+In Docker ist `http://localhost:3000` der eigene Container des API-Servers. Setzen Sie daher eine URL, die Ihr Browser und dieser Container beide erreichen.

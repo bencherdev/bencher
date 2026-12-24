@@ -247,8 +247,9 @@ describe("the API reference", () => {
 		}
 	});
 
-	// Kills an MCP tool that no operation names, so its page cannot say that it exists.
-	test("names every MCP tool", () => {
+	// Kills an MCP tool that works on a project and that no operation names, so its
+	// page cannot say that it exists. A tool that reads the docs has no operation.
+	test("names every MCP tool that works on a project", () => {
 		const source = readFileSync(
 			new URL("plus/api_mcp/src/tools/mod.rs", REPO),
 			"utf8",
@@ -257,9 +258,11 @@ describe("the API reference", () => {
 			source.indexOf("fn name(self)"),
 			source.indexOf("fn title(self)"),
 		);
-		const tools = [...names.matchAll(/=> "([a-z_]+)"/g)].map(
-			([, tool]) => tool,
-		);
+		const [, docs = ""] =
+			/fn reads_docs\(self\) -> bool \{([^}]*)\}/.exec(source) ?? [];
+		const tools = [...names.matchAll(/Self::(\w+) => "([a-z_]+)"/g)]
+			.filter(([, variant]) => !new RegExp(`\\bSelf::${variant}\\b`).test(docs))
+			.map(([, , tool]) => tool);
 		expect(tools.length).toBeGreaterThan(30);
 		const named = Object.keys(OPERATIONS).map((id) => operationExtra(id)?.mcp);
 		expect(tools.filter((tool) => !named.includes(tool))).toEqual([]);

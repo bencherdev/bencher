@@ -29,6 +29,7 @@ import { LOCALES, SECTIONS } from "./search.mjs";
 import { pageSections } from "./sections.mjs";
 import {
 	isRedirect,
+	pageAnchors,
 	pageTwin,
 	redirectTwin,
 	redirected,
@@ -164,6 +165,16 @@ const agentLayer = () => {
 				const order = [...pages.keys()].sort(
 					(a, b) => Number(english(a) !== a) - Number(english(b) !== b),
 				);
+				/** Each page's anchors, read when a link to an old path of the page needs them. @type {Map<string, ReadonlySet<string>>} */
+				const anchors = new Map();
+				const marked = (
+					/** @type {string} */ path,
+					/** @type {string} */ anchor,
+				) => {
+					const own = anchors.get(path) ?? pageAnchors(pages.get(path) ?? "");
+					anchors.set(path, own);
+					return own.has(anchor);
+				};
 				for (const path of order) {
 					const { markdown, meta } = pageTwin(pages.get(path) ?? "", {
 						path,
@@ -173,6 +184,7 @@ const agentLayer = () => {
 						pages: twinned,
 						modified: metas.get(english(path))?.modified,
 						block: agentBlock({ path, origin }),
+						marked,
 					});
 					metas.set(path, meta);
 					if (english(path) === path) {

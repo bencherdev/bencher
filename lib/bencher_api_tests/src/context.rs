@@ -295,6 +295,7 @@ impl TestServer {
             poll_tick: None,
             callback_schedule: None,
             busy_timeout: None,
+            console_url: None,
         })
         .await
     }
@@ -349,19 +350,14 @@ impl TestServer {
             poll_tick,
             callback_schedule,
             busy_timeout,
+            console_url,
         } = options;
         // Create logger early so it can be used for OCI storage
         let log = log.unwrap_or_else(stderr_logger);
 
         // Build minimal ApiContext
         let database = database_at(&db_path, busy_timeout.unwrap_or(BUSY_TIMEOUT));
-        let token_key =
-            TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY).expect("Invalid secret key");
-        let rbac = init_rbac().expect("Failed to init RBAC").into();
-
-        let request_body_max_bytes = max_body_size.map_or(DEFAULT_MAX_BODY_SIZE, |s| {
-            usize::try_from(s).expect("max_body_size exceeds usize")
-        });
+        let token_key = issuer_token_key();
         let clock = clock.unwrap_or(bencher_json::Clock::System);
         let callback_key = bencher_callback::CallbackKey::new(&DEFAULT_SECRET_KEY)
             .expect("Failed to derive callback key");
@@ -375,11 +371,12 @@ impl TestServer {
             changepoints_held,
         );
         let context = ApiContext {
-            console_url: ISSUER.parse().expect("Invalid console URL"),
-            request_body_max_bytes,
-            token_key: TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY)
-                .expect("Invalid secret key"),
-            rbac,
+            console_url: console_url.unwrap_or_else(default_console_url),
+            request_body_max_bytes: max_body_size.map_or(DEFAULT_MAX_BODY_SIZE, |s| {
+                usize::try_from(s).expect("max_body_size exceeds usize")
+            }),
+            token_key: issuer_token_key(),
+            rbac: init_rbac().expect("Failed to init RBAC").into(),
             messenger: messenger.unwrap_or_default(),
             database,
             relay: Relay::new(relay_secret.as_ref()),
@@ -455,16 +452,14 @@ impl TestServer {
         let database = database_at(&db_path, BUSY_TIMEOUT);
 
         // Build minimal ApiContext
-        let token_key =
-            TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY).expect("Invalid secret key");
+        let token_key = issuer_token_key();
         let rbac = init_rbac().expect("Failed to init RBAC").into();
 
         let _ = (upload_timeout, max_body_size);
         let context = ApiContext {
-            console_url: ISSUER.parse().expect("Invalid console URL"),
+            console_url: default_console_url(),
             request_body_max_bytes: DEFAULT_MAX_BODY_SIZE,
-            token_key: TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY)
-                .expect("Invalid secret key"),
+            token_key: issuer_token_key(),
             rbac,
             messenger: Messenger::default(),
             database,
@@ -1086,6 +1081,8 @@ pub struct TestServerOptions {
     /// How long each of the server's connections waits out another's lock before it fails with
     /// "database is locked". Unset, 5 seconds.
     pub busy_timeout: Option<std::time::Duration>,
+    /// Where the server's console is. Unset, an address where nothing answers.
+    pub console_url: Option<url::Url>,
 }
 
 /// Bencher Cloud's biller, and the licensor that signs its licenses.
@@ -1147,6 +1144,17 @@ fn database_at(db_path: &str, busy_timeout: std::time::Duration) -> Database {
         connection_pool(db_path, busy_timeout),
         Arc::new(Mutex::new(conn)),
     )
+}
+
+/// The key that signs the test server's tokens.
+#[expect(clippy::expect_used, reason = "test helper with a fixed key")]
+fn issuer_token_key() -> TokenKey {
+    TokenKey::new(ISSUER.to_owned(), &DEFAULT_SECRET_KEY).expect("Invalid secret key")
+}
+
+#[expect(clippy::expect_used, reason = "test helper parsing a fixed URL")]
+fn default_console_url() -> url::Url {
+    ISSUER.parse().expect("Invalid console URL")
 }
 
 #[expect(clippy::expect_used, reason = "test server setup with fallible init")]

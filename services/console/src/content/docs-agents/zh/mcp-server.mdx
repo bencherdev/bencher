@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "通过托管的 MCP 服务器将 AI 智能体和助手连接到 Bencher，以查询基准测试数据并提交结果"
 heading: "如何使用 Bencher MCP"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-22T15:07:00Z"
+modified: "2026-12-24T23:46:00Z"
 sortOrder: 1
 ---
 
@@ -84,7 +84,7 @@ ChatGPT 和 claude.ai 需要能从互联网访问该服务器。
 | `email` | 查看您的电子邮件地址及其是否已验证 |
 | `profile` | 查看您的姓名和用户名 |
 
-读取类工具（`list_*`、`view_*` 和 `query_perf`）需要 `projects:read`。
+读取类工具（`list_*`、`view_*`、`query_perf`、`search_docs` 和 `read_docs`）需要 `projects:read`。
 其他所有工具都需要 `projects:write`，它包含 `projects:read`。
 两者都未请求的应用会获得 `projects:read`。
 登录时未获得 `projects:write` 的应用，在调用写入类工具时会被要求重新登录。
@@ -107,7 +107,7 @@ Bencher MCP 也接受与 Bencher API 相同的 `Authorization: Bearer` 凭据：
 
 ### 不登录
 
-公开项目无需任何凭据即可读取。
+公开项目和 Bencher 文档无需任何凭据即可读取。
 匿名请求按 IP 地址共享速率限制，而登录后的请求计入您自己的限制。
 当服务器配置了 OAuth 时，如果匿名工具调用需要登录，Bencher MCP 会请求您的客户端登录：
 
@@ -122,6 +122,7 @@ Bencher MCP 也接受与 Bencher API 相同的 `Authorization: Bearer` 凭据：
 项目范围内的读取和写入，没有删除工具。
 也没有重命名工具，并且使用项目 API 密钥时，警报更新仅限于状态变更。
 大多数工具都接受 `project` 参数，可以是项目的 slug 或 UUID。
+[文档工具](#文档工具)读取本文档，而不读取任何项目。
 
 | 工具 | 用途 |
 | :--- | :--- |
@@ -138,3 +139,16 @@ Bencher MCP 也接受与 Bencher API 相同的 `Authorization: Bearer` 凭据：
 | `list_changepoints`, `view_changepoint`, `update_changepoint` | 变点 |
 | `list_plots`, `create_plot`, `view_plot`, `update_plot` | 已保存的仪表板图表 |
 | `list_jobs`, `view_job` | 裸机运行器任务 |
+| `search_docs`, `read_docs` | Bencher 文档 |
+
+### 文档工具
+
+`search_docs` 搜索本文档，并返回最匹配的章节，每个章节都带有其 URL。
+超过 4,000 个字符的章节会被截断，而 `read_docs` 会返回其全部内容。
+`read_docs` 以 Markdown 返回一个页面；如果 URL 指明了某个章节，例如 `#文档工具`，则只返回该章节。
+超过 48,000 个字符的页面也会被截断，并在末尾列出未包含的章节，每个章节都可以通过其锚点读取。
+两者都接受 `lang`，例如 `de`。
+
+这些工具根据您所连接的服务器的文档作答，因此 Bencher Self-Hosted 会针对其运行的版本作答。
+API 服务器从其 Console 读取文档，地址是服务器配置中 [`console`](/zh/docs/reference/server-config/#console) 部分的 `url`。
+在 Docker 中，`http://localhost:3000` 指的是 API 服务器自己的容器，因此请设置一个您的浏览器和该容器都能访问的 URL。

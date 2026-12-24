@@ -48,7 +48,7 @@ test("every moved docs and learn path redirects its Markdown twin to the new pag
 					`${twin} -> ${at ?? "no redirect"}, expected ${expected ?? "no redirect"}`,
 				];
 			}
-			return expected && !fileOf(expected)
+			return expected && !fileOf(pageOf(expected))
 				? [`${twin} -> ${expected}, which has no file`]
 				: [];
 		});

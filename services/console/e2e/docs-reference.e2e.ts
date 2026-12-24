@@ -237,7 +237,9 @@ test("each harness group's own path lands on the group in the index", async ({
 				maxRedirects: 0,
 			});
 			expect(twin.status(), `${lang}${group}.md`).toBe(301);
-			expect(twin.headers().location).toBe(`/${lang}docs/harnesses.md`);
+			expect(twin.headers().location).toBe(
+				`/${lang}docs/harnesses.md#${group}`,
+			);
 		}
 	}
 });

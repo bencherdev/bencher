@@ -48,6 +48,11 @@ describe("redirectOf", () => {
 			"/de/docs/agents/mcp-server.md",
 		);
 		expect(redirectOf("/docs/tutorial.md")).toBe("/docs/start.md");
+		// A move to a section keeps it, since a twin marks each section.
+		expect(redirectOf("/docs/harnesses/go.md")).toBe("/docs/harnesses.md#go");
+		expect(redirectOf("/ja/docs/harnesses/go/index.md")).toBe(
+			"/ja/docs/harnesses/index.md#go",
+		);
 	});
 
 	// Kills an old address with its file name left unfound, which the site answered before the move.

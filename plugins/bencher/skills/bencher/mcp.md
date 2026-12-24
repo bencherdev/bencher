@@ -44,7 +44,7 @@ There are three ways to call it:
 - **API key**: the same `Authorization: Bearer` credentials as the REST API, a
   project API key (`bencher_run_*`) or a user API key (`bencher_user_*`). Set the
   header in the client's own config; see https://bencher.dev/docs/agents/mcp-server/.
-- **Anonymous**: public projects can be read without any credential. Every
+- **Anonymous**: public projects and the docs can be read without any credential. Every
   tool that writes, `submit_run` included, needs OAuth sign-in or an API key.
 
 Claude Code without the connector, signing in with OAuth (run `/mcp` in
@@ -56,8 +56,8 @@ claude mcp add --transport http bencher https://mcp.bencher.dev/mcp
 ## OAuth
 
 - Scopes: `projects:read` covers the read tools (`list_*`, `view_*`,
-  `query_perf`), private projects included. `projects:write`
-  covers every other tool and includes read. A request naming neither gets
+  `query_perf`, `search_docs`, `read_docs`), private projects included.
+  `projects:write` covers every other tool and includes read. A request naming neither gets
   `projects:read`. `openid`, `email`, and `profile` (OpenID Connect) are
   offered only when the server has `plus.oauth.signing_key`. The user approves
   every connection, for all of the requested scopes or none.
@@ -88,15 +88,17 @@ claude mcp add --transport http bencher https://mcp.bencher.dev/mcp
   public project also challenges), any tool that writes (`submit_run`
   included), `list_projects` for an organization's projects, and any tool call
   over the per-IP limit.
-- With OAuth configured, every tool declares `_meta.securitySchemes`: `noauth`
+- With OAuth configured, the server card (SEP-2127) is at `/mcp/server-card`, and
+  every tool declares `_meta.securitySchemes`: `noauth`
   when it works anonymously, and `oauth2` with the scope it needs.
 
 ## Tool Surface
 
 The tool surface mirrors what a project API key (`bencher_run_*`) can do:
 project-scoped reads and writes, with no delete tools. There are no rename
-tools, and nothing outside a single project. A user key or an OAuth token gets
-the same tool set applied across all of the user's projects.
+tools. The docs tools are the only ones that reach outside a single project, and
+they read the public docs alone. A user key or an OAuth token gets the same tool
+set applied across all of the user's projects.
 
 | Tools | Purpose |
 |-------|---------|
@@ -113,8 +115,19 @@ the same tool set applied across all of the user's projects.
 | `list_changepoints`, `view_changepoint`, `update_changepoint` | Changepoints: versions at which a line stepped, found after the fact by a threshold's changepoint model |
 | `list_plots`, `create_plot`, `view_plot`, `update_plot` | Saved dashboard plots |
 | `list_jobs`, `view_job` | Bare metal runner jobs (Bencher Plus) |
+| `search_docs`, `read_docs` | The Bencher docs: search them, or read one page or section as Markdown |
 
 Notes:
+- Look a flag, a config field, or a workflow up with `search_docs` before you write it
+  from memory. `search_docs` takes a `query` of 2 to 4 keywords and returns the
+  best sections with their URLs. A section over 4,000 characters is cut, and
+  `read_docs` returns all of it at its URL. `read_docs` takes such a `url`, or a path
+  such as `/docs/concepts/thresholds/`; with an anchor, it returns that section alone.
+  A page over 48,000 characters is cut, and ends with a list of the sections left
+  out: read each by its anchor. Both answer with Markdown alone, take an optional
+  `lang`, and need no credential. They answer from the server's own
+  Console, so a self-hosted server answers for its own release, and gives a `503` when
+  the API server cannot reach the Console at its `console.url`.
 - Most tools take a `project` argument that accepts a project slug or UUID.
 - List tools return `{ "data": [...], "total_count": N }` and accept the same
   pagination arguments as the REST API (`per_page`, `page`).

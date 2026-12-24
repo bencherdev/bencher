@@ -112,6 +112,36 @@ const meta = (root, property) =>
 /** @param {string} value */
 const yaml = (value) => JSON.stringify(value);
 
+/** The part of a page that its twin holds. @param {HastNode} root */
+const bodyOf = (root) => {
+	const element = (/** @type {(node: HastNode) => boolean} */ test) =>
+		find(root, (node) => node.type === "element" && test(node));
+	return (
+		element((node) => node.properties?.dataSearchBody !== undefined) ??
+		element((node) => node.tagName === "main") ??
+		element((node) => node.tagName === "body")
+	);
+};
+
+/**
+ * Every anchor that a page's twin marks, in the page's order.
+ *
+ * @param {string} html The page's HTML.
+ */
+export const pageAnchors = (html) => {
+	/** @type {Set<string>} */
+	const anchors = new Set();
+	const body = bodyOf(/** @type {HastNode} */ (htmlToHast(html)));
+	blocks(body?.children ?? [], {
+		twin: true,
+		link: (/** @type {string} */ href) => href,
+		diagram: () => "",
+		unknown: () => {},
+		marked: (/** @type {string} */ id) => anchors.add(id),
+	});
+	return anchors;
+};
+
 /**
  * A page's twin: frontmatter, then the page's body as Markdown, each link to
  * a page that has a twin, or to an old path of one, made a link to that twin.
@@ -125,26 +155,25 @@ const yaml = (value) => JSON.stringify(value);
  *   pages: ReadonlySet<string>,
  *   modified?: string | undefined,
  *   block?: string | undefined,
+ *   marked?: (path: string, anchor: string) => boolean,
  * }} options `site` is the site a canonical URL names, which a link inside
  * the page may name too. `origin` starts each link: the site on Bencher Cloud, and none
  * on a self-hosted server, whose links stay root-relative. `pages` are the
  * paths that have a twin. `modified` is the date for a page that names none
  * of its own: a translation takes its English page's, and a generated page
  * has none. `block` goes between the frontmatter and the page: the block for
- * agents.
+ * agents. `marked` tells whether a page's twin marks an anchor, without which
+ * a link to an old path of the page drops the anchor.
  * @returns {{ markdown: string, meta: TwinMeta }}
  */
 export const pageTwin = (
 	html,
-	{ path, site, origin, diagram, pages, modified, block },
+	{ path, site, origin, diagram, pages, modified, block, marked = () => false },
 ) => {
 	const root = /** @type {HastNode} */ (htmlToHast(html));
 	const element = (/** @type {(node: HastNode) => boolean} */ test) =>
 		find(root, (node) => node.type === "element" && test(node));
-	const body =
-		element((node) => node.properties?.dataSearchBody !== undefined) ??
-		element((node) => node.tagName === "main") ??
-		element((node) => node.tagName === "body");
+	const body = bodyOf(root);
 	/** @type {Set<string>} */
 	const unknown = new Set();
 	const link = (/** @type {string} */ href) => {
@@ -163,7 +192,13 @@ export const pageTwin = (
 		// A published post keeps its links to old paths, which its twin follows.
 		const moved = redirectOf(url.pathname);
 		if (moved) {
+			// The link's own section, or else the move's, where the new page has it.
+			const { hash } = url;
 			url = new URL(moved, site);
+			url.hash = hash || url.hash;
+			if (!marked(url.pathname, decodeURIComponent(url.hash.slice(1)))) {
+				url.hash = "";
+			}
 		}
 		if (pages.has(url.pathname)) {
 			return `${origin}${twinPath(url.pathname)}${url.hash}`;

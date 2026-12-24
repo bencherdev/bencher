@@ -6,7 +6,7 @@ use std::{
 
 use bencher_schema::{
     context::ApiContext,
-    error::{BEARER_AUTH_FORMAT, ErrorCode, api_error},
+    error::{BEARER_AUTH_FORMAT, ErrorCode, api_error, with_auth_hint},
 };
 use dropshot::{Body, ClientErrorStatusCode, HttpError};
 use futures::FutureExt as _;
@@ -33,7 +33,9 @@ use crate::{
 
 const SERVER_NAME: &str = "bencher";
 const INSTRUCTIONS_HEAD: &str = "Bencher tracks benchmark results over time and catches performance regressions. \
-Most tools take a `project` argument that accepts either a project slug or UUID.";
+Most tools take a `project` argument that accepts either a project slug or UUID. \
+Before you explain how Bencher works, write a CI workflow, or pick a `bencher` flag, look it up with `search_docs` and `read_docs`: \
+they need no credential, and what you remember may be out of date.";
 const API_KEY_INSTRUCTIONS: &str = "Authenticate with an `Authorization: Bearer` header using a project API key (`bencher_run_`) \
 or a user API key (`bencher_user_`); public projects can be read without authentication.";
 const SIGN_IN_INSTRUCTIONS: &str = "Public projects can be read without signing in. \
@@ -98,6 +100,7 @@ impl BencherMcp {
 
     /// An anonymous caller is asked to sign in on a `404` as well as a `401`, with text that never
     /// carries the tool's error, so a private project and a missing one answer alike.
+    /// The docs are public, so a missing page says so, with no word of a credential.
     fn tool_error(
         &self,
         tool: McpTool,
@@ -105,7 +108,9 @@ impl BencherMcp {
         error: HttpError,
         meta: &RequestMetaObject,
     ) -> CallToolResult {
-        if principal.is_anonymous()
+        if tool.reads_docs() {
+            error_result(&error)
+        } else if principal.is_anonymous()
             && self.rqctx.context().oauth.is_some()
             && (error.status_code == ClientErrorStatusCode::UNAUTHORIZED
                 || error.status_code == ClientErrorStatusCode::NOT_FOUND)
@@ -116,7 +121,7 @@ impl BencherMcp {
             };
             self.challenge(challenge, meta)
         } else {
-            error_result(error)
+            error_result(&with_auth_hint(error))
         }
     }
 }

@@ -1,0 +1,221 @@
+use std::{string::FromUtf8Error, sync::LazyLock, time::Duration};
+
+use bencher_egress::error_chain;
+use bencher_schema::error::{ErrorCode, api_error};
+use dropshot::HttpError;
+use http::{StatusCode, header};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use reqwest::redirect;
+use serde::{Deserialize, de::DeserializeOwned};
+use slog::Logger;
+
+use super::{DocsLanguage, DocsPage};
+
+const USER_AGENT: &str = concat!("Bencher/", env!("CARGO_PKG_VERSION"));
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
+const TIMEOUT: Duration = Duration::from_secs(8);
+/// Many times the longest page's Markdown.
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+/// An old path reaches its page in 1 redirect, so more than 2 is a loop.
+const MAX_MOVES: usize = 2;
+/// The most of a query the console reads.
+const MAX_QUERY_CHARS: usize = 256;
+const MARKDOWN: &str = "text/markdown";
+const JSON: &str = "application/json";
+
+/// Keeps no connection open, so it outlives any one runtime.
+static CLIENT: LazyLock<Result<reqwest::Client, reqwest::Error>> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .redirect(redirect::Policy::none())
+        .pool_max_idle_per_host(0)
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(TIMEOUT)
+        .build()
+});
+
+/// The server's own console, the only host the docs are read from.
+///
+/// Each request is built from a path alone, so it carries nothing of the caller's.
+pub struct Console<'a> {
+    log: &'a Logger,
+    /// The scheme, host, and port that every address in an answer starts with.
+    origin: String,
+}
+
+/// Why the console did not answer with its docs.
+#[derive(Debug, thiserror::Error)]
+pub enum ConsoleError {
+    #[error("the HTTP client failed to build")]
+    Client(#[source] &'static reqwest::Error),
+    #[error("it did not answer")]
+    Request(#[source] reqwest::Error),
+    #[error("it answered {0}")]
+    Status(StatusCode),
+    #[error("it answered with something other than {0}")]
+    ContentType(&'static str),
+    #[error("it answered with more than {MAX_BODY_BYTES} bytes")]
+    TooLarge,
+    #[error("it answered with text that is not UTF-8")]
+    Utf8(#[source] FromUtf8Error),
+    #[error("it answered with a search result this server cannot read")]
+    Json(#[source] serde_json::Error),
+    #[error("it redirected outside its own docs, or too many times")]
+    Redirect,
+}
+
+/// A page's Markdown twin, and the page it was found at.
+pub struct Twin {
+    pub page: DocsPage,
+    pub markdown: String,
+}
+
+/// One section that a search found.
+#[derive(Deserialize)]
+pub struct Hit {
+    /// The section's path, with its anchor.
+    pub path: String,
+    pub title: String,
+    pub heading: Option<String>,
+    pub markdown: String,
+}
+
+#[derive(Deserialize)]
+struct Hits {
+    hits: Vec<Hit>,
+}
+
+enum Answer {
+    Found(String),
+    /// Where the console sent the reader.
+    Moved(String),
+    Missing,
+}
+
+impl<'a> Console<'a> {
+    pub fn new(log: &'a Logger, console_url: &reqwest::Url) -> Self {
+        Self {
+            log,
+            origin: console_url.origin().ascii_serialization(),
+        }
+    }
+
+    pub fn origin(&self) -> &str {
+        &self.origin
+    }
+
+    /// The best sections for a query, as `/.well-known/search` ranks them.
+    pub async fn search(
+        &self,
+        query: &str,
+        language: DocsLanguage,
+    ) -> Result<Vec<Hit>, ConsoleError> {
+        let query: String = query.chars().take(MAX_QUERY_CHARS).collect();
+        let path = format!(
+            "/.well-known/search?q={query}&lang={language}",
+            query = utf8_percent_encode(&query, NON_ALPHANUMERIC),
+            language = language.as_ref(),
+        );
+        match self.get(&path, JSON).await? {
+            Answer::Found(json) => {
+                let Hits { hits } = read_json(&json)?;
+                Ok(hits)
+            },
+            Answer::Moved(_) => Err(ConsoleError::Redirect),
+            Answer::Missing => Err(ConsoleError::Status(StatusCode::NOT_FOUND)),
+        }
+    }
+
+    /// A page's twin, followed to where the page moved, or nothing where the docs have no such page.
+    pub async fn read(&self, mut page: DocsPage) -> Result<Option<Twin>, ConsoleError> {
+        for _ in 0..=MAX_MOVES {
+            match self.get(&page.twin(), MARKDOWN).await? {
+                Answer::Found(markdown) => return Ok(Some(Twin { page, markdown })),
+                Answer::Moved(location) => {
+                    let moved = DocsPage::new(&location, &[self.origin.as_str()], None)
+                        .ok_or(ConsoleError::Redirect)?;
+                    page = page.moved_to(moved);
+                },
+                Answer::Missing => return Ok(None),
+            }
+        }
+        Err(ConsoleError::Redirect)
+    }
+
+    /// The tool error for a console that did not answer with its docs.
+    pub fn unavailable(&self, error: &ConsoleError) -> HttpError {
+        let origin = &self.origin;
+        slog::warn!(
+            self.log,
+            "Failed to read the docs";
+            "console" => origin,
+            "error" => error_chain(error),
+        );
+        api_error(
+            ErrorCode::DocsUnavailable,
+            format!(
+                "The docs at the Bencher Console ({origin}) are unavailable: {error}. The API server reads the docs from its own Console, which must be up, reachable from the API server at that address, and at the API server's version ({version}).",
+                version = env!("CARGO_PKG_VERSION"),
+            ),
+        )
+    }
+
+    async fn get(
+        &self,
+        path_and_query: &str,
+        media_type: &'static str,
+    ) -> Result<Answer, ConsoleError> {
+        let mut response = CLIENT
+            .as_ref()
+            .map_err(ConsoleError::Client)?
+            .get(format!("{}{path_and_query}", self.origin))
+            .header(header::ACCEPT, media_type)
+            .send()
+            .await
+            .map_err(request_error)?;
+        let status = response.status();
+        let sent = |name: header::HeaderName| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+        };
+        if status == StatusCode::NOT_FOUND {
+            return Ok(Answer::Missing);
+        }
+        if status.is_redirection() {
+            return sent(header::LOCATION)
+                .map(|location| Answer::Moved(location.to_owned()))
+                .ok_or(ConsoleError::Redirect);
+        }
+        if status != StatusCode::OK {
+            return Err(ConsoleError::Status(status));
+        }
+        let answered_in_kind =
+            sent(header::CONTENT_TYPE).is_some_and(|sent| sent.starts_with(media_type));
+        if !answered_in_kind {
+            return Err(ConsoleError::ContentType(media_type));
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(request_error)? {
+            if body.len() + chunk.len() > MAX_BODY_BYTES {
+                return Err(ConsoleError::TooLarge);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        String::from_utf8(body)
+            .map(Answer::Found)
+            .map_err(ConsoleError::Utf8)
+    }
+}
+
+fn request_error(error: reqwest::Error) -> ConsoleError {
+    ConsoleError::Request(error.without_url())
+}
+
+fn read_json<T>(json: &str) -> Result<T, ConsoleError>
+where
+    T: DeserializeOwned,
+{
+    serde_json::from_str(json).map_err(ConsoleError::Json)
+}

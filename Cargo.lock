@@ -194,6 +194,7 @@ dependencies = [
  "api_projects",
  "api_run",
  "bencher_api_tests",
+ "bencher_egress",
  "bencher_endpoint",
  "bencher_json",
  "bencher_otel",
@@ -205,6 +206,7 @@ dependencies = [
  "http",
  "http-body-util",
  "jsonschema 0.60.2",
+ "percent-encoding",
  "reqwest",
  "rmcp",
  "schemars 0.8.22",
@@ -212,6 +214,7 @@ dependencies = [
  "serde_json",
  "slog",
  "strum 0.28.0",
+ "thiserror 2.0.21",
  "tokio",
 ]
 

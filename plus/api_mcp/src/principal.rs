@@ -55,7 +55,7 @@ impl Caller {
     ) -> Result<Self, HttpError> {
         match McpPrincipal::new(rqctx).await {
             Ok(principal) => {
-                if tool.is_none() {
+                if tool.is_none_or(McpTool::reads_docs) {
                     charge_project_key(rqctx.context(), principal.actor()).await?;
                 }
                 Ok(Self::Principal(principal))
@@ -313,7 +313,7 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 }
 
 /// A tool charges a project key's project when it reaches the project,
-/// so every other message is charged here.
+/// so every other message, a docs tool's call included, is charged here.
 async fn charge_project_key(context: &ApiContext, actor: &ApiActor) -> Result<(), HttpError> {
     if let ApiActor::ProjectKey(project_key) = actor {
         let project_uuid = QueryProject::get_uuid(auth_conn!(context), project_key.project_id)?;

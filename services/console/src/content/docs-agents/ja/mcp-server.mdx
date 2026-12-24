@@ -3,7 +3,7 @@ title: "Bencher MCP"
 description: "ホスト型 MCP サーバーで AI エージェントやアシスタントを Bencher に接続し、ベンチマークデータの照会と結果の送信を行います"
 heading: "Bencher MCP の使い方"
 published: "2026-07-18T07:00:00Z"
-modified: "2026-12-22T15:07:00Z"
+modified: "2026-12-24T23:46:00Z"
 sortOrder: 1
 ---
 
@@ -84,7 +84,7 @@ Claude Code は、サーバーが Claude Code のクライアントメタデー�
 | `email` | メールアドレスと、それが確認済みかどうかを表示する |
 | `profile` | 名前とユーザー名を表示する |
 
-読み取りツール（`list_*`、`view_*`、`query_perf`）には `projects:read` が必要です。
+読み取りツール（`list_*`、`view_*`、`query_perf`、`search_docs`、`read_docs`）には `projects:read` が必要です。
 その他のツールにはすべて `projects:write` が必要で、これには `projects:read` が含まれます。
 どちらも求めないアプリには `projects:read` が付与されます。
 `projects:write` なしでサインインしたアプリは、書き込みを行うツールを呼び出すと、再度サインインを求められます。
@@ -107,7 +107,7 @@ Bencher MCP は Bencher API と同じ `Authorization: Bearer` 認証情報も受
 
 ### サインインなし
 
-パブリックプロジェクトは認証情報なしで読み取れます。
+パブリックプロジェクトと Bencher のドキュメントは認証情報なしで読み取れます。
 匿名のリクエストは IP アドレスごとのレート制限を共有し、サインインしたリクエストはあなた自身の制限に計上されます。
 サーバーで OAuth が設定されている場合、匿名のツール呼び出しにサインインが必要なときは、Bencher MCP がクライアントにサインインを求めます:
 
@@ -122,6 +122,7 @@ Bencher MCP は Bencher API と同じ `Authorization: Bearer` 認証情報も受
 プロジェクトスコープの読み取りと書き込みで、削除ツールはありません。
 リネームのツールも存在せず、プロジェクト API キーではアラートの更新はステータスのみに制限されます。
 ほとんどのツールは `project` 引数を取り、プロジェクトのスラッグまたは UUID を受け付けます。
+[ドキュメントツール](#ドキュメントツール)はこのドキュメントを読み取り、プロジェクトは読み取りません。
 
 | ツール | 用途 |
 | :--- | :--- |
@@ -138,3 +139,16 @@ Bencher MCP は Bencher API と同じ `Authorization: Bearer` 認証情報も受
 | `list_changepoints`, `view_changepoint`, `update_changepoint` | チェンジポイント |
 | `list_plots`, `create_plot`, `view_plot`, `update_plot` | 保存済みダッシュボードプロット |
 | `list_jobs`, `view_job` | ベアメタルランナージョブ |
+| `search_docs`, `read_docs` | Bencher のドキュメント |
+
+### ドキュメントツール
+
+`search_docs` はこのドキュメントを検索し、最も適したセクションをそれぞれの URL とともに返します。
+4,000 文字を超えるセクションは途中で切られ、`read_docs` がその全体を返します。
+`read_docs` は 1 ページを Markdown で返します。URL が `#ドキュメントツール` のようにセクションを指定している場合は、そのセクションだけを返します。
+48,000 文字を超えるページも途中で切られ、最後に残りのセクションの一覧が付きます。各セクションはアンカーを指定して読めます。
+どちらも `de` のような `lang` を受け取ります。
+
+ツールは接続先のサーバーのドキュメントから回答するため、Bencher Self-Hosted は実行中のリリースについて回答します。
+API サーバーは、サーバー設定の [`console`](/ja/docs/reference/server-config/#console) セクションの `url` にある Console からドキュメントを読み取ります。
+Docker では `http://localhost:3000` は API サーバー自身のコンテナを指すため、ブラウザとそのコンテナの両方から到達できる URL を設定してください。

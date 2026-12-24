@@ -8,6 +8,13 @@ import { SEARCH, blocks, find, plain, skipped } from "./markdown.mjs";
  * @typedef {{ u: string, t: string, h?: string, s: string, m: string }} Section
  */
 
+/**
+ * A heading that starts a section, where it has an id. A post may rank a
+ * heading of its body with its title, and the MCP server's `read_docs` ends
+ * the section before it there (`plus/api_mcp/src/docs/markdown.rs`).
+ */
+const HEADING = /^h[1-3]$/;
+
 /** Whether a node holds a section's heading, so it splits into sections. @param {HastNode} node */
 const holdsHeading = (node) =>
 	node.type === "element" &&
@@ -15,13 +22,13 @@ const holdsHeading = (node) =>
 	(node.children ?? []).some(
 		(child) =>
 			child.type === "element" &&
-			((/^h[23]$/.test(child.tagName ?? "") && child.properties?.id) ||
+			((HEADING.test(child.tagName ?? "") && child.properties?.id) ||
 				holdsHeading(child)),
 	);
 
 /**
- * Each section of a built page: its title and opening first, then each
- * second- and third-level heading with an id and what follows it, as Markdown.
+ * Each section of a built page: its title and opening first, then each first-,
+ * second-, and third-level heading with an id and what follows it, as Markdown.
  *
  * @param {string} html The page's HTML.
  * @param {string} path The page's path, which each section's URL starts with.
@@ -65,7 +72,7 @@ export const pageSections = (html, path, section) => {
 				continue;
 			}
 			const id = node.properties?.id;
-			if (/^h[23]$/.test(node.tagName ?? "") && typeof id === "string") {
+			if (HEADING.test(node.tagName ?? "") && typeof id === "string") {
 				close();
 				current = {
 					id,
