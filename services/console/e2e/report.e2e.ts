@@ -487,7 +487,7 @@ test("a line only a changepoint model watches names it and opens its threshold",
 
 	await page.goto(reportPath(project.slug, report.uuid));
 	const watched = page.getByRole("link", {
-		name: /^A changepoint model watches .*n=0.*\. Open its threshold\.$/,
+		name: /^Changepoint model watching .*n=0.*\. Open its threshold\.$/,
 	});
 	await expect(watched).toHaveText("changepoint model");
 	await expect(

@@ -22,7 +22,7 @@ export const uncheckedCell = ({
 		<a
 			class="lnk lr-quiet"
 			href={watchedHref}
-			aria-label={`A changepoint model watches ${name()}. Open its threshold.`}
+			aria-label={`Changepoint model watching ${name()}. Open its threshold.`}
 		>
 			changepoint model
 		</a>

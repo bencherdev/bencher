@@ -307,7 +307,7 @@ test("a line only a changepoint model watches links its threshold's page", async
 	await expect
 		.element(
 			table().getByRole("link", {
-				name: `A changepoint model watches ${THROUGHPUT}. Open its threshold.`,
+				name: `Changepoint model watching ${THROUGHPUT}. Open its threshold.`,
 			}),
 		)
 		.toHaveAttribute("href", "/console/projects/hashbrown/thresholds/watching");
