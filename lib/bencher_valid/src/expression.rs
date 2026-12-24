@@ -2,7 +2,7 @@ use std::{iter::Peekable, str::FromStr};
 
 use serde::{Deserialize, Serialize, Serializer};
 #[cfg(feature = "wasm")]
-use wasm_bindgen::prelude::{JsError, wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::{ValidError, VariableName};
 
@@ -54,6 +54,40 @@ impl Expression {
             root,
             variables,
         })
+    }
+
+    /// The variables that `text` spells, each once, whether or not it parses.
+    ///
+    /// What a refused call holds is not among them, nor are letters that touch the number before
+    /// them.
+    pub fn names(text: &str) -> Vec<VariableName> {
+        let mut names = Vec::new();
+        let mut tokens = Tokens(text);
+        let mut after_number = false;
+        let mut called = 0usize;
+        loop {
+            let touches = after_number && !tokens.0.starts_with(char::is_whitespace);
+            let Some(token) = tokens.next() else {
+                return names;
+            };
+            after_number = matches!(token, Token::Number(_));
+            match token {
+                Token::Symbol('(') if called > 0 => called += 1,
+                Token::Symbol(')') if called > 0 => called -= 1,
+                Token::Word(word) if called == 0 && VariableName::is_spelling(word) => {
+                    if tokens.0.trim_start().starts_with('(') {
+                        tokens.next();
+                        called = 1;
+                    } else if !touches
+                        && let Ok(name) = word.parse::<VariableName>()
+                        && !names.contains(&name)
+                    {
+                        names.push(name);
+                    }
+                },
+                Token::Number(_) | Token::Word(_) | Token::Symbol(_) => {},
+            }
+        }
     }
 
     /// The variables, each once, in the order they are first used.
@@ -170,12 +204,51 @@ impl ExpressionError {
     }
 }
 
-/// The variables of `expression`, or a thrown `Error` whose message is what is wrong with it.
+/// What an editor shows of an expression as it is typed, whether or not it parses.
+#[cfg(any(feature = "wasm", test))]
+#[derive(Debug, Serialize)]
+struct Reading {
+    /// The variables that the text spells.
+    names: Vec<VariableName>,
+    /// What is wrong with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fault: Option<String>,
+    /// The variable that is all of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    identity: Option<VariableName>,
+    /// What it calculates: the same text for every expression that is equal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    calculation: Option<String>,
+}
+
+#[cfg(any(feature = "wasm", test))]
+impl Reading {
+    fn new(text: &str) -> Self {
+        let expression = Expression::parse(text.to_owned());
+        Self {
+            names: Expression::names(text),
+            identity: expression
+                .as_ref()
+                .ok()
+                .and_then(Expression::identity)
+                .cloned(),
+            calculation: expression
+                .as_ref()
+                .ok()
+                .map(|expression| format!("{:?}", expression.root)),
+            fault: expression.err().map(|fault| fault.to_string()),
+        }
+    }
+}
+
+/// The [`Reading`] of `expression`, as JSON.
+///
+/// It is 1 function from text to text because each page that loads this crate for any other
+/// function loads the glue of this one too.
 #[cfg(feature = "wasm")]
 #[wasm_bindgen]
-pub fn expression_variables(expression: &str) -> Result<Vec<String>, JsError> {
-    let Expression { variables, .. } = Expression::parse(expression.to_owned())?;
-    Ok(variables.into_iter().map(Into::into).collect())
+pub fn read_expression(expression: &str) -> String {
+    serde_json::json!(Reading::new(expression)).to_string()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -384,8 +457,10 @@ fn before<'a>(text: &'a str, rest: &str) -> &'a str {
 mod tests {
     use hegel::{Generator as _, TestCase, generators as gs};
     use pretty_assertions::assert_eq;
+    use serde_json::json;
 
-    use super::{Expression, Node, Operator};
+    use super::{Expression, Node, Operator, Reading};
+    use crate::VariableName;
 
     fn parse(expression: &str) -> Expression {
         Expression::parse(expression.to_owned())
@@ -565,6 +640,34 @@ mod tests {
     }
 
     #[test]
+    fn names_are_read_from_text_that_does_not_parse() {
+        for (text, names) in [
+            ("1e9 * n /", vec!["n"]),
+            ("t / / n ) + t", vec!["t", "n"]),
+            // Letters that touch a number are a fault, and a space makes them a name.
+            ("2n / t", vec!["t"]),
+            ("2 n / t", vec!["n", "t"]),
+            ("1e", vec![]),
+            // A name in a call is one only once the function is.
+            ("log(n) / t", vec!["t"]),
+            ("log ((n) + (n)) / t", vec!["t"]),
+            ("t / log(n", vec!["t"]),
+            ("Latency / t", vec!["t"]),
+            ("", vec![]),
+        ] {
+            let read = Expression::names(text);
+            assert_eq!(
+                read.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
+                names,
+                "{text}"
+            );
+        }
+        let longest = "n".repeat(VariableName::MAX_LEN);
+        assert_eq!(Expression::names(&longest).len(), 1);
+        assert_eq!(Expression::names(&format!("{longest}n")).len(), 0);
+    }
+
+    #[test]
     fn an_identity_is_one_variable_in_any_parentheses() {
         for expression in ["latency", " ((latency)) "] {
             assert_eq!(
@@ -588,6 +691,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_reading_is_what_an_editor_shows() {
+        let read = |text| serde_json::to_value(Reading::new(text)).unwrap();
+        let equal = |left, right| read(left).get("calculation") == read(right).get("calculation");
+        let reading = read("(latency)");
+        assert_eq!(reading.get("names"), Some(&json!(["latency"])));
+        assert_eq!(reading.get("identity"), Some(&json!("latency")));
+        assert_eq!(reading.get("fault"), None);
+        assert_eq!(
+            read("1e9 * n / latency )"),
+            json!({ "names": ["n", "latency"], "fault": "unexpected )" })
+        );
+        assert_eq!(read("1 * latency").get("identity"), None);
+        assert!(equal("1e9*n/t", "(1000000000 * n) / t"));
+        assert!(!equal("1e9 * n / t", "1e9 * (n / t)"));
+    }
+
     /// Pieces of expressions in any order, and any text at all.
     fn soup() -> impl gs::PrintableGenerator<String> {
         const PIECES: [&str; 16] = [
@@ -608,6 +728,7 @@ mod tests {
             for name in expression.variables() {
                 assert!(text.contains(name.as_ref()), "{name} is in {text}");
             }
+            assert_eq!(Expression::names(&text), expression.variables(), "{text}");
         }
     }
 

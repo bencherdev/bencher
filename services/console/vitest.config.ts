@@ -1,10 +1,16 @@
 /// <reference types="vitest/config" />
+import { fileURLToPath } from "node:url";
 import { playwright } from "@vitest/browser-playwright";
 import { getViteConfig } from "astro/config";
 import solid from "vite-plugin-solid";
 import { configDefaults } from "vitest/config";
 import type { CDPSession } from "playwright";
 import type { BrowserCommand, BrowserCommandContext } from "vitest/node";
+
+/** The package `npm run wasm` builds. */
+const BENCHER_VALID = fileURLToPath(
+	new URL("../../lib/bencher_valid/pkg", import.meta.url),
+);
 
 const CHROMIUM_TESTS = "src/**/*.chromium.test.{ts,tsx}";
 
@@ -136,11 +142,18 @@ export default getViteConfig({
 				plugins: [solid()],
 				resolve: {
 					dedupe: ["solid-js", "solid-js/web", "solid-js/store"],
+					// As that plugin finds it.
+					alias: { bencher_valid: BENCHER_VALID },
 				},
 				server: {
 					fs: {
 						// The MCP App's test reads the page the MCP server serves.
-						allow: [".", "../../packages/ui", "../../plus/api_mcp/ui"],
+						allow: [
+							".",
+							"../../packages/ui",
+							"../../plus/api_mcp/ui",
+							BENCHER_VALID,
+						],
 					},
 				},
 				test: {

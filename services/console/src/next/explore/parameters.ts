@@ -36,8 +36,9 @@ const size = (set: Parameters): number => Object.keys(set).length;
 export const matchedVariants = (
 	sets: readonly Parameters[],
 	variants: readonly Parameters[],
-): number =>
+): readonly Parameters[] =>
 	sets.length === 0
-		? variants.length
-		: variants.filter((variant) => sets.some((set) => matchesSet(variant, set)))
-				.length;
+		? variants
+		: variants.filter((variant) =>
+				sets.some((set) => matchesSet(variant, set)),
+			);

@@ -60,7 +60,8 @@ npx vitest run
 - `browser` runs every `*.chromium.test.tsx` (and `*.chromium.test.ts`) in a real,
   headless Chromium through Vitest browser mode and its Playwright provider. It
   compiles Solid alone: the site's WASM plugin fails when two projects start it
-  at once, and components need nothing else. Component tests
+  at once, and components need nothing else but the package `npm run wasm`
+  builds, which the formula editor's tests load. Component tests
   for `@bencherdev/ui` and the new console live here. Install the browser once with
   `npx playwright install chromium`.
 
@@ -266,6 +267,14 @@ import's preload list leaves out what its importer already loaded.
 into one file per set, and only lazy chunks keep a name in their file name. A
 group takes its modules' imports with it, so a runtime import added to one of
 its modules moves into that file; the speed ceilings catch the growth.
+
+A module that a page and a lazy part of it both import moves to a file of its
+own, and every other page that shared its old file loads one more. So the formula
+editor (`src/next/explore/formula/`), which loads once a formula opens, takes
+what it uses of Explore's modules from the page (`shared` in
+`src/next/explore/formula.ts`), and imports `lineCapWarning` from the file its
+other imports sit in. Its stylesheet is text it draws (`formula.css?inline`), so
+no page links it.
 
 A stylesheet imported anywhere in a page's module graph, a lazy page's chunk
 included, is linked from that page's head and blocks its first paint. One that
