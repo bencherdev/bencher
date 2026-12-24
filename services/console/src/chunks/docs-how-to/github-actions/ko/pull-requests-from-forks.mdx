@@ -1,6 +1,6 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
-import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
+import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
 
 ## 포크로부터의 풀 리퀘스트
 
@@ -22,8 +22,8 @@ import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
 그런 다음 두 번째 워크플로우는 `workflow_run` 컨텍스트에서 캐시된 벤치마크 결과를 다운로드하여 Bencher에 업로드합니다.
 이 방법은 `workflow_run`이 저장소의 기본 브랜치 컨텍스트에서 실행되기 때문에
 `BENCHER_API_KEY`과 `GITHUB_TOKEN` 같은 비밀이 사용 가능하기 때문입니다.
-포크의 경우 GitHub는 `workflow_run` 워크플로우에 헤드 브랜치와 그 커밋을 제공하지만, 풀 리퀘스트 번호와 베이스 브랜치는 제공하지 않습니다.
-따라서 첫 번째 워크플로우가 이 둘을 전달해야 하고, 두 번째 워크플로우는 무언가를 업로드하기 전에 풀 리퀘스트가 그 커밋에 있는지 GitHub에 확인합니다.
+포크의 경우 GitHub는 `workflow_run` 워크플로우에 헤드 브랜치와 그 커밋을 제공하지만, 풀 리퀘스트 번호는 제공하지 않습니다.
+따라서 첫 번째 워크플로우가 그 번호를 전달해야 합니다. 두 번째 워크플로우는 GitHub에 그 풀 리퀘스트를 요청하고, 응답에서 베이스 브랜치를 가져오며, 업로드하기 전에 풀 리퀘스트가 그 커밋에 있는지 확인합니다.
 이 워크플로우는 _기본_ 브랜치에 있을 때만 실행됩니다.
 전체 개요는 [트리거링 워크플로우에서 데이터 사용하기][github actions trigger workflow]를 참조하십시오.
 
@@ -33,10 +33,10 @@ import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
 
 <PullRequestsForkRun />
 
-브랜치 이름 앞의 `fork/`는 포크의 브랜치를 자신의 브랜치와 구분합니다. 이것이 없으면 포크의 `main`이 Bencher에 있는 자신의 `main`을 재설정하고, 그 풀 리퀘스트를 닫으면 `main`이 아카이브됩니다.
-이미 `fork/` 없이 이 워크플로를 사용하고 있다면, 추적하는 워크플로와 아카이브하는 워크플로를 함께 변경하세요. 그래야 각 브랜치가 추적된 이름 그대로 아카이브됩니다.
-변경하는 동안 열려 있는 풀 리퀘스트의 브랜치는 이전 이름으로 남습니다. 자신의 브랜치가 아니라면 `bencher archive`로 직접 아카이브하세요.
+브랜치 이름 앞의 `fork/`는 포크의 브랜치를 자신의 브랜치와 구분합니다. 이것이 없으면 포크의 `main`이 Bencher에 있는 자신의 `main`을 재설정합니다.
+이미 `fork/` 없이 이 워크플로를 사용하고 있다면, 추적하는 워크플로를 아래의 것으로 교체하세요. 아카이브하는 워크플로는 `fork/` 브랜치만 보기 때문입니다.
+그런 다음 자신의 브랜치가 아닌 한 이전 이름의 브랜치를 `bencher archive`로 직접 아카이브하세요.
 
 <PullRequestsForkTrack />
 
-<PullRequestsForkClosed />
+<PullRequestsForkArchive />

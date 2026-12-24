@@ -1,0 +1,56 @@
+import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx";
+
+Чтобы очистить ветки PR форков после закрытия их PR,
+вы можете создать отдельный рабочий процесс, который запускается раз в день.
+Этот рабочий процесс с помощью команды `bencher archive` архивирует каждую ветку `fork/`, у которой нет открытого запроса на вытягивание.
+
+<PullRequestsForkArchiveCode />
+
+1. Создайте файл `workflow` для GitHub Actions.
+   (например, `.github/workflows/fork_pr_benchmarks_archive.yml`)
+2. Назовите этот workflow.
+   (например, `name: Archive Closed Fork PR Branches with Bencher`)
+3. Запускайте раз в день, а также когда вы запускаете рабочий процесс вручную:
+   - `schedule` - Время суток, в UTC.
+   - `workflow_dispatch` - Добавляет кнопку `Run workflow` на страницу рабочего процесса на вкладке `Actions`.
+
+   В публичном репозитории GitHub останавливает запланированный рабочий процесс после 60 дней без активности в репозитории.
+   См. [документацию по GitHub Actions `on`][github actions on] и [документацию по GitHub Actions `schedule`][github actions schedule] для полного обзора.
+   (например, `on: schedule: - cron: "17 4 * * *"`)
+4. Создайте задание `job` для GitHub Actions.
+   (например, `jobs: archive_fork_pr_branches`)
+5. Установите [разрешения для `GITHUB_TOKEN`][github token permissions]
+   на `read` для `pull-requests`, чтобы получить список открытых запросов на вытягивание.
+   (например, `permissions: pull-requests: read`)
+6. Установите тип машины, на которой будет выполнено задание.
+   См. [документацию по GitHub Actions `runs-on`][github actions runs-on] для полного обзора.
+   (например, `runs-on: ubuntu-latest`)
+7. Установите ограничение времени для задания, потому что Bencher CLI повторяет неудачный запрос в течение многих минут.
+   (например, `timeout-minutes: 30`)
+8. Установите Bencher CLI, используя [действие GitHub Action][bencher cli github action].
+   (например, `uses: bencherdev/bencher@main`)
+9. Передайте репозиторий и `GITHUB_TOKEN` в GitHub CLI как переменные среды.
+   (например, `GH_TOKEN: ${{ github.token }}`)
+10. Получите список веток `fork/` в Bencher, а затем список открытых запросов на вытягивание в GitHub.
+    Если один из списков не удается получить, задание останавливается и ничего не архивирует.
+    (например, `bencher branch list`)
+11. Используйте подкоманду CLI `bencher archive`, чтобы архивировать каждую ветку `fork/`, у которой нет открытого запроса на вытягивание.
+    Если какую-то ветку не удается архивировать, задание продолжает с остальными, а затем завершается с ошибкой.
+    (например, `bencher archive`)
+12. Установите опцию `--project` на идентификатор проекта.
+    Подробнее см. в [документации по `--project`][project option].
+    (например, `--project project-abc4567-wxyz123456789`)
+13. Установите опцию `--key` на секрет репозитория **`BENCHER_API_KEY`**.
+    Подробнее см. в [документации по `--key`][key option].
+    (например, `--key '${{ secrets.BENCHER_API_KEY }}'`)
+14. Установите опцию `--branch` на имя ветки.
+    (например, `--branch "$branch"`)
+
+[github actions on]: https://docs.github.com/ru/actions/using-workflows/workflow-syntax-for-github-actions#on
+[github actions schedule]: https://docs.github.com/ru/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#schedule
+[github token permissions]: https://docs.github.com/ru/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
+[github actions runs-on]: https://docs.github.com/ru/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
+[bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
+
+[project option]: /ru/docs/concepts/bencher-run/#--project-project
+[key option]: /ru/docs/concepts/bencher-run/#--key-key

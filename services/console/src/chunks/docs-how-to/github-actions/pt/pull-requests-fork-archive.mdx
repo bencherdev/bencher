@@ -1,0 +1,58 @@
+import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx";
+
+Para limpar os branches de PR dos forks após seus PRs serem fechados,
+você pode criar um fluxo de trabalho separado para executar uma vez por dia.
+Este fluxo de trabalho usa o comando `bencher archive` para arquivar cada branch `fork/` que não tem um pull request aberto.
+
+<PullRequestsForkArchiveCode />
+
+1. Crie um arquivo de `workflow` do GitHub Actions.
+   (ex: `.github/workflows/fork_pr_benchmarks_archive.yml`)
+2. Nomeie esse workflow.
+   (ex: `name: Archive Closed Fork PR Branches with Bencher`)
+3. Execute uma vez por dia, e também quando você iniciar o fluxo de trabalho manualmente:
+   - `schedule` - A hora do dia, em UTC.
+   - `workflow_dispatch` - Adiciona um botão `Run workflow` à página do fluxo de trabalho na aba `Actions`.
+
+   Em um repositório público, o GitHub para um fluxo de trabalho agendado após 60 dias sem atividade no repositório.
+   Consulte a [documentação do `on` do GitHub Actions][github actions on]
+   e a [documentação do `schedule` do GitHub Actions][github actions schedule] para uma visão geral completa.
+   (ex: `on: schedule: - cron: "17 4 * * *"`)
+4. Crie um `job` do GitHub Actions.
+   (ex: `jobs: archive_fork_pr_branches`)
+5. Defina [as permissões para o `GITHUB_TOKEN`][github token permissions]
+   como `read` para `pull-requests`, para listar os pull requests abertos.
+   (ex: `permissions: pull-requests: read`)
+6. Defina o tipo de máquina na qual o job será executado.
+   Consulte a [documentação do `runs-on` do GitHub Actions][github actions runs-on]
+   para uma visão geral completa.
+   (ex: `runs-on: ubuntu-latest`)
+7. Defina um limite de tempo para o job, porque o Bencher CLI tenta novamente, por muitos minutos, uma requisição que falhou.
+   (ex: `timeout-minutes: 30`)
+8. Instale o Bencher CLI usando [a Ação do GitHub][bencher cli github action].
+   (ex: `uses: bencherdev/bencher@main`)
+9. Passe o repositório e o `GITHUB_TOKEN` para a CLI do GitHub como variáveis de ambiente.
+   (ex: `GH_TOKEN: ${{ github.token }}`)
+10. Liste os branches `fork/` no Bencher e depois os pull requests abertos no GitHub.
+    Se uma das listas falhar, o job para e não arquiva nada.
+    (ex: `bencher branch list`)
+11. Use o subcomando `bencher archive` do CLI para arquivar cada branch `fork/` que não tem um pull request aberto.
+    Se um branch não puder ser arquivado, o job continua com os outros e depois falha.
+    (ex: `bencher archive`)
+12. Defina a opção `--project` para o slug do Projeto.
+    Consulte [a documentação de `--project`][project option] para mais detalhes.
+    (ex: `--project project-abc4567-wxyz123456789`)
+13. Defina a opção `--key` para o segredo de **Repositório** `BENCHER_API_KEY`.
+    Consulte [a documentação de `--key`][key option] para mais detalhes.
+    (ex: `--key '${{ secrets.BENCHER_API_KEY }}'`)
+14. Defina a opção `--branch` para o nome do branch.
+    (ex: `--branch "$branch"`)
+
+[github actions on]: https://docs.github.com/pt/actions/using-workflows/workflow-syntax-for-github-actions#on
+[github actions schedule]: https://docs.github.com/pt/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#schedule
+[github token permissions]: https://docs.github.com/pt/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
+[github actions runs-on]: https://docs.github.com/pt/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
+[bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
+
+[project option]: /pt/docs/concepts/bencher-run/#--project-project
+[key option]: /pt/docs/concepts/bencher-run/#--key-key

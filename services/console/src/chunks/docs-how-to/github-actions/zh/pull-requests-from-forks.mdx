@@ -1,6 +1,6 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
-import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
+import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
 
 ## 从 Fork 中的拉取请求
 
@@ -9,7 +9,7 @@ import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
 [github actions pwn requests]: https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
 [nathandavison.com blog]: https://nathandavison.com/blog/github-actions-and-the-threat-of-malicious-pull-requests
 
-这是为 fork 的拉取请求添加[持续基准测试][continuous benchmarking]的安全和建议方法。它需要两个独立的工作流。第一个工作流在 `pull_request` 上下文中运行并缓存基准结果。在这里，像 `BENCHER_API_KEY` 和 `GITHUB_TOKEN` 这样的秘密不可用。然后，第二个工作流在 `workflow_run` 上下文中下载缓存的基准结果并将它们上传到 Bencher。这有效是因为 `workflow_run` 在仓库默认分支的上下文中运行，在那里，像 `BENCHER_API_KEY` 和 `GITHUB_TOKEN` 这样的秘密是可用的。对于 fork，GitHub 会向 `workflow_run` 工作流提供 head 分支及其提交，但不提供拉取请求编号和 base 分支。因此第一个工作流必须传递这两项，而第二个工作流会在上传任何内容之前，向 GitHub 确认该拉取请求是否处于那个提交。这些工作流仅在它们存在于*默认*分支时才会运行。有关完整概述，请参阅[使用触发工作流的数据][github actions trigger workflow]。
+这是为 fork 的拉取请求添加[持续基准测试][continuous benchmarking]的安全和建议方法。它需要两个独立的工作流。第一个工作流在 `pull_request` 上下文中运行并缓存基准结果。在这里，像 `BENCHER_API_KEY` 和 `GITHUB_TOKEN` 这样的秘密不可用。然后，第二个工作流在 `workflow_run` 上下文中下载缓存的基准结果并将它们上传到 Bencher。这有效是因为 `workflow_run` 在仓库默认分支的上下文中运行，在那里，像 `BENCHER_API_KEY` 和 `GITHUB_TOKEN` 这样的秘密是可用的。对于 fork，GitHub 会向 `workflow_run` 工作流提供 head 分支及其提交，但不提供拉取请求编号。因此第一个工作流必须传递该编号。第二个工作流会向 GitHub 查询该拉取请求，从响应中获取 base 分支，并在上传任何内容之前检查该拉取请求是否处于那个提交。这些工作流仅在它们存在于*默认*分支时才会运行。有关完整概述，请参阅[使用触发工作流的数据][github actions trigger workflow]。
 
 [github actions trigger workflow]: https://docs.github.com/en/actions/using-workflows/
 
@@ -17,10 +17,10 @@ import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
 
 <PullRequestsForkRun />
 
-分支名称前的 `fork/` 将 fork 的分支与您自己的分支区分开：没有它，fork 的 `main` 会重置您在 Bencher 中的 `main`，而关闭其拉取请求会将它归档。
-如果您已经在使用没有 `fork/` 的这些工作流，请同时更改负责跟踪和负责归档的工作流，以便每个分支都以其被跟踪时的名称归档。
-在更改期间处于打开状态的拉取请求，其分支仍使用旧名称。除非它是您自己的分支，否则请使用 `bencher archive` 自行归档。
+分支名称前的 `fork/` 将 fork 的分支与您自己的分支区分开：没有它，fork 的 `main` 会重置您在 Bencher 中的 `main`。
+如果您已经在使用没有 `fork/` 的这些工作流，请将负责跟踪的工作流替换为下面的工作流，因为负责归档的工作流只处理 `fork/` 分支。
+然后使用 `bencher archive` 自行归档每个使用旧名称的分支，除非它是您自己的分支。
 
 <PullRequestsForkTrack />
 
-<PullRequestsForkClosed />
+<PullRequestsForkArchive />

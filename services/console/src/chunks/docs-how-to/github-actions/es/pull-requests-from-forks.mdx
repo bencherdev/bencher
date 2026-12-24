@@ -1,6 +1,6 @@
 import PullRequestsForkRun from "./pull-requests-fork-run.mdx";
 import PullRequestsForkTrack from "./pull-requests-fork-track.mdx";
-import PullRequestsForkClosed from "./pull-requests-fork-closed.mdx";
+import PullRequestsForkArchive from "./pull-requests-fork-archive.mdx";
 
 ## Pull Requests desde Forks
 
@@ -22,8 +22,8 @@ No hay secretos como tu `BENCHER_API_KEY` y el `GITHUB_TOKEN` disponibles allí.
 Entonces, un segundo flujo de trabajo descarga los resultados del benchmark almacenados en caché en el contexto de `workflow_run` y los sube a Bencher.
 Esto funciona porque `workflow_run` se ejecuta en el contexto de la rama por defecto del repositorio,
 donde los secretos como tu `BENCHER_API_KEY` y el `GITHUB_TOKEN` están disponibles.
-Para un fork, GitHub da al flujo de trabajo `workflow_run` la rama head y su commit, pero no el número de pull request ni la rama base.
-Así que el primer flujo de trabajo debe pasar esos dos datos, y el segundo pregunta a GitHub si el pull request está en ese commit antes de subir nada.
+Para un fork, GitHub da al flujo de trabajo `workflow_run` la rama head y su commit, pero no el número de pull request.
+Así que el primer flujo de trabajo debe pasar el número. El segundo pide ese pull request a GitHub, toma la rama base de la respuesta y comprueba que el pull request está en ese commit antes de subir nada.
 Estos flujos de trabajo solo se ejecutarán si existen en la rama _predeterminada_.
 Consulta [usando datos del flujo de trabajo desencadenante][github actions trigger workflow] para obtener una visión completa.
 
@@ -33,10 +33,10 @@ Consulta [usando datos del flujo de trabajo desencadenante][github actions trigg
 
 <PullRequestsForkRun />
 
-El `fork/` delante del nombre de la rama separa la rama de un fork de las tuyas: sin él, la `main` de un fork restablecería tu `main` en Bencher, y cerrar su pull request la archivaría.
-Si ya usas estos workflows sin `fork/`, cambia a la vez el que registra y el que archiva, para que cada Rama se archive con el nombre con el que se registró.
-Un pull request que esté abierto durante el cambio conserva su Rama con el nombre anterior, así que archívala tú mismo con `bencher archive`, salvo que sea una de tus propias ramas.
+El `fork/` delante del nombre de la rama separa la rama de un fork de las tuyas: sin él, la `main` de un fork restablecería tu `main` en Bencher.
+Si ya usas estos workflows sin `fork/`, sustituye el que registra por el de abajo, porque el que archiva solo ve las ramas `fork/`.
+Después, archiva tú mismo con `bencher archive` cada Rama que tenga un nombre anterior, salvo que sea una de tus propias ramas.
 
 <PullRequestsForkTrack />
 
-<PullRequestsForkClosed />
+<PullRequestsForkArchive />

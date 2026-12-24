@@ -301,9 +301,9 @@ describe("the samples a reader copies", () => {
 	test("keep a fork's branch apart from the project's own", () => {
 		/** A pull request's branch by name, in each spelling of each CI system. */
 		const NAME =
-			/github\.head_ref|pull_request\.head\.ref|(?<!== )\brun\.head_branch|\$\{?(?:GITHUB_HEAD_REF|CI_COMMIT_REF_NAME|CI_MERGE_REQUEST_SOURCE_BRANCH_NAME|BUILDKITE_BRANCH|CIRCLE_BRANCH)\b/g;
+			/github\.head_ref|pull_request\.head\.ref|(?<!== )\brun\.head_branch|\.headRefName\b|\$\{?(?:GITHUB_HEAD_REF|CI_COMMIT_REF_NAME|CI_MERGE_REQUEST_SOURCE_BRANCH_NAME|BUILDKITE_BRANCH|CIRCLE_BRANCH)\b/g;
 		const PREFIX =
-			/\bfork\/(?:\$\{\{ *(?:github\.event\.)?|\$\{(?:prEvent\.)?|\$)?$/;
+			/\bfork\/(?:\$\{\{ *(?:github\.event\.)?|\$\{(?:prEvent\.)?|\$|" \+ )?$/;
 		const SAME_REPOSITORY =
 			/head\.repo\.full_name == github\.repository|SOURCE_PROJECT_ID == \$CI_MERGE_REQUEST_PROJECT_ID|repository\.fork == false/;
 		/** A workflow's jobs, a pipeline's steps, or a GitLab file's jobs. */
@@ -341,7 +341,7 @@ describe("the samples a reader copies", () => {
 		const files = new Set(uses.map(({ file }) => file));
 		for (const known of [
 			"github-actions/pull-requests-fork-track-code.mdx",
-			"github-actions/pull-requests-fork-closed-code.mdx",
+			"github-actions/pull-requests-fork-archive-code.mdx",
 			"gitlab-ci-cd/merge-requests-code.mdx",
 			"gitlab-ci-cd/merge-requests-closed-code.mdx",
 			"circleci/pull-requests-code.mdx",

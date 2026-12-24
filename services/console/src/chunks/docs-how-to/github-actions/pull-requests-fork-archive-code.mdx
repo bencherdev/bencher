@@ -1,0 +1,47 @@
+```yaml title=".github/workflows/fork_pr_benchmarks_archive.yml"
+name: Archive Closed Fork PR Branches with Bencher
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+jobs:
+  archive_fork_pr_branches:
+    name: Archive closed fork PR branches with Bencher
+    permissions:
+      pull-requests: read
+    runs-on: ubuntu-latest
+    # The Bencher CLI tries a failed request again for many minutes.
+    timeout-minutes: 30
+    steps:
+      - uses: bencherdev/bencher@main
+      - name: Archive closed fork PR branches with Bencher
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # List the branches before the pull requests, so that the branch of
+          # a pull request that opens in between is never archived.
+          # One run looks at the first 255 branches, and the next runs take the rest.
+          branches=$(bencher branch list project-abc4567-wxyz123456789 \
+            --key '${{ secrets.BENCHER_API_KEY }}' \
+            --search fork/ --per-page 255 |
+            jq -r '.[].name | select(startswith("fork/"))')
+          # Not only from forks: this repository's own pull requests get a
+          # `fork/` branch from the fork workflows too.
+          open=$(gh pr list --state open --limit 10000 \
+            --json headRefName --jq '.[] | "fork/" + .headRefName')
+          failed=0
+          while read -r branch; do
+            if [ -n "$branch" ] && ! grep -Fxq -- "$branch" <<< "$open"; then
+              # Go on with the other branches, and fail the job at the end.
+              bencher archive \
+              --project project-abc4567-wxyz123456789 \
+              --key '${{ secrets.BENCHER_API_KEY }}' \
+              --branch "$branch" || failed=1
+            fi
+          done <<< "$branches"
+          exit "$failed"
+```

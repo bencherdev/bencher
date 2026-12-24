@@ -12,11 +12,12 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    （例如：`jobs: track_fork_pr_branch`）
 5. 当上一个工作流的结论为成功时，仅运行此作业，使用[GitHub Actions `workflow_run` 事件][github actions workflow_run]。
    （例如：`if: github.event.workflow_run.conclusion == 'success'`）
-6. 将[`GITHUB_TOKEN` 的权限][github token permissions] 设置为 `checks` 和 `pull-requests` 的 `write`。
+6. 将[`GITHUB_TOKEN` 的权限][github token permissions] 设置为 `actions` 的 `read`，以便在私有仓库中下载工件，
+   以及 `checks` 和 `pull-requests` 的 `write`。
    根据您的 GitHub 设置，这可能不是必需的。
    但对于所有[在 2023 年 2 月 2 日之后创建的][github token read only]组织和个人仓库，这是默认行为。
    有关完整概述，请参见[GitHub 文档][github token permissions security]。
-   （例如：`permissions: checks: write pull-requests: write`）
+   （例如：`permissions: actions: read checks: write pull-requests: write`）
 7. 设置作业运行的机器类型。
    有关完整概述，请参见[GitHub Actions `runs-on` 文档][github actions runs-on]。
    （例如：`runs-on: ubuntu-latest`）
@@ -26,7 +27,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    （例如：`uses: dawidd6/action-download-artifact@v6`）
 10. 将必要的数据导出为[中间环境变量][github intermediate environment variable]。
     head 分支来自 [GitHub Actions `workflow_run` 事件][github actions workflow_run]。
-    拉取请求编号和 base 分支来自第一个工作流传递的 `pull_request` 事件。
+    拉取请求编号来自第一个工作流传递的 `pull_request` 事件，
+    而 base 分支及其提交来自 GitHub 对该拉取请求的响应。
     ⚠️ 不要移除对拉取请求编号的检查！
     该事件由 fork 的运行写入，因此这项检查可以确保它的结果进入它自己的拉取请求。
     如果拉取请求有更新的提交，作业会在这里停止，而针对那个提交的运行会发布它自己的结果。

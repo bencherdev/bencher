@@ -15,14 +15,15 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    [o evento `workflow_run` do GitHub Actions][github actions workflow_run].
    (ex: `if: github.event.workflow_run.conclusion == 'success'`)
 6. Defina [as permissões para o `GITHUB_TOKEN`][github token permissions]
-   como `write` para `checks` e `pull-requests`.
+   como `read` para `actions`, para baixar os artefatos em um repositório privado,
+   e como `write` para `checks` e `pull-requests`.
    Dependendo das suas configurações do GitHub, isso pode não ser necessário.
    Mas para todas as organizações e repositórios pessoais
    [criados após 02 de fevereiro de 2023][github token read only],
    esse é o comportamento padrão.
    Consulte [a documentação do GitHub][github token permissions security]
    para uma visão completa.
-   (ex: `permissions: checks: write pull-requests: write`)
+   (ex: `permissions: actions: read checks: write pull-requests: write`)
 7. Defina o tipo de máquina em que o job será executado.
    Veja a [documentação de `runs-on` do GitHub Actions][github actions runs-on]
    para uma visão completa.
@@ -34,7 +35,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (ex: `uses: dawidd6/action-download-artifact@v6`)
 10. Exporte os dados necessários como [variáveis de ambiente intermediárias][github intermediate environment variable].
     O branch head vem do [evento `workflow_run` do GitHub Actions][github actions workflow_run].
-    O número do pull request e o branch base vêm do evento `pull_request` que o primeiro fluxo de trabalho passou.
+    O número do pull request vem do evento `pull_request` que o primeiro fluxo de trabalho passou,
+    e o branch base e o commit dele vêm da resposta do GitHub para esse pull request.
     ⚠️ NÃO REMOVA A VERIFICAÇÃO do número do pull request!
     A execução do fork escreve esse evento, então a verificação garante que os resultados dela vão para o próprio pull request.
     Se o pull request tiver um commit mais novo, o job para aqui, e a execução desse commit publica os próprios resultados.

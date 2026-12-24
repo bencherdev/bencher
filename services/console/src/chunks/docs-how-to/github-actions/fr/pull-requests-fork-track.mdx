@@ -15,14 +15,15 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    [l'événement `workflow_run` de GitHub Actions][github actions workflow_run].
    (ex: `if: github.event.workflow_run.conclusion == 'success'`)
 6. Définissez [les permissions pour le `GITHUB_TOKEN`][github token permissions]
-   sur `write` pour `checks` et `pull-requests`.
+   sur `read` pour `actions`, afin de télécharger les artefacts dans un dépôt privé,
+   et sur `write` pour `checks` et `pull-requests`.
    Selon vos paramètres GitHub, cela peut ne pas être nécessaire.
    Mais pour toutes les organisations et les dépôts personnels
    [créés après le 02 février 2023][github token read only],
    ceci est le comportement par défaut.
    Consultez [la documentation GitHub][github token permissions security]
    pour un aperçu complet.
-   (ex: `permissions: checks: write pull-requests: write`)
+   (ex: `permissions: actions: read checks: write pull-requests: write`)
 7. Définissez le type de machine sur lequel le job sera exécuté.
    Consultez la [documentation `runs-on` de GitHub Actions][github actions runs-on]
    pour un aperçu complet.
@@ -34,7 +35,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (ex: `uses: dawidd6/action-download-artifact@v6`)
 10. Exportez les données nécessaires en tant que [variables d'environnement intermédiaires][github intermediate environment variable].
     La branche head vient de [l'événement `workflow_run` de GitHub Actions][github actions workflow_run].
-    Le numéro de la pull request et la branche de base viennent de l'événement `pull_request` que le premier workflow a transmis.
+    Le numéro de la pull request vient de l'événement `pull_request` que le premier workflow a transmis,
+    et la branche de base et son commit viennent de la réponse de GitHub pour cette pull request.
     ⚠️ NE SUPPRIMEZ PAS LA VÉRIFICATION du numéro de la pull request !
     L'exécution du fork écrit cet événement, la vérification garantit donc que ses résultats vont à sa propre pull request.
     Si la pull request a un commit plus récent, le job s'arrête ici, et l'exécution de ce commit publie ses propres résultats.

@@ -1,0 +1,54 @@
+import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx";
+
+要在 PR 关闭后清理 fork PR 分支，您可以创建一个每天运行一次的单独工作流。
+该工作流使用 `bencher archive` 命令归档每个没有打开的拉取请求的 `fork/` 分支。
+
+<PullRequestsForkArchiveCode />
+
+1. 创建一个 GitHub Actions `workflow` 文件。
+   （例如：`.github/workflows/fork_pr_benchmarks_archive.yml`）
+2. 为此工作流程命名。
+   （例如：`name: Archive Closed Fork PR Branches with Bencher`）
+3. 每天运行一次，并且在您手动启动该工作流时也运行：
+   - `schedule` - 一天中的运行时间，采用 UTC。
+   - `workflow_dispatch` - 在 `Actions` 标签页中该工作流的页面上添加 `Run workflow` 按钮。
+
+   在公共仓库中，如果仓库 60 天没有活动，GitHub 会停止计划运行的工作流。
+   查看 [GitHub Actions `on` 文档][github actions on] 和 [GitHub Actions `schedule` 文档][github actions schedule] 以获取完整概览。
+   （例如：`on: schedule: - cron: "17 4 * * *"`）
+4. 创建一个 GitHub Actions `job`。
+   （例如：`jobs: archive_fork_pr_branches`）
+5. 将 [`GITHUB_TOKEN` 的权限][github token permissions] 设置为 `read` 以用于 `pull-requests`，以便列出打开的拉取请求。
+   （例如：`permissions: pull-requests: read`）
+6. 设置作业运行的机器类型。
+   查看 [GitHub Actions `runs-on` 文档][github actions runs-on] 以获取完整概览。
+   （例如：`runs-on: ubuntu-latest`）
+7. 为作业设置时间限制，因为 Bencher CLI 会在许多分钟内重试失败的请求。
+   （例如：`timeout-minutes: 30`）
+8. 使用[GitHub Action][bencher cli github action] 安装 Bencher CLI。
+   （例如：`uses: bencherdev/bencher@main`）
+9. 将仓库和 `GITHUB_TOKEN` 作为环境变量提供给 GitHub CLI。
+   （例如：`GH_TOKEN: ${{ github.token }}`）
+10. 列出 Bencher 中的 `fork/` 分支，然后列出 GitHub 上打开的拉取请求。
+    如果其中一个列表失败，作业会停止，不归档任何内容。
+    （例如：`bencher branch list`）
+11. 使用 `bencher archive` CLI 子命令归档每个没有打开的拉取请求的 `fork/` 分支。
+    如果某个分支无法归档，作业会继续处理其他分支，然后失败。
+    （例如：`bencher archive`）
+12. 设置 `--project` 选项为项目简码。
+    查看[`--project` 文档][project option] 以获取更多详情。
+    （例如：`--project project-abc4567-wxyz123456789`）
+13. 设置 `--key` 选项为 `BENCHER_API_KEY` **Repository** 密钥。
+    查看[`--key` 文档][key option] 以获取更多详情。
+    （例如：`--key '${{ secrets.BENCHER_API_KEY }}'`）
+14. 将 `--branch` 选项设置为该分支的名称。
+    （例如：`--branch "$branch"`）
+
+[github actions on]: https://docs.github.com/zh/actions/using-workflows/workflow-syntax-for-github-actions#on
+[github actions schedule]: https://docs.github.com/zh/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#schedule
+[github token permissions]: https://docs.github.com/zh/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
+[github actions runs-on]: https://docs.github.com/zh/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
+[bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
+
+[project option]: /zh/docs/concepts/bencher-run/#--project-project
+[key option]: /zh/docs/concepts/bencher-run/#--key-key

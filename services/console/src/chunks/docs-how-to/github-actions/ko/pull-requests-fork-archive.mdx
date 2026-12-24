@@ -1,0 +1,56 @@
+import PullRequestsForkArchiveCode from "../pull-requests-fork-archive-code.mdx";
+
+PR이 종료된 후 포크 PR 브랜치를 정리하려면,
+하루에 한 번 실행되는 별도의 워크플로를 생성할 수 있습니다.
+이 워크플로는 `bencher archive` 명령어를 사용하여 열린 풀 리퀘스트가 없는 `fork/` 브랜치를 모두 아카이브합니다.
+
+<PullRequestsForkArchiveCode />
+
+1. GitHub Actions `workflow` 파일을 생성합니다.
+   (예: `.github/workflows/fork_pr_benchmarks_archive.yml`)
+2. 이 워크플로의 이름을 지정합니다.
+   (예: `name: Archive Closed Fork PR Branches with Bencher`)
+3. 하루에 한 번, 그리고 워크플로를 직접 시작할 때 실행하십시오:
+   - `schedule` - 실행할 시각(UTC)입니다.
+   - `workflow_dispatch` - `Actions` 탭에 있는 워크플로 페이지에 `Run workflow` 버튼을 추가합니다.
+
+   공개 저장소에서는 저장소에 60일 동안 활동이 없으면 GitHub가 예약된 워크플로를 중지합니다.
+   전체 개요는 [GitHub Actions `on` 문서][github actions on]
+   및 [GitHub Actions `schedule` 문서][github actions schedule]를 참조하십시오.
+   (예: `on: schedule: - cron: "17 4 * * *"`)
+4. GitHub Actions `job`을 생성합니다.
+   (예: `jobs: archive_fork_pr_branches`)
+5. 열린 풀 리퀘스트를 나열할 수 있도록 `GITHUB_TOKEN`의 [권한을 설정][github token permissions]하여 `pull-requests`에 `read`를 부여합니다.
+   (예: `permissions: pull-requests: read`)
+6. 작업이 실행될 머신 유형을 설정하십시오.
+   전체 개요는 [GitHub Actions `runs-on` 문서][github actions runs-on]를 참조하십시오.
+   (예: `runs-on: ubuntu-latest`)
+7. Bencher CLI는 실패한 요청을 여러 분 동안 다시 시도하므로 작업의 시간 제한을 설정합니다.
+   (예: `timeout-minutes: 30`)
+8. [GitHub Action][bencher cli github action]을 사용하여 Bencher CLI를 설치합니다.
+   (예: `uses: bencherdev/bencher@main`)
+9. 저장소와 `GITHUB_TOKEN`을 환경 변수로 GitHub CLI에 전달합니다.
+   (예: `GH_TOKEN: ${{ github.token }}`)
+10. Bencher의 `fork/` 브랜치를 나열한 다음, GitHub의 열린 풀 리퀘스트를 나열합니다.
+    둘 중 하나가 실패하면 작업은 멈추고 아무것도 아카이브하지 않습니다.
+    (예: `bencher branch list`)
+11. `bencher archive` CLI 서브커맨드를 사용하여 열린 풀 리퀘스트가 없는 `fork/` 브랜치를 모두 아카이브합니다.
+    아카이브할 수 없는 브랜치가 있으면 작업은 나머지 브랜치를 계속 처리한 다음 실패합니다.
+    (예: `bencher archive`)
+12. `--project` 옵션을 프로젝트 슬러그로 설정합니다.
+    자세한 사항은 [ `--project` 문서][project option]를 참조하십시오.
+    (예: `--project project-abc4567-wxyz123456789`)
+13. `--key` 옵션을 `BENCHER_API_KEY` **저장소** 시크릿으로 설정합니다.
+    자세한 사항은 [ `--key` 문서][key option]를 참조하십시오.
+    (예: `--key '${{ secrets.BENCHER_API_KEY }}'`)
+14. `--branch` 옵션을 브랜치 이름으로 설정합니다.
+    (예: `--branch "$branch"`)
+
+[github actions on]: https://docs.github.com/ko/actions/using-workflows/workflow-syntax-for-github-actions#on
+[github actions schedule]: https://docs.github.com/ko/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#schedule
+[github token permissions]: https://docs.github.com/ko/actions/using-jobs/assigning-permissions-to-jobs#setting-the-github_token-permissions-for-a-specific-job
+[github actions runs-on]: https://docs.github.com/ko/actions/using-workflows/workflow-syntax-for-github-actions#jobsjob_idruns-on
+[bencher cli github action]: https://github.com/marketplace/actions/bencher-cli
+
+[project option]: /ko/docs/concepts/bencher-run/#--project-project
+[key option]: /ko/docs/concepts/bencher-run/#--key-key

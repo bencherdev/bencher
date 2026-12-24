@@ -13,12 +13,13 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
 5. 이전 워크플로우의 결론이 성공일 경우에만 이 작업을 실행합니다
    [GitHub Actions `workflow_run` 이벤트][github actions workflow_run].
    (예: `if: github.event.workflow_run.conclusion == 'success'`)
-6. `GITHUB_TOKEN`에 대한 [권한을][github token permissions] `checks` 및 `pull-requests`에 대해 `write`로 설정합니다.
+6. `GITHUB_TOKEN`에 대한 [권한을][github token permissions] `actions`에 대해 `read`로, `checks` 및 `pull-requests`에 대해 `write`로 설정합니다.
+   `actions` 권한은 비공개 저장소에서 아티팩트를 다운로드하는 데 필요합니다.
    GitHub 설정에 따라, 이 작업이 필요하지 않을 수 있습니다.
    하지만 2023년 2월 2일 이후에 [생성된 모든 조직과 개인 저장소][github token read only]에서는
    이 동작이 기본입니다.
    전체 개요는 [GitHub 문서][github token permissions security]를 참조하세요.
-   (예: `permissions: checks: write pull-requests: write`)
+   (예: `permissions: actions: read checks: write pull-requests: write`)
 7. 작업이 실행될 머신 유형을 설정합니다.
    전체 개요는 [GitHub Actions `runs-on` documentation][github actions runs-on]을 참조하세요.
    (예: `runs-on: ubuntu-latest`)
@@ -29,7 +30,8 @@ import PullRequestsForkTrackCode from "../pull-requests-fork-track-code.mdx";
    (예: `uses: dawidd6/action-download-artifact@v6`)
 10. 필요한 데이터를 [중간 환경 변수][github intermediate environment variable]로 내보냅니다.
     헤드 브랜치는 [GitHub Actions `workflow_run` 이벤트][github actions workflow_run]에서 가져옵니다.
-    풀 리퀘스트 번호와 베이스 브랜치는 첫 번째 워크플로우가 전달한 `pull_request` 이벤트에서 가져옵니다.
+    풀 리퀘스트 번호는 첫 번째 워크플로우가 전달한 `pull_request` 이벤트에서 가져옵니다.
+    베이스 브랜치와 그 커밋은 그 풀 리퀘스트에 대한 GitHub의 응답에서 가져옵니다.
     ⚠️ 풀 리퀘스트 번호 확인을 제거하지 마세요!
     그 이벤트는 포크의 실행이 쓰므로, 이 확인은 결과가 그 포크 자신의 풀 리퀘스트로 가도록 보장합니다.
     풀 리퀘스트에 더 새로운 커밋이 있으면 작업은 여기서 멈추고, 그 커밋의 실행이 자신의 결과를 게시합니다.
