@@ -1428,6 +1428,7 @@ name = "bencher_rate_limiter"
 version = "0.6.21"
 dependencies = [
  "dashmap",
+ "hegeltest",
  "serde",
  "serde_json",
 ]

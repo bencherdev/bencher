@@ -154,6 +154,8 @@ impl BucketedBandwidth {
 mod tests {
     use std::time::Duration;
 
+    use hegel::{TestCase, generators as gs};
+
     use super::*;
     use crate::DAY;
 
@@ -189,41 +191,29 @@ mod tests {
         !limiter.check_at(&1, 1, probe)
     }
 
-    // `test_now()` is a multiple of every bucket size used, so `event - offset` starts a bucket.
-    fn assert_window_bound(window: Duration, bucket: Duration) {
-        for offset in [
-            Duration::ZERO,
-            Duration::from_secs(1),
-            bucket.saturating_sub(Duration::from_secs(1)),
-        ] {
-            let event = test_now() + offset;
-            assert!(counted_at(
-                window,
-                event,
-                event + window - Duration::from_secs(1)
-            ));
-            assert!(counted_at(
-                window,
-                event,
-                event + window + bucket - Duration::from_secs(1) - offset
-            ));
-            assert!(!counted_at(window, event, event + window + bucket));
-        }
-    }
-
-    #[test]
-    fn event_counts_for_the_window_and_at_most_one_bucket_more() {
-        assert_window_bound(DAY, Duration::from_hours(2));
-    }
-
-    #[test]
-    fn window_not_divisible_by_twelve() {
-        assert_window_bound(Duration::from_secs(100), Duration::from_secs(8));
-    }
-
-    #[test]
-    fn window_shorter_than_twelve_seconds() {
-        assert_window_bound(Duration::from_secs(5), Duration::from_secs(1));
+    #[hegel::test]
+    #[hegel::explicit_test_case(window_secs = 86_400u64, event_millis = 259_200_000u64)]
+    #[hegel::explicit_test_case(window_secs = 86_400u64, event_millis = 259_201_000u64)]
+    #[hegel::explicit_test_case(window_secs = 86_400u64, event_millis = 266_399_999u64)]
+    #[hegel::explicit_test_case(window_secs = 100u64, event_millis = 259_200_000u64)]
+    #[hegel::explicit_test_case(window_secs = 100u64, event_millis = 259_201_000u64)]
+    #[hegel::explicit_test_case(window_secs = 100u64, event_millis = 259_207_999u64)]
+    #[hegel::explicit_test_case(window_secs = 5u64, event_millis = 259_200_000u64)]
+    #[hegel::explicit_test_case(window_secs = 5u64, event_millis = 259_200_999u64)]
+    fn property_a_byte_counts_for_the_window_and_at_most_one_bucket_more(tc: TestCase) {
+        let window_secs = tc.draw(
+            gs::integers::<u64>()
+                .min_value(1)
+                .max_value(2 * 24 * 60 * 60),
+        );
+        let event_millis = tc.draw(gs::integers::<u64>().max_value(4 * 24 * 60 * 60 * 1000));
+        let window = Duration::from_secs(window_secs);
+        let bucket = (window / 12).max(Duration::from_secs(1));
+        let event = SystemTime::UNIX_EPOCH + Duration::from_millis(event_millis);
+        let last = event + window - Duration::from_millis(1);
+        assert!(counted_at(window, event, event));
+        assert!(counted_at(window, event, last));
+        assert!(!counted_at(window, event, event + window + bucket));
     }
 
     #[test]
