@@ -113,6 +113,7 @@ Write 2 workflows. The pull request compares with the results of its base branch
 and a bare metal run with no `--testbed` uses its spec's name as the testbed. So the base branch
 needs a bare metal run of its own, with a changepoint model:
 `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
+Both runs need `--threshold-measure` and `--threshold-metric`.
 With only an `ubuntu-latest` run on `main`, the check passes with nothing compared.
 Leave `--testbed` out of both.
 

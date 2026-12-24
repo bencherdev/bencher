@@ -55,6 +55,7 @@ Der Prozentsatz-Schwellenwert des Pull Requests vergleicht ihn mit den Ergebniss
 Ohne die Option `--testbed` verwendet ein Bare-Metal-Lauf den Namen seiner Spec als Testbed. Die `ubuntu-latest`-Läufe des [Basis-Branches][base branch] oben zählen hier also nicht.
 Führen Sie auch den Basis-Branch auf Bare Metal aus, vor dem ersten Pull Request, mit einem Changepoint-Modell anstelle des Prozentsatz-Schwellenwerts des Pull Requests:
 `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
+Beide Läufe brauchen `--threshold-measure` und `--threshold-metric`.
 Ohne ein früheres Bare-Metal-Ergebnis auf diesem Branch besteht der GitHub Check, ohne dass etwas verglichen wurde.
 
 Beide Workflows bauen dasselbe Image. Dieses `Dockerfile` ist für [Criterion][criterion].

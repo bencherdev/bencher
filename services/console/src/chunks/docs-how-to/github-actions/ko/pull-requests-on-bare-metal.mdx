@@ -51,6 +51,7 @@ Pull request의 퍼센트 임계값은 같은 [테스트베드][testbed]에서 �
 `--testbed` 옵션이 없으면 베어 메탈 실행은 Spec의 이름을 테스트베드로 사용합니다. 따라서 위의 [기본 브랜치][base branch]의 `ubuntu-latest` 실행은 여기에 해당하지 않습니다.
 첫 pull request 전에 기본 브랜치도 베어 메탈에서 실행하세요. 이 실행에는 pull request의 퍼센트 임계값 대신 changepoint model을 설정합니다:
 `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
+두 실행 모두 `--threshold-measure`와 `--threshold-metric`이 필요합니다.
 그 브랜치에 이전 베어 메탈 결과가 없으면 GitHub Check는 아무것도 비교하지 않고 통과합니다.
 
 두 워크플로는 같은 이미지를 빌드합니다. 이 `Dockerfile`은 [Criterion][criterion]용입니다.

@@ -55,6 +55,7 @@ El Umbral de porcentaje del pull request lo compara con los resultados de su Ram
 Sin la opción `--testbed`, una ejecución en Bare Metal usa el nombre de su Spec como Testbed, así que las ejecuciones en `ubuntu-latest` de [la Rama Base][base branch] de más arriba no cuentan aquí.
 Ejecuta también la Rama base en Bare Metal, antes del primer pull request, con un modelo de changepoint en lugar del Umbral de porcentaje del pull request:
 `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
+Ambas ejecuciones necesitan `--threshold-measure` y `--threshold-metric`.
 Sin un resultado anterior de Bare Metal en esa Rama, el GitHub Check pasa sin haber comparado nada.
 
 Ambos workflows construyen la misma Imagen. Este `Dockerfile` es para [Criterion][criterion].

@@ -55,6 +55,7 @@ The pull request's percentage Threshold compares it with the results of its base
 Without the `--testbed` option, a Bare Metal run uses the name of its Spec as the Testbed, so the `ubuntu-latest` runs of [the Base Branch][base branch] above do not count here.
 Run the base Branch on Bare Metal too, before the first pull request, with a changepoint model in place of the pull request's percentage Threshold:
 `--threshold-test changepoint --threshold-max-sample-size 64 --threshold-upper-boundary 0.05 --threshold-significance 0.001`.
+Both runs need `--threshold-measure` and `--threshold-metric`.
 Without an earlier Bare Metal result on that Branch, the GitHub Check passes with nothing compared.
 
 Both workflows build the same Image. This `Dockerfile` is for [Criterion][criterion].
