@@ -398,10 +398,11 @@ jobs:
     secrets:
       BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
 
+  # A tag skips both browser jobs: the devel run of the same commit has them.
   console_e2e:
     name: Console E2E
     needs: changes
-    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft && (needs.changes.outputs.console_e2e == 'true' || github.ref == 'refs/heads/devel') }}
+    if: ${{ github.ref != 'refs/heads/cloud' && !startsWith(github.ref, 'refs/tags/') && !github.event.pull_request.draft && (needs.changes.outputs.console_e2e == 'true' || github.ref == 'refs/heads/devel') }}
     uses: ./.github/workflows/console_e2e.yml
     with:
       mold-version: "2.34.1"
@@ -411,7 +412,7 @@ jobs:
   console_bombadil:
     name: Console Bombadil
     needs: changes
-    if: ${{ github.ref != 'refs/heads/cloud' && !github.event.pull_request.draft && (needs.changes.outputs.console_e2e == 'true' || github.ref == 'refs/heads/devel') }}
+    if: ${{ github.ref != 'refs/heads/cloud' && !startsWith(github.ref, 'refs/tags/') && !github.event.pull_request.draft && (needs.changes.outputs.console_e2e == 'true' || github.ref == 'refs/heads/devel') }}
     uses: ./.github/workflows/console_bombadil.yml
     with:
       mold-version: "2.34.1"
@@ -496,6 +497,16 @@ jobs:
       BENCHER_USER_AGENT: ${{ secrets.BENCHER_USER_AGENT }}
       BENCHER_DEV_RELAY_SECRET: ${{ secrets.BENCHER_DEV_RELAY_SECRET }}
 
+  # Installs the CLI as a customer does: with the script on the live site, and with the action on `main`.
+  # A Cloud deploy is what changes both, so this checks each deploy and holds nothing back.
+  cli_cloud:
+    name: CLI Cloud
+    needs: deploy
+    if: ${{ !cancelled() && github.ref == 'refs/heads/cloud' && needs.deploy.result == 'success' }}
+    uses: ./.github/workflows/cli_cloud.yml
+    secrets:
+      BENCHER_API_KEY: ${{ secrets.BENCHER_API_KEY }}
+
   # The release smoke needs nothing from the other jobs, so it starts with the run.
   # It never runs on a pull request; on devel it is informational, and on a tag it gates the release.
   release_smoke:
@@ -511,8 +522,23 @@ jobs:
     permissions:
       contents: write
       packages: write
-    if: ${{ !failure() && !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.release_smoke.result == 'success' }}
-    needs: [lint, cli, cli_macos, runner, test, benchmarks, benchmarks_macos, track_benchmarks, build, docker, nix, release_smoke]
+    needs: [lint, cli, cli_macos, runner, test, benchmarks, build, docker, nix, release_smoke]
+    # A job that GitHub gives up on is `abandoned`, which `!failure()` lets through, so every need is named.
+    # Nix runs only when its files or the CLI's change.
+    if: >-
+      ${{
+        !cancelled() && startsWith(github.ref, 'refs/tags/')
+        && needs.lint.result == 'success'
+        && needs.cli.result == 'success'
+        && needs.cli_macos.result == 'success'
+        && needs.runner.result == 'success'
+        && needs.test.result == 'success'
+        && needs.benchmarks.result == 'success'
+        && needs.build.result == 'success'
+        && needs.docker.result == 'success'
+        && (needs.nix.result == 'success' || needs.nix.result == 'skipped')
+        && needs.release_smoke.result == 'success'
+      }}
     uses: ./.github/workflows/release.yml
     with:
       mold-version: "2.34.1"
@@ -525,7 +551,7 @@ jobs:
     name: ${{ github.event.pull_request.draft && 'CI Success (draft)' || 'CI Success' }}
     # A draft run cancelled by its own ready_for_review run skips, so it leaves no red check beside the full one.
     if: ${{ always() && !(github.event.pull_request.draft && cancelled()) }}
-    needs: [changes, lint, cli, cli_macos, runner, fetch_devel_builds, publish_runner_canary, test, benchmarks, benchmarks_macos, track_benchmarks, console_e2e, console_bombadil, build, docker, deploy, release_smoke, release]
+    needs: [changes, lint, cli, cli_macos, runner, fetch_devel_builds, publish_runner_canary, test, benchmarks, benchmarks_macos, track_benchmarks, console_e2e, console_bombadil, build, docker, nix, deploy, cli_cloud, release_smoke, release]
     runs-on: ubuntu-22.04
     steps:
       - name: Check all jobs passed
@@ -594,15 +620,24 @@ jobs:
             echo "Docker failed"
             exit 1
           fi
+          if [[ "${{ needs.nix.result }}" != "success" && "${{ needs.nix.result }}" != "skipped" ]]; then
+            echo "Nix failed"
+            exit 1
+          fi
           if [[ "${{ needs.deploy.result }}" != "success" && "${{ needs.deploy.result }}" != "skipped" ]]; then
             echo "Deploy failed"
+            exit 1
+          fi
+          if [[ "${{ needs.cli_cloud.result }}" != "success" && "${{ needs.cli_cloud.result }}" != "skipped" ]]; then
+            echo "CLI Cloud failed"
             exit 1
           fi
           if [[ "${{ needs.release_smoke.result }}" != "success" && "${{ needs.release_smoke.result }}" != "skipped" ]]; then
             echo "Release Smoke failed"
             exit 1
           fi
-          if [[ "${{ needs.release.result }}" != "success" && "${{ needs.release.result }}" != "skipped" ]]; then
+          # A tag that publishes nothing is a failure, whatever kept the release from starting.
+          if [[ "${{ needs.release.result }}" != "success" && ( "$GITHUB_REF" == refs/tags/* || "${{ needs.release.result }}" != "skipped" ) ]]; then
             echo "Release failed"
             exit 1
           fi

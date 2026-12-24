@@ -1,0 +1,40 @@
+name: CLI Cloud
+
+on:
+  workflow_call:
+    secrets:
+      BENCHER_API_KEY:
+        required: true
+
+env:
+  BENCHER_PROJECT: bencher
+
+jobs:
+  action_main:
+    name: Action `main`
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: bencherdev/bencher@main # zizmor: ignore[unpinned-uses] first-party action; intentionally tracks @main to exercise the latest released CLI
+      - name: Run Bencher CLI
+        run: bencher run --project ${{ env.BENCHER_PROJECT }} --key ${{ secrets.BENCHER_API_KEY }} --dry-run "bencher mock"
+
+  script_cloud:
+    name: Script Cloud
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Unix CLI Download Install Script
+        if: matrix.os != 'windows-2022'
+        run: curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | sh
+      - name: Windows CLI Download Install Script
+        if: matrix.os == 'windows-2022'
+        run: powershell -c "irm https://bencher.dev/download/install-cli.ps1 | iex"
+      - name: Run Bencher CLI
+        run: bencher run --project ${{ env.BENCHER_PROJECT }} --key ${{ secrets.BENCHER_API_KEY }} --dry-run "bencher mock"

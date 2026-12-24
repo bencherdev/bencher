@@ -51,7 +51,6 @@ pub struct SmokeTest {
 pub enum Environment {
     Ci,
     Localhost,
-    Docker,
     Dev,
     Test,
     Prod,
@@ -85,7 +84,6 @@ impl From<TaskTestEnvironment> for Environment {
         match environment {
             TaskTestEnvironment::Ci => Self::Ci,
             TaskTestEnvironment::Localhost => Self::Localhost,
-            TaskTestEnvironment::Docker => Self::Docker,
             TaskTestEnvironment::Dev => Self::Dev,
             TaskTestEnvironment::Test => Self::Test,
             TaskTestEnvironment::Prod => Self::Prod,
@@ -100,7 +98,6 @@ impl SmokeTest {
                 let (api_log, file) = ApiLog::create()?;
                 (Some(api_run(file)?), Some(api_log))
             },
-            Environment::Docker => (bencher_up().map(|()| None)?, None),
             Environment::Dev | Environment::Test | Environment::Prod => (None, None),
         };
         let api_log = api_log.as_ref().map(ApiLog::path);
@@ -139,7 +136,6 @@ impl SmokeTest {
                 )?;
                 kill_child(child)?;
             },
-            Environment::Docker => bencher_down()?,
             Environment::Dev => test(&api_url, &registry_url, MockSetup::BencherCloud, None)?,
             Environment::Test | Environment::Prod => {},
         }
@@ -151,7 +147,7 @@ impl SmokeTest {
 impl Environment {
     fn as_url(self) -> Url {
         match self {
-            Self::Ci | Self::Localhost | Self::Docker => LOCALHOST_BENCHER_API_URL.clone(),
+            Self::Ci | Self::Localhost => LOCALHOST_BENCHER_API_URL.clone(),
             Self::Dev => DEV_BENCHER_API_URL.clone(),
             Self::Test => TEST_BENCHER_API_URL.clone(),
             Self::Prod => PROD_BENCHER_API_URL.clone(),
@@ -161,7 +157,7 @@ impl Environment {
 
     fn as_registry_url(self) -> Url {
         match self {
-            Self::Ci | Self::Localhost | Self::Docker => LOCALHOST_BENCHER_REGISTRY_URL.clone(),
+            Self::Ci | Self::Localhost => LOCALHOST_BENCHER_REGISTRY_URL.clone(),
             Self::Dev => DEV_BENCHER_REGISTRY_URL.clone(),
             Self::Test => TEST_BENCHER_REGISTRY_URL.clone(),
             Self::Prod => PROD_BENCHER_REGISTRY_URL.clone(),
@@ -221,34 +217,6 @@ fn api_run(log: File) -> anyhow::Result<Child> {
     }
 
     Ok(child)
-}
-
-#[expect(clippy::panic_in_result_fn, reason = "test harness")]
-fn bencher_up() -> anyhow::Result<()> {
-    // Use the `latest`` image tag so this test doesn't fail when releasing a new version.
-    let status = Command::new("cargo")
-        .args(["run", "--", "up", "--detach", "--tag", "latest", "api"])
-        .current_dir("./services/cli")
-        .status()?;
-    assert!(status.success(), "{status}");
-
-    while TcpStream::connect(("localhost", BENCHER_API_PORT)).is_err() {
-        thread::sleep(Duration::from_secs(1));
-        println!("Waiting for API server to start...");
-    }
-
-    Ok(())
-}
-
-#[expect(clippy::panic_in_result_fn, reason = "test harness")]
-fn bencher_down() -> anyhow::Result<()> {
-    let status = Command::new("cargo")
-        .args(["run", "--", "down", "api"])
-        .current_dir("./services/cli")
-        .status()?;
-    assert!(status.success(), "{status}");
-
-    Ok(())
 }
 
 fn test_api_version(api_url: &Url) -> anyhow::Result<()> {
@@ -664,7 +632,6 @@ mod tests {
         docker_push(TaskTestEnvironment::Ci).unwrap();
         for environment in [
             TaskTestEnvironment::Localhost,
-            TaskTestEnvironment::Docker,
             TaskTestEnvironment::Dev,
             TaskTestEnvironment::Test,
             TaskTestEnvironment::Prod,

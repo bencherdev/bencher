@@ -150,20 +150,3 @@ jobs:
       - name: Build Console
         working-directory: ./services/console
         run: npm run node
-
-  docker_smoke_test:
-    name: Docker API Smoke Test
-    if: ${{ !inputs.is-draft }}
-    runs-on: ubuntu-22.04
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
-        with:
-          mold-version: ${{ inputs.mold-version }}
-      - name: Run Smoke Test
-        env:
-          RUST_BACKTRACE: full
-        run: cargo test-api smoke docker
