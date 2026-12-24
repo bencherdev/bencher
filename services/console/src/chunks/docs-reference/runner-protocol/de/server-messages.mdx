@@ -7,7 +7,7 @@ Nachrichten, die vom Server an den Runner gesendet werden.
 | `ack`    | Bestätigt eine empfangene Nachricht                  | Optionales `job` (die UUID der `job`-Nachricht)                  |
 | `job`    | Weist dem Runner eine Ausführung eines Jobs zu       | Die UUID der Ausführung, die Spec des Jobs, seine Job-Konfiguration als eine Iteration mit dem Rest des Job-Timeouts, ein kurzlebiges OCI-Pull-Token und, bei einem Job, der Artefakte deklariert, ein Artefakt-Upload-Token mit dem Report, der Iteration und der Karenzzeit |
 | `no_job` | Das Poll-Timeout ist abgelaufen, ohne dass ein Job verfügbar war | Keine                                                |
-| `cancel` | Der Job wurde abgebrochen oder ist abgelaufen; Ausführung stoppen | Keine                                               |
+| `cancel` | Der Job wurde abgebrochen oder ist abgelaufen, oder die Ausführung ging zurück in die Warteschlange; Ausführung stoppen | Keine                                               |
 | `update` | Der Runner sollte sich selbst auf eine neue Version aktualisieren | `version`, `url` (Download-URL) und `checksum` (SHA-256) |
 
 Das OCI-Pull-Token in einer `job`-Nachricht wird für diese Ausführung generiert und niemals gespeichert.

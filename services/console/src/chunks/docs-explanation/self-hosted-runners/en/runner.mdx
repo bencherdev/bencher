@@ -22,6 +22,7 @@ Bencher returns the new Runner along with its key:
 
 The key is only shown once, so store it securely.
 You will pass it to the `runner` binary when you start the Runner.
+Create one Runner for each host: a key works for only one host at a time.
 If a key is ever lost or leaked, rotate it with [the `POST /v0/runners/{runner}/key` API][runner key api],
 which immediately invalidates the previous key.
 

@@ -10,7 +10,7 @@ use bencher_endpoint::{
     ResponseOk,
 };
 use bencher_json::{
-    ArtifactUuid, JsonArtifact, JsonArtifactFinish, JsonArtifactUpload, JsonNewArtifact,
+    ArtifactUuid, JobUuid, JsonArtifact, JsonArtifactFinish, JsonArtifactUpload, JsonNewArtifact,
     ProjectResourceId, ReportUuid,
 };
 use bencher_rbac::project::Permission;
@@ -26,7 +26,6 @@ use bencher_schema::{
                 report_session,
             },
         },
-        runner::JobExecutionId,
         user::{
             actor::{ApiActor, PubProjectBearerToken},
             public::PublicUser,
@@ -254,11 +253,11 @@ pub async fn proj_artifact_upload_put(
     let (query_project, execution) =
         upload_project(&rqctx, bearer_token, &path_params.project).await?;
     let ProjArtifactUploadParams { report, upload, .. } = path_params;
-    let job_execution_id = if let Some(execution) = &execution {
+    let execution = if let Some(execution) = &execution {
         execution
             .check_upload(context, &query_project, report, upload)
             .await?;
-        Some(execution.execution_id())
+        Some(execution.execution())
     } else {
         None
     };
@@ -270,7 +269,7 @@ pub async fn proj_artifact_upload_put(
         FinishedUpload {
             report,
             upload,
-            job_execution_id,
+            execution,
         },
         digest,
     )
@@ -296,12 +295,10 @@ async fn finish_upload(
     let FinishedUpload {
         report,
         upload,
-        job_execution_id,
+        execution,
     } = upload;
     let Ready { session, finishing } =
-        match artifact::begin_finish(context, query_project, report, upload, job_execution_id)
-            .await?
-        {
+        match artifact::begin_finish(context, query_project, report, upload, execution).await? {
             Finish::Written(json) => return Ok(*json),
             Finish::Ready(ready) => *ready,
         };
@@ -325,7 +322,7 @@ async fn finish_upload(
 struct FinishedUpload {
     report: ReportUuid,
     upload: ArtifactUuid,
-    job_execution_id: Option<JobExecutionId>,
+    execution: Option<JobUuid>,
 }
 
 /// Cancel an artifact upload

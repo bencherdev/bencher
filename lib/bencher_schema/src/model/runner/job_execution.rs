@@ -18,7 +18,7 @@ use slog::Logger;
 use crate::{
     context::{ApiContext, DbConnection},
     model::{
-        project::report::ReportId,
+        project::{artifact::execution_paths, report::ReportId},
         runner::{JobId, QueryJob, RunnerId, UpdateJob},
     },
     schema::{self, job_execution as job_execution_table},
@@ -142,6 +142,12 @@ impl QueryJobExecution {
         self.started.map_or(0, |started| {
             (self.ended.unwrap_or(now).timestamp() - started.timestamp()).max(0)
         })
+    }
+
+    /// Whether it is in flight and its runner never said that it runs it. The runner may still run it,
+    /// if what it said was lost with its channel.
+    pub fn is_unanswered(&self) -> bool {
+        self.started.is_none() && self.status.is_in_flight()
     }
 
     /// Whether it holds every iteration of its job: a job an older server sent whole, under its own
@@ -605,13 +611,104 @@ pub fn cancel_execution(
     })
 }
 
-/// [`cancel_execution`] under the write lock, at the time the lock is taken.
+/// [`cancel_execution`] under the write lock, at the time the lock is taken, for an execution that is
+/// still there.
 pub async fn cancel_execution_now(
     context: &ApiContext,
-    execution_id: JobExecutionId,
+    execution: JobUuid,
 ) -> QueryResult<Canceled> {
     let conn = write_conn!(context);
-    cancel_execution(conn, execution_id, context.clock.now())
+    match QueryJobExecution::from_uuid(conn, execution)? {
+        Some(execution) => cancel_execution(conn, execution.id, context.clock.now()),
+        None => Ok(Canceled::Nothing),
+    }
+}
+
+/// Every execution that the runner was sent and has not answered.
+pub fn unanswered_executions(
+    conn: &mut DbConnection,
+    runner_id: RunnerId,
+) -> QueryResult<Vec<QueryJobExecution>> {
+    let mut executions = in_flight_executions(conn)?;
+    executions.retain(|execution| execution.runner_id == runner_id && execution.is_unanswered());
+    Ok(executions)
+}
+
+/// Give an execution that its runner never started back to the queue, and return whether it went.
+///
+/// The next claim sends the same iteration, or the profile, anew. It does not go back once its runner
+/// answered it, as an upload of an artifact does too, nor once it has its outcome.
+///
+/// Its row is removed, since the count of a job's executions is its next iteration, and a job left with
+/// none is `Pending` again. SQLite may then give the row's ID to another execution, so what holds an
+/// execution while the write lock is free finds it again by its UUID.
+///
+/// It writes twice, so the caller holds a transaction.
+pub fn return_execution(
+    conn: &mut DbConnection,
+    execution: JobUuid,
+    now: DateTime,
+) -> QueryResult<bool> {
+    let Some(execution) = QueryJobExecution::from_uuid(conn, execution)? else {
+        return Ok(false);
+    };
+    if !execution.is_unanswered() || !execution_paths(conn, execution.id)?.is_empty() {
+        return Ok(false);
+    }
+    diesel::delete(schema::job_execution::table.filter(schema::job_execution::id.eq(execution.id)))
+        .execute(conn)?;
+
+    let job_id = execution.job_id;
+    if let Some(last) = QueryJobExecution::of_job(conn, job_id)?.last() {
+        UpdateJob {
+            runner_id: Some(Some(last.runner_id)),
+            modified: Some(now),
+            ..Default::default()
+        }
+        .execute(conn, job_id)?;
+        sync_job_status(conn, job_id, now)?;
+    } else {
+        UpdateJob::unclaim(now).execute_if_any_status(
+            conn,
+            job_id,
+            &[JobStatus::Claimed, JobStatus::Running, JobStatus::Unknown],
+        )?;
+    }
+    Ok(true)
+}
+
+/// Record that a runner ran an execution whose `Running` never arrived, which its result shows. The
+/// runner starts what it is sent at once, so the execution counts as started when it was sent.
+///
+/// It writes twice, so the caller holds a transaction.
+pub fn start_unanswered(
+    conn: &mut DbConnection,
+    execution: JobUuid,
+    now: DateTime,
+) -> QueryResult<()> {
+    let Some(execution) =
+        QueryJobExecution::from_uuid(conn, execution)?.filter(QueryJobExecution::is_unanswered)
+    else {
+        return Ok(());
+    };
+    UpdateJobExecution {
+        status: (execution.status == ExecutionStatus::Sent).then_some(ExecutionStatus::Running),
+        started: Some(Some(execution.sent)),
+        ..Default::default()
+    }
+    .execute_if_any_status(conn, execution.id, &[execution.status])?;
+    diesel::update(
+        schema::job::table
+            .filter(schema::job::id.eq(execution.job_id))
+            .filter(schema::job::started.is_null()),
+    )
+    .set(UpdateJob {
+        started: Some(Some(execution.sent)),
+        modified: Some(now),
+        ..Default::default()
+    })
+    .execute(conn)?;
+    sync_job_status(conn, execution.job_id, now)
 }
 
 /// Give a job its outcome, if it has none yet, and end its executions in flight, whose results
@@ -758,6 +855,20 @@ pub fn jobs_between_executions(conn: &mut DbConnection) -> QueryResult<Vec<JobId
                         .or(schema::job_execution::status.eq(ExecutionStatus::Unknown)),
                 ),
         )))
+        .select(schema::job::id)
+        .load(conn)
+}
+
+/// Those of the jobs that have no outcome yet.
+pub fn unfinished_jobs(conn: &mut DbConnection, jobs: &[JobId]) -> QueryResult<Vec<JobId>> {
+    schema::job::table
+        .filter(schema::job::id.eq_any(jobs))
+        .filter(schema::job::status.eq_any([
+            JobStatus::Pending,
+            JobStatus::Claimed,
+            JobStatus::Running,
+            JobStatus::Unknown,
+        ]))
         .select(schema::job::id)
         .load(conn)
 }
@@ -1290,6 +1401,30 @@ mod tests {
         let mut sent = execution(0, ExecutionStatus::Unknown, None, None);
         sent.sent = at(5);
         assert!(sent.is_past_deadline(at(166), grace_period));
+    }
+
+    /// Kills: a job that is still to run, or runs, and counts as ended, and the other way around.
+    #[test]
+    fn a_job_is_unfinished_until_it_has_its_outcome() {
+        let mut conn = setup_test_db();
+        let fixture = create_job_fixture(&mut conn);
+        let jobs: Vec<(JobStatus, JobId)> = [
+            JobStatus::Pending,
+            JobStatus::Claimed,
+            JobStatus::Running,
+            JobStatus::Unknown,
+            JobStatus::Completed,
+            JobStatus::Processed,
+            JobStatus::Failed,
+            JobStatus::Canceled,
+        ]
+        .into_iter()
+        .map(|status| (status, create_job(&mut conn, fixture, status)))
+        .collect();
+        for (status, job_id) in jobs {
+            let unfinished = unfinished_jobs(&mut conn, &[job_id]).unwrap();
+            assert_eq!(unfinished.contains(&job_id), !status.has_run(), "{status}");
+        }
     }
 
     /// The migration gives each job in flight 1 execution under the job's own UUID, which its

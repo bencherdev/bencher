@@ -43,8 +43,8 @@ use common::{
     insert_test_job_with_invalid_config, insert_test_job_with_project,
     insert_test_job_with_timeout, insert_test_spec, insert_test_spec_full,
     insert_whole_job_execution, job_of, recv_server_msg as recv_msg, send_runner_msg as send_msg,
-    server_with_no_heartbeat_timeout, set_job_runner_id, set_job_status, try_connect_channel_ws,
-    ws_url,
+    server_with_no_heartbeat_timeout, set_job_runner_id, set_job_status, start_via_channel,
+    try_connect_channel_ws, ws_url,
 };
 use diesel::{ExpressionMethods as _, QueryDsl as _, RunQueryDsl as _};
 use futures::SinkExt as _;
@@ -564,7 +564,7 @@ mod priority_scheduling {
         );
 
         // Claim first job - should be the high priority one
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim a job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -577,7 +577,7 @@ mod priority_scheduling {
         set_job_status(&server, high_job, JobStatus::Completed);
 
         // Claim second job - should be the medium priority one
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim a job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -590,7 +590,7 @@ mod priority_scheduling {
         set_job_status(&server, medium_job, JobStatus::Completed);
 
         // Claim third job - should be the low priority one
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim a job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -640,14 +640,14 @@ mod priority_scheduling {
         );
 
         // Claim first job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         assert!(claimed.is_some(), "Expected to claim first job");
 
         // Mark job as running (not completed)
         set_job_status(&server, job1, JobStatus::Running);
 
         // Try to claim second job - should fail because org already has a running job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         assert!(
             claimed.is_none(),
             "Expected no job to be claimed due to org concurrency limit"
@@ -696,14 +696,14 @@ mod priority_scheduling {
         );
 
         // Claim first job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         assert!(claimed.is_some(), "Expected to claim first job");
 
         // Mark job as running
         set_job_status(&server, job1, JobStatus::Running);
 
         // Try to claim second job - should fail because same IP already has a running job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         assert!(
             claimed.is_none(),
             "Expected no job to be claimed due to IP concurrency limit"
@@ -751,14 +751,14 @@ mod priority_scheduling {
         );
 
         // Claim first job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let first_claimed = claimed.expect("Expected to claim first job");
 
         // Mark job as running
         set_job_status(&server, job_of(&server, &first_claimed), JobStatus::Running);
 
         // Claim second job - should succeed because different IP
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let second_claimed = claimed.expect("Expected to claim second job with different IP");
 
         // Verify both jobs were claimed
@@ -811,14 +811,14 @@ mod priority_scheduling {
         );
 
         // Claim first job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let first_claimed = claimed.expect("Expected to claim first job");
 
         // Mark job as running (not completed)
         set_job_status(&server, job_of(&server, &first_claimed), JobStatus::Running);
 
         // Claim second job - should succeed because Enterprise tier has no limit
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let second_claimed = claimed.expect("Enterprise tier should allow concurrent jobs");
 
         // Verify both distinct jobs were claimed
@@ -862,7 +862,7 @@ mod priority_scheduling {
         );
 
         // Claim and start the blocking job
-        let (_ws, _claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, _claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         set_job_status(&server, blocking_job, JobStatus::Running);
 
         // Insert a blocked Free tier job and an unblocked Enterprise tier job
@@ -886,7 +886,7 @@ mod priority_scheduling {
         );
 
         // Try to claim - should get the Enterprise job (skipping the blocked Free tier job)
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim Enterprise job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -952,7 +952,7 @@ mod priority_scheduling {
         );
 
         // Claim first - should be first_job (created first)
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim a job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -965,7 +965,7 @@ mod priority_scheduling {
         set_job_status(&server, first_job, JobStatus::Completed);
 
         // Claim second - should be second_job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim a job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -978,7 +978,7 @@ mod priority_scheduling {
         set_job_status(&server, second_job, JobStatus::Completed);
 
         // Claim third - should be third_job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim a job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -1038,14 +1038,14 @@ mod priority_scheduling {
         );
 
         // Claim first job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let first_claimed = claimed.expect("Expected to claim first job");
 
         // Mark job as running
         set_job_status(&server, job_of(&server, &first_claimed), JobStatus::Running);
 
         // Claim second job - should succeed because different org
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let second_claimed =
             claimed.expect("Different orgs should allow concurrent Free tier jobs");
 
@@ -1096,13 +1096,13 @@ mod priority_scheduling {
         );
 
         // Claim and start first job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let first_claimed = claimed.expect("Expected to claim first job");
 
         set_job_status(&server, job_of(&server, &first_claimed), JobStatus::Running);
 
         // Try to claim second job - should fail (org blocked)
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         assert!(
             claimed.is_none(),
             "Second job should be blocked while first is running"
@@ -1116,7 +1116,7 @@ mod priority_scheduling {
         );
 
         // Now try to claim second job - should succeed (org no longer blocked)
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let second_claimed = claimed.expect("Second job should be claimable after first completes");
 
         // Verify we got the second job (not the completed first one)
@@ -1164,7 +1164,7 @@ mod priority_scheduling {
         );
 
         // Claim and start the blocking job
-        let (_ws, _claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, _claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         set_job_status(&server, blocking_job, JobStatus::Running);
 
         // Insert another Free tier job (should be blocked by org concurrency)
@@ -1190,7 +1190,7 @@ mod priority_scheduling {
         );
 
         // Try to claim - should get the Plus tier job, not the blocked Free tier job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim Plus tier job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -1232,7 +1232,7 @@ mod priority_scheduling {
         );
 
         // Claim and start the blocking job
-        let (_ws, _claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, _claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         set_job_status(&server, blocking_job, JobStatus::Running);
 
         // Insert Unclaimed job with same IP (should be blocked by IP)
@@ -1278,7 +1278,7 @@ mod priority_scheduling {
         );
 
         // Try to claim - should get the Free tier job from different org
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim unblocked Free tier job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -1346,7 +1346,7 @@ mod priority_scheduling {
         );
 
         // Claim first - should be first_job (lowest id)
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim a job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -1359,7 +1359,7 @@ mod priority_scheduling {
         set_job_status(&server, first_job, JobStatus::Completed);
 
         // Claim second - should be second_job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim a job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -1372,7 +1372,7 @@ mod priority_scheduling {
         set_job_status(&server, second_job, JobStatus::Completed);
 
         // Claim third - should be third_job
-        let (_ws, claimed) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+        let (_ws, claimed) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
         let claimed = claimed.expect("Expected to claim a job");
         assert_eq!(
             job_of(&server, &claimed),
@@ -1675,11 +1675,11 @@ async fn runner_multiple_specs_claims_matching_jobs() {
     );
 
     // First claim should get one job
-    let (_ws, first) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+    let (_ws, first) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
     let first = first.expect("Expected to claim first job");
 
     // Second claim should get the other job
-    let (_ws, second) = claim_via_channel(&server, runner.uuid, runner_key, 1).await;
+    let (_ws, second) = start_via_channel(&server, runner.uuid, runner_key, 1).await;
     let second = second.expect("Expected to claim second job");
 
     // Both jobs should have been claimed (order depends on priority/FIFO)

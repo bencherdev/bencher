@@ -22,6 +22,7 @@ Bencher 会返回新的 Runner 及其密钥：
 
 该密钥只显示一次，因此请妥善保管。
 你将在启动 Runner 时把它传给 `runner` 二进制文件。
+请为每台主机创建一个 Runner：一个密钥同一时间只能用于一台主机。
 如果密钥丢失或泄露，请使用 [`POST /v0/runners/{runner}/key` API][runner key api] 轮换它，
 这会立即使之前的密钥失效。
 

@@ -19,6 +19,7 @@ O servidor impõe uma duração máxima de execução rígida, independente do c
 de modo que um Runner com bug ou comprometido não possa rodar indefinidamente enviando heartbeats.
 O timeout do Job limita o tempo dentro das próprias execuções do Job, somadas:
 cada execução conta de seu `running` até seu resultado,
+ou de quando foi enviada, se seu `running` nunca chegou,
 e o tempo entre as execuções, quando outros Jobs rodam, não conta.
 Cada mensagem `job` leva o que resta do timeout do Job como seu timeout.
 Quando a soma excede o limite (o timeout do Job mais um período de carência),
@@ -35,18 +36,36 @@ Se o Runner reconectou e retomou os heartbeats, a execução continua;
 caso contrário, a execução é marcada como `unknown`, ou o Job como `canceled` se tiver excedido o timeout rígido.
 O servidor verifica uma execução `unknown` novamente em seu prazo:
 o tempo com que foi enviada mais o período de carência, contado a partir de quando começou.
-Uma execução nunca é enviada novamente a outro Runner.
 Na inicialização, o servidor também marca como `unknown` as execuções órfãs que foram enviadas mas nunca começaram,
 reagenda timeouts para execuções em andamento,
 mantém `running` um Job entre suas execuções para sua próxima execução
 e reprocessa Jobs `completed` cujos resultados foram armazenados mas ainda não analisados;
 um Job `completed` cujos resultados foram perdidos é marcado como `unknown` para que o Runner possa reenviá-los.
 
+### Execuções que Nunca Começaram
+
+Uma execução que seu Runner nunca começou volta para a fila, para qualquer Runner da Spec do Job:
+
+- Imediatamente, se o Runner fecha a conexão antes de responder à mensagem `job`, ou se a mensagem não pode ser enviada.
+- Quando o mesmo Runner envia `ready` ou `paused` novamente, se a conexão caiu ou o servidor reiniciou antes de chegar uma resposta. Até lá, o Runner pode estar rodando a execução, então nenhum outro Runner a recebe.
+
+Ela é enviada novamente com um novo UUID, e o tempo entre os envios não conta para o Job.
+Uma execução da qual o servidor teve notícia por seu Runner, com `running`, `heartbeat`, um resultado ou um artefato armazenado, nunca é enviada novamente.
+Um envio de artefato que apenas começou conta até o servidor reiniciar.
+Um Job volta no máximo duas vezes seguidas sem resposta: na terceira, fica com seu Runner até que seu prazo passe.
+
+Isso exige três coisas de um Runner:
+
+- Envie `running` antes de a execução começar.
+- Nunca envie `ready` nem `paused` enquanto uma execução está em andamento ou seu resultado ainda não foi entregue. Se seu `running` nunca chegou, o servidor enviaria o Job uma segunda vez.
+- Use uma chave de Runner em apenas um host por vez. O servidor não consegue distinguir dois hosts com a mesma chave, então o `ready` de um pode devolver o que o outro está rodando.
+
 ### Reconexão & Entrega de Resultados
 
 A reconexão é suportada e idempotente.
 Reenviar `running` para um Job já em execução apenas atualiza sua atividade,
 e reenviar uma mensagem terminal `completed`, `failed` ou `canceled` é sempre seguro.
+Um resultado é aceito mesmo que o `running` de sua execução nunca tenha chegado.
 Mensagens terminais carregam o UUID da execução e recebem um `ack`;
 se a conexão cair antes de o `ack` chegar,
 o Runner armazena o resultado e o reenvia na próxima conexão antes de ficar ocioso.

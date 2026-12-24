@@ -9,7 +9,8 @@ Ein Job bleibt von seiner ersten Ausführung bis zu seinem Ergebnis `running`, a
 | --------- | ----------- | ---------------------------------------------------------------------- |
 | pending   | claimed     | Ein Runner übernimmt die erste Ausführung des Jobs                     |
 | pending   | canceled    | Ein Benutzer bricht den Job ab                                         |
-| claimed   | running     | Der Runner sendet `running`                                            |
+| claimed   | running     | Der Runner sendet `running`, oder ein Ergebnis, dessen `running` nie ankam |
+| claimed   | pending     | Der Runner hat die erste Ausführung des Jobs nie gestartet, und sie geht zurück in die Warteschlange |
 | claimed   | failed      | Der Runner sendet `failed`                                             |
 | claimed   | unknown     | Der Server verliert den Kontakt zum Runner                             |
 | claimed   | canceled    | Ein Benutzer bricht den Job ab                                         |
@@ -17,7 +18,8 @@ Ein Job bleibt von seiner ersten Ausführung bis zu seinem Ergebnis `running`, a
 | running   | failed      | Der Runner sendet `failed`, ein Lauf schlägt ohne `allow_failure` fehl, seine Ausgabe kann nicht gelesen werden, oder die Zeit des Jobs läuft ab |
 | running   | unknown     | Der Server verliert den Kontakt zum Runner seiner einzigen laufenden Ausführung |
 | running   | canceled    | Ein Benutzer bricht den Job ab, oder das harte Job-Timeout wird überschritten |
-| unknown   | running     | Der Runner sendet sein Ergebnis erneut, und der Job hat noch Iterationen |
+| unknown   | pending     | Der Runner hat die erste Ausführung des Jobs nie gestartet, und sie geht zurück in die Warteschlange |
+| unknown   | running     | Der Runner sendet sein Ergebnis erneut, und der Job hat noch Iterationen, oder eine spätere Ausführung geht zurück in die Warteschlange |
 | unknown   | completed   | Der Runner sendet sein Ergebnis erneut, und jede Iteration hat ihr Ergebnis |
 | unknown   | failed      | Der Runner sendet `failed`, oder sendet erneut eine Ausgabe, die nicht gelesen werden kann |
 | unknown   | canceled    | Ein Benutzer bricht den Job ab, oder das harte Job-Timeout wird überschritten |
@@ -30,6 +32,7 @@ Ein Job bleibt von seiner ersten Ausführung bis zu seinem Ergebnis `running`, a
 `completed` geht in `processed` über, sobald die Ergebnisse geparst sind, in `failed`, wenn sie nicht verarbeitet werden können, oder in `unknown`, wenn der Server beim Start feststellt, dass sie verloren gingen.
 `unknown` bedeutet, dass der Server den Kontakt zum Runner verloren hat und das Ergebnis noch nicht kennt.
 Der Zustand löst sich auf, sobald sich der Runner wieder meldet, mit dem Ergebnis, das er sendet,
+durch die Rückkehr in die Warteschlange, wenn der Runner die Ausführung nie gestartet hat,
 oder als `canceled`, sobald die Frist des Jobs abläuft.
 Jeder Übergang verwendet einen Statusfilter bei seinem Datenbank-Update,
 sodass ein Job, der gleichzeitig geändert wurde, neu eingelesen statt überschrieben wird.

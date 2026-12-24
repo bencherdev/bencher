@@ -3,6 +3,7 @@ stateDiagram-v2
     [*] --> pending
     pending --> claimed: runner claims
     pending --> canceled: user cancels
+    claimed --> pending: never started
     claimed --> running: running
     claimed --> failed: failed
     claimed --> unknown: lost contact
@@ -11,6 +12,7 @@ stateDiagram-v2
     running --> failed: failed
     running --> unknown: lost contact
     running --> canceled: cancel / hard timeout
+    unknown --> pending: never started
     unknown --> running: iterations left
     unknown --> completed: completed
     unknown --> failed: failed

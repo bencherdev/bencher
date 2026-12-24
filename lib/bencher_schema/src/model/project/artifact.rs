@@ -238,7 +238,6 @@ pub struct Released {
 /// execution that has its result uploads nothing more.
 #[derive(Debug, Clone)]
 pub struct ExecutionUpload {
-    execution_id: JobExecutionId,
     execution: JobUuid,
     project_id: ProjectId,
     report: ReportUuid,
@@ -273,18 +272,17 @@ impl ExecutionUpload {
         let conn = auth_conn!(context);
         let query_execution = QueryJobExecution::from_uuid(conn, execution)
             .map_err(resource_not_found_err!(Job, execution))?
-            .ok_or_else(|| {
-                api_error(
-                    ErrorCode::ExecutionTokenInvalid,
-                    format!("Execution ({execution}) of the token was not found."),
-                )
-            })?;
+            .ok_or_else(|| execution_not_found(execution))?;
         if !query_execution.status.is_in_flight() {
             return Err(api_error(
                 ErrorCode::ExecutionTokenScope,
                 format!("Execution ({execution}) has its result, so it uploads no more artifacts."),
             ));
         }
+        // Only a runner that ran the execution uploads its files.
+        context
+            .handouts
+            .reports(query_execution.runner_id, execution);
         let query_job = QueryJob::get(conn, query_execution.job_id)?;
         let report = schema::report::table
             .filter(schema::report::id.eq(query_execution.report_id))
@@ -292,7 +290,6 @@ impl ExecutionUpload {
             .first(conn)
             .map_err(resource_not_found_err!(Report, query_execution.report_id))?;
         Ok(Some(Self {
-            execution_id: query_execution.id,
             execution,
             project_id: query_job.project_id,
             report,
@@ -305,8 +302,8 @@ impl ExecutionUpload {
         }))
     }
 
-    pub fn execution_id(&self) -> JobExecutionId {
-        self.execution_id
+    pub fn execution(&self) -> JobUuid {
+        self.execution
     }
 
     /// Refuses a project but the execution's own.
@@ -392,6 +389,14 @@ impl ExecutionUpload {
             ))
         }
     }
+}
+
+/// An execution went back to the queue, so what its runner uploads belongs to no execution.
+fn execution_not_found(execution: JobUuid) -> HttpError {
+    api_error(
+        ErrorCode::ExecutionTokenInvalid,
+        format!("Execution ({execution}) of the token was not found."),
+    )
 }
 
 /// The paths of the rows that the execution's runner stored.
@@ -559,7 +564,7 @@ pub struct Finishing {
     report_id: ReportId,
     upload: ArtifactUuid,
     /// The execution whose runner uploads the file, for a remote job
-    job_execution_id: Option<JobExecutionId>,
+    execution: Option<JobUuid>,
     artifact: ArtifactUpload,
     query_organization: QueryOrganization,
     level: PlanLevel,
@@ -571,7 +576,7 @@ pub async fn begin_finish(
     query_project: &QueryProject,
     report: ReportUuid,
     upload: ArtifactUuid,
-    job_execution_id: Option<JobExecutionId>,
+    execution: Option<JobUuid>,
 ) -> Result<Finish, HttpError> {
     let report_id = report_id(auth_conn!(context), query_project, report)?;
     if let Some(row) = row_of_upload(auth_conn!(context), report_id, upload)? {
@@ -602,7 +607,7 @@ pub async fn begin_finish(
             report,
             report_id,
             upload,
-            job_execution_id,
+            execution,
             artifact,
             query_organization,
             level,
@@ -617,15 +622,15 @@ pub async fn begin_finish(
 /// rows are its organization's newest, and they count at most the limit per run, which is below
 /// the total, so an upload never evicts its own run.
 ///
-/// The upload's session stays until the row commits or is refused for good: its report is gone,
-/// the limit per run refuses it, or its bytes are missing. A restart, or a failure of the write
-/// itself, keeps the session and the bytes, so the finish sent again completes from the session:
-/// before the bytes are whole at their key, it resumes the storage finish; once they are, it finds
-/// them there and writes the row. No row holds the bytes before the row commits, so a finish never
-/// sent again leaves them for the sweep, and the session for the stale upload sweep. Once the row
-/// commits, the bytes that eviction released and that no row holds any more are deleted, and a
-/// restart before that leaks them for the sweep. A finish sent again after the row commits returns
-/// the row, and ends a session a restart left.
+/// The upload's session stays until the row commits or is refused for good: its report is gone, its
+/// execution went back to the queue, the limit per run refuses it, or its bytes are missing. A
+/// restart, or a failure of the write itself, keeps the session and the bytes, so the finish sent
+/// again completes from the session: before the bytes are whole at their key, it resumes the
+/// storage finish; once they are, it finds them there and writes the row. No row holds the bytes
+/// before the row commits, so a finish never sent again leaves them for the sweep, and the session
+/// for the stale upload sweep. Once the row commits, the bytes that eviction released and that no
+/// row holds any more are deleted, and a restart before that leaks them for the sweep. A finish
+/// sent again after the row commits returns the row, and ends a session a restart left.
 pub async fn end_finish(
     log: &Logger,
     context: &ApiContext,
@@ -637,7 +642,7 @@ pub async fn end_finish(
         report,
         report_id,
         upload,
-        job_execution_id,
+        execution,
         artifact,
         query_organization,
         level,
@@ -656,7 +661,7 @@ pub async fn end_finish(
         let insert = InsertArtifact {
             uuid: upload,
             report_id,
-            job_execution_id,
+            job_execution_id: None,
             iteration: artifact.iteration,
             kind: artifact.path.kind(),
             path: artifact.path,
@@ -665,7 +670,15 @@ pub async fn end_finish(
             created: context.clock.now(),
             evicted: None,
         };
-        write_row(context, query_project, &query_organization, insert, limit).await
+        write_row(
+            context,
+            query_project,
+            &query_organization,
+            insert,
+            execution,
+            limit,
+        )
+        .await
     } else {
         Err(WriteRow::Refused(api_error(
             ErrorCode::UploadDeleted,
@@ -705,7 +718,7 @@ pub async fn end_finish(
 
 /// Why a row was not written.
 enum WriteRow {
-    /// Refused for good: the report is gone, or the bytes are missing.
+    /// Refused for good: the report or the execution is gone, or the bytes are missing.
     Refused(HttpError),
     /// The write itself failed, as a locked database fails it, and a finish sent again may succeed.
     Failed(HttpError),
@@ -715,11 +728,15 @@ enum WriteRow {
 
 /// Writes the row once the limit per run has room for it, and evicts the organization's oldest
 /// rows until it is under its total, in one transaction.
+///
+/// It looks up the `execution` that uploaded the file in that transaction too, since the execution
+/// may have gone back to the queue in the meantime, and its row's ID to another one.
 async fn write_row(
     context: &ApiContext,
     query_project: &QueryProject,
     query_organization: &QueryOrganization,
-    insert: InsertArtifact,
+    mut insert: InsertArtifact,
+    execution: Option<JobUuid>,
     limit: Option<ArtifactLimit>,
 ) -> Result<(QueryArtifact, Vec<Released>), WriteRow> {
     let report_id = insert.report_id;
@@ -738,6 +755,12 @@ async fn write_row(
                 ErrorCode::NotFound(BencherResource::Report),
                 format!("The report of upload ({upload}) is gone, so its file is not stored."),
             ))));
+        }
+        if let Some(execution) = execution {
+            let Some(query_execution) = QueryJobExecution::from_uuid(conn, execution)? else {
+                return Ok(Err(WriteRow::Refused(execution_not_found(execution))));
+            };
+            insert.job_execution_id = Some(query_execution.id);
         }
         if let Some(limit) = limit {
             let report_size = report_size(conn, report_id)?;

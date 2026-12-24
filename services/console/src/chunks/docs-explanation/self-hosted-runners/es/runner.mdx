@@ -22,6 +22,7 @@ Bencher devuelve el nuevo Runner junto con su clave:
 
 La clave solo se muestra una vez, así que guárdala de forma segura.
 Se la pasarás al binario `runner` cuando inicies el Runner.
+Crea un Runner para cada host: una clave sirve para un solo host a la vez.
 Si una clave se pierde o se filtra alguna vez, rótala con la [API `POST /v0/runners/{runner}/key`][runner key api],
 lo cual invalida inmediatamente la clave anterior.
 

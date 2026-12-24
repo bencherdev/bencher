@@ -154,6 +154,7 @@ Glossary of terms for Bencher concepts.
 - **Claim**:
   A Runner claims the next Execution of a Job.
   A Job declares the Spec it needs, and a Runner only claims Jobs for Specs it supports.
+  An Execution that its Runner never started goes back to the queue, and its Job with it.
 - **Image**:
   An OCI container image of benchmark code and its dependencies.
 - **Sandbox**:

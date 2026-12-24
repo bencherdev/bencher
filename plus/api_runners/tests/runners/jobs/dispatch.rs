@@ -2,7 +2,9 @@
 //! of the job's image under its own UUID, and the server forms the iterations, orders the jobs,
 //! and owns the timeout, the failures, and the bill.
 
-// Beside this file, and a child of it, so its tests share the lab.
+// Beside this file, and children of it, so their tests share the lab.
+#[path = "handout.rs"]
+mod handout;
 #[path = "profile.rs"]
 mod profile;
 
@@ -12,7 +14,7 @@ use std::sync::{
 };
 
 use api_runners::{RunnerMessage, ServerMessage};
-use bencher_api_tests::{TestServer, TestServerOptions, TestUser};
+use bencher_api_tests::{LogCapture, TestServer, TestServerOptions, TestUser};
 use bencher_config::spawn_job_recovery;
 use bencher_json::{
     AlertDigest, AlertUuid, BigInt, DateTime, JobStatus, JobUuid, JsonClaimedJob, JsonJob,
@@ -25,7 +27,7 @@ use bencher_json::{
     },
     runner::{
         CounterEvent, CounterRing, CounterValue, JsonCounter, JsonIterationOutput, JsonJobOutput,
-        JsonReady, JsonRunnerMetadata,
+        JsonPaused, JsonReady, JsonRunnerMetadata, PauseReason,
     },
 };
 use bencher_schema::{
