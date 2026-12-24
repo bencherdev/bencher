@@ -85,7 +85,7 @@ RUN chmod +x build_wasm.sh
 RUN ./build_wasm.sh
 
 # https://hub.docker.com/_/node
-FROM node:26.12.0-trixie@sha256:1b84b89ada025e3b14543cbb837ffaa1c1b5273b841c5b94dd1a8f9c1d8cf7fe AS builder
+FROM node:26.15.0-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff AS builder
 COPY services/api/openapi.json /usr/src/bencher/services/api/openapi.json
 COPY services/api/groups.json /usr/src/bencher/services/api/groups.json
 COPY services/cli/cli.json /usr/src/bencher/services/cli/cli.json
@@ -117,7 +117,7 @@ COPY services/console/.env.runtime .env.runtime
 RUN npm run node
 
 # https://hub.docker.com/_/node
-FROM node:26.12.0-trixie@sha256:1b84b89ada025e3b14543cbb837ffaa1c1b5273b841c5b94dd1a8f9c1d8cf7fe AS packager
+FROM node:26.15.0-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff AS packager
 COPY --from=builder /usr/src/bencher/services/console/dist /usr/src/bencher/services/console/dist
 COPY --from=builder /usr/src/bencher/services/console/package-lock.json /usr/src/bencher/services/console/package-lock.json
 COPY --from=builder /usr/src/bencher/services/console/package.json /usr/src/bencher/services/console/package.json
@@ -128,7 +128,7 @@ WORKDIR /usr/src/bencher/services/console
 RUN npm ci --omit=dev
 
 # https://github.com/GoogleContainerTools/distroless/tree/main/nodejs
-FROM gcr.io/distroless/nodejs26-debian13@sha256:746f728c8b61c9beb5d0350f054b4049c4cef0ae71d5b3f8f33bc57904bbc37e
+FROM gcr.io/distroless/nodejs26-debian13@sha256:a307edfda334371b461bf80568737212ebe54ce19db8d52a258b97b89d9350ed
 COPY --from=packager /usr/src/bencher/services/console /usr/src/bencher
 
 ENV HOST=0.0.0.0
