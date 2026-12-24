@@ -286,6 +286,35 @@ describe("invite", () => {
 		expect(rows()).toHaveLength(2);
 	});
 
+	// Kills a note that scrolls the page sideways, whole or cut, or that
+	// leaves no way to read the address it cuts.
+	test("the note holds the longest address the API takes", async () => {
+		// 64 characters before the @ and 254 after it.
+		const longest = `${"a".repeat(64)}@${`${"b".repeat(63)}.`.repeat(3)}${"c".repeat(62)}`;
+		const sideways = () =>
+			document.documentElement.scrollWidth -
+			document.documentElement.clientWidth;
+		for (const width of [768, 390]) {
+			await page.viewport(width, 844);
+			open();
+			await email().fill(longest);
+			await send().click();
+			const note = page.getByRole("status");
+			await expect
+				.element(note)
+				.toHaveTextContent(`Invitation sent to ${longest}`);
+			expect(sideways(), `cut at ${width}`).toBe(0);
+			const reveal = note.getByRole("button", { expanded: false });
+			await reveal.click();
+			await expect
+				.element(note.getByRole("button", { expanded: true }))
+				.toBeVisible();
+			expect(sideways(), `whole at ${width}`).toBe(0);
+			dispose?.();
+			dispose = undefined;
+		}
+	});
+
 	// Kills a second invite sent while the first is still on its way.
 	test("Enter again while an invite is on its way sends nothing more", async () => {
 		const { sent } = open({ answer: () => new Promise(() => {}) });

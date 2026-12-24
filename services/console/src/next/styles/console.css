@@ -336,6 +336,9 @@
 .sethead .ph-title > * {
 	margin: 0;
 }
+.sethead .ph-actions {
+	min-width: 0;
+}
 .crumb-line {
 	display: flex;
 	align-items: center;
@@ -481,6 +484,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
+	max-width: 100%;
 	font-size: 12px;
 	color: var(--color-text-muted);
 	white-space: nowrap;

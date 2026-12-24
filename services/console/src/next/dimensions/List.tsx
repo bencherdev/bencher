@@ -434,7 +434,7 @@ const List = (props: {
 				<p class="set-status dm-note" role="status">
 					<Show when={note()}>
 						<Icon name="check" />
-						{note()}
+						<Truncate text={note()} reveal />
 					</Show>
 				</p>
 				<Show when={failure()}>
