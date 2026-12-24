@@ -95,11 +95,13 @@ pub fn create_tool(name: &'static str) -> Tool {
          and several alerts. \
          A threshold needs a model, a changepoint model, or both: \
          `test` sets the model, and each of the model's options needs it. \
-         `changepoint_model` is the slot for a model whose test checks a line, `changepoint`: \
-         `max_sample_size` is its window of points, from 2 to 1000, `lower_boundary` and \
-         `upper_boundary` are relative changes, `significance` is the chance of a false \
-         alarm, above 0 and below 1, and `confirmations` is the count of scans of the line \
-         with new data that confirm a changepoint, from 1 to 20, 5 when it is not set. \
+         `changepoint_model` is the slot for a model whose test checks a line, `changepoint`. \
+         Set it on the base branch only. It needs all of these, and none has a default: \
+         `max_sample_size`, its window of points, from 2 to 1000, `significance`, the chance \
+         of a false alarm, above 0 and below 1, and `lower_boundary`, `upper_boundary`, or \
+         both, as relative changes. \
+         `confirmations` is the count of scans of the line with new data that confirm a \
+         changepoint, from 1 to 20, 5 when it is not set. \
          Only the `changepoint` test takes a `significance` or `confirmations`.",
         json_schema::<CreateThresholdInput>(),
     )
@@ -142,6 +144,8 @@ pub fn update_tool(name: &'static str) -> Tool {
         "Update a threshold's statistical model, or remove the model by setting `test` to null. \
          `changepoint_model` is the slot for a model whose test checks a line, `changepoint`: \
          leave it out to keep it, or set it to null to remove it. \
+         Set it on the base branch only. It needs `max_sample_size`, `significance`, and \
+         `lower_boundary`, `upper_boundary`, or both, and none has a default. \
          The update changes every slot it names, or none of them.",
         json_schema::<UpdateThresholdInput>(),
     )
