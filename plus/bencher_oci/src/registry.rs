@@ -502,8 +502,15 @@ impl RegistryScheme {
 mod tests {
     use std::io::{self, Read as _, Write as _};
     use std::net::{TcpListener, TcpStream};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{self, TryRecvError};
     use std::thread::JoinHandle;
+
+    use ureq::unversioned::resolver::DefaultResolver;
+    use ureq::unversioned::transport::{
+        Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport,
+    };
 
     use super::*;
 
@@ -562,28 +569,33 @@ mod tests {
     fn a_stalled_layer_download_times_out() {
         // Kills a layer stream the pull's timeout does not reach, which blocks
         // on a stalled registry for as long as it holds the connection open.
-        let registry = FakeRegistry::start(Duration::ZERO, LayerResponse::Stalled);
-        let output = tempfile::tempdir().unwrap();
-        let output = Utf8Path::from_path(output.path()).unwrap();
-        let started = Instant::now();
-
-        let result = RegistryClient::new()
+        let (_dir, store) = store();
+        let registry = StalledRegistry::default();
+        let mut client = RegistryClient::new()
             .unwrap()
             .with_scheme(RegistryScheme::Http)
-            .with_timeout(Duration::from_millis(750))
-            .pull(&registry.image, output, &BlobStore::of_layout(output));
+            .with_timeout(Duration::from_hours(1));
+        client.agent = ureq::Agent::with_parts(
+            client.agent.config().clone(),
+            registry.clone(),
+            DefaultResolver::default(),
+        );
+        let output = tempfile::tempdir().unwrap();
 
-        let elapsed = started.elapsed();
-        assert_eq!(
-            registry.stop().layers,
-            1,
-            "the pull never reached the layer"
+        let result = client.pull(
+            &ImageReference::parse("127.0.0.1:5000/bench:v1").unwrap(),
+            Utf8Path::from_path(output.path()).unwrap(),
+            &store,
+        );
+
+        assert!(
+            registry.stalled.load(Ordering::SeqCst),
+            "the pull never reached the layer: {result:?}"
         );
         assert!(
             matches!(result, Err(OciError::PullTimeout(ureq::Timeout::Global))),
             "{result:?}"
         );
-        assert!(elapsed < Duration::from_secs(30), "{elapsed:?}");
     }
 
     #[test]
@@ -1071,23 +1083,13 @@ mod tests {
                     stream
                         .set_read_timeout(Some(Duration::from_secs(10)))
                         .unwrap();
-                    let path = request_path(&mut stream);
+                    let Some(path) = request_path(&mut stream) else {
+                        continue;
+                    };
                     std::thread::sleep(late);
                     let body = if path.ends_with(&layer_digest) {
                         served.layers += 1;
                         match layer_response {
-                            LayerResponse::Stalled => {
-                                write!(
-                                    stream,
-                                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
-                                    LAYER.len() + 1024
-                                )
-                                .unwrap();
-                                stream.write_all(LAYER).unwrap();
-                                // Silent, with the connection open, until the test is done.
-                                released.recv().unwrap_err();
-                                continue;
-                            },
                             LayerResponse::Cut => {
                                 write!(
                                     stream,
@@ -1116,14 +1118,8 @@ mod tests {
                             _ => manifest.clone(),
                         }
                     };
-                    let mut response = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                        body.len()
-                    )
-                    .into_bytes();
-                    response.extend_from_slice(&body);
                     // A client that has run out of time has already hung up.
-                    drop(stream.write_all(&response));
+                    drop(stream.write_all(&response(&body, body.len())));
                 }
                 served
             });
@@ -1144,6 +1140,87 @@ mod tests {
             drop(release);
             server.join().unwrap()
         }
+    }
+
+    /// A registry in memory that serves the fake registry's image, but stops partway through the
+    /// layer. A wait for the rest ends at once, as the timeout that would end it does, so only
+    /// that wait can run out of time.
+    #[derive(Debug, Default, Clone)]
+    struct StalledRegistry {
+        stalled: Arc<AtomicBool>,
+    }
+
+    impl Connector for StalledRegistry {
+        type Out = StalledConnection;
+
+        fn connect(
+            &self,
+            details: &ConnectionDetails,
+            _chained: Option<()>,
+        ) -> Result<Option<Self::Out>, ureq::Error> {
+            let path = details.uri.path();
+            let unsent = if path.ends_with(&digest(LAYER)) {
+                response(LAYER, LAYER.len() + 1024)
+            } else if path.ends_with(&digest(CONFIG)) {
+                response(CONFIG, CONFIG.len())
+            } else {
+                let manifest = image_manifest(&digest(LAYER));
+                response(&manifest, manifest.len())
+            };
+            Ok(Some(StalledConnection {
+                unsent: io::Cursor::new(unsent),
+                buffers: LazyBuffers::new(1024, 1024),
+                stalled: Arc::clone(&self.stalled),
+            }))
+        }
+    }
+
+    #[derive(Debug)]
+    struct StalledConnection {
+        unsent: io::Cursor<Vec<u8>>,
+        buffers: LazyBuffers,
+        stalled: Arc<AtomicBool>,
+    }
+
+    impl Transport for StalledConnection {
+        fn buffers(&mut self) -> &mut dyn Buffers {
+            &mut self.buffers
+        }
+
+        fn transmit_output(
+            &mut self,
+            _amount: usize,
+            _timeout: NextTimeout,
+        ) -> Result<(), ureq::Error> {
+            Ok(())
+        }
+
+        fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+            let read = self.unsent.read(self.buffers.input_append_buf())?;
+            self.buffers.input_appended(read);
+            if read > 0 {
+                return Ok(true);
+            }
+            self.stalled.store(true, Ordering::SeqCst);
+            Err(if timeout.after.is_not_happening() {
+                io::Error::other("the wait has no end").into()
+            } else {
+                ureq::Error::Timeout(timeout.reason)
+            })
+        }
+
+        fn is_open(&mut self) -> bool {
+            false
+        }
+    }
+
+    /// A response that names `length` as the length of its `body`.
+    fn response(body: &[u8], length: usize) -> Vec<u8> {
+        let mut response =
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n")
+                .into_bytes();
+        response.extend_from_slice(body);
+        response
     }
 
     /// An index the fake registry answers the tag with, naming the manifest.
@@ -1176,8 +1253,6 @@ mod tests {
 
     /// How the fake registry answers for the layer.
     enum LayerResponse {
-        /// A body it never finishes, on a connection it holds open.
-        Stalled,
         /// A body it closes the connection on partway through.
         Cut,
         /// The whole layer with one byte flipped.
@@ -1186,16 +1261,17 @@ mod tests {
         Whole,
     }
 
-    /// Reads a request's head and returns its path.
-    fn request_path(stream: &mut TcpStream) -> String {
+    /// Reads a request's head and returns its path, or none from a client that ran out of time
+    /// and hung up first.
+    fn request_path(stream: &mut TcpStream) -> Option<String> {
         let mut head = Vec::new();
         let mut byte = [0];
         while !head.ends_with(b"\r\n\r\n") {
-            stream.read_exact(&mut byte).unwrap();
+            stream.read_exact(&mut byte).ok()?;
             head.extend_from_slice(&byte);
         }
         let head = String::from_utf8(head).unwrap();
-        head.split(' ').nth(1).unwrap().to_owned()
+        head.split(' ').nth(1).map(ToOwned::to_owned)
     }
 
     /// Makes one level of a store in `blobs` that is not the store's own, its

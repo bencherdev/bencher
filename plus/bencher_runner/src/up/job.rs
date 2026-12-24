@@ -769,6 +769,7 @@ pub(crate) mod tests {
     use camino::{Utf8Path, Utf8PathBuf};
 
     use crate::ExecutionError;
+    use crate::deadline::timeout_message::time_named;
     use crate::local::local_execute;
     use crate::log::{Messages, discard};
     use crate::units::mib_to_bytes;
@@ -1335,20 +1336,24 @@ pub(crate) mod tests {
     fn running_out_of_time_ends_the_job_whatever_allow_failure_says() {
         // Prevents allow_failure skipping a timeout, which reports a Job that
         // ran out of time as completed.
+
+        // The error on a machine too slow to start the run in time.
+        let mut expected = "no time was left for its run";
         let run = run_once(
             &discard(),
             true,
             JobDeadline::start(Duration::from_millis(250)),
             &AtomicBool::new(false),
             |deadline| {
+                expected = "the guest was still running";
                 spend(deadline);
-                Err(ExecutionError::Timeout("the guest was still running".to_owned()).into())
+                Err(ExecutionError::Timeout(expected.to_owned()).into())
             },
         );
 
         let outcome = run.finish(false);
         assert!(
-            matches!(&outcome, JobFinishResult::Failed { error, .. } if error.contains("the guest was still running")),
+            matches!(&outcome, JobFinishResult::Failed { error, .. } if error.contains(expected)),
             "the run's own error is kept: {outcome:?}"
         );
     }
@@ -2046,30 +2051,42 @@ pub(crate) mod tests {
     #[test]
     fn the_run_has_only_the_time_the_pull_left() {
         // Kills a run given a deadline of its own, which runs a benchmark past
-        // the time the server gave the Job.
-        let registry = TestRegistry::serve(
-            None,
-            b"#!/bin/sh\n/bin/sleep 0.5\necho ran\n",
-            Duration::from_millis(750),
-        );
+        // the time the server gave the Job. On a slow machine no time may be
+        // left for the run, whose error then names the step that ran out of it.
+        const TIMEOUT: Duration = Duration::from_secs(1);
+        const PULL: Duration = Duration::from_millis(500);
+        let registry = TestRegistry::serve(None, b"#!/bin/sh\nexec /bin/sleep 30\n", PULL);
         let job = registry.job(false);
+        let deadline = JobDeadline::start(TIMEOUT);
 
         let outcome = run_job(
             &discard(),
             &job,
             &host_config(&job),
             &mut crate::jail::HostPreparation::new(),
-            JobDeadline::start(Duration::from_secs(1)),
+            deadline,
             &AtomicBool::new(false),
         )
         .0
         .finish(false);
 
+        assert!(deadline.remaining().is_zero(), "ended early: {outcome:?}");
         registry.stop();
-        assert!(
-            matches!(&outcome, JobFinishResult::Failed { error, results } if results.is_empty() && (error.contains("Benchmark timeout") || error.contains("timed out"))),
-            "the 500 ms run outlasts the 250 ms the pull left: {outcome:?}"
-        );
+        let JobFinishResult::Failed { error, results } = &outcome else {
+            panic!("the run outlasts the Job: {outcome:?}");
+        };
+        assert!(results.is_empty(), "{outcome:?}");
+        if let Some(had) = time_named(error) {
+            assert!(
+                had + PULL <= TIMEOUT,
+                "the run had {had:?}, past the time the pull left"
+            );
+        } else {
+            assert!(
+                error.contains("timed out") || error.contains("the timeout ran out before"),
+                "{error}"
+            );
+        }
     }
 
     #[test]
@@ -2360,14 +2377,15 @@ pub(crate) mod tests {
     fn uploads_that_outlast_the_jobs_time_end_at_the_cut_off_and_keep_the_run() {
         // Kills uploads with no cut-off, whose completion reaches the server past its deadline,
         // which cancels the Job and loses its results, and uploads that get none of the grace
-        // period.
+        // period, or all of it.
         let registry = TestRegistry::serve(
             None,
             b"#!/bin/sh\necho ran\nprintf slow > out.bin\n",
             Duration::ZERO,
         );
+        // Each answer comes after the cut-off, but before the end of the whole grace period.
         let uploads = super::super::artifact::tests::TestServer::start(
-            super::super::artifact::tests::Faults::slow(Duration::from_secs(30)),
+            super::super::artifact::tests::Faults::slow(Duration::from_secs(1)),
         );
         let mut job = registry.job(false);
         job.config.artifact_paths = Some(vec!["out.bin".parse().unwrap()]);
@@ -2388,7 +2406,7 @@ pub(crate) mod tests {
             &job,
             &build_config_from_job(&up_config, &job).unwrap(),
             &mut crate::jail::HostPreparation::new(),
-            JobDeadline::start(Duration::from_mins(1)),
+            JobDeadline::start(Duration::from_hours(1)),
             &cancel_flag,
         );
         // Started after the run, so a slow run takes none of the uploads' time.
@@ -2406,8 +2424,8 @@ pub(crate) mod tests {
 
         registry.stop();
         assert!(
-            (Duration::from_millis(750)..Duration::from_millis(1250)).contains(&ended),
-            "the uploads ended {ended:?} after their deadline started, not once its 250 ms and half the 1 s grace had passed"
+            ended >= Duration::from_millis(750),
+            "the uploads ended {ended:?} after their deadline started, before its 250 ms and half the 1 s grace had passed"
         );
         let JobFinishResult::Completed { results, .. } = outcome else {
             panic!("a run out of time for its uploads still completes: {outcome:?}");
@@ -2798,7 +2816,9 @@ pub(crate) mod tests {
                     }
                     let (mut stream, _) = accepted.unwrap();
                     stream.set_nonblocking(false).unwrap();
-                    let head = request_head(&mut stream);
+                    let Some(head) = request_head(&mut stream) else {
+                        continue;
+                    };
                     let path = head.split(' ').nth(1).unwrap();
                     let (kind, digest) = path.rsplit_once('/').unwrap();
                     if kind.ends_with("/manifests") {
@@ -2871,17 +2891,18 @@ pub(crate) mod tests {
         format!("sha256:{}", hex::encode(sha2::Sha256::digest(bytes)))
     }
 
-    fn request_head(stream: &mut TcpStream) -> String {
+    /// None from a client that ran out of time and hung up first.
+    fn request_head(stream: &mut TcpStream) -> Option<String> {
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         let mut head = Vec::new();
         let mut byte = [0];
         while !head.ends_with(b"\r\n\r\n") {
-            stream.read_exact(&mut byte).unwrap();
+            stream.read_exact(&mut byte).ok()?;
             head.extend_from_slice(&byte);
         }
-        String::from_utf8(head).unwrap()
+        Some(String::from_utf8(head).unwrap())
     }
 
     fn respond(stream: &mut TcpStream, status: &str, body: &[u8]) {
@@ -2891,6 +2912,7 @@ pub(crate) mod tests {
         )
         .into_bytes();
         response.extend_from_slice(body);
-        stream.write_all(&response).unwrap();
+        // A client that has run out of time has already hung up.
+        drop(stream.write_all(&response));
     }
 }

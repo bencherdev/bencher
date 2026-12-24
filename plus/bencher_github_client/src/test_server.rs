@@ -162,6 +162,14 @@ impl Unscripted {
     }
 }
 
+/// Move tokio's clock past `timeout` at once, for a client whose request a server holds: with the
+/// jump, only that request runs out of time, however long the test took to get there.
+pub async fn run_out(timeout: Duration) {
+    tokio::time::pause();
+    tokio::time::advance(timeout).await;
+    tokio::time::resume();
+}
+
 impl Received {
     pub fn request_line(&self) -> &str {
         self.head.lines().next().unwrap()

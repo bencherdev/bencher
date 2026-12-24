@@ -20,7 +20,7 @@ use std::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bencher_api_tests::{
     LogCapture, TestServer, TestServerOptions, TestUser,
-    github::{GitHubServer, HOLD, Received, Unscripted},
+    github::{GitHubServer, HOLD, Received, Unscripted, run_out},
     helpers::{
         github_client, google_client, insert_sso, oauth_server, seed_oauth_authorization,
         user_organizations,
@@ -484,9 +484,9 @@ async fn state_ends_ten_minutes_after_its_start() {
 // timeout.
 #[tokio::test]
 async fn finish_gives_up_on_a_provider_that_never_answers() {
-    const EXCHANGE_TIMEOUT: Duration = Duration::from_millis(250);
+    const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(5);
     /// Shorter than either client's default timeout.
-    const GIVEN_UP: Duration = Duration::from_secs(8);
+    const GIVEN_UP: Duration = Duration::from_secs(9);
     let held = || vec![(200, vec![(HOLD, String::new())], String::new())];
     let github = GitHubServer::start_with_headers(held()).await;
     let google = GitHubServer::start_with_headers(held()).await;
@@ -523,16 +523,21 @@ async fn finish_gives_up_on_a_provider_that_never_answers() {
         }
     };
 
-    let (github_resp, google_resp) = tokio::time::timeout(GIVEN_UP, async {
-        tokio::join!(
-            started_and_finished("github"),
-            started_and_finished("google")
-        )
-    })
-    .await
-    .expect("A finish waited on its provider past the exchange's time");
-    github.until_held().await;
-    google.until_held().await;
+    let (finished, ()) = tokio::join!(
+        tokio::time::timeout(GIVEN_UP, async {
+            tokio::join!(
+                started_and_finished("github"),
+                started_and_finished("google")
+            )
+        }),
+        async {
+            github.until_held().await;
+            google.until_held().await;
+            run_out(EXCHANGE_TIMEOUT).await;
+        }
+    );
+    let (github_resp, google_resp) =
+        finished.expect("A finish waited on its provider past the exchange's time");
     assert_refused(github_resp).await;
     assert_refused(google_resp).await;
 }

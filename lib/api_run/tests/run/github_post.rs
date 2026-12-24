@@ -16,7 +16,7 @@ use std::{
 
 use bencher_api_tests::{
     LogCapture, TestOrg, TestProject, TestServer, TestServerOptions, TestUser,
-    github::{self, github_signature},
+    github::{self, github_signature, run_out},
     helpers::github_client,
 };
 use bencher_json::{
@@ -70,7 +70,7 @@ const ENTERPRISE_API_URL: &str = "https://github.example.com/api/v3";
 /// Long enough for a retry after its wait, and well short of a fallback pause.
 const SETTLE: Duration = Duration::from_secs(30);
 /// How long the app's requests wait for GitHub where a test silences one, well past any answer.
-const SILENCE_TIMEOUT: Duration = Duration::from_millis(250);
+const SILENCE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Long enough for a test to change the database between two attempts.
 const RETRY_WINDOW: Duration = Duration::from_millis(250);
 
@@ -771,7 +771,10 @@ async fn a_mint_timeout_is_retried() {
     setup.until_checks(1).await;
     setup.github.silence(MINT);
 
-    setup.end_and_fire(job, JobStatus::Processed).await;
+    tokio::join!(setup.end_and_fire(job, JobStatus::Processed), async {
+        setup.github.until_held().await;
+        run_out(SILENCE_TIMEOUT).await;
+    });
 
     setup.assert_logged("GitHub post request", &["stage=mint", "outcome=timeout"]);
     assert_eq!(
@@ -2563,6 +2566,7 @@ impl FakeGitHub {
                             release.notified().await;
                         },
                         Timing::Never => {
+                            held.notify_one();
                             // Until the client times out and hangs up.
                             drop(stream.read_to_end(&mut Vec::new()).await);
                             continue;
@@ -2598,7 +2602,7 @@ impl FakeGitHub {
     async fn until_held(&self) {
         tokio::time::timeout(SETTLE, self.held.notified())
             .await
-            .expect("no request reached the held answer");
+            .expect("no request reached the held or silenced answer");
     }
 
     fn release(&self) {

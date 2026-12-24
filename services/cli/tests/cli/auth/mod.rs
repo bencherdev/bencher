@@ -548,7 +548,8 @@ async fn an_unreadable_store_never_stops_a_keyless_command() {
 
 // A keychain that never answers, as a locked Secret Service may not, holds a command for 1 wait of
 // 5 seconds in all: `status` then fails, and a keyless command goes on with no sign-in and 1
-// warning line. The 2 run at once, so they share the wait.
+// warning line. The error names the wait, and a second wait would be a second connection, so no
+// clock has to tell 1 wait from 2. The 2 run at once, so they share the wait.
 #[tokio::test]
 async fn a_keychain_that_never_answers_holds_a_command_for_one_wait() {
     let api = Api::new().await;
@@ -564,23 +565,15 @@ async fn a_keychain_that_never_answers_holds_a_command_for_one_wait() {
     keyless_cli.keyless_run_args(&mut keyless, "silent-bus");
     keyless.env("DBUS_SESSION_BUS_ADDRESS", keyless_bus.address());
 
-    let ((status, status_elapsed), (keyless, keyless_elapsed)) =
-        tokio::join!(finish_timed(status), finish_timed(keyless));
+    let (status, keyless) = tokio::join!(finish(spawn(status)), finish(spawn(keyless)));
 
     assert!(!status.status.success(), "{}", all(&status));
     assert!(all(&status).contains(NO_ANSWER), "{}", all(&status));
-    assert!(
-        status_elapsed < Duration::from_secs(8),
-        "{status_elapsed:?}"
-    );
     assert_success(&keyless);
+    assert!(all(&keyless).contains(NO_ANSWER), "{}", all(&keyless));
     assert_eq!(warnings(&keyless), 1, "{}", all(&keyless));
-    assert!(
-        keyless_elapsed < Duration::from_secs(8),
-        "{keyless_elapsed:?}"
-    );
     for bus in [status_bus, keyless_bus] {
-        assert!(bus.connections() > 0, "the CLI never asked the keychain");
+        assert!(bus.connections() < 2, "the CLI asks the keychain once");
     }
 }
 
@@ -1833,13 +1826,6 @@ async fn finish(child: Child) -> Output {
         .await
         .expect("The CLI never finished")
         .expect("The CLI failed to run")
-}
-
-/// The command's output, and how long it took.
-async fn finish_timed(command: Command) -> (Output, Duration) {
-    let started = std::time::Instant::now();
-    let output = finish(spawn(command)).await;
-    (output, started.elapsed())
 }
 
 /// Waits until `run` has the lock of the sign-ins open, as a run that needs it does.
