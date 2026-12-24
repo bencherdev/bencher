@@ -15,7 +15,7 @@ const HELD: &str = "Steak Fries";
 const REPEATS: usize = 4;
 
 /// The spec every job here ran on.
-const SPEC: &str = "standard-x86";
+pub(super) const SPEC: &str = "standard-x86";
 const GIB: u64 = 1 << 30;
 
 /// A run that waits on a runner: one report landed with an alert, one runs, one is queued.

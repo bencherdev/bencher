@@ -13254,6 +13254,36 @@
           "median"
         ]
       },
+      "JsonBaseProfile": {
+        "description": "The newest earlier profile of the same image repository and command, on the same testbed and spec.\n\nOn a branch with a start point, the newest at or before it; on a branch with none, the newest before the report.",
+        "type": "object",
+        "properties": {
+          "artifact": {
+            "$ref": "#/components/schemas/JsonArtifact"
+          },
+          "branch": {
+            "description": "The branch of that report, at the report's version.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonBranch"
+              }
+            ]
+          },
+          "report": {
+            "description": "The report that holds it.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReportUuid"
+              }
+            ]
+          }
+        },
+        "required": [
+          "artifact",
+          "branch",
+          "report"
+        ]
+      },
       "JsonBenchmark": {
         "type": "object",
         "properties": {
@@ -18954,6 +18984,15 @@
               }
             ]
           },
+          "profile": {
+            "nullable": true,
+            "description": "The profile that Bencher took of the report's job, with the one to compare it with, omitted when it took none and from the reports list endpoint.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonReportProfile"
+              }
+            ]
+          },
           "project": {
             "$ref": "#/components/schemas/JsonProject"
           },
@@ -19210,6 +19249,36 @@
           "name",
           "uuid",
           "value"
+        ]
+      },
+      "JsonReportProfile": {
+        "description": "The profile that Bencher took of a report's job, and the earlier one to compare it with.",
+        "type": "object",
+        "properties": {
+          "artifact": {
+            "$ref": "#/components/schemas/JsonArtifact"
+          },
+          "base": {
+            "nullable": true,
+            "description": "The profile to compare it with, absent when there is none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JsonBaseProfile"
+              }
+            ]
+          },
+          "missing_base": {
+            "nullable": true,
+            "description": "Why there is no base, absent when there is one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MissingBaseReason"
+              }
+            ]
+          }
+        },
+        "required": [
+          "artifact"
         ]
       },
       "JsonReportResult": {
@@ -21903,6 +21972,39 @@
       "MetricUuid": {
         "type": "string",
         "format": "uuid"
+      },
+      "MissingBaseReason": {
+        "description": "The reasons a profile has no base.",
+        "oneOf": [
+          {
+            "description": "The branch has a start point, and there is no such profile at or before it.",
+            "type": "string",
+            "enum": [
+              "none_at_start_point"
+            ]
+          },
+          {
+            "description": "The branch has no start point, and there is no such profile on it before the report.",
+            "type": "string",
+            "enum": [
+              "none_before"
+            ]
+          },
+          {
+            "description": "Every such profile that the search read was evicted.",
+            "type": "string",
+            "enum": [
+              "evicted"
+            ]
+          },
+          {
+            "description": "Another reason, such as a search that ended before it read every profile.",
+            "type": "string",
+            "enum": [
+              "other"
+            ]
+          }
+        ]
       },
       "MissingProfileReason": {
         "description": "The reasons a job that asked for a profile has none.",

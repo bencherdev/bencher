@@ -8,8 +8,11 @@ use std::{
 use bencher_endpoint::{CorsResponse, Endpoint, Get, ResponseOk};
 #[cfg(feature = "plus")]
 use bencher_json::{
-    Architecture, ChangepointUuid, Cpu, Disk, Memory, OperatingSystem, SpecSlug,
-    project::console::{JsonConsoleJob, JsonConsoleLineChangepoint, JsonConsoleSpec},
+    Architecture, ChangepointUuid, Cpu, Disk, JsonArtifact, Memory, OperatingSystem, SpecSlug,
+    project::{
+        console::{JsonConsoleJob, JsonConsoleLineChangepoint, JsonConsoleSpec},
+        profile::JsonReportProfile,
+    },
 };
 use bencher_json::{
     BranchName, BranchSlug, BranchUuid, CommitTitle, DateTime, DateTimeMillis, GitHash, HeadUuid,
@@ -32,10 +35,9 @@ use bencher_json::{
 };
 use bencher_rbac::project::Permission;
 #[cfg(feature = "plus")]
-use bencher_schema::model::project::artifact::QueryArtifact;
-#[cfg(feature = "plus")]
 use bencher_schema::model::project::{
     branch::head::HeadId,
+    profile::ProfiledReport,
     testbed::TestbedId,
     threshold::{changepoint::ChangepointState, changepoint_watcher::ChangepointWatchers},
 };
@@ -168,8 +170,7 @@ async fn get_inner(
     let (run, warnings) = first_batch(conn, &report, version_uuid, &query_params)
         .map_err(resource_not_found_err!(Report, (&project, report.uuid)))?;
     #[cfg(feature = "plus")]
-    let artifacts = first_batch_artifacts(conn, &report, &query_params)
-        .map_err(resource_not_found_err!(Report, (&project, report.uuid)))?;
+    let (artifacts, profile) = first_batch_artifacts(conn, &project, &report, &query_params)?;
 
     let rows = line_rows(conn, report.id)
         .map_err(resource_not_found_err!(Metric, (&project, report.uuid)))?;
@@ -229,6 +230,8 @@ async fn get_inner(
         warnings,
         #[cfg(feature = "plus")]
         artifacts,
+        #[cfg(feature = "plus")]
+        profile,
         window,
         total,
         groups,
@@ -625,18 +628,19 @@ fn report_job(
     ))
 }
 
-/// The report's artifacts, which the page reads from its first batch alone.
+/// The report's artifacts and its profile, which the page reads from its first batch alone.
 #[cfg(feature = "plus")]
 fn first_batch_artifacts(
     conn: &mut DbConnection,
+    project: &QueryProject,
     report: &QueryReport,
     query_params: &JsonConsoleReportQueryParams,
-) -> diesel::QueryResult<Option<Vec<bencher_json::JsonArtifact>>> {
+) -> Result<(Option<Vec<JsonArtifact>>, Option<JsonReportProfile>), HttpError> {
     if query_params.page.unwrap_or(1) > 1 || query_params.per_page == Some(0) {
-        return Ok(None);
+        return Ok((None, None));
     }
-    let artifacts = QueryArtifact::for_report(conn, report.id)?;
-    Ok((!artifacts.is_empty()).then_some(artifacts))
+    let (artifacts, profile) = ProfiledReport::from(report).artifacts(conn, project)?;
+    Ok(((!artifacts.is_empty()).then_some(artifacts), profile))
 }
 
 /// The report's run and its warnings, which the page reads from its first batch alone.

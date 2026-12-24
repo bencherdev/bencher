@@ -4,8 +4,8 @@ use bencher_json::{GitHash, project::report::Adapter};
 
 use crate::{
     AlertColumns, BENCHER_REPORT_TITLE, EMPTY_CELL, ReportComment, Resource, SectionCheck,
-    TRUNCATED_NOTICE, counted, html_alerts_heading, html_link_row, html_link_row_with_href,
-    html_warnings_total, tag::group_tag,
+    TRUNCATED_NOTICE, WHOLE_RUN, counted, html_alerts_heading, html_link_row,
+    html_link_row_with_href, html_warnings_total, tag::group_tag,
 };
 
 const SHORT_SHA_LEN: usize = 7;
@@ -185,6 +185,9 @@ impl<'r> GroupComment<'r> {
 
     fn html_summary(&self, html: &mut String, kept: usize) {
         let columns = self.columns;
+        // Each report's profile is its own, so one is enough for a column.
+        let has_profile = self.reports().any(|report| report.profile_url().is_some());
+        let span = columns.count() + usize::from(has_profile);
         html.push_str("<table><thead><tr><th>Report</th>");
         if columns.branch {
             html.push_str("<th>Branch</th>");
@@ -194,6 +197,9 @@ impl<'r> GroupComment<'r> {
         }
         if columns.adapter {
             html.push_str("<th>Adapter</th>");
+        }
+        if has_profile {
+            html.push_str("<th>Profile</th>");
         }
         html.push_str("<th>Status</th></tr></thead><tbody>");
         let (shown, cut) = self.rows.split_at(kept);
@@ -225,9 +231,16 @@ impl<'r> GroupComment<'r> {
                     let (name, url) = adapter_link(report);
                     html_link_cell(html, &url, name);
                 }
+                if has_profile {
+                    if let Some(url) = report.profile_url() {
+                        html_link_cell(html, url.as_str(), WHOLE_RUN);
+                    } else {
+                        html.push_str(EMPTY_CELL);
+                    }
+                }
             } else {
                 html.push_str(&format!("<td>{}</td>", row.label));
-                for _ in 0..columns.count() {
+                for _ in 0..span {
                     html.push_str(EMPTY_CELL);
                 }
             }
@@ -237,7 +250,7 @@ impl<'r> GroupComment<'r> {
         if !cut.is_empty() {
             html.push_str(&format!(
                 r#"<tr><td colspan="{span}">and {more}</td></tr>"#,
-                span = columns.count() + 2,
+                span = span + 2,
                 more = counted(cut.len(), "more report"),
             ));
         }
@@ -569,6 +582,8 @@ mod tests {
     use hegel::{TestCase, generators as gs};
 
     use super::{GroupComment, Section, escape};
+    #[cfg(feature = "plus")]
+    use crate::tests::with_profile;
     use crate::{
         GitHubApi, ReportComment, SectionCheck, TRUNCATED_NOTICE, group_tag,
         tests::{
@@ -974,6 +989,46 @@ mod tests {
             group(None, &writer, vec![section(None, 2, Some(&differs))]).html(false, usize::MAX);
         assert!(cell.contains(&format!("<td>{link}</td>")), "{cell}");
         assert!(!cell.contains("<td>Adapter</td>"), "{cell}");
+    }
+
+    // Kills a profile that a group leaves out, links from another report's row, or gives a
+    // column when no report has one, and a cut row that does not span that column.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn a_groups_profiles_are_a_column() {
+        let profiled =
+            |uuid, testbed| report_comment_for(with_profile(report_on(uuid, MAIN, testbed)));
+        let plain = |uuid, testbed| report_comment_for(report_on(uuid, MAIN, testbed));
+        let (a, b) = (profiled(REPORT_A, TESTBED_A), plain(REPORT_B, TESTBED_B));
+        let some = group(
+            None,
+            &b,
+            vec![section(Some("a"), 2, Some(&a)), section(Some("c"), 3, None)],
+        );
+        let html = some.html(false, usize::MAX);
+        assert!(html.contains("<th>Profile</th><th>Status</th>"), "{html}");
+        let cell = format!(r#"<td><a href="{REPORTS}/{REPORT_A}#profile">Whole run</a></td>"#);
+        assert_eq!(html.matches("#profile").count(), 1, "{html}");
+        let rows: Vec<_> = html
+            .split("<tr>")
+            .filter(|row| row.contains("Results pending") || row.contains("/reports/"))
+            .collect();
+        for row in rows {
+            assert_eq!(row.contains(&cell), row.contains(REPORT_A), "{row}");
+            assert_eq!(row.matches("<td>").count(), 4, "{row}");
+        }
+        assert_eq!(
+            summary_rows(&some.html(false, 0)),
+            [r#"<td colspan="4">and 3 more reports</td></tr>"#]
+        );
+
+        let html = group(
+            None,
+            &b,
+            vec![section(Some("d"), 2, Some(&plain(REPORT_D, TESTBED_C)))],
+        )
+        .html(false, usize::MAX);
+        assert!(!html.contains("Profile"), "{html}");
     }
 
     // Kills a header that links a report or a head, a Branch, Testbed, or Adapter row or

@@ -27,6 +27,7 @@ mod measures;
 mod metrics;
 mod perf;
 mod plots;
+mod profiles;
 mod project_key_auth;
 mod projects;
 mod report_correction;

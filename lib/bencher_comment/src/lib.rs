@@ -44,6 +44,11 @@ pub use tag::{CommentTag, group_tag};
 const DEFAULT_REPORT_HISTORY: Duration = Duration::from_hours(672);
 
 const EMPTY_CELL: &str = "<td></td>";
+/// What the profile that Bencher takes is of, as its link says.
+const WHOLE_RUN: &str = "Whole run";
+/// The section of the console's report page that draws the profile.
+#[cfg(feature = "plus")]
+const PROFILE_FRAGMENT: &str = "profile";
 const TRUNCATED_NOTICE: &str = "<blockquote><h3>⚠️ WARNING: Truncated view!</h3><p>The full continuous benchmarking report exceeds the maximum length allowed on this platform.</p></blockquote>";
 
 /// The branded report title markup.
@@ -341,11 +346,31 @@ impl ReportComment {
         ] {
             html_link_row(html, row, &name, &url);
         }
+        if let Some(url) = self.profile_url() {
+            html_link_row(html, "Profile", WHOLE_RUN, &url);
+        }
         html.push_str("</table>");
     }
 
     fn report_url(&self) -> Url {
         self.resource_url(Resource::Report(self.json_report.uuid))
+    }
+
+    /// The report's profile in the console, if Bencher took one.
+    #[cfg_attr(
+        not(feature = "plus"),
+        expect(clippy::unused_self, reason = "self used only with plus feature")
+    )]
+    fn profile_url(&self) -> Option<Url> {
+        #[cfg(feature = "plus")]
+        {
+            self.json_report.profile.as_ref()?;
+            let mut url = self.report_url();
+            url.set_fragment(Some(PROFILE_FRAGMENT));
+            Some(url)
+        }
+        #[cfg(not(feature = "plus"))]
+        None
     }
 
     fn html_benchmarks(&self, html: &mut String, require_threshold: bool, truncated: bool) {
@@ -1846,6 +1871,8 @@ mod tests {
             license: None,
             #[cfg(feature = "plus")]
             artifacts: None,
+            #[cfg(feature = "plus")]
+            profile: None,
             created: DateTime::TEST,
         }
     }
@@ -2494,6 +2521,46 @@ mod tests {
         let testbed_pos = html.find(testbed).expect("missing testbed row");
         assert!(project_pos < branch_pos);
         assert!(branch_pos < testbed_pos);
+    }
+
+    /// The report, with a profile that Bencher took.
+    #[cfg(feature = "plus")]
+    pub(crate) fn with_profile(report: JsonReport) -> JsonReport {
+        let profile = serde_json::from_value(serde_json::json!({
+            "artifact": {
+                "uuid": "cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd",
+                "iteration": 1,
+                "path": "profile.pprof",
+                "kind": "pprof",
+                "size": 1,
+                "digest": format!("sha256:{}", "0".repeat(64)),
+                "profile": true,
+                "created": DateTime::TEST,
+            },
+            "missing_base": "none_before",
+        }))
+        .unwrap();
+        JsonReport {
+            profile: Some(profile),
+            ..report
+        }
+    }
+
+    // Kills a report table that leaves the profile out, links it anywhere but the report's
+    // section, or names one that Bencher did not take, and a truncated comment that drops it.
+    #[cfg(feature = "plus")]
+    #[test]
+    fn report_table_links_the_profile() {
+        let row = r#"<tr><td>Profile</td><td><a href="https://bencher.example.com/console/projects/my-project/reports/00000000-0000-0000-0000-000000000000#profile">Whole run</a></td></tr></table>"#;
+        let comment = report_comment_for(with_profile(named_alert_report()));
+        for html in [
+            comment.html(false, None),
+            comment.html_with_max_length(false, None, 0),
+        ] {
+            assert_eq!(html.matches(row).count(), 1, "{html}");
+        }
+        let html = report_comment_for(named_alert_report()).html(false, None);
+        assert!(!html.contains("Profile"), "{html}");
     }
 
     #[cfg(feature = "plus")]

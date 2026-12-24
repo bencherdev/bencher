@@ -660,5 +660,8 @@
 	"The model to set.": "El modelo que se establece.",
 	"No model: the threshold stays, and its model is removed.": "Ningún modelo: el umbral permanece y su modelo se elimina.",
 	"BMF version 0: a map of measure to model. A map key names a measure and nothing else, so the threshold it addresses is the bare one: the conventional `value` name of every variant.": "Versión 0 de BMF: un mapa de medida a modelo. Una clave del mapa nombra una medida y nada más, así que el umbral al que se refiere es el simple: el nombre convencional `value` de cada variante.",
-	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "Versión 1 de BMF: una lista de entradas. Una entrada nombra todo lo que un umbral comprueba, así que una medida puede tener varias."
+	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "Versión 1 de BMF: una lista de entradas. Una entrada nombra todo lo que un umbral comprueba, así que una medida puede tener varias.",
+	"The profile that Bencher took of the report's job, with the one to compare it with, omitted when it took none and from the reports list endpoint.": "El perfil que Bencher tomó del job del informe, con el perfil con el que se compara. Se omite cuando no tomó ninguno y en el endpoint de la lista de informes.",
+	"The profile to compare it with, absent when there is none.": "El perfil con el que se compara. Se omite cuando no hay ninguno.",
+	"Why there is no base, absent when there is one.": "Por qué no hay un perfil base. Se omite cuando lo hay."
 }

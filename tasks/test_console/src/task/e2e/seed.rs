@@ -14,7 +14,7 @@ use bencher_license::Licensor;
 use camino::Utf8Path;
 use serde::Serialize;
 
-use super::{ISSUER, RELAY_SECRET, SECRET_KEY, jobs};
+use super::{ISSUER, RELAY_SECRET, SECRET_KEY, jobs, profiles};
 
 /// The cookies a console on `http://127.0.0.1` gets: the session, and the sign-in that proves it.
 pub(super) const SESSION_COOKIE: &str = "__Host-bencher_session";
@@ -183,6 +183,8 @@ pub struct Seed {
     outsider: SeedReader,
     organization: SeedOrganization,
     projects: SeedProjects,
+    /// A version 1 project whose jobs took profiles.
+    profiles: profiles::SeedProfiles,
     /// The admin's version 1 project with the newest report, in an organization no test changes.
     admin_newest: SeedProject,
     /// The admin's organization, which has no license.
@@ -234,7 +236,7 @@ struct SeedProjects {
 }
 
 #[derive(Debug, Serialize)]
-struct SeedProject {
+pub(super) struct SeedProject {
     uuid: String,
     name: String,
     slug: String,
@@ -299,6 +301,7 @@ impl Seed {
         version_zero_history(&api, &version_zero, token).await?;
         version_zero_pin(&api, &version_zero, token).await?;
         let jobs = jobs::seed(&api, db, &organization, token, admin_token).await?;
+        let profiles = profiles::seed(&api, db, &organization, token).await?;
         let (admin_organization, admin_newest) = admin_projects(&api, admin_token).await?;
 
         Ok(Self {
@@ -327,6 +330,7 @@ impl Seed {
                 runner: jobs.runner.into(),
                 held: jobs.held.into_iter().map(Into::into).collect(),
             },
+            profiles,
             admin_newest,
             admin_organization,
             last_main_hash: LAST_MAIN_HASH,
@@ -445,10 +449,13 @@ impl Seed {
     }
 
     /// The other projects' pages: a project of the version zero format, one with no report,
-    /// a private one, one of iterations with no pin, and the runner's runs.
+    /// a private one, one of iterations with no pin, the runner's runs, and a report's profile
+    /// against its base.
     fn other_project_routes(&self) -> Vec<Route> {
         let projects = &self.projects;
         let first_report = || Marker::heading("Send the first report");
+        let (profiled, change) = self.profiles.change();
+        let profile = format!("reports/{change}#profile");
         [
             (&projects.version_zero.slug, "", Marker::table(RUNS)),
             (
@@ -471,6 +478,11 @@ impl Seed {
                 Marker::element("main .plots-empty"),
             ),
             (&projects.runner.slug, "runs", Marker::table(RUNS)),
+            (
+                &profiled.slug,
+                &profile,
+                Marker::element("main #profile [role=\"application\"]"),
+            ),
         ]
         .into_iter()
         .map(|(slug, rest, marker)| Route::new(format!("/console/projects/{slug}/{rest}"), marker))
@@ -1509,6 +1521,7 @@ pub(super) struct Api {
 #[derive(Clone, Copy)]
 pub(super) enum Method {
     Post,
+    Put,
     Patch,
 }
 
@@ -1625,6 +1638,21 @@ impl Api {
         .await
     }
 
+    /// Send the bytes of a file.
+    pub(super) async fn send_chunk(
+        &self,
+        path: &str,
+        token: &str,
+        bytes: &[u8],
+    ) -> anyhow::Result<()> {
+        let request = self
+            .request(Method::Patch, path)
+            .bearer_auth(token)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(bytes.to_vec());
+        read::<serde_json::Value>(request, path).await.map(drop)
+    }
+
     /// [`Api::send`] in a browser's session, for what only a session may do.
     async fn send_in_session<T: serde::de::DeserializeOwned>(
         &self,
@@ -1641,6 +1669,7 @@ impl Api {
         let url = format!("{}{path}", self.url);
         match method {
             Method::Post => self.client.post(url),
+            Method::Put => self.client.put(url),
             Method::Patch => self.client.patch(url),
         }
     }

@@ -50,6 +50,8 @@ pub mod linked_repository;
 pub mod measure;
 pub mod metric;
 pub mod plot;
+#[cfg(feature = "plus")]
+pub mod profile;
 pub mod project_role;
 pub mod report;
 pub mod series;

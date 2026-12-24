@@ -3,7 +3,7 @@ import { THEME_ATTRIBUTE } from "@bencherdev/ui/ThemeToggle";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { cdp, commands, page, userEvent } from "vitest/browser";
 import { axeInBothThemes, PHONE } from "../axe/testing";
 import { drawnDuring, near, pixelAt, tokenRgb } from "../plot/pixels";
 import type { View } from "./changes";
@@ -281,6 +281,17 @@ describe("in a deep stack", () => {
 		},
 	);
 
+	test("reads the frame that a scroll brings under the mouse", async () => {
+		open({ flame: DEEP });
+		graph().element().scrollTop = 50 * 22;
+		await expect
+			.poll(() => canvas().getBoundingClientRect().top)
+			.toBe(pane().top);
+		await userEvent.hover(canvas(), { position: { x: 600, y: 3.5 * 22 } });
+		// The root is the first row, and `f0` the next.
+		await expect.element(status()).toHaveTextContent("f52");
+	});
+
 	test("keeps the chosen frame in view when the zoom goes back out", async () => {
 		open({ flame: DEEP });
 		focus();
@@ -389,6 +400,57 @@ describe("a zoom", () => {
 		focus();
 		await press("{Escape}");
 		expect(zoom()).toBeUndefined();
+	});
+
+	test.each([
+		["Zoom", "{ArrowDown}{ArrowDown}", "main"],
+		["Zoom out", "{ArrowDown}{Enter}", ""],
+	])(
+		"moved by its owner keeps the focus in the graph when it disables %s",
+		async (name, keys, to) => {
+			const { setZoom } = open({ flame: ONE });
+			focus();
+			await press(keys);
+			const button = page.getByRole("button", { name, exact: true });
+			(button.element() as HTMLElement).focus();
+			setZoom(to === "" ? undefined : pathOf(ONE, nodeAt(ONE, to)));
+			await expect.element(button).toBeDisabled();
+			await expect.element(graph()).toHaveFocus();
+		},
+	);
+
+	// Kills a graph that takes the focus from a button that saves elsewhere on
+	// the page, as its files arrive or as its owner moves the zoom.
+	test("leaves the focus on a disabled button that is not its own", async () => {
+		const other = document.createElement("button");
+		document.body.append(other);
+		const hold = () => {
+			other.disabled = false;
+			other.focus();
+			other.disabled = true;
+		};
+		hold();
+		const { setZoom } = open({ flame: ONE });
+		await expect.element(graph()).toBeInTheDocument();
+		expect(document.activeElement).not.toBe(graph().element());
+		hold();
+		setZoom(pathOf(ONE, nodeAt(ONE, "main")));
+		await expect
+			.element(page.getByRole("button", { name: "Zoom out" }))
+			.toBeEnabled();
+		expect(document.activeElement).not.toBe(graph().element());
+		other.remove();
+	});
+
+	test("moved by its owner leaves the focus where it does not disable it", async () => {
+		const { setZoom } = open({ flame: ONE });
+		const box = page.getByRole("searchbox");
+		await userEvent.click(box);
+		setZoom(pathOf(ONE, nodeAt(ONE, "main")));
+		await expect
+			.element(page.getByRole("button", { name: "Zoom out" }))
+			.toBeEnabled();
+		await expect.element(box).toHaveFocus();
 	});
 
 	test("to a frame the profile does not have is the whole profile", async () => {
@@ -1058,6 +1120,31 @@ describe("the drawing", () => {
 		]);
 	});
 
+	// The browser takes every fill and shadow away, and keeps borders.
+	test("has a swatch for each color in the legend where the reader forces their own", async () => {
+		const force = (value: string) =>
+			cdp().send("Emulation.setEmulatedMedia", {
+				features: [{ name: "forced-colors", value }],
+			});
+		await force("active");
+		try {
+			open({ flame: TWO });
+			expect(matchMedia("(forced-colors: active)").matches).toBe(true);
+			const swatches = [...document.querySelectorAll("li > [aria-hidden]")];
+			expect(swatches).toHaveLength(4);
+			for (const each of swatches) {
+				const { borderTopWidth, borderTopStyle, borderTopColor } =
+					getComputedStyle(each);
+				expect([borderTopWidth, borderTopStyle]).toEqual(["1px", "solid"]);
+				expect(borderTopColor).not.toBe(
+					getComputedStyle(document.body).backgroundColor,
+				);
+			}
+		} finally {
+			await force("none");
+		}
+	});
+
 	test("names the mark in the legend, in the colors it is drawn in", () => {
 		open({ flame: TWO });
 		const sign = getComputedStyle(
@@ -1066,9 +1153,9 @@ describe("the drawing", () => {
 		const rgb = (name: string) => `rgb(${tokenRgb(name).join(", ")})`;
 		expect(sign.color).toBe(rgb("--color-text-primary"));
 		expect(sign.backgroundColor).toBe(rgb("--color-same"));
-		expect(sign.boxShadow).toContain(rgb("--color-same-edge"));
+		expect(sign.borderTopColor).toBe(rgb("--color-same-edge"));
 		const more = page.getByText("+", { exact: true }).element();
-		expect(getComputedStyle(more).boxShadow).toBe("none");
+		expect(getComputedStyle(more).borderTopColor).toBe("rgba(0, 0, 0, 0)");
 	});
 
 	test("keeps the sign of a colored box, whose frames changed too", async () => {
@@ -1234,6 +1321,85 @@ describe("the drawing", () => {
 				Array.from({ length: 8 }, () => [...row(25), ...row(24)]).flat(),
 			);
 		});
+
+		/** Every color along a row of device pixels, over its labels. */
+		const colorsAlong = (depth: number, ratio: number) => {
+			const { data } = (
+				canvas().getContext("2d") as CanvasRenderingContext2D
+			).getImageData(0, Math.ceil((depth * 22 + 2) * ratio), canvas().width, 1);
+			return new Set(
+				Array.from({ length: data.length / 4 }, (_, x) =>
+					String([...data.slice(4 * x, 4 * x + 3)]),
+				),
+			);
+		};
+		const rows = (length: number, count: number) =>
+			Object.fromEntries(
+				Array.from({ length }, (_, row) => [`main;f${row}`, count]),
+			);
+
+		// A line between 2 device pixels is a blend of its color and the next.
+		test.each([1.1, 1.25, 1.5])(
+			"draws each frame's sides on whole device pixels at %s",
+			async (ratio) => {
+				vi.stubGlobal("devicePixelRatio", ratio);
+				const quiet = [token("same-edge"), token("same"), ground()].map(String);
+				open({ flame: flameOf(rows(37, 9)) });
+				expect(colorsAlong(2, ratio)).toEqual(new Set(quiet));
+				close();
+				open({ flame: TWO });
+				expect(colorsAlong(2, ratio)).toEqual(
+					new Set([...quiet, String(token("more")), String(token("less"))]),
+				);
+				close();
+				// Frames too narrow for a box, and what a search lights among them.
+				open({ flame: flameOf(rows(3_000, 1)) });
+				expect(colorsAlong(2, ratio)).toEqual(new Set(quiet));
+				await userEvent.type(page.getByRole("searchbox"), "f77");
+				await expect.element(page.getByText(/^11 frames/)).toBeInTheDocument();
+				const searched = colorsAlong(2, ratio);
+				expect([...searched].filter((color) => !quiet.includes(color))).toEqual(
+					// The line's color, faded.
+					[expect.any(String)],
+				);
+			},
+		);
+
+		test.each([1.1, 1.25, 1.5])(
+			"outlines a frame on the device pixels it is drawn on at %s",
+			async (ratio) => {
+				vi.stubGlobal("devicePixelRatio", ratio);
+				open({ flame: TWO });
+				focus();
+				await press("{ArrowDown}{ArrowDown}{ArrowRight}");
+				await expect.element(status()).toHaveTextContent("same");
+				const [outline] = outlines() as HTMLElement[];
+				const { left, top, width, height } = (outline as HTMLElement).style;
+				const [x, y, wide, high] = [left, top, width, height].map(
+					(length) => Number.parseFloat(length) * ratio,
+				) as [number, number, number, number];
+				for (const length of [x, y, wide, high]) {
+					expect(length).toBeCloseTo(Math.round(length), 3);
+				}
+				const { data } = (
+					canvas().getContext("2d") as CanvasRenderingContext2D
+				).getImageData(
+					Math.round(x) - 1,
+					Math.round(y) + 3,
+					Math.round(wide) + 2,
+					1,
+				);
+				const at = (pixel: number) =>
+					[...data.slice(4 * pixel, 4 * pixel + 3)] as const;
+				const last = Math.round(wide);
+				expect([at(0), at(1), at(last), at(last + 1)]).toEqual([
+					ground(),
+					token("same-edge"),
+					token("same-edge"),
+					ground(),
+				]);
+			},
+		);
 
 		// A page at its smallest zoom, where the gap is less than half a device pixel.
 		test("keeps a gap between rows, however few pixels they have", () => {

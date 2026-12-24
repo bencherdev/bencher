@@ -34,6 +34,8 @@ pub mod model;
 pub mod parameter;
 pub mod perf;
 pub mod plot;
+#[cfg(feature = "plus")]
+pub mod profile;
 pub mod report;
 pub mod testbed;
 pub mod threshold;

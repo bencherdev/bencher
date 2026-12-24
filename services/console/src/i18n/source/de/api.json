@@ -660,5 +660,8 @@
 	"The model to set.": "Das Modell, das gesetzt wird.",
 	"No model: the threshold stays, and its model is removed.": "Kein Modell: Der Schwellenwert bleibt, und sein Modell wird entfernt.",
 	"BMF version 0: a map of measure to model. A map key names a measure and nothing else, so the threshold it addresses is the bare one: the conventional `value` name of every variant.": "BMF-Version 0: eine Zuordnung von Measure zu Modell. Ein Schlüssel nennt eine Measure und sonst nichts, daher gilt er für den einfachen Schwellenwert: den üblichen Namen `value` jeder Variante.",
-	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "BMF-Version 1: eine Liste von Einträgen. Ein Eintrag nennt alles, was ein Schwellenwert prüft, daher kann eine Measure mehrere davon haben."
+	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "BMF-Version 1: eine Liste von Einträgen. Ein Eintrag nennt alles, was ein Schwellenwert prüft, daher kann eine Measure mehrere davon haben.",
+	"The profile that Bencher took of the report's job, with the one to compare it with, omitted when it took none and from the reports list endpoint.": "Das Profil, das Bencher vom Job des Berichts aufgenommen hat, mit dem Profil, mit dem es verglichen wird. Fehlt, wenn keines aufgenommen wurde, und beim Endpunkt für die Liste der Berichte.",
+	"The profile to compare it with, absent when there is none.": "Das Profil, mit dem es verglichen wird. Fehlt, wenn es keines gibt.",
+	"Why there is no base, absent when there is one.": "Warum es kein Vergleichsprofil gibt. Fehlt, wenn es eines gibt."
 }

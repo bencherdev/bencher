@@ -68,17 +68,21 @@ interface LineTableProps {
 		row: Component<{ group: GroupRow; index: number; columns: number }>;
 	};
 	/** Each line's own controls: a last column when wide, after the Explore links, and when narrow a third line for the lines `narrow` names. */
-	actions?: {
-		/** `name` reads what the line's controls call it, short among the table's lines. */
-		cell: (line: ReportLine, name: () => string) => JSX.Element;
-		narrow: (line: ReportLine) => boolean;
-	};
+	actions?:
+		| {
+				/** `name` reads what the line's controls call it, short among the table's lines. */
+				cell: (line: ReportLine, name: () => string) => JSX.Element;
+				narrow: (line: ReportLine) => boolean;
+		  }
+		| undefined;
 	/** The lines drawn dimmed. */
 	dimmed?: (line: ReportLine) => boolean;
 	/** Explore's link for some of the lines, once the page can write it: each row opens its own. */
 	explore?: ((lines: readonly ReportLine[]) => string) | undefined;
 	/** The lines want their links (the page went idle or the reader moved toward them), so the page can start writing them. */
 	onExploreIntent?: () => void;
+	/** What each open line says under its whole name. */
+	under?: (() => JSX.Element) | undefined;
 	/** The page of the alert a line names, which its name links to. */
 	href?: (line: ReportLine) => string | undefined;
 	plot: (line: ReportLine) => {
@@ -273,7 +277,7 @@ const LineTable = (props: LineTableProps) => {
 								setIdentities(new Map(identities()).set(line.key, height))
 							}
 						>
-							<WholeName line={line} metrics={props.metrics} />
+							<WholeName {...props} line={line} />
 						</Measured>
 					)}
 				</For>
@@ -411,6 +415,7 @@ const LineTable = (props: LineTableProps) => {
 									explore={intent() ? props.explore?.([slot]) : undefined}
 									name={names().get(slot.key)}
 									href={props.href?.(slot)}
+									under={props.under}
 									onIntent={() => {
 										RowPlot.preload();
 									}}

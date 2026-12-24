@@ -158,7 +158,9 @@ const CUT: &str = "... ";
 /// empty: a line always has the parameter, and a filter can select the image's own command. A job
 /// that sets no entrypoint and an empty list of arguments clears the image's own, which its value
 /// says with a pair of parentheses, as an argument that holds one is quoted.
-fn command_parameter(config: &JsonJobConfig) -> Result<ParameterValue, bencher_json::ValidError> {
+pub(crate) fn command_parameter(
+    config: &JsonJobConfig,
+) -> Result<ParameterValue, bencher_json::ValidError> {
     let entrypoint = config
         .entrypoint
         .as_ref()

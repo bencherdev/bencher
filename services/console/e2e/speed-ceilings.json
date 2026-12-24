@@ -90,7 +90,7 @@
 	"reportMove": {
 		"apiRequests": 1,
 		"apiRounds": 1,
-		"jsBytes": 12236,
+		"jsBytes": 13384,
 		"deferredJsBytes": 90,
 		"scriptRounds": 1
 	},
@@ -170,11 +170,21 @@
 		"apiRequests": 2,
 		"apiRounds": 1,
 		"cls": 0.00025,
-		"jsBytes": 78270,
+		"jsBytes": 79511,
 		"deferredJsBytes": 118002,
 		"stylesheets": 1,
 		"htmlBytes": 2743,
 		"inlineScriptBytes": 2610,
+		"lateModules": 0
+	},
+	"profiledReportColdLoad": {
+		"apiAnswersBeforePaint": 0,
+		"apiRequests": 2,
+		"apiRounds": 1,
+		"cls": 0.00025,
+		"jsBytes": 79511,
+		"deferredJsBytes": 115390,
+		"stylesheets": 1,
 		"lateModules": 0
 	},
 	"thresholdsTabSwitch": {

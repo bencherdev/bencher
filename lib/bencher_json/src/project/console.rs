@@ -25,8 +25,6 @@ use crate::{
 #[cfg(feature = "plus")]
 use crate::{ChangepointUuid, JsonArtifact, SpecSlug, SpecUuid};
 
-#[cfg(feature = "plus")]
-use super::changepoint::{ChangepointStatus, JsonChangepoint, UpdateChangepointStatus};
 use super::{
     alert::AlertStatus,
     boundary::BoundaryLimit,
@@ -36,6 +34,11 @@ use super::{
     report::{
         Adapter, Iteration, JsonReportAlertsCounts, JsonReportWarning, ParseOutcome, ReportAlerts,
     },
+};
+#[cfg(feature = "plus")]
+use super::{
+    changepoint::{ChangepointStatus, JsonChangepoint, UpdateChangepointStatus},
+    profile::JsonReportProfile,
 };
 
 /// How many lines a report page returns when the request does not say.
@@ -163,6 +166,11 @@ pub struct JsonConsoleReport {
     #[cfg(feature = "plus")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<Vec<JsonArtifact>>,
+    /// The profile that Bencher took of the report's job, with the one to compare it with, on the
+    /// first page only, and absent when it took none.
+    #[cfg(feature = "plus")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<JsonReportProfile>,
     /// The history window, which ends at this report.
     pub window: JsonConsoleWindow,
     /// The number of lines in the report that match the search and filters.

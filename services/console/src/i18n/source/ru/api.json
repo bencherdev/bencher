@@ -660,5 +660,8 @@
 	"The model to set.": "Модель, которую нужно задать.",
 	"No model: the threshold stays, and its model is removed.": "Без модели: порог остается, а его модель удаляется.",
 	"BMF version 0: a map of measure to model. A map key names a measure and nothing else, so the threshold it addresses is the bare one: the conventional `value` name of every variant.": "BMF версии 0: отображение измерения в модель. Ключ называет только измерение, поэтому он относится к простому порогу: к обычному имени `value` каждого варианта.",
-	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "BMF версии 1: список записей. Запись называет все, что проверяет порог, поэтому у одного измерения их может быть несколько."
+	"BMF version 1: a list of entries. An entry names everything a threshold checks, so one measure may carry several of them.": "BMF версии 1: список записей. Запись называет все, что проверяет порог, поэтому у одного измерения их может быть несколько.",
+	"The profile that Bencher took of the report's job, with the one to compare it with, omitted when it took none and from the reports list endpoint.": "Профиль, который Bencher снял с Job отчета, вместе с профилем, с которым его сравнивают. Отсутствует, если профиль не снимался, и в эндпоинте списка отчетов.",
+	"The profile to compare it with, absent when there is none.": "Профиль, с которым его сравнивают. Отсутствует, если такого нет.",
+	"Why there is no base, absent when there is one.": "Почему нет базового профиля. Отсутствует, если он есть."
 }
